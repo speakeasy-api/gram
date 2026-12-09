@@ -54,7 +54,7 @@ func resendTemplate(template Template) (resend.Template, error) {
 	alias := "gram.v2." + string(key)
 	variables := maps.Clone(template.Variables())
 	switch key {
-	case TemplateKeyTeamInvite, TemplateKeyEnterpriseAdminOnboarding, TemplateKeyAccessRequest, TemplateKeyTrialEndingSoon, TemplateKeyAccessPaused, TemplateKeyPaygActivated, TemplateKeySetupTaskAssignment:
+	case TemplateKeyTeamInvite, TemplateKeyEnterpriseAdminOnboarding, TemplateKeyAccessRequest, TemplateKeyTrialEndingSoon, TemplateKeyAccessPaused, TemplateKeyPaygActivated, TemplateKeySetupTaskAssignment, TemplateKeyLeakedAPIKeyRevoked:
 		// These templates use their registered alias and variables unchanged.
 	case TemplateKeyCustomDomainUnhealthy:
 		variables["recipient_email"] = variables["email"]

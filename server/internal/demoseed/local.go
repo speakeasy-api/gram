@@ -45,7 +45,9 @@ const (
 	// LocalAPIKeyName is the api_keys row the local fixtures maintain.
 	LocalAPIKeyName = "seed-key"
 	// LocalAPIKeyToken is the random half of the local API key. The full key
-	// is auth.APIKeyPrefix(env) + this.
+	// is auth.APIKeyPrefix(env) + this. It is a legacy-shape key (no
+	// checksum suffix) on purpose: it is checked in to mise.toml, and legacy
+	// keys keep authenticating, so the local stack also exercises that path.
 	LocalAPIKeyToken = "5eed10ca15eed10ca15eed10ca15eed10ca15eed10ca15eed10ca15eed10ca11"
 )
 

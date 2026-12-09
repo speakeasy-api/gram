@@ -396,18 +396,11 @@ func (s *Service) resolveProject(ctx context.Context, orgID string, slug *string
 
 // mintKey assembles and persists the API key a redeemed code grants,
 // returning the raw key (which is only ever seen here). Mirrors the
-// key-assembly in keys.CreateKey: prefix + random token, sha256 hash stored,
-// prefix + token[:5] as the display prefix.
+// key-assembly in keys.CreateKey via auth.GenerateAPIKeyMaterial.
 func (s *Service) mintKey(ctx context.Context, record codeRecord, projectID uuid.UUID) (string, error) {
-	token, err := generateOpaqueToken()
+	fullKey, keyHash, displayPrefix, err := auth.GenerateAPIKeyMaterial(s.keyPrefix)
 	if err != nil {
-		return "", fmt.Errorf("generate api key token: %w", err)
-	}
-
-	fullKey := s.keyPrefix + token
-	keyHash, err := auth.GetAPIKeyHash(fullKey)
-	if err != nil {
-		return "", fmt.Errorf("hash api key: %w", err)
+		return "", fmt.Errorf("generate api key: %w", err)
 	}
 
 	// record.Scopes is set by Authorize and validated non-empty in Redeem, so it
@@ -415,9 +408,9 @@ func (s *Service) mintKey(ctx context.Context, record codeRecord, projectID uuid
 	// surfaces as an integrity failure upstream rather than a silently broken key.
 	switch {
 	case slices.Equal(record.Scopes, []string{auth.APIKeyScopeProducer.String()}):
-		return fullKey, s.createOrgScopedKey(ctx, record, "CLI Key (Generated)", s.keyPrefix+token[:5], keyHash)
+		return fullKey, s.createOrgScopedKey(ctx, record, "CLI Key (Generated)", displayPrefix, keyHash)
 	case slices.Equal(record.Scopes, []string{auth.APIKeyScopeHooks.String()}):
-		return fullKey, s.createOrgScopedKey(ctx, record, "Hooks Key (Generated)", s.keyPrefix+token[:5], keyHash)
+		return fullKey, s.createOrgScopedKey(ctx, record, "Hooks Key (Generated)", displayPrefix, keyHash)
 	}
 
 	// Unique per-enrollment key name (timestamp + fresh entropy, never
@@ -436,7 +429,7 @@ func (s *Service) mintKey(ctx context.Context, record codeRecord, projectID uuid
 		ProjectID:       uuid.NullUUID{UUID: projectID, Valid: true},
 		CreatedByUserID: record.UserID,
 		Name:            keyName,
-		KeyPrefix:       s.keyPrefix + token[:5],
+		KeyPrefix:       displayPrefix,
 		KeyHash:         keyHash,
 		Scopes:          record.Scopes,
 	}); err != nil {
@@ -509,7 +502,7 @@ func generatedKeyName(prefix string) (string, error) {
 }
 
 // generateOpaqueToken returns a 64-char hex string from 32 crypto-random bytes.
-// Used for both the one-time code and the API-key token body.
+// Used for the one-time code. API keys come from auth.GenerateAPIKeyMaterial.
 func generateOpaqueToken() (string, error) {
 	buf := make([]byte, 32)
 	if _, err := rand.Read(buf); err != nil {

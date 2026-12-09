@@ -169,6 +169,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/scanners/promptinjection"
 	"github.com/speakeasy-api/gram/server/internal/scanners/promptpolicy"
 	ppopenrouter "github.com/speakeasy-api/gram/server/internal/scanners/promptpolicy/openrouter"
+	"github.com/speakeasy-api/gram/server/internal/secretscanning"
 	"github.com/speakeasy-api/gram/server/internal/shadowmcp"
 	"github.com/speakeasy-api/gram/server/internal/shadowmcp/admission"
 	"github.com/speakeasy-api/gram/server/internal/sigint"
@@ -1640,7 +1641,14 @@ func newStartCommand() *cli.Command {
 				RedirectOrigins: fixtureRedirectOrigins(serverURL, callbackOrigins),
 			}))
 			platformslack.NewFileProxy(logger, encryptionClient, guardianPolicy.PooledClient()).Attach(mux)
-			external.AttachWebhookHandler(mux, external.NewWebhookHandler(logger, tracerProvider, newWorkOSWebhooksClient(c), temporalEnv))
+			// GitHub posts leaked-key alerts to the external service, which
+			// checks GitHub's signature before anything else.
+			secretScanning := secretscanning.NewHandler(logger,
+				secretscanning.NewVerifier(logger, meterProvider, secretscanning.NewGitHubKeySource(guardianPolicy.PooledClient()), cache.NewRedisCacheAdapter(redisClient)),
+				keys.LeakedAPIKeyRevocation{DB: db, Audit: auditLogger, Logger: logger.With(attr.SlogComponent("leaked-api-key-revocation"))},
+				&background.TemporalLeakedAPIKeyEmailScheduler{TemporalEnv: temporalEnv},
+			)
+			external.AttachWebhookHandler(mux, external.NewWebhookHandler(logger, tracerProvider, newWorkOSWebhooksClient(c), temporalEnv, secretScanning))
 			distributionAdmission := admission.NewGuard()
 			publicationEmit := c.Bool(pluginPublicationEmitFlagName)
 			roleManager := access.NewRoleManager(logger, db, roleClient, auditLogger, plugins.PublicationRequests{Enabled: publicationEmit}, distributionAdmission)

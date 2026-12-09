@@ -537,6 +537,49 @@ WHERE id = @id
   AND project_id = @project_id
   AND deleted IS TRUE;
 
+-- name: RevokeLeakedAPIKeys :many
+-- Soft-deletes the live keys whose hash is in key_hashes. A secret scanner
+-- found each of them in public, so they are revoked whatever they are: legacy
+-- or agent key, plugin key, or a key a LiteLLM instance manages. Keys already
+-- revoked or expired are left alone, so a repeated alert changes nothing.
+-- key_hash is unique and indexed, so this is one indexed lookup per hash.
+UPDATE api_keys k
+SET deleted_at = clock_timestamp()
+  , updated_at = clock_timestamp()
+WHERE k.key_hash = ANY(@key_hashes::text[])
+  AND k.deleted IS FALSE
+  AND (k.expires_at IS NULL OR k.expires_at > clock_timestamp())
+RETURNING k.*;
+
+-- name: GetLeakedAPIKeyEmailDetails :one
+-- What the leaked-key email needs about one key, read after it was revoked,
+-- so revoked keys are included. creator_email is set only while the key's
+-- creator is still an active member of the key's organization.
+SELECT
+  k.id,
+  k.name,
+  k.key_prefix,
+  o.name AS organization_name,
+  o.slug AS organization_slug,
+  o.default_host,
+  COALESCE(creator.email, '')::text AS creator_email
+FROM api_keys k
+JOIN organization_metadata o ON o.id = k.organization_id
+LEFT JOIN LATERAL (
+  SELECT u.email
+  FROM users u
+  JOIN organization_user_relationships our
+    ON our.user_id = u.id
+    AND our.organization_id = k.organization_id
+    AND our.deleted IS FALSE
+  WHERE u.id = k.created_by_user_id
+    AND u.deleted_at IS NULL
+    AND u.email <> ''
+  LIMIT 1
+) creator ON TRUE
+WHERE k.id = @id
+  AND k.organization_id = @organization_id;
+
 -- name: CountIdleAPIKeysByOrganization :many
 -- Counts idle keys per organization. A live key created before the idle
 -- window is idle when it was never used, on any plan, or when its

@@ -63,6 +63,7 @@ func TestIsOTelPublicEndpointPublicRoutesArePublic(t *testing.T) {
 		"/.well-known/oauth-authorization-server/mcp/some-slug",
 		"/chat/completions",
 		"/openapi.yaml",
+		"/rpc/external.receiveGitHubSecretScanningAlert",
 	}
 
 	for _, path := range public {
@@ -124,6 +125,9 @@ func TestIsOTelPublicEndpointKnownRouteSurface(t *testing.T) {
 		// Trusted first-party surfaces.
 		"/rpc/toolsets.list":        false,
 		"/admin/organizations.list": false,
+		// GitHub's alert callback signs only its body, so its trace headers
+		// are untrusted even though it sits under /rpc.
+		"/rpc/external.receiveGitHubSecretScanningAlert": true,
 		// Public untrusted surfaces.
 		"/mcp/some-slug":                                        true,
 		"/oauth/some-slug/authorize":                            true,

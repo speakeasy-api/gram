@@ -865,6 +865,66 @@ func (q *Queries) GetInactiveAPIKeyStateByKeyHash(ctx context.Context, keyHash s
 	return i, err
 }
 
+const getLeakedAPIKeyEmailDetails = `-- name: GetLeakedAPIKeyEmailDetails :one
+SELECT
+  k.id,
+  k.name,
+  k.key_prefix,
+  o.name AS organization_name,
+  o.slug AS organization_slug,
+  o.default_host,
+  COALESCE(creator.email, '')::text AS creator_email
+FROM api_keys k
+JOIN organization_metadata o ON o.id = k.organization_id
+LEFT JOIN LATERAL (
+  SELECT u.email
+  FROM users u
+  JOIN organization_user_relationships our
+    ON our.user_id = u.id
+    AND our.organization_id = k.organization_id
+    AND our.deleted IS FALSE
+  WHERE u.id = k.created_by_user_id
+    AND u.deleted_at IS NULL
+    AND u.email <> ''
+  LIMIT 1
+) creator ON TRUE
+WHERE k.id = $1
+  AND k.organization_id = $2
+`
+
+type GetLeakedAPIKeyEmailDetailsParams struct {
+	ID             uuid.UUID
+	OrganizationID string
+}
+
+type GetLeakedAPIKeyEmailDetailsRow struct {
+	ID               uuid.UUID
+	Name             string
+	KeyPrefix        string
+	OrganizationName string
+	OrganizationSlug string
+	DefaultHost      pgtype.Text
+	CreatorEmail     string
+}
+
+// What the leaked-key email needs about one key, read after it was revoked,
+// so revoked keys are included. creator_email is set only while the key's
+// creator is still an active member of the key's organization.
+func (q *Queries) GetLeakedAPIKeyEmailDetails(ctx context.Context, arg GetLeakedAPIKeyEmailDetailsParams) (GetLeakedAPIKeyEmailDetailsRow, error) {
+	row := q.db.QueryRow(ctx, getLeakedAPIKeyEmailDetails, arg.ID, arg.OrganizationID)
+	var i GetLeakedAPIKeyEmailDetailsRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.KeyPrefix,
+		&i.OrganizationName,
+		&i.OrganizationSlug,
+		&i.DefaultHost,
+		&i.CreatorEmail,
+	)
+	return i, err
+}
+
 const getRevokedAPIKeyByProject = `-- name: GetRevokedAPIKeyByProject :one
 SELECT id, organization_id, project_id, name, key_prefix, scopes
 FROM api_keys
@@ -1353,6 +1413,59 @@ type RevokeIdleAPIKeysParams struct {
 // waits for a plan change in flight and rechecks the committed plan.
 func (q *Queries) RevokeIdleAPIKeys(ctx context.Context, arg RevokeIdleAPIKeysParams) ([]ApiKey, error) {
 	rows, err := q.db.Query(ctx, revokeIdleAPIKeys, arg.Ids, arg.IdleDays, arg.InternalOrganizationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ApiKey
+	for rows.Next() {
+		var i ApiKey
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganizationID,
+			&i.ProjectID,
+			&i.CreatedByUserID,
+			&i.Name,
+			&i.KeyPrefix,
+			&i.KeyHash,
+			&i.Scopes,
+			&i.SubjectUrn,
+			&i.DelegatedGrants,
+			&i.DelegatedGrantsVersion,
+			&i.ExpiresAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.DeletedAt,
+			&i.Deleted,
+			&i.LastAccessedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const revokeLeakedAPIKeys = `-- name: RevokeLeakedAPIKeys :many
+UPDATE api_keys k
+SET deleted_at = clock_timestamp()
+  , updated_at = clock_timestamp()
+WHERE k.key_hash = ANY($1::text[])
+  AND k.deleted IS FALSE
+  AND (k.expires_at IS NULL OR k.expires_at > clock_timestamp())
+RETURNING k.id, k.organization_id, k.project_id, k.created_by_user_id, k.name, k.key_prefix, k.key_hash, k.scopes, k.subject_urn, k.delegated_grants, k.delegated_grants_version, k.expires_at, k.created_at, k.updated_at, k.deleted_at, k.deleted, k.last_accessed_at
+`
+
+// Soft-deletes the live keys whose hash is in key_hashes. A secret scanner
+// found each of them in public, so they are revoked whatever they are: legacy
+// or agent key, plugin key, or a key a LiteLLM instance manages. Keys already
+// revoked or expired are left alone, so a repeated alert changes nothing.
+// key_hash is unique and indexed, so this is one indexed lookup per hash.
+func (q *Queries) RevokeLeakedAPIKeys(ctx context.Context, keyHashes []string) ([]ApiKey, error) {
+	rows, err := q.db.Query(ctx, revokeLeakedAPIKeys, keyHashes)
 	if err != nil {
 		return nil, err
 	}

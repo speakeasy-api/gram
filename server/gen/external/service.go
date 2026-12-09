@@ -16,6 +16,9 @@ import (
 type Service interface {
 	// Receive and enqueue a WorkOS webhook event.
 	ReceiveWorkOSWebhook(context.Context, *ReceiveWorkOSWebhookPayload, io.ReadCloser) (err error)
+	// Receive a GitHub secret scanning partner alert and revoke any live API key
+	// it names.
+	ReceiveGitHubSecretScanningAlert(context.Context, *ReceiveGitHubSecretScanningAlertPayload, io.ReadCloser) (err error)
 }
 
 // APIName is the name of the API as defined in the design.
@@ -32,7 +35,16 @@ const ServiceName = "external"
 // MethodNames lists the service method names as defined in the design. These
 // are the same values that are set in the endpoint request contexts under the
 // MethodKey key.
-var MethodNames = [1]string{"receiveWorkOSWebhook"}
+var MethodNames = [2]string{"receiveWorkOSWebhook", "receiveGitHubSecretScanningAlert"}
+
+// ReceiveGitHubSecretScanningAlertPayload is the payload type of the external
+// service receiveGitHubSecretScanningAlert method.
+type ReceiveGitHubSecretScanningAlertPayload struct {
+	// Identifier of the GitHub key that signed the alert
+	GithubPublicKeyIdentifier *string
+	// Base64 ECDSA signature of the raw request body
+	GithubPublicKeySignature *string
+}
 
 // ReceiveWorkOSWebhookPayload is the payload type of the external service
 // receiveWorkOSWebhook method.

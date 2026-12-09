@@ -762,6 +762,7 @@ func NewTemporalWorker(
 	temporalWorker.RegisterActivity(activities.RevokeIdleAPIKeys)
 	temporalWorker.RegisterActivity(activities.SweepDirectoryReviews)
 	temporalWorker.RegisterActivity(activities.SendDirectoryReviewEmails)
+	temporalWorker.RegisterActivity(activities.SendLeakedAPIKeyEmail)
 	// Publish outbox relay activities
 	temporalWorker.RegisterActivity(activities.DrainPublishOutbox)
 	temporalWorker.RegisterActivity(activities.GCPublishOutboxDeadLetters)
@@ -937,6 +938,7 @@ func NewTemporalWorker(
 	temporalWorker.RegisterWorkflow(IdleAPIKeyRevocationWorkflow)
 	temporalWorker.RegisterWorkflow(DirectoryReviewSweepWorkflow)
 	temporalWorker.RegisterWorkflow(DirectoryReviewEmailsWorkflow)
+	temporalWorker.RegisterWorkflow(LeakedAPIKeyEmailWorkflow)
 	// Publish outbox -> Pub/Sub workflow and dead letter GC
 	temporalWorker.RegisterWorkflow(PublishOutboxWorkflow)
 	temporalWorker.RegisterWorkflow(PublishOutboxGCWorkflow)

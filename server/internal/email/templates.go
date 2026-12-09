@@ -39,6 +39,7 @@ const (
 	TemplateKeyPaygActivated             TemplateKey = "payg_activated"
 	TemplateKeySetupTaskAssignment       TemplateKey = "setup_task_assignment"
 	TemplateKeyDirectoryReviewPending    TemplateKey = "directory_review_pending"
+	TemplateKeyLeakedAPIKeyRevoked       TemplateKey = "leaked_api_key_revoked" //nolint:gosec // G101: a template name, not a credential
 )
 
 var (
@@ -126,4 +127,5 @@ var RegisteredTemplates = []Template{
 	PaygActivated{OrganizationName: "", TumPricePerMillionUsd: "", ActionURL: ""},
 	SetupTaskAssignment{AssignerName: "", OrganizationName: "", TaskTitle: "", TaskDescription: "", SetupLink: ""},
 	DirectoryReviewPending{OrganizationName: "", Summary: "", NewGroupCount: "", NewAttributeValueCount: "", SourceMissingCount: "", ReviewURL: "", IsReminder: ""},
+	LeakedAPIKeyRevoked{OrganizationName: "", KeyName: "", KeyPrefix: "", FoundURL: "", APIKeysURL: ""},
 }

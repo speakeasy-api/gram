@@ -17,6 +17,7 @@ import (
 	srv "github.com/speakeasy-api/gram/server/gen/http/external/server"
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/background"
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/middleware"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oops"
@@ -24,12 +25,20 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/workos"
 )
 
-// WebhookHandler is the Goa service implementation for the WorkOS webhook endpoint.
+// SecretScanningReceiver processes a GitHub secret scanning alert from its
+// signature headers and raw body. *secretscanning.Handler implements it.
+type SecretScanningReceiver interface {
+	Receive(ctx context.Context, keyID, signature string, body io.Reader) error
+}
+
+// WebhookHandler is the Goa service implementation for the external webhook
+// endpoints: WorkOS events and GitHub secret scanning alerts.
 type WebhookHandler struct {
 	logger         *slog.Logger
 	tracer         trace.Tracer
 	webhooksClient *webhooks.Client
 	temporalEnv    *tenv.Environment
+	secretScanning SecretScanningReceiver
 }
 
 func NewWebhookHandler(
@@ -37,12 +46,14 @@ func NewWebhookHandler(
 	tracerProvider trace.TracerProvider,
 	webhooksClient *webhooks.Client,
 	temporalEnv *tenv.Environment,
+	secretScanning SecretScanningReceiver,
 ) *WebhookHandler {
 	return &WebhookHandler{
 		logger:         logger,
 		tracer:         tracerProvider.Tracer("workos"),
 		webhooksClient: webhooksClient,
 		temporalEnv:    temporalEnv,
+		secretScanning: secretScanning,
 	}
 }
 
@@ -52,24 +63,53 @@ var _ gen.Service = (*WebhookHandler)(nil)
 // through MapErrors(). MapErrors converts ShareableError → goa.ServiceError
 // with fault=false/temporary=false, which Goa would otherwise default to 400.
 // The ServiceError.Name is the oops.Code string, so we remap via StatusCodes.
+// The body stays Goa's standard error response (name, id, message); only its
+// status changes. Errors without an oops code keep Goa's default response.
 func oopsFormatter(ctx context.Context, err error) goahttp.Statuser {
-	if se, ok := errors.AsType[*goapkg.ServiceError](err); ok {
-		if status, ok := oops.StatusCodes[oops.Code(se.Name)]; ok {
-			return &staticStatus{status}
-		}
+	resp := goahttp.NewErrorResponse(ctx, err)
+	se, ok := errors.AsType[*goapkg.ServiceError](err)
+	if !ok {
+		return resp
 	}
-	return nil
+	status, ok := oops.StatusCodes[oops.Code(se.Name)]
+	if !ok {
+		return resp
+	}
+	body, ok := resp.(*goahttp.ErrorResponse)
+	if !ok {
+		return resp
+	}
+	return &statusErrorResponse{ErrorResponse: body, status: status}
 }
 
-type staticStatus struct{ code int }
+// statusErrorResponse is Goa's error response with its status replaced. The
+// embedded fields are what gets encoded; status is not.
+type statusErrorResponse struct {
+	*goahttp.ErrorResponse
 
-func (s *staticStatus) StatusCode() int { return s.code }
+	status int
+}
+
+func (r *statusErrorResponse) StatusCode() int { return r.status }
 
 func AttachWebhookHandler(mux goahttp.Muxer, h *WebhookHandler) {
 	endpoints := gen.NewEndpoints(h)
 	endpoints.Use(middleware.MapErrors())
 	endpoints.Use(middleware.TraceMethods(h.tracer))
 	srv.Mount(mux, srv.New(endpoints, mux, goahttp.RequestDecoder, goahttp.ResponseEncoder, nil, oopsFormatter))
+}
+
+// ReceiveGitHubSecretScanningAlert hands a GitHub secret scanning alert to the
+// secret scanning receiver. The body is passed through unparsed because the
+// signature covers its exact bytes. The route is public; the signature check
+// inside the receiver is its only authentication.
+func (h *WebhookHandler) ReceiveGitHubSecretScanningAlert(ctx context.Context, payload *gen.ReceiveGitHubSecretScanningAlertPayload, body io.ReadCloser) error {
+	defer o11y.NoLogDefer(func() error { return body.Close() })
+
+	if h.secretScanning == nil {
+		return oops.E(oops.CodeUnavailable, errors.New("secret scanning not configured"), "secret scanning alerts are not available")
+	}
+	return h.secretScanning.Receive(ctx, conv.PtrValOr(payload.GithubPublicKeyIdentifier, ""), conv.PtrValOr(payload.GithubPublicKeySignature, ""), body) //nolint:wrapcheck // the receiver returns oops errors for MapErrors
 }
 
 // webhookEventData is the relevant subset of the `data` field on a WorkOS

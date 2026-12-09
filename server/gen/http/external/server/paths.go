@@ -11,3 +11,8 @@ package server
 func ReceiveWorkOSWebhookExternalPath() string {
 	return "/rpc/external.receiveWorkOSWebhook"
 }
+
+// ReceiveGitHubSecretScanningAlertExternalPath returns the URL path to the external service receiveGitHubSecretScanningAlert HTTP endpoint.
+func ReceiveGitHubSecretScanningAlertExternalPath() string {
+	return "/rpc/external.receiveGitHubSecretScanningAlert"
+}

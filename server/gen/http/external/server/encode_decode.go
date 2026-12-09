@@ -41,3 +41,35 @@ func DecodeReceiveWorkOSWebhookRequest(mux goahttp.Muxer, decoder func(*http.Req
 		return payload, nil
 	}
 }
+
+// EncodeReceiveGitHubSecretScanningAlertResponse returns an encoder for
+// responses returned by the external receiveGitHubSecretScanningAlert endpoint.
+func EncodeReceiveGitHubSecretScanningAlertResponse(encoder func(context.Context, http.ResponseWriter) goahttp.Encoder) func(context.Context, http.ResponseWriter, any) error {
+	return func(ctx context.Context, w http.ResponseWriter, v any) error {
+		w.WriteHeader(http.StatusOK)
+		return nil
+	}
+}
+
+// DecodeReceiveGitHubSecretScanningAlertRequest returns a decoder for requests
+// sent to the external receiveGitHubSecretScanningAlert endpoint.
+func DecodeReceiveGitHubSecretScanningAlertRequest(mux goahttp.Muxer, decoder func(*http.Request) goahttp.Decoder) func(*http.Request) (*external.ReceiveGitHubSecretScanningAlertPayload, error) {
+	return func(r *http.Request) (*external.ReceiveGitHubSecretScanningAlertPayload, error) {
+		var payload *external.ReceiveGitHubSecretScanningAlertPayload
+		var (
+			githubPublicKeyIdentifier *string
+			githubPublicKeySignature  *string
+		)
+		githubPublicKeyIdentifierRaw := r.Header.Get("Github-Public-Key-Identifier")
+		if githubPublicKeyIdentifierRaw != "" {
+			githubPublicKeyIdentifier = &githubPublicKeyIdentifierRaw
+		}
+		githubPublicKeySignatureRaw := r.Header.Get("Github-Public-Key-Signature")
+		if githubPublicKeySignatureRaw != "" {
+			githubPublicKeySignature = &githubPublicKeySignatureRaw
+		}
+		payload = NewReceiveGitHubSecretScanningAlertPayload(githubPublicKeyIdentifier, githubPublicKeySignature)
+
+		return payload, nil
+	}
+}

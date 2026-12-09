@@ -99,3 +99,90 @@ func BuildReceiveWorkOSWebhookStreamPayload(payload any, fpath string) (*externa
 		Body:    f,
 	}, nil
 }
+
+// BuildReceiveGitHubSecretScanningAlertRequest instantiates a HTTP request
+// object with method and path set to call the "external" service
+// "receiveGitHubSecretScanningAlert" endpoint
+func (c *Client) BuildReceiveGitHubSecretScanningAlertRequest(ctx context.Context, v any) (*http.Request, error) {
+	var (
+		body io.Reader
+	)
+	rd, ok := v.(*external.ReceiveGitHubSecretScanningAlertRequestData)
+	if !ok {
+		return nil, goahttp.ErrInvalidType("external", "receiveGitHubSecretScanningAlert", "external.ReceiveGitHubSecretScanningAlertRequestData", v)
+	}
+	body = rd.Body
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: ReceiveGitHubSecretScanningAlertExternalPath()}
+	req, err := http.NewRequest("POST", u.String(), body)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("external", "receiveGitHubSecretScanningAlert", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeReceiveGitHubSecretScanningAlertRequest returns an encoder for
+// requests sent to the external receiveGitHubSecretScanningAlert server.
+func EncodeReceiveGitHubSecretScanningAlertRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		data, ok := v.(*external.ReceiveGitHubSecretScanningAlertRequestData)
+		if !ok {
+			return goahttp.ErrInvalidType("external", "receiveGitHubSecretScanningAlert", "*external.ReceiveGitHubSecretScanningAlertRequestData", v)
+		}
+		p := data.Payload
+		if p.GithubPublicKeyIdentifier != nil {
+			head := *p.GithubPublicKeyIdentifier
+			req.Header.Set("Github-Public-Key-Identifier", head)
+		}
+		if p.GithubPublicKeySignature != nil {
+			head := *p.GithubPublicKeySignature
+			req.Header.Set("Github-Public-Key-Signature", head)
+		}
+		return nil
+	}
+}
+
+// DecodeReceiveGitHubSecretScanningAlertResponse returns a decoder for
+// responses returned by the external receiveGitHubSecretScanningAlert
+// endpoint. restoreBody controls whether the response body should be restored
+// after having been read.
+func DecodeReceiveGitHubSecretScanningAlertResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			return nil, nil
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("external", "receiveGitHubSecretScanningAlert", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// // BuildReceiveGitHubSecretScanningAlertStreamPayload creates a streaming
+// endpoint request payload from the method payload and the path to the file to
+// be streamed
+func BuildReceiveGitHubSecretScanningAlertStreamPayload(payload any, fpath string) (*external.ReceiveGitHubSecretScanningAlertRequestData, error) {
+	f, err := os.Open(fpath)
+	if err != nil {
+		return nil, err
+	}
+	return &external.ReceiveGitHubSecretScanningAlertRequestData{
+		Payload: payload.(*external.ReceiveGitHubSecretScanningAlertPayload),
+		Body:    f,
+	}, nil
+}

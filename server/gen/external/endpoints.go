@@ -16,7 +16,8 @@ import (
 
 // Endpoints wraps the "external" service endpoints.
 type Endpoints struct {
-	ReceiveWorkOSWebhook goa.Endpoint
+	ReceiveWorkOSWebhook             goa.Endpoint
+	ReceiveGitHubSecretScanningAlert goa.Endpoint
 }
 
 // ReceiveWorkOSWebhookRequestData holds both the payload and the HTTP request
@@ -28,16 +29,27 @@ type ReceiveWorkOSWebhookRequestData struct {
 	Body io.ReadCloser
 }
 
+// ReceiveGitHubSecretScanningAlertRequestData holds both the payload and the
+// HTTP request body reader of the "receiveGitHubSecretScanningAlert" method.
+type ReceiveGitHubSecretScanningAlertRequestData struct {
+	// Payload is the method payload.
+	Payload *ReceiveGitHubSecretScanningAlertPayload
+	// Body streams the HTTP request body.
+	Body io.ReadCloser
+}
+
 // NewEndpoints wraps the methods of the "external" service with endpoints.
 func NewEndpoints(s Service) *Endpoints {
 	return &Endpoints{
-		ReceiveWorkOSWebhook: NewReceiveWorkOSWebhookEndpoint(s),
+		ReceiveWorkOSWebhook:             NewReceiveWorkOSWebhookEndpoint(s),
+		ReceiveGitHubSecretScanningAlert: NewReceiveGitHubSecretScanningAlertEndpoint(s),
 	}
 }
 
 // Use applies the given middleware to all the "external" service endpoints.
 func (e *Endpoints) Use(m func(goa.Endpoint) goa.Endpoint) {
 	e.ReceiveWorkOSWebhook = m(e.ReceiveWorkOSWebhook)
+	e.ReceiveGitHubSecretScanningAlert = m(e.ReceiveGitHubSecretScanningAlert)
 }
 
 // NewReceiveWorkOSWebhookEndpoint returns an endpoint function that calls the
@@ -46,5 +58,15 @@ func NewReceiveWorkOSWebhookEndpoint(s Service) goa.Endpoint {
 	return func(ctx context.Context, req any) (any, error) {
 		ep := req.(*ReceiveWorkOSWebhookRequestData)
 		return nil, s.ReceiveWorkOSWebhook(ctx, ep.Payload, ep.Body)
+	}
+}
+
+// NewReceiveGitHubSecretScanningAlertEndpoint returns an endpoint function
+// that calls the method "receiveGitHubSecretScanningAlert" of service
+// "external".
+func NewReceiveGitHubSecretScanningAlertEndpoint(s Service) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		ep := req.(*ReceiveGitHubSecretScanningAlertRequestData)
+		return nil, s.ReceiveGitHubSecretScanningAlert(ctx, ep.Payload, ep.Body)
 	}
 }

@@ -341,6 +341,7 @@ trackedFiles:
   src/funcs/externalKeysUpdateAwsKms.ts: {}
   src/funcs/externalKeysUpdateGcpKms.ts: {}
   src/funcs/externalKeysVerifyGcpKms.ts: {}
+  src/funcs/externalReceiveGitHubSecretScanningAlert.ts: {}
   src/funcs/externalReceiveWorkOSWebhook.ts: {}
   src/funcs/featuresGet.ts: {}
   src/funcs/featuresSet.ts: {}
@@ -3055,6 +3056,7 @@ trackedFiles:
   src/models/operations/querytumdetails.ts: {}
   src/models/operations/readema.ts: {}
   src/models/operations/reassignagent.ts: {}
+  src/models/operations/receivegithubsecretscanningalert.ts: {}
   src/models/operations/receiveworkoswebhook.ts: {}
   src/models/operations/recheckplatformmcponboardingreadiness.ts: {}
   src/models/operations/reconciledomain.ts: {}
@@ -12662,6 +12664,7 @@ examples:
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
         "500":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
+  receiveGitHubSecretScanningAlert: {}
   receiveWorkOSWebhook: {}
   recheckPlatformMCPOnboardingReadiness:
     speakeasy-default-recheck-platform-MCP-onboarding-readiness:

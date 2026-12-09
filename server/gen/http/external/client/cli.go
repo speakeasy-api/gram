@@ -25,3 +25,25 @@ func BuildReceiveWorkOSWebhookPayload(externalReceiveWorkOSWebhookWorkosSignatur
 
 	return v, nil
 }
+
+// BuildReceiveGitHubSecretScanningAlertPayload builds the payload for the
+// external receiveGitHubSecretScanningAlert endpoint from CLI flags.
+func BuildReceiveGitHubSecretScanningAlertPayload(externalReceiveGitHubSecretScanningAlertGithubPublicKeyIdentifier string, externalReceiveGitHubSecretScanningAlertGithubPublicKeySignature string) (*external.ReceiveGitHubSecretScanningAlertPayload, error) {
+	var githubPublicKeyIdentifier *string
+	{
+		if externalReceiveGitHubSecretScanningAlertGithubPublicKeyIdentifier != "" {
+			githubPublicKeyIdentifier = &externalReceiveGitHubSecretScanningAlertGithubPublicKeyIdentifier
+		}
+	}
+	var githubPublicKeySignature *string
+	{
+		if externalReceiveGitHubSecretScanningAlertGithubPublicKeySignature != "" {
+			githubPublicKeySignature = &externalReceiveGitHubSecretScanningAlertGithubPublicKeySignature
+		}
+	}
+	v := &external.ReceiveGitHubSecretScanningAlertPayload{}
+	v.GithubPublicKeyIdentifier = githubPublicKeyIdentifier
+	v.GithubPublicKeySignature = githubPublicKeySignature
+
+	return v, nil
+}

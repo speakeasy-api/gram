@@ -136,6 +136,19 @@
         "total_cost_usd",
         "view_usage_url"
       ]
+    },
+    "leaked_api_key_revoked": {
+      "managed_name": "gram.transactional.v2.leaked_api_key_revoked",
+      "subject": "API key {data.key_name} was found in public and revoked",
+      "preview_text": "Create a new key and remove the old one from the public place.",
+      "source": "leaked_api_key_revoked.lmx",
+      "variables": [
+        "organization_name",
+        "key_name",
+        "key_prefix",
+        "found_url",
+        "api_keys_url"
+      ]
     }
   }
 }

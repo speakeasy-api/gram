@@ -17,8 +17,6 @@ package tokenexchange
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -156,15 +154,9 @@ func (s *Service) Exchange(ctx context.Context, payload *gen.ExchangePayload) (*
 	}
 	projectID := uuid.NullUUID{UUID: projects[0].ID, Valid: true}
 
-	token, err := generateToken()
+	fullKey, keyHash, displayPrefix, err := auth.GenerateAPIKeyMaterial(s.keyPrefix)
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "generate api key token").LogError(ctx, s.logger)
-	}
-
-	fullKey := s.keyPrefix + token
-	keyHash, err := auth.GetAPIKeyHash(fullKey)
-	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "hash api key").LogError(ctx, s.logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "generate api key").LogError(ctx, s.logger)
 	}
 
 	// Unique per-enrollment key name (timestamp + fresh entropy, never
@@ -183,7 +175,7 @@ func (s *Service) Exchange(ctx context.Context, payload *gen.ExchangePayload) (*
 		ProjectID:       projectID,
 		CreatedByUserID: user.ID,
 		Name:            keyName,
-		KeyPrefix:       s.keyPrefix + token[:5],
+		KeyPrefix:       displayPrefix,
 		KeyHash:         keyHash,
 		Scopes:          []string{auth.APIKeyScopeAgentUser.String()},
 	}); err != nil {
@@ -198,16 +190,4 @@ func (s *Service) Exchange(ctx context.Context, payload *gen.ExchangePayload) (*
 		ExpiresIn:    0,
 		UserEmail:    user.Email,
 	}, nil
-}
-
-// generateToken produces a 32-byte (64 hex char) cryptographically random
-// token, mirroring keys.Service.generateToken so minted keys are
-// indistinguishable from dashboard-created ones.
-func generateToken() (string, error) {
-	const randomKeyLength = 64
-	randomBytes := make([]byte, randomKeyLength/2)
-	if _, err := rand.Read(randomBytes); err != nil {
-		return "", fmt.Errorf("generate random token bytes: %w", err)
-	}
-	return hex.EncodeToString(randomBytes), nil
 }

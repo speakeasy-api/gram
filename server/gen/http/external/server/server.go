@@ -18,8 +18,9 @@ import (
 
 // Server lists the external service endpoint HTTP handlers.
 type Server struct {
-	Mounts               []*MountPoint
-	ReceiveWorkOSWebhook http.Handler
+	Mounts                           []*MountPoint
+	ReceiveWorkOSWebhook             http.Handler
+	ReceiveGitHubSecretScanningAlert http.Handler
 }
 
 // MountPoint holds information about the mounted endpoints.
@@ -50,8 +51,10 @@ func New(
 	return &Server{
 		Mounts: []*MountPoint{
 			{"ReceiveWorkOSWebhook", "POST", "/rpc/external.receiveWorkOSWebhook"},
+			{"ReceiveGitHubSecretScanningAlert", "POST", "/rpc/external.receiveGitHubSecretScanningAlert"},
 		},
-		ReceiveWorkOSWebhook: NewReceiveWorkOSWebhookHandler(e.ReceiveWorkOSWebhook, mux, decoder, encoder, errhandler, formatter),
+		ReceiveWorkOSWebhook:             NewReceiveWorkOSWebhookHandler(e.ReceiveWorkOSWebhook, mux, decoder, encoder, errhandler, formatter),
+		ReceiveGitHubSecretScanningAlert: NewReceiveGitHubSecretScanningAlertHandler(e.ReceiveGitHubSecretScanningAlert, mux, decoder, encoder, errhandler, formatter),
 	}
 }
 
@@ -61,6 +64,7 @@ func (s *Server) Service() string { return "external" }
 // Use wraps the server handlers with the given middleware.
 func (s *Server) Use(m func(http.Handler) http.Handler) {
 	s.ReceiveWorkOSWebhook = m(s.ReceiveWorkOSWebhook)
+	s.ReceiveGitHubSecretScanningAlert = m(s.ReceiveGitHubSecretScanningAlert)
 }
 
 // MethodNames returns the methods served.
@@ -69,6 +73,7 @@ func (s *Server) MethodNames() []string { return external.MethodNames[:] }
 // Mount configures the mux to serve the external endpoints.
 func Mount(mux goahttp.Muxer, h *Server) {
 	MountReceiveWorkOSWebhookHandler(mux, h.ReceiveWorkOSWebhook)
+	MountReceiveGitHubSecretScanningAlertHandler(mux, h.ReceiveGitHubSecretScanningAlert)
 }
 
 // Mount configures the mux to serve the external endpoints.
@@ -115,6 +120,61 @@ func NewReceiveWorkOSWebhookHandler(
 			return
 		}
 		data := &external.ReceiveWorkOSWebhookRequestData{Payload: payload, Body: r.Body}
+		res, err := endpoint(ctx, data)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountReceiveGitHubSecretScanningAlertHandler configures the mux to serve the
+// "external" service "receiveGitHubSecretScanningAlert" endpoint.
+func MountReceiveGitHubSecretScanningAlertHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/rpc/external.receiveGitHubSecretScanningAlert", f)
+}
+
+// NewReceiveGitHubSecretScanningAlertHandler creates a HTTP handler which
+// loads the HTTP request and calls the "external" service
+// "receiveGitHubSecretScanningAlert" endpoint.
+func NewReceiveGitHubSecretScanningAlertHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeReceiveGitHubSecretScanningAlertRequest(mux, decoder)
+		encodeResponse = EncodeReceiveGitHubSecretScanningAlertResponse(encoder)
+		encodeError    = goahttp.ErrorEncoder(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "receiveGitHubSecretScanningAlert")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "external")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		data := &external.ReceiveGitHubSecretScanningAlertRequestData{Payload: payload, Body: r.Body}
 		res, err := endpoint(ctx, data)
 		if err != nil {
 			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {

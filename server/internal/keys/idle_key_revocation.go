@@ -443,21 +443,8 @@ func (r IdleAPIKeyRevocation) revoke(ctx context.Context, ids []uuid.UUID) ([]re
 		return nil, fmt.Errorf("revoke idle api keys: %w", err)
 	}
 
-	access := accessrepo.New(tx)
-	for _, key := range revoked {
-		event, err := r.revokeEvent(ctx, tx, key)
-		if err != nil {
-			return nil, err
-		}
-		if _, err := access.DeletePrincipalGrantsByPrincipal(ctx, accessrepo.DeletePrincipalGrantsByPrincipalParams{
-			OrganizationID: key.OrganizationID,
-			PrincipalUrn:   urn.NewAPIKeyPrincipal(key.ID),
-		}); err != nil {
-			return nil, fmt.Errorf("remove api key %s policy: %w", key.ID, err)
-		}
-		if err := r.Audit.LogKeyRevoke(ctx, tx, event); err != nil {
-			return nil, fmt.Errorf("audit api key %s revocation: %w", key.ID, err)
-		}
+	if err := finishSystemKeyRevocations(ctx, r.Logger, r.Audit, tx, revoked, urn.NewSystemPrincipal(idleAPIKeyRevokerComponent), &idleAPIKeyRevokerDisplayName); err != nil {
+		return nil, err
 	}
 
 	if err := tx.Commit(ctx); err != nil {
@@ -480,17 +467,40 @@ func (r IdleAPIKeyRevocation) revoke(ctx context.Context, ids []uuid.UUID) ([]re
 	return revoked, nil
 }
 
-// revokeEvent describes one revoked key for the audit log. A legacy key's
-// authority is its own policy grants. An agent key's authority is its
-// delegated credential, recorded the way the owner's own agent key revocation
-// records it; one too malformed to describe could never authenticate, so it is
-// still revoked and audited without its credential.
-func (r IdleAPIKeyRevocation) revokeEvent(ctx context.Context, tx accessrepo.DBTX, key repo.ApiKey) (audit.LogKeyRevokeEvent, error) {
+// finishSystemKeyRevocations completes keys a system job has just
+// soft-deleted in tx: it removes each key's policy grants and audits each
+// revocation the way a manual revoke does, with the given system actor.
+func finishSystemKeyRevocations(ctx context.Context, logger *slog.Logger, auditLogger *audit.Logger, tx accessrepo.DBTX, revoked []repo.ApiKey, actor urn.Principal, actorDisplayName *string) error {
+	access := accessrepo.New(tx)
+	for _, key := range revoked {
+		event, err := systemKeyRevokeEvent(ctx, logger, tx, key, actor, actorDisplayName)
+		if err != nil {
+			return err
+		}
+		if _, err := access.DeletePrincipalGrantsByPrincipal(ctx, accessrepo.DeletePrincipalGrantsByPrincipalParams{
+			OrganizationID: key.OrganizationID,
+			PrincipalUrn:   urn.NewAPIKeyPrincipal(key.ID),
+		}); err != nil {
+			return fmt.Errorf("remove api key %s policy: %w", key.ID, err)
+		}
+		if err := auditLogger.LogKeyRevoke(ctx, tx, event); err != nil {
+			return fmt.Errorf("audit api key %s revocation: %w", key.ID, err)
+		}
+	}
+	return nil
+}
+
+// systemKeyRevokeEvent describes one key a system job revoked, for the audit
+// log. A legacy key's authority is its own policy grants. An agent key's
+// authority is its delegated credential, recorded the way the owner's own
+// agent key revocation records it; one too malformed to describe could never
+// authenticate, so it is still revoked and audited without its credential.
+func systemKeyRevokeEvent(ctx context.Context, logger *slog.Logger, tx accessrepo.DBTX, key repo.ApiKey, actor urn.Principal, actorDisplayName *string) (audit.LogKeyRevokeEvent, error) {
 	event := audit.LogKeyRevokeEvent{
 		OrganizationID:   key.OrganizationID,
 		ProjectID:        key.ProjectID,
-		Actor:            urn.NewSystemPrincipal(idleAPIKeyRevokerComponent),
-		ActorDisplayName: &idleAPIKeyRevokerDisplayName,
+		Actor:            actor,
+		ActorDisplayName: actorDisplayName,
 		ActorSlug:        nil,
 		KeyURN:           urn.NewAPIKey(key.ID),
 		KeyName:          key.Name,
@@ -502,7 +512,7 @@ func (r IdleAPIKeyRevocation) revokeEvent(ctx context.Context, tx accessrepo.DBT
 		event.Scopes = []string{}
 		credential, err := agentKeyAuditMetadata(key)
 		if err != nil {
-			r.Logger.WarnContext(ctx, "revoking idle agent api key without its credential in the audit entry",
+			logger.WarnContext(ctx, "revoking agent api key without its credential in the audit entry",
 				attr.SlogError(err), attr.SlogOrganizationID(key.OrganizationID), attr.SlogAPIKeyID(key.ID.String()))
 			return event, nil
 		}

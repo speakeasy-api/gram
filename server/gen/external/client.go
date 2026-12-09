@@ -16,13 +16,15 @@ import (
 
 // Client is the "external" service client.
 type Client struct {
-	ReceiveWorkOSWebhookEndpoint goa.Endpoint
+	ReceiveWorkOSWebhookEndpoint             goa.Endpoint
+	ReceiveGitHubSecretScanningAlertEndpoint goa.Endpoint
 }
 
 // NewClient initializes a "external" service client given the endpoints.
-func NewClient(receiveWorkOSWebhook goa.Endpoint) *Client {
+func NewClient(receiveWorkOSWebhook, receiveGitHubSecretScanningAlert goa.Endpoint) *Client {
 	return &Client{
-		ReceiveWorkOSWebhookEndpoint: receiveWorkOSWebhook,
+		ReceiveWorkOSWebhookEndpoint:             receiveWorkOSWebhook,
+		ReceiveGitHubSecretScanningAlertEndpoint: receiveGitHubSecretScanningAlert,
 	}
 }
 
@@ -30,5 +32,12 @@ func NewClient(receiveWorkOSWebhook goa.Endpoint) *Client {
 // "external" service.
 func (c *Client) ReceiveWorkOSWebhook(ctx context.Context, p *ReceiveWorkOSWebhookPayload, req io.ReadCloser) (err error) {
 	_, err = c.ReceiveWorkOSWebhookEndpoint(ctx, &ReceiveWorkOSWebhookRequestData{Payload: p, Body: req})
+	return
+}
+
+// ReceiveGitHubSecretScanningAlert calls the
+// "receiveGitHubSecretScanningAlert" endpoint of the "external" service.
+func (c *Client) ReceiveGitHubSecretScanningAlert(ctx context.Context, p *ReceiveGitHubSecretScanningAlertPayload, req io.ReadCloser) (err error) {
+	_, err = c.ReceiveGitHubSecretScanningAlertEndpoint(ctx, &ReceiveGitHubSecretScanningAlertRequestData{Payload: p, Body: req})
 	return
 }

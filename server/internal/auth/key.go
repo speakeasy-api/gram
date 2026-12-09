@@ -7,7 +7,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"log/slog"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -110,13 +112,147 @@ func LiteLLMInstanceIDFromAPIKeyName(name string) (uuid.UUID, bool) {
 	return instanceID, err == nil
 }
 
+// API key shapes. Every key starts with an environment prefix from
+// APIKeyPrefix, followed by 64 lowercase hex characters (32 random bytes).
+//
+// Keys minted now also end with an 8 hex character checksum: the CRC32 (IEEE)
+// of the prefix and the random part. Secret scanners can then tell a real key
+// from a lookalike without asking us. Keys minted before the checksum have no
+// suffix and keep working: both shapes authenticate by the SHA-256 of the
+// whole key, so the stored hash scheme did not change.
+const (
+	apiKeyRandomHexLen   = 64
+	apiKeyChecksumHexLen = 8
+)
+
+// APIKeyPattern matches an API key of either shape. It is the pattern we
+// register with GitHub secret scanning, together with APIKeyPostBoundary.
+// Drop the optional checksum group only once the database holds no live
+// legacy key.
+//
+// It has no pre-match boundary on purpose: the "gram_" prefix is specific
+// enough that text glued in front of it (for example "%3Dgram_live_...")
+// still holds a real key, and a boundary there would only hide leaks.
+const APIKeyPattern = `gram_(?:live|test|local)_[0-9a-f]{64}(?:[0-9a-f]{8})?` //nolint:gosec // G101: a key pattern, not a credential
+
+// APIKeyPostBoundary must follow an APIKeyPattern match: a character that is
+// not lowercase hex, or the end of the text. Without it a scanner can match
+// the first 64 or 72 characters of a longer hex run and report a cut-off key.
+// It is written without lookahead, which Go's regexp does not support.
+const APIKeyPostBoundary = `[^0-9a-f]|$` //nolint:gosec // G101: a regex boundary, not a credential
+
+var (
+	apiKeyExactRegexp  = regexp.MustCompile(`^(?:` + APIKeyPattern + `)$`)
+	apiKeyInTextRegexp = regexp.MustCompile(`(` + APIKeyPattern + `)(?:` + APIKeyPostBoundary + `)`)
+)
+
+// FindAPIKey returns the first API key of either shape in text, as a scanner
+// with APIKeyPattern and APIKeyPostBoundary would find it. A key followed by
+// more lowercase hex is not a match.
+func FindAPIKey(text string) (string, bool) {
+	match := apiKeyInTextRegexp.FindStringSubmatch(text)
+	if match == nil {
+		return "", false
+	}
+	return match[1], true
+}
+
+// APIKeyShape says which key layout a string follows.
+type APIKeyShape int
+
+const (
+	// APIKeyShapeUnknown is anything that is not a minted API key layout.
+	APIKeyShapeUnknown APIKeyShape = iota
+	// APIKeyShapeLegacy is prefix + 64 hex characters, with no checksum.
+	APIKeyShapeLegacy
+	// APIKeyShapeChecksummed is prefix + 64 hex characters + 8 hex checksum
+	// characters. The checksum may still be wrong: see HasValidAPIKeyChecksum.
+	APIKeyShapeChecksummed
+)
+
+// String names the shape for metrics and logs.
+func (s APIKeyShape) String() string {
+	switch s {
+	case APIKeyShapeLegacy:
+		return "legacy"
+	case APIKeyShapeChecksummed:
+		return "checksummed"
+	case APIKeyShapeUnknown:
+		return "unknown"
+	default:
+		return "unknown"
+	}
+}
+
+// apiKeyPrefixes are the environment prefixes a minted key can carry.
+var apiKeyPrefixes = []string{APIKeyPrefix("prod"), APIKeyPrefix("dev"), APIKeyPrefix("local")}
+
+// ClassifyAPIKeyShape reports whether key, as a whole, matches APIKeyPattern
+// as a legacy key (no checksum), a checksummed key, or neither. It only checks
+// the layout.
+func ClassifyAPIKeyShape(key string) APIKeyShape {
+	if !apiKeyExactRegexp.MatchString(key) {
+		return APIKeyShapeUnknown
+	}
+	body, _ := cutAPIKeyPrefix(key)
+	if len(body) == apiKeyRandomHexLen {
+		return APIKeyShapeLegacy
+	}
+	return APIKeyShapeChecksummed
+}
+
+// HasValidAPIKeyChecksum reports whether key is a checksummed key whose last
+// 8 characters match the CRC32 of the rest. Legacy and unknown shapes return
+// false.
+func HasValidAPIKeyChecksum(key string) bool {
+	if ClassifyAPIKeyShape(key) != APIKeyShapeChecksummed {
+		return false
+	}
+	split := len(key) - apiKeyChecksumHexLen
+	return apiKeyChecksum(key[:split]) == key[split:]
+}
+
+// hasChecksumSlot reports whether key has a known prefix, 64 lowercase hex
+// random characters and then exactly 8 more characters of any kind. No key
+// minted before the checksum has that length, so such a key either carries a
+// valid checksum or was never minted.
+func hasChecksumSlot(key string) bool {
+	body, ok := cutAPIKeyPrefix(key)
+	return ok && len(body) == apiKeyRandomHexLen+apiKeyChecksumHexLen && isLowerHex(body[:apiKeyRandomHexLen])
+}
+
+func apiKeyChecksum(prefixAndRandom string) string {
+	return fmt.Sprintf("%08x", crc32.ChecksumIEEE([]byte(prefixAndRandom)))
+}
+
+func cutAPIKeyPrefix(key string) (string, bool) {
+	for _, prefix := range apiKeyPrefixes {
+		if body, ok := strings.CutPrefix(key, prefix); ok {
+			return body, true
+		}
+	}
+	return "", false
+}
+
+func isLowerHex(s string) bool {
+	for _, char := range s {
+		if (char < '0' || char > '9') && (char < 'a' || char > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// GenerateAPIKeyMaterial mints a new checksummed API key. It returns the
+// plaintext (shown to the user once), the hash to store, and the display
+// prefix (the environment prefix plus the first 5 random characters).
 func GenerateAPIKeyMaterial(keyPrefix string) (plaintext, keyHash, displayPrefix string, err error) {
-	var randomBytes [32]byte
+	var randomBytes [apiKeyRandomHexLen / 2]byte
 	if _, err := rand.Read(randomBytes[:]); err != nil {
 		return "", "", "", fmt.Errorf("generate random token bytes: %w", err)
 	}
 	token := hex.EncodeToString(randomBytes[:])
-	plaintext = keyPrefix + token
+	plaintext = keyPrefix + token + apiKeyChecksum(keyPrefix+token)
 	keyHash, err = GetAPIKeyHash(plaintext)
 	if err != nil {
 		return "", "", "", fmt.Errorf("hash api key: %w", err)
@@ -261,6 +397,8 @@ func APIKeyPrefix(env string) string {
 	return "gram_" + keyEnv + "_"
 }
 
+var errAPIKeyChecksumMismatch = errors.New("api key checksum mismatch")
+
 type ByKey struct {
 	keyDB       *repo.Queries
 	orgRepo     *orgRepo.Queries
@@ -353,6 +491,14 @@ func (k *ByKey) KeyBasedAuth(ctx context.Context, key string, requiredScopes []s
 	}
 
 	key = StripBearerScheme(key)
+
+	// A checksummed key with a wrong checksum was never minted, so refuse it
+	// without a database lookup. Legacy keys have no checksum and skip this.
+	// The message matches an unknown key so the two cannot be told apart.
+	if hasChecksumSlot(key) && !HasValidAPIKeyChecksum(key) {
+		loadAPIKeyInstruments().recordChecksumMismatch(ctx)
+		return ctx, oops.E(oops.CodeUnauthorized, errAPIKeyChecksumMismatch, "unauthorized: api key not found")
+	}
 
 	keyHash, err := GetAPIKeyHash(key)
 	if err != nil {
@@ -465,6 +611,7 @@ func (k *ByKey) KeyBasedAuth(ctx context.Context, key string, requiredScopes []s
 		ctx = contextvalues.WithLegacyAPIKeyAuthorization(ctx, authCtx)
 	}
 
+	loadAPIKeyInstruments().recordAuthenticated(ctx, key)
 	return ctx, nil
 }
 

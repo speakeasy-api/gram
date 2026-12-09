@@ -19,3 +19,13 @@ func NewReceiveWorkOSWebhookPayload(workosSignature *string) *external.ReceiveWo
 
 	return v
 }
+
+// NewReceiveGitHubSecretScanningAlertPayload builds a external service
+// receiveGitHubSecretScanningAlert endpoint payload.
+func NewReceiveGitHubSecretScanningAlertPayload(githubPublicKeyIdentifier *string, githubPublicKeySignature *string) *external.ReceiveGitHubSecretScanningAlertPayload {
+	v := &external.ReceiveGitHubSecretScanningAlertPayload{}
+	v.GithubPublicKeyIdentifier = githubPublicKeyIdentifier
+	v.GithubPublicKeySignature = githubPublicKeySignature
+
+	return v
+}

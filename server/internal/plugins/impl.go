@@ -4,8 +4,6 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -3449,23 +3447,19 @@ type pluginAPIKeyCandidate struct {
 // commit the key. `purpose` is embedded in the key name so admins can tell
 // distinct keys apart in the dashboard (e.g., "mcp" vs "hooks").
 func (s *Service) buildPluginAPIKeyCandidate(scope auth.APIKeyScope, purpose string) (pluginAPIKeyCandidate, error) {
-	tokenBytes := make([]byte, 32)
-	if _, err := rand.Read(tokenBytes); err != nil {
-		return pluginAPIKeyCandidate{}, fmt.Errorf("generate token: %w", err)
-	}
-	token := hex.EncodeToString(tokenBytes)
-	fullKey := s.keyPrefix + token
-
-	keyHash, err := auth.GetAPIKeyHash(fullKey)
+	fullKey, keyHash, displayPrefix, err := auth.GenerateAPIKeyMaterial(s.keyPrefix)
 	if err != nil {
-		return pluginAPIKeyCandidate{}, fmt.Errorf("hash key: %w", err)
+		return pluginAPIKeyCandidate{}, fmt.Errorf("generate api key: %w", err)
 	}
+	// The name embeds the first six random characters as the minting marker
+	// that auth.IsOrgWidePluginHooksAPIKey checks.
+	tokenMarker := fullKey[len(s.keyPrefix) : len(s.keyPrefix)+6]
 
 	return pluginAPIKeyCandidate{
 		fullKey:   fullKey,
 		keyHash:   keyHash,
-		keyPrefix: s.keyPrefix + token[:5],
-		keyName:   fmt.Sprintf("%s%s-%s-%s", auth.PluginAPIKeyNamePrefix, purpose, time.Now().UTC().Format("20060102-150405"), token[:6]),
+		keyPrefix: displayPrefix,
+		keyName:   fmt.Sprintf("%s%s-%s-%s", auth.PluginAPIKeyNamePrefix, purpose, time.Now().UTC().Format("20060102-150405"), tokenMarker),
 		scope:     scope,
 	}, nil
 }

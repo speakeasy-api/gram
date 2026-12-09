@@ -185,6 +185,7 @@ const (
 	APIKeyIDKey                      = attribute.Key("gram.api_key.id")
 	APIKeyCreatedAtKey               = attribute.Key("gram.api_key.created_at")
 	APIKeyLastAccessedAtKey          = attribute.Key("gram.api_key.last_accessed_at")
+	APIKeyShapeKey                   = attribute.Key("gram.api_key.shape")
 	IdleAPIKeysRevokedKey            = attribute.Key("gram.idle_api_keys.revoked")
 	IdleAPIKeysDryRunKey             = attribute.Key("gram.idle_api_keys.dry_run")
 	IdleAPIKeysOutOfTimeKey          = attribute.Key("gram.idle_api_keys.out_of_time")
@@ -1269,6 +1270,28 @@ const (
 	// inventory snapshot (HTTP/SSE servers only). Empty for stdio servers.
 	MCPServerURLKey = attribute.Key("gram.mcp.server_url")
 
+	// SecretScanningTypeKey is the pattern name a secret scanner matched.
+	SecretScanningTypeKey = attribute.Key("gram.secret_scanning.type")
+	// SecretScanningSourceKey is where a secret scanner found a match.
+	SecretScanningSourceKey = attribute.Key("gram.secret_scanning.source")
+	// SecretScanningLocationKey is the repository a secret scanner found a
+	// match in (scheme, host and the first two path segments of its URL).
+	SecretScanningLocationKey = attribute.Key("gram.secret_scanning.location")
+	// SecretScanningPublicKeyIDKey identifies the key that signed a secret scanning alert.
+	SecretScanningPublicKeyIDKey = attribute.Key("gram.secret_scanning.public_key_id")
+	// SecretScanningMatchCountKey counts the matches in one secret scanning alert.
+	SecretScanningMatchCountKey = attribute.Key("gram.secret_scanning.match_count")
+	// SecretScanningLookupCountKey counts the matches that were looked up by hash.
+	SecretScanningLookupCountKey = attribute.Key("gram.secret_scanning.lookup_count")
+	// SecretScanningRevokedCountKey counts the keys one alert revoked.
+	SecretScanningRevokedCountKey = attribute.Key("gram.secret_scanning.revoked_count")
+	// SecretScanningEmailRecipientCountKey counts the people emailed about one
+	// leaked key.
+	SecretScanningEmailRecipientCountKey = attribute.Key("gram.secret_scanning.email_recipient_count")
+	// SecretScanningFetchReasonKey says why GitHub's signing keys had to be
+	// fetched: unknown_key_id, expired or missing.
+	SecretScanningFetchReasonKey = attribute.Key("gram.secret_scanning.fetch_reason")
+
 	PaginationTsStartKey     = attribute.Key("gram.pagination.ts_start")
 	PaginationTsEndKey       = attribute.Key("gram.pagination.ts_end")
 	PaginationCursorKey      = attribute.Key("gram.pagination.cursor")
@@ -1946,6 +1969,42 @@ func SlogAgentCrashOccurredAt(v string) slog.Attr {
 
 func SlogAgentCrashCount(v int) slog.Attr {
 	return slog.Int(string(AgentCrashCountKey), v)
+}
+
+func SlogSecretScanningType(v string) slog.Attr {
+	return slog.String(string(SecretScanningTypeKey), v)
+}
+
+func SlogSecretScanningSource(v string) slog.Attr {
+	return slog.String(string(SecretScanningSourceKey), v)
+}
+
+func SlogSecretScanningLocation(v string) slog.Attr {
+	return slog.String(string(SecretScanningLocationKey), v)
+}
+
+func SlogSecretScanningPublicKeyID(v string) slog.Attr {
+	return slog.String(string(SecretScanningPublicKeyIDKey), v)
+}
+
+func SlogSecretScanningMatchCount(v int) slog.Attr {
+	return slog.Int(string(SecretScanningMatchCountKey), v)
+}
+
+func SlogSecretScanningLookupCount(v int) slog.Attr {
+	return slog.Int(string(SecretScanningLookupCountKey), v)
+}
+
+func SlogSecretScanningRevokedCount(v int) slog.Attr {
+	return slog.Int(string(SecretScanningRevokedCountKey), v)
+}
+
+func SlogSecretScanningEmailRecipientCount(v int) slog.Attr {
+	return slog.Int(string(SecretScanningEmailRecipientCountKey), v)
+}
+
+func SecretScanningFetchReason(v string) attribute.KeyValue {
+	return SecretScanningFetchReasonKey.String(v)
 }
 
 func SlogAgentCrashSchemaVersion(v int) slog.Attr {
@@ -5028,3 +5087,5 @@ func SlogCIMDCandidateRowsSkipped(v int64) slog.Attr {
 func SlogCIMDCandidateRowsHeld(v int64) slog.Attr {
 	return slog.Int64(string(CIMDCandidateRowsHeldKey), v)
 }
+
+func APIKeyShape(v string) attribute.KeyValue { return APIKeyShapeKey.String(v) }

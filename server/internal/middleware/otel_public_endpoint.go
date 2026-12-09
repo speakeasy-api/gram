@@ -13,7 +13,8 @@ import (
 //
 // A few /rpc endpoints are also reachable by third parties (signed webhooks,
 // unauthenticated auth callbacks, API-key hook ingestion). They are accepted as
-// trusted here to keep the trusted set small and fail-safe. Every other route
+// trusted here to keep the trusted set small and fail-safe, except those listed
+// in untrustedOTelRoutes. Every other route
 // is treated as an OpenTelemetry "public endpoint". For OTel public endpoints,
 // the traceparent, tracestate, and baggage are unauthenticated and treated as
 // untrusted input. For those routes otelhttp starts a fresh root span (a new
@@ -26,6 +27,14 @@ import (
 // corresponding census test (TestIsOTelPublicEndpointKnownRouteSurface) in sync
 // when adding a top-level route prefix.
 var trustedOTelRoutePrefixes = []string{"/rpc/", "/admin/"}
+
+// untrustedOTelRoutes are exact paths under a trusted prefix that are still
+// treated as public. Their callers are third parties whose trace headers are
+// not covered by any signature, so they must not become a span parent.
+var untrustedOTelRoutes = map[string]struct{}{
+	// GitHub's signature covers the body only, not the trace headers.
+	"/rpc/external.receiveGitHubSecretScanningAlert": {},
+}
 
 // IsOTelPublicEndpoint reports whether a request targets a public
 // (untrusted-trace) endpoint. It powers otelhttp's WithPublicEndpointFn and
@@ -43,6 +52,9 @@ func IsOTelPublicEndpoint(r *http.Request) bool {
 }
 
 func isOTelPublicPath(path string) bool {
+	if _, ok := untrustedOTelRoutes[path]; ok {
+		return true
+	}
 	for _, prefix := range trustedOTelRoutePrefixes {
 		if strings.HasPrefix(path, prefix) {
 			return false

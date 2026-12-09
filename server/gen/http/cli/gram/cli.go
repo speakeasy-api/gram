@@ -120,7 +120,7 @@ import (
 //	command (subcommand1|subcommand2|...)
 func UsageCommands() []string {
 	return []string{
-		"external receive-work-os-webhook",
+		"external (receive-work-os-webhook|receive-git-hub-secret-scanning-alert)",
 		"killswitches (list-capabilities|list-mcp-servers|list|get|create|edit|lift|preview-overlaps|batch-user-badges)",
 		"about openapi",
 		"agent (get-plugins|get-my-connections|get-claude-observability-plugin|hide-mcp-server|unhide-mcp-server|list-synced-users|get-configuration|update-configuration|list-ai-scan-targets|upsert-ai-scan-target|delete-ai-scan-target|get-session-meta|report-session-moved|report-ai-scan|report-state|report-crash|create-session-handoff|list-pending-access-requests|list-requestable-access|request-access)",
@@ -246,6 +246,11 @@ func ParseEndpoint(
 		externalReceiveWorkOSWebhookFlags               = flag.NewFlagSet("receive-work-os-webhook", flag.ExitOnError)
 		externalReceiveWorkOSWebhookWorkosSignatureFlag = externalReceiveWorkOSWebhookFlags.String("workos-signature", "", "")
 		externalReceiveWorkOSWebhookStreamFlag          = externalReceiveWorkOSWebhookFlags.String("stream", "REQUIRED", "path to file containing the streamed request body")
+
+		externalReceiveGitHubSecretScanningAlertFlags                         = flag.NewFlagSet("receive-git-hub-secret-scanning-alert", flag.ExitOnError)
+		externalReceiveGitHubSecretScanningAlertGithubPublicKeyIdentifierFlag = externalReceiveGitHubSecretScanningAlertFlags.String("github-public-key-identifier", "", "")
+		externalReceiveGitHubSecretScanningAlertGithubPublicKeySignatureFlag  = externalReceiveGitHubSecretScanningAlertFlags.String("github-public-key-signature", "", "")
+		externalReceiveGitHubSecretScanningAlertStreamFlag                    = externalReceiveGitHubSecretScanningAlertFlags.String("stream", "REQUIRED", "path to file containing the streamed request body")
 
 		killswitchesFlags = flag.NewFlagSet("killswitches", flag.ContinueOnError)
 
@@ -5964,6 +5969,7 @@ func ParseEndpoint(
 	)
 	externalFlags.Usage = externalUsage
 	externalReceiveWorkOSWebhookFlags.Usage = externalReceiveWorkOSWebhookUsage
+	externalReceiveGitHubSecretScanningAlertFlags.Usage = externalReceiveGitHubSecretScanningAlertUsage
 
 	killswitchesFlags.Usage = killswitchesUsage
 	killswitchesListCapabilitiesFlags.Usage = killswitchesListCapabilitiesUsage
@@ -7455,6 +7461,9 @@ func ParseEndpoint(
 			switch epn {
 			case "receive-work-os-webhook":
 				epf = externalReceiveWorkOSWebhookFlags
+
+			case "receive-git-hub-secret-scanning-alert":
+				epf = externalReceiveGitHubSecretScanningAlertFlags
 
 			}
 
@@ -11072,6 +11081,12 @@ func ParseEndpoint(
 				data, err = externalc.BuildReceiveWorkOSWebhookPayload(*externalReceiveWorkOSWebhookWorkosSignatureFlag)
 				if err == nil {
 					data, err = externalc.BuildReceiveWorkOSWebhookStreamPayload(data, *externalReceiveWorkOSWebhookStreamFlag)
+				}
+			case "receive-git-hub-secret-scanning-alert":
+				endpoint = c.ReceiveGitHubSecretScanningAlert()
+				data, err = externalc.BuildReceiveGitHubSecretScanningAlertPayload(*externalReceiveGitHubSecretScanningAlertGithubPublicKeyIdentifierFlag, *externalReceiveGitHubSecretScanningAlertGithubPublicKeySignatureFlag)
+				if err == nil {
+					data, err = externalc.BuildReceiveGitHubSecretScanningAlertStreamPayload(data, *externalReceiveGitHubSecretScanningAlertStreamFlag)
 				}
 			}
 		case "killswitches":
@@ -14703,6 +14718,7 @@ func externalUsage() {
 	fmt.Fprintf(os.Stderr, "Usage:\n    %s [globalflags] external COMMAND [flags]\n\n", os.Args[0])
 	fmt.Fprintln(os.Stderr, "COMMAND:")
 	fmt.Fprintln(os.Stderr, `    receive-work-os-webhook: Receive and enqueue a WorkOS webhook event.`)
+	fmt.Fprintln(os.Stderr, `    receive-git-hub-secret-scanning-alert: Receive a GitHub secret scanning partner alert and revoke any live API key it names.`)
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, "Additional help:")
 	fmt.Fprintf(os.Stderr, "    %s external COMMAND --help\n", os.Args[0])
@@ -14725,6 +14741,28 @@ func externalReceiveWorkOSWebhookUsage() {
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, "Example:")
 	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "external receive-work-os-webhook --workos-signature \"abc123\" --stream \"goa.png\"")
+}
+
+func externalReceiveGitHubSecretScanningAlertUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] external receive-git-hub-secret-scanning-alert", os.Args[0])
+	fmt.Fprint(os.Stderr, " -github-public-key-identifier STRING")
+	fmt.Fprint(os.Stderr, " -github-public-key-signature STRING")
+	fmt.Fprint(os.Stderr, " -stream STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `Receive a GitHub secret scanning partner alert and revoke any live API key it names.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -github-public-key-identifier STRING: `)
+	fmt.Fprintln(os.Stderr, `    -github-public-key-signature STRING: `)
+	fmt.Fprintln(os.Stderr, `    -stream STRING: path to file containing the streamed request body`)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "external receive-git-hub-secret-scanning-alert --github-public-key-identifier \"abc123\" --github-public-key-signature \"abc123\" --stream \"goa.png\"")
 }
 
 // killswitchesUsage displays the usage of the killswitches command and its

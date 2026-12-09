@@ -450,6 +450,7 @@ environments.listEnvironments | session+project | project:read (project slug), p
 environments.setSourceEnvironmentLink | session+project | project:read (project slug), environment:read
 environments.setToolsetEnvironmentLink | session+project | project:read (project slug), environment:read
 environments.updateEnvironment | session+project | project:read (project slug), environment:write
+external.receiveGitHubSecretScanningAlert | public | none
 external.receiveWorkOSWebhook | public | none
 externalCredentials.createAwsIamCredential | session | org:admin
 externalCredentials.createGcpIamCredential | session | org:admin

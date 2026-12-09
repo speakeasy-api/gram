@@ -35,7 +35,8 @@ func TestParseTemplateIDs_ValidatesCompleteRegistry(t *testing.T) {
 		"access_paused":"id-11",
 		"payg_activated":"id-12",
 		"setup_task_assignment":"id-13",
-		"directory_review_pending":"id-14"
+		"directory_review_pending":"id-14",
+		"leaked_api_key_revoked":"id-15"
 	}`)
 	require.NoError(t, err)
 	require.NoError(t, ids.ValidateRegistered())
