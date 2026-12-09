@@ -6968,6 +6968,12 @@ WHERE deleted IS FALSE
 CREATE INDEX IF NOT EXISTS remote_sessions_organization_id_idx
 ON remote_sessions (organization_id);
 
+-- A person's newest removed grant per client. Queries must say deleted IS TRUE
+-- to use it.
+CREATE INDEX IF NOT EXISTS remote_sessions_subject_client_deleted_at_idx
+ON remote_sessions (subject_urn, remote_session_client_id, deleted_at DESC)
+WHERE deleted IS TRUE;
+
 CREATE TABLE IF NOT EXISTS tool_variations_groups (
   id uuid NOT NULL DEFAULT generate_uuidv7(),
   project_id uuid NOT NULL,

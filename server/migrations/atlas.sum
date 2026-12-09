@@ -1,4 +1,4 @@
-h1:dIfguAparrJ61I9LrbGthtOyYVQ3ven1eqFvO56u6hg=
+h1:TiopKPCCR0Ml6+MIEoNIF8IiCGfKg6f2PLkwV3vXJ/A=
 20250502122425_initial-tables.sql h1:Hu3O60/bB4fjZpUay8FzyOjw6vngp087zU+U/wVKn7k=
 20250502130852_initial-indexes.sql h1:oYbnwi9y9PPTqu7uVbSPSALhCY8XF3rv03nDfG4b7mo=
 20250502154250_relax-http-security-fields.sql h1:0+OYIDq7IHmx7CP5BChVwfpF2rOSrRDxnqawXio2EVo=
@@ -588,3 +588,4 @@ h1:dIfguAparrJ61I9LrbGthtOyYVQ3ven1eqFvO56u6hg=
 20261208010811_classify-grant-selectors-restricted.sql h1:R1z7k/sqj9GFJR5GmaACOwx64gRoGN/Qt8384jYGt1U=
 20261208235852_remote-sessions-add-ended-reason.sql h1:VU/uDKbJoQoGHO9uLtb/9PxhdPuj01DnC2eO1CZZIjo=
 20261209181144_integration-credentials-org-encrypted.sql h1:O7uE/REt5fhcXQyI2Terav6eyT0jGdiWE3fGX6HNh/0=
+20261209190756_remote-sessions-subject-client-deleted-at-index.sql h1:8gvd/3sBZFExqhoKJ/mt3iOFt/00PW/yZwdfRlmxeZU=
