@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
 const getLiveServerPage = `-- name: GetLiveServerPage :one
@@ -316,6 +317,144 @@ func (q *Queries) ListMemberNames(ctx context.Context, arg ListMemberNamesParams
 	return items, nil
 }
 
+const listPersonSignIns = `-- name: ListPersonSignIns :many
+SELECT
+  us.user_session_client_id,
+  (us.refresh_token_hash IS NOT NULL
+    AND us.refresh_token_hash NOT LIKE 'dashboard-mint:%'
+    AND us.refresh_token_hash NOT LIKE 'id-jag:%')::boolean AS refreshable,
+  us.refresh_expires_at,
+  us.expires_at,
+  us.session_inactivity_timeout_seconds,
+  us.session_absolute_expires_at,
+  (us.resource IS NULL)::boolean AS resource_unrecorded
+FROM user_sessions AS us
+JOIN user_session_issuers AS issuer ON issuer.id = us.user_session_issuer_id
+WHERE us.organization_id = $1::text
+  AND us.user_session_issuer_id = $2
+  AND us.subject_urn = $3
+  AND us.deleted IS FALSE
+  AND (us.resource IS NULL OR us.resource = $4::text)
+  AND issuer.deleted IS FALSE
+  AND (
+    (issuer.project_id = $5::uuid AND us.project_id = issuer.project_id)
+    OR (issuer.project_id IS NULL AND issuer.organization_id = $1::text AND us.project_id IS NULL)
+  )
+ORDER BY LEAST(
+    us.refresh_expires_at,
+    us.session_absolute_expires_at,
+    CASE WHEN us.refresh_token_hash IS NULL
+      OR us.refresh_token_hash LIKE 'dashboard-mint:%'
+      OR us.refresh_token_hash LIKE 'id-jag:%'
+      THEN us.expires_at END
+  ) ASC, us.id
+LIMIT 51
+`
+
+type ListPersonSignInsParams struct {
+	OrganizationID string
+	IssuerID       uuid.UUID
+	SubjectUrn     urn.SessionSubject
+	Resource       string
+	ProjectID      uuid.NullUUID
+}
+
+type ListPersonSignInsRow struct {
+	UserSessionClientID             uuid.NullUUID
+	Refreshable                     bool
+	RefreshExpiresAt                pgtype.Timestamptz
+	ExpiresAt                       pgtype.Timestamptz
+	SessionInactivityTimeoutSeconds pgtype.Int4
+	SessionAbsoluteExpiresAt        pgtype.Timestamptz
+	ResourceUnrecorded              bool
+}
+
+// One person's sign-ins to Speakeasy under one MCP sign-in, for one server's
+// resource or with none recorded, soonest deadline first. A project's MCP
+// sign-in mints rows in its project; an organization's mints rows with no
+// project. Expired ones are kept so the reader can say a sign-in ended; revoked
+// and rotated ones are deleted and left out. Dashboard and ID-JAG sign-ins store
+// a placeholder in place of a refresh token, so they are not refreshable. One
+// row past the page says the page was cut short.
+func (q *Queries) ListPersonSignIns(ctx context.Context, arg ListPersonSignInsParams) ([]ListPersonSignInsRow, error) {
+	rows, err := q.db.Query(ctx, listPersonSignIns,
+		arg.OrganizationID,
+		arg.IssuerID,
+		arg.SubjectUrn,
+		arg.Resource,
+		arg.ProjectID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPersonSignInsRow
+	for rows.Next() {
+		var i ListPersonSignInsRow
+		if err := rows.Scan(
+			&i.UserSessionClientID,
+			&i.Refreshable,
+			&i.RefreshExpiresAt,
+			&i.ExpiresAt,
+			&i.SessionInactivityTimeoutSeconds,
+			&i.SessionAbsoluteExpiresAt,
+			&i.ResourceUnrecorded,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRegistrationIdleLimits = `-- name: ListRegistrationIdleLimits :many
+SELECT registration.id, registration.session_inactivity_timeout_seconds
+FROM remote_session_clients AS registration
+WHERE registration.id = ANY($1::uuid[])
+  AND registration.deleted IS FALSE
+  AND registration.session_inactivity_timeout_seconds IS NOT NULL
+  AND (
+    registration.project_id = $2::uuid
+    OR (registration.project_id IS NULL AND (registration.organization_id IS NULL OR registration.organization_id = $3::text))
+  )
+`
+
+type ListRegistrationIdleLimitsParams struct {
+	Ids            []uuid.UUID
+	ProjectID      uuid.UUID
+	OrganizationID string
+}
+
+type ListRegistrationIdleLimitsRow struct {
+	ID                              uuid.UUID
+	SessionInactivityTimeoutSeconds pgtype.Int4
+}
+
+// The inactivity limits of service registrations the project can reach. A
+// connection unused for that long stops working, so it has no set end.
+func (q *Queries) ListRegistrationIdleLimits(ctx context.Context, arg ListRegistrationIdleLimitsParams) ([]ListRegistrationIdleLimitsRow, error) {
+	rows, err := q.db.Query(ctx, listRegistrationIdleLimits, arg.Ids, arg.ProjectID, arg.OrganizationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRegistrationIdleLimitsRow
+	for rows.Next() {
+		var i ListRegistrationIdleLimitsRow
+		if err := rows.Scan(&i.ID, &i.SessionInactivityTimeoutSeconds); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRemovedGatewaysInProject = `-- name: ListRemovedGatewaysInProject :many
 SELECT gateway.id
 FROM meta_mcp_servers AS gateway
@@ -485,6 +624,27 @@ func (q *Queries) ListServerSignIns(ctx context.Context, arg ListServerSignInsPa
 		return nil, err
 	}
 	return items, nil
+}
+
+const projectInOrganization = `-- name: ProjectInOrganization :one
+SELECT EXISTS (
+  SELECT 1 FROM projects
+  WHERE id = $1 AND organization_id = $2::text AND deleted IS FALSE
+)::boolean AS belongs
+`
+
+type ProjectInOrganizationParams struct {
+	ProjectID      uuid.UUID
+	OrganizationID string
+}
+
+// Whether the project belongs to the organization, for reads that trust a
+// resolved project the way the shared upstream grant query does.
+func (q *Queries) ProjectInOrganization(ctx context.Context, arg ProjectInOrganizationParams) (bool, error) {
+	row := q.db.QueryRow(ctx, projectInOrganization, arg.ProjectID, arg.OrganizationID)
+	var belongs bool
+	err := row.Scan(&belongs)
+	return belongs, err
 }
 
 const setGatewayIssuerFixture = `-- name: SetGatewayIssuerFixture :execrows

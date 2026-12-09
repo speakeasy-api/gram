@@ -97,6 +97,9 @@ func Read(ctx context.Context, ch driver.Conn, db repo.DBTX, logsEnabled func(co
 		ProviderHost:    "",
 		ServerID:        "",
 		TriedSince:      triedSince,
+		Subject:         "",
+		OwnEvidence:     false,
+		StartedFrom:     time.Time{},
 	}, now)
 	if err != nil {
 		return none, fmt.Errorf("read failing now: %w", err)

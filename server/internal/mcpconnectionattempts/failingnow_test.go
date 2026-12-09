@@ -1338,16 +1338,16 @@ func TestFailingNow_ReadsServedConnectionsInBatches(t *testing.T) {
 	fail(alone, serverKindMCP, server)
 	f.answered(f.conn(alone, serverKindMCP, server, AppDCR), time.Minute)
 
-	oneServed, oneAnswers, err := readServed(t.Context(), f.ch, f.org, uuid.Nil, failures, servedBatch)
+	oneServed, oneAnswers, err := readServed(t.Context(), f.ch, f.org, uuid.Nil, failures, servedBatch, true)
 	require.NoError(t, err)
 	require.Len(t, oneServed, 4)
 	require.Len(t, oneAnswers, 3)
 	require.True(t, slices.ContainsFunc(oneServed, func(s lastServed) bool { return s.MemberID == memberRow.MemberID }))
-	served, answers, err := readServed(t.Context(), f.ch, f.org, uuid.Nil, failures, 1)
+	served, answers, err := readServed(t.Context(), f.ch, f.org, uuid.Nil, failures, 1, true)
 	require.NoError(t, err)
 	require.ElementsMatch(t, oneServed, served)
 	require.ElementsMatch(t, oneAnswers, answers)
-	none, noAnswers, err := readServed(t.Context(), f.ch, f.org, uuid.Nil, nil, 1)
+	none, noAnswers, err := readServed(t.Context(), f.ch, f.org, uuid.Nil, nil, 1, true)
 	require.NoError(t, err)
 	require.Empty(t, none, "nothing failing reads nothing")
 	require.Empty(t, noAnswers)
@@ -1526,4 +1526,25 @@ func TestReadServedByFamily_ReadsOnlyMCPServers(t *testing.T) {
 	got, err := ReadServedByFamily(t.Context(), f.ch, f.org, uuid.Nil, []FailingPerson{{Episode: Episode{ServerKind: serverKindAuthorizationServer, ServerID: issuer.ServerID}}})
 	require.NoError(t, err)
 	require.Empty(t, got)
+}
+
+// A failure whose ending names nobody, on an attempt two people touched, is neither's; one
+// that names its person is theirs even when an anonymous caller started the attempt.
+func TestFailingNow_APersonsReadCreditsTheEnding(t *testing.T) {
+	t.Parallel()
+	f := newFailingFixture(t)
+	a, b := person(), person()
+	f.rows(f.direct(AppDCR), time.Hour,
+		f.row(StepInboundConsent, ResultReviewShown, false, Subject(&a)),
+		f.row(StepInboundToken, ResultCodeIssued, false, Subject(&b)),
+		f.row(StepMCPRequest, CodeTunnelUnavailable, true))
+	require.Empty(t, f.read(FailingNowFilter{Subject: a.String()}))
+	require.Empty(t, f.read(FailingNowFilter{Subject: b.String()}))
+
+	c := person()
+	anonymous := urn.NewAnonymousSubject(uuid.NewString())
+	f.rows(f.direct(AppDCR), time.Hour,
+		f.row(StepInboundAuthorize, ResultAccepted, false, Subject(&anonymous)),
+		f.row(StepMCPRequest, CodeTunnelUnavailable, true, Subject(&c)))
+	require.Len(t, f.read(FailingNowFilter{Subject: c.String()}), 1)
 }

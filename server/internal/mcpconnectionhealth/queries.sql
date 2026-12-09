@@ -209,3 +209,64 @@ FROM meta_mcp_servers AS gateway
 WHERE gateway.project_id = @project_id
   AND gateway.organization_id = @organization_id::text
   AND gateway.deleted IS TRUE;
+
+-- name: ListPersonSignIns :many
+-- One person's sign-ins to Speakeasy under one MCP sign-in, for one server's
+-- resource or with none recorded, soonest deadline first. A project's MCP
+-- sign-in mints rows in its project; an organization's mints rows with no
+-- project. Expired ones are kept so the reader can say a sign-in ended; revoked
+-- and rotated ones are deleted and left out. Dashboard and ID-JAG sign-ins store
+-- a placeholder in place of a refresh token, so they are not refreshable. One
+-- row past the page says the page was cut short.
+SELECT
+  us.user_session_client_id,
+  (us.refresh_token_hash IS NOT NULL
+    AND us.refresh_token_hash NOT LIKE 'dashboard-mint:%'
+    AND us.refresh_token_hash NOT LIKE 'id-jag:%')::boolean AS refreshable,
+  us.refresh_expires_at,
+  us.expires_at,
+  us.session_inactivity_timeout_seconds,
+  us.session_absolute_expires_at,
+  (us.resource IS NULL)::boolean AS resource_unrecorded
+FROM user_sessions AS us
+JOIN user_session_issuers AS issuer ON issuer.id = us.user_session_issuer_id
+WHERE us.organization_id = @organization_id::text
+  AND us.user_session_issuer_id = @issuer_id
+  AND us.subject_urn = @subject_urn
+  AND us.deleted IS FALSE
+  AND (us.resource IS NULL OR us.resource = @resource::text)
+  AND issuer.deleted IS FALSE
+  AND (
+    (issuer.project_id = sqlc.narg(project_id)::uuid AND us.project_id = issuer.project_id)
+    OR (issuer.project_id IS NULL AND issuer.organization_id = @organization_id::text AND us.project_id IS NULL)
+  )
+ORDER BY LEAST(
+    us.refresh_expires_at,
+    us.session_absolute_expires_at,
+    CASE WHEN us.refresh_token_hash IS NULL
+      OR us.refresh_token_hash LIKE 'dashboard-mint:%'
+      OR us.refresh_token_hash LIKE 'id-jag:%'
+      THEN us.expires_at END
+  ) ASC, us.id
+LIMIT 51;
+
+-- name: ListRegistrationIdleLimits :many
+-- The inactivity limits of service registrations the project can reach. A
+-- connection unused for that long stops working, so it has no set end.
+SELECT registration.id, registration.session_inactivity_timeout_seconds
+FROM remote_session_clients AS registration
+WHERE registration.id = ANY(@ids::uuid[])
+  AND registration.deleted IS FALSE
+  AND registration.session_inactivity_timeout_seconds IS NOT NULL
+  AND (
+    registration.project_id = @project_id::uuid
+    OR (registration.project_id IS NULL AND (registration.organization_id IS NULL OR registration.organization_id = @organization_id::text))
+  );
+
+-- name: ProjectInOrganization :one
+-- Whether the project belongs to the organization, for reads that trust a
+-- resolved project the way the shared upstream grant query does.
+SELECT EXISTS (
+  SELECT 1 FROM projects
+  WHERE id = @project_id AND organization_id = @organization_id::text AND deleted IS FALSE
+)::boolean AS belongs;

@@ -83,6 +83,9 @@ type Episode struct {
 
 	// Unrecorded reports a failure in the run that records no MCP sign-in.
 	Unrecorded bool
+
+	// ServiceClientID is the service connection a service sign-in run failed on, empty for other parts.
+	ServiceClientID string
 }
 
 // MaxEpisodeApps bounds the apps an episode keeps.
@@ -224,7 +227,7 @@ func readEpisodeAttempts(ctx context.Context, ch driver.Conn, filter FailingNowF
 	where, args, err := AttemptFilter{
 		StartedFrom: from, StartedBefore: until, OrganizationID: organizationID, ExcludeOrganizationIDs: nil, ProjectID: uuid.Nil, ServerID: "",
 		PeopleFailingFrom: later(from, since.Add(-AttemptLiveWindow)), PeopleFailingBefore: until,
-		PeopleProjectID: filter.ProjectID, PeopleIssuerID: filter.IssuerID, PeopleIssuerServerIDs: filter.IssuerServerIDs, FixCandidatesOnly: false,
+		PeopleProjectID: filter.ProjectID, PeopleIssuerID: filter.IssuerID, PeopleIssuerServerIDs: filter.IssuerServerIDs, PeopleSubject: filter.Subject, FixCandidatesOnly: false,
 	}.where()
 	if err != nil {
 		return nil, err
@@ -554,7 +557,10 @@ func openEpisodes(failures []failure, ev evidence, since time.Time) []Episode {
 			OpenedAt: latest.end.At, LastFailureAt: latest.end.At, Failures: 0, LastWorkedAt: worked,
 			Apps:      []EpisodeApp{{Key: a.AppKey, Family: a.ClientFamily, Version: a.ClientVersion}},
 			AppsTotal: 1,
-			Issuers:   nil, Unrecorded: false,
+			Issuers:   nil, Unrecorded: false, ServiceClientID: "",
+		}
+		if latest.part == PartServiceSignIn {
+			e.ServiceClientID = a.RemoteSessionClientID
 		}
 		apps := map[EpisodeApp]bool{e.Apps[0]: true}
 		opening := latest

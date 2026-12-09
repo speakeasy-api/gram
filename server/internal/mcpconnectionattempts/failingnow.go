@@ -92,6 +92,18 @@ type FailingNowFilter struct {
 	// TriedSince keeps the connections whose latest failure became known since then, or
 	// every one in EpisodeLookback when zero.
 	TriedSince time.Time
+
+	// Subject keeps one person's failures, or everyone's when empty.
+	Subject string
+
+	// OwnEvidence ends a failure only on the person's own evidence: their sign-ins and their
+	// requests being answered. Another caller being answered does not end a server failure,
+	// so a reader for one person learns nothing about anyone else. It needs Subject.
+	OwnEvidence bool
+
+	// StartedFrom, when set, is the earliest attempt start read at all, so nothing older
+	// opens or extends a failure: when logs were last turned on, or a retention start.
+	StartedFrom time.Time
 }
 
 // FailingPerson is a person who cannot use a server, gateway member or toolset right now.
@@ -124,20 +136,34 @@ func ReadFailingNow(ctx context.Context, ch driver.Conn, logsEnabled func(contex
 		return nil, ErrLogsOff
 	}
 
-	from := now.Add(-EpisodeLookback)
+	if filter.OwnEvidence && filter.Subject == "" {
+		return nil, errors.New("own evidence needs one person")
+	}
+	from := later(now.Add(-EpisodeLookback), filter.StartedFrom)
 	since := later(from, filter.TriedSince)
 	attempts, err := readEpisodeAttempts(ctx, ch, filter, from, since, now)
 	if err != nil {
 		return nil, err
 	}
 	// The read keeps the failing people's other attempts as evidence; only their failures here count.
+	if filter.Subject != "" {
+		// A person's read credits each attempt to whoever received its ending, as their
+		// connections do, and to nobody when no one did.
+		for i := range attempts {
+			attempts[i].SubjectURN = attempts[i].credited(attempts[i].EndingSubject)
+		}
+	}
 	failures := triedSince(slices.DeleteFunc(failuresOf(attempts, now), func(f failure) bool { return !filter.keeps(f.a) }), since)
 	if len(failures) == 0 {
 		return nil, nil
 	}
-	served, answers, err := readServed(ctx, ch, filter.OrganizationID, filter.ProjectID, failures, servedBatch)
+	served, answers, err := readServed(ctx, ch, filter.OrganizationID, filter.ProjectID, failures, servedBatch, !filter.OwnEvidence)
 	if err != nil {
 		return nil, err
+	}
+	if filter.OwnEvidence {
+		// The person's own answered requests are the only answers that count.
+		answers = served
 	}
 	ev := indexEvidence(attempts, served, answers, now)
 
@@ -162,6 +188,9 @@ func ReadFailingNow(ctx context.Context, ch driver.Conn, logsEnabled func(contex
 // stamped with it, and never stamped only with another provider.
 func (filter FailingNowFilter) keeps(a attemptFacts) bool {
 	if filter.ProjectID != uuid.Nil && a.ProjectID != filter.ProjectID {
+		return false
+	}
+	if filter.Subject != "" && a.SubjectURN != filter.Subject {
 		return false
 	}
 	if filter.IssuerID == uuid.Nil {
@@ -228,7 +257,7 @@ type servedPair struct{ kind, server, subject string }
 // readServed reads the failing people's served connections, and anyone's latest answers,
 // on the servers the failures reached, in batches of the pairs and servers observed, so
 // the queries grow with the failures. A nil project reads every project.
-func readServed(ctx context.Context, ch driver.Conn, organizationID string, projectID uuid.UUID, failures []failure, batch int) (served, answers []lastServed, err error) {
+func readServed(ctx context.Context, ch driver.Conn, organizationID string, projectID uuid.UUID, failures []failure, batch int, readAnswers bool) (served, answers []lastServed, err error) {
 	pairSet, serverSet := map[servedPair]bool{}, map[servedPair]bool{}
 	for _, f := range failures {
 		if f.a.ServerID == "" {
@@ -254,6 +283,9 @@ func readServed(ctx context.Context, ch driver.Conn, organizationID string, proj
 			return nil, nil, err
 		}
 		served = append(served, rows...)
+	}
+	if !readAnswers {
+		return served, nil, nil
 	}
 	for servers := range slices.Chunk(slices.SortedFunc(maps.Keys(serverSet), cmpPair), batch) {
 		kinds, ids, _ := columns(servers)

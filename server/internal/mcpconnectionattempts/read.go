@@ -103,6 +103,9 @@ type AttemptFilter struct {
 	// PeopleIssuerServerIDs are the servers and gateways attached to PeopleIssuerID now.
 	PeopleIssuerServerIDs []string
 
+	// PeopleSubject narrows the people to one subject, or leaves them all when empty.
+	PeopleSubject string
+
 	// FixCandidatesOnly keeps only attempts that ended connected or carry a reason: the
 	// successes that can fix a failure and the failures that show it was not fixed yet.
 	// It applies after the attempt is reduced, so it keeps every attempt End can call
@@ -147,11 +150,16 @@ func (f AttemptFilter) where() (string, []any, error) {
 			failingAttempts += ` AND attempt_id IN (SELECT attempt_id FROM ` + EventsTable + ` WHERE ` + failing + ` AND (has(?, server_id) OR server_id = ? OR user_session_issuer_id = ?))`
 			failingAttemptArgs = append(append(failingAttemptArgs, failingArgs...), nonNilStrings(f.PeopleIssuerServerIDs), issuer, issuer)
 		}
+		// The person and the failure may be on different rows of one attempt.
+		people, peopleArgs := window, slices.Clone(windowArgs)
+		if f.PeopleSubject != "" {
+			people, peopleArgs = people+" AND subject_urn = ?", append(peopleArgs, f.PeopleSubject)
+		}
 		conds = append(conds, `(organization_id, subject_urn) IN (
 		SELECT organization_id, subject_urn FROM `+EventsTable+`
-		WHERE `+window+` AND subject_urn != ''
+		WHERE `+people+` AND subject_urn != ''
 			AND attempt_id IN (SELECT attempt_id FROM `+EventsTable+` WHERE `+failingAttempts+`))`)
-		args = append(append(args, windowArgs...), failingAttemptArgs...)
+		args = append(append(args, peopleArgs...), failingAttemptArgs...)
 		// A row without the person still belongs to the attempt, so select whole attempts.
 		inner := strings.Join(conds, " AND ")
 		return `attempt_id IN (SELECT attempt_id FROM ` + EventsTable + ` WHERE ` + inner + `) AND ` + strings.Join(conds[:2], " AND "), append(args, f.StartedFrom.UnixNano(), f.StartedBefore.UnixNano()), nil
