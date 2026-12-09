@@ -8898,6 +8898,14 @@ CREATE TABLE IF NOT EXISTS slack_directory_connections (
   -- refresh credentials when present. Clear it on disconnect and exclude it
   -- from directory API responses.
   credentials_encrypted TEXT,
+  -- The same token bundle sealed with the organization's key for the
+  -- slack-workspace-tokens use case. A row holds the platform-key copy
+  -- (credentials_encrypted), this copy, or both while the organization moves:
+  -- the organization's transition state for that use case (package
+  -- orgencryption) decides which copies are written and read.
+  -- credentials_encrypted is dropped by a later contract migration once every
+  -- organization has moved.
+  credentials_org_encrypted TEXT,
   granted_scopes TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
   -- Replace this value on disconnect, reconnect, or replacement authorization
   -- so an earlier sync cannot write into the new connection state.
@@ -8931,6 +8939,7 @@ COMMENT ON COLUMN slack_directory_connections.organization_id IS '@access: confi
 COMMENT ON COLUMN slack_directory_connections.slack_team_id IS '@access: confidential';
 COMMENT ON COLUMN slack_directory_connections.slack_team_name IS '@access: confidential';
 COMMENT ON COLUMN slack_directory_connections.credentials_encrypted IS '@access: secret-restricted';
+COMMENT ON COLUMN slack_directory_connections.credentials_org_encrypted IS '@access: secret-restricted';
 COMMENT ON COLUMN slack_directory_connections.granted_scopes IS '@access: opaque-restricted';
 COMMENT ON COLUMN slack_directory_connections.generation IS '@access: confidential';
 COMMENT ON COLUMN slack_directory_connections.health IS '@access: confidential';
@@ -14642,8 +14651,17 @@ CREATE TABLE IF NOT EXISTS device_integration_configs (
   -- Secret credential material only (API keys, OAuth client secrets),
   -- encrypted as a JSON document whose fields are provider-specific. Write
   -- only: the management API never returns the value, only whether one is
-  -- set.
-  credentials_encrypted TEXT NOT NULL,
+  -- set. NULL once the organization's device-integration-credentials use
+  -- case has moved to its own key and the platform-key copy is cleared.
+  credentials_encrypted TEXT,
+  -- The same credential document sealed with the organization's key for the
+  -- device-integration-credentials use case. A row holds the platform-key copy
+  -- (credentials_encrypted), this copy, or both while the organization moves:
+  -- the organization's transition state for that use case (package
+  -- orgencryption) decides which copies are written and read.
+  -- credentials_encrypted is dropped by a later contract migration once every
+  -- organization has moved.
+  credentials_org_encrypted TEXT,
   -- Non-secret, admin-visible provider settings (e.g. the Jamf instance URL
   -- or Drata region). Split from credentials_encrypted so the dashboard can
   -- redisplay them; validated against the provider's credential spec in
@@ -14664,6 +14682,7 @@ COMMENT ON COLUMN device_integration_configs.id IS '@access: confidential';
 COMMENT ON COLUMN device_integration_configs.organization_id IS '@access: confidential';
 COMMENT ON COLUMN device_integration_configs.provider IS '@access: confidential';
 COMMENT ON COLUMN device_integration_configs.credentials_encrypted IS '@access: secret-restricted';
+COMMENT ON COLUMN device_integration_configs.credentials_org_encrypted IS '@access: secret-restricted';
 COMMENT ON COLUMN device_integration_configs.settings IS '@access: opaque-restricted';
 COMMENT ON COLUMN device_integration_configs.enabled IS '@access: confidential';
 COMMENT ON COLUMN device_integration_configs.created_at IS '@access: confidential';
