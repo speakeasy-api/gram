@@ -31,7 +31,7 @@ func TestExplicitAssistantToolTargetPreservesAuthorization(t *testing.T) {
 					auth.ActiveOrganizationID = "org_123"
 					actor := urn.NewWorkloadPrincipal(uuid.New(), "test-workload")
 					ctx = contextvalues.WithAuthenticatedActor(t.Context(), auth, actor)
-					ctx = admittedPoliciesToContext(ctx, RepresentedUserPolicy{UserID: "", Policy: nil}, false, allow, policy, allow)
+					ctx = admittedPoliciesToContext(ctx, RepresentedUserPolicy{UserID: "", Policy: nil}, false, callerPolicy(allow), callerPolicy(policy), callerPolicy(allow))
 				}
 				assertToolTargetAuthorizationUnchanged(t, engine, ctx, connect, kind, allowed)
 			})

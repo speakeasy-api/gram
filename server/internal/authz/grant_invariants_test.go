@@ -284,7 +284,7 @@ func TestGrantInvariants_EveryPolicyMustAllow(t *testing.T) {
 	policies := append([][]Grant{nil}, singleGrantPolicies(userGrants(storableGrants()))...)
 	for _, first := range policies {
 		for _, second := range policies {
-			both := grantAuthorization{policies: [][]Grant{first, second}, representedUser: "", representedPolicies: nil, legacyAuthCeiling: false}
+			both := grantAuthorization{policies: []admittedPolicy{callerPolicy(first), callerPolicy(second)}, representedUser: "", representedPolicies: nil, legacyAuthCeiling: false}
 			for _, c := range checks {
 				want := isAllowed(t, first, c.check) && isAllowed(t, second, c.check)
 				if got := policiesAllow(t, both, c.check); got != want {
@@ -339,7 +339,7 @@ func TestGrantInvariants_PersonalConnectionsBindToRepresentedUser(t *testing.T) 
 				for _, userAllows := range []bool{true, false} {
 					check := MCPAuthClientCheck("client1", MCPAuthClientDimensions{ClientType: AuthClientTypeRemoteSession, ProjectID: projectA, ConnectionOwner: owner, UpstreamClient: "upstream1"})
 					check.representedUser = callerBinding
-					authorization := grantAuthorization{policies: [][]Grant{{personal}}, representedUser: represented, representedPolicies: nil, legacyAuthCeiling: false}
+					authorization := grantAuthorization{policies: []admittedPolicy{callerPolicy([]Grant{personal})}, representedUser: represented, representedPolicies: nil, legacyAuthCeiling: false}
 					if represented != "" {
 						userPolicy := []Grant{}
 						if userAllows {

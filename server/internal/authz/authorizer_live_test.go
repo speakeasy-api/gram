@@ -25,7 +25,7 @@ func TestAuthorizerLivePolicy_ReportsWhatItWouldRefuse(t *testing.T) {
 	connectAll := NewGrant(ScopeMCPConnect, WildcardResource)
 	credential := []Grant{connectAll, NewGrant(ScopeProjectRead, WildcardResource)}
 	ctxFor := func(authorizer RepresentedUserPolicy) context.Context {
-		return admittedPoliciesToContext(principalPolicyTestContext(t, nil, nil, nil), authorizer, false, credential, credential, credential)
+		return admittedPoliciesToContext(principalPolicyTestContext(t, nil, nil, nil), authorizer, false, callerPolicy(credential), callerPolicy(credential), callerPolicy(credential))
 	}
 	one := MCPServer(MCPServerIDFrom("server-one"), ProjectIDFrom(project)).Connect()
 	two := MCPServer(MCPServerIDFrom("server-two"), ProjectIDFrom(project)).Connect()
@@ -100,7 +100,7 @@ func TestAuthorizerLivePolicy_ReportsGroupVetoesAndAdmissionDecisions(t *testing
 	connectAll := NewGrant(ScopeMCPConnect, WildcardResource)
 	credential := []Grant{connectAll, NewGrant(ScopeProjectRead, WildcardResource)}
 	ctxFor := func(authorizer RepresentedUserPolicy) context.Context {
-		return admittedPoliciesToContext(principalPolicyTestContext(t, nil, nil, nil), authorizer, false, credential, credential, credential)
+		return admittedPoliciesToContext(principalPolicyTestContext(t, nil, nil, nil), authorizer, false, callerPolicy(credential), callerPolicy(credential), callerPolicy(credential))
 	}
 	one := MCPServer(MCPServerIDFrom("server-one"), ProjectIDFrom(project)).Connect()
 	two := MCPServer(MCPServerIDFrom("server-two"), ProjectIDFrom(project)).Connect()
@@ -154,7 +154,7 @@ func TestAuthorizerLivePolicy_ReportsTheAlternativeTheCredentialAllowed(t *testi
 	const project = "project-one"
 	credential := []Grant{NewGrant(ScopeMCPConnect, "server-two"), NewGrant(ScopeProjectRead, WildcardResource)}
 	authorizer := RepresentedUserPolicy{UserID: "user_u", Policy: []Grant{NewGrant(ScopeMCPConnect, "server-one")}}
-	ctx := admittedPoliciesToContext(principalPolicyTestContext(t, nil, nil, nil), authorizer, false, credential, credential, credential)
+	ctx := admittedPoliciesToContext(principalPolicyTestContext(t, nil, nil, nil), authorizer, false, callerPolicy(credential), callerPolicy(credential), callerPolicy(credential))
 	one := MCPServer(MCPServerIDFrom("server-one"), ProjectIDFrom(project)).Connect()
 	two := MCPServer(MCPServerIDFrom("server-two"), ProjectIDFrom(project)).Connect()
 

@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/mcpaccess"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 )
@@ -127,4 +128,18 @@ func TestRequestAccessURLRequiresInputs(t *testing.T) {
 	params := mcpaccess.RequestAccessURLParams{Scope: "mcp:connect", ResourceID: "", ResourceName: ""}
 	require.Empty(t, mcpaccess.RequestAccessURL(nil, "acme", params))
 	require.Empty(t, mcpaccess.RequestAccessURL(siteURL, " ", params))
+}
+
+func TestServerPermissionDeniedNamesTheAgentOwner(t *testing.T) {
+	t.Parallel()
+
+	refusal := &authz.DeniedError{Scope: authz.ScopeMCPConnect, Selector: nil, Blocked: false, OwnerRefused: true}
+	cause := oops.E(oops.CodeForbidden, refusal, "%s", oops.CodeForbidden.UserMessage())
+	err := mcpaccess.ServerPermissionDenied(cause, "https://app.example.com/request-access")
+
+	var shareableErr *oops.ShareableError
+	require.ErrorAs(t, err, &shareableErr)
+	require.Equal(t, mcpaccess.AgentOwnerPermissionDeniedMessage, shareableErr.Error(), "no request link: the agent's grants are not what is missing")
+	require.True(t, mcpaccess.IsServerPermissionDenied(err))
+	require.ErrorIs(t, err, cause)
 }

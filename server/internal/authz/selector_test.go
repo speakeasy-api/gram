@@ -574,10 +574,10 @@ func TestMatching_MissingKeysComeFromRefusingPolicies(t *testing.T) {
 	otherServer := []Grant{NewGrant(ScopeMCPConnect, uuid.NewString())}
 	allowing := append([]Grant{NewGrant(ScopeMCPConnect, server.String())}, searchOnlyConnect(server)...)
 
-	refusedElsewhere := grantAuthorization{policies: [][]Grant{otherServer, allowing}, representedUser: "", representedPolicies: nil, legacyAuthCeiling: false}
+	refusedElsewhere := grantAuthorization{policies: []admittedPolicy{callerPolicy(otherServer), callerPolicy(allowing)}, representedUser: "", representedPolicies: nil, legacyAuthCeiling: false}
 	require.Empty(t, refusedElsewhere.keysMissingFrom(call))
 
-	refusedForTheKey := grantAuthorization{policies: [][]Grant{searchOnlyConnect(server), allowing}, representedUser: "", representedPolicies: nil, legacyAuthCeiling: false}
+	refusedForTheKey := grantAuthorization{policies: []admittedPolicy{callerPolicy(searchOnlyConnect(server)), callerPolicy(allowing)}, representedUser: "", representedPolicies: nil, legacyAuthCeiling: false}
 	require.Equal(t, []string{SelectorKeyTool}, refusedForTheKey.keysMissingFrom(call))
 }
 

@@ -3,6 +3,7 @@ package mcp
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -151,7 +152,11 @@ func (s *Service) requireAgentSessionAuthorization(ctx context.Context, endpoint
 	if !ok {
 		return ctx, oops.C(oops.CodeUnauthorized)
 	}
-	if err := s.authz.Require(ctx, target.connectCheck()); err != nil {
+	connect := target.connectCheck()
+	if err := s.authz.Require(ctx, connect); err != nil {
+		if denied, ok := errors.AsType[*authz.DeniedError](err); ok && denied.OwnerRefused {
+			err = fmt.Errorf("%w: %w", errAgentOwnerCannotConnect, err)
+		}
 		return ctx, err
 	}
 	return ctx, nil

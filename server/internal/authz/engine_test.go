@@ -826,7 +826,7 @@ func principalPolicyTestContext(t *testing.T, credential, agent, owner []Grant) 
 		ActiveOrganizationID: "org_123",
 		APIKeyID:             "key_123",
 	}, actor, contextvalues.PrincipalCredential{})
-	return admittedPoliciesToContext(ctx, RepresentedUserPolicy{UserID: "", Policy: nil}, false, credential, agent, owner)
+	return admittedPoliciesToContext(ctx, RepresentedUserPolicy{UserID: "", Policy: nil}, false, callerPolicy(credential), callerPolicy(agent), ownerPolicy(owner))
 }
 
 func enterpriseSessionCtx(t *testing.T) context.Context {

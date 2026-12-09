@@ -476,6 +476,8 @@ func issuerGateFailureReason(err error) string {
 		return "workload_admission_load_failed"
 	case errors.Is(err, sessiontokens.ErrRevocationUnavailable):
 		return issuerGateReasonRevocationUnavailable
+	case errors.Is(err, errAgentOwnerCannotConnect):
+		return issuerGateReasonAgentOwnerCannotConnect
 	case errors.Is(err, errWorkloadSessionOutOfReach):
 		return issuerGateReasonWorkloadSessionOutOfReach
 	case credentialCheckFault(err):
@@ -484,6 +486,10 @@ func issuerGateFailureReason(err error) string {
 		return issuerGateReasonInvalidBearerToken
 	}
 }
+
+// AgentOwnerCannotConnectMessage tells an agent's runtime why it was
+// refused when the agent's own grants are not what is missing.
+const AgentOwnerCannotConnectMessage = "this agent's owner cannot connect to this MCP server; an agent can only use the servers its owner can use"
 
 // issuerGateCheckUnavailableMessage answers a credential check that could not finish.
 const issuerGateCheckUnavailableMessage = "Speakeasy can't check your access right now. Retry shortly. If it keeps happening, ask your administrator to contact Speakeasy support."
@@ -515,6 +521,10 @@ func credentialCheckFault(err error) bool {
 // issuerGateReasonWorkloadSessionOutOfReach: a live workload session minted
 // for all of its issuer's MCP servers was presented to one it does not reach.
 const issuerGateReasonWorkloadSessionOutOfReach = "workload_session_out_of_reach"
+
+// issuerGateReasonAgentOwnerCannotConnect: an agent's credential was refused
+// a server because the agent's owner cannot connect to it.
+const issuerGateReasonAgentOwnerCannotConnect = "agent_owner_cannot_connect"
 
 // issuerGateReasonInvalidBearerToken: the presented bearer token was judged
 // unusable — bad signature, expired, revoked, wrong audience, or its principal
@@ -1218,11 +1228,21 @@ func (s *Service) authenticateIssuerGate(
 			return ctx, nil, nil, oops.E(oops.CodeUnexpected, valErr, "check credential").LogError(ctx, s.logger)
 		}
 		if errors.Is(valErr, errWorkloadSessionOutOfReach) {
-			return ctx, nil, nil, writeInsufficientScopeChallenge(w, protectedResourceURL, "access token does not grant access to this MCP server")
+			message := "access token does not grant access to this MCP server"
+			if errors.Is(valErr, errAgentOwnerCannotConnect) {
+				message = AgentOwnerCannotConnectMessage
+			}
+			return ctx, nil, nil, writeInsufficientScopeChallenge(w, protectedResourceURL, message)
 		}
 		const message = "expired or invalid access token"
 		if errors.Is(valErr, errCredentialRejected) && s.isWorkloadSessionBearer(authToken) {
+			if errors.Is(valErr, errAgentOwnerCannotConnect) {
+				return ctx, nil, nil, writeInvalidTokenChallenge(w, protectedResourceURL, AgentOwnerCannotConnectMessage)
+			}
 			return ctx, nil, nil, writeInvalidTokenChallenge(w, protectedResourceURL, message)
+		}
+		if errors.Is(valErr, errAgentOwnerCannotConnect) {
+			return ctx, nil, nil, WriteAuthenticateChallenge(w, protectedResourceURL, AgentOwnerCannotConnectMessage)
 		}
 		return ctx, nil, nil, WriteAuthenticateChallenge(w, protectedResourceURL, message)
 	}

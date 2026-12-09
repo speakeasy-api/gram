@@ -28,21 +28,24 @@ func invalidCheckReason(scope Scope, resourceID, reason string) error {
 
 func Denied(scope Scope, selector Selector) error {
 	return &DeniedError{
-		Scope:    scope,
-		Selector: selector,
-		Blocked:  false,
-		cause:    ErrDenied,
+		Scope:        scope,
+		Selector:     selector,
+		Blocked:      false,
+		OwnerRefused: false,
+		cause:        ErrDenied,
 	}
 }
 
-// deniedByBlock is a refusal an explicit block grant produced. The caller may
-// already hold Scope, so granting it again would not lift the refusal.
-func deniedByBlock(scope Scope, selector Selector) error {
+// deniedCheck is the refusal of one evaluated check. blocked is set when an
+// explicit block grant refused it: the caller may already hold its scope, so
+// granting it again would not lift the refusal.
+func deniedCheck(check Check, blocked, ownerRefused bool) error {
 	return &DeniedError{
-		Scope:    scope,
-		Selector: selector,
-		Blocked:  true,
-		cause:    ErrDenied,
+		Scope:        check.Scope,
+		Selector:     check.selector(),
+		Blocked:      blocked,
+		OwnerRefused: ownerRefused,
+		cause:        ErrDenied,
 	}
 }
 
@@ -51,7 +54,12 @@ type DeniedError struct {
 	Selector Selector
 	// Blocked is set when a block grant, not a missing grant, refused the check.
 	Blocked bool
-	cause   error
+	// OwnerRefused is set when the agent owner's live policy is among those
+	// that refused the check, so no grant on the agent alone would lift it.
+	// Other policies may have refused too. A refused Either group leaves it
+	// unset.
+	OwnerRefused bool
+	cause        error
 }
 
 func (e *DeniedError) Error() string {

@@ -312,3 +312,16 @@ func TestRecordedCheckKeepsOtherChecksAsTheyWere(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, allowed)
 }
+
+func TestEngineRequire_RecordsNothingWhenTheAgentOwnerRefused(t *testing.T) {
+	t.Parallel()
+	engine := NewEngine(testenv.NewLogger(t), nil, staticChallengeLogging(false), workos.NewStubClient())
+	connect := MCPServer(MCPServerIDFrom("mcp_1"), ProjectIDFrom(testProjectID)).Connect()
+	agentCanConnect := []Grant{NewGrantWithSelector(ScopeMCPConnect, NewSelector(ScopeMCPConnect, "mcp_1"))}
+	ctx := WithDenialRecorder(principalPolicyTestContext(t, agentCanConnect, agentCanConnect, nil))
+
+	require.Error(t, engine.Require(ctx, connect))
+
+	_, ok := RecordedDenial(ctx)
+	require.False(t, ok, "asking for mcp:connect on the agent would not help while its owner lacks it")
+}

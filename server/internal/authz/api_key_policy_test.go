@@ -149,10 +149,10 @@ func TestAuthorizeMandatoryKeepsAgentKeyAdmission(t *testing.T) {
 	engine := NewEngine(testenv.NewLogger(t), nil, staticChallengeLogging(false), workos.NewStubClient())
 	connect := MCPServer(MCPServerIDFrom("toolset_1"), ProjectIDFrom("p")).Connect()
 	allow := []Grant{NewGrant(ScopeMCPConnect, WildcardResource)}
-	ctx := admittedPoliciesToContext(principalPolicyTestContext(t, nil, nil, nil), RepresentedUserPolicy{UserID: "user_u", Policy: allow}, false, allow, allow, allow)
+	ctx := admittedPoliciesToContext(principalPolicyTestContext(t, nil, nil, nil), RepresentedUserPolicy{UserID: "user_u", Policy: allow}, false, callerPolicy(allow), callerPolicy(allow), callerPolicy(allow))
 	requireMandatory(t, engine, ctx, MandatoryDecision{Allowed: true, Source: MandatoryPolicySourceRequest, Reason: MandatoryDenyReasonNone}, connect)
 
-	restricted := admittedPoliciesToContext(principalPolicyTestContext(t, nil, nil, nil), RepresentedUserPolicy{UserID: "user_u", Policy: allow}, false, allow, nil, allow)
+	restricted := admittedPoliciesToContext(principalPolicyTestContext(t, nil, nil, nil), RepresentedUserPolicy{UserID: "user_u", Policy: allow}, false, callerPolicy(allow), callerPolicy(nil), callerPolicy(allow))
 	requireMandatory(t, engine, restricted, MandatoryDecision{Allowed: false, Source: MandatoryPolicySourceRequest, Reason: MandatoryDenyReasonNotGranted}, connect)
 }
 

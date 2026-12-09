@@ -75,6 +75,7 @@ func TestInboundRefreshHappened(t *testing.T) {
 		"tool_selection_resource_mismatch":      mcpconnectionattempts.CodeRefreshTokenRevoked,
 		"agent_admission_denied":                mcpconnectionattempts.CodeNoServerAccess,
 		"agent_not_admitted":                    mcpconnectionattempts.CodeSubjectNotAdmitted,
+		"agent_owner_cannot_connect":            mcpconnectionattempts.CodeNoServerAccess,
 		"upstream_reconnect_required":           mcpconnectionattempts.CodeUpstreamReconnectRequired,
 		"upstream_ema_refused":                  mcpconnectionattempts.CodeUpstreamEMARefused,
 	} {
@@ -153,4 +154,16 @@ func TestAgentRefreshBrokenEndpoint(t *testing.T) {
 	endpoint, credential := agentRefreshFailureFixture(t)
 	endpoint.McpServerID.Valid = false
 	requireAgentRefreshFailureReason(t, endpoint, credential, "agent_admission_misconfigured")
+}
+
+func TestAgentAdmissionRejectionNamesTheOwner(t *testing.T) {
+	t.Parallel()
+
+	err := fmt.Errorf("%w: %w", errAgentOwnerCannotConnect, oops.C(oops.CodeForbidden))
+	reason := agentAdmissionRejection(err)
+	require.Equal(t, issuerGateReasonAgentOwnerCannotConnect, reason)
+	code, ok := inboundRefreshHappened(reason)
+	require.True(t, ok)
+	require.Equal(t, mcpconnectionattempts.CodeNoServerAccess, code, "the owner's missing access is for an administrator to fix")
+	require.Equal(t, AgentOwnerCannotConnectMessage, agentRefusalDescription(reason))
 }

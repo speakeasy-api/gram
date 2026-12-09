@@ -24,7 +24,10 @@ func (a grantAuthorization) boundedByAuthorizer() (grantAuthorization, bool) {
 		return a, false
 	}
 	bounded := a
-	bounded.policies = append(append([][]Grant{}, a.policies...), a.representedPolicies...)
+	bounded.policies = append([]admittedPolicy{}, a.policies...)
+	for _, represented := range a.representedPolicies {
+		bounded.policies = append(bounded.policies, callerPolicy(represented))
+	}
 	return bounded, true
 }
 

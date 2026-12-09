@@ -539,7 +539,9 @@ func (e *Engine) mapError(ctx context.Context, err error) error {
 	}
 	switch {
 	case errors.Is(err, ErrDenied):
-		return oops.C(oops.CodeForbidden)
+		// The public message stays generic; the DeniedError stays readable
+		// with errors.As for callers that explain the refusal.
+		return oops.E(oops.CodeForbidden, err, "%s", oops.CodeForbidden.UserMessage())
 	case errors.Is(err, ErrMissingGrants):
 		return oops.E(oops.CodeUnexpected, err, "authz grants missing from prepared context").LogError(ctx, e.logger)
 	case errors.Is(err, ErrInvalidCheck), errors.Is(err, ErrNoChecks):

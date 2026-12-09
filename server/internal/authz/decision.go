@@ -187,12 +187,13 @@ type refusal struct {
 func (e *Engine) refusal(ctx context.Context, q question, d verdict) refusal {
 	check := d.check
 	if check.group == nil {
+		ownerRefused := q.grants.ownerRefuses(check)
 		if d.Reason == ReasonBlocked {
-			err := deniedByBlock(check.Scope, check.selector())
+			err := deniedCheck(check, true, ownerRefused)
 			return refusal{err: err, explained: err, focus: &check}
 		}
 		e.logMissingKeys(ctx, q.grants, check)
-		err := Denied(check.Scope, check.selector())
+		err := deniedCheck(check, false, ownerRefused)
 		return refusal{err: err, explained: err, focus: &check}
 	}
 
@@ -352,11 +353,11 @@ func firstUnoverriddenExclusion(authorization grantAuthorization, checks []Check
 			exclusion.ResourceKind = ResourceKindForScope(check.Scope)
 		}
 		for _, policy := range authorization.policiesFor(check) {
-			grant, _ := matchingGrant(policy, expandWithoutRoot(exclusion))
+			grant, _ := matchingGrant(policy.grants, expandWithoutRoot(exclusion))
 			if grant == nil {
 				continue
 			}
-			override, _, err := directOverride(policy, check)
+			override, _, err := directOverride(policy.grants, check)
 			if err != nil {
 				return nil, err
 			}

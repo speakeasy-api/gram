@@ -27,7 +27,7 @@ const (
 // grantAuthorization is the set of independent policies a caller acts under.
 // Every set must allow a check for it to pass.
 type grantAuthorization struct {
-	policies [][]Grant
+	policies []admittedPolicy
 	// representedUser binds $represented_user in every policy, so an agent
 	// owner's grants resolve to the user the agent acts for.
 	representedUser string
@@ -48,6 +48,22 @@ type grantAuthorization struct {
 	// admitted set, was taken out, so removing it again leaves the agent and
 	// owner policies in place.
 	credentialRemoved bool
+}
+
+// admittedPolicy is one policy every check must pass. owner marks the agent
+// owner's live policy, so a refusal can say the owner refused: then no grant
+// on the agent would lift it.
+type admittedPolicy struct {
+	grants []Grant
+	owner  bool
+}
+
+func callerPolicy(grants []Grant) admittedPolicy {
+	return admittedPolicy{grants: grants, owner: false}
+}
+
+func ownerPolicy(grants []Grant) admittedPolicy {
+	return admittedPolicy{grants: grants, owner: true}
 }
 
 // RepresentedUserPolicy is the trusted represented-user binding of an admission.
@@ -115,9 +131,9 @@ func (b AdmissionBoundary) Apply(ctx context.Context) context.Context {
 	return context.WithValue(ctx, admissionBoundaryKey{}, b.policies)
 }
 
-func admittedPoliciesToContext(ctx context.Context, represented RepresentedUserPolicy, legacyAuthCeiling bool, sets ...[]Grant) context.Context {
+func admittedPoliciesToContext(ctx context.Context, represented RepresentedUserPolicy, legacyAuthCeiling bool, sets ...admittedPolicy) context.Context {
 	policies := grantAuthorization{
-		policies:            make([][]Grant, 0, len(sets)),
+		policies:            make([]admittedPolicy, 0, len(sets)),
 		representedUser:     represented.UserID,
 		representedPolicies: nil,
 		legacyAuthCeiling:   legacyAuthCeiling,
@@ -128,13 +144,13 @@ func admittedPoliciesToContext(ctx context.Context, represented RepresentedUserP
 		policies.representedPolicies = [][]Grant{append([]Grant{}, represented.Policy...)}
 	}
 	for _, set := range sets {
-		policies.policies = append(policies.policies, cloneGrants(set))
+		policies.policies = append(policies.policies, admittedPolicy{grants: cloneGrants(set.grants), owner: set.owner})
 	}
 	ctx = context.WithValue(ctx, admittedPoliciesContextKey, policies)
 	if len(sets) == 0 {
 		return context.WithValue(ctx, admittedCeilingContextKey, []Grant{})
 	}
-	return context.WithValue(ctx, admittedCeilingContextKey, cloneGrants(sets[0]))
+	return context.WithValue(ctx, admittedCeilingContextKey, cloneGrants(sets[0].grants))
 }
 
 // WithoutCredentialCeiling keeps live admitted policies but removes the
@@ -148,7 +164,7 @@ func WithoutCredentialCeiling(ctx context.Context) context.Context {
 	}
 	policies.credentialRemoved = true
 	policies.legacyAuthCeiling = false
-	policies.policies = append([][]Grant{}, policies.policies[1:]...)
+	policies.policies = append([]admittedPolicy{}, policies.policies[1:]...)
 	ctx = context.WithValue(ctx, admittedPoliciesContextKey, policies)
 	ctx = context.WithValue(ctx, admittedCeilingContextKey, []Grant{})
 	return context.WithValue(ctx, withoutCredentialCeilingKey{}, true)
@@ -184,9 +200,15 @@ func grantAuthorizationFromContext(ctx context.Context) (grantAuthorization, boo
 		return current, false
 	}
 	if boundary, bounded := ctx.Value(admissionBoundaryKey{}).(grantAuthorization); bounded {
-		policies := make([][]Grant, 0, len(current.policies)+len(boundary.policies))
+		policies := make([]admittedPolicy, 0, len(current.policies)+len(boundary.policies))
 		policies = append(policies, current.policies...)
-		policies = append(policies, boundary.policies...)
+		// The boundary still bounds every check, but only the owner's live
+		// policy says the owner refuses: an owner granted Connect after the job
+		// started can connect now, so the refusal is not theirs to fix.
+		for _, admitted := range boundary.policies {
+			admitted.owner = false
+			policies = append(policies, admitted)
+		}
 		representedPolicies := make([][]Grant, 0, len(current.representedPolicies)+len(boundary.representedPolicies))
 		representedPolicies = append(representedPolicies, current.representedPolicies...)
 		representedPolicies = append(representedPolicies, boundary.representedPolicies...)
@@ -209,7 +231,7 @@ func currentGrantAuthorizationFromContext(ctx context.Context) (grantAuthorizati
 	if !ok {
 		return grantAuthorization{policies: nil, representedUser: "", representedPolicies: nil, legacyAuthCeiling: false, attached: nil, credentialRemoved: false}, false
 	}
-	return grantAuthorization{policies: [][]Grant{grants}, representedUser: loadedGrantsUser(ctx), representedPolicies: nil, legacyAuthCeiling: false, attached: nil, credentialRemoved: false}, true
+	return grantAuthorization{policies: []admittedPolicy{callerPolicy(grants)}, representedUser: loadedGrantsUser(ctx), representedPolicies: nil, legacyAuthCeiling: false, attached: nil, credentialRemoved: false}, true
 }
 
 // loadedGrantsUser is the user whose own grants PrepareContext loaded. API
@@ -227,7 +249,7 @@ func loadedGrantsUser(ctx context.Context) string {
 }
 
 func loadedGrantAuthorization(grants []Grant) grantAuthorization {
-	return grantAuthorization{policies: [][]Grant{grants}, representedUser: "", representedPolicies: nil, legacyAuthCeiling: false, attached: nil, credentialRemoved: false}
+	return grantAuthorization{policies: []admittedPolicy{callerPolicy(grants)}, representedUser: "", representedPolicies: nil, legacyAuthCeiling: false, attached: nil, credentialRemoved: false}
 }
 
 // bind applies the trusted represented-user binding to an auth-client check,
@@ -255,13 +277,16 @@ func (a grantAuthorization) bind(check Check) Check {
 //
 // A connection its owner attached to the agent must also be one the owner may
 // still use, so the owner's live policy joins them.
-func (a grantAuthorization) policiesFor(check Check) [][]Grant {
+func (a grantAuthorization) policiesFor(check Check) []admittedPolicy {
 	if len(a.representedPolicies) == 0 || !check.isAuthClientCheck() {
 		return a.policies
 	}
-	policies := append(append([][]Grant{}, a.policies...), a.representedPolicies...)
+	policies := append([]admittedPolicy{}, a.policies...)
+	for _, represented := range a.representedPolicies {
+		policies = append(policies, callerPolicy(represented))
+	}
 	if a.attached.appliesTo(check) {
-		policies = append(policies, a.attached.policy)
+		policies = append(policies, callerPolicy(a.attached.policy))
 	}
 	return policies
 }
@@ -274,10 +299,10 @@ func (a grantAuthorization) keysMissingFrom(check Check) []string {
 	check = a.bind(check)
 	seen := map[string]bool{}
 	for _, policy := range a.policiesFor(check) {
-		if grant, _ := matchingGrant(policy, check.expand()); grant != nil {
+		if grant, _ := matchingGrant(policy.grants, check.expand()); grant != nil {
 			continue
 		}
-		for _, grant := range policy {
+		for _, grant := range policy.grants {
 			for _, expanded := range check.expand() {
 				if grant.Scope != expanded.Scope {
 					continue
@@ -295,7 +320,7 @@ func (a grantAuthorization) keysMissingFrom(check Check) []string {
 func (a grantAuthorization) grantCount() int {
 	total := 0
 	for _, policy := range a.policies {
-		total += len(policy)
+		total += len(policy.grants)
 	}
 	return total
 }
@@ -310,7 +335,7 @@ func (a grantAuthorization) evaluate(check Check) (grantCheckEvaluation, error) 
 	denied := false
 	var representative grantCheckEvaluation
 	for _, policy := range a.policiesFor(check) {
-		evaluation, err := evaluateGrantCheck(policy, check)
+		evaluation, err := evaluateGrantCheck(policy.grants, check)
 		if err != nil {
 			return grantCheckEvaluation{Grant: nil, Check: nil, Denied: false}, err
 		}
@@ -327,4 +352,22 @@ func (a grantAuthorization) evaluate(check Check) (grantCheckEvaluation, error) 
 		return grantCheckEvaluation{Grant: nil, Check: nil, Denied: denied}, nil
 	}
 	return representative, nil
+}
+
+// ownerRefuses reports whether the agent owner's live policy is among those
+// that refuse check, so no grant on the agent would lift the refusal. Example:
+// an agent with Connect on a server whose owner lost Connect there. It explains
+// a refusal and decides nothing.
+func (a grantAuthorization) ownerRefuses(check Check) bool {
+	check = a.bind(check)
+	for _, policy := range a.policiesFor(check) {
+		if !policy.owner {
+			continue
+		}
+		evaluation, err := evaluateGrantCheck(policy.grants, check)
+		if err != nil || evaluation.Grant == nil {
+			return true
+		}
+	}
+	return false
 }

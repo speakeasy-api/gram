@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
@@ -425,9 +426,9 @@ func TestAdmissionBoundarySurvivesGrantReplacement(t *testing.T) {
 	require.NoError(t, engine.Require(bounded, Check{Scope: ScopeProjectRead, ResourceID: "initial"}))
 	requireForbidden(t, engine.Require(bounded, Check{Scope: ScopeProjectRead, ResourceID: "new"}))
 	// Principal re-admission replaces live policy sets; the job boundary persists.
-	bounded = admittedPoliciesToContext(bounded, RepresentedUserPolicy{UserID: "", Policy: nil}, false, []Grant{NewGrant(ScopeProjectRead, WildcardResource)})
+	bounded = admittedPoliciesToContext(bounded, RepresentedUserPolicy{UserID: "", Policy: nil}, false, callerPolicy([]Grant{NewGrant(ScopeProjectRead, WildcardResource)}))
 	requireForbidden(t, engine.Require(bounded, Check{Scope: ScopeProjectRead, ResourceID: "new"}))
-	bounded = admittedPoliciesToContext(bounded, RepresentedUserPolicy{UserID: "", Policy: nil}, false, []Grant{})
+	bounded = admittedPoliciesToContext(bounded, RepresentedUserPolicy{UserID: "", Policy: nil}, false, callerPolicy([]Grant{}))
 	requireForbidden(t, engine.Require(bounded, Check{Scope: ScopeProjectRead, ResourceID: "initial"}))
 }
 
@@ -436,15 +437,15 @@ func TestAdmissionBoundaryRetainsRepresentedUserPolicy(t *testing.T) {
 	engine := NewEngine(testenv.NewLogger(t), nil, staticChallengeLogging(false), workos.NewStubClient())
 	markerGrant := NewGrantWithSelector(ScopeMCPAuth, authSelector("*", map[string]string{SelectorKeyConnectionOwner: SelectorValueRepresentedUser}))
 	agentPolicy := []Grant{markerGrant}
-	admitted := admittedPoliciesToContext(principalPolicyTestContext(t, nil, nil, nil), RepresentedUserPolicy{UserID: "user_u", Policy: []Grant{}}, false, agentPolicy)
+	admitted := admittedPoliciesToContext(principalPolicyTestContext(t, nil, nil, nil), RepresentedUserPolicy{UserID: "user_u", Policy: []Grant{}}, false, callerPolicy(agentPolicy))
 	boundary, err := engine.CaptureAdmissionBoundary(admitted)
 	require.NoError(t, err)
 	requireForbidden(t, engine.Require(admitted, personalClientCheck("user_u")))
 	// The represented user is granted mcp:auth after admission; the running
 	// job must not gain it.
-	refreshed := admittedPoliciesToContext(boundary.Apply(admitted), RepresentedUserPolicy{UserID: "user_u", Policy: []Grant{markerGrant}}, false, agentPolicy)
+	refreshed := admittedPoliciesToContext(boundary.Apply(admitted), RepresentedUserPolicy{UserID: "user_u", Policy: []Grant{markerGrant}}, false, callerPolicy(agentPolicy))
 	requireForbidden(t, engine.Require(refreshed, personalClientCheck("user_u")))
-	require.NoError(t, engine.Require(admittedPoliciesToContext(admitted, RepresentedUserPolicy{UserID: "user_u", Policy: []Grant{markerGrant}}, false, agentPolicy), personalClientCheck("user_u")))
+	require.NoError(t, engine.Require(admittedPoliciesToContext(admitted, RepresentedUserPolicy{UserID: "user_u", Policy: []Grant{markerGrant}}, false, callerPolicy(agentPolicy)), personalClientCheck("user_u")))
 }
 
 func TestAdmissionBoundaryRequiresPreparedAuthorization(t *testing.T) {
@@ -456,3 +457,94 @@ func TestAdmissionBoundaryRequiresPreparedAuthorization(t *testing.T) {
 
 // Embedding the interface gives the test a distinct transaction without a pool.
 type workloadAdmissionTestTx struct{ pgx.Tx }
+
+func TestRequireSaysWhenTheAgentOwnerRefused(t *testing.T) {
+	t.Parallel()
+	engine := NewEngine(testenv.NewLogger(t), nil, staticChallengeLogging(false), workos.NewStubClient())
+	everyProject := []Grant{NewGrant(ScopeProjectRead, WildcardResource)}
+	projectOne := []Grant{NewGrant(ScopeProjectRead, "project-one")}
+	readProjectTwo := Check{Scope: ScopeProjectRead, ResourceID: "project-two"}
+
+	ownerLacksIt := engine.Require(principalPolicyTestContext(t, everyProject, everyProject, projectOne), readProjectTwo)
+	requireForbidden(t, ownerLacksIt)
+	denied, ok := errors.AsType[*DeniedError](ownerLacksIt)
+	require.True(t, ok, "the forbidden error keeps the denial readable")
+	require.True(t, denied.OwnerRefused)
+	require.Equal(t, oops.CodeForbidden.UserMessage(), ownerLacksIt.Error(), "the public message stays generic")
+
+	agentLacksIt := engine.Require(principalPolicyTestContext(t, everyProject, projectOne, everyProject), readProjectTwo)
+	denied, ok = errors.AsType[*DeniedError](agentLacksIt)
+	require.True(t, ok)
+	require.False(t, denied.OwnerRefused, "a grant on the agent would lift this refusal")
+}
+
+func TestOwnerRefusedNamesOnlyTheOwnersLivePolicy(t *testing.T) {
+	t.Parallel()
+	engine := NewEngine(testenv.NewLogger(t), nil, staticChallengeLogging(false), workos.NewStubClient())
+	server := uuid.NewString()
+	connect := MCPServer(MCPServerIDFrom(server), ProjectIDFrom("p")).Connect()
+	canConnect := []Grant{NewGrantWithSelector(ScopeMCPConnect, NewSelector(ScopeMCPConnect, server))}
+	blocked := append([]Grant{NewGrantWithSelector(ScopeMCPBlockedConnect, NewSelector(ScopeMCPBlockedConnect, server))}, canConnect...)
+
+	ownerRefused := func(t *testing.T, ctx context.Context) (blocked, owner bool) {
+		t.Helper()
+		err := engine.Require(ctx, connect)
+		requireForbidden(t, err)
+		denied, ok := errors.AsType[*DeniedError](err)
+		require.True(t, ok)
+		return denied.Blocked, denied.OwnerRefused
+	}
+
+	t.Run("owner block", func(t *testing.T) {
+		t.Parallel()
+		isBlocked, owner := ownerRefused(t, principalPolicyTestContext(t, canConnect, canConnect, blocked))
+		require.True(t, isBlocked)
+		require.True(t, owner)
+	})
+	t.Run("agent block", func(t *testing.T) {
+		t.Parallel()
+		isBlocked, owner := ownerRefused(t, principalPolicyTestContext(t, canConnect, blocked, canConnect))
+		require.True(t, isBlocked)
+		require.False(t, owner)
+	})
+	t.Run("agent and owner both lack it", func(t *testing.T) {
+		t.Parallel()
+		_, owner := ownerRefused(t, principalPolicyTestContext(t, canConnect, nil, nil))
+		require.True(t, owner, "a grant on the agent alone would not lift it")
+	})
+	t.Run("credential lacks it", func(t *testing.T) {
+		t.Parallel()
+		_, owner := ownerRefused(t, principalPolicyTestContext(t, nil, canConnect, canConnect))
+		require.False(t, owner)
+	})
+	t.Run("not an agent", func(t *testing.T) {
+		t.Parallel()
+		_, owner := ownerRefused(t, GrantsToContext(enterpriseTestCtx(t.Context()), nil))
+		require.False(t, owner)
+	})
+	t.Run("after the admitted policies are dropped", func(t *testing.T) {
+		t.Parallel()
+		user := GrantsToContext(enterpriseTestCtx(t.Context()), nil)
+		agent := admittedPoliciesToContext(user, RepresentedUserPolicy{UserID: "", Policy: nil}, false, callerPolicy(canConnect), callerPolicy(canConnect), ownerPolicy(nil))
+		_, owner := ownerRefused(t, WithoutAdmittedPolicies(agent))
+		require.False(t, owner)
+	})
+	t.Run("owner loses it after the job started", func(t *testing.T) {
+		t.Parallel()
+		admitted := principalPolicyTestContext(t, canConnect, canConnect, canConnect)
+		boundary, err := engine.CaptureAdmissionBoundary(admitted)
+		require.NoError(t, err)
+		later := admittedPoliciesToContext(boundary.Apply(admitted), RepresentedUserPolicy{UserID: "", Policy: nil}, false, callerPolicy(canConnect), callerPolicy(canConnect), ownerPolicy(nil))
+		_, owner := ownerRefused(t, later)
+		require.True(t, owner)
+	})
+	t.Run("owner gains it after the job started", func(t *testing.T) {
+		t.Parallel()
+		admitted := principalPolicyTestContext(t, canConnect, canConnect, nil)
+		boundary, err := engine.CaptureAdmissionBoundary(admitted)
+		require.NoError(t, err)
+		later := admittedPoliciesToContext(boundary.Apply(admitted), RepresentedUserPolicy{UserID: "", Policy: nil}, false, callerPolicy(canConnect), callerPolicy(canConnect), ownerPolicy(canConnect))
+		_, owner := ownerRefused(t, later)
+		require.False(t, owner, "the job stays bounded, but the owner can connect now")
+	})
+}

@@ -201,13 +201,13 @@ func TestWithoutCredentialCeilingKeepsLivePolicies(t *testing.T) {
 	ceiling := []Grant{{Scope: ScopeMCPConnect, Selector: Selector{SelectorKeyResourceID: "gateway"}}}
 	agent := []Grant{{Scope: ScopeMCPConnect, Selector: Selector{SelectorKeyResourceID: "member"}}}
 	owner := []Grant{{Scope: ScopeMCPConnect, Selector: Selector{SelectorKeyResourceID: "member"}}}
-	ctx := admittedPoliciesToContext(t.Context(), RepresentedUserPolicy{}, true, ceiling, agent, owner)
+	ctx := admittedPoliciesToContext(t.Context(), RepresentedUserPolicy{}, true, callerPolicy(ceiling), callerPolicy(agent), ownerPolicy(owner))
 
 	ctx = WithoutCredentialCeiling(ctx)
 
 	policies, ok := currentGrantAuthorizationFromContext(ctx)
 	require.True(t, ok)
-	require.Equal(t, [][]Grant{agent, owner}, policies.policies)
+	require.Equal(t, []admittedPolicy{callerPolicy(agent), ownerPolicy(owner)}, policies.policies)
 	require.False(t, policies.legacyAuthCeiling)
 	got, ok := CredentialCeilingFromContext(ctx)
 	require.True(t, ok)
@@ -227,7 +227,7 @@ func TestWithoutCredentialCeilingTwiceKeepsAgentPolicy(t *testing.T) {
 
 	policies, ok := currentGrantAuthorizationFromContext(ctx)
 	require.True(t, ok)
-	require.Equal(t, [][]Grant{agent, everyProject}, policies.policies)
+	require.Equal(t, []admittedPolicy{callerPolicy(agent), ownerPolicy(everyProject)}, policies.policies)
 	engine := NewEngine(testenv.NewLogger(t), nil, staticChallengeLogging(false), workos.NewStubClient())
 	require.NoError(t, engine.Require(ctx, Check{Scope: ScopeProjectRead, ResourceID: "project-one"}))
 	requireForbidden(t, engine.Require(ctx, Check{Scope: ScopeProjectRead, ResourceID: "project-two"}))
@@ -262,7 +262,7 @@ func TestWithoutCredentialCeilingAfterRefreshKeepsAgentPolicy(t *testing.T) {
 
 	policies, ok := currentGrantAuthorizationFromContext(ctx)
 	require.True(t, ok)
-	require.Equal(t, [][]Grant{agent, everyProject}, policies.policies)
+	require.Equal(t, []admittedPolicy{callerPolicy(agent), ownerPolicy(everyProject)}, policies.policies)
 }
 
 func TestCredentialCeilingFromContextIsImmutable(t *testing.T) {
@@ -271,7 +271,7 @@ func TestCredentialCeilingFromContextIsImmutable(t *testing.T) {
 		Scope:    ScopeMCPConnect,
 		Selector: Selector{SelectorKeyProjectID: "project-original"},
 	}}
-	ctx := admittedPoliciesToContext(t.Context(), RepresentedUserPolicy{}, false, source)
+	ctx := admittedPoliciesToContext(t.Context(), RepresentedUserPolicy{}, false, callerPolicy(source))
 
 	source[0].Selector[SelectorKeyProjectID] = "project-mutated-source"
 	first, ok := CredentialCeilingFromContext(ctx)

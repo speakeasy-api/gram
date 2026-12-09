@@ -16,6 +16,9 @@ import (
 
 // agentAdmissionRejection tells a refused agent from an admission check that could not run.
 func agentAdmissionRejection(err error) string {
+	if errors.Is(err, errAgentOwnerCannotConnect) {
+		return issuerGateReasonAgentOwnerCannotConnect
+	}
 	if errors.Is(err, runtimepolicy.ErrPrincipalNotAdmitted) {
 		return "agent_not_admitted"
 	}
@@ -31,6 +34,15 @@ func agentAdmissionRejection(err error) string {
 		}
 	}
 	return "agent_admission_unavailable"
+}
+
+// agentRefusalDescription tells the client why an agent's authorization was
+// refused, naming the owner when the owner's missing access is the cause.
+func agentRefusalDescription(reason string) string {
+	if reason == issuerGateReasonAgentOwnerCannotConnect {
+		return AgentOwnerCannotConnectMessage
+	}
+	return "agent authorization is no longer valid; reauthorize"
 }
 
 // signInRevokedByAdmin: an admin or the directory revoked the sign-in behind a refresh.
@@ -136,7 +148,7 @@ func inboundRefreshHappened(reason string) (mcpconnectionattempts.Code, bool) {
 		return mcpconnectionattempts.CodeSubjectNotAdmitted, true
 	case "agent_admission_misconfigured":
 		return mcpconnectionattempts.CodeCredentialMisconfigured, true
-	case "agent_admission_denied":
+	case "agent_admission_denied", issuerGateReasonAgentOwnerCannotConnect:
 		return mcpconnectionattempts.CodeNoServerAccess, true
 	case refreshUserDisabled:
 		// Recorded like an unknown token, so nothing shows the user is blocked.

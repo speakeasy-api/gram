@@ -34,6 +34,12 @@ var errWorkloadSessionAdmissionLoad = errors.New("load workload session admissio
 // answered with 403 rather than invalid_token.
 var errWorkloadSessionOutOfReach = errors.New("workload session does not reach this MCP server")
 
+// errAgentOwnerCannotConnect marks a refusal whose cause is the agent's
+// owner: the owner cannot connect to the server, so no grant on the agent
+// would admit the session. It travels with the refusal's own error and
+// changes no outcome.
+var errAgentOwnerCannotConnect = errors.New("the agent's owner cannot connect to this MCP server")
+
 // workloadSessionReach is which MCP servers a workload session was minted for.
 type workloadSessionReach string
 
@@ -286,11 +292,15 @@ func (s *Service) requireWorkloadSessionAuthorization(ctx context.Context, endpo
 		}
 		return ctx, oops.C(oops.CodeUnauthorized)
 	}
-	if err := s.authz.Require(ctx, target.connectCheck()); err != nil {
+	connect := target.connectCheck()
+	if err := s.authz.Require(ctx, connect); err != nil {
 		// A denial is the assigned agent's authority being gone or withdrawn;
 		// an engine failure reached no decision and stays unmarked.
 		if !isCredentialDenial(err) {
 			return ctx, err
+		}
+		if denied, ok := errors.AsType[*authz.DeniedError](err); ok && denied.OwnerRefused {
+			err = fmt.Errorf("%w: %w", errAgentOwnerCannotConnect, err)
 		}
 		if reach == workloadSessionReachIssuer {
 			return ctx, fmt.Errorf("%w: %w", errWorkloadSessionOutOfReach, err)

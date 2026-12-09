@@ -65,7 +65,7 @@ func applyPrincipalCredentialAdmission(ctx context.Context, admission PrincipalC
 		return ctx, oops.C(oops.CodeUnauthorized)
 	}
 	ctx = contextvalues.WithPrincipalCredentialOwner(ctx, admission.OwnerUserID)
-	return admittedPoliciesToContext(ctx, admission.Authorizer, admission.LegacyAuthCeiling, admission.Credential, admission.Agent, admission.Owner), nil
+	return admittedPoliciesToContext(ctx, admission.Authorizer, admission.LegacyAuthCeiling, callerPolicy(admission.Credential), callerPolicy(admission.Agent), ownerPolicy(admission.Owner)), nil
 }
 
 // WorkloadSessionAdmission contains the policy sets a workload session acts
@@ -153,7 +153,7 @@ func withWorkloadSessionAdmission(ctx context.Context, admission WorkloadSession
 	// one value instead of resolving the assignment again.
 	ctx = contextvalues.WithWorkloadAgent(ctx, principal)
 	ctx = contextvalues.WithPrincipalCredentialOwner(ctx, admission.OwnerUserID)
-	return admittedPoliciesToContext(ctx, RepresentedUserPolicy{UserID: "", Policy: nil}, admission.LegacyAuthCeiling, admission.Ceiling, admission.Agent, admission.Owner), nil
+	return admittedPoliciesToContext(ctx, RepresentedUserPolicy{UserID: "", Policy: nil}, admission.LegacyAuthCeiling, callerPolicy(admission.Ceiling), callerPolicy(admission.Agent), ownerPolicy(admission.Owner)), nil
 }
 
 // AdmittedWorkloadAgent returns the agent resolved by live workload admission,

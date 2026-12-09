@@ -12,10 +12,13 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
+	accessrepo "github.com/speakeasy-api/gram/server/internal/access/repo"
 	agents_repo "github.com/speakeasy-api/gram/server/internal/agents/repo"
+	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/mcp"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
+	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
 // The winner has already committed, but a stale cache read sends the loser to
@@ -167,4 +170,40 @@ func (c *claimLoserReplayCache) SetIfAbsent(ctx context.Context, key string, val
 		require.False(c.t, stored, "failure publication must lose to the cached winner")
 	}
 	return stored, err
+}
+
+// A fresh rotation holds its transaction while it checks Connect, so with one
+// pool connection, explaining an owner refusal must not need a second one.
+func TestHandleToken_AgentRefreshOwnerRefusalReusesRotationConnection(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestMCPServiceWithPoolConfig(
+		t, testenv.NewLogger(t), testenv.NewMeterProvider(t),
+		&mockIdentityResolver{hasAccessOK: true}, mcp.TunnelPublicConfig{},
+		nil,
+		func(config *pgxpool.Config) {
+			config.MaxConns = 1
+			config.MinConns = 0
+		},
+		mcp.MetaRuntimeConfig{MemberCallTimeout: 0, ValidationTimeout: 0},
+	)
+	require.EqualValues(t, 1, ti.conn.Config().MaxConns)
+	fx, _, refreshToken, _ := seedAgentRefreshSession(t, ctx, ti)
+	selector, err := authz.NewSelector(authz.ScopeMCPBlockedConnect, fx.target.MCPResourceID.String()).MarshalJSON()
+	require.NoError(t, err)
+	_, err = accessrepo.New(ti.conn).UpsertPrincipalGrant(ctx, accessrepo.UpsertPrincipalGrantParams{
+		OrganizationID: fx.orgID, PrincipalUrn: urn.NewPrincipal(urn.PrincipalTypeUser, fx.userID),
+		Scope: string(authz.ScopeMCPBlockedConnect), Selectors: selector,
+	})
+	require.NoError(t, err)
+
+	requestCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	refused := performRefreshRequest(requestCtx, ti, fx.toolset.McpSlug.String, fx.client.ClientID, refreshToken)
+	require.NoError(t, refused.err)
+	require.NoError(t, requestCtx.Err())
+	require.Equal(t, http.StatusBadRequest, refused.code, refused.body)
+	require.Contains(t, refused.body, `"error":"invalid_grant"`)
+	require.Contains(t, refused.body, mcp.AgentOwnerCannotConnectMessage)
+	require.Zero(t, ti.conn.Stat().AcquiredConns())
 }

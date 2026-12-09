@@ -10,8 +10,10 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/require"
 
+	accessrepo "github.com/speakeasy-api/gram/server/internal/access/repo"
 	agentsrepo "github.com/speakeasy-api/gram/server/internal/agents/repo"
 	"github.com/speakeasy-api/gram/server/internal/auth"
+	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	keysrepo "github.com/speakeasy-api/gram/server/internal/keys/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcp"
@@ -170,6 +172,43 @@ func TestApplyIssuerGate_AgentAPIKey(t *testing.T) {
 	_, _, _, err = ti.service.ApplyIssuerGate(admitted, w, agentBearer, ti.serverURL.String(), &endpoint)
 	require.Error(t, err, "previously admitted contexts cannot bypass live admission")
 	assertAgentKeyUnauthorized(t, w, err)
+}
+
+func TestApplyIssuerGate_AgentAPIKeyRefusalNamesTheOwner(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestMCPService(t)
+	fx, _, _, session := seedAgentRefreshSession(t, ctx, ti)
+	token, hash, prefix, err := auth.GenerateAPIKeyMaterial(auth.APIKeyPrefix("test"))
+	require.NoError(t, err)
+	_, err = keysrepo.New(ti.conn).CreateAgentAPIKey(ctx, keysrepo.CreateAgentAPIKeyParams{
+		OrganizationID: fx.orgID, CreatedByUserID: fx.userID, Name: "owner refused agent",
+		KeyPrefix: prefix, KeyHash: hash,
+		SubjectUrn:      pgtype.Text{String: session.SubjectUrn.String(), Valid: true},
+		DelegatedGrants: session.DelegatedGrants, DelegatedGrantsVersion: session.DelegatedGrantsVersion,
+		ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true},
+	})
+	require.NoError(t, err)
+	endpoint := mcp.ResolvedMcpEndpoint{
+		AudienceURN: urn.NewUserSessionIssuer(fx.toolset.UserSessionIssuerID.UUID).String(), OrganizationID: fx.orgID,
+		ProjectID: fx.target.ProjectID, RouteBase: mcproute.MCP, Slug: fx.toolset.McpSlug.String,
+		ToolsetID: uuid.NullUUID{UUID: fx.toolset.ID, Valid: true}, UserSessionIssuerID: fx.target.UserSessionIssuerID,
+	}
+	_, _, _, err = ti.service.ApplyIssuerGate(t.Context(), httptest.NewRecorder(), token, ti.serverURL.String(), &endpoint)
+	require.NoError(t, err)
+
+	selector, err := authz.NewSelector(authz.ScopeMCPBlockedConnect, fx.target.MCPResourceID.String()).MarshalJSON()
+	require.NoError(t, err)
+	_, err = accessrepo.New(ti.conn).UpsertPrincipalGrant(t.Context(), accessrepo.UpsertPrincipalGrantParams{
+		OrganizationID: fx.orgID, PrincipalUrn: urn.NewPrincipal(urn.PrincipalTypeUser, fx.userID),
+		Scope: string(authz.ScopeMCPBlockedConnect), Selectors: selector,
+	})
+	require.NoError(t, err)
+	w := httptest.NewRecorder()
+	_, _, _, err = ti.service.ApplyIssuerGate(t.Context(), w, token, ti.serverURL.String(), &endpoint)
+	assertAgentKeyUnauthorized(t, w, err)
+	var denied *oops.ShareableError
+	require.ErrorAs(t, err, &denied)
+	require.Equal(t, mcp.AgentOwnerCannotConnectMessage, denied.Error(), "the refusal names the owner, since no grant on the agent would help")
 }
 
 // ApplyIssuerGate sets the challenge and returns an error; the route wrapper

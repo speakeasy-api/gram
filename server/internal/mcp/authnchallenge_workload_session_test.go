@@ -265,6 +265,36 @@ func TestApplyIssuerGate_WorkloadSessionFollowsLiveOwnerPermissions(t *testing.T
 	var denied *oops.ShareableError
 	require.ErrorAs(t, err, &denied)
 	require.Equal(t, oops.CodeUnauthorized, denied.Code, "a resource-bound session is withdrawn when the owner loses endpoint access")
+	require.Equal(t, mcp.AgentOwnerCannotConnectMessage, denied.Error(), "the refusal names the owner, since no grant on the agent would help")
+}
+
+func TestApplyIssuerGate_WorkloadSessionRefusalNamesTheAgentWhenTheOwnerCanConnect(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestMCPService(t)
+	fx := newWorkloadConsentFixture(t, ctx, ti)
+	agent := createConsentAgent(t, ctx, ti, fx, "Agent bounded workload")
+	agentPrincipal := urn.NewPrincipal(urn.PrincipalTypeAgent, agent.ID.String())
+	seedPrincipalMCPConnectGrant(t, ctx, ti, fx.orgID, agentPrincipal, fx.target.MCPResourceID)
+	issuerID := seedWorkloadIssuer(t, ctx, ti, fx.orgID)
+	assignAgentToWorkload(t, ctx, ti, fx.orgID, issuerID, workloadSessionSubject, agent.ID)
+	session := seedWorkloadSession(t, ctx, ti, fx, urn.NewWorkloadSubject(issuerID, workloadSessionSubject))
+	endpoint := workloadSessionEndpoint(fx)
+	token := mintSessionBearerExpiringAt(t, ti, fx, session, session.ExpiresAt.Time)
+	_, _, _, err := ti.service.ApplyIssuerGate(t.Context(), httptest.NewRecorder(), token, ti.serverURL.String(), endpoint)
+	require.NoError(t, err)
+
+	selector, err := authz.NewSelector(authz.ScopeMCPBlockedConnect, fx.target.MCPResourceID.String()).MarshalJSON()
+	require.NoError(t, err)
+	_, err = accessrepo.New(ti.conn).UpsertPrincipalGrant(t.Context(), accessrepo.UpsertPrincipalGrantParams{
+		OrganizationID: fx.orgID, PrincipalUrn: agentPrincipal,
+		Scope: string(authz.ScopeMCPBlockedConnect), Selectors: selector,
+	})
+	require.NoError(t, err)
+	_, _, _, err = ti.service.ApplyIssuerGate(t.Context(), httptest.NewRecorder(), token, ti.serverURL.String(), endpoint)
+	var denied *oops.ShareableError
+	require.ErrorAs(t, err, &denied)
+	require.Equal(t, oops.CodeUnauthorized, denied.Code)
+	require.NotEqual(t, mcp.AgentOwnerCannotConnectMessage, denied.Error(), "the owner can connect, so the agent's own access is what is missing")
 }
 
 // The assignment is what confers authority, so removing it takes the authority

@@ -47,7 +47,7 @@ func decideAttached(t *testing.T, p attachedPolicies, consent bool, check Check)
 			return p.owner, p.ownerMember, nil
 		},
 	})
-	ctx := admittedPoliciesToContext(principalPolicyTestContext(t, nil, nil, nil), RepresentedUserPolicy{UserID: attachedIssuer, Policy: p.issuer}, false, p.credential, p.agent, p.agentOwner)
+	ctx := admittedPoliciesToContext(principalPolicyTestContext(t, nil, nil, nil), RepresentedUserPolicy{UserID: attachedIssuer, Policy: p.issuer}, false, callerPolicy(p.credential), callerPolicy(p.agent), callerPolicy(p.agentOwner))
 	authorization, err := engine.PrepareMandatory(ctx)
 	require.NoError(t, err)
 	if consent {
@@ -134,7 +134,7 @@ func TestAttachedConnectionConsentNeedsAnAgentActingForSomeone(t *testing.T) {
 	consent, err := engine.AttachedConnectionConsent(t.Context(), "org_123", attachedOwner)
 	require.NoError(t, err)
 
-	workload := admittedPoliciesToContext(principalPolicyTestContext(t, nil, nil, nil), RepresentedUserPolicy{UserID: "", Policy: nil}, false, own, own, own)
+	workload := admittedPoliciesToContext(principalPolicyTestContext(t, nil, nil, nil), RepresentedUserPolicy{UserID: "", Policy: nil}, false, callerPolicy(own), callerPolicy(own), callerPolicy(own))
 	authorization, err := engine.PrepareMandatory(workload)
 	require.NoError(t, err)
 	decision, err := authorization.WithAttachedConnection(consent).Decide("org_123", personalClientCheck(attachedOwner))
@@ -143,7 +143,7 @@ func TestAttachedConnectionConsentNeedsAnAgentActingForSomeone(t *testing.T) {
 
 	elsewhere, err := engine.AttachedConnectionConsent(t.Context(), "org_other", attachedOwner)
 	require.NoError(t, err)
-	agent := admittedPoliciesToContext(principalPolicyTestContext(t, nil, nil, nil), RepresentedUserPolicy{UserID: attachedIssuer, Policy: own}, false, own, own, own)
+	agent := admittedPoliciesToContext(principalPolicyTestContext(t, nil, nil, nil), RepresentedUserPolicy{UserID: attachedIssuer, Policy: own}, false, callerPolicy(own), callerPolicy(own), callerPolicy(own))
 	authorization, err = engine.PrepareMandatory(agent)
 	require.NoError(t, err)
 	decision, err = authorization.WithAttachedConnection(elsewhere).Decide("org_123", personalClientCheck(attachedOwner))

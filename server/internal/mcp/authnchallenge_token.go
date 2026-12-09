@@ -1029,9 +1029,10 @@ func (s *Service) handleTokenAuthorizationCodeGrant(
 				t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 				return oops.E(oops.CodeUnexpected, cerr, "admit agent session").LogError(ctx, logger)
 			}
-			logOAuthClientCredentialEvent(ctx, logger, r, "oauth authorization_code token request rejected", clientRow.ClientID, presentedAuthMethod, "authorization_code", "agent_admission_denied")
+			reason := agentAdmissionRejection(cerr)
+			logOAuthClientCredentialEvent(ctx, logger, r, "oauth authorization_code token request rejected", clientRow.ClientID, presentedAuthMethod, "authorization_code", reason)
 			s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageToken)
-			return rejectGrant(accessHappened(cerr), "agent authorization is no longer valid")
+			return rejectGrant(accessHappened(cerr), agentRefusalDescription(reason), mcpconnectionattempts.Detail(reason))
 		}
 		admissionTx, err = s.db.Begin(ctx)
 		if err != nil {
@@ -1441,7 +1442,7 @@ func (s *Service) rotateRefreshToken(
 					return true, oops.E(oops.CodeUnexpected, admissionErr, "admit agent session").LogError(ctx, logger)
 				}
 				logOAuthClientCredentialEvent(ctx, logger, r, "oauth refresh_token request rejected", clientRow.ClientID, presentedAuthMethod, "refresh_token", reason)
-				writeErr := writeTokenError(ctx, w, logger, http.StatusBadRequest, "invalid_grant", "agent authorization is no longer valid; reauthorize")
+				writeErr := writeTokenError(ctx, w, logger, http.StatusBadRequest, "invalid_grant", agentRefusalDescription(reason))
 				return true, refuseInboundRefresh(ctx, tracker, r, writeErr, reason, mcpconnectionattempts.Subject(&refreshSession.SubjectUrn))
 			}
 			admittedAgentSessionID = refreshSession.ID
@@ -1726,7 +1727,7 @@ func (s *Service) rotateRefreshToken(
 				return true, oops.E(oops.CodeUnexpected, admissionErr, "admit agent session").LogError(ctx, logger)
 			}
 			logOAuthClientCredentialEvent(ctx, logger, r, "oauth refresh_token request rejected", clientRow.ClientID, presentedAuthMethod, "refresh_token", reason)
-			writeErr := writeTokenError(ctx, w, logger, http.StatusBadRequest, "invalid_grant", "agent authorization is no longer valid; reauthorize")
+			writeErr := writeTokenError(ctx, w, logger, http.StatusBadRequest, "invalid_grant", agentRefusalDescription(reason))
 			return true, refuseInboundRefresh(ctx, tracker, r, writeErr, reason, mcpconnectionattempts.Subject(&oldSession.SubjectUrn))
 		}
 		ctx = admittedAgentContext
@@ -2124,7 +2125,7 @@ func (s *Service) writeRefreshTokenReplay(
 					return oops.E(oops.CodeUnexpected, cerr, "admit agent session").LogError(ctx, logger)
 				}
 				logOAuthClientCredentialEvent(ctx, logger, r, "oauth refresh_token replay rejected", clientRow.ClientID, presentedAuthMethod, "refresh_token", reason)
-				writeErr := writeTokenError(ctx, w, logger, http.StatusBadRequest, "invalid_grant", "agent authorization is no longer valid; reauthorize")
+				writeErr := writeTokenError(ctx, w, logger, http.StatusBadRequest, "invalid_grant", agentRefusalDescription(reason))
 				return refuseInboundRefresh(ctx, tracker, r, writeErr, reason, mcpconnectionattempts.Subject(payload.Subject))
 			}
 		}
