@@ -1809,8 +1809,32 @@ func mutatedRelayLogLevel(interceptorMutated bool) slog.Level {
 	return slog.LevelDebug
 }
 
-// wrapInterceptorRejection logs the rejection at error level and returns an
-// error that wraps the interceptor's err with [fmt.Errorf]. The wrap
+// interceptorRejectionLogLevel logs a rejection that blames the caller's
+// message at warn and every other rejection at error. A caller that keeps
+// sending a malformed request or naming a tool the server does not have is
+// not a fault in the proxy, so it must not raise the error rate that alerts
+// watch.
+func interceptorRejectionLogLevel(err error) slog.Level {
+	reject, ok := errors.AsType[*RejectError](err)
+	if !ok {
+		return slog.LevelError
+	}
+
+	switch reject.Code {
+	case RejectCodeParseError,
+		RejectCodeInvalidRequest,
+		RejectCodeMethodNotFound,
+		RejectCodeInvalidParams,
+		RejectCodeHeaderMismatch:
+		return slog.LevelWarn
+	default:
+		return slog.LevelError
+	}
+}
+
+// wrapInterceptorRejection logs the rejection at the level
+// [interceptorRejectionLogLevel] picks and returns an error that wraps the
+// interceptor's err with [fmt.Errorf]. The wrap
 // deliberately uses fmt.Errorf rather than oops.E so a typed inner error
 // (e.g. a [*RejectError] or an [*oops.ShareableError] with a domain code
 // like CodeForbidden) is the first match when [RejectErrorFromCause] walks
@@ -1821,7 +1845,7 @@ func mutatedRelayLogLevel(interceptorMutated bool) slog.Level {
 // Span error attribution lives at the call site so the spancheck linter can
 // statically verify each rejection path marks its span.
 func (p *Proxy) wrapInterceptorRejection(ctx context.Context, kind string, name string, err error) error {
-	p.Logger.ErrorContext(ctx, "remote mcp proxy interceptor rejected",
+	p.Logger.LogAttrs(ctx, interceptorRejectionLogLevel(err), "remote mcp proxy interceptor rejected",
 		attr.SlogComponent("remotemcp.proxy"),
 		attr.SlogRemoteMCPProxyInterceptor(name),
 		attr.SlogError(err))
