@@ -2,6 +2,8 @@
 
 The Speakeasy MCP catalogue is authored here as files. Each entry is a directory under `entries/` named after its server name, so `app.linear/mcp` lives in `entries/app.linear/mcp/`. The files are embedded in the server binary and applied to the registry at worker startup (the `mcp-catalogue` startup seed, also runnable with `gram app-seed --name mcp-catalogue`).
 
+Agents adding or updating entries should also follow the `authoring-catalogue-entries` skill (`.agents/skills/authoring-catalogue-entries/SKILL.md`), which covers auth discovery, icons, Okta names and secrets follow-ups.
+
 See `docs/design/code-driven-mcp-catalogue.md` for the wider plan. Today the seed creates missing entries and fills gaps in existing ones. It does not yet overwrite staff edits, change publication of an existing entry, or remove entries.
 
 ## Add an entry
@@ -32,12 +34,13 @@ See `docs/design/code-driven-mcp-catalogue.md` for the wider plan. Today the see
      },
      "_meta": {
        "com.speakeasy.ai/catalog": {
-         "documentationUrl": "https://example.com/docs/mcp",
-         "supportsDcr": true
+         "documentationUrl": "https://example.com/docs/mcp"
        }
      }
    }
    ```
+
+   Add OAuth fields such as `supportsDcr` only from `mise run catalogue:discover <endpoint> [<endpoint>...]`, which runs the platform's own discovery (see the skill). Pass every listed remote in one invocation, because the fields apply to the whole entry.
 
 4. Run `mise run test:server ./internal/mcpregistry/catalogue/`. `TestEmbeddedCatalogueIsValid` is the gate.
 
