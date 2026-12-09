@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	gen "github.com/speakeasy-api/gram/server/gen/risk"
+	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
@@ -18,6 +19,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/risk/approval"
 	approvalrepo "github.com/speakeasy-api/gram/server/internal/risk/approval/repo"
 	"github.com/speakeasy-api/gram/server/internal/risk/policycore"
+	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
 // deletedPolicyName stands in for the name of a policy deleted after it held a
@@ -59,6 +61,30 @@ func (v approvalViewer) canApprove(policyID uuid.UUID) bool {
 
 func (v approvalViewer) isRequester(row approvalrepo.RiskPolicyApproval) bool {
 	return v.userID != "" && row.RequesterUserID.Valid && row.RequesterUserID.String == v.userID
+}
+
+// cannotDecideReason says why this viewer may not decide the request, or ""
+// when they may. A requester never approves their own call, even as an
+// approver, so that check comes first.
+func (v approvalViewer) cannotDecideReason(row approvalrepo.RiskPolicyApproval) string {
+	switch {
+	case v.isRequester(row):
+		return "own_request"
+	case !v.hasSession || !v.contentVisible:
+		return "content_withheld"
+	case !v.canApprove(row.RiskPolicyID):
+		return "not_approver"
+	}
+	return ""
+}
+
+// cannotDecideReason reports why a pending request cannot be decided by this
+// viewer, or nil when it can or the request is settled.
+func cannotDecideReason(v approvalViewer, row approvalrepo.RiskPolicyApproval, status approval.Status) *string {
+	if status != approval.StatusPending {
+		return nil
+	}
+	return conv.PtrEmpty(v.cannotDecideReason(row))
 }
 
 func (v approvalViewer) canView(row approvalrepo.RiskPolicyApproval) bool {
@@ -174,9 +200,13 @@ func (s *Service) ListRiskPolicyApprovals(ctx context.Context, payload *gen.List
 		nextCursor = new(rows[len(rows)-1].ID.String())
 	}
 
+	labels, err := s.approvals.Labels(ctx, rows...)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "name approval requests").LogError(ctx, s.logger)
+	}
 	approvals := make([]*gen.RiskPolicyApproval, 0, len(rows))
 	for _, row := range rows {
-		approvals = append(approvals, s.riskPolicyApprovalView(viewer, row))
+		approvals = append(approvals, s.riskPolicyApprovalView(viewer, row, labels))
 	}
 	return &gen.ListRiskPolicyApprovalsResult{Approvals: approvals, NextCursor: nextCursor}, nil
 }
@@ -204,7 +234,11 @@ func (s *Service) GetRiskPolicyApproval(ctx context.Context, payload *gen.GetRis
 	if !viewer.canView(row) {
 		return nil, oops.E(oops.CodeNotFound, nil, "approval request not found")
 	}
-	return s.riskPolicyApprovalView(viewer, row), nil
+	labels, err := s.approvals.Labels(ctx, row)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "name approval request").LogError(ctx, s.logger)
+	}
+	return s.riskPolicyApprovalView(viewer, row, labels), nil
 }
 
 func (s *Service) DecideRiskPolicyApproval(ctx context.Context, payload *gen.DecideRiskPolicyApprovalPayload) (*gen.RiskPolicyApproval, error) {
@@ -260,10 +294,16 @@ func (s *Service) DecideRiskPolicyApproval(ctx context.Context, payload *gen.Dec
 	case err != nil:
 		return nil, oops.E(oops.CodeUnexpected, err, "decide approval request").LogError(ctx, s.logger)
 	}
-	return s.riskPolicyApprovalView(viewer, decided), nil
+	// The decision is saved; a server or agent that cannot be named only
+	// leaves its name out of the response.
+	labels, err := s.approvals.Labels(ctx, decided)
+	if err != nil {
+		s.logger.WarnContext(ctx, "name approval request", attr.SlogError(err))
+	}
+	return s.riskPolicyApprovalView(viewer, decided, labels), nil
 }
 
-func (s *Service) riskPolicyApprovalView(viewer approvalViewer, row approvalrepo.RiskPolicyApproval) *gen.RiskPolicyApproval {
+func (s *Service) riskPolicyApprovalView(viewer approvalViewer, row approvalrepo.RiskPolicyApproval, labels approval.Labels) *gen.RiskPolicyApproval {
 	status := s.approvals.EffectiveStatus(row)
 	policyName := deletedPolicyName
 	if name, ok := viewer.policyNames[row.RiskPolicyID]; ok {
@@ -281,32 +321,68 @@ func (s *Service) riskPolicyApprovalView(viewer approvalViewer, row approvalrepo
 		reason = conv.FromPGText[string](row.Reason)
 	}
 	return &gen.RiskPolicyApproval{
-		ID:               row.ID.String(),
-		PolicyID:         row.RiskPolicyID.String(),
-		PolicyName:       policyName,
-		PolicyVersion:    row.PolicyVersion,
-		Status:           string(status),
-		RequesterUrn:     row.RequesterUrn,
-		Surface:          row.Surface,
-		ToolsetID:        nullUUIDString(row.ToolsetID),
-		ChatID:           nullUUIDString(row.ChatID),
-		ToolName:         row.ToolName,
-		ArgumentsPreview: preview,
-		Reason:           reason,
-		RequestedScope:   emptyToNil(approval.ScopeKind(row.RequestedScope)),
-		GrantedScope:     emptyToNil(approval.ScopeKind(row.GrantedScope)),
-		DecidedByUrn:     conv.FromPGText[string](row.DecidedByUrn),
-		DecidedVia:       conv.FromPGText[string](row.DecidedVia),
-		DecisionNote:     conv.FromPGText[string](row.DecisionNote),
-		CanDecide:        viewer.hasSession && viewer.contentVisible && status == approval.StatusPending && viewer.canApprove(row.RiskPolicyID) && !viewer.isRequester(row),
-		ContentWithheld:  new(!viewer.contentVisible),
-		RequestedAt:      timestampString(row.RequestedAt),
-		DecidedAt:        timestampString(row.DecidedAt),
-		ExpiresAt:        timestampString(row.ExpiresAt),
-		ConsumedAt:       timestampString(row.ConsumedAt),
-		CreatedAt:        row.CreatedAt.Time.UTC().Format(time.RFC3339),
-		UpdatedAt:        row.UpdatedAt.Time.UTC().Format(time.RFC3339),
+		ID:                 row.ID.String(),
+		PolicyID:           row.RiskPolicyID.String(),
+		PolicyName:         policyName,
+		PolicyVersion:      row.PolicyVersion,
+		Status:             string(status),
+		RequesterUrn:       row.RequesterUrn,
+		Surface:            row.Surface,
+		ToolsetID:          nullUUIDString(row.ToolsetID),
+		ServerName:         conv.PtrEmpty(labels.Server(row)),
+		RequesterName:      requesterName(viewer, labels, row),
+		RequesterOwnerUrn:  requesterOwnerURN(viewer, labels, row),
+		ChatID:             nullUUIDString(row.ChatID),
+		ToolName:           row.ToolName,
+		ArgumentsPreview:   preview,
+		Reason:             reason,
+		RequestedScope:     emptyToNil(approval.ScopeKind(row.RequestedScope)),
+		GrantedScope:       emptyToNil(approval.ScopeKind(row.GrantedScope)),
+		DecidedByUrn:       conv.FromPGText[string](row.DecidedByUrn),
+		DecidedVia:         conv.FromPGText[string](row.DecidedVia),
+		DecisionNote:       conv.FromPGText[string](row.DecisionNote),
+		CanDecide:          status == approval.StatusPending && viewer.cannotDecideReason(row) == "",
+		CannotDecideReason: cannotDecideReason(viewer, row, status),
+		ContentWithheld:    new(!viewer.contentVisible),
+		RequestedAt:        timestampString(row.RequestedAt),
+		DecidedAt:          timestampString(row.DecidedAt),
+		ExpiresAt:          timestampString(row.ExpiresAt),
+		ConsumedAt:         timestampString(row.ConsumedAt),
+		CreatedAt:          row.CreatedAt.Time.UTC().Format(time.RFC3339),
+		UpdatedAt:          row.UpdatedAt.Time.UTC().Format(time.RFC3339),
 	}
+}
+
+// requesterAgent is the agent that made the call, for a viewer allowed to see
+// it. Naming the agent and its owner is part of the call's content, so it
+// follows the same rule as the arguments and the reason: a viewer whose
+// session may not read content, such as a support session, sees neither.
+func requesterAgent(viewer approvalViewer, labels approval.Labels, row approvalrepo.RiskPolicyApproval) (approval.AgentLabel, bool) {
+	if !viewer.contentVisible {
+		var none approval.AgentLabel
+		return none, false
+	}
+	return labels.Agent(row)
+}
+
+// requesterName is the name of the agent that made the call, or nil when a
+// person made it, the agent is gone or the viewer may not see it.
+func requesterName(viewer approvalViewer, labels approval.Labels, row approvalrepo.RiskPolicyApproval) *string {
+	agent, ok := requesterAgent(viewer, labels, row)
+	if !ok {
+		return nil
+	}
+	return &agent.Name
+}
+
+// requesterOwnerURN is the user who owns the agent that made the call, or nil
+// when a person made it, the agent is gone or the viewer may not see it.
+func requesterOwnerURN(viewer approvalViewer, labels approval.Labels, row approvalrepo.RiskPolicyApproval) *string {
+	agent, ok := requesterAgent(viewer, labels, row)
+	if !ok {
+		return nil
+	}
+	return new(urn.NewPrincipal(urn.PrincipalTypeUser, agent.OwnerUserID).String())
 }
 
 func nullUUIDString(value uuid.NullUUID) *string {

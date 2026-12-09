@@ -472,6 +472,7 @@ func (s *seeder) seedToolApprovals(ctx context.Context) error {
 			RiskPolicyID:     s.policyAP(),
 			Token:            approval.TokenPrefix + base64.RawURLEncoding.EncodeToString(sum[:]),
 			RequesterUrn:     agent,
+			McpServerID:      uuid.NullUUID{UUID: s.det("mcpserver-slack"), Valid: true},
 			ToolName:         "send_message",
 			CallFingerprint:  fingerprint,
 			ArgumentsPreview: args,

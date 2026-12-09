@@ -11,6 +11,19 @@ import { Result as SafeParseResult } from "../../types/fp.js";
 import { SDKValidationError } from "../errors/sdkvalidationerror.js";
 
 /**
+ * Why the caller cannot decide a pending request, so the dashboard can say so. Absent when the caller can decide or the request is no longer pending.
+ */
+export const CannotDecideReason = {
+  OwnRequest: "own_request",
+  NotApprover: "not_approver",
+  ContentWithheld: "content_withheld",
+} as const;
+/**
+ * Why the caller cannot decide a pending request, so the dashboard can say so. Absent when the caller can decide or the request is no longer pending.
+ */
+export type CannotDecideReason = OpenEnum<typeof CannotDecideReason>;
+
+/**
  * Where the decision came from.
  */
 export const DecidedVia = {
@@ -50,6 +63,10 @@ export type RiskPolicyApproval = {
    * Whether the caller can decide this request now.
    */
   canDecide: boolean;
+  /**
+   * Why the caller cannot decide a pending request, so the dashboard can say so. Absent when the caller can decide or the request is no longer pending.
+   */
+  cannotDecideReason?: CannotDecideReason | undefined;
   /**
    * The chat the call belongs to, when known.
    */
@@ -119,9 +136,21 @@ export type RiskPolicyApproval = {
    */
   requestedScope?: string | undefined;
   /**
+   * The name of the agent that made the call. Absent when a person made it or the agent is deleted.
+   */
+  requesterName?: string | undefined;
+  /**
+   * The user who owns the agent that made the call. Absent when a person made it or the agent is deleted.
+   */
+  requesterOwnerUrn?: string | undefined;
+  /**
    * The principal that made the call: agent:<id> or user:<id>.
    */
   requesterUrn: string;
+  /**
+   * The name of the MCP server the call went to. Absent when the server is unknown or deleted.
+   */
+  serverName?: string | undefined;
   /**
    * The request's status. An open request past its window is expired.
    */
@@ -145,6 +174,12 @@ export type RiskPolicyApproval = {
 };
 
 /** @internal */
+export const CannotDecideReason$inboundSchema: z.ZodMiniType<
+  CannotDecideReason,
+  unknown
+> = openEnums.inboundSchema(CannotDecideReason);
+
+/** @internal */
 export const DecidedVia$inboundSchema: z.ZodMiniType<DecidedVia, unknown> =
   openEnums.inboundSchema(DecidedVia);
 
@@ -162,6 +197,7 @@ export const RiskPolicyApproval$inboundSchema: z.ZodMiniType<
   z.object({
     arguments_preview: z.record(z.string(), z.any()),
     can_decide: z.boolean(),
+    cannot_decide_reason: z.optional(CannotDecideReason$inboundSchema),
     chat_id: z.optional(z.string()),
     consumed_at: z.optional(
       z.pipe(z.iso.datetime({ offset: true }), z.transform(v => new Date(v))),
@@ -190,7 +226,10 @@ export const RiskPolicyApproval$inboundSchema: z.ZodMiniType<
       z.pipe(z.iso.datetime({ offset: true }), z.transform(v => new Date(v))),
     ),
     requested_scope: z.optional(z.string()),
+    requester_name: z.optional(z.string()),
+    requester_owner_urn: z.optional(z.string()),
     requester_urn: z.string(),
+    server_name: z.optional(z.string()),
     status: RiskPolicyApprovalStatus$inboundSchema,
     surface: z.string(),
     tool_name: z.string(),
@@ -204,6 +243,7 @@ export const RiskPolicyApproval$inboundSchema: z.ZodMiniType<
     return remap$(v, {
       "arguments_preview": "argumentsPreview",
       "can_decide": "canDecide",
+      "cannot_decide_reason": "cannotDecideReason",
       "chat_id": "chatId",
       "consumed_at": "consumedAt",
       "content_withheld": "contentWithheld",
@@ -219,7 +259,10 @@ export const RiskPolicyApproval$inboundSchema: z.ZodMiniType<
       "policy_version": "policyVersion",
       "requested_at": "requestedAt",
       "requested_scope": "requestedScope",
+      "requester_name": "requesterName",
+      "requester_owner_urn": "requesterOwnerUrn",
       "requester_urn": "requesterUrn",
+      "server_name": "serverName",
       "tool_name": "toolName",
       "toolset_id": "toolsetId",
       "updated_at": "updatedAt",

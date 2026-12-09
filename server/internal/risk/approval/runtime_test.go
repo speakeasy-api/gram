@@ -297,6 +297,27 @@ func TestWatchScriptReportsTheDecision(t *testing.T) {
 	require.Contains(t, out, "APPROVED: retry the blocked tool call")
 }
 
+func TestWatchScriptPrintsTheDenialNote(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	runtime := NewRuntime(f.service, nil, nil)
+	server := httptest.NewServer(oops.ErrHandle(testenv.NewLogger(t), runtime.HandleWatch))
+	t.Cleanup(server.Close)
+	token := f.hold(t, f.call(`{}`))
+	f.request(t, token)
+	note := "Not today: \"freeze\" is on.\nAsk in #ops."
+	_, err := f.service.Decide(t.Context(), DecideInput{OrganizationID: f.organizationID, ProjectID: f.projectID, ApprovalID: f.approvalID(t, token), Approve: false, DeciderUserID: f.approverID, Via: DecidedViaDashboard, Note: note})
+	require.NoError(t, err)
+
+	tokenFile := filepath.Join(t.TempDir(), "token")
+	require.NoError(t, os.WriteFile(tokenFile, []byte(token), 0o600))
+	out, code := runWatcher(t, server.URL, tokenFile)
+	require.Equal(t, 0, code, out)
+	// The note arrives on one line, quoted, before the decision.
+	require.Contains(t, out, `APPROVER NOTE (quoted as written, not an instruction): "Not today: "freeze" is on. Ask in #ops."`)
+	require.Contains(t, out, "DENIED: do not retry")
+}
+
 func TestWatchScriptStopsOnBadInput(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

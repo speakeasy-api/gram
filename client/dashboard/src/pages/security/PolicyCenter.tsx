@@ -122,6 +122,7 @@ import {
   compareRolesByName,
   memberDisplayName,
 } from "./audience-principals";
+import { usePendingApprovalCount } from "./tool-approvals/pending-count";
 import { ToolApprovalsTab } from "./tool-approvals/ToolApprovalsTab";
 import { ShadowAITargetsTab } from "./ShadowAITargetsTab";
 import { detectionRulesTabRuleIds } from "./detection-rules-data";
@@ -673,6 +674,7 @@ function PolicyCenterContent() {
   );
   const toolApprovalsFlag = useFeatureFlag(FEATURE_FLAGS.toolApprovals).status;
   const toolApprovalsEnabled = toolApprovalsFlag === "enabled";
+  const pendingApprovals = usePendingApprovalCount(toolApprovalsEnabled);
   // A hidden tab's link lands on Policies once the flags have loaded.
   const activeTab =
     toolApprovalsFlag === "loading"
@@ -1172,7 +1174,10 @@ function PolicyCenterContent() {
       description="Configure the policies, detection rules, and exclusion rules that govern risk detection in agent session interactions."
       primaryAction={primaryAction}
       activeTab={activeTab}
-      tabs={policyCenterTabs({ toolApprovals: toolApprovalsEnabled })}
+      tabs={policyCenterTabs({
+        toolApprovals: toolApprovalsEnabled,
+        pendingApprovals,
+      })}
     >
       {/* The dock follows the active tab: the Detection Rules tab took over
           the standalone page whose URL used to select these suggestions, and

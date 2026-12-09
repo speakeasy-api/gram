@@ -40,7 +40,12 @@ export function policyCenterTabSearch(tab: PolicyCenterTab): string {
   return `?tab=${tab}`;
 }
 
-type PolicyCenterFlags = { toolApprovals?: boolean };
+type PolicyCenterFlags = {
+  toolApprovals?: boolean;
+  /** Calls waiting for approval, shown on the Tool approvals tab so an
+   *  approver sees them from any tab. "100+" when there are more. */
+  pendingApprovals?: number | string;
+};
 
 function visibleTabs({
   toolApprovals = false,
@@ -54,7 +59,10 @@ function visibleTabs({
 export function policyCenterTabs(flags: PolicyCenterFlags = {}): PageTab[] {
   return visibleTabs(flags).map((tab) => ({
     value: tab,
-    label: TAB_LABEL[tab],
+    label:
+      tab === "tool-approvals" && flags.pendingApprovals
+        ? `${TAB_LABEL[tab]} (${flags.pendingApprovals})`
+        : TAB_LABEL[tab],
     href: policyCenterTabSearch(tab),
   }));
 }

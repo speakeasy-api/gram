@@ -46,3 +46,24 @@ export function requesterLabel(
   if (kind === "agent" && id) return `Agent ${id.slice(0, 8)}`;
   return requesterUrn;
 }
+
+/** Who made a held call, for an approver: the agent by name with the person
+ *  who owns it, or the person who called through their own session. */
+export function approvalRequester(
+  approval: Pick<
+    RiskPolicyApproval,
+    "requesterUrn" | "requesterName" | "requesterOwnerUrn"
+  >,
+  members: AccessMember[],
+): { name: string; owner: string | null } {
+  if (!approval.requesterName) {
+    return {
+      name: requesterLabel(approval.requesterUrn, members),
+      owner: null,
+    };
+  }
+  const owner = approval.requesterOwnerUrn
+    ? requesterLabel(approval.requesterOwnerUrn, members)
+    : null;
+  return { name: approval.requesterName, owner };
+}

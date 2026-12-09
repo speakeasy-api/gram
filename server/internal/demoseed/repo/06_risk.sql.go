@@ -68,24 +68,24 @@ type RiskCopyRiskResultsParams struct {
 const riskInsertApproval = `-- name: RiskInsertApproval :exec
 INSERT INTO risk_policy_approvals
   (id, organization_id, project_id, risk_policy_id, policy_version, token,
-   requester_urn, surface, toolset_id, tool_name, call_fingerprint,
+   requester_urn, surface, toolset_id, mcp_server_id, tool_name, call_fingerprint,
    arguments_preview, reason, status, requested_scope, granted_scope,
    decided_by_urn, decided_via, decision_note,
    requested_at, decided_at, expires_at, consumed_at, created_at, updated_at)
 VALUES
   ($1, $2, $3, $4, 1, $5,
-   $6, 'hosted_mcp', NULL, $7, $8,
-   $9::jsonb, $10, $11, '{"kind":"exact_once"}'::jsonb,
-   CASE WHEN $11::text IN ('approved', 'consumed') THEN '{"kind":"exact_once"}'::jsonb END,
-   $12::text, $13::text, $14::text,
-   now() - make_interval(mins => $15::int) + interval '20 seconds',
-   CASE WHEN $12::text IS NOT NULL
-        THEN now() - make_interval(mins => $15::int) + interval '3 minutes' END,
-   now() - make_interval(mins => $15::int) + make_interval(mins => $16::int),
-   CASE WHEN $11::text = 'consumed'
-        THEN now() - make_interval(mins => $15::int) + interval '3 minutes 10 seconds' END,
-   now() - make_interval(mins => $15::int),
-   now() - make_interval(mins => $15::int) + interval '3 minutes')
+   $6, 'hosted_mcp', NULL, $7, $8, $9,
+   $10::jsonb, $11, $12, '{"kind":"exact_once"}'::jsonb,
+   CASE WHEN $12::text IN ('approved', 'consumed') THEN '{"kind":"exact_once"}'::jsonb END,
+   $13::text, $14::text, $15::text,
+   now() - make_interval(mins => $16::int) + interval '20 seconds',
+   CASE WHEN $13::text IS NOT NULL
+        THEN now() - make_interval(mins => $16::int) + interval '3 minutes' END,
+   now() - make_interval(mins => $16::int) + make_interval(mins => $17::int),
+   CASE WHEN $12::text = 'consumed'
+        THEN now() - make_interval(mins => $16::int) + interval '3 minutes 10 seconds' END,
+   now() - make_interval(mins => $16::int),
+   now() - make_interval(mins => $16::int) + interval '3 minutes')
 `
 
 type RiskInsertApprovalParams struct {
@@ -95,6 +95,7 @@ type RiskInsertApprovalParams struct {
 	RiskPolicyID     uuid.UUID
 	Token            string
 	RequesterUrn     string
+	McpServerID      uuid.NullUUID
 	ToolName         string
 	CallFingerprint  string
 	ArgumentsPreview []byte
@@ -119,6 +120,7 @@ func (q *Queries) RiskInsertApproval(ctx context.Context, arg RiskInsertApproval
 		arg.RiskPolicyID,
 		arg.Token,
 		arg.RequesterUrn,
+		arg.McpServerID,
 		arg.ToolName,
 		arg.CallFingerprint,
 		arg.ArgumentsPreview,

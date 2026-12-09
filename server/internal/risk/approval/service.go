@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -478,21 +479,55 @@ func (s *Service) Request(ctx context.Context, input RequestInput) (repo.RiskPol
 // approver approved it (and still after the retry used it), otherwise pending,
 // blocked, denied or expired.
 func (s *Service) WatchStatus(ctx context.Context, token string) (Status, error) {
+	watched, err := s.Watch(ctx, token)
+	return watched.Status, err
+}
+
+// Watched is what a watcher learns about a request: its status and, once it
+// is decided, the approver's note.
+type Watched struct {
+	// Status is the request's status as a watcher sees it: a used approval
+	// still reads as approved.
+	Status Status
+
+	// Note is the approver's note on one line, or "" when there is none.
+	Note string
+}
+
+// Watch reports a request's status, and the approver's note once it is
+// decided, to the holder of its request token.
+func (s *Service) Watch(ctx context.Context, token string) (Watched, error) {
 	if !IsToken(token) {
-		return "", ErrNotFound
+		return Watched{}, ErrNotFound
 	}
 	row, err := repo.New(s.db).GetApprovalByToken(ctx, token)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", ErrNotFound
+		return Watched{}, ErrNotFound
 	}
 	if err != nil {
-		return "", fmt.Errorf("get approval by token: %w", err)
+		return Watched{}, fmt.Errorf("get approval by token: %w", err)
 	}
 	status := s.EffectiveStatus(row)
 	if status == StatusConsumed {
-		return StatusApproved, nil
+		status = StatusApproved
 	}
-	return status, nil
+	watched := Watched{Status: status, Note: ""}
+	if status == StatusApproved || status == StatusDenied {
+		watched.Note = oneLine(row.DecisionNote.String)
+	}
+	return watched, nil
+}
+
+// oneLine folds a person's free text onto one line without control
+// characters, so a watcher can print it as a single quoted line.
+func oneLine(text string) string {
+	clean := strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, text)
+	return strings.Join(strings.Fields(clean), " ")
 }
 
 // DecideInput is an approver's decision on a pending request.

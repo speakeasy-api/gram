@@ -1280,6 +1280,15 @@ type GetRiskPolicyApprovalResponseBody struct {
 	Surface string `form:"surface" json:"surface" xml:"surface"`
 	// The hosted toolset that served the call, when known.
 	ToolsetID *string `form:"toolset_id,omitempty" json:"toolset_id,omitempty" xml:"toolset_id,omitempty"`
+	// The name of the MCP server the call went to. Absent when the server is
+	// unknown or deleted.
+	ServerName *string `form:"server_name,omitempty" json:"server_name,omitempty" xml:"server_name,omitempty"`
+	// The name of the agent that made the call. Absent when a person made it or
+	// the agent is deleted.
+	RequesterName *string `form:"requester_name,omitempty" json:"requester_name,omitempty" xml:"requester_name,omitempty"`
+	// The user who owns the agent that made the call. Absent when a person made it
+	// or the agent is deleted.
+	RequesterOwnerUrn *string `form:"requester_owner_urn,omitempty" json:"requester_owner_urn,omitempty" xml:"requester_owner_urn,omitempty"`
 	// The chat the call belongs to, when known.
 	ChatID *string `form:"chat_id,omitempty" json:"chat_id,omitempty" xml:"chat_id,omitempty"`
 	// The tool that was called.
@@ -1301,6 +1310,9 @@ type GetRiskPolicyApprovalResponseBody struct {
 	DecisionNote *string `form:"decision_note,omitempty" json:"decision_note,omitempty" xml:"decision_note,omitempty"`
 	// Whether the caller can decide this request now.
 	CanDecide bool `form:"can_decide" json:"can_decide" xml:"can_decide"`
+	// Why the caller cannot decide a pending request, so the dashboard can say so.
+	// Absent when the caller can decide or the request is no longer pending.
+	CannotDecideReason *string `form:"cannot_decide_reason,omitempty" json:"cannot_decide_reason,omitempty" xml:"cannot_decide_reason,omitempty"`
 	// Whether arguments_preview and reason are withheld from this caller. When
 	// true, arguments_preview is empty and reason is absent regardless of what the
 	// request holds, and the caller cannot decide.
@@ -1339,6 +1351,15 @@ type DecideRiskPolicyApprovalResponseBody struct {
 	Surface string `form:"surface" json:"surface" xml:"surface"`
 	// The hosted toolset that served the call, when known.
 	ToolsetID *string `form:"toolset_id,omitempty" json:"toolset_id,omitempty" xml:"toolset_id,omitempty"`
+	// The name of the MCP server the call went to. Absent when the server is
+	// unknown or deleted.
+	ServerName *string `form:"server_name,omitempty" json:"server_name,omitempty" xml:"server_name,omitempty"`
+	// The name of the agent that made the call. Absent when a person made it or
+	// the agent is deleted.
+	RequesterName *string `form:"requester_name,omitempty" json:"requester_name,omitempty" xml:"requester_name,omitempty"`
+	// The user who owns the agent that made the call. Absent when a person made it
+	// or the agent is deleted.
+	RequesterOwnerUrn *string `form:"requester_owner_urn,omitempty" json:"requester_owner_urn,omitempty" xml:"requester_owner_urn,omitempty"`
 	// The chat the call belongs to, when known.
 	ChatID *string `form:"chat_id,omitempty" json:"chat_id,omitempty" xml:"chat_id,omitempty"`
 	// The tool that was called.
@@ -1360,6 +1381,9 @@ type DecideRiskPolicyApprovalResponseBody struct {
 	DecisionNote *string `form:"decision_note,omitempty" json:"decision_note,omitempty" xml:"decision_note,omitempty"`
 	// Whether the caller can decide this request now.
 	CanDecide bool `form:"can_decide" json:"can_decide" xml:"can_decide"`
+	// Why the caller cannot decide a pending request, so the dashboard can say so.
+	// Absent when the caller can decide or the request is no longer pending.
+	CannotDecideReason *string `form:"cannot_decide_reason,omitempty" json:"cannot_decide_reason,omitempty" xml:"cannot_decide_reason,omitempty"`
 	// Whether arguments_preview and reason are withheld from this caller. When
 	// true, arguments_preview is empty and reason is absent regardless of what the
 	// request holds, and the caller cannot decide.
@@ -13154,6 +13178,15 @@ type RiskPolicyApprovalResponseBody struct {
 	Surface string `form:"surface" json:"surface" xml:"surface"`
 	// The hosted toolset that served the call, when known.
 	ToolsetID *string `form:"toolset_id,omitempty" json:"toolset_id,omitempty" xml:"toolset_id,omitempty"`
+	// The name of the MCP server the call went to. Absent when the server is
+	// unknown or deleted.
+	ServerName *string `form:"server_name,omitempty" json:"server_name,omitempty" xml:"server_name,omitempty"`
+	// The name of the agent that made the call. Absent when a person made it or
+	// the agent is deleted.
+	RequesterName *string `form:"requester_name,omitempty" json:"requester_name,omitempty" xml:"requester_name,omitempty"`
+	// The user who owns the agent that made the call. Absent when a person made it
+	// or the agent is deleted.
+	RequesterOwnerUrn *string `form:"requester_owner_urn,omitempty" json:"requester_owner_urn,omitempty" xml:"requester_owner_urn,omitempty"`
 	// The chat the call belongs to, when known.
 	ChatID *string `form:"chat_id,omitempty" json:"chat_id,omitempty" xml:"chat_id,omitempty"`
 	// The tool that was called.
@@ -13175,6 +13208,9 @@ type RiskPolicyApprovalResponseBody struct {
 	DecisionNote *string `form:"decision_note,omitempty" json:"decision_note,omitempty" xml:"decision_note,omitempty"`
 	// Whether the caller can decide this request now.
 	CanDecide bool `form:"can_decide" json:"can_decide" xml:"can_decide"`
+	// Why the caller cannot decide a pending request, so the dashboard can say so.
+	// Absent when the caller can decide or the request is no longer pending.
+	CannotDecideReason *string `form:"cannot_decide_reason,omitempty" json:"cannot_decide_reason,omitempty" xml:"cannot_decide_reason,omitempty"`
 	// Whether arguments_preview and reason are withheld from this caller. When
 	// true, arguments_preview is empty and reason is absent regardless of what the
 	// request holds, and the caller cannot decide.
@@ -14388,30 +14424,34 @@ func NewListRiskPolicyApprovalsResponseBody(res *risk.ListRiskPolicyApprovalsRes
 // result of the "getRiskPolicyApproval" endpoint of the "risk" service.
 func NewGetRiskPolicyApprovalResponseBody(res *risk.RiskPolicyApproval) *GetRiskPolicyApprovalResponseBody {
 	body := &GetRiskPolicyApprovalResponseBody{
-		ID:              res.ID,
-		PolicyID:        res.PolicyID,
-		PolicyName:      res.PolicyName,
-		PolicyVersion:   res.PolicyVersion,
-		Status:          res.Status,
-		RequesterUrn:    res.RequesterUrn,
-		Surface:         res.Surface,
-		ToolsetID:       res.ToolsetID,
-		ChatID:          res.ChatID,
-		ToolName:        res.ToolName,
-		Reason:          res.Reason,
-		RequestedScope:  res.RequestedScope,
-		GrantedScope:    res.GrantedScope,
-		DecidedByUrn:    res.DecidedByUrn,
-		DecidedVia:      res.DecidedVia,
-		DecisionNote:    res.DecisionNote,
-		CanDecide:       res.CanDecide,
-		ContentWithheld: res.ContentWithheld,
-		RequestedAt:     res.RequestedAt,
-		DecidedAt:       res.DecidedAt,
-		ExpiresAt:       res.ExpiresAt,
-		ConsumedAt:      res.ConsumedAt,
-		CreatedAt:       res.CreatedAt,
-		UpdatedAt:       res.UpdatedAt,
+		ID:                 res.ID,
+		PolicyID:           res.PolicyID,
+		PolicyName:         res.PolicyName,
+		PolicyVersion:      res.PolicyVersion,
+		Status:             res.Status,
+		RequesterUrn:       res.RequesterUrn,
+		Surface:            res.Surface,
+		ToolsetID:          res.ToolsetID,
+		ServerName:         res.ServerName,
+		RequesterName:      res.RequesterName,
+		RequesterOwnerUrn:  res.RequesterOwnerUrn,
+		ChatID:             res.ChatID,
+		ToolName:           res.ToolName,
+		Reason:             res.Reason,
+		RequestedScope:     res.RequestedScope,
+		GrantedScope:       res.GrantedScope,
+		DecidedByUrn:       res.DecidedByUrn,
+		DecidedVia:         res.DecidedVia,
+		DecisionNote:       res.DecisionNote,
+		CanDecide:          res.CanDecide,
+		CannotDecideReason: res.CannotDecideReason,
+		ContentWithheld:    res.ContentWithheld,
+		RequestedAt:        res.RequestedAt,
+		DecidedAt:          res.DecidedAt,
+		ExpiresAt:          res.ExpiresAt,
+		ConsumedAt:         res.ConsumedAt,
+		CreatedAt:          res.CreatedAt,
+		UpdatedAt:          res.UpdatedAt,
 	}
 	if res.ArgumentsPreview != nil {
 		body.ArgumentsPreview = make(map[string]any, len(res.ArgumentsPreview))
@@ -14428,30 +14468,34 @@ func NewGetRiskPolicyApprovalResponseBody(res *risk.RiskPolicyApproval) *GetRisk
 // the result of the "decideRiskPolicyApproval" endpoint of the "risk" service.
 func NewDecideRiskPolicyApprovalResponseBody(res *risk.RiskPolicyApproval) *DecideRiskPolicyApprovalResponseBody {
 	body := &DecideRiskPolicyApprovalResponseBody{
-		ID:              res.ID,
-		PolicyID:        res.PolicyID,
-		PolicyName:      res.PolicyName,
-		PolicyVersion:   res.PolicyVersion,
-		Status:          res.Status,
-		RequesterUrn:    res.RequesterUrn,
-		Surface:         res.Surface,
-		ToolsetID:       res.ToolsetID,
-		ChatID:          res.ChatID,
-		ToolName:        res.ToolName,
-		Reason:          res.Reason,
-		RequestedScope:  res.RequestedScope,
-		GrantedScope:    res.GrantedScope,
-		DecidedByUrn:    res.DecidedByUrn,
-		DecidedVia:      res.DecidedVia,
-		DecisionNote:    res.DecisionNote,
-		CanDecide:       res.CanDecide,
-		ContentWithheld: res.ContentWithheld,
-		RequestedAt:     res.RequestedAt,
-		DecidedAt:       res.DecidedAt,
-		ExpiresAt:       res.ExpiresAt,
-		ConsumedAt:      res.ConsumedAt,
-		CreatedAt:       res.CreatedAt,
-		UpdatedAt:       res.UpdatedAt,
+		ID:                 res.ID,
+		PolicyID:           res.PolicyID,
+		PolicyName:         res.PolicyName,
+		PolicyVersion:      res.PolicyVersion,
+		Status:             res.Status,
+		RequesterUrn:       res.RequesterUrn,
+		Surface:            res.Surface,
+		ToolsetID:          res.ToolsetID,
+		ServerName:         res.ServerName,
+		RequesterName:      res.RequesterName,
+		RequesterOwnerUrn:  res.RequesterOwnerUrn,
+		ChatID:             res.ChatID,
+		ToolName:           res.ToolName,
+		Reason:             res.Reason,
+		RequestedScope:     res.RequestedScope,
+		GrantedScope:       res.GrantedScope,
+		DecidedByUrn:       res.DecidedByUrn,
+		DecidedVia:         res.DecidedVia,
+		DecisionNote:       res.DecisionNote,
+		CanDecide:          res.CanDecide,
+		CannotDecideReason: res.CannotDecideReason,
+		ContentWithheld:    res.ContentWithheld,
+		RequestedAt:        res.RequestedAt,
+		DecidedAt:          res.DecidedAt,
+		ExpiresAt:          res.ExpiresAt,
+		ConsumedAt:         res.ConsumedAt,
+		CreatedAt:          res.CreatedAt,
+		UpdatedAt:          res.UpdatedAt,
 	}
 	if res.ArgumentsPreview != nil {
 		body.ArgumentsPreview = make(map[string]any, len(res.ArgumentsPreview))

@@ -1341,6 +1341,15 @@ type RiskPolicyApproval struct {
 	Surface string
 	// The hosted toolset that served the call, when known.
 	ToolsetID *string
+	// The name of the MCP server the call went to. Absent when the server is
+	// unknown or deleted.
+	ServerName *string
+	// The name of the agent that made the call. Absent when a person made it or
+	// the agent is deleted.
+	RequesterName *string
+	// The user who owns the agent that made the call. Absent when a person made it
+	// or the agent is deleted.
+	RequesterOwnerUrn *string
 	// The chat the call belongs to, when known.
 	ChatID *string
 	// The tool that was called.
@@ -1362,6 +1371,9 @@ type RiskPolicyApproval struct {
 	DecisionNote *string
 	// Whether the caller can decide this request now.
 	CanDecide bool
+	// Why the caller cannot decide a pending request, so the dashboard can say so.
+	// Absent when the caller can decide or the request is no longer pending.
+	CannotDecideReason *string
 	// Whether arguments_preview and reason are withheld from this caller. When
 	// true, arguments_preview is empty and reason is absent regardless of what the
 	// request holds, and the caller cannot decide.

@@ -41,6 +41,17 @@ describe("policyCenterTabs", () => {
     });
   });
 
+  it("counts the calls waiting for approval on the Tool approvals tab", () => {
+    const label = (pendingApprovals?: number | string) =>
+      policyCenterTabs({ toolApprovals: true, pendingApprovals }).find(
+        (tab) => tab.value === "tool-approvals",
+      )?.label;
+    expect(label(2)).toBe("Tool approvals (2)");
+    expect(label("100+")).toBe("Tool approvals (100+)");
+    expect(label(0)).toBe("Tool approvals");
+    expect(label(undefined)).toBe("Tool approvals");
+  });
+
   it("lands a link to a hidden tab on Policies", () => {
     expect(resolvePolicyCenterTab("tool-approvals")).toBe("policies");
     expect(

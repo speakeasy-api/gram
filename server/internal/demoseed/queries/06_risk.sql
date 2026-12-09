@@ -24,13 +24,13 @@ VALUES (@id, @project_id, @organization_id, @name, 'standard',
 -- before the daily reseed replaces it. The project delete cascades these.
 INSERT INTO risk_policy_approvals
   (id, organization_id, project_id, risk_policy_id, policy_version, token,
-   requester_urn, surface, toolset_id, tool_name, call_fingerprint,
+   requester_urn, surface, toolset_id, mcp_server_id, tool_name, call_fingerprint,
    arguments_preview, reason, status, requested_scope, granted_scope,
    decided_by_urn, decided_via, decision_note,
    requested_at, decided_at, expires_at, consumed_at, created_at, updated_at)
 VALUES
   (@id, @organization_id, @project_id, @risk_policy_id, 1, @token,
-   @requester_urn, 'hosted_mcp', NULL, @tool_name, @call_fingerprint,
+   @requester_urn, 'hosted_mcp', NULL, @mcp_server_id, @tool_name, @call_fingerprint,
    @arguments_preview::jsonb, @reason, @status, '{"kind":"exact_once"}'::jsonb,
    CASE WHEN @status::text IN ('approved', 'consumed') THEN '{"kind":"exact_once"}'::jsonb END,
    sqlc.narg(decided_by_urn)::text, sqlc.narg(decided_via)::text, sqlc.narg(decision_note)::text,

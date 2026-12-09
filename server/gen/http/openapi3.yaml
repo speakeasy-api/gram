@@ -138403,6 +138403,13 @@ components:
                 can_decide:
                     type: boolean
                     description: Whether the caller can decide this request now.
+                cannot_decide_reason:
+                    type: string
+                    description: Why the caller cannot decide a pending request, so the dashboard can say so. Absent when the caller can decide or the request is no longer pending.
+                    enum:
+                        - own_request
+                        - not_approver
+                        - content_withheld
                 chat_id:
                     type: string
                     description: The chat the call belongs to, when known.
@@ -138467,9 +138474,18 @@ components:
                 requested_scope:
                     type: string
                     description: What the agent asked to be approved, such as exact_once.
+                requester_name:
+                    type: string
+                    description: The name of the agent that made the call. Absent when a person made it or the agent is deleted.
+                requester_owner_urn:
+                    type: string
+                    description: The user who owns the agent that made the call. Absent when a person made it or the agent is deleted.
                 requester_urn:
                     type: string
                     description: 'The principal that made the call: agent:<id> or user:<id>.'
+                server_name:
+                    type: string
+                    description: The name of the MCP server the call went to. Absent when the server is unknown or deleted.
                 status:
                     type: string
                     description: The request's status. An open request past its window is expired.

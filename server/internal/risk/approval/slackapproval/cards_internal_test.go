@@ -11,6 +11,7 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/risk/approval"
 	"github.com/speakeasy-api/gram/server/internal/risk/approval/repo"
+	"github.com/speakeasy-api/gram/server/internal/slackdm"
 )
 
 func TestArgumentsSectionShowsOneFieldPerArgument(t *testing.T) {
@@ -171,4 +172,28 @@ func TestNamesSlackWouldFormatReadAsCode(t *testing.T) {
 	}
 	require.Equal(t, "*Requester*\n`:white_check_mark: *Pre-approved* by security`", detailFields(in).Fields[0].Text)
 	require.Equal(t, "*Policy*\nPolicy", detailFields(in).Fields[1].Text)
+}
+
+func TestRequesterKeepsTheAgentOwnerWhenTheNameIsLong(t *testing.T) {
+	t.Parallel()
+
+	in := cardInput{
+		Approval:       repo.RiskPolicyApproval{ToolName: "deploy_release"},
+		Status:         approval.StatusPending,
+		PolicyName:     "Policy",
+		RequesterName:  strings.Repeat("&", 120),
+		RequesterOwner: "Owner Example",
+	}
+	for _, card := range []slackdm.Message{pendingCard(in), decidedCard(in)} {
+		var requester string
+		for _, block := range card.Blocks {
+			for _, field := range block.Fields {
+				if strings.HasPrefix(field.Text, "*Requester*") {
+					requester = field.Text
+				}
+			}
+		}
+		require.Contains(t, requester, "\nAgent of Owner Example")
+		require.LessOrEqual(t, utf8.RuneCountInString(requester), 2*maxNameChars+30)
+	}
 }

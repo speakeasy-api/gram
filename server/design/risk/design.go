@@ -2397,6 +2397,9 @@ var RiskPolicyApproval = Type("RiskPolicyApproval", func() {
 	Attribute("toolset_id", String, "The hosted toolset that served the call, when known.", func() {
 		Format(FormatUUID)
 	})
+	Attribute("server_name", String, "The name of the MCP server the call went to. Absent when the server is unknown or deleted.")
+	Attribute("requester_name", String, "The name of the agent that made the call. Absent when a person made it or the agent is deleted.")
+	Attribute("requester_owner_urn", String, "The user who owns the agent that made the call. Absent when a person made it or the agent is deleted.")
 	Attribute("chat_id", String, "The chat the call belongs to, when known.", func() {
 		Format(FormatUUID)
 	})
@@ -2411,6 +2414,9 @@ var RiskPolicyApproval = Type("RiskPolicyApproval", func() {
 	})
 	Attribute("decision_note", String, "The approver's message for the agent.")
 	Attribute("can_decide", Boolean, "Whether the caller can decide this request now.")
+	Attribute("cannot_decide_reason", String, "Why the caller cannot decide a pending request, so the dashboard can say so. Absent when the caller can decide or the request is no longer pending.", func() {
+		Enum("own_request", "not_approver", "content_withheld")
+	})
 	Attribute("content_withheld", Boolean, "Whether arguments_preview and reason are withheld from this caller. When true, arguments_preview is empty and reason is absent regardless of what the request holds, and the caller cannot decide.")
 	Attribute("requested_at", String, "When the agent requested approval.", func() {
 		Format(FormatDateTime)

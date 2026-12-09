@@ -68,6 +68,11 @@ type cardInput struct {
 	// RequesterName names who made the call.
 	RequesterName string
 
+	// RequesterOwner names the person who owns the agent that made the call.
+	// Empty when a person made it or the owner is unknown. It gets its own
+	// line and length budget, so a long agent name never pushes it out.
+	RequesterOwner string
+
 	// ServerName names the MCP server the tool belongs to. Empty when the
 	// request did not record one.
 	ServerName string
@@ -149,7 +154,7 @@ func decidedHeadline(in cardInput) (string, string) {
 
 func detailFields(in cardInput) slackdm.Block {
 	fields := []slackdm.TextObject{
-		{Type: "mrkdwn", Text: "*Requester*\n" + label(in.RequesterName)},
+		{Type: "mrkdwn", Text: "*Requester*\n" + requesterLabel(in)},
 	}
 	if in.ServerName != "" {
 		fields = append(fields, slackdm.TextObject{Type: "mrkdwn", Text: "*Server*\n" + label(in.ServerName)})
@@ -268,6 +273,15 @@ func argumentName(name string) string {
 		return "*Argument*"
 	}
 	return slackdm.Code(encoded, maxArgumentNameChars)
+}
+
+// requesterLabel names who made the call and, for an agent, whose agent it is,
+// each bounded on its own.
+func requesterLabel(in cardInput) string {
+	if in.RequesterOwner == "" {
+		return label(in.RequesterName)
+	}
+	return label(in.RequesterName) + "\nAgent of " + label(in.RequesterOwner)
 }
 
 // label renders a person, server or policy name on one line: as text when

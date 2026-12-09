@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	_ "embed"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -263,6 +264,11 @@ func (r *Runtime) Handler() http.Handler {
 type watchResponse struct {
 	// Status is the request's status as a watcher sees it.
 	Status string `json:"status"`
+
+	// NoteBase64 is the approver's note, base64 encoded so the watcher script,
+	// which has no JSON parser, can lift it out with a plain pattern whatever
+	// characters the note holds. Absent until a decision with a note.
+	NoteBase64 string `json:"note_b64,omitempty"`
 }
 
 // HandleWatch reports one request's status to its watcher. The bearer token is
@@ -286,7 +292,7 @@ func (r *Runtime) HandleWatch(w http.ResponseWriter, req *http.Request) error {
 			return oops.E(oops.CodeRateLimitExceeded, nil, "too many approval status checks")
 		}
 	}
-	status, err := r.service.WatchStatus(ctx, token)
+	watched, err := r.service.Watch(ctx, token)
 	if errors.Is(err, ErrNotFound) {
 		return oops.E(oops.CodeUnauthorized, nil, "unknown request token: send the exact apr_ token from the block message as \"Authorization: Bearer apr_...\". The approval-watch.sh script from request_approval does this")
 	}
@@ -294,7 +300,7 @@ func (r *Runtime) HandleWatch(w http.ResponseWriter, req *http.Request) error {
 		return oops.E(oops.CodeUnexpected, err, "read approval status").LogError(ctx, r.service.logger)
 	}
 	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(watchResponse{Status: string(status)}); err != nil {
+	if err := json.NewEncoder(w).Encode(watchResponse{Status: string(watched.Status), NoteBase64: base64.StdEncoding.EncodeToString([]byte(watched.Note))}); err != nil {
 		return fmt.Errorf("write approval status: %w", err)
 	}
 	return nil

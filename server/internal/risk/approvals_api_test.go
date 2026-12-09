@@ -27,12 +27,28 @@ import (
 // agent would, and returns the request token.
 func pendingApproval(t *testing.T, ctx context.Context, ti *testInstance, policyID string, arguments string) string {
 	t.Helper()
+	return pendingAgentApproval(t, ctx, ti, policyID, arguments, "agent:"+uuid.NewString())
+}
+
+// testAgent adds a managed agent owned by the caller and returns its URN.
+func testAgent(t *testing.T, ctx context.Context, ti *testInstance, name string) string {
+	t.Helper()
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	var id uuid.UUID
+	err := ti.conn.QueryRow(ctx, `INSERT INTO agents (organization_id, project_id, owner_user_id, name) VALUES ($1, $2, $3, $4) RETURNING id`, authCtx.ActiveOrganizationID, *authCtx.ProjectID, authCtx.UserID, name).Scan(&id) //nolint:glint // notestingrawsql: minimal agent row for approval labels.
+	require.NoError(t, err)
+	return "agent:" + id.String()
+}
+
+// pendingAgentApproval is pendingApproval for a call made by agentURN.
+func pendingAgentApproval(t *testing.T, ctx context.Context, ti *testInstance, policyID string, arguments string, agentURN string) string {
+	t.Helper()
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	require.True(t, ok)
 	row, err := riskrepo.New(ti.conn).GetRiskPolicy(ctx, riskrepo.GetRiskPolicyParams{ID: uuid.MustParse(policyID), ProjectID: *authCtx.ProjectID})
 	require.NoError(t, err)
 	service := approval.NewService(testenv.NewLogger(t), ti.conn, testenv.DefaultSiteURL(t), audit.NewLogger())
-	agentURN := "agent:" + uuid.NewString()
 	outcome, err := service.HoldCall(ctx, approval.HoldInput{
 		Policies:        []policycore.Policy{policycore.Project(row, nil)},
 		OrganizationID:  authCtx.ActiveOrganizationID,
@@ -88,6 +104,7 @@ func TestApprovalRequestsListGetAndDecide(t *testing.T) {
 	require.NoError(t, err)
 	require.JSONEq(t, `{"channel":"C1","text":"Deploy finished"}`, string(preview))
 	require.True(t, got.CanDecide)
+	require.Nil(t, got.CannotDecideReason)
 	require.False(t, *got.ContentWithheld)
 
 	fetched, err := ti.service.GetRiskPolicyApproval(ctx, &gen.GetRiskPolicyApprovalPayload{ID: got.ID})
@@ -102,6 +119,7 @@ func TestApprovalRequestsListGetAndDecide(t *testing.T) {
 	require.Equal(t, "Go ahead.", *decided.DecisionNote)
 	require.Equal(t, "exact_once", *decided.GrantedScope)
 	require.False(t, decided.CanDecide)
+	require.Nil(t, decided.CannotDecideReason, "a settled request needs no reason")
 
 	_, err = ti.service.DecideRiskPolicyApproval(ctx, &gen.DecideRiskPolicyApprovalPayload{ID: got.ID, Decision: "deny", Note: nil})
 	requireOopsCode(t, err, oops.CodeConflict)
@@ -152,6 +170,7 @@ func TestApprovalRequestsVisibleOnlyToApproversAndAdmins(t *testing.T) {
 		require.Equal(t, item.PolicyID == mine.ID, item.CanDecide)
 		if item.PolicyID == theirs.ID {
 			theirsID = item.ID
+			require.Equal(t, "not_approver", *item.CannotDecideReason)
 		}
 	}
 	_, err = ti.service.DecideRiskPolicyApproval(ctx, &gen.DecideRiskPolicyApprovalPayload{ID: theirsID, Decision: "approve", Note: nil})
@@ -192,6 +211,7 @@ func TestDecideApprovalNeedsSignedInPerson(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, offered.Approvals, 1)
 	require.False(t, offered.Approvals[0].CanDecide)
+	require.Equal(t, "content_withheld", *offered.Approvals[0].CannotDecideReason)
 
 	still, err := ti.service.GetRiskPolicyApproval(ctx, &gen.GetRiskPolicyApprovalPayload{ID: listed.Approvals[0].ID})
 	require.NoError(t, err)

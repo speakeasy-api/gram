@@ -14,6 +14,7 @@ import { Text } from "@/components/ui/Text";
 import { TextArea } from "@/components/ui/Textarea";
 import type { AccessMember } from "@gram/client/models/components/accessmember.js";
 import type { RiskPolicyApproval } from "@gram/client/models/components/riskpolicyapproval.js";
+import { useProjectSlugForRequests } from "@/contexts/Sdk";
 import { useRiskDecideApprovalMutation } from "@gram/client/react-query/riskDecideApproval.js";
 import { invalidateAllRiskGetApproval } from "@gram/client/react-query/riskGetApproval.js";
 import { invalidateAllRiskListApprovals } from "@gram/client/react-query/riskListApprovals.js";
@@ -21,7 +22,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns/format";
 import { useId, useState } from "react";
 import { toast } from "sonner";
-import { approvalStatusBadge, requesterLabel } from "./approval-labels";
+import {
+  approvalRequester,
+  approvalStatusBadge,
+  requesterLabel,
+} from "./approval-labels";
 
 type Decision = "approve" | "deny";
 
@@ -136,6 +141,7 @@ function ToolApprovalDetails({
   const noteID = useId();
   const [note, setNote] = useState("");
   const [pending, setPending] = useState<Decision | null>(null);
+  const gramProject = useProjectSlugForRequests();
   const mutation = useRiskDecideApprovalMutation({
     onSuccess: (decided) => {
       void invalidateAllRiskListApprovals(queryClient);
@@ -157,6 +163,9 @@ function ToolApprovalDetails({
     setPending(decision);
     mutation.mutate({
       request: {
+        // The same project the queue listed, so the decision never lands
+        // on the project the provider would guess from the path.
+        gramProject,
         riskPolicyApprovalDecisionRequestBody: {
           id: approval.id,
           decision,
@@ -167,14 +176,12 @@ function ToolApprovalDetails({
   };
 
   const status = approvalStatusBadge(approval.status);
+  const requester = approvalRequester(approval, members);
   return (
     <>
       <SheetHeader>
         <SheetTitle className="font-mono">{approval.toolName}</SheetTitle>
-        <SheetDescription>
-          Held by {approval.policyName} for{" "}
-          {requesterLabel(approval.requesterUrn, members)}
-        </SheetDescription>
+        <SheetDescription>Held by {approval.policyName}</SheetDescription>
       </SheetHeader>
       <div className="flex-1 space-y-4 overflow-y-auto px-4">
         <section className="border-border border p-3">
@@ -183,6 +190,17 @@ function ToolApprovalDetails({
               <Badge.Text>{status.label}</Badge.Text>
             </Badge>
           </DetailRow>
+          <DetailRow label="Requested by">
+            {requester.name}
+            {requester.owner ? (
+              <Text small muted>
+                Agent of {requester.owner}
+              </Text>
+            ) : null}
+          </DetailRow>
+          {approval.serverName ? (
+            <DetailRow label="Server">{approval.serverName}</DetailRow>
+          ) : null}
           <DetailRow label="Reason">
             {approval.contentWithheld ? (
               <Text small muted>
@@ -272,7 +290,32 @@ function ToolApprovalDetails({
             <Button.Text>Approve once</Button.Text>
           </Button>
         </SheetFooter>
-      ) : null}
+      ) : (
+        <CannotDecide approval={approval} />
+      )}
     </>
+  );
+}
+
+const CANNOT_DECIDE: Record<string, string> = {
+  own_request: "You asked for this call, so another approver must decide it.",
+  not_approver: "Only the approvers this policy names can decide it.",
+  content_withheld:
+    "Sign in to the dashboard with a role that can read session content to decide it.",
+};
+
+/** Says why a pending request offers no buttons, instead of leaving the
+ *  approver to guess. */
+function CannotDecide({ approval }: { approval: RiskPolicyApproval }) {
+  const reason = approval.cannotDecideReason
+    ? CANNOT_DECIDE[approval.cannotDecideReason]
+    : undefined;
+  if (!reason) return null;
+  return (
+    <SheetFooter>
+      <Text small muted>
+        {reason}
+      </Text>
+    </SheetFooter>
   );
 }

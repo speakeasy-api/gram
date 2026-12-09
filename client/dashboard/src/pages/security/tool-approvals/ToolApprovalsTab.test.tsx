@@ -35,6 +35,10 @@ const decided: RiskPolicyApproval = {
   updatedAt: new Date("2026-10-19T10:00:00Z"),
 };
 
+vi.mock("@/contexts/Sdk", () => ({
+  useProjectSlugForRequests: () => "default",
+}));
+
 vi.mock("@gram/client/react-query/riskListApprovals.js", () => ({
   // The decided request is only in the All list, as on the server.
   useRiskListApprovals: (params: { status?: string }) => {
@@ -99,7 +103,10 @@ describe("ToolApprovalsTab", () => {
     expect(
       within(sheet).getByText("Post the release note the user asked for."),
     ).toBeTruthy();
-    expect(mocks.listParams).toContainEqual({ limit: 100 });
+    expect(mocks.listParams).toContainEqual({
+      limit: 100,
+      gramProject: "default",
+    });
   });
 
   it("keeps an open request current once it is decided elsewhere", async () => {
@@ -131,6 +138,46 @@ describe("ToolApprovalsTab", () => {
     expect(
       within(sheet).queryByRole("button", { name: "Approve once" }),
     ).toBeNull();
+  });
+
+  it("names the agent, its server and the time a pending call has left", () => {
+    mocks.pending = [
+      {
+        ...decided,
+        id: "00000000-0000-0000-0000-000000000007",
+        status: "pending",
+        requesterName: "Release Bot",
+        serverName: "Release Deployer",
+        expiresAt: new Date(Date.now() + 25 * 60_000 + 30_000),
+      },
+    ];
+    render(
+      <MemoryRouter initialEntries={["/?tab=tool-approvals"]}>
+        <ToolApprovalsTab />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("Release Bot")).toBeTruthy();
+    expect(screen.getByText("Release Deployer")).toBeTruthy();
+    expect(screen.getByText("25 minutes left")).toBeTruthy();
+  });
+
+  it("hides the countdown once a cached pending row passes its deadline", () => {
+    mocks.pending = [
+      {
+        ...decided,
+        id: "00000000-0000-0000-0000-000000000008",
+        status: "pending",
+        expiresAt: new Date(Date.now() - 5_000),
+      },
+    ];
+    render(
+      <MemoryRouter initialEntries={["/?tab=tool-approvals"]}>
+        <ToolApprovalsTab />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByText(/left$/)).toBeNull();
   });
 
   it("closes the linked request when Back leaves its link", async () => {

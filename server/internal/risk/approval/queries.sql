@@ -270,11 +270,21 @@ WHERE m.provider = 'slack'
 ORDER BY m.created_at, m.id
 LIMIT 1;
 
--- name: GetApprovalServer :one
--- The MCP server a held call went to, named on the approver's card. A deleted
--- server finds no row.
-SELECT name, slug
+-- name: ListApprovalServers :many
+-- The MCP servers held calls went to, named on the approver's card. A deleted
+-- server finds no row. One query per page, whatever the number of servers.
+SELECT id, name, slug
 FROM mcp_servers
-WHERE id = @id
+WHERE id = ANY(@ids::uuid[])
   AND project_id = @project_id
+  AND deleted IS FALSE;
+
+-- name: ListApprovalAgents :many
+-- The agents that made held calls, named on the approver's card with the users
+-- who own them. A deleted agent finds no row. One query per page, whatever the
+-- number of agents.
+SELECT id, name, owner_user_id
+FROM agents
+WHERE id = ANY(@ids::uuid[])
+  AND organization_id = @organization_id
   AND deleted IS FALSE;

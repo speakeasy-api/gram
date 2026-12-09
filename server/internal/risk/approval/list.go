@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -15,6 +17,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/risk/approval/repo"
 	riskrepo "github.com/speakeasy-api/gram/server/internal/risk/repo"
+	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
 // ListInput selects a page of a project's approval requests.
@@ -69,6 +72,96 @@ func (s *Service) Get(ctx context.Context, organizationID string, projectID, app
 		return repo.RiskPolicyApproval{}, fmt.Errorf("get approval: %w", err)
 	}
 	return row, nil
+}
+
+// AgentLabel names the agent that made a held call.
+type AgentLabel struct {
+	// Name is the agent's name.
+	Name string
+
+	// OwnerUserID is the user who owns the agent.
+	OwnerUserID string
+}
+
+// Labels names what approvers need to recognize a request at a glance: the MCP
+// server the call went to and the agent that made it.
+type Labels struct {
+	// Servers names MCP servers by id. A deleted or unknown server is absent.
+	Servers map[uuid.UUID]string
+
+	// Agents names requesting agents by id. A deleted or unknown agent is
+	// absent.
+	Agents map[uuid.UUID]AgentLabel
+}
+
+// Server is the name of the MCP server a request's call went to, or "".
+func (l Labels) Server(row repo.RiskPolicyApproval) string {
+	if !row.McpServerID.Valid {
+		return ""
+	}
+	return l.Servers[row.McpServerID.UUID]
+}
+
+// Agent is the agent that made a request's call, and whether one is known.
+func (l Labels) Agent(row repo.RiskPolicyApproval) (AgentLabel, bool) {
+	id, ok := requesterAgentID(row.RequesterUrn)
+	if !ok {
+		var none AgentLabel
+		return none, false
+	}
+	agent, ok := l.Agents[id]
+	return agent, ok
+}
+
+// Labels names the servers and agents of rows with one query for servers and
+// one for agents per project and organization, so a polled page costs the
+// same whatever the number of distinct servers and agents on it.
+func (s *Service) Labels(ctx context.Context, rows ...repo.RiskPolicyApproval) (Labels, error) {
+	labels := Labels{Servers: map[uuid.UUID]string{}, Agents: map[uuid.UUID]AgentLabel{}}
+	serversByProject := map[uuid.UUID][]uuid.UUID{}
+	agentsByOrg := map[string][]uuid.UUID{}
+	for _, row := range rows {
+		if row.McpServerID.Valid && !slices.Contains(serversByProject[row.ProjectID], row.McpServerID.UUID) {
+			serversByProject[row.ProjectID] = append(serversByProject[row.ProjectID], row.McpServerID.UUID)
+		}
+		agentID, ok := requesterAgentID(row.RequesterUrn)
+		if ok && !slices.Contains(agentsByOrg[row.OrganizationID], agentID) {
+			agentsByOrg[row.OrganizationID] = append(agentsByOrg[row.OrganizationID], agentID)
+		}
+	}
+	queries := repo.New(s.db)
+	for projectID, ids := range serversByProject {
+		servers, err := queries.ListApprovalServers(ctx, repo.ListApprovalServersParams{Ids: ids, ProjectID: projectID})
+		if err != nil {
+			return Labels{}, fmt.Errorf("list approval servers: %w", err)
+		}
+		for _, server := range servers {
+			labels.Servers[server.ID] = conv.Default(server.Name.String, server.Slug.String)
+		}
+	}
+	for organizationID, ids := range agentsByOrg {
+		agents, err := queries.ListApprovalAgents(ctx, repo.ListApprovalAgentsParams{Ids: ids, OrganizationID: organizationID})
+		if err != nil {
+			return Labels{}, fmt.Errorf("list approval agents: %w", err)
+		}
+		for _, agent := range agents {
+			labels.Agents[agent.ID] = AgentLabel{Name: agent.Name, OwnerUserID: agent.OwnerUserID}
+		}
+	}
+	return labels, nil
+}
+
+// requesterAgentID is the agent id in an agent requester URN.
+func requesterAgentID(requesterURN string) (uuid.UUID, bool) {
+	raw, ok := strings.CutPrefix(requesterURN, string(urn.PrincipalTypeAgent)+":")
+	if !ok {
+		return uuid.Nil, false
+	}
+	id, err := uuid.Parse(raw)
+	if err != nil {
+		return uuid.Nil, false
+	}
+	return id, true
 }
 
 // ScopeKind reads the kind out of a stored requested or granted scope. It is

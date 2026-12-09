@@ -384,22 +384,28 @@ func (n *Notifier) recipients(ctx context.Context, row repo.RiskPolicyApproval, 
 }
 
 func (c *Cards) input(ctx context.Context, row repo.RiskPolicyApproval, policyName string) (cardInput, error) {
-	names, err := c.displayNames(ctx, row)
+	labels, err := c.approvals.Labels(ctx, row)
+	if err != nil {
+		return cardInput{}, fmt.Errorf("name approval request: %w", err)
+	}
+	agent, isAgent := labels.Agent(row)
+	names, err := c.displayNames(ctx, row, agent.OwnerUserID)
 	if err != nil {
 		return cardInput{}, err
 	}
 	content := cardInput{
-		Approval:      row,
-		Status:        c.approvals.EffectiveStatus(row),
-		PolicyName:    policyName,
-		RequesterName: requesterName(row.RequesterUrn, names),
-		ServerName:    "",
-		DeciderName:   "",
-		DashboardURL:  "",
+		Approval:       row,
+		Status:         c.approvals.EffectiveStatus(row),
+		PolicyName:     policyName,
+		RequesterName:  requesterName(row.RequesterUrn, names),
+		RequesterOwner: "",
+		ServerName:     labels.Server(row),
+		DeciderName:    "",
+		DashboardURL:   "",
 	}
-	content.ServerName, err = c.serverName(ctx, row)
-	if err != nil {
-		return cardInput{}, err
+	if isAgent {
+		content.RequesterName = agent.Name
+		content.RequesterOwner = names[agent.OwnerUserID]
 	}
 	if decider, ok := strings.CutPrefix(row.DecidedByUrn.String, string(urn.PrincipalTypeUser)+":"); ok && row.DecidedByUrn.Valid {
 		content.DeciderName = conv.Default(names[decider], "a former member")
@@ -412,9 +418,12 @@ func (c *Cards) input(ctx context.Context, row repo.RiskPolicyApproval, policyNa
 }
 
 // displayNames names the people a card mentions: a requester calling through
-// their own session, and the decider.
-func (c *Cards) displayNames(ctx context.Context, row repo.RiskPolicyApproval) (map[string]string, error) {
+// their own session, the owner of a requesting agent, and the decider.
+func (c *Cards) displayNames(ctx context.Context, row repo.RiskPolicyApproval, agentOwnerID string) (map[string]string, error) {
 	ids := []string{}
+	if agentOwnerID != "" {
+		ids = append(ids, agentOwnerID)
+	}
 	if id, ok := strings.CutPrefix(row.RequesterUrn, string(urn.PrincipalTypeUser)+":"); ok {
 		ids = append(ids, id)
 	}
@@ -445,8 +454,8 @@ func (c *Cards) memberEmail(ctx context.Context, organizationID, userID string) 
 	return &members[0].Email
 }
 
-// requesterName names who made the call. Agents have no display name here, so
-// they read as a short ID, the way the dashboard shows them.
+// requesterName names who made the call. An agent that is gone reads as a
+// short ID, the way the dashboard shows it.
 func requesterName(requesterURN string, names map[string]string) string {
 	kind, id, ok := strings.Cut(requesterURN, ":")
 	if !ok {
@@ -460,22 +469,6 @@ func requesterName(requesterURN string, names map[string]string) string {
 		return "Agent " + short
 	}
 	return requesterURN
-}
-
-// serverName names the MCP server the held call went to, or "" when the
-// request did not record one or the server is gone.
-func (c *Cards) serverName(ctx context.Context, row repo.RiskPolicyApproval) (string, error) {
-	if !row.McpServerID.Valid {
-		return "", nil
-	}
-	server, err := repo.New(c.db).GetApprovalServer(ctx, repo.GetApprovalServerParams{ID: row.McpServerID.UUID, ProjectID: row.ProjectID})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil
-	}
-	if err != nil {
-		return "", fmt.Errorf("get approval server: %w", err)
-	}
-	return conv.Default(server.Name.String, server.Slug.String), nil
 }
 
 // dashboardURL opens the request on the Tool approvals tab.

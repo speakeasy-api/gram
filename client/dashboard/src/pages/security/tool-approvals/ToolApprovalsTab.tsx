@@ -9,21 +9,21 @@ import { Text } from "@/components/ui/Text";
 import type { RiskPolicyApproval } from "@gram/client/models/components/riskpolicyapproval.js";
 import { useMembers } from "@gram/client/react-query/members.js";
 import { useRiskGetApproval } from "@gram/client/react-query/riskGetApproval.js";
+import { useProjectSlugForRequests } from "@/contexts/Sdk";
 import { useRiskListApprovals } from "@gram/client/react-query/riskListApprovals.js";
+import {
+  QUEUE_LIMIT,
+  QUEUE_REFRESH_MS,
+  useApprovalsRequest,
+} from "./pending-count";
 import { formatDistanceToNow } from "date-fns/formatDistanceToNow";
+import { formatDistanceToNowStrict } from "date-fns/formatDistanceToNowStrict";
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
-import { approvalStatusBadge, requesterLabel } from "./approval-labels";
+import { approvalRequester, approvalStatusBadge } from "./approval-labels";
 import { ToolApprovalSheet } from "./ToolApprovalSheet";
 
 type StatusFilter = "pending" | "all";
-
-/** How often an open queue checks for new requests: a held agent is waiting
- *  on someone, so a new request should show without a reload. */
-const QUEUE_REFRESH_MS = 15_000;
-
-/** The most requests one load lists, newest first. */
-const QUEUE_LIMIT = 100;
 
 /**
  * The Tool approvals tab: tool calls held by approval policies, pending ones
@@ -48,9 +48,7 @@ export function ToolApprovalsTab(): JSX.Element {
     );
   };
   const approvalsQuery = useRiskListApprovals(
-    filter === "pending"
-      ? { status: "pending", limit: QUEUE_LIMIT }
-      : { limit: QUEUE_LIMIT },
+    useApprovalsRequest(filter),
     undefined,
     { refetchInterval: QUEUE_REFRESH_MS },
   );
@@ -62,10 +60,15 @@ export function ToolApprovalsTab(): JSX.Element {
   // queue polls, even once a decision elsewhere (in Slack, say) drops it from
   // Pending, and a link opens it wherever it sits in the queue. Until it
   // loads, the clicked row stands in.
-  const openQuery = useRiskGetApproval({ id: selectedID ?? "" }, undefined, {
-    enabled: selectedID !== null,
-    refetchInterval: QUEUE_REFRESH_MS,
-  });
+  const gramProject = useProjectSlugForRequests();
+  const openQuery = useRiskGetApproval(
+    { id: selectedID ?? "", gramProject },
+    undefined,
+    {
+      enabled: selectedID !== null,
+      refetchInterval: QUEUE_REFRESH_MS,
+    },
+  );
   const open =
     selectedID === null
       ? null
@@ -88,20 +91,37 @@ export function ToolApprovalsTab(): JSX.Element {
       key: "requester",
       header: "Requested by",
       width: "1fr",
-      render: (approval) => (
-        <Text small className="truncate">
-          {requesterLabel(approval.requesterUrn, members)}
-        </Text>
-      ),
+      render: (approval) => {
+        const requester = approvalRequester(approval, members);
+        return (
+          <div className="min-w-0">
+            <Text small className="block truncate">
+              {requester.name}
+            </Text>
+            {requester.owner ? (
+              <Text small muted className="block truncate">
+                Agent of {requester.owner}
+              </Text>
+            ) : null}
+          </div>
+        );
+      },
     },
     {
       key: "tool",
       header: "Tool",
       width: "1fr",
       render: (approval) => (
-        <Text small mono className="truncate font-mono">
-          {approval.toolName}
-        </Text>
+        <div className="min-w-0">
+          <Text small mono className="block truncate font-mono">
+            {approval.toolName}
+          </Text>
+          {approval.serverName ? (
+            <Text small muted className="block truncate">
+              {approval.serverName}
+            </Text>
+          ) : null}
+        </div>
       ),
     },
     {
@@ -148,9 +168,20 @@ export function ToolApprovalsTab(): JSX.Element {
       header: "Held",
       width: "0.8fr",
       render: (approval) => (
-        <Text small muted>
-          {formatDistanceToNow(approval.createdAt, { addSuffix: true })}
-        </Text>
+        <div className="min-w-0">
+          <Text small muted className="block">
+            {formatDistanceToNow(approval.createdAt, { addSuffix: true })}
+          </Text>
+          {/* A waiting agent gives up when its request lapses, so a pending
+              row says how long is left. */}
+          {approval.status === "pending" &&
+          approval.expiresAt &&
+          approval.expiresAt.getTime() > Date.now() ? (
+            <Text small className="block">
+              {formatDistanceToNowStrict(approval.expiresAt)} left
+            </Text>
+          ) : null}
+        </div>
       ),
     },
   ];

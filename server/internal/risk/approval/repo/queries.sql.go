@@ -406,33 +406,6 @@ func (q *Queries) GetApprovalProjectSlugs(ctx context.Context, arg GetApprovalPr
 	return i, err
 }
 
-const getApprovalServer = `-- name: GetApprovalServer :one
-SELECT name, slug
-FROM mcp_servers
-WHERE id = $1
-  AND project_id = $2
-  AND deleted IS FALSE
-`
-
-type GetApprovalServerParams struct {
-	ID        uuid.UUID
-	ProjectID uuid.UUID
-}
-
-type GetApprovalServerRow struct {
-	Name pgtype.Text
-	Slug pgtype.Text
-}
-
-// The MCP server a held call went to, named on the approver's card. A deleted
-// server finds no row.
-func (q *Queries) GetApprovalServer(ctx context.Context, arg GetApprovalServerParams) (GetApprovalServerRow, error) {
-	row := q.db.QueryRow(ctx, getApprovalServer, arg.ID, arg.ProjectID)
-	var i GetApprovalServerRow
-	err := row.Scan(&i.Name, &i.Slug)
-	return i, err
-}
-
 const insertApprovalMessage = `-- name: InsertApprovalMessage :one
 INSERT INTO risk_policy_approval_messages (
   organization_id
@@ -508,6 +481,48 @@ func (q *Queries) InsertApprovalMessage(ctx context.Context, arg InsertApprovalM
 		&i.Deleted,
 	)
 	return i, err
+}
+
+const listApprovalAgents = `-- name: ListApprovalAgents :many
+SELECT id, name, owner_user_id
+FROM agents
+WHERE id = ANY($1::uuid[])
+  AND organization_id = $2
+  AND deleted IS FALSE
+`
+
+type ListApprovalAgentsParams struct {
+	Ids            []uuid.UUID
+	OrganizationID string
+}
+
+type ListApprovalAgentsRow struct {
+	ID          uuid.UUID
+	Name        string
+	OwnerUserID string
+}
+
+// The agents that made held calls, named on the approver's card with the users
+// who own them. A deleted agent finds no row. One query per page, whatever the
+// number of agents.
+func (q *Queries) ListApprovalAgents(ctx context.Context, arg ListApprovalAgentsParams) ([]ListApprovalAgentsRow, error) {
+	rows, err := q.db.Query(ctx, listApprovalAgents, arg.Ids, arg.OrganizationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListApprovalAgentsRow
+	for rows.Next() {
+		var i ListApprovalAgentsRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.OwnerUserID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listApprovalMessages = `-- name: ListApprovalMessages :many
@@ -606,6 +621,47 @@ func (q *Queries) ListApprovalRecipientMembers(ctx context.Context, arg ListAppr
 	for rows.Next() {
 		var i ListApprovalRecipientMembersRow
 		if err := rows.Scan(&i.UserID, &i.Email, &i.DisplayName); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listApprovalServers = `-- name: ListApprovalServers :many
+SELECT id, name, slug
+FROM mcp_servers
+WHERE id = ANY($1::uuid[])
+  AND project_id = $2
+  AND deleted IS FALSE
+`
+
+type ListApprovalServersParams struct {
+	Ids       []uuid.UUID
+	ProjectID uuid.UUID
+}
+
+type ListApprovalServersRow struct {
+	ID   uuid.UUID
+	Name pgtype.Text
+	Slug pgtype.Text
+}
+
+// The MCP servers held calls went to, named on the approver's card. A deleted
+// server finds no row. One query per page, whatever the number of servers.
+func (q *Queries) ListApprovalServers(ctx context.Context, arg ListApprovalServersParams) ([]ListApprovalServersRow, error) {
+	rows, err := q.db.Query(ctx, listApprovalServers, arg.Ids, arg.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListApprovalServersRow
+	for rows.Next() {
+		var i ListApprovalServersRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.Slug); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
