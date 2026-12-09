@@ -106,24 +106,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/webhooks/svixrelay"
 )
 
-const (
-	// spanEventWriterBatchMessages gives a single receiver headroom above a
-	// sizing target of 1,000 spans per second while keeping insert batches bounded.
-	spanEventWriterBatchMessages = 2000
-
-	// spanEventWriterBatchBytes flushes large spans when their batch payload
-	// reaches the 10 MiB insert budget.
-	spanEventWriterBatchBytes = 10 * constants.MiB
-
-	// spanEventWriterBatchLatency bounds the wait for a partial batch so sparse
-	// traffic and byte-limited deliveries are acknowledged promptly.
-	spanEventWriterBatchLatency = time.Second
-
-	// spanEventWriterOutstandingBatches allows one batch to fill while another
-	// is being inserted and acknowledged by the Pub/Sub service.
-	spanEventWriterOutstandingBatches = 2
-)
-
 // checkPystreamsStub enforces that the pystreams stub only runs in local
 // development. Elsewhere it would silently skip Presidio scanning and answer
 // enforcement requests with no findings.
@@ -990,23 +972,8 @@ func newStreamsCommand() *cli.Command {
 				mustReceiveBatchWithResult(rg, &riskv1.Finding{}, &riskv1.FindingOTELRelay{}, riskFindingRelayHandler, gcp.BatchReceiveSettings{MaxMessages: 1000, MaxBytes: 10 * constants.MiB, MaxLatency: 1 * time.Second, MaxBufferedMessages: 0, MaxBufferedBytes: 0})
 				mustReceiveBatchWithResult(rg, &telemetryv1.LogRecord{}, &telemetryv1.ToolCallLogRelay{}, toolCallLogRelayHandler, gcp.BatchReceiveSettings{MaxMessages: 10000, MaxBytes: 10 * constants.MiB, MaxLatency: 5 * time.Second, MaxBufferedMessages: 0, MaxBufferedBytes: 0})
 
-				// Event feed tee: mirror the normalized OTEL topics into the
-				// otel_logs / otel_traces ClickHouse tables.
-				mustReceiveBatch(rg, &otelv1.LogRecord{}, &otelv1.LogEventCHWriter{}, otelsvc.NewLogEventCHWriter(logger, meterProvider, otelchrepo.New(chConn)), gcp.BatchReceiveSettings{MaxMessages: 10000, MaxBytes: 10 * constants.MiB, MaxLatency: 5 * time.Second, MaxBufferedMessages: 0, MaxBufferedBytes: 0})
-				spanEventReceiveSettings := pubsub.DefaultReceiveSettings
-				spanEventReceiveSettings.MaxOutstandingMessages = spanEventWriterOutstandingBatches * spanEventWriterBatchMessages
-				spanEventReceiveSettings.MaxOutstandingBytes = spanEventWriterOutstandingBatches * spanEventWriterBatchBytes
-				mustReceiveBatch(rg, &otelv1.Span{}, &otelv1.SpanEventCHWriter{}, otelsvc.NewSpanEventCHWriter(logger, meterProvider, otelchrepo.New(chConn)), gcp.BatchReceiveSettings{
-					MaxMessages:         spanEventWriterBatchMessages,
-					MaxBytes:            spanEventWriterBatchBytes,
-					MaxLatency:          spanEventWriterBatchLatency,
-					MaxBufferedMessages: 0,
-					MaxBufferedBytes:    0,
-				}, gcp.WithPubSubReceiveSettings(&spanEventReceiveSettings))
-
-				// Agent session tee: project the same normalized OTEL topics into
+				// Agent session tee: project the normalized OTEL topics into
 				// agent_events, in agent vocabulary, for the semantic query layer.
-				// Its own subscriptions, so it fails independently of the event feed.
 				mustReceiveBatch(rg, &otelv1.LogRecord{}, &otelv1.AgentEventLogCHWriter{}, otelsvc.NewAgentEventLogCHWriter(logger, meterProvider, otelchrepo.New(chConn)), gcp.BatchReceiveSettings{MaxMessages: 10000, MaxBytes: 10 * constants.MiB, MaxLatency: 5 * time.Second, MaxBufferedMessages: 0, MaxBufferedBytes: 0})
 				mustReceiveBatch(rg, &otelv1.Span{}, &otelv1.AgentEventSpanCHWriter{}, otelsvc.NewAgentEventSpanCHWriter(logger, meterProvider, otelchrepo.New(chConn)), gcp.BatchReceiveSettings{MaxMessages: 10000, MaxBytes: 10 * constants.MiB, MaxLatency: 5 * time.Second, MaxBufferedMessages: 0, MaxBufferedBytes: 0})
 

@@ -14,7 +14,7 @@ const SourceUnknown = "unknown"
 const ServiceNameAttribute = "service.name"
 
 // CanonicalSource derives the source slug from a resource service.name, the
-// same way for the event feed and for agent_events. Known product-surface
+// same way for every consumer. Known product-surface
 // aliases are folded first (through chat.CanonicalSource, so ClaudeCode
 // becomes claude-code), then the result is slugified. An empty name, or one
 // that yields no slug, is SourceUnknown.

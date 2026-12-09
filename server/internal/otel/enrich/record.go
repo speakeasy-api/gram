@@ -22,8 +22,8 @@ func stated[T any](key string, value T, err error) T {
 	return value
 }
 
-// inboundLogSource derives the source from the resource's service.name the
-// way the event feed does, so every consumer calls a producer the same thing.
+// inboundLogSource derives the source from the resource's service.name through
+// CanonicalSource, so every consumer calls a producer the same thing.
 func inboundLogSource(record *otelv1.InboundLogRecord) string {
 	return CanonicalSource(inboundLogResourceString(record, ServiceNameAttribute))
 }

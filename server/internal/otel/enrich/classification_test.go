@@ -88,7 +88,7 @@ func TestLogClassificationNamesWhatARecordIs(t *testing.T) {
 		require.Equal(t, "claude-code", attrs[AgentSurfaceKey].AsString(), "the surface is still the dialect's")
 	})
 
-	t.Run("the source is canonicalised the way the event feed stores it", func(t *testing.T) {
+	t.Run("the source is canonicalised from service.name", func(t *testing.T) {
 		t.Parallel()
 		record := inboundTestLog(claudeCodeScopeName, "ClaudeCode", "api_request")
 
@@ -352,7 +352,7 @@ func TestSpanClassificationNamesWhatASpanIs(t *testing.T) {
 	})
 }
 
-func TestInboundLogSourceIsTheEventFeedSlugOrUnknown(t *testing.T) {
+func TestInboundLogSourceIsTheCanonicalSlugOrUnknown(t *testing.T) {
 	t.Parallel()
 
 	require.Equal(t, "claude-code", inboundLogSource(inboundTestLog(claudeCodeScopeName, "ClaudeCode", "api_request")))

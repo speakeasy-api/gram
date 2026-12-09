@@ -14,7 +14,7 @@ type CHTX interface {
 }
 
 // Queries contains methods for executing ClickHouse operations against the
-// OTel event feed tables.
+// agent_events table.
 type Queries struct {
 	conn CHTX
 }

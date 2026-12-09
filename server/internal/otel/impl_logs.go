@@ -40,7 +40,7 @@ func (s *Service) Logs(ctx context.Context, payload *gen.LogsPayload, body io.Re
 	if err != nil {
 		return err
 	}
-	// Only after the event feed publish is durable: an exporter retry after a
+	// Only after the log topic publish is durable: an exporter retry after a
 	// failed publish must not write the hooks telemetry rows twice.
 	s.forwardLogsToHooks(ctx, export)
 	return nil

@@ -31,30 +31,15 @@ func feedbackLogTestRecord(t *testing.T) *otelv1.LogRecord {
 	return record
 }
 
-// Feedback has its own store and its own export, so it stays out of the
-// tables product telemetry is read from.
+// Feedback has its own store and its own export, so it stays out of
+// agent_events.
 func TestCHWritersLeaveOutMCPFeedback(t *testing.T) {
 	t.Parallel()
-
-	logs := &captureLogInserter{batches: nil, err: nil}
-	require.NoError(t, newLogEventTestWriter(t, logs).HandleBatch(t.Context(), []*otelv1.LogRecord{feedbackLogTestRecord(t)}, nil))
-	require.Empty(t, logs.batches)
 
 	events := &captureAgentEventInserter{batches: nil, err: nil}
 	writer := NewAgentEventLogCHWriter(testenv.NewLogger(t), testenv.NewMeterProvider(t), events)
 	require.NoError(t, writer.HandleBatch(t.Context(), []*otelv1.LogRecord{feedbackLogTestRecord(t)}, nil))
 	require.Empty(t, events.batches)
-}
-
-// A producer can send the feedback scope; only the recorder's source makes a
-// record feedback.
-func TestLogEventCHWriterKeepsRecordsThatOnlyClaimTheFeedbackScope(t *testing.T) {
-	t.Parallel()
-
-	inserter := &captureLogInserter{batches: nil, err: nil}
-	record := agentEventTestLog(t, dialect.FeedbackLogScope, "speakeasy.mcp_feedback")
-	require.NoError(t, newLogEventTestWriter(t, inserter).HandleBatch(t.Context(), []*otelv1.LogRecord{record}, nil))
-	require.Len(t, inserter.batches, 1)
 }
 
 // The relay and the CH writers tell feedback by its provenance source, so the

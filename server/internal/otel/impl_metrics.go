@@ -40,7 +40,7 @@ func (s *Service) Metrics(ctx context.Context, payload *gen.MetricsPayload, body
 	if err != nil {
 		return err
 	}
-	// See Logs: forward only once the event feed publish is durable.
+	// See Logs: forward only once the metric topic publish is durable.
 	s.forwardMetricsToHooks(ctx, export)
 	return nil
 }
