@@ -376,11 +376,6 @@ func newServerWithRiskMutations(reader Reader, catalog Catalog, registrations *R
 		} else {
 			registerMCPNetworkTrafficTool(reg, postgresReader)
 		}
-		if postgresReader.eventFeed == nil {
-			registerUnavailableOrganizationEventTools(reg)
-		} else {
-			registerOrganizationEventTools(reg, postgresReader)
-		}
 		registerShadowInventoryTools(reg, postgresReader.shadowInventory)
 		registerShadowDecisionTool(reg, postgresReader.shadowDecisions)
 		registerShadowAITools(reg, postgresReader.shadowAI)
@@ -415,7 +410,6 @@ func newServerWithRiskMutations(reader Reader, catalog Catalog, registrations *R
 		registerDataExportLevelTool(reg, nil)
 		registerUnavailableRecentToolCallTools(reg)
 		registerUnavailableMCPNetworkTrafficTool(reg)
-		registerUnavailableOrganizationEventTools(reg)
 		registerUnavailableShadowInventoryTools(reg)
 		registerShadowDecisionTool(reg, nil)
 		registerUnavailableShadowAITools(reg)

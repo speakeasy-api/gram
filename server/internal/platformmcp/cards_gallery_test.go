@@ -200,7 +200,6 @@ func galleryDescriptors() []Descriptor {
 		func(r *Registrar) { registerDataExportMutationTool(r, reader) },
 		func(r *Registrar) { registerRecentToolCallTools(r, reader) },
 		func(r *Registrar) { registerMCPNetworkTrafficTool(r, reader) },
-		func(r *Registrar) { registerOrganizationEventTools(r, reader) },
 		func(r *Registrar) { registerNetworkIngressTool(r, &NetworkIngressStatusService{}) },
 		func(r *Registrar) { registerReviewRequestTools(r, nil, nil, OperationBudget{}, nil) },
 		func(r *Registrar) { registerShadowInventoryTools(r, &ShadowInventoryService{}) },

@@ -399,7 +399,6 @@ var knownPlatformMCPToolNames = map[string]struct{}{
 	"get_user_metrics_summary":              {},
 	"search_tool_calls":                     {},
 	"list_attribute_keys":                   {},
-	"list_organization_events":              {},
 	toolUsageSummaryToolName:                {},
 	"search_mcp_catalog":                    {},
 	"inspect_mcp_candidate":                 {},
@@ -460,4 +459,8 @@ var knownPlatformMCPToolNames = map[string]struct{}{
 	"list_skill_insights":                   {},
 	"compare_skill_versions":                {},
 	"send_platform_mcp_feedback":            {},
+
+	// Retired with the Event Feed. Kept so feedback saved about it still
+	// validates, and an identical retry still returns its tracking ID.
+	"list_organization_events": {},
 }

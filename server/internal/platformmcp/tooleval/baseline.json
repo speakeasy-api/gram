@@ -835,18 +835,6 @@
         "runs": 3
       }
     },
-    "obs-org-event-feed": {
-      "progressive": {
-        "passes": 3,
-        "runs": 3
-      }
-    },
-    "obs-org-event-feed-logs-hour": {
-      "progressive": {
-        "passes": 3,
-        "runs": 3
-      }
-    },
     "obs-priya-linear-status": {
       "progressive": {
         "passes": 3,

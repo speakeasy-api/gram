@@ -7,7 +7,7 @@ export function LegacyDataRedirect(): JSX.Element {
 
   return (
     <Navigate
-      to={`/${orgSlug}/data/event-feed${location.search}${location.hash}`}
+      to={`/${orgSlug}/data/exports${location.search}${location.hash}`}
       replace
     />
   );

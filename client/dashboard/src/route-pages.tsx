@@ -45,7 +45,6 @@ import McpSessionsIndex, {
   LegacyMcpSessionsProviderDetail,
 } from "./pages/mcp-sessions/McpSessionsIndex";
 import McpSessionsProvider from "./pages/mcp-sessions/McpSessionsProvider";
-import EventFeed from "./pages/data/EventFeed";
 import DataExports from "./pages/data-exports/DataExports";
 import { LegacyDataRedirect } from "./pages/data-exports/LegacyDataRedirect";
 import DeviceAgent, { DeviceAgentRoot } from "./pages/device-agent/DeviceAgent";
@@ -737,8 +736,8 @@ const ORG_ROUTE_PAGES: PageTree<OrgRouteStructure> = {
   legacyData: {
     component: LegacyDataRedirect,
   },
-  data: {
-    component: EventFeed,
+  legacyEventFeed: {
+    component: LegacyDataRedirect,
   },
   dataExports: {
     component: DataExports,

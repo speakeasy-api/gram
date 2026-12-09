@@ -248,12 +248,9 @@ type platformMCPConfig struct {
 	// Nil keeps the tool visible as unavailable rather than returning an empty list.
 	RecentToolCalls platformmcp.RecentToolCallReader
 	NetworkTraffic  platformmcp.MCPNetworkTrafficReader
-	// EventFeed reads the org-scoped OpenTelemetry event feed. Nil keeps the
-	// tool visible as unavailable rather than returning an empty list.
-	EventFeed platformmcp.EventFeedReader
-	// LogsEnabled is the same product-feature gate the dashboard Event Feed
-	// uses. Nil, or a false result for the caller's organization, withholds
-	// live organization-event reads.
+	// LogsEnabled is the org Logs product-feature gate. Nil, or a false
+	// result for the caller's organization, withholds live network traffic
+	// reads.
 	LogsEnabled     platformmcp.FeatureChecker
 	ShadowInventory *access.Service
 	// ServerIcons fetches a logo for each MCP server Platform MCP adds, the
@@ -990,7 +987,6 @@ func configurePlatformMCP(ctx context.Context, config platformMCPConfig) (Assist
 		WithCanonicalIdentityGate(config.CanonicalIdentity).
 		WithRecentToolCalls(config.RecentToolCalls, config.DashboardURL).
 		WithMCPNetworkTraffic(config.NetworkTraffic, config.LogsEnabled).
-		WithOrganizationEvents(config.EventFeed, config.LogsEnabled, config.DashboardURL).
 		WithNetworkIngressStatus(config.DashboardURL).
 		WithFreeTrialStatus(config.FeatureFlags, config.DashboardURL, config.ServerURL).
 		WithRiskAnalysisStatus(platformmcp.NewRiskAnalysisStatusService(config.Logger, config.DB, config.RiskAnalysisDescriber)).

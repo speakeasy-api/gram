@@ -406,7 +406,6 @@ type PostgresReader struct {
 	recentToolCalls           *RecentToolCallReadService
 	networkTraffic            MCPNetworkTrafficReader
 	networkTrafficLogsEnabled FeatureChecker
-	eventFeed                 *EventFeedReadService
 	networkIngress            *NetworkIngressStatusService
 	authz                     *authz.Engine
 	identityGate              CanonicalIdentityGate
@@ -467,7 +466,6 @@ func NewPostgresReader(logger *slog.Logger, db *pgxpool.Pool) *PostgresReader {
 		recentToolCalls:            nil,
 		networkTraffic:             nil,
 		networkTrafficLogsEnabled:  nil,
-		eventFeed:                  nil,
 		networkIngress:             nil,
 		xaaReadiness:               nil,
 		freeTrial:                  nil,

@@ -4278,35 +4278,6 @@
       }
     },
     {
-      "name": "list_organization_events",
-      "description": "List the newest Event Feed entries for the current organization, defaulting to 20 events from the last day. Each event is reduced to when it happened, whether it is a log or a span, its source and name, a short body preview for logs, and the project it belongs to. Constraints: this uses the bounded Event Feed list path and never returns attributes, resource attributes, trace IDs, span IDs, or user identities. The returned dashboard link opens the full Event Feed page.",
-      "input_schema": {
-        "type": "object",
-        "properties": {
-          "limit": {
-            "type": "integer",
-            "description": "maximum events to return; defaults to 20 and is capped at 50"
-          },
-          "window": {
-            "type": "string",
-            "description": "observation window: 1h, 24h (default), or 7d"
-          },
-          "kind": {
-            "type": "string",
-            "description": "optional signal kind filter: log or span"
-          }
-        },
-        "additionalProperties": false
-      },
-      "read_only": true,
-      "annotations": {
-        "destructiveHint": false,
-        "idempotentHint": false,
-        "openWorldHint": false,
-        "readOnlyHint": true
-      }
-    },
-    {
       "name": "list_shadow_mcp_inventory",
       "description": "List privacy-safe observed or requested MCP targets in an explicit project. Pending reviews appear before observed targets on the first page. Raw URLs, local commands, people, principals, policies, evidence, and research traces are never returned; use the short-lived opaque target reference to inspect one review.",
       "input_schema": {

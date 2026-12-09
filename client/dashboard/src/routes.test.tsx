@@ -254,7 +254,7 @@ describe("project routes", () => {
 });
 
 describe("organization routes", () => {
-  it("keeps the legacy Data URL and redirects it to Event Feed", async () => {
+  it("keeps the legacy Data URL and redirects it to Exports", async () => {
     expect(orgRoutePaths).toContain("data");
     render(
       <MemoryRouter initialEntries={["/org/data?filter=errors#latest"]}>
@@ -266,7 +266,27 @@ describe("organization routes", () => {
     );
 
     expect(
-      await screen.findByText("/org/data/event-feed?filter=errors#latest"),
+      await screen.findByText("/org/data/exports?filter=errors#latest"),
+    ).toBeTruthy();
+  });
+
+  it("keeps the retired Event Feed URL and redirects it to Exports", async () => {
+    expect(orgRoutePaths).toContain("data/event-feed");
+    const view = render(
+      <MemoryRouter
+        initialEntries={["/org/data/event-feed?filter=errors#latest"]}
+      >
+        <Routes>
+          <Route path="/org/data/event-feed" element={<LegacyDataRedirect />} />
+          <Route path="*" element={<LocationPath />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(
+      await within(view.container).findByText(
+        "/org/data/exports?filter=errors#latest",
+      ),
     ).toBeTruthy();
   });
 });

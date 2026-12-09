@@ -560,9 +560,6 @@ trackedFiles:
   src/funcs/organizationsUpdateInviteRole.ts: {}
   src/funcs/organizationsUpdateSetupTask.ts: {}
   src/funcs/organizationsVerifyOnboardingHooksSetup.ts: {}
-  src/funcs/otelGetEventFacets.ts: {}
-  src/funcs/otelGetEventVolume.ts: {}
-  src/funcs/otelListEventLog.ts: {}
   src/funcs/otelUploadLogs.ts: {}
   src/funcs/otelUploadMetrics.ts: {}
   src/funcs/otelUploadTraces.ts: {}
@@ -1330,8 +1327,6 @@ trackedFiles:
   src/models/components/environmententryinput.ts: {}
   src/models/components/evaluateopenapiv3form.ts: {}
   src/models/components/evaluatepromptguardrailrequestbody.ts: {}
-  src/models/components/eventlogentry.ts: {}
-  src/models/components/eventvolumebucket.ts: {}
   src/models/components/evidenceadvisorychange.ts: {}
   src/models/components/evidencediff.ts: {}
   src/models/components/evidencefieldchange.ts: {}
@@ -1391,10 +1386,6 @@ trackedFiles:
   src/models/components/getdeploymentresult.ts: {}
   src/models/components/getemployeedataflowgraphpayload.ts: {}
   src/models/components/getemployeedataflowgraphresult.ts: {}
-  src/models/components/geteventfacetspayload.ts: {}
-  src/models/components/geteventfacetsresult.ts: {}
-  src/models/components/geteventvolumepayload.ts: {}
-  src/models/components/geteventvolumeresult.ts: {}
   src/models/components/gethookssummarypayload.ts: {}
   src/models/components/gethookssummaryresult.ts: {}
   src/models/components/getidentityproviderconnectionresult.ts: {}
@@ -1601,8 +1592,6 @@ trackedFiles:
   src/models/components/listdistributionpluginsresult.ts: {}
   src/models/components/listemaservicesresult.ts: {}
   src/models/components/listenvironmentsresult.ts: {}
-  src/models/components/listeventlogpayload.ts: {}
-  src/models/components/listeventlogresult.ts: {}
   src/models/components/listexecutionprofilesresult.ts: {}
   src/models/components/listexternalcredentialsresult.ts: {}
   src/models/components/listexternalkeysresult.ts: {}
@@ -2684,8 +2673,6 @@ trackedFiles:
   src/models/operations/getdistributionplugin.ts: {}
   src/models/operations/getdomain.ts: {}
   src/models/operations/getemployeedataflowgraph.ts: {}
-  src/models/operations/geteventfacets.ts: {}
-  src/models/operations/geteventvolume.ts: {}
   src/models/operations/getfleetcoverage.ts: {}
   src/models/operations/getgcpiamcredential.ts: {}
   src/models/operations/getgcpkmskey.ts: {}
@@ -2898,7 +2885,6 @@ trackedFiles:
   src/models/operations/listdomains.ts: {}
   src/models/operations/listemployeeaidetections.ts: {}
   src/models/operations/listenvironments.ts: {}
-  src/models/operations/listeventlog.ts: {}
   src/models/operations/listexternalcredentials.ts: {}
   src/models/operations/listexternalkeys.ts: {}
   src/models/operations/listfilteroptions.ts: {}
@@ -3682,10 +3668,6 @@ trackedFiles:
   src/react-query/getDomain.ts: {}
   src/react-query/getEmployeeDataFlowGraph.core.ts: {}
   src/react-query/getEmployeeDataFlowGraph.ts: {}
-  src/react-query/getEventFacets.core.ts: {}
-  src/react-query/getEventFacets.ts: {}
-  src/react-query/getEventVolume.core.ts: {}
-  src/react-query/getEventVolume.ts: {}
   src/react-query/getGcpIamCredential.core.ts: {}
   src/react-query/getGcpIamCredential.ts: {}
   src/react-query/getGcpKmsKey.core.ts: {}
@@ -3899,8 +3881,6 @@ trackedFiles:
   src/react-query/listDomains.ts: {}
   src/react-query/listEnvironments.core.ts: {}
   src/react-query/listEnvironments.ts: {}
-  src/react-query/listEventLog.core.ts: {}
-  src/react-query/listEventLog.ts: {}
   src/react-query/listExternalCredentials.core.ts: {}
   src/react-query/listExternalCredentials.ts: {}
   src/react-query/listExternalKeys.core.ts: {}

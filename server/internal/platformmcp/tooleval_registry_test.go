@@ -79,7 +79,6 @@ func composeToolEvalRegistry(t *testing.T, logger *slog.Logger, pool *pgxpool.Po
 		WithDataExportRouteToggle(routeToggle).
 		WithRecentToolCalls(&recordingRecentToolCallReader{}, dashboardURL).
 		WithMCPNetworkTraffic(&recordingNetworkTrafficReader{}, enabled).
-		WithOrganizationEvents(&recordingEventFeedReader{}, enabled, dashboardURL).
 		WithNetworkIngressStatus(dashboardURL).
 		WithRiskAnalysisStatus(NewRiskAnalysisStatusService(logger, pool, &stubAnalysisDescriber{})).
 		WithRiskFindings(NewRiskFindingsService(pool, findings, key), budget).

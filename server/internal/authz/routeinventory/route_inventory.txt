@@ -696,9 +696,6 @@ organizations.submitOnboardingSurvey | session | org:admin, org:read
 organizations.updateInviteRole | session | org:admin
 organizations.updateSetupTask | session | org:admin, org:read
 organizations.verifyOnboardingHooksSetup | session | org:admin
-otel.getEventFacets | session | org:read
-otel.getEventVolume | session | org:read
-otel.listEventLog | session | org:read
 otel.logs | key(hooks)+project | none
 otel.metrics | key(hooks)+project | none
 otel.traces | key(hooks)+project | none

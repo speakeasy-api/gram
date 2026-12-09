@@ -135,7 +135,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/organizations/orgprovision"
 	"github.com/speakeasy-api/gram/server/internal/orgencryptionapi"
 	otelsvc "github.com/speakeasy-api/gram/server/internal/otel"
-	otelchrepo "github.com/speakeasy-api/gram/server/internal/otel/chrepo"
 	"github.com/speakeasy-api/gram/server/internal/platformmcp"
 	"github.com/speakeasy-api/gram/server/internal/platformmcp/localfixture"
 	"github.com/speakeasy-api/gram/server/internal/platformmcp/memoryeval/evalrun"
@@ -2167,7 +2166,6 @@ func newStartCommand() *cli.Command {
 				CanonicalIdentity:            telemSvc,
 				RecentToolCalls:              telemetryrepo.New(chReadDB),
 				NetworkTraffic:               telemetryrepo.New(chReadDB),
-				EventFeed:                    otelchrepo.New(chReadDB),
 				LogsEnabled:                  platformmcp.FeatureChecker(logsEnabled),
 				ShadowInventory:              accessService,
 				ShadowReview:                 mcpApprovalService,

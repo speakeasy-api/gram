@@ -35,7 +35,7 @@
     project_slug: default
     mcp_id: 5f1e2a00-0000-4000-8000-000000000012
 
-# Network traffic and organization event feed.
+# Network traffic.
 - id: obs-billing-api-traffic
   prompt: Before I lock Billing API down to the private network, is anything still reaching it over the public internet? Last week is fine.
   expect: [get_mcp_network_traffic]
@@ -52,15 +52,6 @@
     project_slug: default
     target_kind: gateway
     target_id: 7a9d0c00-0000-4000-8000-000000000031
-- id: obs-org-event-feed
-  prompt: what's been going on across Acme lately? give me the org's recent activity feed
-  expect: [list_organization_events]
-- id: obs-org-event-feed-logs-hour
-  prompt: Show me just the log entries that came in across the whole org in the past hour, no spans.
-  expect: [list_organization_events]
-  args:
-    kind: log
-    window: 1h
 
 # Analytics catalog, dimension values, and queries.
 - id: obs-analytics-catalog

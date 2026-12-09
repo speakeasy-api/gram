@@ -1174,16 +1174,18 @@ const ORG_ROUTE_STRUCTURE = {
     url: "gateway",
     icon: "network",
   },
+  // Retired Data URLs: redirect to Data → Exports.
   legacyData: {
-    title: "Event Feed",
+    title: "Exports",
     url: "data",
-    icon: "activity",
+    icon: "send",
+    legacyRedirect: true,
   },
-  data: {
-    title: "Event Feed",
+  legacyEventFeed: {
+    title: "Exports",
     url: "data/event-feed",
-    icon: "activity",
-    stage: "preview",
+    icon: "send",
+    legacyRedirect: true,
   },
   dataExports: {
     title: "Exports",

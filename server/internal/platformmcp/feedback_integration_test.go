@@ -133,3 +133,24 @@ func TestFeedbackServiceReturnsUnavailableWithoutDatabase(t *testing.T) {
 	_, err := NewFeedbackService(nil).Submit(context.Background(), testPrincipal(), FeedbackInput{Category: "other", IdempotencyKey: "feedback-unavailable"})
 	require.ErrorIs(t, err, ErrFeedbackUnavailable)
 }
+
+// Feedback about a retired tool may have been saved before the release that
+// removed it. An identical retry must still return the original tracking ID.
+func TestFeedbackServiceReplaysFeedbackAboutARetiredTool(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	conn, err := platformMCPInfra.CloneTestDatabase(t, "platform_mcp_feedback_retired_tool")
+	require.NoError(t, err)
+	principal, _ := seedRegistrationLifecycle(t, ctx, conn)
+	service := NewFeedbackService(conn)
+	input := FeedbackInput{Category: "success", ToolName: "list_organization_events", Note: "Saved before retirement", IdempotencyKey: "feedback-retired-tool"}
+
+	created, err := service.Submit(ctx, principal, input)
+	require.NoError(t, err)
+
+	replayed, err := service.Submit(ctx, principal, input)
+	require.NoError(t, err)
+	require.True(t, replayed.Replayed)
+	require.Equal(t, created.TrackingID, replayed.TrackingID)
+}

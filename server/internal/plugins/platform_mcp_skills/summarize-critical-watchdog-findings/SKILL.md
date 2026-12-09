@@ -30,7 +30,7 @@ Turn an AICP Watchdog review into a concise, channel-neutral digest: establish t
    - The selected project's slug as `project_slug`, passed unchanged.
    - The computed `from` and `to`.
    - `group_by: ["app"]`.
-     Tool names may have connector-specific prefixes. Use the matching registered operations, not the general Event Feed.
+     Tool names may have connector-specific prefixes. Use the matching registered operations.
 5. Validate the returned project against the supplied slug. Stop on a mismatch. Validate severity, window, totals, and groups. Require nonnegative `total_alerts` and `total_count`, and an explicit `truncated` flag. Missing fields, mismatched scope, or inconsistent totals are a failed digest, not an empty result. For an untruncated response, the number of groups and sum of their counts must equal `total_alerts` and `total_count`. For a truncated response, returned groups/counts must not exceed those totals.
 6. Sort returned rules by finding count descending, breaking ties by rule ID. Summarize up to five rules. Return the digest in the format below without invoking any delivery tools.
 

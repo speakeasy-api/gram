@@ -81,25 +81,14 @@ const DATA_SOURCE_OPTIONS: DataSourceOption[] = [
 
 function renderDataSourceDescription(
   dataSource: string,
-  links: { eventFeed?: string; riskPolicies?: string; toolLogs?: string } = {},
+  links: { riskPolicies?: string; toolLogs?: string } = {},
 ): ReactNode {
   if (dataSource === DataSource.ProductTelemetry) {
     return (
       <>
         OTLP traces, logs, and metrics your agent sessions send to
-        Speakeasy&apos;s /otel/v1 endpoints. These are the same records the{" "}
-        {links.eventFeed ? (
-          <Link
-            to={links.eventFeed}
-            className="pointer-events-auto relative z-30 text-link-primary"
-          >
-            Event Feed
-          </Link>
-        ) : (
-          "Event Feed"
-        )}{" "}
-        shows. Tool call logs that are recorded for hosted or proxied MCP
-        servers are not part of this stream.
+        Speakeasy&apos;s /otel/v1 endpoints. Tool call logs that are recorded
+        for hosted or proxied MCP servers are not part of this stream.
       </>
     );
   }
@@ -193,7 +182,6 @@ type VisualSource = {
 };
 
 type ExportMapDescriptionLinks = {
-  eventFeed: string;
   riskPolicies: (project: ProjectEntry) => string;
   toolLogs: (project: ProjectEntry) => string;
 };
@@ -206,7 +194,6 @@ function visualSource(
     key: route.id,
     name: sourceLabel(route.dataSource),
     detail: renderDataSourceDescription(route.dataSource, {
-      eventFeed: links?.eventFeed,
       riskPolicies: links?.riskPolicies(project),
       toolLogs: links?.toolLogs(project),
     }),
@@ -352,7 +339,6 @@ function DataExportsInner(): JSX.Element {
   const linkedDataSourceOptions = DATA_SOURCE_OPTIONS.map((source) => ({
     ...source,
     description: renderDataSourceDescription(source.value, {
-      eventFeed: `/${organization.slug}/data/event-feed`,
       riskPolicies: defaultProject
         ? `/${organization.slug}/projects/${defaultProject.slug}/risk-policies?tab=policies`
         : undefined,
@@ -613,7 +599,6 @@ function DataExportsInner(): JSX.Element {
         <ExportMap
           exports={configuredExports}
           descriptionLinks={{
-            eventFeed: `/${organization.slug}/data/event-feed`,
             riskPolicies: (project) =>
               `/${organization.slug}/projects/${project.slug}/risk-policies?tab=policies`,
             toolLogs: (project) =>

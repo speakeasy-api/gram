@@ -96,9 +96,7 @@ export function OrgSidebar({
     orgRoutes.identity,
   ].some((route) => route.active);
 
-  const dataActive = [orgRoutes.data, orgRoutes.dataExports].some(
-    (route) => route.active,
-  );
+  const dataActive = [orgRoutes.dataExports].some((route) => route.active);
 
   const secureActive = [
     orgRoutes.auditLogs,
@@ -136,7 +134,6 @@ export function OrgSidebar({
     orgRoutes.userSessionIssuers,
     orgRoutes.externalServices,
     orgRoutes.encryptionKeys,
-    orgRoutes.data,
     orgRoutes.dataExports,
     orgRoutes.auditLogs,
     orgRoutes.deviceAgent,
@@ -214,15 +211,11 @@ export function OrgSidebar({
                 ]}
               />
 
-              {/* Data group — org-level access to ingested events and
-                  project-scoped export configuration. */}
+              {/* Data group — project-scoped export configuration. */}
               <ScopeGatedNavGroup
                 label="Data"
                 Icon={(p) => <Icon {...p} name="database" />}
-                items={[
-                  { item: orgRoutes.data, scope: orgReadOrAdmin },
-                  { item: orgRoutes.dataExports, scope: orgReadOrAdmin },
-                ]}
+                items={[{ item: orgRoutes.dataExports, scope: orgReadOrAdmin }]}
               />
 
               {/* Secure group */}

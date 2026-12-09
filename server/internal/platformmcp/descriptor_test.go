@@ -499,7 +499,6 @@ func TestAssistantAudienceExcludesConnectionScopedTools(t *testing.T) {
 		"list_plugin_assignments",
 		"list_recent_tool_calls",
 		"get_tool_usage_summary",
-		"list_organization_events",
 		"list_chats",
 		"search_users",
 		"get_user_metrics_summary",

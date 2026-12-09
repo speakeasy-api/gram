@@ -224,7 +224,6 @@ var textOnlyTools = map[string]string{
 	"get_organization_gateway_activity":    textOnlyAnalytics,
 	"get_mcp_network_traffic":              textOnlyAnalytics,
 	"get_risk_rule_breakdown":              textOnlyAnalytics,
-	"list_organization_events":             textOnlyLog,
 	"list_recent_tool_calls":               textOnlyLog,
 	"search_tool_calls":                    textOnlyLog,
 	"list_gateway_sessions":                textOnlyLog,
