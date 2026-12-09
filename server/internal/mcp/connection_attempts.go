@@ -250,7 +250,16 @@ func (s *Service) recordConsentPage(
 				statuses = append(statuses, status)
 			}
 		}
-		s.recordMemberStatuses(ctx, logger, attempt, statuses, subject, fromRequest)
+		s.recordMemberStatuses(ctx, logger, attempt, statuses, true, subject, fromRequest)
+	} else {
+		statuses := make([]memberStatus, 0, len(cards))
+		for _, card := range cards {
+			if status, ok := cardMemberStatus(card); ok {
+				statuses = append(statuses, status)
+			}
+		}
+		// Card rows are best effort: without the record of what was written, the next render writes them.
+		s.recordMemberStatuses(ctx, logger, attempt, statuses, false, subject, fromRequest)
 	}
 	if problem != nil {
 		s.recordConsentProblem(ctx, logger, attempt, problem, subject, fromRequest)
@@ -310,14 +319,27 @@ func gatewayMemberStatus(gateway *gatewayConsentView, server gatewayServer) (mem
 		}
 	}
 	what, detail := gatewayServerHappened(server.Status, authClient)
-	// The card names what its listing failure was, so the row does too.
-	if server.cause != (mcpconnectionattempts.Code{}) {
+	opts := []mcpconnectionattempts.Option{mcpconnectionattempts.Member(serverID)}
+	switch {
+	case server.cause != (mcpconnectionattempts.Code{}):
+		// The listing's failure names the code and host together.
 		what = server.cause
+		opts = append(opts, mcpconnectionattempts.Provider(server.upstreamHost))
+	case detail == string(server.Status) && server.Status != gatewayServerConnected:
+		// Unless a gap in its sign-in choice explains it, the card that set the status says why.
+		for _, card := range gateway.cards {
+			// An address that stopped the server comes with the card that has it.
+			if slices.Contains(server.cardIDs, card.ClientID) && cardStatus(card) == server.Status && (server.address == guardian.AddressFine || card.SignInAddress) {
+				what, detail = cardHappened(card)
+				opts = append(opts, cardProvider(card, what)...)
+				break
+			}
+		}
 	}
 	if code, ok := mcpconnectionattempts.AddressCode(server.address); ok && server.Status == gatewayServerUnavailable {
 		what = code
 	}
-	opts := []mcpconnectionattempts.Option{mcpconnectionattempts.Member(serverID), mcpconnectionattempts.Detail(detail), mcpconnectionattempts.Provider(server.upstreamHost)}
+	opts = append(opts, mcpconnectionattempts.Detail(detail))
 	status := fmt.Sprint(what) + "|" + detail
 	if authClient != nil {
 		opts = append(opts, mcpconnectionattempts.AuthClient(authClient.clientID))
@@ -343,10 +365,10 @@ func memberStatusesKey(attempt mcpconnectionattempts.Attempt) string {
 	return "connectionAttemptMembers:" + attempt.ID().String()
 }
 
-// recordMemberStatuses writes members whose status changed this attempt.
-func (s *Service) recordMemberStatuses(ctx context.Context, logger *slog.Logger, attempt mcpconnectionattempts.Attempt, statuses []memberStatus, opts ...mcpconnectionattempts.Option) {
+// recordMemberStatuses writes members whose status changed this attempt. keepOnCacheFailure writes every status when that can't be read.
+func (s *Service) recordMemberStatuses(ctx context.Context, logger *slog.Logger, attempt mcpconnectionattempts.Attempt, statuses []memberStatus, keepOnCacheFailure bool, opts ...mcpconnectionattempts.Option) {
 	var dropped []memberStatus
-	for _, status := range s.changedMemberStatuses(ctx, logger, attempt, statuses) {
+	for _, status := range s.changedMemberStatuses(ctx, logger, attempt, statuses, keepOnCacheFailure) {
 		if !s.connections.Step(ctx, attempt, mcpconnectionattempts.StepDiscoveryMember, status.what, slices.Concat(status.opts, opts)...) {
 			dropped = append(dropped, status)
 		}
@@ -379,8 +401,8 @@ func (s *Service) forgetMemberStatuses(ctx context.Context, logger *slog.Logger,
 	}
 }
 
-// changedMemberStatuses keeps members whose status changed this attempt; a cache failure keeps all.
-func (s *Service) changedMemberStatuses(ctx context.Context, logger *slog.Logger, attempt mcpconnectionattempts.Attempt, statuses []memberStatus) []memberStatus {
+// changedMemberStatuses keeps members whose status changed this attempt; a cache failure keeps all, or none without keepOnCacheFailure.
+func (s *Service) changedMemberStatuses(ctx context.Context, logger *slog.Logger, attempt mcpconnectionattempts.Attempt, statuses []memberStatus, keepOnCacheFailure bool) []memberStatus {
 	store, ok := s.userSessionRefreshReplayCoordination.(memberStatusCache)
 	if !ok || attempt.IsZero() || len(statuses) == 0 {
 		return statuses
@@ -418,6 +440,9 @@ func (s *Service) changedMemberStatuses(ctx context.Context, logger *slog.Logger
 		return nil
 	case err != nil:
 		logger.WarnContext(ctx, "read recorded gateway member statuses", attr.SlogError(err))
+		if !keepOnCacheFailure {
+			return nil
+		}
 		return statuses
 	}
 	return changed
@@ -513,6 +538,108 @@ func gatewayServerHappened(status gatewayServerStatus, authClient *authClientRes
 		return mcpconnectionattempts.CodeMemberToolsMissing, detail
 	}
 	return mcpconnectionattempts.CodeMemberToolsMissing, detail
+}
+
+// cardMemberStatus is a direct page card's row, keyed by its service connection.
+func cardMemberStatus(card remoteSessionCard) (memberStatus, bool) {
+	clientID, err := uuid.Parse(card.ClientID)
+	if err != nil {
+		return memberStatus{id: "", status: "", what: nil, opts: nil}, false
+	}
+	what, detail := cardHappened(card)
+	opts := append([]mcpconnectionattempts.Option{
+		mcpconnectionattempts.Detail(detail),
+		mcpconnectionattempts.RemoteSessionClient(clientID),
+	}, cardProvider(card, what)...)
+	// A company sign-in serves a chained card, not the stored personal grant.
+	if !card.Chained {
+		opts = append(opts, mcpconnectionattempts.RemoteSession(card.remoteSessionID))
+	}
+	return memberStatus{id: card.ClientID, status: fmt.Sprint(what) + "|" + detail, what: what, opts: opts}, true
+}
+
+// cardProvider names the card's issuer, and marks it as not where the failure was unless the issuer's own answer is what the card shows.
+func cardProvider(card remoteSessionCard, what mcpconnectionattempts.Happened) []mcpconnectionattempts.Option {
+	opts := []mcpconnectionattempts.Option{mcpconnectionattempts.Provider(card.issuerURL)}
+	code, failed := what.(mcpconnectionattempts.Code)
+	if !failed {
+		return opts
+	}
+	switch code {
+	case mcpconnectionattempts.CodeRemoteSessionUnavailable, mcpconnectionattempts.CodeProviderOAuthInvalidClient, mcpconnectionattempts.CodeRefreshInvalidClient,
+		mcpconnectionattempts.CodeAddressNotAllowed, mcpconnectionattempts.CodeAddressNotFound:
+		return opts
+	case mcpconnectionattempts.CodeProviderRejected:
+		// An inactive verdict is the issuer's own introspection answer.
+		if card.Inactive {
+			return opts
+		}
+	}
+	return append(opts, mcpconnectionattempts.FailedElsewhere())
+}
+
+// credentialListingCause is what a listing that found no usable credential records, and the upstream it names.
+func (g *metaGateContext) credentialListingCause(member metaMember, lost error) (mcpconnectionattempts.Code, string) {
+	failure, ok := errors.AsType[memberConnectionError](lost)
+	if !ok || failure.code == (mcpconnectionattempts.Code{}) {
+		return mcpconnectionattempts.Code{}, ""
+	}
+	if failure.code == mcpconnectionattempts.CodeInvalidRemoteSession {
+		return g.memberNoCredentialHappened(member), memberUpstreamHost(lost)
+	}
+	return failure.code, memberUpstreamHost(lost)
+}
+
+// cardHappened is what a card's status records, and the stored fact behind it.
+func cardHappened(card remoteSessionCard) (mcpconnectionattempts.Happened, string) {
+	switch {
+	case card.SignInAddress:
+		if code, ok := mcpconnectionattempts.AddressCode(card.signInAddressFailure); ok {
+			return code, "sign_in_address"
+		}
+		return mcpconnectionattempts.CodeInternalError, "sign_in_address"
+	case card.Unavailable && card.outageUnknown:
+		return mcpconnectionattempts.CodeInternalError, "outage_unknown"
+	case card.UnavailableTunnel:
+		return mcpconnectionattempts.CodeTunnelUnavailable, "tunnel_outage"
+	case card.Unavailable:
+		return mcpconnectionattempts.CodeRemoteSessionUnavailable, "provider_outage"
+	// A company sign-in serves the card in place of its expired personal grant, as the page shows.
+	case card.Chained && card.ChainCheck == chainCheckConnected:
+		return mcpconnectionattempts.ResultAllowed, "chained"
+	case card.Chained && card.ChainCheck == chainCheckRejected:
+		return mcpconnectionattempts.CodeNeedsSignIn, "chain_rejected"
+	case card.Chained:
+		return mcpconnectionattempts.ResultAccepted, "chain_pending"
+	case card.Expired:
+		cause := string(card.expiredBecause)
+		switch card.expiredBecause {
+		case remotesessions.ExpirySignInUnreadable:
+			return mcpconnectionattempts.CodeStoredSignInUnreadable, cause
+		case remotesessions.ExpiryRegistrationRejected:
+			if card.canReregister {
+				return mcpconnectionattempts.CodeRefreshInvalidClient, cause
+			}
+			return mcpconnectionattempts.CodeProviderOAuthInvalidClient, cause
+		case remotesessions.ExpiryNone, remotesessions.ExpiryAuthorizationEnded, remotesessions.ExpiryMaximumDuration,
+			remotesessions.ExpiryInactivityLimit, remotesessions.ExpiryRefreshExpired, remotesessions.ExpiryNoRefreshToken:
+		}
+		return mcpconnectionattempts.CodeNeedsSignIn, cause
+	case card.Unroutable:
+		return mcpconnectionattempts.CodeNeedsSignIn, "different_address"
+	// The stored verdict is recorded with the code its check recorded.
+	case card.Rejected:
+		return mcpconnectionattempts.CodeRejectedByMember, "validation_rejected"
+	case card.Inactive:
+		return mcpconnectionattempts.CodeProviderRejected, "validation_inactive"
+	case card.IdentityReconnect:
+		return mcpconnectionattempts.CodeNeedsSignIn, "identity_scope_missing"
+	case card.AttachmentReconnect:
+		return mcpconnectionattempts.CodeNeedsSignIn, "attachment_reconnect"
+	case card.Connected:
+		return mcpconnectionattempts.ResultAllowed, "connected"
+	}
+	return mcpconnectionattempts.CodeNeedsSignIn, "not_connected"
 }
 
 // firstPartyConnected reports a first-party page with nothing left to connect.

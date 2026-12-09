@@ -1042,7 +1042,7 @@ func TestGatewayMemberStatusCarriesTheListingFailure(t *testing.T) {
 		require.Equal(t, tc.cause, status.what)
 
 		rec := mcpconnectionattemptstest.New(t)
-		(&Service{aiCatalog: aivendorstest.NewStore(), connections: rec.Recorder}).recordMemberStatuses(t.Context(), testenv.NewLogger(t), mcpconnectionattempts.Begin(mcpconnectionattempts.GatewayScope("org-test", uuid.New(), uuid.New(), mcpconnectionattempts.AppUnverified)), []memberStatus{status})
+		(&Service{aiCatalog: aivendorstest.NewStore(), connections: rec.Recorder}).recordMemberStatuses(t.Context(), testenv.NewLogger(t), mcpconnectionattempts.Begin(mcpconnectionattempts.GatewayScope("org-test", uuid.New(), uuid.New(), mcpconnectionattempts.AppUnverified)), []memberStatus{status}, true)
 		require.Equal(t, tc.host, rec.RequireStep(mcpconnectionattempts.StepDiscoveryMember, tc.cause).ProviderHost, tc.cause.String())
 	}
 }

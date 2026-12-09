@@ -502,6 +502,15 @@ type remoteSessionCard struct {
 	// servers it signs in to.
 	remoteSessionIssuerID uuid.UUID
 	projectID             uuid.NullUUID
+
+	// expiredBecause, canReregister and outageUnknown say why the card needs action, for its connection row.
+	expiredBecause remotesessions.ExpiryCause
+	canReregister  bool
+	outageUnknown  bool
+
+	// remoteSessionID and issuerURL name the grant and provider on the card's connection row.
+	remoteSessionID uuid.UUID
+	issuerURL       string
 }
 
 // cardPanel is which detail lines a card renders. The status line says whether
@@ -2164,18 +2173,18 @@ func (c remoteSessionCard) needsAction() bool {
 }
 
 // expiredConnectionOutage reads recorded state, never the provider: a page load must not spend a refresh token.
-func (s *Service) expiredConnectionOutage(ctx context.Context, subject urn.SessionSubject, clientID uuid.UUID) (unavailable, tunnel bool) {
+func (s *Service) expiredConnectionOutage(ctx context.Context, subject urn.SessionSubject, clientID uuid.UUID) (unavailable, tunnel, unknown bool) {
 	kind, tunnelID, known := s.remoteChallengeMgr.ConnectionOutage(ctx, subject, clientID)
 	switch {
 	case !known:
 		// Can't tell, and a green card could auto-close the tab a reconnect link opened.
-		return true, tunnelID.Valid
+		return true, tunnelID.Valid, true
 	case kind == remotesessions.RefreshOutageTunnel:
-		return true, true
+		return true, true, false
 	case tunnelID.Valid && s.tunnelKnownDown(ctx, tunnelID.UUID):
-		return true, true
+		return true, true, false
 	}
-	return kind == remotesessions.RefreshOutageProvider, false
+	return kind == remotesessions.RefreshOutageProvider, false, false
 }
 
 // tunnelKnownDown reports a route table that answered with no route; a table that can't answer says nothing.
@@ -2559,11 +2568,11 @@ func (s *Service) buildRemoteSessionCards(
 		if chained {
 			chainCheck = s.consentChainCheckAtRender(ctx, chainRequests[c.ID])
 		}
-		unavailable, unavailableTunnel, signInAddressFailure := false, false, guardian.AddressFine
+		unavailable, unavailableTunnel, outageUnknown, signInAddressFailure := false, false, false, guardian.AddressFine
 		if connected && state.AccessExpiresAt != nil && !state.AccessExpiresAt.After(renderedAt) {
 			signInAddressFailure = s.remoteChallengeMgr.RecordedAddress(ctx, *challengeState.Subject, c.ID)
 			if signInAddressFailure == guardian.AddressFine {
-				unavailable, unavailableTunnel = s.expiredConnectionOutage(ctx, *challengeState.Subject, c.ID)
+				unavailable, unavailableTunnel, outageUnknown = s.expiredConnectionOutage(ctx, *challengeState.Subject, c.ID)
 			}
 		}
 		identityReconnect := connected && !slices.Contains(state.Scopes, "openid") && slices.Contains(requested, "openid")
@@ -2626,6 +2635,11 @@ func (s *Service) buildRemoteSessionCards(
 			SharedServerNote:       "",
 			remoteSessionIssuerID:  c.RemoteSessionIssuerID,
 			projectID:              c.ProjectID,
+			expiredBecause:         state.ExpiredBecause,
+			canReregister:          state.CanReregister,
+			outageUnknown:          outageUnknown,
+			remoteSessionID:        state.ID,
+			issuerURL:              c.IssuerURL,
 		})
 	}
 	return cards, nil

@@ -256,9 +256,8 @@ func TestClientGrantFailureMessage(t *testing.T) {
 			name: "connection refused",
 			tokenURL: func(t *testing.T) string {
 				t.Helper()
-				down := httptest.NewServer(http.NotFoundHandler())
-				down.Close()
-				return down.URL + "/oauth/token"
+				// Port 1 is never an ephemeral port, so no other test's server can answer there.
+				return "http://127.0.0.1:1/oauth/token"
 			},
 			want: unavailable,
 			code: mcpconnectionattempts.CodeRemoteSessionUnavailable,

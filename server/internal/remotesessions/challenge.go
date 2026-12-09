@@ -1466,6 +1466,12 @@ type RemoteSessionState struct {
 
 	// SignInUnreadable marks a stored sign-in no token of which can be read; only a new sign-in replaces it.
 	SignInUnreadable bool
+
+	// ExpiredBecause is why an expired row can't be used; empty for an active one.
+	ExpiredBecause ExpiryCause
+
+	// CanReregister says the provider's refusal of this registration is repaired by connecting again.
+	CanReregister bool
 }
 
 // ConnectionOutage reads the outage on record for subject's grant on clientID, and
@@ -1606,6 +1612,13 @@ func (m *ChallengeManager) remoteSessionStates(ctx context.Context, rows []remot
 			ValidationStatus:       ValidationOutcome(row.ValidationStatus.String),
 			ValidationReason:       row.ValidationReason.String,
 			SignInUnreadable:       read.unreadable,
+			ExpiredBecause:         ExpiryNone,
+			CanReregister:          !row.EmaBound && row.IssuerRegistrationEndpoint.String != "" && canReregister(row.ClientIDMetadataUri, row.IdentityProviderConnectionID, row.TokenEndpointAuthMethod, row.CredentialOwner),
+		}
+		if status == RemoteSessionExpired {
+			state := statuses[row.RemoteSessionClientID]
+			state.ExpiredBecause = expiryCauseOf(row, read.unreadable, now)
+			statuses[row.RemoteSessionClientID] = state
 		}
 	}
 	return statuses

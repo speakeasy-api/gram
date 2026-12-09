@@ -2174,7 +2174,20 @@ SELECT
             AND (s.refresh_expires_at IS NULL OR s.refresh_expires_at > now()))
       ) THEN 'active'
     ELSE 'expired'
-  END)::text AS status
+  END)::text AS status,
+  (c.session_inactivity_timeout_seconds IS NOT NULL AND COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' <= now())::boolean AS inactivity_limit_reached,
+  (c.session_maximum_duration_seconds IS NOT NULL AND COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' <= now())::boolean AS maximum_duration_reached,
+  c.upstream_rejected_at,
+  upstream.registration_endpoint AS issuer_registration_endpoint,
+  c.client_id_metadata_uri,
+  c.identity_provider_connection_id,
+  c.token_endpoint_auth_method,
+  c.credential_owner,
+  EXISTS (
+    SELECT 1 FROM remote_session_ema_bindings AS b
+    WHERE b.remote_session_client_id = c.id AND b.user_session_issuer_id = s.user_session_issuer_id
+      AND b.state IS DISTINCT FROM 'unlinked'
+  )::boolean AS ema_bound
 FROM remote_sessions AS s
 JOIN remote_session_clients AS c ON c.id = s.remote_session_client_id
 JOIN remote_session_issuers AS upstream ON upstream.id = c.remote_session_issuer_id AND NOT upstream.deleted
@@ -7108,7 +7121,20 @@ SELECT
             AND (s.refresh_expires_at IS NULL OR s.refresh_expires_at > now()))
       ) THEN 'active'
     ELSE 'expired'
-  END)::text AS status
+  END)::text AS status,
+  (c.session_inactivity_timeout_seconds IS NOT NULL AND COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' <= now())::boolean AS inactivity_limit_reached,
+  (c.session_maximum_duration_seconds IS NOT NULL AND COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' <= now())::boolean AS maximum_duration_reached,
+  c.upstream_rejected_at,
+  i.registration_endpoint AS issuer_registration_endpoint,
+  c.client_id_metadata_uri,
+  c.identity_provider_connection_id,
+  c.token_endpoint_auth_method,
+  c.credential_owner,
+  EXISTS (
+    SELECT 1 FROM remote_session_ema_bindings AS b
+    WHERE b.remote_session_client_id = c.id AND b.user_session_issuer_id = s.user_session_issuer_id
+      AND b.state IS DISTINCT FROM 'unlinked'
+  )::boolean AS ema_bound
 FROM remote_sessions s
 JOIN remote_session_clients c ON c.id = s.remote_session_client_id AND NOT c.deleted
 JOIN remote_session_issuers i ON i.id = c.remote_session_issuer_id AND NOT i.deleted

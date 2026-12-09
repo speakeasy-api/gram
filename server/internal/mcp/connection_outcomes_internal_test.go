@@ -747,10 +747,10 @@ func TestForgetMemberStatuses_DroppedRowIsRecordedAgain(t *testing.T) {
 	dropped := memberStatus{id: uuid.NewString(), status: "needs_sign_in|needs_sign_in", what: mcpconnectionattempts.CodeNeedsSignIn, opts: nil}
 	logger := testenv.NewLogger(t)
 
-	require.Len(t, service.changedMemberStatuses(t.Context(), logger, attempt, []memberStatus{kept, dropped}), 2)
+	require.Len(t, service.changedMemberStatuses(t.Context(), logger, attempt, []memberStatus{kept, dropped}, true), 2)
 	service.forgetMemberStatuses(t.Context(), logger, attempt, []memberStatus{dropped})
 
-	again := service.changedMemberStatuses(t.Context(), logger, attempt, []memberStatus{kept, dropped})
+	again := service.changedMemberStatuses(t.Context(), logger, attempt, []memberStatus{kept, dropped}, true)
 	require.Len(t, again, 1, "only the dropped member is offered again")
 	require.Equal(t, dropped.id, again[0].id)
 }
@@ -904,6 +904,41 @@ func TestListingFailureNamesAnAddressOnly(t *testing.T) {
 			gate := &metaGateContext{organizationID: "org-test", projectID: uuid.New(), metaServerID: uuid.New()}
 			s.recordListingFailures(t.Context(), gate, []unavailableMember{{member: member, err: tc.err}})
 			rec.RequireEnded(mcpconnectionattempts.StepDiscoveryMember, tc.want)
+		})
+	}
+}
+
+// A card's row names the issuer as the failure site only for the issuer's own answer, such as an inactive verdict.
+func TestCardExport_NamesTheIssuerOnlyForItsOwnAnswer(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		card  remoteSessionCard
+		named bool
+	}{
+		"inactive verdict": {remoteSessionCard{ClientID: uuid.NewString(), Connected: true, Inactive: true, issuerURL: "https://login.example.com"}, true},
+		"member rejected":  {remoteSessionCard{ClientID: uuid.NewString(), Connected: true, Rejected: true, issuerURL: "https://login.example.com"}, false},
+		"unreadable":       {remoteSessionCard{ClientID: uuid.NewString(), Expired: true, expiredBecause: remotesessions.ExpirySignInUnreadable, issuerURL: "https://login.example.com"}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			sink := &verdictExportSink{mu: sync.Mutex{}, records: nil}
+			logsOn := func(context.Context, string) (bool, error) { return true, nil }
+			recorder := mcpconnectionattempts.NewRecorder(testenv.NewLogger(t), testenv.NewMeterProvider(t), storingConn{}, logsOn, mcpconnectionattempts.WithExport(sink))
+			service := &Service{aiCatalog: aivendorstest.NewStore(), connections: recorder}
+			service.recordConsentPage(t.Context(), nil, mcpconnectionattempts.FromRequest(nil), directEndpoint(), openState(), nil, []remoteSessionCard{tc.card}, nil)
+			require.NoError(t, recorder.Shutdown(t.Context()))
+			require.Len(t, sink.records, 1)
+			got := make(map[string]otellog.Value)
+			sink.records[0].WalkAttributes(func(kv otellog.KeyValue) bool {
+				got[kv.Key] = kv.Value
+				return true
+			})
+			if tc.named {
+				require.Equal(t, "login.example.com", got[string(attr.ServerAddressKey)].AsString())
+			} else {
+				require.NotContains(t, got, string(attr.ServerAddressKey))
+			}
 		})
 	}
 }

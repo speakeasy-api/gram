@@ -336,6 +336,8 @@ func (s *Service) enumerateGatewayConsentInventory(r *http.Request, endpoint *Re
 			if lost != nil && recorded {
 				cause, host = listed, memberUpstreamHost(lost)
 			}
+		} else if status == gatewayServerReconnect || status == gatewayServerNotConnected || status == gatewayServerChainPending {
+			cause, host = gate.credentialListingCause(member, lost)
 		}
 		// Stored for later readers, so it names no cause that may have passed.
 		label := (gatewayServer{Slug: member.slug, Name: member.name, Status: status, ConnectClientID: "", ServerID: "", Hidden: false, cardIDs: nil, providerOutage: false, connectionDown: false, address: address, signInAddress: signInAddress, cause: mcpconnectionattempts.Code{}, upstreamHost: "", Auth: nil}).StatusLabel()
