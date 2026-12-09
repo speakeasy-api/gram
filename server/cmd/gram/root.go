@@ -55,6 +55,7 @@ func newApp() *cli.App {
 			newDemoSeedCommand(),
 			newIntentPoliciesImportCommand(),
 			newAppSeedCommand(),
+
 			newReplaySessionObservationsCommand(),
 			newAdminSeedCommand(),
 			newCustomerUsageSeedCommand(),

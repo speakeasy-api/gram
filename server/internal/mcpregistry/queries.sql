@@ -212,6 +212,39 @@ SELECT EXISTS (
       AND kind = 'image' AND content_type = 'image/svg+xml' AND deleted IS FALSE
 );
 
+-- name: ExportCatalogueEntries :many
+-- Staff catalogue export: every entry with whether catalogue promotion
+-- published it. Run inside one read-only snapshot.
+SELECT
+    e.id,
+    (e.data #>> '{server,name}')::text AS name,
+    e.published,
+    e.data,
+    EXISTS (
+        SELECT 1 FROM registry_promotion_candidates c
+        WHERE c.registry_entry_id = e.id AND c.promoted_at IS NOT NULL
+    ) AS promoted
+FROM mcp_registry_entries e
+ORDER BY (e.data #>> '{server,name}') COLLATE "C", e.id;
+
+-- name: GetCatalogSVGAssetLocation :one
+-- Staff catalogue export: where a catalogue icon is stored, under the same
+-- eligibility rules as IsCatalogSVGAsset.
+SELECT url, content_length FROM assets
+WHERE id = @id AND project_id IS NULL AND organization_id IS NULL
+  AND kind = 'image' AND content_type = 'image/svg+xml' AND deleted IS FALSE;
+
+-- name: InsertPromotionCandidateFixture :exec
+-- Test fixture: links a registry entry to a promotion candidate.
+INSERT INTO registry_promotion_candidates (organization_id, source_revision, reason, registry_entry_id, promoted_at)
+VALUES ('fixture-org', 'fixture', 'eligible', @registry_entry_id, CASE WHEN @promoted::boolean THEN clock_timestamp() END);
+
+-- name: TransactionModeFixture :one
+-- Test fixture: reports the current transaction's access mode and isolation.
+SELECT
+    current_setting('transaction_read_only')::text AS read_only,
+    current_setting('transaction_isolation')::text AS isolation;
+
 -- name: SetAssetContentTypeFixture :exec
 -- Test fixture: puts a catalog icon asset into an invalid association state.
 UPDATE assets SET content_type = @content_type WHERE id = @id;

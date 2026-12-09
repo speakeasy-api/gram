@@ -159,7 +159,12 @@ func (s *Service) canonicalIcons(ctx context.Context, q *repo.Queries, data json
 }
 
 func (s *Service) catalogIconAssetID(src string) (uuid.UUID, error) {
-	base := s.assetBaseURL
+	return CatalogIconAssetID(s.assetBaseURL, src)
+}
+
+// CatalogIconAssetID returns the asset an icon source points at, if src is
+// the canonical image URL for that asset on base.
+func CatalogIconAssetID(base *url.URL, src string) (uuid.UUID, error) {
 	if base == nil {
 		return uuid.Nil, fmt.Errorf("missing catalog asset base URL")
 	}

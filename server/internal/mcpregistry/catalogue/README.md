@@ -65,6 +65,36 @@ Use only public vendor information: never customer names, tenant data, private e
 
 Edit an existing version in place for inconsequential changes: title, description, documentation URL and most `_meta`. Add a new version file and move `defaultVersion` for consequential changes: server URLs (`remotes`) or `supportsDcr`. Existing installations keep the version they were created from once version history is served (AGE-3912). Until then only the default version is applied.
 
+## Export entries from an environment
+
+`mise run catalogue:export` copies the entries in an environment's registry into this directory, so entries staff created in the admin editor, through Admin MCP or by promotion can be reviewed and committed. It reads the environment's database and asset storage directly, inside one read-only, repeatable-read transaction, so entries, promotion state and icon eligibility all come from the same snapshot. It never writes to the environment. It is an offline operator tool (`server/cmd/tools/catalogue_export`), not part of the server binary or image.
+
+1. Get temporary read-only access to the environment's database and to read objects in its assets bucket (for production, request it through Conductor 1). Use a read-only database role.
+2. Sign in with `gcloud auth application-default login`, so the asset storage client can read the bucket, and connect to the database (for example through the Cloud SQL Auth Proxy, with IAM database authentication).
+3. From the repository root, run the export. Every target is a flag with no environment fallback, so it cannot silently pick up your local stack's settings:
+
+   ```sh
+   mise run catalogue:export \
+     -database-url 'postgres://<read-only user>@127.0.0.1:<proxy port>/<database>' \
+     -assets-uri gs://<assets bucket> \
+     -asset-url https://<public asset host>
+   ```
+
+   `-database-url` must name the host, port and database, and the tool refuses to run while `PGHOST`, `PGPORT`, `PGDATABASE`, `PGSERVICE`, `PGOPTIONS`, `STORAGE_EMULATOR_HOST` or similar target variables are set. It always reads the `public` schema. If the role needs a password, set it in `PGPASSWORD` rather than in `-database-url`, so it stays out of shell history and process listings. Add `-convert <name>` (repeatable) for promoted entries you have reviewed.
+
+4. Read the report and review the diff before committing. The command exits non-zero if any entry was refused or failed, a stored icon is missing, or the result does not validate.
+
+What the export does:
+
+- Writes `entry.json`, `versions/<version>.json` and the stored icons for every entry, published or not. The server-managed `_meta` namespaces are removed; everything else is kept as stored.
+- Updates existing entries in place. Secret declarations, other versions and icons it does not replace are kept, and files whose content already matches are not rewritten. It warns when a version changes in place or `defaultVersion` moves, so a reviewer can check whether the change needs a new version instead. Version files and icons are written before `entry.json`, so a failed run leaves every entry loadable.
+- Lists promoted entries without writing them. They came from customer deployments, so they stay database entries until someone reviews them for customer details and passes each name to `-convert`.
+- Refuses any entry that could put private details in the repository. It checks the whole record, not only the endpoints: any input marked secret that has a value, default or choices; any connection header value; any URL with credentials, a credential-like or malformed query, or a host that is not a public DNS name, including remote URLs after substituting their configured variable values; non-https remotes; and connection fields it cannot inspect, such as a malformed `headers` or a key that differs only in case. Reasons name the field, never the value. Fix those in the environment, or author the entry by hand.
+- Fails entries it cannot represent as files, such as a version longer than the file name rule allows, and stops before writing anything if two paths would differ only in case.
+- Validates the result like CI does, leaving the files in place to fix.
+
+An icon is read only when its metadata names an SVG, its source is the canonical image URL for an asset on `-asset-url`, and that asset is a public, non-deleted platform SVG: the same rules the registry applies when an icon is saved. The bytes come straight from asset storage, and then pass the same SVG checks as authored icons. A stored icon that fails any of this is reported as missing; the rest of the entry is still written, and the run exits non-zero so the icon is fixed in the environment or added by hand.
+
 ## Secrets
 
 Declare values an entry needs per environment, never the values themselves:

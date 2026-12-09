@@ -181,6 +181,76 @@ func (q *Queries) DiscoverVersion(ctx context.Context, arg DiscoverVersionParams
 	return i, err
 }
 
+const exportCatalogueEntries = `-- name: ExportCatalogueEntries :many
+SELECT
+    e.id,
+    (e.data #>> '{server,name}')::text AS name,
+    e.published,
+    e.data,
+    EXISTS (
+        SELECT 1 FROM registry_promotion_candidates c
+        WHERE c.registry_entry_id = e.id AND c.promoted_at IS NOT NULL
+    ) AS promoted
+FROM mcp_registry_entries e
+ORDER BY (e.data #>> '{server,name}') COLLATE "C", e.id
+`
+
+type ExportCatalogueEntriesRow struct {
+	ID        uuid.UUID
+	Name      string
+	Published bool
+	Data      []byte
+	Promoted  bool
+}
+
+// Staff catalogue export: every entry with whether catalogue promotion
+// published it. Run inside one read-only snapshot.
+func (q *Queries) ExportCatalogueEntries(ctx context.Context) ([]ExportCatalogueEntriesRow, error) {
+	rows, err := q.db.Query(ctx, exportCatalogueEntries)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ExportCatalogueEntriesRow
+	for rows.Next() {
+		var i ExportCatalogueEntriesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Published,
+			&i.Data,
+			&i.Promoted,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getCatalogSVGAssetLocation = `-- name: GetCatalogSVGAssetLocation :one
+SELECT url, content_length FROM assets
+WHERE id = $1 AND project_id IS NULL AND organization_id IS NULL
+  AND kind = 'image' AND content_type = 'image/svg+xml' AND deleted IS FALSE
+`
+
+type GetCatalogSVGAssetLocationRow struct {
+	Url           string
+	ContentLength int64
+}
+
+// Staff catalogue export: where a catalogue icon is stored, under the same
+// eligibility rules as IsCatalogSVGAsset.
+func (q *Queries) GetCatalogSVGAssetLocation(ctx context.Context, id uuid.UUID) (GetCatalogSVGAssetLocationRow, error) {
+	row := q.db.QueryRow(ctx, getCatalogSVGAssetLocation, id)
+	var i GetCatalogSVGAssetLocationRow
+	err := row.Scan(&i.Url, &i.ContentLength)
+	return i, err
+}
+
 const getEntry = `-- name: GetEntry :one
 SELECT id, data, published, published_at, created_at, updated_at
 FROM mcp_registry_entries
@@ -219,6 +289,22 @@ func (q *Queries) GetEntryByName(ctx context.Context, name string) (McpRegistryE
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const insertPromotionCandidateFixture = `-- name: InsertPromotionCandidateFixture :exec
+INSERT INTO registry_promotion_candidates (organization_id, source_revision, reason, registry_entry_id, promoted_at)
+VALUES ('fixture-org', 'fixture', 'eligible', $1, CASE WHEN $2::boolean THEN clock_timestamp() END)
+`
+
+type InsertPromotionCandidateFixtureParams struct {
+	RegistryEntryID uuid.NullUUID
+	Promoted        bool
+}
+
+// Test fixture: links a registry entry to a promotion candidate.
+func (q *Queries) InsertPromotionCandidateFixture(ctx context.Context, arg InsertPromotionCandidateFixtureParams) error {
+	_, err := q.db.Exec(ctx, insertPromotionCandidateFixture, arg.RegistryEntryID, arg.Promoted)
+	return err
 }
 
 const insertRegistryEntryFixture = `-- name: InsertRegistryEntryFixture :exec
@@ -597,6 +683,25 @@ UPDATE assets SET deleted_at = clock_timestamp() WHERE id = $1
 func (q *Queries) SoftDeleteAssetFixture(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, softDeleteAssetFixture, id)
 	return err
+}
+
+const transactionModeFixture = `-- name: TransactionModeFixture :one
+SELECT
+    current_setting('transaction_read_only')::text AS read_only,
+    current_setting('transaction_isolation')::text AS isolation
+`
+
+type TransactionModeFixtureRow struct {
+	ReadOnly  string
+	Isolation string
+}
+
+// Test fixture: reports the current transaction's access mode and isolation.
+func (q *Queries) TransactionModeFixture(ctx context.Context) (TransactionModeFixtureRow, error) {
+	row := q.db.QueryRow(ctx, transactionModeFixture)
+	var i TransactionModeFixtureRow
+	err := row.Scan(&i.ReadOnly, &i.Isolation)
+	return i, err
 }
 
 const updateEntry = `-- name: UpdateEntry :one
