@@ -216,6 +216,7 @@ func (m *ChallengeManager) DisconnectAuthClientRemoteSession(ctx context.Context
 		return 0, ErrInvalidAuthorizationRequest
 	}
 	disconnected, err := remotesessions_repo.New(m.db).SoftDeleteRemoteSessionBySubjectAndClientInTenant(ctx, remotesessions_repo.SoftDeleteRemoteSessionBySubjectAndClientInTenantParams{
+		EndedReason:           EndedReasonDisconnected.stored(),
 		SubjectUrn:            subject,
 		RemoteSessionClientID: registrationID,
 		ProjectID:             projectID,

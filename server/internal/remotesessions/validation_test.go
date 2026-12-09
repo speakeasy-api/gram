@@ -335,7 +335,7 @@ func TestRemoteSessionValidation_ClearedByDeleteAndNewGrant(t *testing.T) {
 	written = fx.recordValidation(t, ctx, fx.ref, remotesessions.ValidationOutcomeRejectedByMember, "Rejected by linear", time.Now())
 	require.True(t, written)
 
-	tombstoned, err := repo.New(fx.ti.conn).SoftDeleteRemoteSessionsByClientID(ctx, fx.ref.ClientID)
+	tombstoned, err := repo.New(fx.ti.conn).SoftDeleteRemoteSessionsByClientID(ctx, repo.SoftDeleteRemoteSessionsByClientIDParams{EndedReason: string(remotesessions.EndedReasonRegistrationDeleted), RemoteSessionClientID: fx.ref.ClientID})
 	require.NoError(t, err)
 	require.Len(t, tombstoned, 1)
 	row = fx.reload(t, ctx)

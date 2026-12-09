@@ -345,7 +345,7 @@ func TestJWTAccessTokenRefreshCASRejectsStaleRestatement(t *testing.T) {
 			var hookErr atomic.Pointer[error]
 			cache.hook = func(hookCtx context.Context) {
 				if action == "revoke" {
-					_, err := env.q.SoftDeleteRemoteSessionsByClientID(hookCtx, env.clientID)
+					_, err := env.q.SoftDeleteRemoteSessionsByClientID(hookCtx, repo.SoftDeleteRemoteSessionsByClientIDParams{EndedReason: string(remotesessions.EndedReasonRegistrationDeleted), RemoteSessionClientID: env.clientID})
 					if err != nil {
 						hookErr.Store(&err)
 					}

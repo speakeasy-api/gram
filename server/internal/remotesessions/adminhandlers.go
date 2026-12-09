@@ -1354,7 +1354,7 @@ func (s *Service) DeleteGlobalClient(ctx context.Context, payload *adminrsgen.De
 		return oops.E(oops.CodeUnexpected, err, "retire principal attachments for deleted client").LogError(ctx, logger)
 	}
 
-	cascaded, err := txRepo.SoftDeleteRemoteSessionsByClientID(ctx, deleted.ID)
+	cascaded, err := txRepo.SoftDeleteRemoteSessionsByClientID(ctx, repo.SoftDeleteRemoteSessionsByClientIDParams{EndedReason: EndedReasonRegistrationDeleted.stored(), RemoteSessionClientID: deleted.ID})
 	if err != nil {
 		return oops.E(oops.CodeUnexpected, err, "soft-delete dependent Authorization Server sessions").LogError(ctx, logger)
 	}

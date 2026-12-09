@@ -187,6 +187,7 @@ func TestRefreshNow_InvalidClient_MarksClientAndClearsGrant(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.False(t, active.RefreshTokenEncrypted.Valid, "a grant issued to a forgotten client can never be redeemed")
+	requireEndedReason(t, active, remotesessions.EndedReasonRegistrationRejected)
 
 	client := loadClient(t, env)
 	require.True(t, client.UpstreamRejectedAt.Valid, "the rejection is recorded on the client so the next login rotates it")
@@ -242,6 +243,7 @@ func TestBuildAuthorizationUrl_RotatesRejectedRegistration(t *testing.T) {
 		RemoteSessionClientID: env.clientID,
 	})
 	require.ErrorIs(t, err, pgx.ErrNoRows, "sessions bound to the old client_id are revoked")
+	requireEndedReason(t, storedSession(t, ctx, env.db, env.session.ID), remotesessions.EndedReasonRegistrationChanged)
 }
 
 // A rejection the issuer does not confirm is not acted on: the probe finds

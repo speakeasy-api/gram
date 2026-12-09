@@ -16,6 +16,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
@@ -226,17 +227,20 @@ func TestUpdateRemoteSessionClient_RelaxedLimitKeepsExpiredGrantsExpired(t *test
 			tc.update(t, ctx, ti, clientID, new(3600), new(8*3600))
 
 			q := repo.New(ti.conn)
-			setLifetime := func(session repo.RemoteSession, authorizedAgo, lastUsedAgo time.Duration) {
+			setLifetime := func(session repo.RemoteSession, authorizedAgo, lastUsedAgo time.Duration) (time.Time, time.Time) {
 				t.Helper()
+				authorizedAt := time.Now().Add(authorizedAgo).Truncate(time.Microsecond)
+				lastUsedAt := time.Now().Add(lastUsedAgo).Truncate(time.Microsecond)
 				require.NoError(t, q.SetRemoteSessionLifetimeFixture(ctx, repo.SetRemoteSessionLifetimeFixtureParams{
-					AuthorizedAt: pgtype.Timestamptz{Time: time.Now().Add(authorizedAgo), InfinityModifier: pgtype.Finite, Valid: true},
-					LastUsedAt:   pgtype.Timestamptz{Time: time.Now().Add(lastUsedAgo), InfinityModifier: pgtype.Finite, Valid: true},
+					AuthorizedAt: pgtype.Timestamptz{Time: authorizedAt, InfinityModifier: pgtype.Finite, Valid: true},
+					LastUsedAt:   pgtype.Timestamptz{Time: lastUsedAt, InfinityModifier: pgtype.Finite, Valid: true},
 					ID:           session.ID,
 					ProjectID:    projectID,
 				}))
+				return authorizedAt, lastUsedAt
 			}
 			expired := insertRemoteSession(t, ctx, ti.conn, urn.NewUserSubject("relax-expired"), userIssuerID.String(), clientID)
-			setLifetime(expired, tc.expiredAuthorizedAt, tc.expiredLastUsedAt)
+			authorizedAt, lastUsedAt := setLifetime(expired, tc.expiredAuthorizedAt, tc.expiredLastUsedAt)
 			live := insertRemoteSession(t, ctx, ti.conn, urn.NewUserSubject("relax-live"), userIssuerID.String(), clientID)
 			setLifetime(live, -10*time.Minute, -time.Minute)
 
@@ -249,10 +253,18 @@ func TestUpdateRemoteSessionClient_RelaxedLimitKeepsExpiredGrantsExpired(t *test
 			require.NoError(t, err)
 			require.True(t, gotExpired.Deleted, "a grant that expired under the old limit stays expired")
 			require.False(t, gotExpired.UpstreamSubject.Valid, "the tombstone keeps no identity")
+			require.Equal(t, pgtype.Text{String: string(remotesessions.EndedReasonSessionLimitReached), Valid: true}, gotExpired.EndedReason)
+			// The old limits were a one-hour inactivity timeout and an eight-hour maximum; the earlier deadline ended it.
+			endedAt := lastUsedAt.Add(time.Hour)
+			if maximum := authorizedAt.Add(8 * time.Hour); maximum.Before(endedAt) {
+				endedAt = maximum
+			}
+			require.True(t, endedAt.Equal(gotExpired.EndedAt.Time), "ended_at is when the limit expired the grant, not the edit: want %s, got %s", endedAt, gotExpired.EndedAt.Time)
 
 			gotLive, err := q.GetRemoteSessionByIDIncludingDeleted(ctx, repo.GetRemoteSessionByIDIncludingDeletedParams{ID: live.ID, ProjectID: projectID})
 			require.NoError(t, err)
 			require.False(t, gotLive.Deleted, "a grant inside the old limits is untouched")
+			requireNotEnded(t, gotLive)
 
 			after, err := audittest.AuditLogCountByAction(ctx, ti.conn, audit.ActionRemoteSessionDelete)
 			require.NoError(t, err)

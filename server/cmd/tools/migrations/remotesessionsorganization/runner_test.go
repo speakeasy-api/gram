@@ -14,6 +14,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	remotesessionsrepo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -38,7 +39,7 @@ func TestRunFillsSessionsFromTheirClientOrganization(t *testing.T) {
 	orgSession := seedSessionWithoutOrganization(t, ctx, pool, userIssuer, orgClient)
 	revokedClient := seedClient(t, ctx, pool, remoteIssuer, uuid.NullUUID{}, conv.ToPGText(clientOrg))
 	revokedSession := seedSessionWithoutOrganization(t, ctx, pool, userIssuer, revokedClient)
-	_, err := remotesessionsrepo.New(pool).SoftDeleteRemoteSessionsByClientID(ctx, revokedClient)
+	_, err := remotesessionsrepo.New(pool).SoftDeleteRemoteSessionsByClientID(ctx, remotesessionsrepo.SoftDeleteRemoteSessionsByClientIDParams{EndedReason: string(remotesessions.EndedReasonRegistrationDeleted), RemoteSessionClientID: revokedClient})
 	require.NoError(t, err)
 	revokedBefore := sessionOrganization(t, ctx, pool, revokedSession)
 	// A client with both a project and an organization_id that disagree takes

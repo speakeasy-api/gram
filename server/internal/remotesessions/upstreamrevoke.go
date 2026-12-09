@@ -224,6 +224,7 @@ func (r *UpstreamRevoker) SoftDeleteAgentSubjectSessions(ctx context.Context, tx
 
 func (r *UpstreamRevoker) softDeleteSubjectSessions(ctx context.Context, tx repo.DBTX, subject urn.SessionSubject, userSessionIssuerID uuid.UUID, projectID uuid.UUID, organizationID string, downstreamSessionIDs []uuid.UUID, revokedAt pgtype.Timestamptz, alreadyRevoked bool) ([]RevokedCredentials, error) {
 	rows, err := repo.New(tx).SoftDeleteRemoteSessionsBySubjectAndUserSessionIssuer(ctx, repo.SoftDeleteRemoteSessionsBySubjectAndUserSessionIssuerParams{
+		EndedReason:          EndedReasonSignInEnded.stored(),
 		SubjectUrn:           subject,
 		UserSessionIssuerID:  userSessionIssuerID,
 		ProjectID:            projectID,
@@ -261,7 +262,7 @@ func (r *UpstreamRevoker) RetireDeletedUserSessionIssuer(ctx context.Context, tx
 		return nil, fmt.Errorf("retire attachments for deleted issuer: %w", err)
 	}
 	rows, err := q.RetireOrphanedGrantsForDeletedIssuer(ctx, repo.RetireOrphanedGrantsForDeletedIssuerParams{
-		UserSessionIssuerID: userSessionIssuerID, ProjectID: projectID, OrganizationID: organizationID,
+		EndedReason: EndedReasonIssuerDeleted.stored(), UserSessionIssuerID: userSessionIssuerID, ProjectID: projectID, OrganizationID: organizationID,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("retire orphaned grants for deleted issuer: %w", err)

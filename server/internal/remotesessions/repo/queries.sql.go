@@ -1051,16 +1051,20 @@ SET
   refresh_token_encrypted = NULL,
   refresh_token_org_encrypted = NULL,
   refresh_expires_at = NULL,
-  updated_at = clock_timestamp()
-WHERE id = $1
-  AND subject_urn = $2
-  AND remote_session_client_id = $3
+  ended_reason = CASE WHEN ended_reason IS NOT NULL AND ended_at >= COALESCE(authorized_at, created_at) THEN ended_reason ELSE NULLIF($1::text, '') END,
+  ended_at = CASE WHEN ended_reason IS NOT NULL AND ended_at >= COALESCE(authorized_at, created_at) THEN ended_at WHEN NULLIF($1::text, '') IS NOT NULL THEN stamp.stamped_at END,
+  updated_at = stamp.stamped_at
+FROM (SELECT clock_timestamp() AS stamped_at) AS stamp
+WHERE id = $2
+  AND subject_urn = $3
+  AND remote_session_client_id = $4
   AND deleted IS FALSE
-  AND updated_at = $4
-RETURNING id, grant_generation, subject_urn, user_session_issuer_id, remote_session_client_id, organization_id, access_token_encrypted, access_token_org_encrypted, access_expires_at, refresh_token_encrypted, refresh_token_org_encrypted, authorized_at, authorization_expires_at, refresh_expires_at, scopes, resource, auto_refresh, last_refresh_attempt_at, last_used_at, upstream_subject, upstream_email, upstream_display_name, identity_source, enrichment, last_validated_at, validation_status, validation_reason, ended_reason, ended_at, created_at, updated_at, deleted_at, deleted
+  AND updated_at = $5
+RETURNING remote_sessions.id, remote_sessions.grant_generation, remote_sessions.subject_urn, remote_sessions.user_session_issuer_id, remote_sessions.remote_session_client_id, remote_sessions.organization_id, remote_sessions.access_token_encrypted, remote_sessions.access_token_org_encrypted, remote_sessions.access_expires_at, remote_sessions.refresh_token_encrypted, remote_sessions.refresh_token_org_encrypted, remote_sessions.authorized_at, remote_sessions.authorization_expires_at, remote_sessions.refresh_expires_at, remote_sessions.scopes, remote_sessions.resource, remote_sessions.auto_refresh, remote_sessions.last_refresh_attempt_at, remote_sessions.last_used_at, remote_sessions.upstream_subject, remote_sessions.upstream_email, remote_sessions.upstream_display_name, remote_sessions.identity_source, remote_sessions.enrichment, remote_sessions.last_validated_at, remote_sessions.validation_status, remote_sessions.validation_reason, remote_sessions.ended_reason, remote_sessions.ended_at, remote_sessions.created_at, remote_sessions.updated_at, remote_sessions.deleted_at, remote_sessions.deleted
 `
 
 type ClearRemoteSessionRefreshTokenAfterInvalidGrantParams struct {
+	EndedReason           string
 	ID                    uuid.UUID
 	SubjectUrn            urn.SessionSubject
 	RemoteSessionClientID uuid.UUID
@@ -1080,6 +1084,7 @@ type ClearRemoteSessionRefreshTokenAfterInvalidGrantParams struct {
 // user_session_issuer_id is provenance, never part of the credential's identity.
 func (q *Queries) ClearRemoteSessionRefreshTokenAfterInvalidGrant(ctx context.Context, arg ClearRemoteSessionRefreshTokenAfterInvalidGrantParams) (RemoteSession, error) {
 	row := q.db.QueryRow(ctx, clearRemoteSessionRefreshTokenAfterInvalidGrant,
+		arg.EndedReason,
 		arg.ID,
 		arg.SubjectUrn,
 		arg.RemoteSessionClientID,
@@ -15534,19 +15539,21 @@ func (q *Queries) RetireOffersForDeletedRegistration(ctx context.Context, arg Re
 
 const retireOrphanedGrantsForDeletedIssuer = `-- name: RetireOrphanedGrantsForDeletedIssuer :many
 UPDATE remote_sessions s
-SET deleted_at = clock_timestamp(),
+SET deleted_at = stamp.stamped_at,
     upstream_subject = NULL, upstream_email = NULL, upstream_display_name = NULL,
     identity_source = NULL, enrichment = NULL,
-    last_validated_at = NULL, validation_status = NULL, validation_reason = NULL
-FROM user_session_issuers issuer, remote_session_clients c
-WHERE issuer.id = $1::uuid AND issuer.deleted
-  AND (issuer.project_id = $2::uuid OR (issuer.project_id IS NULL AND issuer.organization_id = $3::text))
+    last_validated_at = NULL, validation_status = NULL, validation_reason = NULL,
+    ended_reason = CASE WHEN s.ended_reason IS NOT NULL AND s.ended_at >= COALESCE(s.authorized_at, s.created_at) THEN s.ended_reason ELSE NULLIF($1::text, '') END,
+    ended_at = CASE WHEN s.ended_reason IS NOT NULL AND s.ended_at >= COALESCE(s.authorized_at, s.created_at) THEN s.ended_at WHEN NULLIF($1::text, '') IS NOT NULL THEN stamp.stamped_at END
+FROM user_session_issuers issuer, remote_session_clients c, (SELECT clock_timestamp() AS stamped_at) AS stamp
+WHERE issuer.id = $2::uuid AND issuer.deleted
+  AND (issuer.project_id = $3::uuid OR (issuer.project_id IS NULL AND issuer.organization_id = $4::text))
   AND s.user_session_issuer_id = issuer.id AND s.deleted IS FALSE
   AND c.id = s.remote_session_client_id AND c.deleted IS FALSE
   AND (
-    (c.project_id IS NOT NULL AND EXISTS (SELECT 1 FROM projects p WHERE p.id = c.project_id AND p.organization_id = $3::text
+    (c.project_id IS NOT NULL AND EXISTS (SELECT 1 FROM projects p WHERE p.id = c.project_id AND p.organization_id = $4::text
       AND (issuer.project_id IS NULL OR issuer.project_id = p.id)))
-    OR (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = $3::text))
+    OR (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = $4::text))
   )
   -- Join from the subject's few live sessions; starting from selections scans the whole project per grant.
   AND NOT EXISTS (
@@ -15566,13 +15573,14 @@ WHERE issuer.id = $1::uuid AND issuer.deleted
     WHERE downstream.subject_urn = s.subject_urn AND downstream.deleted IS FALSE AND downstream.refresh_expires_at > now()
       AND (downstream.project_id IS NULL OR downstream.project_id = p.id)
       AND (survivor.project_id = p.id OR (survivor.project_id IS NULL AND survivor.organization_id = p.organization_id))
-      AND p.organization_id = $3::text AND (issuer.project_id IS NULL OR p.id = issuer.project_id)
+      AND p.organization_id = $4::text AND (issuer.project_id IS NULL OR p.id = issuer.project_id)
       AND (c.project_id IS NULL OR c.project_id = p.id)
   )
 RETURNING s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.refresh_token_encrypted, s.refresh_token_org_encrypted
 `
 
 type RetireOrphanedGrantsForDeletedIssuerParams struct {
+	EndedReason         string
 	UserSessionIssuerID uuid.UUID
 	ProjectID           uuid.UUID
 	OrganizationID      string
@@ -15593,7 +15601,12 @@ type RetireOrphanedGrantsForDeletedIssuerRow struct {
 // Attachments on other sources stay untouched. An attachment pinned to this
 // deleted source is no longer eligible under the attachment liveness checks.
 func (q *Queries) RetireOrphanedGrantsForDeletedIssuer(ctx context.Context, arg RetireOrphanedGrantsForDeletedIssuerParams) ([]RetireOrphanedGrantsForDeletedIssuerRow, error) {
-	rows, err := q.db.Query(ctx, retireOrphanedGrantsForDeletedIssuer, arg.UserSessionIssuerID, arg.ProjectID, arg.OrganizationID)
+	rows, err := q.db.Query(ctx, retireOrphanedGrantsForDeletedIssuer,
+		arg.EndedReason,
+		arg.UserSessionIssuerID,
+		arg.ProjectID,
+		arg.OrganizationID,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -15676,7 +15689,7 @@ func (q *Queries) RetirePrincipalAttachmentsForDeletedRegistration(ctx context.C
 
 const retireRemoteSessionsExpiredUnderClientLimits = `-- name: RetireRemoteSessionsExpiredUnderClientLimits :many
 UPDATE remote_sessions AS s
-SET deleted_at = clock_timestamp(),
+SET deleted_at = stamp.stamped_at,
     -- Tombstones keep credentials for upstream revocation but no identity.
     upstream_subject = NULL,
     upstream_email = NULL,
@@ -15686,17 +15699,24 @@ SET deleted_at = clock_timestamp(),
     -- The credential is gone, so nothing it was observed doing survives it.
     last_validated_at = NULL,
     validation_status = NULL,
-    validation_reason = NULL
-FROM remote_session_clients AS c
-WHERE c.id = $1
+    validation_reason = NULL,
+    ended_reason = CASE WHEN s.ended_reason IS NOT NULL AND s.ended_at >= COALESCE(s.authorized_at, s.created_at) THEN s.ended_reason ELSE NULLIF($1::text, '') END,
+    ended_at = CASE WHEN s.ended_reason IS NOT NULL AND s.ended_at >= COALESCE(s.authorized_at, s.created_at) THEN s.ended_at WHEN NULLIF($1::text, '') IS NOT NULL THEN LEAST(CASE WHEN c.session_inactivity_timeout_seconds IS NOT NULL THEN COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' END, COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second') END
+FROM remote_session_clients AS c, (SELECT clock_timestamp() AS stamped_at) AS stamp
+WHERE c.id = $2
   AND s.remote_session_client_id = c.id
   AND s.deleted IS FALSE
   AND (
-    (c.session_inactivity_timeout_seconds IS NOT NULL AND COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' <= clock_timestamp())
-    OR (c.session_maximum_duration_seconds IS NOT NULL AND COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' <= clock_timestamp())
+    (c.session_inactivity_timeout_seconds IS NOT NULL AND COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' <= stamp.stamped_at)
+    OR (c.session_maximum_duration_seconds IS NOT NULL AND COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' <= stamp.stamped_at)
   )
 RETURNING s.id, s.subject_urn, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.refresh_token_encrypted, s.refresh_token_org_encrypted
 `
+
+type RetireRemoteSessionsExpiredUnderClientLimitsParams struct {
+	EndedReason           string
+	RemoteSessionClientID uuid.UUID
+}
 
 type RetireRemoteSessionsExpiredUnderClientLimitsRow struct {
 	ID                       uuid.UUID
@@ -15714,8 +15734,8 @@ type RetireRemoteSessionsExpiredUnderClientLimitsRow struct {
 // Run it before a limit change: expiry is evaluated against the limits in
 // force, so relaxing or removing a limit would otherwise revive a grant that
 // already ended. Returns the stored credentials for upstream revocation.
-func (q *Queries) RetireRemoteSessionsExpiredUnderClientLimits(ctx context.Context, remoteSessionClientID uuid.UUID) ([]RetireRemoteSessionsExpiredUnderClientLimitsRow, error) {
-	rows, err := q.db.Query(ctx, retireRemoteSessionsExpiredUnderClientLimits, remoteSessionClientID)
+func (q *Queries) RetireRemoteSessionsExpiredUnderClientLimits(ctx context.Context, arg RetireRemoteSessionsExpiredUnderClientLimitsParams) ([]RetireRemoteSessionsExpiredUnderClientLimitsRow, error) {
+	rows, err := q.db.Query(ctx, retireRemoteSessionsExpiredUnderClientLimits, arg.EndedReason, arg.RemoteSessionClientID)
 	if err != nil {
 		return nil, err
 	}
@@ -15814,7 +15834,7 @@ func (q *Queries) RetireSpeakeasySignInConsentEMACredentials(ctx context.Context
 
 const revokeOrganizationRemoteSession = `-- name: RevokeOrganizationRemoteSession :one
 UPDATE remote_sessions AS s
-SET deleted_at = clock_timestamp(),
+SET deleted_at = stamp.stamped_at,
     -- Tombstones keep credentials for upstream revocation but no identity.
     upstream_subject = NULL,
     upstream_email = NULL,
@@ -15824,12 +15844,14 @@ SET deleted_at = clock_timestamp(),
     -- The credential is gone, so nothing it was observed doing survives it.
     last_validated_at = NULL,
     validation_status = NULL,
-    validation_reason = NULL
-FROM remote_session_clients AS c, remote_session_issuers AS i
-WHERE s.id = $1
+    validation_reason = NULL,
+    ended_reason = CASE WHEN s.ended_reason IS NOT NULL AND s.ended_at >= COALESCE(s.authorized_at, s.created_at) THEN s.ended_reason ELSE NULLIF($1::text, '') END,
+    ended_at = CASE WHEN s.ended_reason IS NOT NULL AND s.ended_at >= COALESCE(s.authorized_at, s.created_at) THEN s.ended_at WHEN NULLIF($1::text, '') IS NOT NULL THEN stamp.stamped_at END
+FROM remote_session_clients AS c, remote_session_issuers AS i, (SELECT clock_timestamp() AS stamped_at) AS stamp
+WHERE s.id = $2
   AND s.remote_session_client_id = c.id
   AND c.remote_session_issuer_id = i.id
-  AND (i.organization_id = $2 OR c.organization_id = $2)
+  AND (i.organization_id = $3 OR c.organization_id = $3)
   AND s.deleted IS FALSE
   AND c.deleted IS FALSE
   AND i.deleted IS FALSE
@@ -15837,6 +15859,7 @@ RETURNING s.id, s.grant_generation, s.subject_urn, s.user_session_issuer_id, s.r
 `
 
 type RevokeOrganizationRemoteSessionParams struct {
+	EndedReason    string
 	ID             uuid.UUID
 	OrganizationID pgtype.Text
 }
@@ -15883,7 +15906,7 @@ type RevokeOrganizationRemoteSessionRow struct {
 // organization-level clients). See the ORG REACHABILITY note on
 // ListOrganizationRemoteSessionClientsByIssuerID.
 func (q *Queries) RevokeOrganizationRemoteSession(ctx context.Context, arg RevokeOrganizationRemoteSessionParams) (RevokeOrganizationRemoteSessionRow, error) {
-	row := q.db.QueryRow(ctx, revokeOrganizationRemoteSession, arg.ID, arg.OrganizationID)
+	row := q.db.QueryRow(ctx, revokeOrganizationRemoteSession, arg.EndedReason, arg.ID, arg.OrganizationID)
 	var i RevokeOrganizationRemoteSessionRow
 	err := row.Scan(
 		&i.ID,
@@ -15926,7 +15949,7 @@ func (q *Queries) RevokeOrganizationRemoteSession(ctx context.Context, arg Revok
 
 const revokeRemoteSession = `-- name: RevokeRemoteSession :one
 UPDATE remote_sessions AS s
-SET deleted_at = clock_timestamp(),
+SET deleted_at = stamp.stamped_at,
     -- Tombstones keep credentials for upstream revocation but no identity.
     upstream_subject = NULL,
     upstream_email = NULL,
@@ -15936,19 +15959,22 @@ SET deleted_at = clock_timestamp(),
     -- The credential is gone, so nothing it was observed doing survives it.
     last_validated_at = NULL,
     validation_status = NULL,
-    validation_reason = NULL
-FROM remote_session_clients AS c, user_session_issuers AS usi
-WHERE s.id = $1
+    validation_reason = NULL,
+    ended_reason = CASE WHEN s.ended_reason IS NOT NULL AND s.ended_at >= COALESCE(s.authorized_at, s.created_at) THEN s.ended_reason ELSE NULLIF($1::text, '') END,
+    ended_at = CASE WHEN s.ended_reason IS NOT NULL AND s.ended_at >= COALESCE(s.authorized_at, s.created_at) THEN s.ended_at WHEN NULLIF($1::text, '') IS NOT NULL THEN stamp.stamped_at END
+FROM remote_session_clients AS c, user_session_issuers AS usi, (SELECT clock_timestamp() AS stamped_at) AS stamp
+WHERE s.id = $2
   AND s.remote_session_client_id = c.id
   AND usi.id = s.user_session_issuer_id
-  AND (usi.project_id = $2::uuid OR (usi.project_id IS NULL AND usi.organization_id = $3::text))
-  AND (c.project_id = $2::uuid OR (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = $3::text)))
+  AND (usi.project_id = $3::uuid OR (usi.project_id IS NULL AND usi.organization_id = $4::text))
+  AND (c.project_id = $3::uuid OR (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = $4::text)))
   AND s.deleted IS FALSE
   AND c.deleted IS FALSE
 RETURNING s.id, s.grant_generation, s.subject_urn, s.user_session_issuer_id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.access_expires_at, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.authorized_at, s.authorization_expires_at, s.refresh_expires_at, s.scopes, s.resource, s.auto_refresh, s.last_refresh_attempt_at, s.last_used_at, s.upstream_subject, s.upstream_email, s.upstream_display_name, s.identity_source, s.enrichment, s.last_validated_at, s.validation_status, s.validation_reason, s.ended_reason, s.ended_at, s.created_at, s.updated_at, s.deleted_at, s.deleted
 `
 
 type RevokeRemoteSessionParams struct {
+	EndedReason    string
 	ID             uuid.UUID
 	ProjectID      uuid.UUID
 	OrganizationID string
@@ -15958,7 +15984,12 @@ type RevokeRemoteSessionParams struct {
 // The global-client arm is required so every readable session can also be
 // revoked, while project-tier client credentials stay confined to their owner.
 func (q *Queries) RevokeRemoteSession(ctx context.Context, arg RevokeRemoteSessionParams) (RemoteSession, error) {
-	row := q.db.QueryRow(ctx, revokeRemoteSession, arg.ID, arg.ProjectID, arg.OrganizationID)
+	row := q.db.QueryRow(ctx, revokeRemoteSession,
+		arg.EndedReason,
+		arg.ID,
+		arg.ProjectID,
+		arg.OrganizationID,
+	)
 	var i RemoteSession
 	err := row.Scan(
 		&i.ID,
@@ -16755,6 +16786,70 @@ func (q *Queries) SetRemoteSessionClientLifetimeFixture(ctx context.Context, arg
 	return err
 }
 
+const setRemoteSessionEndedFixture = `-- name: SetRemoteSessionEndedFixture :one
+UPDATE remote_sessions s
+SET ended_reason = $1::text, ended_at = $2
+FROM remote_session_clients c
+WHERE s.id = $3
+  AND s.remote_session_client_id = c.id
+  AND c.project_id = $4
+RETURNING s.id, s.grant_generation, s.subject_urn, s.user_session_issuer_id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.access_expires_at, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.authorized_at, s.authorization_expires_at, s.refresh_expires_at, s.scopes, s.resource, s.auto_refresh, s.last_refresh_attempt_at, s.last_used_at, s.upstream_subject, s.upstream_email, s.upstream_display_name, s.identity_source, s.enrichment, s.last_validated_at, s.validation_status, s.validation_reason, s.ended_reason, s.ended_at, s.created_at, s.updated_at, s.deleted_at, s.deleted
+`
+
+type SetRemoteSessionEndedFixtureParams struct {
+	EndedReason string
+	EndedAt     pgtype.Timestamptz
+	ID          uuid.UUID
+	ProjectID   uuid.NullUUID
+}
+
+// Test fixture: stamps an ended reason on a session, leaving updated_at alone.
+func (q *Queries) SetRemoteSessionEndedFixture(ctx context.Context, arg SetRemoteSessionEndedFixtureParams) (RemoteSession, error) {
+	row := q.db.QueryRow(ctx, setRemoteSessionEndedFixture,
+		arg.EndedReason,
+		arg.EndedAt,
+		arg.ID,
+		arg.ProjectID,
+	)
+	var i RemoteSession
+	err := row.Scan(
+		&i.ID,
+		&i.GrantGeneration,
+		&i.SubjectUrn,
+		&i.UserSessionIssuerID,
+		&i.RemoteSessionClientID,
+		&i.OrganizationID,
+		&i.AccessTokenEncrypted,
+		&i.AccessTokenOrgEncrypted,
+		&i.AccessExpiresAt,
+		&i.RefreshTokenEncrypted,
+		&i.RefreshTokenOrgEncrypted,
+		&i.AuthorizedAt,
+		&i.AuthorizationExpiresAt,
+		&i.RefreshExpiresAt,
+		&i.Scopes,
+		&i.Resource,
+		&i.AutoRefresh,
+		&i.LastRefreshAttemptAt,
+		&i.LastUsedAt,
+		&i.UpstreamSubject,
+		&i.UpstreamEmail,
+		&i.UpstreamDisplayName,
+		&i.IdentitySource,
+		&i.Enrichment,
+		&i.LastValidatedAt,
+		&i.ValidationStatus,
+		&i.ValidationReason,
+		&i.EndedReason,
+		&i.EndedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+		&i.Deleted,
+	)
+	return i, err
+}
+
 const setRemoteSessionIssuerMetadataTracking = `-- name: SetRemoteSessionIssuerMetadataTracking :exec
 UPDATE remote_session_issuers
 SET
@@ -17046,7 +17141,7 @@ func (q *Queries) SoftDeleteOrganizationRemoteSessionClientFixture(ctx context.C
 
 const softDeleteRemoteSessionBySubjectAndClient = `-- name: SoftDeleteRemoteSessionBySubjectAndClient :many
 UPDATE remote_sessions AS s
-SET deleted_at = clock_timestamp(),
+SET deleted_at = stamp.stamped_at,
     -- Tombstones keep credentials for upstream revocation but no identity.
     upstream_subject = NULL,
     upstream_email = NULL,
@@ -17056,15 +17151,17 @@ SET deleted_at = clock_timestamp(),
     -- The credential is gone, so nothing it was observed doing survives it.
     last_validated_at = NULL,
     validation_status = NULL,
-    validation_reason = NULL
-FROM remote_session_clients AS c, user_session_issuers AS usi
-WHERE s.subject_urn = $1
-  AND s.remote_session_client_id = $2
+    validation_reason = NULL,
+    ended_reason = CASE WHEN s.ended_reason IS NOT NULL AND s.ended_at >= COALESCE(s.authorized_at, s.created_at) THEN s.ended_reason ELSE NULLIF($1::text, '') END,
+    ended_at = CASE WHEN s.ended_reason IS NOT NULL AND s.ended_at >= COALESCE(s.authorized_at, s.created_at) THEN s.ended_at WHEN NULLIF($1::text, '') IS NOT NULL THEN stamp.stamped_at END
+FROM remote_session_clients AS c, user_session_issuers AS usi, (SELECT clock_timestamp() AS stamped_at) AS stamp
+WHERE s.subject_urn = $2
+  AND s.remote_session_client_id = $3
   AND c.id = s.remote_session_client_id
-  AND usi.id = $3
+  AND usi.id = $4
   AND s.user_session_issuer_id = usi.id
-  AND (usi.project_id = $4::uuid OR (usi.project_id IS NULL AND usi.organization_id = $5::text))
-  AND (c.project_id = $4::uuid OR (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = $5::text)))
+  AND (usi.project_id = $5::uuid OR (usi.project_id IS NULL AND usi.organization_id = $6::text))
+  AND (c.project_id = $5::uuid OR (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = $6::text)))
   AND c.deleted IS FALSE
   AND usi.deleted IS FALSE
   AND s.deleted IS FALSE
@@ -17072,6 +17169,7 @@ RETURNING s.remote_session_client_id, s.organization_id, s.access_token_encrypte
 `
 
 type SoftDeleteRemoteSessionBySubjectAndClientParams struct {
+	EndedReason           string
 	SubjectUrn            urn.SessionSubject
 	RemoteSessionClientID uuid.UUID
 	UserSessionIssuerID   uuid.UUID
@@ -17092,6 +17190,7 @@ type SoftDeleteRemoteSessionBySubjectAndClientRow struct {
 // issuer. Callers controlling a shared grant must use a live typed offer.
 func (q *Queries) SoftDeleteRemoteSessionBySubjectAndClient(ctx context.Context, arg SoftDeleteRemoteSessionBySubjectAndClientParams) ([]SoftDeleteRemoteSessionBySubjectAndClientRow, error) {
 	rows, err := q.db.Query(ctx, softDeleteRemoteSessionBySubjectAndClient,
+		arg.EndedReason,
 		arg.SubjectUrn,
 		arg.RemoteSessionClientID,
 		arg.UserSessionIssuerID,
@@ -17125,7 +17224,7 @@ func (q *Queries) SoftDeleteRemoteSessionBySubjectAndClient(ctx context.Context,
 
 const softDeleteRemoteSessionBySubjectAndClientInTenant = `-- name: SoftDeleteRemoteSessionBySubjectAndClientInTenant :many
 UPDATE remote_sessions AS s
-SET deleted_at = clock_timestamp(),
+SET deleted_at = stamp.stamped_at,
     -- Tombstones keep credentials for upstream revocation but no identity.
     upstream_subject = NULL,
     upstream_email = NULL,
@@ -17135,21 +17234,24 @@ SET deleted_at = clock_timestamp(),
     -- The credential is gone, so nothing it was observed doing survives it.
     last_validated_at = NULL,
     validation_status = NULL,
-    validation_reason = NULL
+    validation_reason = NULL,
+    ended_reason = CASE WHEN s.ended_reason IS NOT NULL AND s.ended_at >= COALESCE(s.authorized_at, s.created_at) THEN s.ended_reason ELSE NULLIF($1::text, '') END,
+    ended_at = CASE WHEN s.ended_reason IS NOT NULL AND s.ended_at >= COALESCE(s.authorized_at, s.created_at) THEN s.ended_at WHEN NULLIF($1::text, '') IS NOT NULL THEN stamp.stamped_at END
 FROM remote_session_clients AS c,
      remote_session_issuers AS i,
      -- A deleted sign-in still names the organization the consent was made in.
      user_session_issuers AS u
      LEFT JOIN projects AS up ON up.id = u.project_id,
-     projects AS p
-WHERE s.subject_urn = $1
-  AND s.remote_session_client_id = $2
+     projects AS p,
+     (SELECT clock_timestamp() AS stamped_at) AS stamp
+WHERE s.subject_urn = $2
+  AND s.remote_session_client_id = $3
   AND c.id = s.remote_session_client_id
   AND i.id = c.remote_session_issuer_id
   AND i.deleted IS FALSE
   AND u.id = s.user_session_issuer_id
-  AND p.id = $3::uuid
-  AND p.organization_id = $4::text
+  AND p.id = $4::uuid
+  AND p.organization_id = $5::text
   AND p.deleted IS FALSE
   AND (c.project_id = p.id OR (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = p.organization_id)))
   AND (i.project_id = p.id OR (i.project_id IS NULL AND (i.organization_id IS NULL OR i.organization_id = p.organization_id)))
@@ -17160,6 +17262,7 @@ RETURNING s.remote_session_client_id, s.organization_id, s.access_token_encrypte
 `
 
 type SoftDeleteRemoteSessionBySubjectAndClientInTenantParams struct {
+	EndedReason           string
 	SubjectUrn            urn.SessionSubject
 	RemoteSessionClientID uuid.UUID
 	ProjectID             uuid.UUID
@@ -17184,6 +17287,7 @@ type SoftDeleteRemoteSessionBySubjectAndClientInTenantRow struct {
 // tombstones, for upstream revocation.
 func (q *Queries) SoftDeleteRemoteSessionBySubjectAndClientInTenant(ctx context.Context, arg SoftDeleteRemoteSessionBySubjectAndClientInTenantParams) ([]SoftDeleteRemoteSessionBySubjectAndClientInTenantRow, error) {
 	rows, err := q.db.Query(ctx, softDeleteRemoteSessionBySubjectAndClientInTenant,
+		arg.EndedReason,
 		arg.SubjectUrn,
 		arg.RemoteSessionClientID,
 		arg.ProjectID,
@@ -17245,7 +17349,10 @@ SET deleted_at = clock_timestamp(),
     -- The credential is gone, so nothing it was observed doing survives it.
     last_validated_at = NULL,
     validation_status = NULL,
-    validation_reason = NULL
+    validation_reason = NULL,
+    -- Records no reason of its own; drops one left from an earlier authorization.
+    ended_reason = CASE WHEN s.ended_at < COALESCE(s.authorized_at, s.created_at) THEN NULL ELSE s.ended_reason END,
+    ended_at = CASE WHEN s.ended_at < COALESCE(s.authorized_at, s.created_at) THEN NULL ELSE s.ended_at END
 FROM user_session_issuers AS stored
 LEFT JOIN projects AS stored_project ON stored_project.id = stored.project_id,
      remote_session_clients AS c
@@ -17298,7 +17405,7 @@ func (q *Queries) SoftDeleteRemoteSessionIssuerFixture(ctx context.Context, id u
 
 const softDeleteRemoteSessionsByClientID = `-- name: SoftDeleteRemoteSessionsByClientID :many
 UPDATE remote_sessions
-SET deleted_at = clock_timestamp(),
+SET deleted_at = stamp.stamped_at,
     -- Tombstones keep credentials for upstream revocation but no identity.
     upstream_subject = NULL,
     upstream_email = NULL,
@@ -17308,10 +17415,18 @@ SET deleted_at = clock_timestamp(),
     -- The credential is gone, so nothing it was observed doing survives it.
     last_validated_at = NULL,
     validation_status = NULL,
-    validation_reason = NULL
-WHERE remote_session_client_id = $1 AND deleted IS FALSE
+    validation_reason = NULL,
+    ended_reason = CASE WHEN ended_reason IS NOT NULL AND ended_at >= COALESCE(authorized_at, created_at) THEN ended_reason ELSE NULLIF($1::text, '') END,
+    ended_at = CASE WHEN ended_reason IS NOT NULL AND ended_at >= COALESCE(authorized_at, created_at) THEN ended_at WHEN NULLIF($1::text, '') IS NOT NULL THEN stamp.stamped_at END
+FROM (SELECT clock_timestamp() AS stamped_at) AS stamp
+WHERE remote_session_client_id = $2 AND deleted IS FALSE
 RETURNING remote_session_client_id, organization_id, access_token_encrypted, access_token_org_encrypted, refresh_token_encrypted, refresh_token_org_encrypted
 `
+
+type SoftDeleteRemoteSessionsByClientIDParams struct {
+	EndedReason           string
+	RemoteSessionClientID uuid.UUID
+}
 
 type SoftDeleteRemoteSessionsByClientIDRow struct {
 	RemoteSessionClientID    uuid.UUID
@@ -17323,8 +17438,8 @@ type SoftDeleteRemoteSessionsByClientIDRow struct {
 }
 
 // Returns the stored credentials of every session it tombstones.
-func (q *Queries) SoftDeleteRemoteSessionsByClientID(ctx context.Context, remoteSessionClientID uuid.UUID) ([]SoftDeleteRemoteSessionsByClientIDRow, error) {
-	rows, err := q.db.Query(ctx, softDeleteRemoteSessionsByClientID, remoteSessionClientID)
+func (q *Queries) SoftDeleteRemoteSessionsByClientID(ctx context.Context, arg SoftDeleteRemoteSessionsByClientIDParams) ([]SoftDeleteRemoteSessionsByClientIDRow, error) {
+	rows, err := q.db.Query(ctx, softDeleteRemoteSessionsByClientID, arg.EndedReason, arg.RemoteSessionClientID)
 	if err != nil {
 		return nil, err
 	}
@@ -17352,7 +17467,7 @@ func (q *Queries) SoftDeleteRemoteSessionsByClientID(ctx context.Context, remote
 
 const softDeleteRemoteSessionsBySubjectAndUserSessionIssuer = `-- name: SoftDeleteRemoteSessionsBySubjectAndUserSessionIssuer :many
 UPDATE remote_sessions AS s
-SET deleted_at = COALESCE(s.deleted_at, $1::timestamptz, clock_timestamp()),
+SET deleted_at = COALESCE(s.deleted_at, $1::timestamptz, stamp.stamped_at),
     -- Tombstones keep credentials for upstream revocation but no identity.
     upstream_subject = NULL,
     upstream_email = NULL,
@@ -17362,22 +17477,25 @@ SET deleted_at = COALESCE(s.deleted_at, $1::timestamptz, clock_timestamp()),
     -- The credential is gone, so nothing it was observed doing survives it.
     last_validated_at = NULL,
     validation_status = NULL,
-    validation_reason = NULL
+    validation_reason = NULL,
+    ended_reason = CASE WHEN $2::boolean OR (s.ended_reason IS NOT NULL AND s.ended_at >= COALESCE(s.authorized_at, s.created_at)) THEN s.ended_reason ELSE NULLIF($3::text, '') END,
+    ended_at = CASE WHEN $2::boolean OR (s.ended_reason IS NOT NULL AND s.ended_at >= COALESCE(s.authorized_at, s.created_at)) THEN s.ended_at WHEN NULLIF($3::text, '') IS NOT NULL THEN COALESCE(s.deleted_at, $1::timestamptz, stamp.stamped_at) END
 FROM remote_session_clients AS c,
-     user_session_issuers AS usi
-WHERE s.subject_urn = $2
-  AND ((NOT $3::boolean AND s.deleted IS FALSE)
-       OR ($3::boolean AND s.deleted_at = $1::timestamptz))
+     user_session_issuers AS usi,
+     (SELECT clock_timestamp() AS stamped_at) AS stamp
+WHERE s.subject_urn = $4
+  AND ((NOT $2::boolean AND s.deleted IS FALSE)
+       OR ($2::boolean AND s.deleted_at = $1::timestamptz))
   AND c.id = s.remote_session_client_id
   -- No liveness predicate on usi: a revoke must never fail open.
-  AND usi.id = $4
-  AND (usi.project_id = $5::uuid OR (usi.project_id IS NULL AND usi.organization_id = $6::text))
+  AND usi.id = $5
+  AND (usi.project_id = $6::uuid OR (usi.project_id IS NULL AND usi.organization_id = $7::text))
   AND (
-    (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = $6::text))
+    (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = $7::text))
     OR EXISTS (
       SELECT 1 FROM projects AS client_project
-      WHERE client_project.id = c.project_id AND client_project.organization_id = $6::text
-        AND (client_project.id = $5::uuid OR $5::uuid = '00000000-0000-0000-0000-000000000000'::uuid)
+      WHERE client_project.id = c.project_id AND client_project.organization_id = $7::text
+        AND (client_project.id = $6::uuid OR $6::uuid = '00000000-0000-0000-0000-000000000000'::uuid)
     )
   )
   AND c.deleted IS FALSE
@@ -17385,13 +17503,13 @@ WHERE s.subject_urn = $2
     SELECT 1 FROM user_session_issuers provenance
     LEFT JOIN projects origin ON origin.id = provenance.project_id
     WHERE provenance.id = s.user_session_issuer_id
-      AND (origin.organization_id = $6::text
-           OR (provenance.project_id IS NULL AND provenance.organization_id = $6::text))
+      AND (origin.organization_id = $7::text
+           OR (provenance.project_id IS NULL AND provenance.organization_id = $7::text))
   )
   AND (
-    ($3::boolean AND EXISTS (
+    ($2::boolean AND EXISTS (
       SELECT 1 FROM user_sessions downstream
-      WHERE downstream.id = ANY($7::uuid[]) AND downstream.subject_urn = s.subject_urn
+      WHERE downstream.id = ANY($8::uuid[]) AND downstream.subject_urn = s.subject_urn
         AND downstream.user_session_issuer_id = usi.id AND downstream.deleted_at = $1::timestamptz
     ))
     OR s.user_session_issuer_id = usi.id
@@ -17401,7 +17519,7 @@ WHERE s.subject_urn = $2
       JOIN upstream_client_selections choice
         ON choice.credential_kind = 'user_session'
        AND choice.credential_id = COALESCE(downstream.credential_id, downstream.id)
-       AND choice.organization_id = $6::text
+       AND choice.organization_id = $7::text
        AND NOT choice.deleted AND NOT choice.no_auth
       JOIN projects p ON p.id = choice.project_id AND p.organization_id = choice.organization_id AND NOT p.deleted
       JOIN mcp_servers server ON server.id = choice.mcp_server_id AND server.project_id = p.id AND NOT server.deleted
@@ -17413,10 +17531,10 @@ WHERE s.subject_urn = $2
         AND (c.project_id IS NULL OR c.project_id = p.id)
       JOIN remote_session_issuers provider ON provider.id = c.remote_session_issuer_id AND NOT provider.deleted
         AND (provider.project_id = p.id OR (provider.project_id IS NULL AND (provider.organization_id IS NULL OR provider.organization_id = p.organization_id)))
-      WHERE downstream.id = ANY($7::uuid[])
+      WHERE downstream.id = ANY($8::uuid[])
         AND downstream.deleted AND downstream.user_session_issuer_id = usi.id AND downstream.subject_urn = s.subject_urn
         AND (downstream.project_id IS NULL OR downstream.project_id = p.id)
-        AND ($5::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR p.id = $5::uuid)
+        AND ($6::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR p.id = $6::uuid)
     )
   )
 RETURNING s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.refresh_token_encrypted, s.refresh_token_org_encrypted
@@ -17424,8 +17542,9 @@ RETURNING s.remote_session_client_id, s.organization_id, s.access_token_encrypte
 
 type SoftDeleteRemoteSessionsBySubjectAndUserSessionIssuerParams struct {
 	RevokedAt            pgtype.Timestamptz
-	SubjectUrn           urn.SessionSubject
 	AlreadyRevoked       bool
+	EndedReason          string
+	SubjectUrn           urn.SessionSubject
 	UserSessionIssuerID  uuid.UUID
 	ProjectID            uuid.UUID
 	OrganizationID       string
@@ -17448,8 +17567,9 @@ type SoftDeleteRemoteSessionsBySubjectAndUserSessionIssuerRow struct {
 func (q *Queries) SoftDeleteRemoteSessionsBySubjectAndUserSessionIssuer(ctx context.Context, arg SoftDeleteRemoteSessionsBySubjectAndUserSessionIssuerParams) ([]SoftDeleteRemoteSessionsBySubjectAndUserSessionIssuerRow, error) {
 	rows, err := q.db.Query(ctx, softDeleteRemoteSessionsBySubjectAndUserSessionIssuer,
 		arg.RevokedAt,
-		arg.SubjectUrn,
 		arg.AlreadyRevoked,
+		arg.EndedReason,
+		arg.SubjectUrn,
 		arg.UserSessionIssuerID,
 		arg.ProjectID,
 		arg.OrganizationID,
@@ -19698,6 +19818,8 @@ DO UPDATE SET
     last_validated_at = NULL,
     validation_status = NULL,
     validation_reason = NULL,
+    ended_reason = NULL,
+    ended_at = NULL,
     updated_at = clock_timestamp()
 RETURNING id, grant_generation, subject_urn, user_session_issuer_id, remote_session_client_id, organization_id, access_token_encrypted, access_token_org_encrypted, access_expires_at, refresh_token_encrypted, refresh_token_org_encrypted, authorized_at, authorization_expires_at, refresh_expires_at, scopes, resource, auto_refresh, last_refresh_attempt_at, last_used_at, upstream_subject, upstream_email, upstream_display_name, identity_source, enrichment, last_validated_at, validation_status, validation_reason, ended_reason, ended_at, created_at, updated_at, deleted_at, deleted
 `
@@ -19860,6 +19982,8 @@ DO UPDATE SET
     last_validated_at = NULL,
     validation_status = NULL,
     validation_reason = NULL,
+    ended_reason = NULL,
+    ended_at = NULL,
     updated_at = clock_timestamp()
 RETURNING id, grant_generation, subject_urn, user_session_issuer_id, remote_session_client_id, organization_id, access_token_encrypted, access_token_org_encrypted, access_expires_at, refresh_token_encrypted, refresh_token_org_encrypted, authorized_at, authorization_expires_at, refresh_expires_at, scopes, resource, auto_refresh, last_refresh_attempt_at, last_used_at, upstream_subject, upstream_email, upstream_display_name, identity_source, enrichment, last_validated_at, validation_status, validation_reason, ended_reason, ended_at, created_at, updated_at, deleted_at, deleted
 `

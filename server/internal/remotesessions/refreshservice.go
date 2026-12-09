@@ -1251,7 +1251,9 @@ func (s *RefreshService) refresh(
 
 	var tokenRefreshErr *TokenRefreshError
 	clearGrant := errors.As(refreshErr, &tokenRefreshErr) && tokenRefreshErr.invalidGrant()
+	endedReason := EndedReasonRenewalRefused
 	if errors.As(refreshErr, &tokenRefreshErr) && tokenRefreshErr.invalidClient() {
+		endedReason = EndedReasonRegistrationRejected
 		// The issuer has forgotten the client, not just this grant. Record it on
 		// the client row so the next remote login confirms and re-registers,
 		// instead of sending the same dead client_id back to the authorize
@@ -1273,6 +1275,7 @@ func (s *RefreshService) refresh(
 	}
 	if clearGrant {
 		_, err := q.ClearRemoteSessionRefreshTokenAfterInvalidGrant(ctx, remotesessions_repo.ClearRemoteSessionRefreshTokenAfterInvalidGrantParams{
+			EndedReason:           endedReason.stored(),
 			ID:                    sess.ID,
 			SubjectUrn:            sess.SubjectUrn,
 			RemoteSessionClientID: sess.RemoteSessionClientID,

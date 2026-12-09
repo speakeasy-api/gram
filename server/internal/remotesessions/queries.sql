@@ -1005,11 +1005,13 @@ WHERE issuer.id = @user_session_issuer_id::uuid AND issuer.deleted
 -- Attachments on other sources stay untouched. An attachment pinned to this
 -- deleted source is no longer eligible under the attachment liveness checks.
 UPDATE remote_sessions s
-SET deleted_at = clock_timestamp(),
+SET deleted_at = stamp.stamped_at,
     upstream_subject = NULL, upstream_email = NULL, upstream_display_name = NULL,
     identity_source = NULL, enrichment = NULL,
-    last_validated_at = NULL, validation_status = NULL, validation_reason = NULL
-FROM user_session_issuers issuer, remote_session_clients c
+    last_validated_at = NULL, validation_status = NULL, validation_reason = NULL,
+    ended_reason = CASE WHEN s.ended_reason IS NOT NULL AND s.ended_at >= COALESCE(s.authorized_at, s.created_at) THEN s.ended_reason ELSE NULLIF(@ended_reason::text, '') END,
+    ended_at = CASE WHEN s.ended_reason IS NOT NULL AND s.ended_at >= COALESCE(s.authorized_at, s.created_at) THEN s.ended_at WHEN NULLIF(@ended_reason::text, '') IS NOT NULL THEN stamp.stamped_at END
+FROM user_session_issuers issuer, remote_session_clients c, (SELECT clock_timestamp() AS stamped_at) AS stamp
 WHERE issuer.id = @user_session_issuer_id::uuid AND issuer.deleted
   AND (issuer.project_id = @project_id::uuid OR (issuer.project_id IS NULL AND issuer.organization_id = @organization_id::text))
   AND s.user_session_issuer_id = issuer.id AND s.deleted IS FALSE
@@ -1586,7 +1588,7 @@ RETURNING *;
 -- name: SoftDeleteRemoteSessionsByClientID :many
 -- Returns the stored credentials of every session it tombstones.
 UPDATE remote_sessions
-SET deleted_at = clock_timestamp(),
+SET deleted_at = stamp.stamped_at,
     -- Tombstones keep credentials for upstream revocation but no identity.
     upstream_subject = NULL,
     upstream_email = NULL,
@@ -1596,7 +1598,10 @@ SET deleted_at = clock_timestamp(),
     -- The credential is gone, so nothing it was observed doing survives it.
     last_validated_at = NULL,
     validation_status = NULL,
-    validation_reason = NULL
+    validation_reason = NULL,
+    ended_reason = CASE WHEN ended_reason IS NOT NULL AND ended_at >= COALESCE(authorized_at, created_at) THEN ended_reason ELSE NULLIF(@ended_reason::text, '') END,
+    ended_at = CASE WHEN ended_reason IS NOT NULL AND ended_at >= COALESCE(authorized_at, created_at) THEN ended_at WHEN NULLIF(@ended_reason::text, '') IS NOT NULL THEN stamp.stamped_at END
+FROM (SELECT clock_timestamp() AS stamped_at) AS stamp
 WHERE remote_session_client_id = @remote_session_client_id AND deleted IS FALSE
 RETURNING remote_session_client_id, organization_id, access_token_encrypted, access_token_org_encrypted, refresh_token_encrypted, refresh_token_org_encrypted;
 
@@ -1607,7 +1612,7 @@ RETURNING remote_session_client_id, organization_id, access_token_encrypted, acc
 -- force, so relaxing or removing a limit would otherwise revive a grant that
 -- already ended. Returns the stored credentials for upstream revocation.
 UPDATE remote_sessions AS s
-SET deleted_at = clock_timestamp(),
+SET deleted_at = stamp.stamped_at,
     -- Tombstones keep credentials for upstream revocation but no identity.
     upstream_subject = NULL,
     upstream_email = NULL,
@@ -1617,14 +1622,16 @@ SET deleted_at = clock_timestamp(),
     -- The credential is gone, so nothing it was observed doing survives it.
     last_validated_at = NULL,
     validation_status = NULL,
-    validation_reason = NULL
-FROM remote_session_clients AS c
+    validation_reason = NULL,
+    ended_reason = CASE WHEN s.ended_reason IS NOT NULL AND s.ended_at >= COALESCE(s.authorized_at, s.created_at) THEN s.ended_reason ELSE NULLIF(@ended_reason::text, '') END,
+    ended_at = CASE WHEN s.ended_reason IS NOT NULL AND s.ended_at >= COALESCE(s.authorized_at, s.created_at) THEN s.ended_at WHEN NULLIF(@ended_reason::text, '') IS NOT NULL THEN LEAST(CASE WHEN c.session_inactivity_timeout_seconds IS NOT NULL THEN COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' END, COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second') END
+FROM remote_session_clients AS c, (SELECT clock_timestamp() AS stamped_at) AS stamp
 WHERE c.id = @remote_session_client_id
   AND s.remote_session_client_id = c.id
   AND s.deleted IS FALSE
   AND (
-    (c.session_inactivity_timeout_seconds IS NOT NULL AND COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' <= clock_timestamp())
-    OR (c.session_maximum_duration_seconds IS NOT NULL AND COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' <= clock_timestamp())
+    (c.session_inactivity_timeout_seconds IS NOT NULL AND COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' <= stamp.stamped_at)
+    OR (c.session_maximum_duration_seconds IS NOT NULL AND COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' <= stamp.stamped_at)
   )
 RETURNING s.id, s.subject_urn, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.refresh_token_encrypted, s.refresh_token_org_encrypted;
 
@@ -1652,7 +1659,10 @@ SET deleted_at = clock_timestamp(),
     -- The credential is gone, so nothing it was observed doing survives it.
     last_validated_at = NULL,
     validation_status = NULL,
-    validation_reason = NULL
+    validation_reason = NULL,
+    -- Records no reason of its own; drops one left from an earlier authorization.
+    ended_reason = CASE WHEN s.ended_at < COALESCE(s.authorized_at, s.created_at) THEN NULL ELSE s.ended_reason END,
+    ended_at = CASE WHEN s.ended_at < COALESCE(s.authorized_at, s.created_at) THEN NULL ELSE s.ended_at END
 FROM user_session_issuers AS stored
 LEFT JOIN projects AS stored_project ON stored_project.id = stored.project_id,
      remote_session_clients AS c
@@ -1758,6 +1768,8 @@ DO UPDATE SET
     last_validated_at = NULL,
     validation_status = NULL,
     validation_reason = NULL,
+    ended_reason = NULL,
+    ended_at = NULL,
     updated_at = clock_timestamp()
 RETURNING *;
 
@@ -1847,6 +1859,8 @@ DO UPDATE SET
     last_validated_at = NULL,
     validation_status = NULL,
     validation_reason = NULL,
+    ended_reason = NULL,
+    ended_at = NULL,
     updated_at = clock_timestamp()
 RETURNING *;
 
@@ -2047,13 +2061,16 @@ SET
   refresh_token_encrypted = NULL,
   refresh_token_org_encrypted = NULL,
   refresh_expires_at = NULL,
-  updated_at = clock_timestamp()
+  ended_reason = CASE WHEN ended_reason IS NOT NULL AND ended_at >= COALESCE(authorized_at, created_at) THEN ended_reason ELSE NULLIF(@ended_reason::text, '') END,
+  ended_at = CASE WHEN ended_reason IS NOT NULL AND ended_at >= COALESCE(authorized_at, created_at) THEN ended_at WHEN NULLIF(@ended_reason::text, '') IS NOT NULL THEN stamp.stamped_at END,
+  updated_at = stamp.stamped_at
+FROM (SELECT clock_timestamp() AS stamped_at) AS stamp
 WHERE id = @id
   AND subject_urn = @subject_urn
   AND remote_session_client_id = @remote_session_client_id
   AND deleted IS FALSE
   AND updated_at = @expected_updated_at
-RETURNING *;
+RETURNING remote_sessions.*;
 
 -- name: SetRemoteSessionValidation :execrows
 -- Records the last probe verdict for the grant the probe presented; updated_at is the CAS token and is left alone.
@@ -2241,6 +2258,16 @@ FROM remote_session_clients c
 WHERE s.id = @id
   AND s.remote_session_client_id = c.id
   AND c.project_id = @project_id;
+
+-- name: SetRemoteSessionEndedFixture :one
+-- Test fixture: stamps an ended reason on a session, leaving updated_at alone.
+UPDATE remote_sessions s
+SET ended_reason = @ended_reason::text, ended_at = @ended_at
+FROM remote_session_clients c
+WHERE s.id = @id
+  AND s.remote_session_client_id = c.id
+  AND c.project_id = @project_id
+RETURNING s.*;
 
 -- name: GetRemoteSessionByIDIncludingDeleted :one
 -- Test helper: reads a session row even when tombstoned, scoped by project.
@@ -2729,7 +2756,7 @@ WHERE s.id = @id
 -- The global-client arm is required so every readable session can also be
 -- revoked, while project-tier client credentials stay confined to their owner.
 UPDATE remote_sessions AS s
-SET deleted_at = clock_timestamp(),
+SET deleted_at = stamp.stamped_at,
     -- Tombstones keep credentials for upstream revocation but no identity.
     upstream_subject = NULL,
     upstream_email = NULL,
@@ -2739,8 +2766,10 @@ SET deleted_at = clock_timestamp(),
     -- The credential is gone, so nothing it was observed doing survives it.
     last_validated_at = NULL,
     validation_status = NULL,
-    validation_reason = NULL
-FROM remote_session_clients AS c, user_session_issuers AS usi
+    validation_reason = NULL,
+    ended_reason = CASE WHEN s.ended_reason IS NOT NULL AND s.ended_at >= COALESCE(s.authorized_at, s.created_at) THEN s.ended_reason ELSE NULLIF(@ended_reason::text, '') END,
+    ended_at = CASE WHEN s.ended_reason IS NOT NULL AND s.ended_at >= COALESCE(s.authorized_at, s.created_at) THEN s.ended_at WHEN NULLIF(@ended_reason::text, '') IS NOT NULL THEN stamp.stamped_at END
+FROM remote_session_clients AS c, user_session_issuers AS usi, (SELECT clock_timestamp() AS stamped_at) AS stamp
 WHERE s.id = @id
   AND s.remote_session_client_id = c.id
   AND usi.id = s.user_session_issuer_id
@@ -2756,7 +2785,7 @@ RETURNING s.*;
 -- choice. A shared registration or compatibility link is not consent.
 -- Agent retries use the original timestamp without re-deciding current offers.
 UPDATE remote_sessions AS s
-SET deleted_at = COALESCE(s.deleted_at, sqlc.narg('revoked_at')::timestamptz, clock_timestamp()),
+SET deleted_at = COALESCE(s.deleted_at, sqlc.narg('revoked_at')::timestamptz, stamp.stamped_at),
     -- Tombstones keep credentials for upstream revocation but no identity.
     upstream_subject = NULL,
     upstream_email = NULL,
@@ -2766,9 +2795,12 @@ SET deleted_at = COALESCE(s.deleted_at, sqlc.narg('revoked_at')::timestamptz, cl
     -- The credential is gone, so nothing it was observed doing survives it.
     last_validated_at = NULL,
     validation_status = NULL,
-    validation_reason = NULL
+    validation_reason = NULL,
+    ended_reason = CASE WHEN @already_revoked::boolean OR (s.ended_reason IS NOT NULL AND s.ended_at >= COALESCE(s.authorized_at, s.created_at)) THEN s.ended_reason ELSE NULLIF(@ended_reason::text, '') END,
+    ended_at = CASE WHEN @already_revoked::boolean OR (s.ended_reason IS NOT NULL AND s.ended_at >= COALESCE(s.authorized_at, s.created_at)) THEN s.ended_at WHEN NULLIF(@ended_reason::text, '') IS NOT NULL THEN COALESCE(s.deleted_at, sqlc.narg('revoked_at')::timestamptz, stamp.stamped_at) END
 FROM remote_session_clients AS c,
-     user_session_issuers AS usi
+     user_session_issuers AS usi,
+     (SELECT clock_timestamp() AS stamped_at) AS stamp
 WHERE s.subject_urn = @subject_urn
   AND ((NOT @already_revoked::boolean AND s.deleted IS FALSE)
        OR (@already_revoked::boolean AND s.deleted_at = sqlc.narg('revoked_at')::timestamptz))
@@ -2829,7 +2861,7 @@ RETURNING s.remote_session_client_id, s.organization_id, s.access_token_encrypte
 -- Untyped disconnect is limited to the subject's grant minted on this exact
 -- issuer. Callers controlling a shared grant must use a live typed offer.
 UPDATE remote_sessions AS s
-SET deleted_at = clock_timestamp(),
+SET deleted_at = stamp.stamped_at,
     -- Tombstones keep credentials for upstream revocation but no identity.
     upstream_subject = NULL,
     upstream_email = NULL,
@@ -2839,8 +2871,10 @@ SET deleted_at = clock_timestamp(),
     -- The credential is gone, so nothing it was observed doing survives it.
     last_validated_at = NULL,
     validation_status = NULL,
-    validation_reason = NULL
-FROM remote_session_clients AS c, user_session_issuers AS usi
+    validation_reason = NULL,
+    ended_reason = CASE WHEN s.ended_reason IS NOT NULL AND s.ended_at >= COALESCE(s.authorized_at, s.created_at) THEN s.ended_reason ELSE NULLIF(@ended_reason::text, '') END,
+    ended_at = CASE WHEN s.ended_reason IS NOT NULL AND s.ended_at >= COALESCE(s.authorized_at, s.created_at) THEN s.ended_at WHEN NULLIF(@ended_reason::text, '') IS NOT NULL THEN stamp.stamped_at END
+FROM remote_session_clients AS c, user_session_issuers AS usi, (SELECT clock_timestamp() AS stamped_at) AS stamp
 WHERE s.subject_urn = @subject_urn
   AND s.remote_session_client_id = @remote_session_client_id
   AND c.id = s.remote_session_client_id
@@ -5023,7 +5057,7 @@ LIMIT sqlc.arg('limit_value');
 -- organization-level clients). See the ORG REACHABILITY note on
 -- ListOrganizationRemoteSessionClientsByIssuerID.
 UPDATE remote_sessions AS s
-SET deleted_at = clock_timestamp(),
+SET deleted_at = stamp.stamped_at,
     -- Tombstones keep credentials for upstream revocation but no identity.
     upstream_subject = NULL,
     upstream_email = NULL,
@@ -5033,8 +5067,10 @@ SET deleted_at = clock_timestamp(),
     -- The credential is gone, so nothing it was observed doing survives it.
     last_validated_at = NULL,
     validation_status = NULL,
-    validation_reason = NULL
-FROM remote_session_clients AS c, remote_session_issuers AS i
+    validation_reason = NULL,
+    ended_reason = CASE WHEN s.ended_reason IS NOT NULL AND s.ended_at >= COALESCE(s.authorized_at, s.created_at) THEN s.ended_reason ELSE NULLIF(@ended_reason::text, '') END,
+    ended_at = CASE WHEN s.ended_reason IS NOT NULL AND s.ended_at >= COALESCE(s.authorized_at, s.created_at) THEN s.ended_at WHEN NULLIF(@ended_reason::text, '') IS NOT NULL THEN stamp.stamped_at END
+FROM remote_session_clients AS c, remote_session_issuers AS i, (SELECT clock_timestamp() AS stamped_at) AS stamp
 WHERE s.id = @id
   AND s.remote_session_client_id = c.id
   AND c.remote_session_issuer_id = i.id
@@ -7094,7 +7130,7 @@ WHERE s.subject_urn = @subject_urn AND s.remote_session_client_id = ANY(@remote_
 -- sign-in of the server's organization. Returns the stored credentials it
 -- tombstones, for upstream revocation.
 UPDATE remote_sessions AS s
-SET deleted_at = clock_timestamp(),
+SET deleted_at = stamp.stamped_at,
     -- Tombstones keep credentials for upstream revocation but no identity.
     upstream_subject = NULL,
     upstream_email = NULL,
@@ -7104,13 +7140,16 @@ SET deleted_at = clock_timestamp(),
     -- The credential is gone, so nothing it was observed doing survives it.
     last_validated_at = NULL,
     validation_status = NULL,
-    validation_reason = NULL
+    validation_reason = NULL,
+    ended_reason = CASE WHEN s.ended_reason IS NOT NULL AND s.ended_at >= COALESCE(s.authorized_at, s.created_at) THEN s.ended_reason ELSE NULLIF(@ended_reason::text, '') END,
+    ended_at = CASE WHEN s.ended_reason IS NOT NULL AND s.ended_at >= COALESCE(s.authorized_at, s.created_at) THEN s.ended_at WHEN NULLIF(@ended_reason::text, '') IS NOT NULL THEN stamp.stamped_at END
 FROM remote_session_clients AS c,
      remote_session_issuers AS i,
      -- A deleted sign-in still names the organization the consent was made in.
      user_session_issuers AS u
      LEFT JOIN projects AS up ON up.id = u.project_id,
-     projects AS p
+     projects AS p,
+     (SELECT clock_timestamp() AS stamped_at) AS stamp
 WHERE s.subject_urn = @subject_urn
   AND s.remote_session_client_id = @remote_session_client_id
   AND c.id = s.remote_session_client_id

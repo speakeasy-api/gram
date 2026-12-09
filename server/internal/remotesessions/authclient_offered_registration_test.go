@@ -292,6 +292,7 @@ func TestDisconnectAuthClientRemoteSession_RevokesUpstreamWithoutASignInLink(t *
 	require.Equal(t, fx.refreshToken, form.Get("token"))
 	require.Equal(t, fx.externalCID, form.Get("client_id"))
 	requireSessionRevoked(t, ctx, ti, fx)
+	requireEndedReason(t, storedSession(t, ctx, ti.conn, fx.sessionID), remotesessions.EndedReasonDisconnected)
 }
 
 // The offer authorizes the registration, not the tenant: a project the

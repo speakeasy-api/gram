@@ -573,7 +573,7 @@ func (r *ClientRotator) Rotate(ctx context.Context, params RotateClientRegistrat
 		}
 	}
 
-	cascaded, err := txRepo.SoftDeleteRemoteSessionsByClientID(ctx, updated.ID)
+	cascaded, err := txRepo.SoftDeleteRemoteSessionsByClientID(ctx, repo.SoftDeleteRemoteSessionsByClientIDParams{EndedReason: EndedReasonRegistrationChanged.stored(), RemoteSessionClientID: updated.ID})
 	if err != nil {
 		return zero, fmt.Errorf("revoke outbound sessions of the replaced client: %w", err)
 	}

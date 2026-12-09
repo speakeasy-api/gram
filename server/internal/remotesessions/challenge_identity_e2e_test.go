@@ -365,7 +365,7 @@ func TestRemoteLoginCapturesIDTokenIdentity(t *testing.T) {
 
 	// The tombstone keeps its credentials for outbound revocation but none
 	// of the personal data.
-	_, err = env.q.SoftDeleteRemoteSessionsByClientID(ctx, env.clientID)
+	_, err = env.q.SoftDeleteRemoteSessionsByClientID(ctx, repo.SoftDeleteRemoteSessionsByClientIDParams{EndedReason: string(remotesessions.EndedReasonRegistrationDeleted), RemoteSessionClientID: env.clientID})
 	require.NoError(t, err)
 	tombstone, err := env.q.GetRemoteSessionByIDIncludingDeleted(ctx, repo.GetRemoteSessionByIDIncludingDeletedParams{
 		ID:        sess.ID,

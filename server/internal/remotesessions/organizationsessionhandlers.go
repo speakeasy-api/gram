@@ -224,6 +224,7 @@ func (s *Service) RevokeSession(ctx context.Context, payload *orgsessionsgen.Rev
 	txRepo := repo.New(dbtx)
 
 	revoked, err := txRepo.RevokeOrganizationRemoteSession(ctx, repo.RevokeOrganizationRemoteSessionParams{
+		EndedReason:    EndedReasonRevokedByAdmin.stored(),
 		ID:             sessionID,
 		OrganizationID: conv.ToPGText(authCtx.ActiveOrganizationID),
 	})
@@ -397,7 +398,7 @@ func (s *Service) RevokeAllClientSessions(ctx context.Context, payload *orgsessi
 	}
 	client := clientRow.RemoteSessionClient
 
-	revoked, err := txRepo.SoftDeleteRemoteSessionsByClientID(ctx, client.ID)
+	revoked, err := txRepo.SoftDeleteRemoteSessionsByClientID(ctx, repo.SoftDeleteRemoteSessionsByClientIDParams{EndedReason: EndedReasonRevokedByAdmin.stored(), RemoteSessionClientID: client.ID})
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "revoke all Authorization Server sessions").LogError(ctx, logger)
 	}

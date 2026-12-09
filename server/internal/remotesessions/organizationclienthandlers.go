@@ -775,7 +775,7 @@ func (s *Service) UpdateClient(ctx context.Context, payload *orgclientsgen.Updat
 	// to it, so they cannot be refreshed under the corrected one.
 	var revokedSessions []repo.SoftDeleteRemoteSessionsByClientIDRow
 	if newClientID.Valid {
-		revokedSessions, err = txRepo.SoftDeleteRemoteSessionsByClientID(ctx, updated.ID)
+		revokedSessions, err = txRepo.SoftDeleteRemoteSessionsByClientID(ctx, repo.SoftDeleteRemoteSessionsByClientIDParams{EndedReason: EndedReasonRegistrationChanged.stored(), RemoteSessionClientID: updated.ID})
 		if err != nil {
 			return nil, oops.E(oops.CodeUnexpected, err, "revoke Authorization Server sessions of the corrected client").LogError(ctx, logger)
 		}
@@ -1029,7 +1029,7 @@ func (s *Service) DeleteClient(ctx context.Context, payload *orgclientsgen.Delet
 		return oops.E(oops.CodeUnexpected, err, "retire principal attachments for deleted client").LogError(ctx, logger)
 	}
 
-	cascaded, err := txRepo.SoftDeleteRemoteSessionsByClientID(ctx, deleted.ID)
+	cascaded, err := txRepo.SoftDeleteRemoteSessionsByClientID(ctx, repo.SoftDeleteRemoteSessionsByClientIDParams{EndedReason: EndedReasonRegistrationDeleted.stored(), RemoteSessionClientID: deleted.ID})
 	if err != nil {
 		return oops.E(oops.CodeUnexpected, err, "soft-delete dependent Authorization Server sessions").LogError(ctx, logger)
 	}

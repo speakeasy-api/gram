@@ -14,6 +14,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
@@ -131,7 +132,7 @@ func TestDeleteClient(t *testing.T) {
 	issuerID := createRemoteIssuer(t, ctx, ti, "admin-delclient-issuer", "")
 	userIssuerID := createUserSessionIssuer(t, ctx, ti.conn, "admin-delclient-usi")
 	clientID := createRemoteClient(t, ctx, ti, issuerID, userIssuerID.String(), "admin-delclient-client")
-	insertRemoteSession(t, ctx, ti.conn, urn.NewUserSubject("admin-delclient-subject"), userIssuerID.String(), clientID)
+	session := insertRemoteSession(t, ctx, ti.conn, urn.NewUserSubject("admin-delclient-subject"), userIssuerID.String(), clientID)
 
 	before, err := audittest.AuditLogCountByAction(ctx, ti.conn, audit.ActionRemoteSessionClientDelete)
 	require.NoError(t, err)
@@ -154,7 +155,7 @@ func TestDeleteClient(t *testing.T) {
 		ApikeyToken:  nil,
 	})
 	requireOopsCode(t, err, oops.CodeNotFound)
-
+	requireEndedReason(t, storedSession(t, ctx, ti.conn, session.ID), remotesessions.EndedReasonRegistrationDeleted)
 }
 
 // A server that took its outbound issuer from the deleted client no longer

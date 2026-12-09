@@ -745,7 +745,7 @@ func (s *Service) UpdateRemoteSessionClient(ctx context.Context, payload *gen.Up
 	// to it, so they cannot be refreshed under the corrected one.
 	var revokedSessions []repo.SoftDeleteRemoteSessionsByClientIDRow
 	if newClientID.Valid {
-		revokedSessions, err = txRepo.SoftDeleteRemoteSessionsByClientID(ctx, updated.ID)
+		revokedSessions, err = txRepo.SoftDeleteRemoteSessionsByClientID(ctx, repo.SoftDeleteRemoteSessionsByClientIDParams{EndedReason: EndedReasonRegistrationChanged.stored(), RemoteSessionClientID: updated.ID})
 		if err != nil {
 			return nil, oops.E(oops.CodeUnexpected, err, "revoke Authorization Server sessions of the corrected client").LogError(ctx, logger)
 		}
@@ -802,7 +802,7 @@ func validateClientSessionLimits(ctx context.Context, logger *slog.Logger, inact
 // by the caller, and its credentials are returned for upstream revocation
 // after the commit.
 func (s *Service) retireSessionsExpiredUnderClientLimits(ctx context.Context, dbtx repo.DBTX, clientID uuid.UUID, authCtx *contextvalues.AuthContext, projectID uuid.UUID) ([]RevokedCredentials, error) {
-	rows, err := repo.New(dbtx).RetireRemoteSessionsExpiredUnderClientLimits(ctx, clientID)
+	rows, err := repo.New(dbtx).RetireRemoteSessionsExpiredUnderClientLimits(ctx, repo.RetireRemoteSessionsExpiredUnderClientLimitsParams{EndedReason: EndedReasonSessionLimitReached.stored(), RemoteSessionClientID: clientID})
 	if err != nil {
 		return nil, fmt.Errorf("retire expired remote sessions: %w", err)
 	}
@@ -1007,7 +1007,7 @@ func (s *Service) DeleteRemoteSessionClient(ctx context.Context, payload *gen.De
 		return oops.E(oops.CodeUnexpected, err, "retire principal attachments for deleted client").LogError(ctx, logger)
 	}
 
-	cascaded, err := txRepo.SoftDeleteRemoteSessionsByClientID(ctx, deleted.ID)
+	cascaded, err := txRepo.SoftDeleteRemoteSessionsByClientID(ctx, repo.SoftDeleteRemoteSessionsByClientIDParams{EndedReason: EndedReasonRegistrationDeleted.stored(), RemoteSessionClientID: deleted.ID})
 	if err != nil {
 		return oops.E(oops.CodeUnexpected, err, "soft-delete dependent Authorization Server sessions").LogError(ctx, logger)
 	}

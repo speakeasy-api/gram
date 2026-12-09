@@ -134,7 +134,7 @@ func seedRecheckSession(t *testing.T, ctx context.Context, ti *testInstance, slu
 		seedGramSession(t, ctx, ti, subject, userIssuerID, slug, 24*time.Hour)
 	}
 	if seed.deleteAfterSeeding {
-		_, err := q.SoftDeleteRemoteSessionsByClientID(ctx, clientUUID)
+		_, err := q.SoftDeleteRemoteSessionsByClientID(ctx, repo.SoftDeleteRemoteSessionsByClientIDParams{EndedReason: string(remotesessions.EndedReasonRegistrationDeleted), RemoteSessionClientID: clientUUID})
 		require.NoError(t, err)
 	}
 	return session.ID, authCtx.ActiveOrganizationID

@@ -12,6 +12,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/audit/audittest"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
@@ -26,7 +27,7 @@ func TestUpdateClient_CorrectsClientID(t *testing.T) {
 	clientID := createRemoteClient(t, ctx, ti, issuerID, userIssuerID.String(), "mistyped-cid")
 	placeClientForSignIn(t, ctx, ti.conn, uuid.MustParse(clientID), userIssuerID)
 	subject := urn.NewUserSubject("correct-cid-user")
-	insertRemoteSession(t, ctx, ti.conn, subject, userIssuerID.String(), clientID)
+	session := insertRemoteSession(t, ctx, ti.conn, subject, userIssuerID.String(), clientID)
 
 	before, err := audittest.AuditLogCountByAction(ctx, ti.conn, audit.ActionRemoteSessionClientUpdate)
 	require.NoError(t, err)
@@ -52,6 +53,7 @@ func TestUpdateClient_CorrectsClientID(t *testing.T) {
 		RemoteSessionClientID: uuid.MustParse(clientID),
 	})
 	require.ErrorIs(t, err, pgx.ErrNoRows, "sessions obtained through the old client_id are revoked")
+	requireEndedReason(t, storedSession(t, ctx, ti.conn, session.ID), remotesessions.EndedReasonRegistrationChanged)
 }
 
 func TestUpdateClient_UnchangedClientIDKeepsSessions(t *testing.T) {
@@ -109,7 +111,7 @@ func TestUpdateRemoteSessionClient_CorrectsClientID(t *testing.T) {
 	userIssuerID := createUserSessionIssuer(t, ctx, ti.conn, "project-correct-cid-usi")
 	clientID := createRemoteClient(t, ctx, ti, issuerID, userIssuerID.String(), "project-mistyped-cid")
 	subject := urn.NewUserSubject("project-correct-cid-user")
-	insertRemoteSession(t, ctx, ti.conn, subject, userIssuerID.String(), clientID)
+	session := insertRemoteSession(t, ctx, ti.conn, subject, userIssuerID.String(), clientID)
 
 	corrected := "project-corrected-cid"
 	updated, err := ti.service.UpdateRemoteSessionClient(ctx, &clientsgen.UpdateRemoteSessionClientPayload{
@@ -127,6 +129,7 @@ func TestUpdateRemoteSessionClient_CorrectsClientID(t *testing.T) {
 		RemoteSessionClientID: uuid.MustParse(clientID),
 	})
 	require.ErrorIs(t, err, pgx.ErrNoRows, "sessions obtained through the old client_id are revoked")
+	requireEndedReason(t, storedSession(t, ctx, ti.conn, session.ID), remotesessions.EndedReasonRegistrationChanged)
 }
 
 func TestUpdateRemoteSessionClient_RefusesCIMDClientIDChange(t *testing.T) {

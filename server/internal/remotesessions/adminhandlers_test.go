@@ -15,7 +15,9 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
+	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
 // createGlobalIssuer builds a CreateGlobalIssuer payload for the given slug. The
@@ -786,10 +788,15 @@ func TestDeleteGlobalClient_StopsServersOfferingItPerOrganization(t *testing.T) 
 	}))
 	require.Equal(t, existingOffer, offeredAuthClients(t, ctx, ti.conn, typedOnly))
 
+	session := insertRemoteSession(t, ctx, ti.conn, urn.NewUserSubject("global-typed-user"), userIssuerID.String(), client.ID)
+	otherSession := insertRemoteSession(t, ctx, ti.conn, urn.NewUserSubject("global-typed-other-user"), otherIssuerID.String(), client.ID)
+
 	require.NoError(t, ti.service.DeleteGlobalClient(adminCtx, &adminrsgen.DeleteGlobalClientPayload{
 		ID:           client.ID,
 		SessionToken: nil,
 	}))
+	requireEndedReason(t, storedSession(t, ctx, ti.conn, session.ID), remotesessions.EndedReasonRegistrationDeleted)
+	requireEndedReason(t, storedSession(t, ctx, ti.conn, otherSession.ID), remotesessions.EndedReasonRegistrationDeleted)
 
 	require.Empty(t, offeredAuthClients(t, ctx, ti.conn, typedOnly), "the retired typed offer is still active")
 	// IsServerLinked also recognizes an admin tombstone, so this cannot pass

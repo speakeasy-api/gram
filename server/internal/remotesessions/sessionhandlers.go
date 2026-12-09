@@ -159,7 +159,25 @@ func (s *Service) RevokeRemoteSession(ctx context.Context, payload *gen.RevokeRe
 
 	txRepo := repo.New(dbtx)
 
+	target, err := txRepo.GetRemoteSessionByID(ctx, repo.GetRemoteSessionByIDParams{
+		ID:             sessionID,
+		ProjectID:      *authCtx.ProjectID,
+		OrganizationID: authCtx.ActiveOrganizationID,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		return oops.E(oops.CodeUnexpected, err, "read Authorization Server session").LogError(ctx, logger)
+	}
+	// Only the person's own interactive session is a disconnect; a key's UserID is its creator.
+	endedReason := EndedReasonRevokedByAdmin
+	if human, err := bindingHuman(ctx); err == nil && target.SubjectUrn.String() == urn.NewUserSubject(human.UserID).String() {
+		endedReason = EndedReasonDisconnected
+	}
+
 	revoked, err := txRepo.RevokeRemoteSession(ctx, repo.RevokeRemoteSessionParams{
+		EndedReason:    endedReason.stored(),
 		ID:             sessionID,
 		ProjectID:      *authCtx.ProjectID,
 		OrganizationID: authCtx.ActiveOrganizationID,
