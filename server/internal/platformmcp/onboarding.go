@@ -100,7 +100,7 @@ type OnboardingProjection struct {
 
 // OnboardingService owns the user- and organization-bound workflow projection
 // consumed by the session-authenticated dashboard. It never stores prompts,
-// provider material, OAuth values, or setup handoffs.
+// provider material or OAuth values.
 type OnboardingService struct {
 	db  *pgxpool.Pool
 	now func() time.Time

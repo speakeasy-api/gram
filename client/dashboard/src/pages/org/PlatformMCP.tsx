@@ -532,10 +532,8 @@ function PlatformMCPOnboardingContentInner({
   const continueSecureSetup = async () => {
     setSetupError(null);
     try {
-      // SDK generation is blocked by local certificate trust, so this uses the
-      // dashboard's authenticated request helper while the generated response
-      // model still has the old handoff-only contract. No provider material is
-      // sent by this request.
+      // Uses the dashboard's authenticated request helper; no provider
+      // material is sent by this request.
       const continuation = await authedFetch(
         "/rpc/platformMcp.startOnboardingSetup",
         { method: "POST" },
@@ -544,29 +542,12 @@ function PlatformMCPOnboardingContentInner({
         throw new Error("secure setup continuation failed");
       }
       const result = (await continuation.json()) as {
-        handoff?: string;
         dashboard_setup_url?: string;
       };
-      if (result.dashboard_setup_url) {
-        window.location.assign(result.dashboard_setup_url);
-        return;
-      }
-      if (!result.handoff) {
+      if (!result.dashboard_setup_url) {
         throw new Error("secure setup continuation missing");
       }
-      const response = await authedFetch("/platform-mcp/provider-setup", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ handoff: result.handoff }),
-      });
-      if (!response.ok) {
-        throw new Error("secure setup request failed");
-      }
-      const setup = (await response.json()) as { authorization_url?: string };
-      if (!setup.authorization_url) {
-        throw new Error("secure setup URL missing");
-      }
-      window.location.assign(setup.authorization_url);
+      window.location.assign(result.dashboard_setup_url);
     } catch {
       setSetupError("Could not start secure setup. Try again.");
     }

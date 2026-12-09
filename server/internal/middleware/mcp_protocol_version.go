@@ -92,10 +92,8 @@ func isMCPJSONRPCEndpoint(path string) bool {
 		// POST /platform-mcp is Speakeasy's own platform MCP server
 		// (internal/platformmcp), served by the go-sdk's Streamable HTTP
 		// handler. It carries no slug — the bare path is the endpoint — and
-		// everything below it (/authorize, /token, /provider-setup) is OAuth or
-		// setup machinery, not JSON-RPC. /platform-mcp/local-fixture/mcp is a
-		// JSON-RPC endpoint but is mounted only when the local fixture is
-		// configured and is bound to loopback, so it is deliberately excluded.
+		// everything below it (/authorize, /token) is OAuth machinery, not
+		// JSON-RPC.
 		return tail == ""
 	case "approvals-mcp":
 		// POST /approvals-mcp is the Approvals MCP server

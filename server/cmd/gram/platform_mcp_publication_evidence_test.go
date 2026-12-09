@@ -1,6 +1,7 @@
 package gram
 
 import (
+	"context"
 	"testing"
 
 	"github.com/google/uuid"
@@ -17,6 +18,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/plugins/marketplacetokens/marketplacetokenstest"
 	pluginsrepo "github.com/speakeasy-api/gram/server/internal/plugins/repo"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
+	"github.com/speakeasy-api/gram/server/internal/ratelimit"
 	"github.com/speakeasy-api/gram/server/internal/staff"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/workos"
@@ -91,4 +93,13 @@ func platformMCPPublicationEvidenceFor(t *testing.T, bound bool) *platformmcp.Pl
 	require.NoError(t, err)
 	require.NotNil(t, output.PublicationEvidence)
 	return output.PublicationEvidence
+}
+
+type allowingPlatformMCPBudget struct{}
+
+func (allowingPlatformMCPBudget) Allow(context.Context, string) (ratelimit.Result, error) {
+	return ratelimit.Result{Allowed: true}, nil
+}
+func (allowingPlatformMCPBudget) AllowN(context.Context, string, int) (ratelimit.Result, error) {
+	return ratelimit.Result{Allowed: true}, nil
 }

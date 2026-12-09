@@ -25,23 +25,19 @@ var (
 type ReadinessService struct {
 	store        *RegistrationStore
 	gate         CatalogRegistrationGateChecker
-	adapters     *ProviderAdapters
-	generic      CatalogReadinessProber
+	prober       CatalogReadinessProber
 	forceLimiter Limiter
 	repairBudget OperationBudget
 	telemetry    LifecycleTelemetry
 }
 
-func NewReadinessService(store *RegistrationStore, gate CatalogRegistrationGateChecker, adapters *ProviderAdapters, forceLimiter Limiter, repairBudget OperationBudget, generic ...CatalogReadinessProber) *ReadinessService {
-	var genericProber CatalogReadinessProber
-	if len(generic) > 0 {
-		genericProber = generic[0]
-	}
+// NewReadinessService probes registrations through prober, the generic
+// Remote MCP source path. A nil prober reports stored readiness only.
+func NewReadinessService(store *RegistrationStore, gate CatalogRegistrationGateChecker, forceLimiter Limiter, repairBudget OperationBudget, prober CatalogReadinessProber) *ReadinessService {
 	return &ReadinessService{
 		store:        store,
 		gate:         gate,
-		adapters:     adapters,
-		generic:      genericProber,
+		prober:       prober,
 		forceLimiter: forceLimiter,
 		repairBudget: repairBudget,
 		telemetry:    noopLifecycleTelemetry{},
@@ -140,10 +136,10 @@ func (s *ReadinessService) getReadiness(ctx context.Context, principal Principal
 	return project, readiness, true, nil
 }
 
-// canProbe reports whether any prober is wired: reviewed provider adapters,
-// or the generic prober used for browser catalogue and direct remote servers.
+// canProbe reports whether the prober for browser catalogue and direct remote
+// servers is wired.
 func (s *ReadinessService) canProbe() bool {
-	return s.adapters != nil || s.generic != nil
+	return s.prober != nil
 }
 
 // probe runs one authenticated provider check under the per-registration
@@ -160,7 +156,7 @@ func (s *ReadinessService) probe(ctx context.Context, principal Principal, proje
 	if !decision.Allowed {
 		return Readiness{}, ErrReadinessRateLimited
 	}
-	readiness, err := s.store.ProbeProviderReadiness(ctx, principal, projectID, registrationID, s.adapters, s.generic)
+	readiness, err := s.store.ProbeProviderReadiness(ctx, principal, projectID, registrationID, s.prober)
 	if err != nil {
 		s.telemetry.Record(ctx, LifecycleEvent{Operation: "readiness", Phase: phase, Outcome: lifecycleOutcome(err), State: ""})
 		return Readiness{}, err

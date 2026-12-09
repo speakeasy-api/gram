@@ -12,10 +12,7 @@
       {{.Styles}}
     </style>
   </head>
-  <body
-    class="bg-background text-foreground min-h-screen"
-    {{if .AutoClose}}data-auto-close{{end}}
-  >
+  <body class="bg-background text-foreground min-h-screen">
     <main
       class="mx-auto flex min-h-screen w-full max-w-[34rem] flex-col gap-6 px-4 py-12 sm:py-16"
     >
@@ -261,24 +258,12 @@
             </button>
           </form>
         </div>
-        {{else}}
-        <header class="flex flex-col gap-2 border-b px-6 py-6 sm:px-8">
-          <p class="text-eyebrow text-default-success">Done</p>
-          <h1 id="page-title" class="text-display-xs">Sign-in complete</h1>
-          <p class="text-sm text-muted-foreground">
-            The MCP server is connected. Go back to your chat to finish setting
-            it up.
-          </p>
-        </header>
-        <p class="text-sm text-muted-foreground px-6 py-6 sm:px-8">
-          You can close this window.
-        </p>
         {{end}}
       </section>
 
       <p class="text-xs text-muted-foreground">Secured by Speakeasy.</p>
     </main>
-    {{if or (eq .Kind "connect") .AutoClose}}
+    {{if eq .Kind "connect"}}
     <script nonce="{{.ScriptNonce}}" src="{{.ScriptURL}}"></script>
     {{end}}
   </body>

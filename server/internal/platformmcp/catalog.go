@@ -92,9 +92,8 @@ type Catalog interface {
 }
 
 type RegistryCatalogSource struct {
-	// Client is constructed by server composition. The local fixture uses a
-	// development-CA-aware client; normal browser-catalogue registries share the
-	// standard client. It is never chosen from Platform MCP input. Every source is
+	// Client is constructed by server composition and shared by the
+	// browser-catalogue registries. It is never chosen from Platform MCP input. Every source is
 	// strict: search fails closed rather than presenting a partial reviewed catalog.
 	Client      externalmcp.RegistryReader
 	Descriptors []CatalogDescriptor

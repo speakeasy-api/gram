@@ -353,10 +353,7 @@ type RecordAgentConfigurationCopiedResponseBody struct {
 // StartOnboardingSetupResponseBody is the type of the "platformMcp" service
 // "startOnboardingSetup" endpoint HTTP response body.
 type StartOnboardingSetupResponseBody struct {
-	// One-time opaque local-fixture setup handoff.
-	Handoff *string `form:"handoff,omitempty" json:"handoff,omitempty" xml:"handoff,omitempty"`
-	// Server-owned same-origin dashboard Inspect URL for the persisted browser
-	// Catalogue registration.
+	// Server-owned same-origin dashboard setup URL for the persisted registration.
 	DashboardSetupURL *string `form:"dashboard_setup_url,omitempty" json:"dashboard_setup_url,omitempty" xml:"dashboard_setup_url,omitempty"`
 }
 
@@ -3075,7 +3072,6 @@ func NewRecordAgentConfigurationCopiedResponseBody(res *platformmcp.PlatformMCPO
 // result of the "startOnboardingSetup" endpoint of the "platformMcp" service.
 func NewStartOnboardingSetupResponseBody(res *platformmcp.PlatformMCPOnboardingSetupHandoff) *StartOnboardingSetupResponseBody {
 	body := &StartOnboardingSetupResponseBody{
-		Handoff:           res.Handoff,
 		DashboardSetupURL: res.DashboardSetupURL,
 	}
 	return body

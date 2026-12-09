@@ -87,8 +87,6 @@ func TestMCPProtocolVersionTelemetryIgnoresOAuthSubRoutes(t *testing.T) {
 		"/mcp/my-server/install",
 		"/platform-mcp/authorize",
 		"/platform-mcp/token",
-		"/platform-mcp/provider-setup",
-		"/platform-mcp/local-fixture/mcp",
 	} {
 		got := recordSpanForRequest(t, http.MethodPost, path, mcpversions.Version20250618)
 		require.NotContains(t, got, string(attr.McpNegotiatedProtocolVersionKey), "path %s", path)

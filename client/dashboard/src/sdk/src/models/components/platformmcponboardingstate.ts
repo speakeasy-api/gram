@@ -140,7 +140,7 @@ export const Stage = {
 export type Stage = OpenEnum<typeof Stage>;
 
 /**
- * Safe, session-authenticated Platform MCP onboarding projection. It contains no provider URLs, credentials, OAuth values, setup handoffs, or internal resource identifiers.
+ * Safe, session-authenticated Platform MCP onboarding projection. It contains no provider URLs, credentials, OAuth values, or internal resource identifiers.
  */
 export type PlatformMCPOnboardingState = {
   /**

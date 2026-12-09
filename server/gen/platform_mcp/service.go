@@ -31,10 +31,8 @@ type Service interface {
 	// Record that the user copied the displayed Platform MCP configuration or
 	// completed an equivalent supported agent-setup action.
 	RecordAgentConfigurationCopied(context.Context, *RecordAgentConfigurationCopiedPayload) (res *PlatformMCPOnboardingState, err error)
-	// Return the secure setup continuation for the workflow-bound registration.
-	// Browser Catalogue registrations return their existing same-origin dashboard
-	// Inspect page; the local fixture returns a one-time handoff for its synthetic
-	// provider setup endpoint.
+	// Return the secure setup continuation for the workflow-bound registration:
+	// its existing same-origin dashboard setup page.
 	StartOnboardingSetup(context.Context, *StartOnboardingSetupPayload) (res *PlatformMCPOnboardingSetupHandoff, err error)
 	// Force a rate-limited authenticated readiness recheck for the workflow-bound
 	// local registration.
@@ -102,10 +100,7 @@ type GetOnboardingPayload struct {
 // PlatformMCPOnboardingSetupHandoff is the result type of the platformMcp
 // service startOnboardingSetup method.
 type PlatformMCPOnboardingSetupHandoff struct {
-	// One-time opaque local-fixture setup handoff.
-	Handoff *string
-	// Server-owned same-origin dashboard Inspect URL for the persisted browser
-	// Catalogue registration.
+	// Server-owned same-origin dashboard setup URL for the persisted registration.
 	DashboardSetupURL *string
 }
 

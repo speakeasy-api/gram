@@ -107,7 +107,7 @@ func composeToolEvalRegistry(t *testing.T, logger *slog.Logger, pool *pgxpool.Po
 		SensitiveSessionRecall: budget, RiskMutations: budget,
 		DrilldownVolume: DrilldownVolumeBudget{Rows: budget.Connection, MetricQueries: budget.Connection},
 	}
-	readiness := NewReadinessService(store, gate, NewProviderAdapters(nil), budget.Connection, budget)
+	readiness := NewReadinessService(store, gate, budget.Connection, budget, nil)
 	metadata, err := NewLifecycleMetadataService(pool, func(context.Context, pgx.Tx, mcpserversrepo.McpServer, LifecycleMetadataUpdate) (mcpserversrepo.McpServer, error) {
 		return mcpserversrepo.McpServer{}, errToolEvalNotInvoked
 	}, key)

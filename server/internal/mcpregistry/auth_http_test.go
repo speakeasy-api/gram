@@ -3,7 +3,6 @@ package mcpregistry_test
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -15,7 +14,6 @@ import (
 	"time"
 
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry"
-	"github.com/speakeasy-api/gram/server/internal/platformmcp/localfixture"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 
 	"github.com/google/uuid"
@@ -253,41 +251,6 @@ func TestDiscoveryRealCredentialsHTTP(t *testing.T) {
 		restart := send("/v0.1/servers?search=io.example/live&limit=1", key, "")
 		require.NoError(t, json.Unmarshal(restart.Body.Bytes(), &p))
 		require.Equal(t, "io.example/live-a", p.Servers[0].Server.Name)
-	})
-	t.Run("fixture coexistence", func(t *testing.T) {
-		for _, enabled := range []bool{false, true} {
-			t.Run(fmt.Sprint(enabled), func(t *testing.T) {
-				mux := goahttp.NewMuxer()
-				require.NoError(t, s.AttachDiscovery(ctx, logger, mux, enabled, auth.New(logger, db, sessions, az), az))
-				origin, err := url.Parse("https://fixture.example.com")
-				require.NoError(t, err)
-				config, err := localfixture.NewConfig(origin)
-				require.NoError(t, err)
-				prefix := ""
-				if enabled {
-					prefix = "/platform-mcp/local-fixture/registry"
-					config.SetRegistryPrefix(prefix)
-				}
-				registryHandler := localfixture.NewRegistryHTTP(config).Handler()
-				if prefix != "" {
-					registryHandler = http.StripPrefix(prefix, registryHandler)
-				}
-				mux.Handle("GET", prefix+"/v0.1/servers", registryHandler.ServeHTTP)
-				mux.Handle("GET", config.RegistryDetailsPath(), registryHandler.ServeHTTP)
-				require.Equal(t, origin.String()+prefix, config.Registry().URL)
-				for _, route := range []string{prefix + "/v0.1/servers?version=latest&limit=50", config.RegistryDetailsPath()} {
-					w := httptest.NewRecorder()
-					mux.ServeHTTP(w, httptest.NewRequest("GET", route, nil))
-					require.Equal(t, 200, w.Code, w.Body.String())
-					require.Contains(t, w.Body.String(), localfixture.CanonicalRef)
-				}
-				if enabled {
-					w := httptest.NewRecorder()
-					mux.ServeHTTP(w, httptest.NewRequest("GET", "/v0.1/servers", nil))
-					require.Equal(t, 401, w.Code)
-				}
-			})
-		}
 	})
 	t.Run("generated dashboard SDK against real server", func(t *testing.T) {
 		if _, err := exec.LookPath("mise"); err != nil {

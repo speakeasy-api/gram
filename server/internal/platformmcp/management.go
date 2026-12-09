@@ -40,7 +40,7 @@ const (
 var platformMCPDashboardCtaNamespace = uuid.MustParse("d9b9e2d5-3107-5ec3-b32d-1f5742d6bb9c")
 
 // ManagementService exposes the session-authenticated dashboard projection. It
-// deliberately returns only bounded lifecycle state; setup handoffs, OAuth
+// deliberately returns only bounded lifecycle state; OAuth
 // values, provider material, and internal resource identifiers stay private.
 type ManagementService struct {
 	auth          *auth.Auth
@@ -218,22 +218,11 @@ func (s *ManagementService) StartOnboardingSetup(ctx context.Context, _ *platfor
 	if s.catalog == nil || s.registrations == nil || s.registrations.store == nil || projection.Workflow == nil || projection.SelectedProject == nil || projection.Workflow.SelectedRegistrationID == uuid.Nil {
 		return nil, oops.C(oops.CodeBadRequest)
 	}
-	candidate, err := s.registrations.RegistrationCatalogIdentity(ctx, principal, *projection.SelectedProject, projection.Workflow.SelectedRegistrationID)
+	setupURL, err := s.registrations.DashboardSetupURL(ctx, principal, DashboardSetupURLInput{ProjectSlug: projection.SelectedProject.Slug, RegistrationID: projection.Workflow.SelectedRegistrationID.String(), NextAction: ""})
 	if err != nil {
 		return nil, s.mapOnboardingError(err)
 	}
-	if isBrowserCatalogProviderKey(candidate.ProviderKey) || candidate.ProviderKey == directRemoteProviderKey {
-		setupURL, err := s.registrations.DashboardSetupURL(ctx, principal, IssueSetupHandoffInput{ProjectSlug: projection.SelectedProject.Slug, RegistrationID: projection.Workflow.SelectedRegistrationID.String(), ProviderKey: candidate.ProviderKey, CatalogRef: candidate.CatalogRef, NextAction: ""})
-		if err != nil {
-			return nil, s.mapOnboardingError(err)
-		}
-		return &platformmcpgen.PlatformMCPOnboardingSetupHandoff{DashboardSetupURL: &setupURL}, nil
-	}
-	issued, err := s.registrations.IssueSetupHandoffForRegistration(ctx, principal, projection.SelectedProject.Slug, projection.Workflow.SelectedRegistrationID.String())
-	if err != nil {
-		return nil, s.mapOnboardingError(err)
-	}
-	return &platformmcpgen.PlatformMCPOnboardingSetupHandoff{Handoff: &issued.Value}, nil
+	return &platformmcpgen.PlatformMCPOnboardingSetupHandoff{DashboardSetupURL: &setupURL}, nil
 }
 
 func (s *ManagementService) RecheckOnboardingReadiness(ctx context.Context, _ *platformmcpgen.RecheckOnboardingReadinessPayload) (*platformmcpgen.PlatformMCPOnboardingState, error) {

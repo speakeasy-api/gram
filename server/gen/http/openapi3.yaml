@@ -67125,7 +67125,7 @@ paths:
                 name: StartPlatformMCPOnboarding
     /rpc/platformMcp.startOnboardingSetup:
         post:
-            description: Return the secure setup continuation for the workflow-bound registration. Browser Catalogue registrations return their existing same-origin dashboard Inspect page; the local fixture returns a one-time handoff for its synthetic provider setup endpoint.
+            description: 'Return the secure setup continuation for the workflow-bound registration: its existing same-origin dashboard setup page.'
             operationId: startPlatformMCPOnboardingSetup
             parameters:
                 - allowEmptyValue: true
@@ -133808,11 +133808,8 @@ components:
             properties:
                 dashboard_setup_url:
                     type: string
-                    description: Server-owned same-origin dashboard Inspect URL for the persisted browser Catalogue registration.
-                handoff:
-                    type: string
-                    description: One-time opaque local-fixture setup handoff.
-            description: Secure setup continuation returned only to the immediate session-authenticated dashboard caller. Browser Catalogue entries return a server-owned Inspect URL; the local synthetic fixture returns a one-time handoff. Neither is part of the onboarding projection.
+                    description: Server-owned same-origin dashboard setup URL for the persisted registration.
+            description: 'Secure setup continuation returned only to the immediate session-authenticated dashboard caller: a server-owned dashboard setup URL. It is not part of the onboarding projection.'
         PlatformMCPOnboardingState:
             type: object
             properties:
@@ -133946,7 +133943,7 @@ components:
                 workflow_active:
                     type: boolean
                     description: Whether the authenticated user has an active onboarding workflow in this organization.
-            description: Safe, session-authenticated Platform MCP onboarding projection. It contains no provider URLs, credentials, OAuth values, setup handoffs, or internal resource identifiers.
+            description: Safe, session-authenticated Platform MCP onboarding projection. It contains no provider URLs, credentials, OAuth values, or internal resource identifiers.
             required:
                 - enabled
                 - stage

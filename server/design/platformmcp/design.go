@@ -9,7 +9,7 @@ import (
 )
 
 var OnboardingState = Type("PlatformMCPOnboardingState", func() {
-	Description("Safe, session-authenticated Platform MCP onboarding projection. It contains no provider URLs, credentials, OAuth values, setup handoffs, or internal resource identifiers.")
+	Description("Safe, session-authenticated Platform MCP onboarding projection. It contains no provider URLs, credentials, OAuth values, or internal resource identifiers.")
 	Attribute("enabled", Boolean, "Whether the active organization currently has the Platform MCP product feature enabled.")
 	Attribute("stage", String, "Current server-derived onboarding stage.", func() {
 		Enum("not_started", "install_instructions", "authorized", "connection_ready")
@@ -55,9 +55,8 @@ var OnboardingState = Type("PlatformMCPOnboardingState", func() {
 })
 
 var OnboardingSetupHandoff = Type("PlatformMCPOnboardingSetupHandoff", func() {
-	Description("Secure setup continuation returned only to the immediate session-authenticated dashboard caller. Browser Catalogue entries return a server-owned Inspect URL; the local synthetic fixture returns a one-time handoff. Neither is part of the onboarding projection.")
-	Attribute("handoff", String, "One-time opaque local-fixture setup handoff.")
-	Attribute("dashboard_setup_url", String, "Server-owned same-origin dashboard Inspect URL for the persisted browser Catalogue registration.")
+	Description("Secure setup continuation returned only to the immediate session-authenticated dashboard caller: a server-owned dashboard setup URL. It is not part of the onboarding projection.")
+	Attribute("dashboard_setup_url", String, "Server-owned same-origin dashboard setup URL for the persisted registration.")
 })
 
 var _ = Service("platformMcp", func() {
@@ -161,7 +160,7 @@ var _ = Service("platformMcp", func() {
 	})
 
 	Method("startOnboardingSetup", func() {
-		Description("Return the secure setup continuation for the workflow-bound registration. Browser Catalogue registrations return their existing same-origin dashboard Inspect page; the local fixture returns a one-time handoff for its synthetic provider setup endpoint.")
+		Description("Return the secure setup continuation for the workflow-bound registration: its existing same-origin dashboard setup page.")
 		Payload(func() { security.SessionPayload() })
 		Result(OnboardingSetupHandoff)
 		HTTP(func() {

@@ -98,11 +98,9 @@ func registerCatalogRegistrationTool(reg *Registrar, registrations *Registration
 		nextAction := result.NextAction
 		dashboardSetupURL := ""
 		if isBrowserCatalogProviderKey(result.ProviderKey) {
-			dashboardSetupURL, err = registrations.DashboardSetupURL(ctx, principal, IssueSetupHandoffInput{
+			dashboardSetupURL, err = registrations.DashboardSetupURL(ctx, principal, DashboardSetupURLInput{
 				ProjectSlug:    result.Project.Slug,
 				RegistrationID: result.Registration,
-				ProviderKey:    result.ProviderKey,
-				CatalogRef:     result.CatalogRef,
 				NextAction:     nextAction,
 			})
 			if err != nil {

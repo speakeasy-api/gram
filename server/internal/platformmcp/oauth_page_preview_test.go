@@ -81,9 +81,6 @@ func TestOAuthPagePreview(t *testing.T) {
 		{"connect-cimd", with(func(d *oauthPageData) {
 			d.Title, d.Kind, d.OrganizationName, d.ClientIDOrigin = "Connect to Speakeasy", "connect", "Acme", "https://chatgpt.com"
 		})},
-		{"provider-connected", with(func(d *oauthPageData) {
-			d.Title, d.Kind = "Sign-in complete · Speakeasy", "provider-complete"
-		})},
 	}
 
 	// The stylesheet's @font-face urls point at the server's font route, which

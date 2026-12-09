@@ -326,23 +326,18 @@ func TestRegistrationServiceFailsClosedWhenRegistrationGateIsDisabled(t *testing
 	require.Zero(t, store.resolveCalls)
 }
 
-func TestRegistrationServiceIssuesSetupHandoffOnlyWhenRegistrationGateIsEnabled(t *testing.T) {
+func TestRegistrationServiceReturnsDashboardSetupURLOnlyWhenRegistrationGateIsEnabled(t *testing.T) {
 	t.Parallel()
 
 	project := ResolvedProject{ID: uuid.New(), Slug: "project"}
-	store := &recordingRegistrationStore{project: project}
+	store := &recordingRegistrationStore{project: project, candidate: CatalogCandidate{ProviderKey: directRemoteProviderKey, CatalogRef: "https://remote.example.test/mcp"}}
 	gate := &testRegistrationGate{enabled: true}
-	service := newRegistrationService(
-		testCatalog{details: CatalogDetails{CatalogCandidate: CatalogCandidate{ProviderKey: "provider", CatalogRef: "reviewed/mcp", SetupIntent: "setup"}, Transport: "streamable-http"}},
-		gate,
-		store,
-	)
+	service := newRegistrationService(nil, gate, store)
+	service.WithDashboardURL(&url.URL{Scheme: "https", Host: "localhost:5173"})
 
-	_, err := service.IssueSetupHandoff(t.Context(), registrationServicePrincipal(), IssueSetupHandoffInput{
+	_, err := service.DashboardSetupURL(t.Context(), registrationServicePrincipal(), DashboardSetupURLInput{
 		ProjectSlug:    project.Slug,
 		RegistrationID: uuid.NewString(),
-		ProviderKey:    "provider",
-		CatalogRef:     "reviewed/mcp",
 	})
 
 	require.NoError(t, err)
@@ -350,37 +345,32 @@ func TestRegistrationServiceIssuesSetupHandoffOnlyWhenRegistrationGateIsEnabled(
 	require.Equal(t, 1, store.resolveCalls)
 
 	gate.enabled = false
-	_, err = service.IssueSetupHandoff(t.Context(), registrationServicePrincipal(), IssueSetupHandoffInput{
+	_, err = service.DashboardSetupURL(t.Context(), registrationServicePrincipal(), DashboardSetupURLInput{
 		ProjectSlug:    project.Slug,
 		RegistrationID: uuid.NewString(),
-		ProviderKey:    "provider",
-		CatalogRef:     "reviewed/mcp",
 	})
 	require.ErrorIs(t, err, ErrRegistrationUnavailable)
 	require.Equal(t, 2, gate.calls)
 	require.Equal(t, 1, store.resolveCalls)
 }
 
-func TestRegistrationServiceRejectsInvalidSetupHandoffInputs(t *testing.T) {
+func TestRegistrationServiceRejectsInvalidDashboardSetupURLInputs(t *testing.T) {
 	t.Parallel()
 
 	project := ResolvedProject{ID: uuid.New(), Slug: "project"}
-	store := &recordingRegistrationStore{project: project}
+	store := &recordingRegistrationStore{project: project, candidate: CatalogCandidate{ProviderKey: "unreviewed", CatalogRef: "unreviewed/mcp"}}
 	gate := &testRegistrationGate{enabled: true}
-	service := newRegistrationService(
-		testCatalog{details: CatalogDetails{CatalogCandidate: CatalogCandidate{ProviderKey: "provider", CatalogRef: "reviewed/mcp", SetupIntent: "setup"}, Transport: "streamable-http"}},
-		gate,
-		store,
-	)
+	service := newRegistrationService(nil, gate, store)
+	service.WithDashboardURL(&url.URL{Scheme: "https", Host: "localhost:5173"})
 
-	_, err := service.IssueSetupHandoff(t.Context(), registrationServicePrincipal(), IssueSetupHandoffInput{
-		ProjectSlug: "project", RegistrationID: uuid.NewString(), ProviderKey: "unreviewed", CatalogRef: "unreviewed/mcp",
+	_, err := service.DashboardSetupURL(t.Context(), registrationServicePrincipal(), DashboardSetupURLInput{
+		ProjectSlug: "project", RegistrationID: uuid.NewString(),
 	})
-	require.ErrorIs(t, err, ErrCatalogRejected)
-	require.Equal(t, 1, store.resolveCalls, "the service resolves the project before comparing the persisted registration identity")
+	require.ErrorIs(t, err, ErrCatalogRejected, "a registration that is neither a browser catalogue nor a direct remote entry has no dashboard setup page")
+	require.Equal(t, 1, store.resolveCalls, "the service resolves the project before reading the persisted registration identity")
 
-	_, err = service.IssueSetupHandoff(t.Context(), registrationServicePrincipal(), IssueSetupHandoffInput{
-		ProjectSlug: "project", RegistrationID: "not-a-uuid", ProviderKey: "provider", CatalogRef: "reviewed/mcp",
+	_, err = service.DashboardSetupURL(t.Context(), registrationServicePrincipal(), DashboardSetupURLInput{
+		ProjectSlug: "project", RegistrationID: "not-a-uuid",
 	})
 	require.ErrorIs(t, err, ErrSetupHandoffInvalid)
 	require.Equal(t, 1, store.resolveCalls)
@@ -404,8 +394,8 @@ func TestRegistrationServiceReturnsPersistedSameOriginDashboardSetupURL(t *testi
 	)
 	service.WithDashboardURL(&url.URL{Scheme: "https", Host: "localhost:5173"})
 
-	setupURL, err := service.DashboardSetupURL(t.Context(), registrationServicePrincipal(), IssueSetupHandoffInput{
-		ProjectSlug: project.Slug, RegistrationID: registrationID.String(), ProviderKey: providerKey, CatalogRef: "reviewed/mcp",
+	setupURL, err := service.DashboardSetupURL(t.Context(), registrationServicePrincipal(), DashboardSetupURLInput{
+		ProjectSlug: project.Slug, RegistrationID: registrationID.String(),
 	})
 
 	require.NoError(t, err)
@@ -426,8 +416,8 @@ func TestRegistrationServiceReturnsDashboardSetupURLForDirectRemote(t *testing.T
 	service := newRegistrationService(nil, &testRegistrationGate{enabled: true}, store)
 	service.WithDashboardURL(&url.URL{Scheme: "https", Host: "localhost:5173"})
 
-	setupURL, err := service.DashboardSetupURL(t.Context(), registrationServicePrincipal(), IssueSetupHandoffInput{
-		ProjectSlug: project.Slug, RegistrationID: registrationID.String(), ProviderKey: directRemoteProviderKey, CatalogRef: "https://remote.example.test/mcp",
+	setupURL, err := service.DashboardSetupURL(t.Context(), registrationServicePrincipal(), DashboardSetupURLInput{
+		ProjectSlug: project.Slug, RegistrationID: registrationID.String(),
 	})
 
 	require.NoError(t, err)
@@ -463,8 +453,8 @@ func TestRegistrationServiceDashboardSetupURLNamesTheOpenStep(t *testing.T) {
 			service := newRegistrationService(nil, &testRegistrationGate{enabled: true}, store)
 			service.WithDashboardURL(&url.URL{Scheme: "https", Host: "localhost:5173"})
 
-			setupURL, err := service.DashboardSetupURL(t.Context(), registrationServicePrincipal(), IssueSetupHandoffInput{
-				ProjectSlug: project.Slug, RegistrationID: uuid.NewString(), ProviderKey: directRemoteProviderKey, CatalogRef: "https://remote.example.test/mcp", NextAction: tc.nextAction,
+			setupURL, err := service.DashboardSetupURL(t.Context(), registrationServicePrincipal(), DashboardSetupURLInput{
+				ProjectSlug: project.Slug, RegistrationID: uuid.NewString(), NextAction: tc.nextAction,
 			})
 
 			require.NoError(t, err)
@@ -728,7 +718,6 @@ type recordingRegistrationStore struct {
 	beginCalls               int
 	convergeCalls            int
 	completeCalls            int
-	handoffCalls             int
 	candidate                CatalogCandidate
 	dashboard                RegistrationDashboardSetup
 	pendingSecretFields      []CatalogConfigurationField
@@ -812,11 +801,6 @@ func (s *recordingRegistrationStore) RegistrationIDForMCP(_ context.Context, _ P
 // recordingRegistrationStoreMCPID is the MCP server every registration in
 // recordingRegistrationStore created.
 var recordingRegistrationStoreMCPID = uuid.MustParse("019a0000-0000-7000-8000-00000000aaaa")
-
-func (s *recordingRegistrationStore) IssueSetupHandoff(_ context.Context, _ Principal, binding SetupHandoffBinding, _ time.Time) (IssuedSetupHandoff, error) {
-	s.handoffCalls++
-	return IssuedSetupHandoff{SetupHandoff: SetupHandoff{ProjectID: binding.ProjectID, RegistrationID: binding.RegistrationID, ProviderKey: binding.ProviderKey, Intent: binding.Intent}}, s.err
-}
 
 type recordingIdentityProviderAttachment struct {
 	calls  int

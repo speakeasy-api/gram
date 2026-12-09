@@ -119,7 +119,6 @@ type oauthPageData struct {
 	CSRFToken        string
 	ScriptNonce      string
 	ScriptURL        string
-	AutoClose        bool
 	// WorkspaceName prefills the workspace form, and WorkspaceError explains
 	// why a submitted name was refused.
 	WorkspaceName  string
@@ -423,7 +422,6 @@ func (s *OAuthHTTP) Attach(mux interface {
 	mux.Handle("POST", "/platform-mcp/join-workspace", handlerFunc(s.JoinWorkspaceHandler()))
 	mux.Handle("GET", "/platform-mcp/connect", handlerFunc(s.ConnectHandler()))
 	mux.Handle("POST", "/platform-mcp/connect", handlerFunc(s.ConnectHandler()))
-	mux.Handle("GET", "/platform-mcp/provider-setup-complete", handlerFunc(s.ProviderSetupCompleteHandler()))
 	mux.Handle("POST", "/platform-mcp/token", handlerFunc(s.TokenHandler()))
 	mux.Handle("POST", "/platform-mcp/revoke", handlerFunc(s.RevokeHandler()))
 	mux.Handle("GET", oauthPageScriptURL, serveOAuthPageScript)
@@ -1037,19 +1035,6 @@ func (s *OAuthHTTP) selectedOrganization(ctx context.Context, challenge oauthCha
 	return organizations[index], organizations, nil
 }
 
-// ProviderSetupCompleteHandler is the fixed server-owned landing page after a
-// reviewed remote-session provider callback persists its tokens. It carries no
-// provider identity, tokens, state, or handoff values.
-func (s *OAuthHTTP) ProviderSetupCompleteHandler() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		s.renderOAuthPage(r.Context(), w, oauthPageData{
-			Title:     "Sign-in complete · Speakeasy",
-			Kind:      "provider-complete",
-			AutoClose: true,
-		})
-	})
-}
-
 func (s *OAuthHTTP) ConnectHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
@@ -1578,12 +1563,6 @@ func writeTokenGateError(w http.ResponseWriter, err error) {
 		return
 	}
 	writeOAuthError(w, http.StatusBadRequest, oautherr.CodeInvalidGrant, "organization access is not available")
-}
-
-// ProviderSetupCompletionURL is the only callback landing page accepted for
-// Platform MCP provider authorization. It is server-owned and carries no state.
-func (s *OAuthHTTP) ProviderSetupCompletionURL() string {
-	return endpointURL(s.baseURL, "provider-setup-complete")
 }
 
 // ProtectedResourceURL is the RFC 9728 metadata URL on the configured base

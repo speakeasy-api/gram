@@ -257,7 +257,7 @@ export class PlatformMcp extends ClientSDK {
    * startOnboardingSetup platformMcp
    *
    * @remarks
-   * Return the secure setup continuation for the workflow-bound registration. Browser Catalogue registrations return their existing same-origin dashboard Inspect page; the local fixture returns a one-time handoff for its synthetic provider setup endpoint.
+   * Return the secure setup continuation for the workflow-bound registration: its existing same-origin dashboard setup page.
    */
   async startOnboardingSetup(
     request?: StartPlatformMCPOnboardingSetupRequest | undefined,

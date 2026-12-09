@@ -44,7 +44,7 @@ const (
 	// under assistant identity and holds no OAuth connection.
 	SurfaceProjectAssistant ActingSurface = "project_assistant"
 	// SurfaceDashboard is an authenticated dashboard session completing work a
-	// Platform MCP flow started, such as a provider setup handoff.
+	// Platform MCP flow started, such as connecting a server's sign-in.
 	SurfaceDashboard ActingSurface = "dashboard"
 )
 

@@ -272,7 +272,7 @@ func (b OperationBudget) allow(ctx context.Context, principal Principal, organiz
 // External Platform MCP calls are isolated by their OAuth connection. A managed
 // assistant has no connection, so it is isolated by its fixed client identity
 // and the real user that authorized the action; it never pools all assistants
-// into one empty-key bucket. A dashboard setup handoff has no OAuth connection
+// into one empty-key bucket. A dashboard session has no OAuth connection
 // either, so it receives its own user-scoped bucket.
 func operationBudgetActorKey(principal Principal) (string, error) {
 	if principal.HasConnection() {

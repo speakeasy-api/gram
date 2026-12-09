@@ -1196,17 +1196,6 @@ func principalConnectionPair(principal Principal, connectionID, generation uuid.
 	}
 }
 
-// handoffLockKey serialises handoff issuance per issuer. A connection-less
-// caller has no connection to key on, so it serialises per user instead —
-// keying every such caller on the nil UUID would serialise the whole
-// deployment on one advisory lock.
-func handoffLockKey(principal Principal, connectionID uuid.UUID) string {
-	if !principal.HasConnection() {
-		return "user:" + principal.UserID
-	}
-	return connectionID.String()
-}
-
 // parseOptionalConnection reads the connection pair of a principal that may not
 // have one. A connection-less caller yields the nil pair without an error, so a
 // setup it started is identified by its user instead. A caller that claims a

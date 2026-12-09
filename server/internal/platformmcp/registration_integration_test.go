@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -780,150 +781,12 @@ func TestRegistrationStoreCompleteRegistrationConvergesPrivateComponents(t *test
 	require.Equal(t, receiptStatusSucceeded, storedReceipt.Status)
 	require.Equal(t, registration.ID, storedReceipt.RegistrationID.UUID)
 
-	handoffBinding := SetupHandoffBinding{
-		ProjectID:        project.ID,
-		RegistrationID:   registration.ID,
-		ProviderKey:      request.CatalogProvider,
-		CatalogReference: request.CatalogReference,
-		Intent:           "provider_setup",
-	}
-	issuedHandoff, err := store.IssueSetupHandoff(ctx, principal, handoffBinding, time.Now().UTC())
-	require.NoError(t, err)
-	require.NotEmpty(t, issuedHandoff.Value)
-	persistedHandoffHash, err := testrepo.New(conn).GetPlatformMCPSetupHandoffHashFixture(ctx, issuedHandoff.ID)
-	require.NoError(t, err)
-	require.Equal(t, setupHandoffHash(issuedHandoff.Value), persistedHandoffHash)
-	require.NotEqual(t, issuedHandoff.Value, persistedHandoffHash)
-	adapters := NewProviderAdapters([]ProviderAdapter{deterministicProviderAdapter{providerKey: request.CatalogProvider}})
-	_, err = store.BeginProviderSetup(ctx, principal, handoffBinding, issuedHandoff.Value, NewProviderAdapters(nil))
-	require.ErrorIs(t, err, ErrProviderAdapterUnavailable, "an unavailable adapter must not consume the handoff")
-	_, err = store.BeginProviderSetup(ctx, principal, handoffBinding, issuedHandoff.Value, adapters)
-	require.NoError(t, err)
-	assertSetupMilestone(t, ctx, conn, principal.OrganizationID, project.ID, request.CatalogProvider+":"+request.CatalogReference, issuedHandoff.ID, "provider_setup_started")
-	ready, err := store.ProbeProviderReadiness(ctx, principal, project.ID, registration.ID, adapters)
+	prober := readinessByRegistrationProber{probes: &atomic.Int32{}}
+	ready, err := store.ProbeProviderReadiness(ctx, principal, project.ID, registration.ID, prober)
 	require.NoError(t, err)
 	require.Equal(t, ReadinessReady, ready.State)
-	assertSetupMilestone(t, ctx, conn, principal.OrganizationID, project.ID, request.CatalogProvider+":"+request.CatalogReference, issuedHandoff.ID, "provider_setup_succeeded")
-	assertSetupMilestone(t, ctx, conn, principal.OrganizationID, project.ID, request.CatalogProvider+":"+request.CatalogReference, issuedHandoff.ID, "platform_flow_ready")
-	_, err = store.BeginProviderSetup(ctx, principal, handoffBinding, issuedHandoff.Value, adapters)
-	require.ErrorIs(t, err, ErrSetupHandoffInvalid)
-	for _, action := range []audit.Action{audit.ActionPlatformMcpRegistrationHandoffIssue, audit.ActionPlatformMcpRegistrationHandoffRedeem} {
-		handoffAudit, err := audittest.LatestAuditLogByAction(ctx, conn, action)
-		require.NoError(t, err)
-		handoffMetadata, err := audittest.DecodeAuditData(handoffAudit.Metadata)
-		require.NoError(t, err)
-		require.Equal(t, issuedHandoff.ID.String(), handoffMetadata["handoff_id"])
-		require.Equal(t, handoffBinding.Intent, handoffMetadata["intent"])
-		require.NotContains(t, string(handoffAudit.Metadata), issuedHandoff.Value)
-		require.NotContains(t, string(handoffAudit.Metadata), setupHandoffHash(issuedHandoff.Value))
-	}
 
-	preflightHandoff, err := store.IssueSetupHandoff(ctx, principal, handoffBinding, time.Now().UTC())
-	require.NoError(t, err)
-	preflightErr := errors.New("provider preflight unavailable")
-	_, err = store.BeginProviderSetup(ctx, principal, handoffBinding, preflightHandoff.Value, NewProviderAdapters([]ProviderAdapter{deterministicProviderAdapter{providerKey: request.CatalogProvider, preflightErr: preflightErr}}))
-	require.ErrorIs(t, err, preflightErr)
-	_, err = store.BeginProviderSetup(ctx, principal, handoffBinding, preflightHandoff.Value, adapters)
-	require.NoError(t, err, "preflight failure must leave the handoff redeemable")
-
-	failedSetupHandoff, err := store.IssueSetupHandoff(ctx, principal, handoffBinding, time.Now().UTC())
-	require.NoError(t, err)
-	beginErr := errors.New("provider setup unavailable")
-	_, err = store.BeginProviderSetup(ctx, principal, handoffBinding, failedSetupHandoff.Value, NewProviderAdapters([]ProviderAdapter{deterministicProviderAdapter{providerKey: request.CatalogProvider, beginErr: beginErr}}))
-	require.ErrorIs(t, err, ErrSetupHandoffReissueRequired)
-	require.ErrorIs(t, err, beginErr)
-	_, err = store.BeginProviderSetup(ctx, principal, handoffBinding, failedSetupHandoff.Value, adapters)
-	require.ErrorIs(t, err, ErrSetupHandoffInvalid, "post-consume setup failures require a new handoff")
-
-	expiredHandoffBinding := handoffBinding
-	expiredHandoffBinding.Intent = "expired_provider_setup"
-	expiredDashboardHandoff, err := store.IssueSetupHandoff(ctx, principal, expiredHandoffBinding, time.Now().UTC())
-	require.NoError(t, err)
-	err = testrepo.New(conn).ExpirePlatformMCPSetupHandoffFixture(ctx, expiredDashboardHandoff.ID)
-	require.NoError(t, err)
-	_, err = platformrepo.New(conn).GetPlatformMCPSetupHandoffForDashboardStart(ctx, platformrepo.GetPlatformMCPSetupHandoffForDashboardStartParams{
-		HandoffHash:    setupHandoffHash(expiredDashboardHandoff.Value),
-		OrganizationID: principal.OrganizationID,
-		UserID:         conv.ToPGText(principal.UserID),
-		SubjectUrn:     userSubjectURN(principal.UserID),
-	})
-	require.ErrorIs(t, err, pgx.ErrNoRows, "dashboard setup rejects an expired handoff")
-
-	invalidatedHandoffBinding := handoffBinding
-	invalidatedHandoffBinding.Intent = "invalidated_provider_setup"
-	invalidatedDashboardHandoff, err := store.IssueSetupHandoff(ctx, principal, invalidatedHandoffBinding, time.Now().UTC())
-	require.NoError(t, err)
-	_, err = store.IssueSetupHandoff(ctx, principal, invalidatedHandoffBinding, time.Now().UTC())
-	require.NoError(t, err)
-	dashboardHandoff, err := store.IssueSetupHandoff(ctx, principal, handoffBinding, time.Now().UTC())
-	require.NoError(t, err)
-	_, err = platformrepo.New(conn).GetPlatformMCPSetupHandoffForDashboardStart(ctx, platformrepo.GetPlatformMCPSetupHandoffForDashboardStartParams{
-		HandoffHash:    setupHandoffHash(invalidatedDashboardHandoff.Value),
-		OrganizationID: principal.OrganizationID,
-		UserID:         conv.ToPGText(principal.UserID),
-		SubjectUrn:     userSubjectURN(principal.UserID),
-	})
-	require.ErrorIs(t, err, pgx.ErrNoRows, "dashboard setup rejects an invalidated handoff")
-	dashboardStart, err := platformrepo.New(conn).GetPlatformMCPSetupHandoffForDashboardStart(ctx, platformrepo.GetPlatformMCPSetupHandoffForDashboardStartParams{
-		HandoffHash:    setupHandoffHash(dashboardHandoff.Value),
-		OrganizationID: principal.OrganizationID,
-		UserID:         conv.ToPGText(principal.UserID),
-		SubjectUrn:     userSubjectURN(principal.UserID),
-	})
-	require.NoError(t, err)
-	require.Equal(t, registration.ID, dashboardStart.RegistrationID)
-	require.Equal(t, project.ID, dashboardStart.ProjectID)
-	require.Equal(t, project.Slug, dashboardStart.ProjectSlug)
-	require.Equal(t, handoffBinding.ProviderKey, dashboardStart.ProviderKey)
-	require.Equal(t, handoffBinding.CatalogReference, dashboardStart.CatalogReference)
-
-	_, err = platformrepo.New(conn).GetPlatformMCPSetupHandoffForDashboardStart(ctx, platformrepo.GetPlatformMCPSetupHandoffForDashboardStartParams{
-		HandoffHash:    setupHandoffHash(dashboardHandoff.Value),
-		OrganizationID: principal.OrganizationID,
-		SubjectUrn:     userSubjectURN("another-user"),
-	})
-	require.ErrorIs(t, err, pgx.ErrNoRows, "a dashboard session for another subject cannot start setup")
-	_, err = platformrepo.New(conn).GetPlatformMCPSetupHandoffForDashboardStart(ctx, platformrepo.GetPlatformMCPSetupHandoffForDashboardStartParams{
-		HandoffHash:    setupHandoffHash(dashboardHandoff.Value),
-		OrganizationID: "another-organization",
-		SubjectUrn:     userSubjectURN(principal.UserID),
-	})
-	require.ErrorIs(t, err, pgx.ErrNoRows, "a dashboard session for another organization cannot start setup")
-
-	dashboardGate := &testRegistrationGate{enabled: true}
-	dashboardAuthorizer := &testAuthorizer{}
-	dashboardSetup := NewDashboardSetupService(store, dashboardGate, dashboardAuthorizer, adapters, testOperationBudget())
-	providerSetup, err := dashboardSetup.StartDashboardSetup(ctx, principal.UserID, principal.OrganizationID, dashboardHandoff.Value)
-	require.NoError(t, err)
-	require.Equal(t, "https://provider.test/authorize", providerSetup.AuthorizationURL)
-	require.Equal(t, principal.OrganizationID, dashboardGate.organizationID)
-	require.Equal(t, project.Slug, dashboardGate.projectSlug)
-	require.Equal(t, 1, dashboardGate.calls, "dashboard setup must evaluate the registration gate")
-	require.Equal(t, 1, dashboardAuthorizer.calls, "dashboard setup must reauthorize the active organization")
-	_, err = dashboardSetup.StartDashboardSetup(ctx, principal.UserID, principal.OrganizationID, dashboardHandoff.Value)
-	require.ErrorIs(t, err, ErrSetupHandoffInvalid, "dashboard setup must consume the handoff exactly once")
-
-	gateDisabledHandoff, err := store.IssueSetupHandoff(ctx, principal, handoffBinding, time.Now().UTC())
-	require.NoError(t, err)
-	dashboardGate.enabled = false
-	_, err = dashboardSetup.StartDashboardSetup(ctx, principal.UserID, principal.OrganizationID, gateDisabledHandoff.Value)
-	require.ErrorIs(t, err, ErrRegistrationUnavailable)
-	dashboardGate.enabled = true
-	_, err = dashboardSetup.StartDashboardSetup(ctx, principal.UserID, principal.OrganizationID, gateDisabledHandoff.Value)
-	require.NoError(t, err, "a disabled gate must not consume the handoff")
-	dashboardAuthorizer.err = ErrForbidden
-	authorizationDeniedHandoff, err := store.IssueSetupHandoff(ctx, principal, handoffBinding, time.Now().UTC())
-	require.NoError(t, err)
-	_, err = dashboardSetup.StartDashboardSetup(ctx, principal.UserID, principal.OrganizationID, authorizationDeniedHandoff.Value)
-	require.ErrorIs(t, err, ErrForbidden)
-	dashboardAuthorizer.err = nil
-	_, err = dashboardSetup.StartDashboardSetup(ctx, principal.UserID, principal.OrganizationID, authorizationDeniedHandoff.Value)
-	require.NoError(t, err, "an authorization denial must not consume the handoff")
-
-	rotatedGenerationHandoff, err := store.IssueSetupHandoff(ctx, principal, handoffBinding, time.Now().UTC())
-	require.NoError(t, err)
 	connectionID := connectionIDFromPrincipal(t, principal)
-	oldGeneration := connectionIDFromPrincipalGeneration(t, principal)
 	newGeneration := uuid.New()
 	_, err = platformrepo.New(conn).RotatePlatformMCPConnectionGeneration(ctx, platformrepo.RotatePlatformMCPConnectionGenerationParams{
 		ActiveGeneration:       newGeneration,
@@ -933,31 +796,12 @@ func TestRegistrationStoreCompleteRegistrationConvergesPrivateComponents(t *test
 		OrganizationID:         principal.OrganizationID,
 	})
 	require.NoError(t, err)
-	_, err = platformrepo.New(conn).GetPlatformMCPSetupHandoffForDashboardStart(ctx, platformrepo.GetPlatformMCPSetupHandoffForDashboardStartParams{
-		HandoffHash:    setupHandoffHash(rotatedGenerationHandoff.Value),
-		OrganizationID: principal.OrganizationID,
-		UserID:         conv.ToPGText(principal.UserID),
-		SubjectUrn:     userSubjectURN(principal.UserID),
-	})
-	require.ErrorIs(t, err, pgx.ErrNoRows, "dashboard setup rejects a handoff after connection generation rotation")
-	_, err = platformrepo.New(conn).ConsumePlatformMCPSetupHandoff(ctx, platformrepo.ConsumePlatformMCPSetupHandoffParams{
-		HandoffHash:          setupHandoffHash(rotatedGenerationHandoff.Value),
-		OrganizationID:       principal.OrganizationID,
-		ProjectID:            handoffBinding.ProjectID,
-		RegistrationID:       handoffBinding.RegistrationID,
-		ConnectionID:         uuid.NullUUID{UUID: connectionID, Valid: true},
-		ConnectionGeneration: uuid.NullUUID{UUID: oldGeneration, Valid: true},
-		ProviderKey:          handoffBinding.ProviderKey,
-		Intent:               handoffBinding.Intent,
-		SubjectUrn:           userSubjectURN(principal.UserID),
-	})
-	require.ErrorIs(t, err, pgx.ErrNoRows, "a rotated Platform connection cannot redeem an issued handoff")
 	principal.Generation = newGeneration.String()
 
-	readiness, err := store.ProbeProviderReadiness(ctx, principal, project.ID, registration.ID, adapters)
+	readiness, err := store.ProbeProviderReadiness(ctx, principal, project.ID, registration.ID, prober)
 	require.NoError(t, err)
 	require.Equal(t, ReadinessReady, readiness.State)
-	require.Equal(t, "authenticated_initialize_tools_list", readiness.EvidenceCode)
+	require.Equal(t, "fixture_ready", readiness.EvidenceCode)
 
 	secondClient, err := platformrepo.New(conn).CreatePlatformMCPOAuthClient(ctx, platformrepo.CreatePlatformMCPOAuthClientParams{
 		ClientID:              "client-" + uuid.NewString(),
@@ -981,35 +825,8 @@ func TestRegistrationStoreCompleteRegistrationConvergesPrivateComponents(t *test
 	secondPrincipal := principal
 	secondPrincipal.ConnectionID = secondConnectionID.String()
 	secondPrincipal.Generation = secondGeneration.String()
-	_, err = store.ProbeProviderReadiness(ctx, secondPrincipal, project.ID, registration.ID, adapters)
+	_, err = store.ProbeProviderReadiness(ctx, secondPrincipal, project.ID, registration.ID, prober)
 	require.NoError(t, err, "a second active connection for the creating user may manage the registration")
-
-	revokedConnectionHandoff, err := store.IssueSetupHandoff(ctx, secondPrincipal, handoffBinding, time.Now().UTC())
-	require.NoError(t, err)
-	_, err = platformrepo.New(conn).RevokePlatformMCPConnection(ctx, platformrepo.RevokePlatformMCPConnectionParams{
-		RevokedAt:      timestamp(time.Now().UTC()),
-		ID:             secondConnectionID,
-		OrganizationID: principal.OrganizationID,
-	})
-	require.NoError(t, err)
-	_, err = platformrepo.New(conn).GetPlatformMCPSetupHandoffForDashboardStart(ctx, platformrepo.GetPlatformMCPSetupHandoffForDashboardStartParams{
-		HandoffHash:    setupHandoffHash(revokedConnectionHandoff.Value),
-		OrganizationID: secondPrincipal.OrganizationID,
-		SubjectUrn:     userSubjectURN(secondPrincipal.UserID),
-	})
-	require.ErrorIs(t, err, pgx.ErrNoRows, "dashboard setup rejects a handoff after connection revocation")
-	_, err = platformrepo.New(conn).ConsumePlatformMCPSetupHandoff(ctx, platformrepo.ConsumePlatformMCPSetupHandoffParams{
-		HandoffHash:          setupHandoffHash(revokedConnectionHandoff.Value),
-		OrganizationID:       secondPrincipal.OrganizationID,
-		ProjectID:            handoffBinding.ProjectID,
-		RegistrationID:       handoffBinding.RegistrationID,
-		ConnectionID:         uuid.NullUUID{UUID: secondConnectionID, Valid: true},
-		ConnectionGeneration: uuid.NullUUID{UUID: secondGeneration, Valid: true},
-		ProviderKey:          handoffBinding.ProviderKey,
-		Intent:               handoffBinding.Intent,
-		SubjectUrn:           userSubjectURN(secondPrincipal.UserID),
-	})
-	require.ErrorIs(t, err, pgx.ErrNoRows, "a revoked Platform connection cannot redeem an issued handoff")
 
 	foreignClient, err := platformrepo.New(conn).CreatePlatformMCPOAuthClient(ctx, platformrepo.CreatePlatformMCPOAuthClientParams{
 		ClientID:              "client-" + uuid.NewString(),
@@ -1039,12 +856,12 @@ func TestRegistrationStoreCompleteRegistrationConvergesPrivateComponents(t *test
 	}
 	// Who added the server does not matter: RBAC admits the caller before the
 	// store runs, and the store only checks that the connection is the caller's own.
-	_, err = store.ProbeProviderReadiness(ctx, foreignPrincipal, project.ID, registration.ID, adapters)
+	_, err = store.ProbeProviderReadiness(ctx, foreignPrincipal, project.ID, registration.ID, prober)
 	require.NoError(t, err, "another member manages the registration through their own connection")
 
 	borrowed := foreignPrincipal
 	borrowed.UserID = principal.UserID
-	_, err = store.ProbeProviderReadiness(ctx, borrowed, project.ID, registration.ID, adapters)
+	_, err = store.ProbeProviderReadiness(ctx, borrowed, project.ID, registration.ID, prober)
 	require.ErrorIs(t, err, ErrReadinessInvalid, "a connection that belongs to another user is never accepted")
 
 	foreignRequest := request
@@ -1103,20 +920,6 @@ func TestRegistrationStoreCompleteRegistrationConvergesPrivateComponents(t *test
 	plugins, err := pluginsrepo.New(conn).ListPlugins(ctx, pluginsrepo.ListPluginsParams{OrganizationID: principal.OrganizationID, ProjectID: project.ID})
 	require.NoError(t, err)
 	require.Empty(t, plugins)
-}
-
-func assertSetupMilestone(t *testing.T, ctx context.Context, conn *pgxpool.Pool, organizationID string, projectID uuid.UUID, mcpKey string, attemptID uuid.UUID, milestone string) {
-	t.Helper()
-
-	count, err := testrepo.New(conn).CountPlatformMCPSetupMilestoneFixture(ctx, testrepo.CountPlatformMCPSetupMilestoneFixtureParams{
-		OrganizationID: organizationID,
-		ProjectID:      uuid.NullUUID{UUID: projectID, Valid: true},
-		McpKey:         mcpKey,
-		AttemptID:      uuid.NullUUID{UUID: attemptID, Valid: true},
-		Milestone:      milestone,
-	})
-	require.NoError(t, err)
-	require.EqualValues(t, 1, count)
 }
 
 func testOperationBudget() OperationBudget {
@@ -1349,72 +1152,6 @@ func TestRiskMutationReceiptReplayConflictAndRollback(t *testing.T) {
 	rolledBack, err := projectsrepo.New(conn).GetProjectByIDAndOrganizationID(ctx, projectsrepo.GetProjectByIDAndOrganizationIDParams{ID: project.ID, OrganizationID: principal.OrganizationID})
 	require.NoError(t, err)
 	require.False(t, rolledBack.LogoAssetID.Valid)
-}
-
-func TestSetupHandoffRoundTripsWithoutAConnection(t *testing.T) {
-	t.Parallel()
-
-	ctx := t.Context()
-	conn, err := platformMCPInfra.CloneTestDatabase(t, "platform_mcp_handoff_no_connection")
-	require.NoError(t, err)
-
-	connected, project := seedRegistrationLifecycle(t, ctx, conn)
-	assistant := Principal{
-		UserID:         connected.UserID,
-		OrganizationID: connected.OrganizationID,
-		ConnectionID:   "",
-		Generation:     "",
-		ClientID:       "gram-project-assistant",
-		Surface:        SurfaceProjectAssistant,
-	}
-	require.False(t, assistant.HasConnection())
-
-	store, err := NewRegistrationStore(conn)
-	require.NoError(t, err)
-
-	request := registrationRequest(project, "assistant-handoff", "assistant-handoff-key")
-	receipt, err := store.BeginReceipt(ctx, assistant, project, request, time.Now().UTC())
-	require.NoError(t, err)
-	receipt, err = store.ConvergeRegistration(ctx, assistant, project, request, receipt)
-	require.NoError(t, err)
-	receipt, err = store.CompleteRegistrationWithRemoteURL(ctx, assistant, project, request, receipt, "https://reviewed.example.test/assistant-handoff")
-	require.NoError(t, err)
-	require.True(t, receipt.RegistrationID.Valid)
-
-	binding := SetupHandoffBinding{
-		ProjectID:        project.ID,
-		RegistrationID:   receipt.RegistrationID.UUID,
-		ProviderKey:      request.CatalogProvider,
-		CatalogReference: request.CatalogReference,
-		Intent:           "dashboard_source_settings",
-	}
-	issued, err := store.IssueSetupHandoff(ctx, assistant, binding, time.Now().UTC())
-	require.NoError(t, err, "a connection-less surface must be able to issue a handoff")
-
-	// The dashboard finds it by user, with no connection on the row to match.
-	start, err := platformrepo.New(conn).GetPlatformMCPSetupHandoffForDashboardStart(ctx, platformrepo.GetPlatformMCPSetupHandoffForDashboardStartParams{
-		HandoffHash:    setupHandoffHash(issued.Value),
-		OrganizationID: assistant.OrganizationID,
-		UserID:         conv.ToPGText(assistant.UserID),
-		SubjectUrn:     userSubjectURN(assistant.UserID),
-	})
-	require.NoError(t, err, "the dashboard must find a connection-less handoff")
-	require.False(t, start.ConnectionID.Valid)
-
-	dashboard := Principal{
-		UserID:         assistant.UserID,
-		OrganizationID: assistant.OrganizationID,
-		ConnectionID:   "",
-		Generation:     "",
-		ClientID:       "",
-		Surface:        SurfaceDashboard,
-	}
-	consumed, err := store.ConsumeSetupHandoff(ctx, dashboard, binding, issued.Value)
-	require.NoError(t, err, "the dashboard must be able to redeem a connection-less handoff")
-	require.Equal(t, issued.ID, consumed.ID)
-
-	_, err = store.ConsumeSetupHandoff(ctx, dashboard, binding, issued.Value)
-	require.Error(t, err, "a redeemed handoff must not be redeemable twice")
 }
 
 // A connection-less surface records catalogue evidence against its user, and

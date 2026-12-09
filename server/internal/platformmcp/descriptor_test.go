@@ -485,9 +485,9 @@ func TestAssistantAudienceExcludesConnectionScopedTools(t *testing.T) {
 	}
 
 	// The reads, registration paths, and persisted readiness projections are
-	// connection-less end to end. get_setup_handoff is admitted because the
-	// handoff only carries the caller to the dashboard, which completes setup
-	// under its own session. Plugin reads are admitted so the assistant can
+	// connection-less end to end. get_setup_handoff is admitted because it
+	// only returns a dashboard link, and the dashboard completes setup under
+	// its own session. Plugin reads are admitted so the assistant can
 	// resolve a plugin by name before distributing a skill to it.
 	for _, name := range []string{
 		"get_platform_context",
@@ -722,4 +722,18 @@ func TestPlatformOverviewExplainsAssertionReuseSafeguards(t *testing.T) {
 	require.Contains(t, platformOverview, "Reuse of assertions with jti or uti identifiers defaults to disabled")
 	require.Contains(t, platformOverview, "authorized workload administrator must explicitly opt in")
 	require.Contains(t, platformOverview, "Tokens without replay identifiers retain existing exact-token compatibility")
+}
+
+// Skills installed before provider_key and catalog_ref were retired still send
+// them; the schema must accept them without requiring them.
+func TestGetSetupHandoffAcceptsRetiredSelectors(t *testing.T) {
+	t.Parallel()
+
+	schema, err := jsonschema.For[GetSetupHandoffToolInput](nil)
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{"project_slug", "mcp_id"}, schema.Required)
+	resolved, err := schema.Resolve(nil)
+	require.NoError(t, err)
+	require.NoError(t, resolved.Validate(map[string]any{"project_slug": "target", "mcp_id": "server", "provider_key": "catalogue", "catalog_ref": "entry"}))
+	require.NoError(t, resolved.Validate(map[string]any{"project_slug": "target", "mcp_id": "server"}))
 }

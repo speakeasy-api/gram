@@ -319,7 +319,6 @@ func TestMCPSecurity_IgnoresNonJSONRPCRoutes(t *testing.T) {
 		"/platform-mcp/authorize",
 		"/platform-mcp/token",
 		"/platform-mcp/idp_callback",
-		"/platform-mcp/provider-setup",
 		"/rpc/chatSessions.create",
 	} {
 		t.Run(path, func(t *testing.T) {

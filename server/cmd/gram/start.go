@@ -765,11 +765,6 @@ func newStartCommand() *cli.Command {
 				return err
 			}
 
-			platformFixture, err := platformMCPLocalFixtureConfigFromCLI(serviceEnv, c.String("server-url"))
-			if err != nil {
-				return fmt.Errorf("invalid Platform MCP local fixture configuration: %w", err)
-			}
-
 			if serviceEnv == "local" {
 				scanners.EnableRuleIDFormatEnforcement()
 			}
@@ -1436,7 +1431,7 @@ func newStartCommand() *cli.Command {
 				logger.InfoContext(ctx, "marketplace proxy: enabled",
 					attr.SlogServerAddress(c.String("address")),
 				)
-			} else if platformFixture == nil {
+			} else {
 				logger.InfoContext(ctx, "marketplace proxy: disabled (no github app configured)")
 			}
 			if c.String("environment") == "local" {
@@ -2166,8 +2161,6 @@ func newStartCommand() *cli.Command {
 				AssetStorage:                 assetStorage,
 				SessionCapture:               platformmcp.FeatureChecker(sessionCaptureEnabled),
 				SessionPortability:           platformmcp.FeatureChecker(sessionPortabilityEnabled),
-				LocalFixture:                 platformFixture,
-				RegistryDiscoveryEnabled:     c.Bool("registry-discovery-enabled"),
 				ChannelsAccess:               platformmcp.NewChannelsAccessService(logger, authzEngine, db, serverURL, featureFlags),
 				CodeModeAvailable:            mcpService.CodeModeAvailable,
 				OrganizationGatewayListing:   platformMCPOrganizationGatewayListing(mcpService),

@@ -23,7 +23,3 @@ for (const form of document.querySelectorAll("form[data-single-submit]")) {
     { once: true },
   );
 }
-
-if (document.body.hasAttribute("data-auto-close")) {
-  window.close();
-}

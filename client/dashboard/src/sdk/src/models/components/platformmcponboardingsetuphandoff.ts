@@ -9,17 +9,13 @@ import { Result as SafeParseResult } from "../../types/fp.js";
 import { SDKValidationError } from "../errors/sdkvalidationerror.js";
 
 /**
- * Secure setup continuation returned only to the immediate session-authenticated dashboard caller. Browser Catalogue entries return a server-owned Inspect URL; the local synthetic fixture returns a one-time handoff. Neither is part of the onboarding projection.
+ * Secure setup continuation returned only to the immediate session-authenticated dashboard caller: a server-owned dashboard setup URL. It is not part of the onboarding projection.
  */
 export type PlatformMCPOnboardingSetupHandoff = {
   /**
-   * Server-owned same-origin dashboard Inspect URL for the persisted browser Catalogue registration.
+   * Server-owned same-origin dashboard setup URL for the persisted registration.
    */
   dashboardSetupUrl?: string | undefined;
-  /**
-   * One-time opaque local-fixture setup handoff.
-   */
-  handoff?: string | undefined;
 };
 
 /** @internal */
@@ -29,7 +25,6 @@ export const PlatformMCPOnboardingSetupHandoff$inboundSchema: z.ZodMiniType<
 > = z.pipe(
   z.object({
     dashboard_setup_url: z.optional(z.string()),
-    handoff: z.optional(z.string()),
   }),
   z.transform((v) => {
     return remap$(v, {

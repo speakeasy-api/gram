@@ -21,6 +21,7 @@ import (
 	platformrepo "github.com/speakeasy-api/gram/server/internal/platformmcp/repo"
 	pluginsrepo "github.com/speakeasy-api/gram/server/internal/plugins/repo"
 	"github.com/speakeasy-api/gram/server/internal/ratelimit"
+	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
 func TestDistributionServiceAttachesAndRemovesOnlyWorkflowSelectedReadyMCP(t *testing.T) {
@@ -611,23 +612,33 @@ func decodeDistributionRefusal(t *testing.T, err error) distributionErrorResult 
 	return decoded
 }
 
-// readinessByRegistrationAdapter is the deterministic fixture adapter, except
-// that it reports the notReady registration as needing configuration and counts
-// every probe.
-type readinessByRegistrationAdapter struct {
-	deterministicProviderAdapter
+// readinessByRegistrationProber reports every registration ready except
+// notReady, which it reports as needing configuration, and counts every probe.
+type readinessByRegistrationProber struct {
 	notReady uuid.UUID
 	probes   *atomic.Int32
 }
 
-func (a readinessByRegistrationAdapter) ProbeReadiness(ctx context.Context, request ProviderReadinessProbeRequest) (ProviderReadinessProbeResult, error) {
-	a.probes.Add(1)
-	result, err := a.deterministicProviderAdapter.ProbeReadiness(ctx, request)
-	if err == nil && request.RegistrationID == a.notReady {
+func (p readinessByRegistrationProber) ProbeCatalogReadiness(_ context.Context, principal Principal, _, registrationID, _, _, _, _, _ uuid.UUID) (ProviderReadinessProbeResult, error) {
+	p.probes.Add(1)
+	now := time.Now().UTC()
+	result := ProviderReadinessProbeResult{
+		AuthorizationIdentity: ProviderAuthorizationIdentity{
+			OrganizationID: principal.OrganizationID,
+			Subject:        urn.NewUserSubject(principal.UserID),
+			RegistrationID: registrationID,
+			Absence:        "no_client",
+		},
+		State:        ReadinessReady,
+		EvidenceCode: "fixture_ready",
+		CheckedAt:    now,
+		ExpiresAt:    now.Add(time.Hour),
+	}
+	if registrationID == p.notReady {
 		result.State = ReadinessNeedsConfiguration
 		result.EvidenceCode = "upstream_identity_provider_not_configured"
 	}
-	return result, err
+	return result, nil
 }
 
 // A server with no stored readiness check is checked when it is shared, so a
@@ -656,9 +667,9 @@ func TestDistributeToolChecksTheNamedServerWhenNoCheckIsStored(t *testing.T) {
 	}
 
 	probes := &atomic.Int32{}
-	adapter := readinessByRegistrationAdapter{deterministicProviderAdapter: deterministicProviderAdapter{providerKey: "fixture"}, notReady: broken.ID, probes: probes}
+	prober := readinessByRegistrationProber{notReady: broken.ID, probes: probes}
 	gate := &testRegistrationGate{enabled: true}
-	readiness := NewReadinessService(store, gate, NewProviderAdapters([]ProviderAdapter{adapter}), allowOperationLimiter{}, allowBudget())
+	readiness := NewReadinessService(store, gate, allowOperationLimiter{}, allowBudget(), prober)
 	registrations := NewRegistrationService(nil, gate, store).WithReadiness(readiness)
 
 	service := NewDistributionService(conn, nil, testExistingPluginAttacher(), func(context.Context, uuid.UUID, string, string) error { return nil }, testPluginTargets(conn))

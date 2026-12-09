@@ -42,7 +42,6 @@ type RegistrationPersistence interface {
 	ResolveRegistrationMCPID(ctx context.Context, principal Principal, project ResolvedProject, registrationID uuid.UUID) (uuid.UUID, error)
 	ServerName(ctx context.Context, organizationID string, mcpID uuid.UUID, fallback string) (string, error)
 	RegistrationIDForMCP(ctx context.Context, principal Principal, projectSlug, mcpID, operation string) (string, error)
-	IssueSetupHandoff(ctx context.Context, principal Principal, binding SetupHandoffBinding, now time.Time) (IssuedSetupHandoff, error)
 	GetProviderReadiness(ctx context.Context, principal Principal, projectID, registrationID uuid.UUID) (Readiness, bool, error)
 }
 
@@ -54,11 +53,9 @@ type RegisterCatalogMCPInput struct {
 	IdempotencyKey  string
 }
 
-type IssueSetupHandoffInput struct {
+type DashboardSetupURLInput struct {
 	ProjectSlug    string
 	RegistrationID string
-	ProviderKey    string
-	CatalogRef     string
 	// NextAction, when set, names the open setup step so the dashboard link
 	// can say what is left. Empty links to the settings page without a step.
 	NextAction string
@@ -364,15 +361,12 @@ func (s *RegistrationService) registrationIDForMCP(ctx context.Context, principa
 }
 
 // DashboardSetupURL returns the existing Remote MCP server Authentication
-// settings page for a browser-catalogue registration. This is the browser-only
-// fallback for provider attachment; callers cannot provide an endpoint, source,
-// or credential.
-func (s *RegistrationService) DashboardSetupURL(ctx context.Context, principal Principal, input IssueSetupHandoffInput) (string, error) {
-	if s == nil || s.gate == nil || s.store == nil || s.dashboardURL == nil || input.ProjectSlug == "" || input.RegistrationID == "" || input.ProviderKey == "" || input.CatalogRef == "" {
+// settings page for a browser-catalogue or direct remote registration. The
+// provider and catalogue identity come from the persisted registration;
+// callers cannot provide an endpoint, source, or credential.
+func (s *RegistrationService) DashboardSetupURL(ctx context.Context, principal Principal, input DashboardSetupURLInput) (string, error) {
+	if s == nil || s.gate == nil || s.store == nil || s.dashboardURL == nil || input.ProjectSlug == "" || input.RegistrationID == "" {
 		return "", ErrRegistrationUnavailable
-	}
-	if !isBrowserCatalogProviderKey(input.ProviderKey) && input.ProviderKey != directRemoteProviderKey {
-		return "", ErrCatalogRejected
 	}
 	enabled, err := s.gate.Enabled(ctx, principal.OrganizationID, input.ProjectSlug)
 	if err != nil {
@@ -396,14 +390,14 @@ func (s *RegistrationService) DashboardSetupURL(ctx context.Context, principal P
 	if err != nil {
 		return "", err
 	}
-	if persisted.ProviderKey != input.ProviderKey || persisted.CatalogRef != input.CatalogRef {
+	if !isBrowserCatalogProviderKey(persisted.ProviderKey) && persisted.ProviderKey != directRemoteProviderKey {
 		return "", ErrCatalogRejected
 	}
-	if isBrowserCatalogProviderKey(input.ProviderKey) {
+	if isBrowserCatalogProviderKey(persisted.ProviderKey) {
 		if s.catalog == nil {
 			return "", ErrRegistrationUnavailable
 		}
-		catalog, err := s.inspectCatalogIdentity(ctx, input.ProviderKey, input.CatalogRef)
+		catalog, err := s.inspectCatalogIdentity(ctx, persisted.ProviderKey, persisted.CatalogRef)
 		if err != nil {
 			return "", fmt.Errorf("inspect dashboard setup catalog candidate: %w", err)
 		}
@@ -530,96 +524,6 @@ func (s *RegistrationService) AttachDefaultIdentityProvider(ctx context.Context,
 		return CatalogIdentityProviderAttachmentResult{}, ErrIdentityProviderAttachmentUnsupported
 	}
 	return s.identityProviderAttachment.Attach(ctx, principal, project, parsedID)
-}
-
-func (s *RegistrationService) IssueSetupHandoff(ctx context.Context, principal Principal, input IssueSetupHandoffInput) (IssuedSetupHandoff, error) {
-	if s == nil || s.gate == nil || s.store == nil || !s.budgets.Handoff.valid() || input.ProjectSlug == "" || input.RegistrationID == "" || input.ProviderKey == "" || input.CatalogRef == "" {
-		return IssuedSetupHandoff{}, ErrRegistrationUnavailable
-	}
-	registrationID, err := uuid.Parse(input.RegistrationID)
-	if err != nil {
-		return IssuedSetupHandoff{}, ErrSetupHandoffInvalid
-	}
-	if err := s.budgets.Handoff.Allow(ctx, principal); err != nil {
-		return IssuedSetupHandoff{}, err
-	}
-	enabled, err := s.gate.Enabled(ctx, principal.OrganizationID, input.ProjectSlug)
-	if err != nil {
-		return IssuedSetupHandoff{}, fmt.Errorf("check catalog registration gate: %w", err)
-	}
-	if !enabled {
-		return IssuedSetupHandoff{}, ErrRegistrationUnavailable
-	}
-	project, err := s.store.ResolveProject(ctx, principal.OrganizationID, input.ProjectSlug)
-	if err != nil {
-		return IssuedSetupHandoff{}, fmt.Errorf("resolve setup handoff project: %w", err)
-	}
-	if err := s.requireEligibleTarget(ctx, principal.OrganizationID, project); err != nil {
-		return IssuedSetupHandoff{}, err
-	}
-	candidate, err := s.store.ResolveRegistrationCatalogIdentity(ctx, principal, project, registrationID)
-	if err != nil {
-		return IssuedSetupHandoff{}, fmt.Errorf("resolve setup handoff registration identity: %w", err)
-	}
-	if candidate.ProviderKey != input.ProviderKey || candidate.CatalogRef != input.CatalogRef {
-		return IssuedSetupHandoff{}, ErrCatalogRejected
-	}
-	intent := ""
-	if candidate.ProviderKey == directRemoteProviderKey {
-		intent = "dashboard_source_settings"
-	} else {
-		if s.catalog == nil {
-			return IssuedSetupHandoff{}, ErrRegistrationUnavailable
-		}
-		catalog, err := s.inspectCatalogIdentity(ctx, candidate.ProviderKey, candidate.CatalogRef)
-		if err != nil {
-			return IssuedSetupHandoff{}, fmt.Errorf("inspect setup handoff catalog candidate: %w", err)
-		}
-		if catalog.ProviderKey != candidate.ProviderKey || catalog.CatalogRef != candidate.CatalogRef || catalog.SetupIntent == "" || catalog.Transport != "streamable-http" {
-			return IssuedSetupHandoff{}, ErrCatalogRejected
-		}
-		intent = catalog.SetupIntent
-	}
-	issued, err := s.store.IssueSetupHandoff(ctx, principal, SetupHandoffBinding{
-		ProjectID:        project.ID,
-		RegistrationID:   registrationID,
-		ProviderKey:      candidate.ProviderKey,
-		CatalogReference: candidate.CatalogRef,
-		Intent:           intent,
-	}, s.now())
-	if err != nil {
-		s.telemetry.Record(ctx, LifecycleEvent{Operation: "provider_setup", Phase: "handoff", Outcome: lifecycleOutcome(err), State: ""})
-		return IssuedSetupHandoff{}, fmt.Errorf("issue platform mcp setup handoff: %w", err)
-	}
-	s.telemetry.Record(ctx, LifecycleEvent{Operation: "provider_setup", Phase: "handoff", Outcome: "succeeded", State: ""})
-	return issued, nil
-}
-
-// IssueSetupHandoffForRegistration derives the persisted catalogue identity from
-// the exact workflow-bound registration. Dashboard callers never supply a
-// provider key, catalogue reference, endpoint, or credential.
-func (s *RegistrationService) IssueSetupHandoffForRegistration(ctx context.Context, principal Principal, projectSlug, registrationID string) (IssuedSetupHandoff, error) {
-	if s == nil || s.store == nil || projectSlug == "" || registrationID == "" {
-		return IssuedSetupHandoff{}, ErrRegistrationUnavailable
-	}
-	parsedID, err := uuid.Parse(registrationID)
-	if err != nil {
-		return IssuedSetupHandoff{}, ErrSetupHandoffInvalid
-	}
-	project, err := s.store.ResolveProject(ctx, principal.OrganizationID, projectSlug)
-	if err != nil {
-		return IssuedSetupHandoff{}, fmt.Errorf("resolve setup handoff project: %w", err)
-	}
-	candidate, err := s.store.ResolveRegistrationCatalogIdentity(ctx, principal, project, parsedID)
-	if err != nil {
-		return IssuedSetupHandoff{}, err
-	}
-	return s.IssueSetupHandoff(ctx, principal, IssueSetupHandoffInput{
-		ProjectSlug:    projectSlug,
-		RegistrationID: registrationID,
-		ProviderKey:    candidate.ProviderKey,
-		CatalogRef:     candidate.CatalogRef,
-	})
 }
 
 type RegisterRemoteMCPInput struct {

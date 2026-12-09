@@ -601,38 +601,6 @@ func (q *Queries) CountPendingSignInRevocationDeliveries(ctx context.Context, or
 	return count, err
 }
 
-const countPlatformMCPSetupMilestoneFixture = `-- name: CountPlatformMCPSetupMilestoneFixture :one
-SELECT count(*)
-FROM platform_mcp_onboarding_milestones
-WHERE organization_id = $1
-  AND project_id = $2
-  AND mcp_key = $3
-  AND attempt_id = $4
-  AND milestone = $5
-`
-
-type CountPlatformMCPSetupMilestoneFixtureParams struct {
-	OrganizationID string
-	ProjectID      uuid.NullUUID
-	McpKey         string
-	AttemptID      uuid.NullUUID
-	Milestone      string
-}
-
-// Test-only count for idempotent Platform MCP setup evidence.
-func (q *Queries) CountPlatformMCPSetupMilestoneFixture(ctx context.Context, arg CountPlatformMCPSetupMilestoneFixtureParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countPlatformMCPSetupMilestoneFixture,
-		arg.OrganizationID,
-		arg.ProjectID,
-		arg.McpKey,
-		arg.AttemptID,
-		arg.Milestone,
-	)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const countPreparationFixtureBindingByID = `-- name: CountPreparationFixtureBindingByID :one
 SELECT count(*) FROM remote_session_ema_bindings WHERE id = $1 AND project_id = $2
 `
@@ -1819,18 +1787,6 @@ func (q *Queries) ExpirePlatformMCPOperationReceiptFixture(ctx context.Context, 
 	return expires_at, err
 }
 
-const expirePlatformMCPSetupHandoffFixture = `-- name: ExpirePlatformMCPSetupHandoffFixture :exec
-UPDATE platform_mcp_setup_handoffs
-SET expires_at = clock_timestamp() - interval '1 second'
-WHERE id = $1
-`
-
-// Test-only fixture to verify expired setup handoffs cannot be redeemed.
-func (q *Queries) ExpirePlatformMCPSetupHandoffFixture(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.Exec(ctx, expirePlatformMCPSetupHandoffFixture, id)
-	return err
-}
-
 const expirePrincipalGrantFixture = `-- name: ExpirePrincipalGrantFixture :execrows
 UPDATE principal_grants
 SET expires_at = clock_timestamp()
@@ -2870,20 +2826,6 @@ func (q *Queries) GetPlatformMCPReadinessFingerprintFixture(ctx context.Context,
 	var provider_authorization_fingerprint string
 	err := row.Scan(&provider_authorization_fingerprint)
 	return provider_authorization_fingerprint, err
-}
-
-const getPlatformMCPSetupHandoffHashFixture = `-- name: GetPlatformMCPSetupHandoffHashFixture :one
-SELECT handoff_hash
-FROM platform_mcp_setup_handoffs
-WHERE id = $1
-`
-
-// Test-only inspection of the one-way setup credential persisted by Platform MCP.
-func (q *Queries) GetPlatformMCPSetupHandoffHashFixture(ctx context.Context, id uuid.UUID) (string, error) {
-	row := q.db.QueryRow(ctx, getPlatformMCPSetupHandoffHashFixture, id)
-	var handoff_hash string
-	err := row.Scan(&handoff_hash)
-	return handoff_hash, err
 }
 
 const getPreparationFixtureClientGrants = `-- name: GetPreparationFixtureClientGrants :one

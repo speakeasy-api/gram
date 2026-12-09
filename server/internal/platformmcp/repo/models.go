@@ -321,38 +321,3 @@ type PlatformMcpSession struct {
 	// @access: confidential
 	UpdatedAt pgtype.Timestamptz
 }
-
-type PlatformMcpSetupHandoff struct {
-	// @access: confidential
-	ID uuid.UUID
-	// @access: confidential
-	OrganizationID string
-	// @access: confidential
-	ProjectID uuid.UUID
-	// @access: confidential
-	RegistrationID uuid.UUID
-	// @access: confidential
-	ConnectionID uuid.NullUUID
-	// @access: confidential
-	ConnectionGeneration uuid.NullUUID
-	// @access: confidential
-	UserID pgtype.Text
-	// @access: confidential
-	ActingSurface pgtype.Text
-	// @access: confidential
-	ProviderKey string
-	// @access: confidential
-	Intent string
-	// @access: secret-restricted
-	HandoffHash string
-	// @access: confidential
-	ExpiresAt pgtype.Timestamptz
-	// @access: confidential
-	RedeemedAt pgtype.Timestamptz
-	// @access: confidential
-	InvalidatedAt pgtype.Timestamptz
-	// @access: confidential
-	CreatedAt pgtype.Timestamptz
-	// @access: confidential
-	UpdatedAt pgtype.Timestamptz
-}

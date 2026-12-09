@@ -6283,7 +6283,7 @@
     },
     {
       "name": "get_setup_handoff",
-      "description": "Open the dashboard where the rest of an MCP server's setup is finished — its source and its authentication. Catalogue entries and user-supplied remote MCP servers return a dashboard settings URL; the local test fixture returns a single-use link instead. Constraints: never persist, log, or share the returned link.",
+      "description": "Get the dashboard settings URL where the rest of an MCP server's setup is finished — its source and its authentication. Works for catalogue entries and user-supplied remote MCP servers.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -6297,22 +6297,22 @@
           },
           "provider_key": {
             "type": "string",
-            "description": "reviewed provider key returned by register_catalog_mcp"
+            "description": "deprecated and ignored; omit"
           },
           "catalog_ref": {
             "type": "string",
-            "description": "reviewed catalog reference returned by register_catalog_mcp"
+            "description": "deprecated and ignored; omit"
           }
         },
-        "required": ["project_slug", "mcp_id", "provider_key", "catalog_ref"],
+        "required": ["project_slug", "mcp_id"],
         "additionalProperties": false
       },
-      "read_only": false,
+      "read_only": true,
       "annotations": {
-        "destructiveHint": true,
+        "destructiveHint": false,
         "idempotentHint": false,
         "openWorldHint": true,
-        "readOnlyHint": false
+        "readOnlyHint": true
       }
     },
     {

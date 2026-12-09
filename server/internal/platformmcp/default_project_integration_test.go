@@ -140,7 +140,7 @@ func TestSetupToolsActOnTheDefaultProjectWhenNoneIsNamed(t *testing.T) {
 	registerCatalogRegistrationTool(reg, registrations, nil)
 	registerRemoteRegistrationTool(reg, registrations, nil)
 	registerIdentityProviderTool(reg, registrations)
-	registerReadinessTools(reg, NewReadinessService(store, gate, nil, nil, allowBudget()))
+	registerReadinessTools(reg, NewReadinessService(store, gate, nil, allowBudget(), nil))
 
 	callerCtx := ContextWithPrincipal(ctx, principal)
 	withoutDefaultCtx := ContextWithPrincipal(ctx, withoutDefault)

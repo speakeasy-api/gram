@@ -12,7 +12,6 @@ func TestLifecycleTelemetryAcceptsOnlyBoundedDimensions(t *testing.T) {
 
 	for _, event := range []LifecycleEvent{
 		{Operation: "registration", Phase: "complete", Outcome: "succeeded"},
-		{Operation: "provider_setup", Phase: "handoff", Outcome: "invalid"},
 		{Operation: "readiness", Phase: "forced_probe", Outcome: "succeeded", State: ReadinessReady},
 		{Operation: "readiness", Phase: "first_probe", Outcome: "succeeded", State: ReadinessNeedsConfiguration},
 		{Operation: "readiness", Phase: "refresh_probe", Outcome: "succeeded", State: ReadinessNeedsConfiguration},
@@ -21,6 +20,7 @@ func TestLifecycleTelemetryAcceptsOnlyBoundedDimensions(t *testing.T) {
 	}
 	for _, event := range []LifecycleEvent{
 		{Operation: "catalog", Phase: "search", Outcome: "succeeded"},
+		{Operation: "provider_setup", Phase: "handoff", Outcome: "invalid"},
 		{Operation: "readiness", Phase: "forced_probe", Outcome: "", State: ReadinessReady},
 		{Operation: "readiness", Phase: "https://untrusted.example.test", Outcome: "succeeded"},
 		{Operation: "readiness", Phase: "forced_probe", Outcome: "succeeded", State: "https://untrusted.example.test"},

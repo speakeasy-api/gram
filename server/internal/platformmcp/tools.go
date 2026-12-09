@@ -872,11 +872,10 @@ func registrationAnnotations() *mcp.ToolAnnotations {
 	return writeAnnotations(false, true, true)
 }
 
-// setupHandoffAnnotations is for get_setup_handoff. A single-use handoff
-// writes a new handoff row, revokes the caller's earlier active handoffs, and
-// records an audit event. The handler also checks the catalogue entry.
+// setupHandoffAnnotations is for get_setup_handoff. It only reads the
+// registration, but checks the catalogue entry against the registry.
 func setupHandoffAnnotations() *mcp.ToolAnnotations {
-	return writeAnnotations(true, false, true)
+	return readOnlyOpenWorldAnnotations()
 }
 
 // The plugin distribution tools publish to GitHub before they return.

@@ -290,7 +290,7 @@ func newNeverCheckedServer(t *testing.T, dbName string, limiter Limiter, prober 
 	require.NoError(t, err)
 	gate := &testRegistrationGate{enabled: true}
 	reg := newRemoteRegistrar(store, gate, "https://remote.example.test/mcp")
-	registerReadinessTools(reg, NewReadinessService(store, gate, NewProviderAdapters(nil), limiter, allowBudget(), prober))
+	registerReadinessTools(reg, NewReadinessService(store, gate, limiter, allowBudget(), prober))
 	callCtx := ContextWithPrincipal(ctx, principal)
 
 	remote, err := invokeTool[RegisterRemoteMCPToolOutput](t, callCtx, reg, "register_remote_mcp", map[string]any{
@@ -536,7 +536,7 @@ func TestMCPIDToolsRefuseServersTheCallerCannotActOn(t *testing.T) {
 	reg := newRegistrar(mcp.NewServer(&mcp.Implementation{Name: "platform-mcp-test"}, nil))
 	registerRemoteRegistrationTool(reg, registrations, nil)
 	registerIdentityProviderTool(reg, registrations)
-	registerReadinessTools(reg, NewReadinessService(store, gate, NewProviderAdapters(nil), allowOperationLimiter{}, allowBudget(), &countingCatalogReadinessProber{}))
+	registerReadinessTools(reg, NewReadinessService(store, gate, allowOperationLimiter{}, allowBudget(), &countingCatalogReadinessProber{}))
 
 	remote, err := invokeTool[RegisterRemoteMCPToolOutput](t, ContextWithPrincipal(ctx, principal), reg, "register_remote_mcp", map[string]any{
 		"project_slug":    project.Slug,

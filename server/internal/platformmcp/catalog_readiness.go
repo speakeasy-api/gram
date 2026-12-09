@@ -105,6 +105,25 @@ func resolveIdentityChainingReadiness(ctx context.Context, governor IdentityChai
 	return IdentityChainingReadiness{State: ReadinessNeedsGramAuthorization, EvidenceCode: ReadinessEvidenceIdentityChainingConfigured, Absence: "no_session", RemoteSessionIssuerID: issuer}, true
 }
 
+// ProviderReadinessProbeResult normalizes the result of authenticated MCP
+// initialize and tools/list negotiation. Probers return durable authorization
+// identity, never an opaque caller-defined fingerprint, raw protocol bodies,
+// remote URLs, headers, credentials, or tokens.
+type ProviderReadinessProbeResult struct {
+	AuthorizationIdentity ProviderAuthorizationIdentity
+	State                 ReadinessState
+	EvidenceCode          string
+	CheckedAt             time.Time
+	ExpiresAt             time.Time
+}
+
+func validateProviderReadinessProbeResult(result ProviderReadinessProbeResult) error {
+	if _, err := ProviderAuthorizationFingerprint(result.AuthorizationIdentity); err != nil || !isReadinessState(result.State) || result.CheckedAt.IsZero() || result.ExpiresAt.IsZero() || !result.ExpiresAt.After(result.CheckedAt) {
+		return ErrReadinessInvalid
+	}
+	return nil
+}
+
 // CatalogReadinessProber verifies a browser-catalogue registration through the
 // same persisted Remote MCP source and remote-session authorization used at
 // normal runtime. Its inputs come exclusively from a lifecycle-owned

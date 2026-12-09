@@ -25133,7 +25133,7 @@ func platformMcpUsage() {
 	fmt.Fprintln(os.Stderr, `    record-dashboard-cta-event: Record a bounded Platform MCP dashboard CTA impression, selection, or dismissal.`)
 	fmt.Fprintln(os.Stderr, `    record-install-intent: Record a selected manual-install client family for the current user's Platform MCP workflow.`)
 	fmt.Fprintln(os.Stderr, `    record-agent-configuration-copied: Record that the user copied the displayed Platform MCP configuration or completed an equivalent supported agent-setup action.`)
-	fmt.Fprintln(os.Stderr, `    start-onboarding-setup: Return the secure setup continuation for the workflow-bound registration. Browser Catalogue registrations return their existing same-origin dashboard Inspect page; the local fixture returns a one-time handoff for its synthetic provider setup endpoint.`)
+	fmt.Fprintln(os.Stderr, `    start-onboarding-setup: Return the secure setup continuation for the workflow-bound registration: its existing same-origin dashboard setup page.`)
 	fmt.Fprintln(os.Stderr, `    recheck-onboarding-readiness: Force a rate-limited authenticated readiness recheck for the workflow-bound local registration.`)
 	fmt.Fprintln(os.Stderr, `    distribute-onboarding-candidate: Attach the workflow-bound ready local MCP to the selected project's existing Default plugin. The caller supplies only the selected project slug and its opaque server-issued version token.`)
 	fmt.Fprintln(os.Stderr, `    remove-onboarding-distribution: Remove only the workflow-bound MCP from the selected project's existing Default plugin. Registration, readiness, connection, and prior evidence remain intact.`)
@@ -25247,7 +25247,7 @@ func platformMcpStartOnboardingSetupUsage() {
 
 	// Description
 	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, `Return the secure setup continuation for the workflow-bound registration. Browser Catalogue registrations return their existing same-origin dashboard Inspect page; the local fixture returns a one-time handoff for its synthetic provider setup endpoint.`)
+	fmt.Fprintln(os.Stderr, `Return the secure setup continuation for the workflow-bound registration: its existing same-origin dashboard setup page.`)
 
 	// Flags list
 	fmt.Fprintln(os.Stderr, `    -session-token STRING: `)

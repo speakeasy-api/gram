@@ -160,20 +160,6 @@ func (s testOrganizationSelector) EligibleOrganizations(context.Context, string)
 	return s.organizations, nil
 }
 
-func TestOAuthHTTPProviderSetupCompletionDoesNotExposeState(t *testing.T) {
-	t.Parallel()
-
-	service := newTestOAuthHTTP(t)
-	response := httptest.NewRecorder()
-	service.ProviderSetupCompleteHandler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/platform-mcp/provider-setup-complete?state=secret", nil))
-
-	require.Equal(t, http.StatusOK, response.Code)
-	require.Equal(t, "no-store", response.Header().Get("Cache-Control"))
-	require.NotContains(t, response.Body.String(), "secret")
-	require.Contains(t, response.Body.String(), "Go back to your chat to finish setting")
-	require.NotContains(t, response.Body.String(), "AICP")
-}
-
 func TestOAuthHTTPRequireJSONAcceptsMediaTypeParameters(t *testing.T) {
 	t.Parallel()
 
@@ -345,7 +331,6 @@ func TestOAuthPageScriptIsServedFromHashedURL(t *testing.T) {
 	require.Equal(t, "application/javascript; charset=utf-8", w.Header().Get("Content-Type"))
 	require.Contains(t, w.Header().Get("Cache-Control"), "immutable")
 	require.Contains(t, w.Body.String(), `action.name = "action"`)
-	require.Contains(t, w.Body.String(), "window.close()")
 }
 
 func TestOAuthHTTPGateErrorsDistinguishUnavailableFromDenied(t *testing.T) {

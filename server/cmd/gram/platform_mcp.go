@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -53,8 +52,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oktaresourceconnections"
 	"github.com/speakeasy-api/gram/server/internal/organizations"
 	"github.com/speakeasy-api/gram/server/internal/platformmcp"
-	"github.com/speakeasy-api/gram/server/internal/platformmcp/localfixture"
-	"github.com/speakeasy-api/gram/server/internal/platformmcp/remotesessionprovider"
 	platformrepo "github.com/speakeasy-api/gram/server/internal/platformmcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/platformmcp/setupcorpus"
 	"github.com/speakeasy-api/gram/server/internal/plugins"
@@ -158,12 +155,11 @@ type platformMCPConfig struct {
 	// SkillInsights is the ClickHouse read behind the skill insight tools.
 	// Startup always supplies it; a nil reader keeps the tools registered as
 	// stubs rather than answering with empty insights.
-	SkillInsights            platformmcp.SkillInsightsReader
-	RiskPolicyApprovals      policycore.ApprovalCoordinator
-	RiskPolicySignaler       policycore.PolicySignaler
-	RiskPolicyCache          policycore.PolicyCacheInvalidator
-	RiskExclusionReconciler  risk.RiskExclusionReconciler
-	RegistryDiscoveryEnabled bool
+	SkillInsights           platformmcp.SkillInsightsReader
+	RiskPolicyApprovals     policycore.ApprovalCoordinator
+	RiskPolicySignaler      policycore.PolicySignaler
+	RiskPolicyCache         policycore.PolicyCacheInvalidator
+	RiskExclusionReconciler risk.RiskExclusionReconciler
 	// CodeModeAvailable lets gateway connection settings report whether Code
 	// Mode is served. Nil reports it unavailable.
 	CodeModeAvailable platformmcp.CodeModeAvailability
@@ -263,7 +259,6 @@ type platformMCPConfig struct {
 	// every card show the server's first letter.
 	AssetStorage assets.BlobStore
 	ShadowReview *mcpapproval.Service
-	LocalFixture *platformMCPLocalFixtureConfig
 }
 
 func recallRiskFindingReader(reader platformmcp.RiskFindingListReader) platformmcp.RecallRiskFindingReader {
@@ -271,14 +266,6 @@ func recallRiskFindingReader(reader platformmcp.RiskFindingListReader) platformm
 	return recall
 }
 
-var platformMCPLocalFixtureLoopbackCIDRBlocks = []string{"127.0.0.0/8", "::1/128"}
-
-const platformMCPLocalFixtureReadinessLifetime = 15 * time.Minute
-
-// configurePlatformMCP composes the Platform MCP HTTP surfaces separately from
-// the general server startup flow. Dashboard and MCP authentication remain at
-// their respective transports; shared management reads are composed inside the
-// Platform MCP runtime.
 // AssistantSurface is what a project's managed assistant needs to reach the
 // Platform MCP catalogue: the tools admitted to its audience, and the
 // authorizer every one of its calls is rechecked against. Reviewed guides
@@ -292,413 +279,6 @@ type AssistantSurface struct {
 	ConsentSignIn *platformmcp.ConsentSignInConnector
 }
 
-func configurePlatformMCP(ctx context.Context, config platformMCPConfig) (AssistantSurface, error) {
-	if config.LocalFixture != nil {
-		return configureLocalFixturePlatformMCP(ctx, config)
-	}
-	return configureBrowserPlatformMCP(ctx, config)
-}
-
-func configureLocalFixturePlatformMCP(ctx context.Context, config platformMCPConfig) (AssistantSurface, error) {
-	fixtureConfig := config.LocalFixture.Fixture
-	if fixtureConfig == nil {
-		return AssistantSurface{}, errors.New("local Platform MCP fixture configuration is incomplete")
-	}
-	if config.RegistryDiscoveryEnabled {
-		fixtureConfig.SetRegistryPrefix("/platform-mcp/local-fixture/registry")
-	}
-	fixtureRegistry := externalmcp.NewRegistryClient(config.Logger, config.TracerProvider, config.GuardianPolicy, cache.NewRedisCacheAdapter(config.Redis)).WithAllowedCIDRBlocks(platformMCPLocalFixtureLoopbackCIDRBlocks...)
-	if err := fixtureRegistry.ClearCache(ctx, fixtureConfig.Registry().URL); err != nil {
-		return AssistantSurface{}, fmt.Errorf("clear local Platform MCP fixture registry cache: %w", err)
-	}
-
-	gate := platformmcp.NewOrganizationGate(config.ProductFeatures)
-	authorizer := platformmcp.NewLiveOrgAdminAuthorizer(config.DB, config.Authz).WithDashboardURL(config.DashboardURL).WithServerURL(config.ServerURL)
-	oauthTelemetry := platformmcp.NewOAuthTelemetry(config.Logger, config.MeterProvider)
-	oauthStore := platformmcp.NewPostgresOAuthStore(config.DB).WithTelemetry(oauthTelemetry)
-	oauth, err := platformmcp.NewOAuthHTTP(platformmcp.OAuthHTTPConfig{
-		AICatalog:     config.AICatalog,
-		BaseURL:       config.ServerURL,
-		Environment:   config.Environment,
-		Cache:         cache.NewRedisCacheAdapter(config.Redis),
-		Store:         oauthStore,
-		Identity:      config.Identity,
-		Gate:          gate,
-		Authorizer:    authorizer,
-		Organizations: platformmcp.NewLiveOrganizationSelector(config.DB, authorizer),
-		Workspaces:    config.Workspaces,
-		Signer:        sessiontokens.NewSigner(config.JWTSigningKey),
-		Encryption:    config.Encryption,
-		Telemetry:     oauthTelemetry,
-		Logger:        config.Logger,
-		// Backs the inbound CIMD document fetcher's SSRF protection. Dynamic
-		// client registration is refused, so without it the authorization
-		// server admits no new clients.
-		GuardianPolicy:     config.GuardianPolicy,
-		MeterProvider:      config.MeterProvider,
-		IDPCallbackBaseURL: config.OutboundCallbackOrigin,
-	})
-	if err != nil {
-		return AssistantSurface{}, fmt.Errorf("create local Platform MCP OAuth service: %w", err)
-	}
-	authenticator, err := platformmcp.NewJWTAuthenticator(sessiontokens.NewSigner(config.JWTSigningKey), config.DB, config.Encryption, config.ServerURL)
-	authenticator = authenticator.WithLogger(config.Logger)
-	if err != nil {
-		return AssistantSurface{}, fmt.Errorf("create local Platform MCP authenticator: %w", err)
-	}
-
-	chaining := platformMCPIdentityChaining(config)
-	fixtureOAuth := localfixture.NewOAuthHTTP(fixtureConfig)
-	fixtureMCP := localfixture.NewMCPHTTP(fixtureOAuth)
-	catalog := platformmcp.NewDynamicRegistryCatalogSources(func(ctx context.Context) ([]platformmcp.RegistryCatalogSource, error) {
-		browserSources, err := loadBrowserPlatformMCPCatalogDescriptors(ctx, config.Catalog)
-		if err != nil {
-			return nil, err
-		}
-		return append(browserSources, platformmcp.RegistryCatalogSource{Client: fixtureRegistry, Descriptors: []platformmcp.CatalogDescriptor{fixtureConfig.CatalogDescriptor()}}), nil
-	})
-	store, err := platformmcp.NewRegistrationStore(config.DB)
-	if err != nil {
-		return AssistantSurface{}, fmt.Errorf("create local Platform MCP registration store: %w", err)
-	}
-	store = store.WithServerIcons(config.ServerIcons)
-	registrationGate := platformmcp.NewCatalogRegistrationGate(gate)
-	fixtureAdapter := remotesessionprovider.New(
-		config.GuardianPolicy,
-		config.RemoteChallengeManager,
-		remotesessionprovider.Descriptor{
-			ProviderKey:                localfixture.ProviderKey,
-			RemoteSessionIssuerID:      fixtureConfig.RemoteSessionIssuerID(),
-			StreamableHTTPURL:          fixtureConfig.RemoteURL(),
-			ProviderSetupCompletionURL: oauth.ProviderSetupCompletionURL(),
-			Resource:                   fixtureConfig.RemoteURL(),
-			TestOnlyAllowedCIDRBlocks:  platformMCPLocalFixtureLoopbackCIDRBlocks,
-			TestOnlyReadinessLifetime:  platformMCPLocalFixtureReadinessLifetime,
-		},
-		localfixture.NewClientConfigurator(fixtureConfig, fixtureOAuth, config.DB, config.GuardianPolicy),
-	).WithIdentityChaining(chaining)
-	adapters := platformmcp.NewProviderAdapters([]platformmcp.ProviderAdapter{fixtureAdapter})
-	limitStore := ratelimit.NewRedisStore(config.Redis)
-	newBudget := func(connectionName, organizationName string) platformmcp.OperationBudget {
-		return platformmcp.OperationBudget{
-			Connection:   ratelimit.New(limitStore, connectionName, ratelimit.PerMinute(5), ratelimit.WithMetrics(config.MeterProvider)),
-			Organization: ratelimit.New(limitStore, organizationName, ratelimit.PerMinute(50), ratelimit.WithMetrics(config.MeterProvider)),
-		}
-	}
-	budgets := platformmcp.OperationBudgets{
-		Catalog:      newBudget(platformmcp.CatalogConnectionLimitName, platformmcp.CatalogOrganizationLimitName),
-		Registration: newBudget(platformmcp.RegistrationConnectionLimitName, platformmcp.RegistrationOrganizationLimitName),
-		ReviewRequests: platformmcp.OperationBudget{
-			Connection:   ratelimit.New(limitStore, platformmcp.ReviewRequestConnectionLimitName, ratelimit.PerMinute(platformmcp.ReviewRequestsPerConnectionPerMinute), ratelimit.WithMetrics(config.MeterProvider)),
-			Organization: ratelimit.New(limitStore, platformmcp.ReviewRequestOrganizationLimitName, ratelimit.PerMinute(platformmcp.ReviewRequestsPerOrganizationPerMinute), ratelimit.WithMetrics(config.MeterProvider)),
-		},
-		Handoff:    newBudget(platformmcp.HandoffConnectionLimitName, platformmcp.HandoffOrganizationLimitName),
-		SetupStart: newBudget(platformmcp.SetupConnectionLimitName, platformmcp.SetupOrganizationLimitName),
-		Repair:     newBudget(platformmcp.RepairConnectionLimitName, platformmcp.RepairOrganizationLimitName),
-		// Documentation search is metered on its own allowances rather than the
-		// shared five-per-minute budget: retrieval is in-process and reading is
-		// what the corpus is for, so a caller researching a setup should not
-		// spend the budget that its registration call needs.
-		Docs: platformmcp.OperationBudget{
-			Connection:   ratelimit.New(limitStore, platformmcp.DocsConnectionLimitName, ratelimit.PerMinute(platformmcp.DocsQueriesPerConnectionPerMinute), ratelimit.WithMetrics(config.MeterProvider)),
-			Organization: ratelimit.New(limitStore, platformmcp.DocsOrganizationLimitName, ratelimit.PerMinute(platformmcp.DocsQueriesPerOrganizationPerMinute), ratelimit.WithMetrics(config.MeterProvider)),
-		},
-		Skills: platformmcp.OperationBudget{
-			Connection:   ratelimit.New(limitStore, platformmcp.SkillsConnectionLimitName, ratelimit.PerMinute(platformmcp.SkillsOperationsPerConnectionPerMinute), ratelimit.WithMetrics(config.MeterProvider)),
-			Organization: ratelimit.New(limitStore, platformmcp.SkillsOrganizationLimitName, ratelimit.PerMinute(platformmcp.SkillsOperationsPerOrganizationPerMinute), ratelimit.WithMetrics(config.MeterProvider)),
-		},
-		LifecycleMetadata: platformmcp.OperationBudget{
-			Connection:   ratelimit.New(limitStore, platformmcp.LifecycleConnectionLimitName, ratelimit.PerMinute(platformmcp.LifecycleOperationsPerConnectionPerMinute), ratelimit.WithMetrics(config.MeterProvider)),
-			Organization: ratelimit.New(limitStore, platformmcp.LifecycleOrganizationLimitName, ratelimit.PerMinute(platformmcp.LifecycleOperationsPerOrganizationPerMinute), ratelimit.WithMetrics(config.MeterProvider)),
-		},
-		RiskFindings: platformmcp.OperationBudget{
-			Connection:   ratelimit.New(limitStore, platformmcp.RiskFindingsConnectionLimitName, ratelimit.PerMinute(platformmcp.RiskFindingsQueriesPerConnectionPerMinute), ratelimit.WithMetrics(config.MeterProvider)),
-			Organization: ratelimit.New(limitStore, platformmcp.RiskFindingsOrganizationLimitName, ratelimit.PerMinute(platformmcp.RiskFindingsQueriesPerOrganizationPerMinute), ratelimit.WithMetrics(config.MeterProvider)),
-		},
-		RiskMutations: platformmcp.OperationBudget{
-			Connection:   ratelimit.New(limitStore, platformmcp.RiskMutationConnectionLimitName, ratelimit.PerMinute(platformmcp.RiskMutationsPerConnectionPerMinute), ratelimit.WithMetrics(config.MeterProvider)),
-			Organization: ratelimit.New(limitStore, platformmcp.RiskMutationOrganizationLimitName, ratelimit.PerMinute(platformmcp.RiskMutationsPerOrganizationPerMinute), ratelimit.WithMetrics(config.MeterProvider)),
-		},
-
-		// Diagnostics are read-only aggregate queries an administrator runs
-		// while investigating, so they are metered well above the shared
-		// five-per-minute mutation budget.
-		Diagnostics: platformmcp.OperationBudget{
-			Connection:   ratelimit.New(limitStore, platformmcp.DiagnosticsConnectionLimitName, ratelimit.PerMinute(platformmcp.DiagnosticQueriesPerConnectionPerMinute), ratelimit.WithMetrics(config.MeterProvider)),
-			Organization: ratelimit.New(limitStore, platformmcp.DiagnosticsOrganizationLimitName, ratelimit.PerMinute(platformmcp.DiagnosticQueriesPerOrganizationPerMinute), ratelimit.WithMetrics(config.MeterProvider)),
-		},
-		Plugins: platformmcp.OperationBudget{
-			Connection:   ratelimit.New(limitStore, platformmcp.PluginsConnectionLimitName, ratelimit.PerMinute(platformmcp.PluginQueriesPerConnectionPerMinute), ratelimit.WithMetrics(config.MeterProvider)),
-			Organization: ratelimit.New(limitStore, platformmcp.PluginsOrganizationLimitName, ratelimit.PerMinute(platformmcp.PluginQueriesPerOrganizationPerMinute), ratelimit.WithMetrics(config.MeterProvider)),
-		},
-		AccessReads: platformmcp.OperationBudget{
-			Connection:   ratelimit.New(limitStore, platformmcp.AccessReadsConnectionLimitName, ratelimit.PerMinute(platformmcp.AccessReadQueriesPerConnectionPerMinute), ratelimit.WithMetrics(config.MeterProvider)),
-			Organization: ratelimit.New(limitStore, platformmcp.AccessReadsOrganizationLimitName, ratelimit.PerMinute(platformmcp.AccessReadQueriesPerOrganizationPerMinute), ratelimit.WithMetrics(config.MeterProvider)),
-		},
-		AccessRoleMutations: platformmcp.OperationBudget{
-			Connection:   ratelimit.New(limitStore, platformmcp.AccessRoleMutationConnectionLimitName, ratelimit.PerMinute(platformmcp.AccessRoleMutationsPerConnectionPerMinute), ratelimit.WithMetrics(config.MeterProvider)),
-			Organization: ratelimit.New(limitStore, platformmcp.AccessRoleMutationOrganizationLimitName, ratelimit.PerMinute(platformmcp.AccessRoleMutationsPerOrganizationPerMinute), ratelimit.WithMetrics(config.MeterProvider)),
-		},
-		// Metered separately and lower: personal-data reads (this and session
-		// recall below, each on its own budget) must not be fundable by
-		// spending the ordinary diagnostic allowance.
-		SensitiveDiagnostics: platformmcp.OperationBudget{
-			Connection:   ratelimit.New(limitStore, platformmcp.SensitiveDiagnosticsConnectionLimitName, ratelimit.PerMinute(platformmcp.SensitiveDiagnosticQueriesPerConnectionPerMinute), ratelimit.WithMetrics(config.MeterProvider)),
-			Organization: ratelimit.New(limitStore, platformmcp.SensitiveDiagnosticsOrganizationLimitName, ratelimit.PerMinute(platformmcp.SensitiveDiagnosticQueriesPerOrganizationPerMinute), ratelimit.WithMetrics(config.MeterProvider)),
-		},
-		// Session recall serves whole-transcript digests, so it is metered on
-		// its own low allowance that no other budget can fund.
-		SensitiveSessionRecall: platformmcp.OperationBudget{
-			Connection:   ratelimit.New(limitStore, platformmcp.SessionRecallConnectionLimitName, ratelimit.PerMinute(platformmcp.SessionRecallsPerConnectionPerMinute), ratelimit.WithMetrics(config.MeterProvider)),
-			Organization: ratelimit.New(limitStore, platformmcp.SessionRecallOrganizationLimitName, ratelimit.PerMinute(platformmcp.SessionRecallsPerOrganizationPerMinute), ratelimit.WithMetrics(config.MeterProvider)),
-		},
-		// Team memory returns masked summaries and memos; its own allowance
-		// keeps it from starving session recall and the reverse.
-		TeamMemory: platformmcp.OperationBudget{
-			Connection:   ratelimit.New(limitStore, platformmcp.TeamMemoryConnectionLimitName, ratelimit.PerMinute(platformmcp.TeamMemoryCallsPerConnectionPerMinute), ratelimit.WithMetrics(config.MeterProvider)),
-			Organization: ratelimit.New(limitStore, platformmcp.TeamMemoryOrganizationLimitName, ratelimit.PerMinute(platformmcp.TeamMemoryCallsPerOrganizationPerMinute), ratelimit.WithMetrics(config.MeterProvider)),
-		},
-		// The second drill-down cap: what a connection may accumulate over ten
-		// minutes, rather than how often it may call. Both buckets refill over
-		// that window, so a caller paging steadily under the per-minute rate
-		// still runs out of rows before it has walked a whole window.
-		DrilldownVolume: platformmcp.DrilldownVolumeBudget{
-			Rows: ratelimit.New(limitStore, platformmcp.DrilldownRowsLimitName, ratelimit.Rate{
-				Tokens:   platformmcp.DrilldownRowsPerConnectionPerWindow,
-				Interval: platformmcp.DrilldownVolumeWindow,
-				Burst:    platformmcp.DrilldownRowsPerConnectionPerWindow,
-			}, ratelimit.WithMetrics(config.MeterProvider)),
-			MetricQueries: ratelimit.New(limitStore, platformmcp.DrilldownMetricQueriesLimitName, ratelimit.Rate{
-				Tokens:   platformmcp.DrilldownMetricQueriesPerConnectionPerWindow,
-				Interval: platformmcp.DrilldownVolumeWindow,
-				Burst:    platformmcp.DrilldownMetricQueriesPerConnectionPerWindow,
-			}, ratelimit.WithMetrics(config.MeterProvider)),
-		},
-	}
-	if !budgets.Valid() {
-		return AssistantSurface{}, errors.New("local Platform MCP operation budgets are incomplete")
-	}
-	telemetry := platformmcp.NewLifecycleTelemetry(config.Logger, config.MeterProvider)
-	riskTelemetry := platformmcp.NewRiskTelemetry(config.Logger, config.MeterProvider)
-	readiness := platformmcp.NewReadinessService(
-		store,
-		registrationGate,
-		adapters,
-		ratelimit.New(limitStore, platformmcp.ForcedReadinessProbeLimit, ratelimit.PerMinute(platformmcp.ForcedReadinessProbesPerMinute), ratelimit.WithMetrics(config.MeterProvider)),
-		budgets.Repair,
-		platformmcp.NewRemoteMCPReadinessProber(config.AICatalog, config.Logger, config.DB, config.Encryption, config.GuardianPolicy, config.RemoteChallengeManager).WithIdentityChaining(chaining),
-	).WithTelemetry(telemetry)
-	lifecycleMetadata, err := newPlatformMCPLifecycleMetadataService(config)
-	if err != nil {
-		return AssistantSurface{}, fmt.Errorf("create Platform MCP lifecycle metadata service: %w", err)
-	}
-	lifecycleVisibility, err := newPlatformMCPLifecycleVisibilityService(config, readiness)
-	if err != nil {
-		return AssistantSurface{}, fmt.Errorf("create Platform MCP lifecycle visibility service: %w", err)
-	}
-	shadowReviewLinks := platformmcp.NewShadowMCPReviewLinkService(config.DashboardURL, platformmcp.NewPostgresOrganizationSlugResolver(config.DB))
-	registrations := platformmcp.NewRegistrationService(catalog, registrationGate, store).
-		WithDirectRemoteInspector(platformmcp.NewGuardianDirectRemoteInspector(config.GuardianPolicy)).
-		WithLifecycleMetadata(lifecycleMetadata).
-		WithLifecycleVisibility(lifecycleVisibility).
-		WithOperationBudgets(budgets).
-		WithReadiness(readiness).
-		WithDashboardURL(config.DashboardURL).
-		WithIdentityProviderAttachment(platformmcp.NewCatalogIdentityProviderAttachmentService(config.Logger, config.MeterProvider, config.DB, config.IdentityCommitter, config.GuardianPolicy, config.ServerURL)).
-		WithClientAdmission(platformmcp.NewClientAdmissionService(config.DB, config.AuditLogger).WithDashboardInspectClientRedirects(config.DashboardInspectClientID, config.DashboardInspectRedirectURIs)).
-		WithCardLogos(config.Logger, config.DB, config.AssetStorage).
-		WithCatalogLogos(config.Logger, config.GuardianPolicy.PooledClient()).
-		WithSignInConnectLinks(config.DB, config.ServerURL).
-		WithTelemetry(telemetry)
-	dashboardSetupStarter := platformmcp.NewDashboardSetupService(store, registrationGate, authorizer, adapters, budgets.SetupStart)
-	feedback := platformmcp.NewFeedbackService(config.DB)
-	workflowRun := platformmcp.NewWorkflowRunService(config.Logger, config.WorkflowRun)
-	setupResources, err := platformMCPSetupResources(config)
-	if err != nil {
-		return AssistantSurface{}, err
-	}
-	pluginAssignmentMutationBudget := platformmcp.OperationBudget{
-		Connection:   ratelimit.New(limitStore, platformmcp.PluginAssignmentMutationConnectionLimitName, ratelimit.PerMinute(platformmcp.PluginAssignmentMutationsPerConnectionPerMinute), ratelimit.WithMetrics(config.MeterProvider)),
-		Organization: ratelimit.New(limitStore, platformmcp.PluginAssignmentMutationOrganizationLimitName, ratelimit.PerMinute(platformmcp.PluginAssignmentMutationsPerOrganizationPerMinute), ratelimit.WithMetrics(config.MeterProvider)),
-	}
-	organizationSlugs := platformmcp.NewPostgresOrganizationSlugResolver(config.DB)
-	distributionAdmissionReads := platformmcp.NewShadowDistributionReadService(config.Logger, config.DB)
-	pluginInventory := platformmcp.NewPluginsService(config.DB, budgets.Plugins, config.JWTSigningKey).
-		WithAuthorization(config.Authz).
-		WithRemoteSessions(config.RemoteChallengeManager).
-		WithIdentityChaining(chaining).
-		WithInstallLinks(config.DashboardURL, config.ServerURL).
-		WithOrganizationHosts(config.CallbackOrigins.OrganizationHosts, config.Logger).
-		WithAssignmentMutations(config.FeatureFlags, organizationSlugs, config.AuditLogger, pluginAssignmentMutationBudget).
-		WithMetadataMutations(config.Logger, plugins.NewPluginMetadataCore(config.AuditLogger, config.PublicationRequests), platformMCPPluginMetadataBudget(config, limitStore)).
-		WithPublicationRequests(config.PublicationRequests).
-		WithDistributionAdmission(config.DistributionAdmission).
-		WithDistributionAdmissionReads(distributionAdmissionReads)
-	if err := withPlatformMCPPublicationEvidence(pluginInventory, config); err != nil {
-		return AssistantSurface{}, err
-	}
-	pluginInventory.WithRepublish(config.PublicationRequests, config.PluginPublishSignaler, platformmcp.OperationBudget{
-		Connection:   ratelimit.New(limitStore, platformmcp.PluginRepublishConnectionLimitName, ratelimit.PerMinute(platformmcp.PluginRepublishesPerConnectionPerMinute), ratelimit.WithMetrics(config.MeterProvider)),
-		Organization: ratelimit.New(limitStore, platformmcp.PluginRepublishOrganizationLimitName, ratelimit.PerMinute(platformmcp.PluginRepublishesPerOrganizationPerMinute), ratelimit.WithMetrics(config.MeterProvider)),
-	})
-	// Without Temporal there is no publish workflow to describe, so the latest
-	// attempt is reported as unavailable rather than as a call that always fails.
-	if config.TemporalEnv != nil {
-		pluginInventory.WithPublishStatus(&background.TemporalPluginPublisher{TemporalEnv: config.TemporalEnv})
-	}
-	if config.PluginManagement != nil {
-		pluginInventory.WithServerRemoval(config.PluginManagement).WithAutoSyncGuard(config.PluginManagement)
-	}
-	accessReads := platformmcp.NewAccessReadService(config.Logger, config.DB, budgets.AccessReads, config.JWTSigningKey)
-	if config.DirectoryReview != nil {
-		accessReads.WithDirectoryReview(config.DirectoryReview)
-	}
-	accessRoleMutations, accessRoleMutationErr := platformmcp.NewAccessRoleMutationService(accessReads, config.FeatureFlags, budgets.AccessRoleMutations, config.JWTSigningKey, access.NewRoleManager(config.Logger, config.DB, config.AccessRoles, config.AuditLogger, config.PublicationRequests, config.DistributionAdmission).WithPluginPublisher(config.PluginPublishSignaler))
-	if accessRoleMutationErr != nil {
-		config.Logger.WarnContext(ctx, "Platform MCP access role mutations unavailable", attr.SlogError(accessRoleMutationErr))
-	}
-	accessRoleMutations = accessRoleMutations.WithAuthClientAudit(config.AuditLogger)
-	distributions := newPlatformMCPDistributionService(config, pluginInventory).
-		WithDistributionAdmission(config.DistributionAdmission).
-		WithShadowMCPStanding(distributionAdmissionReads, shadowReviewLinks).
-		WithAdministratorAuthorization(config.Authz)
-
-	// Keep the local fixture on its original paths unless discovery owns them.
-	registryPrefix := ""
-	if config.RegistryDiscoveryEnabled {
-		registryPrefix = "/platform-mcp/local-fixture/registry"
-	}
-	registryHandler := localfixture.NewRegistryHTTP(fixtureConfig).Handler()
-	if registryPrefix != "" {
-		registryHandler = http.StripPrefix(registryPrefix, registryHandler)
-	}
-	config.Mux.Handle(http.MethodGet, registryPrefix+"/v0.1/servers", registryHandler.ServeHTTP)
-	config.Mux.Handle(http.MethodGet, fixtureConfig.RegistryDetailsPath(), registryHandler.ServeHTTP)
-	config.Mux.Handle(http.MethodGet, "/.well-known/oauth-authorization-server/platform-mcp/local-fixture", fixtureOAuth.Handler().ServeHTTP)
-	config.Mux.Handle(http.MethodGet, "/platform-mcp/local-fixture/authorize", fixtureOAuth.Handler().ServeHTTP)
-	config.Mux.Handle(http.MethodPost, "/platform-mcp/local-fixture/register", fixtureOAuth.Handler().ServeHTTP)
-	config.Mux.Handle(http.MethodPost, "/platform-mcp/local-fixture/token", fixtureOAuth.Handler().ServeHTTP)
-	config.Mux.Handle(http.MethodPost, "/platform-mcp/local-fixture/revoke", fixtureOAuth.Handler().ServeHTTP)
-	config.Mux.Handle(http.MethodPost, "/platform-mcp/local-fixture/mcp", fixtureMCP.Handler().ServeHTTP)
-
-	skillAuthoring := platformmcp.NewSkillsService(config.Skills, platformmcp.NewPostgresSkillTargets(config.DB), store, config.Authz, registrationGate, budgets.Skills).
-		WithInsights(config.SkillInsights, budgets.Diagnostics)
-	platformReader := platformmcp.NewPostgresReader(config.Logger, config.DB).
-		WithCustomDomainTargetSuffix(config.CustomDomainTargetSuffix).
-		WithCodeModeAvailability(config.CodeModeAvailable).
-		WithOrganizationGatewayListing(config.OrganizationGatewayListing).
-		WithFunctionsDisabled(config.FunctionsDisabled).
-		WithXAAReadiness(oktaresourceconnections.NewService(config.Logger, config.TracerProvider, config.DB, config.Sessions, config.Authz, config.AuditLogger, config.FeatureFlags), newPlatformMCPOktaSignIn(config), config.FeatureFlags).
-		WithInternalSessionIssuer(config.IssuerGate).
-		WithInboundEMATrust(config.InboundEMAUserIssuers, config.InboundEMARemoteIssuers).
-		WithXAAIdentityChaining(chaining, config.OutboundCallbackOrigin).
-		WithAuthorization(config.Authz).
-		WithReviewRequests(config.ShadowReview, budgets.ReviewRequests).
-		WithShadowMCPReviewLinks(shadowReviewLinks).
-		WithDataExports(config.Encryption, config.DashboardURL).
-		WithDataExportMutations(config.AuditLogger, config.DashboardURL).
-		WithDataExportRouteToggle(newPlatformMCPDataExportRouteToggle(config, authorizer, limitStore)).
-		WithDataExportTestEvent(platformmcp.NewDataExportTestEventService(config.Logger, config.DB, config.DataExportRouteTests, authorizer)).
-		WithCanonicalIdentityGate(config.CanonicalIdentity).
-		WithRecentToolCalls(config.RecentToolCalls, config.DashboardURL).
-		WithMCPNetworkTraffic(config.NetworkTraffic, config.LogsEnabled).
-		WithOrganizationEvents(config.EventFeed, config.LogsEnabled, config.DashboardURL).
-		WithNetworkIngressStatus(config.DashboardURL).
-		WithFreeTrialStatus(config.FeatureFlags, config.DashboardURL, config.ServerURL).
-		WithRiskAnalysisStatus(platformmcp.NewRiskAnalysisStatusService(config.Logger, config.DB, config.RiskAnalysisDescriber)).
-		WithRiskFindings(platformmcp.NewRiskFindingsService(config.DB, config.RiskFindings, config.JWTSigningKey), budgets.RiskFindings).
-		WithRiskFindingList(platformmcp.NewRiskFindingListService(config.DB, config.RiskFindingList, config.JWTSigningKey), budgets.RiskFindings).
-		// Metered on the sensitive allowance: a chat page carries masked
-		// participants and person references, like the drill-down reads.
-		WithChatMetadata(platformmcp.NewChatMetadataService(config.DB, config.Authz, chatfindings.New(config.DB, config.ChatRiskFindings), budgets.SensitiveDiagnostics, config.JWTSigningKey)).
-		WithChatSearch(platformmcp.NewChatSearchService(config.DB, config.Authz, config.AuditLogger, budgets.SensitiveSessionRecall, config.JWTSigningKey)).
-		WithTeamMemory(platformmcp.NewTeamMemoryService(config.DB, config.Authz, config.AuditLogger, budgets.TeamMemory, platformmcp.NewChatSearchRedactor())).
-		// The feedback service runs the dashboard's own mcp:read check on the
-		// exact server; the read is metered like the other diagnostic reads.
-		WithMCPFeedback(platformmcp.NewMCPFeedbackReadService(mcpfeedback.NewService(config.Logger, config.TracerProvider, config.DB, config.Sessions, config.Authz, config.AuditLogger), budgets.Diagnostics)).
-		WithOrganizationGateway(platformmcp.NewOrganizationGatewayService(config.DB, config.ServerURL).WithOrganizationHosts(config.CallbackOrigins.OrganizationHosts)).
-		WithGatewaySessions(config.GatewaySessions).
-		WithAgentIdentityReads(platformmcp.NewAgentIdentityReadService(config.Logger, config.DB, config.UpstreamTokens, config.Authz, config.AgentAuthorizationChecks, budgets.Diagnostics)).
-		WithChannelsAccess(config.ChannelsAccess).
-		WithToolExposure(newPlatformMCPToolExposure(config, authorizer, limitStore)).
-		WithGateways(newPlatformMCPGateways(config, authorizer, limitStore)).
-		WithProjectLifecycle(newPlatformMCPProjectLifecycle(config, authorizer, limitStore))
-	platformReader.WithDeploymentRedeploy(newPlatformMCPDeploymentRedeploy(config, platformReader, limitStore))
-	platformReader.WithWorkloadAssertionReuse(config.WorkloadAssertionReuse)
-	// Metered on the diagnostics allowance, like the other aggregate reads.
-	platformReader.WithAnalytics(platformmcp.NewAnalyticsService(config.Logger, config.Analytics, config.FeatureFlags, organizationSlugs, platformReader, budgets.Diagnostics, config.ProductFeatures).WithConversationAccess(config.ConversationAccess))
-	platformReader.WithWidgets(platformmcp.NewWidgetService(config.Logger, config.Widgets, platformReader, config.Authz, config.FeatureFlags, organizationSlugs, config.JWTSigningKey))
-	platformReader.WithDashboards(platformmcp.NewDashboardsService(config.Logger, config.Dashboards, platformReader, config.Authz, config.FeatureFlags, organizationSlugs, config.JWTSigningKey))
-	attachDeviceProfiles(platformReader, config)
-	attachShadowInventory(platformReader, config, budgets.SensitiveDiagnostics)
-	attachShadowAI(platformReader, config, authorizer, budgets.SensitiveDiagnostics)
-	attachDeviceCoverage(platformReader, config, budgets.SensitiveDiagnostics)
-	attachOrganizationGatewayActivity(platformReader, config, budgets.Diagnostics)
-	diagnostics := platformmcp.NewDiagnosticsService(config.DB, config.Telemetry, config.SessionCapture, platformReader, readiness, budgets.Diagnostics).
-		WithCanonicalIdentityGate(config.CanonicalIdentity).
-		WithToolUsageBreakdown(config.ToolUsage).
-		WithDrilldown(config.TelemetryDrilldown, config.JWTSigningKey, budgets.SensitiveDiagnostics, budgets.DrilldownVolume, platformmcp.NewPostgresDrilldownAuditor(config.DB)).
-		WithUserSearch(config.UserSearch).
-		WithToolCallSearch(config.ToolCallSearch).
-		WithAuthorization(config.Authz)
-	sessionRecall := platformmcp.NewSessionRecallService(config.Logger, config.DB, platformrepo.New(config.DB), audit.NewLogger(), config.SessionPortability, recallRiskFindingReader(config.RiskFindingList), budgets.SensitiveSessionRecall).
-		WithHandoffMinter(sessionhandoff.NewSessionHandoffMinter(config.Logger, config.DB, config.AssetStorage, config.ServerURL.String(), audit.NewLogger()))
-	riskMutationControls, err := platformmcp.NewRiskMutationControls(config.DB, config.FeatureFlags, platformmcp.NewPostgresOrganizationSlugResolver(config.DB), budgets.RiskMutations, config.JWTSigningKey)
-	if err != nil {
-		return AssistantSurface{}, fmt.Errorf("create local Platform MCP risk mutation controls: %w", err)
-	}
-	riskMutations, err := platformmcp.NewRiskMutationHandlers(
-		config.DB,
-		riskMutationControls,
-		risk.NewPolicyMutationCore(config.DB, config.AuditLogger, config.RiskPolicyApprovals, config.RiskPolicySignaler, config.RiskPolicyCache),
-		risk.NewExclusionMutationCore(config.Logger, config.DB, config.AuditLogger, config.RiskExclusionReconciler, config.JWTSigningKey),
-		risk.NewFalsePositiveCore(config.AuditLogger, config.RiskFalsePositiveFindings),
-	)
-	if err != nil {
-		return AssistantSurface{}, fmt.Errorf("create local Platform MCP risk policy mutations: %w", err)
-	}
-	runtime := platformmcp.NewRuntimeWithRiskMutations(
-		config.Logger,
-		authenticator,
-		gate,
-		authorizer,
-		oauth.ProtectedResourceURL(),
-		config.JWTSigningKey,
-		platformReader,
-		catalog,
-		registrations,
-		platformmcp.NewPostgresReadinessRecorder(config.DB),
-		// The fixture guide plus the reviewed corpus: local runs exercise the
-		// synthetic provider, but they must see the same real guides production
-		// serves or a corpus defect would only ever surface in production.
-		append(fixtureConfig.SetupResources(), setupResources...),
-		feedback,
-		platformmcp.NewOnboardingService(config.DB),
-		distributions,
-		skillAuthoring,
-		diagnostics,
-		workflowRun,
-		pluginInventory,
-		sessionRecall,
-		riskMutations,
-		fixtureConfig.CatalogDescriptor(),
-		accessReads,
-		accessRoleMutations,
-		platformmcp.NewAssistantIdentityService(config.AssistantIdentity, platformReader),
-		platformmcp.NewSignalAuthoringService(config.SignalAuthoring, platformReader, config.Authz, config.JWTSigningKey),
-		newPlatformMCPConnectionMutations(config),
-	).WithAICatalog(config.AICatalog).WithOAuthTelemetry(oauthTelemetry).WithRiskTelemetry(riskTelemetry).WithDashboardLinks(config.DashboardURL, config.ServerURL, config.DB).WithDiscovery(platformmcp.DiscoveryConfig{Flags: config.FeatureFlags, CodeExecutor: config.CodeExecutor, CodeModeAvailable: config.CodeModeAvailable})
-	runtime, err = withPlatformMCPSkills(runtime, config)
-	if err != nil {
-		return AssistantSurface{}, fmt.Errorf("serve local Platform MCP skills: %w", err)
-	}
-	oauth.Attach(config.Mux)
-	platformmcp.NewDashboardSetupHTTP(dashboardSetupStarter, config.Sessions).Attach(config.Mux)
-	platformmcp.AttachManagement(config.Mux, platformmcp.NewManagementService(config.Logger, config.TracerProvider, config.DB, config.Sessions, config.Authz, gate, authorizer, config.ServerURL.JoinPath("platform-mcp").String(), registrations, readiness, distributions, config.JWTSigningKey, catalog))
-	o11y.AttachHandler(config.Mux, http.MethodPost, platformmcp.Path, runtime.Handler().ServeHTTP)
-	return AssistantSurface{Tools: runtime.AssistantTools(), Authorizer: authorizer, ConsentSignIn: platformmcp.NewConsentSignInConnector(config.DB, registrations, authorizer)}, nil
-}
-
 // withPlatformMCPSkills serves the embedded Platform MCP skills over the
 // Skills extension on the external endpoint, behind the skills-over-mcp flag.
 func withPlatformMCPSkills(runtime *platformmcp.Runtime, config platformMCPConfig) (*platformmcp.Runtime, error) {
@@ -707,27 +287,6 @@ func withPlatformMCPSkills(runtime *platformmcp.Runtime, config platformMCPConfi
 		return nil, fmt.Errorf("load embedded skill catalog: %w", err)
 	}
 	return runtime.WithSkills(catalog, platformmcp.NewFeatureSkillsGate(config.Logger, config.FeatureFlags, platformmcp.NewPostgresOrganizationSlugResolver(config.DB)))
-}
-
-// attachShadowInventory keeps the Shadow MCP tools registered on both browser
-// and local-fixture surfaces. Missing dependencies degrade to stable
-// unavailable descriptors, but the capability loss is logged rather than
-// silently hidden.
-//
-// It deliberately does NOT attach the Shadow AI reads. They are
-// organization-scoped and depend on the detection inventory and the scan
-// library, none of which this constructor supplies, so hanging them off its
-// success would report them unavailable whenever an unrelated Shadow MCP
-// dependency is missing. Callers attach the two independently.
-func attachShadowInventory(reader *platformmcp.PostgresReader, config platformMCPConfig, budget platformmcp.OperationBudget) bool {
-	shadowInventory, err := platformmcp.NewShadowInventoryService(config.ShadowInventory, config.ShadowReview, platformrepo.New(config.DB), budget, config.JWTSigningKey)
-	if err != nil {
-		config.Logger.WarnContext(context.Background(), "platform mcp shadow inventory unavailable", attr.SlogError(err))
-		return false
-	}
-	shadowInventory.WithDistributionAdmissionReads(platformmcp.NewShadowDistributionReadService(config.Logger, config.DB))
-	reader.WithShadowInventory(shadowInventory)
-	return true
 }
 
 // attachShadowAI registers the Shadow AI reads — what enrolled devices are
@@ -1174,7 +733,11 @@ func platformMCPIdentityChaining(config platformMCPConfig) platformmcp.IdentityC
 	return g
 }
 
-func configureBrowserPlatformMCP(ctx context.Context, config platformMCPConfig) (AssistantSurface, error) {
+// configurePlatformMCP composes the Platform MCP HTTP surfaces separately from
+// the general server startup flow. Dashboard and MCP authentication remain at
+// their respective transports; shared management reads are composed inside the
+// Platform MCP runtime.
+func configurePlatformMCP(ctx context.Context, config platformMCPConfig) (AssistantSurface, error) {
 	gate := platformmcp.NewOrganizationGate(config.ProductFeatures)
 	authorizer := platformmcp.NewLiveOrgAdminAuthorizer(config.DB, config.Authz).WithDashboardURL(config.DashboardURL).WithServerURL(config.ServerURL)
 	oauthTelemetry := platformmcp.NewOAuthTelemetry(config.Logger, config.MeterProvider)
@@ -1220,7 +783,6 @@ func configureBrowserPlatformMCP(ctx context.Context, config platformMCPConfig) 
 	}
 	store = store.WithServerIcons(config.ServerIcons)
 	registrationGate := platformmcp.NewCatalogRegistrationGate(gate)
-	adapters := platformmcp.NewProviderAdapters(nil)
 	limitStore := ratelimit.NewRedisStore(config.Redis)
 	newBudget := func(connectionName, organizationName string) platformmcp.OperationBudget {
 		return platformmcp.OperationBudget{
@@ -1326,7 +888,6 @@ func configureBrowserPlatformMCP(ctx context.Context, config platformMCPConfig) 
 	readiness := platformmcp.NewReadinessService(
 		store,
 		registrationGate,
-		adapters,
 		ratelimit.New(limitStore, platformmcp.ForcedReadinessProbeLimit, ratelimit.PerMinute(platformmcp.ForcedReadinessProbesPerMinute), ratelimit.WithMetrics(config.MeterProvider)),
 		budgets.Repair,
 		platformmcp.NewRemoteMCPReadinessProber(config.AICatalog, config.Logger, config.DB, config.Encryption, config.GuardianPolicy, config.RemoteChallengeManager).WithIdentityChaining(chaining),
@@ -1353,7 +914,6 @@ func configureBrowserPlatformMCP(ctx context.Context, config platformMCPConfig) 
 		WithCatalogLogos(config.Logger, config.GuardianPolicy.PooledClient()).
 		WithSignInConnectLinks(config.DB, config.ServerURL).
 		WithTelemetry(telemetry)
-	dashboardSetupStarter := platformmcp.NewDashboardSetupService(store, registrationGate, authorizer, adapters, budgets.SetupStart)
 	feedback := platformmcp.NewFeedbackService(config.DB)
 	workflowRun := platformmcp.NewWorkflowRunService(config.Logger, config.WorkflowRun)
 	setupResources, err := platformMCPSetupResources(config)
@@ -1528,7 +1088,6 @@ func configureBrowserPlatformMCP(ctx context.Context, config platformMCPConfig) 
 		return AssistantSurface{}, fmt.Errorf("serve browser Platform MCP skills: %w", err)
 	}
 	oauth.Attach(config.Mux)
-	platformmcp.NewDashboardSetupHTTP(dashboardSetupStarter, config.Sessions).Attach(config.Mux)
 	platformmcp.AttachManagement(config.Mux, platformmcp.NewManagementService(config.Logger, config.TracerProvider, config.DB, config.Sessions, config.Authz, gate, authorizer, config.ServerURL.JoinPath("platform-mcp").String(), registrations, readiness, distributions, config.JWTSigningKey, catalog))
 	o11y.AttachHandler(config.Mux, http.MethodPost, platformmcp.Path, runtime.Handler().ServeHTTP)
 	return AssistantSurface{Tools: runtime.AssistantTools(), Authorizer: authorizer, ConsentSignIn: platformmcp.NewConsentSignInConnector(config.DB, registrations, authorizer)}, nil

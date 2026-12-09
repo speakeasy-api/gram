@@ -127,15 +127,14 @@ func TestCatalogRetainedUnpublishedIdentity(t *testing.T) {
 	}
 	store := &recordingRegistrationStore{project: ResolvedProject{ID: uuid.New(), Slug: "project"}, candidate: before.CatalogCandidate}
 	service := newRegistrationService(catalog, &testRegistrationGate{enabled: true}, store).WithDashboardURL(&url.URL{Scheme: "https", Host: "dashboard.test"})
-	input := IssueSetupHandoffInput{ProjectSlug: "project", RegistrationID: uuid.NewString(), ProviderKey: key, CatalogRef: "reviewed/mcp"}
+	input := DashboardSetupURLInput{ProjectSlug: "project", RegistrationID: uuid.NewString()}
 	setup, err := service.DashboardSetupURL(ctx, registrationServicePrincipal(), input)
-	require.NoError(t, err)
+	require.NoError(t, err, "an unpublished entry keeps its dashboard setup page through the retained identity")
 	require.Contains(t, setup, "/settings#authentication")
-	reads := native.reads
-	store.candidate.CatalogRef = "different/mcp"
+	store.candidate.CatalogRef = "missing/mcp"
 	_, err = service.DashboardSetupURL(ctx, registrationServicePrincipal(), input)
-	require.ErrorIs(t, err, ErrCatalogRejected)
-	require.Equal(t, reads, native.reads, "persisted identity must match before retained lookup")
+	require.Error(t, err, "a persisted identity the catalogue no longer holds has no setup page")
+	reads := native.reads
 	_, err = service.RegisterCatalogMCP(ctx, registrationServicePrincipal(), RegisterCatalogMCPInput{ProjectSlug: "project", ProviderKey: key, CatalogRef: "reviewed/mcp", IdempotencyKey: "new-request"})
 	require.ErrorIs(t, err, ErrCatalogRejected)
 	require.Zero(t, store.beginCalls)
