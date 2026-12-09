@@ -22,6 +22,72 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
 import { useRoutes } from "@/routes";
+import {
+  GITHUB_ACTIONS_KEY,
+  ruleCoverage as githubRuleCoverage,
+} from "./credentials/githubActions";
+import {
+  type CatalogEntry,
+  catalogEntryForIssuer,
+  isTemplateWildcard,
+  useCatalogEntries,
+  subjectRule,
+  valuesFromSubject,
+} from "./credentials/workloadCatalog";
+
+/**
+ * What a rule admits, in words. A GitHub Actions rule is read back through
+ * its catalog entry, since its wildcard covers one repository, not the
+ * organization. Where the rule cannot be read that way (the catalog is still
+ * loading or failed, or the rule matches no template) the label stays
+ * neutral rather than claim the whole organization, as it does for an issuer
+ * the catalog does not list. Only a rule from another catalog entry, such as
+ * Claude Tag's, whose wildcard does cover the connected organization, says
+ * so.
+ */
+function ruleCoverage(
+  catalog: { entries: CatalogEntry[]; isPending: boolean; isError: boolean },
+  admission: WorkloadAdmission,
+): string {
+  // An issuer that stopped accepting wildcard rules leaves this one stored
+  // and matching nothing, whatever it would otherwise cover.
+  if (admission.matchKind === "wildcard" && !admission.wildcardActive) {
+    return "Admits nothing: Speakeasy no longer accepts wildcard rules from this issuer";
+  }
+  const entry = catalogEntryForIssuer(catalog.entries, admission.issuer);
+  // Only a catalog entry establishes a wildcard's scope, and only for the
+  // whole-subject wildcard its setup makes: an issuer the catalog does not
+  // list, or a narrower prefix saved under one it does, may admit only a
+  // slice of the organization.
+  const known =
+    !catalog.isPending &&
+    !catalog.isError &&
+    entry !== undefined &&
+    entry.key !== GITHUB_ACTIONS_KEY &&
+    isTemplateWildcard(entry, admission);
+  if (entry?.key === GITHUB_ACTIONS_KEY) {
+    const values = valuesFromSubject(entry, admission);
+    // Reading a rule back can normalize it, for example trimming the owner.
+    // The label describes the rule only when its values rebuild it exactly.
+    const rebuilt = subjectRule(entry, values);
+    const coverage =
+      rebuilt?.subject === admission.subject &&
+      rebuilt.matchKind === admission.matchKind
+        ? githubRuleCoverage(values)
+        : null;
+    if (coverage !== null) return coverage;
+  }
+  return enumPresentation(
+    {
+      wildcard: known
+        ? "Any workload in the connected organization"
+        : "Any workload this rule matches",
+      exact: "One workload",
+    },
+    admission.matchKind,
+    "Unknown workload coverage",
+  );
+}
 
 /**
  * The platforms whose own tokens this agent accepts, and the way back out.
@@ -57,6 +123,8 @@ export function AgentFederatedAccess({
 
   const mine = identities.admissions;
   const rows = federatedAccessRows(mine, identities.issuers);
+  // Only read when a rule needs it: the catalog says how to read a rule back.
+  const catalog = useCatalogEntries(mine.length > 0);
   const githubWideRules = new Set(
     mine
       .filter(
@@ -121,16 +189,11 @@ export function AgentFederatedAccess({
                 detail={
                   githubWideRules.has(row.admission.id)
                     ? "Matches any GitHub repository"
-                    : enumPresentation(
-                        {
-                          wildcard:
-                            "Any workload in the connected organization",
-                          exact: "One workload",
-                        },
-                        row.admission.matchKind,
-                        "Unknown workload coverage",
-                      )
+                    : ruleCoverage(catalog, row.admission)
                 }
+                // The qualifiers that tell two rules apart come last, so a
+                // long repository or branch name must not cut them off.
+                wrapDetail
                 // A wildcard rule the platform has not enabled admits nothing.
                 // That is indistinguishable from working until a sign-in fails.
                 accent={

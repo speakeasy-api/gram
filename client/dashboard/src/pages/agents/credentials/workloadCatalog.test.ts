@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import {
   catalogEntryForIssuer,
+  offersExactRule,
   platformEndpoints,
   valuesFromIssuer,
   valuesFromSubject,
@@ -88,6 +89,35 @@ const claudeTag: CatalogEntry = {
 
 const prodIssuer =
   "https://container.googleapis.com/v1/projects/acme-prod/locations/us-central1/clusters/payments";
+
+describe("offersExactRule", () => {
+  it("is true for a setup whose rule names one workload", () => {
+    expect(offersExactRule(gke)).toBe(true);
+  });
+
+  it("is false for a setup that only makes wildcard rules", () => {
+    expect(offersExactRule(claudeTag)).toBe(false);
+  });
+
+  it("is true for a wildcard setup with an exact alternative", () => {
+    expect(
+      offersExactRule({
+        ...claudeTag,
+        subject: {
+          ...claudeTag.subject,
+          alternatives: [
+            {
+              key: "one",
+              label: "One",
+              template: "x/{org_id}",
+              wildcard: false,
+            },
+          ],
+        },
+      }),
+    ).toBe(true);
+  });
+});
 
 describe("platformEndpoints", () => {
   it("fills a cluster's issuer and keys from its values", () => {

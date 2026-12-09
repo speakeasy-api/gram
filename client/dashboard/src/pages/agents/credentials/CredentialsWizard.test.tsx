@@ -4061,6 +4061,300 @@ describe("Editing an agent that already exists", () => {
     expect(await screen.findByText("Grant is locked")).toBeTruthy();
     expect(onDone).not.toHaveBeenCalled();
   });
+  /**
+   * An existing agent whose GitHub Actions rule is organization-wide, and a
+   * second project that trusts GitHub on its own. Opens the repository step.
+   */
+  async function reachExistingGitHubRule(
+    over: { grants?: unknown; wildcardActive?: boolean; subject?: string } = {},
+  ) {
+    mocks.platforms.mockReturnValue([githubActions]);
+    const github = "https://token.actions.githubusercontent.com";
+    const issuer = (id: string, projectId: string) => ({
+      id,
+      organizationId: "org_example",
+      projectId,
+      name: "GitHub Actions",
+      issuer: github,
+      jwksUri: `${github}/.well-known/jwks`,
+    });
+    mocks.workloadIssuers.mockReturnValue([
+      issuer("issuer_org", ""),
+      issuer("issuer_two", "project_two"),
+    ]);
+    mocks.workloadAdmissions.mockReturnValue([
+      {
+        id: "admission_github",
+        agentId: "agent_one",
+        agentName: "Release Bot",
+        issuer: github,
+        issuerName: "GitHub Actions",
+        matchKind: "wildcard",
+        name: "",
+        organizationId: "org_example",
+        projectId: "",
+        subject: over.subject ?? "repo:acme/payments-api:*",
+        tags: [],
+        wildcardActive: over.wildcardActive ?? true,
+        workloadIssuerId: "issuer_org",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    ]);
+    const view = editing({ grants: over.grants });
+    fireEvent.click(screen.getByRole("button", { name: /Agent sign-in/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+    await screen.findByRole("heading", { name: "Your repository" });
+    return view;
+  }
+
+  // An issuer that no longer allows wildcard rules leaves a saved wildcard
+  // inert: it is still listed, and it admits nothing.
+  it("keeps an editor of an inert wildcard rule on the rule", async () => {
+    const { onDone } = await reachExistingGitHubRule({ wildcardActive: false });
+    expect(
+      screen.getByText(
+        "This rule is saved, but Speakeasy no longer accepts wildcard rules from GitHub Actions, so it admits nothing. Save a narrower rule on the “Your repository” step.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
+    expect(screen.queryByText(/Speakeasy is set up/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(onDone).toHaveBeenCalled();
+    expect(mocks.admitSubject).not.toHaveBeenCalled();
+  });
+
+  // The stepper reaches every step of an existing agent, so the guard is on
+  // the step itself, not only on Continue.
+  it("does not show an editor the workflow for an inert wildcard rule", async () => {
+    await reachExistingGitHubRule({ wildcardActive: false });
+    fireEvent.click(screen.getByRole("button", { name: /Add the workflow/ }));
+    expect(await screen.findAllByText(/so it admits nothing/)).toHaveLength(2);
+    expect(screen.queryByText(/name: Speakeasy/)).toBeNull();
+  });
+
+  // Editing the rule is how an editor replaces it, so the step offers to save,
+  // but only a rule the issuer accepts: it refuses another wildcard.
+  it("lets an editor save an exact replacement for an inert wildcard rule", async () => {
+    await reachExistingGitHubRule({ wildcardActive: false });
+    const save = () =>
+      screen.getByRole("button", { name: "Save changes" }) as HTMLButtonElement;
+    fireEvent.change(screen.getByLabelText("Repository"), {
+      target: { value: "billing-api" },
+    });
+    expect(save().disabled).toBe(true);
+    expect(
+      screen.getByText(
+        "Speakeasy no longer accepts wildcard rules from GitHub Actions. Narrow the rule to save it.",
+      ),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: "One branch" }));
+    fireEvent.change(screen.getByLabelText("Branch"), {
+      target: { value: "main" },
+    });
+    expect(save().disabled).toBe(false);
+    expect(screen.queryByText(/so it admits nothing/)).toBeNull();
+  });
+
+  // A replacement edited on the rule step and then jumped past is not saved,
+  // and the old rule still admits nothing, so Done must not end there.
+  it("does not finish with an unsaved replacement for an inert wildcard rule", async () => {
+    const { onDone } = await reachExistingGitHubRule({ wildcardActive: false });
+    fireEvent.click(screen.getByRole("radio", { name: "One branch" }));
+    fireEvent.change(screen.getByLabelText("Branch"), {
+      target: { value: "main" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Add the workflow/ }));
+    expect(
+      await screen.findByText(
+        "Your changes to the sign-in rule are not saved. Go back to the “Your repository” step and save them.",
+      ),
+    ).toBeTruthy();
+    const done = screen.getByRole("button", {
+      name: "Done",
+    }) as HTMLButtonElement;
+    expect(done.disabled).toBe(true);
+    fireEvent.click(done);
+    expect(onDone).not.toHaveBeenCalled();
+    expect(mocks.admitSubject).not.toHaveBeenCalled();
+  });
+
+  // Someone who cannot manage workload identities cannot fix a rule that
+  // admits nothing or that the form cannot read back, so they stop at the
+  // rule: the steps after it would tell them to install a job that may never
+  // sign in.
+  it.each([
+    [
+      "an inert wildcard the form cannot read back",
+      { wildcardActive: false, subject: "repo:acme /payments-api:*" },
+      "This rule is saved, but Speakeasy no longer accepts wildcard rules from GitHub Actions, so it admits nothing. Ask someone who can manage workload identities to replace it.",
+    ],
+    [
+      "an inert wildcard",
+      { wildcardActive: false },
+      "This rule is saved, but Speakeasy no longer accepts wildcard rules from GitHub Actions, so it admits nothing. Ask someone who can manage workload identities to replace it.",
+    ],
+    [
+      "a rule the form cannot read back",
+      { subject: "repo:acme /payments-api:*" },
+      "This setup cannot read the saved sign-in rule back exactly, so it cannot say whether the rule works. Ask someone who can manage workload identities to check it.",
+    ],
+  ] as const)("stops a reader at %s", async (_case, over, note) => {
+    mocks.canFederate = false;
+    const { onDone } = await reachExistingGitHubRule(over);
+    expect(screen.getByText(note)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(onDone).toHaveBeenCalled();
+    expect(screen.queryByText(/Speakeasy is set up/)).toBeNull();
+  });
+
+  // A link straight to a later step shows the reason, not the workflow.
+  it("does not show a reader the workflow for a rule they cannot rely on", async () => {
+    mocks.canFederate = false;
+    await reachExistingGitHubRule({ subject: "repo:acme /payments-api:*" });
+    fireEvent.click(screen.getByRole("button", { name: /Add the workflow/ }));
+    expect(
+      await screen.findAllByText(/cannot read the saved sign-in rule back/),
+    ).toHaveLength(2);
+    expect(screen.queryByText(/name: Speakeasy/)).toBeNull();
+  });
+
+  // A reader whose rule reads back exactly still sees every step.
+  it("lets a reader read on past a rule that works", async () => {
+    mocks.canFederate = false;
+    await reachExistingGitHubRule();
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByText(/Speakeasy is set up/)).toBeTruthy();
+  });
+
+  // Until the agent's servers are read, its reach is unknown, not empty:
+  // checking every project then could tell the operator to withdraw an issuer
+  // in a project the agent never calls.
+  it("checks no project for an overriding issuer before its servers are read", async () => {
+    mocks.mcpServers.mockReturnValue(new Promise(() => {}));
+    await reachExistingGitHubRule();
+    expect(mocks.workloadList).not.toHaveBeenCalled();
+    expect(screen.queryByText(/could not read this agent/)).toBeNull();
+  });
+
+  it("says it checked no project when the agent's servers could not be read", async () => {
+    mocks.mcpServers.mockRejectedValue(new Error("unavailable"));
+    await reachExistingGitHubRule();
+    expect(
+      await screen.findByText(
+        "Speakeasy could not read this agent's servers, so it could not check whether a project they are in also trusts GitHub Actions on its own.",
+      ),
+    ).toBeTruthy();
+    expect(mocks.workloadList).not.toHaveBeenCalled();
+  });
+
+  // All servers scoped to one project reaches that project, even when it
+  // holds no server yet; another project's issuer is no concern of it.
+  it("checks only the project an empty All servers grant is scoped to", async () => {
+    mocks.mcpServers.mockResolvedValue({ mcpServers: [] });
+    await reachExistingGitHubRule({
+      grants: [
+        {
+          ...WILDCARD,
+          selector: {
+            resourceKind: "mcp",
+            resourceId: "*",
+            projectId: "project_one",
+          },
+        },
+      ],
+    });
+    await waitFor(() =>
+      expect(mocks.workloadList).toHaveBeenCalledWith(
+        { gramProject: "project-one" },
+        undefined,
+        expect.anything(),
+      ),
+    );
+    expect(mocks.workloadList).not.toHaveBeenCalledWith(
+      { gramProject: "project-two" },
+      undefined,
+      expect.anything(),
+    );
+  });
+
+  // A server named on its own keeps its grant beside a wildcard scoped to
+  // another project, so its project can override the rule too.
+  it("checks the project of a server named beside a scoped All servers grant", async () => {
+    mocks.mcpServers.mockResolvedValue({
+      mcpServers: [
+        {
+          id: "server_two",
+          name: "Linear",
+          slug: "linear",
+          projectId: "project_two",
+          toolsetId: "toolset_two",
+          visibility: "private",
+          networkAccessMode: "dual",
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      ],
+    });
+    await reachExistingGitHubRule({
+      grants: [
+        {
+          ...WILDCARD,
+          selector: {
+            resourceKind: "mcp",
+            resourceId: "*",
+            projectId: "project_one",
+          },
+        },
+        {
+          ...grant,
+          id: "grant_linear",
+          selector: {
+            resourceKind: "mcp",
+            resourceId: "toolset_two",
+            projectId: "project_two",
+          },
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      ],
+    });
+    await waitFor(() =>
+      expect(mocks.workloadList).toHaveBeenCalledWith(
+        { gramProject: "project-two" },
+        undefined,
+        expect.anything(),
+      ),
+    );
+  });
+
+  // The generated workflow names the project the setup is opened in, and
+  // its sign-in resolves that project's own issuer first, so that project is
+  // checked even when the agent calls no server there.
+  it("checks the project the workflow names without a server there", async () => {
+    mocks.mcpServers.mockResolvedValue({ mcpServers: [] });
+    await reachExistingGitHubRule({
+      grants: [
+        {
+          ...WILDCARD,
+          selector: {
+            resourceKind: "mcp",
+            resourceId: "*",
+            projectId: "project_two",
+          },
+        },
+      ],
+    });
+    await waitFor(() =>
+      expect(mocks.workloadList).toHaveBeenCalledWith(
+        { gramProject: "project-one" },
+        undefined,
+        expect.anything(),
+      ),
+    );
+  });
+
   describe("its GKE workload", () => {
     const cluster =
       "https://container.googleapis.com/v1/projects/acme-prod/locations/us-central1/clusters/payments";
@@ -4115,6 +4409,26 @@ describe("Editing an agent that already exists", () => {
       fireEvent.click(screen.getByRole("button", { name: "Continue" }));
       expect(mocks.admitSubject).not.toHaveBeenCalled();
       expect(mocks.withdrawSubject).not.toHaveBeenCalled();
+    });
+
+    // The stepper lets an existing agent's setup jump ahead, so an edited
+    // rule can be left behind without pressing Save changes.
+    it("does not call an edited rule set up until it is saved", async () => {
+      await reachWorkloadStep();
+      fireEvent.change(screen.getByLabelText("Namespace"), {
+        target: { value: "pr-review" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: /^Check it worked/ }));
+      await screen.findByRole("heading", { name: "Check it worked" });
+      expect(
+        screen.getByText(
+          "Your changes to the sign-in rule are not saved. Go back to the “Your workload” step and save them.",
+        ),
+      ).toBeTruthy();
+      expect(
+        screen.getByRole("button", { name: "Done" }).hasAttribute("disabled"),
+      ).toBe(true);
+      expect(mocks.admitSubject).not.toHaveBeenCalled();
     });
 
     it("saves a changed service account by replacing the rule", async () => {
@@ -4445,6 +4759,7 @@ describe("Editing an agent that already exists", () => {
     });
   });
   describe("its Claude Tag or custom issuer", () => {
+    // These issuers accept wildcard rules, so a saved wildcard is active.
     const base = {
       agentId: "agent_one",
       agentName: "Release Bot",
@@ -4452,7 +4767,7 @@ describe("Editing an agent that already exists", () => {
       organizationId: "org_example",
       projectId: "",
       tags: [],
-      wildcardActive: false,
+      wildcardActive: true,
       createdAt: new Date(),
       updatedAt: new Date(),
     };
@@ -4621,6 +4936,9 @@ describe("Editing an agent that already exists", () => {
         ).toBeNull();
       });
 
+      // The saved rule admits nothing and the form cannot read it back, so
+      // a reader stops at it rather than reading on to a workflow that may
+      // never sign in.
       it("shows the saved value to someone who can only read it", async () => {
         mocks.canFederate = false;
         const field = await openRule();
@@ -4630,7 +4948,11 @@ describe("Editing an agent that already exists", () => {
         expect(
           screen.queryByRole("button", { name: "Save changes" }),
         ).toBeNull();
-        fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+        expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
+        expect(
+          screen.getByText(/Ask someone who can manage workload identities/),
+        ).toBeTruthy();
+        fireEvent.click(screen.getByRole("button", { name: "Done" }));
         expect(mocks.admitSubject).not.toHaveBeenCalled();
         expect(mocks.withdrawSubject).not.toHaveBeenCalled();
       });
@@ -4731,6 +5053,99 @@ describe("Editing an agent that already exists", () => {
           subject: "workload-b",
         },
       });
+    });
+
+    // Claude Tag's setup only makes wildcard rules, so it cannot narrow an
+    // inert one: the note says so rather than asking for what it cannot do.
+    it("says a Claude Tag setup cannot save a replacement for an inert rule", async () => {
+      mocks.platforms.mockReturnValue([platform]);
+      trust("issuer_tag", "https://issuer.example");
+      mocks.workloadAdmissions.mockReturnValue([
+        {
+          ...base,
+          wildcardActive: false,
+          id: "admission_tag",
+          issuer: "https://issuer.example",
+          issuerName: "Claude Tag",
+          matchKind: "wildcard",
+          subject: "spiffe://example/org/org-123/agent/*",
+          workloadIssuerId: "issuer_tag",
+        },
+      ]);
+      editing();
+      fireEvent.click(screen.getByRole("button", { name: /Agent sign-in/ }));
+      fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+      await screen.findByRole("heading", { name: "Anthropic organization" });
+      fireEvent.change(screen.getByLabelText("Anthropic organization ID"), {
+        target: { value: "org-456" },
+      });
+      expect(
+        (
+          screen.getByRole("button", {
+            name: "Save changes",
+          }) as HTMLButtonElement
+        ).disabled,
+      ).toBe(true);
+      expect(screen.queryByText(/Narrow the rule to save it/)).toBeNull();
+      expect(
+        screen.getByText(
+          "Speakeasy no longer accepts wildcard rules from Claude Tag, and this setup only makes wildcard rules, so it cannot save a replacement.",
+        ),
+      ).toBeTruthy();
+    });
+
+    // Whether a wildcard is refused is the destination issuer's to say, not
+    // the inert rule's being replaced.
+    it("lets an inert custom rule be replaced by a wildcard under another issuer", async () => {
+      mocks.workloadIssuers.mockReturnValue([
+        {
+          id: "issuer_old",
+          name: "Old platform",
+          issuer: "https://old.example",
+          jwksUri: "https://old.example/jwks",
+          organizationId: "org_example",
+          projectId: "",
+        },
+        {
+          id: "issuer_new",
+          name: "New platform",
+          issuer: "https://new.example",
+          jwksUri: "https://new.example/jwks",
+          organizationId: "org_example",
+          projectId: "",
+        },
+      ]);
+      mocks.workloadAdmissions.mockReturnValue([
+        {
+          ...base,
+          wildcardActive: false,
+          id: "admission_old",
+          issuer: "https://old.example",
+          issuerName: "Old platform",
+          matchKind: "wildcard",
+          subject: "workloads/billing/*",
+          workloadIssuerId: "issuer_old",
+        },
+      ]);
+      editing();
+      fireEvent.click(screen.getByRole("button", { name: /Agent sign-in/ }));
+      fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+      await screen.findByRole("heading", { name: "Identity provider" });
+      fireEvent.change(screen.getByLabelText("Workload issuer"), {
+        target: { value: "issuer_new" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+      await screen.findByRole("heading", { name: "Which workloads" });
+      fireEvent.change(screen.getByLabelText("Subject"), {
+        target: { value: "workloads/review/" },
+      });
+      expect(
+        (
+          screen.getByRole("button", {
+            name: "Save changes",
+          }) as HTMLButtonElement
+        ).disabled,
+      ).toBe(false);
     });
 
     it("saves a custom rule moved to another issuer sharing its URL", async () => {
@@ -5706,8 +6121,47 @@ describe("Connecting a GitHub repository", () => {
     });
   }
 
+  /**
+   * One server in each of two projects, GitHub in one and Linear in two, for
+   * an agent bound to no project, which is offered both.
+   */
+  function serversInTwoProjects() {
+    mocks.projectId = "";
+    const server = (n: string, name: string) => ({
+      id: `server_${n}`,
+      name,
+      slug: name.toLowerCase(),
+      projectId: `project_${n}`,
+      toolsetId: `toolset_${n}`,
+      visibility: "private",
+      networkAccessMode: "dual",
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    mocks.mcpServers.mockResolvedValue({
+      mcpServers: [
+        { ...server("one", "GitHub"), platformEndpointSlug: "acme-github" },
+        server("two", "Linear"),
+      ],
+    });
+    mocks.listDelegableGrants.mockResolvedValue([
+      grant,
+      {
+        ...grant,
+        selector: {
+          resourceKind: "mcp",
+          resourceId: "toolset_two",
+          projectId: "project_two",
+        },
+      },
+    ]);
+  }
+
   /** Chooses GitHub Actions for a new agent and fills in the repository. */
-  async function reachRepositoryStep({ fill = true } = {}) {
+  async function reachRepositoryStep({
+    fill = true,
+    servers = ["GitHub"],
+  } = {}) {
     mocks.platforms.mockReturnValue([githubActions]);
     setup();
     fireEvent.change(screen.getByLabelText("Name"), {
@@ -5715,7 +6169,9 @@ describe("Connecting a GitHub repository", () => {
     });
     await nameChecked();
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    fireEvent.click(await screen.findByRole("checkbox", { name: "GitHub" }));
+    for (const server of servers) {
+      fireEvent.click(await screen.findByRole("checkbox", { name: server }));
+    }
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     await continueFromAuthentication();
     fireEvent.click(
@@ -6097,7 +6553,8 @@ describe("Connecting a GitHub repository", () => {
     projectId,
     subject,
     tags: [],
-    wildcardActive: false,
+    // GitHub's issuer here accepts wildcard rules, so a saved one is active.
+    wildcardActive: true,
     workloadIssuerId,
     createdAt: new Date(),
     updatedAt: new Date(),
@@ -6793,8 +7250,8 @@ describe("Connecting a GitHub repository", () => {
       // Another platform's issuer in a project is no concern of this rule.
       { ...own("issuer_other", "project_two"), issuer: "https://idp.example" },
     ]);
-    await reachRepositoryStep();
-    chooseOrganizationWide();
+    serversInTwoProjects();
+    await reachRepositoryStep({ servers: ["GitHub", "Linear"] });
     expect(
       (await screen.findByText(/each have their own GitHub Actions setup/))
         .textContent,
@@ -6808,6 +7265,67 @@ describe("Connecting a GitHub repository", () => {
       screen.getByRole("button", { name: "Withdraw the setup in Project two" }),
     ).toBeTruthy();
     expect(screen.queryByText(/issuer_other/)).toBeNull();
+  });
+
+  // Only a project holding a server the agent calls can override the rule for
+  // it: a project the agent reaches nothing in is not worth a warning.
+  it("warns only about projects that hold the agent's servers", async () => {
+    mocks.mcpServers.mockResolvedValue({
+      mcpServers: [
+        {
+          id: "server_one",
+          name: "GitHub",
+          slug: "github",
+          projectId: "project_one",
+          toolsetId: "toolset_one",
+          platformEndpointSlug: "acme-github",
+          visibility: "private",
+          networkAccessMode: "dual",
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      ],
+    });
+    mocks.workloadIssuers.mockReturnValue([
+      {
+        id: "issuer_two",
+        organizationId: "org_example",
+        projectId: "project_two",
+        name: "Project GitHub",
+        issuer: "https://token.actions.githubusercontent.com",
+        jwksUri: "https://token.actions.githubusercontent.com/.well-known/jwks",
+      },
+    ]);
+    await reachRepositoryStep();
+    // Only an organization-wide rule can be overridden by a project.
+    chooseOrganizationWide();
+    await waitFor(() =>
+      expect(mocks.workloadList).toHaveBeenCalledWith(
+        { gramProject: "project-one" },
+        undefined,
+        expect.anything(),
+      ),
+    );
+    expect(mocks.workloadList).not.toHaveBeenCalledWith(
+      { gramProject: "project-two" },
+      undefined,
+      expect.anything(),
+    );
+    expect(screen.queryByText(/has its own GitHub Actions setup/)).toBeNull();
+  });
+
+  // A server with no MCP URL is named in no step, but a project's own issuer
+  // still overrides the rule for it.
+  it("checks the project of a server that has no MCP URL", async () => {
+    serversInTwoProjects();
+    await reachRepositoryStep({ servers: ["GitHub", "Linear"] });
+    await waitFor(() =>
+      expect(mocks.workloadList).toHaveBeenCalledWith(
+        { gramProject: "project-two" },
+        undefined,
+        expect.anything(),
+      ),
+    );
   });
 
   it("lists the rules a project's own issuer carries, and withdraws it only once confirmed", async () => {
@@ -7147,8 +7665,8 @@ describe("Connecting a GitHub repository", () => {
   // Nothing can shadow a rule that does not exist yet, so no project is read
   // until the repository makes one.
   it("reads no project's issuers until the setup makes a rule", async () => {
-    await reachRepositoryStep({ fill: false });
-    chooseOrganizationWide();
+    serversInTwoProjects();
+    await reachRepositoryStep({ fill: false, servers: ["GitHub", "Linear"] });
     expect(mocks.workloadList).not.toHaveBeenCalled();
     fillRepository();
     await waitFor(() => expect(mocks.workloadList).toHaveBeenCalledTimes(2));
@@ -7161,8 +7679,8 @@ describe("Connecting a GitHub repository", () => {
         return { issuers: [], admissions: [] };
       },
     );
-    await reachRepositoryStep();
-    chooseOrganizationWide();
+    serversInTwoProjects();
+    await reachRepositoryStep({ servers: ["GitHub", "Linear"] });
     expect(
       await screen.findByText(
         "Speakeasy could not check whether Project two has its own GitHub Actions setup. Projects you can't open weren't checked either.",

@@ -96,6 +96,7 @@ import {
   SUBJECT_CHOICE,
   useCatalogEntries,
   valuesFromIssuer,
+  offersExactRule,
   valuesFromSubject,
 } from "./workloadCatalog";
 import { useRBAC } from "@/hooks/useRBAC";
@@ -1674,6 +1675,29 @@ export function CredentialsWizard({
     entry: credential === "workload" ? platform : undefined,
     platformKey: credential === "workload" ? platformKey : null,
     agentName: name.trim(),
+    // Every server the agent calls, URL or not: a project's own issuer
+    // overrides the rule for each of them.
+    // An existing agent's reach is not known until its grants are read into
+    // the selection; a new agent's is the selection being made. All servers
+    // reaches the projects it is scoped to, whatever the inventory lists
+    // there, or every project when it is organization-wide. Servers named on
+    // their own count too: saving keeps those grants beside the wildcard.
+    // A GitHub Actions workflow also names this project, and its sign-in
+    // resolves this project's own issuer first, servers there or not.
+    reach:
+      existing && !reconciled
+        ? { kind: "unknown", failed: inventory.isError }
+        : allServers && allServersProjectIDs.length === 0
+          ? { kind: "everywhere" }
+          : {
+              kind: "projects",
+              projectIds: [
+                ...(allServers ? allServersProjectIDs : []),
+                ...connectionReach().map((server) => server.projectId),
+                ...selected.map((entry) => entry.server.projectId),
+                ...(platformKey === GITHUB_ACTIONS_KEY ? [project.id] : []),
+              ],
+            },
     servers: connectionReach().flatMap((server) =>
       server.mcpUrl
         ? [
@@ -1755,6 +1779,36 @@ export function CredentialsWizard({
   /** The platform setup step on screen, when one is. */
   const workloadStep =
     credential === "workload" ? workload.steps[step - 4] : undefined;
+  /** The rule step's title, which notes send people back to. */
+  const ruleStepTitle =
+    workload.steps.find((s) => s.phase === "create")?.title ?? "previous";
+  /**
+   * Why the setup stops at the saved rule, or null when it goes on. A rule
+   * that admits nothing, or that a reader's form cannot read back exactly,
+   * cannot be relied on, and the steps after it would tell someone to install
+   * a job that may never sign in. Only someone who can manage workload
+   * identities can replace the rule, and only where the form can make one the
+   * issuer accepts.
+   */
+  const ruleStop =
+    credential === "workload" && editing
+      ? workload.inert
+        ? `This rule is saved, but Speakeasy no longer accepts wildcard rules from ${platform?.displayName ?? "this platform"}, so it admits nothing.${
+            !canFederate
+              ? " Ask someone who can manage workload identities to replace it."
+              : platform === undefined || offersExactRule(platform)
+                ? ` Save a narrower rule on the “${ruleStepTitle}” step.`
+                : ""
+          }`
+        : !canFederate && !workload.connected
+          ? "This setup cannot read the saved sign-in rule back exactly, so it cannot say whether the rule works. Ask someone who can manage workload identities to check it."
+          : null
+      : null;
+  /** Whether the step on screen comes after the rule is saved. */
+  const pastRule =
+    workloadStep !== undefined &&
+    workload.steps.indexOf(workloadStep) >
+      workload.steps.findIndex((s) => s.phase === "create");
   // How many steps there are is only known here, once the platform's own have
   // been counted, so an out-of-range link is corrected rather than refused:
   // the URL is rewritten to the last real step instead of leaving the wizard
@@ -2120,6 +2174,14 @@ export function CredentialsWizard({
     // Past the credential step, a federated agent is following its platform's
     // own setup, one of its steps per wizard step.
     if (workloadStep !== undefined) {
+      // A jump or link to a later step must not show its instructions.
+      if (ruleStop !== null && pastRule) {
+        return (
+          <Alert variant="warning" title={null}>
+            {ruleStop}
+          </Alert>
+        );
+      }
       return (
         <StepWorkload
           step={workloadStep}
@@ -2483,13 +2545,55 @@ export function CredentialsWizard({
     if (workloadStep !== undefined) {
       const last = step - 4 === workload.steps.length - 1;
       const ready = workload.complete(workloadStep);
+      // A rule edited on the connect step and then skipped past is not
+      // saved. Someone who only reads the setup has nothing to save.
+      const unsaved = !workload.connected && !(editing && !canFederate);
+      // A rule nobody can rely on ends the setup at the rule, until someone
+      // who can edits it: then the rule step offers to save the edit.
+      if (
+        ruleStop !== null &&
+        (pastRule ||
+          (workloadStep.phase === "create" &&
+            (!canFederate || workload.connected)))
+      ) {
+        // An editor who changed the rule and jumped past it has not saved
+        // the change: Done would leave the old rule, which admits nothing.
+        const unsavedEdit = canFederate && !workload.connected;
+        return (
+          <WizardFooter
+            note={
+              unsavedEdit
+                ? `Your changes to the sign-in rule are not saved. Go back to the “${ruleStepTitle}” step and save them.`
+                : ruleStop
+            }
+            onBack={() => setStep(step - 1)}
+            primary={
+              <Button
+                disabled={unsavedEdit}
+                onClick={() => onDone(agentID ?? undefined)}
+              >
+                Done
+              </Button>
+            }
+          />
+        );
+      }
       return (
         <WizardFooter
           note={
             workloadStep.phase === "create"
-              ? "Trusting a platform and allowing its access are recorded in the organization audit log."
+              ? workload.wildcardRefused
+                ? platform === undefined || offersExactRule(platform)
+                  ? `Speakeasy no longer accepts wildcard rules from ${platform?.displayName ?? "this platform"}. Narrow the rule to save it.`
+                  : `Speakeasy no longer accepts wildcard rules from ${platform.displayName}, and this setup only makes wildcard rules, so it cannot save a replacement.`
+                : "Trusting a platform and allowing its access are recorded in the organization audit log."
               : workloadStep.phase === "connect"
-                ? `Nothing here changes Speakeasy; these are ${platform?.displayName ?? "the platform"}'s own settings.`
+                ? // Every step after connecting, including ones that only show
+                  // what the job will get, so the note cannot claim these are
+                  // the platform's settings.
+                  unsaved
+                  ? `Your changes to the sign-in rule are not saved. Go back to the “${ruleStepTitle}” step and save them.`
+                  : `Speakeasy is set up. Nothing on this step changes it; the rest happens in ${platform?.displayName ?? "the platform"}.`
                 : "Nothing is created until the connect step."
           }
           onBack={() => setStep(step - 1)}
@@ -2526,7 +2630,12 @@ export function CredentialsWizard({
                 </Button>
               )
             ) : last ? (
-              <Button onClick={() => onDone(agentID ?? undefined)}>Done</Button>
+              <Button
+                disabled={unsaved}
+                onClick={() => onDone(agentID ?? undefined)}
+              >
+                Done
+              </Button>
             ) : (
               <Button disabled={!ready} onClick={() => setStep(step + 1)}>
                 Continue

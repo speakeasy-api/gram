@@ -100,6 +100,7 @@ import { resourceKindForScope } from "@/hooks/useRBAC";
 import {
   isSaveDisabled,
   grantKeysString as grantKeysStringFn,
+  roleNameProblem,
 } from "./roleDialogState";
 import {
   applyRemoveRule,
@@ -964,7 +965,15 @@ export function CreateRoleDialog({
             // (grants) are per-org and editable.
             ...(isSystemRole
               ? { addGrants, removeGrants }
-              : { name, description, addGrants, removeGrants }),
+              : {
+                  // An unchanged name is not sent: the server checks any name
+                  // it is given, and one imported with punctuation would
+                  // refuse an edit that only changes grants.
+                  ...(name !== initialName ? { name } : {}),
+                  description,
+                  addGrants,
+                  removeGrants,
+                }),
             memberIds:
               selectedMembers.size > 0
                 ? Array.from(selectedMembers)
@@ -1121,6 +1130,14 @@ export function CreateRoleDialog({
                 autoFocus
                 disabled={editingRole?.isSystem}
                 value={name}
+                // Only a new or changed name is checked. A saved one, such as a
+                // system role's or one imported from the directory, was
+                // accepted already, and an error on it would have no fix.
+                error={
+                  editingRole && name === initialName
+                    ? undefined
+                    : (roleNameProblem(name) ?? undefined)
+                }
                 onChange={(e) => setName(e.target.value)}
               />
 

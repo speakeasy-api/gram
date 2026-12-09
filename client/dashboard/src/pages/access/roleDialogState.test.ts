@@ -6,6 +6,7 @@ import {
   hasFormChanges,
   isSaveDisabled,
   membersHaveChanged,
+  roleNameProblem,
   computeRuleLabel,
   computeRuleTooltip,
   type SaveButtonInput,
@@ -202,6 +203,12 @@ describe("isSaveDisabled", () => {
   describe("create mode (non-system)", () => {
     it("valid form → enabled", () => {
       expect(isSaveDisabled(makeInput({ isEditing: false }))).toBe(false);
+    });
+
+    it("name the server refuses → disabled", () => {
+      expect(
+        isSaveDisabled(makeInput({ isEditing: false, name: "Bot (temp)" })),
+      ).toBe(true);
     });
 
     it("empty name → disabled", () => {
@@ -682,3 +689,24 @@ it.each(["allow", "deny"] as const)(
     );
   },
 );
+
+describe("roleNameProblem", () => {
+  it.each(["Engineer", "GHA E2E probe temp", "on-call_2", ""])(
+    "accepts %j",
+    (name) => {
+      expect(roleNameProblem(name)).toBeNull();
+    },
+  );
+  it.each(["Bot (temp)", "Ops & Infra", "Café", "a/b"])(
+    "refuses %j before the server does",
+    (name) => {
+      expect(roleNameProblem(name)).toMatch(/letters, numbers/);
+    },
+  );
+  it.each(["_-_", "   -", "__"])(
+    "refuses %j, which has no letter or number for a slug",
+    (name) => {
+      expect(roleNameProblem(name)).toMatch(/at least one letter or number/);
+    },
+  );
+});

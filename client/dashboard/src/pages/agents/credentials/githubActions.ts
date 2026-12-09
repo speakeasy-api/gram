@@ -222,6 +222,43 @@ export function repositoryName(values: Record<string, string>): string {
   return `${name("owner", "OWNER")}/${name("repo", "REPO")}`;
 }
 
+/**
+ * Which jobs a saved rule admits, in the words the setup chose them with, or
+ * null when the values read back from the rule do not name a repository. A
+ * wildcard over one repository must not read as the whole organization.
+ * GitHub gives a job that uses an environment an environment subject, so a
+ * branch or pull request rule does not admit it, and the label says so.
+ */
+export function ruleCoverage(values: Record<string, string>): string | null {
+  if (!values["owner"]?.trim() || !values["repo"]?.trim()) return null;
+  // An ID on only one of the two matches no job GitHub issues a token for.
+  if (repositoryProblem(values) !== null) return null;
+  // A rule pinned to IDs admits only that repository, not a later one that
+  // reuses its name, so the label shows the repository's ID. A rule by name
+  // matches only tokens that name the repository: GitHub can switch to its
+  // IDs, after a rename or transfer, and those jobs no longer match.
+  const repositoryId = values["repo"].trim().match(IMMUTABLE_ID)?.[0].slice(1);
+  const repository =
+    repositoryId === undefined
+      ? `${repositoryName(values)} (matched by name, not ID)`
+      : `${repositoryName(values)} (repository ID ${repositoryId})`;
+  const scope = jobScope(values);
+  switch (scope.kind) {
+    case "repository":
+      return `Every job in ${repository}`;
+    case "branch":
+      return `Jobs on the ${scope.name} branch of ${repository}, without an environment`;
+    case "environment":
+      // GitHub writes a ":" in an environment name as %3A in the subject;
+      // the label uses the name as GitHub's settings show it. Only that
+      // uppercase escape: the rule matches literally, and a stored %3a is
+      // not what GitHub writes.
+      return `Jobs in the ${scope.name.replace(/%3A/g, ":")} environment of ${repository}`;
+    case "pull_request":
+      return `Pull request jobs in ${repository}, without an environment`;
+  }
+}
+
 /** The control plane URL as the workflow names it, without trailing slashes. */
 function trimmedControlPlane(controlPlaneUrl: string): string {
   return controlPlaneUrl.replace(/\/+$/, "");

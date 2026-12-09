@@ -238,9 +238,13 @@ export function IdentityPanelRow({
   trailing,
   accent,
   leading,
+  wrapDetail = false,
 }: {
   title: React.ReactNode;
   detail?: React.ReactNode;
+  /** Wraps the detail instead of cutting it short, for a detail whose end
+   *  matters as much as its start. */
+  wrapDetail?: boolean;
   trailing?: React.ReactNode;
   /** Draws the leading marker that flags a row as needing attention. */
   accent?: "destructive" | "warning";
@@ -262,7 +266,14 @@ export function IdentityPanelRow({
       <div className="min-w-0 flex-1">
         <div className="truncate text-sm">{title}</div>
         {detail && (
-          <div className="text-muted-foreground truncate text-xs">{detail}</div>
+          <div
+            className={cn(
+              "text-muted-foreground text-xs",
+              wrapDetail ? "break-words" : "truncate",
+            )}
+          >
+            {detail}
+          </div>
         )}
       </div>
       {trailing && (

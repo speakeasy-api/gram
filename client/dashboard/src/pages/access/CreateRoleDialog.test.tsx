@@ -535,6 +535,30 @@ describe("agent assignment", () => {
   });
 });
 
+// A role imported from the directory can hold a name the form would refuse.
+// Leaving it as it is is not an error, and the save does not send it back.
+describe("a saved name the form would not accept", () => {
+  const imported = { ...role, name: "Ops (EMEA)" };
+  it("shows no error and saves without resending the name", () => {
+    renderEditor(imported);
+    expect(screen.queryByText(/Use only letters, numbers/)).toBeNull();
+    fireEvent.change(
+      screen.getByPlaceholderText("Describe what this role can do..."),
+      { target: { value: "Updated description" } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+    const form = mocks.update.mock.calls[0]![0].request.updateRoleForm;
+    expect(form).not.toHaveProperty("name");
+    expect(form.description).toBe("Updated description");
+  });
+  it("checks the name once it is changed", () => {
+    renderEditor(imported);
+    fireEvent.change(screen.getByDisplayValue("Ops (EMEA)"), {
+      target: { value: "Ops (APAC)" },
+    });
+    expect(screen.getByText(/Use only letters, numbers/)).toBeTruthy();
+  });
+});
 describe("while the permission catalogue is unavailable", () => {
   // The review step reads sensitivity off the catalogue, so a save sent
   // before it loads could add a sensitive permission unreviewed.

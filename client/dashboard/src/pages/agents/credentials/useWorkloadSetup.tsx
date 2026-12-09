@@ -15,7 +15,7 @@ import {
 } from "@gram/client/react-query/workloadIdentities.js";
 import { invalidateAllWorkloadAgentSignIn } from "@gram/client/react-query/workloadAgentSignIn.js";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   customSetupInstructions,
   CUSTOM_PLATFORM_KEY,
@@ -83,6 +83,12 @@ export interface WorkloadSetup {
   error: string | null;
   /** Whether the rule on screen is one this agent already holds. */
   connected: boolean;
+  /** Whether the held rule is a wildcard its issuer no longer accepts, so
+   *  it is stored and admits nothing. */
+  inert: boolean;
+  /** Whether the rule on screen is still a wildcard where the held one is
+   *  inert: the issuer would refuse it, so it cannot be saved. */
+  wildcardRefused: boolean;
   /** What the reader has typed, for the summary rail to name. */
   values: Record<string, string>;
 }
@@ -101,6 +107,7 @@ export function useWorkloadSetup({
   targetProjectId,
   requireOneProvider = false,
   servers = [],
+  reach: givenReach,
   defaultToProject = false,
   canChooseOrganization = false,
 }: {
@@ -113,6 +120,12 @@ export function useWorkloadSetup({
   canChooseOrganization?: boolean;
   /** The servers the agent may call, for steps that name one to call. */
   servers?: SetupServer[];
+  /**
+   * Where the agent's servers are, for checking which projects' own issuers
+   * override the rule. Defaults to the projects of `servers`, or every
+   * project when there are none.
+   */
+  reach?: ServerReach;
   /** Reuses issuer registration and admission for non-MCP setup. */
   setupOverride?: PlatformSetup;
   /** An inference exchange cannot use another project’s issuer. */
@@ -276,6 +289,16 @@ export function useWorkloadSetup({
   // Nothing to write: the values on screen are the rule the agent holds, and
   // nothing it replaced is still waiting to be withdrawn.
   const unchanged = ours && stale.length === 0;
+  // The held wildcard is inert because its issuer no longer accepts them, so
+  // a replacement that is still a wildcard under that same issuer would be
+  // refused too. Another issuer decides for itself.
+  const inert =
+    current?.matchKind === "wildcard" && current.wildcardActive === false;
+  const wildcardRefused =
+    inert &&
+    !unchanged &&
+    connection?.matchKind === "wildcard" &&
+    connection.issuer === current?.issuer;
   // A replacement keeps the replaced rule's tier: a rule admitted for one
   // project stays with that project rather than widening to the
   // organization, whatever tier its issuer was registered at.
@@ -445,11 +468,44 @@ export function useWorkloadSetup({
   // A project that trusts the same issuer on its own takes precedence in that
   // project: its MCP servers match a token against the project's rules, not
   // the organization-tier one this flow saves, so a job reaches them as a
-  // different identity or not at all. The rule is organization-wide, so every
-  // project is checked, not only this one.
-  const { shadows, unchecked, settle } = useProjectIssuers(
-    organizationTier && connection !== null ? connection.issuer : null,
+  // different identity or not at all. The rule is organization-wide, so it
+  // matters in every project that holds a server the agent calls, not only
+  // this one; a project the agent calls nothing in is not affected, and
+  // warning about it sends the operator after an issuer they need not touch.
+  // Without a reach from the caller, the projects of the servers it named
+  // stand in, or every project when it named none.
+  // Keyed on the ids, not the array, which the caller rebuilds every render.
+  const serverProjects = servers.flatMap((server) =>
+    server.projectId ? [server.projectId] : [],
   );
+  const reach: ServerReach =
+    givenReach ??
+    (serverProjects.length > 0
+      ? { kind: "projects", projectIds: serverProjects }
+      : { kind: "everywhere" });
+  // Null checks every project; a set checks those only.
+  const reachKey =
+    reach.kind === "projects"
+      ? `projects:${[...new Set(reach.projectIds.filter((id) => id !== ""))].sort().join(",")}`
+      : reach.kind;
+  const checkedProjects = useMemo(() => {
+    if (!reachKey.startsWith("projects:")) return null;
+    const ids = reachKey.slice("projects:".length);
+    return new Set(ids === "" ? [] : ids.split(","));
+  }, [reachKey]);
+  const { shadows, unchecked, settle } = useProjectIssuers(
+    organizationTier && connection !== null && reach.kind !== "unknown"
+      ? connection.issuer
+      : null,
+    checkedProjects,
+  );
+  // The agent's servers could not be read, so no project was checked: say so
+  // rather than let the silence read as "nothing overrides this rule".
+  const reachFailed =
+    organizationTier &&
+    connection !== null &&
+    reach.kind === "unknown" &&
+    reach.failed;
   // A rule under an issuer not yet registered cannot be a duplicate.
   const conflicting =
     connection === null || ours || targetIssuer === undefined
@@ -856,6 +912,13 @@ export function useWorkloadSetup({
                 }}
               />
             )}
+            {step.phase === "create" && reachFailed && (
+              <p className="text-muted-foreground text-sm">
+                Speakeasy could not read this agent&apos;s servers, so it could
+                not check whether a project they are in also trusts{" "}
+                {platformName} on its own.
+              </p>
+            )}
             {step.phase === "create" && unchecked.length > 0 && (
               <p className="text-muted-foreground text-sm">
                 Speakeasy could not check whether{" "}
@@ -886,8 +949,13 @@ export function useWorkloadSetup({
         : (step.complete?.(context) ?? true),
     connect,
     connecting,
-    canConnect: connection !== null,
+    canConnect: connection !== null && !wildcardRefused,
     connected: unchanged,
+    // The held rule, not the form: a reader cannot save, and the form may
+    // not read a saved rule back exactly. A newly saved rule has no
+    // wildcardActive, since the issuer accepted it.
+    inert,
+    wildcardRefused,
     error,
     values,
   };
@@ -901,7 +969,8 @@ function projectIssuersKey(organizationId: string, projectId: string) {
 const PROJECT_ISSUERS_STALE_TIME_MS = 60_000;
 
 /**
- * Every project that trusts this issuer URL on its own, with that issuer.
+ * Every project that trusts this issuer URL on its own, with that issuer,
+ * among `only` when given (the projects holding the agent's servers).
  * Workload identities are listed per project, so each project the reader can
  * open is read once there is an issuer to look for; one that cannot be read
  * is reported as unchecked rather than taken as trusting nothing. Projects
@@ -911,7 +980,10 @@ const PROJECT_ISSUERS_STALE_TIME_MS = 60_000;
  * every save: a save never writes another project's issuers, so refetching
  * every project then would only make Connect wait.
  */
-function useProjectIssuers(issuer: string | null): {
+function useProjectIssuers(
+  issuer: string | null,
+  only: ReadonlySet<string> | null,
+): {
   shadows: ProjectIssuer[];
   unchecked: { name: string }[];
   /**
@@ -923,7 +995,7 @@ function useProjectIssuers(issuer: string | null): {
   const organization = useOrganization();
   const sdk = useSdkClient();
   const projects = (organization.projects ?? []).filter(
-    (project) => project.slug,
+    (project) => project.slug && (only === null || only.has(project.id)),
   );
   const queryClient = useQueryClient();
   const read = (project: (typeof projects)[number]) => ({
@@ -1020,6 +1092,17 @@ function connectFailureMessage(
     : `Failed to set up ${platformName}`;
 }
 
+/**
+ * Where an agent's servers are. Unknown while they are being read (or when
+ * reading them failed), which is not the same as none: an unknown reach checks
+ * no project, where none would be taken for no restriction. "everywhere" is an
+ * organization-wide All servers grant.
+ */
+export type ServerReach =
+  | { kind: "unknown"; failed: boolean }
+  | { kind: "everywhere" }
+  | { kind: "projects"; projectIds: string[] };
+
 /** The parts of an access rule this flow compares and carries over. */
 type HeldRule = Pick<
   WorkloadAdmission,
@@ -1030,7 +1113,7 @@ type HeldRule = Pick<
   | "tags"
   | "projectId"
   | "workloadIssuerId"
-> & { matchKind: string };
+> & { matchKind: string; wildcardActive?: boolean };
 
 /** Whether two rules admit the same subject under the same issuer. */
 function sameRule(

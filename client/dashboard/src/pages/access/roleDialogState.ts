@@ -116,10 +116,29 @@ export function hasFormChanges(input: SaveButtonInput): boolean {
   );
 }
 
+/**
+ * The characters the server accepts in a role name (role_manager.go's
+ * validRoleNamePattern). Checked here so a name like "Bot (temp)" is refused
+ * as it is typed, not by an error toast after Create. The server also needs a
+ * letter or digit to make the role's slug from, so "_-_" is refused too.
+ */
+const ROLE_NAME_PATTERN = /^[A-Za-z0-9 _-]+$/;
+
+/** Why a role name would be refused, or null when it would be accepted. */
+export function roleNameProblem(name: string): string | null {
+  if (name.trim() === "") return null;
+  if (!ROLE_NAME_PATTERN.test(name)) {
+    return "Use only letters, numbers, spaces, hyphens and underscores.";
+  }
+  if (!/[A-Za-z0-9]/.test(name))
+    return "Include at least one letter or number.";
+  return null;
+}
+
 /** Whether the form fields are valid enough to submit.
  *  Description and grants are optional. */
 function isFormValid(input: SaveButtonInput): boolean {
-  return input.name.trim().length > 0;
+  return input.name.trim().length > 0 && roleNameProblem(input.name) === null;
 }
 
 /** Returns true when the Save/Create button should be disabled */
@@ -127,8 +146,9 @@ export function isSaveDisabled(input: SaveButtonInput): boolean {
   if (input.isMutating) return true;
   // Create mode: full form validation always applies
   if (!input.isEditing) return !isFormValid(input);
-  // Edit mode: just require something to have changed.
-  // The role already exists and was valid — backend validates on submit.
+  // Edit mode: require something to have changed, and a renamed role to
+  // have a name the server accepts. An unchanged name was accepted already.
+  if (input.name !== input.initial.name && !isFormValid(input)) return true;
   return !hasFormChanges(input);
 }
 

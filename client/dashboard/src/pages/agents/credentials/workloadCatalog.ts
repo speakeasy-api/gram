@@ -467,6 +467,37 @@ export function exactRuleLabels(entry: CatalogEntry): string[] {
 }
 
 /**
+ * Whether an entry's setup can make a rule for one exact workload, which an
+ * issuer that refuses wildcard rules still accepts. Claude Tag's makes only
+ * wildcards.
+ */
+export function offersExactRule(entry: CatalogEntry): boolean {
+  return (
+    !entry.subject.wildcard ||
+    entry.subject.alternatives.some((choice) => !choice.wildcard)
+  );
+}
+
+/**
+ * Whether a wildcard rule is the entry's own whole-subject wildcard, the one
+ * its setup offers first, rather than a narrower prefix someone saved under
+ * the same issuer. The admission API checks only syntax, so a rule like
+ * "…/agent/team-*" can sit under an issuer whose setup never makes one.
+ */
+export function isTemplateWildcard(
+  entry: CatalogEntry,
+  rule: { subject: string; matchKind: string },
+): boolean {
+  if (rule.matchKind !== "wildcard" || !entry.subject.wildcard) return false;
+  const stem = rule.subject.replace(/\*$/, "");
+  const values = readTemplate(entry, entry.subject.template, stem);
+  if (values === null) return false;
+  // Reading back trims each value, and the rule matches as written: a stray
+  // space is a different prefix, so the values must rebuild it exactly.
+  return fillTemplate(entry, entry.subject.template, values) === stem;
+}
+
+/**
  * The platform-tier values an issuer was built from, such as a cluster's
  * project, location and name. Empty for an entry whose issuer is a constant.
  */

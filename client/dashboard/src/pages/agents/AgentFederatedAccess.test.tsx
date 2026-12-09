@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   withdraw: vi.fn(),
   isWithdrawing: false,
   refetch: vi.fn(),
+  catalog: "loaded" as "loaded" | "pending" | "error",
 }));
 
 vi.mock("@gram/client/react-query/workloadIdentities.js", () => ({
@@ -48,6 +49,107 @@ vi.mock("@/contexts/Sdk", async (importOriginal) => ({
 }));
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
+}));
+
+// The GitHub Actions entry as the server ships it, with the parts a rule is
+// read back through: its issuer, its repository variables and its choices.
+const githubActions = {
+  key: "github-actions",
+  displayName: "GitHub Actions",
+  description: "",
+  icon: "",
+  enabled: true,
+  issuer: {
+    value: "https://token.actions.githubusercontent.com",
+    visibility: "read-only",
+  },
+  jwksUri: {
+    value: "https://token.actions.githubusercontent.com/.well-known/jwks",
+    visibility: "hidden",
+  },
+  variables: [
+    ["owner", "[A-Za-z0-9][A-Za-z0-9-]{0,38}(?:@[0-9]+)?"],
+    ["repo", "[A-Za-z0-9._-]{1,100}(?:@[0-9]+)?"],
+    [
+      "branch",
+      "[^\\x00-\\x20\\x7f/:*?\\[\\\\^~]+(?:/[^\\x00-\\x20\\x7f/:*?\\[\\\\^~]+)*",
+    ],
+    ["environment", "[^:*\\x00-\\x1f\\x7f]{1,255}"],
+  ].map(([key, pattern]) => ({
+    key,
+    tier: "rule",
+    label: key,
+    help: "",
+    placeholder: "",
+    pattern,
+    patternMessage: "",
+  })),
+  subject: {
+    template: "repo:{owner}/{repo}:",
+    wildcard: true,
+    label: "Whole repository",
+    alternatives: [
+      {
+        key: "branch",
+        label: "One branch",
+        template: "repo:{owner}/{repo}:ref:refs/heads/{branch}",
+        wildcard: false,
+      },
+      {
+        key: "environment",
+        label: "One environment",
+        template: "repo:{owner}/{repo}:environment:{environment}",
+        wildcard: false,
+      },
+      {
+        key: "pull_request",
+        label: "Pull requests",
+        template: "repo:{owner}/{repo}:pull_request",
+        wildcard: false,
+      },
+    ],
+  },
+};
+// Another catalog entry, standing in for Claude Tag, whose wildcard does cover
+// the connected organization. Only its issuer is read here.
+const claudeTag = {
+  ...githubActions,
+  key: "claude-tag",
+  displayName: "Claude Tag",
+  issuer: { value: "https://issuer.example", visibility: "read-only" },
+  jwksUri: {
+    value: "https://issuer.example/.well-known/jwks",
+    visibility: "hidden",
+  },
+  variables: [
+    {
+      key: "org",
+      tier: "rule",
+      label: "org",
+      help: "",
+      placeholder: "",
+      pattern: "[a-z0-9-]+",
+      patternMessage: "",
+    },
+  ],
+  subject: {
+    template: "spiffe://example/org/{org}/agent/",
+    wildcard: true,
+    label: "",
+    help: "",
+  },
+  subjectOptions: undefined,
+};
+vi.mock("@gram/client/react-query/workloadPlatforms.js", () => ({
+  useWorkloadPlatforms: () => ({
+    data:
+      mocks.catalog === "loaded"
+        ? { platforms: [githubActions, claudeTag] }
+        : undefined,
+    isPending: mocks.catalog === "pending",
+    isError: mocks.catalog === "error",
+    refetch: vi.fn(),
+  }),
 }));
 
 const agent = {
@@ -102,6 +204,7 @@ afterEach(() => {
   mocks.isPending = false;
   mocks.isError = false;
   mocks.isWithdrawing = false;
+  mocks.catalog = "loaded";
   mocks.withdraw.mockReset();
   mocks.refetch.mockReset();
 });
@@ -223,6 +326,39 @@ it("flags a disabled GitHub wildcard without reporting active repository coverag
   ).toBeNull();
 });
 
+// An inert wildcard matches nothing, so the row says that in words rather
+// than describing what it would cover.
+it("says an inactive wildcard admits nothing", () => {
+  mocks.admissions = [
+    admission({
+      issuer: "https://token.actions.githubusercontent.com",
+      issuerName: "GitHub Actions",
+      subject: "repo:acme/payments-api:*",
+      wildcardActive: false,
+    }),
+  ];
+  renderPanel();
+  expect(
+    screen.getByText(
+      "Admits nothing: Speakeasy no longer accepts wildcard rules from this issuer",
+    ),
+  ).toBeTruthy();
+  expect(screen.queryByText(/^Every job in acme\/payments-api/)).toBeNull();
+});
+
+// Reading the rule back trims the organization ID, but the rule matches the
+// space before /agent/, so it is not the setup's own wildcard.
+it("stays neutral about a wildcard that reads back only once trimmed", () => {
+  mocks.admissions = [
+    admission({ subject: "spiffe://example/org/org-123 /agent/*" }),
+  ];
+  renderPanel();
+  expect(screen.getByText("Any workload this rule matches")).toBeTruthy();
+  expect(
+    screen.queryByText("Any workload in the connected organization"),
+  ).toBeNull();
+});
+
 it.each([
   ["exact", "One workload"],
   ["wildcard", "Any workload in the connected organization"],
@@ -241,6 +377,150 @@ it.each([
       ).toBeNull();
       expect(screen.queryByText("future_match")).toBeNull();
     }
+  },
+);
+
+it.each([
+  [
+    "repo:acme/payments-api:*",
+    "wildcard",
+    "Every job in acme/payments-api (matched by name, not ID)",
+  ],
+  [
+    "repo:acme@123/payments-api@456:*",
+    "wildcard",
+    "Every job in acme/payments-api (repository ID 456)",
+  ],
+  [
+    "repo:acme@123/payments-api@456:environment:production",
+    "exact",
+    "Jobs in the production environment of acme/payments-api (repository ID 456)",
+  ],
+  [
+    "repo:acme/payments-api:ref:refs/heads/release/v2",
+    "exact",
+    "Jobs on the release/v2 branch of acme/payments-api (matched by name, not ID), without an environment",
+  ],
+  [
+    "repo:acme/payments-api:environment:production",
+    "exact",
+    "Jobs in the production environment of acme/payments-api (matched by name, not ID)",
+  ],
+  // GitHub writes a colon in an environment name as %3A in the subject.
+  [
+    "repo:acme/payments-api:environment:prod%3Aeast",
+    "exact",
+    "Jobs in the prod:east environment of acme/payments-api (matched by name, not ID)",
+  ],
+  // Only GitHub's own uppercase escape: a stored %3a is matched literally.
+  [
+    "repo:acme/payments-api:environment:prod%3aeast",
+    "exact",
+    "Jobs in the prod%3aeast environment of acme/payments-api (matched by name, not ID)",
+  ],
+  [
+    "repo:acme/payments-api:pull_request",
+    "exact",
+    "Pull request jobs in acme/payments-api (matched by name, not ID), without an environment",
+  ],
+] as const)(
+  "says a GitHub Actions rule %s covers one repository, not the organization",
+  (subject, matchKind, label) => {
+    mocks.admissions = [
+      admission({
+        issuer: "https://token.actions.githubusercontent.com",
+        issuerName: "GitHub Actions",
+        subject,
+        matchKind,
+      }),
+    ];
+    renderPanel();
+    expect(screen.getByText(label)).toBeTruthy();
+    expect(
+      screen.queryByText("Any workload in the connected organization"),
+    ).toBeNull();
+  },
+);
+
+// The qualifiers that tell two rules apart come at the end of the label, so
+// the row wraps it rather than cutting it short.
+it("wraps a GitHub Actions rule's label instead of truncating it", () => {
+  mocks.admissions = [
+    admission({
+      issuer: "https://token.actions.githubusercontent.com",
+      issuerName: "GitHub Actions",
+      subject: "repo:acme/payments-api:ref:refs/heads/release/v2",
+      matchKind: "exact",
+    }),
+  ];
+  renderPanel();
+  const label = screen.getByText(
+    "Jobs on the release/v2 branch of acme/payments-api (matched by name, not ID), without an environment",
+  );
+  expect(label.className).toContain("break-words");
+  expect(label.className).not.toContain("truncate");
+});
+
+// A narrower prefix saved under a catalog issuer is not the setup's own
+// wildcard, so it is not called organization-wide either.
+it("stays neutral about a narrower wildcard under a catalog issuer", () => {
+  mocks.admissions = [
+    admission({ subject: "spiffe://example/org/org-123/agent/team-*" }),
+  ];
+  renderPanel();
+  expect(screen.getByText("Any workload this rule matches")).toBeTruthy();
+  expect(
+    screen.queryByText("Any workload in the connected organization"),
+  ).toBeNull();
+});
+
+// An issuer the catalog does not list may admit only a prefix, so its
+// wildcard is not called organization-wide.
+it("stays neutral about a wildcard from an issuer the catalog does not list", () => {
+  mocks.admissions = [
+    admission({
+      issuer: "https://idp.example",
+      issuerName: "Payments IdP",
+      subject: "team:payments:*",
+      matchKind: "wildcard",
+    }),
+  ];
+  renderPanel();
+  expect(screen.getByText("Any workload this rule matches")).toBeTruthy();
+  expect(
+    screen.queryByText("Any workload in the connected organization"),
+  ).toBeNull();
+});
+
+// A wildcard that cannot be read back as one repository must not claim the
+// whole organization: the catalog may be loading or failed, or the rule may
+// match no template. GitHub puts an ID on both the owner and the repository
+// or on neither, so a rule with only one matches no job.
+it.each([
+  ["something-else:*", "loaded"],
+  ["repo:acme@123/payments-api:*", "loaded"],
+  ["repo:acme/payments-api@456:*", "loaded"],
+  // Reading the rule back trims the owner, but the rule matches the space.
+  ["repo:acme /payments-api:*", "loaded"],
+  ["repo:acme/payments-api:*", "pending"],
+  ["repo:acme/payments-api:*", "error"],
+] as const)(
+  "stays neutral about a GitHub Actions rule %s it cannot read (catalog %s)",
+  (subject, catalog) => {
+    mocks.catalog = catalog;
+    mocks.admissions = [
+      admission({
+        issuer: "https://token.actions.githubusercontent.com",
+        issuerName: "GitHub Actions",
+        subject,
+        matchKind: "wildcard",
+      }),
+    ];
+    renderPanel();
+    expect(screen.getByText("Any workload this rule matches")).toBeTruthy();
+    expect(
+      screen.queryByText("Any workload in the connected organization"),
+    ).toBeNull();
   },
 );
 
