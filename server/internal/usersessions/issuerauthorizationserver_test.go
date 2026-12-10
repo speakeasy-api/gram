@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	orggen "github.com/speakeasy-api/gram/server/gen/organization_user_session_issuers"
+	"github.com/speakeasy-api/gram/server/gen/types"
 	projectgen "github.com/speakeasy-api/gram/server/gen/user_session_issuers"
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/audit/audittest"
@@ -217,7 +218,7 @@ func TestOrganizationUserSessionIssuerMigratePreflightWarnsOfAuthorizationServer
 
 	preflight, err := ti.service.GetIssuerMigratePreflight(ctx, &orggen.GetIssuerMigratePreflightPayload{SourceID: sourceID.String(), TargetID: targetID.String()})
 	require.NoError(t, err)
-	require.ElementsMatch(t, []*orggen.UserSessionIssuerFieldMismatch{
+	require.ElementsMatch(t, []*types.UserSessionIssuerFieldMismatch{
 		{Field: "authorization_server_mode", SourceValue: string(authserver.ModeShared), TargetValue: string(authserver.ModeEndpoint)},
 		{Field: "issuer_url", SourceValue: sourceIssuerURL, TargetValue: ""},
 	}, preflight.Warnings)
@@ -237,7 +238,7 @@ func TestOrganizationUserSessionIssuerMigratePreflightWarnsOfSharedIssuerURLChan
 
 	preflight, err := ti.service.GetIssuerMigratePreflight(ctx, &orggen.GetIssuerMigratePreflightPayload{SourceID: sourceID.String(), TargetID: targetID.String()})
 	require.NoError(t, err)
-	require.Equal(t, []*orggen.UserSessionIssuerFieldMismatch{
+	require.Equal(t, []*types.UserSessionIssuerFieldMismatch{
 		{Field: "issuer_url", SourceValue: testServerURL + authserver.SharedPath(sourceID), TargetValue: testServerURL + authserver.SharedPath(targetID)},
 	}, preflight.Warnings)
 }

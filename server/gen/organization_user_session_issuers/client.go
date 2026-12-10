@@ -297,13 +297,13 @@ func (c *Client) MoveIssuer(ctx context.Context, p *MoveIssuerPayload) (res *typ
 //   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
 //   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
 //   - error: internal error
-func (c *Client) GetIssuerMigratePreflight(ctx context.Context, p *GetIssuerMigratePreflightPayload) (res *OrganizationUserSessionIssuerMigratePreflight, err error) {
+func (c *Client) GetIssuerMigratePreflight(ctx context.Context, p *GetIssuerMigratePreflightPayload) (res *types.OrganizationUserSessionIssuerMigratePreflight, err error) {
 	var ires any
 	ires, err = c.GetIssuerMigratePreflightEndpoint(ctx, p)
 	if err != nil {
 		return
 	}
-	return ires.(*OrganizationUserSessionIssuerMigratePreflight), nil
+	return ires.(*types.OrganizationUserSessionIssuerMigratePreflight), nil
 }
 
 // MigrateIssuer calls the "migrateIssuer" endpoint of the
@@ -320,13 +320,13 @@ func (c *Client) GetIssuerMigratePreflight(ctx context.Context, p *GetIssuerMigr
 //   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
 //   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
 //   - error: internal error
-func (c *Client) MigrateIssuer(ctx context.Context, p *MigrateIssuerPayload) (res *MigrateOrganizationUserSessionIssuerResult, err error) {
+func (c *Client) MigrateIssuer(ctx context.Context, p *MigrateIssuerPayload) (res *types.MigrateOrganizationUserSessionIssuerResult, err error) {
 	var ires any
 	ires, err = c.MigrateIssuerEndpoint(ctx, p)
 	if err != nil {
 		return
 	}
-	return ires.(*MigrateOrganizationUserSessionIssuerResult), nil
+	return ires.(*types.MigrateOrganizationUserSessionIssuerResult), nil
 }
 
 // CreateCimdClient calls the "createCimdClient" endpoint of the

@@ -766,6 +766,7 @@ var OrganizationUserSessionIssuerDeletePreflight = Type("OrganizationUserSession
 })
 
 var UserSessionIssuerFieldMismatch = Type("UserSessionIssuerFieldMismatch", func() {
+	Meta("struct:pkg:path", "types")
 	Description("One user_session_issuer setting whose source and target values differ.")
 	Attribute("field", String, "The differing field name.")
 	Attribute("source_value", String, "The source issuer's rendered value. Empty when unset.")
@@ -774,6 +775,7 @@ var UserSessionIssuerFieldMismatch = Type("UserSessionIssuerFieldMismatch", func
 })
 
 var OrganizationUserSessionIssuerMigratePreflight = Type("OrganizationUserSessionIssuerMigratePreflight", func() {
+	Meta("struct:pkg:path", "types")
 	Description("Authoritative impact summary for consolidating one user_session_issuer onto another.")
 	Attribute("client_count", Int, "Clients that would move.")
 	Attribute("session_count", Int, "MCP sessions that would move.")
@@ -797,6 +799,7 @@ var OrganizationUserSessionIssuerMigratePreflight = Type("OrganizationUserSessio
 })
 
 var UserSessionIssuerMigrationClient = Type("UserSessionIssuerMigrationClient", func() {
+	Meta("struct:pkg:path", "types")
 	Description("A Client in a consolidation preview.")
 	Attribute("remote_session_client_id", String, "The Client.", func() { Format(FormatUUID) })
 	Attribute("client_id", String, "The client's OAuth client_id at its provider.")
@@ -805,16 +808,19 @@ var UserSessionIssuerMigrationClient = Type("UserSessionIssuerMigrationClient", 
 })
 
 var UserSessionIssuerMigrationImpactSeverity = Type("UserSessionIssuerMigrationImpactSeverity", String, func() {
+	Meta("struct:pkg:path", "types")
 	Description("How a consolidation's change to one MCP server ranks.")
 	Enum("blocker", "warning", "info")
 })
 
 var UserSessionIssuerMigrationImpactReason = Type("UserSessionIssuerMigrationImpactReason", String, func() {
+	Meta("struct:pkg:path", "types")
 	Description("Why a consolidation preview lists an MCP server.")
 	Enum("multiple_clients_for_provider", "provider_not_in_metadata", "gains_client", "loses_client", "changes_provider", "changes_clients", "pinned")
 })
 
 var UserSessionIssuerMigrationServerImpact = Type("UserSessionIssuerMigrationServerImpact", func() {
+	Meta("struct:pkg:path", "types")
 	Description("How consolidation changes the Clients one MCP server uses. A server's clients are the ones its callers must have connected: on an organization enforcing auth clients, the clients its auth clients offer; otherwise, for a server on an MCP sign-in, the clients serving requires of it, and for any other server, its associated clients.")
 	Attribute("mcp_server_id", String, "The MCP server.", func() { Format(FormatUUID) })
 	Attribute("mcp_server_name", String, "The MCP server's display name.")
@@ -831,6 +837,7 @@ var UserSessionIssuerMigrationServerImpact = Type("UserSessionIssuerMigrationSer
 })
 
 var MigrateOrganizationUserSessionIssuerResult = Type("MigrateOrganizationUserSessionIssuerResult", func() {
+	Meta("struct:pkg:path", "types")
 	Description("Outcome of consolidating a source user_session_issuer onto a target issuer.")
 	Attribute("issuer", UserSessionIssuer, "The surviving target issuer.")
 	Attribute("clients_migrated", Int, "Clients re-pointed to the target.")

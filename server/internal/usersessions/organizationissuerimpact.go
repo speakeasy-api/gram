@@ -11,7 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	orggen "github.com/speakeasy-api/gram/server/gen/organization_user_session_issuers"
+	"github.com/speakeasy-api/gram/server/gen/types"
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/repo"
@@ -332,7 +332,7 @@ func hasBlocker(impacts []serverImpact) bool {
 // It covers only ids, severities and reasons, never
 // counts or timestamps, so it changes only when the consolidation would do
 // something different. It is empty when there is nothing to confirm.
-func userSessionMigrationFingerprint(sourceID, targetID uuid.UUID, warnings []*orggen.UserSessionIssuerFieldMismatch, impacts []serverImpact) string {
+func userSessionMigrationFingerprint(sourceID, targetID uuid.UUID, warnings []*types.UserSessionIssuerFieldMismatch, impacts []serverImpact) string {
 	impacts = slices.DeleteFunc(slices.Clone(impacts), func(impact serverImpact) bool { return impact.severity == serverImpactInfo })
 	if len(warnings) == 0 && len(impacts) == 0 {
 		return ""
@@ -364,10 +364,10 @@ func userSessionMigrationFingerprint(sourceID, targetID uuid.UUID, warnings []*o
 	return hex.EncodeToString(hash.Sum(nil))
 }
 
-func migrationClientViews(clients []migrationClient) []*orggen.UserSessionIssuerMigrationClient {
-	views := make([]*orggen.UserSessionIssuerMigrationClient, 0, len(clients))
+func migrationClientViews(clients []migrationClient) []*types.UserSessionIssuerMigrationClient {
+	views := make([]*types.UserSessionIssuerMigrationClient, 0, len(clients))
 	for _, client := range clients {
-		views = append(views, &orggen.UserSessionIssuerMigrationClient{
+		views = append(views, &types.UserSessionIssuerMigrationClient{
 			RemoteSessionClientID: client.id.String(),
 			ClientID:              client.clientID,
 			ProviderIssuer:        client.providerIssuer,
@@ -376,20 +376,20 @@ func migrationClientViews(clients []migrationClient) []*orggen.UserSessionIssuer
 	return views
 }
 
-func serverImpactViews(impacts []serverImpact) []*orggen.UserSessionIssuerMigrationServerImpact {
-	views := make([]*orggen.UserSessionIssuerMigrationServerImpact, 0, len(impacts))
+func serverImpactViews(impacts []serverImpact) []*types.UserSessionIssuerMigrationServerImpact {
+	views := make([]*types.UserSessionIssuerMigrationServerImpact, 0, len(impacts))
 	for _, impact := range impacts {
-		reasons := make([]orggen.UserSessionIssuerMigrationImpactReason, 0, len(impact.reasons))
+		reasons := make([]types.UserSessionIssuerMigrationImpactReason, 0, len(impact.reasons))
 		for _, reason := range impact.reasons {
-			reasons = append(reasons, orggen.UserSessionIssuerMigrationImpactReason(reason))
+			reasons = append(reasons, types.UserSessionIssuerMigrationImpactReason(reason))
 		}
-		views = append(views, &orggen.UserSessionIssuerMigrationServerImpact{
+		views = append(views, &types.UserSessionIssuerMigrationServerImpact{
 			McpServerID:     impact.server.ID.String(),
 			McpServerName:   conv.FromPGTextOrEmpty[string](impact.server.Name),
 			McpServerSlug:   conv.FromPGTextOrEmpty[string](impact.server.Slug),
 			ProjectID:       impact.server.ProjectID.String(),
 			ProjectName:     impact.server.ProjectName,
-			ImpactSeverity:  orggen.UserSessionIssuerMigrationImpactSeverity(impact.severity),
+			ImpactSeverity:  types.UserSessionIssuerMigrationImpactSeverity(impact.severity),
 			Reasons:         reasons,
 			ClientsBefore:   migrationClientViews(impact.before),
 			ClientsAfter:    migrationClientViews(impact.after),

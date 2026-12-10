@@ -141,6 +141,14 @@ export const ADMIN_NAV_GROUPS = [
         icon: MessageSquareIcon,
       },
       {
+        // Temporary, one-time tool.
+        to: "/consolidation-station",
+        label: "Consolidation Station",
+        keywords:
+          "mcp sign-in organization default consolidate merge user session issuers",
+        icon: KeyRoundIcon,
+      },
+      {
         to: "/upstream-oauth-migration",
         label: "Upstream OAuth migration",
         keywords: "oauth clients associations credentials backfill migrate",

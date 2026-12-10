@@ -69,6 +69,7 @@ admin.createGlobalIssuer | admin_auth | none
 admin.createOnboardingPlaybook | admin_auth | none
 admin.createOnboardingUseCase | admin_auth | none
 admin.createOrganization | admin_auth | none
+admin.createOrganizationUserSessionIssuer | admin_auth | none
 admin.createRegistryEntry | admin_auth | none
 admin.createSignupOffer | admin_auth | none
 admin.curateRegistryPromotionCandidate | admin_auth | none
@@ -113,6 +114,7 @@ admin.getOrganizationHooksRollout | admin_auth | none
 admin.getOrganizationOnboardingPlaybook | admin_auth | none
 admin.getOrganizationOnboardingStack | admin_auth | none
 admin.getOrganizationStats | admin_auth | none
+admin.getOrganizationUserSessionIssuerMigratePreflight | admin_auth | none
 admin.getPaygBillingSummary | admin_auth | none
 admin.getProject | admin_auth | none
 admin.getProjectRedeployPreview | admin_auth | none
@@ -145,6 +147,7 @@ admin.listOrganizationAssistants | admin_auth | none
 admin.listOrganizationEncryptionTransitions | admin_auth | none
 admin.listOrganizationMembers | admin_auth | none
 admin.listOrganizationProjects | admin_auth | none
+admin.listOrganizationUserSessionIssuers | admin_auth | none
 admin.listOrganizations | admin_auth | none
 admin.listPlatformExternalCredentials | admin_auth | none
 admin.listPlatformMcpFeedback | admin_auth | none
@@ -164,6 +167,7 @@ admin.markEnterpriseTrialConverted | admin_auth | none
 admin.migrateOrganizationAssistantIdentities | admin_auth | none
 admin.migrateOrganizationAssistantSlack | admin_auth | none
 admin.migrateOrganizationAssistantsToKit | admin_auth | none
+admin.migrateOrganizationUserSessionIssuer | admin_auth | none
 admin.migrateToGlobalIssuer | admin_auth | none
 admin.openOrganizationInDashboard | admin_auth | none
 admin.previewAPIKeyRevocation | admin_auth | none
@@ -172,6 +176,7 @@ admin.promoteRegistryCandidate | admin_auth | none
 admin.rearmTrial | admin_auth | none
 admin.redeployProject | admin_auth | none
 admin.refreshGlobalIssuerMetadata | admin_auth | none
+admin.renameOrganizationUserSessionIssuer | admin_auth | none
 admin.repairInferenceKey | admin_auth | none
 admin.repairOrganizationAssistantAgentNames | admin_auth | none
 admin.reprovisionPluginRepository | admin_auth | none

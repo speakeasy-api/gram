@@ -1625,4 +1625,5 @@ var _ = Service("admin", func() {
 	tailscaleOAuthMigrationMethods()
 	organizationEncryptionMethods()
 	pluginRepositoryMigrationMethods()
+	organizationUserSessionIssuerMethods()
 })

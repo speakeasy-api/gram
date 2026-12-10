@@ -64,7 +64,7 @@ type Service interface {
 	// affected MCP server's Clients would change. That run takes the same locks a
 	// consolidation does, and returns 409 when another writer holds them for too
 	// long. Requires org:admin.
-	GetIssuerMigratePreflight(context.Context, *GetIssuerMigratePreflightPayload) (res *OrganizationUserSessionIssuerMigratePreflight, err error)
+	GetIssuerMigratePreflight(context.Context, *GetIssuerMigratePreflightPayload) (res *types.OrganizationUserSessionIssuerMigratePreflight, err error)
 	// Consolidate a source user_session_issuer onto a target issuer, preserving
 	// clients, sessions, attachments, and remote-session credentials before
 	// soft-deleting the source. The target must be in the same project or a
@@ -76,7 +76,7 @@ type Service interface {
 	// refresh succeeds without re-authorization. Tokens from the jwt-bearer
 	// (ID-JAG) grant are bound to the resource URL and are unaffected. Requires
 	// org:admin.
-	MigrateIssuer(context.Context, *MigrateIssuerPayload) (res *MigrateOrganizationUserSessionIssuerResult, err error)
+	MigrateIssuer(context.Context, *MigrateIssuerPayload) (res *types.MigrateOrganizationUserSessionIssuerResult, err error)
 	// Allow an additional CIMD document URL on an organization-owned
 	// user_session_issuer. Requires org:admin.
 	CreateCimdClient(context.Context, *CreateCimdClientPayload) (res *CreateUserSessionIssuerCimdClientResult, err error)
@@ -300,30 +300,6 @@ type MigrateIssuerPayload struct {
 	SessionToken                 *string
 }
 
-// MigrateOrganizationUserSessionIssuerResult is the result type of the
-// organizationUserSessionIssuers service migrateIssuer method.
-type MigrateOrganizationUserSessionIssuerResult struct {
-	// The surviving target issuer.
-	Issuer *types.UserSessionIssuer
-	// Clients re-pointed to the target.
-	ClientsMigrated int
-	// MCP sessions re-pointed to the target.
-	SessionsMigrated int
-	// Consents normalized to the target scope.
-	ConsentsMigrated int
-	// CIMD allowlist entries moved or merged.
-	CimdClientsMigrated int
-	// Remote-session credentials whose provenance moved.
-	RemoteSessionsMigrated int
-	// True when the source issuer was soft-deleted.
-	SourceDeleted bool
-	// How consolidation changed each affected MCP server's Clients, read in its
-	// transaction just before it committed.
-	ServerImpacts []*UserSessionIssuerMigrationServerImpact
-	// Clients the source bound that consolidation did not carry to the target.
-	DroppedClientLinks []*UserSessionIssuerMigrationClient
-}
-
 // MoveIssuerPayload is the payload type of the organizationUserSessionIssuers
 // service moveIssuer method.
 type MoveIssuerPayload struct {
@@ -355,80 +331,6 @@ type OrganizationUserSessionIssuerDeletePreflight struct {
 	// deleting it stops serving the organization gateway its members sign in to.
 	// Does not block deletion.
 	WithdrawsOrganizationGateway bool
-}
-
-// OrganizationUserSessionIssuerMigratePreflight is the result type of the
-// organizationUserSessionIssuers service getIssuerMigratePreflight method.
-type OrganizationUserSessionIssuerMigratePreflight struct {
-	// Clients that would move.
-	ClientCount int
-	// MCP sessions that would move.
-	SessionCount int
-	// MCP session consents that would move.
-	ConsentCount int
-	// Custom CIMD allowlist entries that would move or merge.
-	CimdClientCount int
-	// Remote-session credentials whose issuer provenance would move.
-	RemoteSessionCount int
-	// Active OAuth client ids present on both issuers that cannot be merged.
-	// Non-empty blocks migration. Client ids listed in merged_client_ids are not
-	// listed here.
-	ConflictingClientIds []string
-	// Active OAuth client ids present on both issuers whose source client would
-	// merge onto the target's client for the same id. A client resolved from the
-	// same Client ID Metadata Document on both issuers merges, keeping its
-	// sessions and consents. A client registered through dynamic client
-	// registration on both issuers merges only when nothing uses the source copy
-	// (it has no session that has not been revoked, even an expired one, and no
-	// consent) and neither copy has an assistant binding. The target copy
-	// survives, so its own sessions and consents do not block. Neither merges when
-	// an issuance selection profile pins the source client to the source issuer;
-	// it is listed in conflicting_client_ids instead.
-	MergedClientIds []string
-	// Active principal bindings that would violate target uniqueness. Non-zero
-	// blocks migration.
-	PrincipalBindingConflictCount int
-	// Enterprise-managed authorization bindings already present on the target.
-	// Non-zero blocks migration.
-	EmaBindingConflictCount int
-	// Configuration differences that do not block the migration. The target's
-	// values become authoritative for future authorization; existing sessions and
-	// refresh tokens are unaffected. Besides the issuer settings, this reports
-	// authorization_server_mode, use_authentication_host, and issuer_url (the
-	// shared authorization server's issuer identifier, empty when not served)
-	// whenever they differ: repointed MCP servers then direct clients to a
-	// different authorization server, so anything configured with the source's
-	// values, such as an identity provider or a federated platform, must be
-	// updated.
-	Warnings []*UserSessionIssuerFieldMismatch
-	// Stable fingerprint of the current warnings, server impacts, and dropped
-	// client links. Empty when there are none; otherwise pass this exact value to
-	// migrateIssuer to confirm them. Counts that change on their own, such as
-	// unscoped_session_count, are not part of it.
-	WarningsFingerprint string
-	// True when no hard blocker is present, including no server impact with
-	// blocker impact_severity.
-	CanMigrate bool
-	// True when the consolidation was run and rolled back to compute
-	// server_impacts and dropped_client_links. False when a hard blocker stopped
-	// it, in which case both are empty.
-	ImpactPreviewed bool
-	// The MCP servers whose Clients consolidation would change, and those it would
-	// pin. A server whose clients do not change and that is not pinned is not
-	// listed.
-	ServerImpacts []*UserSessionIssuerMigrationServerImpact
-	// Clients the source binds that consolidation would not carry to the target
-	// because nothing signs in through them afterwards. A deleted client is never
-	// carried and not listed. Users' grants for them still move to the target, so
-	// attaching a client to the target later makes its grants usable again.
-	DroppedClientLinks []*UserSessionIssuerMigrationClient
-	// Live sign-ins on the source with no tool selection. Every MCP server on
-	// their issuer accepts them, so after consolidation they also reach the
-	// target's servers. Informational; not part of the fingerprint.
-	UnscopedSessionCount int
-	// Live MCP servers already on the target that the source's unscoped sign-ins
-	// would reach for the first time. Informational; not part of the fingerprint.
-	NewlyReachableServerCount int
 }
 
 // A live project resource that references an organization-owned
@@ -521,16 +423,6 @@ type UserSessionIssuerAuthenticationHostImpact struct {
 	McpServerCount int
 }
 
-// One user_session_issuer setting whose source and target values differ.
-type UserSessionIssuerFieldMismatch struct {
-	// The differing field name.
-	Field string
-	// The source issuer's rendered value. Empty when unset.
-	SourceValue string
-	// The target issuer's rendered value. Empty when unset.
-	TargetValue string
-}
-
 // A live MCP server, toolset, or meta MCP server attached to a
 // user_session_issuer.
 type UserSessionIssuerMcpServer struct {
@@ -547,64 +439,6 @@ type UserSessionIssuerMcpServer struct {
 	ProjectID string
 	// The owning project name.
 	ProjectName string
-}
-
-// A Client in a consolidation preview.
-type UserSessionIssuerMigrationClient struct {
-	// The Client.
-	RemoteSessionClientID string
-	// The client's OAuth client_id at its provider.
-	ClientID string
-	// The issuer URL of the client's provider. Empty when the provider is unknown.
-	ProviderIssuer string
-}
-
-// Why a consolidation preview lists an MCP server.
-type UserSessionIssuerMigrationImpactReason string
-
-// How a consolidation's change to one MCP server ranks.
-type UserSessionIssuerMigrationImpactSeverity string
-
-// How consolidation changes the Clients one MCP server uses. A server's
-// clients are the ones its callers must have connected: on an organization
-// enforcing auth clients, the clients its auth clients offer; otherwise, for a
-// server on an MCP sign-in, the clients serving requires of it, and for any
-// other server, its associated clients.
-type UserSessionIssuerMigrationServerImpact struct {
-	// The MCP server.
-	McpServerID string
-	// The MCP server's display name.
-	McpServerName string
-	// The MCP server's slug.
-	McpServerSlug string
-	// The MCP server's project.
-	ProjectID string
-	// The MCP server's project name.
-	ProjectName string
-	// blocker stops the consolidation; warning needs confirming through the
-	// fingerprint; info only reports a pinned association.
-	ImpactSeverity UserSessionIssuerMigrationImpactSeverity
-	// Why the server is listed. multiple_clients_for_provider (blocker): it would
-	// use two or more clients of one provider. provider_not_in_metadata (blocker):
-	// it would gain a client whose provider its protected resource metadata does
-	// not list. gains_client: it uses no client today and would use some.
-	// loses_client: it would use none. changes_provider: the providers it uses
-	// would change. changes_clients: the same providers, different clients.
-	// pinned: consolidation associates it with the clients its current
-	// configuration proves it uses, so they stay its own after the move.
-	Reasons []UserSessionIssuerMigrationImpactReason
-	// The clients the server uses today.
-	ClientsBefore []*UserSessionIssuerMigrationClient
-	// The clients the server would use after consolidation.
-	ClientsAfter []*UserSessionIssuerMigrationClient
-	// Clients consolidation associates with the server before the move.
-	PinnedClientIds []string
-	// True for a hosted server on an organization not enforcing auth clients,
-	// which uses every OAuth client its MCP sign-in binds rather than the ones
-	// associated with it. Changing its clients then means changing that issuer's
-	// bindings; when enforcement is on, its clients are its auth clients' offers
-	// instead and this is false.
-	Hosted bool
 }
 
 // MakeUnauthorized builds a goa.ServiceError from an error.

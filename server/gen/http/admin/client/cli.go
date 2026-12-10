@@ -5843,3 +5843,171 @@ func BuildReprovisionPluginRepositoryPayload(adminReprovisionPluginRepositoryBod
 
 	return v, nil
 }
+
+// BuildListOrganizationUserSessionIssuersPayload builds the payload for the
+// admin listOrganizationUserSessionIssuers endpoint from CLI flags.
+func BuildListOrganizationUserSessionIssuersPayload(adminListOrganizationUserSessionIssuersOrganizationID string, adminListOrganizationUserSessionIssuersCursor string, adminListOrganizationUserSessionIssuersLimit string, adminListOrganizationUserSessionIssuersAdminSessionToken string) (*admin.ListOrganizationUserSessionIssuersPayload, error) {
+	var err error
+	var organizationID string
+	{
+		organizationID = adminListOrganizationUserSessionIssuersOrganizationID
+	}
+	var cursor *string
+	{
+		if adminListOrganizationUserSessionIssuersCursor != "" {
+			cursor = &adminListOrganizationUserSessionIssuersCursor
+			err = goa.MergeErrors(err, goa.ValidateFormat("cursor", *cursor, goa.FormatUUID))
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	var limit *int
+	{
+		if adminListOrganizationUserSessionIssuersLimit != "" {
+			var v int64
+			v, err = strconv.ParseInt(adminListOrganizationUserSessionIssuersLimit, 10, strconv.IntSize)
+			val := int(v)
+			limit = &val
+			if err != nil {
+				return nil, fmt.Errorf("invalid value for limit, must be INT")
+			}
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminListOrganizationUserSessionIssuersAdminSessionToken != "" {
+			adminSessionToken = &adminListOrganizationUserSessionIssuersAdminSessionToken
+		}
+	}
+	v := &admin.ListOrganizationUserSessionIssuersPayload{}
+	v.OrganizationID = organizationID
+	v.Cursor = cursor
+	v.Limit = limit
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildCreateOrganizationUserSessionIssuerPayload builds the payload for the
+// admin createOrganizationUserSessionIssuer endpoint from CLI flags.
+func BuildCreateOrganizationUserSessionIssuerPayload(adminCreateOrganizationUserSessionIssuerBody string, adminCreateOrganizationUserSessionIssuerAdminSessionToken string) (*admin.CreateOrganizationUserSessionIssuerPayload, error) {
+	var err error
+	var body CreateOrganizationUserSessionIssuerRequestBody
+	{
+		err = json.Unmarshal([]byte(adminCreateOrganizationUserSessionIssuerBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"organization_id\": \"abc123\",\n      \"slug\": \"abc123\"\n   }'")
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminCreateOrganizationUserSessionIssuerAdminSessionToken != "" {
+			adminSessionToken = &adminCreateOrganizationUserSessionIssuerAdminSessionToken
+		}
+	}
+	v := &admin.CreateOrganizationUserSessionIssuerPayload{
+		OrganizationID: body.OrganizationID,
+		Slug:           body.Slug,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildRenameOrganizationUserSessionIssuerPayload builds the payload for the
+// admin renameOrganizationUserSessionIssuer endpoint from CLI flags.
+func BuildRenameOrganizationUserSessionIssuerPayload(adminRenameOrganizationUserSessionIssuerBody string, adminRenameOrganizationUserSessionIssuerAdminSessionToken string) (*admin.RenameOrganizationUserSessionIssuerPayload, error) {
+	var err error
+	var body RenameOrganizationUserSessionIssuerRequestBody
+	{
+		err = json.Unmarshal([]byte(adminRenameOrganizationUserSessionIssuerBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"organization_id\": \"abc123\",\n      \"slug\": \"abc123\"\n   }'")
+		}
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", body.ID, goa.FormatUUID))
+		if err != nil {
+			return nil, err
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminRenameOrganizationUserSessionIssuerAdminSessionToken != "" {
+			adminSessionToken = &adminRenameOrganizationUserSessionIssuerAdminSessionToken
+		}
+	}
+	v := &admin.RenameOrganizationUserSessionIssuerPayload{
+		OrganizationID: body.OrganizationID,
+		ID:             body.ID,
+		Slug:           body.Slug,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildGetOrganizationUserSessionIssuerMigratePreflightPayload builds the
+// payload for the admin getOrganizationUserSessionIssuerMigratePreflight
+// endpoint from CLI flags.
+func BuildGetOrganizationUserSessionIssuerMigratePreflightPayload(adminGetOrganizationUserSessionIssuerMigratePreflightBody string, adminGetOrganizationUserSessionIssuerMigratePreflightAdminSessionToken string) (*admin.GetOrganizationUserSessionIssuerMigratePreflightPayload, error) {
+	var err error
+	var body GetOrganizationUserSessionIssuerMigratePreflightRequestBody
+	{
+		err = json.Unmarshal([]byte(adminGetOrganizationUserSessionIssuerMigratePreflightBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"organization_id\": \"abc123\",\n      \"source_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"target_id\": \"550e8400-e29b-41d4-a716-446655440000\"\n   }'")
+		}
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.source_id", body.SourceID, goa.FormatUUID))
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.target_id", body.TargetID, goa.FormatUUID))
+		if err != nil {
+			return nil, err
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminGetOrganizationUserSessionIssuerMigratePreflightAdminSessionToken != "" {
+			adminSessionToken = &adminGetOrganizationUserSessionIssuerMigratePreflightAdminSessionToken
+		}
+	}
+	v := &admin.GetOrganizationUserSessionIssuerMigratePreflightPayload{
+		OrganizationID: body.OrganizationID,
+		SourceID:       body.SourceID,
+		TargetID:       body.TargetID,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildMigrateOrganizationUserSessionIssuerPayload builds the payload for the
+// admin migrateOrganizationUserSessionIssuer endpoint from CLI flags.
+func BuildMigrateOrganizationUserSessionIssuerPayload(adminMigrateOrganizationUserSessionIssuerBody string, adminMigrateOrganizationUserSessionIssuerAdminSessionToken string) (*admin.MigrateOrganizationUserSessionIssuerPayload, error) {
+	var err error
+	var body MigrateOrganizationUserSessionIssuerRequestBody
+	{
+		err = json.Unmarshal([]byte(adminMigrateOrganizationUserSessionIssuerBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"confirmed_warnings_fingerprint\": \"abc123\",\n      \"organization_id\": \"abc123\",\n      \"source_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"target_id\": \"550e8400-e29b-41d4-a716-446655440000\"\n   }'")
+		}
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.source_id", body.SourceID, goa.FormatUUID))
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.target_id", body.TargetID, goa.FormatUUID))
+		if err != nil {
+			return nil, err
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminMigrateOrganizationUserSessionIssuerAdminSessionToken != "" {
+			adminSessionToken = &adminMigrateOrganizationUserSessionIssuerAdminSessionToken
+		}
+	}
+	v := &admin.MigrateOrganizationUserSessionIssuerPayload{
+		OrganizationID:               body.OrganizationID,
+		SourceID:                     body.SourceID,
+		TargetID:                     body.TargetID,
+		ConfirmedWarningsFingerprint: body.ConfirmedWarningsFingerprint,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}

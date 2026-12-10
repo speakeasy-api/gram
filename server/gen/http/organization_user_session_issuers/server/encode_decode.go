@@ -2168,7 +2168,7 @@ func EncodeMoveIssuerError(encoder func(context.Context, http.ResponseWriter) go
 // endpoint.
 func EncodeGetIssuerMigratePreflightResponse(encoder func(context.Context, http.ResponseWriter) goahttp.Encoder) func(context.Context, http.ResponseWriter, any) error {
 	return func(ctx context.Context, w http.ResponseWriter, v any) error {
-		res, _ := v.(*organizationusersessionissuers.OrganizationUserSessionIssuerMigratePreflight)
+		res, _ := v.(*types.OrganizationUserSessionIssuerMigratePreflight)
 		enc := encoder(ctx, w)
 		body := NewGetIssuerMigratePreflightResponseBody(res)
 		w.WriteHeader(http.StatusOK)
@@ -2381,7 +2381,7 @@ func EncodeGetIssuerMigratePreflightError(encoder func(context.Context, http.Res
 // organizationUserSessionIssuers migrateIssuer endpoint.
 func EncodeMigrateIssuerResponse(encoder func(context.Context, http.ResponseWriter) goahttp.Encoder) func(context.Context, http.ResponseWriter, any) error {
 	return func(ctx context.Context, w http.ResponseWriter, v any) error {
-		res, _ := v.(*organizationusersessionissuers.MigrateOrganizationUserSessionIssuerResult)
+		res, _ := v.(*types.MigrateOrganizationUserSessionIssuerResult)
 		enc := encoder(ctx, w)
 		body := NewMigrateIssuerResponseBody(res)
 		w.WriteHeader(http.StatusOK)
@@ -3536,10 +3536,10 @@ func marshalOrganizationusersessionissuersOrganizationUserSessionIssuerReference
 	return res
 }
 
-// marshalOrganizationusersessionissuersUserSessionIssuerFieldMismatchToUserSessionIssuerFieldMismatchResponseBody
+// marshalTypesUserSessionIssuerFieldMismatchToUserSessionIssuerFieldMismatchResponseBody
 // builds a value of type *UserSessionIssuerFieldMismatchResponseBody from a
-// value of type *organizationusersessionissuers.UserSessionIssuerFieldMismatch.
-func marshalOrganizationusersessionissuersUserSessionIssuerFieldMismatchToUserSessionIssuerFieldMismatchResponseBody(v *organizationusersessionissuers.UserSessionIssuerFieldMismatch) *UserSessionIssuerFieldMismatchResponseBody {
+// value of type *types.UserSessionIssuerFieldMismatch.
+func marshalTypesUserSessionIssuerFieldMismatchToUserSessionIssuerFieldMismatchResponseBody(v *types.UserSessionIssuerFieldMismatch) *UserSessionIssuerFieldMismatchResponseBody {
 	res := &UserSessionIssuerFieldMismatchResponseBody{
 		Field:       v.Field,
 		SourceValue: v.SourceValue,
@@ -3549,11 +3549,10 @@ func marshalOrganizationusersessionissuersUserSessionIssuerFieldMismatchToUserSe
 	return res
 }
 
-// marshalOrganizationusersessionissuersUserSessionIssuerMigrationServerImpactToUserSessionIssuerMigrationServerImpactResponseBody
+// marshalTypesUserSessionIssuerMigrationServerImpactToUserSessionIssuerMigrationServerImpactResponseBody
 // builds a value of type *UserSessionIssuerMigrationServerImpactResponseBody
-// from a value of type
-// *organizationusersessionissuers.UserSessionIssuerMigrationServerImpact.
-func marshalOrganizationusersessionissuersUserSessionIssuerMigrationServerImpactToUserSessionIssuerMigrationServerImpactResponseBody(v *organizationusersessionissuers.UserSessionIssuerMigrationServerImpact) *UserSessionIssuerMigrationServerImpactResponseBody {
+// from a value of type *types.UserSessionIssuerMigrationServerImpact.
+func marshalTypesUserSessionIssuerMigrationServerImpactToUserSessionIssuerMigrationServerImpactResponseBody(v *types.UserSessionIssuerMigrationServerImpact) *UserSessionIssuerMigrationServerImpactResponseBody {
 	res := &UserSessionIssuerMigrationServerImpactResponseBody{
 		McpServerID:    v.McpServerID,
 		McpServerName:  v.McpServerName,
@@ -3578,7 +3577,7 @@ func marshalOrganizationusersessionissuersUserSessionIssuerMigrationServerImpact
 				res.ClientsBefore[i] = nil
 				continue
 			}
-			res.ClientsBefore[i] = marshalOrganizationusersessionissuersUserSessionIssuerMigrationClientToUserSessionIssuerMigrationClientResponseBody(val)
+			res.ClientsBefore[i] = marshalTypesUserSessionIssuerMigrationClientToUserSessionIssuerMigrationClientResponseBody(val)
 		}
 	} else {
 		res.ClientsBefore = []*UserSessionIssuerMigrationClientResponseBody{}
@@ -3590,7 +3589,7 @@ func marshalOrganizationusersessionissuersUserSessionIssuerMigrationServerImpact
 				res.ClientsAfter[i] = nil
 				continue
 			}
-			res.ClientsAfter[i] = marshalOrganizationusersessionissuersUserSessionIssuerMigrationClientToUserSessionIssuerMigrationClientResponseBody(val)
+			res.ClientsAfter[i] = marshalTypesUserSessionIssuerMigrationClientToUserSessionIssuerMigrationClientResponseBody(val)
 		}
 	} else {
 		res.ClientsAfter = []*UserSessionIssuerMigrationClientResponseBody{}
@@ -3607,11 +3606,10 @@ func marshalOrganizationusersessionissuersUserSessionIssuerMigrationServerImpact
 	return res
 }
 
-// marshalOrganizationusersessionissuersUserSessionIssuerMigrationClientToUserSessionIssuerMigrationClientResponseBody
+// marshalTypesUserSessionIssuerMigrationClientToUserSessionIssuerMigrationClientResponseBody
 // builds a value of type *UserSessionIssuerMigrationClientResponseBody from a
-// value of type
-// *organizationusersessionissuers.UserSessionIssuerMigrationClient.
-func marshalOrganizationusersessionissuersUserSessionIssuerMigrationClientToUserSessionIssuerMigrationClientResponseBody(v *organizationusersessionissuers.UserSessionIssuerMigrationClient) *UserSessionIssuerMigrationClientResponseBody {
+// value of type *types.UserSessionIssuerMigrationClient.
+func marshalTypesUserSessionIssuerMigrationClientToUserSessionIssuerMigrationClientResponseBody(v *types.UserSessionIssuerMigrationClient) *UserSessionIssuerMigrationClientResponseBody {
 	res := &UserSessionIssuerMigrationClientResponseBody{
 		RemoteSessionClientID: v.RemoteSessionClientID,
 		ClientID:              v.ClientID,

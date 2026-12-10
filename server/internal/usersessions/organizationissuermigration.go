@@ -20,7 +20,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/authz"
-	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/hostedmcp"
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
@@ -292,7 +291,7 @@ type userSessionMigrationPreflight struct {
 	clientCount, sessionCount, consentCount, cimdClientCount, remoteSessionCount int32
 	conflictingClientIDs                                                         []string
 	principalBindingConflictCount, emaBindingConflictCount                       int32
-	warnings                                                                     []*orggen.UserSessionIssuerFieldMismatch
+	warnings                                                                     []*types.UserSessionIssuerFieldMismatch
 
 	// mergeablePairs are the source clients that merge onto the target's
 	// client for the same client_id, read under the consolidation's locks. The
@@ -318,7 +317,7 @@ func (p userSessionMigrationPreflight) canMigrate() bool {
 // exactly when either issuer serves a shared authorization server, whose issuer
 // identifier names that issuer; anything configured with the source's must be
 // updated.
-func (s *Service) userSessionMigrationWarnings(ctx context.Context, source, target repo.UserSessionIssuer) []*orggen.UserSessionIssuerFieldMismatch {
+func (s *Service) userSessionMigrationWarnings(ctx context.Context, source, target repo.UserSessionIssuer) []*types.UserSessionIssuerFieldMismatch {
 	sourceView, targetView := s.issuerView(ctx, source), s.issuerView(ctx, target)
 	settings := []struct{ field, source, target string }{
 		{field: "session_duration_hours", source: strconv.Itoa(sourceView.SessionDurationHours), target: strconv.Itoa(targetView.SessionDurationHours)},
@@ -333,10 +332,10 @@ func (s *Service) userSessionMigrationWarnings(ctx context.Context, source, targ
 		{field: "use_authentication_host", source: strconv.FormatBool(sourceView.UseAuthenticationHost), target: strconv.FormatBool(targetView.UseAuthenticationHost)},
 		{field: "issuer_url", source: conv.PtrValOr(sourceView.IssuerURL, ""), target: conv.PtrValOr(targetView.IssuerURL, "")},
 	}
-	warnings := make([]*orggen.UserSessionIssuerFieldMismatch, 0, len(settings))
+	warnings := make([]*types.UserSessionIssuerFieldMismatch, 0, len(settings))
 	for _, setting := range settings {
 		if setting.source != setting.target {
-			warnings = append(warnings, &orggen.UserSessionIssuerFieldMismatch{Field: setting.field, SourceValue: setting.source, TargetValue: setting.target})
+			warnings = append(warnings, &types.UserSessionIssuerFieldMismatch{Field: setting.field, SourceValue: setting.source, TargetValue: setting.target})
 		}
 	}
 	return warnings
@@ -420,15 +419,15 @@ func classifyDuplicateClients(duplicates []repo.ListUserSessionIssuerDuplicateCl
 	return conflicting, merged
 }
 
-func userSessionMigrationPreflightView(run issuerMigrationRun) *orggen.OrganizationUserSessionIssuerMigratePreflight {
+func userSessionMigrationPreflightView(run issuerMigrationRun) *types.OrganizationUserSessionIssuerMigratePreflight {
 	preflight := run.preflight
-	return &orggen.OrganizationUserSessionIssuerMigratePreflight{
+	return &types.OrganizationUserSessionIssuerMigratePreflight{
 		ClientCount: int(preflight.clientCount), SessionCount: int(preflight.sessionCount), ConsentCount: int(preflight.consentCount), CimdClientCount: int(preflight.cimdClientCount), RemoteSessionCount: int(preflight.remoteSessionCount),
 		ConflictingClientIds: preflight.conflictingClientIDs, MergedClientIds: preflight.mergedClientIDs, PrincipalBindingConflictCount: int(preflight.principalBindingConflictCount), EmaBindingConflictCount: int(preflight.emaBindingConflictCount),
 		Warnings: preflight.warnings, WarningsFingerprint: run.fingerprint, CanMigrate: run.canMigrate(),
 		ImpactPreviewed:           run.ran,
 		ServerImpacts:             serverImpactViews(run.impacts),
-		DroppedClientLinks:        []*orggen.UserSessionIssuerMigrationClient{},
+		DroppedClientLinks:        []*types.UserSessionIssuerMigrationClient{},
 		UnscopedSessionCount:      int(run.reach.UnscopedSessionCount),
 		NewlyReachableServerCount: int(run.reach.TargetServerCount),
 	}
@@ -440,12 +439,18 @@ func userSessionMigrationPreflightView(run issuerMigrationRun) *orggen.Organizat
 // exactly what a consolidation committed now would do, including what
 // reconciling the affected projects writes. It takes the consolidation's
 // locks, bounded by a lock timeout, which is why it needs org:admin.
-func (s *Service) GetIssuerMigratePreflight(ctx context.Context, payload *orggen.GetIssuerMigratePreflightPayload) (*orggen.OrganizationUserSessionIssuerMigratePreflight, error) {
+func (s *Service) GetIssuerMigratePreflight(ctx context.Context, payload *orggen.GetIssuerMigratePreflightPayload) (*types.OrganizationUserSessionIssuerMigratePreflight, error) {
 	authCtx, err := s.requireOrganizationIssuerScope(ctx, authz.OrgRef.Admin)
 	if err != nil {
 		return nil, err
 	}
-	logger := s.logger.With(attr.SlogOrganizationID(authCtx.ActiveOrganizationID))
+	return s.PreviewOrganizationIssuerMigration(ctx, callerFromAuthContext(authCtx), payload)
+}
+
+// PreviewOrganizationIssuerMigration is GetIssuerMigratePreflight for an
+// explicit caller, who must already be authorized for it.
+func (s *Service) PreviewOrganizationIssuerMigration(ctx context.Context, caller OrganizationIssuerCaller, payload *orggen.GetIssuerMigratePreflightPayload) (*types.OrganizationUserSessionIssuerMigratePreflight, error) {
+	logger := s.logger.With(attr.SlogOrganizationID(caller.OrganizationID))
 	sourceID, targetID, err := parseUserSessionMigrationIDs(payload.SourceID, payload.TargetID)
 	if err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "%v", err).LogError(ctx, logger)
@@ -460,7 +465,7 @@ func (s *Service) GetIssuerMigratePreflight(ctx context.Context, payload *orggen
 	if err := repo.New(dbtx).SetUserSessionIssuerMigrationPreviewLockTimeout(ctx); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "bound MCP sign-in migration preview locks").LogError(ctx, logger)
 	}
-	run, err := s.runIssuerMigration(ctx, dbtx, authCtx, logger, sourceID, targetID)
+	run, err := s.runIssuerMigration(ctx, dbtx, caller, logger, sourceID, targetID)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && (pgErr.Code == pgerrcode.LockNotAvailable || pgErr.Code == pgerrcode.DeadlockDetected) {
@@ -669,9 +674,9 @@ func (r issuerMigrationRun) canMigrate() bool {
 //
 // Lock the writer scopes, record choices, and move the actual issuer data.
 // After retiring the source, resync the stamp and reconcile typed choices.
-func (s *Service) runIssuerMigration(ctx context.Context, dbtx pgx.Tx, authCtx *contextvalues.AuthContext, logger *slog.Logger, sourceID, targetID uuid.UUID) (issuerMigrationRun, error) {
+func (s *Service) runIssuerMigration(ctx context.Context, dbtx pgx.Tx, caller OrganizationIssuerCaller, logger *slog.Logger, sourceID, targetID uuid.UUID) (issuerMigrationRun, error) {
 	var run issuerMigrationRun
-	organizationID := authCtx.ActiveOrganizationID
+	organizationID := caller.OrganizationID
 
 	// An inherited issuer can gain its first server in another project. Protect
 	// discovery before any ingress/issuer locks; never upgrade a shared gate.
@@ -809,7 +814,7 @@ func (s *Service) runIssuerMigration(ctx context.Context, dbtx pgx.Tx, authCtx *
 			if err != nil {
 				return 0, fmt.Errorf("move MCP servers: %w", err)
 			}
-			if err := auditHostedIssuerMoves(ctx, dbtx, s.audit, authCtx, moved, source.ID); err != nil {
+			if err := auditHostedIssuerMoves(ctx, dbtx, s.audit, caller, moved, source.ID); err != nil {
 				return 0, err
 			}
 			return int64(len(moved)), nil
@@ -860,12 +865,18 @@ func (s *Service) runIssuerMigration(ctx context.Context, dbtx pgx.Tx, authCtx *
 	return run, nil
 }
 
-func (s *Service) MigrateIssuer(ctx context.Context, payload *orggen.MigrateIssuerPayload) (*orggen.MigrateOrganizationUserSessionIssuerResult, error) {
+func (s *Service) MigrateIssuer(ctx context.Context, payload *orggen.MigrateIssuerPayload) (*types.MigrateOrganizationUserSessionIssuerResult, error) {
 	authCtx, err := s.requireOrganizationIssuerScope(ctx, authz.OrgRef.Admin)
 	if err != nil {
 		return nil, err
 	}
-	logger := s.logger.With(attr.SlogOrganizationID(authCtx.ActiveOrganizationID))
+	return s.MigrateOrganizationIssuer(ctx, callerFromAuthContext(authCtx), payload)
+}
+
+// MigrateOrganizationIssuer is MigrateIssuer for an explicit caller, who must
+// already be authorized for it.
+func (s *Service) MigrateOrganizationIssuer(ctx context.Context, caller OrganizationIssuerCaller, payload *orggen.MigrateIssuerPayload) (*types.MigrateOrganizationUserSessionIssuerResult, error) {
+	logger := s.logger.With(attr.SlogOrganizationID(caller.OrganizationID))
 	sourceID, targetID, err := parseUserSessionMigrationIDs(payload.SourceID, payload.TargetID)
 	if err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "%v", err).LogError(ctx, logger)
@@ -877,7 +888,7 @@ func (s *Service) MigrateIssuer(ctx context.Context, payload *orggen.MigrateIssu
 	}
 	defer o11y.NoLogDefer(func() error { return dbtx.Rollback(ctx) })
 
-	run, err := s.runIssuerMigration(ctx, dbtx, authCtx, logger, sourceID, targetID)
+	run, err := s.runIssuerMigration(ctx, dbtx, caller, logger, sourceID, targetID)
 	if err != nil {
 		return nil, err
 	}
@@ -891,8 +902,8 @@ func (s *Service) MigrateIssuer(ctx context.Context, payload *orggen.MigrateIssu
 	source, target := run.source, run.target
 	targetView := UserSessionIssuerView(target)
 	if err := s.audit.LogUserSessionIssuerMigrate(ctx, dbtx, audit.LogUserSessionIssuerMigrateEvent{
-		OrganizationID: authCtx.ActiveOrganizationID, ProjectID: projectIDValue(run.deletedSource.ProjectID),
-		Actor: urn.NewPrincipal(urn.PrincipalTypeUser, authCtx.UserID), ActorDisplayName: authCtx.Email, ActorSlug: nil,
+		OrganizationID: caller.OrganizationID, ProjectID: projectIDValue(run.deletedSource.ProjectID),
+		Actor: caller.actor(), ActorDisplayName: caller.DisplayName, ActorSlug: nil,
 		SourceUserSessionIssuerURN: urn.NewUserSessionIssuer(source.ID), SourceSlug: source.Slug,
 		TargetUserSessionIssuerURN: urn.NewUserSessionIssuer(target.ID), TargetSlug: target.Slug,
 		ClientsMigrated: run.clientsMigrated, SessionsMigrated: run.sessionsMigrated, ConsentsMigrated: run.consentsMigrated, CimdClientsMigrated: run.cimdClientsMigrated, RemoteSessionsMigrated: run.remoteSessionsMigrated,
@@ -901,7 +912,7 @@ func (s *Service) MigrateIssuer(ctx context.Context, payload *orggen.MigrateIssu
 	}); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "log MCP sign-in migration").LogError(ctx, logger)
 	}
-	surviving, err := repo.New(dbtx).GetOrganizationManagedUserSessionIssuerWithProjectByID(ctx, repo.GetOrganizationManagedUserSessionIssuerWithProjectByIDParams{ID: target.ID, OrganizationID: authCtx.ActiveOrganizationID})
+	surviving, err := repo.New(dbtx).GetOrganizationManagedUserSessionIssuerWithProjectByID(ctx, repo.GetOrganizationManagedUserSessionIssuerWithProjectByIDParams{ID: target.ID, OrganizationID: caller.OrganizationID})
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "read surviving MCP sign-in").LogError(ctx, logger)
 	}
@@ -912,15 +923,15 @@ func (s *Service) MigrateIssuer(ctx context.Context, payload *orggen.MigrateIssu
 		logger.DebugContext(ctx, "issuer consolidation skipped changed credential choices",
 			attr.SlogUserSessionIssuerID(target.ID.String()), attr.SlogAuthClientBackfillSkipped(run.skippedMappings))
 	}
-	return &orggen.MigrateOrganizationUserSessionIssuerResult{
+	return &types.MigrateOrganizationUserSessionIssuerResult{
 		Issuer: s.organizationIssuerView(ctx, surviving.UserSessionIssuer, surviving.ProjectName), ClientsMigrated: int(run.clientsMigrated), SessionsMigrated: int(run.sessionsMigrated), ConsentsMigrated: int(run.consentsMigrated), CimdClientsMigrated: int(run.cimdClientsMigrated), RemoteSessionsMigrated: int(run.remoteSessionsMigrated), SourceDeleted: true,
-		ServerImpacts: serverImpactViews(run.impacts), DroppedClientLinks: []*orggen.UserSessionIssuerMigrationClient{},
+		ServerImpacts: serverImpactViews(run.impacts), DroppedClientLinks: []*types.UserSessionIssuerMigrationClient{},
 	}, nil
 }
 
 // auditHostedIssuerMoves records each hosted server the bulk issuer move changed as its own update.
-func auditHostedIssuerMoves(ctx context.Context, tx pgx.Tx, auditLogger *audit.Logger, authCtx *contextvalues.AuthContext, moved []repo.UpdateMCPServersToUserSessionIssuerRow, sourceID uuid.UUID) error {
-	actor := hostedmcp.Actor{UserID: authCtx.UserID, Email: authCtx.Email, System: ""}
+func auditHostedIssuerMoves(ctx context.Context, tx pgx.Tx, auditLogger *audit.Logger, caller OrganizationIssuerCaller, moved []repo.UpdateMCPServersToUserSessionIssuerRow, sourceID uuid.UUID) error {
+	actor := hostedmcp.Actor{UserID: caller.UserID, Email: caller.DisplayName, System: ""}
 	for _, row := range moved {
 		if !row.Canonical {
 			continue
@@ -932,7 +943,7 @@ func auditHostedIssuerMoves(ctx context.Context, tx pgx.Tx, auditLogger *audit.L
 		before := after
 		before.UserSessionIssuerID = conv.ToNullUUID(sourceID)
 		before.UpdatedAt = row.PreviousUpdatedAt
-		if err := hostedmcp.LogUpdate(ctx, tx, auditLogger, actor, authCtx.ActiveOrganizationID, before, after); err != nil {
+		if err := hostedmcp.LogUpdate(ctx, tx, auditLogger, actor, caller.OrganizationID, before, after); err != nil {
 			return fmt.Errorf("audit hosted MCP issuer move: %w", err)
 		}
 	}

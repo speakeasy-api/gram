@@ -1046,6 +1046,57 @@ type ReprovisionPluginRepositoryRequestBody struct {
 	ReplaceRepositoryID *string `form:"replace_repository_id,omitempty" json:"replace_repository_id,omitempty" xml:"replace_repository_id,omitempty"`
 }
 
+// CreateOrganizationUserSessionIssuerRequestBody is the type of the "admin"
+// service "createOrganizationUserSessionIssuer" endpoint HTTP request body.
+type CreateOrganizationUserSessionIssuerRequestBody struct {
+	// The organization the issuer is created in.
+	OrganizationID *string `form:"organization_id,omitempty" json:"organization_id,omitempty" xml:"organization_id,omitempty"`
+	// Issuer slug.
+	Slug *string `form:"slug,omitempty" json:"slug,omitempty" xml:"slug,omitempty"`
+}
+
+// RenameOrganizationUserSessionIssuerRequestBody is the type of the "admin"
+// service "renameOrganizationUserSessionIssuer" endpoint HTTP request body.
+type RenameOrganizationUserSessionIssuerRequestBody struct {
+	// The organization the issuer belongs to.
+	OrganizationID *string `form:"organization_id,omitempty" json:"organization_id,omitempty" xml:"organization_id,omitempty"`
+	// The organization-owned user_session_issuer to rename.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// The new slug.
+	Slug *string `form:"slug,omitempty" json:"slug,omitempty" xml:"slug,omitempty"`
+}
+
+// GetOrganizationUserSessionIssuerMigratePreflightRequestBody is the type of
+// the "admin" service "getOrganizationUserSessionIssuerMigratePreflight"
+// endpoint HTTP request body.
+type GetOrganizationUserSessionIssuerMigratePreflightRequestBody struct {
+	// The organization both issuers belong to.
+	OrganizationID *string `form:"organization_id,omitempty" json:"organization_id,omitempty" xml:"organization_id,omitempty"`
+	// The user_session_issuer to migrate away from.
+	SourceID *string `form:"source_id,omitempty" json:"source_id,omitempty" xml:"source_id,omitempty"`
+	// The user_session_issuer to migrate onto. Must be the organization's one live
+	// organization-owned issuer with slug default; anything else is refused with
+	// 409.
+	TargetID *string `form:"target_id,omitempty" json:"target_id,omitempty" xml:"target_id,omitempty"`
+}
+
+// MigrateOrganizationUserSessionIssuerRequestBody is the type of the "admin"
+// service "migrateOrganizationUserSessionIssuer" endpoint HTTP request body.
+type MigrateOrganizationUserSessionIssuerRequestBody struct {
+	// The organization both issuers belong to.
+	OrganizationID *string `form:"organization_id,omitempty" json:"organization_id,omitempty" xml:"organization_id,omitempty"`
+	// The user_session_issuer to migrate away from; soft-deleted on success.
+	SourceID *string `form:"source_id,omitempty" json:"source_id,omitempty" xml:"source_id,omitempty"`
+	// The surviving user_session_issuer. Must be the organization's one live
+	// organization-owned issuer with slug default; anything else is refused with
+	// 409.
+	TargetID *string `form:"target_id,omitempty" json:"target_id,omitempty" xml:"target_id,omitempty"`
+	// The exact warnings_fingerprint returned by the latest preflight. Required
+	// whenever that fingerprint is non-empty; informational server impacts do not
+	// contribute to it.
+	ConfirmedWarningsFingerprint *string `form:"confirmed_warnings_fingerprint,omitempty" json:"confirmed_warnings_fingerprint,omitempty" xml:"confirmed_warnings_fingerprint,omitempty"`
+}
+
 // GetSessionResponseBody is the type of the "admin" service "getSession"
 // endpoint HTTP response body.
 type GetSessionResponseBody struct {
@@ -4817,6 +4868,295 @@ type ReprovisionPluginRepositoryResponseBody struct {
 	Status string `form:"status" json:"status" xml:"status"`
 	// Details of the outcome.
 	Message string `form:"message" json:"message" xml:"message"`
+}
+
+// ListOrganizationUserSessionIssuersResponseBody is the type of the "admin"
+// service "listOrganizationUserSessionIssuers" endpoint HTTP response body.
+type ListOrganizationUserSessionIssuersResponseBody struct {
+	Items []*AdminOrganizationUserSessionIssuerResponseBody `form:"items" json:"items" xml:"items"`
+	// Cursor for the next page; empty when exhausted.
+	NextCursor *string `form:"next_cursor,omitempty" json:"next_cursor,omitempty" xml:"next_cursor,omitempty"`
+}
+
+// CreateOrganizationUserSessionIssuerResponseBody is the type of the "admin"
+// service "createOrganizationUserSessionIssuer" endpoint HTTP response body.
+type CreateOrganizationUserSessionIssuerResponseBody struct {
+	// The user_session_issuer id.
+	ID string `form:"id" json:"id" xml:"id"`
+	// The owning project id; empty for organization-owned issuers.
+	ProjectID string `form:"project_id" json:"project_id" xml:"project_id"`
+	// The owning organization id.
+	OrganizationID string `form:"organization_id" json:"organization_id" xml:"organization_id"`
+	// Issuer slug. Unique for project-owned issuers; organization-owned issuer
+	// slugs may repeat.
+	Slug string `form:"slug" json:"slug" xml:"slug"`
+	// chain | interactive.
+	AuthnChallengeMode string `form:"authn_challenge_mode" json:"authn_challenge_mode" xml:"authn_challenge_mode"`
+	// Maximum issued MCP session lifetime, in hours.
+	SessionDurationHours int `form:"session_duration_hours" json:"session_duration_hours" xml:"session_duration_hours"`
+	// Seconds without a token refresh after which a new MCP session signed in
+	// through this issuer ends. Absent when the issuer has no inactivity timeout,
+	// so new sessions last for session_duration_hours. A session already signed in
+	// keeps the timeout it started with, shortened to this value from its next
+	// refresh when this value is tighter.
+	SessionInactivityTimeoutSeconds *int `form:"session_inactivity_timeout_seconds,omitempty" json:"session_inactivity_timeout_seconds,omitempty" xml:"session_inactivity_timeout_seconds,omitempty"`
+	// Exact hostnames or IP addresses allowed for OAuth client redirects. An empty
+	// list adds no restriction.
+	AllowedRedirectHosts []string `form:"allowed_redirect_hosts" json:"allowed_redirect_hosts" xml:"allowed_redirect_hosts"`
+	// Complete active client redirect inventory, included only when requested in
+	// organization issuer detail and the caller can read all registration
+	// projects. An empty array confirms there are no active registrations with
+	// redirect URIs.
+	RegisteredRedirectClients []*UserSessionIssuerRegisteredRedirectClientResponseBody `json:"registered_redirect_clients,omitzero"`
+	// The EFFECTIVE CIMD admission policy in force for this issuer: disabled |
+	// presets | reporting | open. Always populated, so clients never have to
+	// reason about an unset state. 'open' is the resting policy an issuer carries
+	// unless an operator chooses otherwise: it admits any spec-valid document, and
+	// 'presets' enforcement is opt-in because a denial under it is unrecoverable
+	// for the end user. Note 'reporting' can be READ but not written: it is a
+	// legacy value that admits exactly what 'open' admits, and no issuer is
+	// created with it.
+	ClientIDMetadataAdmissionMode string `form:"client_id_metadata_admission_mode" json:"client_id_metadata_admission_mode" xml:"client_id_metadata_admission_mode"`
+	// The EFFECTIVE Dynamic Client Registration admission policy in force for this
+	// issuer: enabled | disabled. Always populated: an issuer that never had one
+	// set reports 'enabled', as does a stored value Speakeasy does not recognize.
+	DynamicClientRegistrationAdmissionMode string `form:"dynamic_client_registration_admission_mode" json:"dynamic_client_registration_admission_mode" xml:"dynamic_client_registration_admission_mode"`
+	// The organization-level or global remote_session_issuer whose assertions this
+	// issuer trusts. Absent when enterprise-managed authorization is disabled.
+	TrustedRemoteSessionIssuerID *string `form:"trusted_remote_session_issuer_id,omitempty" json:"trusted_remote_session_issuer_id,omitempty" xml:"trusted_remote_session_issuer_id,omitempty"`
+	// The organization-level remote_session_client Speakeasy uses with the trusted
+	// issuer. Absent when enterprise-managed authorization is disabled.
+	TrustedRemoteSessionClientID *string `form:"trusted_remote_session_client_id,omitempty" json:"trusted_remote_session_client_id,omitempty" xml:"trusted_remote_session_client_id,omitempty"`
+	// Which OAuth authorization server the issuer's MCP servers point clients to.
+	// 'endpoint' gives every MCP server its own authorization server, rooted at
+	// the server's URL. 'shared' serves one authorization server for the issuer,
+	// used by all of its MCP servers; issuer_url and token_endpoint locate it. A
+	// shared issuer whose authorization server this deployment does not serve
+	// falls back to per-endpoint authorization servers, and
+	// authorization_server_unavailable_reason says why.
+	AuthorizationServerMode string `form:"authorization_server_mode" json:"authorization_server_mode" xml:"authorization_server_mode"`
+	// Whether the issuer opts in to announcing its authorization servers on the
+	// deployment's authentication host rather than the MCP host. This is the
+	// stored setting: on a deployment without an authentication host it has no
+	// effect, and issuer_url shows the host actually used.
+	UseAuthenticationHost bool `form:"use_authentication_host" json:"use_authentication_host" xml:"use_authentication_host"`
+	// Whether the shared authorization server's issuer URL was fixed when the
+	// issuer was set up, so it stays the same if the deployment's hosts change. An
+	// unpinned shared issuer derives its issuer URL from the deployment's current
+	// hosts, so a host change also changes the values configured on other
+	// platforms. Always false outside shared mode.
+	IssuerURLPinned bool `form:"issuer_url_pinned" json:"issuer_url_pinned" xml:"issuer_url_pinned"`
+	// The RFC 8414 issuer identifier of the issuer's shared authorization server.
+	// Present only for a shared issuer whose authorization server this deployment
+	// serves.
+	IssuerURL *string `form:"issuer_url,omitempty" json:"issuer_url,omitempty" xml:"issuer_url,omitempty"`
+	// The token endpoint of the issuer's shared authorization server. Present
+	// exactly when issuer_url is.
+	TokenEndpoint *string `form:"token_endpoint,omitempty" json:"token_endpoint,omitempty" xml:"token_endpoint,omitempty"`
+	// Why a shared issuer's authorization server is not served, so its MCP servers
+	// fall back to per-endpoint authorization servers: the pinned issuer URL is
+	// not this issuer's shared authorization server (pinned_issuer_url_invalid),
+	// or it is on a host this deployment does not serve (host_not_served). Absent
+	// otherwise.
+	AuthorizationServerUnavailableReason *string `form:"authorization_server_unavailable_reason,omitempty" json:"authorization_server_unavailable_reason,omitempty" xml:"authorization_server_unavailable_reason,omitempty"`
+	// The owning project's name. Present on organization-level reads of
+	// project-specific issuers.
+	ProjectName *string `form:"project_name,omitempty" json:"project_name,omitempty" xml:"project_name,omitempty"`
+	// Whether this deployment has an authentication host the issuer can be moved
+	// onto. Present on responses, not audit snapshots.
+	AuthenticationHostAvailable *bool  `form:"authentication_host_available,omitempty" json:"authentication_host_available,omitempty" xml:"authentication_host_available,omitempty"`
+	CreatedAt                   string `form:"created_at" json:"created_at" xml:"created_at"`
+	UpdatedAt                   string `form:"updated_at" json:"updated_at" xml:"updated_at"`
+}
+
+// RenameOrganizationUserSessionIssuerResponseBody is the type of the "admin"
+// service "renameOrganizationUserSessionIssuer" endpoint HTTP response body.
+type RenameOrganizationUserSessionIssuerResponseBody struct {
+	// The user_session_issuer id.
+	ID string `form:"id" json:"id" xml:"id"`
+	// The owning project id; empty for organization-owned issuers.
+	ProjectID string `form:"project_id" json:"project_id" xml:"project_id"`
+	// The owning organization id.
+	OrganizationID string `form:"organization_id" json:"organization_id" xml:"organization_id"`
+	// Issuer slug. Unique for project-owned issuers; organization-owned issuer
+	// slugs may repeat.
+	Slug string `form:"slug" json:"slug" xml:"slug"`
+	// chain | interactive.
+	AuthnChallengeMode string `form:"authn_challenge_mode" json:"authn_challenge_mode" xml:"authn_challenge_mode"`
+	// Maximum issued MCP session lifetime, in hours.
+	SessionDurationHours int `form:"session_duration_hours" json:"session_duration_hours" xml:"session_duration_hours"`
+	// Seconds without a token refresh after which a new MCP session signed in
+	// through this issuer ends. Absent when the issuer has no inactivity timeout,
+	// so new sessions last for session_duration_hours. A session already signed in
+	// keeps the timeout it started with, shortened to this value from its next
+	// refresh when this value is tighter.
+	SessionInactivityTimeoutSeconds *int `form:"session_inactivity_timeout_seconds,omitempty" json:"session_inactivity_timeout_seconds,omitempty" xml:"session_inactivity_timeout_seconds,omitempty"`
+	// Exact hostnames or IP addresses allowed for OAuth client redirects. An empty
+	// list adds no restriction.
+	AllowedRedirectHosts []string `form:"allowed_redirect_hosts" json:"allowed_redirect_hosts" xml:"allowed_redirect_hosts"`
+	// Complete active client redirect inventory, included only when requested in
+	// organization issuer detail and the caller can read all registration
+	// projects. An empty array confirms there are no active registrations with
+	// redirect URIs.
+	RegisteredRedirectClients []*UserSessionIssuerRegisteredRedirectClientResponseBody `json:"registered_redirect_clients,omitzero"`
+	// The EFFECTIVE CIMD admission policy in force for this issuer: disabled |
+	// presets | reporting | open. Always populated, so clients never have to
+	// reason about an unset state. 'open' is the resting policy an issuer carries
+	// unless an operator chooses otherwise: it admits any spec-valid document, and
+	// 'presets' enforcement is opt-in because a denial under it is unrecoverable
+	// for the end user. Note 'reporting' can be READ but not written: it is a
+	// legacy value that admits exactly what 'open' admits, and no issuer is
+	// created with it.
+	ClientIDMetadataAdmissionMode string `form:"client_id_metadata_admission_mode" json:"client_id_metadata_admission_mode" xml:"client_id_metadata_admission_mode"`
+	// The EFFECTIVE Dynamic Client Registration admission policy in force for this
+	// issuer: enabled | disabled. Always populated: an issuer that never had one
+	// set reports 'enabled', as does a stored value Speakeasy does not recognize.
+	DynamicClientRegistrationAdmissionMode string `form:"dynamic_client_registration_admission_mode" json:"dynamic_client_registration_admission_mode" xml:"dynamic_client_registration_admission_mode"`
+	// The organization-level or global remote_session_issuer whose assertions this
+	// issuer trusts. Absent when enterprise-managed authorization is disabled.
+	TrustedRemoteSessionIssuerID *string `form:"trusted_remote_session_issuer_id,omitempty" json:"trusted_remote_session_issuer_id,omitempty" xml:"trusted_remote_session_issuer_id,omitempty"`
+	// The organization-level remote_session_client Speakeasy uses with the trusted
+	// issuer. Absent when enterprise-managed authorization is disabled.
+	TrustedRemoteSessionClientID *string `form:"trusted_remote_session_client_id,omitempty" json:"trusted_remote_session_client_id,omitempty" xml:"trusted_remote_session_client_id,omitempty"`
+	// Which OAuth authorization server the issuer's MCP servers point clients to.
+	// 'endpoint' gives every MCP server its own authorization server, rooted at
+	// the server's URL. 'shared' serves one authorization server for the issuer,
+	// used by all of its MCP servers; issuer_url and token_endpoint locate it. A
+	// shared issuer whose authorization server this deployment does not serve
+	// falls back to per-endpoint authorization servers, and
+	// authorization_server_unavailable_reason says why.
+	AuthorizationServerMode string `form:"authorization_server_mode" json:"authorization_server_mode" xml:"authorization_server_mode"`
+	// Whether the issuer opts in to announcing its authorization servers on the
+	// deployment's authentication host rather than the MCP host. This is the
+	// stored setting: on a deployment without an authentication host it has no
+	// effect, and issuer_url shows the host actually used.
+	UseAuthenticationHost bool `form:"use_authentication_host" json:"use_authentication_host" xml:"use_authentication_host"`
+	// Whether the shared authorization server's issuer URL was fixed when the
+	// issuer was set up, so it stays the same if the deployment's hosts change. An
+	// unpinned shared issuer derives its issuer URL from the deployment's current
+	// hosts, so a host change also changes the values configured on other
+	// platforms. Always false outside shared mode.
+	IssuerURLPinned bool `form:"issuer_url_pinned" json:"issuer_url_pinned" xml:"issuer_url_pinned"`
+	// The RFC 8414 issuer identifier of the issuer's shared authorization server.
+	// Present only for a shared issuer whose authorization server this deployment
+	// serves.
+	IssuerURL *string `form:"issuer_url,omitempty" json:"issuer_url,omitempty" xml:"issuer_url,omitempty"`
+	// The token endpoint of the issuer's shared authorization server. Present
+	// exactly when issuer_url is.
+	TokenEndpoint *string `form:"token_endpoint,omitempty" json:"token_endpoint,omitempty" xml:"token_endpoint,omitempty"`
+	// Why a shared issuer's authorization server is not served, so its MCP servers
+	// fall back to per-endpoint authorization servers: the pinned issuer URL is
+	// not this issuer's shared authorization server (pinned_issuer_url_invalid),
+	// or it is on a host this deployment does not serve (host_not_served). Absent
+	// otherwise.
+	AuthorizationServerUnavailableReason *string `form:"authorization_server_unavailable_reason,omitempty" json:"authorization_server_unavailable_reason,omitempty" xml:"authorization_server_unavailable_reason,omitempty"`
+	// The owning project's name. Present on organization-level reads of
+	// project-specific issuers.
+	ProjectName *string `form:"project_name,omitempty" json:"project_name,omitempty" xml:"project_name,omitempty"`
+	// Whether this deployment has an authentication host the issuer can be moved
+	// onto. Present on responses, not audit snapshots.
+	AuthenticationHostAvailable *bool  `form:"authentication_host_available,omitempty" json:"authentication_host_available,omitempty" xml:"authentication_host_available,omitempty"`
+	CreatedAt                   string `form:"created_at" json:"created_at" xml:"created_at"`
+	UpdatedAt                   string `form:"updated_at" json:"updated_at" xml:"updated_at"`
+}
+
+// GetOrganizationUserSessionIssuerMigratePreflightResponseBody is the type of
+// the "admin" service "getOrganizationUserSessionIssuerMigratePreflight"
+// endpoint HTTP response body.
+type GetOrganizationUserSessionIssuerMigratePreflightResponseBody struct {
+	// Clients that would move.
+	ClientCount int `form:"client_count" json:"client_count" xml:"client_count"`
+	// MCP sessions that would move.
+	SessionCount int `form:"session_count" json:"session_count" xml:"session_count"`
+	// MCP session consents that would move.
+	ConsentCount int `form:"consent_count" json:"consent_count" xml:"consent_count"`
+	// Custom CIMD allowlist entries that would move or merge.
+	CimdClientCount int `form:"cimd_client_count" json:"cimd_client_count" xml:"cimd_client_count"`
+	// Remote-session credentials whose issuer provenance would move.
+	RemoteSessionCount int `form:"remote_session_count" json:"remote_session_count" xml:"remote_session_count"`
+	// Active OAuth client ids present on both issuers that cannot be merged.
+	// Non-empty blocks migration. Client ids listed in merged_client_ids are not
+	// listed here.
+	ConflictingClientIds []string `form:"conflicting_client_ids" json:"conflicting_client_ids" xml:"conflicting_client_ids"`
+	// Active OAuth client ids present on both issuers whose source client would
+	// merge onto the target's client for the same id. A client resolved from the
+	// same Client ID Metadata Document on both issuers merges, keeping its
+	// sessions and consents. A client registered through dynamic client
+	// registration on both issuers merges only when nothing uses the source copy
+	// (it has no session that has not been revoked, even an expired one, and no
+	// consent) and neither copy has an assistant binding. The target copy
+	// survives, so its own sessions and consents do not block. Neither merges when
+	// an issuance selection profile pins the source client to the source issuer;
+	// it is listed in conflicting_client_ids instead.
+	MergedClientIds []string `form:"merged_client_ids" json:"merged_client_ids" xml:"merged_client_ids"`
+	// Active principal bindings that would violate target uniqueness. Non-zero
+	// blocks migration.
+	PrincipalBindingConflictCount int `form:"principal_binding_conflict_count" json:"principal_binding_conflict_count" xml:"principal_binding_conflict_count"`
+	// Enterprise-managed authorization bindings already present on the target.
+	// Non-zero blocks migration.
+	EmaBindingConflictCount int `form:"ema_binding_conflict_count" json:"ema_binding_conflict_count" xml:"ema_binding_conflict_count"`
+	// Configuration differences that do not block the migration. The target's
+	// values become authoritative for future authorization; existing sessions and
+	// refresh tokens are unaffected. Besides the issuer settings, this reports
+	// authorization_server_mode, use_authentication_host, and issuer_url (the
+	// shared authorization server's issuer identifier, empty when not served)
+	// whenever they differ: repointed MCP servers then direct clients to a
+	// different authorization server, so anything configured with the source's
+	// values, such as an identity provider or a federated platform, must be
+	// updated.
+	Warnings []*UserSessionIssuerFieldMismatchResponseBody `form:"warnings" json:"warnings" xml:"warnings"`
+	// Stable fingerprint of the current warnings, server impacts, and dropped
+	// client links. Empty when there are none; otherwise pass this exact value to
+	// migrateIssuer to confirm them. Counts that change on their own, such as
+	// unscoped_session_count, are not part of it.
+	WarningsFingerprint string `form:"warnings_fingerprint" json:"warnings_fingerprint" xml:"warnings_fingerprint"`
+	// True when no hard blocker is present, including no server impact with
+	// blocker impact_severity.
+	CanMigrate bool `form:"can_migrate" json:"can_migrate" xml:"can_migrate"`
+	// True when the consolidation was run and rolled back to compute
+	// server_impacts and dropped_client_links. False when a hard blocker stopped
+	// it, in which case both are empty.
+	ImpactPreviewed bool `form:"impact_previewed" json:"impact_previewed" xml:"impact_previewed"`
+	// The MCP servers whose Clients consolidation would change, and those it would
+	// pin. A server whose clients do not change and that is not pinned is not
+	// listed.
+	ServerImpacts []*UserSessionIssuerMigrationServerImpactResponseBody `form:"server_impacts" json:"server_impacts" xml:"server_impacts"`
+	// Clients the source binds that consolidation would not carry to the target
+	// because nothing signs in through them afterwards. A deleted client is never
+	// carried and not listed. Users' grants for them still move to the target, so
+	// attaching a client to the target later makes its grants usable again.
+	DroppedClientLinks []*UserSessionIssuerMigrationClientResponseBody `form:"dropped_client_links" json:"dropped_client_links" xml:"dropped_client_links"`
+	// Live sign-ins on the source with no tool selection. Every MCP server on
+	// their issuer accepts them, so after consolidation they also reach the
+	// target's servers. Informational; not part of the fingerprint.
+	UnscopedSessionCount int `form:"unscoped_session_count" json:"unscoped_session_count" xml:"unscoped_session_count"`
+	// Live MCP servers already on the target that the source's unscoped sign-ins
+	// would reach for the first time. Informational; not part of the fingerprint.
+	NewlyReachableServerCount int `form:"newly_reachable_server_count" json:"newly_reachable_server_count" xml:"newly_reachable_server_count"`
+}
+
+// MigrateOrganizationUserSessionIssuerResponseBody is the type of the "admin"
+// service "migrateOrganizationUserSessionIssuer" endpoint HTTP response body.
+type MigrateOrganizationUserSessionIssuerResponseBody struct {
+	// The surviving target issuer.
+	Issuer *UserSessionIssuerResponseBody `form:"issuer" json:"issuer" xml:"issuer"`
+	// Clients re-pointed to the target.
+	ClientsMigrated int `form:"clients_migrated" json:"clients_migrated" xml:"clients_migrated"`
+	// MCP sessions re-pointed to the target.
+	SessionsMigrated int `form:"sessions_migrated" json:"sessions_migrated" xml:"sessions_migrated"`
+	// Consents normalized to the target scope.
+	ConsentsMigrated int `form:"consents_migrated" json:"consents_migrated" xml:"consents_migrated"`
+	// CIMD allowlist entries moved or merged.
+	CimdClientsMigrated int `form:"cimd_clients_migrated" json:"cimd_clients_migrated" xml:"cimd_clients_migrated"`
+	// Remote-session credentials whose provenance moved.
+	RemoteSessionsMigrated int `form:"remote_sessions_migrated" json:"remote_sessions_migrated" xml:"remote_sessions_migrated"`
+	// True when the source issuer was soft-deleted.
+	SourceDeleted bool `form:"source_deleted" json:"source_deleted" xml:"source_deleted"`
+	// How consolidation changed each affected MCP server's Clients, read in its
+	// transaction just before it committed.
+	ServerImpacts []*UserSessionIssuerMigrationServerImpactResponseBody `form:"server_impacts" json:"server_impacts" xml:"server_impacts"`
+	// Clients the source bound that consolidation did not carry to the target.
+	DroppedClientLinks []*UserSessionIssuerMigrationClientResponseBody `form:"dropped_client_links" json:"dropped_client_links" xml:"dropped_client_links"`
 }
 
 // LoginUnauthorizedResponseBody is the type of the "admin" service "login"
@@ -37176,6 +37516,966 @@ type ReprovisionPluginRepositoryGatewayErrorResponseBody struct {
 	Fault bool `form:"fault" json:"fault" xml:"fault"`
 }
 
+// ListOrganizationUserSessionIssuersUnauthorizedResponseBody is the type of
+// the "admin" service "listOrganizationUserSessionIssuers" endpoint HTTP
+// response body for the "unauthorized" error.
+type ListOrganizationUserSessionIssuersUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListOrganizationUserSessionIssuersForbiddenResponseBody is the type of the
+// "admin" service "listOrganizationUserSessionIssuers" endpoint HTTP response
+// body for the "forbidden" error.
+type ListOrganizationUserSessionIssuersForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListOrganizationUserSessionIssuersBadRequestResponseBody is the type of the
+// "admin" service "listOrganizationUserSessionIssuers" endpoint HTTP response
+// body for the "bad_request" error.
+type ListOrganizationUserSessionIssuersBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListOrganizationUserSessionIssuersNotFoundResponseBody is the type of the
+// "admin" service "listOrganizationUserSessionIssuers" endpoint HTTP response
+// body for the "not_found" error.
+type ListOrganizationUserSessionIssuersNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListOrganizationUserSessionIssuersConflictResponseBody is the type of the
+// "admin" service "listOrganizationUserSessionIssuers" endpoint HTTP response
+// body for the "conflict" error.
+type ListOrganizationUserSessionIssuersConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListOrganizationUserSessionIssuersUnsupportedMediaResponseBody is the type
+// of the "admin" service "listOrganizationUserSessionIssuers" endpoint HTTP
+// response body for the "unsupported_media" error.
+type ListOrganizationUserSessionIssuersUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListOrganizationUserSessionIssuersInvalidResponseBody is the type of the
+// "admin" service "listOrganizationUserSessionIssuers" endpoint HTTP response
+// body for the "invalid" error.
+type ListOrganizationUserSessionIssuersInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListOrganizationUserSessionIssuersInvariantViolationResponseBody is the type
+// of the "admin" service "listOrganizationUserSessionIssuers" endpoint HTTP
+// response body for the "invariant_violation" error.
+type ListOrganizationUserSessionIssuersInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListOrganizationUserSessionIssuersUnexpectedResponseBody is the type of the
+// "admin" service "listOrganizationUserSessionIssuers" endpoint HTTP response
+// body for the "unexpected" error.
+type ListOrganizationUserSessionIssuersUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListOrganizationUserSessionIssuersGatewayErrorResponseBody is the type of
+// the "admin" service "listOrganizationUserSessionIssuers" endpoint HTTP
+// response body for the "gateway_error" error.
+type ListOrganizationUserSessionIssuersGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateOrganizationUserSessionIssuerUnauthorizedResponseBody is the type of
+// the "admin" service "createOrganizationUserSessionIssuer" endpoint HTTP
+// response body for the "unauthorized" error.
+type CreateOrganizationUserSessionIssuerUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateOrganizationUserSessionIssuerForbiddenResponseBody is the type of the
+// "admin" service "createOrganizationUserSessionIssuer" endpoint HTTP response
+// body for the "forbidden" error.
+type CreateOrganizationUserSessionIssuerForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateOrganizationUserSessionIssuerBadRequestResponseBody is the type of the
+// "admin" service "createOrganizationUserSessionIssuer" endpoint HTTP response
+// body for the "bad_request" error.
+type CreateOrganizationUserSessionIssuerBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateOrganizationUserSessionIssuerNotFoundResponseBody is the type of the
+// "admin" service "createOrganizationUserSessionIssuer" endpoint HTTP response
+// body for the "not_found" error.
+type CreateOrganizationUserSessionIssuerNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateOrganizationUserSessionIssuerConflictResponseBody is the type of the
+// "admin" service "createOrganizationUserSessionIssuer" endpoint HTTP response
+// body for the "conflict" error.
+type CreateOrganizationUserSessionIssuerConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateOrganizationUserSessionIssuerUnsupportedMediaResponseBody is the type
+// of the "admin" service "createOrganizationUserSessionIssuer" endpoint HTTP
+// response body for the "unsupported_media" error.
+type CreateOrganizationUserSessionIssuerUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateOrganizationUserSessionIssuerInvalidResponseBody is the type of the
+// "admin" service "createOrganizationUserSessionIssuer" endpoint HTTP response
+// body for the "invalid" error.
+type CreateOrganizationUserSessionIssuerInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateOrganizationUserSessionIssuerInvariantViolationResponseBody is the
+// type of the "admin" service "createOrganizationUserSessionIssuer" endpoint
+// HTTP response body for the "invariant_violation" error.
+type CreateOrganizationUserSessionIssuerInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateOrganizationUserSessionIssuerUnexpectedResponseBody is the type of the
+// "admin" service "createOrganizationUserSessionIssuer" endpoint HTTP response
+// body for the "unexpected" error.
+type CreateOrganizationUserSessionIssuerUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateOrganizationUserSessionIssuerGatewayErrorResponseBody is the type of
+// the "admin" service "createOrganizationUserSessionIssuer" endpoint HTTP
+// response body for the "gateway_error" error.
+type CreateOrganizationUserSessionIssuerGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RenameOrganizationUserSessionIssuerUnauthorizedResponseBody is the type of
+// the "admin" service "renameOrganizationUserSessionIssuer" endpoint HTTP
+// response body for the "unauthorized" error.
+type RenameOrganizationUserSessionIssuerUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RenameOrganizationUserSessionIssuerForbiddenResponseBody is the type of the
+// "admin" service "renameOrganizationUserSessionIssuer" endpoint HTTP response
+// body for the "forbidden" error.
+type RenameOrganizationUserSessionIssuerForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RenameOrganizationUserSessionIssuerBadRequestResponseBody is the type of the
+// "admin" service "renameOrganizationUserSessionIssuer" endpoint HTTP response
+// body for the "bad_request" error.
+type RenameOrganizationUserSessionIssuerBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RenameOrganizationUserSessionIssuerNotFoundResponseBody is the type of the
+// "admin" service "renameOrganizationUserSessionIssuer" endpoint HTTP response
+// body for the "not_found" error.
+type RenameOrganizationUserSessionIssuerNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RenameOrganizationUserSessionIssuerConflictResponseBody is the type of the
+// "admin" service "renameOrganizationUserSessionIssuer" endpoint HTTP response
+// body for the "conflict" error.
+type RenameOrganizationUserSessionIssuerConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RenameOrganizationUserSessionIssuerUnsupportedMediaResponseBody is the type
+// of the "admin" service "renameOrganizationUserSessionIssuer" endpoint HTTP
+// response body for the "unsupported_media" error.
+type RenameOrganizationUserSessionIssuerUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RenameOrganizationUserSessionIssuerInvalidResponseBody is the type of the
+// "admin" service "renameOrganizationUserSessionIssuer" endpoint HTTP response
+// body for the "invalid" error.
+type RenameOrganizationUserSessionIssuerInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RenameOrganizationUserSessionIssuerInvariantViolationResponseBody is the
+// type of the "admin" service "renameOrganizationUserSessionIssuer" endpoint
+// HTTP response body for the "invariant_violation" error.
+type RenameOrganizationUserSessionIssuerInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RenameOrganizationUserSessionIssuerUnexpectedResponseBody is the type of the
+// "admin" service "renameOrganizationUserSessionIssuer" endpoint HTTP response
+// body for the "unexpected" error.
+type RenameOrganizationUserSessionIssuerUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RenameOrganizationUserSessionIssuerGatewayErrorResponseBody is the type of
+// the "admin" service "renameOrganizationUserSessionIssuer" endpoint HTTP
+// response body for the "gateway_error" error.
+type RenameOrganizationUserSessionIssuerGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetOrganizationUserSessionIssuerMigratePreflightUnauthorizedResponseBody is
+// the type of the "admin" service
+// "getOrganizationUserSessionIssuerMigratePreflight" endpoint HTTP response
+// body for the "unauthorized" error.
+type GetOrganizationUserSessionIssuerMigratePreflightUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetOrganizationUserSessionIssuerMigratePreflightForbiddenResponseBody is the
+// type of the "admin" service
+// "getOrganizationUserSessionIssuerMigratePreflight" endpoint HTTP response
+// body for the "forbidden" error.
+type GetOrganizationUserSessionIssuerMigratePreflightForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetOrganizationUserSessionIssuerMigratePreflightBadRequestResponseBody is
+// the type of the "admin" service
+// "getOrganizationUserSessionIssuerMigratePreflight" endpoint HTTP response
+// body for the "bad_request" error.
+type GetOrganizationUserSessionIssuerMigratePreflightBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetOrganizationUserSessionIssuerMigratePreflightNotFoundResponseBody is the
+// type of the "admin" service
+// "getOrganizationUserSessionIssuerMigratePreflight" endpoint HTTP response
+// body for the "not_found" error.
+type GetOrganizationUserSessionIssuerMigratePreflightNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetOrganizationUserSessionIssuerMigratePreflightConflictResponseBody is the
+// type of the "admin" service
+// "getOrganizationUserSessionIssuerMigratePreflight" endpoint HTTP response
+// body for the "conflict" error.
+type GetOrganizationUserSessionIssuerMigratePreflightConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetOrganizationUserSessionIssuerMigratePreflightUnsupportedMediaResponseBody
+// is the type of the "admin" service
+// "getOrganizationUserSessionIssuerMigratePreflight" endpoint HTTP response
+// body for the "unsupported_media" error.
+type GetOrganizationUserSessionIssuerMigratePreflightUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetOrganizationUserSessionIssuerMigratePreflightInvalidResponseBody is the
+// type of the "admin" service
+// "getOrganizationUserSessionIssuerMigratePreflight" endpoint HTTP response
+// body for the "invalid" error.
+type GetOrganizationUserSessionIssuerMigratePreflightInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetOrganizationUserSessionIssuerMigratePreflightInvariantViolationResponseBody
+// is the type of the "admin" service
+// "getOrganizationUserSessionIssuerMigratePreflight" endpoint HTTP response
+// body for the "invariant_violation" error.
+type GetOrganizationUserSessionIssuerMigratePreflightInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetOrganizationUserSessionIssuerMigratePreflightUnexpectedResponseBody is
+// the type of the "admin" service
+// "getOrganizationUserSessionIssuerMigratePreflight" endpoint HTTP response
+// body for the "unexpected" error.
+type GetOrganizationUserSessionIssuerMigratePreflightUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetOrganizationUserSessionIssuerMigratePreflightGatewayErrorResponseBody is
+// the type of the "admin" service
+// "getOrganizationUserSessionIssuerMigratePreflight" endpoint HTTP response
+// body for the "gateway_error" error.
+type GetOrganizationUserSessionIssuerMigratePreflightGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// MigrateOrganizationUserSessionIssuerUnauthorizedResponseBody is the type of
+// the "admin" service "migrateOrganizationUserSessionIssuer" endpoint HTTP
+// response body for the "unauthorized" error.
+type MigrateOrganizationUserSessionIssuerUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// MigrateOrganizationUserSessionIssuerForbiddenResponseBody is the type of the
+// "admin" service "migrateOrganizationUserSessionIssuer" endpoint HTTP
+// response body for the "forbidden" error.
+type MigrateOrganizationUserSessionIssuerForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// MigrateOrganizationUserSessionIssuerBadRequestResponseBody is the type of
+// the "admin" service "migrateOrganizationUserSessionIssuer" endpoint HTTP
+// response body for the "bad_request" error.
+type MigrateOrganizationUserSessionIssuerBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// MigrateOrganizationUserSessionIssuerNotFoundResponseBody is the type of the
+// "admin" service "migrateOrganizationUserSessionIssuer" endpoint HTTP
+// response body for the "not_found" error.
+type MigrateOrganizationUserSessionIssuerNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// MigrateOrganizationUserSessionIssuerConflictResponseBody is the type of the
+// "admin" service "migrateOrganizationUserSessionIssuer" endpoint HTTP
+// response body for the "conflict" error.
+type MigrateOrganizationUserSessionIssuerConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// MigrateOrganizationUserSessionIssuerUnsupportedMediaResponseBody is the type
+// of the "admin" service "migrateOrganizationUserSessionIssuer" endpoint HTTP
+// response body for the "unsupported_media" error.
+type MigrateOrganizationUserSessionIssuerUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// MigrateOrganizationUserSessionIssuerInvalidResponseBody is the type of the
+// "admin" service "migrateOrganizationUserSessionIssuer" endpoint HTTP
+// response body for the "invalid" error.
+type MigrateOrganizationUserSessionIssuerInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// MigrateOrganizationUserSessionIssuerInvariantViolationResponseBody is the
+// type of the "admin" service "migrateOrganizationUserSessionIssuer" endpoint
+// HTTP response body for the "invariant_violation" error.
+type MigrateOrganizationUserSessionIssuerInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// MigrateOrganizationUserSessionIssuerUnexpectedResponseBody is the type of
+// the "admin" service "migrateOrganizationUserSessionIssuer" endpoint HTTP
+// response body for the "unexpected" error.
+type MigrateOrganizationUserSessionIssuerUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// MigrateOrganizationUserSessionIssuerGatewayErrorResponseBody is the type of
+// the "admin" service "migrateOrganizationUserSessionIssuer" endpoint HTTP
+// response body for the "gateway_error" error.
+type MigrateOrganizationUserSessionIssuerGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
 // AdminTrialCardSharingOrganizationResponseBody is used to define fields on
 // response body types.
 type AdminTrialCardSharingOrganizationResponseBody struct {
@@ -39590,6 +40890,187 @@ type AdminPluginRepositoryMigrationOutcomeResponseBody struct {
 	Status string `form:"status" json:"status" xml:"status"`
 	// Details of the outcome.
 	Message string `form:"message" json:"message" xml:"message"`
+}
+
+// AdminOrganizationUserSessionIssuerResponseBody is used to define fields on
+// response body types.
+type AdminOrganizationUserSessionIssuerResponseBody struct {
+	// The issuer.
+	Issuer *UserSessionIssuerResponseBody `form:"issuer" json:"issuer" xml:"issuer"`
+	// Live MCP servers, toolsets, and meta MCP servers attached to the issuer,
+	// counted as organizationUserSessionIssuers.listMcpServers lists them.
+	McpServerCount int `form:"mcp_server_count" json:"mcp_server_count" xml:"mcp_server_count"`
+	// How many of the attached MCP servers are hosted.
+	HostedMcpServerCount int `form:"hosted_mcp_server_count" json:"hosted_mcp_server_count" xml:"hosted_mcp_server_count"`
+	// Whether Platform MCP setup created the issuer.
+	CreatedByPlatformMcpSetup bool `form:"created_by_platform_mcp_setup" json:"created_by_platform_mcp_setup" xml:"created_by_platform_mcp_setup"`
+}
+
+// UserSessionIssuerResponseBody is used to define fields on response body
+// types.
+type UserSessionIssuerResponseBody struct {
+	// The user_session_issuer id.
+	ID string `form:"id" json:"id" xml:"id"`
+	// The owning project id; empty for organization-owned issuers.
+	ProjectID string `form:"project_id" json:"project_id" xml:"project_id"`
+	// The owning organization id.
+	OrganizationID string `form:"organization_id" json:"organization_id" xml:"organization_id"`
+	// Issuer slug. Unique for project-owned issuers; organization-owned issuer
+	// slugs may repeat.
+	Slug string `form:"slug" json:"slug" xml:"slug"`
+	// chain | interactive.
+	AuthnChallengeMode string `form:"authn_challenge_mode" json:"authn_challenge_mode" xml:"authn_challenge_mode"`
+	// Maximum issued MCP session lifetime, in hours.
+	SessionDurationHours int `form:"session_duration_hours" json:"session_duration_hours" xml:"session_duration_hours"`
+	// Seconds without a token refresh after which a new MCP session signed in
+	// through this issuer ends. Absent when the issuer has no inactivity timeout,
+	// so new sessions last for session_duration_hours. A session already signed in
+	// keeps the timeout it started with, shortened to this value from its next
+	// refresh when this value is tighter.
+	SessionInactivityTimeoutSeconds *int `form:"session_inactivity_timeout_seconds,omitempty" json:"session_inactivity_timeout_seconds,omitempty" xml:"session_inactivity_timeout_seconds,omitempty"`
+	// Exact hostnames or IP addresses allowed for OAuth client redirects. An empty
+	// list adds no restriction.
+	AllowedRedirectHosts []string `form:"allowed_redirect_hosts" json:"allowed_redirect_hosts" xml:"allowed_redirect_hosts"`
+	// Complete active client redirect inventory, included only when requested in
+	// organization issuer detail and the caller can read all registration
+	// projects. An empty array confirms there are no active registrations with
+	// redirect URIs.
+	RegisteredRedirectClients []*UserSessionIssuerRegisteredRedirectClientResponseBody `json:"registered_redirect_clients,omitzero"`
+	// The EFFECTIVE CIMD admission policy in force for this issuer: disabled |
+	// presets | reporting | open. Always populated, so clients never have to
+	// reason about an unset state. 'open' is the resting policy an issuer carries
+	// unless an operator chooses otherwise: it admits any spec-valid document, and
+	// 'presets' enforcement is opt-in because a denial under it is unrecoverable
+	// for the end user. Note 'reporting' can be READ but not written: it is a
+	// legacy value that admits exactly what 'open' admits, and no issuer is
+	// created with it.
+	ClientIDMetadataAdmissionMode string `form:"client_id_metadata_admission_mode" json:"client_id_metadata_admission_mode" xml:"client_id_metadata_admission_mode"`
+	// The EFFECTIVE Dynamic Client Registration admission policy in force for this
+	// issuer: enabled | disabled. Always populated: an issuer that never had one
+	// set reports 'enabled', as does a stored value Speakeasy does not recognize.
+	DynamicClientRegistrationAdmissionMode string `form:"dynamic_client_registration_admission_mode" json:"dynamic_client_registration_admission_mode" xml:"dynamic_client_registration_admission_mode"`
+	// The organization-level or global remote_session_issuer whose assertions this
+	// issuer trusts. Absent when enterprise-managed authorization is disabled.
+	TrustedRemoteSessionIssuerID *string `form:"trusted_remote_session_issuer_id,omitempty" json:"trusted_remote_session_issuer_id,omitempty" xml:"trusted_remote_session_issuer_id,omitempty"`
+	// The organization-level remote_session_client Speakeasy uses with the trusted
+	// issuer. Absent when enterprise-managed authorization is disabled.
+	TrustedRemoteSessionClientID *string `form:"trusted_remote_session_client_id,omitempty" json:"trusted_remote_session_client_id,omitempty" xml:"trusted_remote_session_client_id,omitempty"`
+	// Which OAuth authorization server the issuer's MCP servers point clients to.
+	// 'endpoint' gives every MCP server its own authorization server, rooted at
+	// the server's URL. 'shared' serves one authorization server for the issuer,
+	// used by all of its MCP servers; issuer_url and token_endpoint locate it. A
+	// shared issuer whose authorization server this deployment does not serve
+	// falls back to per-endpoint authorization servers, and
+	// authorization_server_unavailable_reason says why.
+	AuthorizationServerMode string `form:"authorization_server_mode" json:"authorization_server_mode" xml:"authorization_server_mode"`
+	// Whether the issuer opts in to announcing its authorization servers on the
+	// deployment's authentication host rather than the MCP host. This is the
+	// stored setting: on a deployment without an authentication host it has no
+	// effect, and issuer_url shows the host actually used.
+	UseAuthenticationHost bool `form:"use_authentication_host" json:"use_authentication_host" xml:"use_authentication_host"`
+	// Whether the shared authorization server's issuer URL was fixed when the
+	// issuer was set up, so it stays the same if the deployment's hosts change. An
+	// unpinned shared issuer derives its issuer URL from the deployment's current
+	// hosts, so a host change also changes the values configured on other
+	// platforms. Always false outside shared mode.
+	IssuerURLPinned bool `form:"issuer_url_pinned" json:"issuer_url_pinned" xml:"issuer_url_pinned"`
+	// The RFC 8414 issuer identifier of the issuer's shared authorization server.
+	// Present only for a shared issuer whose authorization server this deployment
+	// serves.
+	IssuerURL *string `form:"issuer_url,omitempty" json:"issuer_url,omitempty" xml:"issuer_url,omitempty"`
+	// The token endpoint of the issuer's shared authorization server. Present
+	// exactly when issuer_url is.
+	TokenEndpoint *string `form:"token_endpoint,omitempty" json:"token_endpoint,omitempty" xml:"token_endpoint,omitempty"`
+	// Why a shared issuer's authorization server is not served, so its MCP servers
+	// fall back to per-endpoint authorization servers: the pinned issuer URL is
+	// not this issuer's shared authorization server (pinned_issuer_url_invalid),
+	// or it is on a host this deployment does not serve (host_not_served). Absent
+	// otherwise.
+	AuthorizationServerUnavailableReason *string `form:"authorization_server_unavailable_reason,omitempty" json:"authorization_server_unavailable_reason,omitempty" xml:"authorization_server_unavailable_reason,omitempty"`
+	// The owning project's name. Present on organization-level reads of
+	// project-specific issuers.
+	ProjectName *string `form:"project_name,omitempty" json:"project_name,omitempty" xml:"project_name,omitempty"`
+	// Whether this deployment has an authentication host the issuer can be moved
+	// onto. Present on responses, not audit snapshots.
+	AuthenticationHostAvailable *bool  `form:"authentication_host_available,omitempty" json:"authentication_host_available,omitempty" xml:"authentication_host_available,omitempty"`
+	CreatedAt                   string `form:"created_at" json:"created_at" xml:"created_at"`
+	UpdatedAt                   string `form:"updated_at" json:"updated_at" xml:"updated_at"`
+}
+
+// UserSessionIssuerRegisteredRedirectClientResponseBody is used to define
+// fields on response body types.
+type UserSessionIssuerRegisteredRedirectClientResponseBody struct {
+	// The internal registration id.
+	ID string `form:"id" json:"id" xml:"id"`
+	// The registered client name.
+	Name   string `form:"name" json:"name" xml:"name"`
+	Source string `form:"source" json:"source" xml:"source"`
+	// Distinct normalized HTTP and HTTPS hostnames or IP addresses.
+	Hosts []string `form:"hosts" json:"hosts" xml:"hosts"`
+	// Whether at least one registered redirect cannot be represented by an allowed
+	// host.
+	HasUnsupportedRedirect bool `form:"has_unsupported_redirect" json:"has_unsupported_redirect" xml:"has_unsupported_redirect"`
+}
+
+// UserSessionIssuerFieldMismatchResponseBody is used to define fields on
+// response body types.
+type UserSessionIssuerFieldMismatchResponseBody struct {
+	// The differing field name.
+	Field string `form:"field" json:"field" xml:"field"`
+	// The source issuer's rendered value. Empty when unset.
+	SourceValue string `form:"source_value" json:"source_value" xml:"source_value"`
+	// The target issuer's rendered value. Empty when unset.
+	TargetValue string `form:"target_value" json:"target_value" xml:"target_value"`
+}
+
+// UserSessionIssuerMigrationServerImpactResponseBody is used to define fields
+// on response body types.
+type UserSessionIssuerMigrationServerImpactResponseBody struct {
+	// The MCP server.
+	McpServerID string `form:"mcp_server_id" json:"mcp_server_id" xml:"mcp_server_id"`
+	// The MCP server's display name.
+	McpServerName string `form:"mcp_server_name" json:"mcp_server_name" xml:"mcp_server_name"`
+	// The MCP server's slug.
+	McpServerSlug string `form:"mcp_server_slug" json:"mcp_server_slug" xml:"mcp_server_slug"`
+	// The MCP server's project.
+	ProjectID string `form:"project_id" json:"project_id" xml:"project_id"`
+	// The MCP server's project name.
+	ProjectName string `form:"project_name" json:"project_name" xml:"project_name"`
+	// blocker stops the consolidation; warning needs confirming through the
+	// fingerprint; info only reports a pinned association.
+	ImpactSeverity string `form:"impact_severity" json:"impact_severity" xml:"impact_severity"`
+	// Why the server is listed. multiple_clients_for_provider (blocker): it would
+	// use two or more clients of one provider. provider_not_in_metadata (blocker):
+	// it would gain a client whose provider its protected resource metadata does
+	// not list. gains_client: it uses no client today and would use some.
+	// loses_client: it would use none. changes_provider: the providers it uses
+	// would change. changes_clients: the same providers, different clients.
+	// pinned: consolidation associates it with the clients its current
+	// configuration proves it uses, so they stay its own after the move.
+	Reasons []string `form:"reasons" json:"reasons" xml:"reasons"`
+	// The clients the server uses today.
+	ClientsBefore []*UserSessionIssuerMigrationClientResponseBody `form:"clients_before" json:"clients_before" xml:"clients_before"`
+	// The clients the server would use after consolidation.
+	ClientsAfter []*UserSessionIssuerMigrationClientResponseBody `form:"clients_after" json:"clients_after" xml:"clients_after"`
+	// Clients consolidation associates with the server before the move.
+	PinnedClientIds []string `form:"pinned_client_ids" json:"pinned_client_ids" xml:"pinned_client_ids"`
+	// True for a hosted server on an organization not enforcing auth clients,
+	// which uses every OAuth client its MCP sign-in binds rather than the ones
+	// associated with it. Changing its clients then means changing that issuer's
+	// bindings; when enforcement is on, its clients are its auth clients' offers
+	// instead and this is false.
+	Hosted bool `form:"hosted" json:"hosted" xml:"hosted"`
+}
+
+// UserSessionIssuerMigrationClientResponseBody is used to define fields on
+// response body types.
+type UserSessionIssuerMigrationClientResponseBody struct {
+	// The Client.
+	RemoteSessionClientID string `form:"remote_session_client_id" json:"remote_session_client_id" xml:"remote_session_client_id"`
+	// The client's OAuth client_id at its provider.
+	ClientID string `form:"client_id" json:"client_id" xml:"client_id"`
+	// The issuer URL of the client's provider. Empty when the provider is unknown.
+	ProviderIssuer string `form:"provider_issuer" json:"provider_issuer" xml:"provider_issuer"`
 }
 
 // SupportDraftRequestBody is used to define fields on request body types.
@@ -44508,6 +45989,240 @@ func NewReprovisionPluginRepositoryResponseBody(res *admin.AdminPluginRepository
 	body := &ReprovisionPluginRepositoryResponseBody{
 		Status:  res.Status,
 		Message: res.Message,
+	}
+	return body
+}
+
+// NewListOrganizationUserSessionIssuersResponseBody builds the HTTP response
+// body from the result of the "listOrganizationUserSessionIssuers" endpoint of
+// the "admin" service.
+func NewListOrganizationUserSessionIssuersResponseBody(res *admin.ListAdminOrganizationUserSessionIssuersResult) *ListOrganizationUserSessionIssuersResponseBody {
+	body := &ListOrganizationUserSessionIssuersResponseBody{
+		NextCursor: res.NextCursor,
+	}
+	if res.Items != nil {
+		body.Items = make([]*AdminOrganizationUserSessionIssuerResponseBody, len(res.Items))
+		for i, val := range res.Items {
+			if val == nil {
+				body.Items[i] = nil
+				continue
+			}
+			body.Items[i] = marshalAdminAdminOrganizationUserSessionIssuerToAdminOrganizationUserSessionIssuerResponseBody(val)
+		}
+	} else {
+		body.Items = []*AdminOrganizationUserSessionIssuerResponseBody{}
+	}
+	return body
+}
+
+// NewCreateOrganizationUserSessionIssuerResponseBody builds the HTTP response
+// body from the result of the "createOrganizationUserSessionIssuer" endpoint
+// of the "admin" service.
+func NewCreateOrganizationUserSessionIssuerResponseBody(res *types.UserSessionIssuer) *CreateOrganizationUserSessionIssuerResponseBody {
+	body := &CreateOrganizationUserSessionIssuerResponseBody{
+		ID:                                     res.ID,
+		ProjectID:                              res.ProjectID,
+		OrganizationID:                         res.OrganizationID,
+		Slug:                                   res.Slug,
+		AuthnChallengeMode:                     res.AuthnChallengeMode,
+		SessionDurationHours:                   res.SessionDurationHours,
+		SessionInactivityTimeoutSeconds:        res.SessionInactivityTimeoutSeconds,
+		ClientIDMetadataAdmissionMode:          res.ClientIDMetadataAdmissionMode,
+		DynamicClientRegistrationAdmissionMode: res.DynamicClientRegistrationAdmissionMode,
+		TrustedRemoteSessionIssuerID:           res.TrustedRemoteSessionIssuerID,
+		TrustedRemoteSessionClientID:           res.TrustedRemoteSessionClientID,
+		AuthorizationServerMode:                res.AuthorizationServerMode,
+		UseAuthenticationHost:                  res.UseAuthenticationHost,
+		IssuerURLPinned:                        res.IssuerURLPinned,
+		IssuerURL:                              res.IssuerURL,
+		TokenEndpoint:                          res.TokenEndpoint,
+		AuthorizationServerUnavailableReason:   res.AuthorizationServerUnavailableReason,
+		ProjectName:                            res.ProjectName,
+		AuthenticationHostAvailable:            res.AuthenticationHostAvailable,
+		CreatedAt:                              res.CreatedAt,
+		UpdatedAt:                              res.UpdatedAt,
+	}
+	if res.AllowedRedirectHosts != nil {
+		body.AllowedRedirectHosts = make([]string, len(res.AllowedRedirectHosts))
+		for i, val := range res.AllowedRedirectHosts {
+			body.AllowedRedirectHosts[i] = val
+		}
+	} else {
+		body.AllowedRedirectHosts = []string{}
+	}
+	if res.RegisteredRedirectClients != nil {
+		body.RegisteredRedirectClients = make([]*UserSessionIssuerRegisteredRedirectClientResponseBody, len(res.RegisteredRedirectClients))
+		for i, val := range res.RegisteredRedirectClients {
+			if val == nil {
+				body.RegisteredRedirectClients[i] = nil
+				continue
+			}
+			body.RegisteredRedirectClients[i] = marshalTypesUserSessionIssuerRegisteredRedirectClientToUserSessionIssuerRegisteredRedirectClientResponseBody(val)
+		}
+	}
+	return body
+}
+
+// NewRenameOrganizationUserSessionIssuerResponseBody builds the HTTP response
+// body from the result of the "renameOrganizationUserSessionIssuer" endpoint
+// of the "admin" service.
+func NewRenameOrganizationUserSessionIssuerResponseBody(res *types.UserSessionIssuer) *RenameOrganizationUserSessionIssuerResponseBody {
+	body := &RenameOrganizationUserSessionIssuerResponseBody{
+		ID:                                     res.ID,
+		ProjectID:                              res.ProjectID,
+		OrganizationID:                         res.OrganizationID,
+		Slug:                                   res.Slug,
+		AuthnChallengeMode:                     res.AuthnChallengeMode,
+		SessionDurationHours:                   res.SessionDurationHours,
+		SessionInactivityTimeoutSeconds:        res.SessionInactivityTimeoutSeconds,
+		ClientIDMetadataAdmissionMode:          res.ClientIDMetadataAdmissionMode,
+		DynamicClientRegistrationAdmissionMode: res.DynamicClientRegistrationAdmissionMode,
+		TrustedRemoteSessionIssuerID:           res.TrustedRemoteSessionIssuerID,
+		TrustedRemoteSessionClientID:           res.TrustedRemoteSessionClientID,
+		AuthorizationServerMode:                res.AuthorizationServerMode,
+		UseAuthenticationHost:                  res.UseAuthenticationHost,
+		IssuerURLPinned:                        res.IssuerURLPinned,
+		IssuerURL:                              res.IssuerURL,
+		TokenEndpoint:                          res.TokenEndpoint,
+		AuthorizationServerUnavailableReason:   res.AuthorizationServerUnavailableReason,
+		ProjectName:                            res.ProjectName,
+		AuthenticationHostAvailable:            res.AuthenticationHostAvailable,
+		CreatedAt:                              res.CreatedAt,
+		UpdatedAt:                              res.UpdatedAt,
+	}
+	if res.AllowedRedirectHosts != nil {
+		body.AllowedRedirectHosts = make([]string, len(res.AllowedRedirectHosts))
+		for i, val := range res.AllowedRedirectHosts {
+			body.AllowedRedirectHosts[i] = val
+		}
+	} else {
+		body.AllowedRedirectHosts = []string{}
+	}
+	if res.RegisteredRedirectClients != nil {
+		body.RegisteredRedirectClients = make([]*UserSessionIssuerRegisteredRedirectClientResponseBody, len(res.RegisteredRedirectClients))
+		for i, val := range res.RegisteredRedirectClients {
+			if val == nil {
+				body.RegisteredRedirectClients[i] = nil
+				continue
+			}
+			body.RegisteredRedirectClients[i] = marshalTypesUserSessionIssuerRegisteredRedirectClientToUserSessionIssuerRegisteredRedirectClientResponseBody(val)
+		}
+	}
+	return body
+}
+
+// NewGetOrganizationUserSessionIssuerMigratePreflightResponseBody builds the
+// HTTP response body from the result of the
+// "getOrganizationUserSessionIssuerMigratePreflight" endpoint of the "admin"
+// service.
+func NewGetOrganizationUserSessionIssuerMigratePreflightResponseBody(res *types.OrganizationUserSessionIssuerMigratePreflight) *GetOrganizationUserSessionIssuerMigratePreflightResponseBody {
+	body := &GetOrganizationUserSessionIssuerMigratePreflightResponseBody{
+		ClientCount:                   res.ClientCount,
+		SessionCount:                  res.SessionCount,
+		ConsentCount:                  res.ConsentCount,
+		CimdClientCount:               res.CimdClientCount,
+		RemoteSessionCount:            res.RemoteSessionCount,
+		PrincipalBindingConflictCount: res.PrincipalBindingConflictCount,
+		EmaBindingConflictCount:       res.EmaBindingConflictCount,
+		WarningsFingerprint:           res.WarningsFingerprint,
+		CanMigrate:                    res.CanMigrate,
+		ImpactPreviewed:               res.ImpactPreviewed,
+		UnscopedSessionCount:          res.UnscopedSessionCount,
+		NewlyReachableServerCount:     res.NewlyReachableServerCount,
+	}
+	if res.ConflictingClientIds != nil {
+		body.ConflictingClientIds = make([]string, len(res.ConflictingClientIds))
+		for i, val := range res.ConflictingClientIds {
+			body.ConflictingClientIds[i] = val
+		}
+	} else {
+		body.ConflictingClientIds = []string{}
+	}
+	if res.MergedClientIds != nil {
+		body.MergedClientIds = make([]string, len(res.MergedClientIds))
+		for i, val := range res.MergedClientIds {
+			body.MergedClientIds[i] = val
+		}
+	} else {
+		body.MergedClientIds = []string{}
+	}
+	if res.Warnings != nil {
+		body.Warnings = make([]*UserSessionIssuerFieldMismatchResponseBody, len(res.Warnings))
+		for i, val := range res.Warnings {
+			if val == nil {
+				body.Warnings[i] = nil
+				continue
+			}
+			body.Warnings[i] = marshalTypesUserSessionIssuerFieldMismatchToUserSessionIssuerFieldMismatchResponseBody(val)
+		}
+	} else {
+		body.Warnings = []*UserSessionIssuerFieldMismatchResponseBody{}
+	}
+	if res.ServerImpacts != nil {
+		body.ServerImpacts = make([]*UserSessionIssuerMigrationServerImpactResponseBody, len(res.ServerImpacts))
+		for i, val := range res.ServerImpacts {
+			if val == nil {
+				body.ServerImpacts[i] = nil
+				continue
+			}
+			body.ServerImpacts[i] = marshalTypesUserSessionIssuerMigrationServerImpactToUserSessionIssuerMigrationServerImpactResponseBody(val)
+		}
+	} else {
+		body.ServerImpacts = []*UserSessionIssuerMigrationServerImpactResponseBody{}
+	}
+	if res.DroppedClientLinks != nil {
+		body.DroppedClientLinks = make([]*UserSessionIssuerMigrationClientResponseBody, len(res.DroppedClientLinks))
+		for i, val := range res.DroppedClientLinks {
+			if val == nil {
+				body.DroppedClientLinks[i] = nil
+				continue
+			}
+			body.DroppedClientLinks[i] = marshalTypesUserSessionIssuerMigrationClientToUserSessionIssuerMigrationClientResponseBody(val)
+		}
+	} else {
+		body.DroppedClientLinks = []*UserSessionIssuerMigrationClientResponseBody{}
+	}
+	return body
+}
+
+// NewMigrateOrganizationUserSessionIssuerResponseBody builds the HTTP response
+// body from the result of the "migrateOrganizationUserSessionIssuer" endpoint
+// of the "admin" service.
+func NewMigrateOrganizationUserSessionIssuerResponseBody(res *types.MigrateOrganizationUserSessionIssuerResult) *MigrateOrganizationUserSessionIssuerResponseBody {
+	body := &MigrateOrganizationUserSessionIssuerResponseBody{
+		ClientsMigrated:        res.ClientsMigrated,
+		SessionsMigrated:       res.SessionsMigrated,
+		ConsentsMigrated:       res.ConsentsMigrated,
+		CimdClientsMigrated:    res.CimdClientsMigrated,
+		RemoteSessionsMigrated: res.RemoteSessionsMigrated,
+		SourceDeleted:          res.SourceDeleted,
+	}
+	if res.Issuer != nil {
+		body.Issuer = marshalTypesUserSessionIssuerToUserSessionIssuerResponseBody(res.Issuer)
+	}
+	if res.ServerImpacts != nil {
+		body.ServerImpacts = make([]*UserSessionIssuerMigrationServerImpactResponseBody, len(res.ServerImpacts))
+		for i, val := range res.ServerImpacts {
+			if val == nil {
+				body.ServerImpacts[i] = nil
+				continue
+			}
+			body.ServerImpacts[i] = marshalTypesUserSessionIssuerMigrationServerImpactToUserSessionIssuerMigrationServerImpactResponseBody(val)
+		}
+	} else {
+		body.ServerImpacts = []*UserSessionIssuerMigrationServerImpactResponseBody{}
+	}
+	if res.DroppedClientLinks != nil {
+		body.DroppedClientLinks = make([]*UserSessionIssuerMigrationClientResponseBody, len(res.DroppedClientLinks))
+		for i, val := range res.DroppedClientLinks {
+			if val == nil {
+				body.DroppedClientLinks[i] = nil
+				continue
+			}
+			body.DroppedClientLinks[i] = marshalTypesUserSessionIssuerMigrationClientToUserSessionIssuerMigrationClientResponseBody(val)
+		}
+	} else {
+		body.DroppedClientLinks = []*UserSessionIssuerMigrationClientResponseBody{}
 	}
 	return body
 }
@@ -69927,6 +71642,766 @@ func NewReprovisionPluginRepositoryGatewayErrorResponseBody(res *goa.ServiceErro
 	return body
 }
 
+// NewListOrganizationUserSessionIssuersUnauthorizedResponseBody builds the
+// HTTP response body from the result of the
+// "listOrganizationUserSessionIssuers" endpoint of the "admin" service.
+func NewListOrganizationUserSessionIssuersUnauthorizedResponseBody(res *goa.ServiceError) *ListOrganizationUserSessionIssuersUnauthorizedResponseBody {
+	body := &ListOrganizationUserSessionIssuersUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListOrganizationUserSessionIssuersForbiddenResponseBody builds the HTTP
+// response body from the result of the "listOrganizationUserSessionIssuers"
+// endpoint of the "admin" service.
+func NewListOrganizationUserSessionIssuersForbiddenResponseBody(res *goa.ServiceError) *ListOrganizationUserSessionIssuersForbiddenResponseBody {
+	body := &ListOrganizationUserSessionIssuersForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListOrganizationUserSessionIssuersBadRequestResponseBody builds the HTTP
+// response body from the result of the "listOrganizationUserSessionIssuers"
+// endpoint of the "admin" service.
+func NewListOrganizationUserSessionIssuersBadRequestResponseBody(res *goa.ServiceError) *ListOrganizationUserSessionIssuersBadRequestResponseBody {
+	body := &ListOrganizationUserSessionIssuersBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListOrganizationUserSessionIssuersNotFoundResponseBody builds the HTTP
+// response body from the result of the "listOrganizationUserSessionIssuers"
+// endpoint of the "admin" service.
+func NewListOrganizationUserSessionIssuersNotFoundResponseBody(res *goa.ServiceError) *ListOrganizationUserSessionIssuersNotFoundResponseBody {
+	body := &ListOrganizationUserSessionIssuersNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListOrganizationUserSessionIssuersConflictResponseBody builds the HTTP
+// response body from the result of the "listOrganizationUserSessionIssuers"
+// endpoint of the "admin" service.
+func NewListOrganizationUserSessionIssuersConflictResponseBody(res *goa.ServiceError) *ListOrganizationUserSessionIssuersConflictResponseBody {
+	body := &ListOrganizationUserSessionIssuersConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListOrganizationUserSessionIssuersUnsupportedMediaResponseBody builds the
+// HTTP response body from the result of the
+// "listOrganizationUserSessionIssuers" endpoint of the "admin" service.
+func NewListOrganizationUserSessionIssuersUnsupportedMediaResponseBody(res *goa.ServiceError) *ListOrganizationUserSessionIssuersUnsupportedMediaResponseBody {
+	body := &ListOrganizationUserSessionIssuersUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListOrganizationUserSessionIssuersInvalidResponseBody builds the HTTP
+// response body from the result of the "listOrganizationUserSessionIssuers"
+// endpoint of the "admin" service.
+func NewListOrganizationUserSessionIssuersInvalidResponseBody(res *goa.ServiceError) *ListOrganizationUserSessionIssuersInvalidResponseBody {
+	body := &ListOrganizationUserSessionIssuersInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListOrganizationUserSessionIssuersInvariantViolationResponseBody builds
+// the HTTP response body from the result of the
+// "listOrganizationUserSessionIssuers" endpoint of the "admin" service.
+func NewListOrganizationUserSessionIssuersInvariantViolationResponseBody(res *goa.ServiceError) *ListOrganizationUserSessionIssuersInvariantViolationResponseBody {
+	body := &ListOrganizationUserSessionIssuersInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListOrganizationUserSessionIssuersUnexpectedResponseBody builds the HTTP
+// response body from the result of the "listOrganizationUserSessionIssuers"
+// endpoint of the "admin" service.
+func NewListOrganizationUserSessionIssuersUnexpectedResponseBody(res *goa.ServiceError) *ListOrganizationUserSessionIssuersUnexpectedResponseBody {
+	body := &ListOrganizationUserSessionIssuersUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListOrganizationUserSessionIssuersGatewayErrorResponseBody builds the
+// HTTP response body from the result of the
+// "listOrganizationUserSessionIssuers" endpoint of the "admin" service.
+func NewListOrganizationUserSessionIssuersGatewayErrorResponseBody(res *goa.ServiceError) *ListOrganizationUserSessionIssuersGatewayErrorResponseBody {
+	body := &ListOrganizationUserSessionIssuersGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateOrganizationUserSessionIssuerUnauthorizedResponseBody builds the
+// HTTP response body from the result of the
+// "createOrganizationUserSessionIssuer" endpoint of the "admin" service.
+func NewCreateOrganizationUserSessionIssuerUnauthorizedResponseBody(res *goa.ServiceError) *CreateOrganizationUserSessionIssuerUnauthorizedResponseBody {
+	body := &CreateOrganizationUserSessionIssuerUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateOrganizationUserSessionIssuerForbiddenResponseBody builds the HTTP
+// response body from the result of the "createOrganizationUserSessionIssuer"
+// endpoint of the "admin" service.
+func NewCreateOrganizationUserSessionIssuerForbiddenResponseBody(res *goa.ServiceError) *CreateOrganizationUserSessionIssuerForbiddenResponseBody {
+	body := &CreateOrganizationUserSessionIssuerForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateOrganizationUserSessionIssuerBadRequestResponseBody builds the HTTP
+// response body from the result of the "createOrganizationUserSessionIssuer"
+// endpoint of the "admin" service.
+func NewCreateOrganizationUserSessionIssuerBadRequestResponseBody(res *goa.ServiceError) *CreateOrganizationUserSessionIssuerBadRequestResponseBody {
+	body := &CreateOrganizationUserSessionIssuerBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateOrganizationUserSessionIssuerNotFoundResponseBody builds the HTTP
+// response body from the result of the "createOrganizationUserSessionIssuer"
+// endpoint of the "admin" service.
+func NewCreateOrganizationUserSessionIssuerNotFoundResponseBody(res *goa.ServiceError) *CreateOrganizationUserSessionIssuerNotFoundResponseBody {
+	body := &CreateOrganizationUserSessionIssuerNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateOrganizationUserSessionIssuerConflictResponseBody builds the HTTP
+// response body from the result of the "createOrganizationUserSessionIssuer"
+// endpoint of the "admin" service.
+func NewCreateOrganizationUserSessionIssuerConflictResponseBody(res *goa.ServiceError) *CreateOrganizationUserSessionIssuerConflictResponseBody {
+	body := &CreateOrganizationUserSessionIssuerConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateOrganizationUserSessionIssuerUnsupportedMediaResponseBody builds
+// the HTTP response body from the result of the
+// "createOrganizationUserSessionIssuer" endpoint of the "admin" service.
+func NewCreateOrganizationUserSessionIssuerUnsupportedMediaResponseBody(res *goa.ServiceError) *CreateOrganizationUserSessionIssuerUnsupportedMediaResponseBody {
+	body := &CreateOrganizationUserSessionIssuerUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateOrganizationUserSessionIssuerInvalidResponseBody builds the HTTP
+// response body from the result of the "createOrganizationUserSessionIssuer"
+// endpoint of the "admin" service.
+func NewCreateOrganizationUserSessionIssuerInvalidResponseBody(res *goa.ServiceError) *CreateOrganizationUserSessionIssuerInvalidResponseBody {
+	body := &CreateOrganizationUserSessionIssuerInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateOrganizationUserSessionIssuerInvariantViolationResponseBody builds
+// the HTTP response body from the result of the
+// "createOrganizationUserSessionIssuer" endpoint of the "admin" service.
+func NewCreateOrganizationUserSessionIssuerInvariantViolationResponseBody(res *goa.ServiceError) *CreateOrganizationUserSessionIssuerInvariantViolationResponseBody {
+	body := &CreateOrganizationUserSessionIssuerInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateOrganizationUserSessionIssuerUnexpectedResponseBody builds the HTTP
+// response body from the result of the "createOrganizationUserSessionIssuer"
+// endpoint of the "admin" service.
+func NewCreateOrganizationUserSessionIssuerUnexpectedResponseBody(res *goa.ServiceError) *CreateOrganizationUserSessionIssuerUnexpectedResponseBody {
+	body := &CreateOrganizationUserSessionIssuerUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateOrganizationUserSessionIssuerGatewayErrorResponseBody builds the
+// HTTP response body from the result of the
+// "createOrganizationUserSessionIssuer" endpoint of the "admin" service.
+func NewCreateOrganizationUserSessionIssuerGatewayErrorResponseBody(res *goa.ServiceError) *CreateOrganizationUserSessionIssuerGatewayErrorResponseBody {
+	body := &CreateOrganizationUserSessionIssuerGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRenameOrganizationUserSessionIssuerUnauthorizedResponseBody builds the
+// HTTP response body from the result of the
+// "renameOrganizationUserSessionIssuer" endpoint of the "admin" service.
+func NewRenameOrganizationUserSessionIssuerUnauthorizedResponseBody(res *goa.ServiceError) *RenameOrganizationUserSessionIssuerUnauthorizedResponseBody {
+	body := &RenameOrganizationUserSessionIssuerUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRenameOrganizationUserSessionIssuerForbiddenResponseBody builds the HTTP
+// response body from the result of the "renameOrganizationUserSessionIssuer"
+// endpoint of the "admin" service.
+func NewRenameOrganizationUserSessionIssuerForbiddenResponseBody(res *goa.ServiceError) *RenameOrganizationUserSessionIssuerForbiddenResponseBody {
+	body := &RenameOrganizationUserSessionIssuerForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRenameOrganizationUserSessionIssuerBadRequestResponseBody builds the HTTP
+// response body from the result of the "renameOrganizationUserSessionIssuer"
+// endpoint of the "admin" service.
+func NewRenameOrganizationUserSessionIssuerBadRequestResponseBody(res *goa.ServiceError) *RenameOrganizationUserSessionIssuerBadRequestResponseBody {
+	body := &RenameOrganizationUserSessionIssuerBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRenameOrganizationUserSessionIssuerNotFoundResponseBody builds the HTTP
+// response body from the result of the "renameOrganizationUserSessionIssuer"
+// endpoint of the "admin" service.
+func NewRenameOrganizationUserSessionIssuerNotFoundResponseBody(res *goa.ServiceError) *RenameOrganizationUserSessionIssuerNotFoundResponseBody {
+	body := &RenameOrganizationUserSessionIssuerNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRenameOrganizationUserSessionIssuerConflictResponseBody builds the HTTP
+// response body from the result of the "renameOrganizationUserSessionIssuer"
+// endpoint of the "admin" service.
+func NewRenameOrganizationUserSessionIssuerConflictResponseBody(res *goa.ServiceError) *RenameOrganizationUserSessionIssuerConflictResponseBody {
+	body := &RenameOrganizationUserSessionIssuerConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRenameOrganizationUserSessionIssuerUnsupportedMediaResponseBody builds
+// the HTTP response body from the result of the
+// "renameOrganizationUserSessionIssuer" endpoint of the "admin" service.
+func NewRenameOrganizationUserSessionIssuerUnsupportedMediaResponseBody(res *goa.ServiceError) *RenameOrganizationUserSessionIssuerUnsupportedMediaResponseBody {
+	body := &RenameOrganizationUserSessionIssuerUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRenameOrganizationUserSessionIssuerInvalidResponseBody builds the HTTP
+// response body from the result of the "renameOrganizationUserSessionIssuer"
+// endpoint of the "admin" service.
+func NewRenameOrganizationUserSessionIssuerInvalidResponseBody(res *goa.ServiceError) *RenameOrganizationUserSessionIssuerInvalidResponseBody {
+	body := &RenameOrganizationUserSessionIssuerInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRenameOrganizationUserSessionIssuerInvariantViolationResponseBody builds
+// the HTTP response body from the result of the
+// "renameOrganizationUserSessionIssuer" endpoint of the "admin" service.
+func NewRenameOrganizationUserSessionIssuerInvariantViolationResponseBody(res *goa.ServiceError) *RenameOrganizationUserSessionIssuerInvariantViolationResponseBody {
+	body := &RenameOrganizationUserSessionIssuerInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRenameOrganizationUserSessionIssuerUnexpectedResponseBody builds the HTTP
+// response body from the result of the "renameOrganizationUserSessionIssuer"
+// endpoint of the "admin" service.
+func NewRenameOrganizationUserSessionIssuerUnexpectedResponseBody(res *goa.ServiceError) *RenameOrganizationUserSessionIssuerUnexpectedResponseBody {
+	body := &RenameOrganizationUserSessionIssuerUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRenameOrganizationUserSessionIssuerGatewayErrorResponseBody builds the
+// HTTP response body from the result of the
+// "renameOrganizationUserSessionIssuer" endpoint of the "admin" service.
+func NewRenameOrganizationUserSessionIssuerGatewayErrorResponseBody(res *goa.ServiceError) *RenameOrganizationUserSessionIssuerGatewayErrorResponseBody {
+	body := &RenameOrganizationUserSessionIssuerGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetOrganizationUserSessionIssuerMigratePreflightUnauthorizedResponseBody
+// builds the HTTP response body from the result of the
+// "getOrganizationUserSessionIssuerMigratePreflight" endpoint of the "admin"
+// service.
+func NewGetOrganizationUserSessionIssuerMigratePreflightUnauthorizedResponseBody(res *goa.ServiceError) *GetOrganizationUserSessionIssuerMigratePreflightUnauthorizedResponseBody {
+	body := &GetOrganizationUserSessionIssuerMigratePreflightUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetOrganizationUserSessionIssuerMigratePreflightForbiddenResponseBody
+// builds the HTTP response body from the result of the
+// "getOrganizationUserSessionIssuerMigratePreflight" endpoint of the "admin"
+// service.
+func NewGetOrganizationUserSessionIssuerMigratePreflightForbiddenResponseBody(res *goa.ServiceError) *GetOrganizationUserSessionIssuerMigratePreflightForbiddenResponseBody {
+	body := &GetOrganizationUserSessionIssuerMigratePreflightForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetOrganizationUserSessionIssuerMigratePreflightBadRequestResponseBody
+// builds the HTTP response body from the result of the
+// "getOrganizationUserSessionIssuerMigratePreflight" endpoint of the "admin"
+// service.
+func NewGetOrganizationUserSessionIssuerMigratePreflightBadRequestResponseBody(res *goa.ServiceError) *GetOrganizationUserSessionIssuerMigratePreflightBadRequestResponseBody {
+	body := &GetOrganizationUserSessionIssuerMigratePreflightBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetOrganizationUserSessionIssuerMigratePreflightNotFoundResponseBody
+// builds the HTTP response body from the result of the
+// "getOrganizationUserSessionIssuerMigratePreflight" endpoint of the "admin"
+// service.
+func NewGetOrganizationUserSessionIssuerMigratePreflightNotFoundResponseBody(res *goa.ServiceError) *GetOrganizationUserSessionIssuerMigratePreflightNotFoundResponseBody {
+	body := &GetOrganizationUserSessionIssuerMigratePreflightNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetOrganizationUserSessionIssuerMigratePreflightConflictResponseBody
+// builds the HTTP response body from the result of the
+// "getOrganizationUserSessionIssuerMigratePreflight" endpoint of the "admin"
+// service.
+func NewGetOrganizationUserSessionIssuerMigratePreflightConflictResponseBody(res *goa.ServiceError) *GetOrganizationUserSessionIssuerMigratePreflightConflictResponseBody {
+	body := &GetOrganizationUserSessionIssuerMigratePreflightConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetOrganizationUserSessionIssuerMigratePreflightUnsupportedMediaResponseBody
+// builds the HTTP response body from the result of the
+// "getOrganizationUserSessionIssuerMigratePreflight" endpoint of the "admin"
+// service.
+func NewGetOrganizationUserSessionIssuerMigratePreflightUnsupportedMediaResponseBody(res *goa.ServiceError) *GetOrganizationUserSessionIssuerMigratePreflightUnsupportedMediaResponseBody {
+	body := &GetOrganizationUserSessionIssuerMigratePreflightUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetOrganizationUserSessionIssuerMigratePreflightInvalidResponseBody
+// builds the HTTP response body from the result of the
+// "getOrganizationUserSessionIssuerMigratePreflight" endpoint of the "admin"
+// service.
+func NewGetOrganizationUserSessionIssuerMigratePreflightInvalidResponseBody(res *goa.ServiceError) *GetOrganizationUserSessionIssuerMigratePreflightInvalidResponseBody {
+	body := &GetOrganizationUserSessionIssuerMigratePreflightInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetOrganizationUserSessionIssuerMigratePreflightInvariantViolationResponseBody
+// builds the HTTP response body from the result of the
+// "getOrganizationUserSessionIssuerMigratePreflight" endpoint of the "admin"
+// service.
+func NewGetOrganizationUserSessionIssuerMigratePreflightInvariantViolationResponseBody(res *goa.ServiceError) *GetOrganizationUserSessionIssuerMigratePreflightInvariantViolationResponseBody {
+	body := &GetOrganizationUserSessionIssuerMigratePreflightInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetOrganizationUserSessionIssuerMigratePreflightUnexpectedResponseBody
+// builds the HTTP response body from the result of the
+// "getOrganizationUserSessionIssuerMigratePreflight" endpoint of the "admin"
+// service.
+func NewGetOrganizationUserSessionIssuerMigratePreflightUnexpectedResponseBody(res *goa.ServiceError) *GetOrganizationUserSessionIssuerMigratePreflightUnexpectedResponseBody {
+	body := &GetOrganizationUserSessionIssuerMigratePreflightUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetOrganizationUserSessionIssuerMigratePreflightGatewayErrorResponseBody
+// builds the HTTP response body from the result of the
+// "getOrganizationUserSessionIssuerMigratePreflight" endpoint of the "admin"
+// service.
+func NewGetOrganizationUserSessionIssuerMigratePreflightGatewayErrorResponseBody(res *goa.ServiceError) *GetOrganizationUserSessionIssuerMigratePreflightGatewayErrorResponseBody {
+	body := &GetOrganizationUserSessionIssuerMigratePreflightGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewMigrateOrganizationUserSessionIssuerUnauthorizedResponseBody builds the
+// HTTP response body from the result of the
+// "migrateOrganizationUserSessionIssuer" endpoint of the "admin" service.
+func NewMigrateOrganizationUserSessionIssuerUnauthorizedResponseBody(res *goa.ServiceError) *MigrateOrganizationUserSessionIssuerUnauthorizedResponseBody {
+	body := &MigrateOrganizationUserSessionIssuerUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewMigrateOrganizationUserSessionIssuerForbiddenResponseBody builds the HTTP
+// response body from the result of the "migrateOrganizationUserSessionIssuer"
+// endpoint of the "admin" service.
+func NewMigrateOrganizationUserSessionIssuerForbiddenResponseBody(res *goa.ServiceError) *MigrateOrganizationUserSessionIssuerForbiddenResponseBody {
+	body := &MigrateOrganizationUserSessionIssuerForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewMigrateOrganizationUserSessionIssuerBadRequestResponseBody builds the
+// HTTP response body from the result of the
+// "migrateOrganizationUserSessionIssuer" endpoint of the "admin" service.
+func NewMigrateOrganizationUserSessionIssuerBadRequestResponseBody(res *goa.ServiceError) *MigrateOrganizationUserSessionIssuerBadRequestResponseBody {
+	body := &MigrateOrganizationUserSessionIssuerBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewMigrateOrganizationUserSessionIssuerNotFoundResponseBody builds the HTTP
+// response body from the result of the "migrateOrganizationUserSessionIssuer"
+// endpoint of the "admin" service.
+func NewMigrateOrganizationUserSessionIssuerNotFoundResponseBody(res *goa.ServiceError) *MigrateOrganizationUserSessionIssuerNotFoundResponseBody {
+	body := &MigrateOrganizationUserSessionIssuerNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewMigrateOrganizationUserSessionIssuerConflictResponseBody builds the HTTP
+// response body from the result of the "migrateOrganizationUserSessionIssuer"
+// endpoint of the "admin" service.
+func NewMigrateOrganizationUserSessionIssuerConflictResponseBody(res *goa.ServiceError) *MigrateOrganizationUserSessionIssuerConflictResponseBody {
+	body := &MigrateOrganizationUserSessionIssuerConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewMigrateOrganizationUserSessionIssuerUnsupportedMediaResponseBody builds
+// the HTTP response body from the result of the
+// "migrateOrganizationUserSessionIssuer" endpoint of the "admin" service.
+func NewMigrateOrganizationUserSessionIssuerUnsupportedMediaResponseBody(res *goa.ServiceError) *MigrateOrganizationUserSessionIssuerUnsupportedMediaResponseBody {
+	body := &MigrateOrganizationUserSessionIssuerUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewMigrateOrganizationUserSessionIssuerInvalidResponseBody builds the HTTP
+// response body from the result of the "migrateOrganizationUserSessionIssuer"
+// endpoint of the "admin" service.
+func NewMigrateOrganizationUserSessionIssuerInvalidResponseBody(res *goa.ServiceError) *MigrateOrganizationUserSessionIssuerInvalidResponseBody {
+	body := &MigrateOrganizationUserSessionIssuerInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewMigrateOrganizationUserSessionIssuerInvariantViolationResponseBody builds
+// the HTTP response body from the result of the
+// "migrateOrganizationUserSessionIssuer" endpoint of the "admin" service.
+func NewMigrateOrganizationUserSessionIssuerInvariantViolationResponseBody(res *goa.ServiceError) *MigrateOrganizationUserSessionIssuerInvariantViolationResponseBody {
+	body := &MigrateOrganizationUserSessionIssuerInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewMigrateOrganizationUserSessionIssuerUnexpectedResponseBody builds the
+// HTTP response body from the result of the
+// "migrateOrganizationUserSessionIssuer" endpoint of the "admin" service.
+func NewMigrateOrganizationUserSessionIssuerUnexpectedResponseBody(res *goa.ServiceError) *MigrateOrganizationUserSessionIssuerUnexpectedResponseBody {
+	body := &MigrateOrganizationUserSessionIssuerUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewMigrateOrganizationUserSessionIssuerGatewayErrorResponseBody builds the
+// HTTP response body from the result of the
+// "migrateOrganizationUserSessionIssuer" endpoint of the "admin" service.
+func NewMigrateOrganizationUserSessionIssuerGatewayErrorResponseBody(res *goa.ServiceError) *MigrateOrganizationUserSessionIssuerGatewayErrorResponseBody {
+	body := &MigrateOrganizationUserSessionIssuerGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
 // NewLoginPayload builds a admin service login endpoint payload.
 func NewLoginPayload(returnTo *string, prompt *string) *admin.LoginPayload {
 	v := &admin.LoginPayload{}
@@ -72125,6 +74600,70 @@ func NewReprovisionPluginRepositoryPayload(body *ReprovisionPluginRepositoryRequ
 	return v
 }
 
+// NewListOrganizationUserSessionIssuersPayload builds a admin service
+// listOrganizationUserSessionIssuers endpoint payload.
+func NewListOrganizationUserSessionIssuersPayload(organizationID string, cursor *string, limit *int, adminSessionToken *string) *admin.ListOrganizationUserSessionIssuersPayload {
+	v := &admin.ListOrganizationUserSessionIssuersPayload{}
+	v.OrganizationID = organizationID
+	v.Cursor = cursor
+	v.Limit = limit
+	v.AdminSessionToken = adminSessionToken
+
+	return v
+}
+
+// NewCreateOrganizationUserSessionIssuerPayload builds a admin service
+// createOrganizationUserSessionIssuer endpoint payload.
+func NewCreateOrganizationUserSessionIssuerPayload(body *CreateOrganizationUserSessionIssuerRequestBody, adminSessionToken *string) *admin.CreateOrganizationUserSessionIssuerPayload {
+	v := &admin.CreateOrganizationUserSessionIssuerPayload{
+		OrganizationID: *body.OrganizationID,
+		Slug:           *body.Slug,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v
+}
+
+// NewRenameOrganizationUserSessionIssuerPayload builds a admin service
+// renameOrganizationUserSessionIssuer endpoint payload.
+func NewRenameOrganizationUserSessionIssuerPayload(body *RenameOrganizationUserSessionIssuerRequestBody, adminSessionToken *string) *admin.RenameOrganizationUserSessionIssuerPayload {
+	v := &admin.RenameOrganizationUserSessionIssuerPayload{
+		OrganizationID: *body.OrganizationID,
+		ID:             *body.ID,
+		Slug:           *body.Slug,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v
+}
+
+// NewGetOrganizationUserSessionIssuerMigratePreflightPayload builds a admin
+// service getOrganizationUserSessionIssuerMigratePreflight endpoint payload.
+func NewGetOrganizationUserSessionIssuerMigratePreflightPayload(body *GetOrganizationUserSessionIssuerMigratePreflightRequestBody, adminSessionToken *string) *admin.GetOrganizationUserSessionIssuerMigratePreflightPayload {
+	v := &admin.GetOrganizationUserSessionIssuerMigratePreflightPayload{
+		OrganizationID: *body.OrganizationID,
+		SourceID:       *body.SourceID,
+		TargetID:       *body.TargetID,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v
+}
+
+// NewMigrateOrganizationUserSessionIssuerPayload builds a admin service
+// migrateOrganizationUserSessionIssuer endpoint payload.
+func NewMigrateOrganizationUserSessionIssuerPayload(body *MigrateOrganizationUserSessionIssuerRequestBody, adminSessionToken *string) *admin.MigrateOrganizationUserSessionIssuerPayload {
+	v := &admin.MigrateOrganizationUserSessionIssuerPayload{
+		OrganizationID:               *body.OrganizationID,
+		SourceID:                     *body.SourceID,
+		TargetID:                     *body.TargetID,
+		ConfirmedWarningsFingerprint: body.ConfirmedWarningsFingerprint,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v
+}
+
 // ValidateSetOrganizationFeatureRequestBody runs the validations defined on
 // SetOrganizationFeatureRequestBody
 func ValidateSetOrganizationFeatureRequestBody(body *SetOrganizationFeatureRequestBody) (err error) {
@@ -73844,6 +76383,79 @@ func ValidateReprovisionPluginRepositoryRequestBody(body *ReprovisionPluginRepos
 	}
 	if body.ReplaceRepositoryID != nil {
 		err = goa.MergeErrors(err, goa.ValidatePattern("body.replace_repository_id", *body.ReplaceRepositoryID, "^[0-9]+$"))
+	}
+	return
+}
+
+// ValidateCreateOrganizationUserSessionIssuerRequestBody runs the validations
+// defined on CreateOrganizationUserSessionIssuerRequestBody
+func ValidateCreateOrganizationUserSessionIssuerRequestBody(body *CreateOrganizationUserSessionIssuerRequestBody) (err error) {
+	if body.OrganizationID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("organization_id", "body"))
+	}
+	if body.Slug == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("slug", "body"))
+	}
+	return
+}
+
+// ValidateRenameOrganizationUserSessionIssuerRequestBody runs the validations
+// defined on RenameOrganizationUserSessionIssuerRequestBody
+func ValidateRenameOrganizationUserSessionIssuerRequestBody(body *RenameOrganizationUserSessionIssuerRequestBody) (err error) {
+	if body.OrganizationID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("organization_id", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Slug == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("slug", "body"))
+	}
+	if body.ID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", *body.ID, goa.FormatUUID))
+	}
+	return
+}
+
+// ValidateGetOrganizationUserSessionIssuerMigratePreflightRequestBody runs the
+// validations defined on
+// GetOrganizationUserSessionIssuerMigratePreflightRequestBody
+func ValidateGetOrganizationUserSessionIssuerMigratePreflightRequestBody(body *GetOrganizationUserSessionIssuerMigratePreflightRequestBody) (err error) {
+	if body.OrganizationID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("organization_id", "body"))
+	}
+	if body.SourceID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("source_id", "body"))
+	}
+	if body.TargetID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("target_id", "body"))
+	}
+	if body.SourceID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.source_id", *body.SourceID, goa.FormatUUID))
+	}
+	if body.TargetID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.target_id", *body.TargetID, goa.FormatUUID))
+	}
+	return
+}
+
+// ValidateMigrateOrganizationUserSessionIssuerRequestBody runs the validations
+// defined on MigrateOrganizationUserSessionIssuerRequestBody
+func ValidateMigrateOrganizationUserSessionIssuerRequestBody(body *MigrateOrganizationUserSessionIssuerRequestBody) (err error) {
+	if body.OrganizationID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("organization_id", "body"))
+	}
+	if body.SourceID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("source_id", "body"))
+	}
+	if body.TargetID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("target_id", "body"))
+	}
+	if body.SourceID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.source_id", *body.SourceID, goa.FormatUUID))
+	}
+	if body.TargetID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.target_id", *body.TargetID, goa.FormatUUID))
 	}
 	return
 }

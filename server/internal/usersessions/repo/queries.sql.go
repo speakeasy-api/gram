@@ -4687,6 +4687,96 @@ func (q *Queries) ListUserSessionIssuerCimdClientsByIssuerID(ctx context.Context
 	return items, nil
 }
 
+const listUserSessionIssuerConsolidationSummaries = `-- name: ListUserSessionIssuerConsolidationSummaries :many
+SELECT
+    issuer.id,
+    (
+        SELECT COUNT(*)
+        FROM mcp_servers AS server
+        JOIN projects AS project ON project.id = server.project_id
+        WHERE server.user_session_issuer_id = issuer.id
+          AND server.deleted IS FALSE
+          AND project.organization_id = $1::text
+          AND project.deleted IS FALSE
+    ) + (
+        SELECT COUNT(*)
+        FROM meta_mcp_servers AS meta_server
+        JOIN projects AS project ON project.id = meta_server.project_id
+        WHERE meta_server.user_session_issuer_id = issuer.id
+          AND meta_server.deleted IS FALSE
+          AND project.organization_id = $1::text
+          AND project.deleted IS FALSE
+    ) AS mcp_server_count,
+    (
+        SELECT COUNT(*)
+        FROM mcp_servers AS server
+        JOIN projects AS project ON project.id = server.project_id
+        WHERE server.user_session_issuer_id = issuer.id
+          AND server.deleted IS FALSE
+          AND server.toolset_id IS NOT NULL
+          AND project.organization_id = $1::text
+          AND project.deleted IS FALSE
+    ) AS hosted_mcp_server_count,
+    EXISTS (
+        SELECT 1
+        FROM platform_mcp_catalog_registrations AS registration
+        WHERE registration.user_session_issuer_id = issuer.id
+          AND registration.organization_id = $1::text
+          AND registration.user_session_issuer_owned IS TRUE
+    ) AS created_by_platform_mcp_setup
+FROM user_session_issuers AS issuer
+LEFT JOIN projects AS issuer_project ON issuer_project.id = issuer.project_id
+WHERE issuer.id = ANY($2::uuid[])
+  AND (
+    (issuer.project_id IS NULL AND issuer.organization_id = $1::text)
+    OR (issuer.project_id IS NOT NULL AND issuer_project.organization_id = $1::text AND issuer_project.deleted IS FALSE)
+  )
+  AND issuer.deleted IS FALSE
+`
+
+type ListUserSessionIssuerConsolidationSummariesParams struct {
+	OrganizationID string
+	IssuerIds      []uuid.UUID
+}
+
+type ListUserSessionIssuerConsolidationSummariesRow struct {
+	ID                        uuid.UUID
+	McpServerCount            int32
+	HostedMcpServerCount      int64
+	CreatedByPlatformMcpSetup bool
+}
+
+// For each of the organization's issuers in issuer_ids: the live MCP servers
+// and meta MCP servers attached to it, counted as
+// ListOrganizationManagedUserSessionIssuerMCPServers lists them; how many of
+// those MCP servers are hosted; and whether Platform MCP setup created it. A
+// project-specific issuer's tenancy is read through its live project, as
+// ListOrganizationUserSessionIssuers reads it.
+func (q *Queries) ListUserSessionIssuerConsolidationSummaries(ctx context.Context, arg ListUserSessionIssuerConsolidationSummariesParams) ([]ListUserSessionIssuerConsolidationSummariesRow, error) {
+	rows, err := q.db.Query(ctx, listUserSessionIssuerConsolidationSummaries, arg.OrganizationID, arg.IssuerIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUserSessionIssuerConsolidationSummariesRow
+	for rows.Next() {
+		var i ListUserSessionIssuerConsolidationSummariesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.McpServerCount,
+			&i.HostedMcpServerCount,
+			&i.CreatedByPlatformMcpSetup,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUserSessionIssuerDuplicateClients = `-- name: ListUserSessionIssuerDuplicateClients :many
 SELECT source.id AS source_client_id, source.client_id
 FROM user_session_clients AS source

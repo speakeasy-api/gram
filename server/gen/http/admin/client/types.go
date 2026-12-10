@@ -1046,6 +1046,57 @@ type ReprovisionPluginRepositoryRequestBody struct {
 	ReplaceRepositoryID *string `form:"replace_repository_id,omitempty" json:"replace_repository_id,omitempty" xml:"replace_repository_id,omitempty"`
 }
 
+// CreateOrganizationUserSessionIssuerRequestBody is the type of the "admin"
+// service "createOrganizationUserSessionIssuer" endpoint HTTP request body.
+type CreateOrganizationUserSessionIssuerRequestBody struct {
+	// The organization the issuer is created in.
+	OrganizationID string `form:"organization_id" json:"organization_id" xml:"organization_id"`
+	// Issuer slug.
+	Slug string `form:"slug" json:"slug" xml:"slug"`
+}
+
+// RenameOrganizationUserSessionIssuerRequestBody is the type of the "admin"
+// service "renameOrganizationUserSessionIssuer" endpoint HTTP request body.
+type RenameOrganizationUserSessionIssuerRequestBody struct {
+	// The organization the issuer belongs to.
+	OrganizationID string `form:"organization_id" json:"organization_id" xml:"organization_id"`
+	// The organization-owned user_session_issuer to rename.
+	ID string `form:"id" json:"id" xml:"id"`
+	// The new slug.
+	Slug string `form:"slug" json:"slug" xml:"slug"`
+}
+
+// GetOrganizationUserSessionIssuerMigratePreflightRequestBody is the type of
+// the "admin" service "getOrganizationUserSessionIssuerMigratePreflight"
+// endpoint HTTP request body.
+type GetOrganizationUserSessionIssuerMigratePreflightRequestBody struct {
+	// The organization both issuers belong to.
+	OrganizationID string `form:"organization_id" json:"organization_id" xml:"organization_id"`
+	// The user_session_issuer to migrate away from.
+	SourceID string `form:"source_id" json:"source_id" xml:"source_id"`
+	// The user_session_issuer to migrate onto. Must be the organization's one live
+	// organization-owned issuer with slug default; anything else is refused with
+	// 409.
+	TargetID string `form:"target_id" json:"target_id" xml:"target_id"`
+}
+
+// MigrateOrganizationUserSessionIssuerRequestBody is the type of the "admin"
+// service "migrateOrganizationUserSessionIssuer" endpoint HTTP request body.
+type MigrateOrganizationUserSessionIssuerRequestBody struct {
+	// The organization both issuers belong to.
+	OrganizationID string `form:"organization_id" json:"organization_id" xml:"organization_id"`
+	// The user_session_issuer to migrate away from; soft-deleted on success.
+	SourceID string `form:"source_id" json:"source_id" xml:"source_id"`
+	// The surviving user_session_issuer. Must be the organization's one live
+	// organization-owned issuer with slug default; anything else is refused with
+	// 409.
+	TargetID string `form:"target_id" json:"target_id" xml:"target_id"`
+	// The exact warnings_fingerprint returned by the latest preflight. Required
+	// whenever that fingerprint is non-empty; informational server impacts do not
+	// contribute to it.
+	ConfirmedWarningsFingerprint *string `form:"confirmed_warnings_fingerprint,omitempty" json:"confirmed_warnings_fingerprint,omitempty" xml:"confirmed_warnings_fingerprint,omitempty"`
+}
+
 // GetSessionResponseBody is the type of the "admin" service "getSession"
 // endpoint HTTP response body.
 type GetSessionResponseBody struct {
@@ -4809,6 +4860,295 @@ type ReprovisionPluginRepositoryResponseBody struct {
 	Status *string `form:"status,omitempty" json:"status,omitempty" xml:"status,omitempty"`
 	// Details of the outcome.
 	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+}
+
+// ListOrganizationUserSessionIssuersResponseBody is the type of the "admin"
+// service "listOrganizationUserSessionIssuers" endpoint HTTP response body.
+type ListOrganizationUserSessionIssuersResponseBody struct {
+	Items []*AdminOrganizationUserSessionIssuerResponseBody `form:"items,omitempty" json:"items,omitempty" xml:"items,omitempty"`
+	// Cursor for the next page; empty when exhausted.
+	NextCursor *string `form:"next_cursor,omitempty" json:"next_cursor,omitempty" xml:"next_cursor,omitempty"`
+}
+
+// CreateOrganizationUserSessionIssuerResponseBody is the type of the "admin"
+// service "createOrganizationUserSessionIssuer" endpoint HTTP response body.
+type CreateOrganizationUserSessionIssuerResponseBody struct {
+	// The user_session_issuer id.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// The owning project id; empty for organization-owned issuers.
+	ProjectID *string `form:"project_id,omitempty" json:"project_id,omitempty" xml:"project_id,omitempty"`
+	// The owning organization id.
+	OrganizationID *string `form:"organization_id,omitempty" json:"organization_id,omitempty" xml:"organization_id,omitempty"`
+	// Issuer slug. Unique for project-owned issuers; organization-owned issuer
+	// slugs may repeat.
+	Slug *string `form:"slug,omitempty" json:"slug,omitempty" xml:"slug,omitempty"`
+	// chain | interactive.
+	AuthnChallengeMode *string `form:"authn_challenge_mode,omitempty" json:"authn_challenge_mode,omitempty" xml:"authn_challenge_mode,omitempty"`
+	// Maximum issued MCP session lifetime, in hours.
+	SessionDurationHours *int `form:"session_duration_hours,omitempty" json:"session_duration_hours,omitempty" xml:"session_duration_hours,omitempty"`
+	// Seconds without a token refresh after which a new MCP session signed in
+	// through this issuer ends. Absent when the issuer has no inactivity timeout,
+	// so new sessions last for session_duration_hours. A session already signed in
+	// keeps the timeout it started with, shortened to this value from its next
+	// refresh when this value is tighter.
+	SessionInactivityTimeoutSeconds *int `form:"session_inactivity_timeout_seconds,omitempty" json:"session_inactivity_timeout_seconds,omitempty" xml:"session_inactivity_timeout_seconds,omitempty"`
+	// Exact hostnames or IP addresses allowed for OAuth client redirects. An empty
+	// list adds no restriction.
+	AllowedRedirectHosts []string `form:"allowed_redirect_hosts,omitempty" json:"allowed_redirect_hosts,omitempty" xml:"allowed_redirect_hosts,omitempty"`
+	// Complete active client redirect inventory, included only when requested in
+	// organization issuer detail and the caller can read all registration
+	// projects. An empty array confirms there are no active registrations with
+	// redirect URIs.
+	RegisteredRedirectClients []*UserSessionIssuerRegisteredRedirectClientResponseBody `json:"registered_redirect_clients,omitzero"`
+	// The EFFECTIVE CIMD admission policy in force for this issuer: disabled |
+	// presets | reporting | open. Always populated, so clients never have to
+	// reason about an unset state. 'open' is the resting policy an issuer carries
+	// unless an operator chooses otherwise: it admits any spec-valid document, and
+	// 'presets' enforcement is opt-in because a denial under it is unrecoverable
+	// for the end user. Note 'reporting' can be READ but not written: it is a
+	// legacy value that admits exactly what 'open' admits, and no issuer is
+	// created with it.
+	ClientIDMetadataAdmissionMode *string `form:"client_id_metadata_admission_mode,omitempty" json:"client_id_metadata_admission_mode,omitempty" xml:"client_id_metadata_admission_mode,omitempty"`
+	// The EFFECTIVE Dynamic Client Registration admission policy in force for this
+	// issuer: enabled | disabled. Always populated: an issuer that never had one
+	// set reports 'enabled', as does a stored value Speakeasy does not recognize.
+	DynamicClientRegistrationAdmissionMode *string `form:"dynamic_client_registration_admission_mode,omitempty" json:"dynamic_client_registration_admission_mode,omitempty" xml:"dynamic_client_registration_admission_mode,omitempty"`
+	// The organization-level or global remote_session_issuer whose assertions this
+	// issuer trusts. Absent when enterprise-managed authorization is disabled.
+	TrustedRemoteSessionIssuerID *string `form:"trusted_remote_session_issuer_id,omitempty" json:"trusted_remote_session_issuer_id,omitempty" xml:"trusted_remote_session_issuer_id,omitempty"`
+	// The organization-level remote_session_client Speakeasy uses with the trusted
+	// issuer. Absent when enterprise-managed authorization is disabled.
+	TrustedRemoteSessionClientID *string `form:"trusted_remote_session_client_id,omitempty" json:"trusted_remote_session_client_id,omitempty" xml:"trusted_remote_session_client_id,omitempty"`
+	// Which OAuth authorization server the issuer's MCP servers point clients to.
+	// 'endpoint' gives every MCP server its own authorization server, rooted at
+	// the server's URL. 'shared' serves one authorization server for the issuer,
+	// used by all of its MCP servers; issuer_url and token_endpoint locate it. A
+	// shared issuer whose authorization server this deployment does not serve
+	// falls back to per-endpoint authorization servers, and
+	// authorization_server_unavailable_reason says why.
+	AuthorizationServerMode *string `form:"authorization_server_mode,omitempty" json:"authorization_server_mode,omitempty" xml:"authorization_server_mode,omitempty"`
+	// Whether the issuer opts in to announcing its authorization servers on the
+	// deployment's authentication host rather than the MCP host. This is the
+	// stored setting: on a deployment without an authentication host it has no
+	// effect, and issuer_url shows the host actually used.
+	UseAuthenticationHost *bool `form:"use_authentication_host,omitempty" json:"use_authentication_host,omitempty" xml:"use_authentication_host,omitempty"`
+	// Whether the shared authorization server's issuer URL was fixed when the
+	// issuer was set up, so it stays the same if the deployment's hosts change. An
+	// unpinned shared issuer derives its issuer URL from the deployment's current
+	// hosts, so a host change also changes the values configured on other
+	// platforms. Always false outside shared mode.
+	IssuerURLPinned *bool `form:"issuer_url_pinned,omitempty" json:"issuer_url_pinned,omitempty" xml:"issuer_url_pinned,omitempty"`
+	// The RFC 8414 issuer identifier of the issuer's shared authorization server.
+	// Present only for a shared issuer whose authorization server this deployment
+	// serves.
+	IssuerURL *string `form:"issuer_url,omitempty" json:"issuer_url,omitempty" xml:"issuer_url,omitempty"`
+	// The token endpoint of the issuer's shared authorization server. Present
+	// exactly when issuer_url is.
+	TokenEndpoint *string `form:"token_endpoint,omitempty" json:"token_endpoint,omitempty" xml:"token_endpoint,omitempty"`
+	// Why a shared issuer's authorization server is not served, so its MCP servers
+	// fall back to per-endpoint authorization servers: the pinned issuer URL is
+	// not this issuer's shared authorization server (pinned_issuer_url_invalid),
+	// or it is on a host this deployment does not serve (host_not_served). Absent
+	// otherwise.
+	AuthorizationServerUnavailableReason *string `form:"authorization_server_unavailable_reason,omitempty" json:"authorization_server_unavailable_reason,omitempty" xml:"authorization_server_unavailable_reason,omitempty"`
+	// The owning project's name. Present on organization-level reads of
+	// project-specific issuers.
+	ProjectName *string `form:"project_name,omitempty" json:"project_name,omitempty" xml:"project_name,omitempty"`
+	// Whether this deployment has an authentication host the issuer can be moved
+	// onto. Present on responses, not audit snapshots.
+	AuthenticationHostAvailable *bool   `form:"authentication_host_available,omitempty" json:"authentication_host_available,omitempty" xml:"authentication_host_available,omitempty"`
+	CreatedAt                   *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
+	UpdatedAt                   *string `form:"updated_at,omitempty" json:"updated_at,omitempty" xml:"updated_at,omitempty"`
+}
+
+// RenameOrganizationUserSessionIssuerResponseBody is the type of the "admin"
+// service "renameOrganizationUserSessionIssuer" endpoint HTTP response body.
+type RenameOrganizationUserSessionIssuerResponseBody struct {
+	// The user_session_issuer id.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// The owning project id; empty for organization-owned issuers.
+	ProjectID *string `form:"project_id,omitempty" json:"project_id,omitempty" xml:"project_id,omitempty"`
+	// The owning organization id.
+	OrganizationID *string `form:"organization_id,omitempty" json:"organization_id,omitempty" xml:"organization_id,omitempty"`
+	// Issuer slug. Unique for project-owned issuers; organization-owned issuer
+	// slugs may repeat.
+	Slug *string `form:"slug,omitempty" json:"slug,omitempty" xml:"slug,omitempty"`
+	// chain | interactive.
+	AuthnChallengeMode *string `form:"authn_challenge_mode,omitempty" json:"authn_challenge_mode,omitempty" xml:"authn_challenge_mode,omitempty"`
+	// Maximum issued MCP session lifetime, in hours.
+	SessionDurationHours *int `form:"session_duration_hours,omitempty" json:"session_duration_hours,omitempty" xml:"session_duration_hours,omitempty"`
+	// Seconds without a token refresh after which a new MCP session signed in
+	// through this issuer ends. Absent when the issuer has no inactivity timeout,
+	// so new sessions last for session_duration_hours. A session already signed in
+	// keeps the timeout it started with, shortened to this value from its next
+	// refresh when this value is tighter.
+	SessionInactivityTimeoutSeconds *int `form:"session_inactivity_timeout_seconds,omitempty" json:"session_inactivity_timeout_seconds,omitempty" xml:"session_inactivity_timeout_seconds,omitempty"`
+	// Exact hostnames or IP addresses allowed for OAuth client redirects. An empty
+	// list adds no restriction.
+	AllowedRedirectHosts []string `form:"allowed_redirect_hosts,omitempty" json:"allowed_redirect_hosts,omitempty" xml:"allowed_redirect_hosts,omitempty"`
+	// Complete active client redirect inventory, included only when requested in
+	// organization issuer detail and the caller can read all registration
+	// projects. An empty array confirms there are no active registrations with
+	// redirect URIs.
+	RegisteredRedirectClients []*UserSessionIssuerRegisteredRedirectClientResponseBody `json:"registered_redirect_clients,omitzero"`
+	// The EFFECTIVE CIMD admission policy in force for this issuer: disabled |
+	// presets | reporting | open. Always populated, so clients never have to
+	// reason about an unset state. 'open' is the resting policy an issuer carries
+	// unless an operator chooses otherwise: it admits any spec-valid document, and
+	// 'presets' enforcement is opt-in because a denial under it is unrecoverable
+	// for the end user. Note 'reporting' can be READ but not written: it is a
+	// legacy value that admits exactly what 'open' admits, and no issuer is
+	// created with it.
+	ClientIDMetadataAdmissionMode *string `form:"client_id_metadata_admission_mode,omitempty" json:"client_id_metadata_admission_mode,omitempty" xml:"client_id_metadata_admission_mode,omitempty"`
+	// The EFFECTIVE Dynamic Client Registration admission policy in force for this
+	// issuer: enabled | disabled. Always populated: an issuer that never had one
+	// set reports 'enabled', as does a stored value Speakeasy does not recognize.
+	DynamicClientRegistrationAdmissionMode *string `form:"dynamic_client_registration_admission_mode,omitempty" json:"dynamic_client_registration_admission_mode,omitempty" xml:"dynamic_client_registration_admission_mode,omitempty"`
+	// The organization-level or global remote_session_issuer whose assertions this
+	// issuer trusts. Absent when enterprise-managed authorization is disabled.
+	TrustedRemoteSessionIssuerID *string `form:"trusted_remote_session_issuer_id,omitempty" json:"trusted_remote_session_issuer_id,omitempty" xml:"trusted_remote_session_issuer_id,omitempty"`
+	// The organization-level remote_session_client Speakeasy uses with the trusted
+	// issuer. Absent when enterprise-managed authorization is disabled.
+	TrustedRemoteSessionClientID *string `form:"trusted_remote_session_client_id,omitempty" json:"trusted_remote_session_client_id,omitempty" xml:"trusted_remote_session_client_id,omitempty"`
+	// Which OAuth authorization server the issuer's MCP servers point clients to.
+	// 'endpoint' gives every MCP server its own authorization server, rooted at
+	// the server's URL. 'shared' serves one authorization server for the issuer,
+	// used by all of its MCP servers; issuer_url and token_endpoint locate it. A
+	// shared issuer whose authorization server this deployment does not serve
+	// falls back to per-endpoint authorization servers, and
+	// authorization_server_unavailable_reason says why.
+	AuthorizationServerMode *string `form:"authorization_server_mode,omitempty" json:"authorization_server_mode,omitempty" xml:"authorization_server_mode,omitempty"`
+	// Whether the issuer opts in to announcing its authorization servers on the
+	// deployment's authentication host rather than the MCP host. This is the
+	// stored setting: on a deployment without an authentication host it has no
+	// effect, and issuer_url shows the host actually used.
+	UseAuthenticationHost *bool `form:"use_authentication_host,omitempty" json:"use_authentication_host,omitempty" xml:"use_authentication_host,omitempty"`
+	// Whether the shared authorization server's issuer URL was fixed when the
+	// issuer was set up, so it stays the same if the deployment's hosts change. An
+	// unpinned shared issuer derives its issuer URL from the deployment's current
+	// hosts, so a host change also changes the values configured on other
+	// platforms. Always false outside shared mode.
+	IssuerURLPinned *bool `form:"issuer_url_pinned,omitempty" json:"issuer_url_pinned,omitempty" xml:"issuer_url_pinned,omitempty"`
+	// The RFC 8414 issuer identifier of the issuer's shared authorization server.
+	// Present only for a shared issuer whose authorization server this deployment
+	// serves.
+	IssuerURL *string `form:"issuer_url,omitempty" json:"issuer_url,omitempty" xml:"issuer_url,omitempty"`
+	// The token endpoint of the issuer's shared authorization server. Present
+	// exactly when issuer_url is.
+	TokenEndpoint *string `form:"token_endpoint,omitempty" json:"token_endpoint,omitempty" xml:"token_endpoint,omitempty"`
+	// Why a shared issuer's authorization server is not served, so its MCP servers
+	// fall back to per-endpoint authorization servers: the pinned issuer URL is
+	// not this issuer's shared authorization server (pinned_issuer_url_invalid),
+	// or it is on a host this deployment does not serve (host_not_served). Absent
+	// otherwise.
+	AuthorizationServerUnavailableReason *string `form:"authorization_server_unavailable_reason,omitempty" json:"authorization_server_unavailable_reason,omitempty" xml:"authorization_server_unavailable_reason,omitempty"`
+	// The owning project's name. Present on organization-level reads of
+	// project-specific issuers.
+	ProjectName *string `form:"project_name,omitempty" json:"project_name,omitempty" xml:"project_name,omitempty"`
+	// Whether this deployment has an authentication host the issuer can be moved
+	// onto. Present on responses, not audit snapshots.
+	AuthenticationHostAvailable *bool   `form:"authentication_host_available,omitempty" json:"authentication_host_available,omitempty" xml:"authentication_host_available,omitempty"`
+	CreatedAt                   *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
+	UpdatedAt                   *string `form:"updated_at,omitempty" json:"updated_at,omitempty" xml:"updated_at,omitempty"`
+}
+
+// GetOrganizationUserSessionIssuerMigratePreflightResponseBody is the type of
+// the "admin" service "getOrganizationUserSessionIssuerMigratePreflight"
+// endpoint HTTP response body.
+type GetOrganizationUserSessionIssuerMigratePreflightResponseBody struct {
+	// Clients that would move.
+	ClientCount *int `form:"client_count,omitempty" json:"client_count,omitempty" xml:"client_count,omitempty"`
+	// MCP sessions that would move.
+	SessionCount *int `form:"session_count,omitempty" json:"session_count,omitempty" xml:"session_count,omitempty"`
+	// MCP session consents that would move.
+	ConsentCount *int `form:"consent_count,omitempty" json:"consent_count,omitempty" xml:"consent_count,omitempty"`
+	// Custom CIMD allowlist entries that would move or merge.
+	CimdClientCount *int `form:"cimd_client_count,omitempty" json:"cimd_client_count,omitempty" xml:"cimd_client_count,omitempty"`
+	// Remote-session credentials whose issuer provenance would move.
+	RemoteSessionCount *int `form:"remote_session_count,omitempty" json:"remote_session_count,omitempty" xml:"remote_session_count,omitempty"`
+	// Active OAuth client ids present on both issuers that cannot be merged.
+	// Non-empty blocks migration. Client ids listed in merged_client_ids are not
+	// listed here.
+	ConflictingClientIds []string `form:"conflicting_client_ids,omitempty" json:"conflicting_client_ids,omitempty" xml:"conflicting_client_ids,omitempty"`
+	// Active OAuth client ids present on both issuers whose source client would
+	// merge onto the target's client for the same id. A client resolved from the
+	// same Client ID Metadata Document on both issuers merges, keeping its
+	// sessions and consents. A client registered through dynamic client
+	// registration on both issuers merges only when nothing uses the source copy
+	// (it has no session that has not been revoked, even an expired one, and no
+	// consent) and neither copy has an assistant binding. The target copy
+	// survives, so its own sessions and consents do not block. Neither merges when
+	// an issuance selection profile pins the source client to the source issuer;
+	// it is listed in conflicting_client_ids instead.
+	MergedClientIds []string `form:"merged_client_ids,omitempty" json:"merged_client_ids,omitempty" xml:"merged_client_ids,omitempty"`
+	// Active principal bindings that would violate target uniqueness. Non-zero
+	// blocks migration.
+	PrincipalBindingConflictCount *int `form:"principal_binding_conflict_count,omitempty" json:"principal_binding_conflict_count,omitempty" xml:"principal_binding_conflict_count,omitempty"`
+	// Enterprise-managed authorization bindings already present on the target.
+	// Non-zero blocks migration.
+	EmaBindingConflictCount *int `form:"ema_binding_conflict_count,omitempty" json:"ema_binding_conflict_count,omitempty" xml:"ema_binding_conflict_count,omitempty"`
+	// Configuration differences that do not block the migration. The target's
+	// values become authoritative for future authorization; existing sessions and
+	// refresh tokens are unaffected. Besides the issuer settings, this reports
+	// authorization_server_mode, use_authentication_host, and issuer_url (the
+	// shared authorization server's issuer identifier, empty when not served)
+	// whenever they differ: repointed MCP servers then direct clients to a
+	// different authorization server, so anything configured with the source's
+	// values, such as an identity provider or a federated platform, must be
+	// updated.
+	Warnings []*UserSessionIssuerFieldMismatchResponseBody `form:"warnings,omitempty" json:"warnings,omitempty" xml:"warnings,omitempty"`
+	// Stable fingerprint of the current warnings, server impacts, and dropped
+	// client links. Empty when there are none; otherwise pass this exact value to
+	// migrateIssuer to confirm them. Counts that change on their own, such as
+	// unscoped_session_count, are not part of it.
+	WarningsFingerprint *string `form:"warnings_fingerprint,omitempty" json:"warnings_fingerprint,omitempty" xml:"warnings_fingerprint,omitempty"`
+	// True when no hard blocker is present, including no server impact with
+	// blocker impact_severity.
+	CanMigrate *bool `form:"can_migrate,omitempty" json:"can_migrate,omitempty" xml:"can_migrate,omitempty"`
+	// True when the consolidation was run and rolled back to compute
+	// server_impacts and dropped_client_links. False when a hard blocker stopped
+	// it, in which case both are empty.
+	ImpactPreviewed *bool `form:"impact_previewed,omitempty" json:"impact_previewed,omitempty" xml:"impact_previewed,omitempty"`
+	// The MCP servers whose Clients consolidation would change, and those it would
+	// pin. A server whose clients do not change and that is not pinned is not
+	// listed.
+	ServerImpacts []*UserSessionIssuerMigrationServerImpactResponseBody `form:"server_impacts,omitempty" json:"server_impacts,omitempty" xml:"server_impacts,omitempty"`
+	// Clients the source binds that consolidation would not carry to the target
+	// because nothing signs in through them afterwards. A deleted client is never
+	// carried and not listed. Users' grants for them still move to the target, so
+	// attaching a client to the target later makes its grants usable again.
+	DroppedClientLinks []*UserSessionIssuerMigrationClientResponseBody `form:"dropped_client_links,omitempty" json:"dropped_client_links,omitempty" xml:"dropped_client_links,omitempty"`
+	// Live sign-ins on the source with no tool selection. Every MCP server on
+	// their issuer accepts them, so after consolidation they also reach the
+	// target's servers. Informational; not part of the fingerprint.
+	UnscopedSessionCount *int `form:"unscoped_session_count,omitempty" json:"unscoped_session_count,omitempty" xml:"unscoped_session_count,omitempty"`
+	// Live MCP servers already on the target that the source's unscoped sign-ins
+	// would reach for the first time. Informational; not part of the fingerprint.
+	NewlyReachableServerCount *int `form:"newly_reachable_server_count,omitempty" json:"newly_reachable_server_count,omitempty" xml:"newly_reachable_server_count,omitempty"`
+}
+
+// MigrateOrganizationUserSessionIssuerResponseBody is the type of the "admin"
+// service "migrateOrganizationUserSessionIssuer" endpoint HTTP response body.
+type MigrateOrganizationUserSessionIssuerResponseBody struct {
+	// The surviving target issuer.
+	Issuer *UserSessionIssuerResponseBody `form:"issuer,omitempty" json:"issuer,omitempty" xml:"issuer,omitempty"`
+	// Clients re-pointed to the target.
+	ClientsMigrated *int `form:"clients_migrated,omitempty" json:"clients_migrated,omitempty" xml:"clients_migrated,omitempty"`
+	// MCP sessions re-pointed to the target.
+	SessionsMigrated *int `form:"sessions_migrated,omitempty" json:"sessions_migrated,omitempty" xml:"sessions_migrated,omitempty"`
+	// Consents normalized to the target scope.
+	ConsentsMigrated *int `form:"consents_migrated,omitempty" json:"consents_migrated,omitempty" xml:"consents_migrated,omitempty"`
+	// CIMD allowlist entries moved or merged.
+	CimdClientsMigrated *int `form:"cimd_clients_migrated,omitempty" json:"cimd_clients_migrated,omitempty" xml:"cimd_clients_migrated,omitempty"`
+	// Remote-session credentials whose provenance moved.
+	RemoteSessionsMigrated *int `form:"remote_sessions_migrated,omitempty" json:"remote_sessions_migrated,omitempty" xml:"remote_sessions_migrated,omitempty"`
+	// True when the source issuer was soft-deleted.
+	SourceDeleted *bool `form:"source_deleted,omitempty" json:"source_deleted,omitempty" xml:"source_deleted,omitempty"`
+	// How consolidation changed each affected MCP server's Clients, read in its
+	// transaction just before it committed.
+	ServerImpacts []*UserSessionIssuerMigrationServerImpactResponseBody `form:"server_impacts,omitempty" json:"server_impacts,omitempty" xml:"server_impacts,omitempty"`
+	// Clients the source bound that consolidation did not carry to the target.
+	DroppedClientLinks []*UserSessionIssuerMigrationClientResponseBody `form:"dropped_client_links,omitempty" json:"dropped_client_links,omitempty" xml:"dropped_client_links,omitempty"`
 }
 
 // LoginUnauthorizedResponseBody is the type of the "admin" service "login"
@@ -37168,6 +37508,966 @@ type ReprovisionPluginRepositoryGatewayErrorResponseBody struct {
 	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
 }
 
+// ListOrganizationUserSessionIssuersUnauthorizedResponseBody is the type of
+// the "admin" service "listOrganizationUserSessionIssuers" endpoint HTTP
+// response body for the "unauthorized" error.
+type ListOrganizationUserSessionIssuersUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListOrganizationUserSessionIssuersForbiddenResponseBody is the type of the
+// "admin" service "listOrganizationUserSessionIssuers" endpoint HTTP response
+// body for the "forbidden" error.
+type ListOrganizationUserSessionIssuersForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListOrganizationUserSessionIssuersBadRequestResponseBody is the type of the
+// "admin" service "listOrganizationUserSessionIssuers" endpoint HTTP response
+// body for the "bad_request" error.
+type ListOrganizationUserSessionIssuersBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListOrganizationUserSessionIssuersNotFoundResponseBody is the type of the
+// "admin" service "listOrganizationUserSessionIssuers" endpoint HTTP response
+// body for the "not_found" error.
+type ListOrganizationUserSessionIssuersNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListOrganizationUserSessionIssuersConflictResponseBody is the type of the
+// "admin" service "listOrganizationUserSessionIssuers" endpoint HTTP response
+// body for the "conflict" error.
+type ListOrganizationUserSessionIssuersConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListOrganizationUserSessionIssuersUnsupportedMediaResponseBody is the type
+// of the "admin" service "listOrganizationUserSessionIssuers" endpoint HTTP
+// response body for the "unsupported_media" error.
+type ListOrganizationUserSessionIssuersUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListOrganizationUserSessionIssuersInvalidResponseBody is the type of the
+// "admin" service "listOrganizationUserSessionIssuers" endpoint HTTP response
+// body for the "invalid" error.
+type ListOrganizationUserSessionIssuersInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListOrganizationUserSessionIssuersInvariantViolationResponseBody is the type
+// of the "admin" service "listOrganizationUserSessionIssuers" endpoint HTTP
+// response body for the "invariant_violation" error.
+type ListOrganizationUserSessionIssuersInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListOrganizationUserSessionIssuersUnexpectedResponseBody is the type of the
+// "admin" service "listOrganizationUserSessionIssuers" endpoint HTTP response
+// body for the "unexpected" error.
+type ListOrganizationUserSessionIssuersUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListOrganizationUserSessionIssuersGatewayErrorResponseBody is the type of
+// the "admin" service "listOrganizationUserSessionIssuers" endpoint HTTP
+// response body for the "gateway_error" error.
+type ListOrganizationUserSessionIssuersGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// CreateOrganizationUserSessionIssuerUnauthorizedResponseBody is the type of
+// the "admin" service "createOrganizationUserSessionIssuer" endpoint HTTP
+// response body for the "unauthorized" error.
+type CreateOrganizationUserSessionIssuerUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// CreateOrganizationUserSessionIssuerForbiddenResponseBody is the type of the
+// "admin" service "createOrganizationUserSessionIssuer" endpoint HTTP response
+// body for the "forbidden" error.
+type CreateOrganizationUserSessionIssuerForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// CreateOrganizationUserSessionIssuerBadRequestResponseBody is the type of the
+// "admin" service "createOrganizationUserSessionIssuer" endpoint HTTP response
+// body for the "bad_request" error.
+type CreateOrganizationUserSessionIssuerBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// CreateOrganizationUserSessionIssuerNotFoundResponseBody is the type of the
+// "admin" service "createOrganizationUserSessionIssuer" endpoint HTTP response
+// body for the "not_found" error.
+type CreateOrganizationUserSessionIssuerNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// CreateOrganizationUserSessionIssuerConflictResponseBody is the type of the
+// "admin" service "createOrganizationUserSessionIssuer" endpoint HTTP response
+// body for the "conflict" error.
+type CreateOrganizationUserSessionIssuerConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// CreateOrganizationUserSessionIssuerUnsupportedMediaResponseBody is the type
+// of the "admin" service "createOrganizationUserSessionIssuer" endpoint HTTP
+// response body for the "unsupported_media" error.
+type CreateOrganizationUserSessionIssuerUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// CreateOrganizationUserSessionIssuerInvalidResponseBody is the type of the
+// "admin" service "createOrganizationUserSessionIssuer" endpoint HTTP response
+// body for the "invalid" error.
+type CreateOrganizationUserSessionIssuerInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// CreateOrganizationUserSessionIssuerInvariantViolationResponseBody is the
+// type of the "admin" service "createOrganizationUserSessionIssuer" endpoint
+// HTTP response body for the "invariant_violation" error.
+type CreateOrganizationUserSessionIssuerInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// CreateOrganizationUserSessionIssuerUnexpectedResponseBody is the type of the
+// "admin" service "createOrganizationUserSessionIssuer" endpoint HTTP response
+// body for the "unexpected" error.
+type CreateOrganizationUserSessionIssuerUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// CreateOrganizationUserSessionIssuerGatewayErrorResponseBody is the type of
+// the "admin" service "createOrganizationUserSessionIssuer" endpoint HTTP
+// response body for the "gateway_error" error.
+type CreateOrganizationUserSessionIssuerGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// RenameOrganizationUserSessionIssuerUnauthorizedResponseBody is the type of
+// the "admin" service "renameOrganizationUserSessionIssuer" endpoint HTTP
+// response body for the "unauthorized" error.
+type RenameOrganizationUserSessionIssuerUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// RenameOrganizationUserSessionIssuerForbiddenResponseBody is the type of the
+// "admin" service "renameOrganizationUserSessionIssuer" endpoint HTTP response
+// body for the "forbidden" error.
+type RenameOrganizationUserSessionIssuerForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// RenameOrganizationUserSessionIssuerBadRequestResponseBody is the type of the
+// "admin" service "renameOrganizationUserSessionIssuer" endpoint HTTP response
+// body for the "bad_request" error.
+type RenameOrganizationUserSessionIssuerBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// RenameOrganizationUserSessionIssuerNotFoundResponseBody is the type of the
+// "admin" service "renameOrganizationUserSessionIssuer" endpoint HTTP response
+// body for the "not_found" error.
+type RenameOrganizationUserSessionIssuerNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// RenameOrganizationUserSessionIssuerConflictResponseBody is the type of the
+// "admin" service "renameOrganizationUserSessionIssuer" endpoint HTTP response
+// body for the "conflict" error.
+type RenameOrganizationUserSessionIssuerConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// RenameOrganizationUserSessionIssuerUnsupportedMediaResponseBody is the type
+// of the "admin" service "renameOrganizationUserSessionIssuer" endpoint HTTP
+// response body for the "unsupported_media" error.
+type RenameOrganizationUserSessionIssuerUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// RenameOrganizationUserSessionIssuerInvalidResponseBody is the type of the
+// "admin" service "renameOrganizationUserSessionIssuer" endpoint HTTP response
+// body for the "invalid" error.
+type RenameOrganizationUserSessionIssuerInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// RenameOrganizationUserSessionIssuerInvariantViolationResponseBody is the
+// type of the "admin" service "renameOrganizationUserSessionIssuer" endpoint
+// HTTP response body for the "invariant_violation" error.
+type RenameOrganizationUserSessionIssuerInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// RenameOrganizationUserSessionIssuerUnexpectedResponseBody is the type of the
+// "admin" service "renameOrganizationUserSessionIssuer" endpoint HTTP response
+// body for the "unexpected" error.
+type RenameOrganizationUserSessionIssuerUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// RenameOrganizationUserSessionIssuerGatewayErrorResponseBody is the type of
+// the "admin" service "renameOrganizationUserSessionIssuer" endpoint HTTP
+// response body for the "gateway_error" error.
+type RenameOrganizationUserSessionIssuerGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetOrganizationUserSessionIssuerMigratePreflightUnauthorizedResponseBody is
+// the type of the "admin" service
+// "getOrganizationUserSessionIssuerMigratePreflight" endpoint HTTP response
+// body for the "unauthorized" error.
+type GetOrganizationUserSessionIssuerMigratePreflightUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetOrganizationUserSessionIssuerMigratePreflightForbiddenResponseBody is the
+// type of the "admin" service
+// "getOrganizationUserSessionIssuerMigratePreflight" endpoint HTTP response
+// body for the "forbidden" error.
+type GetOrganizationUserSessionIssuerMigratePreflightForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetOrganizationUserSessionIssuerMigratePreflightBadRequestResponseBody is
+// the type of the "admin" service
+// "getOrganizationUserSessionIssuerMigratePreflight" endpoint HTTP response
+// body for the "bad_request" error.
+type GetOrganizationUserSessionIssuerMigratePreflightBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetOrganizationUserSessionIssuerMigratePreflightNotFoundResponseBody is the
+// type of the "admin" service
+// "getOrganizationUserSessionIssuerMigratePreflight" endpoint HTTP response
+// body for the "not_found" error.
+type GetOrganizationUserSessionIssuerMigratePreflightNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetOrganizationUserSessionIssuerMigratePreflightConflictResponseBody is the
+// type of the "admin" service
+// "getOrganizationUserSessionIssuerMigratePreflight" endpoint HTTP response
+// body for the "conflict" error.
+type GetOrganizationUserSessionIssuerMigratePreflightConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetOrganizationUserSessionIssuerMigratePreflightUnsupportedMediaResponseBody
+// is the type of the "admin" service
+// "getOrganizationUserSessionIssuerMigratePreflight" endpoint HTTP response
+// body for the "unsupported_media" error.
+type GetOrganizationUserSessionIssuerMigratePreflightUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetOrganizationUserSessionIssuerMigratePreflightInvalidResponseBody is the
+// type of the "admin" service
+// "getOrganizationUserSessionIssuerMigratePreflight" endpoint HTTP response
+// body for the "invalid" error.
+type GetOrganizationUserSessionIssuerMigratePreflightInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetOrganizationUserSessionIssuerMigratePreflightInvariantViolationResponseBody
+// is the type of the "admin" service
+// "getOrganizationUserSessionIssuerMigratePreflight" endpoint HTTP response
+// body for the "invariant_violation" error.
+type GetOrganizationUserSessionIssuerMigratePreflightInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetOrganizationUserSessionIssuerMigratePreflightUnexpectedResponseBody is
+// the type of the "admin" service
+// "getOrganizationUserSessionIssuerMigratePreflight" endpoint HTTP response
+// body for the "unexpected" error.
+type GetOrganizationUserSessionIssuerMigratePreflightUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetOrganizationUserSessionIssuerMigratePreflightGatewayErrorResponseBody is
+// the type of the "admin" service
+// "getOrganizationUserSessionIssuerMigratePreflight" endpoint HTTP response
+// body for the "gateway_error" error.
+type GetOrganizationUserSessionIssuerMigratePreflightGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// MigrateOrganizationUserSessionIssuerUnauthorizedResponseBody is the type of
+// the "admin" service "migrateOrganizationUserSessionIssuer" endpoint HTTP
+// response body for the "unauthorized" error.
+type MigrateOrganizationUserSessionIssuerUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// MigrateOrganizationUserSessionIssuerForbiddenResponseBody is the type of the
+// "admin" service "migrateOrganizationUserSessionIssuer" endpoint HTTP
+// response body for the "forbidden" error.
+type MigrateOrganizationUserSessionIssuerForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// MigrateOrganizationUserSessionIssuerBadRequestResponseBody is the type of
+// the "admin" service "migrateOrganizationUserSessionIssuer" endpoint HTTP
+// response body for the "bad_request" error.
+type MigrateOrganizationUserSessionIssuerBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// MigrateOrganizationUserSessionIssuerNotFoundResponseBody is the type of the
+// "admin" service "migrateOrganizationUserSessionIssuer" endpoint HTTP
+// response body for the "not_found" error.
+type MigrateOrganizationUserSessionIssuerNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// MigrateOrganizationUserSessionIssuerConflictResponseBody is the type of the
+// "admin" service "migrateOrganizationUserSessionIssuer" endpoint HTTP
+// response body for the "conflict" error.
+type MigrateOrganizationUserSessionIssuerConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// MigrateOrganizationUserSessionIssuerUnsupportedMediaResponseBody is the type
+// of the "admin" service "migrateOrganizationUserSessionIssuer" endpoint HTTP
+// response body for the "unsupported_media" error.
+type MigrateOrganizationUserSessionIssuerUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// MigrateOrganizationUserSessionIssuerInvalidResponseBody is the type of the
+// "admin" service "migrateOrganizationUserSessionIssuer" endpoint HTTP
+// response body for the "invalid" error.
+type MigrateOrganizationUserSessionIssuerInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// MigrateOrganizationUserSessionIssuerInvariantViolationResponseBody is the
+// type of the "admin" service "migrateOrganizationUserSessionIssuer" endpoint
+// HTTP response body for the "invariant_violation" error.
+type MigrateOrganizationUserSessionIssuerInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// MigrateOrganizationUserSessionIssuerUnexpectedResponseBody is the type of
+// the "admin" service "migrateOrganizationUserSessionIssuer" endpoint HTTP
+// response body for the "unexpected" error.
+type MigrateOrganizationUserSessionIssuerUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// MigrateOrganizationUserSessionIssuerGatewayErrorResponseBody is the type of
+// the "admin" service "migrateOrganizationUserSessionIssuer" endpoint HTTP
+// response body for the "gateway_error" error.
+type MigrateOrganizationUserSessionIssuerGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
 // AdminTrialCardSharingOrganizationResponseBody is used to define fields on
 // response body types.
 type AdminTrialCardSharingOrganizationResponseBody struct {
@@ -39658,6 +40958,187 @@ type AdminPluginRepositoryMigrationOutcomeResponseBody struct {
 	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
 }
 
+// AdminOrganizationUserSessionIssuerResponseBody is used to define fields on
+// response body types.
+type AdminOrganizationUserSessionIssuerResponseBody struct {
+	// The issuer.
+	Issuer *UserSessionIssuerResponseBody `form:"issuer,omitempty" json:"issuer,omitempty" xml:"issuer,omitempty"`
+	// Live MCP servers, toolsets, and meta MCP servers attached to the issuer,
+	// counted as organizationUserSessionIssuers.listMcpServers lists them.
+	McpServerCount *int `form:"mcp_server_count,omitempty" json:"mcp_server_count,omitempty" xml:"mcp_server_count,omitempty"`
+	// How many of the attached MCP servers are hosted.
+	HostedMcpServerCount *int `form:"hosted_mcp_server_count,omitempty" json:"hosted_mcp_server_count,omitempty" xml:"hosted_mcp_server_count,omitempty"`
+	// Whether Platform MCP setup created the issuer.
+	CreatedByPlatformMcpSetup *bool `form:"created_by_platform_mcp_setup,omitempty" json:"created_by_platform_mcp_setup,omitempty" xml:"created_by_platform_mcp_setup,omitempty"`
+}
+
+// UserSessionIssuerResponseBody is used to define fields on response body
+// types.
+type UserSessionIssuerResponseBody struct {
+	// The user_session_issuer id.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// The owning project id; empty for organization-owned issuers.
+	ProjectID *string `form:"project_id,omitempty" json:"project_id,omitempty" xml:"project_id,omitempty"`
+	// The owning organization id.
+	OrganizationID *string `form:"organization_id,omitempty" json:"organization_id,omitempty" xml:"organization_id,omitempty"`
+	// Issuer slug. Unique for project-owned issuers; organization-owned issuer
+	// slugs may repeat.
+	Slug *string `form:"slug,omitempty" json:"slug,omitempty" xml:"slug,omitempty"`
+	// chain | interactive.
+	AuthnChallengeMode *string `form:"authn_challenge_mode,omitempty" json:"authn_challenge_mode,omitempty" xml:"authn_challenge_mode,omitempty"`
+	// Maximum issued MCP session lifetime, in hours.
+	SessionDurationHours *int `form:"session_duration_hours,omitempty" json:"session_duration_hours,omitempty" xml:"session_duration_hours,omitempty"`
+	// Seconds without a token refresh after which a new MCP session signed in
+	// through this issuer ends. Absent when the issuer has no inactivity timeout,
+	// so new sessions last for session_duration_hours. A session already signed in
+	// keeps the timeout it started with, shortened to this value from its next
+	// refresh when this value is tighter.
+	SessionInactivityTimeoutSeconds *int `form:"session_inactivity_timeout_seconds,omitempty" json:"session_inactivity_timeout_seconds,omitempty" xml:"session_inactivity_timeout_seconds,omitempty"`
+	// Exact hostnames or IP addresses allowed for OAuth client redirects. An empty
+	// list adds no restriction.
+	AllowedRedirectHosts []string `form:"allowed_redirect_hosts,omitempty" json:"allowed_redirect_hosts,omitempty" xml:"allowed_redirect_hosts,omitempty"`
+	// Complete active client redirect inventory, included only when requested in
+	// organization issuer detail and the caller can read all registration
+	// projects. An empty array confirms there are no active registrations with
+	// redirect URIs.
+	RegisteredRedirectClients []*UserSessionIssuerRegisteredRedirectClientResponseBody `json:"registered_redirect_clients,omitzero"`
+	// The EFFECTIVE CIMD admission policy in force for this issuer: disabled |
+	// presets | reporting | open. Always populated, so clients never have to
+	// reason about an unset state. 'open' is the resting policy an issuer carries
+	// unless an operator chooses otherwise: it admits any spec-valid document, and
+	// 'presets' enforcement is opt-in because a denial under it is unrecoverable
+	// for the end user. Note 'reporting' can be READ but not written: it is a
+	// legacy value that admits exactly what 'open' admits, and no issuer is
+	// created with it.
+	ClientIDMetadataAdmissionMode *string `form:"client_id_metadata_admission_mode,omitempty" json:"client_id_metadata_admission_mode,omitempty" xml:"client_id_metadata_admission_mode,omitempty"`
+	// The EFFECTIVE Dynamic Client Registration admission policy in force for this
+	// issuer: enabled | disabled. Always populated: an issuer that never had one
+	// set reports 'enabled', as does a stored value Speakeasy does not recognize.
+	DynamicClientRegistrationAdmissionMode *string `form:"dynamic_client_registration_admission_mode,omitempty" json:"dynamic_client_registration_admission_mode,omitempty" xml:"dynamic_client_registration_admission_mode,omitempty"`
+	// The organization-level or global remote_session_issuer whose assertions this
+	// issuer trusts. Absent when enterprise-managed authorization is disabled.
+	TrustedRemoteSessionIssuerID *string `form:"trusted_remote_session_issuer_id,omitempty" json:"trusted_remote_session_issuer_id,omitempty" xml:"trusted_remote_session_issuer_id,omitempty"`
+	// The organization-level remote_session_client Speakeasy uses with the trusted
+	// issuer. Absent when enterprise-managed authorization is disabled.
+	TrustedRemoteSessionClientID *string `form:"trusted_remote_session_client_id,omitempty" json:"trusted_remote_session_client_id,omitempty" xml:"trusted_remote_session_client_id,omitempty"`
+	// Which OAuth authorization server the issuer's MCP servers point clients to.
+	// 'endpoint' gives every MCP server its own authorization server, rooted at
+	// the server's URL. 'shared' serves one authorization server for the issuer,
+	// used by all of its MCP servers; issuer_url and token_endpoint locate it. A
+	// shared issuer whose authorization server this deployment does not serve
+	// falls back to per-endpoint authorization servers, and
+	// authorization_server_unavailable_reason says why.
+	AuthorizationServerMode *string `form:"authorization_server_mode,omitempty" json:"authorization_server_mode,omitempty" xml:"authorization_server_mode,omitempty"`
+	// Whether the issuer opts in to announcing its authorization servers on the
+	// deployment's authentication host rather than the MCP host. This is the
+	// stored setting: on a deployment without an authentication host it has no
+	// effect, and issuer_url shows the host actually used.
+	UseAuthenticationHost *bool `form:"use_authentication_host,omitempty" json:"use_authentication_host,omitempty" xml:"use_authentication_host,omitempty"`
+	// Whether the shared authorization server's issuer URL was fixed when the
+	// issuer was set up, so it stays the same if the deployment's hosts change. An
+	// unpinned shared issuer derives its issuer URL from the deployment's current
+	// hosts, so a host change also changes the values configured on other
+	// platforms. Always false outside shared mode.
+	IssuerURLPinned *bool `form:"issuer_url_pinned,omitempty" json:"issuer_url_pinned,omitempty" xml:"issuer_url_pinned,omitempty"`
+	// The RFC 8414 issuer identifier of the issuer's shared authorization server.
+	// Present only for a shared issuer whose authorization server this deployment
+	// serves.
+	IssuerURL *string `form:"issuer_url,omitempty" json:"issuer_url,omitempty" xml:"issuer_url,omitempty"`
+	// The token endpoint of the issuer's shared authorization server. Present
+	// exactly when issuer_url is.
+	TokenEndpoint *string `form:"token_endpoint,omitempty" json:"token_endpoint,omitempty" xml:"token_endpoint,omitempty"`
+	// Why a shared issuer's authorization server is not served, so its MCP servers
+	// fall back to per-endpoint authorization servers: the pinned issuer URL is
+	// not this issuer's shared authorization server (pinned_issuer_url_invalid),
+	// or it is on a host this deployment does not serve (host_not_served). Absent
+	// otherwise.
+	AuthorizationServerUnavailableReason *string `form:"authorization_server_unavailable_reason,omitempty" json:"authorization_server_unavailable_reason,omitempty" xml:"authorization_server_unavailable_reason,omitempty"`
+	// The owning project's name. Present on organization-level reads of
+	// project-specific issuers.
+	ProjectName *string `form:"project_name,omitempty" json:"project_name,omitempty" xml:"project_name,omitempty"`
+	// Whether this deployment has an authentication host the issuer can be moved
+	// onto. Present on responses, not audit snapshots.
+	AuthenticationHostAvailable *bool   `form:"authentication_host_available,omitempty" json:"authentication_host_available,omitempty" xml:"authentication_host_available,omitempty"`
+	CreatedAt                   *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
+	UpdatedAt                   *string `form:"updated_at,omitempty" json:"updated_at,omitempty" xml:"updated_at,omitempty"`
+}
+
+// UserSessionIssuerRegisteredRedirectClientResponseBody is used to define
+// fields on response body types.
+type UserSessionIssuerRegisteredRedirectClientResponseBody struct {
+	// The internal registration id.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// The registered client name.
+	Name   *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	Source *string `form:"source,omitempty" json:"source,omitempty" xml:"source,omitempty"`
+	// Distinct normalized HTTP and HTTPS hostnames or IP addresses.
+	Hosts []string `form:"hosts,omitempty" json:"hosts,omitempty" xml:"hosts,omitempty"`
+	// Whether at least one registered redirect cannot be represented by an allowed
+	// host.
+	HasUnsupportedRedirect *bool `form:"has_unsupported_redirect,omitempty" json:"has_unsupported_redirect,omitempty" xml:"has_unsupported_redirect,omitempty"`
+}
+
+// UserSessionIssuerFieldMismatchResponseBody is used to define fields on
+// response body types.
+type UserSessionIssuerFieldMismatchResponseBody struct {
+	// The differing field name.
+	Field *string `form:"field,omitempty" json:"field,omitempty" xml:"field,omitempty"`
+	// The source issuer's rendered value. Empty when unset.
+	SourceValue *string `form:"source_value,omitempty" json:"source_value,omitempty" xml:"source_value,omitempty"`
+	// The target issuer's rendered value. Empty when unset.
+	TargetValue *string `form:"target_value,omitempty" json:"target_value,omitempty" xml:"target_value,omitempty"`
+}
+
+// UserSessionIssuerMigrationServerImpactResponseBody is used to define fields
+// on response body types.
+type UserSessionIssuerMigrationServerImpactResponseBody struct {
+	// The MCP server.
+	McpServerID *string `form:"mcp_server_id,omitempty" json:"mcp_server_id,omitempty" xml:"mcp_server_id,omitempty"`
+	// The MCP server's display name.
+	McpServerName *string `form:"mcp_server_name,omitempty" json:"mcp_server_name,omitempty" xml:"mcp_server_name,omitempty"`
+	// The MCP server's slug.
+	McpServerSlug *string `form:"mcp_server_slug,omitempty" json:"mcp_server_slug,omitempty" xml:"mcp_server_slug,omitempty"`
+	// The MCP server's project.
+	ProjectID *string `form:"project_id,omitempty" json:"project_id,omitempty" xml:"project_id,omitempty"`
+	// The MCP server's project name.
+	ProjectName *string `form:"project_name,omitempty" json:"project_name,omitempty" xml:"project_name,omitempty"`
+	// blocker stops the consolidation; warning needs confirming through the
+	// fingerprint; info only reports a pinned association.
+	ImpactSeverity *string `form:"impact_severity,omitempty" json:"impact_severity,omitempty" xml:"impact_severity,omitempty"`
+	// Why the server is listed. multiple_clients_for_provider (blocker): it would
+	// use two or more clients of one provider. provider_not_in_metadata (blocker):
+	// it would gain a client whose provider its protected resource metadata does
+	// not list. gains_client: it uses no client today and would use some.
+	// loses_client: it would use none. changes_provider: the providers it uses
+	// would change. changes_clients: the same providers, different clients.
+	// pinned: consolidation associates it with the clients its current
+	// configuration proves it uses, so they stay its own after the move.
+	Reasons []string `form:"reasons,omitempty" json:"reasons,omitempty" xml:"reasons,omitempty"`
+	// The clients the server uses today.
+	ClientsBefore []*UserSessionIssuerMigrationClientResponseBody `form:"clients_before,omitempty" json:"clients_before,omitempty" xml:"clients_before,omitempty"`
+	// The clients the server would use after consolidation.
+	ClientsAfter []*UserSessionIssuerMigrationClientResponseBody `form:"clients_after,omitempty" json:"clients_after,omitempty" xml:"clients_after,omitempty"`
+	// Clients consolidation associates with the server before the move.
+	PinnedClientIds []string `form:"pinned_client_ids,omitempty" json:"pinned_client_ids,omitempty" xml:"pinned_client_ids,omitempty"`
+	// True for a hosted server on an organization not enforcing auth clients,
+	// which uses every OAuth client its MCP sign-in binds rather than the ones
+	// associated with it. Changing its clients then means changing that issuer's
+	// bindings; when enforcement is on, its clients are its auth clients' offers
+	// instead and this is false.
+	Hosted *bool `form:"hosted,omitempty" json:"hosted,omitempty" xml:"hosted,omitempty"`
+}
+
+// UserSessionIssuerMigrationClientResponseBody is used to define fields on
+// response body types.
+type UserSessionIssuerMigrationClientResponseBody struct {
+	// The Client.
+	RemoteSessionClientID *string `form:"remote_session_client_id,omitempty" json:"remote_session_client_id,omitempty" xml:"remote_session_client_id,omitempty"`
+	// The client's OAuth client_id at its provider.
+	ClientID *string `form:"client_id,omitempty" json:"client_id,omitempty" xml:"client_id,omitempty"`
+	// The issuer URL of the client's provider. Empty when the provider is unknown.
+	ProviderIssuer *string `form:"provider_issuer,omitempty" json:"provider_issuer,omitempty" xml:"provider_issuer,omitempty"`
+}
+
 // NewSetOrganizationFeatureRequestBody builds the HTTP request body from the
 // payload of the "setOrganizationFeature" endpoint of the "admin" service.
 func NewSetOrganizationFeatureRequestBody(p *admin.SetOrganizationFeaturePayload) *SetOrganizationFeatureRequestBody {
@@ -40961,6 +42442,55 @@ func NewReprovisionPluginRepositoryRequestBody(p *admin.ReprovisionPluginReposit
 		ProjectID:           p.ProjectID,
 		Reason:              p.Reason,
 		ReplaceRepositoryID: p.ReplaceRepositoryID,
+	}
+	return body
+}
+
+// NewCreateOrganizationUserSessionIssuerRequestBody builds the HTTP request
+// body from the payload of the "createOrganizationUserSessionIssuer" endpoint
+// of the "admin" service.
+func NewCreateOrganizationUserSessionIssuerRequestBody(p *admin.CreateOrganizationUserSessionIssuerPayload) *CreateOrganizationUserSessionIssuerRequestBody {
+	body := &CreateOrganizationUserSessionIssuerRequestBody{
+		OrganizationID: p.OrganizationID,
+		Slug:           p.Slug,
+	}
+	return body
+}
+
+// NewRenameOrganizationUserSessionIssuerRequestBody builds the HTTP request
+// body from the payload of the "renameOrganizationUserSessionIssuer" endpoint
+// of the "admin" service.
+func NewRenameOrganizationUserSessionIssuerRequestBody(p *admin.RenameOrganizationUserSessionIssuerPayload) *RenameOrganizationUserSessionIssuerRequestBody {
+	body := &RenameOrganizationUserSessionIssuerRequestBody{
+		OrganizationID: p.OrganizationID,
+		ID:             p.ID,
+		Slug:           p.Slug,
+	}
+	return body
+}
+
+// NewGetOrganizationUserSessionIssuerMigratePreflightRequestBody builds the
+// HTTP request body from the payload of the
+// "getOrganizationUserSessionIssuerMigratePreflight" endpoint of the "admin"
+// service.
+func NewGetOrganizationUserSessionIssuerMigratePreflightRequestBody(p *admin.GetOrganizationUserSessionIssuerMigratePreflightPayload) *GetOrganizationUserSessionIssuerMigratePreflightRequestBody {
+	body := &GetOrganizationUserSessionIssuerMigratePreflightRequestBody{
+		OrganizationID: p.OrganizationID,
+		SourceID:       p.SourceID,
+		TargetID:       p.TargetID,
+	}
+	return body
+}
+
+// NewMigrateOrganizationUserSessionIssuerRequestBody builds the HTTP request
+// body from the payload of the "migrateOrganizationUserSessionIssuer" endpoint
+// of the "admin" service.
+func NewMigrateOrganizationUserSessionIssuerRequestBody(p *admin.MigrateOrganizationUserSessionIssuerPayload) *MigrateOrganizationUserSessionIssuerRequestBody {
+	body := &MigrateOrganizationUserSessionIssuerRequestBody{
+		OrganizationID:               p.OrganizationID,
+		SourceID:                     p.SourceID,
+		TargetID:                     p.TargetID,
+		ConfirmedWarningsFingerprint: p.ConfirmedWarningsFingerprint,
 	}
 	return body
 }
@@ -71238,6 +72768,967 @@ func NewReprovisionPluginRepositoryGatewayError(body *ReprovisionPluginRepositor
 	return v
 }
 
+// NewListOrganizationUserSessionIssuersListAdminOrganizationUserSessionIssuersResultOK
+// builds a "admin" service "listOrganizationUserSessionIssuers" endpoint
+// result from a HTTP "OK" response.
+func NewListOrganizationUserSessionIssuersListAdminOrganizationUserSessionIssuersResultOK(body *ListOrganizationUserSessionIssuersResponseBody) *admin.ListAdminOrganizationUserSessionIssuersResult {
+	v := &admin.ListAdminOrganizationUserSessionIssuersResult{
+		NextCursor: body.NextCursor,
+	}
+	v.Items = make([]*admin.AdminOrganizationUserSessionIssuer, len(body.Items))
+	for i, val := range body.Items {
+		if val == nil {
+			v.Items[i] = nil
+			continue
+		}
+		v.Items[i] = unmarshalAdminOrganizationUserSessionIssuerResponseBodyToAdminAdminOrganizationUserSessionIssuer(val)
+	}
+
+	return v
+}
+
+// NewListOrganizationUserSessionIssuersUnauthorized builds a admin service
+// listOrganizationUserSessionIssuers endpoint unauthorized error.
+func NewListOrganizationUserSessionIssuersUnauthorized(body *ListOrganizationUserSessionIssuersUnauthorizedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListOrganizationUserSessionIssuersForbidden builds a admin service
+// listOrganizationUserSessionIssuers endpoint forbidden error.
+func NewListOrganizationUserSessionIssuersForbidden(body *ListOrganizationUserSessionIssuersForbiddenResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListOrganizationUserSessionIssuersBadRequest builds a admin service
+// listOrganizationUserSessionIssuers endpoint bad_request error.
+func NewListOrganizationUserSessionIssuersBadRequest(body *ListOrganizationUserSessionIssuersBadRequestResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListOrganizationUserSessionIssuersNotFound builds a admin service
+// listOrganizationUserSessionIssuers endpoint not_found error.
+func NewListOrganizationUserSessionIssuersNotFound(body *ListOrganizationUserSessionIssuersNotFoundResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListOrganizationUserSessionIssuersConflict builds a admin service
+// listOrganizationUserSessionIssuers endpoint conflict error.
+func NewListOrganizationUserSessionIssuersConflict(body *ListOrganizationUserSessionIssuersConflictResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListOrganizationUserSessionIssuersUnsupportedMedia builds a admin service
+// listOrganizationUserSessionIssuers endpoint unsupported_media error.
+func NewListOrganizationUserSessionIssuersUnsupportedMedia(body *ListOrganizationUserSessionIssuersUnsupportedMediaResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListOrganizationUserSessionIssuersInvalid builds a admin service
+// listOrganizationUserSessionIssuers endpoint invalid error.
+func NewListOrganizationUserSessionIssuersInvalid(body *ListOrganizationUserSessionIssuersInvalidResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListOrganizationUserSessionIssuersInvariantViolation builds a admin
+// service listOrganizationUserSessionIssuers endpoint invariant_violation
+// error.
+func NewListOrganizationUserSessionIssuersInvariantViolation(body *ListOrganizationUserSessionIssuersInvariantViolationResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListOrganizationUserSessionIssuersUnexpected builds a admin service
+// listOrganizationUserSessionIssuers endpoint unexpected error.
+func NewListOrganizationUserSessionIssuersUnexpected(body *ListOrganizationUserSessionIssuersUnexpectedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListOrganizationUserSessionIssuersGatewayError builds a admin service
+// listOrganizationUserSessionIssuers endpoint gateway_error error.
+func NewListOrganizationUserSessionIssuersGatewayError(body *ListOrganizationUserSessionIssuersGatewayErrorResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewCreateOrganizationUserSessionIssuerUserSessionIssuerOK builds a "admin"
+// service "createOrganizationUserSessionIssuer" endpoint result from a HTTP
+// "OK" response.
+func NewCreateOrganizationUserSessionIssuerUserSessionIssuerOK(body *CreateOrganizationUserSessionIssuerResponseBody) *types.UserSessionIssuer {
+	v := &types.UserSessionIssuer{
+		ID:                                     *body.ID,
+		ProjectID:                              *body.ProjectID,
+		OrganizationID:                         *body.OrganizationID,
+		Slug:                                   *body.Slug,
+		AuthnChallengeMode:                     *body.AuthnChallengeMode,
+		SessionDurationHours:                   *body.SessionDurationHours,
+		SessionInactivityTimeoutSeconds:        body.SessionInactivityTimeoutSeconds,
+		ClientIDMetadataAdmissionMode:          *body.ClientIDMetadataAdmissionMode,
+		DynamicClientRegistrationAdmissionMode: *body.DynamicClientRegistrationAdmissionMode,
+		TrustedRemoteSessionIssuerID:           body.TrustedRemoteSessionIssuerID,
+		TrustedRemoteSessionClientID:           body.TrustedRemoteSessionClientID,
+		AuthorizationServerMode:                *body.AuthorizationServerMode,
+		UseAuthenticationHost:                  *body.UseAuthenticationHost,
+		IssuerURLPinned:                        *body.IssuerURLPinned,
+		IssuerURL:                              body.IssuerURL,
+		TokenEndpoint:                          body.TokenEndpoint,
+		AuthorizationServerUnavailableReason:   body.AuthorizationServerUnavailableReason,
+		ProjectName:                            body.ProjectName,
+		AuthenticationHostAvailable:            body.AuthenticationHostAvailable,
+		CreatedAt:                              *body.CreatedAt,
+		UpdatedAt:                              *body.UpdatedAt,
+	}
+	v.AllowedRedirectHosts = make([]string, len(body.AllowedRedirectHosts))
+	for i, val := range body.AllowedRedirectHosts {
+		v.AllowedRedirectHosts[i] = val
+	}
+	if body.RegisteredRedirectClients != nil {
+		v.RegisteredRedirectClients = make([]*types.UserSessionIssuerRegisteredRedirectClient, len(body.RegisteredRedirectClients))
+		for i, val := range body.RegisteredRedirectClients {
+			if val == nil {
+				v.RegisteredRedirectClients[i] = nil
+				continue
+			}
+			v.RegisteredRedirectClients[i] = unmarshalUserSessionIssuerRegisteredRedirectClientResponseBodyToTypesUserSessionIssuerRegisteredRedirectClient(val)
+		}
+	}
+
+	return v
+}
+
+// NewCreateOrganizationUserSessionIssuerUnauthorized builds a admin service
+// createOrganizationUserSessionIssuer endpoint unauthorized error.
+func NewCreateOrganizationUserSessionIssuerUnauthorized(body *CreateOrganizationUserSessionIssuerUnauthorizedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewCreateOrganizationUserSessionIssuerForbidden builds a admin service
+// createOrganizationUserSessionIssuer endpoint forbidden error.
+func NewCreateOrganizationUserSessionIssuerForbidden(body *CreateOrganizationUserSessionIssuerForbiddenResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewCreateOrganizationUserSessionIssuerBadRequest builds a admin service
+// createOrganizationUserSessionIssuer endpoint bad_request error.
+func NewCreateOrganizationUserSessionIssuerBadRequest(body *CreateOrganizationUserSessionIssuerBadRequestResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewCreateOrganizationUserSessionIssuerNotFound builds a admin service
+// createOrganizationUserSessionIssuer endpoint not_found error.
+func NewCreateOrganizationUserSessionIssuerNotFound(body *CreateOrganizationUserSessionIssuerNotFoundResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewCreateOrganizationUserSessionIssuerConflict builds a admin service
+// createOrganizationUserSessionIssuer endpoint conflict error.
+func NewCreateOrganizationUserSessionIssuerConflict(body *CreateOrganizationUserSessionIssuerConflictResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewCreateOrganizationUserSessionIssuerUnsupportedMedia builds a admin
+// service createOrganizationUserSessionIssuer endpoint unsupported_media error.
+func NewCreateOrganizationUserSessionIssuerUnsupportedMedia(body *CreateOrganizationUserSessionIssuerUnsupportedMediaResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewCreateOrganizationUserSessionIssuerInvalid builds a admin service
+// createOrganizationUserSessionIssuer endpoint invalid error.
+func NewCreateOrganizationUserSessionIssuerInvalid(body *CreateOrganizationUserSessionIssuerInvalidResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewCreateOrganizationUserSessionIssuerInvariantViolation builds a admin
+// service createOrganizationUserSessionIssuer endpoint invariant_violation
+// error.
+func NewCreateOrganizationUserSessionIssuerInvariantViolation(body *CreateOrganizationUserSessionIssuerInvariantViolationResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewCreateOrganizationUserSessionIssuerUnexpected builds a admin service
+// createOrganizationUserSessionIssuer endpoint unexpected error.
+func NewCreateOrganizationUserSessionIssuerUnexpected(body *CreateOrganizationUserSessionIssuerUnexpectedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewCreateOrganizationUserSessionIssuerGatewayError builds a admin service
+// createOrganizationUserSessionIssuer endpoint gateway_error error.
+func NewCreateOrganizationUserSessionIssuerGatewayError(body *CreateOrganizationUserSessionIssuerGatewayErrorResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewRenameOrganizationUserSessionIssuerUserSessionIssuerOK builds a "admin"
+// service "renameOrganizationUserSessionIssuer" endpoint result from a HTTP
+// "OK" response.
+func NewRenameOrganizationUserSessionIssuerUserSessionIssuerOK(body *RenameOrganizationUserSessionIssuerResponseBody) *types.UserSessionIssuer {
+	v := &types.UserSessionIssuer{
+		ID:                                     *body.ID,
+		ProjectID:                              *body.ProjectID,
+		OrganizationID:                         *body.OrganizationID,
+		Slug:                                   *body.Slug,
+		AuthnChallengeMode:                     *body.AuthnChallengeMode,
+		SessionDurationHours:                   *body.SessionDurationHours,
+		SessionInactivityTimeoutSeconds:        body.SessionInactivityTimeoutSeconds,
+		ClientIDMetadataAdmissionMode:          *body.ClientIDMetadataAdmissionMode,
+		DynamicClientRegistrationAdmissionMode: *body.DynamicClientRegistrationAdmissionMode,
+		TrustedRemoteSessionIssuerID:           body.TrustedRemoteSessionIssuerID,
+		TrustedRemoteSessionClientID:           body.TrustedRemoteSessionClientID,
+		AuthorizationServerMode:                *body.AuthorizationServerMode,
+		UseAuthenticationHost:                  *body.UseAuthenticationHost,
+		IssuerURLPinned:                        *body.IssuerURLPinned,
+		IssuerURL:                              body.IssuerURL,
+		TokenEndpoint:                          body.TokenEndpoint,
+		AuthorizationServerUnavailableReason:   body.AuthorizationServerUnavailableReason,
+		ProjectName:                            body.ProjectName,
+		AuthenticationHostAvailable:            body.AuthenticationHostAvailable,
+		CreatedAt:                              *body.CreatedAt,
+		UpdatedAt:                              *body.UpdatedAt,
+	}
+	v.AllowedRedirectHosts = make([]string, len(body.AllowedRedirectHosts))
+	for i, val := range body.AllowedRedirectHosts {
+		v.AllowedRedirectHosts[i] = val
+	}
+	if body.RegisteredRedirectClients != nil {
+		v.RegisteredRedirectClients = make([]*types.UserSessionIssuerRegisteredRedirectClient, len(body.RegisteredRedirectClients))
+		for i, val := range body.RegisteredRedirectClients {
+			if val == nil {
+				v.RegisteredRedirectClients[i] = nil
+				continue
+			}
+			v.RegisteredRedirectClients[i] = unmarshalUserSessionIssuerRegisteredRedirectClientResponseBodyToTypesUserSessionIssuerRegisteredRedirectClient(val)
+		}
+	}
+
+	return v
+}
+
+// NewRenameOrganizationUserSessionIssuerUnauthorized builds a admin service
+// renameOrganizationUserSessionIssuer endpoint unauthorized error.
+func NewRenameOrganizationUserSessionIssuerUnauthorized(body *RenameOrganizationUserSessionIssuerUnauthorizedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewRenameOrganizationUserSessionIssuerForbidden builds a admin service
+// renameOrganizationUserSessionIssuer endpoint forbidden error.
+func NewRenameOrganizationUserSessionIssuerForbidden(body *RenameOrganizationUserSessionIssuerForbiddenResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewRenameOrganizationUserSessionIssuerBadRequest builds a admin service
+// renameOrganizationUserSessionIssuer endpoint bad_request error.
+func NewRenameOrganizationUserSessionIssuerBadRequest(body *RenameOrganizationUserSessionIssuerBadRequestResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewRenameOrganizationUserSessionIssuerNotFound builds a admin service
+// renameOrganizationUserSessionIssuer endpoint not_found error.
+func NewRenameOrganizationUserSessionIssuerNotFound(body *RenameOrganizationUserSessionIssuerNotFoundResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewRenameOrganizationUserSessionIssuerConflict builds a admin service
+// renameOrganizationUserSessionIssuer endpoint conflict error.
+func NewRenameOrganizationUserSessionIssuerConflict(body *RenameOrganizationUserSessionIssuerConflictResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewRenameOrganizationUserSessionIssuerUnsupportedMedia builds a admin
+// service renameOrganizationUserSessionIssuer endpoint unsupported_media error.
+func NewRenameOrganizationUserSessionIssuerUnsupportedMedia(body *RenameOrganizationUserSessionIssuerUnsupportedMediaResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewRenameOrganizationUserSessionIssuerInvalid builds a admin service
+// renameOrganizationUserSessionIssuer endpoint invalid error.
+func NewRenameOrganizationUserSessionIssuerInvalid(body *RenameOrganizationUserSessionIssuerInvalidResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewRenameOrganizationUserSessionIssuerInvariantViolation builds a admin
+// service renameOrganizationUserSessionIssuer endpoint invariant_violation
+// error.
+func NewRenameOrganizationUserSessionIssuerInvariantViolation(body *RenameOrganizationUserSessionIssuerInvariantViolationResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewRenameOrganizationUserSessionIssuerUnexpected builds a admin service
+// renameOrganizationUserSessionIssuer endpoint unexpected error.
+func NewRenameOrganizationUserSessionIssuerUnexpected(body *RenameOrganizationUserSessionIssuerUnexpectedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewRenameOrganizationUserSessionIssuerGatewayError builds a admin service
+// renameOrganizationUserSessionIssuer endpoint gateway_error error.
+func NewRenameOrganizationUserSessionIssuerGatewayError(body *RenameOrganizationUserSessionIssuerGatewayErrorResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetOrganizationUserSessionIssuerMigratePreflightOrganizationUserSessionIssuerMigratePreflightOK
+// builds a "admin" service "getOrganizationUserSessionIssuerMigratePreflight"
+// endpoint result from a HTTP "OK" response.
+func NewGetOrganizationUserSessionIssuerMigratePreflightOrganizationUserSessionIssuerMigratePreflightOK(body *GetOrganizationUserSessionIssuerMigratePreflightResponseBody) *types.OrganizationUserSessionIssuerMigratePreflight {
+	v := &types.OrganizationUserSessionIssuerMigratePreflight{
+		ClientCount:                   *body.ClientCount,
+		SessionCount:                  *body.SessionCount,
+		ConsentCount:                  *body.ConsentCount,
+		CimdClientCount:               *body.CimdClientCount,
+		RemoteSessionCount:            *body.RemoteSessionCount,
+		PrincipalBindingConflictCount: *body.PrincipalBindingConflictCount,
+		EmaBindingConflictCount:       *body.EmaBindingConflictCount,
+		WarningsFingerprint:           *body.WarningsFingerprint,
+		CanMigrate:                    *body.CanMigrate,
+		ImpactPreviewed:               *body.ImpactPreviewed,
+		UnscopedSessionCount:          *body.UnscopedSessionCount,
+		NewlyReachableServerCount:     *body.NewlyReachableServerCount,
+	}
+	v.ConflictingClientIds = make([]string, len(body.ConflictingClientIds))
+	for i, val := range body.ConflictingClientIds {
+		v.ConflictingClientIds[i] = val
+	}
+	v.MergedClientIds = make([]string, len(body.MergedClientIds))
+	for i, val := range body.MergedClientIds {
+		v.MergedClientIds[i] = val
+	}
+	v.Warnings = make([]*types.UserSessionIssuerFieldMismatch, len(body.Warnings))
+	for i, val := range body.Warnings {
+		if val == nil {
+			v.Warnings[i] = nil
+			continue
+		}
+		v.Warnings[i] = unmarshalUserSessionIssuerFieldMismatchResponseBodyToTypesUserSessionIssuerFieldMismatch(val)
+	}
+	v.ServerImpacts = make([]*types.UserSessionIssuerMigrationServerImpact, len(body.ServerImpacts))
+	for i, val := range body.ServerImpacts {
+		if val == nil {
+			v.ServerImpacts[i] = nil
+			continue
+		}
+		v.ServerImpacts[i] = unmarshalUserSessionIssuerMigrationServerImpactResponseBodyToTypesUserSessionIssuerMigrationServerImpact(val)
+	}
+	v.DroppedClientLinks = make([]*types.UserSessionIssuerMigrationClient, len(body.DroppedClientLinks))
+	for i, val := range body.DroppedClientLinks {
+		if val == nil {
+			v.DroppedClientLinks[i] = nil
+			continue
+		}
+		v.DroppedClientLinks[i] = unmarshalUserSessionIssuerMigrationClientResponseBodyToTypesUserSessionIssuerMigrationClient(val)
+	}
+
+	return v
+}
+
+// NewGetOrganizationUserSessionIssuerMigratePreflightUnauthorized builds a
+// admin service getOrganizationUserSessionIssuerMigratePreflight endpoint
+// unauthorized error.
+func NewGetOrganizationUserSessionIssuerMigratePreflightUnauthorized(body *GetOrganizationUserSessionIssuerMigratePreflightUnauthorizedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetOrganizationUserSessionIssuerMigratePreflightForbidden builds a admin
+// service getOrganizationUserSessionIssuerMigratePreflight endpoint forbidden
+// error.
+func NewGetOrganizationUserSessionIssuerMigratePreflightForbidden(body *GetOrganizationUserSessionIssuerMigratePreflightForbiddenResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetOrganizationUserSessionIssuerMigratePreflightBadRequest builds a admin
+// service getOrganizationUserSessionIssuerMigratePreflight endpoint
+// bad_request error.
+func NewGetOrganizationUserSessionIssuerMigratePreflightBadRequest(body *GetOrganizationUserSessionIssuerMigratePreflightBadRequestResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetOrganizationUserSessionIssuerMigratePreflightNotFound builds a admin
+// service getOrganizationUserSessionIssuerMigratePreflight endpoint not_found
+// error.
+func NewGetOrganizationUserSessionIssuerMigratePreflightNotFound(body *GetOrganizationUserSessionIssuerMigratePreflightNotFoundResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetOrganizationUserSessionIssuerMigratePreflightConflict builds a admin
+// service getOrganizationUserSessionIssuerMigratePreflight endpoint conflict
+// error.
+func NewGetOrganizationUserSessionIssuerMigratePreflightConflict(body *GetOrganizationUserSessionIssuerMigratePreflightConflictResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetOrganizationUserSessionIssuerMigratePreflightUnsupportedMedia builds a
+// admin service getOrganizationUserSessionIssuerMigratePreflight endpoint
+// unsupported_media error.
+func NewGetOrganizationUserSessionIssuerMigratePreflightUnsupportedMedia(body *GetOrganizationUserSessionIssuerMigratePreflightUnsupportedMediaResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetOrganizationUserSessionIssuerMigratePreflightInvalid builds a admin
+// service getOrganizationUserSessionIssuerMigratePreflight endpoint invalid
+// error.
+func NewGetOrganizationUserSessionIssuerMigratePreflightInvalid(body *GetOrganizationUserSessionIssuerMigratePreflightInvalidResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetOrganizationUserSessionIssuerMigratePreflightInvariantViolation builds
+// a admin service getOrganizationUserSessionIssuerMigratePreflight endpoint
+// invariant_violation error.
+func NewGetOrganizationUserSessionIssuerMigratePreflightInvariantViolation(body *GetOrganizationUserSessionIssuerMigratePreflightInvariantViolationResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetOrganizationUserSessionIssuerMigratePreflightUnexpected builds a admin
+// service getOrganizationUserSessionIssuerMigratePreflight endpoint unexpected
+// error.
+func NewGetOrganizationUserSessionIssuerMigratePreflightUnexpected(body *GetOrganizationUserSessionIssuerMigratePreflightUnexpectedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetOrganizationUserSessionIssuerMigratePreflightGatewayError builds a
+// admin service getOrganizationUserSessionIssuerMigratePreflight endpoint
+// gateway_error error.
+func NewGetOrganizationUserSessionIssuerMigratePreflightGatewayError(body *GetOrganizationUserSessionIssuerMigratePreflightGatewayErrorResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewMigrateOrganizationUserSessionIssuerResultOK builds a "admin" service
+// "migrateOrganizationUserSessionIssuer" endpoint result from a HTTP "OK"
+// response.
+func NewMigrateOrganizationUserSessionIssuerResultOK(body *MigrateOrganizationUserSessionIssuerResponseBody) *types.MigrateOrganizationUserSessionIssuerResult {
+	v := &types.MigrateOrganizationUserSessionIssuerResult{
+		ClientsMigrated:        *body.ClientsMigrated,
+		SessionsMigrated:       *body.SessionsMigrated,
+		ConsentsMigrated:       *body.ConsentsMigrated,
+		CimdClientsMigrated:    *body.CimdClientsMigrated,
+		RemoteSessionsMigrated: *body.RemoteSessionsMigrated,
+		SourceDeleted:          *body.SourceDeleted,
+	}
+	v.Issuer = unmarshalUserSessionIssuerResponseBodyToTypesUserSessionIssuer(body.Issuer)
+	v.ServerImpacts = make([]*types.UserSessionIssuerMigrationServerImpact, len(body.ServerImpacts))
+	for i, val := range body.ServerImpacts {
+		if val == nil {
+			v.ServerImpacts[i] = nil
+			continue
+		}
+		v.ServerImpacts[i] = unmarshalUserSessionIssuerMigrationServerImpactResponseBodyToTypesUserSessionIssuerMigrationServerImpact(val)
+	}
+	v.DroppedClientLinks = make([]*types.UserSessionIssuerMigrationClient, len(body.DroppedClientLinks))
+	for i, val := range body.DroppedClientLinks {
+		if val == nil {
+			v.DroppedClientLinks[i] = nil
+			continue
+		}
+		v.DroppedClientLinks[i] = unmarshalUserSessionIssuerMigrationClientResponseBodyToTypesUserSessionIssuerMigrationClient(val)
+	}
+
+	return v
+}
+
+// NewMigrateOrganizationUserSessionIssuerUnauthorized builds a admin service
+// migrateOrganizationUserSessionIssuer endpoint unauthorized error.
+func NewMigrateOrganizationUserSessionIssuerUnauthorized(body *MigrateOrganizationUserSessionIssuerUnauthorizedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewMigrateOrganizationUserSessionIssuerForbidden builds a admin service
+// migrateOrganizationUserSessionIssuer endpoint forbidden error.
+func NewMigrateOrganizationUserSessionIssuerForbidden(body *MigrateOrganizationUserSessionIssuerForbiddenResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewMigrateOrganizationUserSessionIssuerBadRequest builds a admin service
+// migrateOrganizationUserSessionIssuer endpoint bad_request error.
+func NewMigrateOrganizationUserSessionIssuerBadRequest(body *MigrateOrganizationUserSessionIssuerBadRequestResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewMigrateOrganizationUserSessionIssuerNotFound builds a admin service
+// migrateOrganizationUserSessionIssuer endpoint not_found error.
+func NewMigrateOrganizationUserSessionIssuerNotFound(body *MigrateOrganizationUserSessionIssuerNotFoundResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewMigrateOrganizationUserSessionIssuerConflict builds a admin service
+// migrateOrganizationUserSessionIssuer endpoint conflict error.
+func NewMigrateOrganizationUserSessionIssuerConflict(body *MigrateOrganizationUserSessionIssuerConflictResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewMigrateOrganizationUserSessionIssuerUnsupportedMedia builds a admin
+// service migrateOrganizationUserSessionIssuer endpoint unsupported_media
+// error.
+func NewMigrateOrganizationUserSessionIssuerUnsupportedMedia(body *MigrateOrganizationUserSessionIssuerUnsupportedMediaResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewMigrateOrganizationUserSessionIssuerInvalid builds a admin service
+// migrateOrganizationUserSessionIssuer endpoint invalid error.
+func NewMigrateOrganizationUserSessionIssuerInvalid(body *MigrateOrganizationUserSessionIssuerInvalidResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewMigrateOrganizationUserSessionIssuerInvariantViolation builds a admin
+// service migrateOrganizationUserSessionIssuer endpoint invariant_violation
+// error.
+func NewMigrateOrganizationUserSessionIssuerInvariantViolation(body *MigrateOrganizationUserSessionIssuerInvariantViolationResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewMigrateOrganizationUserSessionIssuerUnexpected builds a admin service
+// migrateOrganizationUserSessionIssuer endpoint unexpected error.
+func NewMigrateOrganizationUserSessionIssuerUnexpected(body *MigrateOrganizationUserSessionIssuerUnexpectedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewMigrateOrganizationUserSessionIssuerGatewayError builds a admin service
+// migrateOrganizationUserSessionIssuer endpoint gateway_error error.
+func NewMigrateOrganizationUserSessionIssuerGatewayError(body *MigrateOrganizationUserSessionIssuerGatewayErrorResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
 // ValidateGetSessionResponseBody runs the validations defined on
 // GetSessionResponseBody
 func ValidateGetSessionResponseBody(body *GetSessionResponseBody) (err error) {
@@ -76737,6 +79228,333 @@ func ValidateReprovisionPluginRepositoryResponseBody(body *ReprovisionPluginRepo
 	}
 	if body.Message == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	return
+}
+
+// ValidateListOrganizationUserSessionIssuersResponseBody runs the validations
+// defined on ListOrganizationUserSessionIssuersResponseBody
+func ValidateListOrganizationUserSessionIssuersResponseBody(body *ListOrganizationUserSessionIssuersResponseBody) (err error) {
+	if body.Items == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("items", "body"))
+	}
+	for _, e := range body.Items {
+		if e != nil {
+			if err2 := ValidateAdminOrganizationUserSessionIssuerResponseBody(e); err2 != nil {
+				err = goa.MergeErrors(err, err2)
+			}
+		}
+	}
+	return
+}
+
+// ValidateCreateOrganizationUserSessionIssuerResponseBody runs the validations
+// defined on CreateOrganizationUserSessionIssuerResponseBody
+func ValidateCreateOrganizationUserSessionIssuerResponseBody(body *CreateOrganizationUserSessionIssuerResponseBody) (err error) {
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.ProjectID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("project_id", "body"))
+	}
+	if body.OrganizationID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("organization_id", "body"))
+	}
+	if body.Slug == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("slug", "body"))
+	}
+	if body.AuthnChallengeMode == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("authn_challenge_mode", "body"))
+	}
+	if body.SessionDurationHours == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("session_duration_hours", "body"))
+	}
+	if body.AllowedRedirectHosts == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("allowed_redirect_hosts", "body"))
+	}
+	if body.ClientIDMetadataAdmissionMode == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("client_id_metadata_admission_mode", "body"))
+	}
+	if body.DynamicClientRegistrationAdmissionMode == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("dynamic_client_registration_admission_mode", "body"))
+	}
+	if body.AuthorizationServerMode == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("authorization_server_mode", "body"))
+	}
+	if body.UseAuthenticationHost == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("use_authentication_host", "body"))
+	}
+	if body.IssuerURLPinned == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("issuer_url_pinned", "body"))
+	}
+	if body.CreatedAt == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("created_at", "body"))
+	}
+	if body.UpdatedAt == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("updated_at", "body"))
+	}
+	if body.ID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", *body.ID, goa.FormatUUID))
+	}
+	for _, e := range body.RegisteredRedirectClients {
+		if e != nil {
+			if err2 := ValidateUserSessionIssuerRegisteredRedirectClientResponseBody(e); err2 != nil {
+				err = goa.MergeErrors(err, err2)
+			}
+		}
+	}
+	if body.ClientIDMetadataAdmissionMode != nil {
+		if !(*body.ClientIDMetadataAdmissionMode == "disabled" || *body.ClientIDMetadataAdmissionMode == "presets" || *body.ClientIDMetadataAdmissionMode == "reporting" || *body.ClientIDMetadataAdmissionMode == "open") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.client_id_metadata_admission_mode", *body.ClientIDMetadataAdmissionMode, []any{"disabled", "presets", "reporting", "open"}))
+		}
+	}
+	if body.DynamicClientRegistrationAdmissionMode != nil {
+		if !(*body.DynamicClientRegistrationAdmissionMode == "enabled" || *body.DynamicClientRegistrationAdmissionMode == "disabled") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.dynamic_client_registration_admission_mode", *body.DynamicClientRegistrationAdmissionMode, []any{"enabled", "disabled"}))
+		}
+	}
+	if body.TrustedRemoteSessionIssuerID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.trusted_remote_session_issuer_id", *body.TrustedRemoteSessionIssuerID, goa.FormatUUID))
+	}
+	if body.TrustedRemoteSessionClientID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.trusted_remote_session_client_id", *body.TrustedRemoteSessionClientID, goa.FormatUUID))
+	}
+	if body.AuthorizationServerMode != nil {
+		if !(*body.AuthorizationServerMode == "endpoint" || *body.AuthorizationServerMode == "shared") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.authorization_server_mode", *body.AuthorizationServerMode, []any{"endpoint", "shared"}))
+		}
+	}
+	if body.AuthorizationServerUnavailableReason != nil {
+		if !(*body.AuthorizationServerUnavailableReason == "pinned_issuer_url_invalid" || *body.AuthorizationServerUnavailableReason == "host_not_served") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.authorization_server_unavailable_reason", *body.AuthorizationServerUnavailableReason, []any{"pinned_issuer_url_invalid", "host_not_served"}))
+		}
+	}
+	if body.CreatedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.created_at", *body.CreatedAt, goa.FormatDateTime))
+	}
+	if body.UpdatedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.updated_at", *body.UpdatedAt, goa.FormatDateTime))
+	}
+	return
+}
+
+// ValidateRenameOrganizationUserSessionIssuerResponseBody runs the validations
+// defined on RenameOrganizationUserSessionIssuerResponseBody
+func ValidateRenameOrganizationUserSessionIssuerResponseBody(body *RenameOrganizationUserSessionIssuerResponseBody) (err error) {
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.ProjectID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("project_id", "body"))
+	}
+	if body.OrganizationID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("organization_id", "body"))
+	}
+	if body.Slug == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("slug", "body"))
+	}
+	if body.AuthnChallengeMode == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("authn_challenge_mode", "body"))
+	}
+	if body.SessionDurationHours == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("session_duration_hours", "body"))
+	}
+	if body.AllowedRedirectHosts == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("allowed_redirect_hosts", "body"))
+	}
+	if body.ClientIDMetadataAdmissionMode == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("client_id_metadata_admission_mode", "body"))
+	}
+	if body.DynamicClientRegistrationAdmissionMode == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("dynamic_client_registration_admission_mode", "body"))
+	}
+	if body.AuthorizationServerMode == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("authorization_server_mode", "body"))
+	}
+	if body.UseAuthenticationHost == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("use_authentication_host", "body"))
+	}
+	if body.IssuerURLPinned == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("issuer_url_pinned", "body"))
+	}
+	if body.CreatedAt == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("created_at", "body"))
+	}
+	if body.UpdatedAt == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("updated_at", "body"))
+	}
+	if body.ID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", *body.ID, goa.FormatUUID))
+	}
+	for _, e := range body.RegisteredRedirectClients {
+		if e != nil {
+			if err2 := ValidateUserSessionIssuerRegisteredRedirectClientResponseBody(e); err2 != nil {
+				err = goa.MergeErrors(err, err2)
+			}
+		}
+	}
+	if body.ClientIDMetadataAdmissionMode != nil {
+		if !(*body.ClientIDMetadataAdmissionMode == "disabled" || *body.ClientIDMetadataAdmissionMode == "presets" || *body.ClientIDMetadataAdmissionMode == "reporting" || *body.ClientIDMetadataAdmissionMode == "open") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.client_id_metadata_admission_mode", *body.ClientIDMetadataAdmissionMode, []any{"disabled", "presets", "reporting", "open"}))
+		}
+	}
+	if body.DynamicClientRegistrationAdmissionMode != nil {
+		if !(*body.DynamicClientRegistrationAdmissionMode == "enabled" || *body.DynamicClientRegistrationAdmissionMode == "disabled") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.dynamic_client_registration_admission_mode", *body.DynamicClientRegistrationAdmissionMode, []any{"enabled", "disabled"}))
+		}
+	}
+	if body.TrustedRemoteSessionIssuerID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.trusted_remote_session_issuer_id", *body.TrustedRemoteSessionIssuerID, goa.FormatUUID))
+	}
+	if body.TrustedRemoteSessionClientID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.trusted_remote_session_client_id", *body.TrustedRemoteSessionClientID, goa.FormatUUID))
+	}
+	if body.AuthorizationServerMode != nil {
+		if !(*body.AuthorizationServerMode == "endpoint" || *body.AuthorizationServerMode == "shared") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.authorization_server_mode", *body.AuthorizationServerMode, []any{"endpoint", "shared"}))
+		}
+	}
+	if body.AuthorizationServerUnavailableReason != nil {
+		if !(*body.AuthorizationServerUnavailableReason == "pinned_issuer_url_invalid" || *body.AuthorizationServerUnavailableReason == "host_not_served") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.authorization_server_unavailable_reason", *body.AuthorizationServerUnavailableReason, []any{"pinned_issuer_url_invalid", "host_not_served"}))
+		}
+	}
+	if body.CreatedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.created_at", *body.CreatedAt, goa.FormatDateTime))
+	}
+	if body.UpdatedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.updated_at", *body.UpdatedAt, goa.FormatDateTime))
+	}
+	return
+}
+
+// ValidateGetOrganizationUserSessionIssuerMigratePreflightResponseBody runs
+// the validations defined on
+// GetOrganizationUserSessionIssuerMigratePreflightResponseBody
+func ValidateGetOrganizationUserSessionIssuerMigratePreflightResponseBody(body *GetOrganizationUserSessionIssuerMigratePreflightResponseBody) (err error) {
+	if body.ClientCount == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("client_count", "body"))
+	}
+	if body.SessionCount == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("session_count", "body"))
+	}
+	if body.ConsentCount == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("consent_count", "body"))
+	}
+	if body.CimdClientCount == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("cimd_client_count", "body"))
+	}
+	if body.RemoteSessionCount == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("remote_session_count", "body"))
+	}
+	if body.ConflictingClientIds == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("conflicting_client_ids", "body"))
+	}
+	if body.MergedClientIds == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("merged_client_ids", "body"))
+	}
+	if body.PrincipalBindingConflictCount == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("principal_binding_conflict_count", "body"))
+	}
+	if body.EmaBindingConflictCount == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("ema_binding_conflict_count", "body"))
+	}
+	if body.Warnings == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("warnings", "body"))
+	}
+	if body.WarningsFingerprint == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("warnings_fingerprint", "body"))
+	}
+	if body.CanMigrate == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("can_migrate", "body"))
+	}
+	if body.ImpactPreviewed == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("impact_previewed", "body"))
+	}
+	if body.ServerImpacts == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("server_impacts", "body"))
+	}
+	if body.DroppedClientLinks == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("dropped_client_links", "body"))
+	}
+	if body.UnscopedSessionCount == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("unscoped_session_count", "body"))
+	}
+	if body.NewlyReachableServerCount == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("newly_reachable_server_count", "body"))
+	}
+	for _, e := range body.Warnings {
+		if e != nil {
+			if err2 := ValidateUserSessionIssuerFieldMismatchResponseBody(e); err2 != nil {
+				err = goa.MergeErrors(err, err2)
+			}
+		}
+	}
+	for _, e := range body.ServerImpacts {
+		if e != nil {
+			if err2 := ValidateUserSessionIssuerMigrationServerImpactResponseBody(e); err2 != nil {
+				err = goa.MergeErrors(err, err2)
+			}
+		}
+	}
+	for _, e := range body.DroppedClientLinks {
+		if e != nil {
+			if err2 := ValidateUserSessionIssuerMigrationClientResponseBody(e); err2 != nil {
+				err = goa.MergeErrors(err, err2)
+			}
+		}
+	}
+	return
+}
+
+// ValidateMigrateOrganizationUserSessionIssuerResponseBody runs the
+// validations defined on MigrateOrganizationUserSessionIssuerResponseBody
+func ValidateMigrateOrganizationUserSessionIssuerResponseBody(body *MigrateOrganizationUserSessionIssuerResponseBody) (err error) {
+	if body.Issuer == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("issuer", "body"))
+	}
+	if body.ClientsMigrated == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("clients_migrated", "body"))
+	}
+	if body.SessionsMigrated == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("sessions_migrated", "body"))
+	}
+	if body.ConsentsMigrated == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("consents_migrated", "body"))
+	}
+	if body.CimdClientsMigrated == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("cimd_clients_migrated", "body"))
+	}
+	if body.RemoteSessionsMigrated == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("remote_sessions_migrated", "body"))
+	}
+	if body.SourceDeleted == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("source_deleted", "body"))
+	}
+	if body.ServerImpacts == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("server_impacts", "body"))
+	}
+	if body.DroppedClientLinks == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("dropped_client_links", "body"))
+	}
+	if body.Issuer != nil {
+		if err2 := ValidateUserSessionIssuerResponseBody(body.Issuer); err2 != nil {
+			err = goa.MergeErrors(err, err2)
+		}
+	}
+	for _, e := range body.ServerImpacts {
+		if e != nil {
+			if err2 := ValidateUserSessionIssuerMigrationServerImpactResponseBody(e); err2 != nil {
+				err = goa.MergeErrors(err, err2)
+			}
+		}
+	}
+	for _, e := range body.DroppedClientLinks {
+		if e != nil {
+			if err2 := ValidateUserSessionIssuerMigrationClientResponseBody(e); err2 != nil {
+				err = goa.MergeErrors(err, err2)
+			}
+		}
 	}
 	return
 }
@@ -118659,6 +121477,1256 @@ func ValidateReprovisionPluginRepositoryGatewayErrorResponseBody(body *Reprovisi
 	return
 }
 
+// ValidateListOrganizationUserSessionIssuersUnauthorizedResponseBody runs the
+// validations defined on
+// listOrganizationUserSessionIssuers_unauthorized_response_body
+func ValidateListOrganizationUserSessionIssuersUnauthorizedResponseBody(body *ListOrganizationUserSessionIssuersUnauthorizedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListOrganizationUserSessionIssuersForbiddenResponseBody runs the
+// validations defined on
+// listOrganizationUserSessionIssuers_forbidden_response_body
+func ValidateListOrganizationUserSessionIssuersForbiddenResponseBody(body *ListOrganizationUserSessionIssuersForbiddenResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListOrganizationUserSessionIssuersBadRequestResponseBody runs the
+// validations defined on
+// listOrganizationUserSessionIssuers_bad_request_response_body
+func ValidateListOrganizationUserSessionIssuersBadRequestResponseBody(body *ListOrganizationUserSessionIssuersBadRequestResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListOrganizationUserSessionIssuersNotFoundResponseBody runs the
+// validations defined on
+// listOrganizationUserSessionIssuers_not_found_response_body
+func ValidateListOrganizationUserSessionIssuersNotFoundResponseBody(body *ListOrganizationUserSessionIssuersNotFoundResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListOrganizationUserSessionIssuersConflictResponseBody runs the
+// validations defined on
+// listOrganizationUserSessionIssuers_conflict_response_body
+func ValidateListOrganizationUserSessionIssuersConflictResponseBody(body *ListOrganizationUserSessionIssuersConflictResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListOrganizationUserSessionIssuersUnsupportedMediaResponseBody runs
+// the validations defined on
+// listOrganizationUserSessionIssuers_unsupported_media_response_body
+func ValidateListOrganizationUserSessionIssuersUnsupportedMediaResponseBody(body *ListOrganizationUserSessionIssuersUnsupportedMediaResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListOrganizationUserSessionIssuersInvalidResponseBody runs the
+// validations defined on
+// listOrganizationUserSessionIssuers_invalid_response_body
+func ValidateListOrganizationUserSessionIssuersInvalidResponseBody(body *ListOrganizationUserSessionIssuersInvalidResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListOrganizationUserSessionIssuersInvariantViolationResponseBody
+// runs the validations defined on
+// listOrganizationUserSessionIssuers_invariant_violation_response_body
+func ValidateListOrganizationUserSessionIssuersInvariantViolationResponseBody(body *ListOrganizationUserSessionIssuersInvariantViolationResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListOrganizationUserSessionIssuersUnexpectedResponseBody runs the
+// validations defined on
+// listOrganizationUserSessionIssuers_unexpected_response_body
+func ValidateListOrganizationUserSessionIssuersUnexpectedResponseBody(body *ListOrganizationUserSessionIssuersUnexpectedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListOrganizationUserSessionIssuersGatewayErrorResponseBody runs the
+// validations defined on
+// listOrganizationUserSessionIssuers_gateway_error_response_body
+func ValidateListOrganizationUserSessionIssuersGatewayErrorResponseBody(body *ListOrganizationUserSessionIssuersGatewayErrorResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateCreateOrganizationUserSessionIssuerUnauthorizedResponseBody runs the
+// validations defined on
+// createOrganizationUserSessionIssuer_unauthorized_response_body
+func ValidateCreateOrganizationUserSessionIssuerUnauthorizedResponseBody(body *CreateOrganizationUserSessionIssuerUnauthorizedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateCreateOrganizationUserSessionIssuerForbiddenResponseBody runs the
+// validations defined on
+// createOrganizationUserSessionIssuer_forbidden_response_body
+func ValidateCreateOrganizationUserSessionIssuerForbiddenResponseBody(body *CreateOrganizationUserSessionIssuerForbiddenResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateCreateOrganizationUserSessionIssuerBadRequestResponseBody runs the
+// validations defined on
+// createOrganizationUserSessionIssuer_bad_request_response_body
+func ValidateCreateOrganizationUserSessionIssuerBadRequestResponseBody(body *CreateOrganizationUserSessionIssuerBadRequestResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateCreateOrganizationUserSessionIssuerNotFoundResponseBody runs the
+// validations defined on
+// createOrganizationUserSessionIssuer_not_found_response_body
+func ValidateCreateOrganizationUserSessionIssuerNotFoundResponseBody(body *CreateOrganizationUserSessionIssuerNotFoundResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateCreateOrganizationUserSessionIssuerConflictResponseBody runs the
+// validations defined on
+// createOrganizationUserSessionIssuer_conflict_response_body
+func ValidateCreateOrganizationUserSessionIssuerConflictResponseBody(body *CreateOrganizationUserSessionIssuerConflictResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateCreateOrganizationUserSessionIssuerUnsupportedMediaResponseBody runs
+// the validations defined on
+// createOrganizationUserSessionIssuer_unsupported_media_response_body
+func ValidateCreateOrganizationUserSessionIssuerUnsupportedMediaResponseBody(body *CreateOrganizationUserSessionIssuerUnsupportedMediaResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateCreateOrganizationUserSessionIssuerInvalidResponseBody runs the
+// validations defined on
+// createOrganizationUserSessionIssuer_invalid_response_body
+func ValidateCreateOrganizationUserSessionIssuerInvalidResponseBody(body *CreateOrganizationUserSessionIssuerInvalidResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateCreateOrganizationUserSessionIssuerInvariantViolationResponseBody
+// runs the validations defined on
+// createOrganizationUserSessionIssuer_invariant_violation_response_body
+func ValidateCreateOrganizationUserSessionIssuerInvariantViolationResponseBody(body *CreateOrganizationUserSessionIssuerInvariantViolationResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateCreateOrganizationUserSessionIssuerUnexpectedResponseBody runs the
+// validations defined on
+// createOrganizationUserSessionIssuer_unexpected_response_body
+func ValidateCreateOrganizationUserSessionIssuerUnexpectedResponseBody(body *CreateOrganizationUserSessionIssuerUnexpectedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateCreateOrganizationUserSessionIssuerGatewayErrorResponseBody runs the
+// validations defined on
+// createOrganizationUserSessionIssuer_gateway_error_response_body
+func ValidateCreateOrganizationUserSessionIssuerGatewayErrorResponseBody(body *CreateOrganizationUserSessionIssuerGatewayErrorResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateRenameOrganizationUserSessionIssuerUnauthorizedResponseBody runs the
+// validations defined on
+// renameOrganizationUserSessionIssuer_unauthorized_response_body
+func ValidateRenameOrganizationUserSessionIssuerUnauthorizedResponseBody(body *RenameOrganizationUserSessionIssuerUnauthorizedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateRenameOrganizationUserSessionIssuerForbiddenResponseBody runs the
+// validations defined on
+// renameOrganizationUserSessionIssuer_forbidden_response_body
+func ValidateRenameOrganizationUserSessionIssuerForbiddenResponseBody(body *RenameOrganizationUserSessionIssuerForbiddenResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateRenameOrganizationUserSessionIssuerBadRequestResponseBody runs the
+// validations defined on
+// renameOrganizationUserSessionIssuer_bad_request_response_body
+func ValidateRenameOrganizationUserSessionIssuerBadRequestResponseBody(body *RenameOrganizationUserSessionIssuerBadRequestResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateRenameOrganizationUserSessionIssuerNotFoundResponseBody runs the
+// validations defined on
+// renameOrganizationUserSessionIssuer_not_found_response_body
+func ValidateRenameOrganizationUserSessionIssuerNotFoundResponseBody(body *RenameOrganizationUserSessionIssuerNotFoundResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateRenameOrganizationUserSessionIssuerConflictResponseBody runs the
+// validations defined on
+// renameOrganizationUserSessionIssuer_conflict_response_body
+func ValidateRenameOrganizationUserSessionIssuerConflictResponseBody(body *RenameOrganizationUserSessionIssuerConflictResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateRenameOrganizationUserSessionIssuerUnsupportedMediaResponseBody runs
+// the validations defined on
+// renameOrganizationUserSessionIssuer_unsupported_media_response_body
+func ValidateRenameOrganizationUserSessionIssuerUnsupportedMediaResponseBody(body *RenameOrganizationUserSessionIssuerUnsupportedMediaResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateRenameOrganizationUserSessionIssuerInvalidResponseBody runs the
+// validations defined on
+// renameOrganizationUserSessionIssuer_invalid_response_body
+func ValidateRenameOrganizationUserSessionIssuerInvalidResponseBody(body *RenameOrganizationUserSessionIssuerInvalidResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateRenameOrganizationUserSessionIssuerInvariantViolationResponseBody
+// runs the validations defined on
+// renameOrganizationUserSessionIssuer_invariant_violation_response_body
+func ValidateRenameOrganizationUserSessionIssuerInvariantViolationResponseBody(body *RenameOrganizationUserSessionIssuerInvariantViolationResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateRenameOrganizationUserSessionIssuerUnexpectedResponseBody runs the
+// validations defined on
+// renameOrganizationUserSessionIssuer_unexpected_response_body
+func ValidateRenameOrganizationUserSessionIssuerUnexpectedResponseBody(body *RenameOrganizationUserSessionIssuerUnexpectedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateRenameOrganizationUserSessionIssuerGatewayErrorResponseBody runs the
+// validations defined on
+// renameOrganizationUserSessionIssuer_gateway_error_response_body
+func ValidateRenameOrganizationUserSessionIssuerGatewayErrorResponseBody(body *RenameOrganizationUserSessionIssuerGatewayErrorResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetOrganizationUserSessionIssuerMigratePreflightUnauthorizedResponseBody
+// runs the validations defined on
+// getOrganizationUserSessionIssuerMigratePreflight_unauthorized_response_body
+func ValidateGetOrganizationUserSessionIssuerMigratePreflightUnauthorizedResponseBody(body *GetOrganizationUserSessionIssuerMigratePreflightUnauthorizedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetOrganizationUserSessionIssuerMigratePreflightForbiddenResponseBody
+// runs the validations defined on
+// getOrganizationUserSessionIssuerMigratePreflight_forbidden_response_body
+func ValidateGetOrganizationUserSessionIssuerMigratePreflightForbiddenResponseBody(body *GetOrganizationUserSessionIssuerMigratePreflightForbiddenResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetOrganizationUserSessionIssuerMigratePreflightBadRequestResponseBody
+// runs the validations defined on
+// getOrganizationUserSessionIssuerMigratePreflight_bad_request_response_body
+func ValidateGetOrganizationUserSessionIssuerMigratePreflightBadRequestResponseBody(body *GetOrganizationUserSessionIssuerMigratePreflightBadRequestResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetOrganizationUserSessionIssuerMigratePreflightNotFoundResponseBody
+// runs the validations defined on
+// getOrganizationUserSessionIssuerMigratePreflight_not_found_response_body
+func ValidateGetOrganizationUserSessionIssuerMigratePreflightNotFoundResponseBody(body *GetOrganizationUserSessionIssuerMigratePreflightNotFoundResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetOrganizationUserSessionIssuerMigratePreflightConflictResponseBody
+// runs the validations defined on
+// getOrganizationUserSessionIssuerMigratePreflight_conflict_response_body
+func ValidateGetOrganizationUserSessionIssuerMigratePreflightConflictResponseBody(body *GetOrganizationUserSessionIssuerMigratePreflightConflictResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetOrganizationUserSessionIssuerMigratePreflightUnsupportedMediaResponseBody
+// runs the validations defined on
+// getOrganizationUserSessionIssuerMigratePreflight_unsupported_media_response_body
+func ValidateGetOrganizationUserSessionIssuerMigratePreflightUnsupportedMediaResponseBody(body *GetOrganizationUserSessionIssuerMigratePreflightUnsupportedMediaResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetOrganizationUserSessionIssuerMigratePreflightInvalidResponseBody
+// runs the validations defined on
+// getOrganizationUserSessionIssuerMigratePreflight_invalid_response_body
+func ValidateGetOrganizationUserSessionIssuerMigratePreflightInvalidResponseBody(body *GetOrganizationUserSessionIssuerMigratePreflightInvalidResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetOrganizationUserSessionIssuerMigratePreflightInvariantViolationResponseBody
+// runs the validations defined on
+// getOrganizationUserSessionIssuerMigratePreflight_invariant_violation_response_body
+func ValidateGetOrganizationUserSessionIssuerMigratePreflightInvariantViolationResponseBody(body *GetOrganizationUserSessionIssuerMigratePreflightInvariantViolationResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetOrganizationUserSessionIssuerMigratePreflightUnexpectedResponseBody
+// runs the validations defined on
+// getOrganizationUserSessionIssuerMigratePreflight_unexpected_response_body
+func ValidateGetOrganizationUserSessionIssuerMigratePreflightUnexpectedResponseBody(body *GetOrganizationUserSessionIssuerMigratePreflightUnexpectedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetOrganizationUserSessionIssuerMigratePreflightGatewayErrorResponseBody
+// runs the validations defined on
+// getOrganizationUserSessionIssuerMigratePreflight_gateway_error_response_body
+func ValidateGetOrganizationUserSessionIssuerMigratePreflightGatewayErrorResponseBody(body *GetOrganizationUserSessionIssuerMigratePreflightGatewayErrorResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateMigrateOrganizationUserSessionIssuerUnauthorizedResponseBody runs
+// the validations defined on
+// migrateOrganizationUserSessionIssuer_unauthorized_response_body
+func ValidateMigrateOrganizationUserSessionIssuerUnauthorizedResponseBody(body *MigrateOrganizationUserSessionIssuerUnauthorizedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateMigrateOrganizationUserSessionIssuerForbiddenResponseBody runs the
+// validations defined on
+// migrateOrganizationUserSessionIssuer_forbidden_response_body
+func ValidateMigrateOrganizationUserSessionIssuerForbiddenResponseBody(body *MigrateOrganizationUserSessionIssuerForbiddenResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateMigrateOrganizationUserSessionIssuerBadRequestResponseBody runs the
+// validations defined on
+// migrateOrganizationUserSessionIssuer_bad_request_response_body
+func ValidateMigrateOrganizationUserSessionIssuerBadRequestResponseBody(body *MigrateOrganizationUserSessionIssuerBadRequestResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateMigrateOrganizationUserSessionIssuerNotFoundResponseBody runs the
+// validations defined on
+// migrateOrganizationUserSessionIssuer_not_found_response_body
+func ValidateMigrateOrganizationUserSessionIssuerNotFoundResponseBody(body *MigrateOrganizationUserSessionIssuerNotFoundResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateMigrateOrganizationUserSessionIssuerConflictResponseBody runs the
+// validations defined on
+// migrateOrganizationUserSessionIssuer_conflict_response_body
+func ValidateMigrateOrganizationUserSessionIssuerConflictResponseBody(body *MigrateOrganizationUserSessionIssuerConflictResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateMigrateOrganizationUserSessionIssuerUnsupportedMediaResponseBody
+// runs the validations defined on
+// migrateOrganizationUserSessionIssuer_unsupported_media_response_body
+func ValidateMigrateOrganizationUserSessionIssuerUnsupportedMediaResponseBody(body *MigrateOrganizationUserSessionIssuerUnsupportedMediaResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateMigrateOrganizationUserSessionIssuerInvalidResponseBody runs the
+// validations defined on
+// migrateOrganizationUserSessionIssuer_invalid_response_body
+func ValidateMigrateOrganizationUserSessionIssuerInvalidResponseBody(body *MigrateOrganizationUserSessionIssuerInvalidResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateMigrateOrganizationUserSessionIssuerInvariantViolationResponseBody
+// runs the validations defined on
+// migrateOrganizationUserSessionIssuer_invariant_violation_response_body
+func ValidateMigrateOrganizationUserSessionIssuerInvariantViolationResponseBody(body *MigrateOrganizationUserSessionIssuerInvariantViolationResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateMigrateOrganizationUserSessionIssuerUnexpectedResponseBody runs the
+// validations defined on
+// migrateOrganizationUserSessionIssuer_unexpected_response_body
+func ValidateMigrateOrganizationUserSessionIssuerUnexpectedResponseBody(body *MigrateOrganizationUserSessionIssuerUnexpectedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateMigrateOrganizationUserSessionIssuerGatewayErrorResponseBody runs
+// the validations defined on
+// migrateOrganizationUserSessionIssuer_gateway_error_response_body
+func ValidateMigrateOrganizationUserSessionIssuerGatewayErrorResponseBody(body *MigrateOrganizationUserSessionIssuerGatewayErrorResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
 // ValidateAdminTrialCardSharingOrganizationResponseBody runs the validations
 // defined on AdminTrialCardSharingOrganizationResponseBody
 func ValidateAdminTrialCardSharingOrganizationResponseBody(body *AdminTrialCardSharingOrganizationResponseBody) (err error) {
@@ -122603,6 +126671,250 @@ func ValidateAdminPluginRepositoryMigrationOutcomeResponseBody(body *AdminPlugin
 		if !(*body.Status == "verified" || *body.Status == "bound" || *body.Status == "already_bound" || *body.Status == "conflict" || *body.Status == "precondition_failed" || *body.Status == "unavailable" || *body.Status == "failed") {
 			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.status", *body.Status, []any{"verified", "bound", "already_bound", "conflict", "precondition_failed", "unavailable", "failed"}))
 		}
+	}
+	return
+}
+
+// ValidateAdminOrganizationUserSessionIssuerResponseBody runs the validations
+// defined on AdminOrganizationUserSessionIssuerResponseBody
+func ValidateAdminOrganizationUserSessionIssuerResponseBody(body *AdminOrganizationUserSessionIssuerResponseBody) (err error) {
+	if body.Issuer == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("issuer", "body"))
+	}
+	if body.McpServerCount == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("mcp_server_count", "body"))
+	}
+	if body.HostedMcpServerCount == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("hosted_mcp_server_count", "body"))
+	}
+	if body.CreatedByPlatformMcpSetup == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("created_by_platform_mcp_setup", "body"))
+	}
+	if body.Issuer != nil {
+		if err2 := ValidateUserSessionIssuerResponseBody(body.Issuer); err2 != nil {
+			err = goa.MergeErrors(err, err2)
+		}
+	}
+	return
+}
+
+// ValidateUserSessionIssuerResponseBody runs the validations defined on
+// UserSessionIssuerResponseBody
+func ValidateUserSessionIssuerResponseBody(body *UserSessionIssuerResponseBody) (err error) {
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.ProjectID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("project_id", "body"))
+	}
+	if body.OrganizationID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("organization_id", "body"))
+	}
+	if body.Slug == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("slug", "body"))
+	}
+	if body.AuthnChallengeMode == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("authn_challenge_mode", "body"))
+	}
+	if body.SessionDurationHours == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("session_duration_hours", "body"))
+	}
+	if body.AllowedRedirectHosts == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("allowed_redirect_hosts", "body"))
+	}
+	if body.ClientIDMetadataAdmissionMode == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("client_id_metadata_admission_mode", "body"))
+	}
+	if body.DynamicClientRegistrationAdmissionMode == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("dynamic_client_registration_admission_mode", "body"))
+	}
+	if body.AuthorizationServerMode == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("authorization_server_mode", "body"))
+	}
+	if body.UseAuthenticationHost == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("use_authentication_host", "body"))
+	}
+	if body.IssuerURLPinned == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("issuer_url_pinned", "body"))
+	}
+	if body.CreatedAt == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("created_at", "body"))
+	}
+	if body.UpdatedAt == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("updated_at", "body"))
+	}
+	if body.ID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", *body.ID, goa.FormatUUID))
+	}
+	for _, e := range body.RegisteredRedirectClients {
+		if e != nil {
+			if err2 := ValidateUserSessionIssuerRegisteredRedirectClientResponseBody(e); err2 != nil {
+				err = goa.MergeErrors(err, err2)
+			}
+		}
+	}
+	if body.ClientIDMetadataAdmissionMode != nil {
+		if !(*body.ClientIDMetadataAdmissionMode == "disabled" || *body.ClientIDMetadataAdmissionMode == "presets" || *body.ClientIDMetadataAdmissionMode == "reporting" || *body.ClientIDMetadataAdmissionMode == "open") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.client_id_metadata_admission_mode", *body.ClientIDMetadataAdmissionMode, []any{"disabled", "presets", "reporting", "open"}))
+		}
+	}
+	if body.DynamicClientRegistrationAdmissionMode != nil {
+		if !(*body.DynamicClientRegistrationAdmissionMode == "enabled" || *body.DynamicClientRegistrationAdmissionMode == "disabled") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.dynamic_client_registration_admission_mode", *body.DynamicClientRegistrationAdmissionMode, []any{"enabled", "disabled"}))
+		}
+	}
+	if body.TrustedRemoteSessionIssuerID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.trusted_remote_session_issuer_id", *body.TrustedRemoteSessionIssuerID, goa.FormatUUID))
+	}
+	if body.TrustedRemoteSessionClientID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.trusted_remote_session_client_id", *body.TrustedRemoteSessionClientID, goa.FormatUUID))
+	}
+	if body.AuthorizationServerMode != nil {
+		if !(*body.AuthorizationServerMode == "endpoint" || *body.AuthorizationServerMode == "shared") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.authorization_server_mode", *body.AuthorizationServerMode, []any{"endpoint", "shared"}))
+		}
+	}
+	if body.AuthorizationServerUnavailableReason != nil {
+		if !(*body.AuthorizationServerUnavailableReason == "pinned_issuer_url_invalid" || *body.AuthorizationServerUnavailableReason == "host_not_served") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.authorization_server_unavailable_reason", *body.AuthorizationServerUnavailableReason, []any{"pinned_issuer_url_invalid", "host_not_served"}))
+		}
+	}
+	if body.CreatedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.created_at", *body.CreatedAt, goa.FormatDateTime))
+	}
+	if body.UpdatedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.updated_at", *body.UpdatedAt, goa.FormatDateTime))
+	}
+	return
+}
+
+// ValidateUserSessionIssuerRegisteredRedirectClientResponseBody runs the
+// validations defined on UserSessionIssuerRegisteredRedirectClientResponseBody
+func ValidateUserSessionIssuerRegisteredRedirectClientResponseBody(body *UserSessionIssuerRegisteredRedirectClientResponseBody) (err error) {
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.Source == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("source", "body"))
+	}
+	if body.Hosts == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("hosts", "body"))
+	}
+	if body.HasUnsupportedRedirect == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("has_unsupported_redirect", "body"))
+	}
+	if body.ID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", *body.ID, goa.FormatUUID))
+	}
+	if body.Source != nil {
+		if !(*body.Source == "cimd" || *body.Source == "registered") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.source", *body.Source, []any{"cimd", "registered"}))
+		}
+	}
+	return
+}
+
+// ValidateUserSessionIssuerFieldMismatchResponseBody runs the validations
+// defined on UserSessionIssuerFieldMismatchResponseBody
+func ValidateUserSessionIssuerFieldMismatchResponseBody(body *UserSessionIssuerFieldMismatchResponseBody) (err error) {
+	if body.Field == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("field", "body"))
+	}
+	if body.SourceValue == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("source_value", "body"))
+	}
+	if body.TargetValue == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("target_value", "body"))
+	}
+	return
+}
+
+// ValidateUserSessionIssuerMigrationServerImpactResponseBody runs the
+// validations defined on UserSessionIssuerMigrationServerImpactResponseBody
+func ValidateUserSessionIssuerMigrationServerImpactResponseBody(body *UserSessionIssuerMigrationServerImpactResponseBody) (err error) {
+	if body.McpServerID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("mcp_server_id", "body"))
+	}
+	if body.McpServerName == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("mcp_server_name", "body"))
+	}
+	if body.McpServerSlug == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("mcp_server_slug", "body"))
+	}
+	if body.ProjectID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("project_id", "body"))
+	}
+	if body.ProjectName == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("project_name", "body"))
+	}
+	if body.ImpactSeverity == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("impact_severity", "body"))
+	}
+	if body.Reasons == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("reasons", "body"))
+	}
+	if body.ClientsBefore == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("clients_before", "body"))
+	}
+	if body.ClientsAfter == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("clients_after", "body"))
+	}
+	if body.PinnedClientIds == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("pinned_client_ids", "body"))
+	}
+	if body.Hosted == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("hosted", "body"))
+	}
+	if body.McpServerID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.mcp_server_id", *body.McpServerID, goa.FormatUUID))
+	}
+	if body.ProjectID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.project_id", *body.ProjectID, goa.FormatUUID))
+	}
+	if body.ImpactSeverity != nil {
+		if !(*body.ImpactSeverity == "blocker" || *body.ImpactSeverity == "warning" || *body.ImpactSeverity == "info") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.impact_severity", *body.ImpactSeverity, []any{"blocker", "warning", "info"}))
+		}
+	}
+	for _, e := range body.Reasons {
+		if !(e == "multiple_clients_for_provider" || e == "provider_not_in_metadata" || e == "gains_client" || e == "loses_client" || e == "changes_provider" || e == "changes_clients" || e == "pinned") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.reasons[*]", e, []any{"multiple_clients_for_provider", "provider_not_in_metadata", "gains_client", "loses_client", "changes_provider", "changes_clients", "pinned"}))
+		}
+	}
+	for _, e := range body.ClientsBefore {
+		if e != nil {
+			if err2 := ValidateUserSessionIssuerMigrationClientResponseBody(e); err2 != nil {
+				err = goa.MergeErrors(err, err2)
+			}
+		}
+	}
+	for _, e := range body.ClientsAfter {
+		if e != nil {
+			if err2 := ValidateUserSessionIssuerMigrationClientResponseBody(e); err2 != nil {
+				err = goa.MergeErrors(err, err2)
+			}
+		}
+	}
+	return
+}
+
+// ValidateUserSessionIssuerMigrationClientResponseBody runs the validations
+// defined on UserSessionIssuerMigrationClientResponseBody
+func ValidateUserSessionIssuerMigrationClientResponseBody(body *UserSessionIssuerMigrationClientResponseBody) (err error) {
+	if body.RemoteSessionClientID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("remote_session_client_id", "body"))
+	}
+	if body.ClientID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("client_id", "body"))
+	}
+	if body.ProviderIssuer == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("provider_issuer", "body"))
+	}
+	if body.RemoteSessionClientID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.remote_session_client_id", *body.RemoteSessionClientID, goa.FormatUUID))
 	}
 	return
 }

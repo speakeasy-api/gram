@@ -5971,8 +5971,8 @@ func NewMoveIssuerGatewayError(body *MoveIssuerGatewayErrorResponseBody) *goa.Se
 // NewGetIssuerMigratePreflightOrganizationUserSessionIssuerMigratePreflightOK
 // builds a "organizationUserSessionIssuers" service
 // "getIssuerMigratePreflight" endpoint result from a HTTP "OK" response.
-func NewGetIssuerMigratePreflightOrganizationUserSessionIssuerMigratePreflightOK(body *GetIssuerMigratePreflightResponseBody) *organizationusersessionissuers.OrganizationUserSessionIssuerMigratePreflight {
-	v := &organizationusersessionissuers.OrganizationUserSessionIssuerMigratePreflight{
+func NewGetIssuerMigratePreflightOrganizationUserSessionIssuerMigratePreflightOK(body *GetIssuerMigratePreflightResponseBody) *types.OrganizationUserSessionIssuerMigratePreflight {
+	v := &types.OrganizationUserSessionIssuerMigratePreflight{
 		ClientCount:                   *body.ClientCount,
 		SessionCount:                  *body.SessionCount,
 		ConsentCount:                  *body.ConsentCount,
@@ -5994,29 +5994,29 @@ func NewGetIssuerMigratePreflightOrganizationUserSessionIssuerMigratePreflightOK
 	for i, val := range body.MergedClientIds {
 		v.MergedClientIds[i] = val
 	}
-	v.Warnings = make([]*organizationusersessionissuers.UserSessionIssuerFieldMismatch, len(body.Warnings))
+	v.Warnings = make([]*types.UserSessionIssuerFieldMismatch, len(body.Warnings))
 	for i, val := range body.Warnings {
 		if val == nil {
 			v.Warnings[i] = nil
 			continue
 		}
-		v.Warnings[i] = unmarshalUserSessionIssuerFieldMismatchResponseBodyToOrganizationusersessionissuersUserSessionIssuerFieldMismatch(val)
+		v.Warnings[i] = unmarshalUserSessionIssuerFieldMismatchResponseBodyToTypesUserSessionIssuerFieldMismatch(val)
 	}
-	v.ServerImpacts = make([]*organizationusersessionissuers.UserSessionIssuerMigrationServerImpact, len(body.ServerImpacts))
+	v.ServerImpacts = make([]*types.UserSessionIssuerMigrationServerImpact, len(body.ServerImpacts))
 	for i, val := range body.ServerImpacts {
 		if val == nil {
 			v.ServerImpacts[i] = nil
 			continue
 		}
-		v.ServerImpacts[i] = unmarshalUserSessionIssuerMigrationServerImpactResponseBodyToOrganizationusersessionissuersUserSessionIssuerMigrationServerImpact(val)
+		v.ServerImpacts[i] = unmarshalUserSessionIssuerMigrationServerImpactResponseBodyToTypesUserSessionIssuerMigrationServerImpact(val)
 	}
-	v.DroppedClientLinks = make([]*organizationusersessionissuers.UserSessionIssuerMigrationClient, len(body.DroppedClientLinks))
+	v.DroppedClientLinks = make([]*types.UserSessionIssuerMigrationClient, len(body.DroppedClientLinks))
 	for i, val := range body.DroppedClientLinks {
 		if val == nil {
 			v.DroppedClientLinks[i] = nil
 			continue
 		}
-		v.DroppedClientLinks[i] = unmarshalUserSessionIssuerMigrationClientResponseBodyToOrganizationusersessionissuersUserSessionIssuerMigrationClient(val)
+		v.DroppedClientLinks[i] = unmarshalUserSessionIssuerMigrationClientResponseBodyToTypesUserSessionIssuerMigrationClient(val)
 	}
 
 	return v
@@ -6182,8 +6182,8 @@ func NewGetIssuerMigratePreflightGatewayError(body *GetIssuerMigratePreflightGat
 // NewMigrateIssuerMigrateOrganizationUserSessionIssuerResultOK builds a
 // "organizationUserSessionIssuers" service "migrateIssuer" endpoint result
 // from a HTTP "OK" response.
-func NewMigrateIssuerMigrateOrganizationUserSessionIssuerResultOK(body *MigrateIssuerResponseBody) *organizationusersessionissuers.MigrateOrganizationUserSessionIssuerResult {
-	v := &organizationusersessionissuers.MigrateOrganizationUserSessionIssuerResult{
+func NewMigrateIssuerMigrateOrganizationUserSessionIssuerResultOK(body *MigrateIssuerResponseBody) *types.MigrateOrganizationUserSessionIssuerResult {
+	v := &types.MigrateOrganizationUserSessionIssuerResult{
 		ClientsMigrated:        *body.ClientsMigrated,
 		SessionsMigrated:       *body.SessionsMigrated,
 		ConsentsMigrated:       *body.ConsentsMigrated,
@@ -6192,21 +6192,21 @@ func NewMigrateIssuerMigrateOrganizationUserSessionIssuerResultOK(body *MigrateI
 		SourceDeleted:          *body.SourceDeleted,
 	}
 	v.Issuer = unmarshalUserSessionIssuerResponseBodyToTypesUserSessionIssuer(body.Issuer)
-	v.ServerImpacts = make([]*organizationusersessionissuers.UserSessionIssuerMigrationServerImpact, len(body.ServerImpacts))
+	v.ServerImpacts = make([]*types.UserSessionIssuerMigrationServerImpact, len(body.ServerImpacts))
 	for i, val := range body.ServerImpacts {
 		if val == nil {
 			v.ServerImpacts[i] = nil
 			continue
 		}
-		v.ServerImpacts[i] = unmarshalUserSessionIssuerMigrationServerImpactResponseBodyToOrganizationusersessionissuersUserSessionIssuerMigrationServerImpact(val)
+		v.ServerImpacts[i] = unmarshalUserSessionIssuerMigrationServerImpactResponseBodyToTypesUserSessionIssuerMigrationServerImpact(val)
 	}
-	v.DroppedClientLinks = make([]*organizationusersessionissuers.UserSessionIssuerMigrationClient, len(body.DroppedClientLinks))
+	v.DroppedClientLinks = make([]*types.UserSessionIssuerMigrationClient, len(body.DroppedClientLinks))
 	for i, val := range body.DroppedClientLinks {
 		if val == nil {
 			v.DroppedClientLinks[i] = nil
 			continue
 		}
-		v.DroppedClientLinks[i] = unmarshalUserSessionIssuerMigrationClientResponseBodyToOrganizationusersessionissuersUserSessionIssuerMigrationClient(val)
+		v.DroppedClientLinks[i] = unmarshalUserSessionIssuerMigrationClientResponseBodyToTypesUserSessionIssuerMigrationClient(val)
 	}
 
 	return v

@@ -65,6 +65,7 @@ import (
 	stripeclient "github.com/speakeasy-api/gram/server/internal/thirdparty/stripe"
 	"github.com/speakeasy-api/gram/server/internal/trialemails"
 	"github.com/speakeasy-api/gram/server/internal/usage"
+	"github.com/speakeasy-api/gram/server/internal/usersessions"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/cimd"
 )
 
@@ -691,6 +692,9 @@ func newAdminCommand() *cli.Command {
 				adminService.SetMCPSourceStorage(assetStorage)
 			}
 			adminService.SetGCPIdentity(gcpIdentity)
+			// Consolidation Station: temporary, prod/us only.
+			consolidationHosts, consolidationUnavailable := admin.ConsolidationHosts(c.String("environment"), PullPartition(ctx), platformHosts)
+			adminService.SetOrganizationIssuerService(usersessions.NewOrganizationIssuerService(logger, tracerProvider, db, audit.NewLogger(), consolidationHosts), consolidationUnavailable)
 			admin.Attach(mux, adminService)
 			if c.Bool("admin-mcp-enabled") {
 				key := c.String("admin-mcp-signing-key")

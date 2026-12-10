@@ -4384,7 +4384,7 @@ func NewMoveIssuerResponseBody(res *types.UserSessionIssuer) *MoveIssuerResponse
 // NewGetIssuerMigratePreflightResponseBody builds the HTTP response body from
 // the result of the "getIssuerMigratePreflight" endpoint of the
 // "organizationUserSessionIssuers" service.
-func NewGetIssuerMigratePreflightResponseBody(res *organizationusersessionissuers.OrganizationUserSessionIssuerMigratePreflight) *GetIssuerMigratePreflightResponseBody {
+func NewGetIssuerMigratePreflightResponseBody(res *types.OrganizationUserSessionIssuerMigratePreflight) *GetIssuerMigratePreflightResponseBody {
 	body := &GetIssuerMigratePreflightResponseBody{
 		ClientCount:                   res.ClientCount,
 		SessionCount:                  res.SessionCount,
@@ -4422,7 +4422,7 @@ func NewGetIssuerMigratePreflightResponseBody(res *organizationusersessionissuer
 				body.Warnings[i] = nil
 				continue
 			}
-			body.Warnings[i] = marshalOrganizationusersessionissuersUserSessionIssuerFieldMismatchToUserSessionIssuerFieldMismatchResponseBody(val)
+			body.Warnings[i] = marshalTypesUserSessionIssuerFieldMismatchToUserSessionIssuerFieldMismatchResponseBody(val)
 		}
 	} else {
 		body.Warnings = []*UserSessionIssuerFieldMismatchResponseBody{}
@@ -4434,7 +4434,7 @@ func NewGetIssuerMigratePreflightResponseBody(res *organizationusersessionissuer
 				body.ServerImpacts[i] = nil
 				continue
 			}
-			body.ServerImpacts[i] = marshalOrganizationusersessionissuersUserSessionIssuerMigrationServerImpactToUserSessionIssuerMigrationServerImpactResponseBody(val)
+			body.ServerImpacts[i] = marshalTypesUserSessionIssuerMigrationServerImpactToUserSessionIssuerMigrationServerImpactResponseBody(val)
 		}
 	} else {
 		body.ServerImpacts = []*UserSessionIssuerMigrationServerImpactResponseBody{}
@@ -4446,7 +4446,7 @@ func NewGetIssuerMigratePreflightResponseBody(res *organizationusersessionissuer
 				body.DroppedClientLinks[i] = nil
 				continue
 			}
-			body.DroppedClientLinks[i] = marshalOrganizationusersessionissuersUserSessionIssuerMigrationClientToUserSessionIssuerMigrationClientResponseBody(val)
+			body.DroppedClientLinks[i] = marshalTypesUserSessionIssuerMigrationClientToUserSessionIssuerMigrationClientResponseBody(val)
 		}
 	} else {
 		body.DroppedClientLinks = []*UserSessionIssuerMigrationClientResponseBody{}
@@ -4457,7 +4457,7 @@ func NewGetIssuerMigratePreflightResponseBody(res *organizationusersessionissuer
 // NewMigrateIssuerResponseBody builds the HTTP response body from the result
 // of the "migrateIssuer" endpoint of the "organizationUserSessionIssuers"
 // service.
-func NewMigrateIssuerResponseBody(res *organizationusersessionissuers.MigrateOrganizationUserSessionIssuerResult) *MigrateIssuerResponseBody {
+func NewMigrateIssuerResponseBody(res *types.MigrateOrganizationUserSessionIssuerResult) *MigrateIssuerResponseBody {
 	body := &MigrateIssuerResponseBody{
 		ClientsMigrated:        res.ClientsMigrated,
 		SessionsMigrated:       res.SessionsMigrated,
@@ -4476,7 +4476,7 @@ func NewMigrateIssuerResponseBody(res *organizationusersessionissuers.MigrateOrg
 				body.ServerImpacts[i] = nil
 				continue
 			}
-			body.ServerImpacts[i] = marshalOrganizationusersessionissuersUserSessionIssuerMigrationServerImpactToUserSessionIssuerMigrationServerImpactResponseBody(val)
+			body.ServerImpacts[i] = marshalTypesUserSessionIssuerMigrationServerImpactToUserSessionIssuerMigrationServerImpactResponseBody(val)
 		}
 	} else {
 		body.ServerImpacts = []*UserSessionIssuerMigrationServerImpactResponseBody{}
@@ -4488,7 +4488,7 @@ func NewMigrateIssuerResponseBody(res *organizationusersessionissuers.MigrateOrg
 				body.DroppedClientLinks[i] = nil
 				continue
 			}
-			body.DroppedClientLinks[i] = marshalOrganizationusersessionissuersUserSessionIssuerMigrationClientToUserSessionIssuerMigrationClientResponseBody(val)
+			body.DroppedClientLinks[i] = marshalTypesUserSessionIssuerMigrationClientToUserSessionIssuerMigrationClientResponseBody(val)
 		}
 	} else {
 		body.DroppedClientLinks = []*UserSessionIssuerMigrationClientResponseBody{}

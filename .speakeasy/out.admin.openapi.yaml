@@ -13495,6 +13495,408 @@ paths:
       tags:
         - admin
       x-speakeasy-name-override: getUpstreamOAuthMigrationStatus
+  /admin/user-session-issuers.createOrganizationIssuer:
+    post:
+      description: Create the first organization-owned user_session_issuer in the named organization, with the default session limits new MCP sign-ins get. Refused with 409 when the organization already has a live organization-owned issuer, whatever its slug; project-specific issuers do not count. Recorded in the organization's audit log with the staff member as the actor. Requires platform admin.
+      operationId: adminCreateOrganizationUserSessionIssuer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateOrganizationUserSessionIssuerRequestBody'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserSessionIssuer'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      summary: createOrganizationUserSessionIssuer admin
+      tags:
+        - admin
+      x-speakeasy-name-override: createOrganizationUserSessionIssuer
+  /admin/user-session-issuers.getOrganizationIssuerMigratePreflight:
+    post:
+      description: Report the impact, blockers, and configuration warnings for consolidating one user_session_issuer onto another in the named organization, exactly as organizationUserSessionIssuers.getMigratePreflight reports them. It takes the consolidation's locks and returns 409 when another writer holds them for too long. Requires platform admin.
+      operationId: adminGetOrganizationUserSessionIssuerMigratePreflight
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminGetOrganizationUserSessionIssuerMigratePreflightRequestBody'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationUserSessionIssuerMigratePreflight'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      summary: getOrganizationUserSessionIssuerMigratePreflight admin
+      tags:
+        - admin
+      x-speakeasy-name-override: getOrganizationUserSessionIssuerMigratePreflight
+  /admin/user-session-issuers.listOrganizationIssuers:
+    get:
+      description: List an organization's user_session_issuers, organization-owned and project-specific, each with the number of live MCP servers attached to it, how many of those are hosted, and whether Platform MCP setup created it. Requires platform admin.
+      operationId: adminListOrganizationUserSessionIssuers
+      parameters:
+        - allowEmptyValue: true
+          description: The organization whose issuers are listed.
+          in: query
+          name: organization_id
+          required: true
+          schema:
+            description: The organization whose issuers are listed.
+            type: string
+        - allowEmptyValue: true
+          description: 'Pagination cursor: id of the last item from the previous page.'
+          in: query
+          name: cursor
+          schema:
+            description: 'Pagination cursor: id of the last item from the previous page.'
+            format: uuid
+            type: string
+        - allowEmptyValue: true
+          description: Page size (default 50, max 100).
+          in: query
+          name: limit
+          schema:
+            description: Page size (default 50, max 100).
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListAdminOrganizationUserSessionIssuersResult'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      summary: listOrganizationUserSessionIssuers admin
+      tags:
+        - admin
+      x-speakeasy-name-override: listOrganizationUserSessionIssuers
+      x-speakeasy-pagination:
+        inputs:
+          - in: parameters
+            name: cursor
+            type: cursor
+        outputs:
+          nextCursor: $.next_cursor
+        type: cursor
+  /admin/user-session-issuers.migrateOrganizationIssuer:
+    post:
+      description: 'Consolidate a source user_session_issuer onto a target issuer in the named organization, exactly as organizationUserSessionIssuers.migrate does: clients, sessions, attachments, and remote-session credentials move and the source is soft-deleted. Refused while the preflight reports a blocker, or when its warnings fingerprint is not confirmed. Recorded in the organization''s audit log with the staff member as the actor. Requires platform admin.'
+      operationId: adminMigrateOrganizationUserSessionIssuer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminMigrateOrganizationUserSessionIssuerRequestBody'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MigrateOrganizationUserSessionIssuerResult'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      summary: migrateOrganizationUserSessionIssuer admin
+      tags:
+        - admin
+      x-speakeasy-name-override: migrateOrganizationUserSessionIssuer
+  /admin/user-session-issuers.renameOrganizationIssuer:
+    post:
+      description: Rename an organization-owned user_session_issuer in the named organization, exactly as organizationUserSessionIssuers.update does when given only a slug. The slug is not part of any issuer URL, so clients and tokens are unaffected. Recorded in the organization's audit log with the staff member as the actor. Requires platform admin.
+      operationId: adminRenameOrganizationUserSessionIssuer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RenameOrganizationUserSessionIssuerRequestBody'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserSessionIssuer'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      summary: renameOrganizationUserSessionIssuer admin
+      tags:
+        - admin
+      x-speakeasy-name-override: renameOrganizationUserSessionIssuer
   /admin/users.list:
     get:
       tags:
@@ -14742,6 +15144,24 @@ components:
         - day
         - version
         - machines
+    AdminGetOrganizationUserSessionIssuerMigratePreflightRequestBody:
+      type: object
+      properties:
+        organization_id:
+          type: string
+          description: The organization both issuers belong to.
+        source_id:
+          type: string
+          description: The user_session_issuer to migrate away from.
+          format: uuid
+        target_id:
+          type: string
+          description: The user_session_issuer to migrate onto. Must be the organization's one live organization-owned issuer with slug default; anything else is refused with 409.
+          format: uuid
+      required:
+        - organization_id
+        - source_id
+        - target_id
     AdminHookClientOrganization:
       type: object
       properties:
@@ -16475,6 +16895,27 @@ components:
         - buckets
         - queried_at
         - measurement_method
+    AdminMigrateOrganizationUserSessionIssuerRequestBody:
+      type: object
+      properties:
+        confirmed_warnings_fingerprint:
+          type: string
+          description: The exact warnings_fingerprint returned by the latest preflight. Required whenever that fingerprint is non-empty; informational server impacts do not contribute to it.
+        organization_id:
+          type: string
+          description: The organization both issuers belong to.
+        source_id:
+          type: string
+          description: The user_session_issuer to migrate away from; soft-deleted on success.
+          format: uuid
+        target_id:
+          type: string
+          description: The surviving user_session_issuer. Must be the organization's one live organization-owned issuer with slug default; anything else is refused with 409.
+          format: uuid
+      required:
+        - organization_id
+        - source_id
+        - target_id
     AdminNewAIProductForApproval:
       type: object
       properties:
@@ -17327,6 +17768,28 @@ components:
         - trials_ending_soon
         - disabled
         - disabled_last_7_days
+    AdminOrganizationUserSessionIssuer:
+      type: object
+      properties:
+        created_by_platform_mcp_setup:
+          type: boolean
+          description: Whether Platform MCP setup created the issuer.
+        hosted_mcp_server_count:
+          type: integer
+          description: How many of the attached MCP servers are hosted.
+          format: int64
+        issuer:
+          $ref: '#/components/schemas/UserSessionIssuer'
+        mcp_server_count:
+          type: integer
+          description: Live MCP servers, toolsets, and meta MCP servers attached to the issuer, counted as organizationUserSessionIssuers.listMcpServers lists them.
+          format: int64
+      description: A user_session_issuer in an organization, with what staff need to decide whether to consolidate it.
+      required:
+        - issuer
+        - mcp_server_count
+        - hosted_mcp_server_count
+        - created_by_platform_mcp_setup
     AdminPaygBillingSummary:
       type: object
       properties:
@@ -19420,6 +19883,18 @@ components:
       required:
         - url
         - ownership_confirmed
+    CreateOrganizationUserSessionIssuerRequestBody:
+      type: object
+      properties:
+        organization_id:
+          type: string
+          description: The organization the issuer is created in.
+        slug:
+          type: string
+          description: Issuer slug.
+      required:
+        - organization_id
+        - slug
     CreatePlatformGcpIamCredentialForm:
       type: object
       properties:
@@ -20092,6 +20567,19 @@ components:
       required:
         - products
         - truncated
+    ListAdminOrganizationUserSessionIssuersResult:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminOrganizationUserSessionIssuer'
+        next_cursor:
+          type: string
+          description: Cursor for the next page; empty when exhausted.
+      description: Result type for listing an organization's user_session_issuers as staff.
+      required:
+        - items
     ListCIMDClientCandidatesResponseBody:
       type: object
       properties:
@@ -20239,6 +20727,55 @@ components:
           description: The organization ID.
       required:
         - organization_id
+    MigrateOrganizationUserSessionIssuerResult:
+      type: object
+      properties:
+        cimd_clients_migrated:
+          type: integer
+          description: CIMD allowlist entries moved or merged.
+          format: int64
+        clients_migrated:
+          type: integer
+          description: Clients re-pointed to the target.
+          format: int64
+        consents_migrated:
+          type: integer
+          description: Consents normalized to the target scope.
+          format: int64
+        dropped_client_links:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserSessionIssuerMigrationClient'
+          description: Clients the source bound that consolidation did not carry to the target.
+        issuer:
+          $ref: '#/components/schemas/UserSessionIssuer'
+        remote_sessions_migrated:
+          type: integer
+          description: Remote-session credentials whose provenance moved.
+          format: int64
+        server_impacts:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserSessionIssuerMigrationServerImpact'
+          description: How consolidation changed each affected MCP server's Clients, read in its transaction just before it committed.
+        sessions_migrated:
+          type: integer
+          description: MCP sessions re-pointed to the target.
+          format: int64
+        source_deleted:
+          type: boolean
+          description: True when the source issuer was soft-deleted.
+      description: Outcome of consolidating a source user_session_issuer onto a target issuer.
+      required:
+        - issuer
+        - clients_migrated
+        - sessions_migrated
+        - consents_migrated
+        - cimd_clients_migrated
+        - remote_sessions_migrated
+        - source_deleted
+        - server_impacts
+        - dropped_client_links
     MigrateRemoteSessionIssuerRequestBody:
       type: object
       properties:
@@ -20270,6 +20807,98 @@ components:
         - issuer
         - clients_migrated
         - source_deleted
+    OrganizationUserSessionIssuerMigratePreflight:
+      type: object
+      properties:
+        can_migrate:
+          type: boolean
+          description: True when no hard blocker is present, including no server impact with blocker impact_severity.
+        cimd_client_count:
+          type: integer
+          description: Custom CIMD allowlist entries that would move or merge.
+          format: int64
+        client_count:
+          type: integer
+          description: Clients that would move.
+          format: int64
+        conflicting_client_ids:
+          type: array
+          items:
+            type: string
+          description: Active OAuth client ids present on both issuers that cannot be merged. Non-empty blocks migration. Client ids listed in merged_client_ids are not listed here.
+        consent_count:
+          type: integer
+          description: MCP session consents that would move.
+          format: int64
+        dropped_client_links:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserSessionIssuerMigrationClient'
+          description: Clients the source binds that consolidation would not carry to the target because nothing signs in through them afterwards. A deleted client is never carried and not listed. Users' grants for them still move to the target, so attaching a client to the target later makes its grants usable again.
+        ema_binding_conflict_count:
+          type: integer
+          description: Enterprise-managed authorization bindings already present on the target. Non-zero blocks migration.
+          format: int64
+        impact_previewed:
+          type: boolean
+          description: True when the consolidation was run and rolled back to compute server_impacts and dropped_client_links. False when a hard blocker stopped it, in which case both are empty.
+        merged_client_ids:
+          type: array
+          items:
+            type: string
+          description: Active OAuth client ids present on both issuers whose source client would merge onto the target's client for the same id. A client resolved from the same Client ID Metadata Document on both issuers merges, keeping its sessions and consents. A client registered through dynamic client registration on both issuers merges only when nothing uses the source copy (it has no session that has not been revoked, even an expired one, and no consent) and neither copy has an assistant binding. The target copy survives, so its own sessions and consents do not block. Neither merges when an issuance selection profile pins the source client to the source issuer; it is listed in conflicting_client_ids instead.
+        newly_reachable_server_count:
+          type: integer
+          description: Live MCP servers already on the target that the source's unscoped sign-ins would reach for the first time. Informational; not part of the fingerprint.
+          format: int64
+        principal_binding_conflict_count:
+          type: integer
+          description: Active principal bindings that would violate target uniqueness. Non-zero blocks migration.
+          format: int64
+        remote_session_count:
+          type: integer
+          description: Remote-session credentials whose issuer provenance would move.
+          format: int64
+        server_impacts:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserSessionIssuerMigrationServerImpact'
+          description: The MCP servers whose Clients consolidation would change, and those it would pin. A server whose clients do not change and that is not pinned is not listed.
+        session_count:
+          type: integer
+          description: MCP sessions that would move.
+          format: int64
+        unscoped_session_count:
+          type: integer
+          description: Live sign-ins on the source with no tool selection. Every MCP server on their issuer accepts them, so after consolidation they also reach the target's servers. Informational; not part of the fingerprint.
+          format: int64
+        warnings:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserSessionIssuerFieldMismatch'
+          description: 'Configuration differences that do not block the migration. The target''s values become authoritative for future authorization; existing sessions and refresh tokens are unaffected. Besides the issuer settings, this reports authorization_server_mode, use_authentication_host, and issuer_url (the shared authorization server''s issuer identifier, empty when not served) whenever they differ: repointed MCP servers then direct clients to a different authorization server, so anything configured with the source''s values, such as an identity provider or a federated platform, must be updated.'
+        warnings_fingerprint:
+          type: string
+          description: Stable fingerprint of the current warnings, server impacts, and dropped client links. Empty when there are none; otherwise pass this exact value to migrateIssuer to confirm them. Counts that change on their own, such as unscoped_session_count, are not part of it.
+      description: Authoritative impact summary for consolidating one user_session_issuer onto another.
+      required:
+        - client_count
+        - session_count
+        - consent_count
+        - cimd_client_count
+        - remote_session_count
+        - conflicting_client_ids
+        - merged_client_ids
+        - principal_binding_conflict_count
+        - ema_binding_conflict_count
+        - warnings
+        - warnings_fingerprint
+        - can_migrate
+        - impact_previewed
+        - server_impacts
+        - dropped_client_links
+        - unscoped_session_count
+        - newly_reachable_server_count
     PreviewAPIKeyRevocationRequestBody:
       type: object
       properties:
@@ -20824,6 +21453,23 @@ components:
       required:
         - issuer
         - discovery_warnings
+    RenameOrganizationUserSessionIssuerRequestBody:
+      type: object
+      properties:
+        id:
+          type: string
+          description: The organization-owned user_session_issuer to rename.
+          format: uuid
+        organization_id:
+          type: string
+          description: The organization the issuer belongs to.
+        slug:
+          type: string
+          description: The new slug.
+      required:
+        - organization_id
+        - id
+        - slug
     RepairInferenceKeyRequestBody:
       type: object
       properties:
@@ -21896,6 +22542,250 @@ components:
       required:
         - revision
         - draft
+    UserSessionIssuer:
+      type: object
+      properties:
+        allowed_redirect_hosts:
+          type: array
+          items:
+            type: string
+          description: Exact hostnames or IP addresses allowed for OAuth client redirects. An empty list adds no restriction.
+        authentication_host_available:
+          type: boolean
+          description: Whether this deployment has an authentication host the issuer can be moved onto. Present on responses, not audit snapshots.
+        authn_challenge_mode:
+          type: string
+          description: chain | interactive.
+        authorization_server_mode:
+          type: string
+          description: Which OAuth authorization server the issuer's MCP servers point clients to. 'endpoint' gives every MCP server its own authorization server, rooted at the server's URL. 'shared' serves one authorization server for the issuer, used by all of its MCP servers; issuer_url and token_endpoint locate it. A shared issuer whose authorization server this deployment does not serve falls back to per-endpoint authorization servers, and authorization_server_unavailable_reason says why.
+          enum:
+            - endpoint
+            - shared
+        authorization_server_unavailable_reason:
+          type: string
+          description: 'Why a shared issuer''s authorization server is not served, so its MCP servers fall back to per-endpoint authorization servers: the pinned issuer URL is not this issuer''s shared authorization server (pinned_issuer_url_invalid), or it is on a host this deployment does not serve (host_not_served). Absent otherwise.'
+          enum:
+            - pinned_issuer_url_invalid
+            - host_not_served
+        client_id_metadata_admission_mode:
+          type: string
+          description: 'The EFFECTIVE CIMD admission policy in force for this issuer: disabled | presets | reporting | open. Always populated, so clients never have to reason about an unset state. ''open'' is the resting policy an issuer carries unless an operator chooses otherwise: it admits any spec-valid document, and ''presets'' enforcement is opt-in because a denial under it is unrecoverable for the end user. Note ''reporting'' can be READ but not written: it is a legacy value that admits exactly what ''open'' admits, and no issuer is created with it.'
+          enum:
+            - disabled
+            - presets
+            - reporting
+            - open
+        created_at:
+          type: string
+          format: date-time
+        dynamic_client_registration_admission_mode:
+          type: string
+          description: 'The EFFECTIVE Dynamic Client Registration admission policy in force for this issuer: enabled | disabled. Always populated: an issuer that never had one set reports ''enabled'', as does a stored value Speakeasy does not recognize.'
+          enum:
+            - enabled
+            - disabled
+        id:
+          type: string
+          description: The user_session_issuer id.
+          format: uuid
+        issuer_url:
+          type: string
+          description: The RFC 8414 issuer identifier of the issuer's shared authorization server. Present only for a shared issuer whose authorization server this deployment serves.
+        issuer_url_pinned:
+          type: boolean
+          description: Whether the shared authorization server's issuer URL was fixed when the issuer was set up, so it stays the same if the deployment's hosts change. An unpinned shared issuer derives its issuer URL from the deployment's current hosts, so a host change also changes the values configured on other platforms. Always false outside shared mode.
+        organization_id:
+          type: string
+          description: The owning organization id.
+        project_id:
+          type: string
+          description: The owning project id; empty for organization-owned issuers.
+        project_name:
+          type: string
+          description: The owning project's name. Present on organization-level reads of project-specific issuers.
+        registered_redirect_clients:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserSessionIssuerRegisteredRedirectClient'
+          description: Complete active client redirect inventory, included only when requested in organization issuer detail and the caller can read all registration projects. An empty array confirms there are no active registrations with redirect URIs.
+        session_duration_hours:
+          type: integer
+          description: Maximum issued MCP session lifetime, in hours.
+          format: int64
+        session_inactivity_timeout_seconds:
+          type: integer
+          description: Seconds without a token refresh after which a new MCP session signed in through this issuer ends. Absent when the issuer has no inactivity timeout, so new sessions last for session_duration_hours. A session already signed in keeps the timeout it started with, shortened to this value from its next refresh when this value is tighter.
+          format: int64
+        slug:
+          type: string
+          description: Issuer slug. Unique for project-owned issuers; organization-owned issuer slugs may repeat.
+        token_endpoint:
+          type: string
+          description: The token endpoint of the issuer's shared authorization server. Present exactly when issuer_url is.
+        trusted_remote_session_client_id:
+          type: string
+          description: The organization-level remote_session_client Speakeasy uses with the trusted issuer. Absent when enterprise-managed authorization is disabled.
+          format: uuid
+        trusted_remote_session_issuer_id:
+          type: string
+          description: The organization-level or global remote_session_issuer whose assertions this issuer trusts. Absent when enterprise-managed authorization is disabled.
+          format: uuid
+        updated_at:
+          type: string
+          format: date-time
+        use_authentication_host:
+          type: boolean
+          description: 'Whether the issuer opts in to announcing its authorization servers on the deployment''s authentication host rather than the MCP host. This is the stored setting: on a deployment without an authentication host it has no effect, and issuer_url shows the host actually used.'
+      description: A user_session_issuer record.
+      required:
+        - id
+        - project_id
+        - organization_id
+        - slug
+        - authn_challenge_mode
+        - session_duration_hours
+        - allowed_redirect_hosts
+        - client_id_metadata_admission_mode
+        - dynamic_client_registration_admission_mode
+        - authorization_server_mode
+        - use_authentication_host
+        - issuer_url_pinned
+        - created_at
+        - updated_at
+    UserSessionIssuerFieldMismatch:
+      type: object
+      properties:
+        field:
+          type: string
+          description: The differing field name.
+        source_value:
+          type: string
+          description: The source issuer's rendered value. Empty when unset.
+        target_value:
+          type: string
+          description: The target issuer's rendered value. Empty when unset.
+      description: One user_session_issuer setting whose source and target values differ.
+      required:
+        - field
+        - source_value
+        - target_value
+    UserSessionIssuerMigrationClient:
+      type: object
+      properties:
+        client_id:
+          type: string
+          description: The client's OAuth client_id at its provider.
+        provider_issuer:
+          type: string
+          description: The issuer URL of the client's provider. Empty when the provider is unknown.
+        remote_session_client_id:
+          type: string
+          description: The Client.
+          format: uuid
+      description: A Client in a consolidation preview.
+      required:
+        - remote_session_client_id
+        - client_id
+        - provider_issuer
+    UserSessionIssuerMigrationServerImpact:
+      type: object
+      properties:
+        clients_after:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserSessionIssuerMigrationClient'
+          description: The clients the server would use after consolidation.
+        clients_before:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserSessionIssuerMigrationClient'
+          description: The clients the server uses today.
+        hosted:
+          type: boolean
+          description: True for a hosted server on an organization not enforcing auth clients, which uses every OAuth client its MCP sign-in binds rather than the ones associated with it. Changing its clients then means changing that issuer's bindings; when enforcement is on, its clients are its auth clients' offers instead and this is false.
+        impact_severity:
+          type: string
+          description: How a consolidation's change to one MCP server ranks.
+          enum:
+            - blocker
+            - warning
+            - info
+        mcp_server_id:
+          type: string
+          description: The MCP server.
+          format: uuid
+        mcp_server_name:
+          type: string
+          description: The MCP server's display name.
+        mcp_server_slug:
+          type: string
+          description: The MCP server's slug.
+        pinned_client_ids:
+          type: array
+          items:
+            type: string
+          description: Clients consolidation associates with the server before the move.
+        project_id:
+          type: string
+          description: The MCP server's project.
+          format: uuid
+        project_name:
+          type: string
+          description: The MCP server's project name.
+        reasons:
+          type: array
+          items:
+            type: string
+            description: Why a consolidation preview lists an MCP server.
+            enum:
+              - multiple_clients_for_provider
+              - provider_not_in_metadata
+              - gains_client
+              - loses_client
+              - changes_provider
+              - changes_clients
+              - pinned
+          description: 'Why the server is listed. multiple_clients_for_provider (blocker): it would use two or more clients of one provider. provider_not_in_metadata (blocker): it would gain a client whose provider its protected resource metadata does not list. gains_client: it uses no client today and would use some. loses_client: it would use none. changes_provider: the providers it uses would change. changes_clients: the same providers, different clients. pinned: consolidation associates it with the clients its current configuration proves it uses, so they stay its own after the move.'
+      description: 'How consolidation changes the Clients one MCP server uses. A server''s clients are the ones its callers must have connected: on an organization enforcing auth clients, the clients its auth clients offer; otherwise, for a server on an MCP sign-in, the clients serving requires of it, and for any other server, its associated clients.'
+      required:
+        - mcp_server_id
+        - mcp_server_name
+        - mcp_server_slug
+        - project_id
+        - project_name
+        - impact_severity
+        - reasons
+        - clients_before
+        - clients_after
+        - pinned_client_ids
+        - hosted
+    UserSessionIssuerRegisteredRedirectClient:
+      type: object
+      properties:
+        has_unsupported_redirect:
+          type: boolean
+          description: Whether at least one registered redirect cannot be represented by an allowed host.
+        hosts:
+          type: array
+          items:
+            type: string
+          description: Distinct normalized HTTP and HTTPS hostnames or IP addresses.
+        id:
+          type: string
+          description: The internal registration id.
+          format: uuid
+        name:
+          type: string
+          description: The registered client name.
+        source: {$ref: "#/components/schemas/UserSessionIssuerRegisteredRedirectClientSource"}
+      description: A credential-free summary of redirect destinations for a registered OAuth client.
+      required:
+        - id
+        - name
+        - source
+        - hosts
+        - has_unsupported_redirect
     VerifyPlatformCredentialResult:
       type: object
       properties:
@@ -21918,6 +22808,10 @@ components:
       description: Result of a live 'who am I' probe against a platform credential's resolved identity.
       required:
         - verified
+    UserSessionIssuerRegisteredRedirectClientSource:
+      type: string
+      enum: [cimd, registered]
+      x-speakeasy-unknown-values: disallow
     AdminHooksRolloutSource:
       type: string
       description: "What decides an organization's hooks version: canary organizations always get the current version, organization and default name the pin that applies, and legacy_flag means no pin applies yet and the hooks-rollout PostHog flag decides."

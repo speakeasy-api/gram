@@ -156,8 +156,29 @@ func (s *Service) CreateIssuer(ctx context.Context, payload *orggen.CreateIssuer
 	if err != nil {
 		return nil, err
 	}
+	return s.CreateOrganizationIssuer(ctx, callerFromAuthContext(authCtx), payload)
+}
 
-	logger := s.logger.With(attr.SlogOrganizationID(authCtx.ActiveOrganizationID))
+// ErrOrganizationIssuerExists refuses CreateFirstOrganizationIssuer for an
+// organization that already has a live organization-owned issuer.
+var ErrOrganizationIssuerExists = errors.New("organization already has an organization MCP sign-in")
+
+// CreateOrganizationIssuer creates an organization-owned issuer in the
+// caller's organization. The caller must already be authorized for it.
+func (s *Service) CreateOrganizationIssuer(ctx context.Context, caller OrganizationIssuerCaller, payload *orggen.CreateIssuerPayload) (*types.UserSessionIssuer, error) {
+	return s.createOrganizationIssuer(ctx, caller, payload, false)
+}
+
+// CreateFirstOrganizationIssuer is CreateOrganizationIssuer for an
+// organization with no live organization-owned issuer. It returns
+// ErrOrganizationIssuerExists otherwise, checked under the organization writer
+// lock so concurrent creates cannot both succeed.
+func (s *Service) CreateFirstOrganizationIssuer(ctx context.Context, caller OrganizationIssuerCaller, payload *orggen.CreateIssuerPayload) (*types.UserSessionIssuer, error) {
+	return s.createOrganizationIssuer(ctx, caller, payload, true)
+}
+
+func (s *Service) createOrganizationIssuer(ctx context.Context, caller OrganizationIssuerCaller, payload *orggen.CreateIssuerPayload, onlyFirst bool) (*types.UserSessionIssuer, error) {
+	logger := s.logger.With(attr.SlogOrganizationID(caller.OrganizationID))
 	if payload.Slug == "" {
 		return nil, oops.E(oops.CodeBadRequest, nil, "slug is required").LogError(ctx, logger)
 	}
@@ -194,17 +215,33 @@ func (s *Service) CreateIssuer(ctx context.Context, payload *orggen.CreateIssuer
 	// whether its organization gateway fronts every server, so this change
 	// re-decides associations in every project. Their writer scope precedes
 	// every row lock.
-	reconcileScope, err := upstreamclients.LockOrganizationScope(ctx, dbtx, authCtx.ActiveOrganizationID)
+	reconcileScope, err := upstreamclients.LockOrganizationScope(ctx, dbtx, caller.OrganizationID)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "lock organization Client writer scope").LogError(ctx, logger)
+	}
+
+	if onlyFirst {
+		existing, err := repo.New(dbtx).ListOrganizationUserSessionIssuers(ctx, repo.ListOrganizationUserSessionIssuersParams{
+			OrganizationID:         caller.OrganizationID,
+			IncludeOrganizational:  true,
+			IncludeProjectSpecific: false,
+			Cursor:                 uuid.NullUUID{UUID: uuid.Nil, Valid: false},
+			LimitValue:             1,
+		})
+		if err != nil {
+			return nil, oops.E(oops.CodeUnexpected, err, "check for an organization MCP sign-in").LogError(ctx, logger)
+		}
+		if len(existing) > 0 {
+			return nil, fmt.Errorf("%w: %q", ErrOrganizationIssuerExists, existing[0].UserSessionIssuer.Slug)
+		}
 	}
 
 	if trustedIssuerID.Valid {
 		var trustErr error
 		if trustedClientID.Valid {
-			trustErr = lockTrustedRemoteSessionPair(ctx, remotesessionsrepo.New(dbtx), trustedIssuerID.UUID, trustedClientID.UUID, authCtx.ActiveOrganizationID)
+			trustErr = lockTrustedRemoteSessionPair(ctx, remotesessionsrepo.New(dbtx), trustedIssuerID.UUID, trustedClientID.UUID, caller.OrganizationID)
 		} else {
-			trustErr = lockTrustedRemoteSessionIssuer(ctx, remotesessionsrepo.New(dbtx), trustedIssuerID.UUID, authCtx.ActiveOrganizationID, true)
+			trustErr = lockTrustedRemoteSessionIssuer(ctx, remotesessionsrepo.New(dbtx), trustedIssuerID.UUID, caller.OrganizationID, true)
 		}
 		if trustErr != nil {
 			if errors.Is(trustErr, pgx.ErrNoRows) {
@@ -221,7 +258,7 @@ func (s *Service) CreateIssuer(ctx context.Context, payload *orggen.CreateIssuer
 	}
 
 	row, err := repo.New(dbtx).CreateOrganizationUserSessionIssuer(ctx, repo.CreateOrganizationUserSessionIssuerParams{
-		OrganizationID:                  conv.ToPGText(authCtx.ActiveOrganizationID),
+		OrganizationID:                  conv.ToPGText(caller.OrganizationID),
 		Slug:                            payload.Slug,
 		AuthnChallengeMode:              payload.AuthnChallengeMode,
 		SessionDuration:                 pgtype.Interval{Microseconds: dur.Microseconds(), Days: 0, Months: 0, Valid: true},
@@ -235,10 +272,10 @@ func (s *Service) CreateIssuer(ctx context.Context, payload *orggen.CreateIssuer
 	}
 
 	if err := s.audit.LogUserSessionIssuerCreate(ctx, dbtx, audit.LogUserSessionIssuerCreateEvent{
-		OrganizationID:                 authCtx.ActiveOrganizationID,
+		OrganizationID:                 caller.OrganizationID,
 		ProjectID:                      uuid.Nil,
-		Actor:                          urn.NewPrincipal(urn.PrincipalTypeUser, authCtx.UserID),
-		ActorDisplayName:               authCtx.Email,
+		Actor:                          caller.actor(),
+		ActorDisplayName:               caller.DisplayName,
 		ActorSlug:                      nil,
 		UserSessionIssuerURN:           urn.NewUserSessionIssuer(row.ID),
 		Slug:                           row.Slug,
@@ -246,7 +283,7 @@ func (s *Service) CreateIssuer(ctx context.Context, payload *orggen.CreateIssuer
 	}); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "log organization MCP sign-in creation").LogError(ctx, logger)
 	}
-	if err := upstreamclients.ReconcileOrganizationInLockedTransaction(ctx, dbtx, authCtx.ActiveOrganizationID, reconcileScope); err != nil {
+	if err := upstreamclients.ReconcileOrganizationInLockedTransaction(ctx, dbtx, caller.OrganizationID, reconcileScope); err != nil {
 		if errors.Is(err, upstreamclients.ErrScopeChanged) {
 			return nil, err //nolint:wrapcheck // oops errors pass through.
 		}
@@ -269,7 +306,12 @@ func (s *Service) ListIssuers(ctx context.Context, payload *orggen.ListIssuersPa
 	if err != nil {
 		return nil, err
 	}
+	return s.ListOrganizationIssuers(ctx, authCtx.ActiveOrganizationID, payload)
+}
 
+// ListOrganizationIssuers lists an organization's issuers, organization-owned
+// and project-specific. The caller must already be authorized to read them.
+func (s *Service) ListOrganizationIssuers(ctx context.Context, organizationID string, payload *orggen.ListIssuersPayload) (*orggen.ListOrganizationUserSessionIssuersResult, error) {
 	limit := pageLimit(payload.Limit)
 	cursor, err := parseCursor(payload.Cursor)
 	if err != nil {
@@ -279,7 +321,7 @@ func (s *Service) ListIssuers(ctx context.Context, payload *orggen.ListIssuersPa
 	// Goa validates the enum; empty means every tier.
 	tier := conv.PtrValOr(payload.Tier, "")
 	rows, err := repo.New(s.db).ListOrganizationUserSessionIssuers(ctx, repo.ListOrganizationUserSessionIssuersParams{
-		OrganizationID:         authCtx.ActiveOrganizationID,
+		OrganizationID:         organizationID,
 		IncludeOrganizational:  tier == "" || tier == "organization",
 		IncludeProjectSpecific: tier == "" || tier == "project",
 		Cursor:                 cursor,
@@ -422,8 +464,30 @@ func (s *Service) updateIssuer(ctx context.Context, payload *orggen.UpdateIssuer
 	if err != nil {
 		return nil, err
 	}
+	return s.updateOrganizationIssuer(ctx, callerFromAuthContext(authCtx), payload, expectedTrustedIssuerID)
+}
 
-	logger := s.logger.With(attr.SlogOrganizationID(authCtx.ActiveOrganizationID))
+// RenameOrganizationIssuer changes an organization-owned issuer's slug and
+// nothing else, as UpdateIssuer does when given only a slug. The caller must
+// already be authorized for it.
+func (s *Service) RenameOrganizationIssuer(ctx context.Context, caller OrganizationIssuerCaller, issuerID string, slug string) (*types.UserSessionIssuer, error) {
+	return s.updateOrganizationIssuer(ctx, caller, &orggen.UpdateIssuerPayload{
+		SessionToken:                           nil,
+		ID:                                     issuerID,
+		Slug:                                   &slug,
+		AuthnChallengeMode:                     nil,
+		SessionDurationHours:                   nil,
+		SessionInactivityTimeoutSeconds:        nil,
+		AllowedRedirectHosts:                   nil,
+		ClientIDMetadataAdmissionMode:          nil,
+		DynamicClientRegistrationAdmissionMode: nil,
+		TrustedRemoteSessionIssuerID:           nil,
+		TrustedRemoteSessionClientID:           nil,
+	}, nil)
+}
+
+func (s *Service) updateOrganizationIssuer(ctx context.Context, caller OrganizationIssuerCaller, payload *orggen.UpdateIssuerPayload, expectedTrustedIssuerID *string) (*types.UserSessionIssuer, error) {
+	logger := s.logger.With(attr.SlogOrganizationID(caller.OrganizationID))
 	id, err := uuid.Parse(payload.ID)
 	if err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid issuer id").LogError(ctx, logger)
@@ -466,7 +530,7 @@ func (s *Service) updateIssuer(ctx context.Context, payload *orggen.UpdateIssuer
 	// row-lock/advisory-lock cycle while keeping foreign ids from contending.
 	if _, err := repo.New(s.db).GetOrganizationUserSessionIssuerByID(ctx, repo.GetOrganizationUserSessionIssuerByIDParams{
 		ID:             id,
-		OrganizationID: authCtx.ActiveOrganizationID,
+		OrganizationID: caller.OrganizationID,
 	}); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, oops.E(oops.CodeNotFound, err, "MCP sign-in not found").LogError(ctx, logger)
@@ -483,7 +547,7 @@ func (s *Service) updateIssuer(ctx context.Context, payload *orggen.UpdateIssuer
 	if err := txRepo.LockUserSessionIssuerForOwnerBinding(ctx, id); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "lock organization MCP sign-in").LogError(ctx, logger)
 	}
-	existing, err := txRepo.LockOrganizationUserSessionIssuer(ctx, repo.LockOrganizationUserSessionIssuerParams{ID: id, OrganizationID: authCtx.ActiveOrganizationID})
+	existing, err := txRepo.LockOrganizationUserSessionIssuer(ctx, repo.LockOrganizationUserSessionIssuerParams{ID: id, OrganizationID: caller.OrganizationID})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, oops.E(oops.CodeNotFound, err, "MCP sign-in not found").LogError(ctx, logger)
@@ -521,10 +585,10 @@ func (s *Service) updateIssuer(ctx context.Context, payload *orggen.UpdateIssuer
 	if resultingTrustedIssuerID.Valid {
 		var trustErr error
 		if resultingTrustedClientID.Valid {
-			trustErr = lockTrustedRemoteSessionPair(ctx, remotesessionsrepo.New(dbtx), resultingTrustedIssuerID.UUID, resultingTrustedClientID.UUID, authCtx.ActiveOrganizationID)
+			trustErr = lockTrustedRemoteSessionPair(ctx, remotesessionsrepo.New(dbtx), resultingTrustedIssuerID.UUID, resultingTrustedClientID.UUID, caller.OrganizationID)
 		} else {
 			// Only a change to the link is checked, so other edits keep working.
-			trustErr = lockTrustedRemoteSessionIssuer(ctx, remotesessionsrepo.New(dbtx), resultingTrustedIssuerID.UUID, authCtx.ActiveOrganizationID, payload.TrustedRemoteSessionIssuerID != nil || payload.TrustedRemoteSessionClientID != nil)
+			trustErr = lockTrustedRemoteSessionIssuer(ctx, remotesessionsrepo.New(dbtx), resultingTrustedIssuerID.UUID, caller.OrganizationID, payload.TrustedRemoteSessionIssuerID != nil || payload.TrustedRemoteSessionClientID != nil)
 		}
 		if trustErr != nil {
 			if errors.Is(trustErr, pgx.ErrNoRows) {
@@ -565,7 +629,7 @@ func (s *Service) updateIssuer(ctx context.Context, payload *orggen.UpdateIssuer
 		TrustedRemoteSessionIssuerID:           trustedIssuerIDParam,
 		TrustedRemoteSessionClientID:           trustedClientIDParam,
 		ID:                                     id,
-		OrganizationID:                         authCtx.ActiveOrganizationID,
+		OrganizationID:                         caller.OrganizationID,
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -576,10 +640,10 @@ func (s *Service) updateIssuer(ctx context.Context, payload *orggen.UpdateIssuer
 	afterView := UserSessionIssuerView(updated)
 
 	if err := s.audit.LogUserSessionIssuerUpdate(ctx, dbtx, audit.LogUserSessionIssuerUpdateEvent{
-		OrganizationID:                  authCtx.ActiveOrganizationID,
+		OrganizationID:                  caller.OrganizationID,
 		ProjectID:                       uuid.Nil,
-		Actor:                           urn.NewPrincipal(urn.PrincipalTypeUser, authCtx.UserID),
-		ActorDisplayName:                authCtx.Email,
+		Actor:                           caller.actor(),
+		ActorDisplayName:                caller.DisplayName,
 		ActorSlug:                       nil,
 		UserSessionIssuerURN:            urn.NewUserSessionIssuer(updated.ID),
 		Slug:                            updated.Slug,

@@ -4301,3 +4301,55 @@ UPDATE user_session_issuers
 SET session_duration = @session_duration,
     session_inactivity_timeout_seconds = sqlc.narg('session_inactivity_timeout_seconds')
 WHERE id = @id AND project_id = @project_id;
+
+-- name: ListUserSessionIssuerConsolidationSummaries :many
+-- For each of the organization's issuers in issuer_ids: the live MCP servers
+-- and meta MCP servers attached to it, counted as
+-- ListOrganizationManagedUserSessionIssuerMCPServers lists them; how many of
+-- those MCP servers are hosted; and whether Platform MCP setup created it. A
+-- project-specific issuer's tenancy is read through its live project, as
+-- ListOrganizationUserSessionIssuers reads it.
+SELECT
+    issuer.id,
+    (
+        SELECT COUNT(*)
+        FROM mcp_servers AS server
+        JOIN projects AS project ON project.id = server.project_id
+        WHERE server.user_session_issuer_id = issuer.id
+          AND server.deleted IS FALSE
+          AND project.organization_id = @organization_id::text
+          AND project.deleted IS FALSE
+    ) + (
+        SELECT COUNT(*)
+        FROM meta_mcp_servers AS meta_server
+        JOIN projects AS project ON project.id = meta_server.project_id
+        WHERE meta_server.user_session_issuer_id = issuer.id
+          AND meta_server.deleted IS FALSE
+          AND project.organization_id = @organization_id::text
+          AND project.deleted IS FALSE
+    ) AS mcp_server_count,
+    (
+        SELECT COUNT(*)
+        FROM mcp_servers AS server
+        JOIN projects AS project ON project.id = server.project_id
+        WHERE server.user_session_issuer_id = issuer.id
+          AND server.deleted IS FALSE
+          AND server.toolset_id IS NOT NULL
+          AND project.organization_id = @organization_id::text
+          AND project.deleted IS FALSE
+    ) AS hosted_mcp_server_count,
+    EXISTS (
+        SELECT 1
+        FROM platform_mcp_catalog_registrations AS registration
+        WHERE registration.user_session_issuer_id = issuer.id
+          AND registration.organization_id = @organization_id::text
+          AND registration.user_session_issuer_owned IS TRUE
+    ) AS created_by_platform_mcp_setup
+FROM user_session_issuers AS issuer
+LEFT JOIN projects AS issuer_project ON issuer_project.id = issuer.project_id
+WHERE issuer.id = ANY(@issuer_ids::uuid[])
+  AND (
+    (issuer.project_id IS NULL AND issuer.organization_id = @organization_id::text)
+    OR (issuer.project_id IS NOT NULL AND issuer_project.organization_id = @organization_id::text AND issuer_project.deleted IS FALSE)
+  )
+  AND issuer.deleted IS FALSE;

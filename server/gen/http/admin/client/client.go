@@ -688,6 +688,27 @@ type Client struct {
 	// the reprovisionPluginRepository endpoint.
 	ReprovisionPluginRepositoryDoer goahttp.Doer
 
+	// ListOrganizationUserSessionIssuers Doer is the HTTP client used to make
+	// requests to the listOrganizationUserSessionIssuers endpoint.
+	ListOrganizationUserSessionIssuersDoer goahttp.Doer
+
+	// CreateOrganizationUserSessionIssuer Doer is the HTTP client used to make
+	// requests to the createOrganizationUserSessionIssuer endpoint.
+	CreateOrganizationUserSessionIssuerDoer goahttp.Doer
+
+	// RenameOrganizationUserSessionIssuer Doer is the HTTP client used to make
+	// requests to the renameOrganizationUserSessionIssuer endpoint.
+	RenameOrganizationUserSessionIssuerDoer goahttp.Doer
+
+	// GetOrganizationUserSessionIssuerMigratePreflight Doer is the HTTP client
+	// used to make requests to the
+	// getOrganizationUserSessionIssuerMigratePreflight endpoint.
+	GetOrganizationUserSessionIssuerMigratePreflightDoer goahttp.Doer
+
+	// MigrateOrganizationUserSessionIssuer Doer is the HTTP client used to make
+	// requests to the migrateOrganizationUserSessionIssuer endpoint.
+	MigrateOrganizationUserSessionIssuerDoer goahttp.Doer
+
 	// RestoreResponseBody controls whether the response bodies are reset after
 	// decoding so they can be read again.
 	RestoreResponseBody bool
@@ -708,179 +729,184 @@ func NewClient(
 	restoreBody bool,
 ) *Client {
 	return &Client{
-		LoginDoer:                                      doer,
-		CallbackDoer:                                   doer,
-		LogoutDoer:                                     doer,
-		GetSessionDoer:                                 doer,
-		GetOrganizationFeaturesDoer:                    doer,
-		SetOrganizationFeatureDoer:                     doer,
-		GetOrganizationChatAnalysisSettingsDoer:        doer,
-		SetOrganizationChatAnalysisSettingsDoer:        doer,
-		TriggerOrganizationChatAnalysisDoer:            doer,
-		OpenOrganizationInDashboardDoer:                doer,
-		GetProjectDoer:                                 doer,
-		UpdateOrganizationDoer:                         doer,
-		BulkUpdateAccountTypeDoer:                      doer,
-		DisableOrganizationDoer:                        doer,
-		EnableOrganizationDoer:                         doer,
-		ResolveOrganizationsDoer:                       doer,
-		BulkDisableOrganizationsDoer:                   doer,
-		GetOrganizationDoer:                            doer,
-		ListOrganizationMembersDoer:                    doer,
-		ListOrganizationProjectsDoer:                   doer,
-		ListProjectMcpServersDoer:                      doer,
-		ListOrganizationActivityDoer:                   doer,
-		ListUsersDoer:                                  doer,
-		ListUserOrganizationsDoer:                      doer,
-		ListOrganizationsDoer:                          doer,
-		ExtendTrialDoer:                                doer,
-		CreateOrganizationDoer:                         doer,
-		RearmTrialDoer:                                 doer,
-		GetOrganizationStatsDoer:                       doer,
-		RepairInferenceKeyDoer:                         doer,
-		GetInferenceKeysDoer:                           doer,
-		SetInferenceKeyMonthlyLimitDoer:                doer,
-		GetInferenceSpendHistoryDoer:                   doer,
-		GetPaygBillingSummaryDoer:                      doer,
-		GetStripeCustomerDoer:                          doer,
-		SetStripeCustomerDoer:                          doer,
-		SetAdoptionDashboardURLDoer:                    doer,
-		GetStripeSubscriptionDoer:                      doer,
-		CancelStripeSubscriptionDoer:                   doer,
-		ResumeStripeSubscriptionDoer:                   doer,
-		MarkEnterpriseTrialConvertedDoer:               doer,
-		CreateGlobalIssuerDoer:                         doer,
-		GetGlobalIssuerDuplicatePreflightDoer:          doer,
-		ListGlobalIssuersDoer:                          doer,
-		GetGlobalIssuerDoer:                            doer,
-		UpdateGlobalIssuerDoer:                         doer,
-		DeleteGlobalIssuerDoer:                         doer,
-		FetchGlobalIssuerMetadataDoer:                  doer,
-		RefreshGlobalIssuerMetadataDoer:                doer,
-		ListGlobalIssuerConvergenceCandidatesDoer:      doer,
-		GetGlobalIssuerMigratePreflightDoer:            doer,
-		MigrateToGlobalIssuerDoer:                      doer,
-		UploadPlatformImageDoer:                        doer,
-		ServeImageDoer:                                 doer,
-		StartTrialDoer:                                 doer,
-		ChangeTrialEndDateDoer:                         doer,
-		GetMeterUsageDoer:                              doer,
-		GetSpendBreakdownDoer:                          doer,
-		GetSupportMatrixDoer:                           doer,
-		UpdateSupportMatrixDoer:                        doer,
-		GetSupportCoverageDoer:                         doer,
-		DescribeMcpServerHealthDoer:                    doer,
-		SetMcpServerScopePinDoer:                       doer,
-		GetMcpServerToolCallsDoer:                      doer,
-		GetHookClientsDoer:                             doer,
-		GetOrganizationHookFleetDoer:                   doer,
-		ListRegistryPromotionCandidatesDoer:            doer,
-		GetRegistryPromotionCandidateDoer:              doer,
-		PromoteRegistryCandidateDoer:                   doer,
-		CurateRegistryPromotionCandidateDoer:           doer,
-		RetryRegistryPromotionDocsDoer:                 doer,
-		GetRegistryOktaCandidatesDoer:                  doer,
-		ListRegistryOktaUnmappedDoer:                   doer,
-		ListRegistryEntriesDoer:                        doer,
-		GetRegistryEntryDoer:                           doer,
-		CreateRegistryEntryDoer:                        doer,
-		SaveRegistryEntryDoer:                          doer,
-		SetRegistryEntryPublishedDoer:                  doer,
-		ListAIProductsDoer:                             doer,
-		GetAIProductDoer:                               doer,
-		CreateAIProductDoer:                            doer,
-		UpdateAIProductDoer:                            doer,
-		DeleteAIProductDoer:                            doer,
-		RestoreAIProductDoer:                           doer,
-		CreateAIProductDocumentDoer:                    doer,
-		SetAIProductDocumentEnabledDoer:                doer,
-		DeleteAIProductDocumentDoer:                    doer,
-		ReverifyAIProductDocumentDoer:                  doer,
-		ListCIMDClientCandidatesDoer:                   doer,
-		GetCIMDClientCandidateDoer:                     doer,
-		DecideCIMDClientCandidateDoer:                  doer,
-		ApproveCIMDClientCandidateDoer:                 doer,
-		ListOnboardingStepsDoer:                        doer,
-		GetOnboardingStackOptionsDoer:                  doer,
-		GetOrganizationOnboardingStackDoer:             doer,
-		SetOrganizationOnboardingStackDoer:             doer,
-		ListOnboardingUseCasesDoer:                     doer,
-		CreateOnboardingUseCaseDoer:                    doer,
-		UpdateOnboardingUseCaseDoer:                    doer,
-		DeleteOnboardingUseCaseDoer:                    doer,
-		ListOnboardingPlaybooksDoer:                    doer,
-		CreateOnboardingPlaybookDoer:                   doer,
-		UpdateOnboardingPlaybookDoer:                   doer,
-		DeleteOnboardingPlaybookDoer:                   doer,
-		CloneOnboardingPlaybookDoer:                    doer,
-		GetOrganizationOnboardingPlaybookDoer:          doer,
-		AssignOrganizationOnboardingPlaybookDoer:       doer,
-		ListSignupOffersDoer:                           doer,
-		CreateSignupOfferDoer:                          doer,
-		UpdateSignupOfferDoer:                          doer,
-		GetSelfServeStatusDoer:                         doer,
-		SetSelfServeDisabledDoer:                       doer,
-		ListPlatformMcpFeedbackDoer:                    doer,
-		GetStripeSubscriptionCandidateDoer:             doer,
-		SetStripeSubscriptionDoer:                      doer,
-		ListCustomerUsageDoer:                          doer,
-		ListUpstreamOAuthMigrationOrganizationsDoer:    doer,
-		GetUpstreamOAuthMigrationStatusDoer:            doer,
-		RunUpstreamOAuthMigrationDoer:                  doer,
-		EnableUpstreamAuthEnforcementDoer:              doer,
-		DisableUpstreamAuthEnforcementDoer:             doer,
-		BackfillMcpAuthGrantsDoer:                      doer,
-		BackfillMcpConnectGrantsDoer:                   doer,
-		GetSecretBackfillsDoer:                         doer,
-		RunMarketplaceTokenBackfillDoer:                doer,
-		RunRunnerKeyOrganizationBackfillDoer:           doer,
-		GetProjectRedeployPreviewDoer:                  doer,
-		RedeployProjectDoer:                            doer,
-		SearchAPIKeyRevocationTargetsDoer:              doer,
-		PreviewAPIKeyRevocationDoer:                    doer,
-		RevokeAPIKeysDoer:                              doer,
-		PreviewIdleAPIKeyRevocationDoer:                doer,
-		RunIdleAPIKeyRevocationDoer:                    doer,
-		ListCustomDomainsDoer:                          doer,
-		ListPlatformExternalCredentialsDoer:            doer,
-		GetGcpIamPlatformCredentialDoer:                doer,
-		CreateGcpIamPlatformCredentialDoer:             doer,
-		UpdateGcpIamPlatformCredentialDoer:             doer,
-		VerifyGcpIamPlatformCredentialDoer:             doer,
-		DeleteGcpIamPlatformCredentialDoer:             doer,
-		GetMemoryEvalOptionsDoer:                       doer,
-		ListMemoryEvalRunsDoer:                         doer,
-		GetMemoryEvalRunDoer:                           doer,
-		StartMemoryEvalRunDoer:                         doer,
-		ListAssistantOrganizationsDoer:                 doer,
-		RepairOrganizationAssistantAgentNamesDoer:      doer,
-		BackfillOrganizationAssistantBuiltinGrantsDoer: doer,
-		MigrateOrganizationAssistantSlackDoer:          doer,
-		ListOrganizationAssistantsDoer:                 doer,
-		MigrateOrganizationAssistantIdentitiesDoer:     doer,
-		MigrateOrganizationAssistantsToKitDoer:         doer,
-		GetHooksRolloutDoer:                            doer,
-		GetHooksReleaseProgressDoer:                    doer,
-		SetHooksRolloutDefaultDoer:                     doer,
-		GetOrganizationHooksRolloutDoer:                doer,
-		SetOrganizationHooksRolloutDoer:                doer,
-		ClearOrganizationHooksRolloutDoer:              doer,
-		ListTailscaleOAuthMigrationDoer:                doer,
-		RunTailscaleOAuthMigrationStepDoer:             doer,
-		GetOrganizationEncryptionDoer:                  doer,
-		ListOrganizationEncryptionTransitionsDoer:      doer,
-		EnrollOrganizationEncryptionDoer:               doer,
-		RollbackOrganizationEncryptionDoer:             doer,
-		RunOrganizationEncryptionDoer:                  doer,
-		FinalizeOrganizationEncryptionDoer:             doer,
-		ListPluginRepositoryMigrationsDoer:             doer,
-		ApplyPluginRepositoryMigrationsDoer:            doer,
-		ReprovisionPluginRepositoryDoer:                doer,
-		RestoreResponseBody:                            restoreBody,
-		scheme:                                         scheme,
-		host:                                           host,
-		decoder:                                        dec,
-		encoder:                                        enc,
+		LoginDoer:                                            doer,
+		CallbackDoer:                                         doer,
+		LogoutDoer:                                           doer,
+		GetSessionDoer:                                       doer,
+		GetOrganizationFeaturesDoer:                          doer,
+		SetOrganizationFeatureDoer:                           doer,
+		GetOrganizationChatAnalysisSettingsDoer:              doer,
+		SetOrganizationChatAnalysisSettingsDoer:              doer,
+		TriggerOrganizationChatAnalysisDoer:                  doer,
+		OpenOrganizationInDashboardDoer:                      doer,
+		GetProjectDoer:                                       doer,
+		UpdateOrganizationDoer:                               doer,
+		BulkUpdateAccountTypeDoer:                            doer,
+		DisableOrganizationDoer:                              doer,
+		EnableOrganizationDoer:                               doer,
+		ResolveOrganizationsDoer:                             doer,
+		BulkDisableOrganizationsDoer:                         doer,
+		GetOrganizationDoer:                                  doer,
+		ListOrganizationMembersDoer:                          doer,
+		ListOrganizationProjectsDoer:                         doer,
+		ListProjectMcpServersDoer:                            doer,
+		ListOrganizationActivityDoer:                         doer,
+		ListUsersDoer:                                        doer,
+		ListUserOrganizationsDoer:                            doer,
+		ListOrganizationsDoer:                                doer,
+		ExtendTrialDoer:                                      doer,
+		CreateOrganizationDoer:                               doer,
+		RearmTrialDoer:                                       doer,
+		GetOrganizationStatsDoer:                             doer,
+		RepairInferenceKeyDoer:                               doer,
+		GetInferenceKeysDoer:                                 doer,
+		SetInferenceKeyMonthlyLimitDoer:                      doer,
+		GetInferenceSpendHistoryDoer:                         doer,
+		GetPaygBillingSummaryDoer:                            doer,
+		GetStripeCustomerDoer:                                doer,
+		SetStripeCustomerDoer:                                doer,
+		SetAdoptionDashboardURLDoer:                          doer,
+		GetStripeSubscriptionDoer:                            doer,
+		CancelStripeSubscriptionDoer:                         doer,
+		ResumeStripeSubscriptionDoer:                         doer,
+		MarkEnterpriseTrialConvertedDoer:                     doer,
+		CreateGlobalIssuerDoer:                               doer,
+		GetGlobalIssuerDuplicatePreflightDoer:                doer,
+		ListGlobalIssuersDoer:                                doer,
+		GetGlobalIssuerDoer:                                  doer,
+		UpdateGlobalIssuerDoer:                               doer,
+		DeleteGlobalIssuerDoer:                               doer,
+		FetchGlobalIssuerMetadataDoer:                        doer,
+		RefreshGlobalIssuerMetadataDoer:                      doer,
+		ListGlobalIssuerConvergenceCandidatesDoer:            doer,
+		GetGlobalIssuerMigratePreflightDoer:                  doer,
+		MigrateToGlobalIssuerDoer:                            doer,
+		UploadPlatformImageDoer:                              doer,
+		ServeImageDoer:                                       doer,
+		StartTrialDoer:                                       doer,
+		ChangeTrialEndDateDoer:                               doer,
+		GetMeterUsageDoer:                                    doer,
+		GetSpendBreakdownDoer:                                doer,
+		GetSupportMatrixDoer:                                 doer,
+		UpdateSupportMatrixDoer:                              doer,
+		GetSupportCoverageDoer:                               doer,
+		DescribeMcpServerHealthDoer:                          doer,
+		SetMcpServerScopePinDoer:                             doer,
+		GetMcpServerToolCallsDoer:                            doer,
+		GetHookClientsDoer:                                   doer,
+		GetOrganizationHookFleetDoer:                         doer,
+		ListRegistryPromotionCandidatesDoer:                  doer,
+		GetRegistryPromotionCandidateDoer:                    doer,
+		PromoteRegistryCandidateDoer:                         doer,
+		CurateRegistryPromotionCandidateDoer:                 doer,
+		RetryRegistryPromotionDocsDoer:                       doer,
+		GetRegistryOktaCandidatesDoer:                        doer,
+		ListRegistryOktaUnmappedDoer:                         doer,
+		ListRegistryEntriesDoer:                              doer,
+		GetRegistryEntryDoer:                                 doer,
+		CreateRegistryEntryDoer:                              doer,
+		SaveRegistryEntryDoer:                                doer,
+		SetRegistryEntryPublishedDoer:                        doer,
+		ListAIProductsDoer:                                   doer,
+		GetAIProductDoer:                                     doer,
+		CreateAIProductDoer:                                  doer,
+		UpdateAIProductDoer:                                  doer,
+		DeleteAIProductDoer:                                  doer,
+		RestoreAIProductDoer:                                 doer,
+		CreateAIProductDocumentDoer:                          doer,
+		SetAIProductDocumentEnabledDoer:                      doer,
+		DeleteAIProductDocumentDoer:                          doer,
+		ReverifyAIProductDocumentDoer:                        doer,
+		ListCIMDClientCandidatesDoer:                         doer,
+		GetCIMDClientCandidateDoer:                           doer,
+		DecideCIMDClientCandidateDoer:                        doer,
+		ApproveCIMDClientCandidateDoer:                       doer,
+		ListOnboardingStepsDoer:                              doer,
+		GetOnboardingStackOptionsDoer:                        doer,
+		GetOrganizationOnboardingStackDoer:                   doer,
+		SetOrganizationOnboardingStackDoer:                   doer,
+		ListOnboardingUseCasesDoer:                           doer,
+		CreateOnboardingUseCaseDoer:                          doer,
+		UpdateOnboardingUseCaseDoer:                          doer,
+		DeleteOnboardingUseCaseDoer:                          doer,
+		ListOnboardingPlaybooksDoer:                          doer,
+		CreateOnboardingPlaybookDoer:                         doer,
+		UpdateOnboardingPlaybookDoer:                         doer,
+		DeleteOnboardingPlaybookDoer:                         doer,
+		CloneOnboardingPlaybookDoer:                          doer,
+		GetOrganizationOnboardingPlaybookDoer:                doer,
+		AssignOrganizationOnboardingPlaybookDoer:             doer,
+		ListSignupOffersDoer:                                 doer,
+		CreateSignupOfferDoer:                                doer,
+		UpdateSignupOfferDoer:                                doer,
+		GetSelfServeStatusDoer:                               doer,
+		SetSelfServeDisabledDoer:                             doer,
+		ListPlatformMcpFeedbackDoer:                          doer,
+		GetStripeSubscriptionCandidateDoer:                   doer,
+		SetStripeSubscriptionDoer:                            doer,
+		ListCustomerUsageDoer:                                doer,
+		ListUpstreamOAuthMigrationOrganizationsDoer:          doer,
+		GetUpstreamOAuthMigrationStatusDoer:                  doer,
+		RunUpstreamOAuthMigrationDoer:                        doer,
+		EnableUpstreamAuthEnforcementDoer:                    doer,
+		DisableUpstreamAuthEnforcementDoer:                   doer,
+		BackfillMcpAuthGrantsDoer:                            doer,
+		BackfillMcpConnectGrantsDoer:                         doer,
+		GetSecretBackfillsDoer:                               doer,
+		RunMarketplaceTokenBackfillDoer:                      doer,
+		RunRunnerKeyOrganizationBackfillDoer:                 doer,
+		GetProjectRedeployPreviewDoer:                        doer,
+		RedeployProjectDoer:                                  doer,
+		SearchAPIKeyRevocationTargetsDoer:                    doer,
+		PreviewAPIKeyRevocationDoer:                          doer,
+		RevokeAPIKeysDoer:                                    doer,
+		PreviewIdleAPIKeyRevocationDoer:                      doer,
+		RunIdleAPIKeyRevocationDoer:                          doer,
+		ListCustomDomainsDoer:                                doer,
+		ListPlatformExternalCredentialsDoer:                  doer,
+		GetGcpIamPlatformCredentialDoer:                      doer,
+		CreateGcpIamPlatformCredentialDoer:                   doer,
+		UpdateGcpIamPlatformCredentialDoer:                   doer,
+		VerifyGcpIamPlatformCredentialDoer:                   doer,
+		DeleteGcpIamPlatformCredentialDoer:                   doer,
+		GetMemoryEvalOptionsDoer:                             doer,
+		ListMemoryEvalRunsDoer:                               doer,
+		GetMemoryEvalRunDoer:                                 doer,
+		StartMemoryEvalRunDoer:                               doer,
+		ListAssistantOrganizationsDoer:                       doer,
+		RepairOrganizationAssistantAgentNamesDoer:            doer,
+		BackfillOrganizationAssistantBuiltinGrantsDoer:       doer,
+		MigrateOrganizationAssistantSlackDoer:                doer,
+		ListOrganizationAssistantsDoer:                       doer,
+		MigrateOrganizationAssistantIdentitiesDoer:           doer,
+		MigrateOrganizationAssistantsToKitDoer:               doer,
+		GetHooksRolloutDoer:                                  doer,
+		GetHooksReleaseProgressDoer:                          doer,
+		SetHooksRolloutDefaultDoer:                           doer,
+		GetOrganizationHooksRolloutDoer:                      doer,
+		SetOrganizationHooksRolloutDoer:                      doer,
+		ClearOrganizationHooksRolloutDoer:                    doer,
+		ListTailscaleOAuthMigrationDoer:                      doer,
+		RunTailscaleOAuthMigrationStepDoer:                   doer,
+		GetOrganizationEncryptionDoer:                        doer,
+		ListOrganizationEncryptionTransitionsDoer:            doer,
+		EnrollOrganizationEncryptionDoer:                     doer,
+		RollbackOrganizationEncryptionDoer:                   doer,
+		RunOrganizationEncryptionDoer:                        doer,
+		FinalizeOrganizationEncryptionDoer:                   doer,
+		ListPluginRepositoryMigrationsDoer:                   doer,
+		ApplyPluginRepositoryMigrationsDoer:                  doer,
+		ReprovisionPluginRepositoryDoer:                      doer,
+		ListOrganizationUserSessionIssuersDoer:               doer,
+		CreateOrganizationUserSessionIssuerDoer:              doer,
+		RenameOrganizationUserSessionIssuerDoer:              doer,
+		GetOrganizationUserSessionIssuerMigratePreflightDoer: doer,
+		MigrateOrganizationUserSessionIssuerDoer:             doer,
+		RestoreResponseBody:                                  restoreBody,
+		scheme:                                               scheme,
+		host:                                                 host,
+		decoder:                                              dec,
+		encoder:                                              enc,
 	}
 }
 
@@ -4917,6 +4943,127 @@ func (c *Client) ReprovisionPluginRepository() goa.Endpoint {
 		resp, err := c.ReprovisionPluginRepositoryDoer.Do(req)
 		if err != nil {
 			return nil, goahttp.ErrRequestError("admin", "reprovisionPluginRepository", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// ListOrganizationUserSessionIssuers returns an endpoint that makes HTTP
+// requests to the admin service listOrganizationUserSessionIssuers server.
+func (c *Client) ListOrganizationUserSessionIssuers() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeListOrganizationUserSessionIssuersRequest(c.encoder)
+		decodeResponse = DecodeListOrganizationUserSessionIssuersResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildListOrganizationUserSessionIssuersRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.ListOrganizationUserSessionIssuersDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "listOrganizationUserSessionIssuers", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// CreateOrganizationUserSessionIssuer returns an endpoint that makes HTTP
+// requests to the admin service createOrganizationUserSessionIssuer server.
+func (c *Client) CreateOrganizationUserSessionIssuer() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeCreateOrganizationUserSessionIssuerRequest(c.encoder)
+		decodeResponse = DecodeCreateOrganizationUserSessionIssuerResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildCreateOrganizationUserSessionIssuerRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.CreateOrganizationUserSessionIssuerDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "createOrganizationUserSessionIssuer", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// RenameOrganizationUserSessionIssuer returns an endpoint that makes HTTP
+// requests to the admin service renameOrganizationUserSessionIssuer server.
+func (c *Client) RenameOrganizationUserSessionIssuer() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeRenameOrganizationUserSessionIssuerRequest(c.encoder)
+		decodeResponse = DecodeRenameOrganizationUserSessionIssuerResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildRenameOrganizationUserSessionIssuerRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.RenameOrganizationUserSessionIssuerDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "renameOrganizationUserSessionIssuer", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// GetOrganizationUserSessionIssuerMigratePreflight returns an endpoint that
+// makes HTTP requests to the admin service
+// getOrganizationUserSessionIssuerMigratePreflight server.
+func (c *Client) GetOrganizationUserSessionIssuerMigratePreflight() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeGetOrganizationUserSessionIssuerMigratePreflightRequest(c.encoder)
+		decodeResponse = DecodeGetOrganizationUserSessionIssuerMigratePreflightResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildGetOrganizationUserSessionIssuerMigratePreflightRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.GetOrganizationUserSessionIssuerMigratePreflightDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "getOrganizationUserSessionIssuerMigratePreflight", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// MigrateOrganizationUserSessionIssuer returns an endpoint that makes HTTP
+// requests to the admin service migrateOrganizationUserSessionIssuer server.
+func (c *Client) MigrateOrganizationUserSessionIssuer() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeMigrateOrganizationUserSessionIssuerRequest(c.encoder)
+		decodeResponse = DecodeMigrateOrganizationUserSessionIssuerResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildMigrateOrganizationUserSessionIssuerRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.MigrateOrganizationUserSessionIssuerDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "migrateOrganizationUserSessionIssuer", err)
 		}
 		return decodeResponse(resp)
 	}

@@ -51,6 +51,7 @@ trackedFiles:
   src/funcs/adminCreateOnboardingPlaybook.ts: {}
   src/funcs/adminCreateOnboardingUseCase.ts: {}
   src/funcs/adminCreateOrganization.ts: {}
+  src/funcs/adminCreateOrganizationUserSessionIssuer.ts: {}
   src/funcs/adminCreateRegistryEntry.ts: {}
   src/funcs/adminCreateSignupOffer.ts: {}
   src/funcs/adminCurateRegistryPromotionCandidate.ts: {}
@@ -95,6 +96,7 @@ trackedFiles:
   src/funcs/adminGetOrganizationOnboardingPlaybook.ts: {}
   src/funcs/adminGetOrganizationOnboardingStack.ts: {}
   src/funcs/adminGetOrganizationStats.ts: {}
+  src/funcs/adminGetOrganizationUserSessionIssuerMigratePreflight.ts: {}
   src/funcs/adminGetPaygBillingSummary.ts: {}
   src/funcs/adminGetProject.ts: {}
   src/funcs/adminGetProjectRedeployPreview.ts: {}
@@ -127,6 +129,7 @@ trackedFiles:
   src/funcs/adminListOrganizationEncryptionTransitions.ts: {}
   src/funcs/adminListOrganizationMembers.ts: {}
   src/funcs/adminListOrganizationProjects.ts: {}
+  src/funcs/adminListOrganizationUserSessionIssuers.ts: {}
   src/funcs/adminListOrganizations.ts: {}
   src/funcs/adminListPlatformExternalCredentials.ts: {}
   src/funcs/adminListPlatformMcpFeedback.ts: {}
@@ -145,6 +148,7 @@ trackedFiles:
   src/funcs/adminMigrateOrganizationAssistantIdentities.ts: {}
   src/funcs/adminMigrateOrganizationAssistantSlack.ts: {}
   src/funcs/adminMigrateOrganizationAssistantsToKit.ts: {}
+  src/funcs/adminMigrateOrganizationUserSessionIssuer.ts: {}
   src/funcs/adminMigrateToGlobalIssuer.ts: {}
   src/funcs/adminPreviewAPIKeyRevocation.ts: {}
   src/funcs/adminPreviewIdleAPIKeyRevocation.ts: {}
@@ -152,6 +156,7 @@ trackedFiles:
   src/funcs/adminRearmTrial.ts: {}
   src/funcs/adminRedeployProject.ts: {}
   src/funcs/adminRefreshGlobalIssuerMetadata.ts: {}
+  src/funcs/adminRenameOrganizationUserSessionIssuer.ts: {}
   src/funcs/adminRepairInferenceKey.ts: {}
   src/funcs/adminRepairOrganizationAssistantAgentNames.ts: {}
   src/funcs/adminReprovisionPluginRepository.ts: {}
@@ -249,6 +254,7 @@ trackedFiles:
   src/models/components/admincustomerusageproductcost.ts: {}
   src/models/components/admincustomerusageresponse.ts: {}
   src/models/components/admindeviceagentcell.ts: {}
+  src/models/components/admingetorganizationusersessionissuermigratepreflightrequestbody.ts: {}
   src/models/components/adminhookclientorganization.ts: {}
   src/models/components/adminhookclientsessioncell.ts: {}
   src/models/components/adminhookclientsresult.ts: {}
@@ -310,6 +316,7 @@ trackedFiles:
   src/models/components/adminmemoryevalrunconfig.ts: {}
   src/models/components/adminmeterusagebucket.ts: {}
   src/models/components/adminmeterusageresponse.ts: {}
+  src/models/components/adminmigrateorganizationusersessionissuerrequestbody.ts: {}
   src/models/components/adminnewaiproductforapproval.ts: {}
   src/models/components/adminonboardingplan.ts: {}
   src/models/components/adminonboardingplatform.ts: {}
@@ -339,6 +346,7 @@ trackedFiles:
   src/models/components/adminorganizationmember.ts: {}
   src/models/components/adminorganizationonboardingplaybook.ts: {}
   src/models/components/adminorganizationstats.ts: {}
+  src/models/components/adminorganizationusersessionissuer.ts: {}
   src/models/components/adminpaygbillingsummary.ts: {}
   src/models/components/adminplatformmcpfeedback.ts: {}
   src/models/components/adminpluginrepositorymigration.ts: {}
@@ -414,6 +422,7 @@ trackedFiles:
   src/models/components/createonboardingplaybookrequestbody.ts: {}
   src/models/components/createonboardingusecaserequestbody.ts: {}
   src/models/components/createorganizationrequestbody.ts: {}
+  src/models/components/createorganizationusersessionissuerrequestbody.ts: {}
   src/models/components/createplatformgcpiamcredentialform.ts: {}
   src/models/components/createregistryentryrequestbody.ts: {}
   src/models/components/createremotesessionissuerform.ts: {}
@@ -439,6 +448,7 @@ trackedFiles:
   src/models/components/issuerconvergencecandidate.ts: {}
   src/models/components/issuerfieldmismatch.ts: {}
   src/models/components/issuermigratepreflight.ts: {}
+  src/models/components/listadminorganizationusersessionissuersresult.ts: {}
   src/models/components/listaiproductsresponsebody.ts: {}
   src/models/components/listcimdclientcandidatesresponsebody.ts: {}
   src/models/components/listexternalcredentialsresult.ts: {}
@@ -453,8 +463,10 @@ trackedFiles:
   src/models/components/migrateorganizationassistantidentitiesrequestbody.ts: {}
   src/models/components/migrateorganizationassistantslackrequestbody.ts: {}
   src/models/components/migrateorganizationassistantstokitrequestbody.ts: {}
+  src/models/components/migrateorganizationusersessionissuerresult.ts: {}
   src/models/components/migrateremotesessionissuerrequestbody.ts: {}
   src/models/components/migrateremotesessionissuerresult.ts: {}
+  src/models/components/organizationusersessionissuermigratepreflight.ts: {}
   src/models/components/previewapikeyrevocationrequestbody.ts: {}
   src/models/components/productfeatures.ts: {}
   src/models/components/promoteregistrycandidaterequestbody.ts: {}
@@ -465,6 +477,7 @@ trackedFiles:
   src/models/components/remotesessionissuerduplicatematch.ts: {}
   src/models/components/remotesessionissuerduplicatepreflight.ts: {}
   src/models/components/remotesessionissuerrefresh.ts: {}
+  src/models/components/renameorganizationusersessionissuerrequestbody.ts: {}
   src/models/components/repairinferencekeyrequestbody.ts: {}
   src/models/components/repairorganizationassistantagentnamesrequestbody.ts: {}
   src/models/components/reprovisionpluginrepositoryrequestbody.ts: {}
@@ -516,6 +529,12 @@ trackedFiles:
   src/models/components/updateremotesessionissuerform.ts: {}
   src/models/components/updatesignupofferrequestbody.ts: {}
   src/models/components/updatesupportmatrixrequestbody.ts: {}
+  src/models/components/usersessionissuer.ts: {}
+  src/models/components/usersessionissuerfieldmismatch.ts: {}
+  src/models/components/usersessionissuermigrationclient.ts: {}
+  src/models/components/usersessionissuermigrationserverimpact.ts: {}
+  src/models/components/usersessionissuerregisteredredirectclient.ts: {}
+  src/models/components/usersessionissuerregisteredredirectclientsource.ts: {}
   src/models/components/verifyplatformcredentialresult.ts: {}
   src/models/errors/apierror.ts: {}
   src/models/errors/gramerror.ts: {}
@@ -570,6 +589,7 @@ trackedFiles:
   src/models/operations/adminlistorganizationmembers.ts: {}
   src/models/operations/adminlistorganizationprojects.ts: {}
   src/models/operations/adminlistorganizations.ts: {}
+  src/models/operations/adminlistorganizationusersessionissuers.ts: {}
   src/models/operations/adminlistplatformexternalcredentials.ts: {}
   src/models/operations/adminlistplatformmcpfeedback.ts: {}
   src/models/operations/adminlistpluginrepositorymigrations.ts: {}
@@ -597,6 +617,7 @@ trackedFiles:
   src/react-query/adminCreateGcpIamPlatformCredential.ts: {}
   src/react-query/adminCreateGlobalIssuer.ts: {}
   src/react-query/adminCreateOrganization.ts: {}
+  src/react-query/adminCreateOrganizationUserSessionIssuer.ts: {}
   src/react-query/adminCreateRegistryEntry.ts: {}
   src/react-query/adminCreateSignupOffer.ts: {}
   src/react-query/adminCurateRegistryPromotionCandidate.ts: {}
@@ -657,6 +678,7 @@ trackedFiles:
   src/react-query/adminGetOrganizationHooksRollout.ts: {}
   src/react-query/adminGetOrganizationStats.core.ts: {}
   src/react-query/adminGetOrganizationStats.ts: {}
+  src/react-query/adminGetOrganizationUserSessionIssuerMigratePreflight.ts: {}
   src/react-query/adminGetPaygBillingSummary.core.ts: {}
   src/react-query/adminGetPaygBillingSummary.ts: {}
   src/react-query/adminGetProject.core.ts: {}
@@ -714,6 +736,8 @@ trackedFiles:
   src/react-query/adminListOrganizationMembers.ts: {}
   src/react-query/adminListOrganizationProjects.core.ts: {}
   src/react-query/adminListOrganizationProjects.ts: {}
+  src/react-query/adminListOrganizationUserSessionIssuers.core.ts: {}
+  src/react-query/adminListOrganizationUserSessionIssuers.ts: {}
   src/react-query/adminListOrganizations.core.ts: {}
   src/react-query/adminListOrganizations.ts: {}
   src/react-query/adminListPlatformExternalCredentials.core.ts: {}
@@ -745,6 +769,7 @@ trackedFiles:
   src/react-query/adminMigrateOrganizationAssistantIdentities.ts: {}
   src/react-query/adminMigrateOrganizationAssistantSlack.ts: {}
   src/react-query/adminMigrateOrganizationAssistantsToKit.ts: {}
+  src/react-query/adminMigrateOrganizationUserSessionIssuer.ts: {}
   src/react-query/adminMigrateToGlobalIssuer.ts: {}
   src/react-query/adminOnboardingPlaybooks.core.ts: {}
   src/react-query/adminOnboardingPlaybooks.ts: {}
@@ -767,6 +792,7 @@ trackedFiles:
   src/react-query/adminRearmTrial.ts: {}
   src/react-query/adminRedeployProject.ts: {}
   src/react-query/adminRefreshGlobalIssuerMetadata.ts: {}
+  src/react-query/adminRenameOrganizationUserSessionIssuer.ts: {}
   src/react-query/adminRepairInferenceKey.ts: {}
   src/react-query/adminRepairOrganizationAssistantAgentNames.ts: {}
   src/react-query/adminReprovisionPluginRepository.ts: {}
@@ -1071,6 +1097,17 @@ examples:
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
         "500":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
+  adminCreateOrganizationUserSessionIssuer:
+    speakeasy-default-admin-create-organization-user-session-issuer:
+      requestBody:
+        application/json: {"organization_id": "<id>", "slug": "<value>"}
+      responses:
+        "200":
+          application/json: {"allowed_redirect_hosts": ["<value 1>", "<value 2>"], "authn_challenge_mode": "<value>", "authorization_server_mode": "shared", "client_id_metadata_admission_mode": "reporting", "created_at": "2025-03-27T11:08:43.897Z", "dynamic_client_registration_admission_mode": "enabled", "id": "fe030d0d-bb87-49f5-9168-46dffd500125", "issuer_url_pinned": true, "organization_id": "<id>", "project_id": "<id>", "session_duration_hours": 695858, "slug": "<value>", "updated_at": "2026-04-26T21:25:39.867Z", "use_authentication_host": true}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
   adminCreateRegistryEntry:
     speakeasy-default-admin-create-registry-entry:
       requestBody:
@@ -1637,6 +1674,17 @@ examples:
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
         "500":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+  adminGetOrganizationUserSessionIssuerMigratePreflight:
+    speakeasy-default-admin-get-organization-user-session-issuer-migrate-preflight:
+      requestBody:
+        application/json: {"organization_id": "<id>", "source_id": "2b75a0f5-eff8-453e-a988-d70ca8c76259", "target_id": "04889d3b-4d1a-4f35-ad07-0a94ee327e32"}
+      responses:
+        "200":
+          application/json: {"can_migrate": true, "cimd_client_count": 649608, "client_count": 444251, "conflicting_client_ids": ["<value 1>"], "consent_count": 989001, "dropped_client_links": [{"client_id": "<id>", "provider_issuer": "<value>", "remote_session_client_id": "4a3aa129-9ba9-4d43-b676-9a644d756288"}], "ema_binding_conflict_count": 616637, "impact_previewed": false, "merged_client_ids": ["<value 1>", "<value 2>", "<value 3>"], "newly_reachable_server_count": 928097, "principal_binding_conflict_count": 101119, "remote_session_count": 828444, "server_impacts": [{"clients_after": [{"client_id": "<id>", "provider_issuer": "<value>", "remote_session_client_id": "9a503ecc-d746-48ff-9f00-945c89d39b50"}], "clients_before": [], "hosted": true, "impact_severity": "info", "mcp_server_id": "05a37130-71b8-4d9d-96e8-e67324ff3e98", "mcp_server_name": "<value>", "mcp_server_slug": "<value>", "pinned_client_ids": ["<value 1>", "<value 2>", "<value 3>"], "project_id": "f02fa8f3-37ee-458e-aa1c-70c3fc9568db", "project_name": "<value>", "reasons": []}], "session_count": 453144, "unscoped_session_count": 17323, "warnings": [], "warnings_fingerprint": "<value>"}
+        "400":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+        "500":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
   adminGetPaygBillingSummary:
     speakeasy-default-admin-get-payg-billing-summary:
       parameters:
@@ -2027,6 +2075,18 @@ examples:
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
         "500":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
+  adminListOrganizationUserSessionIssuers:
+    speakeasy-default-admin-list-organization-user-session-issuers:
+      parameters:
+        query:
+          organization_id: "<id>"
+      responses:
+        "200":
+          application/json: {"items": [{"created_by_platform_mcp_setup": true, "hosted_mcp_server_count": 633548, "issuer": {"allowed_redirect_hosts": ["<value 1>"], "authn_challenge_mode": "<value>", "authorization_server_mode": "endpoint", "client_id_metadata_admission_mode": "disabled", "created_at": "2026-09-13T12:08:48.098Z", "dynamic_client_registration_admission_mode": "enabled", "id": "6ce4eeb2-6dfb-44c4-973e-4fbdd7a6cd85", "issuer_url_pinned": false, "organization_id": "<id>", "project_id": "<id>", "session_duration_hours": 843132, "slug": "<value>", "updated_at": "2026-09-15T21:21:46.913Z", "use_authentication_host": true}, "mcp_server_count": 977229}]}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
   adminListOrganizations:
     speakeasy-default-admin-list-organizations:
       responses:
@@ -2220,6 +2280,17 @@ examples:
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
         "500":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
+  adminMigrateOrganizationUserSessionIssuer:
+    speakeasy-default-admin-migrate-organization-user-session-issuer:
+      requestBody:
+        application/json: {"organization_id": "<id>", "source_id": "798833f1-1c87-4399-a828-ad4170ceea75", "target_id": "7ace29d1-46ae-406b-b136-accb820ec1f5"}
+      responses:
+        "200":
+          application/json: {"cimd_clients_migrated": 640328, "clients_migrated": 855221, "consents_migrated": 967745, "dropped_client_links": [], "issuer": {"allowed_redirect_hosts": ["<value 1>", "<value 2>"], "authn_challenge_mode": "<value>", "authorization_server_mode": "endpoint", "client_id_metadata_admission_mode": "disabled", "created_at": "2024-11-07T16:33:40.421Z", "dynamic_client_registration_admission_mode": "enabled", "id": "3be7863b-c8ba-4ce6-b35f-6d43dc0dc484", "issuer_url_pinned": false, "organization_id": "<id>", "project_id": "<id>", "session_duration_hours": 235846, "slug": "<value>", "updated_at": "2024-08-23T07:07:59.612Z", "use_authentication_host": false}, "remote_sessions_migrated": 839843, "server_impacts": [{"clients_after": [{"client_id": "<id>", "provider_issuer": "<value>", "remote_session_client_id": "ca135b02-6932-427b-bd42-d61753bc47ab"}], "clients_before": [], "hosted": true, "impact_severity": "blocker", "mcp_server_id": "88241ccf-26ce-4270-9536-6efb016de096", "mcp_server_name": "<value>", "mcp_server_slug": "<value>", "pinned_client_ids": ["<value 1>", "<value 2>", "<value 3>"], "project_id": "ce8beb07-47d2-4d62-a6da-11bf8672584c", "project_name": "<value>", "reasons": ["changes_provider"]}], "sessions_migrated": 567066, "source_deleted": true}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
   adminMigrateToGlobalIssuer:
     speakeasy-default-admin-migrate-to-global-issuer:
       requestBody:
@@ -2328,6 +2399,17 @@ examples:
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
         "500":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
+  adminRenameOrganizationUserSessionIssuer:
+    speakeasy-default-admin-rename-organization-user-session-issuer:
+      requestBody:
+        application/json: {"id": "1131f3ef-68a7-47b7-aa21-01403307e1f6", "organization_id": "<id>", "slug": "<value>"}
+      responses:
+        "200":
+          application/json: {"allowed_redirect_hosts": [], "authn_challenge_mode": "<value>", "authorization_server_mode": "shared", "client_id_metadata_admission_mode": "open", "created_at": "2026-08-08T14:47:22.257Z", "dynamic_client_registration_admission_mode": "enabled", "id": "397d8057-ae9a-430f-9232-aabb5eaf0f94", "issuer_url_pinned": false, "organization_id": "<id>", "project_id": "<id>", "session_duration_hours": 620211, "slug": "<value>", "updated_at": "2024-08-20T09:00:32.804Z", "use_authentication_host": false}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
   adminRepairInferenceKey:
     speakeasy-default-admin-repair-inference-key:
       requestBody:

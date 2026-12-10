@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AiClientsRouteImport } from './routes/ai-clients'
 import { Route as ApiKeysRouteImport } from './routes/api-keys'
 import { Route as AssistantsRouteImport } from './routes/assistants'
+import { Route as ConsolidationStationRouteImport } from './routes/consolidation-station'
 import { Route as CustomDomainsRouteImport } from './routes/custom-domains'
 import { Route as CustomerUsageRouteImport } from './routes/customer-usage'
 import { Route as EncryptionTransitionsRouteImport } from './routes/encryption-transitions'
@@ -94,6 +95,11 @@ const ApiKeysRoute = ApiKeysRouteImport.update({
 const AssistantsRoute = AssistantsRouteImport.update({
   id: '/assistants',
   path: '/assistants',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ConsolidationStationRoute = ConsolidationStationRouteImport.update({
+  id: '/consolidation-station',
+  path: '/consolidation-station',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CustomDomainsRoute = CustomDomainsRouteImport.update({
@@ -438,6 +444,7 @@ export interface FileRoutesByFullPath {
   '/ai-clients': typeof AiClientsRouteWithChildren
   '/api-keys': typeof ApiKeysRoute
   '/assistants': typeof AssistantsRoute
+  '/consolidation-station': typeof ConsolidationStationRoute
   '/custom-domains': typeof CustomDomainsRoute
   '/customer-usage': typeof CustomerUsageRoute
   '/encryption-transitions': typeof EncryptionTransitionsRoute
@@ -505,6 +512,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/api-keys': typeof ApiKeysRoute
   '/assistants': typeof AssistantsRoute
+  '/consolidation-station': typeof ConsolidationStationRoute
   '/custom-domains': typeof CustomDomainsRoute
   '/customer-usage': typeof CustomerUsageRoute
   '/encryption-transitions': typeof EncryptionTransitionsRoute
@@ -563,6 +571,7 @@ export interface FileRoutesById {
   '/ai-clients': typeof AiClientsRouteWithChildren
   '/api-keys': typeof ApiKeysRoute
   '/assistants': typeof AssistantsRoute
+  '/consolidation-station': typeof ConsolidationStationRoute
   '/custom-domains': typeof CustomDomainsRoute
   '/customer-usage': typeof CustomerUsageRoute
   '/encryption-transitions': typeof EncryptionTransitionsRoute
@@ -633,6 +642,7 @@ export interface FileRouteTypes {
     | '/ai-clients'
     | '/api-keys'
     | '/assistants'
+    | '/consolidation-station'
     | '/custom-domains'
     | '/customer-usage'
     | '/encryption-transitions'
@@ -700,6 +710,7 @@ export interface FileRouteTypes {
     | '/'
     | '/api-keys'
     | '/assistants'
+    | '/consolidation-station'
     | '/custom-domains'
     | '/customer-usage'
     | '/encryption-transitions'
@@ -757,6 +768,7 @@ export interface FileRouteTypes {
     | '/ai-clients'
     | '/api-keys'
     | '/assistants'
+    | '/consolidation-station'
     | '/custom-domains'
     | '/customer-usage'
     | '/encryption-transitions'
@@ -826,6 +838,7 @@ export interface RootRouteChildren {
   AiClientsRoute: typeof AiClientsRouteWithChildren
   ApiKeysRoute: typeof ApiKeysRoute
   AssistantsRoute: typeof AssistantsRoute
+  ConsolidationStationRoute: typeof ConsolidationStationRoute
   CustomDomainsRoute: typeof CustomDomainsRoute
   CustomerUsageRoute: typeof CustomerUsageRoute
   EncryptionTransitionsRoute: typeof EncryptionTransitionsRoute
@@ -880,6 +893,13 @@ declare module '@tanstack/react-router' {
       path: '/assistants'
       fullPath: '/assistants'
       preLoaderRoute: typeof AssistantsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/consolidation-station': {
+      id: '/consolidation-station'
+      path: '/consolidation-station'
+      fullPath: '/consolidation-station'
+      preLoaderRoute: typeof ConsolidationStationRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/custom-domains': {
@@ -1530,6 +1550,7 @@ const rootRouteChildren: RootRouteChildren = {
   AiClientsRoute: AiClientsRouteWithChildren,
   ApiKeysRoute: ApiKeysRoute,
   AssistantsRoute: AssistantsRoute,
+  ConsolidationStationRoute: ConsolidationStationRoute,
   CustomDomainsRoute: CustomDomainsRoute,
   CustomerUsageRoute: CustomerUsageRoute,
   EncryptionTransitionsRoute: EncryptionTransitionsRoute,

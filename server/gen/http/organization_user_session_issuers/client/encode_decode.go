@@ -3872,12 +3872,11 @@ func unmarshalOrganizationUserSessionIssuerReferenceResponseBodyToOrganizationus
 	return res
 }
 
-// unmarshalUserSessionIssuerFieldMismatchResponseBodyToOrganizationusersessionissuersUserSessionIssuerFieldMismatch
-// builds a value of type
-// *organizationusersessionissuers.UserSessionIssuerFieldMismatch from a value
-// of type *UserSessionIssuerFieldMismatchResponseBody.
-func unmarshalUserSessionIssuerFieldMismatchResponseBodyToOrganizationusersessionissuersUserSessionIssuerFieldMismatch(v *UserSessionIssuerFieldMismatchResponseBody) *organizationusersessionissuers.UserSessionIssuerFieldMismatch {
-	res := &organizationusersessionissuers.UserSessionIssuerFieldMismatch{
+// unmarshalUserSessionIssuerFieldMismatchResponseBodyToTypesUserSessionIssuerFieldMismatch
+// builds a value of type *types.UserSessionIssuerFieldMismatch from a value of
+// type *UserSessionIssuerFieldMismatchResponseBody.
+func unmarshalUserSessionIssuerFieldMismatchResponseBodyToTypesUserSessionIssuerFieldMismatch(v *UserSessionIssuerFieldMismatchResponseBody) *types.UserSessionIssuerFieldMismatch {
+	res := &types.UserSessionIssuerFieldMismatch{
 		Field:       *v.Field,
 		SourceValue: *v.SourceValue,
 		TargetValue: *v.TargetValue,
@@ -3886,39 +3885,38 @@ func unmarshalUserSessionIssuerFieldMismatchResponseBodyToOrganizationusersessio
 	return res
 }
 
-// unmarshalUserSessionIssuerMigrationServerImpactResponseBodyToOrganizationusersessionissuersUserSessionIssuerMigrationServerImpact
-// builds a value of type
-// *organizationusersessionissuers.UserSessionIssuerMigrationServerImpact from
-// a value of type *UserSessionIssuerMigrationServerImpactResponseBody.
-func unmarshalUserSessionIssuerMigrationServerImpactResponseBodyToOrganizationusersessionissuersUserSessionIssuerMigrationServerImpact(v *UserSessionIssuerMigrationServerImpactResponseBody) *organizationusersessionissuers.UserSessionIssuerMigrationServerImpact {
-	res := &organizationusersessionissuers.UserSessionIssuerMigrationServerImpact{
+// unmarshalUserSessionIssuerMigrationServerImpactResponseBodyToTypesUserSessionIssuerMigrationServerImpact
+// builds a value of type *types.UserSessionIssuerMigrationServerImpact from a
+// value of type *UserSessionIssuerMigrationServerImpactResponseBody.
+func unmarshalUserSessionIssuerMigrationServerImpactResponseBodyToTypesUserSessionIssuerMigrationServerImpact(v *UserSessionIssuerMigrationServerImpactResponseBody) *types.UserSessionIssuerMigrationServerImpact {
+	res := &types.UserSessionIssuerMigrationServerImpact{
 		McpServerID:    *v.McpServerID,
 		McpServerName:  *v.McpServerName,
 		McpServerSlug:  *v.McpServerSlug,
 		ProjectID:      *v.ProjectID,
 		ProjectName:    *v.ProjectName,
-		ImpactSeverity: organizationusersessionissuers.UserSessionIssuerMigrationImpactSeverity(*v.ImpactSeverity),
+		ImpactSeverity: types.UserSessionIssuerMigrationImpactSeverity(*v.ImpactSeverity),
 		Hosted:         *v.Hosted,
 	}
-	res.Reasons = make([]organizationusersessionissuers.UserSessionIssuerMigrationImpactReason, len(v.Reasons))
+	res.Reasons = make([]types.UserSessionIssuerMigrationImpactReason, len(v.Reasons))
 	for i, val := range v.Reasons {
-		res.Reasons[i] = organizationusersessionissuers.UserSessionIssuerMigrationImpactReason(val)
+		res.Reasons[i] = types.UserSessionIssuerMigrationImpactReason(val)
 	}
-	res.ClientsBefore = make([]*organizationusersessionissuers.UserSessionIssuerMigrationClient, len(v.ClientsBefore))
+	res.ClientsBefore = make([]*types.UserSessionIssuerMigrationClient, len(v.ClientsBefore))
 	for i, val := range v.ClientsBefore {
 		if val == nil {
 			res.ClientsBefore[i] = nil
 			continue
 		}
-		res.ClientsBefore[i] = unmarshalUserSessionIssuerMigrationClientResponseBodyToOrganizationusersessionissuersUserSessionIssuerMigrationClient(val)
+		res.ClientsBefore[i] = unmarshalUserSessionIssuerMigrationClientResponseBodyToTypesUserSessionIssuerMigrationClient(val)
 	}
-	res.ClientsAfter = make([]*organizationusersessionissuers.UserSessionIssuerMigrationClient, len(v.ClientsAfter))
+	res.ClientsAfter = make([]*types.UserSessionIssuerMigrationClient, len(v.ClientsAfter))
 	for i, val := range v.ClientsAfter {
 		if val == nil {
 			res.ClientsAfter[i] = nil
 			continue
 		}
-		res.ClientsAfter[i] = unmarshalUserSessionIssuerMigrationClientResponseBodyToOrganizationusersessionissuersUserSessionIssuerMigrationClient(val)
+		res.ClientsAfter[i] = unmarshalUserSessionIssuerMigrationClientResponseBodyToTypesUserSessionIssuerMigrationClient(val)
 	}
 	res.PinnedClientIds = make([]string, len(v.PinnedClientIds))
 	for i, val := range v.PinnedClientIds {
@@ -3928,12 +3926,11 @@ func unmarshalUserSessionIssuerMigrationServerImpactResponseBodyToOrganizationus
 	return res
 }
 
-// unmarshalUserSessionIssuerMigrationClientResponseBodyToOrganizationusersessionissuersUserSessionIssuerMigrationClient
-// builds a value of type
-// *organizationusersessionissuers.UserSessionIssuerMigrationClient from a
-// value of type *UserSessionIssuerMigrationClientResponseBody.
-func unmarshalUserSessionIssuerMigrationClientResponseBodyToOrganizationusersessionissuersUserSessionIssuerMigrationClient(v *UserSessionIssuerMigrationClientResponseBody) *organizationusersessionissuers.UserSessionIssuerMigrationClient {
-	res := &organizationusersessionissuers.UserSessionIssuerMigrationClient{
+// unmarshalUserSessionIssuerMigrationClientResponseBodyToTypesUserSessionIssuerMigrationClient
+// builds a value of type *types.UserSessionIssuerMigrationClient from a value
+// of type *UserSessionIssuerMigrationClientResponseBody.
+func unmarshalUserSessionIssuerMigrationClientResponseBodyToTypesUserSessionIssuerMigrationClient(v *UserSessionIssuerMigrationClientResponseBody) *types.UserSessionIssuerMigrationClient {
+	res := &types.UserSessionIssuerMigrationClient{
 		RemoteSessionClientID: *v.RemoteSessionClientID,
 		ClientID:              *v.ClientID,
 		ProviderIssuer:        *v.ProviderIssuer,

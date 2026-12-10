@@ -13751,6 +13751,418 @@ paths:
             tags:
                 - admin
             x-speakeasy-name-override: getUpstreamOAuthMigrationStatus
+    /admin/user-session-issuers.createOrganizationIssuer:
+        post:
+            description: Create the first organization-owned user_session_issuer in the named organization, with the default session limits new MCP sign-ins get. Refused with 409 when the organization already has a live organization-owned issuer, whatever its slug; project-specific issuers do not count. Recorded in the organization's audit log with the staff member as the actor. Requires platform admin.
+            operationId: adminCreateOrganizationUserSessionIssuer
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/CreateOrganizationUserSessionIssuerRequestBody'
+                required: true
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/UserSessionIssuer'
+                    description: OK response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+            security:
+                - admin_auth_header_Authorization: []
+            summary: createOrganizationUserSessionIssuer admin
+            tags:
+                - admin
+            x-speakeasy-name-override: createOrganizationUserSessionIssuer
+    /admin/user-session-issuers.getOrganizationIssuerMigratePreflight:
+        post:
+            description: Report the impact, blockers, and configuration warnings for consolidating one user_session_issuer onto another in the named organization, exactly as organizationUserSessionIssuers.getMigratePreflight reports them. It takes the consolidation's locks and returns 409 when another writer holds them for too long. Requires platform admin.
+            operationId: adminGetOrganizationUserSessionIssuerMigratePreflight
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/AdminGetOrganizationUserSessionIssuerMigratePreflightRequestBody'
+                required: true
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/OrganizationUserSessionIssuerMigratePreflight'
+                    description: OK response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+            security:
+                - admin_auth_header_Authorization: []
+            summary: getOrganizationUserSessionIssuerMigratePreflight admin
+            tags:
+                - admin
+            x-speakeasy-name-override: getOrganizationUserSessionIssuerMigratePreflight
+    /admin/user-session-issuers.listOrganizationIssuers:
+        get:
+            description: List an organization's user_session_issuers, organization-owned and project-specific, each with the number of live MCP servers attached to it, how many of those are hosted, and whether Platform MCP setup created it. Requires platform admin.
+            operationId: adminListOrganizationUserSessionIssuers
+            parameters:
+                - allowEmptyValue: true
+                  description: The organization whose issuers are listed.
+                  in: query
+                  name: organization_id
+                  required: true
+                  schema:
+                    description: The organization whose issuers are listed.
+                    type: string
+                - allowEmptyValue: true
+                  description: 'Pagination cursor: id of the last item from the previous page.'
+                  in: query
+                  name: cursor
+                  schema:
+                    description: 'Pagination cursor: id of the last item from the previous page.'
+                    format: uuid
+                    type: string
+                - allowEmptyValue: true
+                  description: Page size (default 50, max 100).
+                  in: query
+                  name: limit
+                  schema:
+                    description: Page size (default 50, max 100).
+                    format: int64
+                    type: integer
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ListAdminOrganizationUserSessionIssuersResult'
+                    description: OK response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+            security:
+                - admin_auth_header_Authorization: []
+            summary: listOrganizationUserSessionIssuers admin
+            tags:
+                - admin
+            x-speakeasy-name-override: listOrganizationUserSessionIssuers
+            x-speakeasy-pagination:
+                inputs:
+                    - in: parameters
+                      name: cursor
+                      type: cursor
+                outputs:
+                    nextCursor: $.next_cursor
+                type: cursor
+    /admin/user-session-issuers.migrateOrganizationIssuer:
+        post:
+            description: 'Consolidate a source user_session_issuer onto a target issuer in the named organization, exactly as organizationUserSessionIssuers.migrate does: clients, sessions, attachments, and remote-session credentials move and the source is soft-deleted. Refused while the preflight reports a blocker, or when its warnings fingerprint is not confirmed. Recorded in the organization''s audit log with the staff member as the actor. Requires platform admin.'
+            operationId: adminMigrateOrganizationUserSessionIssuer
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/AdminMigrateOrganizationUserSessionIssuerRequestBody'
+                required: true
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/MigrateOrganizationUserSessionIssuerResult'
+                    description: OK response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+            security:
+                - admin_auth_header_Authorization: []
+            summary: migrateOrganizationUserSessionIssuer admin
+            tags:
+                - admin
+            x-speakeasy-name-override: migrateOrganizationUserSessionIssuer
+    /admin/user-session-issuers.renameOrganizationIssuer:
+        post:
+            description: Rename an organization-owned user_session_issuer in the named organization, exactly as organizationUserSessionIssuers.update does when given only a slug. The slug is not part of any issuer URL, so clients and tokens are unaffected. Recorded in the organization's audit log with the staff member as the actor. Requires platform admin.
+            operationId: adminRenameOrganizationUserSessionIssuer
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/RenameOrganizationUserSessionIssuerRequestBody'
+                required: true
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/UserSessionIssuer'
+                    description: OK response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+            security:
+                - admin_auth_header_Authorization: []
+            summary: renameOrganizationUserSessionIssuer admin
+            tags:
+                - admin
+            x-speakeasy-name-override: renameOrganizationUserSessionIssuer
     /admin/users.list:
         get:
             tags:
@@ -105847,6 +106259,24 @@ components:
                 - day
                 - version
                 - machines
+        AdminGetOrganizationUserSessionIssuerMigratePreflightRequestBody:
+            type: object
+            properties:
+                organization_id:
+                    type: string
+                    description: The organization both issuers belong to.
+                source_id:
+                    type: string
+                    description: The user_session_issuer to migrate away from.
+                    format: uuid
+                target_id:
+                    type: string
+                    description: The user_session_issuer to migrate onto. Must be the organization's one live organization-owned issuer with slug default; anything else is refused with 409.
+                    format: uuid
+            required:
+                - organization_id
+                - source_id
+                - target_id
         AdminHookClientOrganization:
             type: object
             properties:
@@ -107586,6 +108016,27 @@ components:
                 - buckets
                 - queried_at
                 - measurement_method
+        AdminMigrateOrganizationUserSessionIssuerRequestBody:
+            type: object
+            properties:
+                confirmed_warnings_fingerprint:
+                    type: string
+                    description: The exact warnings_fingerprint returned by the latest preflight. Required whenever that fingerprint is non-empty; informational server impacts do not contribute to it.
+                organization_id:
+                    type: string
+                    description: The organization both issuers belong to.
+                source_id:
+                    type: string
+                    description: The user_session_issuer to migrate away from; soft-deleted on success.
+                    format: uuid
+                target_id:
+                    type: string
+                    description: The surviving user_session_issuer. Must be the organization's one live organization-owned issuer with slug default; anything else is refused with 409.
+                    format: uuid
+            required:
+                - organization_id
+                - source_id
+                - target_id
         AdminNewAIProductForApproval:
             type: object
             properties:
@@ -108493,6 +108944,28 @@ components:
                 - trials_ending_soon
                 - disabled
                 - disabled_last_7_days
+        AdminOrganizationUserSessionIssuer:
+            type: object
+            properties:
+                created_by_platform_mcp_setup:
+                    type: boolean
+                    description: Whether Platform MCP setup created the issuer.
+                hosted_mcp_server_count:
+                    type: integer
+                    description: How many of the attached MCP servers are hosted.
+                    format: int64
+                issuer:
+                    $ref: '#/components/schemas/UserSessionIssuer'
+                mcp_server_count:
+                    type: integer
+                    description: Live MCP servers, toolsets, and meta MCP servers attached to the issuer, counted as organizationUserSessionIssuers.listMcpServers lists them.
+                    format: int64
+            description: A user_session_issuer in an organization, with what staff need to decide whether to consolidate it.
+            required:
+                - issuer
+                - mcp_server_count
+                - hosted_mcp_server_count
+                - created_by_platform_mcp_setup
         AdminPaygBillingSummary:
             type: object
             properties:
@@ -117448,6 +117921,18 @@ components:
                 - slug
                 - authn_challenge_mode
                 - session_duration_hours
+        CreateOrganizationUserSessionIssuerRequestBody:
+            type: object
+            properties:
+                organization_id:
+                    type: string
+                    description: The organization the issuer is created in.
+                slug:
+                    type: string
+                    description: Issuer slug.
+            required:
+                - organization_id
+                - slug
         CreateOtelDestinationHeaderInput:
             type: object
             properties:
@@ -127061,6 +127546,19 @@ components:
                     description: The member attributes available to target conditions, in editor display order.
             required:
                 - attributes
+        ListAdminOrganizationUserSessionIssuersResult:
+            type: object
+            properties:
+                items:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/AdminOrganizationUserSessionIssuer'
+                next_cursor:
+                    type: string
+                    description: Cursor for the next page; empty when exhausted.
+            description: Result type for listing an organization's user_session_issuers as staff.
+            required:
+                - items
         ListAgentConnectionBlocksResult:
             type: object
             properties:
@@ -136517,6 +137015,23 @@ components:
             required:
                 - id
                 - name
+        RenameOrganizationUserSessionIssuerRequestBody:
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: The organization-owned user_session_issuer to rename.
+                    format: uuid
+                organization_id:
+                    type: string
+                    description: The organization the issuer belongs to.
+                slug:
+                    type: string
+                    description: The new slug.
+            required:
+                - organization_id
+                - id
+                - slug
         RenderTemplateByIDRequestBody:
             type: object
             properties:
@@ -153317,8 +153832,6 @@ tags:
       description: Managing unproxied MCP servers. These are vendor MCP servers that Speakeasy lists and can attach to a plugin but never proxies, so there is no OAuth callback or allowlisting involved.
     - name: usage
       description: Read usage for gram.
-    - name: admin
-      description: Operations supporting admin tasks, protected by Google workspace auth.
     - name: userSessionClients
       description: Operator management of MCP clients registered against an MCP sign-in (user_session_clients). Registrations are written by /mcp/{slug}/register (RFC 7591 DCR), resolved from a Client ID Metadata Document on /mcp/{slug}/authorize (CIMD), or created by an operator through createUserSessionClient; client_id_metadata_uri distinguishes CIMD clients from the rest.
     - name: userSessionConsents
@@ -153329,6 +153842,8 @@ tags:
       description: Manage user_session_issuer records — Speakeasy-side authorization-server configuration that issues MCP sessions for an MCP server.
     - name: organizationUserSessionIssuers
       description: Manage organization-owned user_session_issuer records inherited by every project in the caller's organization.
+    - name: admin
+      description: Operations supporting admin tasks, protected by Google workspace auth.
     - name: userSessions
       description: Operator visibility into issued user_sessions. List + revoke; sessions are written by /mcp/{slug}/token.
     - name: gatewaySessions

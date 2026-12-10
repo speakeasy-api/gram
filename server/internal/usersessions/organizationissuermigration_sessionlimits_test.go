@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	orggen "github.com/speakeasy-api/gram/server/gen/organization_user_session_issuers"
+	"github.com/speakeasy-api/gram/server/gen/types"
 	issuersgen "github.com/speakeasy-api/gram/server/gen/user_session_issuers"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 )
@@ -21,7 +22,7 @@ func TestOrganizationUserSessionIssuerMigratePreflightReportsInactivityTimeout(t
 	sourceID := seedIssuer(t, ctx, ti, "idle-migrate-source")
 	targetID := seedIssuer(t, ctx, ti, "idle-migrate-target")
 
-	inactivityWarning := func(preflight *orggen.OrganizationUserSessionIssuerMigratePreflight) *orggen.UserSessionIssuerFieldMismatch {
+	inactivityWarning := func(preflight *types.OrganizationUserSessionIssuerMigratePreflight) *types.UserSessionIssuerFieldMismatch {
 		t.Helper()
 		for _, warning := range preflight.Warnings {
 			if warning.Field == "session_inactivity_timeout_seconds" {
