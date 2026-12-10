@@ -64,7 +64,7 @@ func (s *Service) ValidateRemoteLoginTypedAuthorization(ctx context.Context, sta
 	if err != nil {
 		return err
 	}
-	res, err := s.resolveAuthClientChoiceForConsent(withTypedConsentAuth(ctx), a.OrganizationID, a.ServerID, a.ProjectID, a.AuthClientID, a.Subject)
+	res, err := s.resolveAuthClientChoiceForConsent(ctx, a.OrganizationID, a.ServerID, a.ProjectID, a.AuthClientID, a.Subject)
 	if err != nil {
 		return fmt.Errorf("authorize typed login: %w", err)
 	}

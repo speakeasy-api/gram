@@ -533,47 +533,28 @@ func newFormCapturingTokenUpstream(t *testing.T, posted *atomic.Pointer[url.Valu
 }
 
 // A scheduled refresh of a grant stored with no resource names the resource its
-// offering server decides, where typed auth clients are enforced, and refreshes
-// as it did before elsewhere.
+// offering server decides.
 func TestRefreshNow_FallbackResourceFromTheOffer(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct {
-		name     string
-		enforced bool
-	}{
-		{name: "enforced", enforced: true},
-		{name: "not enforced", enforced: false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			var posted atomic.Pointer[url.Values]
-			upstream := newFormCapturingTokenUpstream(t, &posted)
+	var posted atomic.Pointer[url.Values]
+	upstream := newFormCapturingTokenUpstream(t, &posted)
 
-			ctx, o := seedOfferedRegistration(t, "fallback-offered", upstream.URL)
-			if tc.enforced {
-				enforceUpstreamAuth(t, ctx, o.ti.conn, o.organization)
-			}
-			subject := seedRefreshableSharedSession(t, ctx, o.ti, o.signIn, o.registration, "fallback-offered")
-			session, err := repo.New(o.ti.conn).GetActiveRemoteSession(ctx, repo.GetActiveRemoteSessionParams{SubjectUrn: subject, RemoteSessionClientID: o.registration})
-			require.NoError(t, err)
-			require.False(t, session.Resource.Valid)
+	ctx, o := seedOfferedRegistration(t, "fallback-offered", upstream.URL)
+	subject := seedRefreshableSharedSession(t, ctx, o.ti, o.signIn, o.registration, "fallback-offered")
+	session, err := repo.New(o.ti.conn).GetActiveRemoteSession(ctx, repo.GetActiveRemoteSessionParams{SubjectUrn: subject, RemoteSessionClientID: o.registration})
+	require.NoError(t, err)
+	require.False(t, session.Resource.Valid)
 
-			policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), []string{})
-			require.NoError(t, err)
-			refresher := remotesessions.NewRefreshService(testenv.NewLogger(t), testenv.NewMeterProvider(t), o.ti.conn, testenv.NewEncryptionClient(t), policy, nil, cache.NoopCache)
-			result, err := refresher.RefreshNow(ctx, session, "", remotesessionmetrics.RefreshTriggerScheduled, remotesessions.RefreshAttribution{})
-			require.NoError(t, err)
-			require.Equal(t, remotesessionmetrics.RefreshOutcomeRefreshed, result.Outcome)
+	policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), []string{})
+	require.NoError(t, err)
+	refresher := remotesessions.NewRefreshService(testenv.NewLogger(t), testenv.NewMeterProvider(t), o.ti.conn, testenv.NewEncryptionClient(t), policy, nil, cache.NoopCache)
+	result, err := refresher.RefreshNow(ctx, session, "", remotesessionmetrics.RefreshTriggerScheduled, remotesessions.RefreshAttribution{})
+	require.NoError(t, err)
+	require.Equal(t, remotesessionmetrics.RefreshOutcomeRefreshed, result.Outcome)
 
-			form := posted.Load()
-			require.NotNil(t, form)
-			if tc.enforced {
-				require.Equal(t, o.upstream, form.Get("resource"))
-				return
-			}
-			require.Empty(t, form.Get("resource"))
-		})
-	}
+	form := posted.Load()
+	require.NotNil(t, form)
+	require.Equal(t, o.upstream, form.Get("resource"))
 }
 
 // A project registration offered to an organization sign-in can renew grants

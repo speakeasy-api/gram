@@ -54,7 +54,7 @@ export type CreateAuthClientMutationError =
  * createAuthClient authClients
  *
  * @remarks
- * Create an auth client and, optionally, offer it on MCP servers. A remote_session or service_account client authenticates through an existing OAuth registration whose credential owner matches its type; a static_credential or pass_through client authenticates with its own headers. Creating a client gives nobody permission to use it: set its audience to decide who may. Takes effect only where typed auth client resolution is enforced. Requires org:admin.
+ * Create an auth client and, optionally, offer it on MCP servers. A remote_session or service_account client authenticates through an existing OAuth registration whose credential owner matches its type; a static_credential or pass_through client authenticates with its own headers. Creating a client gives nobody permission to use it: set its audience to decide who may. Requires org:admin.
  */
 export function useCreateAuthClientMutation(
   options?: MutationHookOptions<

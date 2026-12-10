@@ -94,38 +94,31 @@ type connectionCatalogMember struct {
 	// BackendHash detects changes to destinations, headers, and server settings.
 	BackendHash string `json:"backend_hash"`
 	// TypedBackendHash detects the same changes without a proxied member's
-	// derived authorization server. It is what the approval is compared on
-	// where typed auth clients choose outbound authentication; an approval
-	// stored before it was recorded has none.
+	// derived authorization server. It is what the approval is compared on;
+	// an approval stored before it was recorded has none.
 	TypedBackendHash string `json:"typed_backend_hash,omitempty"`
-	// TypedApproval means consent captured this member through typed offers.
-	// Older catalogs still compare using their original rollout compatibility.
-	TypedApproval bool `json:"typed_approval,omitempty"`
 	// Auth binds a proxied member's shared-runtime choice; hosted members use
 	// their toolset's authentication and leave this nil.
 	Auth *connectionCatalogAuth `json:"auth,omitempty"`
 }
 
 // configurationChanged reports whether the member's stored configuration
-// differs from the one approved. With typed, the organization chooses
-// outbound authentication through typed auth clients, so an approval that
-// recorded the fingerprint without the derived authorization server is
-// compared on that one.
-func (m connectionCatalogMember) configurationChanged(current memberConfiguration, typed bool) bool {
-	compared := current.forMode(m.typedCompared(typed))
-	return compared == "" || compared != m.approvedHash(typed)
+// differs from the one approved. An approval that recorded the fingerprint
+// without the derived authorization server is compared on that one.
+func (m connectionCatalogMember) configurationChanged(current memberConfiguration) bool {
+	compared := current.forMode(m.typedCompared())
+	return compared == "" || compared != m.approvedHash()
 }
 
 // typedCompared reports whether the member is compared on its typed
-// fingerprint: the organization chooses outbound authentication through typed
-// auth clients and the approval recorded one.
-func (m connectionCatalogMember) typedCompared(typed bool) bool {
-	return (typed || m.TypedApproval) && m.TypedBackendHash != ""
+// fingerprint: the approval recorded one.
+func (m connectionCatalogMember) typedCompared() bool {
+	return m.TypedBackendHash != ""
 }
 
 // approvedHash is the approved fingerprint the member is compared on.
-func (m connectionCatalogMember) approvedHash(typed bool) string {
-	if m.typedCompared(typed) {
+func (m connectionCatalogMember) approvedHash() string {
+	if m.typedCompared() {
 		return m.TypedBackendHash
 	}
 	return m.BackendHash
@@ -324,16 +317,16 @@ func (s *Service) freezeConnectionCatalog(ctx context.Context, endpoint *Resolve
 	members := make(map[string]connectionCatalogMember, len(inventory.MemberBindings))
 	for slug, member := range inventory.MemberBindings {
 		if member.ServerID != uuid.Nil {
-			typedCompared := member.typedCompared(true)
+			typedCompared := member.typedCompared()
 			s.recordUpstreamIssuerReconsent(ctx, s.logger, upstreamIssuerReconsentCheck{
 				organizationID: endpoint.OrganizationID,
 				serverID:       member.ServerID,
 				site:           upstreamIssuerReconsentSiteCatalogFreeze,
 				consenter:      state.Subject.String(),
-				outcome:        upstreamIssuerReconsent(member.approvedHash(true), hashes[member.ServerID].forMode(typedCompared), otherHashes[member.ServerID].forMode(typedCompared), nil),
+				outcome:        upstreamIssuerReconsent(member.approvedHash(), hashes[member.ServerID].forMode(typedCompared), otherHashes[member.ServerID].forMode(typedCompared), nil),
 			})
 		}
-		if member.ServerID == uuid.Nil || member.configurationChanged(hashes[member.ServerID], true) {
+		if member.ServerID == uuid.Nil || member.configurationChanged(hashes[member.ServerID]) {
 			return nil, fmt.Errorf("gateway member configuration changed: %w", errConsentConfigurationChanged)
 		}
 		if member.Auth != nil {
@@ -341,7 +334,6 @@ func (s *Service) freezeConnectionCatalog(ctx context.Context, endpoint *Resolve
 				return nil, fmt.Errorf("validate gateway member credential: %w", err)
 			}
 		}
-		member.TypedApproval = true
 		members[slug] = member
 	}
 	var shown []uuid.UUID
@@ -593,22 +585,17 @@ func (s *Service) validateCatalogMember(ctx context.Context, gate *metaGateConte
 				map[string]bool{"auth_recorded": approved.Auth != nil, "registration_id_matches": approved.Auth != nil && approved.Auth.RegistrationID == member.chosenClientID, "auth_client_id_matches": approved.Auth != nil && approved.Auth.ClientID == clientID})
 		}
 	}
-	typedChoices, err := s.consentAuthChoicesEnforced(ctx, gate.organizationID)
-	if err != nil {
-		s.logger.ErrorContext(ctx, "read outbound auth enforcement for an approved member", attr.SlogMcpServerID(member.serverID.String()), attr.SlogError(err))
-		return memberDiscoveryError{metaMemberError: &metaMemberError{message: connectionNotCheckedMessage}, status: 0, retryable: false, retryAfter: 0}
-	}
-	typedCompared := approved.typedCompared(typedChoices)
+	typedCompared := approved.typedCompared()
 	if recording == catalogCheckRecorded {
 		s.recordUpstreamIssuerReconsent(ctx, s.logger, upstreamIssuerReconsentCheck{
 			organizationID: gate.organizationID,
 			serverID:       member.serverID,
 			site:           upstreamIssuerReconsentSiteCatalogMember,
 			consenter:      gate.userID,
-			outcome:        upstreamIssuerReconsent(approved.approvedHash(typedChoices), member.configuration.forMode(typedCompared), member.otherConfiguration.forMode(typedCompared), nil),
+			outcome:        upstreamIssuerReconsent(approved.approvedHash(), member.configuration.forMode(typedCompared), member.otherConfiguration.forMode(typedCompared), nil),
 		})
 	}
-	if approved.configurationChanged(member.configuration, typedChoices) {
+	if approved.configurationChanged(member.configuration) {
 		return s.rejectCatalogMember(ctx, gate, member, recording, consentRejectionConfigurationChanged, "This server's configuration changed. Reconnect this gateway in your AI app to approve it.",
 			map[string]bool{"configuration_hash_present": member.configuration.hash != "", "approved_hash_recorded": approved.BackendHash != "", "typed_compared": typedCompared})
 	}
@@ -772,7 +759,7 @@ type memberConfiguration struct {
 	typedHash string
 }
 
-// forMode is the fingerprint compared in one enforcement mode.
+// forMode is the typed or untyped fingerprint.
 func (c memberConfiguration) forMode(typed bool) string {
 	if typed {
 		return c.typedHash
@@ -810,7 +797,7 @@ func (s *Service) catalogMemberConfigurations(ctx context.Context, organizationI
 // is never used to infer a new selection.
 func (s *Service) validateCatalogMemberAuth(ctx context.Context, endpoint *ResolvedMcpEndpoint, subject urn.SessionSubject, member connectionCatalogMember) error {
 	if member.Auth.ClientID == uuid.Nil {
-		resolved, err := s.resolveNoAuthChoice(withTypedConsentAuth(ctx), endpoint.OrganizationID, member.ServerID)
+		resolved, err := s.resolveNoAuthChoice(ctx, endpoint.OrganizationID, member.ServerID)
 		if err != nil {
 			return err
 		}
@@ -819,7 +806,7 @@ func (s *Service) validateCatalogMemberAuth(ctx context.Context, endpoint *Resol
 		}
 		return nil
 	}
-	resolved, err := s.resolveAuthClientChoiceForConsent(withTypedConsentAuth(ctx), endpoint.OrganizationID, member.ServerID, member.ProjectID, member.Auth.ClientID, subject)
+	resolved, err := s.resolveAuthClientChoiceForConsent(ctx, endpoint.OrganizationID, member.ServerID, member.ProjectID, member.Auth.ClientID, subject)
 	if err != nil {
 		return err
 	}

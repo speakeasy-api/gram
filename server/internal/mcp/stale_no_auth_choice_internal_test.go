@@ -17,9 +17,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
 	"github.com/speakeasy-api/gram/server/internal/aivendors/aivendorstest"
-	"github.com/speakeasy-api/gram/server/internal/authenforcement"
 	"github.com/speakeasy-api/gram/server/internal/codemode"
-	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcpmetrics"
 	"github.com/speakeasy-api/gram/server/internal/mcp/metamcp"
 	"github.com/speakeasy-api/gram/server/internal/mcp/toolfilter"
@@ -27,7 +25,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts/mcpconnectionattemptstest"
 	"github.com/speakeasy-api/gram/server/internal/mcpjsonrpc"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients"
-	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
 	upstreamclientsrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/repo"
 	tm "github.com/speakeasy-api/gram/server/internal/telemetry"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
@@ -163,76 +160,6 @@ func TestAgentKeyStaleChoiceGetsOwnerCopy(t *testing.T) {
 	message := f.service.memberFailureMessage(t.Context(), f.service.logger, gate, members[0], members[0].upstreamUnavailable)
 	require.Contains(t, message, "Ask whoever set this up")
 	require.Contains(t, buf.String(), agent.String())
-}
-
-func TestCodeModeStaleChoiceKeepsConsentInstruction(t *testing.T) {
-	t.Parallel()
-	pool, err := TestInfra.CloneTestDatabase(t, "mcp_code_stale_choice")
-	require.NoError(t, err)
-	for name, tc := range map[string]struct {
-		bound   bool
-		consent string
-		text    string
-	}{
-		"consent can fix it": {bound: true, consent: "required", text: "tools.connect"},
-		"consent cannot":     {bound: false, consent: "unknown", text: "needs your administrator"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			f := newAuthClientFixture(t, pool)
-			f.service.authEnforcement = authenforcement.NewGate(pool)
-			f.service.features = new(feature.InMemory)
-			f.oauthClient(authClientTypeRemoteSession)
-			issuerID := uuid.New()
-			require.NoError(t, f.q.SeedUserSessionIssuerFixture(t.Context(), authclientbackfill.SeedUserSessionIssuerFixtureParams{ID: issuerID, ProjectID: validUUID(f.projectID), Slug: "issuer-" + issuerID.String()[:8]}))
-			if tc.bound {
-				require.NoError(t, f.q.SetServerUserSessionIssuerFixture(t.Context(), authclientbackfill.SetServerUserSessionIssuerFixtureParams{ID: f.serverID, UserSessionIssuerID: validUUID(issuerID)}))
-			}
-			member := metaMember{slug: "db", serverID: f.serverID, projectID: f.projectID, backend: metaMemberBackendProxied, upstreamUnavailable: staleMemberError(authClientReasonNoAuthForbidden)}
-			member.authClient = new(gapWithChoice(authClientReasonNoAuthForbidden))
-			gate := &metaGateContext{
-				organizationID: f.orgID, projectID: f.projectID, userSessionIssuerID: issuerID,
-				authentication: &issuerGateAuthentication{refreshableUserSession: true, subject: urn.NewUserSubject("user_1")},
-				memberChoices:  &memberChoices{selector: &upstreamSelector{}, subject: urn.NewUserSubject("user_1"), byServer: map[uuid.UUID]*memberTokens{}},
-			}
-			state := (&metaCodeBackend{service: f.service}).verifyConnection(t.Context(), gate, []metaMember{member}, "db")
-			require.Equal(t, tc.consent, state.Consent)
-			require.Contains(t, state.Instructions, tc.text)
-			require.NotContains(t, state.Instructions, "to reconnect, then verify again")
-		})
-	}
-}
-
-func TestStaleChoiceRemedyIsCachedPerPersonAndServer(t *testing.T) {
-	t.Parallel()
-	pool, err := TestInfra.CloneTestDatabase(t, "mcp_stale_choice_cache")
-	require.NoError(t, err)
-	f := newAuthClientFixture(t, pool)
-	f.service.authEnforcement = authenforcement.NewGate(pool)
-	f.service.features = new(feature.InMemory)
-	f.service.staleChoiceConsent = expirable.NewLRU[string, bool](16, nil, time.Minute)
-	f.oauthClient(authClientTypeRemoteSession)
-	issuerID := uuid.New()
-	require.NoError(t, f.q.SeedUserSessionIssuerFixture(t.Context(), authclientbackfill.SeedUserSessionIssuerFixtureParams{ID: issuerID, ProjectID: validUUID(f.projectID), Slug: "issuer-" + issuerID.String()[:8]}))
-	member := metaMember{serverID: f.serverID, projectID: f.projectID}
-	gate := func(user string) *metaGateContext {
-		return &metaGateContext{organizationID: f.orgID, projectID: f.projectID, userSessionIssuerID: issuerID, memberChoices: &memberChoices{subject: urn.NewUserSubject(user)}}
-	}
-	first, err := f.service.consentCanReplaceChoice(t.Context(), gate("user_1"), member)
-	require.NoError(t, err)
-	require.False(t, first)
-	require.NoError(t, f.q.SetServerUserSessionIssuerFixture(t.Context(), authclientbackfill.SetServerUserSessionIssuerFixtureParams{ID: f.serverID, UserSessionIssuerID: validUUID(issuerID)}))
-	cached, err := f.service.consentCanReplaceChoice(t.Context(), gate("user_1"), member)
-	require.NoError(t, err)
-	require.False(t, cached, "the same person and server reuse the answer")
-	fresh, err := f.service.consentCanReplaceChoice(t.Context(), gate("user_2"), member)
-	require.NoError(t, err)
-	require.True(t, fresh, "another person gets their own")
-	organizationGate := gate("user_3")
-	organizationGate.projectID = uuid.Nil
-	reached, err := f.service.consentCanReplaceChoice(t.Context(), organizationGate, member)
-	require.NoError(t, err)
-	require.True(t, reached, "an organization gateway has no project; the member's project scopes its clients")
 }
 
 // A failed lookup offers only a retry, on every surface, and is never remembered.

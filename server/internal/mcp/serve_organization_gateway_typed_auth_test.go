@@ -23,7 +23,7 @@ import (
 )
 
 // A configured offer is discoverable before a user connects it, without the
-// legacy organization issuer binding. Consent enrollment does not affect serving.
+// legacy organization issuer binding.
 func TestOrganizationGatewayTypedAuthEligibility(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -113,56 +113,45 @@ func TestOrganizationGatewayTypedAuthEligibility(t *testing.T) {
 			require.NoError(t, err)
 			stateID := uuid.NewString()
 			require.NoError(t, ti.authnChallengeCache.Store(ctx, mcp.AuthnChallengeState{ID: stateID, UserSessionIssuerID: fx.issuerID, Endpoint: mcp.EndpointRef{McpSlug: endpoint.Slug, RouteBase: endpoint.RouteBase, MetaMcpServerID: endpoint.MetaMcpServerID}, RedirectURI: "http://example.com/cb", CSRFToken: "csrf-token", Subject: &fx.subject, CreatedAt: time.Now(), FirstParty: true, AutoConnectDone: true}))
-			for _, mode := range []string{"not_enrolled", "enforced"} {
-				t.Run(mode, func(t *testing.T) { // Serving is identical before and after consent enrollment.
-					q := featuresrepo.New(ti.conn)
-					params := featuresrepo.EnableFeatureParams{OrganizationID: ac.ActiveOrganizationID, FeatureName: string(productfeatures.FeatureUpstreamAuthEnforced)}
-					_, err := q.EnableFeature(ctx, params)
-					require.NoError(t, err)
-					if mode != "enforced" {
-						_, err = q.DeleteFeature(ctx, featuresrepo.DeleteFeatureParams(params))
-						require.NoError(t, err)
-					}
-					mcp.ResetAuthEnforcementForTest(ti.service.Service)
-					runtimeVisible := tc.visibleEnforced
-					w, err := serveOrganizationGatewayHTTP(t, t.Context(), ti, fx.organizationSlug, token, listServersBody(t))
-					require.NoError(t, err)
-					require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-					if runtimeVisible {
-						require.Contains(t, w.Body.String(), `"slug":"`+fx.granted+`"`)
-					} else {
-						require.NotContains(t, w.Body.String(), `"slug":"`+fx.granted+`"`)
-					}
-					require.NotContains(t, w.Body.String(), `"slug":"`+fx.denied+`"`)
-					// Project and organization gateways share typed admission; neither
-					// may require a legacy issuer link or widen the caller's access.
-					projectToken := mintProjectGatewayBearer(t, ti, fx, fx.projectSlug)
-					projectPage, err := serveProjectGatewayHTTP(t, ti, fx, fx.projectSlug, projectToken, listServersBody(t))
-					require.NoError(t, err)
-					require.Equal(t, http.StatusOK, projectPage.Code, projectPage.Body.String())
-					if runtimeVisible {
-						require.Contains(t, projectPage.Body.String(), `"slug":"`+fx.granted+`"`)
-					} else {
-						require.NotContains(t, projectPage.Body.String(), `"slug":"`+fx.granted+`"`)
-					}
-					require.NotContains(t, projectPage.Body.String(), `"slug":"`+fx.denied+`"`)
-					request := httptest.NewRequest(http.MethodGet, "/mcp/gateway/"+fx.organizationSlug+"/connect?state="+stateID+"&server="+url.QueryEscape(fx.granted), nil)
-					page := httptest.NewRecorder()
-					require.NoError(t, ti.service.ServeConsent(page, request, endpoint))
-					require.Equal(t, http.StatusOK, page.Code)
-					// Without a live typed offer, consent does not infer OAuth
-					// from issuer links. A source without required caller headers
-					// can be shown, but no legacy registration is offered.
-					consentVisible := tc.visibleEnforced || ((tc.pending || tc.detached) && !tc.required)
-					if consentVisible {
-						require.NotContains(t, page.Body.String(), "data-gateway-focus-unavailable")
-					} else {
-						require.Contains(t, page.Body.String(), "data-gateway-focus-unavailable")
-					}
-					if tc.pending || tc.detached {
-						require.NotContains(t, page.Body.String(), `data-remote-client="`+registration.String()+`"`)
-					}
-				})
+			_, err = featuresrepo.New(ti.conn).EnableFeature(ctx, featuresrepo.EnableFeatureParams{OrganizationID: ac.ActiveOrganizationID, FeatureName: string(productfeatures.FeatureUpstreamAuthEnforced)})
+			require.NoError(t, err)
+			runtimeVisible := tc.visibleEnforced
+			w, err := serveOrganizationGatewayHTTP(t, t.Context(), ti, fx.organizationSlug, token, listServersBody(t))
+			require.NoError(t, err)
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			if runtimeVisible {
+				require.Contains(t, w.Body.String(), `"slug":"`+fx.granted+`"`)
+			} else {
+				require.NotContains(t, w.Body.String(), `"slug":"`+fx.granted+`"`)
+			}
+			require.NotContains(t, w.Body.String(), `"slug":"`+fx.denied+`"`)
+			// Project and organization gateways share typed admission; neither
+			// may require a legacy issuer link or widen the caller's access.
+			projectToken := mintProjectGatewayBearer(t, ti, fx, fx.projectSlug)
+			projectPage, err := serveProjectGatewayHTTP(t, ti, fx, fx.projectSlug, projectToken, listServersBody(t))
+			require.NoError(t, err)
+			require.Equal(t, http.StatusOK, projectPage.Code, projectPage.Body.String())
+			if runtimeVisible {
+				require.Contains(t, projectPage.Body.String(), `"slug":"`+fx.granted+`"`)
+			} else {
+				require.NotContains(t, projectPage.Body.String(), `"slug":"`+fx.granted+`"`)
+			}
+			require.NotContains(t, projectPage.Body.String(), `"slug":"`+fx.denied+`"`)
+			request := httptest.NewRequest(http.MethodGet, "/mcp/gateway/"+fx.organizationSlug+"/connect?state="+stateID+"&server="+url.QueryEscape(fx.granted), nil)
+			page := httptest.NewRecorder()
+			require.NoError(t, ti.service.ServeConsent(page, request, endpoint))
+			require.Equal(t, http.StatusOK, page.Code)
+			// Without a live typed offer, consent does not infer OAuth
+			// from issuer links. A source without required caller headers
+			// can be shown, but no legacy registration is offered.
+			consentVisible := tc.visibleEnforced || ((tc.pending || tc.detached) && !tc.required)
+			if consentVisible {
+				require.NotContains(t, page.Body.String(), "data-gateway-focus-unavailable")
+			} else {
+				require.Contains(t, page.Body.String(), "data-gateway-focus-unavailable")
+			}
+			if tc.pending || tc.detached {
+				require.NotContains(t, page.Body.String(), `data-remote-client="`+registration.String()+`"`)
 			}
 		})
 	}

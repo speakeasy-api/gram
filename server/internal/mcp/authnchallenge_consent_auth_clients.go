@@ -185,34 +185,6 @@ type consentAuthServer struct {
 	projectID uuid.UUID
 }
 
-type typedConsentAuthKey struct{}
-
-func withTypedConsentAuth(ctx context.Context) context.Context {
-	return context.WithValue(ctx, typedConsentAuthKey{}, true)
-}
-
-func (s *Service) typedConsentAuth(ctx context.Context, organizationID string) (bool, error) {
-	if typed, _ := ctx.Value(typedConsentAuthKey{}).(bool); typed {
-		return true, nil
-	}
-	typed, err := s.authEnforcement.Enforced(ctx, organizationID)
-	if err != nil {
-		return false, fmt.Errorf("read outbound auth enforcement: %w", err)
-	}
-	return typed, nil
-}
-
-// consentAuthChoicesEnforced reports whether the organization chooses
-// outbound authentication through typed auth clients. Elsewhere the consent
-// screen keeps choosing through its service cards.
-func (s *Service) consentAuthChoicesEnforced(ctx context.Context, organizationID string) (bool, error) {
-	enforced, err := s.authEnforcement.Enforced(ctx, organizationID)
-	if err != nil {
-		return false, fmt.Errorf("read outbound auth enforcement: %w", err)
-	}
-	return enforced, nil
-}
-
 // consentAuthChoices decides, for each server, the clients this person may
 // choose from, their state, and which one is selected: the person's pick when
 // it is still usable, otherwise the client they last approved for the server,
@@ -449,7 +421,7 @@ func (s *Service) directConsentAuthChoice(ctx context.Context, endpoint *Resolve
 		return nil, fmt.Errorf("stamp consent subject context: %w", err)
 	}
 	serverID := endpoint.McpServerID.UUID
-	choices, err := s.consentAuthChoices(withTypedConsentAuth(withMandatoryAdmission(subjectCtx)), endpoint.OrganizationID, *challengeState.Subject, []consentAuthServer{{id: serverID, projectID: endpoint.ProjectID}}, cards, map[uuid.UUID]uuid.UUID{serverID: picked}, false)
+	choices, err := s.consentAuthChoices(withMandatoryAdmission(subjectCtx), endpoint.OrganizationID, *challengeState.Subject, []consentAuthServer{{id: serverID, projectID: endpoint.ProjectID}}, cards, map[uuid.UUID]uuid.UUID{serverID: picked}, false)
 	if err != nil {
 		return nil, err
 	}
@@ -506,7 +478,7 @@ func (s *Service) consentDirectAuthClientPick(ctx context.Context, endpoint *Res
 		if picked != uuid.Nil {
 			return nil, errConsentConfigurationChanged
 		}
-		resolved, err := s.resolveNoAuthChoice(withTypedConsentAuth(ctx), endpoint.OrganizationID, endpoint.McpServerID.UUID)
+		resolved, err := s.resolveNoAuthChoice(ctx, endpoint.OrganizationID, endpoint.McpServerID.UUID)
 		if err != nil {
 			return nil, err
 		}
@@ -552,7 +524,7 @@ func (s *Service) gatewayConsentAuthChoices(ctx context.Context, r *http.Request
 			}
 		}
 	}
-	return s.consentAuthChoices(withTypedConsentAuth(ctx), endpoint.OrganizationID, subject, servers, cards, picked, false)
+	return s.consentAuthChoices(ctx, endpoint.OrganizationID, subject, servers, cards, picked, false)
 }
 
 func (s *Service) resolveMemberAuthChoice(ctx context.Context, endpoint *ResolvedMcpEndpoint, member metaMember, auth *consentServerAuth, subject urn.SessionSubject) (authClientResolution, error) {
@@ -560,7 +532,7 @@ func (s *Service) resolveMemberAuthChoice(ctx context.Context, endpoint *Resolve
 	case auth == nil:
 		return gapResolution(authClientReasonMissingChoice), nil
 	case auth.Status == consentAuthNoAuth:
-		resolved, err := s.resolveNoAuthChoice(withTypedConsentAuth(ctx), endpoint.OrganizationID, member.serverID)
+		resolved, err := s.resolveNoAuthChoice(ctx, endpoint.OrganizationID, member.serverID)
 		return enforcedCompatibility(resolved), err
 	case auth.Status == consentAuthNoAccess:
 		res := gapResolution(authClientReasonNotPermitted)
@@ -569,7 +541,7 @@ func (s *Service) resolveMemberAuthChoice(ctx context.Context, endpoint *Resolve
 		return res, nil
 	}
 	if selected := auth.Selected(); selected != nil {
-		resolved, err := s.resolveAuthClientChoiceForConsent(withTypedConsentAuth(ctx), endpoint.OrganizationID, member.serverID, member.projectID, selected.ID, subject)
+		resolved, err := s.resolveAuthClientChoiceForConsent(ctx, endpoint.OrganizationID, member.serverID, member.projectID, selected.ID, subject)
 		return enforcedCompatibility(resolved), err
 	}
 	return gapResolution(authClientReasonSetup), nil

@@ -22,10 +22,8 @@ type AuthClient struct {
 	Source AuthClientSource
 	// The client's name.
 	Name string
-	// Whether the client is enabled. Where typed auth client resolution is
-	// enforced, a disabled client is never selected or resolved. Disabling revokes
-	// no credentials, and elsewhere, including in shadow mode, an MCP server's
-	// existing authentication configuration keeps serving.
+	// Whether the client is enabled. A disabled client is never selected or
+	// resolved. Disabling revokes no credentials.
 	Enabled bool
 	// The OAuth registration behind remote_session, service_account and ema
 	// clients.
@@ -35,9 +33,9 @@ type AuthClient struct {
 	Personal bool
 	// The headers the client sends to the resource behind the MCP server.
 	Headers []*AuthClientHeader
-	// The MCP servers that offer the client. Where typed auth client resolution is
-	// enforced, changing or disabling the client changes behavior toward the
-	// resource behind the MCP server on every one of them.
+	// The MCP servers that offer the client. Changing or disabling the client
+	// changes behavior toward the resource behind the MCP server on every one of
+	// them.
 	Servers []*AuthClientServer
 	// When the client was created.
 	CreatedAt string

@@ -101,6 +101,14 @@ func (g *staleChoiceGateway) attachSignIn(t *testing.T, ctx context.Context, typ
 	return registration
 }
 
+// attachPermittedSignIn gives the server a typed sign-in the mock user may use.
+func (g *staleChoiceGateway) attachPermittedSignIn(t *testing.T, ctx context.Context) uuid.UUID {
+	t.Helper()
+	registration, client := g.attachSignInClient(t, ctx, true)
+	seedPrincipalGrant(t, ctx, g.ti, g.org, urn.NewPrincipal(urn.PrincipalTypeUser, mockidp.MockUserID), authz.ScopeMCPAuth, client.String())
+	return registration
+}
+
 func (g *staleChoiceGateway) attachSignInClient(t *testing.T, ctx context.Context, typed bool) (registration, client uuid.UUID) {
 	t.Helper()
 	registration = createConsentRemoteClient(t, ctx, g.ti.conn, g.project, g.org, "typed-"+uuid.NewString()[:8], "")
@@ -210,61 +218,32 @@ func TestStaleNoAuthChoiceReconnectsThroughConsent(t *testing.T) {
 	t.Parallel()
 	for _, discovery := range []metamcp.DiscoveryMode{metamcp.DiscoveryModeDirect, metamcp.DiscoveryModeProgressive} {
 		for _, mode := range []toolfilter.CatalogMode{toolfilter.CatalogModeCached, toolfilter.CatalogModeLive} {
-			for _, typed := range []bool{true, false} {
-				t.Run(fmt.Sprintf("%s/%s/typed=%t", discovery, mode, typed), func(t *testing.T) {
-					t.Parallel()
-					ctx, g := newStaleChoiceGateway(t, mode, discovery)
-					connection := g.approve(t, ctx)
-					requireExecuted(t, g.call(t, connection.token, "source--tool_000"))
+			t.Run(fmt.Sprintf("%s/%s", discovery, mode), func(t *testing.T) {
+				t.Parallel()
+				ctx, g := newStaleChoiceGateway(t, mode, discovery)
+				connection := g.approve(t, ctx)
+				requireExecuted(t, g.call(t, connection.token, "source--tool_000"))
 
-					registration, client := g.attachSignInClient(t, ctx, typed)
-					if typed {
-						seedPrincipalGrant(t, ctx, g.ti, g.org, urn.NewPrincipal(urn.PrincipalTypeUser, mockidp.MockUserID), authz.ScopeMCPAuth, client.String())
-					}
-					before := g.source.requests.Load()
-					requireStaleError(t, g.call(t, connection.token, "source--tool_000"), `This server's `+staleReconnectCopy)
-					require.Equal(t, before, g.source.requests.Load(), "refused before any upstream request")
+				registration := g.attachPermittedSignIn(t, ctx)
+				before := g.source.requests.Load()
+				requireStaleError(t, g.call(t, connection.token, "source--tool_000"), `This server's `+staleReconnectCopy)
+				require.Equal(t, before, g.source.requests.Load(), "refused before any upstream request")
 
-					requireExecuted(t, g.call(t, connection.token, "other--tool_000"))
-					refreshed := g.refresh(t, connection.refresh)
-					require.Equal(t, http.StatusOK, refreshed.Code, "refresh is untouched: %s", refreshed.Body.String())
-					var rotated struct {
-						AccessToken string `json:"access_token"`
-					}
-					require.NoError(t, json.Unmarshal(refreshed.Body.Bytes(), &rotated))
-					requireExecuted(t, g.call(t, rotated.AccessToken, "other--tool_000"))
-					requireStaleError(t, g.call(t, rotated.AccessToken, "source--tool_000"), staleReconnectCopy)
+				requireExecuted(t, g.call(t, connection.token, "other--tool_000"))
+				refreshed := g.refresh(t, connection.refresh)
+				require.Equal(t, http.StatusOK, refreshed.Code, "refresh is untouched: %s", refreshed.Body.String())
+				var rotated struct {
+					AccessToken string `json:"access_token"`
+				}
+				require.NoError(t, json.Unmarshal(refreshed.Body.Bytes(), &rotated))
+				requireExecuted(t, g.call(t, rotated.AccessToken, "other--tool_000"))
+				requireStaleError(t, g.call(t, rotated.AccessToken, "source--tool_000"), staleReconnectCopy)
 
-					if !typed {
-						// A legacy association stales the old choice but must not
-						// authorize previewing or issuing a new one.
-						beforePreview := g.source.requests.Load()
-						stateID, _ := seedGatewayConsentChallenge(t, ctx, g.ti, g.issuer, g.client, g.gateway, g.slug)
-						inventory := gatewayInventoryFromPage(t, consentGetPageWithContext(t, ctx, g.ti, g.slug, stateID))
-						found := false
-						for _, outcome := range inventory.MemberOutcomes {
-							if outcome.Slug == "source" {
-								require.Equal(t, "not_set_up", outcome.Status)
-								found = true
-							}
-						}
-						require.True(t, found, "consent explicitly shows the member needing setup")
-						pending := g.approve(t, ctx)
-						claims, err := usersessions.NewSigner("test-jwt-secret").Validate(pending.token, urn.NewUserSessionIssuer(g.issuer).String())
-						require.NoError(t, err)
-						policy, err := usersessionsrepo.New(g.ti.conn).GetUserSessionPolicyByJTI(ctx, usersessionsrepo.GetUserSessionPolicyByJTIParams{UserSessionIssuerID: g.issuer, Jti: claims.ID})
-						require.NoError(t, err)
-						_, err = authclientfixtures.New(g.ti.conn).GetSelectionFixture(ctx, authclientfixtures.GetSelectionFixtureParams{CredentialID: policy.CredentialID, McpServerID: g.serverID})
-						require.ErrorIs(t, err, pgx.ErrNoRows, "the grant must not stamp a choice from legacy setup")
-						require.Equal(t, beforePreview, g.source.requests.Load(), "no upstream requests during preview or issuance")
-						seedTypedSessionClient(t, ctx, g.ti, g.org, g.project, g.serverID, registration, authz.AuthClientTypeRemoteSession, urn.NewUserSubject(mockidp.MockUserID))
-					}
-					insertQualifiedRemoteSessionToken(t, ctx, g.ti, g.issuer, registration, urn.NewUserSubject(mockidp.MockUserID), "fixture-token", g.source.url)
-					renewed := g.approve(t, ctx)
-					requireExecuted(t, g.call(t, renewed.token, "source--tool_000"))
-					require.Equal(t, "Bearer fixture-token", g.source.callAuthorization.Load())
-				})
-			}
+				insertQualifiedRemoteSessionToken(t, ctx, g.ti, g.issuer, registration, urn.NewUserSubject(mockidp.MockUserID), "fixture-token", g.source.url)
+				renewed := g.approve(t, ctx)
+				requireExecuted(t, g.call(t, renewed.token, "source--tool_000"))
+				require.Equal(t, "Bearer fixture-token", g.source.callAuthorization.Load())
+			})
 		}
 	}
 }
@@ -273,7 +252,7 @@ func TestStaleNoAuthDescribeServerSameError(t *testing.T) {
 	t.Parallel()
 	ctx, g := newStaleChoiceGateway(t, toolfilter.CatalogModeLive, metamcp.DiscoveryModeProgressive)
 	connection := g.approve(t, ctx)
-	g.attachSignIn(t, ctx, true)
+	g.attachPermittedSignIn(t, ctx)
 	requireStaleError(t, g.post(t, connection.token, metamcp.ToolDescribeServer, map[string]any{"server": "source"}), staleReconnectCopy)
 }
 
@@ -349,7 +328,7 @@ func TestStaleNoAuthWithoutCatalog(t *testing.T) {
 			t.Parallel()
 			ctx, g := newStaleChoiceGateway(t, toolfilter.CatalogModeCached, metamcp.DiscoveryModeProgressive)
 			connection := g.approve(t, ctx)
-			g.attachSignIn(t, ctx, true)
+			g.attachPermittedSignIn(t, ctx)
 			requireStaleError(t, g.call(t, g.sessionWithoutCatalog(t, ctx, connection, tc.refreshable), "source--tool_000"), tc.remedy)
 		})
 	}
@@ -456,37 +435,23 @@ func TestStaleNoAuthReconnectCopyFollowsTypedOffers(t *testing.T) {
 	})
 }
 
-// Consent captures a typed fingerprint even if runtime enforcement is off.
-// A derived issuer resync does not change that approval.
+// A derived issuer resync does not change a no-auth member's approval.
 func TestGatewayApprovalAcrossDerivedIssuerResync(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct {
-		name     string
-		enforced bool
-	}{
-		{name: "no-auth member under enforcement", enforced: true},
-		{name: "no-auth member without enforcement", enforced: false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			ctx, g := newStaleChoiceGateway(t, toolfilter.CatalogModeCached, metamcp.DiscoveryModeDirect)
-			if tc.enforced {
-				g.enforce(t, ctx)
-			}
-			connection := g.approve(t, ctx)
-			requireExecuted(t, g.call(t, connection.token, "source--tool_000"))
+	ctx, g := newStaleChoiceGateway(t, toolfilter.CatalogModeCached, metamcp.DiscoveryModeDirect)
+	g.enforce(t, ctx)
+	connection := g.approve(t, ctx)
+	requireExecuted(t, g.call(t, connection.token, "source--tool_000"))
 
-			issuer, err := remotesessionsrepo.New(g.ti.conn).CreateRemoteSessionIssuer(ctx, remotesessionsrepo.CreateRemoteSessionIssuerParams{
-				ProjectID: conv.ToNullUUID(g.project), Slug: "resync-" + uuid.NewString()[:8], Issuer: "https://resync-gateway-as.example.com",
-				ScopesSupported: []string{}, GrantTypesSupported: []string{}, ResponseTypesSupported: []string{},
-				TokenEndpointAuthMethodsSupported: []string{}, CodeChallengeMethodsSupported: []string{},
-			})
-			require.NoError(t, err)
-			require.NoError(t, authclientfixtures.New(g.ti.conn).SetServerRemoteSessionIssuerFixture(ctx, authclientfixtures.SetServerRemoteSessionIssuerFixtureParams{RemoteSessionIssuerID: conv.ToNullUUID(issuer.ID), ID: g.serverID}))
+	issuer, err := remotesessionsrepo.New(g.ti.conn).CreateRemoteSessionIssuer(ctx, remotesessionsrepo.CreateRemoteSessionIssuerParams{
+		ProjectID: conv.ToNullUUID(g.project), Slug: "resync-" + uuid.NewString()[:8], Issuer: "https://resync-gateway-as.example.com",
+		ScopesSupported: []string{}, GrantTypesSupported: []string{}, ResponseTypesSupported: []string{},
+		TokenEndpointAuthMethodsSupported: []string{}, CodeChallengeMethodsSupported: []string{},
+	})
+	require.NoError(t, err)
+	require.NoError(t, authclientfixtures.New(g.ti.conn).SetServerRemoteSessionIssuerFixture(ctx, authclientfixtures.SetServerRemoteSessionIssuerFixtureParams{RemoteSessionIssuerID: conv.ToNullUUID(issuer.ID), ID: g.serverID}))
 
-			requireExecuted(t, g.call(t, connection.token, "source--tool_000"))
-		})
-	}
+	requireExecuted(t, g.call(t, connection.token, "source--tool_000"))
 }
 
 func TestStaleNoAuthCachedDescribeMatchesTheCall(t *testing.T) {
@@ -520,7 +485,7 @@ func TestStaleNoAuthConnectionStatusMatchesTheCall(t *testing.T) {
 			ctx, g := newStaleChoiceGateway(t, tc.mode, metamcp.DiscoveryModeProgressive)
 			connection := g.approve(t, ctx)
 			if tc.bound {
-				g.attachSignIn(t, ctx, true)
+				g.attachPermittedSignIn(t, ctx)
 			} else {
 				g.requireUnconfiguredHeader(t, ctx)
 			}
@@ -551,7 +516,7 @@ func TestStaleNoAuthCodeModeReachesTheProgram(t *testing.T) {
 				enableCodeMode(t, ctx, g.ti)
 				connection := g.approve(t, ctx)
 				if tc.fixable {
-					g.attachSignIn(t, ctx, true)
+					g.attachPermittedSignIn(t, ctx)
 				} else {
 					g.requireUnconfiguredHeader(t, ctx)
 				}
@@ -636,7 +601,7 @@ func TestStaleNoAuthCatalogRefusalRecordsSetupChanged(t *testing.T) {
 			ctx, g := newStaleChoiceGateway(t, toolfilter.CatalogModeCached, metamcp.DiscoveryModeProgressive)
 			connection := g.approve(t, ctx)
 			if fixable {
-				g.attachSignIn(t, ctx, true)
+				g.attachPermittedSignIn(t, ctx)
 			} else {
 				g.requireUnconfiguredHeader(t, ctx)
 			}
@@ -680,35 +645,28 @@ func TestStaleNoAuthConnectRefusalBeatsAnEarlierLink(t *testing.T) {
 
 func TestStaleNoAuthDirectServerKeepsReconnectChallenge(t *testing.T) {
 	t.Parallel()
-	for _, enforced := range []bool{false, true} {
-		t.Run(fmt.Sprintf("enforced=%t", enforced), func(t *testing.T) {
-			t.Parallel()
-			ctx, f := newSelectionFixture(t)
-			if enforced {
-				_, err := productfeaturesrepo.New(f.ti.conn).EnableFeature(ctx, productfeaturesrepo.EnableFeatureParams{OrganizationID: f.orgID, FeatureName: string(productfeatures.FeatureUpstreamAuthEnforced)})
-				require.NoError(t, err)
-			}
-			issuerID := createUserSessionIssuer(t, ctx, f.ti.conn, f.projectID)
-			upstream := newRecordingUpstream(t, "ping")
-			slug := "stale-direct-" + uuid.NewString()[:8]
-			server, _ := createRemoteMcpEndpoint(t, ctx, f.ti.conn, f.projectID, upstream.url, slug, "public", issuerID)
-			subject := createTestUser(t, ctx, f.ti, "stale-direct-"+uuid.NewString())
-			bearer := f.issue(t, ctx, slug, issuerID, subject)
-			registration := createConsentRemoteClient(t, ctx, f.ti.conn, f.projectID, f.orgID, "stale-direct", "")
-			f.associate(t, ctx, server.ID, registration)
-			seedTypedSessionClient(t, ctx, f.ti, f.orgID, f.projectID, server.ID, registration, authz.AuthClientTypeRemoteSession, subject)
-			router := goahttp.NewMuxer()
-			mcp.Attach(router, f.ti.service.Service, nil)
-			req := httptest.NewRequest(http.MethodPost, "/mcp/"+slug, bytes.NewReader(makeMetaRPCBody(t, "tools/call", map[string]any{"name": "ping", "arguments": map[string]any{}}))).WithContext(t.Context())
-			req.Header.Set("Accept", "application/json, text/event-stream")
-			req.Header.Set("Content-Type", "application/json")
-			req.Header.Set("Authorization", "Bearer "+bearer)
-			w := httptest.NewRecorder()
-			router.ServeHTTP(w, req)
-			require.Equal(t, http.StatusUnauthorized, w.Code, w.Body.String())
-			require.Contains(t, w.Header().Get("WWW-Authenticate"), `error="invalid_token"`)
-		})
-	}
+	ctx, f := newSelectionFixture(t)
+	_, err := productfeaturesrepo.New(f.ti.conn).EnableFeature(ctx, productfeaturesrepo.EnableFeatureParams{OrganizationID: f.orgID, FeatureName: string(productfeatures.FeatureUpstreamAuthEnforced)})
+	require.NoError(t, err)
+	issuerID := createUserSessionIssuer(t, ctx, f.ti.conn, f.projectID)
+	upstream := newRecordingUpstream(t, "ping")
+	slug := "stale-direct-" + uuid.NewString()[:8]
+	server, _ := createRemoteMcpEndpoint(t, ctx, f.ti.conn, f.projectID, upstream.url, slug, "public", issuerID)
+	subject := createTestUser(t, ctx, f.ti, "stale-direct-"+uuid.NewString())
+	bearer := f.issue(t, ctx, slug, issuerID, subject)
+	registration := createConsentRemoteClient(t, ctx, f.ti.conn, f.projectID, f.orgID, "stale-direct", "")
+	f.associate(t, ctx, server.ID, registration)
+	seedTypedSessionClient(t, ctx, f.ti, f.orgID, f.projectID, server.ID, registration, authz.AuthClientTypeRemoteSession, subject)
+	router := goahttp.NewMuxer()
+	mcp.Attach(router, f.ti.service.Service, nil)
+	req := httptest.NewRequest(http.MethodPost, "/mcp/"+slug, bytes.NewReader(makeMetaRPCBody(t, "tools/call", map[string]any{"name": "ping", "arguments": map[string]any{}}))).WithContext(t.Context())
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+bearer)
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	require.Equal(t, http.StatusUnauthorized, w.Code, w.Body.String())
+	require.Contains(t, w.Header().Get("WWW-Authenticate"), `error="invalid_token"`)
 }
 
 // An administrator detached the only auth client a server offered, leaving the

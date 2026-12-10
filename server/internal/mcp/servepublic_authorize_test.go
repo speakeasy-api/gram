@@ -17,6 +17,7 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
+	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	toolsets_repo "github.com/speakeasy-api/gram/server/internal/toolsets/repo"
 )
@@ -87,7 +88,8 @@ func TestServePublic_AllowsUnauthenticatedAccessToPublicMCP(t *testing.T) {
 	require.Equal(t, "2.0", response["jsonrpc"])
 }
 
-func TestServePublic_AllowsCrossOrgAccessToPublicMCP(t *testing.T) {
+// A public MCP server still accepts only its own organization's credentials.
+func TestServePublic_RefusesCrossOrgCredentialOnPublicMCP(t *testing.T) {
 	t.Parallel()
 
 	ctx, ti := newTestMCPService(t)
@@ -103,7 +105,7 @@ func TestServePublic_AllowsCrossOrgAccessToPublicMCP(t *testing.T) {
 		ProjectID:              *authCtx.ProjectID,
 		Name:                   "Public Cross-Org MCP",
 		Slug:                   "public-cross-org-mcp",
-		Description:            conv.ToPGText("A public MCP accessible from other orgs"),
+		Description:            conv.ToPGText("A public MCP"),
 		DefaultEnvironmentSlug: pgtype.Text{String: "", Valid: false},
 	})
 	require.NoError(t, err)
@@ -151,17 +153,9 @@ func TestServePublic_AllowsCrossOrgAccessToPublicMCP(t *testing.T) {
 
 	w := httptest.NewRecorder()
 
-	// This should succeed - public MCPs should be accessible from other orgs
 	err = ti.service.ServePublic(w, req)
-	require.NoError(t, err, "public MCP should be accessible from a different org")
-
-	require.Equal(t, http.StatusOK, w.Code)
-	require.NotEmpty(t, w.Header().Get("Mcp-Session-Id"))
-
-	var response map[string]any
-	err = json.Unmarshal(w.Body.Bytes(), &response)
-	require.NoError(t, err, "response body: %s", w.Body.String())
-	require.Equal(t, "2.0", response["jsonrpc"])
+	require.Contains(t, requireOopsCode(t, err, oops.CodeForbidden), "this MCP server only accepts its own organization's credentials")
+	require.Empty(t, w.Header().Get("Mcp-Session-Id"))
 }
 
 func TestServePublic_DeniesCrossOrgAccessToPrivateMCP(t *testing.T) {

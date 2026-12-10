@@ -105,7 +105,7 @@ func (s *Service) claimingMetaMembers(
 		return nil, false, nil
 	}
 
-	return s.claimingMetaMembersForValidation(ctx, endpoint, client, usesTypedConsentInventory(ctx))
+	return s.claimingMetaMembersForValidation(ctx, endpoint, client, true)
 }
 
 func (s *Service) claimingMetaMembersForValidation(ctx context.Context, endpoint *ResolvedMcpEndpoint, client remotesessions.Client, typedOffers bool) ([]metamcprepo.ListMetaMCPMembersForRemoteSessionClientRow, bool, error) {
@@ -167,55 +167,25 @@ func (s *Service) authorizedMetaMembers(
 		return nil, nil
 	}
 
-	if usesTypedConsentInventory(ctx) {
-		admission, err := s.admitMandatoryShadow(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("load login member permissions: %w", err)
-		}
-		allowed := make([]metamcprepo.ListMetaMCPMembersForRemoteSessionClientRow, 0, len(rows))
-		for _, candidate := range rows {
-			if candidate.McpServerVisibility != mcpservers.VisibilityPublic && candidate.McpServerVisibility != mcpservers.VisibilityPrivate {
-				continue
-			}
-			connect := authz.MCPServer(authz.MCPServerIDOf(candidate.McpServerID), authz.ProjectIDOf(candidate.ProjectID)).Connect()
-			decision, err := admission.DecideServerAdmission(endpoint.OrganizationID, mandatoryVisibility(candidate.McpServerVisibility == mcpservers.VisibilityPublic), connect)
-			if err != nil {
-				return nil, fmt.Errorf("authorize login member: %w", err)
-			}
-			if decision.Allowed {
-				allowed = append(allowed, candidate)
-			}
-		}
-		return allowed, nil
-	}
-
-	ctx, err := s.authz.PrepareContext(ctx)
+	admission, err := s.admitMandatoryShadow(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("load access grants: %w", err)
+		return nil, fmt.Errorf("load login member permissions: %w", err)
 	}
-
-	shadow := s.newMandatoryShadow(ctx, endpoint.OrganizationID)
-	// Filtering the candidates names none of them, so it records no
-	// authorization check for any.
-	filterCtx := authz.WithoutChallenges(ctx)
-	authorized := make([]metamcprepo.ListMetaMCPMembersForRemoteSessionClientRow, 0, len(rows))
-	for _, row := range rows {
-		// Only proxy backends reach here, so mcp:connect is keyed on the
-		// mcp_servers id. Unknown visibility fails closed, which is not
-		// redundant with the query's one-named-value visibility filter. Only
-		// a refusal drops a member; dropping on a fault narrows the candidate
-		// set and turns ambiguous into a confident wrong answer.
-		connect := authz.MCPServer(authz.MCPServerIDOf(row.McpServerID), authz.ProjectIDOf(row.ProjectID)).Connect()
-		refusal, err := s.memberConnectDecision(filterCtx, shadow, mandatorySurfaceConsent, row.McpServerVisibility, connect)
-		if err != nil {
-			return nil, fmt.Errorf("authorize meta MCP member access: %w", err)
-		}
-		if refusal != nil {
+	allowed := make([]metamcprepo.ListMetaMCPMembersForRemoteSessionClientRow, 0, len(rows))
+	for _, candidate := range rows {
+		if candidate.McpServerVisibility != mcpservers.VisibilityPublic && candidate.McpServerVisibility != mcpservers.VisibilityPrivate {
 			continue
 		}
-		authorized = append(authorized, row)
+		connect := authz.MCPServer(authz.MCPServerIDOf(candidate.McpServerID), authz.ProjectIDOf(candidate.ProjectID)).Connect()
+		decision, err := admission.DecideServerAdmission(endpoint.OrganizationID, mandatoryVisibility(candidate.McpServerVisibility == mcpservers.VisibilityPublic), connect)
+		if err != nil {
+			return nil, fmt.Errorf("authorize login member: %w", err)
+		}
+		if decision.Allowed {
+			allowed = append(allowed, candidate)
+		}
 	}
-	return authorized, nil
+	return allowed, nil
 }
 
 var quietLogger = slog.New(slog.DiscardHandler)

@@ -127,8 +127,8 @@ func agentConnectionMissing(err error) bool {
 // agentMemberClientTokens authorizes one client of a member an agent key has
 // no choice for and reads its credential from the connection the permit was
 // decided for: the exact attachment, pinned, or for an unattached agent key
-// its validated authorizer's own connection. Once the organization enforces,
-// the member's auth client authorizes the registration without a sign-in
+// its validated authorizer's own connection. The member's auth client
+// authorizes the registration without a sign-in
 // link. A gate collecting served credentials records which auth client and
 // connection the registration's tokens come from.
 func (s *Service) agentMemberClientTokens(ctx context.Context, gate *metaGateContext, member metaMember, issuer, clientID uuid.UUID, clientType string) (map[uuid.UUID]remotesessions.UpstreamToken, error) {
@@ -222,8 +222,8 @@ func (e agentAccessError) Unwrap() error { return e.metaMemberError }
 
 // authorizeAgentMemberClient checks the existing catalog and the exact attached
 // source before acquiring a legacy agent credential. It does not create a choice
-// or grant. Off/shadow keep their connect-equivalent policy; enforced uses the
-// same owner-sensitive permit as selected members. It also names the auth
+// or grant. It uses the same owner-sensitive permit as selected members. It
+// also names the auth
 // client and connection owner a permitted use serves, for the call's log row.
 func (s *Service) authorizeAgentMemberClient(ctx context.Context, gate *metaGateContext, member metaMember, issuer uuid.UUID, registration uuid.NullUUID, clientType string) (authClientConnectionOwner, contextvalues.UpstreamCredential, error) {
 	connection, credential, err := s.authorizeAgentServerClient(ctx, agentServerTarget{organizationID: gate.organizationID, agentID: gate.agentID, serverID: member.serverID, projectID: member.projectID, slug: member.slug}, issuer, registration, clientType)
@@ -299,7 +299,7 @@ func (s *Service) authorizeAgentServerClient(ctx context.Context, target agentSe
 	if res.clientType != "" {
 		permit.ClientType = res.clientType
 	}
-	connection, err := s.authClientConnection(ctx, permit, true)
+	connection, err := s.authClientConnection(ctx, permit)
 	if err != nil {
 		return none, noCredential, err
 	}
@@ -316,7 +316,7 @@ func (s *Service) authorizeAgentServerClient(ctx context.Context, target agentSe
 	permit.ConnectionOwner = connection.owner
 	permit.AttachedConsent = connection.consent
 	if res.clientID != uuid.Nil {
-		permitter, err := s.authClientPermitFor(true)
+		permitter, err := s.authClientPermit()
 		if err != nil {
 			return none, noCredential, err
 		}

@@ -143,7 +143,6 @@ func TestConsentDirectScope_PersonalSessionIgnoresUnrelatedLegacyClient(t *testi
 	require.NoError(t, err)
 	_, err = productfeaturesrepo.New(fx.ti.conn).EnableFeature(ctx, productfeaturesrepo.EnableFeatureParams{OrganizationID: fx.orgID, FeatureName: string(productfeatures.FeatureUpstreamAuthEnforced)})
 	require.NoError(t, err)
-	mcp.ResetAuthEnforcementForTest(fx.ti.service.Service)
 	attempt := previewDirectScope(t, ctx, fx, id)
 	requests := member.drain()
 	require.NotEmpty(t, requests)

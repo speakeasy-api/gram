@@ -6,11 +6,13 @@ import (
 	"log/slog"
 	"net/url"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 	"github.com/speakeasy-api/gram/server/internal/auth/chatsessions"
 	"github.com/speakeasy-api/gram/server/internal/auth/identity"
 	"github.com/speakeasy-api/gram/server/internal/auth/sessions"
+	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/billing"
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/feature"
@@ -97,6 +99,13 @@ func newServerIdentity(ctx context.Context, c *cli.Context, logger *slog.Logger,
 
 	growth := growthsignals.NewEmitter(logger, posthogClient, growthsignals.NewDatabaseEnricher(db), siteURL)
 	resolver := identity.NewResolver(logger, tracerProvider, cache.NewRedisCacheAdapter(redisClient), c.String("idp-base-url"), c.String("idp-client-id"), idpClient, workosClient, orgrepo.New(db), userrepo.New(db), pylonClient, posthogClient, growth, cache.SuffixNone)
+	resolver.SetNewOrganizationProvisioning(identity.NewOrganizationProvisioning{
+		SeedFeatures: productfeatures.SeedNewOrganizationDefaultsTx,
+		SeedAuthClientDefaults: func(ctx context.Context, tx pgx.Tx, organizationID string) error {
+			return authz.SeedPersonalAuthClientDefaultTx(ctx, tx, organizationID)
+		},
+		ProvisionIssuer: usersessions.NewOrganizationIssuerProvisioner(newAuditLogger()),
+	})
 	manager := sessions.NewManager(logger, tracerProvider, db, redisClient, cache.SuffixNone, idpClient, billingRepo, resolver)
 	manager.SetFlags(featureFlags)
 	return &serverIdentity{Posthog: posthogClient, Features: featureFlags, WorkOS: workosClient, WorkOSAvailable: available, Stripe: stripeClient, Billing: billingRepo, BillingTracker: billingTracker, ProductFeatures: productFeatures, SiteURL: siteURL, Growth: growth, Identity: resolver, Sessions: manager, ChatSessions: chatsessions.NewManager(logger, db, redisClient, c.String(usersessions.JWTSigningKeyFlag), manager)}, nil

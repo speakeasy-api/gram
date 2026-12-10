@@ -164,7 +164,36 @@ type Resolver struct {
 	newOrganizationDefaultHost pgtype.Text
 
 	orgCreations *orgprovision.CreationRecorder
+
+	// newOrganizations provisions the organizations membership sync creates.
+	newOrganizations NewOrganizationProvisioning
 }
+
+// NewOrganizationProvisioning gives an organization that membership sync
+// creates what an organization created from its WorkOS event starts with. Its
+// packages import this one, so the server passes their functions in.
+type NewOrganizationProvisioning struct {
+	// SeedFeatures enables the default entitlements of an organization
+	// created in tx.
+	SeedFeatures func(ctx context.Context, tx pgx.Tx, organizationID string) error
+
+	// SeedAuthClientDefaults grants the personal auth client default to an
+	// organization created in tx.
+	SeedAuthClientDefaults func(ctx context.Context, tx pgx.Tx, organizationID string) error
+
+	// ProvisionIssuer creates the user session issuer of an organization
+	// created in tx.
+	ProvisionIssuer func(ctx context.Context, tx pgx.Tx, organizationID string, actor urn.Principal, actorDisplayName *string) error
+}
+
+// errNewOrganizationProvisioningUnset refuses an organization membership sync
+// would create on a resolver whose SetNewOrganizationProvisioning was never
+// called, so a missed wiring fails the login instead of skipping setup.
+var errNewOrganizationProvisioningUnset = errors.New("new organization provisioning is not configured")
+
+// membershipSyncActor is who the audit log names for an organization
+// membership sync creates.
+var membershipSyncActor = urn.NewSystemPrincipal("workos-membership-sync")
 
 func NewResolver(
 	logger *slog.Logger,
@@ -198,7 +227,15 @@ func NewResolver(
 
 		newOrganizationDefaultHost: pgtype.Text{String: "", Valid: false},
 		orgCreations:               nil,
+		newOrganizations:           NewOrganizationProvisioning{SeedFeatures: nil, SeedAuthClientDefaults: nil, ProvisionIssuer: nil},
 	}
+}
+
+// SetNewOrganizationProvisioning wires the provisioning of organizations
+// membership sync creates. Until every function is set, membership sync
+// refuses to create an organization rather than leave one unprovisioned.
+func (r *Resolver) SetNewOrganizationProvisioning(provisioning NewOrganizationProvisioning) {
+	r.newOrganizations = provisioning
 }
 
 // SetOrganizationCreationRecorder wires the counter for organizations
@@ -771,24 +808,9 @@ func (r *Resolver) upsertOrgFromMembership(ctx context.Context, m workos.Member)
 			return fmt.Errorf("set workos id for organization %q: %w", gramOrgID, err)
 		}
 	case errors.Is(err, pgx.ErrNoRows):
-		uniqueSlug, err := orgslug.FindUnique(ctx, r.orgRepo, slug)
+		synced, created, err := r.createOrgFromMembership(ctx, m.OrganizationID, gramOrgID, org.Name, slug)
 		if err != nil {
-			return fmt.Errorf("find unique slug for workos organization %q: %w", m.OrganizationID, err)
-		}
-		synced, created, err := r.orgRepo.UpsertOrganizationMetadataWithCreation(ctx, orgRepo.UpsertOrganizationMetadataParams{
-			ID:          gramOrgID,
-			Name:        org.Name,
-			Slug:        uniqueSlug,
-			WorkosID:    pgtype.Text{String: m.OrganizationID, Valid: true},
-			Whitelisted: pgtype.Bool{Bool: false, Valid: false},
-			// Null, not a source of its own. WorkOS tells this path that an
-			// organization exists, never what asked for it, and a row it
-			// inserts first is filled in by the flow that did know.
-			CreationSource: pgtype.Text{String: "", Valid: false},
-			DefaultHost:    r.newOrganizationDefaultHost,
-		})
-		if err != nil {
-			return fmt.Errorf("upsert org metadata from workos %q: %w", m.OrganizationID, err)
+			return err
 		}
 		if created {
 			r.orgCreations.RecordCreated(ctx, synced, "")
@@ -805,6 +827,70 @@ func (r *Resolver) upsertOrgFromMembership(ctx context.Context, m workos.Member)
 		)
 	}
 
+	return nil
+}
+
+// createOrgFromMembership inserts the organization a membership names before
+// its WorkOS creation event arrives. That event then finds the row and skips
+// creation, so the organization is provisioned here, in the same transaction.
+func (r *Resolver) createOrgFromMembership(ctx context.Context, workosOrgID, gramOrgID, name, slug string) (orgRepo.UpsertOrganizationMetadataRow, bool, error) {
+	var none orgRepo.UpsertOrganizationMetadataRow
+	provisioning := r.newOrganizations
+	if provisioning.SeedFeatures == nil || provisioning.SeedAuthClientDefaults == nil || provisioning.ProvisionIssuer == nil {
+		return none, false, fmt.Errorf("create workos organization %q from membership: %w", workosOrgID, errNewOrganizationProvisioningUnset)
+	}
+
+	tx, err := r.orgRepo.Begin(ctx)
+	if err != nil {
+		return none, false, fmt.Errorf("begin organization creation for workos organization %q: %w", workosOrgID, err)
+	}
+	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
+	qtx := orgRepo.New(tx)
+
+	uniqueSlug, err := orgslug.FindUnique(ctx, qtx, slug)
+	if err != nil {
+		return none, false, fmt.Errorf("find unique slug for workos organization %q: %w", workosOrgID, err)
+	}
+	synced, created, err := qtx.UpsertOrganizationMetadataWithCreation(ctx, orgRepo.UpsertOrganizationMetadataParams{
+		ID:          gramOrgID,
+		Name:        name,
+		Slug:        uniqueSlug,
+		WorkosID:    pgtype.Text{String: workosOrgID, Valid: true},
+		Whitelisted: pgtype.Bool{Bool: false, Valid: false},
+		// Null, not a source of its own. WorkOS tells this path that an
+		// organization exists, never what asked for it, and a row it
+		// inserts first is filled in by the flow that did know.
+		CreationSource: pgtype.Text{String: "", Valid: false},
+		DefaultHost:    r.newOrganizationDefaultHost,
+	})
+	if err != nil {
+		return none, false, fmt.Errorf("upsert org metadata from workos %q: %w", workosOrgID, err)
+	}
+	if created {
+		if err := r.provisionNewOrganization(ctx, tx, gramOrgID); err != nil {
+			return none, false, fmt.Errorf("provision organization %q from workos membership: %w", gramOrgID, err)
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return none, false, fmt.Errorf("commit organization creation for workos organization %q: %w", workosOrgID, err)
+	}
+	return synced, created, nil
+}
+
+// provisionNewOrganization seeds an organization created in tx with its
+// default entitlements, the personal auth client default and its user session
+// issuer, in the order the WorkOS creation event applies them.
+func (r *Resolver) provisionNewOrganization(ctx context.Context, tx pgx.Tx, organizationID string) error {
+	if err := r.newOrganizations.SeedFeatures(ctx, tx, organizationID); err != nil {
+		return fmt.Errorf("seed default entitlements: %w", err)
+	}
+	if err := r.newOrganizations.SeedAuthClientDefaults(ctx, tx, organizationID); err != nil {
+		return fmt.Errorf("seed auth client defaults: %w", err)
+	}
+	if err := r.newOrganizations.ProvisionIssuer(ctx, tx, organizationID, membershipSyncActor, nil); err != nil {
+		return fmt.Errorf("provision user session issuer: %w", err)
+	}
 	return nil
 }
 

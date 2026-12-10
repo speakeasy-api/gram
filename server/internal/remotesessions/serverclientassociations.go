@@ -16,7 +16,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/authclients"
 	authclientsrepo "github.com/speakeasy-api/gram/server/internal/authclients/repo"
-	"github.com/speakeasy-api/gram/server/internal/authenforcement"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
@@ -246,28 +245,18 @@ func (s *Service) attachServerClient(ctx context.Context, logger *slog.Logger, a
 		}
 	}
 
-	// Where typed auth clients choose outbound authentication, an explicit
-	// attach is the undo for a detach that retired the server's link to the
-	// client's backfilled auth client, which the synchronization otherwise
-	// never relinks. That retirement looks like an administrator's own typed
-	// detach, so with enforcement off, where the link changes no serving, the
-	// administrator's detach is kept.
+	// An explicit attach is the undo for a detach that retired the server's
+	// link to the client's backfilled auth client, which the synchronization
+	// otherwise never relinks.
 	authClients := authclientsrepo.New(dbtx)
-	enforced, err := authenforcement.ReadEnforced(ctx, dbtx, organizationID)
+	undone, err := authClients.UndoServerBackfillAuthClientDetaches(ctx, authclientsrepo.UndoServerBackfillAuthClientDetachesParams{
+		McpServerID:           serverID,
+		ProjectID:             projectID,
+		OrganizationID:        organizationID,
+		RemoteSessionClientID: uuid.NullUUID{UUID: clientID, Valid: true},
+	})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "read Authorization Server sign-in enforcement").LogError(ctx, logger)
-	}
-	undone := []uuid.UUID{}
-	if enforced {
-		undone, err = authClients.UndoServerBackfillAuthClientDetaches(ctx, authclientsrepo.UndoServerBackfillAuthClientDetachesParams{
-			McpServerID:           serverID,
-			ProjectID:             projectID,
-			OrganizationID:        organizationID,
-			RemoteSessionClientID: uuid.NullUUID{UUID: clientID, Valid: true},
-		})
-		if err != nil {
-			return nil, oops.E(oops.CodeUnexpected, err, "undo MCP server auth client detach").LogError(ctx, logger)
-		}
+		return nil, oops.E(oops.CodeUnexpected, err, "undo MCP server auth client detach").LogError(ctx, logger)
 	}
 
 	if !alreadyAssociated || len(undone) > 0 {
@@ -544,31 +533,21 @@ func (s *Service) DetachServerClientAssociation(ctx context.Context, payload *ge
 // detachDerivedServerOffers preserves independent administrator links while
 // recording an explicit detach of the offers derived from the registration.
 func (s *Service) detachDerivedServerOffers(ctx context.Context, dbtx pgx.Tx, authCtx *contextvalues.AuthContext, projectID, serverID, clientID uuid.UUID) *oops.ShareableError {
-	// In the typed serving path, preserve the explicit detach of the derived
-	// offer and audit it. Outside that path the association's tombstone is
-	// sufficient, so an independent typed administrator detach stays distinct.
-	enforced, err := authenforcement.ReadEnforced(ctx, dbtx, authCtx.ActiveOrganizationID)
+	// Retire only the typed links derived from this association. Keep an
+	// administrator's independent links and record a durable explicit detach.
+	offered, err := authclientsrepo.New(dbtx).ListServerBackfillAuthClients(ctx, authclientsrepo.ListServerBackfillAuthClientsParams{
+		McpServerID: serverID, ProjectID: projectID, OrganizationID: authCtx.ActiveOrganizationID,
+	})
 	if err != nil {
-		return oops.E(oops.CodeUnexpected, err, "read Authorization Server sign-in enforcement")
+		return oops.E(oops.CodeUnexpected, err, "list MCP server auth clients")
 	}
-	if enforced {
-		// Retire only the typed links derived from this association. Keep an
-		// administrator's independent links and record a durable explicit detach.
-		offered, err := authclientsrepo.New(dbtx).ListServerBackfillAuthClients(ctx, authclientsrepo.ListServerBackfillAuthClientsParams{
-			McpServerID: serverID, ProjectID: projectID, OrganizationID: authCtx.ActiveOrganizationID,
-		})
-		if err != nil {
-			return oops.E(oops.CodeUnexpected, err, "list MCP server auth clients")
+	for _, client := range offered {
+		if client.RemoteSessionClientID.UUID != clientID {
+			continue
 		}
-		for _, client := range offered {
-			if client.RemoteSessionClientID.UUID != clientID {
-				continue
-			}
-			if err := authclients.DetachMcpServer(ctx, dbtx, s.auditLogger, authCtx, client, serverID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-				return oops.E(oops.CodeUnexpected, err, "detach MCP server auth client")
-			}
+		if err := authclients.DetachMcpServer(ctx, dbtx, s.auditLogger, authCtx, client, serverID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return oops.E(oops.CodeUnexpected, err, "detach MCP server auth client")
 		}
 	}
-
 	return nil
 }

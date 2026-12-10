@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
+	"github.com/speakeasy-api/gram/server/internal/oops"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	platformusersessions "github.com/speakeasy-api/gram/server/internal/platformtools/usersessions"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
@@ -89,6 +90,8 @@ func TestHostedPlatformTool_ProjectContext(t *testing.T) {
 				response, err := servePublicHTTP(t, requestCtx, ti, "project-context", makeToolsCallBody(descriptor.Name), key, nil)
 				if binding == "conflicting" {
 					require.ErrorContains(t, err, "api key project does not match toolset project")
+				} else if visibility == "public" && binding == "foreign organization" {
+					require.Contains(t, requireOopsCode(t, err, oops.CodeForbidden), "this MCP server only accepts its own organization's credentials")
 				} else if visibility == "private" && (binding == "anonymous" || binding == "foreign organization") {
 					require.Error(t, err)
 				} else {

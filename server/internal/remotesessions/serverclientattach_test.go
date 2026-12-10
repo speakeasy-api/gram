@@ -13,7 +13,6 @@ import (
 	gen "github.com/speakeasy-api/gram/server/gen/remote_sessions"
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/audit/audittest"
-	authclientsrepo "github.com/speakeasy-api/gram/server/internal/authclients/repo"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
@@ -242,31 +241,6 @@ func TestAttachServerClientAssociation_ReattachAfterDetach(t *testing.T) {
 	require.Len(t, offeredAuthClients(t, ctx, f.ti.conn, target), 1, "the typed link returns after an association detach")
 	resync(t, ctx, f.ti.conn, f.orgID, f.projectID, issuer)
 	require.Equal(t, []uuid.UUID{client}, associatedClients(t, ctx, f.ti.conn, f.projectID, target))
-}
-
-// An administrator's typed detach is durable, so a later attach writes the
-// association alone. With enforcement off that doesn't change serving.
-func TestAttachServerClientAssociation_KeepsAdministratorTypedDetach(t *testing.T) {
-	t.Parallel()
-	ctx, f := newAttachFixture(t)
-
-	issuer := f.issuer(t, ctx, "attach-typed")
-	target := f.serverAt(t, ctx, "attach-typed-a", "https://a.example.com/mcp", issuer)
-	f.serverAt(t, ctx, "attach-typed-b", "https://b.example.com/mcp", issuer)
-	client, _ := f.client(t, ctx, "attach-typed", issuer)
-
-	_, err := f.attach(ctx, target, client)
-	require.NoError(t, err)
-	links := offeredAuthClients(t, ctx, f.ti.conn, target)
-	require.Len(t, links, 1)
-	_, err = authclientsrepo.New(f.ti.conn).DetachAuthClientFromServer(ctx, authclientsrepo.DetachAuthClientFromServerParams{AuthClientID: links[0], McpServerID: target, OrganizationID: f.orgID})
-	require.NoError(t, err)
-	require.NoError(t, detachServerClient(ctx, f.ti, target, client))
-
-	_, err = f.attach(ctx, target, client)
-	require.NoError(t, err)
-	require.Equal(t, []uuid.UUID{client}, associatedClients(t, ctx, f.ti.conn, f.projectID, target))
-	require.Empty(t, offeredAuthClients(t, ctx, f.ti.conn, target))
 }
 
 // Under enforcement, detaching a server's own sign-in retires only its typed

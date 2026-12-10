@@ -8,7 +8,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
-	"github.com/speakeasy-api/gram/server/internal/authenforcement"
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
@@ -53,7 +52,6 @@ func TestDirectConsentConnectionCards(t *testing.T) {
 			ctx := t.Context()
 			flags := new(feature.InMemory)
 			f.service.features = flags
-			f.service.authEnforcement = authenforcement.NewGate(pool)
 			if tc.enforced {
 				f.enforce()
 			}
@@ -121,7 +119,6 @@ func TestDirectConsentConnectionCardsOfferReadErrorFailsClosed(t *testing.T) {
 	pool, err := TestInfra.CloneTestDatabase(t, "mcp_direct_consent_mode_error")
 	require.NoError(t, err)
 	f := newAuthClientFixture(t, pool)
-	f.service.authEnforcement = authenforcement.NewGate(pool)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	// No challenge manager: mode lookup must fail before reading legacy clients.

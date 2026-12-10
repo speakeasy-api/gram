@@ -61,15 +61,17 @@ func TestConnectionCatalogValidationDiagnostics(t *testing.T) {
 			m.chosenClientID = uuid.NullUUID{UUID: uuid.New(), Valid: true}
 		}, reason: "authentication_changed", message: "This server's authentication changed. Reconnect this gateway in your AI app to approve it.", comparisons: map[string]any{"auth_recorded": true, "registration_id_matches": false, "auth_client_id_matches": true}},
 		{name: "changed auth client", change: func(_ *metaGateContext, m *metaMember) { m.authClient.clientID = uuid.New() }, reason: "authentication_changed", message: "This server's authentication changed. Reconnect this gateway in your AI app to approve it.", comparisons: map[string]any{"auth_recorded": true, "registration_id_matches": true, "auth_client_id_matches": false}},
-		{name: "changed configuration", change: func(_ *metaGateContext, m *metaMember) { m.configuration.hash = "private changed hash" }, reason: "configuration_changed", message: "This server's configuration changed. Reconnect this gateway in your AI app to approve it.", comparisons: map[string]any{"configuration_hash_present": true, "approved_hash_recorded": true, "typed_compared": false}},
-		{name: "missing configuration", change: func(_ *metaGateContext, m *metaMember) { m.configuration.hash = "" }, reason: "configuration_changed", message: "This server's configuration changed. Reconnect this gateway in your AI app to approve it.", comparisons: map[string]any{"configuration_hash_present": false, "approved_hash_recorded": true, "typed_compared": false}},
+		{name: "changed configuration", change: func(_ *metaGateContext, m *metaMember) { m.configuration.typedHash = "private changed hash" }, reason: "configuration_changed", message: "This server's configuration changed. Reconnect this gateway in your AI app to approve it.", comparisons: map[string]any{"configuration_hash_present": true, "approved_hash_recorded": true, "typed_compared": true}},
+		{name: "missing configuration", change: func(_ *metaGateContext, m *metaMember) {
+			m.configuration = memberConfiguration{hash: "", typedHash: ""}
+		}, reason: "configuration_changed", message: "This server's configuration changed. Reconnect this gateway in your AI app to approve it.", comparisons: map[string]any{"configuration_hash_present": false, "approved_hash_recorded": true, "typed_compared": true}},
 		{name: "missing approved configuration", change: func(g *metaGateContext, _ *metaMember) {
 			a := g.catalog.Members["source"]
-			a.BackendHash = ""
+			a.BackendHash, a.TypedBackendHash = "", ""
 			g.catalog.Members["source"] = a
 		}, reason: "configuration_changed", message: "This server's configuration changed. Reconnect this gateway in your AI app to approve it.", comparisons: map[string]any{"configuration_hash_present": true, "approved_hash_recorded": false, "typed_compared": false}},
-		{name: "with enforcement off the typed fingerprint decides nothing", change: func(_ *metaGateContext, m *metaMember) {
-			m.configuration.typedHash = "private changed hash"
+		{name: "a resynchronized authorization server alone changes nothing", change: func(_ *metaGateContext, m *metaMember) {
+			m.configuration.hash = "private changed hash"
 		}},
 		{name: "upstream unavailable", change: func(_ *metaGateContext, m *metaMember) { m.upstreamUnavailable = upstreamError }},
 	}

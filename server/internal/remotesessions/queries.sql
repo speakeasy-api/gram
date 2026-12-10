@@ -4438,8 +4438,8 @@ WHERE usi.id = @id;
 -- remote-only rule for associated registrations, held to the caller's
 -- organization so the client ids cannot read another tenant's servers.
 --
--- Where the organization enforces typed auth clients, a server that offers a
--- client through a live, enabled auth client is attached to it as well,
+-- A server that offers a client through a live, enabled auth client is
+-- attached to it as well,
 -- whether or not a user session issuer links the two. The offer is judged as
 -- the consent screen judges it: the auth client is the organization's and,
 -- when it belongs to a project, the server's own. offered marks those rows,
@@ -4483,10 +4483,6 @@ FROM (
       ON offering_project.id = offer.project_id
      AND offering_project.organization_id = offer.organization_id
      AND offering_project.deleted IS FALSE
-    JOIN organization_features AS enforced
-      ON enforced.organization_id = ac.organization_id
-     AND enforced.feature_name = 'upstream_auth_enforced'
-     AND enforced.deleted IS FALSE
     WHERE ac.organization_id = @organization_id::text
       AND ac.remote_session_client_id = ANY(@remote_session_client_ids::uuid[])
       AND (ac.project_id IS NULL OR ac.project_id = offer.project_id)

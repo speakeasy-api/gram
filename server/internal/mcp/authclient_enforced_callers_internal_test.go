@@ -720,7 +720,7 @@ func TestEnforcedAssistantIsDecidedByTheMandatoryCheck(t *testing.T) {
 	})
 	assistant := func(t *testing.T, f *enforcedCallerFixture, grants ...authz.Grant) context.Context {
 		t.Helper()
-		enforcedShadowService(t, f.authClientFixture)
+		mandatoryPermitService(t, f.authClientFixture)
 		return contextvalues.SetAssistantPrincipal(sessionContext(t, f.orgID, grants...), contextvalues.AssistantPrincipal{AssistantID: uuid.New(), ThreadID: uuid.New()})
 	}
 

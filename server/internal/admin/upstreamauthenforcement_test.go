@@ -8,10 +8,11 @@ import (
 	gen "github.com/speakeasy-api/gram/server/gen/admin"
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/audit/audittest"
-	"github.com/speakeasy-api/gram/server/internal/authenforcement"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/productfeatures"
+	featuresrepo "github.com/speakeasy-api/gram/server/internal/productfeatures/repo"
 )
 
 func TestUpstreamAuthEnforcement_RefusedUntilCovered(t *testing.T) {
@@ -38,7 +39,7 @@ func TestUpstreamAuthEnforcement_RefusedUntilCovered(t *testing.T) {
 	require.ErrorAs(t, err, &shareable)
 	require.Equal(t, oops.CodeInvalid, shareable.Code)
 
-	enforced, err := authenforcement.NewGate(db).Enforced(ctx, org.id)
+	enforced, err := featuresrepo.New(db).IsFeatureEnabled(ctx, featuresrepo.IsFeatureEnabledParams{OrganizationID: org.id, FeatureName: string(productfeatures.FeatureUpstreamAuthEnforced)})
 	require.NoError(t, err)
 	require.False(t, enforced)
 }
@@ -65,7 +66,7 @@ func TestUpstreamAuthEnforcement_EnablesOnceCoveredAndRejectsRollback(t *testing
 	enabled, err := svc.EnableUpstreamAuthEnforcement(ctx, &gen.EnableUpstreamAuthEnforcementPayload{OrganizationID: org.id, ShadowParityConfirmed: true, CrossOrganizationDenialCommunicated: true})
 	require.NoError(t, err)
 	require.True(t, enabled.Enforcement.Enabled)
-	enforced, err := authenforcement.NewGate(db).Enforced(ctx, org.id)
+	enforced, err := featuresrepo.New(db).IsFeatureEnabled(ctx, featuresrepo.IsFeatureEnabledParams{OrganizationID: org.id, FeatureName: string(productfeatures.FeatureUpstreamAuthEnforced)})
 	require.NoError(t, err)
 	require.True(t, enforced)
 	enabledLog, err := audittest.LatestAuditLogByActionAndSubject(ctx, db, audit.ActionOrganizationProductFeatureEnabled, org.id)
@@ -77,7 +78,7 @@ func TestUpstreamAuthEnforcement_EnablesOnceCoveredAndRejectsRollback(t *testing
 	require.ErrorAs(t, err, &shareable)
 	require.Equal(t, oops.CodeInvalid, shareable.Code)
 	require.ErrorContains(t, err, "upstream auth enforcement cannot be disabled")
-	enforced, err = authenforcement.NewGate(db).Enforced(ctx, org.id)
+	enforced, err = featuresrepo.New(db).IsFeatureEnabled(ctx, featuresrepo.IsFeatureEnabledParams{OrganizationID: org.id, FeatureName: string(productfeatures.FeatureUpstreamAuthEnforced)})
 	require.NoError(t, err)
 	require.True(t, enforced, "a retired rollback request must leave enforcement enabled")
 	status, err = svc.GetUpstreamOAuthMigrationStatus(ctx, &gen.GetUpstreamOAuthMigrationStatusPayload{OrganizationID: org.id})
@@ -153,7 +154,7 @@ func TestUpstreamAuthEnforcement_RequiresCrossOrganizationNotice(t *testing.T) {
 	var shareable *oops.ShareableError
 	require.ErrorAs(t, err, &shareable)
 	require.Equal(t, oops.CodeInvalid, shareable.Code)
-	enforced, err := authenforcement.NewGate(db).Enforced(ctx, org.id)
+	enforced, err := featuresrepo.New(db).IsFeatureEnabled(ctx, featuresrepo.IsFeatureEnabledParams{OrganizationID: org.id, FeatureName: string(productfeatures.FeatureUpstreamAuthEnforced)})
 	require.NoError(t, err)
 	require.False(t, enforced)
 }

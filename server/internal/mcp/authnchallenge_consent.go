@@ -367,9 +367,8 @@ type consentTemplateData struct {
 	// servers, or, on one server's connect page, narrows RemoteSessionCards
 	// to that server's services. Nil for every other endpoint.
 	Gateway *gatewayConsentView
-	// UpstreamAuth is the direct server's outbound credential choice, where
-	// typed auth client resolution is enforced. Nil elsewhere, where the
-	// service cards decide.
+	// UpstreamAuth is the direct server's outbound credential choice. Nil
+	// for every other endpoint.
 	UpstreamAuth *consentServerAuth
 }
 

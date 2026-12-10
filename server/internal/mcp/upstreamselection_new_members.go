@@ -163,7 +163,7 @@ func (s *Service) newMemberChoice(ctx context.Context, organizationID string, us
 		if personal && !represented {
 			continue
 		}
-		res, err := s.resolveProposedAuthClientWithPolicy(ctx, organizationID, member.id, member.projectID, none, row.AuthClientID, subject, true)
+		res, err := s.resolveProposedAuthClientWithChallenges(ctx, organizationID, member.id, member.projectID, none, row.AuthClientID, subject)
 		if err != nil {
 			return none, unresolved, false, err
 		}

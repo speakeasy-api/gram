@@ -54,7 +54,7 @@ func TestEnforcedUnchosenGatewayKeepsLivePersonalConnectionWithIdentityFallback(
 			if tc.connected {
 				f.connect(subject, "upstream-token")
 			}
-			enforcedShadowService(t, f.authClientFixture)
+			mandatoryPermitService(t, f.authClientFixture)
 			ctx := sessionContext(t, f.orgID, tc.grants...)
 			endpoint := &ResolvedMcpEndpoint{ProjectID: f.projectID, OrganizationID: f.orgID, UserSessionIssuerID: f.signIn}
 			choices := f.service.unchosenMemberChoices(endpoint, subject)

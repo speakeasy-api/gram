@@ -267,9 +267,6 @@ func (s *Service) resolveGatewayMembers(ctx context.Context, logger *slog.Logger
 // signed-in person's members.
 func (s *Service) resolveEndpointMemberSnapshot(ctx context.Context, logger *slog.Logger, surface string, endpoint *ResolvedMcpEndpoint) (context.Context, []metaMember, []metaMember, error) {
 	kind := endpoint.gatewayKind()
-	if kind.derived() && surface == mandatorySurfaceConsent && usesTypedConsentInventory(ctx) {
-		ctx = withTypedConsentAuth(ctx)
-	}
 	ctx, members, denied, err := s.resolveGatewayMembers(ctx, logger, surface, kind, endpoint.OrganizationID, endpoint.MetaMcpServerID.UUID, endpoint.ProjectID, endpoint.UserSessionIssuerID, true, false, nil)
 	if err != nil {
 		return ctx, nil, nil, err
@@ -277,7 +274,7 @@ func (s *Service) resolveEndpointMemberSnapshot(ctx context.Context, logger *slo
 	switch {
 	case kind.derived():
 		// Derived members carry their typed offers and clients already.
-	case surface == mandatorySurfaceConsent && usesTypedConsentInventory(ctx):
+	case surface == mandatorySurfaceConsent:
 		if err := s.withTypedMemberRegistrations(ctx, endpoint.OrganizationID, members); err != nil {
 			return ctx, nil, nil, oops.E(oops.CodeUnexpected, err, "load gateway member offers").LogError(ctx, logger)
 		}
@@ -424,16 +421,7 @@ func (s *Service) resolveOrganizationMemberSnapshotWithRecheck(
 	// Hosted members and issuerless agent gateways retain their legacy rules.
 	var offers map[uuid.UUID]configuredAuthOffer
 	var offerMetadata gatewayOfferMetadata
-	typedOffers := recheck != nil && recheck.typedOffer
-	if recheck == nil && userSessionIssuerID != uuid.Nil {
-		typedOffers = serving
-		if !serving {
-			typedOffers, err = s.typedConsentAuth(ctx, organizationID)
-			if err != nil {
-				return ctx, nil, nil, oops.E(oops.CodeUnexpected, err, "check gateway consent auth choices").LogError(ctx, logger)
-			}
-		}
-	}
+	typedOffers := (recheck != nil && recheck.typedOffer) || (recheck == nil && userSessionIssuerID != uuid.Nil)
 	if typedOffers {
 		ids := make([]uuid.UUID, 0, len(members))
 		for _, member := range members {
@@ -459,7 +447,7 @@ func (s *Service) resolveOrganizationMemberSnapshotWithRecheck(
 	}
 
 	var clients []remotesessions.Client
-	typedConsent := authzSurface == mandatorySurfaceConsent && usesTypedConsentInventory(ctx)
+	typedConsent := authzSurface == mandatorySurfaceConsent
 	if recheck == nil && !serving && userSessionIssuerID != uuid.Nil {
 		if typedConsent {
 			applyTypedMemberRegistrations(members, offers)

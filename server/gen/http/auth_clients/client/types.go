@@ -22,7 +22,7 @@ type UpdateAuthClientRequestBody struct {
 	ID string `form:"id" json:"id" xml:"id"`
 	// The new name.
 	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
-	// Whether the client is enabled where typed auth client resolution is enforced.
+	// Whether the client is enabled.
 	Enabled *bool `form:"enabled,omitempty" json:"enabled,omitempty" xml:"enabled,omitempty"`
 }
 
@@ -144,10 +144,8 @@ type GetAuthClientResponseBody struct {
 	Source *string `form:"source,omitempty" json:"source,omitempty" xml:"source,omitempty"`
 	// The client's name.
 	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
-	// Whether the client is enabled. Where typed auth client resolution is
-	// enforced, a disabled client is never selected or resolved. Disabling revokes
-	// no credentials, and elsewhere, including in shadow mode, an MCP server's
-	// existing authentication configuration keeps serving.
+	// Whether the client is enabled. A disabled client is never selected or
+	// resolved. Disabling revokes no credentials.
 	Enabled *bool `form:"enabled,omitempty" json:"enabled,omitempty" xml:"enabled,omitempty"`
 	// The OAuth registration behind remote_session, service_account and ema
 	// clients.
@@ -157,9 +155,9 @@ type GetAuthClientResponseBody struct {
 	Personal *bool `form:"personal,omitempty" json:"personal,omitempty" xml:"personal,omitempty"`
 	// The headers the client sends to the resource behind the MCP server.
 	Headers []*AuthClientHeaderResponseBody `form:"headers,omitempty" json:"headers,omitempty" xml:"headers,omitempty"`
-	// The MCP servers that offer the client. Where typed auth client resolution is
-	// enforced, changing or disabling the client changes behavior toward the
-	// resource behind the MCP server on every one of them.
+	// The MCP servers that offer the client. Changing or disabling the client
+	// changes behavior toward the resource behind the MCP server on every one of
+	// them.
 	Servers []*AuthClientServerResponseBody `form:"servers,omitempty" json:"servers,omitempty" xml:"servers,omitempty"`
 	// When the client was created.
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
@@ -182,10 +180,8 @@ type UpdateAuthClientResponseBody struct {
 	Source *string `form:"source,omitempty" json:"source,omitempty" xml:"source,omitempty"`
 	// The client's name.
 	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
-	// Whether the client is enabled. Where typed auth client resolution is
-	// enforced, a disabled client is never selected or resolved. Disabling revokes
-	// no credentials, and elsewhere, including in shadow mode, an MCP server's
-	// existing authentication configuration keeps serving.
+	// Whether the client is enabled. A disabled client is never selected or
+	// resolved. Disabling revokes no credentials.
 	Enabled *bool `form:"enabled,omitempty" json:"enabled,omitempty" xml:"enabled,omitempty"`
 	// The OAuth registration behind remote_session, service_account and ema
 	// clients.
@@ -195,9 +191,9 @@ type UpdateAuthClientResponseBody struct {
 	Personal *bool `form:"personal,omitempty" json:"personal,omitempty" xml:"personal,omitempty"`
 	// The headers the client sends to the resource behind the MCP server.
 	Headers []*AuthClientHeaderResponseBody `form:"headers,omitempty" json:"headers,omitempty" xml:"headers,omitempty"`
-	// The MCP servers that offer the client. Where typed auth client resolution is
-	// enforced, changing or disabling the client changes behavior toward the
-	// resource behind the MCP server on every one of them.
+	// The MCP servers that offer the client. Changing or disabling the client
+	// changes behavior toward the resource behind the MCP server on every one of
+	// them.
 	Servers []*AuthClientServerResponseBody `form:"servers,omitempty" json:"servers,omitempty" xml:"servers,omitempty"`
 	// When the client was created.
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
@@ -220,10 +216,8 @@ type CreateAuthClientResponseBody struct {
 	Source *string `form:"source,omitempty" json:"source,omitempty" xml:"source,omitempty"`
 	// The client's name.
 	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
-	// Whether the client is enabled. Where typed auth client resolution is
-	// enforced, a disabled client is never selected or resolved. Disabling revokes
-	// no credentials, and elsewhere, including in shadow mode, an MCP server's
-	// existing authentication configuration keeps serving.
+	// Whether the client is enabled. A disabled client is never selected or
+	// resolved. Disabling revokes no credentials.
 	Enabled *bool `form:"enabled,omitempty" json:"enabled,omitempty" xml:"enabled,omitempty"`
 	// The OAuth registration behind remote_session, service_account and ema
 	// clients.
@@ -233,9 +227,9 @@ type CreateAuthClientResponseBody struct {
 	Personal *bool `form:"personal,omitempty" json:"personal,omitempty" xml:"personal,omitempty"`
 	// The headers the client sends to the resource behind the MCP server.
 	Headers []*AuthClientHeaderResponseBody `form:"headers,omitempty" json:"headers,omitempty" xml:"headers,omitempty"`
-	// The MCP servers that offer the client. Where typed auth client resolution is
-	// enforced, changing or disabling the client changes behavior toward the
-	// resource behind the MCP server on every one of them.
+	// The MCP servers that offer the client. Changing or disabling the client
+	// changes behavior toward the resource behind the MCP server on every one of
+	// them.
 	Servers []*AuthClientServerResponseBody `form:"servers,omitempty" json:"servers,omitempty" xml:"servers,omitempty"`
 	// When the client was created.
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
@@ -258,10 +252,8 @@ type AttachAuthClientToMcpServerResponseBody struct {
 	Source *string `form:"source,omitempty" json:"source,omitempty" xml:"source,omitempty"`
 	// The client's name.
 	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
-	// Whether the client is enabled. Where typed auth client resolution is
-	// enforced, a disabled client is never selected or resolved. Disabling revokes
-	// no credentials, and elsewhere, including in shadow mode, an MCP server's
-	// existing authentication configuration keeps serving.
+	// Whether the client is enabled. A disabled client is never selected or
+	// resolved. Disabling revokes no credentials.
 	Enabled *bool `form:"enabled,omitempty" json:"enabled,omitempty" xml:"enabled,omitempty"`
 	// The OAuth registration behind remote_session, service_account and ema
 	// clients.
@@ -271,9 +263,9 @@ type AttachAuthClientToMcpServerResponseBody struct {
 	Personal *bool `form:"personal,omitempty" json:"personal,omitempty" xml:"personal,omitempty"`
 	// The headers the client sends to the resource behind the MCP server.
 	Headers []*AuthClientHeaderResponseBody `form:"headers,omitempty" json:"headers,omitempty" xml:"headers,omitempty"`
-	// The MCP servers that offer the client. Where typed auth client resolution is
-	// enforced, changing or disabling the client changes behavior toward the
-	// resource behind the MCP server on every one of them.
+	// The MCP servers that offer the client. Changing or disabling the client
+	// changes behavior toward the resource behind the MCP server on every one of
+	// them.
 	Servers []*AuthClientServerResponseBody `form:"servers,omitempty" json:"servers,omitempty" xml:"servers,omitempty"`
 	// When the client was created.
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
@@ -296,10 +288,8 @@ type SetAuthClientHeadersResponseBody struct {
 	Source *string `form:"source,omitempty" json:"source,omitempty" xml:"source,omitempty"`
 	// The client's name.
 	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
-	// Whether the client is enabled. Where typed auth client resolution is
-	// enforced, a disabled client is never selected or resolved. Disabling revokes
-	// no credentials, and elsewhere, including in shadow mode, an MCP server's
-	// existing authentication configuration keeps serving.
+	// Whether the client is enabled. A disabled client is never selected or
+	// resolved. Disabling revokes no credentials.
 	Enabled *bool `form:"enabled,omitempty" json:"enabled,omitempty" xml:"enabled,omitempty"`
 	// The OAuth registration behind remote_session, service_account and ema
 	// clients.
@@ -309,9 +299,9 @@ type SetAuthClientHeadersResponseBody struct {
 	Personal *bool `form:"personal,omitempty" json:"personal,omitempty" xml:"personal,omitempty"`
 	// The headers the client sends to the resource behind the MCP server.
 	Headers []*AuthClientHeaderResponseBody `form:"headers,omitempty" json:"headers,omitempty" xml:"headers,omitempty"`
-	// The MCP servers that offer the client. Where typed auth client resolution is
-	// enforced, changing or disabling the client changes behavior toward the
-	// resource behind the MCP server on every one of them.
+	// The MCP servers that offer the client. Changing or disabling the client
+	// changes behavior toward the resource behind the MCP server on every one of
+	// them.
 	Servers []*AuthClientServerResponseBody `form:"servers,omitempty" json:"servers,omitempty" xml:"servers,omitempty"`
 	// When the client was created.
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
@@ -334,10 +324,8 @@ type DetachAuthClientFromMcpServerResponseBody struct {
 	Source *string `form:"source,omitempty" json:"source,omitempty" xml:"source,omitempty"`
 	// The client's name.
 	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
-	// Whether the client is enabled. Where typed auth client resolution is
-	// enforced, a disabled client is never selected or resolved. Disabling revokes
-	// no credentials, and elsewhere, including in shadow mode, an MCP server's
-	// existing authentication configuration keeps serving.
+	// Whether the client is enabled. A disabled client is never selected or
+	// resolved. Disabling revokes no credentials.
 	Enabled *bool `form:"enabled,omitempty" json:"enabled,omitempty" xml:"enabled,omitempty"`
 	// The OAuth registration behind remote_session, service_account and ema
 	// clients.
@@ -347,9 +335,9 @@ type DetachAuthClientFromMcpServerResponseBody struct {
 	Personal *bool `form:"personal,omitempty" json:"personal,omitempty" xml:"personal,omitempty"`
 	// The headers the client sends to the resource behind the MCP server.
 	Headers []*AuthClientHeaderResponseBody `form:"headers,omitempty" json:"headers,omitempty" xml:"headers,omitempty"`
-	// The MCP servers that offer the client. Where typed auth client resolution is
-	// enforced, changing or disabling the client changes behavior toward the
-	// resource behind the MCP server on every one of them.
+	// The MCP servers that offer the client. Changing or disabling the client
+	// changes behavior toward the resource behind the MCP server on every one of
+	// them.
 	Servers []*AuthClientServerResponseBody `form:"servers,omitempty" json:"servers,omitempty" xml:"servers,omitempty"`
 	// When the client was created.
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
@@ -3325,10 +3313,8 @@ type AuthClientResponseBody struct {
 	Source *string `form:"source,omitempty" json:"source,omitempty" xml:"source,omitempty"`
 	// The client's name.
 	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
-	// Whether the client is enabled. Where typed auth client resolution is
-	// enforced, a disabled client is never selected or resolved. Disabling revokes
-	// no credentials, and elsewhere, including in shadow mode, an MCP server's
-	// existing authentication configuration keeps serving.
+	// Whether the client is enabled. A disabled client is never selected or
+	// resolved. Disabling revokes no credentials.
 	Enabled *bool `form:"enabled,omitempty" json:"enabled,omitempty" xml:"enabled,omitempty"`
 	// The OAuth registration behind remote_session, service_account and ema
 	// clients.
@@ -3338,9 +3324,9 @@ type AuthClientResponseBody struct {
 	Personal *bool `form:"personal,omitempty" json:"personal,omitempty" xml:"personal,omitempty"`
 	// The headers the client sends to the resource behind the MCP server.
 	Headers []*AuthClientHeaderResponseBody `form:"headers,omitempty" json:"headers,omitempty" xml:"headers,omitempty"`
-	// The MCP servers that offer the client. Where typed auth client resolution is
-	// enforced, changing or disabling the client changes behavior toward the
-	// resource behind the MCP server on every one of them.
+	// The MCP servers that offer the client. Changing or disabling the client
+	// changes behavior toward the resource behind the MCP server on every one of
+	// them.
 	Servers []*AuthClientServerResponseBody `form:"servers,omitempty" json:"servers,omitempty" xml:"servers,omitempty"`
 	// When the client was created.
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`

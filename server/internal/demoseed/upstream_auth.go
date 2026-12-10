@@ -12,7 +12,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/speakeasy-api/gram/server/internal/authenforcement"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/executionprofiles"
@@ -39,13 +38,6 @@ func upstreamAuthReadiness(ctx context.Context, logger *slog.Logger, db *pgxpool
 		}
 	}
 
-	enforced, err := authenforcement.ReadEnforced(ctx, db, organizationID)
-	if err != nil {
-		return fmt.Errorf("check typed auth clients: %w", err)
-	}
-	if !enforced {
-		return errors.New("demo seed requires typed upstream authentication")
-	}
 	clients, err := authclientbackfill.Run(ctx, db, authclientbackfill.Options{OrganizationID: organizationID, Apply: false, PageSize: 0, TypedOnly: true})
 	if err != nil {
 		return fmt.Errorf("check typed auth clients: %w", err)

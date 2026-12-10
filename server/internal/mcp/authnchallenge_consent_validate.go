@@ -296,7 +296,7 @@ func (s *Service) probeRemoteSession(
 		if placement.serverID != uuid.Nil {
 			return s.probeHostedRemoteSession(ctx, attribution, logger, fromRequest, endpoint, challengeState, client, placement, expectedGrant, skipped, trigger)
 		}
-		if directHosted || (usesTypedConsentInventory(ctx) && endpoint.isGateway()) {
+		if directHosted || endpoint.isGateway() {
 			return hostedValidationPlacementChanged(ctx, logger)
 		}
 	}

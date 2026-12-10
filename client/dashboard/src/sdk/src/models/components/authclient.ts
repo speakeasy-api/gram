@@ -41,7 +41,7 @@ export const AuthClientSource = {
 export type AuthClientSource = OpenEnum<typeof AuthClientSource>;
 
 /**
- * A configured way for Speakeasy to authenticate to the resource behind an MCP server. Who may use it is controlled by mcp:auth grants on the client, never by who configured it. Auth clients are typed auth configuration: they take effect only where typed auth client resolution is enforced, which is being rolled out in stages. Elsewhere, including in shadow mode, an MCP server's existing authentication configuration keeps serving requests.
+ * A configured way for Speakeasy to authenticate to the resource behind an MCP server. Who may use it is controlled by mcp:auth grants on the client, never by who configured it.
  */
 export type AuthClient = {
   /**
@@ -53,7 +53,7 @@ export type AuthClient = {
    */
   createdAt: Date;
   /**
-   * Whether the client is enabled. Where typed auth client resolution is enforced, a disabled client is never selected or resolved. Disabling revokes no credentials, and elsewhere, including in shadow mode, an MCP server's existing authentication configuration keeps serving.
+   * Whether the client is enabled. A disabled client is never selected or resolved. Disabling revokes no credentials.
    */
   enabled: boolean;
   /**
@@ -81,7 +81,7 @@ export type AuthClient = {
    */
   remoteSessionClientId?: string | undefined;
   /**
-   * The MCP servers that offer the client. Where typed auth client resolution is enforced, changing or disabling the client changes behavior toward the resource behind the MCP server on every one of them.
+   * The MCP servers that offer the client. Changing or disabling the client changes behavior toward the resource behind the MCP server on every one of them.
    */
   servers: Array<AuthClientServer>;
   authClientSource: AuthClientSource;

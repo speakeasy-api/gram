@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/urfave/cli/v2"
 	"github.com/urfave/cli/v2/altsrc"
@@ -780,6 +781,13 @@ func newWorkerCommand() *cli.Command {
 				nil,
 				cache.SuffixNone,
 			)
+			identityResolver.SetNewOrganizationProvisioning(identity.NewOrganizationProvisioning{
+				SeedFeatures: productfeatures.SeedNewOrganizationDefaultsTx,
+				SeedAuthClientDefaults: func(ctx context.Context, tx pgx.Tx, organizationID string) error {
+					return authz.SeedPersonalAuthClientDefaultTx(ctx, tx, organizationID)
+				},
+				ProvisionIssuer: usersessions.NewOrganizationIssuerProvisioner(auditLogger),
+			})
 
 			sessionManager := sessions.NewManager(logger, tracerProvider, db, redisClient, cache.SuffixNone, idpClient, billingRepo, identityResolver)
 			sessionManager.SetFlags(featureFlags)

@@ -20,7 +20,6 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/aivendors/aivendorstest"
 	"github.com/speakeasy-api/gram/server/internal/attr"
-	"github.com/speakeasy-api/gram/server/internal/authenforcement"
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcproute"
@@ -194,7 +193,7 @@ func TestProbeRemoteSession_StoreOutageSaysRetryWithSpeakeasySupport(t *testing.
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 	rec := mcpconnectionattemptstest.New(t)
-	service := &Service{aiCatalog: aivendorstest.NewStore(), connections: rec.Recorder, db: pool, authEnforcement: authenforcement.NewGate(pool)}
+	service := &Service{aiCatalog: aivendorstest.NewStore(), connections: rec.Recorder, db: pool}
 
 	probeErr := probeOnOrganizationGateway(t, t.Context(), service, uuid.NullUUID{UUID: uuid.Nil, Valid: false}, remotesessionmetrics.ValidationTriggerVerify)
 	require.Error(t, probeErr)

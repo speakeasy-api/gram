@@ -4,12 +4,10 @@ import (
 	"context"
 	"log"
 	"os"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
@@ -345,100 +343,6 @@ func TestRecordUpstreamClientSelections(t *testing.T) {
 	})
 }
 
-func TestRunBackfillsLiveCredentials(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	issuer := f.projectIssuer()
-	client := f.client(issuer)
-	server := f.server(issuer, client)
-	gapServer := f.server(issuer, client, f.client(issuer))
-	credential := f.session(issuer)
-
-	preview, err := Run(t.Context(), f.pool, Options{OrganizationID: f.orgID, Apply: false, PageSize: 1})
-	require.NoError(t, err)
-	require.Equal(t, 1, preview.Credentials)
-	require.Equal(t, 1, preview.Pairs[OutcomeClient])
-	require.Equal(t, 1, preview.Pairs[OutcomeAmbiguous])
-	require.Equal(t, []Gap{{CredentialID: credential, MCPServerID: gapServer, Outcome: OutcomeAmbiguous}}, preview.Gaps)
-	require.Empty(t, f.selections(credential), "a dry run writes nothing")
-
-	applied, err := Run(t.Context(), f.pool, Options{OrganizationID: f.orgID, Apply: true, PageSize: 1})
-	require.NoError(t, err)
-	require.Equal(t, int64(1), applied.Written)
-	require.Zero(t, applied.FullyCovered, "the ambiguous server still blocks this credential")
-	require.Equal(t, map[uuid.UUID]uuid.UUID{server: client}, f.selections(credential))
-
-	rerun, err := Run(t.Context(), f.pool, Options{OrganizationID: f.orgID, Apply: true, PageSize: 1})
-	require.NoError(t, err)
-	require.Zero(t, rerun.Written, "the backfill is idempotent")
-	require.Equal(t, 1, rerun.Pairs[OutcomeSelected])
-	require.Len(t, rerun.Gaps, 1)
-}
-
-// A credential issued for the servers approved at consent has choices for those
-// servers only. What the rest of its issuer's reach could be decided as is
-// counted apart from a credential that is missing its choices.
-func TestRunCountsAConsentScopedCredentialsUndecidedReachApart(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	issuer := f.projectIssuer()
-	client := f.client(issuer)
-	approved := f.server(issuer, client)
-	f.server(issuer, client)
-	f.server(issuer)
-
-	scoped := f.session(issuer)
-	require.NoError(t, f.q.ApproveConsentCatalogFixture(t.Context(), ApproveConsentCatalogFixtureParams{CatalogID: uuid.New(), ID: scoped}))
-	_, err := usersessionsrepo.New(f.pool).RecordUpstreamClientSelections(t.Context(), usersessionsrepo.RecordUpstreamClientSelectionsParams{
-		UserSessionIssuerID: issuer,
-		CredentialKind:      upstreamclients.CredentialKindUserSession,
-		CredentialID:        scoped,
-		Source:              upstreamclients.SelectionSourceIssuance,
-		PickedMcpServerIds:  []uuid.UUID{},
-		PickedClientIds:     []uuid.UUID{},
-		PickedAuthClientIds: nil,
-		ScopeMcpServerIds:   []uuid.UUID{approved},
-		TypedOnly:           false,
-	})
-	require.NoError(t, err)
-	require.Equal(t, map[uuid.UUID]uuid.UUID{approved: client}, f.selections(scoped))
-
-	preview, err := Run(t.Context(), f.pool, Options{OrganizationID: f.orgID, Apply: false, PageSize: 0})
-	require.NoError(t, err)
-	require.Equal(t, 1, preview.Pairs[OutcomeSelected])
-	require.Equal(t, 1, preview.Pairs[OutcomeClient])
-	require.Equal(t, 1, preview.Pairs[OutcomeNoAuth])
-	require.Equal(t, 2, preview.ConsentScoped, "the servers outside the approved catalog are not missing choices")
-
-	unscoped := f.session(issuer)
-	preview, err = Run(t.Context(), f.pool, Options{OrganizationID: f.orgID, Apply: false, PageSize: 0})
-	require.NoError(t, err)
-	require.Equal(t, 3, preview.Pairs[OutcomeClient])
-	require.Equal(t, 2, preview.Pairs[OutcomeNoAuth])
-	require.Equal(t, 2, preview.ConsentScoped, "a credential with no consent catalog is missing every choice")
-	require.Empty(t, f.selections(unscoped))
-}
-
-// A no-auth choice recorded for an approved server stops serving once the
-// server is given a client, and a run replaces it. That pair is pending, not
-// outside what the credential was issued for.
-func TestRunKeepsAConsentScopedCredentialsReplaceableChoicePending(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	issuer := f.projectIssuer()
-	approved := f.server(issuer)
-
-	scoped := f.session(issuer)
-	require.NoError(t, f.q.ApproveConsentCatalogFixture(t.Context(), ApproveConsentCatalogFixtureParams{CatalogID: uuid.New(), ID: scoped}))
-	require.Equal(t, int64(1), f.record(issuer, scoped))
-	f.associate(approved, f.client(issuer))
-
-	preview, err := Run(t.Context(), f.pool, Options{OrganizationID: f.orgID, Apply: false, PageSize: 0})
-	require.NoError(t, err)
-	require.Equal(t, 1, preview.Pairs[OutcomeClient])
-	require.Zero(t, preview.ConsentScoped)
-}
-
 func TestClassifyMatchesTheRecordedChoice(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -484,40 +388,6 @@ func TestRecordUpstreamClientSelectionsSkipsUnproxiedServers(t *testing.T) {
 	require.Empty(t, report.Gaps, "and is never a gap")
 }
 
-// beforeSelectionWrite runs a change just before the backfill records a
-// credential's choices, standing in for a configuration change that races
-// the run.
-type beforeSelectionWrite struct {
-	DBTX
-	change func()
-}
-
-func (db beforeSelectionWrite) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
-	if strings.Contains(sql, "INSERT INTO upstream_client_selections") {
-		db.change()
-	}
-	return db.DBTX.Exec(ctx, sql, args...) //nolint:wrapcheck,glint // notestingrawsql: forwards the generated statement unchanged; the test double only observes it.
-}
-
-func TestRunReportsCoverageFromWhatWasRecorded(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	issuer := f.projectIssuer()
-	server := f.server(issuer, f.client(issuer))
-	credential := f.session(issuer)
-
-	// A second eligible client is associated between the coverage read and
-	// the write, so the write correctly records nothing.
-	racing := beforeSelectionWrite{DBTX: f.pool, change: func() { f.associate(server, f.client(issuer)) }}
-	report, err := Run(t.Context(), racing, Options{OrganizationID: f.orgID, Apply: true, PageSize: 0})
-	require.NoError(t, err)
-	require.Equal(t, 1, report.Pairs[OutcomeClient], "the prediction made before the write")
-	require.Zero(t, report.Written)
-	require.Zero(t, report.FullyCovered, "an unrecorded pair is not covered")
-	require.Equal(t, []Gap{{CredentialID: credential, MCPServerID: server, Outcome: OutcomeAmbiguous}}, report.Gaps)
-	require.Empty(t, f.selections(credential))
-}
-
 // When a server offers several clients, the one picked on the consent page is
 // the credential's choice; without a pick, as for a credential the backfill
 // covers, it is left to a reconnection. A pick that is not one of the
@@ -534,10 +404,6 @@ func TestRecordUpstreamClientSelectionsRecordsTheConsentPick(t *testing.T) {
 	unpicked := f.session(issuer)
 	foreign := f.session(issuer)
 
-	preview, err := Run(t.Context(), f.pool, Options{OrganizationID: f.orgID, Apply: false, PageSize: 0})
-	require.NoError(t, err)
-	require.Equal(t, 3, preview.Pairs[OutcomeAmbiguous], "the backfill has no consent page to pick from")
-
 	f.recordPicked(issuer, picked, map[uuid.UUID]uuid.UUID{server: second})
 	f.record(issuer, unpicked)
 	f.recordPicked(issuer, foreign, map[uuid.UUID]uuid.UUID{server: stranger})
@@ -548,8 +414,7 @@ func TestRecordUpstreamClientSelectionsRecordsTheConsentPick(t *testing.T) {
 
 // A choice naming the server's header client keeps that client once an OAuth
 // client is associated later: only an untyped no-auth choice is replaced. The
-// outbound client choice reads it as no-auth, so it becomes unusable and
-// coverage reports a client choice to reconnect rather than a gap to fill.
+// outbound client choice reads it as no-auth, so it becomes unusable.
 func TestChoiceNamingTheServersHeadersIsKeptWhenAClientIsAssociated(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -575,11 +440,6 @@ func TestChoiceNamingTheServersHeadersIsKeptWhenAClientIsAssociated(t *testing.T
 	require.True(t, row.NoAuth, "the outbound client choice still reads it as no-auth")
 	require.False(t, row.Usable, "the server now has an associated client")
 	require.Equal(t, uuid.NullUUID{UUID: headers, Valid: true}, f.namedAuthClient(credential, server).AuthClientID)
-
-	report, err := Run(t.Context(), f.pool, Options{OrganizationID: f.orgID, Apply: true, PageSize: 0})
-	require.NoError(t, err)
-	require.Equal(t, 1, report.Pairs[OutcomeUnusableClient], "coverage reports a client choice to reconnect")
-	require.Equal(t, uuid.NullUUID{UUID: headers, Valid: true}, f.namedAuthClient(credential, server).AuthClientID, "the backfill does not replace it either")
 }
 
 func (f *fixture) authClient(clientType string, registration uuid.UUID, serverIDs ...uuid.UUID) uuid.UUID {
@@ -912,65 +772,6 @@ func TestRunReadsTypedStateUnderEnforcement(t *testing.T) {
 		require.Zero(t, report.Pairs[OutcomeSelected], "the resolver refuses a choice whose registration is gone")
 		require.Len(t, report.Gaps, 1)
 		require.Equal(t, credential, report.Gaps[0].CredentialID)
-	})
-
-	t.Run("a run across organizations reads each one's enforcement", func(t *testing.T) {
-		t.Parallel()
-		enforcing := newFixture(t)
-		other := *enforcing
-		other.orgID, other.projectID = "org_"+uuid.NewString(), uuid.New()
-		require.NoError(t, other.q.SeedOrganizationFixture(t.Context(), other.orgID))
-		require.NoError(t, other.q.SeedProjectFixture(t.Context(), SeedProjectFixtureParams{ID: other.projectID, Slug: "p-" + other.projectID.String()[:8], OrganizationID: other.orgID}))
-		enforcing.enforce(enforcing.orgID)
-
-		seed := func(f *fixture) (uuid.UUID, uuid.UUID, uuid.UUID) {
-			issuer := f.projectIssuer()
-			registration := f.client(issuer)
-			server := f.server(issuer, registration)
-			f.authClient("remote_session", registration, server)
-			f.detachAuthClients(server)
-			return f.session(issuer), server, registration
-		}
-		enforcedCredential, enforcedServer, _ := seed(enforcing)
-		plainCredential, plainServer, plainRegistration := seed(&other)
-
-		_, err := Run(t.Context(), enforcing.pool, Options{OrganizationID: "", Apply: true})
-		require.NoError(t, err)
-		require.Equal(t, map[uuid.UUID]uuid.UUID{enforcedServer: uuid.Nil}, enforcing.selections(enforcedCredential))
-		require.Equal(t, map[uuid.UUID]uuid.UUID{plainServer: plainRegistration}, other.selections(plainCredential))
-	})
-
-	// Rolling enforcement back and running the migration upgrades the no-auth
-	// choice to the association's client, which never names an auth client. When
-	// enforcement returns the credential has to reconnect; nothing replaces a
-	// client choice.
-	t.Run("a run during a rollback leaves the credential to reconnect once enforcement returns", func(t *testing.T) {
-		t.Parallel()
-		f := newFixture(t)
-		issuer := f.projectIssuer()
-		registration := f.client(issuer)
-		server := f.server(issuer, registration)
-		f.authClient("remote_session", registration, server)
-		f.detachAuthClients(server)
-		f.enforce(f.orgID)
-		credential := f.session(issuer)
-		_, err := Run(t.Context(), f.pool, Options{OrganizationID: f.orgID, Apply: true})
-		require.NoError(t, err)
-
-		_, err = productfeaturesrepo.New(f.pool).DeleteFeature(t.Context(), productfeaturesrepo.DeleteFeatureParams{OrganizationID: f.orgID, FeatureName: string(productfeatures.FeatureUpstreamAuthEnforced)})
-		require.NoError(t, err)
-		rolledBack, err := Run(t.Context(), f.pool, Options{OrganizationID: f.orgID, Apply: false})
-		require.NoError(t, err)
-		require.Equal(t, 1, rolledBack.Pairs[OutcomeClient], "the association makes the no-auth choice stale")
-		require.Len(t, rolledBack.Pairs, 1, "no other outcome")
-		_, err = Run(t.Context(), f.pool, Options{OrganizationID: f.orgID, Apply: true})
-		require.NoError(t, err)
-		require.Equal(t, map[uuid.UUID]uuid.UUID{server: registration}, f.selections(credential))
-
-		f.enforce(f.orgID)
-		enforcedAgain, err := Run(t.Context(), f.pool, Options{OrganizationID: f.orgID, Apply: false})
-		require.NoError(t, err)
-		require.Equal(t, []Gap{{CredentialID: credential, MCPServerID: server, Outcome: OutcomeUnusableClient}}, enforcedAgain.Gaps)
 	})
 }
 

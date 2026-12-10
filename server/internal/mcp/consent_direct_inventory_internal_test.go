@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/speakeasy-api/gram/server/internal/aivendors/aivendorstest"
-	"github.com/speakeasy-api/gram/server/internal/authenforcement"
 	mcpservers_repo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
@@ -22,7 +21,7 @@ func TestConsentDirectCredentialDependencyFailureIsNotAChangedCredential(t *test
 	pool, err := pgxpool.New(t.Context(), "postgres://localhost/unused")
 	require.NoError(t, err)
 	pool.Close()
-	service := &Service{aiCatalog: aivendorstest.NewStore(), db: pool, logger: testenv.NewLogger(t), authEnforcement: authenforcement.NewGate(pool)}
+	service := &Service{aiCatalog: aivendorstest.NewStore(), db: pool, logger: testenv.NewLogger(t)}
 	endpoint := &ResolvedMcpEndpoint{OrganizationID: "organization", ProjectID: uuid.New(), McpServerID: uuid.NullUUID{UUID: uuid.New(), Valid: true}}
 	subject := urn.NewUserSubject("human")
 

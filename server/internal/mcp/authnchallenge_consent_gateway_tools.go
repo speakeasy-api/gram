@@ -362,7 +362,7 @@ func (s *Service) enumerateGatewayConsentInventory(r *http.Request, endpoint *Re
 			}
 			authBinding = &connectionCatalogAuth{ClientID: clientID, RegistrationID: member.chosenClientID}
 		}
-		toolMembers[member.slug] = connectionCatalogMember{ServerID: member.serverID, ProjectID: member.projectID, BackendHash: backendHashes[member.serverID].hash, TypedBackendHash: backendHashes[member.serverID].typedHash, TypedApproval: false, Auth: authBinding}
+		toolMembers[member.slug] = connectionCatalogMember{ServerID: member.serverID, ProjectID: member.projectID, BackendHash: backendHashes[member.serverID].hash, TypedBackendHash: backendHashes[member.serverID].typedHash, Auth: authBinding}
 	}
 	for _, tool := range inventory {
 		// Local tools are not approved one by one: access to them follows

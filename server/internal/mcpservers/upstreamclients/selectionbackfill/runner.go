@@ -16,7 +16,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/speakeasy-api/gram/server/internal/authenforcement"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
 	usersessionsrepo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
@@ -192,17 +191,7 @@ func Run(ctx context.Context, db DBTX, opts Options) (Report, error) {
 			return report, nil
 		}
 		for _, credential := range credentials {
-			// Read for each credential, right before its choices are decided,
-			// so a run that outlives an enforcement change writes the rest under
-			// the new state, and a run with no organization decides every
-			// credential by its own organization.
-			typedOnly := opts.TypedOnly
-			if !typedOnly {
-				typedOnly, err = authenforcement.ReadEnforced(ctx, db, credential.OrganizationID)
-				if err != nil {
-					return report, fmt.Errorf("read enforcement for credential %s: %w", credential.CredentialID, err)
-				}
-			}
+			typedOnly := true
 			coverageParams := ListUpstreamClientSelectionCoverageParams{
 				UserSessionIssuerID: credential.UserSessionIssuerID,
 				CredentialKind:      upstreamclients.CredentialKindUserSession,

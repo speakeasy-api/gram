@@ -140,7 +140,7 @@ func newChainedRefreshFixture(t *testing.T) (context.Context, chainedRefreshFixt
 	})
 	require.NoError(t, err)
 
-	offer := seedTypedSessionClient(t, ctx, ti, org, project, serverID, resourceClient.ID, authz.AuthClientTypeRemoteSession, urn.NewUserSubject(human))
+	offer := seedTypedSessionClient(t, ctx, ti, org, project, serverID, resourceClient.ID, authz.AuthClientTypeEMA, urn.NewUserSubject(human))
 	seedTypedSessionChoice(t, ctx, ti, org, userIssuer.ID, jti, serverID, offer)
 
 	trusted, err := rs.GetTrustedRemoteSessionClientForOrganization(ctx, remotesessions_repo.GetTrustedRemoteSessionClientForOrganizationParams{OrganizationID: org, IssuerID: idpIssuer, ClientID: idpClient})

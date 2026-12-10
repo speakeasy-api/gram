@@ -69,7 +69,6 @@ func testOrganizationGatewayTypedPersonalConsentExecution(t *testing.T, clientTy
 	ti.service.manual = true
 	_, err := featuresrepo.New(ti.conn).EnableFeature(ctx, featuresrepo.EnableFeatureParams{OrganizationID: ac.ActiveOrganizationID, FeatureName: string(productfeatures.FeatureUpstreamAuthEnforced)})
 	require.NoError(t, err)
-	mcp.ResetAuthEnforcementForTest(ti.service.Service)
 	clients := authclientsrepo.New(ti.conn)
 	var selectedClient uuid.UUID
 	tokens := []string{"selected-personal-token"}

@@ -5,15 +5,12 @@ import (
 	"errors"
 	"net/http/httptest"
 	"net/url"
-	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
-	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
-	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
 	"github.com/speakeasy-api/gram/server/internal/agents/runtimepolicy"
 	"github.com/speakeasy-api/gram/server/internal/authz"
@@ -45,65 +42,15 @@ func (f *fakeAttachedConnections) AuthClientAttachedConnection(_ context.Context
 	return f.conn, f.attached, f.err
 }
 
-// enforcedShadowService makes f decide with the mandatory mcp:auth check and
-// record the mandatory shadow, as an enforcing organization does.
-func enforcedShadowService(t *testing.T, f *authClientFixture) *sdkmetric.ManualReader {
+// mandatoryPermitService makes f decide with the mandatory mcp:auth check.
+func mandatoryPermitService(t *testing.T, f *authClientFixture) {
 	t.Helper()
-	flags := new(feature.InMemory)
-	flags.SetFlag(feature.FlagMandatoryAuthzShadow, f.orgID, true)
-	reader := sdkmetric.NewManualReader()
 	f.service.logger = testenv.NewLogger(t)
-	f.service.metrics = mcpmetrics.NewMetrics(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)).Meter("test"), testenv.NewLogger(t))
-	f.service.features = flags
+	f.service.metrics = mcpmetrics.NewMetrics(testenv.NewMeterProvider(t).Meter("test"), testenv.NewLogger(t))
+	f.service.features = new(feature.InMemory)
 	f.service.mandatoryShadowLog = newOnceLog()
 	f.service.authz = authz.NewEngine(testenv.NewLogger(t), nil, func(context.Context, string) (bool, error) { return false, nil }, workos.NewStubClient())
 	f.service.authClientPermitter = mandatoryPermitter{engine: f.service.authz, visibility: f.service.mandatoryServerVisibility}
-	return reader
-}
-
-// authClientShadowOutcomes counts recorded auth client shadow decisions by
-// outcome and reason.
-func authClientShadowOutcomes(t *testing.T, reader *sdkmetric.ManualReader) map[string]int64 {
-	t.Helper()
-	return authClientShadowDecisions(t, reader, false)
-}
-
-// authClientShadowSources counts recorded auth client shadow decisions by
-// outcome, reason and policy source.
-func authClientShadowSources(t *testing.T, reader *sdkmetric.ManualReader) map[string]int64 {
-	t.Helper()
-	return authClientShadowDecisions(t, reader, true)
-}
-
-func authClientShadowDecisions(t *testing.T, reader *sdkmetric.ManualReader, withSource bool) map[string]int64 {
-	t.Helper()
-	var rm metricdata.ResourceMetrics
-	require.NoError(t, reader.Collect(t.Context(), &rm))
-	out := map[string]int64{}
-	for _, sm := range rm.ScopeMetrics {
-		for _, m := range sm.Metrics {
-			if m.Name != "mcp.authz.mandatory_shadow" {
-				continue
-			}
-			sum, ok := m.Data.(metricdata.Sum[int64])
-			require.True(t, ok)
-			for _, dp := range sum.DataPoints {
-				surface, _ := dp.Attributes.Value("gram.authz.mandatory.surface")
-				if surface.AsString() != mandatorySurfaceAuthClient {
-					continue
-				}
-				outcome, _ := dp.Attributes.Value("gram.authz.mandatory.outcome")
-				reason, _ := dp.Attributes.Value("gram.authz.mandatory.reason")
-				key := outcome.AsString() + "/" + reason.AsString()
-				if withSource {
-					source, _ := dp.Attributes.Value("gram.authz.mandatory.source")
-					key += "/" + source.AsString()
-				}
-				out[key] += dp.Value
-			}
-		}
-	}
-	return out
 }
 
 func personalAuthGrant() authz.Grant {
@@ -122,46 +69,44 @@ func TestAttachedAgentAuthClientChecksTheAttachedConnectionOwner(t *testing.T) {
 	pool, err := TestInfra.CloneTestDatabase(t, "mcp_auth_client_attached_owner")
 	require.NoError(t, err)
 
-	setup := func(t *testing.T, lookup *fakeAttachedConnections) (*authClientFixture, *upstreamSelector, *sdkmetric.ManualReader, urn.SessionSubject) {
+	setup := func(t *testing.T, lookup *fakeAttachedConnections) (*authClientFixture, *upstreamSelector, urn.SessionSubject) {
 		t.Helper()
 		f := newAuthClientFixture(t, pool)
 		client := f.oauthClient(authClientTypeRemoteSession)
 		selector := f.choose(validUUID(client))
 		selector.userSessionIssuerID = uuid.New()
-		reader := enforcedShadowService(t, f)
+		mandatoryPermitService(t, f)
 		f.service.attachedConnections = lookup
-		return f, selector, reader, urn.NewAgentSubject(uuid.New())
+		return f, selector, urn.NewAgentSubject(uuid.New())
 	}
 
 	t.Run("the represented user's attached connection is permitted and pinned", func(t *testing.T) {
 		t.Parallel()
 		session := uuid.New()
 		lookup := &fakeAttachedConnections{conn: remotesessions.AttachedConnection{RemoteSessionID: session, OwnerUserID: "user_1"}, attached: true, err: nil, asked: nil}
-		f, selector, reader, agent := setup(t, lookup)
+		f, selector, agent := setup(t, lookup)
 		res, err := f.service.resolveAuthClientForServing(sessionContext(t, f.orgID, personalAuthGrant()), selector, f.serverID, f.projectID, agent)
 		require.NoError(t, err)
 		require.Equal(t, authClientResolved, res.outcome)
 		require.Equal(t, session, res.attachedSession, "tokens must come from the connection the check named")
 		require.Len(t, lookup.asked, 1, "the permit and its shadow share one lookup")
 		require.Equal(t, remotesessions.AuthClientTokenRequest{ProjectID: f.projectID, OrganizationID: f.orgID, UserSessionIssuerID: selector.userSessionIssuerID, Subject: agent, RegistrationID: f.registration, SkipUnusable: false}, lookup.asked[0], "the lookup is scoped to the exact tenant, sign-in, caller and registration")
-		require.Equal(t, map[string]int64{"allow/none": 1}, authClientShadowOutcomes(t, reader), "the shadow records the check instead of skipping the agent")
 	})
 
 	t.Run("another user's attached connection is never permitted", func(t *testing.T) {
 		t.Parallel()
 		lookup := &fakeAttachedConnections{conn: remotesessions.AttachedConnection{RemoteSessionID: uuid.New(), OwnerUserID: "user_2"}, attached: true, err: nil, asked: nil}
-		f, selector, reader, agent := setup(t, lookup)
+		f, selector, agent := setup(t, lookup)
 		res, err := f.service.resolveAuthClientForServing(sessionContext(t, f.orgID, personalAuthGrant(), authz.NewGrant(authz.ScopeMCPAuth, authz.WildcardResource)), selector, f.serverID, f.projectID, agent)
 		require.NoError(t, err)
 		require.Equal(t, authClientNoAccess, res.outcome, "ownership filters grants and never grants, even against a wildcard")
 		require.Equal(t, authClientReasonNotPermitted, res.reason)
-		require.Equal(t, map[string]int64{"deny/not_granted": 1}, authClientShadowOutcomes(t, reader))
 	})
 
 	t.Run("a refused direct caller writes one row", func(t *testing.T) {
 		t.Parallel()
 		lookup := &fakeAttachedConnections{conn: remotesessions.AttachedConnection{RemoteSessionID: uuid.New(), OwnerUserID: "user_2"}, attached: true, err: nil}
-		f, selector, _, agent := setup(t, lookup)
+		f, selector, agent := setup(t, lookup)
 		rec := mcpconnectionattemptstest.New(t)
 		f.service.connections = rec.Recorder
 		f.service.siteURL = &url.URL{Scheme: "https", Host: "app.example.com"}
@@ -175,17 +120,16 @@ func TestAttachedAgentAuthClientChecksTheAttachedConnectionOwner(t *testing.T) {
 	t.Run("a removed grant refuses the owner's attached connection", func(t *testing.T) {
 		t.Parallel()
 		lookup := &fakeAttachedConnections{conn: remotesessions.AttachedConnection{RemoteSessionID: uuid.New(), OwnerUserID: "user_1"}, attached: true, err: nil, asked: nil}
-		f, selector, reader, agent := setup(t, lookup)
+		f, selector, agent := setup(t, lookup)
 		res, err := f.service.resolveAuthClientForServing(sessionContext(t, f.orgID), selector, f.serverID, f.projectID, agent)
 		require.NoError(t, err)
 		require.Equal(t, authClientNoAccess, res.outcome, "a binding is not a grant")
-		require.Equal(t, map[string]int64{"deny/no_policy": 1}, authClientShadowOutcomes(t, reader))
 	})
 
 	t.Run("an attachment naming no connection fails closed", func(t *testing.T) {
 		t.Parallel()
 		lookup := &fakeAttachedConnections{conn: remotesessions.AttachedConnection{RemoteSessionID: uuid.Nil, OwnerUserID: "user_1"}, attached: true, err: nil, asked: nil}
-		f, selector, _, agent := setup(t, lookup)
+		f, selector, agent := setup(t, lookup)
 		_, err := f.service.resolveAuthClientForServing(sessionContext(t, f.orgID, personalAuthGrant()), selector, f.serverID, f.projectID, agent)
 		require.ErrorContains(t, err, "attachment names no connection", "a zero connection would leave tokens unpinned")
 	})
@@ -193,26 +137,16 @@ func TestAttachedAgentAuthClientChecksTheAttachedConnectionOwner(t *testing.T) {
 	t.Run("no usable attachment fails closed", func(t *testing.T) {
 		t.Parallel()
 		lookup := &fakeAttachedConnections{conn: remotesessions.AttachedConnection{RemoteSessionID: uuid.Nil, OwnerUserID: ""}, attached: false, err: nil, asked: nil}
-		f, selector, reader, agent := setup(t, lookup)
+		f, selector, agent := setup(t, lookup)
 		res, err := f.service.resolveAuthClientForServing(sessionContext(t, f.orgID, personalAuthGrant()), selector, f.serverID, f.projectID, agent)
 		require.NoError(t, err, "an ownerless personal client is a refusal, not a failed request")
 		require.Equal(t, authClientNoAccess, res.outcome, "no grant names a connection nobody owns")
-		require.Equal(t, map[string]int64{"deny/not_granted": 1}, authClientShadowOutcomes(t, reader))
-
-		// Before enforcement, the connect-equivalent rule still decides and
-		// the shadow records the refusal enforcement would make.
-		f.service.authClientPermitter = connectPermitter{}
-		res, err = f.service.resolveAuthClientForServing(sessionContext(t, f.orgID, personalAuthGrant()), selector, f.serverID, f.projectID, agent)
-		require.NoError(t, err)
-		require.Equal(t, authClientResolved, res.outcome)
-		require.Equal(t, uuid.Nil, res.attachedSession)
-		require.Equal(t, map[string]int64{"deny/not_granted": 2}, authClientShadowOutcomes(t, reader))
 	})
 
 	t.Run("a refused attachment lookup fails closed", func(t *testing.T) {
 		t.Parallel()
 		lookup := &fakeAttachedConnections{conn: remotesessions.AttachedConnection{RemoteSessionID: uuid.New(), OwnerUserID: "user_1"}, attached: true, err: remotesessions.ErrInvalidAuthorizationRequest, asked: nil}
-		f, selector, _, agent := setup(t, lookup)
+		f, selector, agent := setup(t, lookup)
 		res, err := f.service.resolveAuthClientForServing(sessionContext(t, f.orgID, personalAuthGrant()), selector, f.serverID, f.projectID, agent)
 		require.NoError(t, err)
 		require.Equal(t, authClientNoAccess, res.outcome, "a refused lookup names no owner, so nothing is allowed")
@@ -221,7 +155,7 @@ func TestAttachedAgentAuthClientChecksTheAttachedConnectionOwner(t *testing.T) {
 	t.Run("a failed attachment lookup is an error, never an allow", func(t *testing.T) {
 		t.Parallel()
 		lookup := &fakeAttachedConnections{conn: remotesessions.AttachedConnection{RemoteSessionID: uuid.New(), OwnerUserID: "user_1"}, attached: true, err: errors.New("database unavailable"), asked: nil}
-		f, selector, _, agent := setup(t, lookup)
+		f, selector, agent := setup(t, lookup)
 		_, err := f.service.resolveAuthClientForServing(sessionContext(t, f.orgID, personalAuthGrant()), selector, f.serverID, f.projectID, agent)
 		require.Error(t, err)
 	})
@@ -229,7 +163,7 @@ func TestAttachedAgentAuthClientChecksTheAttachedConnectionOwner(t *testing.T) {
 	t.Run("a user's own connection needs no attachment lookup", func(t *testing.T) {
 		t.Parallel()
 		lookup := &fakeAttachedConnections{conn: remotesessions.AttachedConnection{RemoteSessionID: uuid.New(), OwnerUserID: "user_2"}, attached: true, err: nil, asked: nil}
-		f, selector, _, _ := setup(t, lookup)
+		f, selector, _ := setup(t, lookup)
 		res, err := f.service.resolveAuthClientForServing(sessionContext(t, f.orgID, personalAuthGrant()), selector, f.serverID, f.projectID, urn.NewUserSubject("user_1"))
 		require.NoError(t, err)
 		require.Equal(t, authClientResolved, res.outcome)
@@ -253,12 +187,11 @@ func TestAnonymousAuthClientUseFollowsServerVisibility(t *testing.T) {
 		visibility string
 		clientType string
 		outcome    authClientOutcome
-		shadow     string
 	}{
-		{"a public server serves the caller's own connection", mcpservers.VisibilityPublic, authClientTypeRemoteSession, authClientResolved, "allow/none/visibility"},
-		{"a public server serves its shared client", mcpservers.VisibilityPublic, authClientTypeServiceAccount, authClientResolved, "allow/none/visibility"},
-		{"a private server refuses the caller's connection", mcpservers.VisibilityPrivate, authClientTypeRemoteSession, authClientNoAccess, "deny/unauthenticated/none"},
-		{"a private server refuses its shared client", mcpservers.VisibilityPrivate, authClientTypeServiceAccount, authClientNoAccess, "deny/unauthenticated/none"},
+		{"a public server serves the caller's own connection", mcpservers.VisibilityPublic, authClientTypeRemoteSession, authClientResolved},
+		{"a public server serves its shared client", mcpservers.VisibilityPublic, authClientTypeServiceAccount, authClientResolved},
+		{"a private server refuses the caller's connection", mcpservers.VisibilityPrivate, authClientTypeRemoteSession, authClientNoAccess},
+		{"a private server refuses its shared client", mcpservers.VisibilityPrivate, authClientTypeServiceAccount, authClientNoAccess},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -267,14 +200,13 @@ func TestAnonymousAuthClientUseFollowsServerVisibility(t *testing.T) {
 			require.NoError(t, testrepo.New(pool).SetMCPServerVisibilityFixture(t.Context(), testrepo.SetMCPServerVisibilityFixtureParams{Visibility: tc.visibility, ID: f.serverID, ProjectID: f.projectID}))
 			client := f.oauthClient(tc.clientType)
 			selector := f.choose(validUUID(client))
-			reader := enforcedShadowService(t, f)
+			mandatoryPermitService(t, f)
 
 			// No auth context: the caller presented no credential.
 			res, err := f.service.resolveAuthClientForServing(t.Context(), selector, f.serverID, f.projectID, urn.NewAnonymousSubject(uuid.NewString()))
 			require.NoError(t, err, "an anonymous caller is decided, never failed")
 			require.Equal(t, tc.outcome, res.outcome)
 			require.Empty(t, res.connectionOwner, "an anonymous caller is never recorded as a user")
-			require.Equal(t, map[string]int64{tc.shadow: 1}, authClientShadowSources(t, reader), "a public admission comes from visibility, never a policy")
 		})
 	}
 }
@@ -360,33 +292,32 @@ func TestAdmittedAgentAuthClientUsesTheAttachedConnectionOwner(t *testing.T) {
 		ownerGrant func(client uuid.UUID) []authz.Grant
 		authorizer []authz.Grant
 		outcome    authClientOutcome
-		shadow     string
 		// lender is the attaching member's own live policy, and whether
 		// they are still a member, read when they are not the authorizer.
 		lender       []authz.Grant
 		lenderMember bool
 	}{
-		{"the represented user's attachment serves", "user_owner", func(uuid.UUID) []authz.Grant { return []authz.Grant{personal} }, []authz.Grant{personal}, authClientResolved, "allow", nil, false},
+		{"the represented user's attachment serves", "user_owner", func(uuid.UUID) []authz.Grant { return []authz.Grant{personal} }, []authz.Grant{personal}, authClientResolved, nil, false},
 		{"an owner block on that connection refuses", "user_owner", func(client uuid.UUID) []authz.Grant {
 			return []authz.Grant{personal, authz.NewGrantWithSelector(authz.ScopeMCPBlockedAuth, authz.Selector{
 				authz.SelectorKeyResourceKind: authz.ResourceKindMCPAuthClient, authz.SelectorKeyResourceID: client.String(),
 				authz.SelectorKeyClientType: authz.AuthClientTypeRemoteSession, authz.SelectorKeyConnectionOwner: "user_owner",
 			})}
-		}, []authz.Grant{personal}, authClientNoAccess, "deny", nil, false},
-		{"another member's attachment serves a key its owner did not issue", "user_lender", func(uuid.UUID) []authz.Grant { return []authz.Grant{personal} }, []authz.Grant{personal}, authClientResolved, "allow", []authz.Grant{personal}, true},
-		{"another member's attachment refuses once their policy no longer allows it", "user_lender", func(uuid.UUID) []authz.Grant { return []authz.Grant{personal} }, []authz.Grant{personal}, authClientNoAccess, "deny", []authz.Grant{authz.NewGrant(authz.ScopeMCPConnect, authz.WildcardResource)}, true},
-		{"another member's attachment refuses once they leave", "user_lender", func(uuid.UUID) []authz.Grant { return []authz.Grant{personal} }, []authz.Grant{personal}, authClientNoAccess, "deny", []authz.Grant{personal}, false},
+		}, []authz.Grant{personal}, authClientNoAccess, nil, false},
+		{"another member's attachment serves a key its owner did not issue", "user_lender", func(uuid.UUID) []authz.Grant { return []authz.Grant{personal} }, []authz.Grant{personal}, authClientResolved, []authz.Grant{personal}, true},
+		{"another member's attachment refuses once their policy no longer allows it", "user_lender", func(uuid.UUID) []authz.Grant { return []authz.Grant{personal} }, []authz.Grant{personal}, authClientNoAccess, []authz.Grant{authz.NewGrant(authz.ScopeMCPConnect, authz.WildcardResource)}, true},
+		{"another member's attachment refuses once they leave", "user_lender", func(uuid.UUID) []authz.Grant { return []authz.Grant{personal} }, []authz.Grant{personal}, authClientNoAccess, []authz.Grant{personal}, false},
 		{"a block on another member's attachment refuses", "user_lender", func(client uuid.UUID) []authz.Grant {
 			return []authz.Grant{personal, authz.NewGrantWithSelector(authz.ScopeMCPBlockedAuth, authz.Selector{
 				authz.SelectorKeyResourceKind: authz.ResourceKindMCPAuthClient, authz.SelectorKeyResourceID: client.String(),
 				authz.SelectorKeyClientType: authz.AuthClientTypeRemoteSession, authz.SelectorKeyConnectionOwner: "user_lender",
 			})}
-		}, []authz.Grant{personal}, authClientNoAccess, "deny", []authz.Grant{personal}, true},
-		{"the lender's own block on their connection refuses", "user_lender", func(uuid.UUID) []authz.Grant { return []authz.Grant{personal} }, []authz.Grant{personal}, authClientNoAccess, "deny", []authz.Grant{personal, authz.NewGrantWithSelector(authz.ScopeMCPBlockedAuth, authz.Selector{
+		}, []authz.Grant{personal}, authClientNoAccess, []authz.Grant{personal}, true},
+		{"the lender's own block on their connection refuses", "user_lender", func(uuid.UUID) []authz.Grant { return []authz.Grant{personal} }, []authz.Grant{personal}, authClientNoAccess, []authz.Grant{personal, authz.NewGrantWithSelector(authz.ScopeMCPBlockedAuth, authz.Selector{
 			authz.SelectorKeyResourceKind: authz.ResourceKindMCPAuthClient, authz.SelectorKeyResourceID: authz.WildcardResource,
 			authz.SelectorKeyClientType: authz.AuthClientTypeRemoteSession, authz.SelectorKeyConnectionOwner: authz.SelectorValueRepresentedUser,
 		})}, true},
-		{"the represented user's own policy must allow", "user_owner", func(uuid.UUID) []authz.Grant { return []authz.Grant{personal} }, []authz.Grant{authz.NewGrant(authz.ScopeMCPConnect, authz.WildcardResource)}, authClientNoAccess, "deny", nil, false},
+		{"the represented user's own policy must allow", "user_owner", func(uuid.UUID) []authz.Grant { return []authz.Grant{personal} }, []authz.Grant{authz.NewGrant(authz.ScopeMCPConnect, authz.WildcardResource)}, authClientNoAccess, nil, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -395,7 +326,7 @@ func TestAdmittedAgentAuthClientUsesTheAttachedConnectionOwner(t *testing.T) {
 			client := f.oauthClient(authClientTypeRemoteSession)
 			selector := f.choose(validUUID(client))
 			selector.userSessionIssuerID = uuid.New()
-			reader := enforcedShadowService(t, f)
+			mandatoryPermitService(t, f)
 			f.service.authz = authz.NewEngine(testenv.NewLogger(t), nil, func(context.Context, string) (bool, error) { return false, nil }, workos.NewStubClient(), authz.EngineOpts{
 				AdmitPrincipalCredential: func(context.Context, *pgxpool.Pool) (authz.PrincipalCredentialAdmission, error) {
 					return authz.PrincipalCredentialAdmission{
@@ -428,68 +359,45 @@ func TestAdmittedAgentAuthClientUsesTheAttachedConnectionOwner(t *testing.T) {
 			require.Equal(t, tc.outcome, res.outcome)
 			require.Len(t, lookup.asked, 1)
 			require.Equal(t, agent, lookup.asked[0].Subject, "the admitted subject is unchanged")
-			outcomes := map[string]int64{}
-			for key, n := range authClientShadowOutcomes(t, reader) {
-				outcomes[strings.SplitN(key, "/", 2)[0]] += n
-			}
-			require.Equal(t, map[string]int64{tc.shadow: 1}, outcomes, "the shadow decides the same check")
 		})
 	}
 }
 
-// Failure to read another user's attachment consent must refuse serving,
-// even without typed consent enrollment. The connect-equivalent test
-// control reads consent only for shadowing and is never refused by it.
-func TestAttachedConsentReadFailureRefusesMandatoryServing(t *testing.T) {
+// Failure to read another user's attachment consent must refuse serving.
+func TestAttachedConsentReadFailureRefusesServing(t *testing.T) {
 	t.Parallel()
 
-	pool, err := TestInfra.CloneTestDatabase(t, "mcp_auth_client_consent_unenforced")
+	pool, err := TestInfra.CloneTestDatabase(t, "mcp_auth_client_consent_read_failure")
 	require.NoError(t, err)
 	personal := personalAuthGrant()
-	for _, tc := range []struct{ mandatory, shadow bool }{{true, false}, {true, true}, {false, false}, {false, true}} {
-		f := newAuthClientFixture(t, pool)
-		client := f.oauthClient(authClientTypeRemoteSession)
-		selector := f.choose(validUUID(client))
-		selector.userSessionIssuerID = uuid.New()
-		flags := new(feature.InMemory)
-		flags.SetFlag(feature.FlagMandatoryAuthzShadow, f.orgID, tc.shadow)
-		f.service.features = flags
-		f.service.logger = testenv.NewLogger(t)
-		f.service.metrics = mcpmetrics.NewMetrics(sdkmetric.NewMeterProvider().Meter("test"), testenv.NewLogger(t))
-		f.service.mandatoryShadowLog = newOnceLog()
-		if tc.mandatory {
-			f.service.authClientPermitter = nil
-		}
-		reads := 0
-		f.service.authz = authz.NewEngine(testenv.NewLogger(t), nil, func(context.Context, string) (bool, error) { return false, nil }, workos.NewStubClient(), authz.EngineOpts{
-			AdmitPrincipalCredential: func(context.Context, *pgxpool.Pool) (authz.PrincipalCredentialAdmission, error) {
-				return authz.PrincipalCredentialAdmission{
-					OwnerUserID: "user_owner", Credential: []authz.Grant{personal}, Agent: []authz.Grant{personal}, Owner: []authz.Grant{personal},
-					Authorizer: authz.RepresentedUserPolicy{UserID: "user_owner", Policy: []authz.Grant{personal}}, LegacyAuthCeiling: false,
-				}, nil
-			},
-			LoadUserPolicy: func(context.Context, string, string) ([]authz.Grant, bool, error) {
-				reads++
-				return nil, false, errors.New("database unavailable")
-			},
-		})
-		f.service.attachedConnections = &fakeAttachedConnections{conn: remotesessions.AttachedConnection{RemoteSessionID: uuid.New(), OwnerUserID: "user_lender"}, attached: true, err: nil, asked: nil}
-		agentID := uuid.New()
+	f := newAuthClientFixture(t, pool)
+	client := f.oauthClient(authClientTypeRemoteSession)
+	selector := f.choose(validUUID(client))
+	selector.userSessionIssuerID = uuid.New()
+	f.service.features = new(feature.InMemory)
+	f.service.logger = testenv.NewLogger(t)
+	f.service.metrics = mcpmetrics.NewMetrics(testenv.NewMeterProvider(t).Meter("test"), testenv.NewLogger(t))
+	f.service.mandatoryShadowLog = newOnceLog()
+	f.service.authClientPermitter = nil
+	reads := 0
+	f.service.authz = authz.NewEngine(testenv.NewLogger(t), nil, func(context.Context, string) (bool, error) { return false, nil }, workos.NewStubClient(), authz.EngineOpts{
+		AdmitPrincipalCredential: func(context.Context, *pgxpool.Pool) (authz.PrincipalCredentialAdmission, error) {
+			return authz.PrincipalCredentialAdmission{
+				OwnerUserID: "user_owner", Credential: []authz.Grant{personal}, Agent: []authz.Grant{personal}, Owner: []authz.Grant{personal},
+				Authorizer: authz.RepresentedUserPolicy{UserID: "user_owner", Policy: []authz.Grant{personal}}, LegacyAuthCeiling: false,
+			}, nil
+		},
+		LoadUserPolicy: func(context.Context, string, string) ([]authz.Grant, bool, error) {
+			reads++
+			return nil, false, errors.New("database unavailable")
+		},
+	})
+	f.service.attachedConnections = &fakeAttachedConnections{conn: remotesessions.AttachedConnection{RemoteSessionID: uuid.New(), OwnerUserID: "user_lender"}, attached: true, err: nil, asked: nil}
+	agentID := uuid.New()
 
-		res, err := f.service.resolveAuthClientForServing(admittedAgentContext(t, f.orgID, agentID), selector, f.serverID, f.projectID, urn.NewAgentSubject(agentID))
-		if tc.mandatory {
-			require.ErrorContains(t, err, "database unavailable")
-			require.Equal(t, 1, reads, "serving must read the connection owner's consent")
-			continue
-		}
-		require.NoError(t, err, "shadow=%v", tc.shadow)
-		require.Equal(t, authClientResolved, res.outcome, "shadow=%v", tc.shadow)
-		if tc.shadow {
-			require.Equal(t, 1, reads, "the shadow reads consent")
-			continue
-		}
-		require.Zero(t, reads, "nothing reads consent without a mandatory decision")
-	}
+	_, err = f.service.resolveAuthClientForServing(admittedAgentContext(t, f.orgID, agentID), selector, f.serverID, f.projectID, urn.NewAgentSubject(agentID))
+	require.ErrorContains(t, err, "database unavailable")
+	require.Equal(t, 1, reads, "serving must read the connection owner's consent")
 }
 
 // An issued agent session stores the version 4 connect-only policy; admission
@@ -522,7 +430,7 @@ func TestAgentSessionAuthClientUsesItsAuthorizersConnection(t *testing.T) {
 			client := f.oauthClient(authClientTypeRemoteSession)
 			selector := f.choose(validUUID(client))
 			selector.userSessionIssuerID = uuid.New()
-			reader := enforcedShadowService(t, f)
+			mandatoryPermitService(t, f)
 			target := AgentAuthorizationTarget{Scope: authz.ScopeMCPConnect, OrganizationID: f.orgID, ProjectID: f.projectID, UserSessionIssuerID: selector.userSessionIssuerID, MCPResourceID: uuid.New()}
 			stored, err := encodeAgentSessionPolicy(target, runtimepolicy.IssuedDelegatedPolicyVersion)
 			require.NoError(t, err)
@@ -560,15 +468,6 @@ func TestAgentSessionAuthClientUsesItsAuthorizersConnection(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, tc.outcome, res.outcome)
 			require.Equal(t, "user_owner", res.authorizerOwner, "the session's authorizer owns the connection checked")
-			want := "deny"
-			if tc.outcome == authClientResolved {
-				want = "allow"
-			}
-			outcomes := map[string]int64{}
-			for key, n := range authClientShadowOutcomes(t, reader) {
-				outcomes[strings.SplitN(key, "/", 2)[0]] += n
-			}
-			require.Equal(t, map[string]int64{want: 1}, outcomes, "the shadow decides the same check")
 			if tc.outcome != authClientResolved {
 				return
 			}
@@ -652,7 +551,7 @@ func TestLegacyHandbackServesOnlyTheCheckedAttachedConnection(t *testing.T) {
 		require.NoError(t, f.q.SeedUserSessionIssuerFixture(t.Context(), authclientbackfill.SeedUserSessionIssuerFixtureParams{ID: selector.userSessionIssuerID, ProjectID: validUUID(f.projectID), Slug: "usi-" + selector.userSessionIssuerID.String()[:8]}))
 		require.NoError(t, f.q.SeedOAuthSelectionFixture(t.Context(), authclientbackfill.SeedOAuthSelectionFixtureParams{ProjectID: f.projectID, OrganizationID: f.orgID, CredentialID: selector.credentialID, McpServerID: f.serverID, RemoteSessionClientID: f.registration}))
 		require.NoError(t, f.q.SwapUpstreamAuthClientFixture(t.Context(), authclientbackfill.SwapUpstreamAuthClientFixtureParams{AuthClientID: validUUID(client), CredentialID: selector.credentialID, McpServerID: f.serverID}))
-		enforcedShadowService(t, f)
+		mandatoryPermitService(t, f)
 		checked := uuid.New()
 		f.service.attachedConnections = &fakeAttachedConnections{conn: remotesessions.AttachedConnection{RemoteSessionID: checked, OwnerUserID: "user_1"}, attached: true, err: nil, asked: nil}
 		tokens := &fakeUpstreamTokens{issuerID: f.issuerID, bound: checked}
@@ -781,7 +680,7 @@ func TestAgentKeyAuthClientUsesItsAuthorizersConnection(t *testing.T) {
 			client := f.oauthClient(authClientTypeRemoteSession)
 			selector := f.choose(validUUID(client))
 			selector.userSessionIssuerID = uuid.New()
-			reader := enforcedShadowService(t, f)
+			mandatoryPermitService(t, f)
 			owner := []authz.Grant{personal}
 			if tc.block {
 				owner = append(owner, authz.NewGrantWithSelector(authz.ScopeMCPBlockedAuth, authz.Selector{
@@ -838,15 +737,6 @@ func TestAgentKeyAuthClientUsesItsAuthorizersConnection(t *testing.T) {
 				}
 				require.Equal(t, []urn.SessionSubject{want}, source.subjects, "the token read asks for the connection the permit was decided for")
 			}
-			want := "deny"
-			if tc.outcome == authClientResolved {
-				want = "allow"
-			}
-			outcomes := map[string]int64{}
-			for key, n := range authClientShadowOutcomes(t, reader) {
-				outcomes[strings.SplitN(key, "/", 2)[0]] += n
-			}
-			require.Equal(t, map[string]int64{want: 1}, outcomes, "the shadow decides the same check")
 		})
 	}
 }

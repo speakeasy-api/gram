@@ -164,33 +164,6 @@ func TestShadowMandatoryAnonymousAndCrossOrgCallers(t *testing.T) {
 	}, h.points(t), "another organization's grants are never authority here")
 }
 
-func TestShadowMandatoryAuthClientChecksTheStoredOwner(t *testing.T) {
-	t.Parallel()
-
-	project := uuid.New()
-	client := uuid.New()
-	registration := uuid.NullUUID{UUID: uuid.New(), Valid: true}
-	shared := authz.NewGrantWithSelector(authz.ScopeMCPAuth, authz.Selector{authz.SelectorKeyResourceKind: authz.ResourceKindMCPAuthClient, authz.SelectorKeyResourceID: client.String()})
-	personal := authz.NewGrantWithSelector(authz.ScopeMCPAuth, authz.Selector{
-		authz.SelectorKeyResourceKind: authz.ResourceKindMCPAuthClient, authz.SelectorKeyResourceID: authz.WildcardResource,
-		authz.SelectorKeyClientType: authz.AuthClientTypeRemoteSession, authz.SelectorKeyConnectionOwner: authz.SelectorValueRepresentedUser,
-	})
-
-	h := newShadowHarness(t, true)
-	record := func(ctx context.Context, clientType string, owner string) {
-		h.service.shadowMandatory(ctx, mandatorySurfaceAuthClient, shadowOrg, true, mandatoryAuthClientCheck(project, client, registration, clientType, owner))
-	}
-	record(sessionContext(t, shadowOrg, shared), authClientTypeServiceAccount, "")
-	record(sessionContext(t, shadowOrg, personal), authClientTypeRemoteSession, "user_1")
-	record(sessionContext(t, shadowOrg, personal), authClientTypeRemoteSession, "user_2")
-	record(sessionContext(t, shadowOrg), authClientTypeServiceAccount, "")
-	require.Equal(t, map[attribute.Set]int64{
-		shadowKey(mandatorySurfaceAuthClient, mandatoryCallerRepresented, "user", true, "allow", "request", "none"):       2,
-		shadowKey(mandatorySurfaceAuthClient, mandatoryCallerRepresented, "user", true, "deny", "request", "not_granted"): 1,
-		shadowKey(mandatorySurfaceAuthClient, mandatoryCallerRepresented, "user", true, "deny", "request", "no_policy"):   1,
-	}, h.points(t), "a personal connection only serves its own owner")
-}
-
 func TestShadowRequireOnlyComparesDecisions(t *testing.T) {
 	t.Parallel()
 
@@ -289,22 +262,6 @@ func TestShadowMandatoryDedupeHoldsUnderConcurrency(t *testing.T) {
 	}
 	wg.Wait()
 	require.Equal(t, 1, h.logLines("INFO"))
-}
-
-func TestShadowAuthClientUseRefusesPersonalClientsWithoutAnOwner(t *testing.T) {
-	t.Parallel()
-
-	h := newShadowHarness(t, true)
-	permit := authClientPermitRequest{
-		OrganizationID: shadowOrg, ProjectID: uuid.New(), ServerID: uuid.New(), ClientID: uuid.New(), ClientType: authClientTypeRemoteSession,
-		RegistrationID: uuid.NullUUID{}, CredentialKind: "", CredentialID: uuid.Nil, Subject: urn.NewAgentSubject(uuid.New()), UserSessionIssuerID: uuid.Nil, ConnectionOwner: "",
-	}
-	h.service.shadowAuthClientUse(sessionContext(t, shadowOrg), true, permit)
-	h.service.shadowAuthClientUse(sessionContext(t, shadowOrg), false, permit)
-	require.Equal(t, map[attribute.Set]int64{
-		shadowKey(mandatorySurfaceAuthClient, mandatoryCallerRepresented, "user", true, "deny", "none", string(authz.MandatoryDenyReasonNotGranted)):  1,
-		shadowKey(mandatorySurfaceAuthClient, mandatoryCallerRepresented, "user", false, "deny", "none", string(authz.MandatoryDenyReasonNotGranted)): 1,
-	}, h.points(t), "a personal client used without an owner is refused, as enforcement refuses it")
 }
 
 func TestShadowMandatoryNeverRecordsCanceledRequests(t *testing.T) {

@@ -50,18 +50,18 @@ var AuthClientServer = Type("AuthClientServer", func() {
 
 var AuthClient = Type("AuthClient", func() {
 	Meta("struct:pkg:path", "types")
-	Description("A configured way for Speakeasy to authenticate to the resource behind an MCP server. Who may use it is controlled by mcp:auth grants on the client, never by who configured it. Auth clients are typed auth configuration: they take effect only where typed auth client resolution is enforced, which is being rolled out in stages. Elsewhere, including in shadow mode, an MCP server's existing authentication configuration keeps serving requests.")
+	Description("A configured way for Speakeasy to authenticate to the resource behind an MCP server. Who may use it is controlled by mcp:auth grants on the client, never by who configured it.")
 
 	Attribute("id", String, "The auth client id.", func() { Format(FormatUUID) })
 	Attribute("project_id", String, "The project the client belongs to. Omitted for a client shared across the organization's projects.", func() { Format(FormatUUID) })
 	Attribute("client_type", String, "How the client authenticates to the resource behind the MCP server.", clientTypeEnum)
 	Attribute("source", AuthClientSource, "backfill when the client was created from existing configuration, admin when an administrator created it.")
 	Attribute("name", String, "The client's name.")
-	Attribute("enabled", Boolean, "Whether the client is enabled. Where typed auth client resolution is enforced, a disabled client is never selected or resolved. Disabling revokes no credentials, and elsewhere, including in shadow mode, an MCP server's existing authentication configuration keeps serving.")
+	Attribute("enabled", Boolean, "Whether the client is enabled. A disabled client is never selected or resolved. Disabling revokes no credentials.")
 	Attribute("remote_session_client_id", String, "The OAuth registration behind remote_session, service_account and ema clients.", func() { Format(FormatUUID) })
 	Attribute("personal", Boolean, "Whether each caller uses their own connection through the client. A grant on a personal client never lets one user use another user's connection.")
 	Attribute("headers", ArrayOf(AuthClientHeader), "The headers the client sends to the resource behind the MCP server.")
-	Attribute("servers", ArrayOf(AuthClientServer), "The MCP servers that offer the client. Where typed auth client resolution is enforced, changing or disabling the client changes behavior toward the resource behind the MCP server on every one of them.")
+	Attribute("servers", ArrayOf(AuthClientServer), "The MCP servers that offer the client. Changing or disabling the client changes behavior toward the resource behind the MCP server on every one of them.")
 	Attribute("created_at", String, "When the client was created.", func() { Format(FormatDateTime) })
 	Attribute("updated_at", String, "When the client was last updated.", func() { Format(FormatDateTime) })
 
@@ -179,7 +179,7 @@ var AuthClientAudienceRule = Type("AuthClientAudienceRule", func() {
 })
 
 var _ = Service("authClients", func() {
-	Description("Manage the auth clients Speakeasy uses to authenticate to the resources behind MCP servers, and which servers offer them. Managing a client never grants permission to use it. Stored header values are never returned. Changes are to typed auth configuration and take effect only where typed auth client resolution is enforced, which is being rolled out in stages. They revoke no credentials and remove no existing Client associations; elsewhere, including in shadow mode, existing authentication configuration keeps serving.")
+	Description("Manage the auth clients Speakeasy uses to authenticate to the resources behind MCP servers, and which servers offer them. Managing a client never grants permission to use it. Stored header values are never returned. Changes revoke no credentials and remove no existing Client associations.")
 	Security(security.Session)
 	Security(security.ByKey, func() {
 		Scope("producer")
@@ -251,12 +251,12 @@ var _ = Service("authClients", func() {
 	})
 
 	Method("updateAuthClient", func() {
-		Description("Rename, enable or disable an auth client. The change applies to the typed auth configuration of every MCP server that offers the client and takes effect only where typed auth client resolution is enforced. It revokes no credentials; elsewhere, including in shadow mode, an MCP server's existing authentication configuration keeps serving. Requires org:admin.")
+		Description("Rename, enable or disable an auth client. The change applies to every MCP server that offers the client. It revokes no credentials. Requires org:admin.")
 
 		Payload(func() {
 			Attribute("id", String, "The auth client id.", func() { Format(FormatUUID) })
 			Attribute("name", String, "The new name.", func() { MinLength(1) })
-			Attribute("enabled", Boolean, "Whether the client is enabled where typed auth client resolution is enforced.")
+			Attribute("enabled", Boolean, "Whether the client is enabled.")
 			Required("id")
 			security.SessionPayload()
 			security.ByKeyPayload()
@@ -277,7 +277,7 @@ var _ = Service("authClients", func() {
 	})
 
 	Method("createAuthClient", func() {
-		Description("Create an auth client and, optionally, offer it on MCP servers. A remote_session or service_account client authenticates through an existing OAuth registration whose credential owner matches its type; a static_credential or pass_through client authenticates with its own headers. Creating a client gives nobody permission to use it: set its audience to decide who may. Takes effect only where typed auth client resolution is enforced. Requires org:admin.")
+		Description("Create an auth client and, optionally, offer it on MCP servers. A remote_session or service_account client authenticates through an existing OAuth registration whose credential owner matches its type; a static_credential or pass_through client authenticates with its own headers. Creating a client gives nobody permission to use it: set its audience to decide who may. Requires org:admin.")
 
 		Payload(func() {
 			Attribute("client_type", String, "How the client authenticates to the resource behind the MCP server.", creatableClientTypeEnum)
@@ -306,7 +306,7 @@ var _ = Service("authClients", func() {
 	})
 
 	Method("attachAuthClientToMcpServer", func() {
-		Description("Offer an existing auth client on another MCP server instead of creating a copy. The client stays one client: changing or rotating it changes behavior toward the resource behind the MCP server on every server that offers it. Offering a client grants nobody permission to use it or access to the server. Takes effect only where typed auth client resolution is enforced. Requires org:admin.")
+		Description("Offer an existing auth client on another MCP server instead of creating a copy. The client stays one client: changing or rotating it changes behavior toward the resource behind the MCP server on every server that offers it. Offering a client grants nobody permission to use it or access to the server. Requires org:admin.")
 
 		Payload(func() {
 			Attribute("id", String, "The auth client id.", func() { Format(FormatUUID) })
@@ -334,7 +334,7 @@ var _ = Service("authClients", func() {
 	})
 
 	Method("setAuthClientHeaders", func() {
-		Description("Replace the headers an auth client sends to the resource behind the MCP server. Rotating a shared client's credential changes behavior toward the resource behind the MCP server on every server that offers it. Token-generating clients produce their own Authorization header, which cannot be configured. Clients created from a server's existing settings follow those settings and are edited there. Takes effect only where typed auth client resolution is enforced. Requires org:admin.")
+		Description("Replace the headers an auth client sends to the resource behind the MCP server. Rotating a shared client's credential changes behavior toward the resource behind the MCP server on every server that offers it. Token-generating clients produce their own Authorization header, which cannot be configured. Clients created from a server's existing settings follow those settings and are edited there. Requires org:admin.")
 
 		Payload(func() {
 			Attribute("id", String, "The auth client id.", func() { Format(FormatUUID) })
@@ -359,7 +359,7 @@ var _ = Service("authClients", func() {
 	})
 
 	Method("detachAuthClientFromMcpServer", func() {
-		Description("Stop an MCP server offering an auth client in its typed auth configuration. The client and its other servers are unchanged. Takes effect only where typed auth client resolution is enforced. It revokes no credentials and does not remove the server's existing Client association, which keeps serving elsewhere, including in shadow mode. Requires org:admin.")
+		Description("Stop an MCP server offering an auth client. The client and its other servers are unchanged. It revokes no credentials and does not remove the server's existing Client association. Requires org:admin.")
 
 		Payload(func() {
 			Attribute("id", String, "The auth client id.", func() { Format(FormatUUID) })
@@ -445,7 +445,7 @@ var _ = Service("authClients", func() {
 	})
 
 	Method("setIssuanceProfile", func() {
-		Description("Create or replace the issuance profile of one headless caller signing in through a sign-in: an OAuth client, or a workload issuer and subject. Each choice names a credential the server offers, or none for a server that needs no authentication. A workload subject represents no person, so its profile names shared credentials only. Choices take effect on sessions issued afterwards; existing sessions keep theirs. Choosing a credential grants nothing: each issuance checks the caller may use it. Takes effect only where typed auth client resolution is enforced. Requires org:admin.")
+		Description("Create or replace the issuance profile of one headless caller signing in through a sign-in: an OAuth client, or a workload issuer and subject. Each choice names a credential the server offers, or none for a server that needs no authentication. A workload subject represents no person, so its profile names shared credentials only. Choices take effect on sessions issued afterwards; existing sessions keep theirs. Choosing a credential grants nothing: each issuance checks the caller may use it. Requires org:admin.")
 
 		Payload(func() {
 			Attribute("user_session_issuer_id", String, "The sign-in.", func() { Format(FormatUUID) })

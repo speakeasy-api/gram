@@ -53,14 +53,12 @@ func TestResourceForClientAtUpstream_OfferedRegistrationWithoutASignInLink(t *te
 	t.Parallel()
 	const upstream = "https://offered.example.com/mcp"
 	for _, tc := range []struct {
-		name     string
-		enforced bool
-		enabled  bool
-		want     string
+		name    string
+		enabled bool
+		want    string
 	}{
-		{name: "enforced", enforced: true, enabled: true, want: upstream},
-		{name: "not enforced", enforced: false, enabled: true, want: ""},
-		{name: "enforced with the auth client disabled", enforced: true, enabled: false, want: ""},
+		{name: "enabled", enabled: true, want: upstream},
+		{name: "with the auth client disabled", enabled: false, want: ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -77,9 +75,6 @@ func TestResourceForClientAtUpstream_OfferedRegistrationWithoutASignInLink(t *te
 			authClientID := offerRegistration(t, ctx, ti.conn, organizationID, projectID, serverID, registration)
 			if !tc.enabled {
 				require.NoError(t, authclientbackfill.New(ti.conn).SetAuthClientEnabledFixture(ctx, authclientbackfill.SetAuthClientEnabledFixtureParams{Enabled: false, ID: authClientID}))
-			}
-			if tc.enforced {
-				enforceUpstreamAuth(t, ctx, ti.conn, organizationID)
 			}
 
 			mgr := newResolveManager(t, ti.conn, testenv.NewEncryptionClient(t))
@@ -265,13 +260,7 @@ func TestResourceForClientAtUpstream_OfferDecidesOverAssociation(t *testing.T) {
 	offerRegistration(t, ctx, ti.conn, organizationID, projectID, offeringServer, registration)
 	got, err = mgr.ResourceForClientAtUpstream(ctx, organizationID, registration, nil, sibling)
 	require.NoError(t, err)
-	require.Equal(t, sibling, got, "without enforcement the explicit association supplies the resource")
-
-	enforceUpstreamAuth(t, ctx, ti.conn, organizationID)
-
-	got, err = mgr.ResourceForClientAtUpstream(ctx, organizationID, registration, nil, sibling)
-	require.NoError(t, err)
-	require.Equal(t, offering, got, "under enforcement only the server offering the registration decides")
+	require.Equal(t, offering, got, "only the server offering the registration decides")
 }
 
 // Disconnecting a registration a server offers must end the grant and tell the

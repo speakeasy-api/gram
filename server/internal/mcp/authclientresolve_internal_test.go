@@ -17,7 +17,6 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/speakeasy-api/gram/server/internal/auth/principalcredential"
-	"github.com/speakeasy-api/gram/server/internal/authenforcement"
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/encryption"
@@ -190,16 +189,6 @@ func TestWithoutDeniedSources(t *testing.T) {
 	require.Len(t, kept, 1, "a stored Authorization value is the client's own credential")
 }
 
-func TestRefreshIsUndecidedBeforeEnforcement(t *testing.T) {
-	t.Parallel()
-
-	reconnect, chain, decided, err := (&Service{aiCatalog: aivendorstest.NewStore()}).refreshNeedsAuthClientReconnect(t.Context(), &ResolvedMcpEndpoint{McpServerID: validUUID(uuid.New()), OrganizationID: "org_a"}, urn.NewUserSubject("user_a"), "jti")
-	require.NoError(t, err)
-	require.False(t, reconnect)
-	require.False(t, chain.clientID.Valid)
-	require.False(t, decided, "without the flag the outbound client choice decides")
-}
-
 // authClientFixture is one organization with a project, an OAuth registration
 // and a remote MCP server, for the resolver to read.
 type authClientFixture struct {
@@ -222,7 +211,7 @@ func newAuthClientFixture(t *testing.T, pool *pgxpool.Pool) *authClientFixture {
 	require.NoError(t, err)
 	f := &authClientFixture{t: t, q: q, service: &Service{
 		aiCatalog: aivendorstest.NewStore(),
-		db:        pool, enc: enc, logger: testenv.NewLogger(t), authClientPermitter: connectPermitter{}}, orgID: "org_" + uuid.NewString(), projectID: uuid.New(), registration: uuid.New(), issuerID: uuid.New()}
+		db:        pool, enc: enc, logger: testenv.NewLogger(t), authClientPermitter: fixedPermitter(true)}, orgID: "org_" + uuid.NewString(), projectID: uuid.New(), registration: uuid.New(), issuerID: uuid.New()}
 	require.NoError(t, q.SeedOrganizationFixture(ctx, f.orgID))
 	require.NoError(t, q.SeedProjectFixture(ctx, authclientbackfill.SeedProjectFixtureParams{ID: f.projectID, Slug: "p-" + f.projectID.String()[:8], OrganizationID: f.orgID}))
 	require.NoError(t, q.SeedRemoteSessionIssuerFixture(ctx, authclientbackfill.SeedRemoteSessionIssuerFixtureParams{ID: f.issuerID, ProjectID: validUUID(f.projectID), Slug: "rsi-" + f.issuerID.String()[:8], Issuer: "https://auth.example.com/" + f.issuerID.String()[:8], Name: pgtype.Text{String: "Example", Valid: true}}))
@@ -1160,18 +1149,6 @@ func (f *authClientFixture) enforce() {
 	f.t.Helper()
 	_, err := productfeaturesrepo.New(f.service.db).EnableFeature(f.t.Context(), productfeaturesrepo.EnableFeatureParams{OrganizationID: f.orgID, FeatureName: string(productfeatures.FeatureUpstreamAuthEnforced)})
 	require.NoError(f.t, err)
-	f.service.authEnforcement = authenforcement.NewGate(f.service.db)
-}
-
-func TestConsentRefusesWhenEnforcementCannotBeRead(t *testing.T) {
-	t.Parallel()
-
-	pool, err := TestInfra.CloneTestDatabase(t, "mcp_auth_client_enforcement_error")
-	require.NoError(t, err)
-	gate := authenforcement.NewGate(pool)
-	pool.Close()
-	_, err = (&Service{authEnforcement: gate}).consentAuthChoicesEnforced(t.Context(), "org_a")
-	require.Error(t, err, "consent fails closed on unreadable enrollment")
 }
 
 func TestProfileSelectorReadsOnlyATurnCredentialsOwnProfile(t *testing.T) {
@@ -1207,11 +1184,8 @@ func TestRefuseForeignPublicCaller(t *testing.T) {
 	pool, err := TestInfra.CloneTestDatabase(t, "mcp_foreign_public_caller")
 	require.NoError(t, err)
 	f := newAuthClientFixture(t, pool)
-	f.service.authEnforcement = authenforcement.NewGate(pool)
 	foreign := contextvalues.SetAuthContext(t.Context(), &contextvalues.AuthContext{ActiveOrganizationID: "org_other"})
 	own := contextvalues.SetAuthContext(t.Context(), &contextvalues.AuthContext{ActiveOrganizationID: f.orgID})
-
-	require.NoError(t, f.service.refuseForeignCallerOutsideTypedServing(foreign, f.orgID), "ordinary ungated and hosted policy is unchanged")
 
 	err = f.service.refuseForeignCaller(foreign, f.orgID)
 	var shareable *oops.ShareableError

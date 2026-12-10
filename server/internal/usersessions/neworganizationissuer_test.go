@@ -104,23 +104,6 @@ func TestProvisionNewOrganizationIssuerTx_CreatesAuditedOrganizationIssuer(t *te
 	require.Equal(t, string(newOrgIssuerActor.Type), record.ActorType)
 }
 
-func TestProvisionNewOrganizationIssuerTx_SkipsOrganizationWithoutEnforcement(t *testing.T) {
-	t.Parallel()
-
-	ctx := t.Context()
-	conn, err := infra.CloneTestDatabase(t, "new_org_issuer_unenforced")
-	require.NoError(t, err)
-	before, err := audittest.AuditLogCountByAction(ctx, conn, audit.ActionUserSessionIssuerCreate)
-	require.NoError(t, err)
-
-	newOrgCreateAndProvision(t, conn, "org-issuer-unenforced", false)
-
-	require.Empty(t, newOrgIssuers(t, conn, "org-issuer-unenforced"))
-	after, err := audittest.AuditLogCountByAction(ctx, conn, audit.ActionUserSessionIssuerCreate)
-	require.NoError(t, err)
-	require.Equal(t, before, after)
-}
-
 func TestProvisionNewOrganizationIssuerTx_SecondCallCreatesNothing(t *testing.T) {
 	t.Parallel()
 

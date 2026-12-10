@@ -27,7 +27,6 @@ const (
 	mandatorySurfaceHostedConnect  = "hosted_connect"
 	mandatorySurfaceProxiedConnect = "proxied_connect"
 	mandatorySurfaceGatewayMember  = "gateway_member"
-	mandatorySurfaceAuthClient     = "auth_client"
 	mandatorySurfaceTokenIssuance  = "token_issuance"
 	mandatorySurfaceConsent        = "consent"
 )
@@ -181,24 +180,6 @@ func (m *mandatoryShadow) shadowRequire(ctx context.Context, surface string, req
 func isAccessDenial(err error) bool {
 	var shareable *oops.ShareableError
 	return errors.As(err, &shareable) && (shareable.Code == oops.CodeForbidden || shareable.Code == oops.CodeUnauthorized || shareable.Code == oops.CodeNotFound)
-}
-
-// shadowAuthClientUse records the decision for using a resolved client, the
-// one enforcement makes, against today's decision. permit carries its
-// resolved connection owner.
-func (s *Service) shadowAuthClientUse(ctx context.Context, legacyAllowed bool, permit authClientPermitRequest) {
-	m := s.newMandatoryShadow(ctx, permit.OrganizationID)
-	if m == nil {
-		return
-	}
-	use := mandatoryAuthClientCheck(permit.ProjectID, permit.ClientID, permit.RegistrationID, permit.ClientType, permit.connectionOwner())
-	m.recordDecision(ctx, mandatorySurfaceAuthClient, legacyAllowed, use, func() (authz.MandatoryDecision, error) {
-		// The visibility read is bounded like the shadow's admission, so the
-		// shadow never adds unbounded latency to the request it observes.
-		decideCtx, cancel := context.WithTimeout(ctx, mandatoryShadowTimeout)
-		defer cancel()
-		return decideAuthClientUse(decideCtx, m.authorization, permit, s.mandatoryServerVisibility)
-	})
 }
 
 // mandatoryAuthClientCheck is the check for using a resolved client. A

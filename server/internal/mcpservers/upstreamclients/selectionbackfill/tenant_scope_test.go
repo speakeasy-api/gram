@@ -20,8 +20,8 @@ func siblingTenantFixture(t *testing.T, f *fixture) *fixture {
 }
 
 // Project ownership is canonical even when legacy issuer metadata names a
-// different tenant. Discovery, coverage, and the shared writer must agree.
-func TestProjectIssuerTenantPrecedenceMatchesCoverageAndRecording(t *testing.T) {
+// different tenant. Discovery and coverage must agree.
+func TestProjectIssuerTenantPrecedenceMatchesCoverage(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	f := newFixture(t)
@@ -44,10 +44,6 @@ func TestProjectIssuerTenantPrecedenceMatchesCoverageAndRecording(t *testing.T) 
 	require.Len(t, coverage, 1)
 	require.Equal(t, server, coverage[0].McpServerID)
 	require.Equal(t, OutcomeClient, Classify(coverage[0]))
-	report, err := Run(ctx, f.pool, Options{OrganizationID: f.orgID, Apply: true, PageSize: 0})
-	require.NoError(t, err)
-	require.Equal(t, int64(1), report.Written)
-	require.Equal(t, client, f.selection(issuer, credential, server).RemoteSessionClientID.UUID)
 	foreign, err := f.q.ListLiveUserSessionCredentials(ctx, ListLiveUserSessionCredentialsParams{Cursor: uuid.Nil, OrganizationID: other.orgID, PageSize: 10, IssuerID: uuid.NullUUID{UUID: issuer, Valid: true}})
 	require.NoError(t, err)
 	require.Empty(t, foreign)

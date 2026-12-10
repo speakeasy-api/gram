@@ -42,7 +42,7 @@ import { Result } from "../types/fp.js";
  * updateAuthClient authClients
  *
  * @remarks
- * Rename, enable or disable an auth client. The change applies to the typed auth configuration of every MCP server that offers the client and takes effect only where typed auth client resolution is enforced. It revokes no credentials; elsewhere, including in shadow mode, an MCP server's existing authentication configuration keeps serving. Requires org:admin.
+ * Rename, enable or disable an auth client. The change applies to every MCP server that offers the client. It revokes no credentials. Requires org:admin.
  */
 export function authClientsUpdate(
   client: GramCore,

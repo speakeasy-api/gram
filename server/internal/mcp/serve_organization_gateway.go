@@ -586,7 +586,7 @@ func (s *Service) listEndpointClientsAndRegistrations(ctx context.Context, endpo
 		}
 		return typed, nil
 	}
-	if directProxiedConsent(endpoint) && usesTypedConsentInventory(ctx) {
+	if directProxiedConsent(endpoint) {
 		typed, err := loadTypedRegistrations()
 		if err != nil {
 			return nil, nil, err
@@ -641,53 +641,11 @@ func (s *Service) listSignInClients(ctx context.Context, endpoint *ResolvedMcpEn
 			}
 		}
 		slices.SortFunc(clients, func(a, b remotesessions.Client) int { return bytes.Compare(a.ID[:], b.ID[:]) })
-		if usesTypedConsentInventory(ctx) {
-			return clients, nil
-		}
-		// Compatibility inventory is still needed for proxied members outside
-		// typed consent. It cannot add or authorize a hosted registration.
-		proxied := slices.DeleteFunc(slices.Clone(members), func(member metaMember) bool {
-			return member.backend == metaMemberBackendHosted || member.backend == metaMemberBackendPlatform
-		})
-		if len(proxied) == 0 {
-			return clients, nil
-		}
-		var legacy []remotesessions.Client
-		if endpoint.IsOrganizationGateway() {
-			legacy, err = s.remoteChallengeMgr.ListOrganizationClients(ctx, endpoint.OrganizationID, endpoint.UserSessionIssuerID)
-		} else {
-			legacy, err = s.remoteChallengeMgr.ListClients(ctx, endpoint.ProjectID, endpoint.OrganizationID, endpoint.UserSessionIssuerID)
-		}
-		if err != nil {
-			return nil, fmt.Errorf("list proxied gateway sign-in clients: %w", err)
-		}
-		for _, client := range legacy {
-			if !seen[client.ID] && clientServesSignInMember(ctx, client, proxied) {
-				clients = append(clients, client)
-			}
-		}
 		return clients, nil
 	}
 	clients, err := s.remoteChallengeMgr.ListClients(ctx, endpoint.ProjectID, endpoint.OrganizationID, endpoint.UserSessionIssuerID)
 	if err != nil {
 		return nil, fmt.Errorf("list outbound session clients: %w", err)
-	}
-	if len(clients) == 0 {
-		return clients, nil
-	}
-	// The issuer may bind clients for other servers sharing it. Consent offers
-	// a proxied server only the clients configured for it, and a gateway only
-	// those of the members the subject reaches. Hosted placements are handled
-	// separately above.
-	if directProxiedConsent(endpoint) && !usesTypedConsentInventory(ctx) {
-		associated, err := s.serverAssociatedClients(ctx, endpoint.OrganizationID, []uuid.UUID{endpoint.McpServerID.UUID})
-		if err != nil {
-			return nil, err
-		}
-		own := associated[endpoint.McpServerID.UUID]
-		return slices.DeleteFunc(clients, func(client remotesessions.Client) bool {
-			return !own[client.ID] || (challengeState.WorkloadReconnect != nil && client.ID != challengeState.WorkloadReconnect.ClientID)
-		}), nil
 	}
 	return clients, nil
 }
@@ -722,12 +680,6 @@ func (s *Service) consentSubjectMembers(ctx context.Context, endpoint *ResolvedM
 		return nil, oops.E(oops.CodeForbidden, nil, "The requested server is no longer available. Request a new connection link.")
 	}
 	return members, nil
-}
-
-func clientServesSignInMember(ctx context.Context, client remotesessions.Client, members []metaMember) bool {
-	return slices.ContainsFunc(members, func(member metaMember) bool {
-		return (!usesTypedConsentInventory(ctx) || member.backend != metaMemberBackendProxied) && memberUsesClient(member, client.ID, client.RemoteSessionIssuerID, client.ProjectID)
-	})
 }
 
 // endpointRemoteSessionStatuses is the subject's outbound session state on
@@ -780,7 +732,7 @@ func (s *Service) clientTokenProjectIDs(ctx context.Context, endpoint *ResolvedM
 	rows, err := metamcprepo.New(s.db).ListOrganizationMCPServersForRemoteSessionClient(ctx, metamcprepo.ListOrganizationMCPServersForRemoteSessionClientParams{
 		OrganizationID:        endpoint.OrganizationID,
 		ProjectID:             uuid.NullUUID{UUID: endpoint.ProjectID, Valid: endpoint.ProjectID != uuid.Nil},
-		TypedOffers:           usesTypedConsentInventory(ctx),
+		TypedOffers:           true,
 		RemoteSessionClientID: client.ID,
 	})
 	if err != nil {

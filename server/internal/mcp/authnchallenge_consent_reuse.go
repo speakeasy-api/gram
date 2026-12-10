@@ -370,8 +370,8 @@ func (s *Service) consentBackendFingerprint(ctx context.Context, endpoint *Resol
 	}, nil
 }
 
-// consentBackendConfigurations are an endpoint's consent backend fingerprints
-// in both enforcement modes, with the outbound issuer from each source.
+// consentBackendConfigurations are an endpoint's consent backend fingerprints,
+// typed and untyped, with the outbound issuer from each source.
 type consentBackendConfigurations struct {
 	// decided takes the outbound issuer from the source the organization's
 	// flag makes authoritative.

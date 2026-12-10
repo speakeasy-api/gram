@@ -42,7 +42,7 @@ import { Result } from "../types/fp.js";
  * detachAuthClientFromMcpServer authClients
  *
  * @remarks
- * Stop an MCP server offering an auth client in its typed auth configuration. The client and its other servers are unchanged. Takes effect only where typed auth client resolution is enforced. It revokes no credentials and does not remove the server's existing Client association, which keeps serving elsewhere, including in shadow mode. Requires org:admin.
+ * Stop an MCP server offering an auth client. The client and its other servers are unchanged. It revokes no credentials and does not remove the server's existing Client association. Requires org:admin.
  */
 export function authClientsDetachFromMcpServer(
   client: GramCore,

@@ -14,7 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	authclientsrepo "github.com/speakeasy-api/gram/server/internal/authclients/repo"
-	"github.com/speakeasy-api/gram/server/internal/authenforcement"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients"
@@ -67,13 +66,12 @@ func (f selectionFixture) issue(t *testing.T, ctx context.Context, slug string, 
 // server in picks.
 func (f selectionFixture) issuePicked(t *testing.T, ctx context.Context, slug string, issuerID uuid.UUID, subject urn.SessionSubject, picks map[uuid.UUID]uuid.UUID) string {
 	t.Helper()
-	enforced, err := authenforcement.ReadEnforced(ctx, f.ti.conn, f.orgID)
-	require.NoError(t, err)
-	return f.issueFrom(t, ctx, slug, issuerID, subject, picks, enforced)
+	return f.issueFrom(t, ctx, slug, issuerID, subject, picks, true)
 }
 
 // issueFrom is issuePicked with what the recorded choices are decided from set
-// by the caller: issuance decides typedOnly from the organization's enforcement.
+// by the caller. Issuance decides from typed offers only; false seeds choices
+// recorded before typed auth clients served every organization.
 func (f selectionFixture) issueFrom(t *testing.T, ctx context.Context, slug string, issuerID uuid.UUID, subject urn.SessionSubject, picks map[uuid.UUID]uuid.UUID, typedOnly bool) string {
 	t.Helper()
 	token, jti, err := usersessions.NewSigner("test-jwt-secret").Mint(usersessions.MintParams{

@@ -13,8 +13,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients"
 	upstreamclientsrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/repo"
-	"github.com/speakeasy-api/gram/server/internal/productfeatures"
-	productfeaturesrepo "github.com/speakeasy-api/gram/server/internal/productfeatures/repo"
 	"github.com/speakeasy-api/gram/server/internal/sessionlimits"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/repo"
@@ -43,10 +41,8 @@ func NewOrganizationIssuerProvisioner(auditLogger *audit.Logger) func(ctx contex
 // seeded, and only from a transaction that creates the organization: it never
 // runs against an organization that already exists.
 //
-// It creates nothing when the organization does not enforce upstream auth,
-// because without enforcement every server on a shared issuer offers every
-// other server's clients. It also creates nothing when the organization
-// already has a live organization-level issuer, so signup and the identity
+// It creates nothing when the organization already has a live
+// organization-level issuer, so signup and the identity
 // provider's mirror of the same organization end with exactly one.
 func ProvisionNewOrganizationIssuerTx(ctx context.Context, tx pgx.Tx, auditLogger *audit.Logger, organizationID string, actor urn.Principal, actorDisplayName *string) error {
 	// Serializes two creators of the same organization, such as signup and the
@@ -54,17 +50,6 @@ func ProvisionNewOrganizationIssuerTx(ctx context.Context, tx pgx.Tx, auditLogge
 	reconcileScope, err := upstreamclients.LockOrganizationScope(ctx, tx, organizationID)
 	if err != nil {
 		return fmt.Errorf("lock organization client writer scope: %w", err)
-	}
-
-	enforced, err := productfeaturesrepo.New(tx).IsFeatureEnabled(ctx, productfeaturesrepo.IsFeatureEnabledParams{
-		OrganizationID: organizationID,
-		FeatureName:    string(productfeatures.FeatureUpstreamAuthEnforced),
-	})
-	if err != nil {
-		return fmt.Errorf("read upstream auth enforcement: %w", err)
-	}
-	if !enforced {
-		return nil
 	}
 
 	existing, err := upstreamclientsrepo.New(tx).ListOrganizationLevelUserSessionIssuerIDs(ctx, organizationID)

@@ -45,7 +45,6 @@ import (
 	upstreamclientsrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
-	remotesessionsrepo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	usersessions_repo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
@@ -777,7 +776,7 @@ func (c *memberChoices) apply(ctx context.Context, logger *slog.Logger, members 
 				OrganizationID: c.selector.organizationID, ProjectID: projects[id], ServerID: id, ClientID: res.clientID, ClientType: res.clientType, RegistrationID: res.choice.clientID,
 				CredentialKind: c.selector.credentialKindOrDefault(), CredentialID: c.selector.credentialID, Subject: c.subject,
 				UserSessionIssuerID: issuerID, ConnectionOwner: "", AttachedConsent: authz.AttachedConnectionConsent{},
-			}, res, true, nil)
+			}, res)
 			resolved[id] = prepared
 			memberErrors[id] = prepareErr
 			if prepareErr == nil && prepared.sendsClientHeaders() {
@@ -987,68 +986,40 @@ func (s *Service) consentCanReplaceChoice(ctx context.Context, gate *metaGateCon
 	return fixable, err
 }
 
-// decideConsentCanReplaceChoice reports whether a new consent would offer member a usable connection.
-// Where typed auth clients choose outbound authentication, that is one a
-// client offers ready, or a registration within the member's reach, which
-// consent shows a card for whether or not the server is associated with it or
-// the gateway's sign-in is bound to it.
+// decideConsentCanReplaceChoice reports whether a new consent would offer
+// member a usable connection: one a client offers ready, or a registration
+// within the member's reach, which consent shows a card for whether or not the
+// server is associated with it or the gateway's sign-in is bound to it.
 func (s *Service) decideConsentCanReplaceChoice(ctx context.Context, gate *metaGateContext, member metaMember) (bool, error) {
-	subject := gate.memberChoices.subject
-	enforced, err := s.consentAuthChoicesEnforced(ctx, gate.organizationID)
+	choices, err := s.consentAuthChoices(ctx, gate.organizationID, gate.memberChoices.subject, []consentAuthServer{{id: member.serverID, projectID: member.projectID}}, nil, nil, true)
 	if err != nil {
 		return false, err
 	}
-	if enforced {
-		choices, err := s.consentAuthChoices(ctx, gate.organizationID, subject, []consentAuthServer{{id: member.serverID, projectID: member.projectID}}, nil, nil, true)
-		if err != nil {
-			return false, err
-		}
-		auth := choices[member.serverID]
-		switch {
-		case auth != nil && auth.Status == consentAuthNoAuth:
-			// Consent approves a member needing no outbound sign-in as it is.
+	auth := choices[member.serverID]
+	switch {
+	case auth != nil && auth.Status == consentAuthNoAuth:
+		// Consent approves a member needing no outbound sign-in as it is.
+		return true, nil
+	case auth == nil || auth.Status != consentAuthChoose:
+		return false, nil
+	}
+	var registrations []uuid.UUID
+	for _, option := range auth.Options {
+		switch option.State {
+		case consentClientReady:
 			return true, nil
-		case auth == nil || auth.Status != consentAuthChoose:
-			return false, nil
-		}
-		var registrations []uuid.UUID
-		for _, option := range auth.Options {
-			switch option.State {
-			case consentClientReady:
-				return true, nil
-			case consentClientConnect, consentClientReconnect:
-				if option.registrationID.Valid {
-					registrations = append(registrations, option.registrationID.UUID)
-				}
-			case consentClientSetup:
+		case consentClientConnect, consentClientReconnect:
+			if option.registrationID.Valid {
+				registrations = append(registrations, option.registrationID.UUID)
 			}
-		}
-		reachable, err := s.remoteChallengeMgr.ListAuthClientRegistrations(ctx, member.projectID, gate.organizationID, registrations)
-		if err != nil {
-			return false, fmt.Errorf("list member registrations: %w", err)
-		}
-		return len(reachable) > 0, nil
-	}
-	bound, err := remotesessionsrepo.New(s.db).ListRemoteSessionClientIDsForUserSessionIssuer(ctx, remotesessionsrepo.ListRemoteSessionClientIDsForUserSessionIssuerParams{
-		UserSessionIssuerID: gate.userSessionIssuerID, ProjectID: member.projectID, OrganizationID: gate.organizationID,
-	})
-	if err != nil {
-		return false, fmt.Errorf("list issuer clients: %w", err)
-	}
-	associated, err := s.serverAssociatedClients(ctx, gate.organizationID, []uuid.UUID{member.serverID})
-	if err != nil {
-		return false, err
-	}
-	for _, clientID := range bound {
-		if associated[member.serverID][clientID] {
-			return true, nil
+		case consentClientSetup:
 		}
 	}
-	res, err := s.resolveAuthClientForConsent(ctx, gate.organizationID, member.serverID, member.projectID, uuid.NullUUID{UUID: uuid.Nil, Valid: false}, subject)
+	reachable, err := s.remoteChallengeMgr.ListAuthClientRegistrations(ctx, member.projectID, gate.organizationID, registrations)
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("list member registrations: %w", err)
 	}
-	return res.outcome != authClientGap && res.outcome != authClientNoAccess, nil
+	return len(reachable) > 0, nil
 }
 
 // refuseStaleChoiceCall counts, records and words a call refused for a stale choice.

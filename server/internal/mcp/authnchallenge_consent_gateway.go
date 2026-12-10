@@ -102,8 +102,7 @@ type gatewayServer struct {
 	cause        mcpconnectionattempts.Code
 	upstreamHost string
 
-	// Auth is the server's outbound credential choice, where typed auth
-	// client resolution is enforced.
+	// Auth is the server's outbound credential choice.
 	Auth *consentServerAuth
 }
 
@@ -300,8 +299,7 @@ func (g gatewayServer) HostedSetupNotice() string {
 type gatewayConsentView struct {
 	members []metaMember
 	cards   []remoteSessionCard
-	// auth is each proxied member's credential choice, by server, where
-	// typed auth client resolution is enforced.
+	// auth is each proxied member's credential choice, by server.
 	auth map[uuid.UUID]*consentServerAuth
 	// Servers are the servers the person can reach through the gateway,
 	// those needing action first.
@@ -563,7 +561,7 @@ func (s *Service) gatewayConnectAuth(ctx context.Context, endpoint *ResolvedMcpE
 	if err != nil {
 		return nil, fmt.Errorf("stamp consent subject context: %w", err)
 	}
-	auth, err := s.consentAuthChoices(withTypedConsentAuth(withMandatoryAdmission(subjectCtx)), endpoint.OrganizationID, *challengeState.Subject, servers, cards, nil, false)
+	auth, err := s.consentAuthChoices(withMandatoryAdmission(subjectCtx), endpoint.OrganizationID, *challengeState.Subject, servers, cards, nil, false)
 	if err != nil {
 		return nil, fmt.Errorf("read gateway credential choices: %w", err)
 	}
@@ -835,7 +833,7 @@ func gatewayServerConnectURL(endpointRoot string, serverSlug string) string {
 // memberConnectURL is the URL a person opens to connect member on this
 // gateway, or empty when the gateway has no connect pages or the member signs
 // in through no service. Where the typed auth client resolver judged the
-// member under enforcement, the service is the registration its choice names.
+// member, the service is the registration its choice names.
 // A choice that cannot serve still links, since consent can offer another,
 // unless the server needs no outbound authentication or the choice is a stale
 // no-auth one, which only a new consent replaces. The authorization server

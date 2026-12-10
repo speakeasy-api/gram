@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/speakeasy-api/gram/server/internal/aivendors"
-	"github.com/speakeasy-api/gram/server/internal/authenforcement"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
@@ -31,12 +30,9 @@ func TestSeedUpstreamAuthReadyAfterReseed(t *testing.T) {
 			db, err := infra.CloneTestDatabase(t, "testdb")
 			require.NoError(t, err)
 
-			// The second run starts with upstream auth already enforced, which
-			// is the state a daily reseed of the demo org runs in.
+			// The second run starts from the first run's state, which is the
+			// state a daily reseed of the demo org runs in.
 			seedLocalPostgres(ctx, t, db, spec)
-			enforced, err := authenforcement.ReadEnforced(ctx, db, spec.OrgID)
-			require.NoError(t, err)
-			require.True(t, enforced, "the seed must enforce upstream auth")
 			seedLocalPostgres(ctx, t, db, spec)
 
 			require.NoError(t, upstreamAuthReadiness(ctx, testenv.NewLogger(t), db, spec.OrgID))

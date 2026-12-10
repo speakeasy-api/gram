@@ -31,7 +31,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/identitychaining"
 	remotesessions_repo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/sessiontokens"
-	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	usersessionsrepo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
@@ -193,88 +192,6 @@ func TestHandleToken_RefreshProceedsWhileUpstreamUnavailable(t *testing.T) {
 	require.NoError(t, refreshed.err)
 	require.Equal(t, http.StatusOK, refreshed.code, refreshed.body)
 	require.Zero(t, upstreamRefreshes.Load(), "the token endpoint must judge upstream sessions from stored state")
-}
-
-// A grant whose only upstream identity chaining serves holds no interactive
-// outbound session; refresh must not demand a reconnect the runtime never needs.
-func TestHandleToken_RefreshFollowsTheChainingDecision(t *testing.T) {
-	t.Parallel()
-
-	const upstream = "https://chained-refresh.example.com/mcp"
-	cases := []struct {
-		name          string
-		decision      identitychaining.RefreshDecision
-		sibling       bool
-		wantReconnect bool
-	}{
-		{name: "served by chaining", decision: identitychaining.RefreshServed},
-		{name: "a sibling client leaves the credential without a choice", decision: identitychaining.RefreshServed, sibling: true, wantReconnect: true},
-		{name: "chaining unconfirmed", decision: identitychaining.RefreshUnconfirmed},
-		{name: "chaining needs a fresh sign-in", decision: identitychaining.RefreshReauthenticate, wantReconnect: true},
-		{name: "chaining does not serve the upstream", decision: identitychaining.RefreshNotChained, wantReconnect: true},
-		{name: "a provider just refused chaining", decision: identitychaining.RefreshRefused, wantReconnect: true},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			ctx, ti := newTestMCPService(t)
-			authCtx := requireProjectAuthContext(t, ctx)
-			toolset, issuer, client, refreshToken, oldJTI := seedRefreshReplaySessionDetails(t, ctx, ti, time.Now().Add(time.Hour))
-			// Only the remote server signs in through the issuer.
-			testenv.SetHostedMCP(t, ctx, ti.conn, toolset.ProjectID, toolset.ID, testenv.HostedMCP{UserSessionIssuerID: &uuid.NullUUID{UUID: uuid.Nil, Valid: false}})
-			remoteClient := attachTestRemoteSessionClient(t, ctx, ti, authCtx, issuer.ID)
-			slug := "chained-refresh-" + uuid.NewString()[:8]
-			serverID := attachConsentRemoteMcpServer(t, ctx, ti.conn, *authCtx.ProjectID, issuer.ID, slug, upstream)
-			associateServerRegistration(t, ctx, ti.conn, authCtx.ActiveOrganizationID, *authCtx.ProjectID, serverID, remoteClient.ID)
-			offer := seedTypedSessionClient(t, ctx, ti, authCtx.ActiveOrganizationID, *authCtx.ProjectID, serverID, remoteClient.ID, authz.AuthClientTypeRemoteSession, urn.NewUserSubject("refresh-replay-user"))
-			if tc.sibling {
-				sibling := attachTestRemoteSessionClient(t, ctx, ti, authCtx, issuer.ID)
-				associateServerRegistration(t, ctx, ti.conn, authCtx.ActiveOrganizationID, *authCtx.ProjectID, serverID, sibling.ID)
-				seedTypedSessionClient(t, ctx, ti, authCtx.ActiveOrganizationID, *authCtx.ProjectID, serverID, sibling.ID, authz.AuthClientTypeRemoteSession, urn.NewUserSubject("refresh-replay-user"))
-			} else {
-				seedTypedSessionChoice(t, ctx, ti, authCtx.ActiveOrganizationID, issuer.ID, oldJTI, serverID, offer)
-			}
-			_, err := mcpendpointsrepo.New(ti.conn).CreateMCPEndpoint(ctx, mcpendpointsrepo.CreateMCPEndpointParams{
-				ProjectID:       *authCtx.ProjectID,
-				CustomDomainID:  uuid.NullUUID{UUID: uuid.Nil, Valid: false},
-				McpServerID:     conv.ToNullUUID(serverID),
-				MetaMcpServerID: uuid.NullUUID{UUID: uuid.Nil, Valid: false},
-				Slug:            slug,
-			})
-			require.NoError(t, err)
-
-			g := &consentGovernor{t: t, issuer: remoteClient.RemoteSessionIssuerID, served: map[string]bool{}, governs: false, configured: true, usable: false, refresh: tc.decision, acquire: nil, token: "", mu: sync.Mutex{}, requests: nil, acquired: nil, refreshed: nil}
-			ti.service.SetIdentityChainer(g)
-
-			res := performRefreshRequest(ctx, ti, slug, client.ClientID, refreshToken)
-			require.NoError(t, res.err)
-			if tc.wantReconnect {
-				require.Equal(t, http.StatusBadRequest, res.code, res.body)
-				require.Contains(t, res.body, `"error":"invalid_grant"`)
-				require.Contains(t, res.body, reconnectDescription)
-			} else {
-				require.Equal(t, http.StatusOK, res.code, res.body)
-			}
-
-			g.mu.Lock()
-			defer g.mu.Unlock()
-			if tc.sibling {
-				// The server offers two clients and the credential predates
-				// any consent pick, so it has no choice to judge chaining
-				// through and reconnects first.
-				require.Empty(t, g.refreshed)
-				return
-			}
-			require.Len(t, g.refreshed, 1, "refresh asks identity chaining once")
-			req := g.refreshed[0]
-			require.Equal(t, upstream, req.UpstreamResource)
-			require.Equal(t, "refresh-replay-user", req.UserID)
-			require.Equal(t, issuer.ID, req.UserSessionIssuerID)
-			require.Equal(t, oldJTI, req.UserSessionJTI, "chaining is judged for the grant being refreshed")
-			require.False(t, req.RemoteSessionIssuerID.Valid, "a remote upstream selects by resource, as the runtime does")
-		})
-	}
 }
 
 // Refresh judges only the client the credential chose for the server: a

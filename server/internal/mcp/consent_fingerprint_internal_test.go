@@ -88,9 +88,9 @@ func TestConsentBackendFingerprintUsesTypedEvidence(t *testing.T) {
 	})
 }
 
-// The comparison follows the organization's enforcement, whichever gate the
-// request arrived through: a gate with no member choices is judged the same.
-func TestValidateCatalogMemberComparesTypedFingerprintUnderEnforcement(t *testing.T) {
+// An approval holding the typed fingerprint is compared on it, whichever gate
+// the request arrived through: a gate with no member choices is judged the same.
+func TestValidateCatalogMemberComparesTypedFingerprint(t *testing.T) {
 	t.Parallel()
 	pool, err := TestInfra.CloneTestDatabase(t, "mcp_consent_fingerprint_validate")
 	require.NoError(t, err)
@@ -102,24 +102,18 @@ func TestValidateCatalogMemberComparesTypedFingerprintUnderEnforcement(t *testin
 	)
 	for _, tc := range []struct {
 		name     string
-		enforced bool
 		approved connectionCatalogMember
 		current  memberConfiguration
 		rejected bool
 	}{
-		{name: "enforced ignores a resynchronized authorization server", enforced: true, approved: connectionCatalogMember{BackendHash: approvedFull, TypedBackendHash: approvedTyped}, current: memberConfiguration{hash: changed, typedHash: approvedTyped}},
-		{name: "enforced still detects a changed configuration", enforced: true, approved: connectionCatalogMember{BackendHash: approvedFull, TypedBackendHash: approvedTyped}, current: memberConfiguration{hash: changed, typedHash: changed}, rejected: true},
-		{name: "enforced approval without the typed fingerprint compares the full one", enforced: true, approved: connectionCatalogMember{BackendHash: approvedFull}, current: memberConfiguration{hash: approvedFull, typedHash: approvedTyped}},
-		{name: "enforced approval without the typed fingerprint detects a resync", enforced: true, approved: connectionCatalogMember{BackendHash: approvedFull}, current: memberConfiguration{hash: changed, typedHash: approvedTyped}, rejected: true},
-		{name: "after enforcement a resynchronized authorization server is a change", approved: connectionCatalogMember{BackendHash: approvedFull, TypedBackendHash: approvedTyped}, current: memberConfiguration{hash: changed, typedHash: approvedTyped}, rejected: true},
-		{name: "after enforcement an approval made under it still holds", approved: connectionCatalogMember{BackendHash: approvedFull, TypedBackendHash: approvedTyped}, current: memberConfiguration{hash: approvedFull, typedHash: approvedTyped}},
+		{name: "a resynchronized authorization server is ignored", approved: connectionCatalogMember{BackendHash: approvedFull, TypedBackendHash: approvedTyped}, current: memberConfiguration{hash: changed, typedHash: approvedTyped}},
+		{name: "a changed configuration is detected", approved: connectionCatalogMember{BackendHash: approvedFull, TypedBackendHash: approvedTyped}, current: memberConfiguration{hash: changed, typedHash: changed}, rejected: true},
+		{name: "an approval without the typed fingerprint compares the full one", approved: connectionCatalogMember{BackendHash: approvedFull}, current: memberConfiguration{hash: approvedFull, typedHash: approvedTyped}},
+		{name: "an approval without the typed fingerprint detects a resync", approved: connectionCatalogMember{BackendHash: approvedFull}, current: memberConfiguration{hash: changed, typedHash: approvedTyped}, rejected: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newAuthClientFixture(t, pool)
-			if tc.enforced {
-				f.enforce()
-			}
 			member := metaMember{serverID: f.serverID, projectID: f.projectID, slug: "source", backend: metaMemberBackendHosted, configuration: tc.current}
 			approved := tc.approved
 			approved.ServerID, approved.ProjectID = member.serverID, member.projectID
@@ -142,7 +136,7 @@ func TestValidateCatalogMemberComparesTypedFingerprintUnderEnforcement(t *testin
 			require.NoError(t, json.Unmarshal(bytes.TrimSpace(logs.Bytes()), &diagnostic))
 			comparisons, ok := diagnostic[string(attr.McpConsentComparisonsKey)].(map[string]any)
 			require.True(t, ok)
-			require.Equal(t, tc.enforced && tc.approved.TypedBackendHash != "", comparisons["typed_compared"])
+			require.Equal(t, tc.approved.TypedBackendHash != "", comparisons["typed_compared"])
 		})
 	}
 }

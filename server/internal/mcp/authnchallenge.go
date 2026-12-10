@@ -313,9 +313,9 @@ type UserSessionGrant struct {
 	// The credential this grant mints records it as its choice.
 	UpstreamClientPicks map[uuid.UUID]uuid.UUID `json:"upstream_client_picks,omitempty"`
 	// AuthClientPicks is the typed auth client the subject picked on the
-	// consent page for each MCP server, keyed by server, where typed auth
-	// client resolution is enforced. The credential this grant mints records
-	// it as its choice, with the client's registration in UpstreamClientPicks.
+	// consent page for each MCP server, keyed by server. The credential this
+	// grant mints records it as its choice, with the client's registration in
+	// UpstreamClientPicks.
 	AuthClientPicks map[uuid.UUID]uuid.UUID `json:"auth_client_picks,omitempty"`
 	CreatedAt       time.Time               `json:"created_at"`
 }
@@ -534,8 +534,8 @@ const issuerGateReasonAgentOwnerCannotConnect = "agent_owner_cannot_connect"
 // is no longer admitted.
 const issuerGateReasonInvalidBearerToken = "invalid_bearer_token"
 
-// issuerGateReasonOrganizationMismatch: an organization that enforces outbound
-// auth refused a caller authenticated to another organization.
+// issuerGateReasonOrganizationMismatch: an organization refused a caller
+// authenticated to another organization.
 const issuerGateReasonOrganizationMismatch = "organization_mismatch"
 
 // userSessionLastUsedCutoff coalesces the last_used_at stamp: a session records
@@ -1300,11 +1300,7 @@ func (s *Service) authenticateIssuerGate(
 		}
 		return ctx, nil, nil, WriteAuthenticateChallenge(w, protectedResourceURL, message)
 	}
-	refuseForeignCaller := s.refuseForeignCaller
-	if endpoint.ToolsetID.Valid {
-		refuseForeignCaller = s.refuseForeignCallerOutsideTypedServing
-	}
-	if err := refuseForeignCaller(newCtx, endpoint.OrganizationID); err != nil {
+	if err := s.refuseForeignCaller(newCtx, endpoint.OrganizationID); err != nil {
 		s.metrics.RecordMCPRequestRejected(ctx, issuerGateReasonOrganizationMismatch, mcpURL, surface)
 		if shareable, ok := errors.AsType[*oops.ShareableError](err); ok && shareable.Code == oops.CodeForbidden {
 			s.recordRequestOutcome(ctx, connectionScope(endpoint, requestApp(newCtx, s.aiCatalog.SnapshotFor(ctx))), mcpconnectionattempts.CodeNoServerAccess, r,
@@ -1515,9 +1511,9 @@ func (s *Service) recordRemoteSessionOutcome(ctx context.Context, authentication
 // subject can reauthorize can follow that path. Every other caller keeps the
 // challenge with no error code, since telling it to discard a credential it cannot replace, or an
 // agent session whose attached credential belongs to someone else, would
-// strand it. This controls the MCP challenge only. Under auth-client
-// enforcement, an explicit refresh is still refused when its chosen outbound
-// grant is unusable, including an agent session on a compatibility registration.
+// strand it. This controls the MCP challenge only. An explicit refresh is
+// still refused when its chosen outbound grant is unusable, including an
+// agent session on a compatibility registration.
 // Its connection owner must repair the grant; a new session cannot bypass it.
 func (s *Service) writeRemoteSessionReconnectChallenge(ctx context.Context, w http.ResponseWriter, authentication *issuerGateAuthentication) error {
 	errorCode := ""
@@ -1525,7 +1521,7 @@ func (s *Service) writeRemoteSessionReconnectChallenge(ctx context.Context, w ht
 	// repair. Hosted endpoints retain their existing reconnect policy.
 	reauthorizes := authentication.subject.Kind == urn.SessionSubjectKindUser
 	if authentication.refreshableUserSession && authentication.endpoint.ToolsetID.Valid {
-		reauthorizes = s.subjectReauthorizesToReconnect(ctx, authentication.endpoint.OrganizationID, authentication.subject)
+		reauthorizes = subjectReauthorizesToReconnect(authentication.subject)
 	}
 	if authentication.refreshableUserSession && reauthorizes {
 		errorCode = oautherr.CodeInvalidToken
@@ -1535,24 +1531,12 @@ func (s *Service) writeRemoteSessionReconnectChallenge(ctx context.Context, w ht
 }
 
 // subjectReauthorizesToReconnect reports a person at the client who can repair
-// a connection on the consent page. Enforced auth clients can offer an anonymous
-// subject no personal connection, so the request is not told to reauthorize.
-// The auth client resolver still decides its refresh and may refuse it, which
-// sends the client to reauthorize anyway.
-func (s *Service) subjectReauthorizesToReconnect(ctx context.Context, organizationID string, subject urn.SessionSubject) bool {
-	switch subject.Kind {
-	case urn.SessionSubjectKindUser:
-		return true
-	case urn.SessionSubjectKindAnonymous:
-		enforced, err := s.authEnforcement.Enforced(ctx, organizationID)
-		if err != nil {
-			s.logger.WarnContext(ctx, "read auth enforcement for an anonymous reconnect; not asking it to reauthorize", attr.SlogError(err))
-			return false
-		}
-		return !enforced
-	default:
-		return false
-	}
+// a connection on the consent page. Auth clients can offer an anonymous subject
+// no personal connection, so the request is not told to reauthorize. The auth
+// client resolver still decides its refresh and may refuse it, which sends the
+// client to reauthorize anyway.
+func subjectReauthorizesToReconnect(subject urn.SessionSubject) bool {
+	return subject.Kind == urn.SessionSubjectKindUser
 }
 
 // ApplyIssuerGate authenticates and immediately resolves outbound credentials.

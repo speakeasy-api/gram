@@ -45,7 +45,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/auth/principalcredential"
 	auth_repo "github.com/speakeasy-api/gram/server/internal/auth/repo"
 	"github.com/speakeasy-api/gram/server/internal/auth/sessions"
-	"github.com/speakeasy-api/gram/server/internal/authenforcement"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	bgtriggers "github.com/speakeasy-api/gram/server/internal/background/triggers"
 	"github.com/speakeasy-api/gram/server/internal/billing"
@@ -126,10 +125,8 @@ type Service struct {
 	federatedLoginConsumer  FederatedLoginConsumer
 	identityChainer         identityChainer
 	// authClientPermitter overrides how the caller's use of a resolved typed
-	// auth client is decided, for every organization. nil uses the mandatory
-	// mcp:auth check (mandatoryPermitter) for an organization that enforces
-	// when authz is configured, and the connect-equivalent rule
-	// (connectPermitter) otherwise.
+	// auth client is decided. nil uses the mandatory mcp:auth check
+	// (mandatoryPermitter).
 	authClientPermitter authClientPermitter
 	// consentAgentLookup overrides the eligible-agent lookup of the consent
 	// access decision; nil uses eligibleConsentAgents.
@@ -139,10 +136,7 @@ type Service struct {
 	attachedConnections attachedConnectionLookup
 	// upstreamTokens overrides how chosen clients' outbound tokens are read
 	// for serving; nil uses remoteChallengeMgr.
-	upstreamTokens upstreamTokenSource
-	// authEnforcement says which organizations have outbound auth
-	// enforcement enabled; the resolver is authoritative only for them.
-	authEnforcement           *authenforcement.Gate
+	upstreamTokens            upstreamTokenSource
 	logger                    *slog.Logger
 	tracer                    trace.Tracer
 	metrics                   *mcpmetrics.Metrics
@@ -694,7 +688,6 @@ func NewService(aiCatalog *aivendors.Store,
 		consentAgentLookup:        nil,
 		attachedConnections:       nil,
 		upstreamTokens:            nil,
-		authEnforcement:           authenforcement.NewGate(db),
 		consentBindings:           nil,
 		bindingRefresh:            nil,
 		pendingSignIn:             nil,
@@ -1520,7 +1513,7 @@ func (s *Service) serveToolsetResolved(w http.ResponseWriter, r *http.Request, t
 		default:
 			ctx, err = s.TryPublicIdentityAuth(ctx, r, false, toolset.ID)
 			if err == nil {
-				err = s.refuseForeignCallerOutsideTypedServing(ctx, toolset.OrganizationID)
+				err = s.refuseForeignCaller(ctx, toolset.OrganizationID)
 			}
 			if err != nil {
 				s.newMandatoryShadow(ctx, toolset.OrganizationID).shadowRequire(ctx, mandatorySurfaceHostedConnect, err, connect)

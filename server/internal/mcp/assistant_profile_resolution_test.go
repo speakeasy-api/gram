@@ -18,7 +18,6 @@ import (
 	agentrepo "github.com/speakeasy-api/gram/server/internal/agents/repo"
 	"github.com/speakeasy-api/gram/server/internal/agents/runtimepolicy"
 	"github.com/speakeasy-api/gram/server/internal/auth/principalcredential"
-	"github.com/speakeasy-api/gram/server/internal/authenforcement"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/mcpauthz"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
@@ -72,7 +71,6 @@ func TestAssistantProfileSelectionsStayPinnedAndFailClosedPerServer(t *testing.T
 		OrganizationID: f.orgID, FeatureName: string(productfeatures.FeatureUpstreamAuthEnforced),
 	})
 	require.NoError(t, err)
-	f.service.authEnforcement = authenforcement.NewGate(pool)
 	require.Equal(t, personal, f.resolve(human).clientID)
 	require.Equal(t, authClientReasonMissingChoice, f.resolve(userlessGap).reason)
 

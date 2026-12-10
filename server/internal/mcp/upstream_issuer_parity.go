@@ -458,8 +458,8 @@ func (s *Service) compareMemberRouting(ctx context.Context, logger *slog.Logger,
 // reuseInventoryFingerprints are an inventory's reuse fingerprints with its
 // backend hash in the forms a reuse compares besides the decided one.
 type reuseInventoryFingerprints struct {
-	// otherMode takes the backend hash from the other enforcement mode, which
-	// an approval saved before the mode changed still holds.
+	// otherMode takes the untyped backend hash, which an approval saved
+	// before typed fingerprints were recorded still holds.
 	otherMode string
 
 	// otherSource takes it from the outbound issuer source the organization's

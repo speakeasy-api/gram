@@ -1860,7 +1860,7 @@ func (s *Service) refreshNeedsUpstreamReconnect(ctx context.Context, logger *slo
 			logger.WarnContext(ctx, "check hosted upstream assignment before refresh", attr.SlogError(err))
 			return upstreamRefreshVerdict{check: upstreamRefreshCheckFailed, cause: ""}
 		}
-		if registrationID == uuid.Nil || !s.subjectReauthorizesToReconnect(ctx, endpoint.OrganizationID, subject) {
+		if registrationID == uuid.Nil || !subjectReauthorizesToReconnect(subject) {
 			return upstreamRefreshOf(false, "")
 		}
 		reconnect, err := s.remoteChallengeMgr.HostedRegistrationNeedsReconnect(ctx, remotesessions.AuthClientTokenRequest{
@@ -1885,7 +1885,7 @@ func (s *Service) refreshNeedsUpstreamReconnect(ctx context.Context, logger *slo
 	if decided && !chain.clientID.Valid {
 		return upstreamRefreshOf(resolverReconnect, "auth_client_unusable")
 	}
-	reauthorizes := s.subjectReauthorizesToReconnect(ctx, endpoint.OrganizationID, subject)
+	reauthorizes := subjectReauthorizesToReconnect(subject)
 	routing := consentRouting{backend: consentBackendNone, upstream: endpoint.UpstreamResource, members: nil, hostedClients: nil}
 	tunneled, proxied, err := s.consentDirectBackend(ctx, endpoint, routing)
 	if err != nil {

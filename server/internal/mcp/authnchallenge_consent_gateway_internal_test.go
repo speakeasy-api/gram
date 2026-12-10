@@ -255,7 +255,7 @@ func TestMetaGateMemberConnectURL_TypedChoiceDecides(t *testing.T) {
 
 	derived := gatewayTestMember("github", "", uuid.New(), uuid.New())
 	derived.authClient = &authClientResolution{outcome: authClientGap, noAuthAllowed: true}
-	require.Equal(t, link, metaGateContext{connectRoot: "https://app.example.com/mcp/tools", memberChoices: &memberChoices{consentPreview: true}}.memberConnectURL(derived), "without enforcement the derived issuer still decides")
+	require.Equal(t, link, metaGateContext{connectRoot: "https://app.example.com/mcp/tools", memberChoices: &memberChoices{consentPreview: true}}.memberConnectURL(derived), "a consent preview keeps the derived issuer")
 }
 
 // A member with nothing routed, or a rejected credential, names the page that

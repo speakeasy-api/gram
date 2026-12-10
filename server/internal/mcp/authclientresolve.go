@@ -211,21 +211,11 @@ type authClientPermitter interface {
 	Permitted(ctx context.Context, req authClientPermitRequest) (bool, error)
 }
 
-// connectPermitter keeps today's rule until per-client grants exist
-// (AIM-589): every client associated with the server is usable by its
-// callers. Server access itself (mcp:connect) is checked later, when the
-// backend is prepared, and still applies.
-type connectPermitter struct{}
-
-func (connectPermitter) Permitted(context.Context, authClientPermitRequest) (bool, error) {
-	return true, nil
-}
-
 // mandatoryPermitter decides use of a resolved client with the mandatory
-// mcp:auth decision, for organizations with outbound auth enforcement enabled.
+// mcp:auth decision.
 // It admits the caller on its own path, including callers the generic check
 // skips, and a check it cannot evaluate is a refusal, never an allow. It
-// makes the same decision the shadow records, through decideAuthClientUse.
+// decides through decideAuthClientUse.
 //
 // A refusal is recorded as a denied authorization challenge, so it is listed
 // with the caller's failed checks. Serving paths decide every request, and a
@@ -283,9 +273,8 @@ func (s *Service) mandatoryServerVisibility(ctx context.Context, organizationID 
 	return mandatoryVisibility(server.Visibility == mcpservers.VisibilityPublic), nil
 }
 
-// decideAuthClientUse is the mandatory decision for using a resolved client,
-// shared by enforcement and the shadow. A public server serves its anonymous
-// caller the client it resolved, as it did before enforcement. Otherwise a
+// decideAuthClientUse is the mandatory decision for using a resolved client.
+// A public server serves its anonymous caller the client it resolved. Otherwise a
 // personal client is checked against the owner of the connection it serves
 // and the outbound OAuth client that connection uses; one with no owner is
 // refused, since no grant can name it.
@@ -494,21 +483,12 @@ func (s *Service) resolveAuthClientForServing(ctx context.Context, selector *ups
 	if err != nil {
 		return res, err
 	}
-	resolved := res.outcome == authClientResolved
 	req := authClientPermitRequest{
 		OrganizationID: selector.organizationID, ProjectID: projectID, ServerID: serverID, ClientID: res.clientID, ClientType: res.clientType, RegistrationID: res.choice.clientID,
 		CredentialKind: selector.credentialKindOrDefault(), CredentialID: selector.credentialID, Subject: subject,
 		UserSessionIssuerID: selector.userSessionIssuerID, ConnectionOwner: "", AttachedConsent: authz.AttachedConnectionConsent{},
 	}
-	return s.prepareAuthClient(ctx, req, res, true, func(permit authClientPermitRequest, _ bool) {
-		if resolved {
-			// The shadow compares the mandatory check with the
-			// connect-equivalent rule served before it, whichever of the two
-			// decided here.
-			legacyPermitted, _ := connectPermitter{}.Permitted(ctx, permit)
-			s.shadowAuthClientUse(ctx, legacyPermitted, permit)
-		}
-	})
+	return s.prepareAuthClient(ctx, req, res)
 }
 
 // resolveAuthClientForConsent validates a proposed choice through the same
@@ -533,18 +513,16 @@ func (s *Service) resolveAuthClientChoiceForConsent(ctx context.Context, organiz
 // are not recorded as authorization checks, so viewing such a page adds no
 // failed checks the person did not trigger.
 func (s *Service) resolveProposedAuthClient(ctx context.Context, organizationID string, serverID, projectID uuid.UUID, registrationID, authClientID uuid.NullUUID, subject urn.SessionSubject) (authClientResolution, error) {
-	ctx = authz.WithoutChallenges(ctx)
-	enforced, err := s.typedConsentAuth(ctx, organizationID)
-	if err != nil {
-		return gapResolution(authClientReasonMissingChoice), fmt.Errorf("read outbound auth enforcement: %w", err)
-	}
-	return s.resolveProposedAuthClientWithPolicy(ctx, organizationID, serverID, projectID, registrationID, authClientID, subject, enforced)
+	return s.resolveProposedAuthClientWithChallenges(authz.WithoutChallenges(ctx), organizationID, serverID, projectID, registrationID, authClientID, subject)
 }
 
-func (s *Service) resolveProposedAuthClientWithPolicy(ctx context.Context, organizationID string, serverID, projectID uuid.UUID, registrationID, authClientID uuid.NullUUID, subject urn.SessionSubject, enforced bool) (authClientResolution, error) {
+// resolveProposedAuthClientWithChallenges resolves a proposed choice for
+// serverID, recording a refusal as an authorization challenge unless ctx
+// says otherwise.
+func (s *Service) resolveProposedAuthClientWithChallenges(ctx context.Context, organizationID string, serverID, projectID uuid.UUID, registrationID, authClientID uuid.NullUUID, subject urn.SessionSubject) (authClientResolution, error) {
 	rows, err := upstreamclientsrepo.New(s.db).GetAuthClientSelection(ctx, upstreamclientsrepo.GetAuthClientSelectionParams{
 		ProposeAllClients: false,
-		Proposed:          true, ProposedNoAuth: false, ProposedRegistrationID: registrationID, ProposedAuthClientID: authClientID, CredentialKind: upstreamclients.CredentialKindUserSession, CredentialID: uuid.Nil, McpServerIds: []uuid.UUID{serverID}, OrganizationID: organizationID, TypedOnly: enforced,
+		Proposed:          true, ProposedNoAuth: false, ProposedRegistrationID: registrationID, ProposedAuthClientID: authClientID, CredentialKind: upstreamclients.CredentialKindUserSession, CredentialID: uuid.Nil, McpServerIds: []uuid.UUID{serverID}, OrganizationID: organizationID, TypedOnly: true,
 	})
 	if err != nil {
 		return gapResolution(authClientReasonMissingChoice), fmt.Errorf("resolve proposed auth client: %w", err)
@@ -561,7 +539,7 @@ func (s *Service) resolveProposedAuthClientWithPolicy(ctx context.Context, organ
 		res.choice = upstreamChoice{clientID: row.RegistrationID, remoteSessionIssuerID: row.RegistrationIssuerID}
 	}
 
-	return s.prepareAuthClient(ctx, authClientPermitRequest{OrganizationID: organizationID, ProjectID: projectID, ServerID: serverID, ClientID: res.clientID, ClientType: res.clientType, RegistrationID: res.choice.clientID, CredentialKind: upstreamclients.CredentialKindUserSession, CredentialID: uuid.Nil, Subject: subject, UserSessionIssuerID: uuid.Nil, ConnectionOwner: "", AttachedConsent: authz.AttachedConnectionConsent{}}, res, enforced, nil)
+	return s.prepareAuthClient(ctx, authClientPermitRequest{OrganizationID: organizationID, ProjectID: projectID, ServerID: serverID, ClientID: res.clientID, ClientType: res.clientType, RegistrationID: res.choice.clientID, CredentialKind: upstreamclients.CredentialKindUserSession, CredentialID: uuid.Nil, Subject: subject, UserSessionIssuerID: uuid.Nil, ConnectionOwner: "", AttachedConsent: authz.AttachedConnectionConsent{}}, res)
 }
 
 // resolveNoAuthChoice decides a no-auth choice for a server as a recorded one
@@ -582,8 +560,8 @@ func (s *Service) resolveNoAuthChoice(ctx context.Context, organizationID string
 	return decideAuthClient(rows[0]), nil
 }
 
-func (s *Service) prepareAuthClient(ctx context.Context, permit authClientPermitRequest, res authClientResolution, mandatory bool, observe func(permit authClientPermitRequest, permitted bool)) (authClientResolution, error) {
-	res, err := s.checkAuthClientPermission(ctx, permit, res, mandatory, observe)
+func (s *Service) prepareAuthClient(ctx context.Context, permit authClientPermitRequest, res authClientResolution) (authClientResolution, error) {
+	res, err := s.checkAuthClientPermission(ctx, permit, res)
 	if err != nil {
 		return res, err
 	}
@@ -602,17 +580,15 @@ func (s *Service) prepareAuthClient(ctx context.Context, permit authClientPermit
 	return res, nil
 }
 
-// observe, when set, receives the permit request, with its connection owner
-// resolved, and the decision before it is applied.
-func (s *Service) checkAuthClientPermission(ctx context.Context, permit authClientPermitRequest, res authClientResolution, mandatory bool, observe func(permit authClientPermitRequest, permitted bool)) (authClientResolution, error) {
+func (s *Service) checkAuthClientPermission(ctx context.Context, permit authClientPermitRequest, res authClientResolution) (authClientResolution, error) {
 	// A mapped client keeps its permit even when serving falls back to the
 	// registration or current server headers.
 	if res.outcome == authClientResolved || (res.outcome == authClientLegacy && res.clientID != uuid.Nil) {
-		permitter, err := s.authClientPermitFor(mandatory)
+		permitter, err := s.authClientPermit()
 		if err != nil {
 			return res, err
 		}
-		connection, err := s.authClientConnection(ctx, permit, mandatory)
+		connection, err := s.authClientConnection(ctx, permit)
 		if err != nil {
 			return res, fmt.Errorf("check auth client permission: %w", err)
 		}
@@ -626,9 +602,6 @@ func (s *Service) checkAuthClientPermission(ctx context.Context, permit authClie
 		permitted, err := permitter.Permitted(ctx, permit)
 		if err != nil {
 			return res, fmt.Errorf("check auth client permission: %w", err)
-		}
-		if observe != nil {
-			observe(permit, permitted)
 		}
 		if !permitted {
 			res.outcome = authClientNoAccess
@@ -656,8 +629,8 @@ func (s *Service) resolveEnforcedAuthClient(ctx context.Context, selector *upstr
 	return enforced, nil
 }
 
-// enforcedCompatibility decides a choice on a compatibility path where the
-// organization enforces, without reading the outbound client choice. One that
+// enforcedCompatibility decides a choice on a compatibility path without
+// reading the outbound client choice. One that
 // names no auth client is decided by withoutLegacyFallback. A named client is
 // served from the registration the resolver checked against the server, or,
 // for a headers-only client, by the server's own headers. An identity-provider
@@ -739,34 +712,14 @@ func (s *Service) refuseForeignCaller(ctx context.Context, organizationID string
 	return oops.E(oops.CodeForbidden, nil, "this credential belongs to another organization, and this MCP server only accepts its own organization's credentials").LogWarn(ctx, s.logger, attr.SlogOrganizationID(organizationID))
 }
 
-// Hosted admission is outside the typed serving path.
-// Preserve their existing foreign-caller policy.
-func (s *Service) refuseForeignCallerOutsideTypedServing(ctx context.Context, organizationID string) error {
-	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	if !ok || authCtx == nil || authCtx.ActiveOrganizationID == "" || authCtx.ActiveOrganizationID == organizationID {
-		return nil
-	}
-	enforced, err := s.consentAuthChoicesEnforced(ctx, organizationID)
-	if err != nil {
-		return oops.E(oops.CodeUnexpected, err, "load Authorization Server sign-in enforcement").LogError(ctx, s.logger)
-	}
-	if !enforced {
-		return nil
-	}
-	return s.refuseForeignCaller(ctx, organizationID)
-}
-
-// Serving always uses mandatory mcp:auth. Browser consent also uses it;
-// other proposed choices retain their eligibility policy.
-func (s *Service) authClientPermitFor(mandatory bool) (authClientPermitter, error) {
+// authClientPermit returns the permitter deciding use of a resolved client:
+// the mandatory mcp:auth check unless a test overrides it.
+func (s *Service) authClientPermit() (authClientPermitter, error) {
 	if s.authClientPermitter != nil {
 		return s.authClientPermitter, nil
 	}
-	if !mandatory {
-		return connectPermitter{}, nil
-	}
 	if s.authz == nil {
-		return nil, errors.New("outbound auth enforcement needs the authorization engine")
+		return nil, errors.New("auth client permission needs the authorization engine")
 	}
 	return mandatoryPermitter{engine: s.authz, visibility: s.mandatoryServerVisibility, refusals: s.authClientRefusals}, nil
 }
@@ -971,20 +924,13 @@ var errAuthClientNoAccess = errors.New("caller has no access to the server's con
 // reconnects, a choice that needs no upstream session refreshes, and a
 // registration's stored grant decides for it, whichever sign-in it was
 // consented through. A valid chain is a registration on a compatibility path
-// whose grant needs reconnecting unless identity chaining serves it. Before
-// enforcement it is undecided and the outbound client choice decides. A
-// failed check is decided as no reconnect, so the refresh fails open.
+// whose grant needs reconnecting unless identity chaining serves it. A hosted
+// server is undecided. A failed check is decided as no reconnect, so the
+// refresh fails open.
 func (s *Service) refreshNeedsAuthClientReconnect(ctx context.Context, endpoint *ResolvedMcpEndpoint, subject urn.SessionSubject, jti string) (reconnect bool, chain upstreamChoice, decided bool, err error) {
 	var none upstreamChoice
 	// A hosted server records no choice for the resolver to read.
 	if !endpoint.McpServerID.Valid || endpoint.ToolsetID.Valid {
-		return false, none, false, nil
-	}
-	enforced, err := s.consentAuthChoicesEnforced(ctx, endpoint.OrganizationID)
-	if err != nil {
-		return false, none, false, err
-	}
-	if !enforced {
 		return false, none, false, nil
 	}
 	selector, err := s.refreshSelector(ctx, endpoint, jti)

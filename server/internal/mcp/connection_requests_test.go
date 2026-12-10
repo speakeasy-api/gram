@@ -256,7 +256,6 @@ func TestOrganizationMismatchRefusalRecordsNoSubject(t *testing.T) {
 	fixture := createRemoteSessionResolverFixture(t, ctx, ti, authCtx, "gate-mismatch")
 	_, err := productfeaturesrepo.New(ti.conn).EnableFeature(ctx, productfeaturesrepo.EnableFeatureParams{OrganizationID: authCtx.ActiveOrganizationID, FeatureName: string(productfeatures.FeatureUpstreamAuthEnforced)})
 	require.NoError(t, err)
-	mcp.ResetAuthEnforcementForTest(ti.service.Service)
 	here := ti.serverURL.String() + "/mcp/" + fixture.Toolset.McpSlug.String
 	token, _ := mintRefusedSession(t, ti, fixture.UserSessionIssuer.ID, urn.NewAnonymousSubject(uuid.NewString()), urn.NewUserSessionIssuer(fixture.UserSessionIssuer.ID).String(), here, nil)
 

@@ -93,7 +93,6 @@ func newIDJAGGatewayFixture(t *testing.T) (context.Context, idJAGGatewayFixture)
 	ti.service.SetAuthClientPermitted(true)
 	_, err := featuresrepo.New(ti.conn).EnableFeature(ctx, featuresrepo.EnableFeatureParams{OrganizationID: orgID, FeatureName: string(productfeatures.FeatureUpstreamAuthEnforced)})
 	require.NoError(t, err)
-	mcp.ResetAuthEnforcementForTest(ti.service.Service)
 
 	return ctx, idJAGGatewayFixture{
 		ti: ti, signer: signer, orgID: orgID, projectID: *authCtx.ProjectID,

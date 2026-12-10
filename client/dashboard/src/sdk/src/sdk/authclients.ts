@@ -93,7 +93,7 @@ export class AuthClients extends ClientSDK {
    * attachAuthClientToMcpServer authClients
    *
    * @remarks
-   * Offer an existing auth client on another MCP server instead of creating a copy. The client stays one client: changing or rotating it changes behavior toward the resource behind the MCP server on every server that offers it. Offering a client grants nobody permission to use it or access to the server. Takes effect only where typed auth client resolution is enforced. Requires org:admin.
+   * Offer an existing auth client on another MCP server instead of creating a copy. The client stays one client: changing or rotating it changes behavior toward the resource behind the MCP server on every server that offers it. Offering a client grants nobody permission to use it or access to the server. Requires org:admin.
    */
   async attachToMcpServer(
     request: AttachAuthClientToMcpServerRequest,
@@ -112,7 +112,7 @@ export class AuthClients extends ClientSDK {
    * createAuthClient authClients
    *
    * @remarks
-   * Create an auth client and, optionally, offer it on MCP servers. A remote_session or service_account client authenticates through an existing OAuth registration whose credential owner matches its type; a static_credential or pass_through client authenticates with its own headers. Creating a client gives nobody permission to use it: set its audience to decide who may. Takes effect only where typed auth client resolution is enforced. Requires org:admin.
+   * Create an auth client and, optionally, offer it on MCP servers. A remote_session or service_account client authenticates through an existing OAuth registration whose credential owner matches its type; a static_credential or pass_through client authenticates with its own headers. Creating a client gives nobody permission to use it: set its audience to decide who may. Requires org:admin.
    */
   async create(
     request: CreateAuthClientRequest,
@@ -150,7 +150,7 @@ export class AuthClients extends ClientSDK {
    * detachAuthClientFromMcpServer authClients
    *
    * @remarks
-   * Stop an MCP server offering an auth client in its typed auth configuration. The client and its other servers are unchanged. Takes effect only where typed auth client resolution is enforced. It revokes no credentials and does not remove the server's existing Client association, which keeps serving elsewhere, including in shadow mode. Requires org:admin.
+   * Stop an MCP server offering an auth client. The client and its other servers are unchanged. It revokes no credentials and does not remove the server's existing Client association. Requires org:admin.
    */
   async detachFromMcpServer(
     request: DetachAuthClientFromMcpServerRequest,
@@ -302,7 +302,7 @@ export class AuthClients extends ClientSDK {
    * setAuthClientHeaders authClients
    *
    * @remarks
-   * Replace the headers an auth client sends to the resource behind the MCP server. Rotating a shared client's credential changes behavior toward the resource behind the MCP server on every server that offers it. Token-generating clients produce their own Authorization header, which cannot be configured. Clients created from a server's existing settings follow those settings and are edited there. Takes effect only where typed auth client resolution is enforced. Requires org:admin.
+   * Replace the headers an auth client sends to the resource behind the MCP server. Rotating a shared client's credential changes behavior toward the resource behind the MCP server on every server that offers it. Token-generating clients produce their own Authorization header, which cannot be configured. Clients created from a server's existing settings follow those settings and are edited there. Requires org:admin.
    */
   async setHeaders(
     request: SetAuthClientHeadersRequest,
@@ -321,7 +321,7 @@ export class AuthClients extends ClientSDK {
    * setIssuanceProfile authClients
    *
    * @remarks
-   * Create or replace the issuance profile of one headless caller signing in through a sign-in: an OAuth client, or a workload issuer and subject. Each choice names a credential the server offers, or none for a server that needs no authentication. A workload subject represents no person, so its profile names shared credentials only. Choices take effect on sessions issued afterwards; existing sessions keep theirs. Choosing a credential grants nothing: each issuance checks the caller may use it. Takes effect only where typed auth client resolution is enforced. Requires org:admin.
+   * Create or replace the issuance profile of one headless caller signing in through a sign-in: an OAuth client, or a workload issuer and subject. Each choice names a credential the server offers, or none for a server that needs no authentication. A workload subject represents no person, so its profile names shared credentials only. Choices take effect on sessions issued afterwards; existing sessions keep theirs. Choosing a credential grants nothing: each issuance checks the caller may use it. Requires org:admin.
    */
   async setIssuanceProfile(
     request: SetIssuanceProfileRequest,
@@ -363,7 +363,7 @@ export class AuthClients extends ClientSDK {
    * updateAuthClient authClients
    *
    * @remarks
-   * Rename, enable or disable an auth client. The change applies to the typed auth configuration of every MCP server that offers the client and takes effect only where typed auth client resolution is enforced. It revokes no credentials; elsewhere, including in shadow mode, an MCP server's existing authentication configuration keeps serving. Requires org:admin.
+   * Rename, enable or disable an auth client. The change applies to every MCP server that offers the client. It revokes no credentials. Requires org:admin.
    */
   async update(
     request: UpdateAuthClientRequest,

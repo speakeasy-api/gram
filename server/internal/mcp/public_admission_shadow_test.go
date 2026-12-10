@@ -26,10 +26,8 @@ func TestShadowPublicServerAdmission(t *testing.T) {
 			shadow := h.service.newMandatoryShadow(ctx, shadowOrg)
 			shadow.recordServer(ctx, surface, true, authz.MandatoryServerPublic, connect)
 			shadow.recordServer(ctx, surface, false, authz.MandatoryServerPrivate, connect)
-			shadow.record(ctx, mandatorySurfaceAuthClient, false, authz.MCPAuthClientCheck("client_1", authz.MCPAuthClientDimensions{ClientType: "service_account", ProjectID: "project_1"}))
 			require.Equal(t, int64(1), h.points(t)[shadowKey(surface, mandatoryCallerAnonymous, "anonymous", true, "allow", "visibility", "none")])
 			require.Equal(t, int64(1), h.points(t)[shadowKey(surface, mandatoryCallerAnonymous, "anonymous", false, "deny", "none", "unauthenticated")])
-			require.Equal(t, int64(1), h.points(t)[shadowKey(mandatorySurfaceAuthClient, mandatoryCallerAnonymous, "anonymous", false, "deny", "none", "unauthenticated")], "public access never authorizes credential use")
 		})
 	}
 }
