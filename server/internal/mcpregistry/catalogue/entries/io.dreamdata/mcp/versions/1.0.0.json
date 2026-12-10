@@ -1,0 +1,17 @@
+{
+  "server": {
+    "name": "io.dreamdata/mcp",
+    "title": "Dreamdata",
+    "description": "Dreamdata's hosted MCP server for B2B attribution reports, audiences, and customer journeys.",
+    "version": "1.0.0",
+    "websiteUrl": "https://dreamdata.io",
+    "remotes": [
+      { "type": "streamable-http", "url": "https://mcp.dreamdata.io/mcp" }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "documentationUrl": "https://developer.dreamdata.io/mcp/mcp-server"
+    }
+  }
+}
