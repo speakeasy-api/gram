@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
@@ -27,7 +28,7 @@ import (
 func newSyncTestEnv(t *testing.T) (context.Context, *pgxpool.Pool, *Store, *Syncer, string) {
 	t.Helper()
 	ctx, conn, store, orgID := newStoreTestDB(t)
-	syncer := NewSyncer(testenv.NewLogger(t), testenv.NewMeterProvider(t), conn, testenv.NewEncryptionClient(t), guardian.NewDefaultPolicy(testenv.NewTracerProvider(t)), nil, nil, nil)
+	syncer := NewSyncer(testenv.NewLogger(t), testenv.NewMeterProvider(t), conn, store.creds, guardian.NewDefaultPolicy(testenv.NewTracerProvider(t)), nil, nil, nil)
 	return ctx, conn, store, syncer, orgID
 }
 
@@ -38,7 +39,7 @@ func newSyncMetricTestEnv(t *testing.T) (context.Context, *pgxpool.Pool, *Store,
 	ctx, conn, store, orgID := newStoreTestDB(t)
 	reader := sdkmetric.NewManualReader()
 	meterProvider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
-	syncer := NewSyncer(testenv.NewLogger(t), meterProvider, conn, testenv.NewEncryptionClient(t), guardian.NewDefaultPolicy(testenv.NewTracerProvider(t)), nil, nil, nil)
+	syncer := NewSyncer(testenv.NewLogger(t), meterProvider, conn, store.creds, guardian.NewDefaultPolicy(testenv.NewTracerProvider(t)), nil, nil, nil)
 	return ctx, conn, store, syncer, orgID, reader
 }
 
@@ -461,7 +462,13 @@ func TestRunSyncRecordsUndecryptableCredentials(t *testing.T) {
 		"devices":      "dev-1",
 	}, true)
 	syncID := findSyncID(t, ctx, store, orgID, testProviderID)
-	require.NoError(t, testrepo.New(conn).CorruptDeviceIntegrationCredentialsFixture(ctx, created.Config.ID))
+	_, err := repo.New(conn).SetDeviceIntegrationCredentialCopiesFixture(ctx, repo.SetDeviceIntegrationCredentialCopiesFixtureParams{
+		PlatformCopy:   conv.ToPGText("not-a-valid-ciphertext"),
+		OrgCopy:        pgtype.Text{String: "", Valid: false},
+		ID:             created.Config.ID,
+		OrganizationID: orgID,
+	})
+	require.NoError(t, err)
 
 	// A permanent decrypt failure must record a visible sync failure (with
 	// backoff toward auto-pause), not hot-loop as a retryable infra error.

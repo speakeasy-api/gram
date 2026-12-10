@@ -145,6 +145,12 @@ func (e *Events) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // workspace answers for, acting as the sender's linked Speakeasy user.
 func (e *Events) route(ctx context.Context, summary triggers.SlackEventSummary, body []byte, headers http.Header) error {
 	workspaces, err := e.router.RoutingWorkspacesForTeam(ctx, summary.TeamID)
+	// Workspaces that may post after a retry only matter if the sender is
+	// linked in none of the usable ones.
+	var unavailable error
+	if errors.Is(err, slackdirectoryconnections.ErrSomeRoutingWorkspacesUnavailable) {
+		unavailable, err = err, nil
+	}
 	if err != nil {
 		if errors.Is(err, slackdirectoryconnections.ErrNoRoutingWorkspace) {
 			e.logger.WarnContext(ctx, "Speakeasy Slack app workspace cannot post", attr.SlogError(err))
@@ -161,6 +167,10 @@ func (e *Events) route(ctx context.Context, summary triggers.SlackEventSummary, 
 	workspace, linked, err := e.linkedWorkspace(ctx, workspaces, summary)
 	if err != nil {
 		return err
+	}
+	if !linked && unavailable != nil {
+		// The sender may be linked in a workspace that cannot post right now.
+		return fmt.Errorf("find sender's routing workspace: %w", unavailable)
 	}
 	if !linked {
 		e.reply(ctx, workspace.Token, summary, UnlinkedReply)

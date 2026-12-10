@@ -116,7 +116,7 @@ func newDemoSeedCommand() *cli.Command {
 				EnvVars: []string{"GRAM_ENVIRONMENT"},
 				Value:   "local",
 			},
-		}, slices.Concat(clickHouseFlags(), redisFlags(), staffFlags())...),
+		}, slices.Concat(clickHouseFlags(), redisFlags(), staffFlags(), orgEncryptionFlags())...),
 		Action: func(c *cli.Context) error {
 			var siteURL *url.URL
 			var upstreams demoseed.LocalUpstreamOptions
@@ -186,6 +186,21 @@ func newDemoSeedCommand() *cli.Command {
 				return nil
 			}
 
+			slack := demoseed.LocalSlackOptions{BotToken: "", SlackEmail: c.String("local-slack-email"), Credentials: nil, Slack: nil}
+			if token := c.String("local-slack-bot-token"); token != "" && token != "unset" {
+				slack.BotToken = token
+				// The local server's organization encryption, so the fixture can
+				// reseed an organization enrolled in Slack workspace token
+				// encryption. Built before the tenant seed deletes the existing
+				// connection, so a failure here leaves that connection in place.
+				orgEncryption, err := newOrgEncryption(ctx, logger, c, db, newGCPIdentity(ctx, logger, c), newAuditLogger())
+				if err != nil {
+					return fmt.Errorf("local seed organization encryption: %w", err)
+				}
+				slack.Credentials = orgEncryption.SlackDirectoryCredentials(logger, enc)
+				slack.Slack = slackapi.NewClient("", guardian.NewDefaultPolicy(otel.GetTracerProvider()).Client())
+			}
+
 			// Locally both tenants are seeded: the dev-idp org the developer
 			// logs into, and the shared demo org so /explore-demo renders the
 			// same data it does in production. No membership is granted in the
@@ -221,13 +236,6 @@ func newDemoSeedCommand() *cli.Command {
 			observed := make(map[string]string, len(demoseed.StaleOverrideVars()))
 			for _, name := range demoseed.StaleOverrideVars() {
 				observed[name] = os.Getenv(name)
-			}
-
-			slack := demoseed.LocalSlackOptions{BotToken: "", SlackEmail: c.String("local-slack-email"), Encryption: nil, Slack: nil}
-			if token := c.String("local-slack-bot-token"); token != "" && token != "unset" {
-				slack.BotToken = token
-				slack.Encryption = enc
-				slack.Slack = slackapi.NewClient("", guardian.NewDefaultPolicy(otel.GetTracerProvider()).Client())
 			}
 
 			if err := demoseed.RunLocalFixtures(ctx, logger, db, blob, redisClient, demoseed.LocalFixturesOptions{

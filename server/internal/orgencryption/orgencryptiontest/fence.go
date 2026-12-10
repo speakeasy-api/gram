@@ -1,6 +1,7 @@
 package orgencryptiontest
 
 import (
+	"iter"
 	"regexp"
 	"strings"
 	"testing"
@@ -25,10 +26,10 @@ var (
 	// queryNamePattern matches an sqlc "-- name: <Name> :<kind>" line.
 	queryNamePattern = regexp.MustCompile(`(?m)^--\s*name:\s*(\w+)`)
 
-	// writePattern matches a statement that writes rows: UPDATE ... SET with
-	// or without a table alias, INSERT INTO, or an upsert's ON CONFLICT ...
-	// DO UPDATE.
-	writePattern = regexp.MustCompile(`(?is)\bUPDATE\s+[\w."]+(\s+(AS\s+)?\w+)?\s+SET\b|\bINSERT\s+INTO\b|\bDO\s+UPDATE\b`)
+	// writePattern matches a statement that writes rows: UPDATE [ONLY]
+	// table [*] SET with or without a table alias, INSERT INTO, or an
+	// upsert's ON CONFLICT ... DO UPDATE.
+	writePattern = regexp.MustCompile(`(?is)\bUPDATE\s+(?:ONLY\s+)?[\w."]+(?:\s*\*)?(\s+(AS\s+)?\w+)?\s+SET\b|\bINSERT\s+INTO\b|\bDO\s+UPDATE\b`)
 
 	// fencePattern matches the shape of the fence predicate from the
 	// orgencryption package documentation: the transition generation read in
@@ -71,15 +72,7 @@ func UnfencedWrites(queriesSQL string, columns ...string) []string {
 	}
 
 	var unfenced []string
-	locations := queryNamePattern.FindAllStringSubmatchIndex(queriesSQL, -1)
-	for i, location := range locations {
-		end := len(queriesSQL)
-		if i+1 < len(locations) {
-			end = locations[i+1][0]
-		}
-		name := queriesSQL[location[2]:location[3]]
-		raw := queriesSQL[location[1]:end]
-
+	for name, raw := range queries(queriesSQL) {
 		if unfencedMarkerPattern.MatchString(raw) {
 			continue
 		}
@@ -98,6 +91,23 @@ func UnfencedWrites(queriesSQL string, columns ...string) []string {
 	}
 
 	return unfenced
+}
+
+// queries yields each sqlc query in queriesSQL by name, with its text after
+// the "-- name:" line up to the next query, comments included.
+func queries(queriesSQL string) iter.Seq2[string, string] {
+	return func(yield func(string, string) bool) {
+		locations := queryNamePattern.FindAllStringSubmatchIndex(queriesSQL, -1)
+		for i, location := range locations {
+			end := len(queriesSQL)
+			if i+1 < len(locations) {
+				end = locations[i+1][0]
+			}
+			if !yield(queriesSQL[location[2]:location[3]], queriesSQL[location[1]:end]) {
+				return
+			}
+		}
+	}
 }
 
 // fenced reports whether statement carries a fence predicate whose subquery

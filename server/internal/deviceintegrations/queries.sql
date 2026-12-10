@@ -29,17 +29,19 @@ WHERE organization_id = @organization_id
   AND deleted IS FALSE
 FOR UPDATE;
 
+-- InsertConfig creates the config without credentials. The caller stores
+-- them through package devicecredentials in the same transaction, so no
+-- committed row is ever without them.
+
 -- name: InsertConfig :one
 INSERT INTO device_integration_configs (
     organization_id
   , provider
-  , credentials_encrypted
   , settings
   , enabled
 ) VALUES (
     @organization_id
   , @provider
-  , @credentials_encrypted
   , @settings
   , @enabled
 )
@@ -47,18 +49,9 @@ RETURNING *;
 
 -- Credential rotation updates the row in place rather than replacing it:
 -- mdm_devices hang off the config id, and rotating a secret must not orphan
--- the synced fleet inventory.
-
--- name: UpdateConfigCredentials :one
-UPDATE device_integration_configs
-SET credentials_encrypted = @credentials_encrypted,
-    settings = @settings,
-    enabled = @enabled,
-    updated_at = clock_timestamp()
-WHERE organization_id = @organization_id
-  AND provider = @provider
-  AND deleted IS FALSE
-RETURNING *;
+-- the synced fleet inventory. The rotated credentials themselves are stored
+-- through package devicecredentials, after UpdateConfigSettings, in the same
+-- transaction.
 
 -- name: UpdateConfigSettings :one
 UPDATE device_integration_configs
@@ -1627,6 +1620,7 @@ SELECT
   , c.organization_id
   , c.provider
   , c.credentials_encrypted
+  , c.credentials_org_encrypted
   , c.settings
   , c.enabled
   , c.deleted

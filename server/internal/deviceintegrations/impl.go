@@ -28,9 +28,9 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
+	"github.com/speakeasy-api/gram/server/internal/deviceintegrations/devicecredentials"
 	"github.com/speakeasy-api/gram/server/internal/deviceintegrations/providers"
 	"github.com/speakeasy-api/gram/server/internal/deviceintegrations/repo"
-	"github.com/speakeasy-api/gram/server/internal/encryption"
 	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/middleware"
@@ -159,7 +159,7 @@ func NewService(
 	sessions *sessions.Manager,
 	authzEngine *authz.Engine,
 	auditLogger *audit.Logger,
-	encryptionClient *encryption.Client,
+	creds *devicecredentials.Credentials,
 	guardianPolicy *guardian.Policy,
 	syncTrigger SyncTrigger,
 	features feature.Provider,
@@ -173,7 +173,7 @@ func NewService(
 		auth:        auth.New(logger, db, sessions, authzEngine),
 		authz:       authzEngine,
 		audit:       auditLogger,
-		store:       NewStore(logger, db, encryptionClient),
+		store:       NewStore(logger, db, creds),
 		repo:        repo.New(db),
 		guardian:    guardianPolicy,
 		syncTrigger: syncTrigger,
@@ -305,9 +305,13 @@ func (s *Service) UpsertConfig(ctx context.Context, payload *gen.UpsertConfigPay
 	// Custom Connection) is handed to the store so it runs on the merged
 	// effective config and inside the (org, provider) advisory lock — a partial
 	// update provisions correctly, and concurrent first-time connects can't
-	// double-create. Nil for providers with nothing to provision.
-	provision := func(ctx context.Context, creds providers.Credentials, settings providers.Settings) (providers.Settings, error) {
-		return s.provisionIfSupported(ctx, authCtx.ActiveOrganizationID, desc, creds, settings)
+	// double-create. Nil for providers with nothing to provision, so a save
+	// for them never needs the stored credentials.
+	var provision ProvisionFunc
+	if prov := s.provisioner(desc); prov != nil {
+		provision = func(ctx context.Context, creds providers.Credentials, settings providers.Settings) (providers.Settings, error) {
+			return provisionWith(ctx, prov, authCtx.ActiveOrganizationID, desc, creds, settings)
+		}
 	}
 
 	result, err := s.store.upsertWithTx(ctx, dbtx, desc, authCtx.ActiveOrganizationID, creds, settings, payload.Enabled, provision)
@@ -462,33 +466,33 @@ func (s *Service) probeProvider(ctx context.Context, desc providers.Descriptor, 
 	}
 }
 
-// provisionIfSupported lets a provider that implements providers.Provisioner
-// create its vendor-side object (e.g. a Drata Custom Connection) during
-// connect, returning settings to persist. It is invoked by the store's upsert
-// on the merged effective config and under the (org, provider) advisory lock,
-// so a partial update provisions correctly and concurrent first-time connects
-// cannot double-create; the provider itself no-ops when nothing needs
-// provisioning, so the common re-save makes no vendor call while holding the
-// lock. A no-op passthrough for providers that don't provision. A provisioning
-// failure surfaces as an actionable bad-request so the customer fixes the
-// credentials/workspace instead of saving a config that can never sync.
-func (s *Service) provisionIfSupported(ctx context.Context, orgID string, desc providers.Descriptor, creds providers.Credentials, settings providers.Settings) (providers.Settings, error) {
+// provisioner returns the provider's providers.Provisioner, or nil when it
+// has no vendor-side object to create during connect.
+func (s *Service) provisioner(desc providers.Descriptor) providers.Provisioner {
 	deps := providers.Deps{Client: boundedProviderClient(s.guardian), ServerURL: s.serverURL}
-	var prov providers.Provisioner
 	switch {
 	case desc.NewEvidenceSink != nil:
 		if p, ok := desc.NewEvidenceSink(deps).(providers.Provisioner); ok {
-			prov = p
+			return p
 		}
 	case desc.NewInventorySource != nil:
 		if p, ok := desc.NewInventorySource(deps).(providers.Provisioner); ok {
-			prov = p
+			return p
 		}
 	}
-	if prov == nil {
-		return settings, nil
-	}
+	return nil
+}
 
+// provisionWith lets prov create its vendor-side object (e.g. a Drata Custom
+// Connection) during connect, returning settings to persist. It is invoked by
+// the store's upsert on the merged effective config and under the (org,
+// provider) advisory lock, so a partial update provisions correctly and
+// concurrent first-time connects cannot double-create; the provider itself
+// no-ops when nothing needs provisioning, so the common re-save makes no
+// vendor call while holding the lock. A provisioning failure surfaces as an
+// actionable bad-request so the customer fixes the credentials/workspace
+// instead of saving a config that can never sync.
+func provisionWith(ctx context.Context, prov providers.Provisioner, orgID string, desc providers.Descriptor, creds providers.Credentials, settings providers.Settings) (providers.Settings, error) {
 	provCtx, cancel := context.WithTimeout(ctx, provisionTimeout)
 	defer cancel()
 	out, err := prov.Provision(provCtx, orgID, creds, settings)

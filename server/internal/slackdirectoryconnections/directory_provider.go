@@ -44,6 +44,18 @@ func NewDirectoryProvider(api *slackapi.Client) DirectoryProvider {
 	return &directoryProvider{api: api}
 }
 
+// ErrorCodeEncryptionKeyUnavailable is the retryable sync error code for an
+// organization encryption key that cannot open or seal the workspace's token
+// bundle right now. The stored bundle is fine, so the workspace stays
+// connected.
+const ErrorCodeEncryptionKeyUnavailable = "encryption_key_unavailable"
+
+// ErrorCodeCredentialsUnavailable is the retryable sync error code for any
+// other failure to open or seal the workspace's token bundle, such as a
+// database timeout while reading encryption state. The workspace stays
+// connected.
+const ErrorCodeCredentialsUnavailable = "credentials_temporarily_unavailable"
+
 // SyncError is safe for storage and workflow history. It never contains provider response text.
 type SyncError struct {
 	Code       string

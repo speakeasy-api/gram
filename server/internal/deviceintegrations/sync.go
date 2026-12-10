@@ -21,14 +21,15 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/conv"
+	"github.com/speakeasy-api/gram/server/internal/deviceintegrations/devicecredentials"
 	"github.com/speakeasy-api/gram/server/internal/deviceintegrations/providers"
 	"github.com/speakeasy-api/gram/server/internal/deviceintegrations/repo"
-	"github.com/speakeasy-api/gram/server/internal/encryption"
 	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/growthsignals"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 )
 
 const (
@@ -121,7 +122,7 @@ func NewSyncer(
 	logger *slog.Logger,
 	meterProvider metric.MeterProvider,
 	db *pgxpool.Pool,
-	enc *encryption.Client,
+	creds *devicecredentials.Credentials,
 	guardianPolicy *guardian.Policy,
 	features feature.Provider,
 	growthEmitter *growthsignals.Emitter,
@@ -132,7 +133,7 @@ func NewSyncer(
 		logger:    componentLogger,
 		db:        db,
 		repo:      repo.New(db),
-		store:     NewStore(logger, db, enc),
+		store:     NewStore(logger, db, creds),
 		guardian:  guardianPolicy,
 		features:  features,
 		metrics:   newSyncMetrics(componentLogger, meterProvider),
@@ -210,12 +211,22 @@ func (s *Syncer) RunSync(ctx context.Context, syncID uuid.UUID) error {
 		return s.recordFailure(ctx, target, fmt.Sprintf("provider %q is not registered", target.Provider), false)
 	}
 
-	// Decrypt/decode failures are deterministic — retrying cannot help — so
-	// they are recorded as sync failures (with backoff and eventual pause)
-	// rather than propagated: a silently hot-looping schedule helps nobody.
-	creds, err := s.store.decryptCredentials(target.CredentialsEncrypted)
-	if err != nil {
+	// Credentials that will never open are deterministic — retrying cannot
+	// help — so they count as a credential rejection (with backoff and
+	// eventual pause) rather than propagating: a silently hot-looping schedule
+	// helps nobody. Any other failure, such as an unusable organization key,
+	// leaves the stored credentials intact, so the sync backs off and retries
+	// without ever auto-pausing.
+	creds, err := s.store.openCredentials(ctx, nil, target.OrganizationID, devicecredentials.Stored(target.CredentialsEncrypted, target.CredentialsOrgEncrypted))
+	switch {
+	case err != nil && orgencryption.IsUnreadable(err):
 		return s.recordFailure(ctx, target, "stored credentials can no longer be decrypted; re-enter them to reconnect", true)
+	case err != nil && orgencryption.IsKeyProblem(err):
+		logger.WarnContext(ctx, "open device integration credentials", attr.SlogError(err))
+		return s.recordFailure(ctx, target, "the organization's encryption key is unavailable; the sync retries once it is available again", false)
+	case err != nil:
+		logger.ErrorContext(ctx, "open device integration credentials", attr.SlogError(err))
+		return s.recordFailure(ctx, target, "stored credentials could not be read; the sync retries", false)
 	}
 	settings := providers.Settings{}
 	if len(target.Settings) > 0 {

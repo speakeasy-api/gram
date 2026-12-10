@@ -19,6 +19,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/slackdirectoryconnections"
 	"github.com/speakeasy-api/gram/server/internal/slackdirectoryconnections/repo"
+	"github.com/speakeasy-api/gram/server/internal/slackdirectoryconnections/slackcredentials"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
@@ -270,9 +271,9 @@ func TestExpiredCredentialsWithoutRefreshRequireReconnect(t *testing.T) {
 	ctx, f := newService(t)
 	tokens, err := json.Marshal(slackdirectoryconnections.TokenBundle{Version: 1, AccessToken: "synthetic", RefreshToken: "", ExpiresAt: conv.PtrEmpty(time.Now().Add(-time.Minute)), TokenType: "bot"})
 	require.NoError(t, err)
-	ciphertext, err := f.enc.Encrypt(tokens)
+	created, err := repo.New(f.db).CreateSlackDirectoryConnection(ctx, repo.CreateSlackDirectoryConnectionParams{OrganizationID: f.auth.ActiveOrganizationID, SlackTeamID: "TEXAMPLE01", SlackTeamName: conv.ToPGText("Example workspace"), GrantedScopes: []string{}, Generation: uuid.New()})
 	require.NoError(t, err)
-	_, err = repo.New(f.db).CreateSlackDirectoryConnection(ctx, repo.CreateSlackDirectoryConnectionParams{OrganizationID: f.auth.ActiveOrganizationID, SlackTeamID: "TEXAMPLE01", SlackTeamName: conv.ToPGText("Example workspace"), CredentialsEncrypted: conv.ToPGText(ciphertext), GrantedScopes: []string{}, Generation: uuid.New()})
+	_, err = f.creds.Set(ctx, f.db, slackcredentials.SetParams{OrganizationID: f.auth.ActiveOrganizationID, ConnectionID: created.ID, Generation: created.Generation}, tokens)
 	require.NoError(t, err)
 	list, err := f.service.List(ctx, &gen.ListPayload{SessionToken: nil})
 	require.NoError(t, err)

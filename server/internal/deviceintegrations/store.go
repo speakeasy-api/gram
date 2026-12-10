@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"net/url"
@@ -15,10 +16,11 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
+	"github.com/speakeasy-api/gram/server/internal/deviceintegrations/devicecredentials"
 	"github.com/speakeasy-api/gram/server/internal/deviceintegrations/providers"
 	"github.com/speakeasy-api/gram/server/internal/deviceintegrations/repo"
-	"github.com/speakeasy-api/gram/server/internal/encryption"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 )
 
 // minSecretLength is the floor for supplied secret values. It exists for
@@ -35,15 +37,15 @@ type Store struct {
 	logger *slog.Logger
 	db     *pgxpool.Pool
 	repo   *repo.Queries
-	enc    *encryption.Client
+	creds  *devicecredentials.Credentials
 }
 
-func NewStore(logger *slog.Logger, db *pgxpool.Pool, enc *encryption.Client) *Store {
+func NewStore(logger *slog.Logger, db *pgxpool.Pool, creds *devicecredentials.Credentials) *Store {
 	return &Store{
 		logger: logger.With(attr.SlogComponent("deviceintegrations.store")),
 		db:     db,
 		repo:   repo.New(db),
-		enc:    enc,
+		creds:  creds,
 	}
 }
 
@@ -119,35 +121,56 @@ func (s *Store) LoadConfigWithCredentials(ctx context.Context, orgID string, pro
 	if err != nil {
 		return Config{}, nil, err
 	}
-	creds, err := s.decryptCredentials(row.CredentialsEncrypted)
+	creds, err := s.openCredentials(ctx, s.db, row.OrganizationID, devicecredentials.Stored(row.CredentialsEncrypted, row.CredentialsOrgEncrypted))
 	if err != nil {
 		return Config{}, nil, err
 	}
 	return cfg, creds, nil
 }
 
-func (s *Store) encryptCredentials(creds providers.Credentials) (string, error) {
+// storeCredentials seals creds for the organization's transition state and
+// stores them on the config, inside dbtx.
+func (s *Store) storeCredentials(ctx context.Context, dbtx repo.DBTX, configID uuid.UUID, orgID string, creds providers.Credentials) (repo.DeviceIntegrationConfig, error) {
 	doc, err := json.Marshal(creds)
 	if err != nil {
-		return "", oops.E(oops.CodeUnexpected, err, "encode device integration credentials")
+		return repo.DeviceIntegrationConfig{}, oops.E(oops.CodeUnexpected, err, "encode device integration credentials")
 	}
-	ct, err := s.enc.Encrypt(doc)
+	row, err := s.creds.Set(ctx, dbtx, configID, orgID, doc)
 	if err != nil {
-		return "", oops.E(oops.CodeUnexpected, err, "encrypt device integration credentials")
+		return repo.DeviceIntegrationConfig{}, credentialError(err, "store device integration credentials")
 	}
-	return ct, nil
+	return row, nil
 }
 
-func (s *Store) decryptCredentials(stored string) (providers.Credentials, error) {
-	plaintext, err := s.enc.Decrypt(stored)
+// openCredentials opens and decodes the credentials of one config. Callers
+// use orgencryption.IsUnreadable on the error to tell credentials that will
+// never open, including a document that decrypts but does not decode, from a
+// failure that may clear on retry.
+func (s *Store) openCredentials(ctx context.Context, db repo.DBTX, orgID string, stored orgencryption.Copies) (providers.Credentials, error) {
+	plaintext, err := s.creds.Open(ctx, db, orgID, stored)
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "decrypt device integration credentials")
+		return nil, credentialError(err, "decrypt device integration credentials")
 	}
 	creds := providers.Credentials{}
-	if err := json.Unmarshal([]byte(plaintext), &creds); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "decode device integration credentials")
+	if err := json.Unmarshal(plaintext, &creds); err != nil {
+		return nil, oops.E(oops.CodeUnexpected, fmt.Errorf("%w: %w", orgencryption.ErrUnreadable, err), "decode device integration credentials")
 	}
 	return creds, nil
+}
+
+// credentialError maps a seal or open failure to the user-facing error: a
+// problem with the organization's key is unavailable (it may clear on its
+// own) or a failed precondition (an admin has to fix the key), anything else
+// is unexpected.
+func credentialError(err error, message string) error {
+	switch {
+	case errors.Is(err, orgencryption.ErrSuspended), errors.Is(err, orgencryption.ErrInvalidKey):
+		return oops.E(oops.CodeFailedPrecondition, err, "the organization's encryption key is suspended or invalid, so device integration credentials can't be used until it is fixed")
+	case orgencryption.IsKeyProblem(err):
+		return oops.E(oops.CodeUnavailable, err, "the organization's encryption key is unavailable; try again later")
+	default:
+		return oops.E(oops.CodeUnexpected, err, "%s", message)
+	}
 }
 
 // PreValidateSupplied rejects malformed request shapes — unknown keys and
@@ -297,6 +320,12 @@ func (s *Store) upsertWithTx(ctx context.Context, dbtx repo.DBTX, desc providers
 	}
 
 	credentialsSupplied := len(creds) > 0
+	// An enabled-only save, such as the dashboard's enable switch, changes
+	// nothing a provisioner or the stored secrets are needed for, so it must
+	// work while the organization's key is unavailable.
+	if exists && !credentialsSupplied && len(settings) == 0 {
+		provision = nil
+	}
 
 	// Settings merge from the stored state: a key the client omits keeps its
 	// stored value (so credential rotations and partial updates cannot wipe
@@ -317,18 +346,37 @@ func (s *Store) upsertWithTx(ctx context.Context, dbtx repo.DBTX, desc providers
 	// fields, so keys a provider no longer declares fall away on rotation.
 	// Secrets cannot be cleared individually; deleting the config is the way
 	// to revoke credentials.
+	// A save that supplies every secret replaces them all, so neither the
+	// merge nor provisioning needs the stored ones.
+	suppliesEverySecret := credentialsSupplied
+	for _, f := range desc.SecretFields() {
+		if strings.TrimSpace(creds[f.Key]) == "" {
+			suppliesEverySecret = false
+			break
+		}
+	}
+	var stored providers.Credentials
+	if exists && !suppliesEverySecret && (credentialsSupplied || provision != nil) {
+		// A stored value that will never open contributes nothing: a freshly
+		// supplied full set of secrets can still repair a corrupt blob, and a
+		// partial set fails required-field validation below. Any other
+		// failure, such as an unusable organization key, leaves the stored
+		// secrets intact, so the save fails rather than dropping them.
+		opened, decErr := s.openCredentials(ctx, dbtx, orgID, devicecredentials.Stored(existingRow.CredentialsEncrypted, existingRow.CredentialsOrgEncrypted))
+		switch {
+		case decErr == nil:
+			stored = opened
+		case !orgencryption.IsUnreadable(decErr):
+			return UpsertResult{}, decErr
+		}
+	}
 	if exists && credentialsSupplied {
 		merged := providers.Credentials{}
-		if stored, decErr := s.decryptCredentials(existingRow.CredentialsEncrypted); decErr == nil {
-			for _, f := range desc.SecretFields() {
-				if v, ok := stored[f.Key]; ok {
-					merged[f.Key] = v
-				}
+		for _, f := range desc.SecretFields() {
+			if v, ok := stored[f.Key]; ok {
+				merged[f.Key] = v
 			}
 		}
-		// On decrypt failure the stored side contributes nothing: a freshly
-		// supplied full set of secrets can still repair a corrupt blob, and a
-		// partial set fails required-field validation below.
 		for key, value := range creds {
 			if strings.TrimSpace(value) != "" {
 				merged[key] = value
@@ -352,16 +400,22 @@ func (s *Store) upsertWithTx(ctx context.Context, dbtx repo.DBTX, desc providers
 	// connects can't both create a duplicate. Runs only when there's something
 	// to provision (nil callback, or the provider no-ops when already set).
 	if provision != nil {
+		// A save that writes credentials seals them after provisioning. Check
+		// the key first, so a vendor object is never created for credentials
+		// that cannot be stored.
+		if !exists || credentialsSupplied {
+			if err := s.creds.RequireUsable(ctx, dbtx, orgID); err != nil {
+				return UpsertResult{}, credentialError(err, "check device integration credential key")
+			}
+		}
 		// The settings merge above already made stored settings effective. The
 		// credentials merge only ran when the client supplied secrets, so on a
 		// settings-only update decrypt the stored credentials for provisioning
 		// too — without them a save that still needs a connection would fail
 		// with the secret sitting right there in the row.
 		provisionCreds := creds
-		if len(provisionCreds) == 0 && exists {
-			if stored, decErr := s.decryptCredentials(existingRow.CredentialsEncrypted); decErr == nil {
-				provisionCreds = stored
-			}
+		if len(provisionCreds) == 0 && exists && stored != nil {
+			provisionCreds = stored
 		}
 		provisioned, err := provision(ctx, provisionCreds, settings)
 		if err != nil {
@@ -378,34 +432,32 @@ func (s *Store) upsertWithTx(ctx context.Context, dbtx repo.DBTX, desc providers
 	var row repo.DeviceIntegrationConfig
 	switch {
 	case !exists:
-		encrypted, err := s.encryptCredentials(creds)
-		if err != nil {
-			return UpsertResult{}, err
-		}
 		row, err = q.InsertConfig(ctx, repo.InsertConfigParams{
-			OrganizationID:       orgID,
-			Provider:             desc.ID,
-			CredentialsEncrypted: encrypted,
-			Settings:             settingsDoc,
-			Enabled:              enabled,
+			OrganizationID: orgID,
+			Provider:       desc.ID,
+			Settings:       settingsDoc,
+			Enabled:        enabled,
 		})
 		if err != nil {
 			return UpsertResult{}, oops.E(oops.CodeUnexpected, err, "save device integration config")
 		}
-	case credentialsSupplied:
-		encrypted, err := s.encryptCredentials(creds)
+		row, err = s.storeCredentials(ctx, dbtx, row.ID, orgID, creds)
 		if err != nil {
 			return UpsertResult{}, err
 		}
-		row, err = q.UpdateConfigCredentials(ctx, repo.UpdateConfigCredentialsParams{
-			OrganizationID:       orgID,
-			Provider:             desc.ID,
-			CredentialsEncrypted: encrypted,
-			Settings:             settingsDoc,
-			Enabled:              enabled,
+	case credentialsSupplied:
+		row, err = q.UpdateConfigSettings(ctx, repo.UpdateConfigSettingsParams{
+			OrganizationID: orgID,
+			Provider:       desc.ID,
+			Settings:       settingsDoc,
+			Enabled:        enabled,
 		})
 		if err != nil {
-			return UpsertResult{}, oops.E(oops.CodeUnexpected, err, "rotate device integration credentials")
+			return UpsertResult{}, oops.E(oops.CodeUnexpected, err, "save device integration config")
+		}
+		row, err = s.storeCredentials(ctx, dbtx, row.ID, orgID, creds)
+		if err != nil {
+			return UpsertResult{}, err
 		}
 	default:
 		row, err = q.UpdateConfigSettings(ctx, repo.UpdateConfigSettingsParams{

@@ -19,6 +19,8 @@ export const TRANSITION_STATE_LABELS: Record<TransitionState, string> = {
 const USE_CASE_LABELS: Record<string, string> = {
   "oauth-client-secrets": "OAuth client secrets",
   "oauth-session-tokens": "OAuth session tokens",
+  "slack-workspace-tokens": "Slack workspace tokens",
+  "device-integration-credentials": "Device integration credentials",
 };
 
 /** A readable name for a use case, falling back to its identifier for use cases this build does not know. */

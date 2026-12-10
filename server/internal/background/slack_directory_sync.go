@@ -12,10 +12,11 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/audit"
-	"github.com/speakeasy-api/gram/server/internal/encryption"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/slackdirectoryconnections"
+	"github.com/speakeasy-api/gram/server/internal/slackdirectoryconnections/slackcredentials"
 	tenv "github.com/speakeasy-api/gram/server/internal/temporal"
 	slackapi "github.com/speakeasy-api/gram/server/internal/thirdparty/slack/api"
 	"go.temporal.io/api/enums/v1"
@@ -52,8 +53,8 @@ type slackDirectoryActivities struct {
 	db   *pgxpool.Pool
 }
 
-func newSlackDirectoryActivities(db *pgxpool.Pool, enc *encryption.Client, httpClient *guardian.HTTPClient, refresher slackdirectoryconnections.TokenRefresher) *slackDirectoryActivities {
-	return &slackDirectoryActivities{db: db, sync: slackdirectoryconnections.NewDirectorySync(db, enc, slackdirectoryconnections.NewDirectoryProvider(slackapi.NewClient("", httpClient)), audit.NewLogger(), refresher)}
+func newSlackDirectoryActivities(db *pgxpool.Pool, creds *slackcredentials.Credentials, httpClient *guardian.HTTPClient, refresher slackdirectoryconnections.TokenRefresher) *slackDirectoryActivities {
+	return &slackDirectoryActivities{db: db, sync: slackdirectoryconnections.NewDirectorySync(db, creds, slackdirectoryconnections.NewDirectoryProvider(slackapi.NewClient("", httpClient)), audit.NewLogger(), refresher)}
 }
 
 const (
@@ -168,6 +169,10 @@ func (a *slackDirectoryActivities) SyncSlackDirectory(ctx context.Context, input
 		}
 	}()
 	err := a.sync.Run(ctx, input, report)
+	if syncErr, ok := errors.AsType[*slackdirectoryconnections.SyncError](err); ok && syncErr.Retryable {
+		// The workflow history only gets the code; keep the cause in logs.
+		activity.GetLogger(ctx).Warn("Slack directory sync attempt failed", string(attr.ErrorMessageKey), err.Error())
+	}
 	return slackDirectoryActivityError(err, input.StartedAt, time.Now())
 }
 
@@ -181,6 +186,11 @@ func slackDirectoryActivityError(err error, started, now time.Time) error {
 			return temporal.NewNonRetryableApplicationError(syncErr.Code, "SlackDirectorySync", nil)
 		}
 		return temporal.NewApplicationErrorWithOptions(syncErr.Code, "SlackDirectorySync", temporal.ApplicationErrorOptions{NextRetryDelay: syncErr.RetryAfter})
+	}
+	if syncErr, ok := errors.AsType[*slackdirectoryconnections.SyncError](err); ok {
+		// A classified failure can wrap encryption or database diagnostics,
+		// such as a key resource name, that do not belong in workflow history.
+		return temporal.NewApplicationErrorWithOptions(syncErr.Code, "SlackDirectorySync", temporal.ApplicationErrorOptions{})
 	}
 	if err != nil {
 		return fmt.Errorf("run Slack directory sync: %w", err)

@@ -264,6 +264,33 @@ it("keeps the last full sync visible during rate-limit progress", () => {
   expect(screen.getByRole("status").textContent).toContain("450 members found");
   expect(screen.getByRole("status").textContent).toContain("Waiting for Slack");
 });
+it("explains an unavailable encryption key before any sync attempt fails", () => {
+  show(
+    <SlackSyncStatus
+      connection={{
+        ...connection,
+        directoryStatus: "stale",
+        lastErrorCode: "encryption_key_unavailable",
+      }}
+    />,
+  );
+  expect(screen.getByText(/encryption key is unavailable/)).toBeTruthy();
+  expect(screen.queryByText(/Sync to refresh it/)).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+it("explains an unavailable encryption key on a never-synced workspace", () => {
+  show(
+    <SlackSyncStatus
+      connection={{
+        ...connection,
+        directoryStatus: "never_synced",
+        lastFullSyncSucceededAt: undefined,
+        lastErrorCode: "encryption_key_unavailable",
+      }}
+    />,
+  );
+  expect(screen.getByText(/encryption key is unavailable/)).toBeTruthy();
+});
 it("distinguishes never-synced, stale, unknown progress and failed states", () => {
   const view = show(
     <SlackSyncStatus

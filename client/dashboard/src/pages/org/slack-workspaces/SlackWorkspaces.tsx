@@ -62,6 +62,8 @@ const outcomes: Record<string, string> = {
     "Slack authorization failed. Try connecting again, or contact your administrator.",
   unavailable:
     "Slack connections are unavailable or your access changed. Return to Identity and try again.",
+  encryption_key_unavailable:
+    "Your organization's encryption key is unavailable, so the workspace was not connected. Try again once the key is available.",
 };
 
 function connectionError(code?: string): string {

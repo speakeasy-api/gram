@@ -45,6 +45,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/chat/analysis"
 	"github.com/speakeasy-api/gram/server/internal/chat/summaryjudge"
 	"github.com/speakeasy-api/gram/server/internal/deviceintegrations"
+	"github.com/speakeasy-api/gram/server/internal/deviceintegrations/devicecredentials"
 	"github.com/speakeasy-api/gram/server/internal/email"
 	"github.com/speakeasy-api/gram/server/internal/encryption"
 	"github.com/speakeasy-api/gram/server/internal/externalmcp"
@@ -228,6 +229,7 @@ func NewActivities(
 	upstreamTokens *upstreamtokens.Tokens,
 	aiProviderKeys *aiproviderkeys.Keys,
 	runnerKeys *runnerkeys.Keys,
+	deviceCredentials *devicecredentials.Credentials,
 	features feature.Provider,
 	assetStorage assets.BlobStore,
 	slackClient *slack_client.SlackClient,
@@ -343,6 +345,9 @@ func NewActivities(
 	if runnerKeys == nil {
 		runnerKeys = runnerkeys.WithoutOrganizationEncryption(logger, db, encryption)
 	}
+	if deviceCredentials == nil {
+		deviceCredentials = devicecredentials.WithoutOrganizationEncryption(logger, db, encryption)
+	}
 
 	// The scheduled refresh shares the remotesessions single-flight primitive,
 	// which needs the Redis lock cache; workers wired without one (e.g.
@@ -456,8 +461,8 @@ func NewActivities(
 		collectPlatformUsageMetrics:      activities.NewCollectPlatformUsageMetrics(logger, db),
 		getAIIntegrationsCandidates:      activities.NewGetAIIntegrationsCandidates(logger, db, aiProviderKeys),
 		pollAIData:                       activities.NewPollAIData(logger, db, aiProviderKeys, telemetryLogger, guardianPolicy, chatWriter, features),
-		getDeviceIntegrationCandidates:   activities.NewGetDeviceIntegrationSyncCandidates(logger, meterProvider, db, encryption, guardianPolicy, features, growthEmitter, serverURL),
-		runDeviceIntegrationSync:         activities.NewRunDeviceIntegrationSync(logger, meterProvider, db, encryption, guardianPolicy, features, growthEmitter, serverURL),
+		getDeviceIntegrationCandidates:   activities.NewGetDeviceIntegrationSyncCandidates(logger, meterProvider, db, deviceCredentials, guardianPolicy, features, growthEmitter, serverURL),
+		runDeviceIntegrationSync:         activities.NewRunDeviceIntegrationSync(logger, meterProvider, db, deviceCredentials, guardianPolicy, features, growthEmitter, serverURL),
 		getOktaApplicationSyncCandidates: activities.NewGetOktaApplicationSyncCandidates(oktaApplicationSyncer),
 		runOktaApplicationSync:           activities.NewRunOktaApplicationSync(oktaApplicationSyncer),
 		customDomainIngress:              activities.NewCustomDomainIngress(logger, db, k8sClient),

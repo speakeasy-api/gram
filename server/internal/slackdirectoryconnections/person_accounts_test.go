@@ -135,7 +135,7 @@ func TestPersonAccountsDemoVisitorReadsActiveDemoPerson(t *testing.T) {
 	queries := repo.New(f.db)
 	connection, err := queries.CreateSlackDirectoryConnection(ctx, repo.CreateSlackDirectoryConnectionParams{
 		OrganizationID: constants.DemoOrganizationID, SlackTeamID: "TEXAMPLE01", SlackTeamName: conv.ToPGText("Example workspace"),
-		CredentialsEncrypted: conv.ToPGTextEmpty(""), GrantedScopes: []string{}, Generation: uuid.New(),
+		GrantedScopes: []string{}, Generation: uuid.New(),
 	})
 	require.NoError(t, err)
 	published := conv.ToPGTimestamptz(time.Now())

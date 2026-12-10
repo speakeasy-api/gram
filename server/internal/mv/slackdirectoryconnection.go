@@ -12,7 +12,7 @@ func BuildSlackDirectoryConnectionView(row repo.SlackDirectoryConnection) *gen.S
 	status := "reconnect_required"
 	if row.DisconnectedAt.Valid {
 		status = "disconnected"
-	} else if row.CredentialsEncrypted.Valid && row.Health == "connected" {
+	} else if (row.CredentialsEncrypted.Valid || row.CredentialsOrgEncrypted.Valid) && row.Health == "connected" {
 		status = "connected"
 	}
 	scopes := append([]string{}, row.GrantedScopes...)

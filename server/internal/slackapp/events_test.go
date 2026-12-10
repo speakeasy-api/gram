@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -27,12 +28,13 @@ const testSecret = "signing-secret"
 
 type fakeRouter struct {
 	workspaces []slackdirectoryconnections.RoutingWorkspace
+	err        error
 	calls      int
 }
 
 func (r *fakeRouter) RoutingWorkspacesForTeam(context.Context, string) ([]slackdirectoryconnections.RoutingWorkspace, error) {
 	r.calls++
-	return r.workspaces, nil
+	return r.workspaces, r.err
 }
 
 type fakeDispatcher struct{ calls int }
@@ -148,6 +150,24 @@ func TestEventsTellsLinkedSenderAssistantsAreUnavailable(t *testing.T) {
 	require.Len(t, poster.calls, 1)
 	require.Equal(t, "chat.postEphemeral", poster.calls[0].method)
 	require.Equal(t, UnavailableReply, poster.calls[0].payload["text"])
+}
+
+func TestEventsAsksSlackToRetryWhenTheSendersWorkspaceMayBeUnavailable(t *testing.T) {
+	t.Parallel()
+	router := &fakeRouter{
+		workspaces: []slackdirectoryconnections.RoutingWorkspace{{
+			ConnectionID: uuid.New(), OrganizationID: "org-1", TeamID: "T1", ProjectID: uuid.New(), Token: "xoxb-test",
+		}},
+		err: fmt.Errorf("%w: another organization's key is unavailable", slackdirectoryconnections.ErrSomeRoutingWorkspacesUnavailable),
+	}
+	dispatcher := &fakeDispatcher{}
+	poster := &fakePoster{}
+	events := newTestEvents(t, router, dispatcher, poster, "")
+	rec := httptest.NewRecorder()
+	events.ServeHTTP(rec, signedRequest(t, mentionBody, testSecret))
+	require.Equal(t, http.StatusInternalServerError, rec.Code)
+	require.Zero(t, dispatcher.calls)
+	require.Empty(t, poster.calls, "the sender is not told they are unlinked while their workspace may be unavailable")
 }
 
 func TestEventsRefusesUnlinkedSender(t *testing.T) {

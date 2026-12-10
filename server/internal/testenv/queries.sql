@@ -555,11 +555,6 @@ FROM device_integration_schedules sch
 WHERE s.device_integration_schedule_id = sch.id
   AND sch.device_integration_config_id = @device_integration_config_id;
 
--- name: CorruptDeviceIntegrationCredentialsFixture :exec
-UPDATE device_integration_configs
-SET credentials_encrypted = 'not-a-valid-ciphertext'
-WHERE id = @id;
-
 -- name: InsertChatContentPartFixture :one
 -- Test-only fixture: seeds a minimal chat content part so tests can anchor a
 -- risk_results row to it.

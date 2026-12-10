@@ -207,7 +207,7 @@ func (q *Queries) EnsureSync(ctx context.Context, deviceIntegrationScheduleID uu
 
 const getConfigByOrgAndProvider = `-- name: GetConfigByOrgAndProvider :one
 
-SELECT id, organization_id, provider, credentials_encrypted, settings, enabled, created_at, updated_at, deleted_at, deleted
+SELECT id, organization_id, provider, credentials_encrypted, credentials_org_encrypted, settings, enabled, created_at, updated_at, deleted_at, deleted
 FROM device_integration_configs
 WHERE organization_id = $1
   AND provider = $2
@@ -230,6 +230,7 @@ func (q *Queries) GetConfigByOrgAndProvider(ctx context.Context, arg GetConfigBy
 		&i.OrganizationID,
 		&i.Provider,
 		&i.CredentialsEncrypted,
+		&i.CredentialsOrgEncrypted,
 		&i.Settings,
 		&i.Enabled,
 		&i.CreatedAt,
@@ -242,7 +243,7 @@ func (q *Queries) GetConfigByOrgAndProvider(ctx context.Context, arg GetConfigBy
 
 const getConfigByOrgAndProviderForUpdate = `-- name: GetConfigByOrgAndProviderForUpdate :one
 
-SELECT id, organization_id, provider, credentials_encrypted, settings, enabled, created_at, updated_at, deleted_at, deleted
+SELECT id, organization_id, provider, credentials_encrypted, credentials_org_encrypted, settings, enabled, created_at, updated_at, deleted_at, deleted
 FROM device_integration_configs
 WHERE organization_id = $1
   AND provider = $2
@@ -266,6 +267,7 @@ func (q *Queries) GetConfigByOrgAndProviderForUpdate(ctx context.Context, arg Ge
 		&i.OrganizationID,
 		&i.Provider,
 		&i.CredentialsEncrypted,
+		&i.CredentialsOrgEncrypted,
 		&i.Settings,
 		&i.Enabled,
 		&i.CreatedAt,
@@ -1073,6 +1075,7 @@ SELECT
   , c.organization_id
   , c.provider
   , c.credentials_encrypted
+  , c.credentials_org_encrypted
   , c.settings
   , c.enabled
   , c.deleted
@@ -1097,23 +1100,24 @@ WHERE s.id = $1
 `
 
 type GetSyncTargetRow struct {
-	ConfigID             uuid.UUID
-	OrganizationID       string
-	Provider             string
-	CredentialsEncrypted string
-	Settings             []byte
-	Enabled              bool
-	Deleted              bool
-	ConfigUpdatedAt      pgtype.Timestamptz
-	Schedule             string
-	DisabledAt           pgtype.Timestamptz
-	SyncID               uuid.UUID
-	PollWatermarkAt      pgtype.Timestamptz
-	ConsecutiveFailures  int32
-	AutoPausedAt         pgtype.Timestamptz
-	LastPushDigest       pgtype.Text
-	LastPollSuccessAt    pgtype.Timestamptz
-	OrganizationDisabled bool
+	ConfigID                uuid.UUID
+	OrganizationID          string
+	Provider                string
+	CredentialsEncrypted    pgtype.Text
+	CredentialsOrgEncrypted pgtype.Text
+	Settings                []byte
+	Enabled                 bool
+	Deleted                 bool
+	ConfigUpdatedAt         pgtype.Timestamptz
+	Schedule                string
+	DisabledAt              pgtype.Timestamptz
+	SyncID                  uuid.UUID
+	PollWatermarkAt         pgtype.Timestamptz
+	ConsecutiveFailures     int32
+	AutoPausedAt            pgtype.Timestamptz
+	LastPushDigest          pgtype.Text
+	LastPollSuccessAt       pgtype.Timestamptz
+	OrganizationDisabled    bool
 }
 
 func (q *Queries) GetSyncTarget(ctx context.Context, syncID uuid.UUID) (GetSyncTargetRow, error) {
@@ -1124,6 +1128,7 @@ func (q *Queries) GetSyncTarget(ctx context.Context, syncID uuid.UUID) (GetSyncT
 		&i.OrganizationID,
 		&i.Provider,
 		&i.CredentialsEncrypted,
+		&i.CredentialsOrgEncrypted,
 		&i.Settings,
 		&i.Enabled,
 		&i.Deleted,
@@ -1142,10 +1147,10 @@ func (q *Queries) GetSyncTarget(ctx context.Context, syncID uuid.UUID) (GetSyncT
 }
 
 const insertConfig = `-- name: InsertConfig :one
+
 INSERT INTO device_integration_configs (
     organization_id
   , provider
-  , credentials_encrypted
   , settings
   , enabled
 ) VALUES (
@@ -1153,24 +1158,24 @@ INSERT INTO device_integration_configs (
   , $2
   , $3
   , $4
-  , $5
 )
-RETURNING id, organization_id, provider, credentials_encrypted, settings, enabled, created_at, updated_at, deleted_at, deleted
+RETURNING id, organization_id, provider, credentials_encrypted, credentials_org_encrypted, settings, enabled, created_at, updated_at, deleted_at, deleted
 `
 
 type InsertConfigParams struct {
-	OrganizationID       string
-	Provider             string
-	CredentialsEncrypted string
-	Settings             []byte
-	Enabled              bool
+	OrganizationID string
+	Provider       string
+	Settings       []byte
+	Enabled        bool
 }
 
+// InsertConfig creates the config without credentials. The caller stores
+// them through package devicecredentials in the same transaction, so no
+// committed row is ever without them.
 func (q *Queries) InsertConfig(ctx context.Context, arg InsertConfigParams) (DeviceIntegrationConfig, error) {
 	row := q.db.QueryRow(ctx, insertConfig,
 		arg.OrganizationID,
 		arg.Provider,
-		arg.CredentialsEncrypted,
 		arg.Settings,
 		arg.Enabled,
 	)
@@ -1180,6 +1185,7 @@ func (q *Queries) InsertConfig(ctx context.Context, arg InsertConfigParams) (Dev
 		&i.OrganizationID,
 		&i.Provider,
 		&i.CredentialsEncrypted,
+		&i.CredentialsOrgEncrypted,
 		&i.Settings,
 		&i.Enabled,
 		&i.CreatedAt,
@@ -2633,55 +2639,8 @@ func (q *Queries) SoftDeleteConfig(ctx context.Context, arg SoftDeleteConfigPara
 	return err
 }
 
-const updateConfigCredentials = `-- name: UpdateConfigCredentials :one
-
-UPDATE device_integration_configs
-SET credentials_encrypted = $1,
-    settings = $2,
-    enabled = $3,
-    updated_at = clock_timestamp()
-WHERE organization_id = $4
-  AND provider = $5
-  AND deleted IS FALSE
-RETURNING id, organization_id, provider, credentials_encrypted, settings, enabled, created_at, updated_at, deleted_at, deleted
-`
-
-type UpdateConfigCredentialsParams struct {
-	CredentialsEncrypted string
-	Settings             []byte
-	Enabled              bool
-	OrganizationID       string
-	Provider             string
-}
-
-// Credential rotation updates the row in place rather than replacing it:
-// mdm_devices hang off the config id, and rotating a secret must not orphan
-// the synced fleet inventory.
-func (q *Queries) UpdateConfigCredentials(ctx context.Context, arg UpdateConfigCredentialsParams) (DeviceIntegrationConfig, error) {
-	row := q.db.QueryRow(ctx, updateConfigCredentials,
-		arg.CredentialsEncrypted,
-		arg.Settings,
-		arg.Enabled,
-		arg.OrganizationID,
-		arg.Provider,
-	)
-	var i DeviceIntegrationConfig
-	err := row.Scan(
-		&i.ID,
-		&i.OrganizationID,
-		&i.Provider,
-		&i.CredentialsEncrypted,
-		&i.Settings,
-		&i.Enabled,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.DeletedAt,
-		&i.Deleted,
-	)
-	return i, err
-}
-
 const updateConfigSettings = `-- name: UpdateConfigSettings :one
+
 UPDATE device_integration_configs
 SET settings = $1,
     enabled = $2,
@@ -2689,7 +2648,7 @@ SET settings = $1,
 WHERE organization_id = $3
   AND provider = $4
   AND deleted IS FALSE
-RETURNING id, organization_id, provider, credentials_encrypted, settings, enabled, created_at, updated_at, deleted_at, deleted
+RETURNING id, organization_id, provider, credentials_encrypted, credentials_org_encrypted, settings, enabled, created_at, updated_at, deleted_at, deleted
 `
 
 type UpdateConfigSettingsParams struct {
@@ -2699,6 +2658,11 @@ type UpdateConfigSettingsParams struct {
 	Provider       string
 }
 
+// Credential rotation updates the row in place rather than replacing it:
+// mdm_devices hang off the config id, and rotating a secret must not orphan
+// the synced fleet inventory. The rotated credentials themselves are stored
+// through package devicecredentials, after UpdateConfigSettings, in the same
+// transaction.
 func (q *Queries) UpdateConfigSettings(ctx context.Context, arg UpdateConfigSettingsParams) (DeviceIntegrationConfig, error) {
 	row := q.db.QueryRow(ctx, updateConfigSettings,
 		arg.Settings,
@@ -2712,6 +2676,7 @@ func (q *Queries) UpdateConfigSettings(ctx context.Context, arg UpdateConfigSett
 		&i.OrganizationID,
 		&i.Provider,
 		&i.CredentialsEncrypted,
+		&i.CredentialsOrgEncrypted,
 		&i.Settings,
 		&i.Enabled,
 		&i.CreatedAt,

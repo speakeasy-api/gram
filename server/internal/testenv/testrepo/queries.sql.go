@@ -249,17 +249,6 @@ func (q *Queries) CopyConsentEMACredentialToProjectFixture(ctx context.Context, 
 	return err
 }
 
-const corruptDeviceIntegrationCredentialsFixture = `-- name: CorruptDeviceIntegrationCredentialsFixture :exec
-UPDATE device_integration_configs
-SET credentials_encrypted = 'not-a-valid-ciphertext'
-WHERE id = $1
-`
-
-func (q *Queries) CorruptDeviceIntegrationCredentialsFixture(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.Exec(ctx, corruptDeviceIntegrationCredentialsFixture, id)
-	return err
-}
-
 const countActivePrincipalRemoteSessionBindingsForSessionFixture = `-- name: CountActivePrincipalRemoteSessionBindingsForSessionFixture :one
 SELECT COUNT(*)::int
 FROM principal_remote_session_bindings
@@ -2484,9 +2473,9 @@ FROM device_integration_configs
 WHERE id = $1
 `
 
-func (q *Queries) GetDeviceIntegrationCredentialsCiphertext(ctx context.Context, id uuid.UUID) (string, error) {
+func (q *Queries) GetDeviceIntegrationCredentialsCiphertext(ctx context.Context, id uuid.UUID) (pgtype.Text, error) {
 	row := q.db.QueryRow(ctx, getDeviceIntegrationCredentialsCiphertext, id)
-	var credentials_encrypted string
+	var credentials_encrypted pgtype.Text
 	err := row.Scan(&credentials_encrypted)
 	return credentials_encrypted, err
 }

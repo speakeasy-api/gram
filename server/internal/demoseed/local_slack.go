@@ -18,10 +18,10 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/conv"
-	"github.com/speakeasy-api/gram/server/internal/encryption"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/slackdirectoryconnections"
 	slackrepo "github.com/speakeasy-api/gram/server/internal/slackdirectoryconnections/repo"
+	"github.com/speakeasy-api/gram/server/internal/slackdirectoryconnections/slackcredentials"
 	"github.com/speakeasy-api/gram/server/internal/slackdirectoryconnections/slackscopes"
 	slackapi "github.com/speakeasy-api/gram/server/internal/thirdparty/slack/api"
 )
@@ -40,8 +40,8 @@ type LocalSlackOptions struct {
 	// Speakeasy email.
 	SlackEmail string
 
-	// Encryption stores the token the way the server reads it.
-	Encryption *encryption.Client
+	// Credentials stores the token the way the server reads it.
+	Credentials *slackcredentials.Credentials
 
 	// Slack calls the Slack Web API.
 	Slack *slackapi.Client
@@ -54,8 +54,8 @@ func connectLocalSlack(ctx context.Context, logger *slog.Logger, db *pgxpool.Poo
 	if opts.BotToken == "" {
 		return nil
 	}
-	if opts.Encryption == nil || opts.Slack == nil {
-		return errors.New("connect local Slack: encryption and a Slack client are required")
+	if opts.Credentials == nil || opts.Slack == nil {
+		return errors.New("connect local Slack: credentials and a Slack client are required")
 	}
 	ctx, cancel := context.WithTimeout(ctx, localSlackTimeout)
 	defer cancel()
@@ -68,10 +68,6 @@ func connectLocalSlack(ctx context.Context, logger *slog.Logger, db *pgxpool.Poo
 	plaintext, err := json.Marshal(slackdirectoryconnections.TokenBundle{Version: 1, AccessToken: opts.BotToken, RefreshToken: "", ExpiresAt: nil, TokenType: "bot"})
 	if err != nil {
 		return fmt.Errorf("encode local Slack token: %w", err)
-	}
-	ciphertext, err := opts.Encryption.Encrypt(plaintext)
-	if err != nil {
-		return fmt.Errorf("encrypt local Slack token: %w", err)
 	}
 	// Ask Slack before locking the connection row, so a slow answer cannot
 	// hold the lock.
@@ -88,14 +84,18 @@ func connectLocalSlack(ctx context.Context, logger *slog.Logger, db *pgxpool.Poo
 	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
 	queries := slackrepo.New(tx)
 	existing, err := queries.LockSlackDirectoryConnectionByTeam(ctx, slackrepo.LockSlackDirectoryConnectionByTeamParams{OrganizationID: organizationID, SlackTeamID: workspace.teamID})
+	var connection slackrepo.SlackDirectoryConnection
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
-		_, err = queries.CreateSlackDirectoryConnection(ctx, slackrepo.CreateSlackDirectoryConnectionParams{OrganizationID: organizationID, SlackTeamID: workspace.teamID, SlackTeamName: conv.ToPGTextEmpty(workspace.teamName), CredentialsEncrypted: conv.ToPGText(ciphertext), GrantedScopes: workspace.scopes, Generation: uuid.New()})
+		connection, err = queries.CreateSlackDirectoryConnection(ctx, slackrepo.CreateSlackDirectoryConnectionParams{OrganizationID: organizationID, SlackTeamID: workspace.teamID, SlackTeamName: conv.ToPGTextEmpty(workspace.teamName), GrantedScopes: workspace.scopes, Generation: uuid.New()})
 	case err == nil:
-		_, err = queries.AuthorizeSlackDirectoryConnection(ctx, slackrepo.AuthorizeSlackDirectoryConnectionParams{OrganizationID: organizationID, ID: existing.ID, SlackTeamID: workspace.teamID, SlackTeamName: conv.ToPGTextEmpty(workspace.teamName), CredentialsEncrypted: conv.ToPGText(ciphertext), GrantedScopes: workspace.scopes, Generation: uuid.New(), ExpectedGeneration: existing.Generation})
+		connection, err = queries.AuthorizeSlackDirectoryConnection(ctx, slackrepo.AuthorizeSlackDirectoryConnectionParams{OrganizationID: organizationID, ID: existing.ID, SlackTeamID: workspace.teamID, SlackTeamName: conv.ToPGTextEmpty(workspace.teamName), GrantedScopes: workspace.scopes, Generation: uuid.New(), ExpectedGeneration: existing.Generation})
 	}
 	if err != nil {
 		return fmt.Errorf("save local Slack connection: %w", err)
+	}
+	if _, err := opts.Credentials.Set(ctx, tx, slackcredentials.SetParams{OrganizationID: organizationID, ConnectionID: connection.ID, Generation: connection.Generation}, plaintext); err != nil {
+		return fmt.Errorf("store local Slack token: %w", err)
 	}
 	if slackUserID != "" {
 		if err := mapLocalSlackUser(ctx, queries, organizationID, workspace.teamID, slackUserID, email, dev); err != nil {

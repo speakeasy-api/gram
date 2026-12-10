@@ -51,6 +51,14 @@ const (
 	// UseCaseTailscaleOAuthClients is the use case for the Tailscale OAuth
 	// clients organizations connect their private network ingress with.
 	UseCaseTailscaleOAuthClients UseCase = "tailscale-oauth-clients"
+
+	// UseCaseSlackWorkspaceTokens is the use case for the OAuth token bundles
+	// of the Slack workspaces organizations connect to their directory.
+	UseCaseSlackWorkspaceTokens UseCase = "slack-workspace-tokens"
+
+	// UseCaseDeviceIntegrationCredentials is the use case for the MDM and GRC
+	// provider credentials organizations save for device integrations.
+	UseCaseDeviceIntegrationCredentials UseCase = "device-integration-credentials"
 )
 
 // registeredUseCases lists every use case the package accepts. Add a consumer
@@ -65,6 +73,8 @@ var registeredUseCases = []UseCase{
 	UseCaseMarketplaceTokens,
 	UseCaseFunctionRunnerKeys,
 	UseCaseTailscaleOAuthClients,
+	UseCaseSlackWorkspaceTokens,
+	UseCaseDeviceIntegrationCredentials,
 }
 
 // ParseUseCase returns the registered use case named value.

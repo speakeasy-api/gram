@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -18,7 +19,10 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/encryption"
+	"github.com/speakeasy-api/gram/server/internal/orgencryption"
+	"github.com/speakeasy-api/gram/server/internal/orgencryption/orgencryptiontest"
 	"github.com/speakeasy-api/gram/server/internal/slackdirectoryconnections"
+	"github.com/speakeasy-api/gram/server/internal/slackdirectoryconnections/slackcredentials"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/workos"
 	"github.com/stretchr/testify/mock"
@@ -58,6 +62,7 @@ type fixture struct {
 	db        *pgxpool.Pool
 	provider  *mockProvider
 	enc       *encryption.Client
+	creds     *slackcredentials.Credentials
 	cache     cache.Cache
 	auth      *contextvalues.AuthContext
 	scheduler *testSyncScheduler
@@ -84,10 +89,28 @@ func newService(t *testing.T) (context.Context, *fixture) {
 	site, err := url.Parse("https://dashboard.example")
 	require.NoError(t, err)
 	scheduler := &testSyncScheduler{}
-	build := func(oauth slackdirectoryconnections.Provider) *slackdirectoryconnections.Service {
-		return slackdirectoryconnections.NewService(logger, tp, db, sessions, engine, audit.NewLogger(), store, enc, oauth, site, scheduler)
+	f := &fixture{build: nil, service: nil, scheduler: scheduler, db: db, provider: provider, enc: enc, creds: slackcredentials.WithoutOrganizationEncryption(logger, db, enc), cache: store, auth: ac}
+	// build reads f.creds when called, so a test that swaps the seam gets a
+	// service over the new one.
+	f.build = func(oauth slackdirectoryconnections.Provider) *slackdirectoryconnections.Service {
+		return slackdirectoryconnections.NewService(logger, tp, db, sessions, engine, audit.NewLogger(), store, f.creds, oauth, site, scheduler)
 	}
-	return ctx, &fixture{build: build, service: build(provider), scheduler: scheduler, db: db, provider: provider, enc: enc, cache: store, auth: ac}
+	f.service = f.build(provider)
+	return ctx, f
+}
+
+// useOrganizationEncryption enrolls the test organization's Slack workspace
+// tokens in dual_write over real organization encryption, and rebuilds the
+// service over that seam.
+func useOrganizationEncryption(t *testing.T, ctx context.Context, f *fixture) *orgencryptiontest.Fixture {
+	t.Helper()
+	keys := orgencryptiontest.New(t, f.db)
+	transitions := orgencryption.NewTransitions(testenv.NewLogger(t), f.db, audit.NewLogger(), keys.Provisioner, orgencryption.TransitionsConfig{ClearSettleDelay: time.Millisecond})
+	_, err := transitions.Enroll(ctx, f.auth.ActiveOrganizationID, slackcredentials.UseCase, orgencryption.SystemActor())
+	require.NoError(t, err)
+	f.creds = slackcredentials.New(testenv.NewLogger(t), orgencryption.NewCipher(testenv.NewLogger(t), f.enc, keys.Service, transitions))
+	f.service = f.build(f.provider)
+	return keys
 }
 func begin(t *testing.T, ctx context.Context, f *fixture, id *string) string {
 	t.Helper()

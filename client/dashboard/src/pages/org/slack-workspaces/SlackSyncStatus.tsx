@@ -21,6 +21,8 @@ function syncFailure(code?: string): string {
       return "Connect Slack again and choose this workspace before syncing.";
     case "rate_limited":
       return "Slack limited requests. Try syncing again later.";
+    case "encryption_key_unavailable":
+      return "Your organization's encryption key is unavailable. Syncing resumes once it is available again.";
     case "directory_too_large":
       return "This directory exceeds the sync limit. Contact support.";
     case "invalid_directory":
@@ -37,6 +39,11 @@ export function SlackSyncStatus({
   connection: SlackDirectoryConnection;
 }): JSX.Element {
   const running = syncInProgress(connection);
+  // The server reports a key it cannot use right now on a connected
+  // workspace, so syncing cannot refresh the directory until it recovers.
+  const keyUnavailable =
+    connection.status === "connected" &&
+    connection.lastErrorCode === "encryption_key_unavailable";
   const failed =
     connection.syncStatus === "failed" ||
     (!running &&
@@ -68,10 +75,15 @@ export function SlackSyncStatus({
       {connection.directoryStatus === "stale" && (
         <p>
           Saved directory from a previous or unavailable authorization.{" "}
-          {connection.status === "connected"
-            ? "Sync to refresh it."
-            : "Connect Slack again and sync to refresh it."}
+          {keyUnavailable
+            ? syncFailure(connection.lastErrorCode)
+            : connection.status === "connected"
+              ? "Sync to refresh it."
+              : "Connect Slack again and sync to refresh it."}
         </p>
+      )}
+      {keyUnavailable && connection.directoryStatus !== "stale" && !failed && (
+        <p>{syncFailure(connection.lastErrorCode)}</p>
       )}
       {running && (
         <div role="status" className="flex items-center gap-2">

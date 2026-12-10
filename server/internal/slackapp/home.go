@@ -58,6 +58,10 @@ func (e *Events) publishHome(ctx context.Context, summary triggers.SlackEventSum
 	}
 
 	workspaces, err := e.router.RoutingWorkspacesForTeam(ctx, summary.TeamID)
+	if errors.Is(err, slackdirectoryconnections.ErrSomeRoutingWorkspacesUnavailable) {
+		// Publish through a workspace that can post; the Home tab is best effort.
+		err = nil
+	}
 	if err != nil {
 		if !errors.Is(err, slackdirectoryconnections.ErrNoRoutingWorkspace) {
 			e.logger.WarnContext(ctx, "find workspace for Speakeasy Slack app home", attr.SlogError(err))
@@ -87,6 +91,10 @@ type homeViewer struct {
 func (e *Events) resolveHomeViewer(ctx context.Context, teamID, slackUserID, organizationID string) (homeViewer, bool, error) {
 	var none homeViewer
 	workspaces, err := e.router.RoutingWorkspacesForTeam(ctx, teamID)
+	if errors.Is(err, slackdirectoryconnections.ErrSomeRoutingWorkspacesUnavailable) {
+		// Resolve among the workspaces that can post; the Home tab is best effort.
+		err = nil
+	}
 	if errors.Is(err, slackdirectoryconnections.ErrNoRoutingWorkspace) {
 		return none, false, nil
 	}

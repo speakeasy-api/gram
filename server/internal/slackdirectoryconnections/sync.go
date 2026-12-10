@@ -14,10 +14,11 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/conv"
-	"github.com/speakeasy-api/gram/server/internal/encryption"
 	"github.com/speakeasy-api/gram/server/internal/mv"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
+	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 	"github.com/speakeasy-api/gram/server/internal/slackdirectoryconnections/repo"
+	"github.com/speakeasy-api/gram/server/internal/slackdirectoryconnections/slackcredentials"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
@@ -43,31 +44,52 @@ type SyncScheduler interface {
 }
 
 type DirectorySync struct {
-	db         *pgxpool.Pool
-	encryption *encryption.Client
-	provider   DirectoryProvider
-	audit      *audit.Logger
-	refresher  TokenRefresher
+	db        *pgxpool.Pool
+	creds     *slackcredentials.Credentials
+	provider  DirectoryProvider
+	audit     *audit.Logger
+	refresher TokenRefresher
 	// A sync holds a pooled connection for its whole Slack fetch, including
 	// rate-limit waits, so this process runs at most a quarter of the pool at once.
 	slots chan struct{}
 }
 
 // NewDirectorySync takes an optional refresher; without one, expired tokens require reconnecting.
-func NewDirectorySync(db *pgxpool.Pool, enc *encryption.Client, provider DirectoryProvider, auditLogger *audit.Logger, refresher TokenRefresher) *DirectorySync {
-	return &DirectorySync{db: db, encryption: enc, provider: provider, audit: auditLogger, refresher: refresher, slots: make(chan struct{}, max(1, db.Config().MaxConns/4))}
+func NewDirectorySync(db *pgxpool.Pool, creds *slackcredentials.Credentials, provider DirectoryProvider, auditLogger *audit.Logger, refresher TokenRefresher) *DirectorySync {
+	return &DirectorySync{db: db, creds: creds, provider: provider, audit: auditLogger, refresher: refresher, slots: make(chan struct{}, max(1, db.Config().MaxConns/4))}
 }
 
 // Refresh this long before expiry so a slow directory fetch cannot outlive the token.
 const tokenRefreshMargin = 30 * time.Minute
 
-func usableTokens(enc *encryption.Client, row repo.SlackDirectoryConnection) (*TokenBundle, error) {
-	if row.DisconnectedAt.Valid || !row.CredentialsEncrypted.Valid || row.Health != "connected" {
+// credentialFailure classifies a failure to open or seal a workspace's token
+// bundle and keeps err as its cause. A bundle that will never decrypt needs
+// reconnecting. Anything else is retryable and leaves the workspace connected;
+// only an organization key problem is reported as one.
+func credentialFailure(err error) error {
+	syncErr := &SyncError{Code: ErrorCodeCredentialsUnavailable, Retryable: true, Reconnect: false, RetryAfter: 0}
+	switch {
+	case orgencryption.IsUnreadable(err):
+		syncErr = &SyncError{Code: "credential_unavailable", Retryable: false, Reconnect: true, RetryAfter: 0}
+	case orgencryption.IsKeyProblem(err):
+		syncErr.Code = ErrorCodeEncryptionKeyUnavailable
+	}
+
+	return fmt.Errorf("%w: %w", syncErr, err)
+}
+
+// usableTokens opens a connection's token bundle. db is whatever the caller
+// already holds, or nil to read transition state through the pool.
+func usableTokens(ctx context.Context, creds *slackcredentials.Credentials, db repo.DBTX, row repo.SlackDirectoryConnection) (*TokenBundle, error) {
+	if row.DisconnectedAt.Valid || !slackcredentials.Has(row) || row.Health != "connected" {
 		return nil, &SyncError{Code: "reconnect_required", Retryable: false, Reconnect: true, RetryAfter: 0}
 	}
-	plaintext, err := enc.Decrypt(row.CredentialsEncrypted.String)
+	plaintext, err := creds.Open(ctx, db, row.OrganizationID, slackcredentials.Stored(row))
+	if err != nil {
+		return nil, credentialFailure(err)
+	}
 	var tokens TokenBundle
-	if err != nil || json.Unmarshal([]byte(plaintext), &tokens) != nil || tokens.Version != 1 || tokens.AccessToken == "" {
+	if json.Unmarshal(plaintext, &tokens) != nil || tokens.Version != 1 || tokens.AccessToken == "" {
 		return nil, &SyncError{Code: "credential_unavailable", Retryable: false, Reconnect: true, RetryAfter: 0}
 	}
 	// A rotating token past expiry stays usable while its refresh token can renew it.
@@ -79,8 +101,8 @@ func usableTokens(enc *encryption.Client, row repo.SlackDirectoryConnection) (*T
 
 // freshTokens refreshes a rotating token close to expiry and persists the new bundle
 // before use, because Slack invalidates the old refresh token once it is exchanged.
-func (s *DirectorySync) freshTokens(ctx context.Context, queries *repo.Queries, row repo.SlackDirectoryConnection) (*TokenBundle, error) {
-	tokens, err := usableTokens(s.encryption, row)
+func (s *DirectorySync) freshTokens(ctx context.Context, db repo.DBTX, row repo.SlackDirectoryConnection) (*TokenBundle, error) {
+	tokens, err := usableTokens(ctx, s.creds, db, row)
 	if err != nil {
 		return nil, err
 	}
@@ -92,6 +114,11 @@ func (s *DirectorySync) freshTokens(ctx context.Context, queries *repo.Queries, 
 			return tokens, nil
 		}
 		return nil, &SyncError{Code: "authorization_expired", Retryable: false, Reconnect: true, RetryAfter: 0}
+	}
+	// Slack invalidates the old refresh token on exchange, so only refresh
+	// when the new bundle can be sealed.
+	if err := s.creds.RequireUsable(ctx, db, row.OrganizationID); err != nil {
+		return nil, credentialFailure(err)
 	}
 	refreshed, err := s.refresher.Refresh(ctx, tokens.RefreshToken)
 	if err != nil {
@@ -113,17 +140,18 @@ func (s *DirectorySync) freshTokens(ctx context.Context, queries *repo.Queries, 
 	if err != nil {
 		return nil, fmt.Errorf("encode refreshed Slack credentials: %w", err)
 	}
-	ciphertext, err := s.encryption.Encrypt(plaintext)
-	if err != nil {
-		return nil, fmt.Errorf("encrypt refreshed Slack credentials: %w", err)
-	}
-	updated, err := queries.UpdateSlackDirectoryCredentials(ctx, repo.UpdateSlackDirectoryCredentialsParams{CredentialsEncrypted: conv.ToPGText(ciphertext), OrganizationID: row.OrganizationID, ID: row.ID, Generation: row.Generation})
-	if err != nil {
-		return nil, fmt.Errorf("store refreshed Slack credentials: %w", err)
-	}
-	if updated == 0 {
+	_, err = s.creds.Set(ctx, db, slackcredentials.SetParams{OrganizationID: row.OrganizationID, ConnectionID: row.ID, Generation: row.Generation}, plaintext)
+	switch {
+	case errors.Is(err, slackcredentials.ErrConnectionSuperseded):
 		// Disconnected or reauthorized meanwhile; the newer generation owns the credentials.
 		return nil, errSyncSuperseded
+	case err != nil && orgencryption.IsKeyProblem(err):
+		// The key passed RequireUsable but failed while sealing. Slack already
+		// rotated the refresh token, so the new bundle is lost with this
+		// attempt; the old access token works until it expires.
+		return nil, credentialFailure(err)
+	case err != nil:
+		return nil, fmt.Errorf("store refreshed Slack credentials: %w", err)
 	}
 	return refreshed, nil
 }
@@ -200,7 +228,7 @@ func (s *DirectorySync) Run(ctx context.Context, input SyncInput, report func(Sy
 	} else if affected == 0 {
 		return nil
 	}
-	tokens, err := s.freshTokens(ctx, queries, row)
+	tokens, err := s.freshTokens(ctx, conn, row)
 	if errors.Is(err, errSyncSuperseded) {
 		return nil
 	}
@@ -230,7 +258,7 @@ func (s *DirectorySync) Run(ctx context.Context, input SyncInput, report func(Sy
 	if current.Generation != input.Generation || current.DisconnectedAt.Valid || !current.LastSyncStartedAt.Valid || !current.LastSyncStartedAt.Time.Equal(started) {
 		return nil
 	}
-	if _, err := usableTokens(s.encryption, current); err != nil {
+	if _, err := usableTokens(ctx, s.creds, tx, current); err != nil {
 		if rollbackErr := tx.Rollback(ctx); rollbackErr != nil {
 			return fmt.Errorf("rollback expired Slack sync: %w", rollbackErr)
 		}

@@ -43,9 +43,9 @@ const minTokenLifetime = time.Minute
 // MessagingWorkspaces returns the organization's connected workspaces that
 // granted scope. A workspace that needs reconnecting is left out; the Slack
 // workspaces page already tells admins to reconnect it. A workspace whose
-// expiring token cannot be renewed right now is left out too, and reported in
-// the error that comes back next to the workspaces that can be used, so one
-// busy workspace does not stop the others.
+// expiring token cannot be renewed or opened right now is left out too, and
+// its classification is reported in the error that comes back next to the
+// workspaces that can be used, so one busy workspace does not stop the others.
 func (s *DirectorySync) MessagingWorkspaces(ctx context.Context, organizationID, scope string) ([]MessagingWorkspace, error) {
 	rows, err := repo.New(s.db).ListSlackDirectoryConnections(ctx, organizationID)
 	if err != nil {
@@ -57,8 +57,14 @@ func (s *DirectorySync) MessagingWorkspaces(ctx context.Context, organizationID,
 		if !slices.Contains(row.GrantedScopes, scope) {
 			continue
 		}
-		tokens, err := usableTokens(s.encryption, row)
+		tokens, err := usableTokens(ctx, s.creds, nil, row)
 		if err != nil {
+			// A workspace that needs reconnecting is left out silently; one
+			// whose organization key is unavailable is reported, like a token
+			// that cannot be renewed right now.
+			if syncErr, ok := errors.AsType[*SyncError](err); ok && syncErr.Retryable {
+				unavailable = errors.Join(unavailable, syncErr)
+			}
 			continue
 		}
 		if tokens.ExpiresAt != nil && time.Until(*tokens.ExpiresAt) <= tokenRefreshMargin {
@@ -69,7 +75,7 @@ func (s *DirectorySync) MessagingWorkspaces(ctx context.Context, organizationID,
 			case err == nil:
 				tokens = refreshed
 			case time.Until(*tokens.ExpiresAt) <= minTokenLifetime:
-				unavailable = errors.Join(unavailable, err)
+				unavailable = errors.Join(unavailable, classified(err))
 				continue
 			default:
 				// The current token still works; a later call renews it.
@@ -78,6 +84,17 @@ func (s *DirectorySync) MessagingWorkspaces(ctx context.Context, organizationID,
 		workspaces = append(workspaces, MessagingWorkspace{ConnectionID: row.ID, TeamID: row.SlackTeamID, Token: tokens.AccessToken})
 	}
 	return workspaces, unavailable
+}
+
+// classified returns just the SyncError err carries, when it carries one.
+// Callers run in Temporal activities, so an error kept in workflow history
+// must hold the classification, not encryption or database diagnostics
+// wrapped beneath it.
+func classified(err error) error {
+	if syncErr, ok := errors.AsType[*SyncError](err); ok {
+		return syncErr
+	}
+	return err
 }
 
 // refreshForMessaging renews a rotating token under the directory sync lock, so
@@ -114,7 +131,7 @@ func (s *DirectorySync) refreshForMessaging(ctx context.Context, organizationID 
 	if err != nil {
 		return nil, fmt.Errorf("read Slack workspace: %w", err)
 	}
-	tokens, err := s.freshTokens(ctx, queries, row)
+	tokens, err := s.freshTokens(ctx, conn, row)
 	if errors.Is(err, errSyncSuperseded) {
 		return nil, nil
 	}

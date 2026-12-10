@@ -2,6 +2,7 @@ package background
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -95,6 +96,19 @@ func TestSlackDirectorySchedulerWithoutTemporal(t *testing.T) {
 	state, err := scheduler.State(t.Context(), input.ConnectionID, input.Generation)
 	require.ErrorContains(t, err, "not configured")
 	require.Equal(t, "unknown", state.Status)
+}
+
+func TestSlackDirectoryRetryableFailureKeepsOnlyItsCode(t *testing.T) {
+	t.Parallel()
+	started := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	syncErr := &slackdirectoryconnections.SyncError{Code: slackdirectoryconnections.ErrorCodeEncryptionKeyUnavailable, Retryable: true, Reconnect: false, RetryAfter: 0}
+	var applicationError *temporal.ApplicationError
+	err := slackDirectoryActivityError(fmt.Errorf("%w: synthetic KMS diagnostic", syncErr), started, started.Add(time.Minute))
+	require.ErrorAs(t, err, &applicationError)
+	require.Equal(t, syncErr.Code, applicationError.Message())
+	require.NotContains(t, err.Error(), "synthetic KMS diagnostic")
+	require.False(t, applicationError.NonRetryable())
+	require.Zero(t, applicationError.NextRetryDelay())
 }
 
 func TestSlackDirectoryRetryDelayFitsRemainingBudget(t *testing.T) {

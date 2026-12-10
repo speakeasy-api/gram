@@ -789,7 +789,7 @@ func newWorkerCommand() *cli.Command {
 			// unfurls is not needed here.
 			assistantIdentities := newAssistantIdentities(c, auditLogger)
 			triggerApp := newTriggersApp(logger, db, encryptionClient, temporalEnv, telemetryLogger, auditLogger, serverURL, nil, nil, slackClient, cache.NewRedisCacheAdapter(redisClient), assistantIdentities, ratelimit.NewRedisStore(redisClient), meterProvider)
-			speakeasySlackDirectory := newSpeakeasySlackDirectory(c, db, encryptionClient, guardianPolicy, auditLogger)
+			speakeasySlackDirectory := newSpeakeasySlackDirectory(c, db, orgEncryption.SlackDirectoryCredentials(logger, encryptionClient), guardianPolicy, auditLogger)
 			triggerApp.SetSpeakeasySlackTokens(speakeasySlackDirectory)
 			slackAppCredentials := authclients.NewSlackAppCredentialStore(db, authzEngine, encryptionClient)
 			triggerApp.SetSlackAppAuthClientLoader(slackAppCredentials)
@@ -944,6 +944,8 @@ func newWorkerCommand() *cli.Command {
 				UpstreamTokens:                 orgEncryption.UpstreamTokens(logger, encryptionClient),
 				AIProviderKeys:                 aiProviderKeys,
 				RunnerKeys:                     runnerKeys,
+				DeviceIntegrationCredentials:   orgEncryption.DeviceIntegrationCredentials(logger, encryptionClient),
+				SlackDirectoryCredentials:      orgEncryption.SlackDirectoryCredentials(logger, encryptionClient),
 				FeatureProvider:                featureFlags,
 				AssetStorage:                   assetStorage,
 				SlackClient:                    slackClient,

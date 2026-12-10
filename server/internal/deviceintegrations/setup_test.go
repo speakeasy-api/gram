@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
+	"github.com/speakeasy-api/gram/server/internal/deviceintegrations/devicecredentials"
 	"github.com/speakeasy-api/gram/server/internal/deviceintegrations/providers"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
@@ -172,7 +173,7 @@ func newStoreTestDB(t *testing.T) (context.Context, *pgxpool.Pool, *Store, strin
 	})
 	require.NoError(t, err)
 
-	store := NewStore(testenv.NewLogger(t), conn, testenv.NewEncryptionClient(t))
+	store := NewStore(testenv.NewLogger(t), conn, devicecredentials.WithoutOrganizationEncryption(testenv.NewLogger(t), conn, testenv.NewEncryptionClient(t)))
 	return ctx, conn, store, orgID
 }
 

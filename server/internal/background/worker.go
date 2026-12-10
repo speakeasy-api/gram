@@ -43,6 +43,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/chat"
 	"github.com/speakeasy-api/gram/server/internal/conv"
+	"github.com/speakeasy-api/gram/server/internal/deviceintegrations/devicecredentials"
 	"github.com/speakeasy-api/gram/server/internal/email"
 	"github.com/speakeasy-api/gram/server/internal/encryption"
 	"github.com/speakeasy-api/gram/server/internal/externalmcp"
@@ -70,6 +71,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/scanners/promptinjection"
 	"github.com/speakeasy-api/gram/server/internal/signins"
 	"github.com/speakeasy-api/gram/server/internal/slackdirectoryconnections"
+	"github.com/speakeasy-api/gram/server/internal/slackdirectoryconnections/slackcredentials"
 	"github.com/speakeasy-api/gram/server/internal/staff"
 	"github.com/speakeasy-api/gram/server/internal/telemetry"
 	telemetryrepo "github.com/speakeasy-api/gram/server/internal/telemetry/repo"
@@ -127,7 +129,18 @@ type WorkerOptions struct {
 	// RunnerKeys stores and opens Speakeasy Functions runner keys over the
 	// process's organization encryption. Nil handles them as a process
 	// without organization encryption.
-	RunnerKeys      *runnerkeys.Keys
+	RunnerKeys *runnerkeys.Keys
+
+	// DeviceIntegrationCredentials opens device integration credentials over
+	// the process's organization encryption. Nil opens them as a process
+	// without organization encryption.
+	DeviceIntegrationCredentials *devicecredentials.Credentials
+
+	// SlackDirectoryCredentials opens and stores Slack workspace token
+	// bundles over the process's organization encryption. Nil handles them
+	// as a process without organization encryption.
+	SlackDirectoryCredentials *slackcredentials.Credentials
+
 	FeatureProvider feature.Provider
 	AssetStorage    assets.BlobStore
 	SlackClient     *slack_client.SlackClient
@@ -278,6 +291,8 @@ func ForDeploymentProcessing(
 		UpstreamTokens:                 nil,
 		AIProviderKeys:                 nil,
 		RunnerKeys:                     nil,
+		DeviceIntegrationCredentials:   nil,
+		SlackDirectoryCredentials:      nil,
 		FeatureProvider:                f,
 		AssetStorage:                   assetStorage,
 		FunctionsDeployer:              deployer,
@@ -395,6 +410,8 @@ func NewTemporalWorker(
 		UpstreamTokens:                 nil,
 		AIProviderKeys:                 nil,
 		RunnerKeys:                     nil,
+		DeviceIntegrationCredentials:   nil,
+		SlackDirectoryCredentials:      nil,
 		FeatureProvider:                nil,
 		AssetStorage:                   nil,
 		SlackClient:                    nil,
@@ -465,6 +482,8 @@ func NewTemporalWorker(
 			UpstreamTokens:                 conv.Default(o.UpstreamTokens, opts.UpstreamTokens),
 			AIProviderKeys:                 conv.Default(o.AIProviderKeys, opts.AIProviderKeys),
 			RunnerKeys:                     conv.Default(o.RunnerKeys, opts.RunnerKeys),
+			DeviceIntegrationCredentials:   conv.Default(o.DeviceIntegrationCredentials, opts.DeviceIntegrationCredentials),
+			SlackDirectoryCredentials:      conv.Default(o.SlackDirectoryCredentials, opts.SlackDirectoryCredentials),
 			FeatureProvider:                conv.Default(o.FeatureProvider, opts.FeatureProvider),
 			AssetStorage:                   conv.Default(o.AssetStorage, opts.AssetStorage),
 			SlackClient:                    conv.Default(o.SlackClient, opts.SlackClient),
@@ -582,6 +601,10 @@ func NewTemporalWorker(
 	if aiProviderKeys == nil {
 		aiProviderKeys = aiproviderkeys.WithoutOrganizationEncryption(logger, opts.DB, opts.EncryptionClient)
 	}
+	slackDirectoryCredentials := opts.SlackDirectoryCredentials
+	if slackDirectoryCredentials == nil {
+		slackDirectoryCredentials = slackcredentials.WithoutOrganizationEncryption(logger, opts.DB, opts.EncryptionClient)
+	}
 
 	activities := NewActivities(
 		logger,
@@ -595,6 +618,7 @@ func NewTemporalWorker(
 		opts.UpstreamTokens,
 		aiProviderKeys,
 		opts.RunnerKeys,
+		opts.DeviceIntegrationCredentials,
 		opts.FeatureProvider,
 		opts.AssetStorage,
 		opts.SlackClient,
@@ -861,7 +885,7 @@ func NewTemporalWorker(
 	temporalWorker.RegisterWorkflow(SlackDirectorySyncWorkflow)
 	temporalWorker.RegisterWorkflow(SlackDirectorySweepWorkflow)
 	if opts.DB != nil && opts.EncryptionClient != nil && opts.GuardianPolicy != nil {
-		slackDirectory := newSlackDirectoryActivities(opts.DB, opts.EncryptionClient, opts.GuardianPolicy.PooledClient(), opts.SlackDirectoryTokenRefresher)
+		slackDirectory := newSlackDirectoryActivities(opts.DB, slackDirectoryCredentials, opts.GuardianPolicy.PooledClient(), opts.SlackDirectoryTokenRefresher)
 		temporalWorker.RegisterActivity(slackDirectory.SyncSlackDirectory)
 		temporalWorker.RegisterActivity(slackDirectory.ListDueSlackDirectories)
 		if opts.ServerURL != nil {

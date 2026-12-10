@@ -110,6 +110,8 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/tracking"
 	"golang.org/x/oauth2"
 
+	"github.com/speakeasy-api/gram/server/internal/deviceintegrations/devicecredentials"
+	"github.com/speakeasy-api/gram/server/internal/slackdirectoryconnections/slackcredentials"
 	"github.com/speakeasy-api/gram/server/internal/staff"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/gcp/gcpauth"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/gcp/gcpkms"
@@ -2172,6 +2174,20 @@ func (d orgEncryptionDeps) NetworkIngressCredentials(logger *slog.Logger, platfo
 	return ingresscredentials.New(logger, d.Cipher(logger, platform))
 }
 
+// DeviceIntegrationCredentials builds the seal and storage seam for device
+// integration credentials over the process's organization encryption and
+// transition state.
+func (d orgEncryptionDeps) DeviceIntegrationCredentials(logger *slog.Logger, platform *encryption.Client) *devicecredentials.Credentials {
+	return devicecredentials.New(logger, d.Cipher(logger, platform))
+}
+
+// SlackDirectoryCredentials builds the seal and storage seam for Slack
+// workspace token bundles over the process's organization encryption and
+// transition state.
+func (d orgEncryptionDeps) SlackDirectoryCredentials(logger *slog.Logger, platform *encryption.Client) *slackcredentials.Credentials {
+	return slackcredentials.New(logger, d.Cipher(logger, platform))
+}
+
 // Migrator builds the background side of moving the OAuth use cases to
 // organization keys, with the copy stores of every value each use case holds.
 // It is a nil interface when organization encryption is not configured: the
@@ -2199,6 +2215,8 @@ func orgEncryptionUseCaseStores(db *pgxpool.Pool) []orgencryption.UseCaseStores 
 	return []orgencryption.UseCaseStores{
 		{UseCase: orgencryption.UseCaseOAuthClientSecrets, Stores: []orgencryption.CopyStore{clientsecrets.NewCopyStore(db)}},
 		{UseCase: orgencryption.UseCaseOAuthSessionTokens, Stores: upstreamtokens.CopyStores(db)},
+		{UseCase: orgencryption.UseCaseSlackWorkspaceTokens, Stores: []orgencryption.CopyStore{slackcredentials.NewCopyStore(db)}},
+		{UseCase: orgencryption.UseCaseDeviceIntegrationCredentials, Stores: []orgencryption.CopyStore{devicecredentials.NewCopyStore(db)}},
 	}
 }
 
