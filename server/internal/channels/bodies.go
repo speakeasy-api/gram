@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
@@ -68,6 +69,11 @@ var snapshotAfterWrite = map[string]bool{
 // errMissingBody means a stored message has neither a sealed nor a plaintext
 // body.
 var errMissingBody = errors.New("channels message has no stored body")
+
+// errMessageKeyCold means a post found the organization's message key not
+// loaded, or not yet created. operate loads it outside the transaction and
+// runs the post again.
+var errMessageKeyCold = fmt.Errorf("%w: message key is not loaded", ErrUnavailable)
 
 // storedBody is a message body as it is stored. A message posted before bodies
 // were sealed has plaintext; any other has a body sealed for identity.
@@ -148,6 +154,29 @@ func (h *Handler) openView(ctx context.Context, organizationID string, view *mes
 	}
 	view.stored = nil
 	return nil
+}
+
+// prepareBodies loads the organization's message key, creating it on the
+// organization's first post. Call it outside any transaction: it may call
+// KMS.
+func (h *Handler) prepareBodies(ctx context.Context, organizationID string) error {
+	if err := h.bodies.Prepare(ctx, organizationID); err != nil {
+		return h.bodyError(ctx, organizationID, "prepare channels message key", err)
+	}
+	return nil
+}
+
+// sealBody seals a new message body inside the posting transaction. It fails
+// with errMessageKeyCold when the key is not loaded.
+func (h *Handler) sealBody(ctx context.Context, tx pgx.Tx, organizationID string, identity messagebodies.Identity, body string) (string, error) {
+	sealed, err := h.bodies.Seal(ctx, tx, organizationID, identity, body)
+	switch {
+	case errors.Is(err, orgencryption.ErrKeyNotWarm), errors.Is(err, orgencryption.ErrNotProvisioned):
+		return "", errMessageKeyCold
+	case err != nil:
+		return "", h.bodyError(ctx, organizationID, "seal channels message body", err)
+	}
+	return sealed, nil
 }
 
 // bodyError logs a failure to seal or open a body and returns it as

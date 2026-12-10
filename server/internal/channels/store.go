@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/speakeasy-api/gram/server/internal/channels/messagebodies"
 	"github.com/speakeasy-api/gram/server/internal/channels/repo"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 )
@@ -195,6 +196,16 @@ func (h *Handler) operate(ctx context.Context, p Principal, op string, a argumen
 		return nil, fmt.Errorf("%w: slow down and retry with the same idempotency key", ErrLimited)
 	}
 	result, err := h.transact(ctx, p, op, a)
+	if errors.Is(err, errMessageKeyCold) {
+		// The post was authorized and validated, then found the organization's
+		// message key not loaded. The key is loaded, and created on the
+		// organization's first post, outside any transaction, and the post
+		// runs again from the start.
+		if err := h.prepareBodies(ctx, p.OrganizationID); err != nil {
+			return nil, err
+		}
+		result, err = h.transact(ctx, p, op, a)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -295,7 +306,7 @@ func (h *Handler) dispatch(ctx context.Context, tx pgx.Tx, q *repo.Queries, p Pr
 	case "channels_create_thread":
 		return h.createThread(ctx, q, p, acc, a)
 	case "channels_post":
-		return h.post(ctx, q, p, acc, a)
+		return h.post(ctx, tx, q, p, acc, a)
 	case "channels_conversations":
 		return h.listConversations(ctx, q, p, acc, a)
 	case "channels_read":
@@ -773,7 +784,7 @@ func (h *Handler) describeConversation(ctx context.Context, q *repo.Queries, p P
 	return newThreadView(row, participants, endpoints, nil, 0), nil
 }
 
-func (h *Handler) post(ctx context.Context, q *repo.Queries, p Principal, acc access, a arguments) (any, error) {
+func (h *Handler) post(ctx context.Context, tx pgx.Tx, q *repo.Queries, p Principal, acc access, a arguments) (any, error) {
 	sender, err := h.ownedInstance(ctx, q, p, a.InstanceID)
 	if err != nil {
 		return nil, err
@@ -795,6 +806,18 @@ func (h *Handler) post(ctx context.Context, q *repo.Queries, p Principal, acc ac
 	if replay != nil {
 		return replay, nil
 	}
+	messageID, err := uuid.NewV7()
+	if err != nil {
+		return nil, fmt.Errorf("generate channels message id: %w", err)
+	}
+	// Seal before the sequence is allocated, so the serialized window does
+	// not include the encryption.
+	sealed, err := h.sealBody(ctx, tx, p.OrganizationID, messagebodies.Identity{
+		ProjectID: acc.settings.ProjectID, ConversationID: conversation.ID, MessageID: messageID,
+	}, a.Text)
+	if err != nil {
+		return nil, err
+	}
 	// The sequence is allocated last. Its row lock is held until this
 	// transaction commits, so commit order and cursor order agree.
 	seq, err := q.AllocateMessageSeq(ctx, repo.AllocateMessageSeqParams{OrganizationID: p.OrganizationID, ProjectID: uuid.MustParse(p.ProjectID)})
@@ -802,14 +825,15 @@ func (h *Handler) post(ctx context.Context, q *repo.Queries, p Principal, acc ac
 		return nil, fmt.Errorf("allocate channels message sequence: %w", err)
 	}
 	row, err := q.InsertMessage(ctx, repo.InsertMessageParams{
-		OrganizationID: p.OrganizationID,
-		ProjectID:      acc.settings.ProjectID,
-		ConversationID: conversation.ID,
-		InstanceID:     sender.ID,
-		SubjectID:      p.SubjectID,
-		Seq:            seq,
-		Body:           a.Text,
-		IdempotencyKey: a.IdempotencyKey,
+		ID:               messageID,
+		OrganizationID:   p.OrganizationID,
+		ProjectID:        acc.settings.ProjectID,
+		ConversationID:   conversation.ID,
+		InstanceID:       sender.ID,
+		SubjectID:        p.SubjectID,
+		Seq:              seq,
+		BodyOrgEncrypted: sealed,
+		IdempotencyKey:   a.IdempotencyKey,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		// A concurrent retry claimed the key while this transaction waited on

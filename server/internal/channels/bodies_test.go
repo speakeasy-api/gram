@@ -5,12 +5,14 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/require"
 
 	"github.com/speakeasy-api/gram/server/internal/channels/messagebodies"
 	"github.com/speakeasy-api/gram/server/internal/channels/repo"
 	"github.com/speakeasy-api/gram/server/internal/orgencryption"
+	orgrepo "github.com/speakeasy-api/gram/server/internal/orgencryption/repo"
 )
 
 // threadWithMessage enables Channels for alice, connects her and posts text to
@@ -321,4 +323,72 @@ func TestSettingsOnlyAccessChangeIsAcknowledgedWhenMessagesCannotBeOpened(t *tes
 		"arguments": map[string]any{"subjectId": "bob", "canConnect": true, "settingsOnly": true},
 	})
 	require.Contains(t, response, "error", "settingsOnly was honored over MCP")
+}
+
+func TestPostedBodyIsStoredOnlySealed(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "channels_bodies_sealed")
+	const text = "Sealed handoff for the on-call agent"
+	threadWithMessage(t, f, text)
+
+	stored, err := repo.New(f.db).FixtureGetMessageStorage(t.Context(), repo.FixtureGetMessageStorageParams{
+		OrganizationID: testOrg, ProjectID: f.projectID(t, testOrg), Seq: 1,
+	})
+	require.NoError(t, err)
+	require.False(t, stored.Body.Valid, "the plaintext body column was written")
+	require.True(t, stored.BodyOrgEncrypted.Valid, "the sealed body was not stored")
+	require.NotContains(t, stored.BodyOrgEncrypted.String, "Sealed handoff")
+	require.Equal(t, text, onlyMessageText(t, f.post(t, "alice", "channels_read", map[string]any{})["messages"]))
+}
+
+func TestPlaintextBodyIsStillServed(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "channels_bodies_plaintext")
+	const text = "Written before bodies were sealed"
+	_, thread := threadWithMessage(t, f, "Sealed handoff")
+	setStoredBodies(t, f, 1, pgtype.Text{String: text, Valid: true}, pgtype.Text{})
+
+	require.Equal(t, text, onlyMessageText(t, f.post(t, "alice", "channels_read", map[string]any{})["messages"]))
+	require.Equal(t, text, lastMessageText(t, f.post(t, "alice", "channels_conversations", map[string]any{})["threads"], thread["id"]))
+}
+
+func TestDeniedPostCreatesNoMessageKey(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "channels_bodies_denied")
+	f.enable(t, "alice")
+	alice := f.connect(t, "alice", "Writer")
+	thread := f.post(t, "alice", "channels_create_thread", map[string]any{
+		"instanceId": alice["instanceId"], "title": "Handoff",
+	})
+	f.post(t, "alice", "channels_admin", map[string]any{"enabled": false})
+
+	body, status := f.try(t, "alice", "channels_post", map[string]any{
+		"instanceId": alice["instanceId"], "threadId": thread["id"],
+		"text": "Never posted", "idempotencyKey": "first",
+	})
+	require.Equal(t, http.StatusForbidden, status, "%v", body)
+
+	_, err := orgrepo.New(f.db).GetOrganizationEncryptionConfig(t.Context(), testOrg)
+	require.ErrorIs(t, err, pgx.ErrNoRows, "a denied post created the organization's key")
+}
+
+func TestPostWithoutMessageEncryptionIsRefused(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "channels_bodies_unavailable")
+	f.handler.bodies = nil
+	f.enable(t, "alice")
+	alice := f.connect(t, "alice", "Writer")
+	thread := f.post(t, "alice", "channels_create_thread", map[string]any{
+		"instanceId": alice["instanceId"], "title": "Handoff",
+	})
+
+	body, status := f.try(t, "alice", "channels_post", map[string]any{
+		"instanceId": alice["instanceId"], "threadId": thread["id"],
+		"text": "Never stored in plaintext", "idempotencyKey": "first",
+	})
+	require.Equal(t, http.StatusServiceUnavailable, status, "%v", body)
+
+	stats, err := repo.New(f.db).FixtureMessageSeqStats(t.Context(), repo.FixtureMessageSeqStatsParams{OrganizationID: testOrg, ProjectID: f.projectID(t, testOrg)})
+	require.NoError(t, err)
+	require.Zero(t, stats.Total, "a message was stored without encryption")
 }

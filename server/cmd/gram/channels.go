@@ -51,7 +51,8 @@ type channelsConfig struct {
 	JWTSigningKey           string
 	resolveTarget           func(context.Context, string, string) (authn.Target, error)
 
-	// MessageBodies opens message bodies sealed under organization keys.
+	// MessageBodies seals and opens message bodies under organization keys.
+	// Without it creating a new Channels message fails.
 	// Nil in a process without organization encryption, where posting fails.
 	MessageBodies *messagebodies.Bodies
 }
@@ -470,7 +471,8 @@ func closeChannelsOnShutdown(ctx context.Context, logger *slog.Logger, handler c
 }
 
 // newChannelsMessageBodies builds the seal and open seam for Channels message
-// bodies. It returns nil in a process without organization encryption.
+// bodies. An organization's first post creates its key. It returns nil in a
+// process without organization encryption.
 func newChannelsMessageBodies(orgEncryption orgEncryptionDeps) *messagebodies.Bodies {
 	if orgEncryption.Service == nil || orgEncryption.Provisioner == nil {
 		return nil

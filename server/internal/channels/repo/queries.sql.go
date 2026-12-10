@@ -1111,36 +1111,39 @@ func (q *Queries) GetPresenceDigest(ctx context.Context, arg GetPresenceDigestPa
 }
 
 const insertMessage = `-- name: InsertMessage :one
-INSERT INTO channels_messages (organization_id, project_id, conversation_id, instance_id, subject_id, seq, body, idempotency_key)
-VALUES ($1, $2, $3, $4, $5, $6, $7::text, $8)
+INSERT INTO channels_messages (id, organization_id, project_id, conversation_id, instance_id, subject_id, seq, body_org_encrypted, idempotency_key)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8::text, $9)
 ON CONFLICT (organization_id, project_id, subject_id, idempotency_key) WHERE deleted IS FALSE
 DO NOTHING
 RETURNING id, organization_id, project_id, conversation_id, instance_id, subject_id, seq, body, body_org_encrypted, idempotency_key, created_at, updated_at, deleted_at, deleted
 `
 
 type InsertMessageParams struct {
-	OrganizationID string
-	ProjectID      uuid.UUID
-	ConversationID uuid.UUID
-	InstanceID     uuid.UUID
-	SubjectID      string
-	Seq            int64
-	Body           string
-	IdempotencyKey string
+	ID               uuid.UUID
+	OrganizationID   string
+	ProjectID        uuid.UUID
+	ConversationID   uuid.UUID
+	InstanceID       uuid.UUID
+	SubjectID        string
+	Seq              int64
+	BodyOrgEncrypted string
+	IdempotencyKey   string
 }
 
 // Returns no rows when a concurrent retry already claimed the key; the caller
 // then re-reads the winner and compares its payload rather than returning an
-// unrelated message.
+// unrelated message. The id is chosen by the caller because the sealed body is
+// bound to it. The plaintext body column is never written.
 func (q *Queries) InsertMessage(ctx context.Context, arg InsertMessageParams) (ChannelsMessage, error) {
 	row := q.db.QueryRow(ctx, insertMessage,
+		arg.ID,
 		arg.OrganizationID,
 		arg.ProjectID,
 		arg.ConversationID,
 		arg.InstanceID,
 		arg.SubjectID,
 		arg.Seq,
-		arg.Body,
+		arg.BodyOrgEncrypted,
 		arg.IdempotencyKey,
 	)
 	var i ChannelsMessage

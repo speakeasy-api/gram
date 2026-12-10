@@ -18,8 +18,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
+	"golang.org/x/sync/singleflight"
 
 	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/orgencryption/repo"
@@ -35,6 +37,10 @@ const payloadVersion = 1
 // ErrMismatchedIdentity means a sealed body opened but belongs to another
 // message, so it was copied onto this row.
 var ErrMismatchedIdentity = errors.New("messagebodies: sealed body belongs to another message")
+
+// provisionTimeout bounds a shared key creation, which outlives any one
+// caller's cancellation. Creating a key is a handful of KMS and database calls.
+const provisionTimeout = time.Minute
 
 // ErrEmptyBody means a body is empty. A message always has text, so an empty
 // body is never sealed, and a sealed one that opens empty is refused.
@@ -70,6 +76,11 @@ type Provisioner interface {
 type Bodies struct {
 	service     *orgencryption.Service
 	provisioner Provisioner
+
+	// provisioning shares one in-flight key creation per organization, so a
+	// burst of first posts in this process mints one KMS key rather than one
+	// per caller.
+	provisioning *singleflight.Group
 }
 
 // New builds Bodies over the process's organization encryption. provisioner
@@ -80,7 +91,7 @@ func New(service *orgencryption.Service, provisioner Provisioner) *Bodies {
 		return nil
 	}
 
-	return &Bodies{service: service, provisioner: provisioner}
+	return &Bodies{service: service, provisioner: provisioner, provisioning: &singleflight.Group{}}
 }
 
 // Prepare loads the organization's active data key into the process cache,
@@ -93,8 +104,20 @@ func (b *Bodies) Prepare(ctx context.Context, organizationID string) error {
 
 	err := b.service.Warm(ctx, organizationID, orgencryption.UseCaseChannelsMessages)
 	if errors.Is(err, orgencryption.ErrNotProvisioned) && b.provisioner != nil {
-		if err := b.provisioner.EnsureUseCase(ctx, organizationID, orgencryption.UseCaseChannelsMessages, orgencryption.SystemActor()); err != nil {
-			return fmt.Errorf("provision channels message key: %w", err)
+		flight := b.provisioning.DoChan(organizationID, func() (any, error) {
+			// Callers still waiting get the result even when the one that
+			// started it gives up; provisionTimeout bounds it.
+			shared, cancel := context.WithTimeout(context.WithoutCancel(ctx), provisionTimeout)
+			defer cancel()
+			return nil, b.provisioner.EnsureUseCase(shared, organizationID, orgencryption.UseCaseChannelsMessages, orgencryption.SystemActor())
+		})
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("wait for channels message key: %w", ctx.Err())
+		case result := <-flight:
+			if result.Err != nil {
+				return fmt.Errorf("provision channels message key: %w", result.Err)
+			}
 		}
 		err = b.service.Warm(ctx, organizationID, orgencryption.UseCaseChannelsMessages)
 	}

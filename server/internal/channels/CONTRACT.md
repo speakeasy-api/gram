@@ -22,12 +22,22 @@ Options (all optional):
 - `WithLimits(Limits)` — operational bounds, see below.
 - `WithRetention(Retention)` — retention sweep bounds.
 - `WithAdminAudit(AdminAudit)` — administrative audit hook.
-- `WithMessageBodies(*messagebodies.Bodies)` — opens message bodies sealed
-  under the organization's key (the `channels-messages` use case of
-  `orgencryption`). Without it a message with a sealed body cannot be read.
-  Posts in this release still store plaintext.
+- `WithMessageBodies(*messagebodies.Bodies)` — seals new message bodies, and
+  opens sealed ones, under the organization's key (the `channels-messages`
+  use case of `orgencryption`). Without it creating a new message fails with
+  `ErrUnavailable` and a sealed body cannot be read: new bodies are never
+  stored in plaintext. Legacy plaintext bodies, and a retried post that
+  matches a stored plaintext message, are served without it.
 
 ### Message bodies
+
+A post seals its body inside the posting transaction and stores only
+`channels_messages.body_org_encrypted`. Sealing never calls KMS: when the
+organization's key is not loaded, or not yet created, the post is rolled back
+after it has been authorized and validated, the key is loaded (and created on
+the organization's first post) outside any transaction, and the post runs
+again. Without a usable key a post fails with `ErrUnavailable` and nothing is
+stored.
 
 A message body is stored either as plaintext in `channels_messages.body` or
 sealed under the organization's key in `channels_messages.body_org_encrypted`,
@@ -460,6 +470,14 @@ organization encryption configured before either sealing release ships, and
 keep it on rollback: without it a server serves plaintext but returns
 `ErrUnavailable` for every sealed body. Verify the rollout by reading a
 sealed message, not only a plaintext one.
+
+Rolling back from the sealing release to the first release keeps sealed
+messages readable but makes new posts store plaintext again. Turn the
+`channels` flag off for the affected organizations before that rollback, then
+confirm that the servers being rolled back to refuse Channels requests for
+those organizations before sending them traffic: servers can evaluate flags
+locally and pick up a change only on their next poll. Turn the flag back on
+once a sealing release is restored.
 
 Operational checks after a deploy:
 

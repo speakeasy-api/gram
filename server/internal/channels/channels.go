@@ -181,8 +181,9 @@ func WithRetention(retention Retention) Option {
 	return func(h *Handler) { h.retention = retention }
 }
 
-// WithMessageBodies opens message bodies sealed under the organization's key.
-// Without it a message with a sealed body cannot be read.
+// WithMessageBodies seals new message bodies, and opens sealed ones, under
+// the organization's key. Without it a post fails and a sealed body cannot be
+// read: new message bodies are never stored in plaintext.
 func WithMessageBodies(bodies *messagebodies.Bodies) Option {
 	return func(h *Handler) { h.bodies = bodies }
 }

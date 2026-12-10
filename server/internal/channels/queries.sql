@@ -353,9 +353,10 @@ WHERE organization_id = @organization_id AND project_id = @project_id::uuid
 -- name: InsertMessage :one
 -- Returns no rows when a concurrent retry already claimed the key; the caller
 -- then re-reads the winner and compares its payload rather than returning an
--- unrelated message.
-INSERT INTO channels_messages (organization_id, project_id, conversation_id, instance_id, subject_id, seq, body, idempotency_key)
-VALUES (@organization_id, @project_id, @conversation_id, @instance_id, @subject_id, @seq, @body::text, @idempotency_key)
+-- unrelated message. The id is chosen by the caller because the sealed body is
+-- bound to it. The plaintext body column is never written.
+INSERT INTO channels_messages (id, organization_id, project_id, conversation_id, instance_id, subject_id, seq, body_org_encrypted, idempotency_key)
+VALUES (@id, @organization_id, @project_id, @conversation_id, @instance_id, @subject_id, @seq, @body_org_encrypted::text, @idempotency_key)
 ON CONFLICT (organization_id, project_id, subject_id, idempotency_key) WHERE deleted IS FALSE
 DO NOTHING
 RETURNING *;
