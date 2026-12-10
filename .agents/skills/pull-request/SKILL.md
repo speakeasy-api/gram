@@ -27,6 +27,8 @@ Create a Pull Request for the current changes and/or branch:
 13. Provide a clickable link to the PR in the output
 14. If the PR was opened as a draft and automated review or CI is still pending, follow up on them (or hand off to event-driven review/CI wakes when running in an event-driven agent session) and promote the PR once [Marking a draft PR ready for review](#marking-a-draft-pr-ready-for-review) is satisfied.
 
+**Screenshots must cover both light mode and dark mode.** Whenever screenshots are included in a PR description or comment, capture the changed UI in both themes and label each image with its theme. Use `pull-request-demo` for capture and publishing.
+
 Follow conventional commit standards and keep PR descriptions concise but informative. **IMPORTANT**: All PR titles MUST start with one of the four prefixes: `chore:`, `feat:`, `fix:`, or `mig:`.
 
 ## Marking a draft PR ready for review

@@ -5,7 +5,7 @@ description: Always use after creating a pull request that proposes user-visible
 
 # Demos for frontend PRs
 
-Capture the changed dashboard behavior in the context of the page it lives on, mark where the new UI is, and post it as a PR comment. Use one or two PNGs for a static visual change; use a 10-20 second WebM recording for an interaction.
+Capture the changed dashboard behavior in the context of the page it lives on, mark where the new UI is, and post it as a PR comment. For a static visual change, include PNGs of the changed UI in **both light mode and dark mode**, labeled by theme; use a 10-20 second WebM recording for an interaction. Any included screenshots must cover both themes, including screenshots accompanying a recording.
 
 Reviewers judge a change by how it fits its page: its position next to the existing UI, how much space it takes, and whether it matches what surrounds it. A tight crop hides all of that. Frame the whole viewport, with the sidebar and page header in view, and use a marker to point at the new UI so that the wider frame stays easy to read.
 

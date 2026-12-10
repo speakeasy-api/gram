@@ -39,10 +39,12 @@ export function CodeBlock({
           The dark tokens are declared on :root.dark, which nothing nested can
           match, so the snippet's surface stays light however its highlighting
           is themed. These are the three it paints with, at their dark values,
+          with text-body also covering unhighlighted plain text,
           scoped to this block. */}
       <div
         role="group"
         aria-label={label}
+        className="text-body"
         style={
           {
             "--card": "var(--color-neutral-900)",
