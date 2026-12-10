@@ -45,6 +45,7 @@ const (
 	daysAgoEndingProvider = 27
 	daysAgoAdminReason    = 22
 	daysAgoUsedToken      = 14
+	daysAgoBaseline       = 5
 )
 
 const catalogApp = "https://claude.ai/oauth/claude-code-client-metadata"
@@ -585,4 +586,49 @@ func TestBuildDayPairsAnAttributedUsedTokenWithTheNextConnection(t *testing.T) {
 		"|dcr||inbound_token|connected||":                                        1,
 		"|dcr||inbound_token|failed|refresh_token_unknown_or_already_used|retry": 1,
 	}, f.stored(mcpconnectionattempts.OutcomesDailyTable, day))
+}
+
+// The same traffic on a closed day and in the last hour reads as normal: the
+// baseline holds all of a provider's attempts, not only its widely shared client families.
+func TestProviderBaselineCountsWhatTheLastHourCounts(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	const provider = "mcp.intercom.com"
+	newOrg := func() string { return "org-" + uuid.NewString() }
+	shared := []string{newOrg(), newOrg(), newOrg()}
+	alone := map[string]string{newOrg(): mcpconnectionattempts.FamilyCursor, newOrg(): mcpconnectionattempts.FamilyCodexCLI}
+	write := func(started time.Time) {
+		attempt := func(org, family string, what mcpconnectionattempts.Happened, step mcpconnectionattempts.Step) {
+			a := mcpconnectionattempts.AttemptAt(uuid.New(), started, mcpconnectionattempts.ServerScope(org, uuid.New(), uuid.New(), mcpconnectionattempts.AppDCR))
+			row := f.row(a, step, what, true, time.Minute, mcpconnectionattempts.Provider("https://"+provider+"/oauth"))
+			row.ClientFamily = family
+			f.write(row)
+		}
+		for _, org := range shared {
+			for range 10 {
+				attempt(org, mcpconnectionattempts.FamilyClaudeCode, mcpconnectionattempts.ResultCodeIssued, mcpconnectionattempts.StepInboundToken)
+			}
+		}
+		for org, family := range alone {
+			for range 5 {
+				attempt(org, family, mcpconnectionattempts.CodeProviderUnavailable, mcpconnectionattempts.StepProviderRefresh)
+			}
+		}
+	}
+
+	day := f.day(daysAgoBaseline)
+	write(day.Add(time.Hour))
+	f.build(day)
+	write(f.now.Add(-30 * time.Minute))
+
+	health := mcpconnectionattempts.NewProviderHealth(testenv.NewLogger(t), f.ch, staff.NewOrganization(staffOrganizationID))
+	reports, err := health.Read(t.Context(), mcpconnectionattempts.ProviderHealthQuery{Provider: provider, Window: time.Hour, TrendDays: 0})
+	require.NoError(t, err)
+	require.Len(t, reports, 1)
+	c := reports[0].Counts
+	require.Equal(t, uint64(40), c.BaselineAttempts, "every attempt of a provider five organizations used")
+	require.Equal(t, uint64(10), c.BaselineFailures)
+	require.Equal(t, c.Attempts, c.BaselineAttempts)
+	require.Equal(t, c.Failures, c.BaselineFailures)
+	require.Equal(t, mcpconnectionattempts.ProviderNormal, reports[0].Status)
 }

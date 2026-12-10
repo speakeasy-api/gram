@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/speakeasy-api/gram/server/internal/constants"
+	"github.com/speakeasy-api/gram/server/internal/staff"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 )
 
@@ -26,12 +27,15 @@ func TestProviderCounts_Status(t *testing.T) {
 		{"one organization", ProviderCounts{Attempts: 10, Failures: 5, Organizations: 1, BaselineAttempts: 100, BaselineFailures: 1}, ProviderElevated},
 		{"too few failures", ProviderCounts{Attempts: 4, Failures: 4, Organizations: 3, BaselineAttempts: 100, BaselineFailures: 1}, ProviderElevated},
 		{"rate near its baseline", ProviderCounts{Attempts: 10, Failures: 5, Organizations: 3, BaselineAttempts: 100, BaselineFailures: 40}, ProviderNormal},
-		{"rate alone", ProviderCounts{Attempts: 2, Failures: 2, Organizations: 2, BaselineAttempts: 100, BaselineFailures: 1}, ProviderNormal},
+		{"rate alone", ProviderCounts{Attempts: 2, Failures: 2, Organizations: 2, BaselineAttempts: 100, BaselineFailures: 1}, ProviderTooFewAttempts},
 		{"no baseline", ProviderCounts{Attempts: 10, Failures: 5, Organizations: 3, BaselineAttempts: 0, BaselineFailures: 0}, ProviderOutage},
 		{"one threshold", ProviderCounts{Attempts: 100, Failures: 5, Organizations: 1, BaselineAttempts: 100, BaselineFailures: 5}, ProviderNormal},
 		{"healthy", ProviderCounts{Attempts: 50, Failures: 0, Organizations: 0, BaselineAttempts: 300, BaselineFailures: 1}, ProviderNormal},
 		{"sign-in abandons above baseline", ProviderCounts{Attempts: 10, SignInAbandons: 6, SignInAbandonOrganizations: 3, BaselineAttempts: 100, BaselineSignInAbandons: 2}, ProviderElevated},
-		{"too few sign-in abandons", ProviderCounts{Attempts: 4, SignInAbandons: 4, SignInAbandonOrganizations: 3, BaselineAttempts: 100, BaselineSignInAbandons: 0}, ProviderNormal},
+		{"too few sign-in abandons", ProviderCounts{Attempts: 4, SignInAbandons: 4, SignInAbandonOrganizations: 3, BaselineAttempts: 100, BaselineSignInAbandons: 0}, ProviderTooFewAttempts},
+		{"one attempt", ProviderCounts{Attempts: 1, BaselineAttempts: 100}, ProviderTooFewAttempts},
+		{"just enough attempts", ProviderCounts{Attempts: ProviderMinAttempts, BaselineAttempts: 100}, ProviderNormal},
+		{"too few attempts can still be elevated", ProviderCounts{Attempts: 3, Failures: 3, Organizations: 3, BaselineAttempts: 100, BaselineFailures: 0}, ProviderElevated},
 		{"sign-in abandons in two organizations", ProviderCounts{Attempts: 10, SignInAbandons: 8, SignInAbandonOrganizations: 2, BaselineAttempts: 100, BaselineSignInAbandons: 0}, ProviderNormal},
 		{"sign-in abandons near their baseline", ProviderCounts{Attempts: 10, SignInAbandons: 5, SignInAbandonOrganizations: 3, BaselineAttempts: 100, BaselineSignInAbandons: 40}, ProviderNormal},
 		{"sign-in abandons alone never make an outage", ProviderCounts{Attempts: 100, SignInAbandons: 100, SignInAbandonOrganizations: 20, BaselineAttempts: 100, BaselineSignInAbandons: 0}, ProviderElevated},
@@ -52,6 +56,9 @@ func TestValidProviderLabel(t *testing.T) {
 	require.False(t, ValidProviderLabel("acme.okta.com"), "a tenant host is never a label")
 	require.False(t, ValidProviderLabel(""))
 }
+
+// providerStaffOrg is the staff organization providerFixture's reads configure.
+const providerStaffOrg = "org-staff"
 
 // providerFixture writes attempts for one provider. The ClickHouse database is
 // shared by every test in the package, so each test uses its own provider.
@@ -102,7 +109,7 @@ func (f *providerFixture) writeDay(daysAgo int, outcome, reason, fixed string, a
 
 func (f *providerFixture) read(window time.Duration, trendDays int) ProviderHealthReport {
 	f.t.Helper()
-	health := NewProviderHealth(testenv.NewLogger(f.t), f.conn)
+	health := NewProviderHealth(testenv.NewLogger(f.t), f.conn, staff.NewOrganization(providerStaffOrg))
 	health.now = func() time.Time { return f.now }
 	reports, err := health.Read(f.t.Context(), ProviderHealthQuery{Provider: f.provider, Window: window, TrendDays: trendDays})
 	require.NoError(f.t, err)
@@ -187,7 +194,7 @@ func TestProviderHealth_DailyTrendFromTheLongTermTable(t *testing.T) {
 func TestProviderHealth_RefusesUnboundedReads(t *testing.T) {
 	t.Parallel()
 
-	health := NewProviderHealth(testenv.NewLogger(t), nil)
+	health := NewProviderHealth(testenv.NewLogger(t), nil, staff.Organization{})
 	_, err := health.Read(t.Context(), ProviderHealthQuery{Provider: "", Window: OutageBaseline + time.Hour, TrendDays: 0})
 	require.Error(t, err)
 	_, err = health.Read(t.Context(), ProviderHealthQuery{Provider: "", Window: time.Hour, TrendDays: ProviderHealthMaxTrendDays + 1})
@@ -215,7 +222,7 @@ func TestProviderHealth_LeavesOutTheDemoOrganization(t *testing.T) {
 		f.write(f.attempt(constants.DemoOrganizationID, 10*time.Minute), f.step(StepProviderRefresh, CodeProviderUnavailable, true))
 	}
 
-	health := NewProviderHealth(testenv.NewLogger(t), f.conn)
+	health := NewProviderHealth(testenv.NewLogger(t), f.conn, staff.Organization{})
 	reports, err := health.Read(t.Context(), ProviderHealthQuery{Provider: f.provider, Window: time.Hour, TrendDays: 0})
 	require.NoError(t, err)
 	require.Len(t, reports, 1)
@@ -226,7 +233,7 @@ func TestProviderHealth_LeavesOutTheDemoOrganization(t *testing.T) {
 func TestProviderHealth_ReportsEveryKnownProvider(t *testing.T) {
 	t.Parallel()
 
-	health := NewProviderHealth(testenv.NewLogger(t), clickhouseConn(t))
+	health := NewProviderHealth(testenv.NewLogger(t), clickhouseConn(t), staff.Organization{})
 	reports, err := health.Read(t.Context(), ProviderHealthQuery{Provider: "", Window: time.Hour, TrendDays: 0})
 	require.NoError(t, err)
 
@@ -314,7 +321,7 @@ func TestProviderHealth_AddressRowsWithAHostAreNotCounted(t *testing.T) {
 
 	f := newProviderFixture(t, "account.box.com")
 	orgs := []string{"org-" + uuid.NewString(), "org-" + uuid.NewString(), "org-" + uuid.NewString()}
-	for i := range 6 {
+	for i := range ProviderMinAttempts {
 		code := CodeAddressNotAllowed
 		if i%2 == 1 {
 			code = CodeAddressNotFound
@@ -328,7 +335,7 @@ func TestProviderHealth_AddressRowsWithAHostAreNotCounted(t *testing.T) {
 
 	report := f.read(time.Hour, 0)
 	require.Equal(t, ProviderNormal, report.Status)
-	require.Equal(t, uint64(6), report.Counts.Attempts, "the host is kept, so the attempts are the provider's")
+	require.Equal(t, uint64(ProviderMinAttempts), report.Counts.Attempts, "the host is kept, so the attempts are the provider's")
 	require.Zero(t, report.Counts.Failures)
 	require.Zero(t, report.Counts.Organizations)
 }
@@ -378,7 +385,7 @@ func TestProviderHealth_FewSignInAbandonsStayNormal(t *testing.T) {
 
 	f := newProviderFixture(t, "vercel.com")
 	org := "org-" + uuid.NewString()
-	for range 6 {
+	for range ProviderMinAttempts {
 		f.write(f.attempt(org, 70*time.Minute), f.step(StepProviderSignIn, ResultAccepted, false))
 	}
 
@@ -415,4 +422,24 @@ func TestProviderHealth_ListingFailuresAreNotCounted(t *testing.T) {
 		{Step: StepMCPRequest.String(), Reason: CodeProviderServerError.String(), Attempts: 1},
 		{Step: StepDiscoveryMember.String(), Reason: CodeProviderServerError.String(), Attempts: 1},
 	}, report.Failures, "how attempts ended, which the sign-in's listing did as before")
+}
+
+func TestProviderHealth_StaffOrganizationIsNotCountedAsAnOrganization(t *testing.T) {
+	t.Parallel()
+
+	f := newProviderFixture(t, "mcp.supabase.com")
+	f.writeDay(2, string(OutcomeConnected), "", "", 100)
+	for _, org := range []string{"org-" + uuid.NewString(), "org-" + uuid.NewString(), providerStaffOrg} {
+		for range 2 {
+			f.write(f.attempt(org, 10*time.Minute), f.step(StepProviderRefresh, CodeProviderUnavailable, true))
+			f.write(f.attempt(org, 70*time.Minute), f.step(StepProviderSignIn, ResultAccepted, false))
+		}
+	}
+
+	report := f.read(time.Hour, 0)
+	require.Equal(t, uint64(6), report.Counts.Failures, "its attempts still count")
+	require.Equal(t, 2, report.Counts.Organizations, "as in the daily table's three-organization rule")
+	require.Equal(t, uint64(6), report.Counts.SignInAbandons)
+	require.Equal(t, 2, report.Counts.SignInAbandonOrganizations)
+	require.Equal(t, ProviderElevated, report.Status, "two customers and staff are not an outage")
 }

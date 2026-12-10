@@ -18,6 +18,9 @@ func TestTallyRowsFoldsNamesSharedByTooFewOrganizations(t *testing.T) {
 		linear = "linear.app"
 		claude = "claude.ai"
 		code   = mcpconnectionattempts.FamilyClaudeCode
+		cursor = mcpconnectionattempts.FamilyCursor
+		codex  = mcpconnectionattempts.FamilyCodexCLI
+		vscode = mcpconnectionattempts.FamilyVSCode
 		dcr    = "dcr"
 		other  = mcpconnectionattempts.LabelOther
 	)
@@ -83,6 +86,71 @@ func TestTallyRowsFoldsNamesSharedByTooFewOrganizations(t *testing.T) {
 				{"a", google, "", ""}, {"b", google, "", ""}, {"org-staff", google, "", ""},
 			},
 			want: map[string]uint64{key(other, "", ""): 3},
+		},
+		{
+			name: "a provider keeps its name when enough organizations use it, however few share each client family",
+			attempts: []attempt{
+				{"a", google, "", code}, {"b", google, "", cursor}, {"c", google, "", codex}, {"d", google, "", vscode},
+			},
+			want: map[string]uint64{key(google, "", other): 4},
+		},
+		{
+			name: "a provider too few organizations use stays unnamed",
+			attempts: []attempt{
+				{"a", google, "", code}, {"b", google, "", cursor},
+			},
+			want: map[string]uint64{key(other, "", other): 2},
+		},
+		{
+			name: "a shared client family keeps its row beside the provider's shared remainder",
+			attempts: []attempt{
+				{"a", google, "", code}, {"b", google, "", code}, {"c", google, "", code},
+				{"d", google, "", cursor}, {"e", google, "", codex}, {"f", google, "", vscode},
+			},
+			want: map[string]uint64{key(google, "", code): 3, key(google, "", other): 3},
+		},
+		{
+			name: "a provider's remainder too few organizations share takes in its smallest client family",
+			attempts: []attempt{
+				{"a", google, "", code}, {"b", google, "", code}, {"c", google, "", code},
+				{"d", google, "", cursor}, {"e", google, "", cursor}, {"f", google, "", cursor}, {"f", google, "", cursor},
+				{"g", google, "", codex},
+			},
+			want: map[string]uint64{key(google, "", cursor): 4, key(google, "", other): 4},
+		},
+		{
+			name: "Speakeasy's own organization does not name a provider's remainder",
+			attempts: []attempt{
+				{"a", google, "", code}, {"b", google, "", code}, {"c", google, "", code},
+				{"org-staff", google, "", cursor},
+			},
+			want: map[string]uint64{key(google, "", other): 4},
+		},
+		{
+			name: "a provider's rare remainder is stored with a split that has an app and a client family, taken in whole",
+			attempts: []attempt{
+				{"a", google, claude, code}, {"b", google, claude, code}, {"c", google, claude, code},
+				{"d", google, "", cursor}, {"e", google, "", cursor}, {"f", google, "", cursor}, {"g", google, "", cursor},
+				{"h", google, "", ""},
+			},
+			want: map[string]uint64{key(google, "", cursor): 4, key(google, other, other): 4},
+		},
+		{
+			name: "splits as widely shared are taken in by app, then client family",
+			attempts: []attempt{
+				{"a", google, "", vscode}, {"b", google, "", vscode}, {"c", google, "", vscode},
+				{"d", google, "", cursor}, {"e", google, "", cursor}, {"f", google, "", cursor},
+				{"g", google, "", ""},
+			},
+			want: map[string]uint64{key(google, "", vscode): 3, key(google, "", other): 4},
+		},
+		{
+			name: "a provider's rare remainder and its split share one stored row whatever their app kinds",
+			attempts: []attempt{
+				{"a", google, dcr, code}, {"b", google, dcr, code}, {"c", google, dcr, code},
+				{"d", google, mcpconnectionattempts.AppOtherMetadataURL.String(), ""},
+			},
+			want: map[string]uint64{key(google, other, other): 4},
 		},
 		{
 			name: "attempts from every organization add up on a kept row",

@@ -13,17 +13,19 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
+	"github.com/speakeasy-api/gram/server/internal/staff"
 )
 
 // Provider health compares each known provider's provider-side failures in the last
 // hour, across every organization, with its own last seven closed days. It is
 // computed when asked and stored nowhere. Only ended attempts count, in the window as
 // in the baseline, so a provider fault someone is still retrying is not yet a failure.
-// The demo organization is left out of both. An outage that only leaves people
-// abandoned on the provider's sign-in page shows as abandons at its sign-in steps
-// above their own baseline, which can make a provider elevated but never an outage. Customer outage messages can later
-// make a status-only read (Window: OutageWindow, TrendDays: 0) behind a short cache;
-// until then only staff see it.
+// The demo organization is left out of both. Speakeasy's own organization's attempts
+// count in both, but it never counts toward an organization threshold. An outage
+// that only leaves people abandoned on the provider's sign-in page shows as abandons
+// at its sign-in steps above their own baseline, which can make a provider elevated
+// but never an outage. Customer outage messages can later make a status-only read
+// (Window: OutageWindow, TrendDays: 0) behind a short cache; until then only staff see it.
 
 const (
 	// OutageWindow is the recent stretch judged: attempts that ended in it. An attempt
@@ -35,7 +37,7 @@ const (
 	// OutageBaseline is the provider's own past the window is compared with, so a
 	// weekly pattern is in it. It is read from closed days of the daily table, so it
 	// lags by up to a day, and a provider used by fewer than three organizations on a
-	// day is counted under other that day, leaving it a smaller or no baseline.
+	// day is counted under other that day, leaving that day out of its baseline.
 	OutageBaseline = 7 * 24 * time.Hour
 
 	// outageBaselineDays is OutageBaseline in whole days.
@@ -48,6 +50,11 @@ const (
 	// OutageMinOrganizations is how many organizations must hit provider-side
 	// failures in the window, so one organization's broken setup never reads as an outage.
 	OutageMinOrganizations = 3
+
+	// ProviderMinAttempts is how many window attempts a provider needs before it is
+	// called normal. One failure in a handful of attempts swings the rate by tens of
+	// points, so fewer is too little to judge.
+	ProviderMinAttempts = 10
 
 	// OutageRateMultiple is how many times the baseline failure rate the window must reach.
 	OutageRateMultiple = 5
@@ -83,8 +90,11 @@ const (
 	// has many people stopping at the provider's sign-in.
 	ProviderElevated ProviderStatus = "elevated"
 
-	// ProviderNormal had attempts and is not elevated.
+	// ProviderNormal had at least ProviderMinAttempts attempts and is not elevated.
 	ProviderNormal ProviderStatus = "normal"
+
+	// ProviderTooFewAttempts had attempts, fewer than ProviderMinAttempts, and is not elevated.
+	ProviderTooFewAttempts ProviderStatus = "too_few_attempts"
 
 	// ProviderQuiet had no attempts.
 	ProviderQuiet ProviderStatus = "quiet"
@@ -101,7 +111,7 @@ type ProviderCounts struct {
 	// Failures ended on a provider-side reason in the window.
 	Failures uint64
 
-	// Organizations had a provider-side failure in the window.
+	// Organizations had a provider-side failure in the window, not counting Speakeasy's own.
 	Organizations int
 
 	// BaselineAttempts reached the provider and ended in the baseline days.
@@ -113,7 +123,7 @@ type ProviderCounts struct {
 	// SignInAbandons ended abandoned at a provider sign-in step in the window.
 	SignInAbandons uint64
 
-	// SignInAbandonOrganizations had such an abandon in the window.
+	// SignInAbandonOrganizations had such an abandon in the window, not counting Speakeasy's own.
 	SignInAbandonOrganizations int
 
 	// BaselineSignInAbandons ended abandoned at a provider sign-in step in the baseline days.
@@ -165,7 +175,8 @@ func (c ProviderCounts) SignInAbandonsElevated() bool {
 		c.SignInAbandons >= OutageMinFailures && c.SignInAbandonOrganizations >= OutageMinOrganizations
 }
 
-// Status applies the outage thresholds to failures, and lets sign-in abandons raise it to elevated.
+// Status applies the outage thresholds to failures, and lets sign-in abandons raise
+// it to elevated. Too few attempts to be elevated are too few to call normal.
 func (c ProviderCounts) Status() ProviderStatus {
 	if c.Attempts == 0 {
 		return ProviderQuiet
@@ -173,6 +184,9 @@ func (c ProviderCounts) Status() ProviderStatus {
 	status := c.failureStatus()
 	if status == ProviderNormal && c.SignInAbandonsElevated() {
 		return ProviderElevated
+	}
+	if status == ProviderNormal && c.Attempts < ProviderMinAttempts {
+		return ProviderTooFewAttempts
 	}
 	return status
 }
@@ -289,11 +303,15 @@ type ProviderHealth struct {
 	logger *slog.Logger
 	conn   driver.Conn
 	now    func() time.Time
+
+	// staffOrg is Speakeasy's own organization, which counts toward no organization
+	// threshold, as in the daily table's naming rule.
+	staffOrg staff.Organization
 }
 
 // NewProviderHealth reads through conn, which needs SELECT on the events and daily tables.
-func NewProviderHealth(logger *slog.Logger, conn driver.Conn) *ProviderHealth {
-	return &ProviderHealth{logger: logger.With(attr.SlogComponent("provider_health")), conn: conn, now: time.Now}
+func NewProviderHealth(logger *slog.Logger, conn driver.Conn, staffOrg staff.Organization) *ProviderHealth {
+	return &ProviderHealth{logger: logger.With(attr.SlogComponent("provider_health")), conn: conn, now: time.Now, staffOrg: staffOrg}
 }
 
 // ValidProviderLabel reports whether label is a known vendor host or other.
@@ -490,7 +508,7 @@ func (h *ProviderHealth) readStatus(ctx context.Context, now time.Time, provider
 			return fmt.Errorf("scan provider attempt: %w", err)
 		}
 		if label, ok := keep(a.ProviderHost); ok {
-			tally(label).add(a, now, statusFrom)
+			tally(label).add(a, now, statusFrom, h.staffOrg)
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -546,7 +564,7 @@ func (a providerAttempt) endedAt() time.Time {
 
 // add counts one attempt that ended in the status window. A live attempt can still
 // recover, so it is left out until it ends.
-func (t *providerTally) add(a providerAttempt, now, statusFrom time.Time) {
+func (t *providerTally) add(a providerAttempt, now, statusFrom time.Time, staffOrg staff.Organization) {
 	ended := a.endedAt()
 	if ended.After(now) || ended.Before(statusFrom) {
 		return
@@ -556,11 +574,15 @@ func (t *providerTally) add(a providerAttempt, now, statusFrom time.Time) {
 	t.counts.Attempts += weight
 	if providerFailure(ending.Step, ending.Reason) {
 		t.counts.Failures += weight
-		t.organizations[a.OrganizationID] = struct{}{}
+		if !staffOrg.Is(a.OrganizationID) {
+			t.organizations[a.OrganizationID] = struct{}{}
+		}
 	}
 	if ending.Outcome == OutcomeAbandoned && isProviderSignInStep(ending.Step) {
 		t.counts.SignInAbandons += weight
-		t.abandonOrganizations[a.OrganizationID] = struct{}{}
+		if !staffOrg.Is(a.OrganizationID) {
+			t.abandonOrganizations[a.OrganizationID] = struct{}{}
+		}
 	}
 }
 

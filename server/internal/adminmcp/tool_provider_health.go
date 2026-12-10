@@ -78,8 +78,11 @@ type ProviderHealthThresholds struct {
 	// MinProviderFailures is the fewest failed attempts on the provider's side.
 	MinProviderFailures int `json:"min_provider_failures"`
 
-	// MinOrganizations is the fewest organizations with such failures.
+	// MinOrganizations is the fewest organizations with such failures, not counting Speakeasy's own.
 	MinOrganizations int `json:"min_organizations"`
+
+	// MinAttempts is the fewest attempts in the status window for a provider to be called normal.
+	MinAttempts int `json:"min_attempts"`
 
 	// RateMultiple is how many times the usual failure rate.
 	RateMultiple int `json:"rate_multiple"`
@@ -93,7 +96,7 @@ type ProviderHealthEntry struct {
 	// Provider is a known provider host or other.
 	Provider string `json:"provider"`
 
-	// Status is outage, elevated, normal, quiet or not_checked.
+	// Status is outage, elevated, normal, too_few_attempts, quiet or not_checked.
 	Status string `json:"status"`
 
 	// Summary says the status in one plain sentence.
@@ -123,7 +126,7 @@ type ProviderHealthLastHour struct {
 	// ProviderFailures ended on a failure the provider has to fix.
 	ProviderFailures uint64 `json:"provider_failures"`
 
-	// OrganizationsAffected is how many organizations had one. A count only.
+	// OrganizationsAffected is how many organizations had one, not counting Speakeasy's own. A count only.
 	OrganizationsAffected int `json:"organizations_affected"`
 
 	// FailureRate is provider failures over attempts.
@@ -135,7 +138,7 @@ type ProviderHealthLastHour struct {
 	// SignInAbandons stopped at the provider's sign-in and never came back.
 	SignInAbandons uint64 `json:"sign_in_abandons"`
 
-	// SignInAbandonOrganizations is how many organizations had one. A count only.
+	// SignInAbandonOrganizations is how many organizations had one, not counting Speakeasy's own. A count only.
 	SignInAbandonOrganizations int `json:"sign_in_abandon_organizations"`
 
 	// SignInAbandonRate is sign-in abandons over attempts.
@@ -196,8 +199,8 @@ func registerProviderHealthTools(server *mcp.Server, health ProviderHealthReader
 		Name:  "describe_provider_health",
 		Title: "Describe Provider Health",
 		Description: "Show whether known MCP sign-in providers (Google, Microsoft, Linear, Notion, ...) are failing across all organizations: is it us, the app or the provider? " +
-			"Status compares the last hour's ended attempts that failed on the provider's side with the same provider's last 7 closed days: outage meets the rate threshold and both count thresholds in thresholds, elevated the rate and one count, normal had ended attempts and is neither, quiet had none, and other (unlisted providers, many in one) is not_checked. Attempts count by when they ended: one that stops without a final row ends when its 60-minute live window does, so it reaches status one to two hours after it happened. Many people stopping at the provider's sign-in (sign_in_abandons above their usual rate, with at least as many attempts and organizations as the failure rule needs) also makes it elevated, never outage, because someone closing the tab looks the same. " +
-			"failures, reconnect_loops and abandoned cover window_hours; daily and the baseline come from the 13-month table, which lags by up to a day and counts a provider used by fewer than 3 organizations that day under other. The demo organization is left out. " +
+			"Status compares the last hour's ended attempts that failed on the provider's side with the same provider's last 7 closed days: outage meets the rate threshold and both count thresholds in thresholds, elevated the rate and one count, normal had at least min_attempts ended attempts and is neither, too_few_attempts had fewer and is neither, quiet had none, and other (unlisted providers, many in one) is not_checked. Attempts count by when they ended: one that stops without a final row ends when its 60-minute live window does, so it reaches status one to two hours after it happened. Many people stopping at the provider's sign-in (sign_in_abandons above their usual rate, with at least as many attempts and organizations as the failure rule needs) also makes it elevated, never outage, because someone closing the tab looks the same. " +
+			"failures, reconnect_loops and abandoned cover window_hours; daily and the baseline come from the 13-month table, which lags by up to a day and counts a provider used by fewer than 3 organizations that day under other, whatever apps and clients they used. Days stored before a named provider's attempts were all counted under its name can count its rarely used apps and clients under other, so a jump in its daily attempts at that point is not an incident. The demo organization is left out. Speakeasy's own organization's attempts count, but it counts toward no organization threshold, live or daily. " +
 			"Counts only: no organization, project, person or server is named. organizations_affected can be 1 or 2, so treat every number here as staff-only and never share it, or anything worked out from it, with customers.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, DestructiveHint: new(false), IdempotentHint: true, OpenWorldHint: new(false), Title: ""},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input ProviderHealthInput) (*mcp.CallToolResult, ProviderHealthOutput, error) {
@@ -235,6 +238,7 @@ func registerProviderHealthTools(server *mcp.Server, health ProviderHealthReader
 				BaselineDays:        int(mcpconnectionattempts.OutageBaseline / (24 * time.Hour)),
 				MinProviderFailures: mcpconnectionattempts.OutageMinFailures,
 				MinOrganizations:    mcpconnectionattempts.OutageMinOrganizations,
+				MinAttempts:         mcpconnectionattempts.ProviderMinAttempts,
 				RateMultiple:        mcpconnectionattempts.OutageRateMultiple,
 				RateIncrease:        mcpconnectionattempts.OutageRateIncrease,
 			},
@@ -293,20 +297,22 @@ func providerHealthSummary(report mcpconnectionattempts.ProviderHealthReport) st
 	}
 	switch report.Status {
 	case mcpconnectionattempts.ProviderOutage:
-		return fmt.Sprintf("%s looks down: %d of %s in the last hour failed on its side, in %s. %s",
-			report.Provider, c.Failures, countOf(c.Attempts, "attempt"), countOf(c.Organizations, "organization"), usual)
+		return fmt.Sprintf("%s looks down: %d of %s in the last hour failed on its side. Customer organizations with a failure: %d. %s",
+			report.Provider, c.Failures, countOf(c.Attempts, "attempt"), c.Organizations, usual)
 	case mcpconnectionattempts.ProviderElevated:
 		if c.SignInAbandonsElevated() && !c.FailuresElevated() {
 			return signInAbandonSummary(report.Provider, c)
 		}
-		summary := fmt.Sprintf("%s is failing more than usual: %d of %s in the last hour failed on its side, in %s. %s",
-			report.Provider, c.Failures, countOf(c.Attempts, "attempt"), countOf(c.Organizations, "organization"), usual)
+		summary := fmt.Sprintf("%s is failing more than usual: %d of %s in the last hour failed on its side. Customer organizations with a failure: %d. %s",
+			report.Provider, c.Failures, countOf(c.Attempts, "attempt"), c.Organizations, usual)
 		if c.SignInAbandonsElevated() {
 			summary += " Many people also stopped at its sign-in."
 		}
 		return summary
 	case mcpconnectionattempts.ProviderNormal:
 		return fmt.Sprintf("%s looks normal: %d of %s in the last hour failed on its side.", report.Provider, c.Failures, countOf(c.Attempts, "attempt"))
+	case mcpconnectionattempts.ProviderTooFewAttempts:
+		return fmt.Sprintf("Too few attempts at %s ended in the last hour to judge: %d of %s failed on its side.", report.Provider, c.Failures, countOf(c.Attempts, "attempt"))
 	case mcpconnectionattempts.ProviderQuiet:
 		return fmt.Sprintf("No attempts reached %s in the last hour.", report.Provider)
 	default:
@@ -320,8 +326,8 @@ func signInAbandonSummary(provider string, c mcpconnectionattempts.ProviderCount
 	if rate := usualSignInAbandonRate(c); rate != nil {
 		usual = fmt.Sprintf("Usually %s stop there.", percent(*rate))
 	}
-	return fmt.Sprintf("%s may be having problems: many people stopped at its sign-in. %d of %s in the last hour stopped there and never came back, in %s. %s",
-		provider, c.SignInAbandons, countOf(c.Attempts, "attempt"), countOf(c.SignInAbandonOrganizations, "organization"), usual)
+	return fmt.Sprintf("%s may be having problems: many people stopped at its sign-in. %d of %s in the last hour stopped there and never came back. Customer organizations that stopped there: %d. %s",
+		provider, c.SignInAbandons, countOf(c.Attempts, "attempt"), c.SignInAbandonOrganizations, usual)
 }
 
 // usualSignInAbandonRate is the baseline sign-in abandon rate, nil when the baseline has no attempts.
