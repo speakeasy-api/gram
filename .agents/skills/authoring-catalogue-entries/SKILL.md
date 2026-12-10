@@ -91,8 +91,21 @@ Write each ticket the skill asks for ready to paste: the team, the title, and th
 - **Add a new version file and move `defaultVersion`** when `remotes` or any auth field changes: bump the major version (`1.0.0` becomes `2.0.0`, so `versions/2.0.0.json` with `server.version` `2.0.0`). Keep the old version file. CI fails a PR that changes `remotes` or an auth field in a version file that already exists on main. Run `mise run catalogue:check-edits` before pushing to catch it.
 - In the new version, re-run auth discovery for the new endpoint, and never copy the old auth fields. Carry the existing icon (even a transformed hotlink, since the ban only applies to icons you add), Okta block and docs link forward unchanged unless you have evidence that they changed. Replacing a hotlinked icon with `server-icon.png` is a follow-up, not a reason to drop it. If the endpoint host changes, drop `xaaIssuer` unless you can re-verify it. Keep an existing `xaaSignOnModes` restriction (never widen it by omitting it), and list both as a follow-up.
 - List the endpoints the vendor currently documents. If the vendor tells users to migrate, list only the recommended endpoint and name the others in the PR.
-- **Every deploy applies the files.** The seed replaces each stored entry with its default version and `published` flag in every environment, and logs anything it overwrote as drift. Staff can't edit code-owned entries in the registry admin, apart from uploading SVG icons.
-- **Endpoint, auth-field and Okta changes use the new-version steps above.** Old versions aren't served yet (AGE-3912), so the new default replaces the stored entry everywhere. Existing installs keep the URL they copied when they were installed; say in the PR that they aren't moved.
+- **Every deploy applies the files.** The seed replaces each stored entry with its default version and `published` flag in every environment (older version files stay available to the installs on them), and logs anything it overwrote as drift. Staff can't edit code-owned entries in the registry admin, apart from uploading SVG icons.
+- **Endpoint and auth-field changes use the new-version steps above.** Okta fields are edited in place. New installs get the new default. Existing installs stay on the version they were installed from, which is why the old version file must stay.
+- **Say in the PR what happens to existing installs.** When the entry is published and the new default is a newer version, admins of installs that recorded their version see "Upgrade available" on the server's overview:
+  - **One-click upgrade** when all of these hold:
+    - Each of the four auth fields (`supportsDcr`, `supportsCimd`, `authSetup`, `authDiscoveryStatus`) has the same value in both versions, or is absent from both.
+    - The new version lists no templated URL.
+    - The install's remote maps to exactly one remote of the same transport in each version: the same URL (ignoring a trailing slash) if the new version still lists it, otherwise the only remote of that transport.
+    - That remote keeps its header definitions.
+
+    If the URL changes, users may need to sign in again.
+
+  - **Reinstall** otherwise. The banner tells admins to reinstall from the catalog. Name what blocks the upgrade: the field or header that changed, or the remote that has no single match.
+  - If the new version drops a remote that installs may use, such as a regional one, say what happens to those installs under the rules above: one-click onto the remaining remote, or reinstall.
+  - Installs without a recorded version get no prompt. That covers older installs until the version backfill records theirs, and installs whose URL matches no concrete remote of their version, such as account-template URLs.
+- **If the vendor is shutting the old endpoint down**, add a Control Plane ticket to "Tickets to file" titled "Move <entry name> installs from <old version> to <new version>". Say in it that the old endpoint stops working on <date, if the vendor gives one>, and that staff should move installs with the Admin MCP catalogue version tools before then. If the PR says installs need a reinstall, say instead that the tool can't move them, so their admins need to reinstall before the cutoff. Don't move installs yourself.
 - **Moving an OIN name to another entry:** also delete it from every retained version file of the entry giving it up. CI checks claims across all versions, not only defaults, so a name left in an old version fails as claimed twice. Editing Okta fields in an old version in place is allowed.
 - **Publication is `entry.json` only.** Set `published` there, and it applies in every environment on the next deploy. A change for one environment only isn't possible for a code-owned entry: report it as blocked.
 - Never rename `server.name`.
@@ -120,6 +133,7 @@ Put the steps you found and the vendor links in the ticket, and point it at the 
 
 - Converting promoted entries (`catalogue:export -convert`): staff only, after a customer-data review.
 - Building or changing guided setup wizards (see above).
+- Moving existing installs between versions. Staff do it with the Admin MCP (see above).
 - Setup guides in `mcp-setup-docs`. They also match entries by endpoint, so list them as follow-ups when `remotes` change.
 
 ## Common mistakes

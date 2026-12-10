@@ -71,7 +71,7 @@ Use only public vendor information: never customer names, tenant data, private e
 
 ## Versions
 
-Edit an existing version in place for inconsequential changes: title, description, documentation URL and most `_meta`. Add a new version file and move `defaultVersion` for consequential changes: server URLs (`server.remotes`) or the auth fields in `_meta."com.speakeasy.ai/catalog"` (`supportsDcr`, `supportsCimd`, `authSetup`, `authDiscoveryStatus`). Existing installations keep the version they were created from once version history is served (AGE-3912). Until then only the default version is applied.
+Edit an existing version in place for inconsequential changes: title, description, documentation URL and most `_meta`. Add a new version file and move `defaultVersion` for consequential changes: server URLs (`server.remotes`) or the auth fields in `_meta."com.speakeasy.ai/catalog"` (`supportsDcr`, `supportsCimd`, `authSetup`, `authDiscoveryStatus`). An install records the version it was created from when its URL matches a concrete remote of that version, and keeps it. When a published entry's default moves to a newer version, admins of recorded installs are offered an upgrade, either in place or by reinstalling. The `authoring-catalogue-entries` skill lists the exact rules. Staff can move installs between versions with the Admin MCP catalogue version tools, for example before a vendor shuts an old endpoint down. Keep every version file that installs may still use.
 
 CI enforces this: `mise run catalogue:check-edits -base <ref>` fails when a version file that exists on the base has any of those fields changed in place. Formatting, key order and every other field may change freely, and new version files are not compared.
 
