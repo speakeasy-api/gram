@@ -9,11 +9,15 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/jackc/pgx/v5"
+
 	gen "github.com/speakeasy-api/gram/server/gen/mcp_connection_health"
+	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionhealth"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	usersrepo "github.com/speakeasy-api/gram/server/internal/users/repo"
 )
 
 // ConnectionHealthReader is the dashboard's connection health read, which the
@@ -74,7 +78,9 @@ const ConnectionLogPermission = mcpconnectionhealth.ConnectionReadPermission
 var discoveryConnectionLog = []authz.Scope{authz.ScopeMCPWrite, authz.ScopeLogRead}
 
 const (
-	connectionHealthNotEnabled = "Connection health is not switched on for this organization yet."
+	connectionHealthNotEnabled = "Connection health is not switched on for you or your organization yet, so these tools cannot read connections. This says nothing about connection logging or whether connections work."
+	connectionNotFound         = "Nothing matching that is in this project, or it isn't one you can see."
+	connectionRolloutUnknown   = "Speakeasy could not check whether connection health is switched on for you. Try again later. This says nothing about whether connections work."
 	connectionHealthSlow       = "Reading connections took too long. Try again in a minute."
 	connectionLogsOff          = "Connection logging is off for this organization, so no connection attempts are recorded. Nothing here means the connections are healthy."
 	problemNotFound            = "No suspected problem with that id is listed for the project now. It may have cleared, or the page it came from groups it differently from the project; list_connection_problems shows the current ones."
@@ -86,13 +92,19 @@ func healthError(err error) error {
 	if err == nil {
 		return nil
 	}
+	switch {
+	case errors.Is(err, mcpconnectionhealth.ErrSwitchedOff):
+		return connectionHealthRefusal(unavailableCode, connectionHealthNotEnabled)
+	case errors.Is(err, mcpconnectionhealth.ErrRolloutUnknown):
+		return connectionHealthRefusal("try_again", connectionRolloutUnknown)
+	}
 	shareable, ok := errors.AsType[*oops.ShareableError](err)
 	if !ok {
 		return fmt.Errorf("read connection health: %w", err)
 	}
 	switch shareable.Code {
 	case oops.CodeNotFound:
-		return connectionHealthRefusal(unavailableCode, connectionHealthNotEnabled)
+		return connectionHealthRefusal("not_found", connectionNotFound)
 	case oops.CodeUnavailable:
 		return connectionHealthRefusal("try_again", connectionHealthSlow)
 	case oops.CodeForbidden, oops.CodeUnauthorized:
@@ -105,8 +117,9 @@ func healthError(err error) error {
 }
 
 // projectContext is ctx as a dashboard request in the project: the caller's
-// grants, with the project the read is scoped to.
-func projectContext(ctx context.Context, project ResolvedProject) (context.Context, error) {
+// grants, with the project the read is scoped to, and the caller's stored email,
+// so the rollout flag answers for them as it does on their dashboard.
+func (s *ConnectionHealthService) projectContext(ctx context.Context, project ResolvedProject) (context.Context, error) {
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	if !ok || authCtx == nil {
 		return ctx, ErrUnavailable
@@ -114,6 +127,16 @@ func projectContext(ctx context.Context, project ResolvedProject) (context.Conte
 	inProject := *authCtx
 	inProject.ProjectID = &project.ID
 	inProject.ProjectSlug = &project.Slug
+	if inProject.Email == nil && inProject.UserID != "" {
+		user, err := usersrepo.New(s.reader.db).GetUser(ctx, inProject.UserID)
+		switch {
+		case err == nil && !user.DeletedAt.Valid:
+			inProject.Email = &user.Email
+		case err != nil && !errors.Is(err, pgx.ErrNoRows) && ctx.Err() == nil:
+			// The email only picks the rollout flag's person; without it the organization decides.
+			s.reader.logger.WarnContext(ctx, "load connection reader email", attr.SlogError(err))
+		}
+	}
 	return contextvalues.SetAuthContext(ctx, &inProject), nil
 }
 
@@ -129,7 +152,7 @@ func (s *ConnectionHealthService) resolve(ctx context.Context, principal Princip
 	if err != nil {
 		return ctx, ResolvedProject{}, err
 	}
-	scoped, err := projectContext(ctx, project)
+	scoped, err := s.projectContext(ctx, project)
 	return scoped, project, err
 }
 
@@ -460,7 +483,7 @@ func (s *ConnectionHealthService) ExplainConnectionProblem(ctx context.Context, 
 	if signIn := strings.TrimSpace(input.SignInID); signIn != "" {
 		got, err = s.health.GetSignInSuspectedProblem(scoped, &gen.GetSuspectedProblemPayload{UserSessionIssuerID: signIn, ID: id, ServerID: nil, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
 		// An unknown, removed or other project's sign-in: one answer, with nothing said about logging.
-		if shareable, ok := errors.AsType[*oops.ShareableError](err); ok && (shareable.Code == oops.CodeNotFound || shareable.Code == oops.CodeBadRequest) {
+		if shareable, ok := errors.AsType[*oops.ShareableError](err); ok && !errors.Is(err, mcpconnectionhealth.ErrSwitchedOff) && !errors.Is(err, mcpconnectionhealth.ErrRolloutUnknown) && (shareable.Code == oops.CodeNotFound || shareable.Code == oops.CodeBadRequest) {
 			return ExplainConnectionProblemOutput{}, connectionHealthRefusal("not_found", "No MCP sign-in with that sign_in_id is in this project. Leave sign_in_id out to read the problem as the project groups it.")
 		}
 	} else {

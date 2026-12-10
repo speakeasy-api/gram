@@ -132,13 +132,17 @@ const (
 	// Logs, sign-in summary, session activity, denied clients). Evaluated
 	// server-side, where every mcpConnectionHealth method answers not found
 	// without it, and by the dashboard under the same key. Target by
-	// organization group (org slug) or by person "email" (lowercase); API keys
+	// organization group (org slug) or by person "email" (lowercase). Dashboard
+	// sessions, and Platform MCP and project assistant calls made for a person,
+	// match as that person by their stored email; API keys
 	// never match a person, and on the server nobody does without local
 	// evaluation (PostHog personal API key). Switch to people only after this server is fully
 	// deployed, and back before rolling it back; servers follow within about a
 	// minute, so check a listed person and an unlisted member of a previously
-	// enabled organization. Fails closed. A rollout gate, not authorization.
-	// Removed once the pages are GA.
+	// enabled organization. Fails closed: a read says the flag is off only
+	// when the provider is switched off or fresh local definitions decide it,
+	// and otherwise that the rollout could not be checked. A rollout gate, not
+	// authorization. Removed once the pages are GA.
 	FlagMCPConnectionHealth Flag = "mcp-connection-health"
 	// FlagIntentPolicies gates the Intent-based policies page and its
 	// intentPolicies endpoints (guardrail, analyze, upload). Evaluated on the

@@ -466,6 +466,10 @@ func GetMCPClientInfo(ctx context.Context) (MCPClientInfo, bool) {
 // RBAC to enforce for every other human-driven surface.
 const ActingSurfacePlatformMCP = "platform_mcp"
 
+// ActingSurfaceProjectAssistant marks a Platform MCP tool call a project
+// assistant makes for the person whose turn it is.
+const ActingSurfaceProjectAssistant = "project_assistant"
+
 // ActingSurfaceChannels marks a call arriving through the Channels endpoint.
 // Channels shares the Platform MCP authorization server and account but is a
 // separate audience with its own permissions, so it carries its own surface.

@@ -25,7 +25,7 @@ export function investigationPrompt({
 
 /** Asks for a fix, not only a cause: the button says "help fix". */
 export const PROBLEM_FIX_QUESTION =
-  "Why are the people in this suspected problem failing to connect, and how do I fix it? Give me the steps to take. If someone else has to make the fix, say who and what to ask them for.";
+  "Why are the people in this suspected problem failing to connect, and how do I fix it? Use what the connection records show. If someone else has to make the fix, say who and what to ask them for. If the records don't show the cause, say so instead of guessing.";
 
 /** A listed problem's facts, for asking from its row without opening it. */
 export function listedProblemInvestigation(

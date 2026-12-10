@@ -183,7 +183,7 @@ func TestConnectionProblems_MapReadErrors(t *testing.T) {
 	for _, tc := range []struct {
 		code oops.Code
 		want string
-	}{{oops.CodeNotFound, unavailableCode}, {oops.CodeUnavailable, "try_again"}} {
+	}{{oops.CodeNotFound, "not_found"}, {oops.CodeUnavailable, "try_again"}} {
 		code, want := tc.code, tc.want
 		f.health.err = oops.E(code, errors.New("cause"), "message")
 		_, err := f.service.ListConnectionProblems(f.ctx, f.principal, ListConnectionProblemsInput{ProjectID: f.project.ID.String(), ProjectSlug: "", MCPID: ""})

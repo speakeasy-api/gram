@@ -42,7 +42,7 @@ const (
 	SurfacePlatformMCP ActingSurface = contextvalues.ActingSurfacePlatformMCP
 	// SurfaceProjectAssistant is the project assistant runtime, which acts
 	// under assistant identity and holds no OAuth connection.
-	SurfaceProjectAssistant ActingSurface = "project_assistant"
+	SurfaceProjectAssistant ActingSurface = contextvalues.ActingSurfaceProjectAssistant
 	// SurfaceDashboard is an authenticated dashboard session completing work a
 	// Platform MCP flow started, such as connecting a server's sign-in.
 	SurfaceDashboard ActingSurface = "dashboard"

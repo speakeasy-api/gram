@@ -251,6 +251,12 @@ func (p *Posthog) FlagDefinitionsConfirmedAt() (time.Time, bool) {
 	return snapshot.confirmedAt, true
 }
 
+// FlagsSwitchedOff reports PostHog switched off by configuration: no API key
+// or endpoint, or a client that failed to start.
+func (p *Posthog) FlagsSwitchedOff() bool {
+	return p == nil || p.disabled || p.client == nil
+}
+
 func (p *Posthog) IsFlagEnabled(ctx context.Context, flag feature.Flag, distinctID string, groups map[string]string) (bool, error) {
 	// If posthog is disabled, we return true so we don't block the user from using the product
 	if p.disabled {

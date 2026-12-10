@@ -205,6 +205,22 @@ type DefinitionsFreshness interface {
 	FlagDefinitionsConfirmedAt() (at time.Time, ok bool)
 }
 
+// Switchable is implemented by providers that configuration can switch off,
+// such as PostHog without an API key. A switched-off provider decides every
+// flag off; that is a setting, not a lookup it failed to make.
+type Switchable interface {
+	FlagsSwitchedOff() bool
+}
+
+// FlagsSwitchedOff reports a nil provider, or one switched off by configuration.
+func FlagsSwitchedOff(provider Provider) bool {
+	if provider == nil {
+		return true
+	}
+	switchable, ok := provider.(Switchable)
+	return ok && switchable.FlagsSwitchedOff()
+}
+
 // FlagDefinitions is implemented by providers that evaluate flags from
 // definitions they hold locally, so a caller can tell a flag that is not
 // defined from one whose evaluation failed. A remote lookup cannot make that

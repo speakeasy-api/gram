@@ -2,6 +2,7 @@ package mcpconnectionhealth_test
 
 import (
 	"context"
+	"errors"
 	"log"
 	"os"
 	"slices"
@@ -137,17 +138,25 @@ type flagCall struct {
 // group flag (organization slugs, person ignored) OR a person flag (emails,
 // groups ignored). The local check decides a person flag only from a supplied
 // email; the organization check (EvaluateFlag) sends no email, so a person
-// flag there looks the distinct ID up as a stored person. delegate, when set,
-// replaces the model with a real provider.
+// flag there looks the distinct ID up as a stored person. Its definitions hold
+// the flag and are fresh, except without local evaluation, where it has none.
+// delegate, when set, replaces the model with a real provider.
 type targetedFlag struct {
 	mu        sync.Mutex
 	orgSlugs  []string
 	emails    []string
 	noLocal   bool
 	err       error
+	undecided flagUndecided
 	delegate  feature.Provider
 	local     []flagCall
 	evaluated []flagCall
+}
+
+// flagUndecided makes a check come back indeterminate without an error.
+type flagUndecided struct {
+	person       bool
+	organization bool
 }
 
 func (f *targetedFlag) targetOrganizations(slugs ...string) {
@@ -175,6 +184,14 @@ func (f *targetedFlag) fail(err error) {
 	f.err = err
 }
 
+// leaveUndecided makes the given checks indeterminate without an error, as when
+// a rule needs a property the local check lacks, or PostHog could not compute it.
+func (f *targetedFlag) leaveUndecided(undecided flagUndecided) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.undecided = undecided
+}
+
 func (f *targetedFlag) use(provider feature.Provider) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -191,23 +208,29 @@ func (f *targetedFlag) calls() (local, evaluated []flagCall) {
 }
 
 func (f *targetedFlag) IsFlagEnabledLocal(ctx context.Context, flag feature.Flag, distinctID string, groups, personProperties map[string]string) (bool, error) {
+	evaluation, err := f.EvaluateFlagLocal(ctx, flag, distinctID, groups, personProperties)
+	return evaluation == feature.EvaluationEnabled, err
+}
+
+func (f *targetedFlag) EvaluateFlagLocal(ctx context.Context, flag feature.Flag, distinctID string, groups, personProperties map[string]string) (feature.Evaluation, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.local = append(f.local, flagCall{distinctID: distinctID, personProperties: personProperties})
 	if f.delegate != nil {
-		return f.delegate.IsFlagEnabledLocal(ctx, flag, distinctID, groups, personProperties) //nolint:wrapcheck // Test double.
+		return feature.EvaluateFlagLocal(ctx, f.delegate, flag, distinctID, groups, personProperties) //nolint:wrapcheck // Test double.
 	}
-	if flag != feature.FlagMCPConnectionHealth || f.noLocal {
-		return false, nil
+	switch {
+	case flag != feature.FlagMCPConnectionHealth || f.noLocal:
+		return feature.EvaluationDisabled, nil
+	case f.err != nil:
+		return feature.EvaluationIndeterminate, f.err
+	case f.undecided.person:
+		return feature.EvaluationIndeterminate, nil
+	case f.emails != nil && slices.Contains(f.emails, personProperties["email"]), f.emails == nil && slices.Contains(f.orgSlugs, groups["organization"]):
+		return feature.EvaluationEnabled, nil
+	default:
+		return feature.EvaluationDisabled, nil
 	}
-	if f.err != nil {
-		return false, f.err
-	}
-	if f.emails != nil {
-		email, supplied := personProperties["email"]
-		return supplied && slices.Contains(f.emails, email), nil
-	}
-	return slices.Contains(f.orgSlugs, groups["organization"]), nil
 }
 
 func (f *targetedFlag) EvaluateFlag(ctx context.Context, flag feature.Flag, distinctID string, groups map[string]string) (feature.Evaluation, error) {
@@ -222,11 +245,40 @@ func (f *targetedFlag) EvaluateFlag(ctx context.Context, flag feature.Flag, dist
 		return feature.EvaluationIndeterminate, nil
 	case f.err != nil:
 		return feature.EvaluationIndeterminate, f.err
+	case f.undecided.organization:
+		return feature.EvaluationIndeterminate, nil
 	case f.emails != nil && slices.Contains(f.emails, distinctID), f.emails == nil && slices.Contains(f.orgSlugs, groups["organization"]):
 		return feature.EvaluationEnabled, nil
 	default:
 		return feature.EvaluationDisabled, nil
 	}
+}
+
+var errNoLocalDefinitions = errors.New("no local flag definitions")
+
+// HasFlagDefinition forwards to the delegate; the model's definitions hold the
+// flag and are fresh, and without local evaluation there are none.
+func (f *targetedFlag) HasFlagDefinition(ctx context.Context, flag feature.Flag) (feature.FlagDefinition, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.delegate != nil {
+		definitions, ok := f.delegate.(feature.FlagDefinitions)
+		if !ok {
+			return feature.FlagDefinition{}, errNoLocalDefinitions
+		}
+		return definitions.HasFlagDefinition(ctx, flag) //nolint:wrapcheck // Test double.
+	}
+	if f.noLocal {
+		return feature.FlagDefinition{}, errNoLocalDefinitions
+	}
+	return feature.FlagDefinition{Defined: flag == feature.FlagMCPConnectionHealth, ConfirmedAt: time.Now(), Generation: 1}, nil
+}
+
+// FlagsSwitchedOff forwards to the delegate.
+func (f *targetedFlag) FlagsSwitchedOff() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.delegate != nil && feature.FlagsSwitchedOff(f.delegate)
 }
 
 func (f *targetedFlag) IsFlagEnabled(ctx context.Context, flag feature.Flag, distinctID string, groups map[string]string) (bool, error) {

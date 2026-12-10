@@ -148,7 +148,7 @@ function questionFor(attempt: AttemptDetail) {
     case "failed":
     case "blocked":
     case "didnt_finish":
-      return `Why did this connection end as "${outcomeLabel(attempt.outcome)}", and how do I fix it? Give me the steps to take. If it needs no fix, or someone else has to make it, say so.`;
+      return `Why did this connection end as "${outcomeLabel(attempt.outcome)}", and how do I fix it? Use what the connection records show. If it needs no fix, or someone else has to make it, say so. If the records don't show the cause, say so instead of guessing.`;
     case "connected":
     case "declined":
     default:

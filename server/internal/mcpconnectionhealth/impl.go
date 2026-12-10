@@ -126,6 +126,14 @@ func (c caller) viewerScope() gen.ConnectionViewerScope {
 	return viewerScopeOwn
 }
 
+// ErrSwitchedOff and ErrRolloutUnknown mark a read refused by the rollout flag:
+// off for the caller, or not decided because the flag could not be read. The
+// dashboard sees the same not found as any other; in-process callers can tell them apart.
+var (
+	ErrSwitchedOff    = errors.New("connection health is switched off")
+	ErrRolloutUnknown = errors.New("connection health rollout could not be checked")
+)
+
 // begin checks the rollout flag and the caller. The flag comes first so a dark
 // feature answers not found to everyone.
 func (s *Service) begin(ctx context.Context) (caller, error) {
@@ -133,8 +141,12 @@ func (s *Service) begin(ctx context.Context) (caller, error) {
 	if !ok || authCtx == nil || authCtx.ProjectID == nil {
 		return caller{}, oops.C(oops.CodeUnauthorized)
 	}
-	if !s.flagOn(ctx, authCtx) {
-		return caller{}, oops.C(oops.CodeNotFound)
+	switch s.flagEvaluation(ctx, authCtx) {
+	case feature.EvaluationEnabled:
+	case feature.EvaluationIndeterminate:
+		return caller{}, oops.E(oops.CodeNotFound, ErrRolloutUnknown, "%s", oops.CodeNotFound.UserMessage())
+	default:
+		return caller{}, oops.E(oops.CodeNotFound, ErrSwitchedOff, "%s", oops.CodeNotFound.UserMessage())
 	}
 	return caller{organizationID: authCtx.ActiveOrganizationID, projectID: *authCtx.ProjectID, ownSubjects: nil}, nil
 }

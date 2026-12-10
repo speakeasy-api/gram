@@ -165,3 +165,16 @@ func TestEvaluateFlagLocal(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, feature.EvaluationIndeterminate, result, "a legacy false cannot be told from undecided")
 }
+
+// switchedOffFlags is a provider that configuration switched off.
+type switchedOffFlags struct{ *feature.InMemory }
+
+func (switchedOffFlags) FlagsSwitchedOff() bool { return true }
+
+func TestFlagsSwitchedOff(t *testing.T) {
+	t.Parallel()
+
+	require.True(t, feature.FlagsSwitchedOff(nil), "no provider")
+	require.True(t, feature.FlagsSwitchedOff(switchedOffFlags{InMemory: &feature.InMemory{}}))
+	require.False(t, feature.FlagsSwitchedOff(&feature.InMemory{}), "in-memory flags are never switched off")
+}

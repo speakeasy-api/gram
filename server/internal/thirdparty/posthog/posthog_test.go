@@ -285,3 +285,14 @@ func TestPosthogFlagVariantLocal(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, variant)
 }
+
+func TestPosthogFlagsSwitchedOff(t *testing.T) {
+	t.Parallel()
+
+	logger := slog.New(slog.DiscardHandler) //nolint:forbidigo // importing testenv would create an import cycle through thirdparty/posthog
+	require.True(t, New(t.Context(), logger, "", "https://posthog.invalid", "").FlagsSwitchedOff(), "no API key")
+	require.True(t, New(t.Context(), logger, "key", "", "").FlagsSwitchedOff(), "no endpoint")
+	require.True(t, feature.FlagsSwitchedOff(New(t.Context(), logger, "", "", "")))
+	require.False(t, NewWithClient(logger, &evaluationClient{}).FlagsSwitchedOff(), "a configured client")
+	require.False(t, feature.FlagsSwitchedOff(NewWithClient(logger, &evaluationClient{})))
+}
