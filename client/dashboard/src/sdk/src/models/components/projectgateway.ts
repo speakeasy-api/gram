@@ -36,6 +36,10 @@ export type ProjectGateway = {
    */
   available: boolean;
   /**
+   * The id the gateway's connections and connection attempts are recorded under. It names no stored gateway. Set only when available.
+   */
+  id?: string | undefined;
+  /**
    * Why the gateway is not served. Set only when not available.
    */
   unavailableReason?: ProjectGatewayUnavailableReason | undefined;
@@ -43,6 +47,10 @@ export type ProjectGateway = {
    * The gateway's MCP URL. Set only when available.
    */
   url?: string | undefined;
+  /**
+   * The organization's MCP sign-in the gateway signs people in through. Set only when available.
+   */
+  userSessionIssuerId?: string | undefined;
 };
 
 /** @internal */
@@ -58,14 +66,17 @@ export const ProjectGateway$inboundSchema: z.ZodMiniType<
 > = z.pipe(
   z.object({
     available: z.boolean(),
+    id: z.optional(z.string()),
     unavailable_reason: z.optional(
       ProjectGatewayUnavailableReason$inboundSchema,
     ),
     url: z.optional(z.string()),
+    user_session_issuer_id: z.optional(z.string()),
   }),
   z.transform((v) => {
     return remap$(v, {
       "unavailable_reason": "unavailableReason",
+      "user_session_issuer_id": "userSessionIssuerId",
     });
   }),
 );

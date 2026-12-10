@@ -126,6 +126,12 @@ type GetProjectGatewayResponseBody struct {
 	Available *bool `form:"available,omitempty" json:"available,omitempty" xml:"available,omitempty"`
 	// The gateway's MCP URL. Set only when available.
 	URL *string `form:"url,omitempty" json:"url,omitempty" xml:"url,omitempty"`
+	// The id the gateway's connections and connection attempts are recorded under.
+	// It names no stored gateway. Set only when available.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// The organization's MCP sign-in the gateway signs people in through. Set only
+	// when available.
+	UserSessionIssuerID *string `form:"user_session_issuer_id,omitempty" json:"user_session_issuer_id,omitempty" xml:"user_session_issuer_id,omitempty"`
 	// Why the gateway is not served. Set only when not available.
 	UnavailableReason *string `form:"unavailable_reason,omitempty" json:"unavailable_reason,omitempty" xml:"unavailable_reason,omitempty"`
 }
@@ -4614,9 +4620,11 @@ func NewGetGatewayGatewayError(body *GetGatewayGatewayErrorResponseBody) *goa.Se
 // "getProjectGateway" endpoint result from a HTTP "OK" response.
 func NewGetProjectGatewayProjectGatewayOK(body *GetProjectGatewayResponseBody) *organizations.ProjectGateway {
 	v := &organizations.ProjectGateway{
-		Available:         *body.Available,
-		URL:               body.URL,
-		UnavailableReason: body.UnavailableReason,
+		Available:           *body.Available,
+		URL:                 body.URL,
+		ID:                  body.ID,
+		UserSessionIssuerID: body.UserSessionIssuerID,
+		UnavailableReason:   body.UnavailableReason,
 	}
 
 	return v
@@ -7590,6 +7598,12 @@ func ValidateGetGatewayResponseBody(body *GetGatewayResponseBody) (err error) {
 func ValidateGetProjectGatewayResponseBody(body *GetProjectGatewayResponseBody) (err error) {
 	if body.Available == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("available", "body"))
+	}
+	if body.ID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", *body.ID, goa.FormatUUID))
+	}
+	if body.UserSessionIssuerID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.user_session_issuer_id", *body.UserSessionIssuerID, goa.FormatUUID))
 	}
 	if body.UnavailableReason != nil {
 		if !(*body.UnavailableReason == "no_organization_issuer" || *body.UnavailableReason == "multiple_organization_issuers" || *body.UnavailableReason == "custom_domain_only" || *body.UnavailableReason == "organization_disabled" || *body.UnavailableReason == "turned_off") {

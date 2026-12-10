@@ -126,6 +126,12 @@ type GetProjectGatewayResponseBody struct {
 	Available bool `form:"available" json:"available" xml:"available"`
 	// The gateway's MCP URL. Set only when available.
 	URL *string `form:"url,omitempty" json:"url,omitempty" xml:"url,omitempty"`
+	// The id the gateway's connections and connection attempts are recorded under.
+	// It names no stored gateway. Set only when available.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// The organization's MCP sign-in the gateway signs people in through. Set only
+	// when available.
+	UserSessionIssuerID *string `form:"user_session_issuer_id,omitempty" json:"user_session_issuer_id,omitempty" xml:"user_session_issuer_id,omitempty"`
 	// Why the gateway is not served. Set only when not available.
 	UnavailableReason *string `form:"unavailable_reason,omitempty" json:"unavailable_reason,omitempty" xml:"unavailable_reason,omitempty"`
 }
@@ -4225,9 +4231,11 @@ func NewGetGatewayResponseBody(res *organizations.OrganizationGateway) *GetGatew
 // result of the "getProjectGateway" endpoint of the "organizations" service.
 func NewGetProjectGatewayResponseBody(res *organizations.ProjectGateway) *GetProjectGatewayResponseBody {
 	body := &GetProjectGatewayResponseBody{
-		Available:         res.Available,
-		URL:               res.URL,
-		UnavailableReason: res.UnavailableReason,
+		Available:           res.Available,
+		URL:                 res.URL,
+		ID:                  res.ID,
+		UserSessionIssuerID: res.UserSessionIssuerID,
+		UnavailableReason:   res.UnavailableReason,
 	}
 	return body
 }

@@ -55,15 +55,18 @@ type ClientsAndSessionsTabProps = {
    * `issuerId` issued, filtered and paginated on the server: a stored gateway
    * by `id`, or a project's Project Gateway by `projectId`. With neither the
    * listing covers the whole Organization Gateway.
+   * `projectGatewayId` is the Project Gateway's connection health id; its
+   * sessions still list by `projectId`.
    */
-  gateway?: { id?: string; projectId?: string };
+  gateway?: { id?: string; projectId?: string; projectGatewayId?: string };
   /** The page's server or gateway, named in what its suspected problems send the assistant. */
   serverName?: string;
 };
 
 /**
- * Shared by the MCP server and gateway pages and the Organization Gateway;
- * servers and stored gateways with an issuer add connection health.
+ * Shared by the MCP server and gateway pages and the Project Gateway; servers,
+ * stored gateways and the Project Gateway add connection health when they have
+ * an issuer.
  *
  * MCP servers list everything their single user_session_issuer issued, pulled
  * in full rather than page by page: the counts and grouping below operate over
@@ -80,6 +83,7 @@ export function ClientsAndSessionsTab({
       {...props}
       gatewayId={gateway.id}
       projectId={gateway.projectId}
+      projectGatewayId={gateway.projectGatewayId}
     />
   ) : (
     <IssuerClientsAndSessions {...props} />
@@ -240,16 +244,18 @@ function IssuerSessionsList({
   );
 }
 
-function GatewayClientsAndSessions(
-  props: GatewaySessionsListProps,
-): JSX.Element {
+function GatewayClientsAndSessions({
+  projectGatewayId,
+  ...props
+}: GatewaySessionsListProps & { projectGatewayId?: string }): JSX.Element {
   const health = useConnectionHealthFlag();
-  const { issuerId, gatewayId } = props;
-  return issuerId && health === "on" && gatewayId ? (
+  const { issuerId } = props;
+  const serverId = props.gatewayId ?? projectGatewayId;
+  return issuerId && health === "on" && serverId ? (
     <ServerConnectionHealth
-      key={`${issuerId}:${gatewayId}`}
+      key={`${issuerId}:${serverId}`}
       providerId={issuerId}
-      serverId={gatewayId}
+      serverId={serverId}
       serverName={props.serverName}
       serverNoun="gateway"
       sessions={<GatewaySessionsList {...props} />}

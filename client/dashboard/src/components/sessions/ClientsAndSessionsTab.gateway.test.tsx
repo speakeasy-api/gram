@@ -171,13 +171,17 @@ function setup(
   {
     gatewayId,
     projectId,
+    projectGatewayId,
     issuerId = gatewayId ? "issuer" : undefined,
+    serverName,
     entry = "/",
     registrations = [],
   }: {
     gatewayId?: string;
     projectId?: string;
+    projectGatewayId?: string;
     issuerId?: string;
+    serverName?: string;
     entry?: string;
     registrations?: unknown[];
   } = {},
@@ -207,8 +211,9 @@ function setup(
   queryClients.push(queryClient);
   const view = render(
     <ClientsAndSessionsTab
-      gateway={{ id: gatewayId, projectId }}
+      gateway={{ id: gatewayId, projectId, projectGatewayId }}
       issuerId={issuerId}
+      serverName={serverName}
     />,
     {
       wrapper: ({ children }) => (
@@ -460,16 +465,66 @@ it("shows no connection health for a stored gateway with no issuer", () => {
   expect(screen.queryByTestId("server-health")).toBeNull();
 });
 
-it.each([
-  ["Organization", undefined],
-  ["Project", "project"],
-])("shows no connection health on the %s Gateway", async (_name, projectId) => {
+it("shows no connection health on the Organization Gateway", async () => {
   health.flag = "on";
-  setup(() => json({ items: [session("first")] }), {
-    projectId,
-    issuerId: "issuer",
-  });
+  setup(() => json({ items: [session("first")] }), { issuerId: "issuer" });
   expect(await screen.findByText("Person first")).toBeTruthy();
   expect(screen.queryByTestId("server-health")).toBeNull();
   expect(health.props).toHaveLength(0);
 });
+
+it("shows connection health for a Project Gateway, still listing sessions by project", async () => {
+  health.flag = "on";
+  const { requests } = setup(
+    (request) => {
+      const url = new URL(request.url);
+      expect(url.searchParams.get("project_id")).toBe("project");
+      expect(url.searchParams.has("gateway_id")).toBe(false);
+      return json({ items: [session("first")] });
+    },
+    {
+      projectId: "project",
+      projectGatewayId: "project-gateway",
+      issuerId: "organization-issuer",
+      serverName: "Project Gateway",
+    },
+  );
+  expect(screen.getByTestId("server-health")).toBeTruthy();
+  expect(health.props.at(-1)).toMatchObject({
+    providerId: "organization-issuer",
+    serverId: "project-gateway",
+    serverName: "Project Gateway",
+    serverNoun: "gateway",
+  });
+  expect(health.props.at(-1)?.sessionParams).toEqual(
+    expect.arrayContaining(["q", "server", ...DATE_RANGE_PARAMS]),
+  );
+  expect(await screen.findByText("Person first")).toBeTruthy();
+  // Its registrations belong to the organization's issuer, not this project.
+  expect(screen.queryByText("Agents")).toBeNull();
+  expect(screen.queryByText(/Turn on sign-in/i)).toBeNull();
+  expect(requests.some((r) => isPath(r, "userSessionClients.list"))).toBe(
+    false,
+  );
+  expect(requests.some((r) => isPath(r, "gatewaySessions.list"))).toBe(true);
+});
+
+it.each([
+  ["the flag is off", "off", "project-gateway", "organization-issuer"],
+  ["the flag is pending", "pending", "project-gateway", "organization-issuer"],
+  ["the gateway has no id", "on", undefined, "organization-issuer"],
+  ["the gateway has no issuer", "on", "project-gateway", undefined],
+] as const)(
+  "lists a Project Gateway's sessions without connection health when %s",
+  async (_name, flag, projectGatewayId, issuerId) => {
+    health.flag = flag;
+    setup(() => json({ items: [session("first")] }), {
+      projectId: "project",
+      projectGatewayId,
+      issuerId,
+    });
+    expect(await screen.findByText("Person first")).toBeTruthy();
+    expect(screen.queryByTestId("server-health")).toBeNull();
+    expect(screen.queryByText(/Turn on sign-in/i)).toBeNull();
+  },
+);

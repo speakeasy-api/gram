@@ -114531,6 +114531,10 @@ components:
         available:
           type: boolean
           description: Whether the project is served a gateway.
+        id:
+          type: string
+          description: The id the gateway's connections and connection attempts are recorded under. It names no stored gateway. Set only when available.
+          format: uuid
         unavailable_reason:
           type: string
           description: Why the gateway is not served. Set only when not available.
@@ -114543,6 +114547,10 @@ components:
         url:
           type: string
           description: The gateway's MCP URL. Set only when available.
+        user_session_issuer_id:
+          type: string
+          description: The organization's MCP sign-in the gateway signs people in through. Set only when available.
+          format: uuid
       description: The selected project's gateway, or why it is not served.
       required:
         - available

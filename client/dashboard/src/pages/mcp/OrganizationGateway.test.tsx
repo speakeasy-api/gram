@@ -27,20 +27,33 @@ const state = vi.hoisted(() => ({
   featuresLoading: false,
   gatewayLoading: false,
   available: true,
+  projectGatewayServed: false,
   unavailableReason: "turned_off" as string | undefined,
   on: false as boolean | undefined,
+  health: "on" as "pending" | "on" | "off",
+}));
+vi.mock("@/pages/mcp-sessions/connection-health/flag", () => ({
+  useConnectionHealthFlag: () => state.health,
 }));
 vi.mock("@/components/sessions/ClientsAndSessionsTab", () => ({
   ClientsAndSessionsTab: ({
     gateway,
+    issuerId,
+    serverName,
   }: {
-    gateway?: { projectId?: string };
+    gateway?: { projectId?: string; projectGatewayId?: string };
+    issuerId?: string;
+    serverName?: string;
   }) => {
     const [params] = useSearchParams();
     return (
       <div>
         Shared gateway connections<output>{params.toString()}</output>
         <span aria-label="Connections scope">{gateway?.projectId}</span>
+        <span aria-label="Connections health ids">
+          {gateway?.projectGatewayId ?? "none"}:{issuerId ?? "none"}:
+          {serverName}
+        </span>
       </div>
     );
   },
@@ -164,10 +177,12 @@ vi.mock("@gram/client/react-query/projectGateway.js", () => ({
     error: null,
     refetch: vi.fn(),
     data:
-      state.on && state.available
+      (state.on && state.available) || state.projectGatewayServed
         ? {
             available: true,
             url: "https://api.example.test/mcp/gateway/test/projects/sales",
+            id: "project-gateway-id",
+            userSessionIssuerId: "organization-issuer-id",
           }
         : { available: false, unavailableReason: state.unavailableReason },
   }),
@@ -203,8 +218,10 @@ beforeEach(() => {
   state.featuresLoading = false;
   state.gatewayLoading = false;
   state.available = true;
+  state.projectGatewayServed = false;
   state.unavailableReason = "turned_off";
   state.on = false;
+  state.health = "on";
   vi.clearAllMocks();
 });
 
@@ -371,6 +388,81 @@ it("restores a shared Connections URL while the gateway is disabled", () => {
       .getByRole("tab", { name: "Connections" })
       .getAttribute("aria-selected"),
   ).toBe("true");
+});
+
+it.each([
+  [true, "project-gateway-id:organization-issuer-id:Project Gateway"],
+  [false, "none:none:Project Gateway"],
+])(
+  "hands the Connections tab the gateway's health ids only when served (served=%s)",
+  async (served, ids) => {
+    state.on = served;
+    render(<ProjectGatewayPage />);
+    await userEvent.click(screen.getByRole("tab", { name: "Connections" }));
+    expect(screen.getByLabelText("Connections health ids").textContent).toBe(
+      ids,
+    );
+    expect(screen.getByLabelText("Connections scope").textContent).toBe(
+      "test-project",
+    );
+  },
+);
+
+it("waits for the project gateway before opening Connections", () => {
+  state.on = true;
+  state.gatewayLoading = true;
+  const { rerender } = render(<ProjectGatewayPage />, "/?tab=connections");
+  expect(
+    screen.getByRole("status", { name: "Loading connections" }),
+  ).toBeTruthy();
+  expect(screen.queryByText("Shared gateway connections")).toBeNull();
+  state.gatewayLoading = false;
+  rerender(<ProjectGatewayPage />);
+  expect(screen.getByLabelText("Connections health ids").textContent).toBe(
+    "project-gateway-id:organization-issuer-id:Project Gateway",
+  );
+});
+
+it("hands Connections no health ids while the setting says gateways are off", () => {
+  state.on = false;
+  state.projectGatewayServed = true;
+  render(<ProjectGatewayPage />, "/?tab=connections");
+  expect(screen.getByLabelText("Connections health ids").textContent).toBe(
+    "none:none:Project Gateway",
+  );
+});
+
+it.each([
+  ["connection health is off", true, "off" as const],
+  ["the setting says gateways are off", false, "on" as const],
+])("opens Connections without waiting when %s", (_name, on, health) => {
+  state.on = on;
+  state.health = health;
+  state.gatewayLoading = true;
+  render(<ProjectGatewayPage />, "/?tab=connections");
+  expect(
+    screen.queryByRole("status", { name: "Loading connections" }),
+  ).toBeNull();
+  expect(screen.getByText("Shared gateway connections")).toBeTruthy();
+});
+
+it("hands Connections the health ids while the setting is unknown", () => {
+  state.on = undefined;
+  state.projectGatewayServed = true;
+  render(<ProjectGatewayPage />, "/?tab=connections");
+  expect(screen.getByLabelText("Connections health ids").textContent).toBe(
+    "project-gateway-id:organization-issuer-id:Project Gateway",
+  );
+});
+
+it("leaves a tab's filters behind when switching tabs", async () => {
+  render(
+    <ProjectGatewayPage />,
+    "/?tab=connections&view=sessions&range=1h&q=example&server=s1",
+  );
+  await userEvent.click(screen.getByRole("tab", { name: "Activity" }));
+  await userEvent.click(screen.getByRole("tab", { name: "Connections" }));
+  expect(screen.getByRole("status").textContent).toBe("tab=connections");
 });
 
 it("shows the project's activity to non-admins", async () => {

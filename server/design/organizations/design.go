@@ -636,6 +636,12 @@ var ProjectGateway = Type("ProjectGateway", func() {
 	Description("The selected project's gateway, or why it is not served.")
 	Attribute("available", Boolean, "Whether the project is served a gateway.")
 	Attribute("url", String, "The gateway's MCP URL. Set only when available.")
+	Attribute("id", String, "The id the gateway's connections and connection attempts are recorded under. It names no stored gateway. Set only when available.", func() {
+		Format(FormatUUID)
+	})
+	Attribute("user_session_issuer_id", String, "The organization's MCP sign-in the gateway signs people in through. Set only when available.", func() {
+		Format(FormatUUID)
+	})
 	Attribute("unavailable_reason", String, "Why the gateway is not served. Set only when not available.", func() {
 		Enum("no_organization_issuer", "multiple_organization_issuers", "custom_domain_only", "organization_disabled", "turned_off")
 	})

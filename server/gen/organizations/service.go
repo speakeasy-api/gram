@@ -341,6 +341,12 @@ type ProjectGateway struct {
 	Available bool
 	// The gateway's MCP URL. Set only when available.
 	URL *string
+	// The id the gateway's connections and connection attempts are recorded under.
+	// It names no stored gateway. Set only when available.
+	ID *string
+	// The organization's MCP sign-in the gateway signs people in through. Set only
+	// when available.
+	UserSessionIssuerID *string
 	// Why the gateway is not served. Set only when not available.
 	UnavailableReason *string
 }

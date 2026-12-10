@@ -38,6 +38,7 @@ import { useRBAC } from "@/hooks/useRBAC";
 import { useIsCurrentOrganization } from "@/hooks/useIsCurrentOrganization";
 import { AgentPlatformPickerItem } from "@/pages/setup/components/agent-platform-picker-item";
 import { PlatformInstrumentationSheet } from "@/pages/setup/components/platform-instrumentation-sheet";
+import { useConnectionHealthFlag } from "@/pages/mcp-sessions/connection-health/flag";
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 import { organizationGatewayInstallPlatforms } from "./organization-gateway-install";
@@ -164,18 +165,20 @@ function ProjectGatewayContent({
         : undefined;
   const endpointUrl =
     isOn && gateway.data?.available ? gateway.data.url : undefined;
+  // Health needs no answer from the setting, only that it does not say off.
+  const served =
+    isOn !== false && gateway.data?.available ? gateway.data : undefined;
+
+  // The ids only matter when health can show; otherwise the list starts at once.
+  const health = useConnectionHealthFlag();
+  const awaitsHealthIds =
+    gateway.isLoading && isOn !== false && health !== "off";
 
   const [searchParams, setSearchParams] = useSearchParams();
   const selectedTab = searchParams.get("tab");
+  // A tab starts without the last one's filters.
   const setTab = (value: string) =>
-    setSearchParams(
-      (previous) => {
-        const next = new URLSearchParams(previous);
-        next.set("tab", value);
-        return next;
-      },
-      { replace: true },
-    );
+    setSearchParams({ tab: value }, { replace: true });
   const tab =
     (["install", "assignments", "connections", "activity"].includes(
       selectedTab ?? "",
@@ -249,10 +252,18 @@ function ProjectGatewayContent({
             )}
           </TabsContent>
           <TabsContent value="connections" className="mt-6">
-            <ClientsAndSessionsTab
-              gateway={{ projectId: project.id }}
-              issuerId={undefined}
-            />
+            {awaitsHealthIds ? (
+              <Skeleton label="Loading connections" className="h-6 w-full" />
+            ) : (
+              <ClientsAndSessionsTab
+                gateway={{
+                  projectId: project.id,
+                  projectGatewayId: served?.id,
+                }}
+                issuerId={served?.userSessionIssuerId}
+                serverName="Project Gateway"
+              />
+            )}
           </TabsContent>
           <TabsContent value="activity" className="mt-6">
             <GatewayActivitySection

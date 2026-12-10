@@ -47,13 +47,7 @@ func TestGetSuspectedProblem_NamesTheOrganizationGatewaysProjectView(t *testing.
 	t.Parallel()
 	ctx, ti := newTestService(t)
 	ctx = withServerRead(t, ctx, authz.ScopeProjectRead, authz.ScopeLogRead)
-	orgIssuer, err := usersessionsrepo.New(ti.conn).CreateOrganizationUserSessionIssuer(t.Context(), usersessionsrepo.CreateOrganizationUserSessionIssuerParams{
-		OrganizationID:     conv.ToPGText(ti.org),
-		Slug:               "org-gateway-" + uuid.NewString()[:8],
-		AuthnChallengeMode: "interactive",
-		SessionDuration:    pgtype.Interval{Microseconds: int64(time.Hour / time.Microsecond), Days: 0, Months: 0, Valid: true},
-	})
-	require.NoError(t, err)
+	orgIssuer := ti.organizationIssuer(t)
 	ti.failPeople(t, orggateway.ProjectGatewayID(ti.org, ti.project), 2, time.Hour, mcpconnectionattempts.CodeStaticKeyRejected)
 
 	listed := ti.listFor(t, ctx, orgIssuer.ID)
@@ -65,6 +59,49 @@ func TestGetSuspectedProblem_NamesTheOrganizationGatewaysProjectView(t *testing.
 	require.Equal(t, "Project Gateway", *res.Problem.Servers[0].Server.Name)
 	require.Equal(t, int64(1), *res.Problem.ServerCount)
 	require.Nil(t, res.Problem.ServerLink)
+}
+
+// The Project Gateway is read by its derived id, which alone leaves out the sign-in's other attempts.
+func TestListAttempts_ReadsTheProjectGatewayByItsDerivedID(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestService(t)
+	ctx = withServerRead(t, ctx, authz.ScopeProjectRead, authz.ScopeLogRead)
+	orgIssuer := ti.organizationIssuer(t)
+	gatewayID := orggateway.ProjectGatewayID(ti.org, ti.project)
+	gateway := gatewayID.String()
+	ti.failPeople(t, gatewayID, 2, time.Hour, mcpconnectionattempts.CodeStaticKeyRejected)
+	for range 2 {
+		ti.failOn(t, ti.org, ti.project, orggateway.GatewayID(ti.org), urn.NewUserSubject("user-"+uuid.NewString()), time.Hour, mcpconnectionattempts.CodeStaticKeyRejected, mcpconnectionattempts.UserSessionIssuer(orgIssuer.ID))
+	}
+	all, err := ti.service.ListAttempts(ctx, &gen.ListAttemptsPayload{UserSessionIssuerID: orgIssuer.ID.String(), From: ti.rangeFrom(), To: ti.rangeTo()})
+	require.NoError(t, err)
+	require.Len(t, all.Attempts, 4, "the other attempts are the sign-in's too")
+
+	attempts, err := ti.service.ListAttempts(ctx, &gen.ListAttemptsPayload{UserSessionIssuerID: orgIssuer.ID.String(), ServerID: &gateway, From: ti.rangeFrom(), To: ti.rangeTo()})
+	require.NoError(t, err)
+	require.Len(t, attempts.Attempts, 2)
+	for _, attempt := range attempts.Attempts {
+		require.Equal(t, gateway, attempt.Server.ID)
+		require.Equal(t, "Project Gateway", *attempt.Server.Name)
+	}
+
+	problems, err := ti.service.ListSuspectedProblems(ctx, &gen.ListSuspectedProblemsPayload{UserSessionIssuerID: orgIssuer.ID.String(), ServerID: &gateway, Part: nil})
+	require.NoError(t, err)
+	require.Len(t, problems.Problems, 1)
+	require.Equal(t, int64(2), *problems.Problems[0].PeopleOnServerCount)
+}
+
+// organizationIssuer creates an MCP sign-in for the whole organization.
+func (ti *testInstance) organizationIssuer(t *testing.T) usersessionsrepo.UserSessionIssuer {
+	t.Helper()
+	orgIssuer, err := usersessionsrepo.New(ti.conn).CreateOrganizationUserSessionIssuer(t.Context(), usersessionsrepo.CreateOrganizationUserSessionIssuerParams{
+		OrganizationID:     conv.ToPGText(ti.org),
+		Slug:               "org-gateway-" + uuid.NewString()[:8],
+		AuthnChallengeMode: "interactive",
+		SessionDuration:    pgtype.Interval{Microseconds: int64(time.Hour / time.Microsecond), Days: 0, Months: 0, Valid: true},
+	})
+	require.NoError(t, err)
+	return orgIssuer
 }
 
 // A removed gateway's failures leave the problem, and its recount: the chart and messages count only what is left.

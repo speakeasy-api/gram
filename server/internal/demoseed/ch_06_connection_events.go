@@ -136,6 +136,9 @@ func (s *seeder) connectionRequestRows() ([]mcpconnectionattempts.Row, error) {
 				scope = mcpconnectionattempts.IdentityProviderScope(s.orgID(), mcpconnectionattempts.AppUnverified)
 			case scheduled:
 				scope = mcpconnectionattempts.ProviderSessionScope(s.orgID(), s.projectID(), mcpconnectionattempts.AppBackground)
+			case ending.step == mcpconnectionattempts.StepProviderRefresh && scope == s.projectGatewayScope():
+				// The saved Linear connection signs in through the server's MCP sign-in, not the Project Gateway's.
+				scope = s.connectionServerScope()
 			}
 			started := s.now.AddDate(0, 0, -day-1).Add(time.Duration(hash64(s.name(key), "at")%connectionAttemptWindowSeconds) * time.Second)
 			opts := []mcpconnectionattempts.Option{mcpconnectionattempts.Subject(&subject)}
@@ -209,8 +212,8 @@ func (s *seeder) connectionRequestServed(rows []mcpconnectionattempts.Row) []mcp
 	})
 }
 
-// chConnectionEvents seeds connection attempts on a project server, a project
-// gateway and the organization gateway. Every tenth attempt stops with no final
+// chConnectionEvents seeds connection attempts on a project server, project
+// gateways and the organization gateway. Every tenth attempt stops with no final
 // row, which is how readers see an abandoned sign-in.
 func (s *seeder) chConnectionEvents(ctx context.Context, ch driver.Conn) error {
 	scopes := s.connectionScopes()
@@ -315,13 +318,18 @@ func (s *seeder) connectionOnceRow(attempt mcpconnectionattempts.Attempt, key st
 	return row, nil
 }
 
-// connectionScopes is where seeded attempts happen: a project server, a project gateway and the organization gateway.
+// connectionScopes is where seeded attempts happen: a project server, project gateways and the organization gateway.
 func (s *seeder) connectionScopes() []mcpconnectionattempts.Scope {
 	return []mcpconnectionattempts.Scope{
 		s.connectionServerScope(),
 		mcpconnectionattempts.GatewayScope(s.orgID(), s.projectID(), s.det("metamcp-1"), mcpconnectionattempts.AppDCR),
+		s.projectGatewayScope(),
 		mcpconnectionattempts.OrganizationGatewayScope(s.orgID(), orggateway.GatewayID(s.orgID()), mcpconnectionattempts.AppOf(s.catalog, demoConnectionApp, mcpconnectionattempts.ClientIDAdmitted)),
 	}
+}
+
+func (s *seeder) projectGatewayScope() mcpconnectionattempts.Scope {
+	return mcpconnectionattempts.GatewayScope(s.orgID(), s.projectID(), orggateway.ProjectGatewayID(s.orgID(), s.projectID()), mcpconnectionattempts.AppOf(s.catalog, demoConnectionApp, mcpconnectionattempts.ClientIDAdmitted))
 }
 
 func (s *seeder) connectionServerScope() mcpconnectionattempts.Scope {

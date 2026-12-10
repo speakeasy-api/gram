@@ -15,6 +15,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	customdomainsrepo "github.com/speakeasy-api/gram/server/internal/customdomains/repo"
+	"github.com/speakeasy-api/gram/server/internal/orggateway"
 	"github.com/speakeasy-api/gram/server/internal/productfeatures"
 	featuresrepo "github.com/speakeasy-api/gram/server/internal/productfeatures/repo"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
@@ -22,9 +23,9 @@ import (
 	usersessionsrepo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
 
-func createGatewayIssuer(t *testing.T, ctx context.Context, ti *testInstance, organizationID string) {
+func createGatewayIssuer(t *testing.T, ctx context.Context, ti *testInstance, organizationID string) uuid.UUID {
 	t.Helper()
-	_, err := usersessionsrepo.New(ti.conn).CreateOrganizationUserSessionIssuer(ctx, usersessionsrepo.CreateOrganizationUserSessionIssuerParams{
+	issuer, err := usersessionsrepo.New(ti.conn).CreateOrganizationUserSessionIssuer(ctx, usersessionsrepo.CreateOrganizationUserSessionIssuerParams{
 		OrganizationID:     conv.ToPGText(organizationID),
 		Slug:               "org-gateway-" + uuid.NewString()[:8],
 		AuthnChallengeMode: "interactive",
@@ -37,6 +38,7 @@ func createGatewayIssuer(t *testing.T, ctx context.Context, ti *testInstance, or
 	require.NoError(t, err)
 	_, err = settings.DeleteFeature(ctx, featuresrepo.DeleteFeatureParams(flag))
 	require.NoError(t, err)
+	return issuer.ID
 }
 
 func TestService_GetGateway_Available(t *testing.T) {
@@ -176,14 +178,20 @@ func TestService_GetProjectGateway(t *testing.T) {
 	require.Nil(t, res.URL)
 	require.NotNil(t, res.UnavailableReason)
 	require.Equal(t, "turned_off", *res.UnavailableReason)
+	require.Nil(t, res.ID)
+	require.Nil(t, res.UserSessionIssuerID)
 
-	createGatewayIssuer(t, ctx, ti, authCtx.ActiveOrganizationID)
+	issuerID := createGatewayIssuer(t, ctx, ti, authCtx.ActiveOrganizationID)
 	res, err = ti.service.GetProjectGateway(projectCtx, &gen.GetProjectGatewayPayload{})
 	require.NoError(t, err)
 	require.True(t, res.Available)
 	require.NotNil(t, res.URL)
 	require.Equal(t, "http://localhost:35291/mcp/gateway/"+authCtx.OrganizationSlug+"/projects/"+project.Slug, *res.URL)
 	require.Nil(t, res.UnavailableReason)
+	require.NotNil(t, res.ID)
+	require.Equal(t, orggateway.ProjectGatewayID(authCtx.ActiveOrganizationID, project.ID).String(), *res.ID)
+	require.NotNil(t, res.UserSessionIssuerID)
+	require.Equal(t, issuerID.String(), *res.UserSessionIssuerID)
 
 	otherProjectCtx := authztest.WithExactGrants(t, ctx, authz.NewGrant(authz.ScopeProjectRead, uuid.NewString()))
 	_, err = ti.service.GetProjectGateway(otherProjectCtx, &gen.GetProjectGatewayPayload{})

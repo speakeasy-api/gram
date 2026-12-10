@@ -44,10 +44,9 @@ func (s *Service) GetGateway(ctx context.Context, _ *gen.GetGatewayPayload) (*ge
 	}, nil
 }
 
-// GetProjectGateway reports the selected project's gateway URL, or why it is
-// not served. It is the organization's gateway limited to the project, so it
-// is served exactly when the organization's is, but reading it needs only
-// access to the project.
+// GetProjectGateway reports the selected project's gateway URL and connection
+// health ids, or why it is not served. It is served exactly when the
+// organization's gateway is, but reading it needs only access to the project.
 func (s *Service) GetProjectGateway(ctx context.Context, _ *gen.GetProjectGatewayPayload) (*gen.ProjectGateway, error) {
 	ac, err := s.authContext(ctx)
 	if err != nil {
@@ -71,16 +70,18 @@ func (s *Service) GetProjectGateway(ctx context.Context, _ *gen.GetProjectGatewa
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "read organization").LogError(ctx, s.logger)
 	}
-	_, unavailable, err := orggateway.Availability(ctx, s.db, org)
+	issuerID, unavailable, err := orggateway.Availability(ctx, s.db, org)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "resolve organization gateway").LogError(ctx, s.logger)
 	}
 	if unavailable != orggateway.UnavailabilityNone {
-		return &gen.ProjectGateway{Available: false, URL: nil, UnavailableReason: new(string(unavailable))}, nil
+		return &gen.ProjectGateway{Available: false, URL: nil, ID: nil, UserSessionIssuerID: nil, UnavailableReason: new(string(unavailable))}, nil
 	}
 	return &gen.ProjectGateway{
-		Available:         true,
-		URL:               new(orggateway.ProjectURL(s.orgHosts.ServerURL(org.DefaultHost), org.Slug, project.Slug)),
-		UnavailableReason: nil,
+		Available:           true,
+		URL:                 new(orggateway.ProjectURL(s.orgHosts.ServerURL(org.DefaultHost), org.Slug, project.Slug)),
+		ID:                  new(orggateway.ProjectGatewayID(org.ID, project.ID).String()),
+		UserSessionIssuerID: new(issuerID.String()),
+		UnavailableReason:   nil,
 	}, nil
 }
