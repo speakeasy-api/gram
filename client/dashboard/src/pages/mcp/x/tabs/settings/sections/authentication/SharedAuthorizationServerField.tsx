@@ -42,7 +42,7 @@ export function SharedAuthorizationServerField({
         </Stack>
       ) : (
         <FieldError>
-          This issuer's shared authorization server isn't available on this
+          This MCP sign-in's shared authorization server isn't available on this
           deployment, so clients sign in through this server's own. Contact
           Speakeasy support to fix it.
         </FieldError>

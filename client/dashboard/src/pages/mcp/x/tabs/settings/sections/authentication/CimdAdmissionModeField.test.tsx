@@ -22,15 +22,6 @@ const testState = vi.hoisted(() => ({
 
 // Mirrors the real RequireScope contract: it disables (rather than hides)
 // component-level children and supports the render-function form.
-const sessionLengthAccess = vi.hoisted(() => ({
-  canChange: true,
-  resolved: true,
-}));
-vi.mock("@/components/sessions/useSessionLengthAccess", () => ({
-  SESSION_LENGTH_ADMIN_ONLY: "Only org admins can change session length.",
-  useSessionLengthAccess: () => sessionLengthAccess,
-}));
-
 vi.mock("@/components/require-scope", () => ({
   RequireScope: ({
     children,
@@ -252,23 +243,19 @@ describe("UserIdentitySessionControls client access", () => {
     expect(save()).toHaveProperty("disabled", true);
   });
 
-  it("saves session length and client access together", () => {
+  it("has no session length field; a save carries only client access", () => {
     render(
       <UserIdentitySessionControls userSessionIssuer={issuer("presets")} />,
     );
 
-    fireEvent.change(screen.getByLabelText("Session length"), {
-      target: { value: "3" },
-    });
+    expect(screen.queryByLabelText("Session length")).toBeNull();
     fireEvent.click(screen.getByRole("radio", { name: "Off" }));
     fireEvent.click(screen.getByRole("button", { name: /Sav(e|ing)/ }));
 
-    // The issuer loads as 24 hours, which reads as 1 day; 3 days is 72 hours.
     expect(testState.mutate).toHaveBeenCalledWith({
       request: {
         updateUserSessionIssuerForm: {
           id: "issuer-1",
-          sessionDurationHours: 72,
           clientIdMetadataAdmissionMode: "disabled",
         },
       },

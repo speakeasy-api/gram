@@ -118,3 +118,45 @@ export function durationLimitUpdate(
   if (draftSeconds === stored) return undefined;
   return draftSeconds ?? 0;
 }
+
+const UNIT_NAMES: Record<DurationUnit, [one: string, many: string]> = {
+  hour: ["hour", "hours"],
+  day: ["day", "days"],
+  week: ["week", "weeks"],
+};
+
+/**
+ * A saved limit in words, in the unit the limit's own field shows it in:
+ * "1 week", "45 days", "1.5 hours". Undefined when no limit is set.
+ */
+export function formatDurationLimit(
+  seconds: number | undefined,
+): string | undefined {
+  const { amount, unit } = draftFromSeconds(seconds);
+  if (amount === "") return undefined;
+  const [one, many] = UNIT_NAMES[unit];
+  return `${amount} ${amount === "1" ? one : many}`;
+}
+
+/**
+ * The session length policy an MCP sign-in gives new sign-ins, in one
+ * sentence, for surfaces that show it without changing it. The maximum is a
+ * ceiling: a person can choose a shorter length when they consent.
+ */
+export function sessionLengthSummary(issuer: {
+  sessionDurationHours: number;
+  sessionInactivityTimeoutSeconds?: number | undefined;
+}): string {
+  const maximum = formatDurationLimit(issuer.sessionDurationHours * 3600);
+  const inactivity = formatDurationLimit(
+    issuer.sessionInactivityTimeoutSeconds,
+  );
+  if (!maximum) {
+    return inactivity
+      ? `New MCP sessions end after ${inactivity} without a token refresh.`
+      : "New MCP sessions have no time limit.";
+  }
+  return inactivity
+    ? `New MCP sessions end after ${inactivity} without a token refresh, and last at most ${maximum}.`
+    : `New MCP sessions last at most ${maximum}, with no inactivity timeout.`;
+}

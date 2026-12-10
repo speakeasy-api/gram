@@ -144,7 +144,10 @@ vi.mock("@/routes", () => ({
   }),
 }));
 
-function issuer(id: string): UserSessionIssuer {
+function issuer(
+  id: string,
+  overrides: Partial<UserSessionIssuer> = {},
+): UserSessionIssuer {
   return {
     id,
     slug: id,
@@ -160,6 +163,7 @@ function issuer(id: string): UserSessionIssuer {
     projectId: "project-1",
     createdAt: new Date(0),
     updatedAt: new Date(0),
+    ...overrides,
   };
 }
 
@@ -169,6 +173,7 @@ function renderField(
   currentIssuerId: string | null,
   mcpServerId?: string,
   label?: string,
+  onPendingChange?: (pendingIssuerId: string | null) => void,
 ): void {
   const target: AuthTarget = {
     mcpServerId,
@@ -186,10 +191,17 @@ function renderField(
       <MemoryRouter>
         <McpSignInField
           target={target}
-          issuers={[issuer("current"), issuer("candidate")]}
+          issuers={[
+            issuer("current", {
+              sessionDurationHours: 45 * 24,
+              sessionInactivityTimeoutSeconds: 7 * 24 * 3600,
+            }),
+            issuer("candidate"),
+          ]}
           isLoading={false}
           isError={false}
           label={label}
+          onPendingChange={onPendingChange}
         />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -215,6 +227,161 @@ afterEach(() => {
 });
 
 describe("McpSignInField", () => {
+  it("reports an MCP sign-in picked but not saved, and clears it when the pick is undone", () => {
+    const onPendingChange = vi.fn<(pendingIssuerId: string | null) => void>();
+    renderField("current", undefined, undefined, onPendingChange);
+    expect(onPendingChange).toHaveBeenLastCalledWith(null);
+
+    const picker = screen.getByRole("combobox", { name: "MCP sign-in" });
+    fireEvent.change(picker, { target: { value: "candidate" } });
+    expect(onPendingChange).toHaveBeenLastCalledWith("candidate");
+
+    fireEvent.change(picker, { target: { value: "current" } });
+    expect(onPendingChange).toHaveBeenLastCalledWith(null);
+  });
+
+  function renderControlled(props: {
+    currentIssuerId: string;
+    issuers: UserSessionIssuer[];
+    isError?: boolean;
+    invalidate?: () => Promise<void>;
+    onPendingChange: (pendingIssuerId: string | null) => void;
+  }) {
+    const queryClient = new QueryClient();
+    const ui = (p: typeof props) => (
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <McpSignInField
+            target={{
+              slug: "server",
+              projectId: "project-1",
+              permissionResourceId: "toolset-1",
+              attachImpactTarget: { toolsetId: "toolset-1" },
+              supportsOrganizationIssuers: true,
+              userSessionIssuerId: p.currentIssuerId,
+              linkUserSessionIssuer: link,
+              invalidate: p.invalidate ?? vi.fn(async () => {}),
+            }}
+            issuers={p.issuers}
+            isLoading={false}
+            isError={p.isError ?? false}
+            onPendingChange={p.onPendingChange}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    const result = render(ui(props));
+    return {
+      rerender: (next: Partial<typeof props>) =>
+        result.rerender(ui({ ...props, ...next })),
+    };
+  }
+
+  it("keeps a confirmed change pending until the server's data shows it", async () => {
+    const onPendingChange = vi.fn<(pendingIssuerId: string | null) => void>();
+    let finishRefetch = () => {};
+    const invalidate = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finishRefetch = resolve;
+        }),
+    );
+    const issuers = [issuer("current"), issuer("candidate")];
+    const { rerender } = renderControlled({
+      currentIssuerId: "current",
+      issuers,
+      invalidate,
+      onPendingChange,
+    });
+
+    chooseCandidateAndSave();
+    fireEvent.click(screen.getByRole("button", { name: "Change MCP sign-in" }));
+    await waitFor(() => expect(invalidate).toHaveBeenCalled());
+
+    // Saved, but the refetch is still out: the old MCP sign-in's settings
+    // stay locked, and the confirmation stays open while it finishes.
+    expect(onPendingChange).toHaveBeenLastCalledWith("candidate");
+    expect(screen.getByText("Change MCP sign-in?")).toBeDefined();
+
+    finishRefetch();
+    rerender({ currentIssuerId: "candidate" });
+    await waitFor(() => expect(onPendingChange).toHaveBeenLastCalledWith(null));
+  });
+
+  it.each([
+    ["is gone from a refreshed list", { issuers: [issuer("current")] }],
+    ["can't be shown because the list failed", { isError: true }],
+  ])("drops a pick that %s", (_name, next) => {
+    const onPendingChange = vi.fn<(pendingIssuerId: string | null) => void>();
+    const { rerender } = renderControlled({
+      currentIssuerId: "current",
+      issuers: [issuer("current"), issuer("candidate")],
+      onPendingChange,
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "MCP sign-in" }), {
+      target: { value: "candidate" },
+    });
+    expect(onPendingChange).toHaveBeenLastCalledWith("candidate");
+
+    rerender(next);
+    expect(onPendingChange).toHaveBeenLastCalledWith(null);
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+  });
+
+  it("doesn't reopen a confirmation for a dropped pick when another is picked", () => {
+    const onPendingChange = vi.fn<(pendingIssuerId: string | null) => void>();
+    const { rerender } = renderControlled({
+      currentIssuerId: "current",
+      issuers: [issuer("current"), issuer("candidate")],
+      onPendingChange,
+    });
+    chooseCandidateAndSave();
+    expect(screen.getByText("Change MCP sign-in?")).toBeDefined();
+
+    // The pick disappears while its confirmation is open.
+    rerender({ issuers: [issuer("current")] });
+    expect(screen.queryByText("Change MCP sign-in?")).toBeNull();
+
+    rerender({ issuers: [issuer("current"), issuer("third")] });
+    fireEvent.change(screen.getByRole("combobox", { name: "MCP sign-in" }), {
+      target: { value: "third" },
+    });
+    expect(onPendingChange).toHaveBeenLastCalledWith("third");
+    expect(screen.queryByText("Change MCP sign-in?")).toBeNull();
+    expect(screen.getByRole("button", { name: "Save" })).toBeDefined();
+  });
+
+  it("shows the chosen MCP sign-in's session length read-only and links to its settings", () => {
+    renderField("current");
+
+    expect(screen.queryByLabelText("Session length")).toBeNull();
+    expect(
+      screen.getByText(
+        "New MCP sessions end after 1 week without a token refresh, and last at most 45 days.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole("link", { name: "Open MCP sign-in settings" })
+        .getAttribute("href"),
+    ).toBe("/sessions/current");
+
+    // Before Save, the row describes the MCP sign-in being chosen.
+    fireEvent.change(screen.getByRole("combobox", { name: "MCP sign-in" }), {
+      target: { value: "candidate" },
+    });
+    expect(
+      screen.getByText(
+        "New MCP sessions last at most 1 day, with no inactivity timeout.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole("link", { name: "Open MCP sign-in settings" })
+        .getAttribute("href"),
+    ).toBe("/sessions/candidate");
+  });
+
   it.each([
     [undefined, "MCP sign-in"],
     ["Used by this server", "Used by this server"],

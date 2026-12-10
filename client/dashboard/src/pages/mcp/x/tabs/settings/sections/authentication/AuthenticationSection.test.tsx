@@ -27,15 +27,6 @@ const {
   useEffectiveUserSessionIssuers: vi.fn(),
 }));
 
-const sessionLengthAccess = vi.hoisted(() => ({
-  canChange: true,
-  resolved: true,
-}));
-vi.mock("@/components/sessions/useSessionLengthAccess", () => ({
-  SESSION_LENGTH_ADMIN_ONLY: "Only org admins can change session length.",
-  useSessionLengthAccess: () => sessionLengthAccess,
-}));
-
 vi.mock("@/pages/mcp/gateway/GatewayMemberSignInField", () => ({
   GatewayAuthorizationServersField: () => null,
 }));
@@ -72,8 +63,22 @@ vi.mock("@/hooks/useEffectiveUserSessionIssuers", () => ({
 }));
 
 vi.mock("./McpSignInField", () => ({
-  McpSignInField: ({ issuers }: { issuers: Array<{ id: string }> }) => (
-    <output>issuers-{issuers.map(({ id }) => id).join(",")}</output>
+  McpSignInField: ({
+    issuers,
+    onPendingChange,
+  }: {
+    issuers: Array<{ id: string }>;
+    onPendingChange?: (pendingIssuerId: string | null) => void;
+  }) => (
+    <>
+      <output>issuers-{issuers.map(({ id }) => id).join(",")}</output>
+      <button type="button" onClick={() => onPendingChange?.("other-issuer")}>
+        pick-other-sign-in
+      </button>
+      <button type="button" onClick={() => onPendingChange?.(null)}>
+        undo-sign-in-pick
+      </button>
+    </>
   ),
 }));
 
@@ -140,12 +145,6 @@ vi.mock("./DeleteAuthorizationServerDialog", () => ({
 
 vi.mock("./ModifyAuthorizationServerSheet", () => ({
   ModifyAuthorizationServerSheet: () => null,
-}));
-
-vi.mock("./UserSessionDurationField", () => ({
-  UserSessionDurationField: ({ readOnly }: { readOnly?: boolean }) => (
-    <output>duration-{readOnly ? "read-only" : "editable"}</output>
-  ),
 }));
 
 // The session controls own the footer Save; these cases cover what renders.
@@ -427,6 +426,48 @@ describe("AuthenticationSectionBody", () => {
       expect(screen.getByText("cimd-custom-clients")).toBeDefined();
     },
   );
+
+  it("locks client access to the saved MCP sign-in, and names it, while another is picked but not saved", () => {
+    useUserSessionIssuer.mockReturnValue({
+      data: {
+        id: "user-session-issuer",
+        slug: "saved-sign-in",
+        projectId: "project-1",
+        clientIdMetadataAdmissionMode: "presets",
+      },
+      isLoading: false,
+      isError: false,
+    });
+    useServerClientAssociations.mockReturnValue({
+      data: { associations: [] },
+      isLoading: false,
+    });
+    render(
+      <AuthenticationSectionBody target={standardTargetWithSessionIssuer} />,
+    );
+
+    expect(screen.getByText("cimd-editable")).toBeDefined();
+    expect(screen.getByText("cimd-custom-clients")).toBeDefined();
+
+    fireEvent.click(screen.getByText("pick-other-sign-in"));
+    expect(screen.getByText("cimd-read-only")).toBeDefined();
+    // Kept, so an entry in progress survives, but inert.
+    expect(
+      screen.getByText("cimd-custom-clients").closest("fieldset"),
+    ).toHaveProperty("disabled", true);
+    expect(
+      screen.getByText(
+        /These settings belong to saved-sign-in, the saved MCP sign-in\./,
+      ),
+    ).toBeDefined();
+
+    fireEvent.click(screen.getByText("undo-sign-in-pick"));
+    expect(screen.getByText("cimd-editable")).toBeDefined();
+    expect(
+      screen.getByText("cimd-custom-clients").closest("fieldset"),
+    ).toHaveProperty("disabled", false);
+    expect(screen.queryByText(/These settings belong to/)).toBeNull();
+  });
 
   it("reveals the custom CIMD client list for an unsaved Known clients selection", () => {
     useUserSessionIssuer.mockReturnValue({

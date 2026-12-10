@@ -5,10 +5,6 @@ import {
 } from "@/components/detail/settings-section";
 import { RequireScope } from "@/components/require-scope";
 import { ClientLockoutWarning } from "@/components/sessions/ClientLockoutWarning";
-import {
-  SESSION_LENGTH_ADMIN_ONLY,
-  useSessionLengthAccess,
-} from "@/components/sessions/useSessionLengthAccess";
 import type { UserSessionIssuer } from "@gram/client/models/components/usersessionissuer.js";
 import {
   UpdateUserSessionIssuerFormClientIdMetadataAdmissionMode as WritableMode,
@@ -26,28 +22,27 @@ import { toast } from "sonner";
 import { CimdAdmissionModeField } from "./CimdAdmissionModeField";
 import { CimdCustomClientsField } from "./CimdCustomClientsField";
 import { SelfRegistrationField } from "./SelfRegistrationField";
-import { DURATION_UNIT_HOURS, splitIntoUnit } from "./sessionSettings";
-import { UserSessionDurationField } from "./UserSessionDurationField";
 
 /**
- * Session length, client access and self-registration, with one footer Save
- * for all of them, like every other settings panel. Render it last in its panel: the footer closes it.
+ * Client access and self-registration, with one footer Save for both, like
+ * every other settings panel. Session length is not here: it belongs to the
+ * MCP sign-in and changes only on its own settings page. Render it last in
+ * its panel: the footer closes it.
  */
 export function UserIdentitySessionControls({
   userSessionIssuer,
+  signInChangePending = false,
 }: {
   userSessionIssuer: UserSessionIssuer;
+  /** A different MCP sign-in is picked above but not saved. These controls
+   * still edit the saved one, so they lock until the change is saved or
+   * undone, rather than let someone change the wrong MCP sign-in. */
+  signInChangePending?: boolean;
 }): JSX.Element {
   const queryClient = useQueryClient();
-  const savedHours = userSessionIssuer.sessionDurationHours;
   const savedMode = userSessionIssuer.clientIdMetadataAdmissionMode;
   const savedSelfRegistration =
     userSessionIssuer.dynamicClientRegistrationAdmissionMode;
-
-  const [duration, setDuration] = useState(() => splitIntoUnit(savedHours));
-  useEffect(() => {
-    setDuration(splitIntoUnit(savedHours));
-  }, [userSessionIssuer.id, savedHours]);
 
   // Resync on the saved mode, NOT the issuer object: other saves in this
   // panel invalidate the issuer query, and keying on the object would discard
@@ -65,22 +60,18 @@ export function UserIdentitySessionControls({
   // An organization-owned issuer is managed at the org level; a project
   // surface may read it but must not rewrite it.
   const organizationOwned = userSessionIssuer.projectId === "";
+  // Edits wait, kept, while another MCP sign-in is picked above: they are
+  // for the saved one, and come back if it is picked again. They are
+  // dropped only when the saved MCP sign-in changes (the effects above).
+  const locked = organizationOwned || signInChangePending;
 
-  // Session length needs org:admin even here, where project:write saves the
-  // other settings, so a member's save never carries it.
-  const lengthAccess = useSessionLengthAccess();
-  const durationReadOnly = organizationOwned || !lengthAccess.canChange;
-
-  const draftHours = duration.number * DURATION_UNIT_HOURS[duration.unit];
-  const durationDirty = !durationReadOnly && draftHours !== savedHours;
-  const durationValid = draftHours > 0;
   const modeDirty =
     !organizationOwned && draftMode !== null && draftMode !== savedMode;
   const selfRegistrationDirty =
     !organizationOwned &&
     draftSelfRegistration !== null &&
     draftSelfRegistration !== savedSelfRegistration;
-  const dirty = durationDirty || modeDirty || selfRegistrationDirty;
+  const dirty = modeDirty || selfRegistrationDirty;
   useReportUnsavedChanges(dirty);
 
   const update = useUpdateUserSessionIssuerMutation({
@@ -93,21 +84,20 @@ export function UserIdentitySessionControls({
         invalidateAllMcpServers(queryClient, { refetchType: "all" }),
         invalidateAllRemoteSessionClients(queryClient, { refetchType: "all" }),
       ]);
-      toast.success("Session settings updated");
+      toast.success("Client access updated");
     },
     // No error toast: the failure is shown in the footer, and reporting it
     // twice reads as two failures.
   });
 
   const save = () => {
-    if (!dirty || (durationDirty && !durationValid) || update.isPending) {
+    if (!dirty || locked || update.isPending) {
       return;
     }
     update.mutate({
       request: {
         updateUserSessionIssuerForm: {
           id: userSessionIssuer.id,
-          ...(durationDirty ? { sessionDurationHours: draftHours } : {}),
           ...(modeDirty && draftMode
             ? { clientIdMetadataAdmissionMode: draftMode }
             : {}),
@@ -127,29 +117,22 @@ export function UserIdentitySessionControls({
 
   return (
     <>
-      <UserSessionDurationField
-        value={duration}
-        onChange={setDuration}
-        invalid={durationDirty && !durationValid}
-        readOnly={durationReadOnly}
-        readOnlyReason={
-          !organizationOwned && lengthAccess.resolved && !lengthAccess.canChange
-            ? SESSION_LENGTH_ADMIN_ONLY
-            : undefined
-        }
-      />
       <CimdAdmissionModeField
-        readOnly={organizationOwned}
+        readOnly={locked}
         userSessionIssuer={userSessionIssuer}
         draftMode={draftMode}
         onDraftModeChange={setDraftMode}
       >
         {admitsCustomUrls && !organizationOwned ? (
-          <CimdCustomClientsField userSessionIssuer={userSessionIssuer} />
+          // Disabled rather than removed while another MCP sign-in is
+          // picked, so an entry in progress is still there afterwards.
+          <fieldset disabled={signInChangePending} className="contents">
+            <CimdCustomClientsField userSessionIssuer={userSessionIssuer} />
+          </fieldset>
         ) : null}
       </CimdAdmissionModeField>
       <SelfRegistrationField
-        readOnly={organizationOwned}
+        readOnly={locked}
         savedMode={savedSelfRegistration}
         draftMode={draftSelfRegistration}
         onDraftModeChange={setDraftSelfRegistration}
@@ -166,10 +149,17 @@ export function UserIdentitySessionControls({
       <SettingsSection.Footer>
         <SettingsSection.FooterHint>
           {update.isError ? (
-            <span role="alert" className="text-destructive">
+            <span role="alert" className="text-destructive block">
               {update.error.message}
             </span>
-          ) : organizationOwned ? (
+          ) : null}
+          {signInChangePending ? (
+            <span className="block">
+              {organizationOwned
+                ? `These settings belong to ${userSessionIssuer.slug}, the saved MCP sign-in, and are managed in your organization's settings.`
+                : `These settings belong to ${userSessionIssuer.slug}, the saved MCP sign-in. Save the new MCP sign-in, or pick ${userSessionIssuer.slug} again, to change them.`}
+            </span>
+          ) : organizationOwned && !update.isError ? (
             "Managed in your organization's settings."
           ) : null}
         </SettingsSection.FooterHint>
@@ -186,12 +176,7 @@ export function UserIdentitySessionControls({
               {({ disabled }) => (
                 <FooterSaveButton
                   pending={update.isPending}
-                  disabled={
-                    disabled ||
-                    !dirty ||
-                    (durationDirty && !durationValid) ||
-                    update.isPending
-                  }
+                  disabled={disabled || !dirty || locked || update.isPending}
                   onClick={save}
                 />
               )}

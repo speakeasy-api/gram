@@ -147,6 +147,10 @@ export function AuthenticationSectionBody({
   });
 
   const [sheetOpen, setSheetOpen] = useState(false);
+  // The MCP sign-in picked but not yet saved. Client access and
+  // self-registration below still edit the saved one, so they lock until the
+  // change is saved or undone.
+  const [pendingIssuerId, setPendingIssuerId] = useState<string | null>(null);
 
   // Keep targets mounted for one render after close so exit animations retain
   // the row that triggered them.
@@ -251,7 +255,10 @@ export function AuthenticationSectionBody({
         )}
         {noUpstreamAction}
         {/* Last: its footer Save closes the panel. */}
-        <UserIdentitySessionControls userSessionIssuer={userSessionIssuer} />
+        <UserIdentitySessionControls
+          userSessionIssuer={userSessionIssuer}
+          signInChangePending={pendingIssuerId !== null}
+        />
       </>
     );
   }
@@ -267,6 +274,7 @@ export function AuthenticationSectionBody({
             issuers={effectiveIssuersQuery.issuers}
             isLoading={effectiveIssuersQuery.isLoading}
             isError={effectiveIssuersQuery.isError}
+            onPendingChange={setPendingIssuerId}
           />
           {authenticationFields}
         </div>

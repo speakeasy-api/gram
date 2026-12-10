@@ -28,15 +28,6 @@ const testState = vi.hoisted(() => ({
 
 // Mirrors the real RequireScope contract: it disables (rather than hides)
 // component-level children and supports the render-function form.
-const sessionLengthAccess = vi.hoisted(() => ({
-  canChange: true,
-  resolved: true,
-}));
-vi.mock("@/components/sessions/useSessionLengthAccess", () => ({
-  SESSION_LENGTH_ADMIN_ONLY: "Only org admins can change session length.",
-  useSessionLengthAccess: () => sessionLengthAccess,
-}));
-
 vi.mock("@/components/require-scope", () => ({
   RequireScope: ({
     children,
@@ -126,8 +117,6 @@ function issuer(
 }
 
 beforeEach(() => {
-  sessionLengthAccess.canChange = true;
-  sessionLengthAccess.resolved = true;
   testState.hasScope = true;
   testState.updatePending = false;
   testState.updateError = null;
@@ -180,15 +169,13 @@ describe("UserIdentitySessionControls self-registration", () => {
     });
   });
 
-  it("keeps session length read-only for a member without org:admin and saves the rest without it", () => {
-    sessionLengthAccess.canChange = false;
+  it("has no session length field; a save never carries it", () => {
     render(<UserIdentitySessionControls userSessionIssuer={issuer("open")} />);
 
-    const length = screen.getByLabelText("Session length") as HTMLInputElement;
-    expect(length.disabled).toBe(true);
+    expect(screen.queryByLabelText("Session length")).toBeNull();
     expect(
-      screen.getByText("Only org admins can change session length."),
-    ).toBeTruthy();
+      screen.queryByText("Only org admins can change session length."),
+    ).toBeNull();
 
     fireEvent.click(selfRegistration("Off"));
     fireEvent.click(screen.getByRole("button", { name: /Sav(e|ing)/ }));
@@ -256,4 +243,88 @@ describe("UserIdentitySessionControls self-registration", () => {
 
     expect(screen.queryByText(/can't connect by themselves/)).toBeNull();
   });
+});
+
+describe("UserIdentitySessionControls while another MCP sign-in is picked", () => {
+  function selfRegistration(name: "On" | "Off"): HTMLElement {
+    return within(
+      screen.getByRole("radiogroup", { name: "Self-registration" }),
+    ).getByRole("radio", { name });
+  }
+  const save = () => screen.getByRole("button", { name: /Sav(e|ing)/ });
+
+  it("locks, keeps the saved MCP sign-in's unsaved edits, and gives them back when it is picked again", () => {
+    const saved = issuer("open");
+    const { rerender } = render(
+      <UserIdentitySessionControls userSessionIssuer={saved} />,
+    );
+    fireEvent.click(selfRegistration("Off"));
+    expect(save()).toHaveProperty("disabled", false);
+
+    rerender(
+      <UserIdentitySessionControls
+        userSessionIssuer={saved}
+        signInChangePending
+      />,
+    );
+    expect(selfRegistration("Off")).toHaveProperty("disabled", true);
+    expect(save()).toHaveProperty("disabled", true);
+    fireEvent.click(save());
+    expect(testState.mutate).not.toHaveBeenCalled();
+
+    rerender(<UserIdentitySessionControls userSessionIssuer={saved} />);
+    expect(selfRegistration("Off").getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(save());
+    expect(testState.mutate).toHaveBeenCalledWith({
+      request: {
+        updateUserSessionIssuerForm: {
+          id: "issuer-1",
+          dynamicClientRegistrationAdmissionMode: "disabled",
+        },
+      },
+    });
+  });
+
+  it("drops the edits once the saved MCP sign-in changes", () => {
+    const { rerender } = render(
+      <UserIdentitySessionControls userSessionIssuer={issuer("open")} />,
+    );
+    fireEvent.click(selfRegistration("Off"));
+    rerender(
+      <UserIdentitySessionControls
+        userSessionIssuer={{ ...issuer("open"), id: "issuer-2" }}
+      />,
+    );
+    expect(selfRegistration("On").getAttribute("aria-checked")).toBe("true");
+    expect(save()).toHaveProperty("disabled", true);
+  });
+
+  it.each([
+    [
+      "a project's MCP sign-in, after a failed save",
+      "project-1",
+      new Error("Save failed"),
+      "These settings belong to issuer, the saved MCP sign-in. Save the new MCP sign-in, or pick issuer again, to change them.",
+    ],
+    [
+      "an organization's MCP sign-in",
+      "",
+      null,
+      "These settings belong to issuer, the saved MCP sign-in, and are managed in your organization's settings.",
+    ],
+  ])(
+    "names the saved MCP sign-in and how to change it for %s",
+    (_name, projectId, error, notice) => {
+      testState.updateError = error;
+      render(
+        <UserIdentitySessionControls
+          userSessionIssuer={{ ...issuer("open"), projectId }}
+          signInChangePending
+        />,
+      );
+      expect(screen.getByText(notice)).toBeDefined();
+      if (error)
+        expect(screen.getByRole("alert").textContent).toBe("Save failed");
+    },
+  );
 });

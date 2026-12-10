@@ -9,7 +9,9 @@ import {
   NOT_A_NUMBER_ERROR,
   draftFromSeconds,
   durationLimitUpdate,
+  formatDurationLimit,
   parseDurationLimit,
+  sessionLengthSummary,
 } from "./durationLimit";
 
 const HOUR = 3600;
@@ -161,5 +163,38 @@ describe("durationLimitUpdate", () => {
   it("sends the new seconds otherwise", () => {
     expect(durationLimitUpdate(undefined, DAY)).toBe(DAY);
     expect(durationLimitUpdate(DAY, 2 * DAY)).toBe(2 * DAY);
+  });
+});
+
+describe("formatDurationLimit", () => {
+  it("names a limit in the unit its field shows", () => {
+    expect(formatDurationLimit(7 * DAY)).toBe("1 week");
+    expect(formatDurationLimit(45 * DAY)).toBe("45 days");
+    expect(formatDurationLimit(HOUR)).toBe("1 hour");
+    expect(formatDurationLimit(1.5 * HOUR)).toBe("1.5 hours");
+  });
+
+  it("names no limit as undefined", () => {
+    expect(formatDurationLimit(undefined)).toBeUndefined();
+    expect(formatDurationLimit(0)).toBeUndefined();
+  });
+});
+
+describe("sessionLengthSummary", () => {
+  it("names both limits", () => {
+    expect(
+      sessionLengthSummary({
+        sessionDurationHours: 45 * 24,
+        sessionInactivityTimeoutSeconds: 7 * DAY,
+      }),
+    ).toBe(
+      "New MCP sessions end after 1 week without a token refresh, and last at most 45 days.",
+    );
+  });
+
+  it("says when there is no inactivity timeout", () => {
+    expect(sessionLengthSummary({ sessionDurationHours: 24 })).toBe(
+      "New MCP sessions last at most 1 day, with no inactivity timeout.",
+    );
   });
 });

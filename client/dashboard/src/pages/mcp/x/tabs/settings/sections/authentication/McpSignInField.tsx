@@ -18,6 +18,7 @@ import { AuthRow, RowSave } from "./AuthRow";
 import type { AuthTarget } from "./authTarget";
 import { ChangeIssuerConfirmDialog } from "./ChangeIssuerConfirmDialog";
 import { CONFIG_WRITE_META } from "@/lib/config-write";
+import { sessionLengthSummary } from "@/components/sessions/durationLimit";
 
 export function McpSignInField({
   target,
@@ -25,12 +26,17 @@ export function McpSignInField({
   isLoading,
   isError,
   label = "MCP sign-in",
+  onPendingChange,
 }: {
   target: AuthTarget;
   issuers: UserSessionIssuer[];
   isLoading: boolean;
   isError: boolean;
   label?: string;
+  /** Told the MCP sign-in chosen but not yet saved, or null when there is
+   * none, so settings that still edit the saved one can say so. Pass a
+   * stable function, such as a state setter. */
+  onPendingChange?: (pendingIssuerId: string | null) => void;
 }): JSX.Element {
   const queryClient = useQueryClient();
   const [draftIssuerId, setDraftIssuerId] = useState<string | null>(null);
@@ -41,26 +47,44 @@ export function McpSignInField({
     (issuer) => issuer.id === selectedIssuerId,
   );
 
+  // The draft ends when the server's data shows a different saved MCP
+  // sign-in, which is also how a confirmed change finishes: until the
+  // refetch lands, the page keeps showing the new choice as pending.
   useEffect(() => {
     setDraftIssuerId(null);
   }, [currentIssuerId]);
+  // A pick that is gone from a successful refresh, or that can't be shown
+  // because the list failed, can't be saved, so it is dropped.
+  const draftUnavailable =
+    draftIssuerId !== null &&
+    !isLoading &&
+    (isError || !issuers.some((issuer) => issuer.id === draftIssuerId));
+  useEffect(() => {
+    if (!draftUnavailable) return;
+    setDraftIssuerId(null);
+    // A confirmation opened for the dropped pick must not reopen for the
+    // next one.
+    setConfirmOpen(false);
+  }, [draftUnavailable]);
 
   const update = useMutation({
     meta: CONFIG_WRITE_META,
     mutationFn: async (userSessionIssuerId: string) => {
       if (!target.linkUserSessionIssuer) {
-        throw new Error("This authentication target cannot change issuers");
+        throw new Error("This server can't change its MCP sign-in.");
       }
       await target.linkUserSessionIssuer(userSessionIssuerId);
     },
+    // The draft is not cleared here: the server's refetched data clears it
+    // (see above). Clearing it first would unlock settings that still edit
+    // the old MCP sign-in while the page shows it.
     onSuccess: async () => {
-      setDraftIssuerId(null);
-      setConfirmOpen(false);
       await Promise.all([
         target.invalidate(queryClient),
         invalidateAllUserSessionIssuer(queryClient, { refetchType: "all" }),
         invalidateAllUserSessionIssuers(queryClient, { refetchType: "all" }),
       ]);
+      setConfirmOpen(false);
       toast.success("MCP sign-in updated");
     },
   });
@@ -82,28 +106,44 @@ export function McpSignInField({
     );
   } else {
     control = (
-      // A fixed width, so the row doesn't shift as the chosen name changes.
-      <div className="flex items-center justify-end gap-2">
-        <div className="w-full max-w-md min-w-0 [&_[data-slot=select-value]]:truncate">
-          <McpSignInSelect
-            issuers={issuers}
-            ariaLabel={label}
-            value={selectedIssuerId}
-            onValueChange={setDraftIssuerId}
-            disabled={update.isPending}
-          />
+      <div className="space-y-2">
+        {/* A fixed width, so the row doesn't shift as the chosen name changes. */}
+        <div className="flex items-center justify-end gap-2">
+          <div className="w-full max-w-md min-w-0 [&_[data-slot=select-value]]:truncate">
+            <McpSignInSelect
+              issuers={issuers}
+              ariaLabel={label}
+              value={selectedIssuerId}
+              onValueChange={setDraftIssuerId}
+              disabled={update.isPending}
+            />
+          </div>
+          {selectedIssuer ? (
+            // The MCP sign-in's settings are the organization's to read.
+            <RequireScope scope={["org:read", "org:admin"]} level="section">
+              <OpenProviderLink issuerId={selectedIssuer.id} />
+            </RequireScope>
+          ) : null}
         </div>
-        {currentIssuerId ? (
-          // The provider's settings are the organization's to read.
-          <RequireScope scope={["org:read", "org:admin"]} level="section">
-            <OpenProviderLink issuerId={currentIssuerId} />
-          </RequireScope>
+        {selectedIssuer ? (
+          // Session length belongs to the MCP sign-in, so a server only
+          // shows it; it changes on the MCP sign-in's own settings.
+          <Text muted small className="block text-right">
+            {sessionLengthSummary(selectedIssuer)}
+          </Text>
         ) : null}
       </div>
     );
   }
 
   const dirty = draftIssuerId !== null && draftIssuerId !== currentIssuerId;
+  const pendingIssuerId = dirty && !draftUnavailable ? draftIssuerId : null;
+  useEffect(() => {
+    onPendingChange?.(pendingIssuerId);
+  }, [onPendingChange, pendingIssuerId]);
+  // A pending choice is cleared when the field goes away, so nothing it
+  // locked stays locked.
+  useEffect(() => () => onPendingChange?.(null), [onPendingChange]);
 
   return (
     <AuthRow
@@ -159,7 +199,7 @@ export function McpSignInField({
   );
 }
 
-/** Opens the server's MCP sign-in, where its settings live. */
+/** Opens the MCP sign-in's settings, where its session length changes. */
 function OpenProviderLink({ issuerId }: { issuerId: string }): JSX.Element {
   const routes = useRoutes();
   return (
@@ -173,6 +213,7 @@ function OpenProviderLink({ issuerId }: { issuerId: string }): JSX.Element {
         <Button.LeftIcon>
           <Settings className="size-4" aria-hidden="true" />
         </Button.LeftIcon>
+        <Button.Text>Settings</Button.Text>
       </Link>
     </Button>
   );
