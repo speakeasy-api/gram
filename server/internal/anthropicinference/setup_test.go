@@ -2,6 +2,9 @@ package anthropicinference
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
 	"log"
 	"os"
 	"testing"
@@ -13,8 +16,10 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/assets/assetstest"
 	"github.com/speakeasy-api/gram/server/internal/chat"
+	"github.com/speakeasy-api/gram/server/internal/contentmac"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
+	"github.com/speakeasy-api/gram/server/internal/risk"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 )
 
@@ -46,5 +51,20 @@ func newTestStore(t *testing.T) (*postgresStore, *pgxpool.Pool, Config) {
 	require.NoError(t, err)
 	writer, shutdown := chat.NewChatMessageWriter(testenv.NewLogger(t), db, assetstest.NewTestBlobStore(t))
 	t.Cleanup(func() { require.NoError(t, shutdown(context.WithoutCancel(t.Context()))) })
-	return &postgresStore{db: db, writer: writer, logger: testenv.NewLogger(t)}, db, Config{ID: "example", OrganizationID: orgID, ProjectID: project.ID, TenantID: "tenant-example", SigningSecrets: nil}
+	return &postgresStore{db: db, writer: writer, logger: testenv.NewLogger(t), hasher: testHasher(t, "v1", "v1")}, db, Config{ID: "example", OrganizationID: orgID, ProjectID: project.ID, TenantID: "tenant-example", SigningSecrets: nil}
+}
+
+// testHasher hashes message identities under a keyring holding the given
+// pepper versions, with current as the version that keys new hashes.
+func testHasher(tb testing.TB, current string, versions ...string) contentmac.Hasher {
+	tb.Helper()
+	keys := make(map[string]string, len(versions))
+	for _, version := range versions {
+		keys[version] = base64.StdEncoding.EncodeToString(fmt.Appendf(nil, "EXAMPLE pepper %s padding", version))
+	}
+	raw, err := json.Marshal(map[string]any{"current": current, "keys": keys})
+	require.NoError(tb, err)
+	keyring, err := risk.ParsePepperKeyRing(raw)
+	require.NoError(tb, err)
+	return contentmac.New(keyring, identityPurpose)
 }

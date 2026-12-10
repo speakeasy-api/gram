@@ -1680,10 +1680,31 @@ WHERE chat_id = @chat_id AND project_id = @project_id
   );
 
 -- name: ListInferenceMessageIdentities :many
--- The newest message-level rows of an inference conversation, used to align
--- an incoming transcript against what is already stored. Block rows share
--- their parent's identity and carry no hash, so they are excluded.
+-- The identities of the newest message-level rows of an inference
+-- conversation, used to align an incoming transcript against what is already
+-- stored. Rows stored before keyed hashing also carry an unkeyed content_hash
+-- to compare against. Block rows share their parent's identity, so they are
+-- excluded.
 SELECT external_message_id, content_hash
+FROM chat_messages
+WHERE chat_id = @chat_id AND project_id = @project_id
+  AND origin = 'anthropic-inference' AND external_message_id IS NOT NULL
+  AND external_message_id NOT LIKE '%/block:%'
+ORDER BY created_at DESC, seq DESC
+LIMIT @row_limit;
+
+-- name: ListInferenceMessageIdentitiesWithCount :many
+-- ListInferenceMessageIdentities plus the count of every message-level row,
+-- read in one statement so the count describes exactly the history the rows
+-- were read from. Only alignments that need the count read it: counting walks
+-- the whole conversation.
+SELECT external_message_id, content_hash,
+  (
+    SELECT count(*) FROM chat_messages counted
+    WHERE counted.chat_id = @chat_id AND counted.project_id = @project_id
+      AND counted.origin = 'anthropic-inference' AND counted.external_message_id IS NOT NULL
+      AND counted.external_message_id NOT LIKE '%/block:%'
+  )::bigint AS stored_count
 FROM chat_messages
 WHERE chat_id = @chat_id AND project_id = @project_id
   AND origin = 'anthropic-inference' AND external_message_id IS NOT NULL

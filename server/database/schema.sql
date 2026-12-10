@@ -7667,11 +7667,11 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   -- assistant message may contain multiple tool calls.
   tool_call_summaries JSONB,
 
-  -- Chained hash of (role, content, tool_call_id) linked to the parent message's
-  -- hash. Used to detect whether an incoming completion request has diverged
-  -- from the stored history (e.g., client-side conversation compaction).
-  -- Nullable because existing rows have no hash; backfilled lazily during the
-  -- next capture turn.
+  -- Deprecated and NULL for new rows. Older Anthropic inference rows hold an
+  -- unkeyed SHA-256 of the message, which capture only compares against so
+  -- those conversations keep aligning. New rows key their identities per
+  -- organization in external_message_id. Existing values are cleared before
+  -- the column is dropped.
   content_hash BYTEA,
 
   -- Monotonic counter per chat. Bumped when the matcher detects divergence from

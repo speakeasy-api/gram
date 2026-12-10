@@ -2,16 +2,23 @@ package anthropicinference
 
 import (
 	"bytes"
+	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 	goahttp "goa.design/goa/v3/http"
 	"google.golang.org/protobuf/proto"
@@ -19,6 +26,7 @@ import (
 	conversationv1 "github.com/speakeasy-api/gram/infra/gen/gram/conversation/v1"
 	"github.com/speakeasy-api/gram/server/internal/chat"
 	chatrepo "github.com/speakeasy-api/gram/server/internal/chat/repo"
+	"github.com/speakeasy-api/gram/server/internal/contentmac"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/metering"
 	"github.com/speakeasy-api/gram/server/internal/risk"
@@ -459,14 +467,18 @@ func TestStoreSkipsRepeatedIdenticalAnchor(t *testing.T) {
 	require.Len(t, messages, 3)
 }
 
-func TestStoreContinuesHistoryStoredByCount(t *testing.T) {
-	t.Parallel()
-	store, db, config := newTestStore(t)
-	frame := exampleFrame()
-	frame.Messages = []Message{textMessage("user", "first"), textMessage("assistant", "second")}
-	chatID := conversationID(config, frame)
-	// Rows written before content hashing carry an ordinal and no hash. A frame
-	// without conversation messages creates the conversation they belong to.
+// unkeyedChainID is an id in the unkeyed hash-chain form stored before keyed hashing.
+func unkeyedChainID(index int) string {
+	sum := sha256.Sum256(fmt.Appendf(nil, "EXAMPLE chain %d", index))
+	return messageIdentityPrefix + hex.EncodeToString(sum[:])
+}
+
+// writeStoredHistory writes conversation rows the way earlier capture code
+// stored them, under the given ids and content hashes.
+func writeStoredHistory(t *testing.T, store *postgresStore, config Config, frame Frame, externalID func(index int) string, contentHash func(msg Message) []byte) {
+	t.Helper()
+	// A frame without conversation messages creates the conversation the
+	// stored rows belong to.
 	require.Equal(t, 0, saveFrame(t, store, config, Frame{
 		Type: frame.Type, RequestID: frame.RequestID, TenantID: frame.TenantID, Actor: frame.Actor,
 		Source: frame.Source, SessionID: frame.SessionID, Model: frame.Model,
@@ -476,11 +488,12 @@ func TestStoreContinuesHistoryStoredByCount(t *testing.T) {
 	for index, msg := range frame.Messages {
 		var write chat.ExternalMessageWrite
 		write.Params.ID = uuid.New()
-		write.Params.ChatID = chatID
+		write.Params.ChatID = conversationID(config, frame)
 		write.Params.ProjectID = config.ProjectID
 		write.Params.Role = msg.Role
-		write.Params.Content = fmt.Sprintf("legacy %d", index)
-		write.Params.ExternalMessageID = conv.ToPGText(fmt.Sprintf("anthropic-inference:%d", index))
+		write.Params.Content = fmt.Sprintf("stored %d", index)
+		write.Params.ExternalMessageID = conv.ToPGText(externalID(index))
+		write.Params.ContentHash = contentHash(msg)
 		write.Params.Origin = conv.ToPGText("anthropic-inference")
 		write.Params.CreatedAt = conv.ToPGTimestamptz(time.Now().Add(time.Duration(index) * time.Microsecond))
 		write.WorkloadSource = metering.WorkloadSourceHook
@@ -488,16 +501,418 @@ func TestStoreContinuesHistoryStoredByCount(t *testing.T) {
 	}
 	_, err := store.writer.WriteExternalWithContentParts(t.Context(), config.ProjectID, writes, nil)
 	require.NoError(t, err)
-	frame.Messages = append(frame.Messages, textMessage("user", "third"))
-	require.Equal(t, 2, saveFrame(t, store, config, frame, ""))
-	require.Equal(t, 3, saveFrame(t, store, config, frame, ""))
-	frame.Messages = append(frame.Messages, textMessage("assistant", "fourth"))
-	require.Equal(t, 3, saveFrame(t, store, config, frame, ""))
-	messages, err := chatrepo.New(db).ListChatMessages(t.Context(), chatrepo.ListChatMessagesParams{ChatID: chatID, ProjectID: config.ProjectID})
+}
+
+func listStored(t *testing.T, db *pgxpool.Pool, config Config, frame Frame) []chatrepo.ChatMessage {
+	t.Helper()
+	messages, err := chatrepo.New(db).ListChatMessages(t.Context(), chatrepo.ListChatMessagesParams{ChatID: conversationID(config, frame), ProjectID: config.ProjectID})
+	require.NoError(t, err)
+	return messages
+}
+
+func TestStoreContinuesHistoryStoredWithoutKeyedIdentities(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		// externalID is the id the row at index was stored under.
+		externalID func(index int) string
+		// contentHash is the digest stored beside it, if any.
+		contentHash func(msg Message) []byte
+	}{
+		{
+			name:        "ordinal",
+			externalID:  ordinalIdentityID,
+			contentHash: func(Message) []byte { return nil },
+		},
+		{
+			name:        "unkeyed hash chain",
+			externalID:  unkeyedChainID,
+			contentHash: unkeyedContentHash,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			store, db, config := newTestStore(t)
+			frame := exampleFrame()
+			frame.Messages = []Message{textMessage("user", "first"), textMessage("assistant", "second")}
+			writeStoredHistory(t, store, config, frame, tc.externalID, tc.contentHash)
+			frame.Messages = append(frame.Messages, textMessage("user", "third"))
+			require.Equal(t, 2, saveFrame(t, store, config, frame, ""))
+			require.Equal(t, 3, saveFrame(t, store, config, frame, ""))
+			frame.Messages = append(frame.Messages, textMessage("assistant", "fourth"))
+			require.Equal(t, 3, saveFrame(t, store, config, frame, ""))
+			messages := listStored(t, db, config, frame)
+			require.Len(t, messages, 4)
+			require.Equal(t, "third", messages[2].Content)
+			require.Equal(t, "fourth", messages[3].Content)
+		})
+	}
+}
+
+func TestStoreKeysEveryStoredIdentity(t *testing.T) {
+	t.Parallel()
+	store, db, config := newTestStore(t)
+	frame := exampleFrame()
+	frame.Messages = []Message{
+		textMessage("user", "EXAMPLE prompt"),
+		{Role: "assistant", Content: json.RawMessage(`[{"type":"text","text":"Reading the file"},{"type":"tool_use","id":"example-call","tool_name":"read_file","input":{"path":"example.txt"}}]`)},
+		{Role: "user", Content: json.RawMessage(`[{"type":"text","text":"Summarize this"},{"type":"attachment","file_name":"example.txt","text":"attachment contents"}]`)},
+	}
+	saveFrame(t, store, config, frame, "")
+	queries := chatrepo.New(db)
+	chatID := conversationID(config, frame)
+	messages, err := queries.ListChatMessages(t.Context(), chatrepo.ListChatMessagesParams{ChatID: chatID, ProjectID: config.ProjectID})
 	require.NoError(t, err)
 	require.Len(t, messages, 4)
-	require.Equal(t, "third", messages[2].Content)
-	require.Equal(t, "fourth", messages[3].Content)
+	messageIDs := make([]uuid.UUID, 0, len(messages))
+	for _, msg := range messages {
+		require.Nil(t, msg.ContentHash)
+		identity, _, _ := strings.Cut(msg.ExternalMessageID.String, "/block:")
+		_, ok := parseMessageIdentity(identity)
+		require.True(t, ok, msg.ExternalMessageID.String)
+		messageIDs = append(messageIDs, msg.ID)
+	}
+	parts, err := queries.ListChatContentPartsByChatID(t.Context(), chatrepo.ListChatContentPartsByChatIDParams{ChatID: chatID, ProjectID: config.ProjectID, ParentChatMessageIds: messageIDs})
+	require.NoError(t, err)
+	require.Len(t, parts, 1)
+	identity, _, _ := strings.Cut(parts[0].ExternalID.String, "/attachment:")
+	_, ok := parseMessageIdentity(identity)
+	require.True(t, ok, parts[0].ExternalID.String)
+}
+
+func TestStoreWithoutKeyringDeduplicatesByCount(t *testing.T) {
+	t.Parallel()
+	store, db, config := newTestStore(t)
+	store.hasher = contentmac.New(nil, identityPurpose)
+	frame := exampleFrame()
+	frame.Messages = []Message{textMessage("user", "EXAMPLE prompt")}
+	require.Equal(t, 0, saveFrame(t, store, config, frame, ""))
+	require.Equal(t, 1, saveFrame(t, store, config, frame, ""))
+	frame.Messages = append(frame.Messages, textMessage("assistant", "EXAMPLE reply"))
+	require.Equal(t, 1, saveFrame(t, store, config, frame, ""))
+	require.Equal(t, 2, saveFrame(t, store, config, frame, ""))
+	messages, err := chatrepo.New(db).ListChatMessages(t.Context(), chatrepo.ListChatMessagesParams{ChatID: conversationID(config, frame), ProjectID: config.ProjectID})
+	require.NoError(t, err)
+	require.Len(t, messages, 2)
+	for index, msg := range messages {
+		require.Nil(t, msg.ContentHash)
+		require.Equal(t, ordinalIdentityID(index), msg.ExternalMessageID.String)
+	}
+	// Without identities, a frame with no session id cannot adopt a chat.
+	_, outcome, _ := archiveFrame(t, store, config, sessionlessFrame("request-example", frame.Messages...))
+	require.Equal(t, conversationOutcomeNew, outcome)
+}
+
+func TestStoreContinuesAfterPepperRotation(t *testing.T) {
+	t.Parallel()
+	store, db, config := newTestStore(t)
+	frame := exampleFrame()
+	frame.Messages = []Message{textMessage("user", "EXAMPLE prompt"), textMessage("assistant", "EXAMPLE reply")}
+	require.Equal(t, 0, saveFrame(t, store, config, frame, ""))
+	store.hasher = testHasher(t, "v2", "v1", "v2")
+	// Stored identities under v1 no longer match, so the redelivery is
+	// continued by count instead of archived again.
+	frame.Messages = append(frame.Messages, textMessage("user", "EXAMPLE next"))
+	require.Equal(t, 2, saveFrame(t, store, config, frame, ""))
+	require.Equal(t, 3, saveFrame(t, store, config, frame, ""))
+	messages, err := chatrepo.New(db).ListChatMessages(t.Context(), chatrepo.ListChatMessagesParams{ChatID: conversationID(config, frame), ProjectID: config.ProjectID})
+	require.NoError(t, err)
+	require.Len(t, messages, 3)
+	require.True(t, strings.HasPrefix(messages[2].ExternalMessageID.String, messageIdentityPrefix+"djI:"))
+}
+
+// compactedWindows returns frames that each keep a summary and the newest
+// kept messages of history, followed by one new message.
+func compactedWindows(history []Message, kept, count int) [][]Message {
+	windows := make([][]Message, 0, count)
+	for index := range count {
+		all := append(slices.Clone(history), make([]Message, 0, count)...)
+		for added := 0; added <= index; added++ {
+			all = append(all, textMessage("user", fmt.Sprintf("turn %d", len(history)+added)))
+		}
+		window := append([]Message{textMessage("user", "EXAMPLE summary")}, all[len(all)-kept-1:]...)
+		windows = append(windows, window)
+	}
+	return windows
+}
+
+func numberedTurns(count int) []Message {
+	turns := make([]Message, 0, count)
+	for index := range count {
+		turns = append(turns, textMessage("user", fmt.Sprintf("turn %d", index)))
+	}
+	return turns
+}
+
+func TestStoreAppendsCompactedWindowsAfterTransition(t *testing.T) {
+	t.Parallel()
+	const (
+		storedTurns = 12
+		keptTurns   = 4
+		windowCount = 3
+	)
+	for _, tc := range []struct {
+		name string
+		// seed stores the first turns the way an earlier deployment did.
+		seed func(t *testing.T, store *postgresStore, config Config, frame Frame)
+	}{
+		{
+			name: "unkeyed history",
+			seed: func(t *testing.T, store *postgresStore, config Config, frame Frame) {
+				t.Helper()
+				writeStoredHistory(t, store, config, frame, unkeyedChainID, unkeyedContentHash)
+			},
+		},
+		{
+			name: "pepper rotated with the old version retained",
+			seed: func(t *testing.T, store *postgresStore, config Config, frame Frame) {
+				t.Helper()
+				saveFrame(t, store, config, frame, "")
+				store.hasher = testHasher(t, "v2", "v1", "v2")
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			store, db, config := newTestStore(t)
+			frame := exampleFrame()
+			frame.Messages = numberedTurns(storedTurns)
+			tc.seed(t, store, config, frame)
+			for index, window := range compactedWindows(frame.Messages, keptTurns, windowCount) {
+				frame.Messages = window
+				require.Equal(t, len(window)-1, saveFrame(t, store, config, frame, ""), "window %d", index)
+			}
+			messages := listStored(t, db, config, frame)
+			require.Len(t, messages, storedTurns+windowCount)
+			require.Equal(t, fmt.Sprintf("turn %d", storedTurns+windowCount-1), messages[len(messages)-1].Content)
+		})
+	}
+}
+
+func TestStoreDoesNotArchiveIncomparableNewerMessageAgain(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		// middle is the hasher the second message is stored under.
+		middle func(t *testing.T) contentmac.Hasher
+	}{
+		{name: "no keyring", middle: func(*testing.T) contentmac.Hasher { return contentmac.New(nil, identityPurpose) }},
+		{name: "retired pepper version", middle: func(t *testing.T) contentmac.Hasher {
+			t.Helper()
+			return testHasher(t, "v2", "v2")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			store, db, config := newTestStore(t)
+			current := store.hasher
+			first, second, third := textMessage("user", "EXAMPLE prompt"), textMessage("assistant", "EXAMPLE reply"), textMessage("user", "EXAMPLE next")
+			frame := exampleFrame()
+			frame.Messages = []Message{first}
+			require.Equal(t, 0, saveFrame(t, store, config, frame, ""))
+			store.hasher = tc.middle(t)
+			frame.Messages = []Message{first, second}
+			require.Equal(t, 1, saveFrame(t, store, config, frame, ""))
+			store.hasher = current
+			frame.Messages = []Message{first, second, third}
+			require.Equal(t, 2, saveFrame(t, store, config, frame, ""))
+			require.Len(t, listStored(t, db, config, frame), 3)
+		})
+	}
+}
+
+// countTracer counts the statements that read the stored message count.
+type countTracer struct {
+	mu     sync.Mutex
+	counts int
+}
+
+func (c *countTracer) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	if strings.Contains(data.SQL, "stored_count") {
+		c.mu.Lock()
+		c.counts++
+		c.mu.Unlock()
+	}
+	return ctx
+}
+
+func (*countTracer) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+func (c *countTracer) take() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	counts := c.counts
+	c.counts = 0
+	return counts
+}
+
+// withCountTracer returns a copy of store whose queries are traced.
+func withCountTracer(t *testing.T, store *postgresStore, db *pgxpool.Pool) (*postgresStore, *countTracer) {
+	t.Helper()
+	cfg := db.Config()
+	tracer := &countTracer{}
+	cfg.ConnConfig.Tracer = tracer
+	pool, err := pgxpool.NewWithConfig(t.Context(), cfg)
+	require.NoError(t, err)
+	t.Cleanup(pool.Close)
+	return &postgresStore{db: pool, writer: store.writer, titles: store.titles, logger: store.logger, hasher: store.hasher}, tracer
+}
+
+func TestStoreCountsHistoryOnlyForUnverifiedAppends(t *testing.T) {
+	t.Parallel()
+	t.Run("keyed", func(t *testing.T) {
+		t.Parallel()
+		store, db, config := newTestStore(t)
+		traced, tracer := withCountTracer(t, store, db)
+		frame := exampleFrame()
+		frame.Messages = numberedTurns(12)
+		require.Equal(t, 0, saveFrame(t, traced, config, frame, ""))
+		// A rolling window that overlaps the stored tail and adds one turn.
+		frame.Messages = append(slices.Clone(frame.Messages[8:]), textMessage("user", "turn 12"))
+		require.Equal(t, 4, saveFrame(t, traced, config, frame, ""))
+		require.Equal(t, 5, saveFrame(t, traced, config, frame, ""))
+		require.Zero(t, tracer.take(), "a keyed alignment counted the archive")
+		require.Len(t, listStored(t, db, config, frame), 13)
+	})
+	t.Run("unkeyed", func(t *testing.T) {
+		t.Parallel()
+		store, db, config := newTestStore(t)
+		traced, tracer := withCountTracer(t, store, db)
+		frame := exampleFrame()
+		frame.Messages = []Message{textMessage("user", "first"), textMessage("assistant", "second")}
+		writeStoredHistory(t, store, config, frame, unkeyedChainID, unkeyedContentHash)
+		require.Equal(t, 2, saveFrame(t, traced, config, frame, ""))
+		require.Zero(t, tracer.take(), "a replay consumed by an unkeyed anchor counted the archive")
+		frame.Messages = append(frame.Messages, textMessage("user", "third"))
+		require.Equal(t, 2, saveFrame(t, traced, config, frame, ""))
+		require.Equal(t, 1, tracer.take(), "an unverified append must read its count once")
+		require.Len(t, listStored(t, db, config, frame), 3)
+	})
+}
+
+func TestStoreKeepsRepeatedMessageAppendedAfterSeparateFallbacks(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		// third is the hasher the third message is stored under.
+		third func(t *testing.T) contentmac.Hasher
+	}{
+		{name: "no keyring", third: func(*testing.T) contentmac.Hasher { return contentmac.New(nil, identityPurpose) }},
+		{name: "another pepper version", third: func(t *testing.T) contentmac.Hasher {
+			t.Helper()
+			return testHasher(t, "v2", "v2")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			store, db, config := newTestStore(t)
+			keyed := store.hasher
+			first, second, third := textMessage("user", "EXAMPLE prompt"), textMessage("assistant", "EXAMPLE reply"), textMessage("user", "EXAMPLE next")
+			frame := exampleFrame()
+			store.hasher = contentmac.New(nil, identityPurpose)
+			frame.Messages = []Message{first}
+			require.Equal(t, 0, saveFrame(t, store, config, frame, ""))
+			store.hasher = keyed
+			frame.Messages = []Message{first, second}
+			require.Equal(t, 1, saveFrame(t, store, config, frame, ""))
+			store.hasher = tc.third(t)
+			frame.Messages = []Message{first, second, third}
+			require.Equal(t, 2, saveFrame(t, store, config, frame, ""))
+			// The second reply follows another fallback boundary than the first.
+			store.hasher = keyed
+			frame.Messages = []Message{first, second, third, second}
+			require.Equal(t, 3, saveFrame(t, store, config, frame, ""))
+			require.Len(t, listStored(t, db, config, frame), 4)
+		})
+	}
+}
+
+func TestStoreAgreesOnAppendedIdentityAcrossUnverifiedAlignments(t *testing.T) {
+	t.Parallel()
+	store, _, config := newTestStore(t)
+	first, rewritten, next := textMessage("user", "EXAMPLE prompt"), textMessage("user", "EXAMPLE rewritten prompt"), textMessage("assistant", "EXAMPLE reply")
+	frame := exampleFrame()
+	frame.Messages = []Message{first}
+	writeStoredHistory(t, store, config, frame, unkeyedChainID, unkeyedContentHash)
+	chatID := conversationID(config, frame)
+	hasher := store.messageHasher(config)
+	// One copy matches the stored unkeyed row; the other rewrote it and falls
+	// back to count. Neither has written yet, so both must name next the same.
+	ids := make([]string, 0, 2)
+	for _, messages := range [][]Message{{first, next}, {rewritten, next}} {
+		start, prev, err := store.alignFrame(t.Context(), config, chatID, messages)
+		require.NoError(t, err)
+		require.Equal(t, 1, start)
+		identity, err := hasher.next(prev, next)
+		require.NoError(t, err)
+		ids = append(ids, messageIdentityID(identity))
+	}
+	require.Equal(t, ids[0], ids[1])
+}
+
+func TestStoreNeverAdoptsByUnverifiedPrefix(t *testing.T) {
+	t.Parallel()
+	turn := func(index int) Message { return textMessage("user", fmt.Sprintf("turn %d", index)) }
+	for _, tc := range []struct {
+		name string
+		// seed stores the archive before the transition.
+		seed func(t *testing.T, store *postgresStore, config Config, frame Frame)
+		// transition is the sessioned frame that appends its last message
+		// without proving the archive holds the rest.
+		transition []Message
+		// sessionless extends the transition frame without a session id.
+		sessionless []Message
+	}{
+		{
+			name: "count after a retired pepper version",
+			seed: func(t *testing.T, store *postgresStore, config Config, frame Frame) {
+				t.Helper()
+				frame.Messages = []Message{turn(0), turn(1)}
+				saveFrame(t, store, config, frame, "")
+				store.hasher = testHasher(t, "v2", "v2")
+			},
+			transition:  []Message{turn(0), turn(1), turn(2)},
+			sessionless: []Message{turn(0), turn(1), turn(2), turn(3)},
+		},
+		{
+			name: "count after a rewritten prefix",
+			seed: func(t *testing.T, store *postgresStore, config Config, frame Frame) {
+				t.Helper()
+				frame.Messages = []Message{turn(0), turn(1)}
+				saveFrame(t, store, config, frame, "")
+				store.hasher = testHasher(t, "v2", "v2")
+			},
+			transition:  []Message{textMessage("user", "EXAMPLE rewritten 0"), textMessage("user", "EXAMPLE rewritten 1"), turn(2)},
+			sessionless: []Message{textMessage("user", "EXAMPLE rewritten 0"), textMessage("user", "EXAMPLE rewritten 1"), turn(2), turn(3)},
+		},
+		{
+			name: "compacted window over unkeyed history",
+			seed: func(t *testing.T, store *postgresStore, config Config, frame Frame) {
+				t.Helper()
+				frame.Messages = []Message{turn(0), turn(1), turn(2)}
+				writeStoredHistory(t, store, config, frame, unkeyedChainID, unkeyedContentHash)
+			},
+			transition:  []Message{turn(1), turn(2), turn(3)},
+			sessionless: []Message{turn(1), turn(2), turn(3), turn(4)},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			store, _, config := newTestStore(t)
+			frame := exampleFrame()
+			tc.seed(t, store, config, frame)
+			frame.Messages = tc.transition
+			require.Equal(t, len(tc.transition)-1, saveFrame(t, store, config, frame, ""))
+			// A redelivery still aligns on the appended message.
+			require.Equal(t, len(tc.transition), saveFrame(t, store, config, frame, ""))
+			chatID, outcome, _ := archiveFrame(t, store, config, sessionlessFrame("request-example-next", tc.sessionless...))
+			require.Equal(t, conversationOutcomeNew, outcome)
+			require.NotEqual(t, conversationID(config, frame), chatID)
+			// Nor does the appended message pass for the start of a conversation.
+			_, outcome, _ = archiveFrame(t, store, config, sessionlessFrame("request-example-last", tc.transition[len(tc.transition)-1], turn(9)))
+			require.Equal(t, conversationOutcomeNew, outcome)
+		})
+	}
 }
 
 // archiveFrame resolves the conversation the way Service.Process does, then

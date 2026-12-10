@@ -3135,9 +3135,11 @@ type ListInferenceMessageIdentitiesRow struct {
 	ContentHash       []byte
 }
 
-// The newest message-level rows of an inference conversation, used to align
-// an incoming transcript against what is already stored. Block rows share
-// their parent's identity and carry no hash, so they are excluded.
+// The identities of the newest message-level rows of an inference
+// conversation, used to align an incoming transcript against what is already
+// stored. Rows stored before keyed hashing also carry an unkeyed content_hash
+// to compare against. Block rows share their parent's identity, so they are
+// excluded.
 func (q *Queries) ListInferenceMessageIdentities(ctx context.Context, arg ListInferenceMessageIdentitiesParams) ([]ListInferenceMessageIdentitiesRow, error) {
 	rows, err := q.db.Query(ctx, listInferenceMessageIdentities, arg.ChatID, arg.ProjectID, arg.RowLimit)
 	if err != nil {
@@ -3148,6 +3150,58 @@ func (q *Queries) ListInferenceMessageIdentities(ctx context.Context, arg ListIn
 	for rows.Next() {
 		var i ListInferenceMessageIdentitiesRow
 		if err := rows.Scan(&i.ExternalMessageID, &i.ContentHash); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listInferenceMessageIdentitiesWithCount = `-- name: ListInferenceMessageIdentitiesWithCount :many
+SELECT external_message_id, content_hash,
+  (
+    SELECT count(*) FROM chat_messages counted
+    WHERE counted.chat_id = $1 AND counted.project_id = $2
+      AND counted.origin = 'anthropic-inference' AND counted.external_message_id IS NOT NULL
+      AND counted.external_message_id NOT LIKE '%/block:%'
+  )::bigint AS stored_count
+FROM chat_messages
+WHERE chat_id = $1 AND project_id = $2
+  AND origin = 'anthropic-inference' AND external_message_id IS NOT NULL
+  AND external_message_id NOT LIKE '%/block:%'
+ORDER BY created_at DESC, seq DESC
+LIMIT $3
+`
+
+type ListInferenceMessageIdentitiesWithCountParams struct {
+	ChatID    uuid.UUID
+	ProjectID uuid.NullUUID
+	RowLimit  int32
+}
+
+type ListInferenceMessageIdentitiesWithCountRow struct {
+	ExternalMessageID pgtype.Text
+	ContentHash       []byte
+	StoredCount       int64
+}
+
+// ListInferenceMessageIdentities plus the count of every message-level row,
+// read in one statement so the count describes exactly the history the rows
+// were read from. Only alignments that need the count read it: counting walks
+// the whole conversation.
+func (q *Queries) ListInferenceMessageIdentitiesWithCount(ctx context.Context, arg ListInferenceMessageIdentitiesWithCountParams) ([]ListInferenceMessageIdentitiesWithCountRow, error) {
+	rows, err := q.db.Query(ctx, listInferenceMessageIdentitiesWithCount, arg.ChatID, arg.ProjectID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListInferenceMessageIdentitiesWithCountRow
+	for rows.Next() {
+		var i ListInferenceMessageIdentitiesWithCountRow
+		if err := rows.Scan(&i.ExternalMessageID, &i.ContentHash, &i.StoredCount); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

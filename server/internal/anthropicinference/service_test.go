@@ -142,7 +142,7 @@ func TestNewServiceTagsLoggerWithComponent(t *testing.T) {
 	t.Parallel()
 	var logs bytes.Buffer
 	logger := slog.New(&o11y.ContextHandler{Handler: slog.NewJSONHandler(&logs, nil)}).With(attr.SlogComponent("server"), attr.SlogOrganizationID("org_example"))
-	service := NewService(logger, testenv.NewMeterProvider(t), nil, nil, nil, nil)
+	service := NewService(logger, testenv.NewMeterProvider(t), nil, nil, nil, nil, nil)
 	store, ok := service.store.(*postgresStore)
 	require.True(t, ok)
 

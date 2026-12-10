@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/chat"
 	chatrepo "github.com/speakeasy-api/gram/server/internal/chat/repo"
+	"github.com/speakeasy-api/gram/server/internal/contentmac"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/message"
 	"github.com/speakeasy-api/gram/server/internal/metering"
@@ -104,10 +106,14 @@ type Service struct {
 // NewService uses the shared chat writer so captured messages receive the same
 // storage, metering, and asynchronous analysis as other imported conversations.
 // A nil titles leaves archived conversations with their placeholder title.
-func NewService(logger *slog.Logger, meterProvider metric.MeterProvider, db *pgxpool.Pool, writer *chat.ChatMessageWriter, scanner scanner, titles ChatTitleGenerator) *Service {
+// keys derives the per-organization keys that message identities are hashed
+// under. Without a configured keyring, messages are stored by position and
+// redeliveries are matched by message count.
+func NewService(logger *slog.Logger, meterProvider metric.MeterProvider, db *pgxpool.Pool, writer *chat.ChatMessageWriter, scanner scanner, titles ChatTitleGenerator, keys contentmac.Keyring) *Service {
 	logger = logger.With(attr.SlogComponent("anthropic-inference"))
+	store := &postgresStore{db: db, writer: writer, titles: titles, logger: logger, hasher: contentmac.New(keys, identityPurpose)}
 
-	return &Service{logger: logger, store: &postgresStore{db: db, writer: writer, titles: titles, logger: logger}, scanner: scanner, metrics: newMetrics(meterProvider, logger)}
+	return &Service{logger: logger, store: store, scanner: scanner, metrics: newMetrics(meterProvider, logger)}
 }
 
 // Process archives the transcript and evaluates its latest exchange. Earlier
@@ -372,6 +378,12 @@ type postgresStore struct {
 	writer *chat.ChatMessageWriter
 	titles ChatTitleGenerator
 	logger *slog.Logger
+	hasher contentmac.Hasher
+}
+
+// messageHasher hashes message identities under the organization's key.
+func (s *postgresStore) messageHasher(config Config) messageHasher {
+	return messageHasher{hasher: s.hasher, organizationID: config.OrganizationID}
 }
 
 func (s *postgresStore) ResolveActor(ctx context.Context, config Config, frame Frame) (string, error) {
@@ -491,15 +503,23 @@ func (s *postgresStore) archive(ctx context.Context, config Config, frame Frame,
 	if err != nil {
 		return 0, err
 	}
+	hasher := s.messageHasher(config)
 	writes := make([]chat.ExternalMessageWrite, 0, max(0, len(messages)-start))
 	parts := make(map[uuid.UUID][]chatrepo.CreateChatContentPartParams)
 	for index := start; index < len(messages); index++ {
 		msg := messages[index]
 		// The chained identity makes concurrent deliveries and retries share the
 		// same rows, while identical messages at different positions stay apart.
-		hash := contentHash(msg)
-		prev = chainHash(prev, hash)
-		id := messageIdentityID(prev)
+		// Without a keyring the position names the message instead.
+		id := ordinalIdentityID(index)
+		identity, err := hasher.next(prev, msg)
+		switch {
+		case errors.Is(err, contentmac.ErrUnavailable):
+		case err != nil:
+			return 0, err
+		default:
+			prev, id = identity.chain, messageIdentityID(identity)
+		}
 		rows, attachments, err := storageBlocks(msg, id)
 		if err != nil {
 			return 0, fmt.Errorf("decode inference storage blocks: %w", err)
@@ -564,7 +584,7 @@ func (s *postgresStore) archive(ctx context.Context, config Config, frame Frame,
 					UserAgent:         pgtype.Text{String: "", Valid: false},
 					IpAddress:         pgtype.Text{String: "", Valid: false},
 					Source:            conv.ToPGText(inferenceSource(frame.Source.Application)),
-					ContentHash:       conv.Ternary(rowIndex == len(rows)-1, hash, nil),
+					ContentHash:       nil,
 					Generation:        0,
 					CreatedAt:         createdAt,
 				},
@@ -609,36 +629,86 @@ func (s *postgresStore) scheduleTitle(ctx context.Context, config Config, chatID
 	}()
 }
 
-// alignFrame locates the incoming transcript within stored history. A frame
-// that shares no message with stored history is continued by count: history
-// stored before content hashing carries ordinals rather than hashes, and a
-// client that rewrote every stored message in place is still sending the same
-// conversation, so its history is not archived a second time.
-func (s *postgresStore) alignFrame(ctx context.Context, config Config, chatID uuid.UUID, messages []Message) (int, []byte, error) {
-	rows, err := chatrepo.New(s.db).ListInferenceMessageIdentities(ctx, chatrepo.ListInferenceMessageIdentitiesParams{
-		ChatID: chatID, ProjectID: uuid.NullUUID{UUID: config.ProjectID, Valid: true}, RowLimit: alignmentAnchors,
+// alignFrame locates the incoming transcript within stored history and
+// returns the index of the first message not yet stored, with the chain the
+// next stored message follows.
+//
+// A frame that cannot be aligned on content is continued by count: history
+// stored by position matches nothing, and a client that rewrote every stored
+// message in place is still sending the same conversation, so its history is
+// not archived a second time.
+//
+// Only a match on a keyed identity proves which prefix the chat holds. After a
+// count or an unkeyed match, the chain is rooted in the chat and its stored
+// message count instead, so the next message can never pass for the end of a
+// prefix the chat may not hold when a frame without a session id looks for
+// its conversation.
+func (s *postgresStore) alignFrame(ctx context.Context, config Config, chatID uuid.UUID, messages []Message) (int, string, error) {
+	queries := chatrepo.New(s.db)
+	projectID := uuid.NullUUID{UUID: config.ProjectID, Valid: true}
+	hasher := s.messageHasher(config)
+	rows, err := queries.ListInferenceMessageIdentities(ctx, chatrepo.ListInferenceMessageIdentitiesParams{
+		ChatID: chatID, ProjectID: projectID, RowLimit: alignmentAnchors,
 	})
 	if err != nil {
-		return 0, nil, fmt.Errorf("list stored inference messages: %w", err)
+		return 0, "", fmt.Errorf("list stored inference messages: %w", err)
 	}
 	if len(rows) == 0 {
-		return 0, nil, nil
+		return 0, "", nil
 	}
-	stored := make([]messageIdentity, 0, len(rows))
+	stored := make([]storedAnchor, 0, len(rows))
 	for _, row := range slices.Backward(rows) {
-		identity := parseMessageIdentity(row.ExternalMessageID.String, row.ContentHash)
-		if identity.content != nil {
-			stored = append(stored, identity)
-		}
+		stored = append(stored, storedAnchorFor(row.ExternalMessageID.String, row.ContentHash))
 	}
-	if start, prev, ok := alignTranscript(stored, messages); ok {
-		return start, prev, nil
+	start, anchor, ok, err := alignTranscript(hasher, stored, messages)
+	switch {
+	case err != nil:
+		return 0, "", err
+	case ok && anchor.keyed != nil:
+		return start, anchor.keyed.chain, nil
+	case ok && start == len(messages):
+		// Nothing is appended, so no predecessor is needed.
+		return start, "", nil
 	}
-	storedCount, err := chatrepo.New(s.db).CountInferenceMessages(ctx, chatrepo.CountInferenceMessagesParams{ChatID: chatID, ProjectID: uuid.NullUUID{UUID: config.ProjectID, Valid: true}})
+
+	// An unverified append needs the stored count, and the count must describe
+	// the history it aligns on. Align again on anchors read in the same
+	// statement as the count, so a delivery committed in between can't split them.
+	counted, err := queries.ListInferenceMessageIdentitiesWithCount(ctx, chatrepo.ListInferenceMessageIdentitiesWithCountParams{
+		ChatID: chatID, ProjectID: projectID, RowLimit: alignmentAnchors,
+	})
 	if err != nil {
-		return 0, nil, fmt.Errorf("count stored inference messages: %w", err)
+		return 0, "", fmt.Errorf("list stored inference messages with count: %w", err)
 	}
-	return min(int(storedCount), len(messages)), nil, nil
+	if len(counted) == 0 {
+		return 0, "", nil
+	}
+	stored = stored[:0]
+	for _, row := range slices.Backward(counted) {
+		stored = append(stored, storedAnchorFor(row.ExternalMessageID.String, row.ContentHash))
+	}
+	start, anchor, ok, err = alignTranscript(hasher, stored, messages)
+	if err != nil {
+		return 0, "", err
+	}
+	if ok && anchor.keyed != nil {
+		return start, anchor.keyed.chain, nil
+	}
+	storedCount := counted[0].StoredCount
+	if !ok {
+		start = min(int(storedCount), len(messages))
+	}
+	return start, unverifiedChainRoot(chatID, storedCount), nil
+}
+
+// unverifiedChainRoot is the predecessor of the first message appended after
+// an alignment that did not prove the chat's prefix. It is not a keyed hash,
+// so no chain computed from a frame's messages can equal it. It names the
+// stored message count, so concurrent copies appending after the same stored
+// history agree on it however they aligned, and the same message appended
+// after two different boundaries is stored twice.
+func unverifiedChainRoot(chatID uuid.UUID, storedCount int64) string {
+	return "chat:" + chatID.String() + "/count:" + strconv.FormatInt(storedCount, 10)
 }
 
 // actorIdentity is the stable provider actor id a frame asserts, preferring
@@ -720,10 +790,17 @@ func (s *postgresStore) ResolveConversation(ctx context.Context, config Config, 
 	// Newest prefix first: a continuation normally appends a few messages,
 	// and the longest stored prefix is the chat to continue. One query takes
 	// every candidate identity and returns the longest match.
-	chains := prefixIdentities(messages)
+	prefixes, err := prefixIdentities(s.messageHasher(config), messages)
+	if errors.Is(err, contentmac.ErrUnavailable) {
+		// Without a keyring no message carries an identity to adopt a chat by.
+		return candidate, conversationOutcomeNew, nil
+	}
+	if err != nil {
+		return uuid.Nil, "", err
+	}
 	identities := make([]string, 0, alignmentAnchors)
 	for k := len(messages); k >= max(1, len(messages)-alignmentAnchors+1); k-- {
-		identities = append(identities, messageIdentityID(chains[k-1]))
+		identities = append(identities, messageIdentityID(prefixes[k-1]))
 	}
 	rows, err := queries.FindInferenceChatsByNewestMessageIdentity(ctx, chatrepo.FindInferenceChatsByNewestMessageIdentityParams{
 		ProjectID:          uuid.NullUUID{UUID: config.ProjectID, Valid: true},
