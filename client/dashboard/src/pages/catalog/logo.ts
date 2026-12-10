@@ -1,24 +1,18 @@
-// These catalog servers use dark logos that need inversion on dark surfaces.
-const DARK_MODE_INVERTED_LOGOS = new Set([
-  "app.linear/linear",
-  "com.vercel/vercel-mcp",
-  "io.github.github/github-mcp-server",
-]);
-
-function catalogLogoClassName(registrySpecifier: string): string {
-  return DARK_MODE_INVERTED_LOGOS.has(registrySpecifier) ? "dark:invert" : "";
-}
-
 export type CatalogLogoServer = {
   registrySpecifier: string;
   iconUrl?: string;
   meta?: Record<string, unknown>;
 };
 
+/**
+ * The curated catalog icon for the theme (dark falls back to the default
+ * icon), then the server's own icon. Catalogue entries ship their light and
+ * dark icons as icon.svg and icon-dark.svg.
+ */
 export function resolveCatalogLogo(
   server: CatalogLogoServer,
   theme: "light" | "dark",
-): { src: string | undefined; className: string } {
+): { src: string | undefined } {
   const icons = server.meta?.["com.speakeasy.ai/icons"];
   const src = (variant: string): string | undefined => {
     if (!icons || typeof icons !== "object") return undefined;
@@ -28,12 +22,10 @@ export function resolveCatalogLogo(
       ? icon.src
       : undefined;
   };
-  const curated =
-    (theme === "dark" ? src("dark") : undefined) ?? src("default");
-  return curated
-    ? { src: curated, className: "" }
-    : {
-        src: server.iconUrl,
-        className: catalogLogoClassName(server.registrySpecifier),
-      };
+  return {
+    src:
+      (theme === "dark" ? src("dark") : undefined) ??
+      src("default") ??
+      server.iconUrl,
+  };
 }

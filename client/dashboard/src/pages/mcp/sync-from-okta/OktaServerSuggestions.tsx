@@ -368,7 +368,7 @@ function SuggestionIcon({
         <img
           src={logo.src}
           alt=""
-          className={`size-5 object-contain ${logo.className}`}
+          className="size-5 object-contain"
           onError={() => setFailedSrc(logo.src)}
         />
       ) : (

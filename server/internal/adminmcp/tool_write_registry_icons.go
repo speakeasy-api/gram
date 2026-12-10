@@ -18,7 +18,7 @@ import (
 type SetRegistryIconsInput struct {
 	EntryID           string                   `json:"entry_id" jsonschema:"Exact registry entry UUID"`
 	ExpectedUpdatedAt string                   `json:"expected_updated_at" jsonschema:"Exact updated_at revision returned by get_registry_entry"`
-	Icons             mcpregistry.CatalogIcons `json:"icons" jsonschema:"Full replacement of default and dark curated SVG icons; omitted slots are removed; an empty object removes both"`
+	Icons             mcpregistry.CatalogIcons `json:"icons" jsonschema:"Full replacement of default and dark curated SVG icons; omitted slots are removed; an empty object removes both; slots a code catalogue entry ships must be included unchanged"`
 }
 
 type registryIconsReceipt struct {
@@ -82,7 +82,7 @@ func (s *registryIconsWriter) apply(ctx context.Context, input SetRegistryIconsI
 }
 
 func (s *registryIconsWriter) register(server *mcp.Server) {
-	addWriteTool(server, &mcp.Tool{Name: string(OperationSetRegistryIcons), Title: "Set Registry Icons", Description: "Replace the full curated default/dark SVG icon set at envelope _meta[com.speakeasy.ai/icons] for an exact registry entry and revision. Missing slots are removed; {} clears both. Upload public platform SVG assets with create_image_upload_url first. Does not edit arbitrary metadata or the MCP server's own server.icons."}, s.apply)
+	addWriteTool(server, &mcp.Tool{Name: string(OperationSetRegistryIcons), Title: "Set Registry Icons", Description: "Replace the full curated default/dark SVG icon set at envelope _meta[com.speakeasy.ai/icons] for an exact registry entry and revision. Missing slots are removed; {} clears both. Upload public platform SVG assets with create_image_upload_url first. Does not edit arbitrary metadata or the MCP server's own server.icons. A slot a code catalogue entry ships as icon.svg or icon-dark.svg is managed in the repository: include such slots unchanged, because changing or omitting them is refused."}, s.apply)
 }
 
 var _ operationWriter = (*registryIconsWriter)(nil)

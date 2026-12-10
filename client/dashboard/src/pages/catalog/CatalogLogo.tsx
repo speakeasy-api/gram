@@ -1,5 +1,4 @@
 import { useIsDarkTheme } from "@/lib/theme";
-import { cn } from "@/lib/utils";
 import { resolveCatalogLogo, type CatalogLogoServer } from "./logo";
 import type { ReactNode } from "react";
 
@@ -16,7 +15,7 @@ export function CatalogLogo({
 }): JSX.Element {
   const logo = resolveCatalogLogo(server, useIsDarkTheme() ? "dark" : "light");
   return logo.src ? (
-    <img src={logo.src} alt={alt} className={cn(className, logo.className)} />
+    <img src={logo.src} alt={alt} className={className} />
   ) : (
     <>{fallback}</>
   );

@@ -187,7 +187,7 @@ func (s *Service) mutate(ctx context.Context, id uuid.UUID, token string, data j
 }
 
 // iconsOnly marks a catalog icon replacement, which code-owned entries still
-// accept: the code catalogue does not serve its SVG icons yet.
+// accept for the slots their repository icons don't own.
 func (s *Service) mutateTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, token string, data json.RawMessage, published *bool, iconsOnly bool) (Entry, error) {
 	q := repo.New(tx)
 	old, err := entry(q.LockEntry(ctx, id))
@@ -200,6 +200,11 @@ func (s *Service) mutateTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, token s
 	}
 	if !parsed.Equal(old.UpdatedAt) {
 		return Entry{}, ErrConflict
+	}
+	if published == nil {
+		if err := s.checkCodeIcons(old, data); err != nil {
+			return Entry{}, err
+		}
 	}
 	if !iconsOnly {
 		if err := s.CheckWritableEntry(old); err != nil {
@@ -450,6 +455,9 @@ func (s *Service) CheckCatalogIconsTx(ctx context.Context, tx pgx.Tx, id uuid.UU
 	}
 	data, err := WithCatalogIcons(old.Data, icons)
 	if err != nil {
+		return Entry{}, err
+	}
+	if err := s.checkCodeIcons(old, data); err != nil {
 		return Entry{}, err
 	}
 	if issues := s.validator.Validate(data); len(issues) > 0 {

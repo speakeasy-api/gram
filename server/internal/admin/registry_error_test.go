@@ -18,7 +18,7 @@ import (
 func TestRegistryErrorExplainsCodeOwnedEntries(t *testing.T) {
 	t.Parallel()
 	s := &Service{logger: testenv.NewLogger(t)}
-	err := s.registryError(t.Context(), &mcpregistry.CodeOwnedError{Name: "example.test/mcp"})
+	err := s.registryError(t.Context(), &mcpregistry.CodeOwnedError{Name: "example.test/mcp", File: ""})
 	var shareable *oops.ShareableError
 	require.ErrorAs(t, err, &shareable)
 	require.Equal(t, oops.CodeForbidden, shareable.Code)

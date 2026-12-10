@@ -40,13 +40,7 @@ export function AssignmentServerIcon({
     : logo?.src;
   return (
     <Avatar className={cn("bg-background size-8 shrink-0 border", className)}>
-      {src && (
-        <AvatarImage
-          src={src}
-          alt=""
-          className={cn("object-contain p-1", !assetId && logo?.className)}
-        />
-      )}
+      {src && <AvatarImage src={src} alt="" className="object-contain p-1" />}
       <AvatarFallback className="text-xs">
         {Array.from(server.name.trim())[0]?.toUpperCase() || "M"}
       </AvatarFallback>

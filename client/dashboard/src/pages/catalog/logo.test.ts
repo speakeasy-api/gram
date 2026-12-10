@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { resolveCatalogLogo } from "./logo";
 const server = {
-  registrySpecifier: "app.linear/linear",
+  registrySpecifier: "app.linear/mcp",
   iconUrl: "legacy",
   meta: {
     "com.speakeasy.ai/icons": {
@@ -11,15 +11,9 @@ const server = {
   },
 };
 describe("resolveCatalogLogo", () => {
-  it("uses curated variants without legacy inversion", () => {
-    expect(resolveCatalogLogo(server, "light")).toEqual({
-      src: "default",
-      className: "",
-    });
-    expect(resolveCatalogLogo(server, "dark")).toEqual({
-      src: "dark",
-      className: "",
-    });
+  it("uses curated variants for each theme", () => {
+    expect(resolveCatalogLogo(server, "light")).toEqual({ src: "default" });
+    expect(resolveCatalogLogo(server, "dark")).toEqual({ src: "dark" });
   });
   it("falls back from dark to default, then legacy, then placeholder", () => {
     expect(
@@ -33,7 +27,6 @@ describe("resolveCatalogLogo", () => {
     ).toBe("default");
     expect(resolveCatalogLogo({ ...server, meta: {} }, "dark")).toEqual({
       src: "legacy",
-      className: "dark:invert",
     });
     expect(
       resolveCatalogLogo({ registrySpecifier: "other" }, "dark").src,

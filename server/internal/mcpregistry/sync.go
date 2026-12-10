@@ -206,11 +206,12 @@ func (s *Service) syncTx(ctx context.Context, tx pgx.Tx, record SyncRecord) (Syn
 	return SyncOutcome{Name: name, Outcome: "updated", Drift: drift}, row, nil
 }
 
-// carryForward copies stored values code cannot supply yet into a synced
-// record: the catalog icons staff upload (the code catalogue does not serve
-// its SVG icons yet) and, when keepServerIcons is set and the record has
-// none, server.icons. They are copied verbatim, as already validated when
-// stored, so a stored icon never blocks the sync.
+// carryForward copies stored values code does not supply into a synced
+// record: the catalog icon slots staff uploaded for entries whose repository
+// has no icon for that slot, and, when keepServerIcons is set and the record
+// has none, server.icons. A slot the record sets always wins. Stored values
+// are copied as already validated when stored, so a stored icon never
+// blocks the sync.
 func carryForward(old, updated json.RawMessage, keepServerIcons bool) (json.RawMessage, error) {
 	var oldRoot, oldMeta, oldServer map[string]json.RawMessage
 	if json.Unmarshal(old, &oldRoot) != nil {
@@ -238,7 +239,15 @@ func carryForward(old, updated json.RawMessage, keepServerIcons bool) (json.RawM
 		if meta == nil {
 			meta = map[string]json.RawMessage{}
 		}
-		meta[IconsNamespace] = storedIcons
+		carried := storedIcons
+		if authored, ok := meta[IconsNamespace]; ok {
+			merged, err := mergeCatalogIcons(authored, storedIcons)
+			if err != nil {
+				return nil, err
+			}
+			carried = merged
+		}
+		meta[IconsNamespace] = carried
 		encoded, err := json.Marshal(meta)
 		if err != nil {
 			return nil, fmt.Errorf("encode synced metadata: %w", err)
@@ -261,6 +270,29 @@ func carryForward(old, updated json.RawMessage, keepServerIcons bool) (json.RawM
 	out, err := json.Marshal(root)
 	if err != nil {
 		return nil, fmt.Errorf("encode synced record: %w", err)
+	}
+	return out, nil
+}
+
+// mergeCatalogIcons fills the slots authored leaves empty from stored. A
+// stored value that does not decode contributes nothing.
+func mergeCatalogIcons(authored, stored json.RawMessage) (json.RawMessage, error) {
+	var icons, previous CatalogIcons
+	if err := json.Unmarshal(authored, &icons); err != nil {
+		return nil, fmt.Errorf("decode synced catalog icons: %w", err)
+	}
+	if json.Unmarshal(stored, &previous) != nil {
+		return authored, nil
+	}
+	if icons.Default == nil {
+		icons.Default = previous.Default
+	}
+	if icons.Dark == nil {
+		icons.Dark = previous.Dark
+	}
+	out, err := json.Marshal(icons)
+	if err != nil {
+		return nil, fmt.Errorf("encode synced catalog icons: %w", err)
 	}
 	return out, nil
 }

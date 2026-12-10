@@ -56,7 +56,8 @@ const (
 	// files, so that deployed environments apply the seed again.
 	// 2: entries are synced from code instead of only gap-filled.
 	// 3: synced entries are marked as code-owned, and dropped ones released.
-	seedRevision = 3
+	// 4: icon.svg and icon-dark.svg are published as the entry's icons.
+	seedRevision = 4
 
 	// versionHexLength keeps 48 bits of the content hash: enough to tell seed
 	// versions apart, short enough to read in a workflow ID.
