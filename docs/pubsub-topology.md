@@ -64,10 +64,8 @@ flowchart LR
   s_gram_otel_v1_inbound_log_record_transformer["gram-otel-v1-inbound-log-record-transformer<br/>(sub)"]:::sub
   s_gram_otel_v1_inbound_metric_transformer["gram-otel-v1-inbound-metric-transformer<br/>(sub)"]:::sub
   s_gram_otel_v1_inbound_span_transformer["gram-otel-v1-inbound-span-transformer<br/>(sub)"]:::sub
-  s_gram_otel_v1_log_event_ch_writer["gram-otel-v1-log-event-ch-writer<br/>(sub)"]:::sub
   s_gram_otel_v1_log_relay["gram-otel-v1-log-relay<br/>(sub)"]:::sub
   s_gram_otel_v1_metric_relay["gram-otel-v1-metric-relay<br/>(sub)"]:::sub
-  s_gram_otel_v1_span_event_ch_writer["gram-otel-v1-span-event-ch-writer<br/>(sub)"]:::sub
   s_gram_otel_v1_span_relay["gram-otel-v1-span-relay<br/>(sub)"]:::sub
   s_gram_ping_v2_processor["gram-ping-v2-processor<br/>(sub)"]:::sub
   s_gram_ping_v2_py_processor["gram-ping-v2-py-processor<br/>(sub)"]:::sub
@@ -183,10 +181,8 @@ flowchart LR
   t_gram_otel_v1_inbound_log_record --> s_gram_otel_v1_inbound_log_record_transformer
   t_gram_otel_v1_inbound_metric --> s_gram_otel_v1_inbound_metric_transformer
   t_gram_otel_v1_inbound_span --> s_gram_otel_v1_inbound_span_transformer
-  t_gram_otel_v1_log_record --> s_gram_otel_v1_log_event_ch_writer
   t_gram_otel_v1_log_record --> s_gram_otel_v1_log_relay
   t_gram_otel_v1_metric --> s_gram_otel_v1_metric_relay
-  t_gram_otel_v1_span --> s_gram_otel_v1_span_event_ch_writer
   t_gram_otel_v1_span --> s_gram_otel_v1_span_relay
   t_gram_ping_v2_message --> s_gram_ping_v2_processor
   t_gram_ping_v2_message --> s_gram_ping_v2_py_processor
@@ -365,10 +361,8 @@ flowchart LR
 | [`gram-otel-v1-inbound-log-record-transformer`](../infra/proto/gram/otel/v1/inbound_log_record_transformer.proto) | `gram-otel-v1-inbound-log-record` | 1m | — | [`server/cmd/gram/streams.go`](../server/cmd/gram/streams.go) |
 | [`gram-otel-v1-inbound-metric-transformer`](../infra/proto/gram/otel/v1/inbound_metric_transformer.proto) | `gram-otel-v1-inbound-metric` | 1m | — | [`server/cmd/gram/streams.go`](../server/cmd/gram/streams.go) |
 | [`gram-otel-v1-inbound-span-transformer`](../infra/proto/gram/otel/v1/inbound_span_transformer.proto) | `gram-otel-v1-inbound-span` | 1m | — | [`server/cmd/gram/streams.go`](../server/cmd/gram/streams.go) |
-| [`gram-otel-v1-log-event-ch-writer`](../infra/proto/gram/otel/v1/log_event_ch_writer.proto) | `gram-otel-v1-log-record` | 1m | — | — |
 | [`gram-otel-v1-log-relay`](../infra/proto/gram/otel/v1/log_relay.proto) | `gram-otel-v1-log-record` | 1m | — | [`server/cmd/gram/streams.go`](../server/cmd/gram/streams.go) |
 | [`gram-otel-v1-metric-relay`](../infra/proto/gram/otel/v1/metric_relay.proto) | `gram-otel-v1-metric` | 1m | — | [`server/cmd/gram/streams.go`](../server/cmd/gram/streams.go) |
-| [`gram-otel-v1-span-event-ch-writer`](../infra/proto/gram/otel/v1/span_event_ch_writer.proto) | `gram-otel-v1-span` | 1m | — | — |
 | [`gram-otel-v1-span-relay`](../infra/proto/gram/otel/v1/span_relay.proto) | `gram-otel-v1-span` | 1m | — | [`server/cmd/gram/streams.go`](../server/cmd/gram/streams.go) |
 | [`gram-ping-v2-processor`](../infra/proto/gram/ping/v2/processor.proto) | `gram-ping-v2-message` | 30s | — | [`server/cmd/gram/streams.go`](../server/cmd/gram/streams.go) |
 | [`gram-ping-v2-py-processor`](../infra/proto/gram/ping/v2/processor.proto) | `gram-ping-v2-message` | 30s | — | [`pystreams/src/pystreams/cmd/multi.py`](../pystreams/src/pystreams/cmd/multi.py)<br/>[`server/cmd/gram/streams.go`](../server/cmd/gram/streams.go) |
@@ -409,7 +403,5 @@ flowchart LR
 - Topic `gram-otel-v1-metric` has no publisher in `server/`, `tunnel/` or `pystreams/`.
 - Topic `gram-otel-v1-span` has no publisher in `server/`, `tunnel/` or `pystreams/`.
 - Storage subscription `gram-intentpolicy-v1-lake-primary` requires an explicitly installed Go runner; generated binding call sites are not inferred by this diagram.
-- Subscription `gram-otel-v1-log-event-ch-writer` has no consumer in `server/`, `tunnel/` or `pystreams/`.
-- Subscription `gram-otel-v1-span-event-ch-writer` has no consumer in `server/`, `tunnel/` or `pystreams/`.
 - Storage subscription `gram-sigint-v1-lake-primary` requires an explicitly installed Go runner; generated binding call sites are not inferred by this diagram.
 

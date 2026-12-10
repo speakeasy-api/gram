@@ -7,7 +7,6 @@
 package otelv1
 
 import (
-	_ "github.com/speakeasy-api/gram/infra/gen/gcp/pubsub/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	reflect "reflect"
@@ -21,6 +20,10 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// SpanEventCHWriter was the subscription that copied normalized span records
+// into the otel_traces ClickHouse table for the Event Feed. The table and the
+// subscription are gone (DNO-1655). The empty marker stays because buf
+// breaking rejects deleting a proto file.
 type SpanEventCHWriter struct {
 	state         protoimpl.MessageState `protogen:"opaque.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -68,10 +71,8 @@ var File_gram_otel_v1_span_event_ch_writer_proto protoreflect.FileDescriptor
 
 const file_gram_otel_v1_span_event_ch_writer_proto_rawDesc = "" +
 	"\n" +
-	"'gram/otel/v1/span_event_ch_writer.proto\x12\fgram.otel.v1\x1a\x1bgcp/pubsub/v1/options.proto\"B\n" +
-	"\x11SpanEventCHWriter:-\x92\xb5\x18)\x12\x04\b\x80\xf5$\x18\x01\"\x02\b<2\b\n" +
-	"\x02\b\n" +
-	"\x12\x02\b<R\x11gram.otel.v1.SpanB=Z;github.com/speakeasy-api/gram/infra/gen/gram/otel/v1;otelv1b\beditionsp\xe9\a"
+	"'gram/otel/v1/span_event_ch_writer.proto\x12\fgram.otel.v1\"\x13\n" +
+	"\x11SpanEventCHWriterB=Z;github.com/speakeasy-api/gram/infra/gen/gram/otel/v1;otelv1b\beditionsp\xe9\a"
 
 var file_gram_otel_v1_span_event_ch_writer_proto_msgTypes = make([]protoimpl.MessageInfo, 1)
 var file_gram_otel_v1_span_event_ch_writer_proto_goTypes = []any{

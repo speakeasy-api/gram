@@ -22,8 +22,7 @@ const (
 )
 
 // AgentEventLogCHWriter is the subscription that projects normalized log records into
-// the agent_events ClickHouse table. It mirrors the event feed tee on the same
-// topic and is a separate consumer so the two write paths fail independently.
+// the agent_events ClickHouse table.
 type AgentEventLogCHWriter struct {
 	state         protoimpl.MessageState `protogen:"opaque.v1"`
 	unknownFields protoimpl.UnknownFields

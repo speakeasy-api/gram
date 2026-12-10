@@ -22,10 +22,9 @@ _runtime_version.ValidateProtobufRuntimeVersion(
 _sym_db = _symbol_database.Default()
 
 
-from gcp.pubsub.v1 import options_pb2 as gcp_dot_pubsub_dot_v1_dot_options__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\'gram/otel/v1/span_event_ch_writer.proto\x12\x0cgram.otel.v1\x1a\x1bgcp/pubsub/v1/options.proto\"B\n\x11SpanEventCHWriter:-\x92\xb5\x18)\x12\x04\x08\x80\xf5$\x18\x01\"\x02\x08<2\x08\n\x02\x08\n\x12\x02\x08<R\x11gram.otel.v1.SpanB=Z;github.com/speakeasy-api/gram/infra/gen/gram/otel/v1;otelv1b\x08\x65\x64itionsp\xe9\x07')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\'gram/otel/v1/span_event_ch_writer.proto\x12\x0cgram.otel.v1\"\x13\n\x11SpanEventCHWriterB=Z;github.com/speakeasy-api/gram/infra/gen/gram/otel/v1;otelv1b\x08\x65\x64itionsp\xe9\x07')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -33,8 +32,6 @@ _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'gram.otel.v1.span_event_ch_
 if not _descriptor._USE_C_DESCRIPTORS:
   _globals['DESCRIPTOR']._loaded_options = None
   _globals['DESCRIPTOR']._serialized_options = b'Z;github.com/speakeasy-api/gram/infra/gen/gram/otel/v1;otelv1'
-  _globals['_SPANEVENTCHWRITER']._loaded_options = None
-  _globals['_SPANEVENTCHWRITER']._serialized_options = b'\222\265\030)\022\004\010\200\365$\030\001\"\002\010<2\010\n\002\010\n\022\002\010<R\021gram.otel.v1.Span'
-  _globals['_SPANEVENTCHWRITER']._serialized_start=86
-  _globals['_SPANEVENTCHWRITER']._serialized_end=152
+  _globals['_SPANEVENTCHWRITER']._serialized_start=57
+  _globals['_SPANEVENTCHWRITER']._serialized_end=76
 # @@protoc_insertion_point(module_scope)

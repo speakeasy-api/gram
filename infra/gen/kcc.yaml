@@ -2053,20 +2053,6 @@ pubsub:
         name: gram-otel-v1-inbound-span
   - labels:
       managed_by: proto-pubsub-orchestrator
-      proto_message: gram-otel-v1-log-event-ch-writer
-      topic_proto_message: gram-otel-v1-log-record
-    name: gram-otel-v1-log-event-ch-writer
-    spec:
-      ackDeadlineSeconds: 60
-      messageRetentionDuration: 604800s
-      retainAckedMessages: true
-      retryPolicy:
-        maximumBackoff: 60s
-        minimumBackoff: 10s
-      topicRef:
-        name: gram-otel-v1-log-record
-  - labels:
-      managed_by: proto-pubsub-orchestrator
       proto_message: gram-otel-v1-log-relay
       topic_proto_message: gram-otel-v1-log-record
     name: gram-otel-v1-log-relay
@@ -2093,20 +2079,6 @@ pubsub:
         minimumBackoff: 10s
       topicRef:
         name: gram-otel-v1-metric
-  - labels:
-      managed_by: proto-pubsub-orchestrator
-      proto_message: gram-otel-v1-span-event-ch-writer
-      topic_proto_message: gram-otel-v1-span
-    name: gram-otel-v1-span-event-ch-writer
-    spec:
-      ackDeadlineSeconds: 60
-      messageRetentionDuration: 604800s
-      retainAckedMessages: true
-      retryPolicy:
-        maximumBackoff: 60s
-        minimumBackoff: 10s
-      topicRef:
-        name: gram-otel-v1-span
   - labels:
       managed_by: proto-pubsub-orchestrator
       proto_message: gram-otel-v1-span-relay

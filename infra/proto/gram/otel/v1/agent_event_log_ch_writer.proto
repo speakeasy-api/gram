@@ -7,8 +7,7 @@ import "gcp/pubsub/v1/options.proto";
 option go_package = "github.com/speakeasy-api/gram/infra/gen/gram/otel/v1;otelv1";
 
 // AgentEventLogCHWriter is the subscription that projects normalized log records into
-// the agent_events ClickHouse table. It mirrors the event feed tee on the same
-// topic and is a separate consumer so the two write paths fail independently.
+// the agent_events ClickHouse table.
 message AgentEventLogCHWriter {
   option (gcp.pubsub.v1.subscription) = {
     topic: "gram.otel.v1.LogRecord"

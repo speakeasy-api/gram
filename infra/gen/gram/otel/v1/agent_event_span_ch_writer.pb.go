@@ -22,8 +22,7 @@ const (
 )
 
 // AgentEventSpanCHWriter is the subscription that projects normalized span records into
-// the agent_events ClickHouse table. It mirrors the event feed tee on the same
-// topic and is a separate consumer so the two write paths fail independently.
+// the agent_events ClickHouse table.
 type AgentEventSpanCHWriter struct {
 	state         protoimpl.MessageState `protogen:"opaque.v1"`
 	unknownFields protoimpl.UnknownFields

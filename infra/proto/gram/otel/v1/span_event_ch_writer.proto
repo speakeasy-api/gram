@@ -2,19 +2,10 @@ edition = "2024";
 
 package gram.otel.v1;
 
-import "gcp/pubsub/v1/options.proto";
-
 option go_package = "github.com/speakeasy-api/gram/infra/gen/gram/otel/v1;otelv1";
 
-message SpanEventCHWriter {
-  option (gcp.pubsub.v1.subscription) = {
-    topic: "gram.otel.v1.Span"
-    ack_deadline: {seconds: 60}
-    retention: {seconds: 604800} /* 7 days */
-    retain_acked_messages: true
-    retry_policy: {
-      minimum_backoff: {seconds: 10}
-      maximum_backoff: {seconds: 60}
-    }
-  };
-}
+// SpanEventCHWriter was the subscription that copied normalized span records
+// into the otel_traces ClickHouse table for the Event Feed. The table and the
+// subscription are gone (DNO-1655). The empty marker stays because buf
+// breaking rejects deleting a proto file.
+message SpanEventCHWriter {}
