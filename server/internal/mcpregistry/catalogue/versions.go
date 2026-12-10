@@ -76,7 +76,7 @@ func newVersion(e Entry, version string, raw json.RawMessage) (EntryVersion, err
 	}
 	remotes := make([]Remote, 0, len(items))
 	for _, remote := range items {
-		remotes = append(remotes, Remote{Type: stringField(remote, "type"), URL: stringField(remote, "url")})
+		remotes = append(remotes, Remote{Type: stringField(remote, "type"), URL: stringField(remote, "url"), Headers: bytes.Clone(remote["headers"])})
 	}
 	return EntryVersion{
 		Name:    e.Name,

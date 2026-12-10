@@ -66,6 +66,23 @@ type Result struct {
 type Remote struct {
 	Type string `json:"type"`
 	URL  string `json:"url"`
+	// Headers is the remote's header definitions as authored, or nil.
+	Headers json.RawMessage `json:"headers,omitempty"`
+}
+
+// SameHeaders reports whether two remotes define the same headers.
+// Formatting and key order do not count, and an absent, null or empty list
+// all mean no headers.
+func (r Remote) SameHeaders(other Remote) bool {
+	return sameJSON(definedHeaders(r.Headers), definedHeaders(other.Headers))
+}
+
+// definedHeaders returns nil for headers that define nothing.
+func definedHeaders(raw json.RawMessage) json.RawMessage {
+	if jsonEqual(raw, []byte("null")) || jsonEqual(raw, []byte("[]")) {
+		return nil
+	}
+	return raw
 }
 
 // SeedFields are the values tests and tools read from an entry's default
@@ -125,7 +142,7 @@ func (e Entry) SeedFields() (SeedFields, error) {
 		if err != nil {
 			return SeedFields{}, fmt.Errorf("%s: decode remote: %w", e.Name, err)
 		}
-		fields.Remotes = append(fields.Remotes, Remote{Type: stringField(remote, "type"), URL: stringField(remote, "url")})
+		fields.Remotes = append(fields.Remotes, Remote{Type: stringField(remote, "type"), URL: stringField(remote, "url"), Headers: nil})
 	}
 	if v, ok := server["icons"]; ok {
 		if err := json.Unmarshal(v, &icons); err != nil {

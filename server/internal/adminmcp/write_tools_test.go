@@ -21,6 +21,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/encryption"
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry"
 	"github.com/speakeasy-api/gram/server/internal/productfeatures"
+	"github.com/speakeasy-api/gram/server/internal/remotemcp"
 )
 
 func writeContext(t *testing.T, f writeFixture) context.Context {
@@ -137,6 +138,7 @@ func TestEveryWriteToolAsksForConfirmation(t *testing.T) {
 	t.Parallel()
 	runtime := NewRuntime(nil, "")
 	runtime.catalogPromotions = &catalogpromotion.Service{}
+	runtime.catalogueVersions = &remotemcp.Service{}
 	deps := WriteDependencies{Features: &productfeatures.Client{}, Registry: mcpregistry.New(nil, nil), ProjectRedeployer: &fakeProjectRedeployer{}, ImageUploads: &fakeImageUploads{}, AssistantIdentities: &assistantidentity.Service{}, ApplicationEncryption: &encryption.Client{}, AICatalog: &admin.Service{}}
 	require.NoError(t, AttachWrites(runtime, &StaffOAuth{runner: &writeRunner{}}, deps, WriteConfig{Enabled: true}))
 
@@ -205,7 +207,7 @@ func TestWriteContextReportsOnlyExecutableOperations(t *testing.T) {
 			if tc.granted && tc.enabled && tc.attached {
 				require.Contains(t, body, `"available_write_operations":["set_organization_feature",`)
 				require.Contains(t, body, "set_organization_chat_analysis_settings")
-				for _, op := range []WriteOperation{OperationUploadPlatformImage, OperationCurateRegistryPromotionCandidate, OperationRetryRegistryPromotionDocs, OperationPromoteRegistryCandidate} {
+				for _, op := range []WriteOperation{OperationUploadPlatformImage, OperationCurateRegistryPromotionCandidate, OperationRetryRegistryPromotionDocs, OperationPromoteRegistryCandidate, OperationMoveCatalogueVersionInstalls} {
 					require.NotContains(t, body, string(op), "a write missing its dependency is not reported")
 				}
 				require.Contains(t, body, `"read_only":false`)

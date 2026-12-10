@@ -29,6 +29,26 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
+// writeScope is where a server change happens and who makes it: the
+// project's organization, the project, and the actor the audit log names.
+// A customer's session supplies it, or staff name the target explicitly.
+type writeScope struct {
+	organizationID   string
+	projectID        uuid.UUID
+	actor            urn.Principal
+	actorDisplayName *string
+}
+
+// sessionScope is the scope of a customer request in its active project.
+func sessionScope(authCtx *contextvalues.AuthContext) writeScope {
+	return writeScope{
+		organizationID:   authCtx.ActiveOrganizationID,
+		projectID:        *authCtx.ProjectID,
+		actor:            urn.NewPrincipal(urn.PrincipalTypeUser, authCtx.UserID),
+		actorDisplayName: authCtx.Email,
+	}
+}
+
 // resourceClient is an outbound session client registered for the resource a
 // remote MCP server serves.
 type resourceClient struct {
@@ -89,8 +109,8 @@ func recordedDisplay(c remotesessionsrepo.RemoteSessionClient) resourceDisplay {
 // may be different resources, and a slash-insensitive match would leave a
 // populated client behind on the slashless URL where no later move finds it.
 // Returns the clients whose members discovery should fill after commit.
-func (s *Service) claimProtectedResource(ctx context.Context, dbtx pgx.Tx, authCtx *contextvalues.AuthContext, serverID uuid.UUID, previousURL, resourceURL string) ([]resourceClient, error) {
-	offered, err := catalogResourceOffers(ctx, dbtx, authCtx, serverID)
+func (s *Service) claimProtectedResource(ctx context.Context, dbtx pgx.Tx, scope writeScope, serverID uuid.UUID, previousURL, resourceURL string) ([]resourceClient, error) {
+	offered, err := catalogResourceOffers(ctx, dbtx, scope, serverID)
 	if err != nil {
 		return nil, err
 	}
@@ -126,7 +146,7 @@ func (s *Service) claimProtectedResource(ctx context.Context, dbtx pgx.Tx, authC
 	claim := claimOn(resourceURL)
 	claimed := make([]resourceClient, 0, len(clients))
 	for _, rc := range clients {
-		existing, err := lockResourceClient(ctx, q, authCtx, rc.client.ClientID)
+		existing, err := lockResourceClient(ctx, q, scope, rc.client.ClientID)
 		if err != nil {
 			// A client deleted since the list is stale, not a failed save.
 			if errors.Is(err, pgx.ErrNoRows) {
@@ -141,7 +161,7 @@ func (s *Service) claimProtectedResource(ctx context.Context, dbtx pgx.Tx, authC
 			claimed = append(claimed, rc)
 			continue
 		}
-		if err := s.recordResourceDisplay(ctx, dbtx, authCtx, existing, claim); err != nil {
+		if err := s.recordResourceDisplay(ctx, dbtx, scope, existing, claim); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				continue
 			}
@@ -154,8 +174,8 @@ func (s *Service) claimProtectedResource(ctx context.Context, dbtx pgx.Tx, authC
 
 // catalogResourceOffers resolves registrations for exact live catalogue
 // targets. It only considers writable, personal registrations offered there.
-func catalogResourceOffers(ctx context.Context, tx pgx.Tx, authCtx *contextvalues.AuthContext, sourceID uuid.UUID) (map[uuid.UUID][]remotesessionsrepo.ListReachableRemoteSessionClientsRow, error) {
-	projectID, org := *authCtx.ProjectID, authCtx.ActiveOrganizationID
+func catalogResourceOffers(ctx context.Context, tx pgx.Tx, scope writeScope, sourceID uuid.UUID) (map[uuid.UUID][]remotesessionsrepo.ListReachableRemoteSessionClientsRow, error) {
+	projectID, org := scope.projectID, scope.organizationID
 	offers, err := platformrepo.New(tx).LockPlatformMCPCatalogResourceOffers(ctx, platformrepo.LockPlatformMCPCatalogResourceOffersParams{RemoteMcpServerID: conv.ToNullUUID(sourceID), OrganizationID: org, ProjectID: projectID})
 	if err != nil {
 		return nil, fmt.Errorf("lock catalogue resource offers: %w", err)
@@ -201,24 +221,24 @@ func catalogResourceOffers(ctx context.Context, tx pgx.Tx, authCtx *contextvalue
 // leaves the bare claim in place — the previous resource's name and links
 // must not stand in for this one, and the claim keeps the client selectable
 // so the next save retries and a later move still finds it.
-func (s *Service) refreshProtectedResourceDisplay(ctx context.Context, logger *slog.Logger, authCtx *contextvalues.AuthContext, serverID uuid.UUID, resourceURL string, clients []resourceClient) {
+func (s *Service) refreshProtectedResourceDisplay(ctx context.Context, logger *slog.Logger, scope writeScope, serverID uuid.UUID, resourceURL string, clients []resourceClient) {
 	// Display members persist as-is, so they are only read over TLS.
 	if len(clients) == 0 || !urls.IsAbsoluteHTTPSOrLoopback(resourceURL) {
 		return
 	}
 
-	projectID := *authCtx.ProjectID
+	projectID := scope.projectID
 	doc, _, err := wellknown.DiscoverProtectedResourceMetadata(ctx, s.policy, resourceURL)
 	if err != nil {
 		logger.WarnContext(ctx, "re-probe protected resource metadata", attr.SlogError(err))
 		if typed, ok := errors.AsType[*wellknown.ProtectedResourceDiscoveryError](err); ok {
-			if err := protectedresource.RecordFetchError(ctx, s.db, projectID, authCtx.ActiveOrganizationID, resourceURL, typed); err != nil {
+			if err := protectedresource.RecordFetchError(ctx, s.db, projectID, scope.organizationID, resourceURL, typed); err != nil {
 				logger.ErrorContext(ctx, "record protected resource fetch error", attr.SlogError(err))
 			}
 		}
 		return
 	}
-	if err := protectedresource.Record(ctx, s.db, projectID, authCtx.ActiveOrganizationID, resourceURL, doc); err != nil {
+	if err := protectedresource.Record(ctx, s.db, projectID, scope.organizationID, resourceURL, doc); err != nil {
 		logger.ErrorContext(ctx, "record protected resource", attr.SlogError(err))
 	}
 	if !doc.ValidForResource(resourceURL) {
@@ -229,7 +249,7 @@ func (s *Service) refreshProtectedResourceDisplay(ctx context.Context, logger *s
 	display := displayFromDocument(resourceURL, doc)
 
 	for _, rc := range clients {
-		if err := s.writeDiscoveredDisplay(ctx, authCtx, serverID, rc, display); err != nil {
+		if err := s.writeDiscoveredDisplay(ctx, scope, serverID, rc, display); err != nil {
 			logger.ErrorContext(ctx, "update outbound session client resource display", attr.SlogError(err))
 		}
 	}
@@ -247,19 +267,19 @@ func recordedRowDisplay(row remotesessionsrepo.ListReachableRemoteSessionClients
 
 // writeDiscoveredDisplay fills a client's members from the document probed at
 // display.identifier, unless the server or the client has since moved on.
-func (s *Service) writeDiscoveredDisplay(ctx context.Context, authCtx *contextvalues.AuthContext, serverID uuid.UUID, rc resourceClient, display resourceDisplay) error {
+func (s *Service) writeDiscoveredDisplay(ctx context.Context, scope writeScope, serverID uuid.UUID, rc resourceClient, display resourceDisplay) error {
 	dbtx, err := s.db.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin client display transaction: %w", err)
 	}
 	defer o11y.NoLogDefer(func() error { return dbtx.Rollback(ctx) })
 
-	if err := authclientbackfill.LockEMAWriterScope(ctx, dbtx, authCtx.ActiveOrganizationID, []uuid.UUID{*authCtx.ProjectID}); err != nil {
+	if err := authclientbackfill.LockEMAWriterScope(ctx, dbtx, scope.organizationID, []uuid.UUID{scope.projectID}); err != nil {
 		return fmt.Errorf("lock catalogue resource offer scope: %w", err)
 	}
 
 	// Locked so a concurrent save cannot move the URL on between this check and the write.
-	server, err := repo.New(dbtx).GetServerByIDForUpdate(ctx, repo.GetServerByIDForUpdateParams{ID: serverID, ProjectID: *authCtx.ProjectID})
+	server, err := repo.New(dbtx).GetServerByIDForUpdate(ctx, repo.GetServerByIDForUpdateParams{ID: serverID, ProjectID: scope.projectID})
 	if err != nil {
 		return fmt.Errorf("re-read remote mcp server: %w", err)
 	}
@@ -267,7 +287,7 @@ func (s *Service) writeDiscoveredDisplay(ctx context.Context, authCtx *contextva
 		return nil
 	}
 
-	offered, err := catalogResourceOffers(ctx, dbtx, authCtx, serverID)
+	offered, err := catalogResourceOffers(ctx, dbtx, scope, serverID)
 	if err != nil {
 		return err
 	}
@@ -278,7 +298,7 @@ func (s *Service) writeDiscoveredDisplay(ctx context.Context, authCtx *contextva
 		return nil
 	}
 
-	existing, err := lockResourceClient(ctx, remotesessionsrepo.New(dbtx), authCtx, rc.client.ClientID)
+	existing, err := lockResourceClient(ctx, remotesessionsrepo.New(dbtx), scope, rc.client.ClientID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -289,7 +309,7 @@ func (s *Service) writeDiscoveredDisplay(ctx context.Context, authCtx *contextva
 	if existing.UpstreamRejectedAt.Valid || recorded.identifier != display.identifier || recorded == display {
 		return nil
 	}
-	if err := s.recordResourceDisplay(ctx, dbtx, authCtx, existing, display); err != nil {
+	if err := s.recordResourceDisplay(ctx, dbtx, scope, existing, display); err != nil {
 		return err
 	}
 
@@ -301,8 +321,8 @@ func (s *Service) writeDiscoveredDisplay(ctx context.Context, authCtx *contextva
 
 // lockResourceClient serializes display writes with EMA binding creation.
 // The lock only accepts project- and organization-owned writable clients.
-func lockResourceClient(ctx context.Context, q *remotesessionsrepo.Queries, authCtx *contextvalues.AuthContext, id uuid.UUID) (remotesessionsrepo.RemoteSessionClient, error) {
-	client, err := q.LockEMAClient(ctx, remotesessionsrepo.LockEMAClientParams{ID: id, ProjectID: conv.ToNullUUID(*authCtx.ProjectID), OrganizationID: conv.ToPGText(authCtx.ActiveOrganizationID)})
+func lockResourceClient(ctx context.Context, q *remotesessionsrepo.Queries, scope writeScope, id uuid.UUID) (remotesessionsrepo.RemoteSessionClient, error) {
+	client, err := q.LockEMAClient(ctx, remotesessionsrepo.LockEMAClientParams{ID: id, ProjectID: conv.ToNullUUID(scope.projectID), OrganizationID: conv.ToPGText(scope.organizationID)})
 	if err != nil {
 		return remotesessionsrepo.RemoteSessionClient{}, fmt.Errorf("lock client resource identity: %w", err)
 	}
@@ -311,10 +331,10 @@ func lockResourceClient(ctx context.Context, q *remotesessionsrepo.Queries, auth
 
 // recordResourceDisplay writes display onto the already-locked client and
 // audits the change without sourcing authority from compatibility links.
-func (s *Service) recordResourceDisplay(ctx context.Context, dbtx pgx.Tx, authCtx *contextvalues.AuthContext, before remotesessionsrepo.RemoteSessionClient, display resourceDisplay) error {
+func (s *Service) recordResourceDisplay(ctx context.Context, dbtx pgx.Tx, scope writeScope, before remotesessionsrepo.RemoteSessionClient, display resourceDisplay) error {
 	q := remotesessionsrepo.New(dbtx)
 	if conv.FromPGTextOrEmpty[string](before.ResourceIdentifier) != display.identifier {
-		count, err := q.CountActiveEMABindingsForClient(ctx, remotesessionsrepo.CountActiveEMABindingsForClientParams{ClientID: conv.ToNullUUID(before.ID), ProjectID: before.ProjectID.UUID, OrganizationID: authCtx.ActiveOrganizationID})
+		count, err := q.CountActiveEMABindingsForClient(ctx, remotesessionsrepo.CountActiveEMABindingsForClientParams{ClientID: conv.ToNullUUID(before.ID), ProjectID: before.ProjectID.UUID, OrganizationID: scope.organizationID})
 		if err != nil {
 			return fmt.Errorf("check resource identity bindings: %w", err)
 		}
@@ -329,8 +349,8 @@ func (s *Service) recordResourceDisplay(ctx context.Context, dbtx pgx.Tx, authCt
 		ResourcePolicyUri:     display.policyURI,
 		ResourceTosUri:        display.tosURI,
 		ID:                    before.ID,
-		ProjectID:             *authCtx.ProjectID,
-		OrganizationID:        authCtx.ActiveOrganizationID,
+		ProjectID:             scope.projectID,
+		OrganizationID:        scope.organizationID,
 	})
 	if err != nil {
 		return fmt.Errorf("update client resource display: %w", err)
@@ -339,7 +359,7 @@ func (s *Service) recordResourceDisplay(ctx context.Context, dbtx pgx.Tx, authCt
 	// Keep existing audit snapshot semantics while compatibility links exist.
 	// This read projects the relationship into the audit event; the locked
 	// typed offer and client above are the only authority for the write.
-	auditClient, err := q.GetRemoteSessionClientByID(ctx, remotesessionsrepo.GetRemoteSessionClientByIDParams{ID: before.ID, ProjectID: *authCtx.ProjectID, OrganizationID: authCtx.ActiveOrganizationID})
+	auditClient, err := q.GetRemoteSessionClientByID(ctx, remotesessionsrepo.GetRemoteSessionClientByIDParams{ID: before.ID, ProjectID: scope.projectID, OrganizationID: scope.organizationID})
 	if err != nil {
 		return fmt.Errorf("read client attachment audit context: %w", err)
 	}
@@ -352,10 +372,10 @@ func (s *Service) recordResourceDisplay(ctx context.Context, dbtx pgx.Tx, authCt
 		return fmt.Errorf("build client view: %w", err)
 	}
 	if err := s.audit.LogRemoteSessionClientUpdate(ctx, dbtx, audit.LogRemoteSessionClientUpdateEvent{
-		OrganizationID:         authCtx.ActiveOrganizationID,
-		ProjectID:              *authCtx.ProjectID,
-		Actor:                  urn.NewPrincipal(urn.PrincipalTypeUser, authCtx.UserID),
-		ActorDisplayName:       authCtx.Email,
+		OrganizationID:         scope.organizationID,
+		ProjectID:              scope.projectID,
+		Actor:                  scope.actor,
+		ActorDisplayName:       scope.actorDisplayName,
 		ActorSlug:              nil,
 		RemoteSessionClientURN: urn.NewRemoteSessionClient(updated.ID),
 		ClientID:               updated.ClientID,

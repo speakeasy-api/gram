@@ -80,6 +80,7 @@ type Service struct {
 	pluginRepositoryGitHubLimit *ratelimit.Limiter
 
 	catalogPromotion *catalogpromotion.Service
+	remoteMCPStaff   *remotemcp.Service
 	providerHealth   *mcpconnectionattempts.ProviderHealth
 	registry         *mcpregistry.Service
 	remoteSessions   *remotesessions.Service
@@ -336,7 +337,7 @@ func NewService(
 		encryptionClient,
 	)
 
-	return &Service{organizationGroups: nil, aiProductListLimit: 0, cimdCandidateListLimit: 0, cimdInspector: nil, pluginRepositoryGitHub: nil, orgEncryption: nil, applicationEncryption: nil, mcpSourceStorage: nil, catalogPromotion: nil, providerHealth: nil, projectRedeployer: nil, idleKeyRevocation: nil, idleKeyRevocationRunning: sync.Mutex{}, assistantIdentities: nil, remoteSessions: nil, tailscaleOAuthMigration: nil, secretBackfillPlatformKey: nil, assets: nil, gcpIdentity: nil, mcpServerURL: nil, workosEnvironmentID: "", stripeDashboardBase: "", registry: registry,
+	return &Service{organizationGroups: nil, aiProductListLimit: 0, cimdCandidateListLimit: 0, cimdInspector: nil, pluginRepositoryGitHub: nil, orgEncryption: nil, applicationEncryption: nil, mcpSourceStorage: nil, catalogPromotion: nil, remoteMCPStaff: nil, providerHealth: nil, projectRedeployer: nil, idleKeyRevocation: nil, idleKeyRevocationRunning: sync.Mutex{}, assistantIdentities: nil, remoteSessions: nil, tailscaleOAuthMigration: nil, secretBackfillPlatformKey: nil, assets: nil, gcpIdentity: nil, mcpServerURL: nil, workosEnvironmentID: "", stripeDashboardBase: "", registry: registry,
 		pluginRepositoryGitHubLimit: newPluginRepositoryGitHubLimit(redisClient),
 
 		newOrganizationDefaultHost: pgtype.Text{String: "", Valid: false},

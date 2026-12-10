@@ -173,7 +173,7 @@ func remotesByURL(entries []catalogue.Entry) (map[string][]remoteOrigin, error) 
 			origin := remoteOrigin{name: e.Name, version: version}
 			for _, remote := range v.Remotes {
 				key := normalizeRemoteURL(remote.URL)
-				if key == "" || slices.Contains(byURL[key], origin) {
+				if key == "" || strings.Contains(remote.URL, "{") || slices.Contains(byURL[key], origin) {
 					continue
 				}
 				byURL[key] = append(byURL[key], origin)

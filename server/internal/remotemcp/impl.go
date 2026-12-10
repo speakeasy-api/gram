@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/speakeasy-api/gram/server/internal/catalogauth"
+	"github.com/speakeasy-api/gram/server/internal/mcpregistry/catalogue"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgerrcode"
@@ -70,6 +71,8 @@ type Service struct {
 	beforeClaim func(holderPID uint32, previousURL string)
 	// beforeScopePinLock runs inside the pin transaction before it locks anything; tests only.
 	beforeScopePinLock func()
+	// catalogueEntries replaces the embedded catalogue for version moves; tests only.
+	catalogueEntries []catalogue.Entry
 }
 
 var _ gen.Service = (*Service)(nil)
@@ -104,6 +107,7 @@ func NewService(
 		serverURL:             nil,
 		beforeClaim:           nil,
 		beforeScopePinLock:    nil,
+		catalogueEntries:      nil,
 	}
 }
 
@@ -331,103 +335,152 @@ func (s *Service) UpdateServer(ctx context.Context, payload *gen.UpdateServerPay
 		return nil, oops.E(oops.CodeUnexpected, err, "begin transaction").LogError(ctx, logger)
 	}
 	defer o11y.NoLogDefer(func() error { return dbtx.Rollback(ctx) })
-	if err := authclientbackfill.LockEMAWriterScope(ctx, dbtx, authCtx.ActiveOrganizationID, []uuid.UUID{*authCtx.ProjectID}); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "lock EMA writer scope").LogError(ctx, logger)
-	}
 
-	txRepo := repo.New(dbtx)
-	if err := admission.LockProject(ctx, dbtx, *authCtx.ProjectID); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "lock distribution admission").LogError(ctx, logger)
-	}
-
-	// Locked so the previous URL the claim moves from is the one current at commit time.
-	existingServer, err := txRepo.GetServerByIDForUpdate(ctx, repo.GetServerByIDForUpdateParams{
-		ID:        serverID,
-		ProjectID: *authCtx.ProjectID,
+	scope := sessionScope(authCtx)
+	saved, err := s.saveServerTx(ctx, dbtx, logger, scope, serverID, func(existing repo.RemoteMcpServer) (serverChange, error) {
+		// Resolve name: nil = leave existing, "" = clear, value = trimmed value.
+		name := existing.Name
+		if payload.Name != nil {
+			trimmed := strings.TrimSpace(*payload.Name)
+			name = pgtype.Text{String: trimmed, Valid: trimmed != ""}
+		}
+		return serverChange{
+			name:          name,
+			transportType: conv.PtrValOr(payload.TransportType, existing.TransportType),
+			url:           conv.PtrValOr(payload.URL, existing.Url),
+			origin:        nil,
+		}, nil
 	})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "remote mcp server not found").LogError(ctx, logger)
-		}
-
-		return nil, oops.E(oops.CodeUnexpected, err, "get remote mcp server").LogError(ctx, logger)
-	}
-
-	beforeView := mv.BuildRemoteMcpServerView(existingServer)
-
-	// Resolve name: nil = leave existing, "" = clear, value = trimmed value.
-	name := existingServer.Name
-	if payload.Name != nil {
-		trimmed := strings.TrimSpace(*payload.Name)
-		name = pgtype.Text{String: trimmed, Valid: trimmed != ""}
-	}
-
-	// Always recompute slug from the post-update URL so it tracks the URL
-	// even when the URL didn't change (idempotent).
-	finalURL := conv.PtrValOr(payload.URL, existingServer.Url)
-	if payload.URL != nil && finalURL != existingServer.Url {
-		if err := s.checkRemoteDistributionAdmission(ctx, dbtx, authCtx.ActiveOrganizationID, *authCtx.ProjectID, serverID, finalURL); err != nil {
-			return nil, err
-		}
-	}
-	slug, err := conv.URLBackedSlug(finalURL, existingServer.ID)
-	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "compute server slug").LogError(ctx, logger)
-	}
-
-	updatedServer, err := txRepo.UpdateServer(ctx, repo.UpdateServerParams{
-		ID:            serverID,
-		ProjectID:     *authCtx.ProjectID,
-		Name:          name,
-		Slug:          conv.ToPGText(slug),
-		TransportType: conv.PtrValOr(payload.TransportType, existingServer.TransportType),
-		Url:           finalURL,
-	})
-	if err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == pgerrcode.UniqueViolation {
-			return nil, oops.E(oops.CodeConflict, err, "remote mcp server slug already in use").LogError(ctx, logger)
-		}
-		return nil, oops.E(oops.CodeUnexpected, err, "update remote mcp server").LogError(ctx, logger)
-	}
-
-	afterView := mv.BuildRemoteMcpServerView(updatedServer)
-
-	if err := s.audit.LogRemoteMcpServerUpdate(ctx, dbtx, audit.LogRemoteMcpServerUpdateEvent{
-		OrganizationID:     authCtx.ActiveOrganizationID,
-		ProjectID:          *authCtx.ProjectID,
-		Actor:              urn.NewPrincipal(urn.PrincipalTypeUser, authCtx.UserID),
-		ActorDisplayName:   authCtx.Email,
-		ActorSlug:          nil,
-		RemoteMcpServerURN: urn.NewRemoteMcpServer(updatedServer.ID),
-		RemoteMcpServerURL: updatedServer.Url,
-		SnapshotBefore:     beforeView,
-		SnapshotAfter:      afterView,
-	}); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "log remote mcp server update").LogError(ctx, logger)
-	}
-
-	// The claim moves with the URL in the same transaction; the probe that
-	// fills it runs after commit. Every save runs it: a client still
-	// recording another resource retries.
-	claimed, err := s.claimProtectedResource(ctx, dbtx, authCtx, updatedServer.ID, existingServer.Url, updatedServer.Url)
-	if err != nil {
-		if shared, ok := errors.AsType[*oops.ShareableError](err); ok && shared.Code == oops.CodeConflict {
-			return nil, shared.LogWarn(ctx, logger)
-		}
-		return nil, oops.E(oops.CodeUnexpected, err, "claim protected resource for Clients").LogError(ctx, logger)
-	}
-
-	if err := authclientbackfill.SyncEMASources(ctx, dbtx, authCtx.ActiveOrganizationID, []uuid.UUID{updatedServer.ID}); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "sync EMA source reach").LogError(ctx, logger)
+		return nil, err
 	}
 	if err := dbtx.Commit(ctx); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "commit transaction").LogError(ctx, logger)
 	}
 
-	s.refreshProtectedResourceDisplay(ctx, logger, authCtx, updatedServer.ID, updatedServer.Url, claimed)
+	s.refreshProtectedResourceDisplay(ctx, logger, scope, saved.after.ID, saved.after.Url, saved.claimed)
 
-	return afterView, nil
+	return mv.BuildRemoteMcpServerView(saved.after), nil
+}
+
+// serverChange is what a save sets on a locked server.
+type serverChange struct {
+	name          pgtype.Text
+	transportType string
+	url           string
+	// origin replaces the recorded catalogue entry and version when set.
+	origin *CatalogueOrigin
+}
+
+// savedServer is a server save that has not committed yet. After commit the
+// caller refreshes the claimed clients' display with
+// refreshProtectedResourceDisplay, outside any transaction.
+type savedServer struct {
+	before, after repo.RemoteMcpServer
+	claimed       []resourceClient
+}
+
+// saveServerTx saves one server inside dbtx with every safeguard a URL change
+// needs: it locks the EMA writer scope and distribution admission, re-checks
+// admission for a new URL, audits the change, moves the protected resource
+// claim and syncs EMA reach. change reads the server as locked. Every path
+// that edits a server's URL goes through here.
+func (s *Service) saveServerTx(ctx context.Context, dbtx pgx.Tx, logger *slog.Logger, scope writeScope, serverID uuid.UUID, change func(existing repo.RemoteMcpServer) (serverChange, error)) (savedServer, error) {
+	if err := authclientbackfill.LockEMAWriterScope(ctx, dbtx, scope.organizationID, []uuid.UUID{scope.projectID}); err != nil {
+		return savedServer{}, oops.E(oops.CodeUnexpected, err, "lock EMA writer scope").LogError(ctx, logger)
+	}
+
+	txRepo := repo.New(dbtx)
+	if err := admission.LockProject(ctx, dbtx, scope.projectID); err != nil {
+		return savedServer{}, oops.E(oops.CodeUnexpected, err, "lock distribution admission").LogError(ctx, logger)
+	}
+
+	// Locked so the previous URL the claim moves from is the one current at commit time.
+	existingServer, err := txRepo.GetServerByIDForUpdate(ctx, repo.GetServerByIDForUpdateParams{
+		ID:        serverID,
+		ProjectID: scope.projectID,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return savedServer{}, oops.E(oops.CodeNotFound, err, "remote mcp server not found").LogError(ctx, logger)
+		}
+
+		return savedServer{}, oops.E(oops.CodeUnexpected, err, "get remote mcp server").LogError(ctx, logger)
+	}
+
+	next, err := change(existingServer)
+	if err != nil {
+		return savedServer{}, err
+	}
+
+	if next.url != existingServer.Url {
+		if err := s.checkRemoteDistributionAdmission(ctx, dbtx, scope.organizationID, scope.projectID, serverID, next.url); err != nil {
+			return savedServer{}, err
+		}
+	}
+	// Always recompute slug from the post-update URL so it tracks the URL
+	// even when the URL didn't change (idempotent).
+	slug, err := conv.URLBackedSlug(next.url, existingServer.ID)
+	if err != nil {
+		return savedServer{}, oops.E(oops.CodeUnexpected, err, "compute server slug").LogError(ctx, logger)
+	}
+
+	if next.origin != nil {
+		if err := txRepo.ReplaceServerCatalogueOrigin(ctx, repo.ReplaceServerCatalogueOriginParams{
+			ID:                serverID,
+			ProjectID:         scope.projectID,
+			RegistrySpecifier: next.origin.Specifier,
+			RegistryVersion:   next.origin.Version,
+		}); err != nil {
+			return savedServer{}, oops.E(oops.CodeUnexpected, err, "record catalogue version").LogError(ctx, logger)
+		}
+	}
+
+	updatedServer, err := txRepo.UpdateServer(ctx, repo.UpdateServerParams{
+		ID:            serverID,
+		ProjectID:     scope.projectID,
+		Name:          next.name,
+		Slug:          conv.ToPGText(slug),
+		TransportType: next.transportType,
+		Url:           next.url,
+	})
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == pgerrcode.UniqueViolation {
+			return savedServer{}, oops.E(oops.CodeConflict, err, "remote mcp server slug already in use").LogError(ctx, logger)
+		}
+		return savedServer{}, oops.E(oops.CodeUnexpected, err, "update remote mcp server").LogError(ctx, logger)
+	}
+
+	if err := s.audit.LogRemoteMcpServerUpdate(ctx, dbtx, audit.LogRemoteMcpServerUpdateEvent{
+		OrganizationID:     scope.organizationID,
+		ProjectID:          scope.projectID,
+		Actor:              scope.actor,
+		ActorDisplayName:   scope.actorDisplayName,
+		ActorSlug:          nil,
+		RemoteMcpServerURN: urn.NewRemoteMcpServer(updatedServer.ID),
+		RemoteMcpServerURL: updatedServer.Url,
+		SnapshotBefore:     mv.BuildRemoteMcpServerView(existingServer),
+		SnapshotAfter:      mv.BuildRemoteMcpServerView(updatedServer),
+	}); err != nil {
+		return savedServer{}, oops.E(oops.CodeUnexpected, err, "log remote mcp server update").LogError(ctx, logger)
+	}
+
+	// The claim moves with the URL in the same transaction; the probe that
+	// fills it runs after commit. Every save runs it: a client still
+	// recording another resource retries.
+	claimed, err := s.claimProtectedResource(ctx, dbtx, scope, updatedServer.ID, existingServer.Url, updatedServer.Url)
+	if err != nil {
+		if shared, ok := errors.AsType[*oops.ShareableError](err); ok && shared.Code == oops.CodeConflict {
+			return savedServer{}, shared.LogWarn(ctx, logger)
+		}
+		return savedServer{}, oops.E(oops.CodeUnexpected, err, "claim protected resource for Clients").LogError(ctx, logger)
+	}
+
+	if err := authclientbackfill.SyncEMASources(ctx, dbtx, scope.organizationID, []uuid.UUID{updatedServer.ID}); err != nil {
+		return savedServer{}, oops.E(oops.CodeUnexpected, err, "sync EMA source reach").LogError(ctx, logger)
+	}
+	return savedServer{before: existingServer, after: updatedServer, claimed: claimed}, nil
 }
 
 func (s *Service) ProbeURL(ctx context.Context, payload *gen.ProbeURLPayload) (*gen.ProbeURLResult, error) {

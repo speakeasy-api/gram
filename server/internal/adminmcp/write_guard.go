@@ -46,6 +46,9 @@ const (
 	OperationCreateAICatalogDocument              WriteOperation = "create_ai_catalog_document"
 	OperationChangeAICatalogDocument              WriteOperation = "change_ai_catalog_document"
 	OperationReviewCIMDClientCandidate            WriteOperation = "review_cimd_client_candidate"
+	// OperationMoveCatalogueVersionInstalls moves exact remote MCP servers in
+	// one project from one catalogue entry version to another.
+	OperationMoveCatalogueVersionInstalls WriteOperation = "move_catalogue_version_installs"
 )
 
 // AllWriteOperations lists every write operation, in a stable order.
@@ -76,6 +79,7 @@ var AllWriteOperations = []WriteOperation{
 	OperationCreateAICatalogDocument,
 	OperationChangeAICatalogDocument,
 	OperationReviewCIMDClientCandidate,
+	OperationMoveCatalogueVersionInstalls,
 }
 
 func (op WriteOperation) known() bool {

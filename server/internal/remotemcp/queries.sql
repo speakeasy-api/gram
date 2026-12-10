@@ -22,6 +22,38 @@ SET registry_specifier = @registry_specifier, registry_version = @registry_versi
 WHERE id = @id AND url = @url
   AND registry_specifier IS NULL AND registry_version IS NULL AND deleted IS FALSE;
 
+-- name: ReplaceServerCatalogueOrigin :exec
+-- Moves a server to another catalogue version. Callers hold the server's row
+-- lock and change its URL in the same transaction.
+UPDATE remote_mcp_servers
+SET registry_specifier = @registry_specifier, registry_version = @registry_version
+WHERE id = @id AND project_id = @project_id AND deleted IS FALSE;
+
+-- name: LiveProjectInOrganization :one
+-- Holds a share lock on the project until the transaction ends, so it can't
+-- be deleted while a staff move changes its servers.
+SELECT EXISTS (
+  SELECT 1 FROM projects
+  WHERE id = @project_id AND organization_id = @organization_id AND deleted IS FALSE
+  FOR SHARE
+);
+
+-- name: ListCatalogueVersionServers :many
+-- One page of staff move candidates across organizations: live servers that
+-- recorded the entry version or nothing. Callers match URLs in Go, with the
+-- same rule a move uses.
+SELECT s.id, s.project_id, p.organization_id, s.url, s.transport_type, s.registry_specifier, s.registry_version
+FROM remote_mcp_servers s
+JOIN projects p ON p.id = s.project_id AND p.deleted IS FALSE
+WHERE s.deleted IS FALSE
+  AND s.id > @after
+  AND (
+    (s.registry_specifier IS NULL AND s.registry_version IS NULL)
+    OR (s.registry_specifier = @registry_specifier::text AND s.registry_version = @registry_version::text)
+  )
+ORDER BY s.id
+LIMIT @row_limit;
+
 -- name: GetServerByID :one
 SELECT *
 FROM remote_mcp_servers

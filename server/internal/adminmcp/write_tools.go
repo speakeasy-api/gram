@@ -355,6 +355,9 @@ func AttachWrites(runtime *Runtime, oauth *StaffOAuth, deps WriteDependencies, w
 		tools.writers[OperationRetryRegistryPromotionDocs] = &catalogDocsRetryWriter{runner: runner, writes: writes, mutator: runtime.catalogPromotions}
 		tools.writers[OperationPromoteRegistryCandidate] = &catalogPromotionWriter{runner: runner, writes: writes, mutator: runtime.catalogPromotions}
 	}
+	if runtime.catalogueVersions != nil {
+		tools.writers[OperationMoveCatalogueVersionInstalls] = &catalogueVersionMoveWriter{runner: runner, versions: runtime.catalogueVersions, writes: writes}
+	}
 	runtime.writes = tools
 	registerWriteTools(runtime.server, tools)
 	if tools.uploads != nil && writes.Enabled {

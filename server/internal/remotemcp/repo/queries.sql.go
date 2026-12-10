@@ -445,6 +445,73 @@ func (q *Queries) GetServerHeader(ctx context.Context, arg GetServerHeaderParams
 	return i, err
 }
 
+const listCatalogueVersionServers = `-- name: ListCatalogueVersionServers :many
+SELECT s.id, s.project_id, p.organization_id, s.url, s.transport_type, s.registry_specifier, s.registry_version
+FROM remote_mcp_servers s
+JOIN projects p ON p.id = s.project_id AND p.deleted IS FALSE
+WHERE s.deleted IS FALSE
+  AND s.id > $1
+  AND (
+    (s.registry_specifier IS NULL AND s.registry_version IS NULL)
+    OR (s.registry_specifier = $2::text AND s.registry_version = $3::text)
+  )
+ORDER BY s.id
+LIMIT $4
+`
+
+type ListCatalogueVersionServersParams struct {
+	After             uuid.UUID
+	RegistrySpecifier string
+	RegistryVersion   string
+	RowLimit          int32
+}
+
+type ListCatalogueVersionServersRow struct {
+	ID                uuid.UUID
+	ProjectID         uuid.UUID
+	OrganizationID    string
+	Url               string
+	TransportType     string
+	RegistrySpecifier pgtype.Text
+	RegistryVersion   pgtype.Text
+}
+
+// One page of staff move candidates across organizations: live servers that
+// recorded the entry version or nothing. Callers match URLs in Go, with the
+// same rule a move uses.
+func (q *Queries) ListCatalogueVersionServers(ctx context.Context, arg ListCatalogueVersionServersParams) ([]ListCatalogueVersionServersRow, error) {
+	rows, err := q.db.Query(ctx, listCatalogueVersionServers,
+		arg.After,
+		arg.RegistrySpecifier,
+		arg.RegistryVersion,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListCatalogueVersionServersRow
+	for rows.Next() {
+		var i ListCatalogueVersionServersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.OrganizationID,
+			&i.Url,
+			&i.TransportType,
+			&i.RegistrySpecifier,
+			&i.RegistryVersion,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listHeadersByServerID = `-- name: ListHeadersByServerID :many
 
 
@@ -824,6 +891,28 @@ func (q *Queries) ListServersWithoutCatalogueOrigin(ctx context.Context) ([]List
 	return items, nil
 }
 
+const liveProjectInOrganization = `-- name: LiveProjectInOrganization :one
+SELECT EXISTS (
+  SELECT 1 FROM projects
+  WHERE id = $1 AND organization_id = $2 AND deleted IS FALSE
+  FOR SHARE
+)
+`
+
+type LiveProjectInOrganizationParams struct {
+	ProjectID      uuid.UUID
+	OrganizationID string
+}
+
+// Holds a share lock on the project until the transaction ends, so it can't
+// be deleted while a staff move changes its servers.
+func (q *Queries) LiveProjectInOrganization(ctx context.Context, arg LiveProjectInOrganizationParams) (bool, error) {
+	row := q.db.QueryRow(ctx, liveProjectInOrganization, arg.ProjectID, arg.OrganizationID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const lockLiveProjectForRemoteMCPProvisioning = `-- name: LockLiveProjectForRemoteMCPProvisioning :one
 SELECT id
 FROM projects
@@ -944,6 +1033,31 @@ func (q *Queries) RecordRemoteProtectedResourceFetchError(ctx context.Context, a
 		&i.Deleted,
 	)
 	return i, err
+}
+
+const replaceServerCatalogueOrigin = `-- name: ReplaceServerCatalogueOrigin :exec
+UPDATE remote_mcp_servers
+SET registry_specifier = $1, registry_version = $2
+WHERE id = $3 AND project_id = $4 AND deleted IS FALSE
+`
+
+type ReplaceServerCatalogueOriginParams struct {
+	RegistrySpecifier pgtype.Text
+	RegistryVersion   pgtype.Text
+	ID                uuid.UUID
+	ProjectID         uuid.UUID
+}
+
+// Moves a server to another catalogue version. Callers hold the server's row
+// lock and change its URL in the same transaction.
+func (q *Queries) ReplaceServerCatalogueOrigin(ctx context.Context, arg ReplaceServerCatalogueOriginParams) error {
+	_, err := q.db.Exec(ctx, replaceServerCatalogueOrigin,
+		arg.RegistrySpecifier,
+		arg.RegistryVersion,
+		arg.ID,
+		arg.ProjectID,
+	)
+	return err
 }
 
 const serverHeaderNameExists = `-- name: ServerHeaderNameExists :one

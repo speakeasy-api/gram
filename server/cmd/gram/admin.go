@@ -15,6 +15,7 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/assets"
 	"github.com/speakeasy-api/gram/server/internal/organizations"
+	"github.com/speakeasy-api/gram/server/internal/remotemcp"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -620,6 +621,7 @@ func newAdminCommand() *cli.Command {
 				adminService.SetAssistantIdentities(assistantIdentities)
 			}
 			adminService.SetCatalogPromotionService(catalogpromotion.New(db, registryService, productFeatures, telemetry.NewMCPServerHealth(db, chDB), nil, guardianPolicy))
+			adminService.SetRemoteMCPStaffService(remotemcp.NewStaffService(logger, db, guardianPolicy, audit.NewLogger()))
 			adminService.SetMCPServerURL(mcpServerURL)
 			adminService.SetCIMDInspector(cimd.NewResolver(guardianPolicy, meterProvider, logger))
 			adminService.SetHookClients(telemetry.NewHookClients(chReadDB))

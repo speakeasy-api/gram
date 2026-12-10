@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
+	"github.com/speakeasy-api/gram/server/internal/mcpregistry/catalogue"
 	"github.com/speakeasy-api/gram/server/internal/remotemcp/proxy"
 )
 
@@ -12,6 +13,9 @@ func (s *Service) SetBeforeClaim(f func(holderPID uint32, previousURL string)) {
 
 // SetBeforeScopePinLock runs f inside the pin transaction, after authorization and before any lock.
 func (s *Service) SetBeforeScopePinLock(f func()) { s.beforeScopePinLock = f }
+
+// SetCatalogue makes version moves read entries instead of the embedded catalogue.
+func (s *Service) SetCatalogue(entries []catalogue.Entry) { s.catalogueEntries = entries }
 
 // SetAfterChallengeScopes runs fn after a challenge-scope observation is written or debounced.
 func (f *ProxyManager) SetAfterChallengeScopes(fn func()) { f.afterChallengeScopes = fn }
