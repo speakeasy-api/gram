@@ -42445,6 +42445,7 @@ func unmarshalAdminMcpServerHealthUserSessionIssuerResponseBodyToAdminAdminMcpSe
 		Classification:                         *v.Classification,
 		AuthnChallengeMode:                     *v.AuthnChallengeMode,
 		SessionDurationHours:                   *v.SessionDurationHours,
+		SessionInactivityTimeoutSeconds:        v.SessionInactivityTimeoutSeconds,
 		AttachmentScope:                        *v.AttachmentScope,
 		ClientIDMetadataAdmissionMode:          v.ClientIDMetadataAdmissionMode,
 		DynamicClientRegistrationAdmissionMode: *v.DynamicClientRegistrationAdmissionMode,
@@ -42525,12 +42526,14 @@ func unmarshalAdminMcpServerHealthUserSessionsResponseBodyToAdminAdminMcpServerH
 // value of type *AdminMcpServerHealthRemoteSessionClientResponseBody.
 func unmarshalAdminMcpServerHealthRemoteSessionClientResponseBodyToAdminAdminMcpServerHealthRemoteSessionClient(v *AdminMcpServerHealthRemoteSessionClientResponseBody) *admin.AdminMcpServerHealthRemoteSessionClient {
 	res := &admin.AdminMcpServerHealthRemoteSessionClient{
-		ID:                            *v.ID,
-		Registration:                  *v.Registration,
-		TokenEndpointAuthMethod:       v.TokenEndpointAuthMethod,
-		HasIdentityProviderConnection: *v.HasIdentityProviderConnection,
-		AttachmentScope:               *v.AttachmentScope,
-		UpstreamRejectedAt:            v.UpstreamRejectedAt,
+		ID:                              *v.ID,
+		Registration:                    *v.Registration,
+		TokenEndpointAuthMethod:         v.TokenEndpointAuthMethod,
+		HasIdentityProviderConnection:   *v.HasIdentityProviderConnection,
+		AttachmentScope:                 *v.AttachmentScope,
+		UpstreamRejectedAt:              v.UpstreamRejectedAt,
+		SessionInactivityTimeoutSeconds: v.SessionInactivityTimeoutSeconds,
+		SessionMaximumDurationSeconds:   v.SessionMaximumDurationSeconds,
 	}
 	res.Scope = make([]string, len(v.Scope))
 	for i, val := range v.Scope {

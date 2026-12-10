@@ -150,6 +150,13 @@
   args:
     project_slug: default
     mcp_id: 5f1e2a00-0000-4000-8000-000000000011
+- id: access-my-connection-status-limit
+  prompt: I haven't used the Linear server in a couple of weeks and now it wants me to connect again. Did my connection time out?
+  expect: [get_my_mcp_connection_status]
+  allow: [find_mcp]
+  args:
+    project_slug: default
+    mcp_id: 5f1e2a00-0000-4000-8000-000000000012
 
 # Someone else's access, and who can reach one server.
 - id: access-member-access-sam

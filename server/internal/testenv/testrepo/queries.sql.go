@@ -8474,6 +8474,28 @@ func (q *Queries) SetProjectSlugFixture(ctx context.Context, arg SetProjectSlugF
 	return err
 }
 
+const setRemoteSessionClientLimitsFixture = `-- name: SetRemoteSessionClientLimitsFixture :exec
+UPDATE remote_session_clients
+SET session_inactivity_timeout_seconds = $1,
+    session_maximum_duration_seconds = $2
+WHERE id = $3 AND deleted IS FALSE
+`
+
+type SetRemoteSessionClientLimitsFixtureParams struct {
+	SessionInactivityTimeoutSeconds pgtype.Int4
+	SessionMaximumDurationSeconds   pgtype.Int4
+	ID                              uuid.UUID
+}
+
+// Test-only fixture: writes a Client's connection limits as stored values,
+// zero and negative included. The management API refuses those values and
+// its update query reads 0 as "remove the limit", so tests that need an
+// anomalous stored row have no other way to reach it.
+func (q *Queries) SetRemoteSessionClientLimitsFixture(ctx context.Context, arg SetRemoteSessionClientLimitsFixtureParams) error {
+	_, err := q.db.Exec(ctx, setRemoteSessionClientLimitsFixture, arg.SessionInactivityTimeoutSeconds, arg.SessionMaximumDurationSeconds, arg.ID)
+	return err
+}
+
 const setRemoteSessionClientProjectFixture = `-- name: SetRemoteSessionClientProjectFixture :exec
 UPDATE remote_session_clients SET project_id = $1 WHERE remote_session_clients.id = (SELECT rs.remote_session_client_id FROM remote_sessions rs WHERE rs.id = $2::uuid)
 `

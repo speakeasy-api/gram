@@ -13,6 +13,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	gen "github.com/speakeasy-api/gram/server/gen/admin"
+	"github.com/speakeasy-api/gram/server/internal/sessionlimits"
 )
 
 const (
@@ -135,13 +136,17 @@ type MCPServerHealthCorrelation struct {
 }
 
 type MCPServerHealthUserIssuer struct {
-	ID                            string  `json:"id"`
-	Slug                          string  `json:"slug"`
-	Classification                string  `json:"classification"`
-	AuthnChallengeMode            string  `json:"authn_challenge_mode"`
-	SessionDurationHours          int64   `json:"session_duration_hours"`
-	AttachmentScope               string  `json:"attachment_scope"`
-	ClientIDMetadataAdmissionMode *string `json:"client_id_metadata_admission_mode,omitempty"`
+	ID                   string `json:"id"`
+	Slug                 string `json:"slug"`
+	Classification       string `json:"classification"`
+	AuthnChallengeMode   string `json:"authn_challenge_mode"`
+	SessionDurationHours int64  `json:"session_duration_hours"`
+
+	// SessionInactivityTimeoutSeconds ends a new MCP session after that long
+	// without a token refresh; absent when the sign-in has none.
+	SessionInactivityTimeoutSeconds *int64  `json:"session_inactivity_timeout_seconds,omitempty"`
+	AttachmentScope                 string  `json:"attachment_scope"`
+	ClientIDMetadataAdmissionMode   *string `json:"client_id_metadata_admission_mode,omitempty"`
 
 	// DynamicClientRegistrationAdmissionMode is the effective DCR mode,
 	// enabled or disabled.
@@ -180,16 +185,21 @@ type MCPServerHealthUserSessions struct {
 }
 
 type MCPServerHealthRemoteSessionClient struct {
-	ID                            string                        `json:"id"`
-	Registration                  string                        `json:"registration"`
-	TokenEndpointAuthMethod       *string                       `json:"token_endpoint_auth_method,omitempty"`
-	Scope                         []string                      `json:"scope"`
-	GrantTypes                    []string                      `json:"grant_types"`
-	HasIdentityProviderConnection bool                          `json:"has_identity_provider_connection"`
-	AttachmentScope               string                        `json:"attachment_scope"`
-	UpstreamRejectedAt            *string                       `json:"upstream_rejected_at,omitempty"`
-	Issuer                        MCPServerHealthRemoteIssuer   `json:"issuer"`
-	Sessions                      MCPServerHealthRemoteSessions `json:"sessions"`
+	ID                            string   `json:"id"`
+	Registration                  string   `json:"registration"`
+	TokenEndpointAuthMethod       *string  `json:"token_endpoint_auth_method,omitempty"`
+	Scope                         []string `json:"scope"`
+	GrantTypes                    []string `json:"grant_types"`
+	HasIdentityProviderConnection bool     `json:"has_identity_provider_connection"`
+	AttachmentScope               string   `json:"attachment_scope"`
+	UpstreamRejectedAt            *string  `json:"upstream_rejected_at,omitempty"`
+
+	// SessionInactivityTimeoutSeconds and SessionMaximumDurationSeconds are
+	// the client's connection limits; each is absent when unset.
+	SessionInactivityTimeoutSeconds *int64                        `json:"session_inactivity_timeout_seconds,omitempty"`
+	SessionMaximumDurationSeconds   *int64                        `json:"session_maximum_duration_seconds,omitempty"`
+	Issuer                          MCPServerHealthRemoteIssuer   `json:"issuer"`
+	Sessions                        MCPServerHealthRemoteSessions `json:"sessions"`
 }
 
 type MCPServerHealthRemoteIssuer struct {
@@ -253,6 +263,7 @@ func registerServerHealthTools(server *mcp.Server, organizations OrganizationRea
 			"tool_calls.outcomes are raw counts with no verdict; compute failure rates yourself. They include hook-reported calls; failed counts isError tool errors in 2xx/3xx responses and hook-reported tool errors; hosted in-band errors recorded before 2026-10-15, and remote ones recorded before this change shipped, still count as success. " +
 			"MCP sign-in health uses its own recorded consent provenance, separate from the auth clients the server offers. A client's validation_status_counts cover live sessions only; its reauthorizations and first_linked_at also include revoked sessions. " +
 			"An organization or global MCP sign-in's session counts span every project that uses it, not just this server. " +
+			"Session limits: session_duration_hours is the sign-in's configured maximum, an upper bound; a person may choose a shorter length on the consent page, which then applies. An MCP session ends session_inactivity_timeout_seconds after its last token refresh, or at the length chosen at sign-in, whichever comes first; an absent inactivity timeout means only that length applies. These are the values new sign-ins get; a session already signed in keeps the limits it started with, except that a tighter inactivity timeout applies from its next refresh. Each Client's session_inactivity_timeout_seconds and session_maximum_duration_seconds are its connection limits: a connection ends after that long without its token being sent to the protected resource, or that long after it was authorized; absent means no limit. These are read-only here; org admins change them in the dashboard or management API. " +
 			"resource_scopes (remote-backed servers only; omitted when its scope lists exceed the tool's bounds) is what a login through each offered OAuth registration would request and which source decides it; a pin applies to every server sharing the remote URL and decides a client only where pin_would_decide. It is resolved as if the organization had the remote-session-live-resource-scopes rollout on; with it off, logins ignore the pin and the resource's scopes. " +
 			"tool_calls.type logging:disabled means the organization's logs feature is off and calls were never recorded; set_organization_feature can turn logs on once the user confirms.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
@@ -442,6 +453,7 @@ func projectHealthToolCalls(calls *gen.AdminMcpServerToolCalls, window int) (MCP
 func projectHealthUserIssuer(i *gen.AdminMcpServerHealthUserSessionIssuer) (MCPServerHealthUserIssuer, bool) {
 	if !validIssuerID(i.ID) || !validHealthText(i.Slug) || !slices.Contains(healthClassifications, i.Classification) ||
 		!slices.Contains(healthAuthnChallengeModes, i.AuthnChallengeMode) || i.SessionDurationHours < 0 ||
+		!validHealthInactivity(i.SessionInactivityTimeoutSeconds) ||
 		!slices.Contains(healthAttachmentScopes, i.AttachmentScope) || !validHealthTime(i.CreatedAt) ||
 		(i.ClientIDMetadataAdmissionMode != nil && !slices.Contains(healthAdmissionModes, *i.ClientIDMetadataAdmissionMode)) ||
 		!slices.Contains(healthDCRModes, i.DynamicClientRegistrationAdmissionMode) ||
@@ -456,7 +468,8 @@ func projectHealthUserIssuer(i *gen.AdminMcpServerHealthUserSessionIssuer) (MCPS
 	}
 	output := MCPServerHealthUserIssuer{
 		ID: i.ID, Slug: i.Slug, Classification: i.Classification, AuthnChallengeMode: i.AuthnChallengeMode,
-		SessionDurationHours: i.SessionDurationHours, AttachmentScope: i.AttachmentScope,
+		SessionDurationHours: i.SessionDurationHours, SessionInactivityTimeoutSeconds: i.SessionInactivityTimeoutSeconds,
+		AttachmentScope:                                    i.AttachmentScope,
 		ClientIDMetadataAdmissionMode:                      i.ClientIDMetadataAdmissionMode,
 		DynamicClientRegistrationAdmissionMode:             i.DynamicClientRegistrationAdmissionMode,
 		DynamicClientRegistrationAdmissionModeUnrecognized: i.DynamicClientRegistrationAdmissionModeUnrecognized,
@@ -496,6 +509,7 @@ func projectHealthRemoteClient(c *gen.AdminMcpServerHealthRemoteSessionClient) (
 		(c.TokenEndpointAuthMethod != nil && !slices.Contains(healthTokenAuthMethods, *c.TokenEndpointAuthMethod)) ||
 		c.Scope == nil || !validHealthList(c.Scope, maxHealthScopes) || c.GrantTypes == nil || !validHealthList(c.GrantTypes, maxHealthGrantTypes) ||
 		!slices.Contains(healthAttachmentScopes, c.AttachmentScope) || !validHealthOptionalTime(c.UpstreamRejectedAt) ||
+		!validHealthInactivity(c.SessionInactivityTimeoutSeconds) || !validHealthLimit(c.SessionMaximumDurationSeconds) ||
 		c.Issuer == nil || c.Sessions == nil {
 		return MCPServerHealthRemoteSessionClient{}, false
 	}
@@ -533,7 +547,9 @@ func projectHealthRemoteClient(c *gen.AdminMcpServerHealthRemoteSessionClient) (
 		ID: c.ID, Registration: c.Registration, TokenEndpointAuthMethod: c.TokenEndpointAuthMethod,
 		Scope: slices.Clone(c.Scope), GrantTypes: slices.Clone(c.GrantTypes),
 		HasIdentityProviderConnection: c.HasIdentityProviderConnection, AttachmentScope: c.AttachmentScope,
-		UpstreamRejectedAt: c.UpstreamRejectedAt,
+		UpstreamRejectedAt:              c.UpstreamRejectedAt,
+		SessionInactivityTimeoutSeconds: c.SessionInactivityTimeoutSeconds,
+		SessionMaximumDurationSeconds:   c.SessionMaximumDurationSeconds,
 		Issuer: MCPServerHealthRemoteIssuer{
 			ID: i.ID, Slug: i.Slug, Name: i.Name, Issuer: i.Issuer, AttachmentScope: i.AttachmentScope,
 			Networking: i.Networking, OIDC: i.Oidc, Passthrough: i.Passthrough, PKCE: i.Pkce, CIMDSupported: i.CimdSupported,
@@ -575,4 +591,15 @@ func validHealthOptionalTime(value *string) bool {
 func validHealthUUID(value string) bool {
 	_, err := uuid.Parse(value)
 	return err == nil
+}
+
+// validHealthLimit accepts an absent limit or a positive number of seconds.
+func validHealthLimit(seconds *int64) bool {
+	return seconds == nil || *seconds > 0
+}
+
+// validHealthInactivity accepts an absent inactivity timeout or one at or
+// above the one-hour floor the runtime enforces.
+func validHealthInactivity(seconds *int64) bool {
+	return seconds == nil || *seconds >= int64(sessionlimits.MinimumSeconds)
 }

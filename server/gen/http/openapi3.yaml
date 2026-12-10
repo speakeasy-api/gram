@@ -107347,6 +107347,14 @@ components:
                     items:
                         type: string
                     description: Scopes recorded for the client.
+                session_inactivity_timeout_seconds:
+                    type: integer
+                    description: 'Connection limit: a connection made through this client ends after this many seconds without Speakeasy sending its token to the protected resource, at least 3600. Absent when there is no limit.'
+                    format: int64
+                session_maximum_duration_seconds:
+                    type: integer
+                    description: 'Connection limit: a connection made through this client ends this many seconds after it was authorized. Absent when there is no limit.'
+                    format: int64
                 sessions:
                     $ref: '#/components/schemas/AdminMcpServerHealthRemoteSessions'
                 token_endpoint_auth_method:
@@ -107622,7 +107630,11 @@ components:
                     description: Clients attached to the issuer.
                 session_duration_hours:
                     type: integer
-                    description: How long an MCP session lasts, in whole hours.
+                    description: 'The configured maximum session length, in whole hours: an upper bound, not every session''s deadline. A person may choose a shorter length on the consent page when they sign in, and that shorter length then applies. A session also ends sooner after session_inactivity_timeout_seconds without a token refresh.'
+                    format: int64
+                session_inactivity_timeout_seconds:
+                    type: integer
+                    description: Seconds without a token refresh after which a new MCP session ends, at least 3600. Absent when the sign-in has no inactivity timeout, so a session lasts until the length chosen at sign-in, at most session_duration_hours.
                     format: int64
                 sessions:
                     $ref: '#/components/schemas/AdminMcpServerHealthUserSessions'

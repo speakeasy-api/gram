@@ -39168,8 +39168,16 @@ type AdminMcpServerHealthUserSessionIssuerResponseBody struct {
 	Classification string `form:"classification" json:"classification" xml:"classification"`
 	// How multi-remote authn challenges are presented.
 	AuthnChallengeMode string `form:"authn_challenge_mode" json:"authn_challenge_mode" xml:"authn_challenge_mode"`
-	// How long an MCP session lasts, in whole hours.
+	// The configured maximum session length, in whole hours: an upper bound, not
+	// every session's deadline. A person may choose a shorter length on the
+	// consent page when they sign in, and that shorter length then applies. A
+	// session also ends sooner after session_inactivity_timeout_seconds without a
+	// token refresh.
 	SessionDurationHours int64 `form:"session_duration_hours" json:"session_duration_hours" xml:"session_duration_hours"`
+	// Seconds without a token refresh after which a new MCP session ends, at least
+	// 3600. Absent when the sign-in has no inactivity timeout, so a session lasts
+	// until the length chosen at sign-in, at most session_duration_hours.
+	SessionInactivityTimeoutSeconds *int64 `form:"session_inactivity_timeout_seconds,omitempty" json:"session_inactivity_timeout_seconds,omitempty" xml:"session_inactivity_timeout_seconds,omitempty"`
 	// Where the row is attached. global is platform-wide.
 	AttachmentScope string `form:"attachment_scope" json:"attachment_scope" xml:"attachment_scope"`
 	// The stored CIMD admission mode. Absent when unset, which admits as open.
@@ -39250,9 +39258,16 @@ type AdminMcpServerHealthRemoteSessionClientResponseBody struct {
 	// Where the row is attached. global is platform-wide.
 	AttachmentScope string `form:"attachment_scope" json:"attachment_scope" xml:"attachment_scope"`
 	// When the Authorization Server last rejected the client's credentials.
-	UpstreamRejectedAt *string                                              `form:"upstream_rejected_at,omitempty" json:"upstream_rejected_at,omitempty" xml:"upstream_rejected_at,omitempty"`
-	Issuer             *AdminMcpServerHealthRemoteSessionIssuerResponseBody `form:"issuer" json:"issuer" xml:"issuer"`
-	Sessions           *AdminMcpServerHealthRemoteSessionsResponseBody      `form:"sessions" json:"sessions" xml:"sessions"`
+	UpstreamRejectedAt *string `form:"upstream_rejected_at,omitempty" json:"upstream_rejected_at,omitempty" xml:"upstream_rejected_at,omitempty"`
+	// Connection limit: a connection made through this client ends after this many
+	// seconds without Speakeasy sending its token to the protected resource, at
+	// least 3600. Absent when there is no limit.
+	SessionInactivityTimeoutSeconds *int64 `form:"session_inactivity_timeout_seconds,omitempty" json:"session_inactivity_timeout_seconds,omitempty" xml:"session_inactivity_timeout_seconds,omitempty"`
+	// Connection limit: a connection made through this client ends this many
+	// seconds after it was authorized. Absent when there is no limit.
+	SessionMaximumDurationSeconds *int64                                               `form:"session_maximum_duration_seconds,omitempty" json:"session_maximum_duration_seconds,omitempty" xml:"session_maximum_duration_seconds,omitempty"`
+	Issuer                        *AdminMcpServerHealthRemoteSessionIssuerResponseBody `form:"issuer" json:"issuer" xml:"issuer"`
+	Sessions                      *AdminMcpServerHealthRemoteSessionsResponseBody      `form:"sessions" json:"sessions" xml:"sessions"`
 }
 
 // AdminMcpServerHealthRemoteSessionIssuerResponseBody is used to define fields

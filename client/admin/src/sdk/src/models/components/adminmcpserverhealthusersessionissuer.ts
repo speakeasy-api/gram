@@ -157,9 +157,13 @@ export type AdminMcpServerHealthUserSessionIssuer = {
    */
   remoteSessionClients: Array<AdminMcpServerHealthRemoteSessionClient>;
   /**
-   * How long an MCP session lasts, in whole hours.
+   * The configured maximum session length, in whole hours: an upper bound, not every session's deadline. A person may choose a shorter length on the consent page when they sign in, and that shorter length then applies. A session also ends sooner after session_inactivity_timeout_seconds without a token refresh.
    */
   sessionDurationHours: number;
+  /**
+   * Seconds without a token refresh after which a new MCP session ends, at least 3600. Absent when the sign-in has no inactivity timeout, so a session lasts until the length chosen at sign-in, at most session_duration_hours.
+   */
+  sessionInactivityTimeoutSeconds?: number | undefined;
   /**
    * MCP sessions the issuer has minted. A refresh replaces a session row, so last_issued_at includes refreshes. For an organization- or global-attached issuer the counts span every project using the issuer.
    */
@@ -238,6 +242,7 @@ export const AdminMcpServerHealthUserSessionIssuer$inboundSchema: z.ZodMiniType<
       AdminMcpServerHealthRemoteSessionClient$inboundSchema,
     ),
     session_duration_hours: z.int(),
+    session_inactivity_timeout_seconds: z.optional(z.int()),
     sessions: AdminMcpServerHealthUserSessions$inboundSchema,
     slug: z.string(),
     trusted_remote_session: z.optional(
@@ -260,6 +265,7 @@ export const AdminMcpServerHealthUserSessionIssuer$inboundSchema: z.ZodMiniType<
       "other_servers_using_issuer": "otherServersUsingIssuer",
       "remote_session_clients": "remoteSessionClients",
       "session_duration_hours": "sessionDurationHours",
+      "session_inactivity_timeout_seconds": "sessionInactivityTimeoutSeconds",
       "trusted_remote_session": "trustedRemoteSession",
       "use_authentication_host": "useAuthenticationHost",
     });

@@ -8,7 +8,9 @@ import {
   dcrAdmissionLabel,
   bucketSquares,
   callsPerSquare,
+  connectionLimitsLabel,
   durationLabel,
+  limitLabel,
   linkedAccounts,
   loginChallengeQuery,
   loginChallengeUrl,
@@ -84,6 +86,27 @@ describe("labels", () => {
     expect(durationLabel(720)).toBe("30 days");
     expect(durationLabel(24)).toBe("1 day");
     expect(durationLabel(12)).toBe("12 hours");
+  });
+
+  it("reads session limits in seconds, and an absent one as none", () => {
+    expect(limitLabel(604800)).toBe("7 days");
+    expect(limitLabel(3600)).toBe("1 hour");
+    expect(limitLabel(5400)).toBe("5400 seconds");
+    expect(limitLabel(undefined)).toBeUndefined();
+    expect(limitLabel(0)).toBeUndefined();
+  });
+
+  it("joins a Client's connection limits, or reports none", () => {
+    expect(
+      connectionLimitsLabel({
+        sessionInactivityTimeoutSeconds: 86400,
+        sessionMaximumDurationSeconds: 2592000,
+      }),
+    ).toBe("1 day inactivity · 30 days maximum");
+    expect(
+      connectionLimitsLabel({ sessionMaximumDurationSeconds: 2592000 }),
+    ).toBe("30 days maximum");
+    expect(connectionLimitsLabel({})).toBeUndefined();
   });
 
   it("reads an absent admission mode as open", () => {

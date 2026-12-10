@@ -49,7 +49,8 @@ func testServerHealth() *gen.AdminMcpServerHealth {
 		Correlation: &gen.AdminMcpServerHealthCorrelation{URLSlug: new("example"), McpServerID: new(testHealthServerID), ToolsetSlug: new("example-toolset")},
 		UserSessionIssuer: &gen.AdminMcpServerHealthUserSessionIssuer{
 			ID: testHealthIssuerID, Slug: "example-issuer", Classification: "custom", AuthnChallengeMode: "interactive",
-			SessionDurationHours: 24, AttachmentScope: "project", ClientIDMetadataAdmissionMode: new("presets"),
+			SessionDurationHours: 24, SessionInactivityTimeoutSeconds: new(int64(3600)),
+			AttachmentScope: "project", ClientIDMetadataAdmissionMode: new("presets"),
 			DynamicClientRegistrationAdmissionMode:             "enabled",
 			DynamicClientRegistrationAdmissionModeUnrecognized: true,
 			UseAuthenticationHost:                              true,
@@ -63,7 +64,7 @@ func testServerHealth() *gen.AdminMcpServerHealth {
 				LastIssuedAt: new("2026-09-01T12:30:00.123Z"), Live: 3,
 			},
 			RemoteSessionClients: []*gen.AdminMcpServerHealthRemoteSessionClient{
-				testHealthClient(testHealthClientID, "dcr"),
+				testLimitedHealthClient(testHealthClientID, "dcr"),
 				testHealthClient(testHealthOtherID, "cimd"),
 			},
 		},
@@ -110,6 +111,13 @@ func testHealthClient(id, registration string) *gen.AdminMcpServerHealthRemoteSe
 			ValidationStatusCounts: map[string]int64{"valid": 2, "rejected_by_member": 1},
 		},
 	}
+}
+
+func testLimitedHealthClient(id, registration string) *gen.AdminMcpServerHealthRemoteSessionClient {
+	client := testHealthClient(id, registration)
+	client.SessionInactivityTimeoutSeconds = new(int64(86400))
+	client.SessionMaximumDurationSeconds = new(int64(2592000))
+	return client
 }
 
 func testServerHealthReads() *recordingServerHealthReader {
@@ -173,7 +181,15 @@ func TestDescribeMCPServerHealthExactTargetAndProjection(t *testing.T) {
 	require.True(t, output.UserSessionIssuer.DynamicClientRegistrationAdmissionModeUnrecognized)
 	require.True(t, output.UserSessionIssuer.IssuerURLPinned)
 	require.Len(t, output.UserSessionIssuer.RemoteSessionClients, 2)
+	require.Equal(t, int64(24), output.UserSessionIssuer.SessionDurationHours)
+	require.Equal(t, new(int64(3600)), output.UserSessionIssuer.SessionInactivityTimeoutSeconds)
 	client := output.UserSessionIssuer.RemoteSessionClients[0]
+	require.Equal(t, new(int64(86400)), client.SessionInactivityTimeoutSeconds)
+	require.Equal(t, new(int64(2592000)), client.SessionMaximumDurationSeconds)
+	unlimited := output.UserSessionIssuer.RemoteSessionClients[1]
+	require.Nil(t, unlimited.SessionInactivityTimeoutSeconds)
+	require.Nil(t, unlimited.SessionMaximumDurationSeconds)
+	require.NotContains(t, string(data), `"session_maximum_duration_seconds":null`, "an unset limit is omitted")
 	require.Equal(t, MCPServerHealthValidationCounts{Valid: 2, RejectedByMember: 1}, client.Sessions.ValidationStatusCounts)
 	require.Equal(t, "https://idp.example.test", client.Issuer.Issuer)
 	require.Equal(t, "2026-08-01T00:00:00Z", *client.Issuer.MetadataLastErrorAt)
@@ -340,6 +356,18 @@ func TestDescribeMCPServerHealthFailsClosedOnMalformedResults(t *testing.T) {
 		"empty toolset slug":       func(h *gen.AdminMcpServerHealth) { h.Correlation.ToolsetSlug = new("") },
 		"nil scope":                func(h *gen.AdminMcpServerHealth) { h.UserSessionIssuer.RemoteSessionClients[0].Scope = nil },
 		"nil grant types":          func(h *gen.AdminMcpServerHealth) { h.UserSessionIssuer.RemoteSessionClients[0].GrantTypes = nil },
+		"zero issuer inactivity": func(h *gen.AdminMcpServerHealth) {
+			h.UserSessionIssuer.SessionInactivityTimeoutSeconds = new(int64(0))
+		},
+		"negative client inactivity": func(h *gen.AdminMcpServerHealth) {
+			h.UserSessionIssuer.RemoteSessionClients[0].SessionInactivityTimeoutSeconds = new(int64(-1))
+		},
+		"sub-hour client inactivity": func(h *gen.AdminMcpServerHealth) {
+			h.UserSessionIssuer.RemoteSessionClients[0].SessionInactivityTimeoutSeconds = new(int64(1800))
+		},
+		"zero client maximum": func(h *gen.AdminMcpServerHealth) {
+			h.UserSessionIssuer.RemoteSessionClients[0].SessionMaximumDurationSeconds = new(int64(0))
+		},
 		"nil validation counts": func(h *gen.AdminMcpServerHealth) {
 			h.UserSessionIssuer.RemoteSessionClients[0].Sessions.ValidationStatusCounts = nil
 		},

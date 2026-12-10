@@ -1871,8 +1871,15 @@ type AdminMcpServerHealthRemoteSessionClient struct {
 	AttachmentScope string
 	// When the Authorization Server last rejected the client's credentials.
 	UpstreamRejectedAt *string
-	Issuer             *AdminMcpServerHealthRemoteSessionIssuer
-	Sessions           *AdminMcpServerHealthRemoteSessions
+	// Connection limit: a connection made through this client ends after this many
+	// seconds without Speakeasy sending its token to the protected resource, at
+	// least 3600. Absent when there is no limit.
+	SessionInactivityTimeoutSeconds *int64
+	// Connection limit: a connection made through this client ends this many
+	// seconds after it was authorized. Absent when there is no limit.
+	SessionMaximumDurationSeconds *int64
+	Issuer                        *AdminMcpServerHealthRemoteSessionIssuer
+	Sessions                      *AdminMcpServerHealthRemoteSessions
 }
 
 // The Authorization Server a client is registered with. Error columns are
@@ -1979,8 +1986,16 @@ type AdminMcpServerHealthUserSessionIssuer struct {
 	Classification string
 	// How multi-remote authn challenges are presented.
 	AuthnChallengeMode string
-	// How long an MCP session lasts, in whole hours.
+	// The configured maximum session length, in whole hours: an upper bound, not
+	// every session's deadline. A person may choose a shorter length on the
+	// consent page when they sign in, and that shorter length then applies. A
+	// session also ends sooner after session_inactivity_timeout_seconds without a
+	// token refresh.
 	SessionDurationHours int64
+	// Seconds without a token refresh after which a new MCP session ends, at least
+	// 3600. Absent when the sign-in has no inactivity timeout, so a session lasts
+	// until the length chosen at sign-in, at most session_duration_hours.
+	SessionInactivityTimeoutSeconds *int64
 	// Where the row is attached. global is platform-wide.
 	AttachmentScope string
 	// The stored CIMD admission mode. Absent when unset, which admits as open.

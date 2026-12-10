@@ -190,6 +190,28 @@ export function durationLabel(hours: number): string {
   return hours === 1 ? "1 hour" : `${hours} hours`;
 }
 
+// A session or connection limit in seconds, as durationLabel reads hours.
+// Absent means no limit.
+export function limitLabel(seconds: number | undefined): string | undefined {
+  if (seconds === undefined || seconds <= 0) return undefined;
+  if (seconds % 3600 === 0) return durationLabel(seconds / 3600);
+  return seconds === 1 ? "1 second" : `${seconds} seconds`;
+}
+
+// A Client's connection limits on one line, or undefined when it has none.
+export function connectionLimitsLabel(client: {
+  sessionInactivityTimeoutSeconds?: number | undefined;
+  sessionMaximumDurationSeconds?: number | undefined;
+}): string | undefined {
+  const inactivity = limitLabel(client.sessionInactivityTimeoutSeconds);
+  const maximum = limitLabel(client.sessionMaximumDurationSeconds);
+  const parts = [
+    inactivity && `${inactivity} inactivity`,
+    maximum && `${maximum} maximum`,
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(" · ") : undefined;
+}
+
 // snake_case to a sentence: `allow_listed` reads "Allow listed".
 export function humanize(value: string): string {
   const words = value.replaceAll("_", " ");

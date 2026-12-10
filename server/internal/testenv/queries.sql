@@ -3014,3 +3014,13 @@ WHERE id = @organization_id;
 -- Blocks every read of organization_metadata until the caller's transaction
 -- ends, so a test can fail a request while it waits on an organization lookup.
 LOCK TABLE organization_metadata IN ACCESS EXCLUSIVE MODE;
+
+-- name: SetRemoteSessionClientLimitsFixture :exec
+-- Test-only fixture: writes a Client's connection limits as stored values,
+-- zero and negative included. The management API refuses those values and
+-- its update query reads 0 as "remove the limit", so tests that need an
+-- anomalous stored row have no other way to reach it.
+UPDATE remote_session_clients
+SET session_inactivity_timeout_seconds = sqlc.narg('session_inactivity_timeout_seconds'),
+    session_maximum_duration_seconds = sqlc.narg('session_maximum_duration_seconds')
+WHERE id = @id AND deleted IS FALSE;

@@ -240,6 +240,20 @@ func (s *PluginsService) memberConnectionStatus(ctx context.Context, principal P
 				return output, nil
 			}
 		}
+		// A member whose one earlier connection a Client limit now blocks
+		// learns why. A shared credential may still serve them, and the
+		// status reader cannot tell which option they use, so the limit is
+		// only a diagnostic about the personal connection there: the member
+		// keeps the choice. Without a shared credential nothing else serves,
+		// so the personal connection needs renewing.
+		if reason, ok := memberMCPOnlyGrantLimitReason(statuses, s.now()); ok {
+			output.Reason = reason
+			if !target.sharedCredential {
+				output.State = MCPConnectionStateReauthorizationRequired
+				output.NextAction = "reconnect"
+			}
+			return output, nil
+		}
 		output.Reason = "choose_on_connect"
 		return output, nil
 	}
@@ -575,9 +589,44 @@ func matchTargetClients(clients []remotesessions.Client, target memberMCPStatusT
 // serverAssociatedClients returns the live clients associated with a proxied
 // server; nil for a hosted server, which matches clients by its
 // associations' one provider.
+// memberMCPOnlyGrantLimitReason reports the limit reason when the member has
+// exactly one earlier connection among a server's Clients and a Client's
+// connection limit is what currently blocks it.
+func memberMCPOnlyGrantLimitReason(statuses map[uuid.UUID]remotesessions.RemoteSessionState, now time.Time) (string, bool) {
+	if len(statuses) != 1 {
+		return "", false
+	}
+	for _, status := range statuses {
+		if status.Status == remotesessions.RemoteSessionActive {
+			return "", false
+		}
+		switch reason := memberMCPReauthorizationReason(status, now); reason {
+		case memberMCPReasonConnectionMaximum, memberMCPReasonConnectionInactivity:
+			return reason, true
+		}
+	}
+	return "", false
+}
+
+const (
+	memberMCPReasonConnectionMaximum    = "connection_maximum_reached"
+	memberMCPReasonConnectionInactivity = "connection_inactivity_timeout"
+)
+
 func memberMCPReauthorizationReason(status remotesessions.RemoteSessionState, now time.Time) string {
 	if status.AuthorizationExpiresAt != nil && !now.Before(*status.AuthorizationExpiresAt) {
 		return "authorization_expired"
+	}
+	// A Client's connection limit that currently blocks the connection is
+	// named rather than reported as a token lifetime. It is the current
+	// blocker, not necessarily what first stopped the connection.
+	switch status.ExpiredBecause {
+	case remotesessions.ExpiryMaximumDuration:
+		return memberMCPReasonConnectionMaximum
+	case remotesessions.ExpiryInactivityLimit:
+		return memberMCPReasonConnectionInactivity
+	case remotesessions.ExpiryNone, remotesessions.ExpirySignInUnreadable, remotesessions.ExpiryAuthorizationEnded,
+		remotesessions.ExpiryRefreshExpired, remotesessions.ExpiryRegistrationRejected, remotesessions.ExpiryNoRefreshToken:
 	}
 	if status.RefreshExpiresAt != nil && !now.Before(*status.RefreshExpiresAt) {
 		return "refresh_expired"

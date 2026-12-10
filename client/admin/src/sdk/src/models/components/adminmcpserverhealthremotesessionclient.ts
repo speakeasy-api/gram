@@ -94,6 +94,14 @@ export type AdminMcpServerHealthRemoteSessionClient = {
    */
   scope: Array<string>;
   /**
+   * Connection limit: a connection made through this client ends after this many seconds without Speakeasy sending its token to the protected resource, at least 3600. Absent when there is no limit.
+   */
+  sessionInactivityTimeoutSeconds?: number | undefined;
+  /**
+   * Connection limit: a connection made through this client ends this many seconds after it was authorized. Absent when there is no limit.
+   */
+  sessionMaximumDurationSeconds?: number | undefined;
+  /**
    * Connections brokered through one Client, whichever issuer first linked them.
    */
   sessions: AdminMcpServerHealthRemoteSessions;
@@ -133,6 +141,8 @@ export const AdminMcpServerHealthRemoteSessionClient$inboundSchema:
       issuer: AdminMcpServerHealthRemoteSessionIssuer$inboundSchema,
       registration: Registration$inboundSchema,
       scope: z.array(z.string()),
+      session_inactivity_timeout_seconds: z.optional(z.int()),
+      session_maximum_duration_seconds: z.optional(z.int()),
       sessions: AdminMcpServerHealthRemoteSessions$inboundSchema,
       token_endpoint_auth_method: z.optional(
         TokenEndpointAuthMethod$inboundSchema,
@@ -146,6 +156,8 @@ export const AdminMcpServerHealthRemoteSessionClient$inboundSchema:
         "attachment_scope": "attachmentScope",
         "grant_types": "grantTypes",
         "has_identity_provider_connection": "hasIdentityProviderConnection",
+        "session_inactivity_timeout_seconds": "sessionInactivityTimeoutSeconds",
+        "session_maximum_duration_seconds": "sessionMaximumDurationSeconds",
         "token_endpoint_auth_method": "tokenEndpointAuthMethod",
         "upstream_rejected_at": "upstreamRejectedAt",
       });

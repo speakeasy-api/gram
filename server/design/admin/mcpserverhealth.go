@@ -110,6 +110,8 @@ var AdminMcpServerHealthRemoteSessionClient = Type("AdminMcpServerHealthRemoteSe
 	Attribute("has_identity_provider_connection", Boolean, "Whether the client is backed by an identity provider connection.")
 	Attribute("attachment_scope", String, "Where the row is attached. global is platform-wide.", attachmentScopeEnum)
 	Attribute("upstream_rejected_at", String, "When the Authorization Server last rejected the client's credentials.", func() { Format(FormatDateTime) })
+	Attribute("session_inactivity_timeout_seconds", Int64, "Connection limit: a connection made through this client ends after this many seconds without Speakeasy sending its token to the protected resource, at least 3600. Absent when there is no limit.")
+	Attribute("session_maximum_duration_seconds", Int64, "Connection limit: a connection made through this client ends this many seconds after it was authorized. Absent when there is no limit.")
 	Attribute("issuer", AdminMcpServerHealthRemoteSessionIssuer)
 	Attribute("sessions", AdminMcpServerHealthRemoteSessions)
 })
@@ -126,7 +128,8 @@ var AdminMcpServerHealthUserSessionIssuer = Type("AdminMcpServerHealthUserSessio
 	Attribute("authn_challenge_mode", String, "How multi-remote authn challenges are presented.", func() {
 		Enum("chain", "interactive")
 	})
-	Attribute("session_duration_hours", Int64, "How long an MCP session lasts, in whole hours.")
+	Attribute("session_duration_hours", Int64, "The configured maximum session length, in whole hours: an upper bound, not every session's deadline. A person may choose a shorter length on the consent page when they sign in, and that shorter length then applies. A session also ends sooner after session_inactivity_timeout_seconds without a token refresh.")
+	Attribute("session_inactivity_timeout_seconds", Int64, "Seconds without a token refresh after which a new MCP session ends, at least 3600. Absent when the sign-in has no inactivity timeout, so a session lasts until the length chosen at sign-in, at most session_duration_hours.")
 	Attribute("attachment_scope", String, "Where the row is attached. global is platform-wide.", attachmentScopeEnum)
 	Attribute("client_id_metadata_admission_mode", String, "The stored CIMD admission mode. Absent when unset, which admits as open.", func() {
 		Enum("disabled", "presets", "reporting", "open")

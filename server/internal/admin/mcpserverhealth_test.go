@@ -373,6 +373,7 @@ func TestDescribeMcpServerHealth_IssuerIgnoresClientWithoutProvenance(t *testing
 	require.Equal(t, "custom", issuer.Classification)
 	require.Equal(t, "interactive", issuer.AuthnChallengeMode)
 	require.Equal(t, int64(720), issuer.SessionDurationHours)
+	require.Nil(t, issuer.SessionInactivityTimeoutSeconds, "a sign-in without an inactivity timeout reports none")
 	require.Equal(t, "project", issuer.AttachmentScope)
 	require.Equal(t, "open", *issuer.ClientIDMetadataAdmissionMode, "new issuers are written with the resting policy")
 	require.Equal(t, "enabled", issuer.DynamicClientRegistrationAdmissionMode, "an unset DCR mode reports the resolved default")
@@ -431,6 +432,128 @@ func TestDescribeMcpServerHealth_IssuerIgnoresClientWithoutProvenance(t *testing
 		ProjectID: f.projectID.String(), MCPServerID: serverID.String(), ToolsetSlug: "backing", URLSlug: "served",
 	}}, f.reader.targets)
 	requireNoLeaks(t, adminserver.NewGetMcpServerToolCallsResponseBody(calls))
+}
+
+// The issuer reports its inactivity timeout next to its maximum, and each
+// Client its connection limits, so staff can tell why a session or
+// connection ended. Unset limits are absent, not zero.
+func TestDescribeMcpServerHealth_ReportsSessionLimits(t *testing.T) {
+	t.Parallel()
+
+	f := newHealthFixture(t, true)
+	ctx := t.Context()
+	toolsetID := seedToolset(t, ctx, f.conn, f.orgID, f.projectID, "limits", false)
+
+	issuer, err := usersessionsrepo.New(f.conn).CreateUserSessionIssuer(ctx, usersessionsrepo.CreateUserSessionIssuerParams{
+		ProjectID:                       f.projectID,
+		OrganizationID:                  pgtype.Text{String: f.orgID, Valid: true},
+		Slug:                            "limits-issuer",
+		AuthnChallengeMode:              "interactive",
+		SessionDuration:                 conv.PtrToPGInterval(new(45 * 24 * time.Hour)),
+		SessionInactivityTimeoutSeconds: pgtype.Int4{Int32: 7 * 24 * 3600, Valid: true},
+	})
+	require.NoError(t, err)
+	serverID := f.seedServerWithIssuer(t, toolsetID, issuer.ID, "limits")
+
+	remoteIssuerID := f.seedGlobalRemoteSessionIssuer(t, "upstream-"+uuid.NewString()[:8])
+	limited := f.seedRemoteSessionClient(t, remoteIssuerID, issuer.ID, "limited-client", true)
+	unlimited := f.seedRemoteSessionClient(t, remoteIssuerID, issuer.ID, "unlimited-client", true)
+	_, err = remotesessionsrepo.New(f.conn).UpdateRemoteSessionClient(ctx, remotesessionsrepo.UpdateRemoteSessionClientParams{
+		SessionInactivityTimeoutSeconds: pgtype.Int4{Int32: 24 * 3600, Valid: true},
+		SessionMaximumDurationSeconds:   pgtype.Int4{Int32: 30 * 24 * 3600, Valid: true},
+		ID:                              limited,
+		ProjectID:                       uuid.NullUUID{UUID: f.projectID, Valid: true},
+	})
+	require.NoError(t, err)
+	f.seedRemoteSession(t, issuer.ID, limited, "alice", 1)
+	f.seedRemoteSession(t, issuer.ID, unlimited, "bob", 1)
+
+	got, err := f.describe(t, serverID, 14)
+	require.NoError(t, err)
+
+	gotIssuer := got.UserSessionIssuer
+	require.NotNil(t, gotIssuer)
+	require.Equal(t, int64(45*24), gotIssuer.SessionDurationHours)
+	require.NotNil(t, gotIssuer.SessionInactivityTimeoutSeconds)
+	require.Equal(t, int64(7*24*3600), *gotIssuer.SessionInactivityTimeoutSeconds)
+
+	clients := map[string]*gen.AdminMcpServerHealthRemoteSessionClient{}
+	for _, client := range gotIssuer.RemoteSessionClients {
+		clients[client.ID] = client
+	}
+	require.Len(t, clients, 2)
+	require.NotNil(t, clients[limited.String()].SessionInactivityTimeoutSeconds)
+	require.Equal(t, int64(24*3600), *clients[limited.String()].SessionInactivityTimeoutSeconds)
+	require.NotNil(t, clients[limited.String()].SessionMaximumDurationSeconds)
+	require.Equal(t, int64(30*24*3600), *clients[limited.String()].SessionMaximumDurationSeconds)
+	require.Nil(t, clients[unlimited.String()].SessionInactivityTimeoutSeconds, "an unset limit is absent")
+	require.Nil(t, clients[unlimited.String()].SessionMaximumDurationSeconds, "an unset limit is absent")
+
+	requireNoLeaks(t, adminserver.NewDescribeMcpServerHealthResponseBody(got))
+}
+
+// A stored limit the management API would refuse is not what the runtime
+// enforces, so the health read fails and names the field rather than
+// reporting the stored number or "none". A positive Client maximum below an
+// hour is applied as stored, so it is reported as stored.
+func TestDescribeMcpServerHealth_AnomalousStoredLimitsFail(t *testing.T) {
+	t.Parallel()
+
+	type limits struct{ issuerInactivity, clientInactivity, clientMaximum pgtype.Int4 }
+	none := pgtype.Int4{Int32: 0, Valid: false}
+	stored := func(v int32) pgtype.Int4 { return pgtype.Int4{Int32: v, Valid: true} }
+
+	for name, tc := range map[string]struct {
+		limits  limits
+		wantErr string
+	}{
+		"zero sign-in inactivity":      {limits: limits{stored(0), none, none}, wantErr: "MCP sign-in session_inactivity_timeout_seconds is stored as 0 seconds, which the server ignores"},
+		"sub-hour sign-in inactivity":  {limits: limits{stored(120), none, none}, wantErr: "MCP sign-in session_inactivity_timeout_seconds is stored as 120 seconds, which the server enforces as 3600 seconds"},
+		"zero Client inactivity":       {limits: limits{none, stored(0), none}, wantErr: "Client session_inactivity_timeout_seconds is stored as 0 seconds, which the server enforces as 3600 seconds"},
+		"negative Client inactivity":   {limits: limits{none, stored(-5), none}, wantErr: "Client session_inactivity_timeout_seconds is stored as -5 seconds"},
+		"sub-hour Client inactivity":   {limits: limits{none, stored(1800), none}, wantErr: "Client session_inactivity_timeout_seconds is stored as 1800 seconds, which the server enforces as 3600 seconds"},
+		"zero Client maximum":          {limits: limits{none, none, stored(0)}, wantErr: "Client session_maximum_duration_seconds is stored as 0 seconds, which ends every connection as soon as it is authorized"},
+		"negative Client maximum":      {limits: limits{none, none, stored(-1)}, wantErr: "Client session_maximum_duration_seconds is stored as -1 seconds"},
+		"sub-hour Client maximum":      {limits: limits{none, none, stored(120)}, wantErr: ""},
+		"limits at the one-hour floor": {limits: limits{stored(3600), stored(3600), stored(3600)}, wantErr: ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newHealthFixture(t, true)
+			ctx := t.Context()
+			toolsetID := seedToolset(t, ctx, f.conn, f.orgID, f.projectID, "anomalous", false)
+			issuerID := f.seedUserSessionIssuer(t, "anomalous-issuer")
+			serverID := f.seedServerWithIssuer(t, toolsetID, issuerID, "anomalous")
+			remoteIssuerID := f.seedGlobalRemoteSessionIssuer(t, "upstream-"+uuid.NewString()[:8])
+			clientID := f.seedRemoteSessionClient(t, remoteIssuerID, issuerID, "anomalous-client", true)
+			f.seedRemoteSession(t, issuerID, clientID, "alice", 1)
+
+			require.NoError(t, usersessionsrepo.New(f.conn).SetUserSessionIssuerLifetimeFixture(ctx, usersessionsrepo.SetUserSessionIssuerLifetimeFixtureParams{
+				SessionDuration:                 conv.PtrToPGInterval(new(720 * time.Hour)),
+				SessionInactivityTimeoutSeconds: tc.limits.issuerInactivity,
+				ID:                              issuerID,
+				ProjectID:                       uuid.NullUUID{UUID: f.projectID, Valid: true},
+			}))
+			require.NoError(t, testrepo.New(f.conn).SetRemoteSessionClientLimitsFixture(ctx, testrepo.SetRemoteSessionClientLimitsFixtureParams{
+				SessionInactivityTimeoutSeconds: tc.limits.clientInactivity,
+				SessionMaximumDurationSeconds:   tc.limits.clientMaximum,
+				ID:                              clientID,
+			}))
+
+			got, err := f.describe(t, serverID, 14)
+			if tc.wantErr != "" {
+				requireHealthCode(t, err, oops.CodeUnexpected)
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.Len(t, got.UserSessionIssuer.RemoteSessionClients, 1)
+			client := got.UserSessionIssuer.RemoteSessionClients[0]
+			require.NotNil(t, client.SessionMaximumDurationSeconds)
+			require.Equal(t, int64(tc.limits.clientMaximum.Int32), *client.SessionMaximumDurationSeconds, "a positive maximum is reported as stored")
+		})
+	}
 }
 
 // An unrecognized stored DCR mode reports what registration does with it,

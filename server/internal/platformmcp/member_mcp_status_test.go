@@ -221,7 +221,10 @@ func TestMemberMCPConnectionStatusFollowsTypedAuthClients(t *testing.T) {
 		// unreachable withholds the offered registrations from the reader.
 		unreachable bool
 		// connected is the index of the personal client the member connected, or -1.
-		connected  int
+		connected int
+		// expired maps the index of a personal client to why the member's
+		// earlier connection through it can no longer be used.
+		expired    map[int]remotesessions.ExpiryCause
 		state      string
 		reason     string
 		nextAction string
@@ -236,6 +239,14 @@ func TestMemberMCPConnectionStatusFollowsTypedAuthClients(t *testing.T) {
 		{name: "member chooses between shared and personal", personal: 1, shared: true, connected: -1, state: MCPConnectionStateNotConnected, reason: "choose_on_connect", nextAction: "connect"},
 		{name: "member chooses among personal clients", personal: 2, connected: -1, state: MCPConnectionStateNotConnected, reason: "choose_on_connect", nextAction: "connect"},
 		{name: "any connected personal client serves", personal: 2, connected: 1, state: MCPConnectionStateActive, nextAction: "use_mcp"},
+		{name: "only earlier connection blocked by inactivity among personal clients", personal: 2, connected: -1, expired: map[int]remotesessions.ExpiryCause{0: remotesessions.ExpiryInactivityLimit}, state: MCPConnectionStateReauthorizationRequired, reason: "connection_inactivity_timeout", nextAction: "reconnect"},
+		{name: "only earlier connection blocked by maximum among personal clients", personal: 2, connected: -1, expired: map[int]remotesessions.ExpiryCause{1: remotesessions.ExpiryMaximumDuration}, state: MCPConnectionStateReauthorizationRequired, reason: "connection_maximum_reached", nextAction: "reconnect"},
+		{name: "inactivity-blocked personal connection beside a shared credential keeps the choice", personal: 1, shared: true, connected: -1, expired: map[int]remotesessions.ExpiryCause{0: remotesessions.ExpiryInactivityLimit}, state: MCPConnectionStateNotConnected, reason: "connection_inactivity_timeout", nextAction: "connect"},
+		{name: "maximum-blocked personal connection beside a shared credential keeps the choice", personal: 1, shared: true, connected: -1, expired: map[int]remotesessions.ExpiryCause{0: remotesessions.ExpiryMaximumDuration}, state: MCPConnectionStateNotConnected, reason: "connection_maximum_reached", nextAction: "connect"},
+		{name: "limit-blocked personal connection among personal clients and a shared credential keeps the choice", personal: 2, shared: true, connected: -1, expired: map[int]remotesessions.ExpiryCause{1: remotesessions.ExpiryInactivityLimit}, state: MCPConnectionStateNotConnected, reason: "connection_inactivity_timeout", nextAction: "connect"},
+		{name: "personal connection beside a shared credential blocked by something else keeps the choice", personal: 1, shared: true, connected: -1, expired: map[int]remotesessions.ExpiryCause{0: remotesessions.ExpiryRefreshExpired}, state: MCPConnectionStateNotConnected, reason: "choose_on_connect", nextAction: "connect"},
+		{name: "earlier connection ended by something else keeps the choice", personal: 2, connected: -1, expired: map[int]remotesessions.ExpiryCause{0: remotesessions.ExpiryNoRefreshToken}, state: MCPConnectionStateNotConnected, reason: "choose_on_connect", nextAction: "connect"},
+		{name: "two earlier connections keep the choice", personal: 2, connected: -1, expired: map[int]remotesessions.ExpiryCause{0: remotesessions.ExpiryInactivityLimit, 1: remotesessions.ExpiryMaximumDuration}, state: MCPConnectionStateNotConnected, reason: "choose_on_connect", nextAction: "connect"},
 		{name: "offered registration out of reach is unfinished setup", personal: 1, unreachable: true, connected: -1, state: MCPConnectionStateSetupRequired, reason: "upstream_authorization_not_configured", nextAction: "ask_administrator"},
 		{name: "shared credential serves when the registration is out of reach", personal: 1, shared: true, unreachable: true, connected: -1, state: MCPConnectionStateNotApplicable, reason: "upstream_credential_managed", nextAction: "use_mcp"},
 	} {
@@ -287,6 +298,9 @@ func TestMemberMCPConnectionStatusFollowsTypedAuthClients(t *testing.T) {
 				}
 				if i == test.connected {
 					reader.authStatuses[registration.ID] = remotesessions.RemoteSessionState{Status: remotesessions.RemoteSessionActive}
+				}
+				if cause, ok := test.expired[i]; ok {
+					reader.authStatuses[registration.ID] = remotesessions.RemoteSessionState{Status: remotesessions.RemoteSessionExpired, ExpiredBecause: cause}
 				}
 			}
 			if test.shared {
@@ -396,6 +410,9 @@ func TestMemberMCPReauthorizationReasonIsBounded(t *testing.T) {
 		{name: "refresh lifetime", state: remotesessions.RemoteSessionState{AuthorizationExpiresAt: &future, RefreshExpiresAt: &expired}, reason: "refresh_expired"},
 		{name: "upstream validation", state: remotesessions.RemoteSessionState{ValidationStatus: remotesessions.ValidationOutcomeRejectedByMember, ValidationReason: "sensitive upstream detail"}, reason: "authorization_rejected"},
 		{name: "access lifetime", state: remotesessions.RemoteSessionState{}, reason: "access_expired"},
+		{name: "connection maximum", state: remotesessions.RemoteSessionState{ExpiredBecause: remotesessions.ExpiryMaximumDuration}, reason: "connection_maximum_reached"},
+		{name: "connection inactivity", state: remotesessions.RemoteSessionState{ExpiredBecause: remotesessions.ExpiryInactivityLimit}, reason: "connection_inactivity_timeout"},
+		{name: "authorization end outranks a connection limit", state: remotesessions.RemoteSessionState{AuthorizationExpiresAt: &expired, ExpiredBecause: remotesessions.ExpiryMaximumDuration}, reason: "authorization_expired"},
 		{name: "saved sign-in unreadable", state: remotesessions.RemoteSessionState{SignInUnreadable: true}, reason: "sign_in_unreadable"},
 	} {
 		t.Run(test.name, func(t *testing.T) {

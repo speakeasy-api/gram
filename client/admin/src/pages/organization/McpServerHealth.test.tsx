@@ -42,6 +42,8 @@ const CLIENT = {
   grant_types: ["authorization_code", "refresh_token"],
   has_identity_provider_connection: false,
   attachment_scope: "project",
+  session_inactivity_timeout_seconds: 86400,
+  session_maximum_duration_seconds: 2592000,
   issuer: {
     id: "rsi_1",
     slug: "crm-upstream",
@@ -68,7 +70,8 @@ const ISSUER = {
   slug: "crm-login",
   classification: "custom",
   authn_challenge_mode: "interactive",
-  session_duration_hours: 720,
+  session_duration_hours: 1080,
+  session_inactivity_timeout_seconds: 604800,
   attachment_scope: "project",
   dynamic_client_registration_admission_mode: "disabled",
   dynamic_client_registration_admission_mode_unrecognized: false,
@@ -262,7 +265,7 @@ describe("McpServerHealth", () => {
     );
     expect(card("MCP Sign-in").textContent).toContain("Configured");
     expect(card("MCP Sign-in").textContent).toContain(
-      "30 days sessions · 1 Client",
+      "7 days inactivity, 45 days maximum · 1 Client",
     );
     expect(
       screen.getByText("Shared by the issuer · issuer URL not pinned"),
@@ -274,6 +277,14 @@ describe("McpServerHealth", () => {
       within(issuerRegion).getByText("DCR admission").nextElementSibling
         ?.textContent,
     ).toBe("Disabled");
+    expect(
+      within(issuerRegion).getByText("Inactivity timeout").nextElementSibling
+        ?.textContent,
+    ).toBe("7 days");
+    expect(
+      within(issuerRegion).getByText("Maximum session length")
+        .nextElementSibling?.textContent,
+    ).toBe("45 days");
     expect(card("People signed in").textContent).toContain("12 ever");
     expect(card("People signed in").textContent).toContain(
       "4 in window · 3 live sessions",
@@ -302,6 +313,10 @@ describe("McpServerHealth", () => {
       within(clients).getByText("(shared by every organization)"),
     ).toBeTruthy();
     expect(within(clients).getByText("4 valid")).toBeTruthy();
+    expect(
+      within(clients).getByText("Connection limits").nextElementSibling
+        ?.textContent,
+    ).toBe("1 day inactivity · 30 days maximum");
     expect(within(clients).getByText("1 rejected by member")).toBeTruthy();
   });
 
@@ -366,6 +381,43 @@ describe("McpServerHealth", () => {
     expect(login.searchParams.get("query")).toBe(
       '@gram.oauth.issuer:"https://login.example.test"',
     );
+  });
+
+  it("reads a sign-in and Client without limits as none", async () => {
+    respond = (windowDays) => {
+      const body = withIssuer(windowDays);
+      const { session_inactivity_timeout_seconds: _issuerTimeout, ...issuer } =
+        ISSUER;
+      const {
+        session_inactivity_timeout_seconds: _clientTimeout,
+        session_maximum_duration_seconds: _clientMaximum,
+        ...client
+      } = CLIENT;
+      return {
+        ...body,
+        user_session_issuer: {
+          ...issuer,
+          session_duration_hours: 336,
+          remote_session_clients: [client],
+        },
+      };
+    };
+    await open();
+    await screen.findByRole("heading", { name: "crm" });
+
+    expect(card("MCP Sign-in").textContent).toContain(
+      "14 days maximum · 1 Client",
+    );
+    const issuerRegion = screen.getByRole("region", { name: "MCP Sign-in" });
+    expect(
+      within(issuerRegion).getByText("Inactivity timeout").nextElementSibling
+        ?.textContent,
+    ).toBe("None");
+    const clients = screen.getByRole("region", { name: "Clients" });
+    expect(
+      within(clients).getByText("Connection limits").nextElementSibling
+        ?.textContent,
+    ).toBe("None");
   });
 
   it("draws no validation badges for a client never validated", async () => {

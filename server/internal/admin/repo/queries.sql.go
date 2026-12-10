@@ -1591,6 +1591,7 @@ SELECT
     i.classification,
     i.authn_challenge_mode,
     (EXTRACT(EPOCH FROM i.session_duration) / 3600)::bigint AS session_duration_hours,
+    i.session_inactivity_timeout_seconds,
     i.attachment_scope,
     i.client_id_metadata_admission_mode,
     i.dynamic_client_registration_admission_mode,
@@ -1620,6 +1621,7 @@ type AdminGetUserSessionIssuerRow struct {
 	Classification                         string
 	AuthnChallengeMode                     string
 	SessionDurationHours                   int64
+	SessionInactivityTimeoutSeconds        pgtype.Int4
 	AttachmentScope                        pgtype.Text
 	ClientIDMetadataAdmissionMode          pgtype.Text
 	DynamicClientRegistrationAdmissionMode pgtype.Text
@@ -1643,6 +1645,7 @@ func (q *Queries) AdminGetUserSessionIssuer(ctx context.Context, arg AdminGetUse
 		&i.Classification,
 		&i.AuthnChallengeMode,
 		&i.SessionDurationHours,
+		&i.SessionInactivityTimeoutSeconds,
 		&i.AttachmentScope,
 		&i.ClientIDMetadataAdmissionMode,
 		&i.DynamicClientRegistrationAdmissionMode,
@@ -2833,6 +2836,8 @@ SELECT
     (c.identity_provider_connection_id IS NOT NULL)::boolean AS has_identity_provider_connection,
     c.attachment_scope,
     c.upstream_rejected_at,
+    c.session_inactivity_timeout_seconds,
+    c.session_maximum_duration_seconds,
     r.id AS issuer_id,
     r.slug AS issuer_slug,
     r.name AS issuer_name,
@@ -2879,6 +2884,8 @@ type AdminListIssuerRemoteSessionClientsRow struct {
 	HasIdentityProviderConnection       bool
 	AttachmentScope                     pgtype.Text
 	UpstreamRejectedAt                  pgtype.Timestamptz
+	SessionInactivityTimeoutSeconds     pgtype.Int4
+	SessionMaximumDurationSeconds       pgtype.Int4
 	IssuerID                            uuid.UUID
 	IssuerSlug                          string
 	IssuerName                          pgtype.Text
@@ -2918,6 +2925,8 @@ func (q *Queries) AdminListIssuerRemoteSessionClients(ctx context.Context, arg A
 			&i.HasIdentityProviderConnection,
 			&i.AttachmentScope,
 			&i.UpstreamRejectedAt,
+			&i.SessionInactivityTimeoutSeconds,
+			&i.SessionMaximumDurationSeconds,
 			&i.IssuerID,
 			&i.IssuerSlug,
 			&i.IssuerName,

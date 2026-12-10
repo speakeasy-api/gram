@@ -22,6 +22,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/remotemcp"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/remotesessionmetrics"
+	"github.com/speakeasy-api/gram/server/internal/sessionlimits"
 	"github.com/speakeasy-api/gram/server/internal/telemetry"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/authserver"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/cimd/admission"
@@ -56,6 +57,23 @@ var validationStatuses = map[string]bool{
 // the result declares. The handler fails closed on it rather than passing an
 // unexpected label through.
 var errHealthMalformed = errors.New("malformed mcp server health value")
+
+// healthLimitError is a stored session limit the health read cannot report
+// faithfully: the management API refuses it, and the runtime enforces
+// something other than the stored number. The health read fails and names
+// the field, so staff fix the row instead of trusting a wrong value.
+type healthLimitError struct {
+	owner   string
+	field   string
+	seconds int32
+	effect  string
+}
+
+func (e *healthLimitError) Error() string {
+	return fmt.Sprintf("%s %s is stored as %d seconds, which %s; set it again through the management API", e.owner, e.field, e.seconds, e.effect)
+}
+
+func (e *healthLimitError) Unwrap() error { return errHealthMalformed }
 
 // healthServer is the target both server health reads resolve first: the
 // project checked against the organization, then the server within it.
@@ -114,7 +132,11 @@ func (s *Service) DescribeMcpServerHealth(ctx context.Context, payload *gen.Desc
 
 	from := time.Now().UTC().AddDate(0, 0, -payload.WindowDays)
 	result, err := s.buildMCPServerHealth(ctx, target.queries, payload.OrganizationID, target.projectID, target.row, from)
-	if err != nil {
+	var limitErr *healthLimitError
+	switch {
+	case errors.As(err, &limitErr):
+		return nil, oops.E(oops.CodeUnexpected, err, "read mcp server health: %s", limitErr.Error()).LogError(ctx, s.logger, target.logAttrs...)
+	case err != nil:
 		return nil, oops.E(oops.CodeUnexpected, err, "read mcp server health").LogError(ctx, s.logger, target.logAttrs...)
 	}
 	if healthServerSource(target.row) == "remote" {
@@ -355,12 +377,18 @@ func (s *Service) readUserSessionIssuer(ctx context.Context, queries *repo.Queri
 		return nil, err
 	}
 
+	inactivity, err := healthInactivitySeconds("MCP sign-in", row.SessionInactivityTimeoutSeconds)
+	if err != nil {
+		return nil, err
+	}
+
 	return &gen.AdminMcpServerHealthUserSessionIssuer{
 		ID:                                     row.ID.String(),
 		Slug:                                   row.Slug,
 		Classification:                         row.Classification,
 		AuthnChallengeMode:                     row.AuthnChallengeMode,
 		SessionDurationHours:                   row.SessionDurationHours,
+		SessionInactivityTimeoutSeconds:        inactivity,
 		AttachmentScope:                        scope,
 		ClientIDMetadataAdmissionMode:          admissionMode,
 		DynamicClientRegistrationAdmissionMode: string(dcrMode),
@@ -494,15 +522,26 @@ func healthRemoteSessionClient(row repo.AdminListIssuerRemoteSessionClientsRow, 
 		issuerName = &name
 	}
 
+	inactivity, err := healthInactivitySeconds("Client", row.SessionInactivityTimeoutSeconds)
+	if err != nil {
+		return nil, err
+	}
+	maximum, err := healthMaximumSeconds(row.SessionMaximumDurationSeconds)
+	if err != nil {
+		return nil, err
+	}
+
 	return &gen.AdminMcpServerHealthRemoteSessionClient{
-		ID:                            row.ID.String(),
-		Registration:                  registration,
-		TokenEndpointAuthMethod:       authMethod,
-		Scope:                         nonNilStrings(row.Scope),
-		GrantTypes:                    nonNilStrings(row.GrantTypes),
-		HasIdentityProviderConnection: row.HasIdentityProviderConnection,
-		AttachmentScope:               clientScope,
-		UpstreamRejectedAt:            healthStamp(row.UpstreamRejectedAt),
+		ID:                              row.ID.String(),
+		Registration:                    registration,
+		TokenEndpointAuthMethod:         authMethod,
+		Scope:                           nonNilStrings(row.Scope),
+		GrantTypes:                      nonNilStrings(row.GrantTypes),
+		HasIdentityProviderConnection:   row.HasIdentityProviderConnection,
+		AttachmentScope:                 clientScope,
+		UpstreamRejectedAt:              healthStamp(row.UpstreamRejectedAt),
+		SessionInactivityTimeoutSeconds: inactivity,
+		SessionMaximumDurationSeconds:   maximum,
 		Issuer: &gen.AdminMcpServerHealthRemoteSessionIssuer{
 			ID:                  row.IssuerID.String(),
 			Slug:                row.IssuerSlug,
@@ -630,4 +669,38 @@ func healthUpstreamAuth(view *types.McpServerAuthentication) *gen.AdminMcpServer
 		RequiresUpstreamAuth: view.RequiresUpstreamAuth,
 		AuthClients:          clients,
 	}
+}
+
+// healthInactivitySeconds reports a stored inactivity timeout, absent when
+// there is none. A stored value below the one-hour floor is not reported:
+// the runtime ignores a non-positive MCP sign-in timeout, and floors every
+// other value at an hour, so the stored number is not what is enforced.
+func healthInactivitySeconds(owner string, v pgtype.Int4) (*int64, error) {
+	if !v.Valid {
+		return nil, nil
+	}
+	if int(v.Int32) < sessionlimits.MinimumSeconds {
+		effect := "the server enforces as 3600 seconds"
+		if owner == "MCP sign-in" && v.Int32 <= 0 {
+			effect = "the server ignores, so sessions have no inactivity timeout"
+		}
+		return nil, &healthLimitError{owner: owner, field: "session_inactivity_timeout_seconds", seconds: v.Int32, effect: effect}
+	}
+	seconds := int64(v.Int32)
+	return &seconds, nil
+}
+
+// healthMaximumSeconds reports a Client's stored maximum connection length,
+// absent when there is none. The runtime applies it as stored, so a positive
+// value is reported as is; a zero or negative one ends every connection as
+// soon as it is authorized.
+func healthMaximumSeconds(v pgtype.Int4) (*int64, error) {
+	if !v.Valid {
+		return nil, nil
+	}
+	if v.Int32 <= 0 {
+		return nil, &healthLimitError{owner: "Client", field: "session_maximum_duration_seconds", seconds: v.Int32, effect: "ends every connection as soon as it is authorized"}
+	}
+	seconds := int64(v.Int32)
+	return &seconds, nil
 }

@@ -59,7 +59,9 @@ import {
   bucketSquares,
   callsPerSquare,
   CHALLENGE_MODE_LABELS,
+  connectionLimitsLabel,
   durationLabel,
+  limitLabel,
   fmtBucketDay,
   fmtDate,
   fmtDateTime,
@@ -422,6 +424,20 @@ function StatCard({
   );
 }
 
+// A session ends at the inactivity timeout or the length chosen at sign-in,
+// whichever comes first. The configured length is a maximum: a person may
+// choose a shorter one on the consent page.
+function sessionLimitsSummary(issuer: {
+  sessionDurationHours: number;
+  sessionInactivityTimeoutSeconds?: number | undefined;
+}): string {
+  const maximum = durationLabel(issuer.sessionDurationHours);
+  const inactivity = limitLabel(issuer.sessionInactivityTimeoutSeconds);
+  return inactivity
+    ? `${inactivity} inactivity, ${maximum} maximum`
+    : `${maximum} maximum`;
+}
+
 function IssuerCard({ health }: { health: AdminMcpServerHealth }): JSX.Element {
   const issuer = health.userSessionIssuer;
   if (issuer) {
@@ -435,7 +451,7 @@ function IssuerCard({ health }: { health: AdminMcpServerHealth }): JSX.Element {
             {CHALLENGE_MODE_LABELS[issuer.authnChallengeMode]}
           </Badge>
         }
-        detail={`${durationLabel(issuer.sessionDurationHours)} sessions · ${clients === 1 ? "1 Client" : `${clients} Clients`}`}
+        detail={`${sessionLimitsSummary(issuer)} · ${clients === 1 ? "1 Client" : `${clients} Clients`}`}
       />
     );
   }
@@ -979,7 +995,10 @@ function IssuerPanel({
         <KeyValue label="Challenge mode">
           {CHALLENGE_MODE_LABELS[issuer.authnChallengeMode]}
         </KeyValue>
-        <KeyValue label="Session duration">
+        <KeyValue label="Inactivity timeout">
+          {limitLabel(issuer.sessionInactivityTimeoutSeconds) ?? <None />}
+        </KeyValue>
+        <KeyValue label="Maximum session length">
           {durationLabel(issuer.sessionDurationHours)}
         </KeyValue>
         <KeyValue label="Scope">
@@ -1363,6 +1382,9 @@ function RemoteClient({
           </KeyValue>
           <KeyValue label="Scope">
             {SCOPE_LABELS[client.attachmentScope]}
+          </KeyValue>
+          <KeyValue label="Connection limits">
+            {connectionLimitsLabel(client) ?? <None />}
           </KeyValue>
           <KeyValue label="Rejected by Authorization Server">
             {client.upstreamRejectedAt ? (
