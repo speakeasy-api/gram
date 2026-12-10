@@ -65,5 +65,6 @@ func NewGlobalService(logger *slog.Logger, tp trace.TracerProvider, mp metric.Me
 		// somehow existed would fail closed rather than silently dial out.
 		revoker:               NewUpstreamRevoker(logger, tp, mp, db, enc, secrets, nil, policy, nil),
 		createDiscoveryBudget: defaultCreateDiscoveryBudget,
+		afterLimitStore:       nil,
 	}
 }

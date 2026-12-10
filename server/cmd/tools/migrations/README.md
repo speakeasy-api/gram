@@ -33,6 +33,7 @@ guide documents the flags, output, and recovery.
 | `functions_access.organization_id` from each runner key's project           | [FUNCTIONS_ACCESS_ORGANIZATION_BACKFILL.md](./FUNCTIONS_ACCESS_ORGANIZATION_BACKFILL.md) |
 | MCP sign-ins with an old default length moved to the current defaults       | [MCP_SIGN_IN_DEFAULTS_MIGRATION.md](./MCP_SIGN_IN_DEFAULTS_MIGRATION.md)                 |
 | Catalogue entry of remote MCP servers installed before it was recorded      | [REMOTE_MCP_CATALOGUE_ORIGIN_BACKFILL.md](./REMOTE_MCP_CATALOGUE_ORIGIN_BACKFILL.md)     |
+| `remote_sessions` stored deadlines from each client's session limits        | [REMOTE_SESSION_DEADLINES_BACKFILL.md](./REMOTE_SESSION_DEADLINES_BACKFILL.md)           |
 
 The rest of this document covers the pipeline.
 

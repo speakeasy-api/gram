@@ -1605,14 +1605,27 @@ FROM (SELECT clock_timestamp() AS stamped_at) AS stamp
 WHERE remote_session_client_id = @remote_session_client_id AND deleted IS FALSE
 RETURNING remote_session_client_id, organization_id, access_token_encrypted, access_token_org_encrypted, refresh_token_encrypted, refresh_token_org_encrypted;
 
--- name: RetireRemoteSessionsExpiredUnderClientLimits :many
--- Tombstones the client's grants that the client's current session limits
--- have already expired, using the same predicates the egress lookups apply.
--- Run it before a limit change: expiry is evaluated against the limits in
--- force, so relaxing or removing a limit would otherwise revive a grant that
--- already ended. Returns the stored credentials for upstream revocation.
+-- name: LockLiveRemoteSessionDeadlinesForClient :many
+-- Locks every live grant of the client, in id order, and returns what its
+-- deadlines are computed from. A limit change and the stored-deadlines
+-- backfill run it with the client row already locked, then decide in
+-- application code which grants to retire and what to store for the rest
+-- (see sessiondeadlines). A grant held by another writer is waited for here,
+-- so its expiry is evaluated only once this transaction owns it.
+SELECT id, authorized_at, created_at, last_used_at, session_expires_at, session_idle_expires_at
+FROM remote_sessions
+WHERE remote_session_client_id = @remote_session_client_id
+  AND deleted IS FALSE
+ORDER BY id
+FOR UPDATE;
+
+-- name: RetireRemoteSessionsByID :many
+-- Tombstones the client's listed live grants that a limit change found
+-- expired, recording for each the deadline that ended it. The caller holds
+-- the client row and the grants. Returns the stored credentials for upstream
+-- revocation.
 UPDATE remote_sessions AS s
-SET deleted_at = stamp.stamped_at,
+SET deleted_at = clock_timestamp(),
     -- Tombstones keep credentials for upstream revocation but no identity.
     upstream_subject = NULL,
     upstream_email = NULL,
@@ -1624,16 +1637,33 @@ SET deleted_at = stamp.stamped_at,
     validation_status = NULL,
     validation_reason = NULL,
     ended_reason = CASE WHEN s.ended_reason IS NOT NULL AND s.ended_at >= COALESCE(s.authorized_at, s.created_at) THEN s.ended_reason ELSE NULLIF(@ended_reason::text, '') END,
-    ended_at = CASE WHEN s.ended_reason IS NOT NULL AND s.ended_at >= COALESCE(s.authorized_at, s.created_at) THEN s.ended_at WHEN NULLIF(@ended_reason::text, '') IS NOT NULL THEN LEAST(CASE WHEN c.session_inactivity_timeout_seconds IS NOT NULL THEN COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' END, COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second') END
-FROM remote_session_clients AS c, (SELECT clock_timestamp() AS stamped_at) AS stamp
-WHERE c.id = @remote_session_client_id
-  AND s.remote_session_client_id = c.id
+    ended_at = CASE WHEN s.ended_reason IS NOT NULL AND s.ended_at >= COALESCE(s.authorized_at, s.created_at) THEN s.ended_at WHEN NULLIF(@ended_reason::text, '') IS NOT NULL THEN expired.ended_at END
+FROM (SELECT unnest(@ids::uuid[]) AS id, unnest(@ended_ats::timestamptz[]) AS ended_at) AS expired
+WHERE s.id = expired.id
+  AND s.remote_session_client_id = @remote_session_client_id
   AND s.deleted IS FALSE
-  AND (
-    (c.session_inactivity_timeout_seconds IS NOT NULL AND COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' <= stamp.stamped_at)
-    OR (c.session_maximum_duration_seconds IS NOT NULL AND COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' <= stamp.stamped_at)
-  )
 RETURNING s.id, s.subject_urn, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.refresh_token_encrypted, s.refresh_token_org_encrypted;
+
+-- name: GetRemoteSessionClientLimits :one
+-- The client's session limits as this transaction sees them. Callers that
+-- store deadlines from them hold the client row lock.
+SELECT session_inactivity_timeout_seconds, session_maximum_duration_seconds
+FROM remote_session_clients
+WHERE id = @id;
+
+-- name: SetRemoteSessionDeadlines :exec
+-- Stores one live grant's deadlines, as sessiondeadlines computed them. The
+-- caller holds the client row and the grant.
+UPDATE remote_sessions
+SET session_expires_at = sqlc.narg('session_expires_at')::timestamptz,
+    session_idle_expires_at = sqlc.narg('session_idle_expires_at')::timestamptz
+WHERE id = @id
+  AND remote_session_client_id = @remote_session_client_id
+  AND deleted IS FALSE;
+
+-- name: RemoteSessionDeadlineClock :one
+-- The database clock the egress checks compare deadlines with.
+SELECT clock_timestamp()::timestamptz AS now;
 
 -- name: CountActiveRemoteSessionsByClientID :one
 SELECT COUNT(*)
@@ -1703,12 +1733,38 @@ WHERE client.id = @remote_session_client_id;
 -- never the sign-in's: the issuer only records where the grant was made.
 -- Joining organization_metadata leaves it NULL rather than failing the
 -- sign-in when a project names an organization with no metadata row.
+-- The grant's stored deadlines start at its authorization time, from the
+-- client's session limits at that moment; token refresh never moves them.
+-- The client row is share-locked so a concurrent limit change either commits
+-- first, and its limits are read here, or waits for this grant and then
+-- recomputes it.
+WITH grant_clock AS (
+    SELECT clock_timestamp() AS authorized_at
+),
+client_limits AS (
+    SELECT session_inactivity_timeout_seconds, session_maximum_duration_seconds
+    FROM remote_session_clients
+    WHERE id = @remote_session_client_id
+    FOR SHARE
+),
+deadlines AS (
+    SELECT g.authorized_at,
+        g.authorized_at + c.session_maximum_duration_seconds * interval '1 second' AS session_expires_at,
+        CASE WHEN c.session_inactivity_timeout_seconds IS NOT NULL THEN
+            LEAST(g.authorized_at + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second',
+                  g.authorized_at + c.session_maximum_duration_seconds * interval '1 second')
+        END AS session_idle_expires_at
+    FROM grant_clock AS g
+    LEFT JOIN client_limits AS c ON TRUE
+)
 INSERT INTO remote_sessions (
     subject_urn,
     user_session_issuer_id,
     remote_session_client_id,
     organization_id,
     authorized_at,
+    session_expires_at,
+    session_idle_expires_at,
     access_expires_at,
     authorization_expires_at,
     refresh_expires_at,
@@ -1732,7 +1788,9 @@ VALUES (
         JOIN organization_metadata AS org ON org.id = COALESCE(project.organization_id, client.organization_id)
         WHERE client.id = @remote_session_client_id
     ),
-    clock_timestamp(),
+    (SELECT authorized_at FROM deadlines),
+    (SELECT session_expires_at FROM deadlines),
+    (SELECT session_idle_expires_at FROM deadlines),
     @access_expires_at,
     @authorization_expires_at,
     @refresh_expires_at,
@@ -1753,6 +1811,8 @@ DO UPDATE SET
     -- the column existed.
     organization_id = EXCLUDED.organization_id,
     authorized_at = EXCLUDED.authorized_at,
+    session_expires_at = EXCLUDED.session_expires_at,
+    session_idle_expires_at = EXCLUDED.session_idle_expires_at,
     last_used_at = NULL,
     access_expires_at = EXCLUDED.access_expires_at,
     authorization_expires_at = EXCLUDED.authorization_expires_at,
@@ -1789,12 +1849,38 @@ RETURNING *;
 -- never the sign-in's: the issuer only records where the grant was made.
 -- Joining organization_metadata leaves it NULL rather than failing the
 -- sign-in when a project names an organization with no metadata row.
+-- The grant's stored deadlines start at its authorization time, from the
+-- client's session limits at that moment; token refresh never moves them.
+-- The client row is share-locked so a concurrent limit change either commits
+-- first, and its limits are read here, or waits for this grant and then
+-- recomputes it.
+WITH grant_clock AS (
+    SELECT clock_timestamp() AS authorized_at
+),
+client_limits AS (
+    SELECT session_inactivity_timeout_seconds, session_maximum_duration_seconds
+    FROM remote_session_clients
+    WHERE id = @remote_session_client_id
+    FOR SHARE
+),
+deadlines AS (
+    SELECT g.authorized_at,
+        g.authorized_at + c.session_maximum_duration_seconds * interval '1 second' AS session_expires_at,
+        CASE WHEN c.session_inactivity_timeout_seconds IS NOT NULL THEN
+            LEAST(g.authorized_at + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second',
+                  g.authorized_at + c.session_maximum_duration_seconds * interval '1 second')
+        END AS session_idle_expires_at
+    FROM grant_clock AS g
+    LEFT JOIN client_limits AS c ON TRUE
+)
 INSERT INTO remote_sessions (
     subject_urn,
     user_session_issuer_id,
     remote_session_client_id,
     organization_id,
     authorized_at,
+    session_expires_at,
+    session_idle_expires_at,
     access_token_encrypted,
     access_expires_at,
     refresh_token_encrypted,
@@ -1820,7 +1906,9 @@ VALUES (
         JOIN organization_metadata AS org ON org.id = COALESCE(project.organization_id, client.organization_id)
         WHERE client.id = @remote_session_client_id
     ),
-    clock_timestamp(),
+    (SELECT authorized_at FROM deadlines),
+    (SELECT session_expires_at FROM deadlines),
+    (SELECT session_idle_expires_at FROM deadlines),
     @access_token_encrypted::text,
     @access_expires_at,
     @refresh_token_encrypted,
@@ -1842,6 +1930,8 @@ DO UPDATE SET
     -- the column existed.
     organization_id = EXCLUDED.organization_id,
     authorized_at = EXCLUDED.authorized_at,
+    session_expires_at = EXCLUDED.session_expires_at,
+    session_idle_expires_at = EXCLUDED.session_idle_expires_at,
     last_used_at = NULL,
     access_token_encrypted = EXCLUDED.access_token_encrypted,
     access_expires_at = EXCLUDED.access_expires_at,
@@ -2274,21 +2364,57 @@ WHERE s.subject_urn = @subject_urn
 ORDER BY s.remote_session_client_id, s.deleted_at DESC;
 
 -- name: SetRemoteSessionClientLifetimeFixture :exec
-UPDATE remote_session_clients
-SET session_inactivity_timeout_seconds = @session_inactivity_timeout_seconds,
-    session_maximum_duration_seconds = @session_maximum_duration_seconds
-WHERE id = @id AND project_id = @project_id;
+-- Test fixture: sets the client's session limits directly and recomputes the
+-- stored deadlines of its live grants, as sessiondeadlines.Compute
+-- does, without retiring any.
+WITH updated AS (
+    UPDATE remote_session_clients
+    SET session_inactivity_timeout_seconds = @session_inactivity_timeout_seconds,
+        session_maximum_duration_seconds = @session_maximum_duration_seconds
+    WHERE remote_session_clients.id = @id AND remote_session_clients.project_id = @project_id
+    RETURNING id, session_inactivity_timeout_seconds, session_maximum_duration_seconds
+)
+UPDATE remote_sessions AS s
+SET session_expires_at = COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second',
+    session_idle_expires_at = CASE
+        WHEN c.session_inactivity_timeout_seconds IS NULL THEN NULL
+        ELSE LEAST(COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second', COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second')
+    END
+FROM updated AS c
+WHERE s.remote_session_client_id = c.id
+  AND s.deleted IS FALSE;
 
 -- name: SetGlobalRemoteSessionClientLifetimeFixture :exec
-UPDATE remote_session_clients
-SET session_inactivity_timeout_seconds = @session_inactivity_timeout_seconds,
-    session_maximum_duration_seconds = @session_maximum_duration_seconds
-WHERE id = @id AND project_id IS NULL AND organization_id IS NULL;
+-- Test fixture: SetRemoteSessionClientLifetimeFixture for a global client.
+WITH updated AS (
+    UPDATE remote_session_clients
+    SET session_inactivity_timeout_seconds = @session_inactivity_timeout_seconds,
+        session_maximum_duration_seconds = @session_maximum_duration_seconds
+    WHERE remote_session_clients.id = @id AND remote_session_clients.project_id IS NULL AND remote_session_clients.organization_id IS NULL
+    RETURNING id, session_inactivity_timeout_seconds, session_maximum_duration_seconds
+)
+UPDATE remote_sessions AS s
+SET session_expires_at = COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second',
+    session_idle_expires_at = CASE
+        WHEN c.session_inactivity_timeout_seconds IS NULL THEN NULL
+        ELSE LEAST(COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second', COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second')
+    END
+FROM updated AS c
+WHERE s.remote_session_client_id = c.id
+  AND s.deleted IS FALSE;
 
 -- name: SetRemoteSessionLifetimeFixture :exec
+-- Test fixture: sets a grant's authorization and use stamps and stores the
+-- deadlines its client's current limits give them, as
+-- sessiondeadlines.Compute computes them.
 UPDATE remote_sessions AS s
-SET authorized_at = @authorized_at,
-    last_used_at = @last_used_at
+SET authorized_at = sqlc.narg('authorized_at')::timestamptz,
+    last_used_at = sqlc.narg('last_used_at')::timestamptz,
+    session_expires_at = COALESCE(sqlc.narg('authorized_at')::timestamptz, s.created_at) + c.session_maximum_duration_seconds * interval '1 second',
+    session_idle_expires_at = CASE
+        WHEN c.session_inactivity_timeout_seconds IS NULL THEN NULL
+        ELSE LEAST(COALESCE(sqlc.narg('last_used_at')::timestamptz, sqlc.narg('authorized_at')::timestamptz, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second', COALESCE(sqlc.narg('authorized_at')::timestamptz, s.created_at) + c.session_maximum_duration_seconds * interval '1 second')
+    END
 FROM remote_session_clients AS c
 WHERE s.id = @id
   AND c.id = s.remote_session_client_id
@@ -5543,7 +5669,7 @@ WHERE i.issuer = ANY(@issuers::text[])
 ORDER BY i.id DESC
 LIMIT sqlc.arg('limit_value');
 
--- name: TouchRemoteSessionLastUsed :exec
+-- name: TouchRemoteSessionLastUsed :one
 -- Records that this grant's upstream token was attached to an outbound
 -- request. Distinct from last_refresh_attempt_at, which records keepalive work
 -- rather than traffic. Coalesced by the cutoff for the same reason as the
@@ -5553,17 +5679,54 @@ LIMIT sqlc.arg('limit_value');
 -- send after either deadline, or after a reconnect replaced the grant, cannot
 -- reopen it. Scoped by the exact row and its tenant-owned client; this table
 -- carries no project_id.
-UPDATE remote_sessions AS s
-SET last_used_at = @now_ts::timestamptz
-FROM remote_session_clients AS c
-WHERE c.id = s.remote_session_client_id
-  AND s.id = @id
-  AND s.remote_session_client_id = @remote_session_client_id
-  AND s.grant_generation = @grant_generation
-  AND s.deleted IS FALSE
-  AND (c.session_inactivity_timeout_seconds IS NULL OR COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' > @now_ts::timestamptz)
-  AND (c.session_maximum_duration_seconds IS NULL OR COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' > @now_ts::timestamptz)
-  AND (s.last_used_at IS NULL OR s.last_used_at <= @used_cutoff::timestamptz);
+-- A stamp also moves the stored inactivity deadline to the stamp plus the
+-- client's inactivity timeout (at least an hour, as the windows above
+-- enforce), never past the stored maximum, and leaves it NULL when the client
+-- has no timeout. Nothing reads the stored deadlines yet: the windows above
+-- are still computed from the client's limits.
+-- A stamp that is due share-locks the client row before it updates the
+-- grant, in the client-then-grant order of grant authorization and client
+-- limit changes, so it never writes the old timeout over a deadline a limit
+-- change just stored. While a limit change or the backfill holds the client
+-- row the stamp skips instead of waiting: it runs before an upstream request
+-- is sent. It then reports contended, and the caller retries the same stamp,
+-- with the same use time, off the request path. A stamp inside the cutoff
+-- matches no grant, locks nothing and is not contended.
+WITH due AS (
+    SELECT 1
+    FROM remote_sessions AS grant_row
+    WHERE grant_row.id = @id
+      AND grant_row.remote_session_client_id = @remote_session_client_id
+      AND grant_row.grant_generation = @grant_generation
+      AND grant_row.deleted IS FALSE
+      AND (grant_row.last_used_at IS NULL OR grant_row.last_used_at <= @used_cutoff::timestamptz)
+),
+client AS (
+    SELECT client_row.id, client_row.session_inactivity_timeout_seconds, client_row.session_maximum_duration_seconds
+    FROM remote_session_clients AS client_row
+    WHERE client_row.id = @remote_session_client_id
+      AND EXISTS (SELECT 1 FROM due)
+    FOR SHARE OF client_row SKIP LOCKED
+),
+stamped AS (
+    UPDATE remote_sessions AS s
+    SET last_used_at = @now_ts::timestamptz,
+        session_idle_expires_at = CASE
+            WHEN c.session_inactivity_timeout_seconds IS NULL THEN NULL
+            ELSE LEAST(GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' + @now_ts::timestamptz, s.session_expires_at)
+        END
+    FROM client AS c
+    WHERE c.id = s.remote_session_client_id
+      AND s.id = @id
+      AND s.remote_session_client_id = @remote_session_client_id
+      AND s.grant_generation = @grant_generation
+      AND s.deleted IS FALSE
+      AND (c.session_inactivity_timeout_seconds IS NULL OR COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' > @now_ts::timestamptz)
+      AND (c.session_maximum_duration_seconds IS NULL OR COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' > @now_ts::timestamptz)
+      AND (s.last_used_at IS NULL OR s.last_used_at <= @used_cutoff::timestamptz)
+    RETURNING s.id
+)
+SELECT (EXISTS (SELECT 1 FROM due) AND NOT EXISTS (SELECT 1 FROM client))::boolean AS contended;
 
 -- name: GetRemoteSessionIssuerForMetadataRefresh :one
 -- Tier-agnostic read for the on-use refresh, scoped by the listed identity so a moved row matches nothing.

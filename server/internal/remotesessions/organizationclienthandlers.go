@@ -734,8 +734,10 @@ func (s *Service) UpdateClient(ctx context.Context, payload *orgclientsgen.Updat
 	}
 
 	var expiredSessions []RevokedCredentials
-	if clientSessionLimitsChange(existing.RemoteSessionClient, payload.SessionInactivityTimeoutSeconds, payload.SessionMaximumDurationSeconds) {
-		expiredSessions, err = s.retireSessionsExpiredUnderClientLimits(ctx, dbtx, clientID, authCtx, orgProjectID(existing.RemoteSessionClient.ProjectID))
+	limitsChange := clientSessionLimitsChange(existing.RemoteSessionClient, payload.SessionInactivityTimeoutSeconds, payload.SessionMaximumDurationSeconds)
+	var limitChange clientLimitChange
+	if limitsChange {
+		limitChange, expiredSessions, err = s.beginClientLimitChange(ctx, dbtx, existing.RemoteSessionClient, authCtx, orgProjectID(existing.RemoteSessionClient.ProjectID))
 		if err != nil {
 			return nil, oops.E(oops.CodeUnexpected, err, "retire remote sessions expired under the old limits").LogError(ctx, logger)
 		}
@@ -760,6 +762,12 @@ func (s *Service) UpdateClient(ctx context.Context, payload *orgclientsgen.Updat
 			return nil, oops.E(oops.CodeNotFound, err, "Client not found").LogError(ctx, logger)
 		}
 		return nil, oops.E(oops.CodeUnexpected, err, "update organization admin Client").LogError(ctx, logger)
+	}
+
+	if limitsChange {
+		if err := s.storeClientLimitChange(ctx, dbtx, limitChange); err != nil {
+			return nil, oops.E(oops.CodeUnexpected, err, "store remote session deadlines under the new limits").LogError(ctx, logger)
+		}
 	}
 
 	// A pasted-in replacement secret carries no issuer-reported expiry, and
@@ -816,6 +824,17 @@ func (s *Service) UpdateClient(ctx context.Context, payload *orgclientsgen.Updat
 		SnapshotAfter:          afterView,
 	}); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "log organization admin Client update").LogError(ctx, logger)
+	}
+
+	// As close to the commit as practical: the egress checks enforce the old
+	// limits until it lands, so a grant whose old deadline passed during the
+	// update must be retired now rather than come back under the new ones.
+	if limitsChange {
+		lateExpired, err := s.sweepClientLimitChange(ctx, dbtx, limitChange)
+		if err != nil {
+			return nil, oops.E(oops.CodeUnexpected, err, "retire remote sessions that expired during the limit change").LogError(ctx, logger)
+		}
+		expiredSessions = append(expiredSessions, lateExpired...)
 	}
 
 	if err := dbtx.Commit(ctx); err != nil {

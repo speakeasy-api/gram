@@ -1157,6 +1157,31 @@ WHERE cimd.user_session_issuer_id = @source_issuer_id
       )
   );
 
+-- name: LockRemoteSessionsForUserSessionIssuerMigration :one
+-- Locks, in id order, every live grant the migration's provenance update or
+-- attachment rekey can touch, before either takes a grant lock. Remote session
+-- deadline maintenance (client limit changes and the stored-deadlines
+-- backfill) locks grants in id order too, so the two never wait on each other
+-- in opposite orders. Returns how many grants it locked.
+SELECT COUNT(*)::bigint AS locked
+FROM (
+    SELECT session.id
+    FROM remote_sessions AS session
+    WHERE session.deleted IS FALSE
+      AND (
+        session.user_session_issuer_id = @source_issuer_id
+        OR session.id IN (
+          SELECT binding.remote_session_id
+          FROM principal_remote_session_bindings AS binding
+          WHERE binding.user_session_issuer_id = @source_issuer_id
+            AND binding.organization_id = @organization_id::text
+            AND binding.revoked_at IS NULL
+        )
+      )
+    ORDER BY session.id
+    FOR UPDATE OF session
+) AS locked_sessions;
+
 -- name: UpdateRemoteSessionsToUserSessionIssuer :execrows
 UPDATE remote_sessions AS session
 SET user_session_issuer_id = @target_issuer_id,

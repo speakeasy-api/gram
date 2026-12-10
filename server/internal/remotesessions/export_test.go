@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/remotesessionmetrics"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/sessiondeadlines"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 
 	"github.com/google/uuid"
@@ -139,3 +141,17 @@ func StoreRemoteSessionGrant(ctx context.Context, dbtx repo.DBTX, tokens *upstre
 
 // SetBeforeResolvedRecheck runs f after a user's own grant is resolved and before it is rechecked.
 func (m *ChallengeManager) SetBeforeResolvedRecheck(f func()) { m.beforeResolvedRecheck = f }
+
+// FinishClientLimitChange runs the steps a client update runs after it
+// updates the client row, for a change whose grants were locked under old.
+func (s *Service) FinishClientLimitChange(ctx context.Context, dbtx repo.DBTX, clientID uuid.UUID, old sessiondeadlines.Limits, live []sessiondeadlines.Grant, authCtx *contextvalues.AuthContext, projectID uuid.UUID) ([]RevokedCredentials, error) {
+	change := clientLimitChange{clientID: clientID, old: old, live: live, projectID: projectID, authCtx: authCtx}
+	if err := s.storeClientLimitChange(ctx, dbtx, change); err != nil {
+		return nil, err
+	}
+	return s.sweepClientLimitChange(ctx, dbtx, change)
+}
+
+// SetAfterLimitStore runs hook after a client limit change stores the new
+// deadlines, before the rest of the update.
+func (s *Service) SetAfterLimitStore(hook func(context.Context)) { s.afterLimitStore = hook }

@@ -1,6 +1,7 @@
 package remotesessions_test
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -48,13 +49,17 @@ func TestTouchRemoteSessionLastUsed(t *testing.T) {
 	require.False(t, session.LastUsedAt.Valid, "a freshly upserted session has never been used")
 
 	touchGeneration := func(now time.Time, client uuid.UUID, generation int64) error {
-		return q.TouchRemoteSessionLastUsed(ctx, repo.TouchRemoteSessionLastUsedParams{
+		_, err := q.TouchRemoteSessionLastUsed(ctx, repo.TouchRemoteSessionLastUsedParams{
 			ID:                    session.ID,
 			NowTs:                 pgtype.Timestamptz{Time: now, Valid: true, InfinityModifier: pgtype.Finite},
 			RemoteSessionClientID: client,
 			GrantGeneration:       generation,
 			UsedCutoff:            pgtype.Timestamptz{Time: now.Add(-5 * time.Minute), Valid: true, InfinityModifier: pgtype.Finite},
 		})
+		if err != nil {
+			return fmt.Errorf("touch: %w", err)
+		}
+		return nil
 	}
 	touch := func(now time.Time, client uuid.UUID) error {
 		return touchGeneration(now, client, session.GrantGeneration)
@@ -150,7 +155,7 @@ func TestTouchRemoteSessionLastUsedDoesNotReviveExpiredGrant(t *testing.T) {
 			ID:           session.ID,
 			ProjectID:    projectID,
 		}))
-		err := q.TouchRemoteSessionLastUsed(ctx, repo.TouchRemoteSessionLastUsedParams{
+		_, err := q.TouchRemoteSessionLastUsed(ctx, repo.TouchRemoteSessionLastUsedParams{
 			ID:                    session.ID,
 			RemoteSessionClientID: clientID,
 			GrantGeneration:       session.GrantGeneration,

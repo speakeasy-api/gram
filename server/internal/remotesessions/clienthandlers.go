@@ -25,6 +25,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/sessiondeadlines"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/sessionlimits"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -704,8 +705,10 @@ func (s *Service) UpdateRemoteSessionClient(ctx context.Context, payload *gen.Up
 	}
 
 	var expiredSessions []RevokedCredentials
-	if clientSessionLimitsChange(existing.RemoteSessionClient, payload.SessionInactivityTimeoutSeconds, payload.SessionMaximumDurationSeconds) {
-		expiredSessions, err = s.retireSessionsExpiredUnderClientLimits(ctx, dbtx, clientID, authCtx, *authCtx.ProjectID)
+	limitsChange := clientSessionLimitsChange(existing.RemoteSessionClient, payload.SessionInactivityTimeoutSeconds, payload.SessionMaximumDurationSeconds)
+	var limitChange clientLimitChange
+	if limitsChange {
+		limitChange, expiredSessions, err = s.beginClientLimitChange(ctx, dbtx, existing.RemoteSessionClient, authCtx, *authCtx.ProjectID)
 		if err != nil {
 			return nil, oops.E(oops.CodeUnexpected, err, "retire remote sessions expired under the old limits").LogError(ctx, logger)
 		}
@@ -730,6 +733,12 @@ func (s *Service) UpdateRemoteSessionClient(ctx context.Context, payload *gen.Up
 			return nil, oops.E(oops.CodeNotFound, err, "Client not found").LogError(ctx, logger)
 		}
 		return nil, oops.E(oops.CodeUnexpected, err, "update Client").LogError(ctx, logger)
+	}
+
+	if limitsChange {
+		if err := s.storeClientLimitChange(ctx, dbtx, limitChange); err != nil {
+			return nil, oops.E(oops.CodeUnexpected, err, "store remote session deadlines under the new limits").LogError(ctx, logger)
+		}
 	}
 
 	// A replaced secret takes no expiry: the update carries none, and keeping
@@ -770,6 +779,17 @@ func (s *Service) UpdateRemoteSessionClient(ctx context.Context, payload *gen.Up
 		return nil, oops.E(oops.CodeUnexpected, err, "log Client update").LogError(ctx, logger)
 	}
 
+	// As close to the commit as practical: the egress checks enforce the old
+	// limits until it lands, so a grant whose old deadline passed during the
+	// update must be retired now rather than come back under the new ones.
+	if limitsChange {
+		lateExpired, err := s.sweepClientLimitChange(ctx, dbtx, limitChange)
+		if err != nil {
+			return nil, oops.E(oops.CodeUnexpected, err, "retire remote sessions that expired during the limit change").LogError(ctx, logger)
+		}
+		expiredSessions = append(expiredSessions, lateExpired...)
+	}
+
 	if err := dbtx.Commit(ctx); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "commit transaction").LogError(ctx, logger)
 	}
@@ -794,31 +814,123 @@ func validateClientSessionLimits(ctx context.Context, logger *slog.Logger, inact
 	return nil
 }
 
-// retireSessionsExpiredUnderClientLimits tombstones, ahead of a change to a
-// client's session limits, the client's grants those limits have already
-// expired. Expiry is evaluated against the limits in force, so relaxing or
-// removing one would otherwise make a grant that already ended usable again
-// without a new authorization. Each retired grant is audited as a revocation
-// by the caller, and its credentials are returned for upstream revocation
-// after the commit.
-func (s *Service) retireSessionsExpiredUnderClientLimits(ctx context.Context, dbtx repo.DBTX, clientID uuid.UUID, authCtx *contextvalues.AuthContext, projectID uuid.UUID) ([]RevokedCredentials, error) {
-	rows, err := repo.New(dbtx).RetireRemoteSessionsExpiredUnderClientLimits(ctx, repo.RetireRemoteSessionsExpiredUnderClientLimitsParams{EndedReason: EndedReasonSessionLimitReached.stored(), RemoteSessionClientID: clientID})
+// clientLimitChange carries a change to a client's session limits from
+// before the client row is updated to after it. Both client-update handlers
+// hold the client row lock for the whole change.
+type clientLimitChange struct {
+	clientID uuid.UUID
+	// old are the limits in force before the change.
+	old sessiondeadlines.Limits
+	// live are the client's grants still live, locked by this transaction.
+	live []sessiondeadlines.Grant
+	// projectID and authCtx attribute the revocations in the audit log.
+	projectID uuid.UUID
+	authCtx   *contextvalues.AuthContext
+}
+
+// enforced are the deadlines the egress checks hold a grant to until the
+// change commits: the ones the old limits set.
+func (c clientLimitChange) enforced(g sessiondeadlines.Grant) sessiondeadlines.Deadlines {
+	return sessiondeadlines.Compute(c.old, g)
+}
+
+// beginClientLimitChange locks the client's live grants and retires those
+// the old limits have already expired, before the client row is updated.
+// Owning every grant first means one held by another writer cannot pass its
+// old deadline while the change waits for it and then be extended by a
+// looser limit. Expiry is evaluated against the limits in force, so relaxing
+// or removing one would otherwise make a grant that already ended usable
+// again without a new authorization. Retired credentials are returned for
+// upstream revocation after the commit.
+func (s *Service) beginClientLimitChange(ctx context.Context, dbtx repo.DBTX, existing repo.RemoteSessionClient, authCtx *contextvalues.AuthContext, projectID uuid.UUID) (clientLimitChange, []RevokedCredentials, error) {
+	change := clientLimitChange{
+		clientID:  existing.ID,
+		old:       sessiondeadlines.Limits{InactivitySeconds: existing.SessionInactivityTimeoutSeconds, MaximumSeconds: existing.SessionMaximumDurationSeconds},
+		live:      nil,
+		projectID: projectID,
+		authCtx:   authCtx,
+	}
+	grants, err := sessiondeadlines.Lock(ctx, dbtx, existing.ID)
 	if err != nil {
-		return nil, fmt.Errorf("retire expired remote sessions: %w", err)
+		return change, nil, fmt.Errorf("begin limit change: %w", err)
+	}
+	creds, live, err := s.retireEnforcedExpired(ctx, dbtx, change, grants)
+	change.live = live
+	return change, creds, err
+}
+
+// storeClientLimitChange runs after the client row is updated, in the same
+// transaction, and stores the deadlines the new limits set on the grants
+// still live.
+func (s *Service) storeClientLimitChange(ctx context.Context, dbtx repo.DBTX, change clientLimitChange) error {
+	limits, err := sessiondeadlines.ClientLimits(ctx, dbtx, change.clientID)
+	if err != nil {
+		return fmt.Errorf("store limit change: %w", err)
+	}
+	if _, err := sessiondeadlines.Store(ctx, dbtx, change.clientID, limits, change.live); err != nil {
+		return fmt.Errorf("store limit change: %w", err)
+	}
+	if s.afterLimitStore != nil {
+		s.afterLimitStore(ctx)
+	}
+	return nil
+}
+
+// sweepClientLimitChange runs last before the commit. It retires the locked
+// grants whose old deadline has passed since the change began: the egress
+// checks enforce the old limits until the change commits, so such a grant was
+// already refused and must not come back under the new ones.
+func (s *Service) sweepClientLimitChange(ctx context.Context, dbtx repo.DBTX, change clientLimitChange) ([]RevokedCredentials, error) {
+	creds, _, err := s.retireEnforcedExpired(ctx, dbtx, change, change.live)
+	return creds, err
+}
+
+// retireEnforcedExpired tombstones the grants whose enforced deadline has
+// passed by the database clock, audits each as a revocation, and returns
+// their credentials and the grants still live.
+func (s *Service) retireEnforcedExpired(ctx context.Context, dbtx repo.DBTX, change clientLimitChange, grants []sessiondeadlines.Grant) ([]RevokedCredentials, []sessiondeadlines.Grant, error) {
+	q := repo.New(dbtx)
+	now, err := q.RemoteSessionDeadlineClock(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("read database clock: %w", err)
+	}
+	var ids []uuid.UUID
+	var endedAts []pgtype.Timestamptz
+	live := make([]sessiondeadlines.Grant, 0, len(grants))
+	for _, g := range grants {
+		enforced := change.enforced(g)
+		if enforced.PassedBy(now.Time) {
+			ids = append(ids, g.ID)
+			endedAts = append(endedAts, enforced.Earliest())
+			continue
+		}
+		live = append(live, g)
+	}
+	if len(ids) == 0 {
+		return nil, live, nil
 	}
 
+	rows, err := q.RetireRemoteSessionsByID(ctx, repo.RetireRemoteSessionsByIDParams{
+		EndedReason:           EndedReasonSessionLimitReached.stored(),
+		RemoteSessionClientID: change.clientID,
+		Ids:                   ids,
+		EndedAts:              endedAts,
+	})
+	if err != nil {
+		return nil, nil, fmt.Errorf("retire expired remote sessions: %w", err)
+	}
 	creds := make([]RevokedCredentials, 0, len(rows))
 	for _, row := range rows {
 		if err := s.auditLogger.LogRemoteSessionDelete(ctx, dbtx, audit.LogRemoteSessionDeleteEvent{
-			OrganizationID:   authCtx.ActiveOrganizationID,
-			ProjectID:        projectID,
-			Actor:            urn.NewPrincipal(urn.PrincipalTypeUser, authCtx.UserID),
-			ActorDisplayName: authCtx.Email,
+			OrganizationID:   change.authCtx.ActiveOrganizationID,
+			ProjectID:        change.projectID,
+			Actor:            urn.NewPrincipal(urn.PrincipalTypeUser, change.authCtx.UserID),
+			ActorDisplayName: change.authCtx.Email,
 			ActorSlug:        nil,
 			RemoteSessionURN: urn.NewRemoteSession(row.ID),
 			SubjectURN:       row.SubjectUrn,
 		}); err != nil {
-			return nil, fmt.Errorf("log remote session revoke: %w", err)
+			return nil, nil, fmt.Errorf("log remote session revoke: %w", err)
 		}
 		creds = append(creds, RevokedCredentials{
 			RemoteSessionClientID: row.RemoteSessionClientID,
@@ -827,7 +939,7 @@ func (s *Service) retireSessionsExpiredUnderClientLimits(ctx context.Context, db
 			RefreshToken:          upstreamtokens.Stored(row.RefreshTokenEncrypted, row.RefreshTokenOrgEncrypted),
 		})
 	}
-	return creds, nil
+	return creds, live, nil
 }
 
 // clientSessionLimitsChange reports whether an update changes a client's

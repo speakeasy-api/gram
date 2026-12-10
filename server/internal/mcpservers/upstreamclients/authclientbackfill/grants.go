@@ -547,14 +547,17 @@ func lockAttachment(ctx context.Context, q *Queries, organizationID string, bind
 		{"binding", func(ctx context.Context) error {
 			return q.LockAttachmentBinding(ctx, LockAttachmentBindingParams{BindingID: bindingID, OrganizationID: organizationID})
 		}},
-		{"connection", func(ctx context.Context) error {
-			return q.LockAttachmentSession(ctx, LockAttachmentSessionParams{BindingID: bindingID, OrganizationID: organizationID})
-		}},
 		{"upstream issuer", func(ctx context.Context) error {
 			return q.LockAttachmentUpstreamIssuer(ctx, LockAttachmentUpstreamIssuerParams{BindingID: bindingID, OrganizationID: organizationID})
 		}},
 		{"configuration", func(ctx context.Context) error {
 			return q.LockAttachmentConfiguration(ctx, LockAttachmentConfigurationParams{BindingID: bindingID, OrganizationID: organizationID})
+		}},
+		// The connection after its client, as grant authorization, use
+		// stamps, client limit changes and the stored-deadlines backfill
+		// take them.
+		{"connection", func(ctx context.Context) error {
+			return q.LockAttachmentSession(ctx, LockAttachmentSessionParams{BindingID: bindingID, OrganizationID: organizationID})
 		}},
 		{"auth clients", func(ctx context.Context) error {
 			return q.LockAttachmentAuthClients(ctx, LockAttachmentAuthClientsParams{BindingID: bindingID, OrganizationID: organizationID})

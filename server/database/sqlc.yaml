@@ -534,6 +534,16 @@ sql:
         omit_unused_structs: true
 
   - schema: [schema.sql, sqlc_retired_columns.sql]
+    queries: ../cmd/tools/migrations/remotesessiondeadlines/queries.sql
+    engine: postgresql
+    gen:
+      go:
+        package: "remotesessiondeadlines"
+        out: "../cmd/tools/migrations/remotesessiondeadlines"
+        sql_package: "pgx/v5"
+        omit_unused_structs: true
+
+  - schema: [schema.sql, sqlc_retired_columns.sql]
     queries: ../internal/secretbackfills/functionsaccessorganization/queries.sql
     engine: postgresql
     gen:

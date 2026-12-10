@@ -789,6 +789,12 @@ func (s *Service) runIssuerMigration(ctx context.Context, dbtx pgx.Tx, caller Or
 	if err != nil {
 		return run, oops.E(oops.CodeUnexpected, err, "migrate CIMD clients").LogError(ctx, logger)
 	}
+	// Lock the grants first, in id order, as remote session deadline
+	// maintenance does; the provenance update and the rekey then take no new
+	// grant locks in another order.
+	if _, err := q.LockRemoteSessionsForUserSessionIssuerMigration(ctx, repo.LockRemoteSessionsForUserSessionIssuerMigrationParams{SourceIssuerID: source.ID, OrganizationID: organizationID}); err != nil {
+		return run, oops.E(oops.CodeUnexpected, err, "lock remote sessions for migration").LogError(ctx, logger)
+	}
 	run.remoteSessionsMigrated, err = q.UpdateRemoteSessionsToUserSessionIssuer(ctx, repo.UpdateRemoteSessionsToUserSessionIssuerParams{TargetIssuerID: target.ID, SourceIssuerID: source.ID, OrganizationID: organizationID})
 	if err != nil {
 		return run, oops.E(oops.CodeUnexpected, err, "migrate remote-session provenance").LogError(ctx, logger)

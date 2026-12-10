@@ -103,6 +103,9 @@ type Service struct {
 	speakeasyReadiness        EMAProviderReadiness
 
 	createDiscoveryBudget time.Duration
+	// afterLimitStore, when set by tests, runs after a client limit change
+	// stores the new deadlines and before the rest of the update.
+	afterLimitStore func(context.Context)
 }
 
 var (
@@ -160,6 +163,7 @@ func NewService(logger *slog.Logger, tracerProvider trace.TracerProvider, meterP
 		speakeasySigningAvailable: false,
 		speakeasyReadiness:        nil,
 		createDiscoveryBudget:     defaultCreateDiscoveryBudget,
+		afterLimitStore:           nil,
 	}
 }
 

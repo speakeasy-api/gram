@@ -1828,19 +1828,64 @@ type resolvedUpstreamToken = UpstreamToken
 // token came from while it is inside both of its registration's lifetime
 // limits, so a stamp cannot revive an expired or replaced grant. A token with
 // no grant row, such as a client's own credential, records nothing.
+//
+// The stamp never waits on the request path. While a client limit change or
+// the stored-deadlines backfill holds the client row, it is retried in the
+// background with the same use time until it lands, so the use still counts
+// toward the inactivity timeout. db must outlive the call (a pool, not a
+// transaction).
 func (t UpstreamToken) RecordUse(ctx context.Context, db remotesessions_repo.DBTX) error {
 	if t.Token == "" || t.RemoteSessionID == uuid.Nil {
 		return nil
 	}
-	now := time.Now()
-	if err := remotesessions_repo.New(db).TouchRemoteSessionLastUsed(ctx, remotesessions_repo.TouchRemoteSessionLastUsedParams{
+	params := t.useStampParams(time.Now())
+	contended, err := remotesessions_repo.New(db).TouchRemoteSessionLastUsed(ctx, params)
+	if err != nil {
+		return fmt.Errorf("record remote session use: %w", err)
+	}
+	if contended {
+		go retryUseStamp(context.WithoutCancel(ctx), db, params)
+	}
+	return nil
+}
+
+func (t UpstreamToken) useStampParams(now time.Time) remotesessions_repo.TouchRemoteSessionLastUsedParams {
+	return remotesessions_repo.TouchRemoteSessionLastUsedParams{
 		ID:                    t.RemoteSessionID,
 		RemoteSessionClientID: t.RemoteSessionClientID,
 		GrantGeneration:       t.RemoteSessionGrantGeneration,
 		NowTs:                 pgtype.Timestamptz{Time: now, Valid: true, InfinityModifier: pgtype.Finite},
 		UsedCutoff:            pgtype.Timestamptz{Time: now.Add(-remoteSessionLastUsedCutoff), Valid: true, InfinityModifier: pgtype.Finite},
-	}); err != nil {
-		return fmt.Errorf("record remote session use: %w", err)
 	}
-	return nil
+}
+
+const (
+	// useStampRetryInterval is how often a contended use stamp is retried.
+	useStampRetryInterval = 250 * time.Millisecond
+	// useStampRetryBudget bounds the retries: a limit change or one client's
+	// backfill holds the client row for far less.
+	useStampRetryBudget = 2 * time.Minute
+)
+
+// retryUseStamp retries a stamp that found the client row locked, with the
+// original use time, until it is no longer contended. The stamp's own guards
+// (exact grant generation, liveness at the use time, the coalescing cutoff)
+// still decide whether it writes, so a grant retired or replaced meanwhile is
+// never revived and a later stamp is never overwritten.
+func retryUseStamp(ctx context.Context, db remotesessions_repo.DBTX, params remotesessions_repo.TouchRemoteSessionLastUsedParams) {
+	ctx, cancel := context.WithTimeout(ctx, useStampRetryBudget)
+	defer cancel()
+	ticker := time.NewTicker(useStampRetryInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		contended, err := remotesessions_repo.New(db).TouchRemoteSessionLastUsed(ctx, params)
+		if err != nil || !contended {
+			return
+		}
+	}
 }
