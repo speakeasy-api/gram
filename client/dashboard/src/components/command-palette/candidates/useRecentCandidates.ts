@@ -1,5 +1,7 @@
 import type { IconName } from "@/components/ui/Icon/names";
 import { useAssistantsAvailable } from "@/hooks/useAssistantsAvailability";
+import { useFeatureFlag } from "@/hooks/useFeatureFlag";
+import { FEATURE_FLAGS } from "@/lib/featureFlags";
 import { useMemo } from "react";
 import { useNavigate } from "react-router";
 import { getRecentLabelOverride, useRecentlyVisited } from "../recentlyVisited";
@@ -25,6 +27,8 @@ export function useRecentCandidates({
 }): LauncherCandidate[] {
   const navigate = useNavigate();
   const assistantsAvailable = useAssistantsAvailable();
+  const channelsFlag = useFeatureFlag(FEATURE_FLAGS.channels);
+  const channelsInNav = channelsFlag.status === "enabled";
   const resolved = enabled && Boolean(userId);
   const recents = useRecentlyVisited(
     userId ?? undefined,
@@ -36,10 +40,11 @@ export function useRecentCandidates({
   return useMemo(
     () =>
       (resolved ? recents : [])
-        // Channels is hidden from navigation; a stored visit must not
+        // While Channels is hidden from navigation, a stored visit must not
         // resurface it.
         .filter(
           (recent) =>
+            channelsInNav ||
             !/\/projects\/[^/]+\/channels(\/|$)/.test(
               recent.href.split("?")[0]!,
             ),
@@ -72,6 +77,6 @@ export function useRecentCandidates({
             },
           };
         }),
-    [resolved, recents, navigate, assistantsAvailable],
+    [resolved, recents, navigate, assistantsAvailable, channelsInNav],
   );
 }

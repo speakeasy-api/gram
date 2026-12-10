@@ -10,7 +10,6 @@ import {
   useAssistantsAvailable,
   useProjectAssistantAvailable,
 } from "./useAssistantsAvailability";
-import { useOrgMemoryDeveloperToggle } from "./useOrgMemoryDeveloperToggle";
 import { useProductFeatures } from "@gram/client/react-query/productFeatures.js";
 
 /** A project nav page plus the scopes that grant access to it. */
@@ -60,13 +59,16 @@ export function useProjectNavRoutes(): ProjectNavRoute[] {
   // The Project Assistant page has nothing to show where no Project Assistant
   // can run, such as the read-only demo.
   const isProjectAssistantAvailable = useProjectAssistantAvailable();
+  const channelsFlag = useFeatureFlag(FEATURE_FLAGS.channels);
   const exploreFlag = useFeatureFlag(FEATURE_FLAGS.explore);
-  const [isOrgMemoryEnabled] = useOrgMemoryDeveloperToggle();
+  const orgMemoryFlag = useFeatureFlag(FEATURE_FLAGS.orgMemory);
   const intentPoliciesFlag = useFeatureFlag(FEATURE_FLAGS.intentPolicies);
 
   // Explore is opt-in while it is dogfooded: the flag is released to the
   // organizations trying it, and everyone else never sees the page.
+  const isChannelsEnabled = channelsFlag.status === "enabled";
   const isExploreEnabled = exploreFlag.status === "enabled";
+  const isOrgMemoryEnabled = orgMemoryFlag.status === "enabled";
   const isIntentPoliciesEnabled = intentPoliciesFlag.status === "enabled";
 
   return useMemo<ProjectNavRoute[]>(() => {
@@ -108,8 +110,6 @@ export function useProjectNavRoutes(): ProjectNavRoute[] {
       },
       { route: routes.deployments, scope: readWrite },
       { route: routes.mcp, scope: ["mcp:read", "mcp:write"] },
-      // Channels is deliberately absent: while it is hidden it is reachable
-      // only by direct URL, so neither the sidebar nor Command K offers it.
       ...(isAssistantsAvailable
         ? [
             {
@@ -143,6 +143,21 @@ export function useProjectNavRoutes(): ProjectNavRoute[] {
         : []),
       { route: routes.insights, scope: observe },
       { route: routes.agentSessions, scope: observe },
+      { route: routes.logs, scope: observe, resourceId: projectId },
+      // Context group: each item is gated by its own flag/entitlement, and the
+      // sidebar hides the group automatically when none are enabled. Keep
+      // Channels discoverable for per-person exceptions (the project snapshot
+      // authorizes effective access).
+      ...(isChannelsEnabled
+        ? [
+            {
+              route: routes.channels,
+              scope: [] as Scope[],
+              resourceId: projectId,
+              projectId,
+            },
+          ]
+        : []),
       ...(isSignalsIntelligenceEnabled
         ? [
             {
@@ -155,7 +170,6 @@ export function useProjectNavRoutes(): ProjectNavRoute[] {
       ...(isOrgMemoryEnabled
         ? [{ route: routes.orgMemory, scope: observe }]
         : []),
-      { route: routes.logs, scope: observe, resourceId: projectId },
       { route: routes.settings, scope: ["project:write"] },
     ];
   }, [
@@ -163,6 +177,7 @@ export function useProjectNavRoutes(): ProjectNavRoute[] {
     projectId,
     isAssistantsAvailable,
     isProjectAssistantAvailable,
+    isChannelsEnabled,
     isExploreEnabled,
     isOrgMemoryEnabled,
     isIntentPoliciesEnabled,

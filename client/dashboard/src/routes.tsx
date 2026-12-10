@@ -145,7 +145,7 @@ const ROUTE_STRUCTURE = {
     title: "Channels",
     url: "channels",
     icon: "messages-square",
-    stage: "beta",
+    stage: "preview",
   },
   assistants: {
     title: "Assistants",

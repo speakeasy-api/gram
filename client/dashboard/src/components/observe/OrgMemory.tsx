@@ -6,7 +6,8 @@ import { smoothData } from "@/components/chart/chartUtils";
 import { WidgetEmptyState } from "@/components/chart/WidgetEmptyState";
 import { RequireScope } from "@/components/require-scope";
 import { ReleaseStageBadge } from "@/components/release-stage-badge";
-import { useOrgMemoryDeveloperToggle } from "@/hooks/useOrgMemoryDeveloperToggle";
+import { useFeatureFlag } from "@/hooks/useFeatureFlag";
+import { FEATURE_FLAGS } from "@/lib/featureFlags";
 import { formatCompact } from "@/lib/format";
 import { formatUsageCost } from "@/pages/chatLogs/claudeUsage";
 import { useRoutes } from "@/routes";
@@ -302,8 +303,9 @@ function EfficiencyChart({
   );
 }
 
-function OrgMemoryContent(): JSX.Element {
-  const [isOrgMemoryEnabled] = useOrgMemoryDeveloperToggle();
+function OrgMemoryContent(): JSX.Element | null {
+  const orgMemoryFlag = useFeatureFlag(FEATURE_FLAGS.orgMemory);
+  const isOrgMemoryEnabled = orgMemoryFlag.status === "enabled";
   const routes = useRoutes();
   const [expandedChart, setExpandedChart] = useState<string | null>(null);
 
@@ -322,6 +324,10 @@ function OrgMemoryContent(): JSX.Element {
       enabled: isOrgMemoryEnabled,
     },
   );
+
+  if (orgMemoryFlag.status === "loading") {
+    return null;
+  }
 
   if (!isOrgMemoryEnabled) {
     return <Navigate to={routes.home.href()} replace />;

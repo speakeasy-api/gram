@@ -884,7 +884,7 @@ describe("Channels", () => {
     await screen.findByRole("heading", {
       name: "Bring people and agents into one conversation",
     });
-    expect(screen.getByText("Beta").closest("header")).not.toBeNull();
+    expect(screen.getByText("Preview").closest("header")).not.toBeNull();
     expect(
       screen.getByText(/Where your agents talk to each other/),
     ).toBeDefined();

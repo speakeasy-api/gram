@@ -32,9 +32,11 @@ import {
   shouldRemoveRestrictedRecents,
 } from "./components/command-palette/recentlyVisited";
 import { useIsPlatformAdmin, useUser } from "./contexts/Auth";
+import { useFeatureFlag } from "./hooks/useFeatureFlag";
 import { useProjectNavRoutes } from "./hooks/useProjectNavRoutes";
 import { useRBAC } from "./hooks/useRBAC";
 import { useKillswitchAccess } from "./hooks/useKillswitchAccess";
+import { FEATURE_FLAGS } from "./lib/featureFlags";
 import { AuthProvider, ProjectProvider } from "./contexts/AuthProvider.tsx";
 import { useCommandPalette } from "./contexts/CommandPalette";
 import { CommandPaletteProvider } from "./contexts/CommandPaletteProvider";
@@ -176,6 +178,9 @@ const RouteProvider = () => {
   const { orgSlug, projectSlug } = useSlugs();
   const location = useLocation();
   const projectNavRoutes = useProjectNavRoutes();
+  const channelsFlag = useFeatureFlag(FEATURE_FLAGS.channels);
+  const shouldSkipChannelsRecent =
+    routes.channels.active && channelsFlag.status !== "enabled";
   const { hasAnyScope } = useRBAC();
   const killswitchAccess = useKillswitchAccess();
   // RouteProvider is inside AuthProvider, so reuse the already-fetched session
@@ -261,9 +266,9 @@ const RouteProvider = () => {
     // so recording one would file a redirect under the reader's recent pages
     // instead of the page they actually ended up on.
     if (orgRoutes.killswitch.active) return;
-    // Channels is hidden from navigation, so a visit must not resurface it in
-    // Command K either.
-    if (routes.channels.active) return;
+    // While Channels is hidden from navigation, a visit must not resurface it
+    // in Command K either.
+    if (shouldSkipChannelsRecent) return;
     const active =
       Object.values(routes).find((r) => r.active && !r.external) ??
       Object.values(orgRoutes).find((r) => r.active && !r.external);
@@ -307,6 +312,7 @@ const RouteProvider = () => {
     recentsUserId,
     orgSlug,
     projectSlug,
+    shouldSkipChannelsRecent,
     killswitchAccess.canAccess,
   ]);
 

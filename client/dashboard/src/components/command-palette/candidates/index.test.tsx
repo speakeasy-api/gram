@@ -1615,8 +1615,12 @@ describe("useRecentCandidates", () => {
         visitedAt: 1,
       },
     ];
-    const { result } = renderCandidates();
-    expect(byKind(result.current, "recent")).toHaveLength(0);
+    expect(byKind(renderCandidates().result.current, "recent")).toHaveLength(0);
+
+    mocks.flags = ["channels"];
+    expect(
+      byKind(renderCandidates().result.current, "recent").map((c) => c.title),
+    ).toEqual(["Private agent session"]);
   });
 
   it("does not offer stored Chat or Assistants visits on a deployment without assistants", () => {

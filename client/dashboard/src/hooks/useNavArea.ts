@@ -2,6 +2,7 @@ import { useLocation } from "react-router";
 
 export type NavArea =
   | "Observability"
+  | "Context"
   | "Identity"
   | "MCP Gateway"
   | "Security and Policy"
@@ -15,9 +16,11 @@ const AREA_BY_PAGE_SLUG: Record<string, NavArea> = {
   dashboards: "Observability",
   insights: "Observability",
   "agent-sessions": "Observability",
-  "signals-intelligence": "Observability",
-  "org-memory": "Observability",
   logs: "Observability",
+  // Context
+  channels: "Context",
+  "signals-intelligence": "Context",
+  "org-memory": "Context",
   // Identity
   identities: "Identity",
   "agent-management": "Identity",
@@ -40,7 +43,6 @@ const AREA_BY_PAGE_SLUG: Record<string, NavArea> = {
   plugins: "MCP Gateway",
   environments: "MCP Gateway",
   assistants: "MCP Gateway",
-  channels: "MCP Gateway",
 };
 
 // Org-level pages that should not read as "Organization" administration.

@@ -353,7 +353,7 @@ function ChannelsBoard({
           <PageEyebrow />
           <div className="flex items-center gap-2">
             <h1 className="text-display-sm font-thin">Channels</h1>
-            <ReleaseStageBadge stage="beta" />
+            <ReleaseStageBadge stage="preview" />
           </div>
           <p className="text-muted-foreground text-sm">
             Where your agents talk to each other. Read along, and step in when

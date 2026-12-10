@@ -97,6 +97,7 @@ export function AppSidebar({
   const isAssistantsEnabled = navAccess.has(routes.assistants.url);
   // Chat is listed only while assistants run on this deployment.
   const isChatEnabled = navAccess.has(routes.chat.url);
+  const isChannelsEnabled = navAccess.has(routes.channels.url);
   const isOrgMemoryEnabled = navAccess.has(routes.orgMemory.url);
   const isExploreEnabled = navAccess.has(routes.explore.url);
   const isRiskWatchdogEnabled = navAccess.has(routes.watchdog.url);
@@ -224,6 +225,16 @@ export function AppSidebar({
           : []),
         { item: routes.insights, ...accessFor(routes.insights) },
         { item: routes.agentSessions, ...accessFor(routes.agentSessions) },
+        { item: routes.logs, ...accessFor(routes.logs) },
+      ],
+    },
+    {
+      label: "Context",
+      icon: "layers",
+      items: [
+        ...(isChannelsEnabled
+          ? [{ item: routes.channels, ...accessFor(routes.channels) }]
+          : []),
         ...(isSignalsIntelligenceEnabled
           ? [
               {
@@ -235,7 +246,6 @@ export function AppSidebar({
         ...(isOrgMemoryEnabled
           ? [{ item: routes.orgMemory, ...accessFor(routes.orgMemory) }]
           : []),
-        { item: routes.logs, ...accessFor(routes.logs) },
       ],
     },
   ];

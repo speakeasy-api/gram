@@ -28,11 +28,13 @@ describe("useNavArea", () => {
     expect(areaAt(path)).toBe("Identity");
   });
 
-  it("keeps Channels in the MCP Gateway area, including a selected thread", () => {
-    expect(areaAt("/org/projects/proj/channels")).toBe("MCP Gateway");
+  it("puts Channels, Signals Intelligence, and Org Memory in the Context area", () => {
+    expect(areaAt("/org/projects/proj/channels")).toBe("Context");
     expect(areaAt("/org/projects/proj/channels?thread=thread-1")).toBe(
-      "MCP Gateway",
+      "Context",
     );
+    expect(areaAt("/org/projects/proj/signals-intelligence")).toBe("Context");
+    expect(areaAt("/org/projects/proj/org-memory")).toBe("Context");
   });
 
   it("keeps intent policies in the Security and Policy area", () => {

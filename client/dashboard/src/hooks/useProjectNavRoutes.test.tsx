@@ -8,7 +8,6 @@ import { useProjectNavRoutes } from "./useProjectNavRoutes";
 
 const testState = vi.hoisted(() => ({
   projectId: "project_a",
-  orgMemoryEnabled: false,
   assistantsAvailable: true,
   featureFlags: {} as Record<string, FeatureFlagResult>,
   productFeatures: {
@@ -35,10 +34,6 @@ vi.mock("./useAssistantsAvailability", () => ({
   useProjectAssistantAvailable: () => testState.assistantsAvailable,
 }));
 
-vi.mock("./useOrgMemoryDeveloperToggle", () => ({
-  useOrgMemoryDeveloperToggle: () => [testState.orgMemoryEnabled, vi.fn()],
-}));
-
 vi.mock("@gram/client/react-query/productFeatures.js", () => ({
   useProductFeatures: () => testState.productFeatures,
 }));
@@ -51,7 +46,6 @@ function unavailableFeatureFlag(
 
 beforeEach(() => {
   testState.projectId = "project_a";
-  testState.orgMemoryEnabled = false;
   testState.assistantsAvailable = true;
   testState.productFeatures = {
     isSuccess: true,
@@ -60,6 +54,7 @@ beforeEach(() => {
   testState.featureFlags = {
     [FEATURE_FLAGS.channels]: unavailableFeatureFlag("loading"),
     [FEATURE_FLAGS.explore]: unavailableFeatureFlag("loading"),
+    [FEATURE_FLAGS.orgMemory]: unavailableFeatureFlag("loading"),
     [FEATURE_FLAGS.intentPolicies]: unavailableFeatureFlag("loading"),
   };
 });
@@ -75,14 +70,27 @@ const renderNav = () =>
   renderHook(() => useProjectNavRoutes(), { wrapper: MemoryRouter });
 
 describe("useProjectNavRoutes", () => {
-  it("keeps Channels out of navigation and Command K even when its flag is on", () => {
-    testState.featureFlags[FEATURE_FLAGS.channels] = { status: "enabled" };
-    const { result } = renderNav();
-    expect(
-      result.current.some(
+  it("only includes Channels when its flag is on", () => {
+    const { result, rerender } = renderNav();
+    const channels = () =>
+      result.current.find(
         (entry) => entry.route.href() === routes.channels.href(),
-      ),
-    ).toBe(false);
+      );
+    expect(channels()).toBeUndefined();
+
+    testState.featureFlags[FEATURE_FLAGS.channels] = { status: "enabled" };
+    rerender();
+    expect(channels()).toEqual(
+      expect.objectContaining({
+        scope: [],
+        resourceId: "project_a",
+        projectId: "project_a",
+      }),
+    );
+
+    testState.featureFlags[FEATURE_FLAGS.channels] = { status: "disabled" };
+    rerender();
+    expect(channels()).toBeUndefined();
   });
 
   it("removes Signals Intelligence when entitlement is disabled or a refresh fails", () => {
@@ -243,8 +251,7 @@ describe("useProjectNavRoutes", () => {
     expect(skills?.resourceId).toBe("project_a");
   });
 
-  it("only includes Org Memory when its session toggle is enabled", () => {
-    testState.orgMemoryEnabled = false;
+  it("only includes Org Memory when its flag is enabled", () => {
     const { result, rerender } = renderNav();
 
     expect(
@@ -253,7 +260,7 @@ describe("useProjectNavRoutes", () => {
       ),
     ).toBe(false);
 
-    testState.orgMemoryEnabled = true;
+    testState.featureFlags[FEATURE_FLAGS.orgMemory] = { status: "enabled" };
     rerender();
 
     expect(
@@ -263,12 +270,32 @@ describe("useProjectNavRoutes", () => {
     ).toBe(true);
   });
 
+  it("lists Context routes after Observability and before Settings", () => {
+    testState.featureFlags[FEATURE_FLAGS.channels] = { status: "enabled" };
+    testState.featureFlags[FEATURE_FLAGS.orgMemory] = { status: "enabled" };
+    testState.productFeatures.data.signalsIntelligenceEnabled = true;
+
+    const { result } = renderNav();
+    const navRoutes = result.current.map((entry) => entry.route.href());
+    const logsIdx = navRoutes.indexOf(routes.logs.href());
+    const channelsIdx = navRoutes.indexOf(routes.channels.href());
+    const sigIntIdx = navRoutes.indexOf(routes.signalsIntelligence.href());
+    const orgMemoryIdx = navRoutes.indexOf(routes.orgMemory.href());
+    const settingsIdx = navRoutes.indexOf(routes.settings.href());
+
+    expect(logsIdx).toBeLessThan(channelsIdx);
+    expect(channelsIdx).toBeLessThan(sigIntIdx);
+    expect(sigIntIdx).toBeLessThan(orgMemoryIdx);
+    expect(orgMemoryIdx).toBeLessThan(settingsIdx);
+  });
+
   it.each(["loading", "missing", "error"] as const)(
     "keeps standard navigation while rollout flags are %s",
     (status) => {
       testState.featureFlags = {
         [FEATURE_FLAGS.channels]: unavailableFeatureFlag(status),
         [FEATURE_FLAGS.explore]: unavailableFeatureFlag(status),
+        [FEATURE_FLAGS.orgMemory]: unavailableFeatureFlag(status),
         [FEATURE_FLAGS.intentPolicies]: unavailableFeatureFlag(status),
       };
 
@@ -277,6 +304,7 @@ describe("useProjectNavRoutes", () => {
 
       expect(navRoutes).toContain(routes.assistants.href());
       expect(navRoutes).toContain(routes.watchdog.href());
+      expect(navRoutes).not.toContain(routes.channels.href());
       expect(navRoutes).not.toContain(routes.explore.href());
       expect(navRoutes).not.toContain(routes.intentPolicies.href());
       expect(navRoutes).toContain(routes.deployments.href());
@@ -313,6 +341,7 @@ describe("useProjectNavRoutes", () => {
     testState.featureFlags = {
       [FEATURE_FLAGS.channels]: { status: "enabled" },
       [FEATURE_FLAGS.explore]: { status: "enabled" },
+      [FEATURE_FLAGS.orgMemory]: { status: "enabled" },
       [FEATURE_FLAGS.intentPolicies]: { status: "enabled" },
     };
 
@@ -321,6 +350,7 @@ describe("useProjectNavRoutes", () => {
 
     expect(navRoutes).toContain(routes.assistants.href());
     expect(navRoutes).toContain(routes.watchdog.href());
+    expect(navRoutes).toContain(routes.channels.href());
     expect(navRoutes).toContain(routes.explore.href());
     expect(navRoutes).toContain(routes.deployments.href());
     expect(navRoutes).toContain(routes.riskEvents.href());
