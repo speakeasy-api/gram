@@ -18,6 +18,9 @@ type McpRegistryEntry struct {
 	Published bool
 	// @access: confidential
 	PublishedAt pgtype.Timestamptz
+	// Where the entry is maintained: code (the catalogue files in the repository, synced on deploy and read-only to staff) or database (staff-created or promoted, editable).
+	// @access: confidential
+	Source string
 	// @access: confidential
 	CreatedAt pgtype.Timestamptz
 	// @access: confidential

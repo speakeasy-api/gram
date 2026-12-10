@@ -9939,6 +9939,7 @@ CREATE TABLE IF NOT EXISTS mcp_registry_entries (
   data jsonb NOT NULL,
   published boolean NOT NULL DEFAULT true,
   published_at timestamptz,
+  source text NOT NULL DEFAULT 'database',
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
 
@@ -9955,6 +9956,8 @@ COMMENT ON COLUMN mcp_registry_entries.id IS '@access: confidential';
 COMMENT ON COLUMN mcp_registry_entries.data IS '@access: opaque-restricted';
 COMMENT ON COLUMN mcp_registry_entries.published IS '@access: confidential';
 COMMENT ON COLUMN mcp_registry_entries.published_at IS '@access: confidential';
+COMMENT ON COLUMN mcp_registry_entries.source IS 'Where the entry is maintained: code (the catalogue files in the repository, synced on deploy and read-only to staff) or database (staff-created or promoted, editable).
+@access: confidential';
 COMMENT ON COLUMN mcp_registry_entries.created_at IS '@access: confidential';
 COMMENT ON COLUMN mcp_registry_entries.updated_at IS '@access: confidential';
 
