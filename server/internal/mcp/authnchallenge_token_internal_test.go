@@ -32,8 +32,10 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcproute"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts/mcpconnectionattemptstest"
+	"github.com/speakeasy-api/gram/server/internal/networkingress"
 	"github.com/speakeasy-api/gram/server/internal/oautherr"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/requestorigin"
 	"github.com/speakeasy-api/gram/server/internal/sessiontokens"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -67,12 +69,27 @@ func TestAuthorizationCodeGrantRequiresMatchingRegistration(t *testing.T) {
 	require.ErrorIs(t, err, redisCache.ErrCacheMiss)
 }
 
-// A code redeemed by a client other than the one it was issued to fails the
-// flow of the client it was issued to, so the failure lands under that
-// client's registration kind.
-func TestAuthorizationCodeGrantClientMismatchCountsTheGrantsClient(t *testing.T) {
-	t.Parallel()
-	service, endpoint, _ := newTokenDispatchTestService(t)
+// codeRedemption is what a token request redeeming a CIMD client's code as a
+// DCR client recorded.
+type codeRedemption struct {
+	// presentingClientID is the client_id of the DCR client that presented
+	// the code.
+	presentingClientID string
+
+	// failedFlowKinds counts oauth.flow.failed by registration kind.
+	failedFlowKinds map[string]int64
+
+	// rejections are the credential logs of the rejected token request.
+	rejections []map[string]any
+}
+
+// redeemCIMDClientsCodeAsDCRClient stores a code issued to a CIMD client,
+// bound to snapshot, and has a DCR client redeem it on baseURL. The two
+// clients' registration kinds differ, so the flow failure's kind shows which
+// client it was attributed to.
+func redeemCIMDClientsCodeAsDCRClient(t *testing.T, ctx context.Context, service *Service, logs *bytes.Buffer, endpoint *ResolvedMcpEndpoint, baseURL string, snapshot *EndpointRef) codeRedemption {
+	t.Helper()
+
 	reader := sdkmetric.NewManualReader()
 	service.metrics = mcpmetrics.NewMetrics(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)).Meter("test"), service.logger)
 	service.userSessionGrantCache = cache.NewTypedObjectCache[UserSessionGrant](service.logger, testenv.NewMemoryCache(), cache.SuffixNone)
@@ -84,6 +101,7 @@ func TestAuthorizationCodeGrantClientMismatchCountsTheGrantsClient(t *testing.T)
 		ClientID:            "https://client.example/oauth/client.json",
 		RedirectURI:         "https://client.example/callback",
 		Subject:             urn.NewUserSubject("test-user"),
+		Endpoint:            snapshot,
 	}
 	require.NoError(t, service.userSessionGrantCache.Store(t.Context(), grant))
 	r := newTokenDispatchRequest(t, url.Values{
@@ -92,7 +110,7 @@ func TestAuthorizationCodeGrantClientMismatchCountsTheGrantsClient(t *testing.T)
 		"code_verifier": {strings.Repeat("a", 43)},
 	})
 	w := httptest.NewRecorder()
-	require.NoError(t, service.handleTokenAuthorizationCodeGrant(t.Context(), w, r, endpoint, nil, presenting, service.serverURL.String(), "none", service.logger))
+	require.NoError(t, service.handleTokenAuthorizationCodeGrant(ctx, w, r, endpoint, nil, presenting, baseURL, "none", service.logger))
 	require.Equal(t, http.StatusBadRequest, w.Code)
 
 	var rm metricdata.ResourceMetrics
@@ -111,7 +129,71 @@ func TestAuthorizationCodeGrantClientMismatchCountsTheGrantsClient(t *testing.T)
 			}
 		}
 	}
-	require.Equal(t, map[string]int64{"cimd": 1}, kinds)
+
+	var rejections []map[string]any
+	for _, event := range tokenDispatchLogEvents(t, logs) {
+		if event["msg"] == "oauth authorization_code token request rejected" {
+			rejections = append(rejections, event)
+		}
+	}
+	return codeRedemption{presentingClientID: presenting.ClientID, failedFlowKinds: kinds, rejections: rejections}
+}
+
+// A code presented on an endpoint other than the one it was issued for fails
+// the flow of the client it was issued to, since the presenting client is not
+// yet known to own it. The credential log still names the presenting client.
+func TestAuthorizationCodeGrantEndpointMismatchCountsTheGrantsClient(t *testing.T) {
+	t.Parallel()
+
+	service, endpoint, logs := newTokenDispatchTestService(t)
+	snapshot := &EndpointRef{McpSlug: "another-server", RouteBase: endpoint.RouteBase}
+
+	got := redeemCIMDClientsCodeAsDCRClient(t, t.Context(), service, logs, endpoint, service.serverURL.String(), snapshot)
+
+	require.Equal(t, map[string]int64{"cimd": 1}, got.failedFlowKinds)
+	require.Len(t, got.rejections, 1)
+	require.Equal(t, "code_endpoint_mismatch", got.rejections[0][string(attr.OAuthFailureReasonKey)])
+	require.Equal(t, got.presentingClientID, got.rejections[0][string(attr.OAuthClientIDKey)])
+}
+
+// A code whose private endpoint authority is no longer live is refused
+// outright rather than left for a retry, and fails the flow of the client it
+// was issued to. That refusal writes no credential log.
+func TestAuthorizationCodeGrantRetiredPrivateAuthorityCountsTheGrantsClient(t *testing.T) {
+	t.Parallel()
+
+	service, endpoint, logs := newTokenDispatchTestService(t)
+	// The cloned database holds no network ingress, so the snapshot's
+	// authority has nothing live behind it.
+	pool, err := TestInfra.CloneTestDatabase(t, "token_grant_retired_authority")
+	require.NoError(t, err)
+	service.db = pool
+	origin := requestorigin.Origin{Surface: requestorigin.SurfacePrivateNetwork, BaseURL: "https://private.example.ts.net", OrganizationID: endpoint.OrganizationID, NetworkIngressID: uuid.New()}
+	snapshot := &EndpointRef{McpSlug: endpoint.Slug, RouteBase: endpoint.RouteBase, BaseURL: origin.BaseURL, Authority: networkingress.Authority{
+		Surface: origin.Surface, BaseURL: origin.BaseURL, OrganizationID: origin.OrganizationID, NetworkIngressID: origin.NetworkIngressID, NamespaceKind: networkingress.NamespacePlatform,
+	}}
+
+	got := redeemCIMDClientsCodeAsDCRClient(t, requestorigin.WithContext(t.Context(), origin), service, logs, endpoint, origin.BaseURL, snapshot)
+
+	require.Equal(t, map[string]int64{"cimd": 1}, got.failedFlowKinds)
+	require.Empty(t, got.rejections)
+}
+
+// A code redeemed by a client other than the one it was issued to fails the
+// flow of the client it was issued to, so the failure lands under that
+// client's registration kind. The credential log still names the presenting
+// client.
+func TestAuthorizationCodeGrantClientMismatchCountsTheGrantsClient(t *testing.T) {
+	t.Parallel()
+
+	service, endpoint, logs := newTokenDispatchTestService(t)
+
+	got := redeemCIMDClientsCodeAsDCRClient(t, t.Context(), service, logs, endpoint, service.serverURL.String(), nil)
+
+	require.Equal(t, map[string]int64{"cimd": 1}, got.failedFlowKinds)
+	require.Len(t, got.rejections, 1)
+	require.Equal(t, "code_client_mismatch", got.rejections[0][string(attr.OAuthFailureReasonKey)])
+	require.Equal(t, got.presentingClientID, got.rejections[0][string(attr.OAuthClientIDKey)])
 }
 
 type unavailableSessionAuthorizationDB struct {

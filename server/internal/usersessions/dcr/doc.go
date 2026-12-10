@@ -15,5 +15,6 @@
 //   - attachment_scope.go: IssuerAttachmentScope, the id-free owner kind of
 //     the issuer a registration targets
 //   - metrics.go: the dcr.registrations instrument
-//   - mode.go: Mode, the per-issuer admission policy for registration
+//   - body_read.go: ClientEndedBodyRead, which tells a caller that stopped
+//     sending its request body apart from a read that ran out of time
 package dcr

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -360,6 +361,28 @@ func TestRegister_CountsABodyReadDeadlineAsInternal(t *testing.T) {
 	require.Equal(t, "internal", record["gram.dcr.registration_reason"])
 }
 
+// A body that ends cleanly partway through a value after the deadline has run
+// out is reported by the decoder as io.ErrUnexpectedEOF, the same error a
+// client cutting its body short gives. The deadline, not the decoder, decides,
+// so it still counts as an internal error rather than a canceled request.
+func TestRegister_CountsABodyCutShortAfterTheDeadlineAsInternal(t *testing.T) {
+	t.Parallel()
+
+	ctx, o := newObservedRegisterService(t, &mockIdentityResolver{hasAccessOK: true})
+	toolset, _, _ := seedPrivateToolsetWithIssuer(t, ctx, o.ti)
+	expiring := newExpirableContext(ctx)
+
+	o.registerAt(t, expiring, toolset.McpSlug.String, "application/json", &hookedBody{body: []byte(`{"client_name":"cut`), onRead: expiring.expire, readErr: nil})
+
+	require.Equal(t, map[attribute.Set]int64{
+		registrationPoint("error", "internal", "project", ""): 1,
+	}, collectCounterPoints(t, o.reader, instrumentDCRRegistrations))
+	require.Empty(t, logRecords(t, o.logs, "DCR registration rejected"))
+	record := requireOneLog(t, o.logs, "read registration request body")
+	require.Equal(t, "error", record["gram.dcr.registration_outcome"])
+	require.Equal(t, "internal", record["gram.dcr.registration_reason"])
+}
+
 // A body the client stopped sending says nothing about its metadata, so it is
 // a canceled request rather than a malformed one, and proves no client.
 func TestRegister_CountsABodyTheClientStoppedSendingAsCanceled(t *testing.T) {
@@ -369,6 +392,9 @@ func TestRegister_CountsABodyTheClientStoppedSendingAsCanceled(t *testing.T) {
 		"connection reset":  &hookedBody{body: nil, onRead: nil, readErr: fmt.Errorf("read tcp: %w", syscall.ECONNRESET)},
 		"connection closed": &hookedBody{body: nil, onRead: nil, readErr: fmt.Errorf("read tcp: %w", net.ErrClosed)},
 		"body cut short":    io.MultiReader(strings.NewReader(`{"client_name":"cut`), &hookedBody{body: nil, onRead: nil, readErr: io.ErrUnexpectedEOF}),
+		// The HTTP/2 server closes a reset stream's body with an error of its
+		// own before it cancels the request context.
+		"stream reset before cancellation": &hookedBody{body: nil, onRead: nil, readErr: errors.New("client disconnected")},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -393,16 +419,16 @@ func TestRegister_CountsABodyTheClientStoppedSendingAsCanceled(t *testing.T) {
 	}
 }
 
-// A read failure the client did not cause is Speakeasy's error, and still not
-// a malformed request.
-func TestRegister_CountsAnUnexpectedBodyReadFailureAsInternal(t *testing.T) {
+// A body read the server timed out says nothing of the caller, so it is
+// Speakeasy's error, and still not a malformed request.
+func TestRegister_CountsABodyReadTimeoutAsInternal(t *testing.T) {
 	t.Parallel()
 
 	ctx, o := newObservedRegisterService(t, &mockIdentityResolver{hasAccessOK: true})
 	rec := recordConnections(t, o.ti)
 	toolset, _, _ := seedPrivateToolsetWithIssuer(t, ctx, o.ti)
 
-	o.registerAt(t, ctx, toolset.McpSlug.String, "application/json", &hookedBody{body: nil, onRead: nil, readErr: errors.New("read buffer exhausted")})
+	o.registerAt(t, ctx, toolset.McpSlug.String, "application/json", &hookedBody{body: nil, onRead: nil, readErr: fmt.Errorf("%w", os.ErrDeadlineExceeded)})
 
 	require.Equal(t, map[attribute.Set]int64{
 		registrationPoint("error", "internal", "project", ""): 1,

@@ -12,8 +12,10 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 	"unicode/utf8"
 
@@ -300,6 +302,55 @@ func TestOAuthHTTPRegisterRecordsBodyCutShortAsCanceled(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, response.Code)
 	requireOAuthErrorCode(t, response, "invalid_request")
 	require.Equal(t, []ClientRegistration{{Outcome: dcr.OutcomeError, Reason: dcr.ReasonCanceled, AuthMethod: ""}}, telemetry.registrations)
+}
+
+// A body that ends cleanly partway through a value after the deadline has run
+// out is reported by the decoder as io.ErrUnexpectedEOF, the same error a
+// caller cutting its body short gives. The deadline decides, so it is an
+// internal error rather than a canceled request.
+func TestOAuthHTTPRegisterRecordsBodyCutShortAfterTheDeadlineAsInternal(t *testing.T) {
+	t.Parallel()
+
+	service, telemetry := newRegistrationTestOAuthHTTP(t, dcr.ModeEnabled)
+	ctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	defer cancel()
+	request := httptest.NewRequestWithContext(ctx, http.MethodPost, "/platform-mcp/register", strings.NewReader(`{"client_name":`))
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+
+	service.RegisterHandler().ServeHTTP(response, request)
+
+	require.Equal(t, http.StatusInternalServerError, response.Code)
+	requireOAuthErrorCode(t, response, "server_error")
+	require.Equal(t, []ClientRegistration{{Outcome: dcr.OutcomeError, Reason: dcr.ReasonInternal, AuthMethod: ""}}, telemetry.registrations)
+}
+
+// An HTTP/2 stream the caller reset mid-body is the caller going away, even
+// when its body reports the reset before the request context is canceled.
+func TestOAuthHTTPRegisterRecordsStreamResetAsCanceled(t *testing.T) {
+	t.Parallel()
+
+	service, telemetry := newRegistrationTestOAuthHTTP(t, dcr.ModeEnabled)
+
+	response := serveRegistration(t, service, "application/json", iotest.ErrReader(errors.New("client disconnected")))
+
+	require.Equal(t, http.StatusBadRequest, response.Code)
+	requireOAuthErrorCode(t, response, "invalid_request")
+	require.Equal(t, []ClientRegistration{{Outcome: dcr.OutcomeError, Reason: dcr.ReasonCanceled, AuthMethod: ""}}, telemetry.registrations)
+}
+
+// A body read the server timed out says nothing of the caller, so it is
+// Speakeasy's error, and still not a malformed request.
+func TestOAuthHTTPRegisterRecordsBodyReadTimeoutAsInternal(t *testing.T) {
+	t.Parallel()
+
+	service, telemetry := newRegistrationTestOAuthHTTP(t, dcr.ModeEnabled)
+
+	response := serveRegistration(t, service, "application/json", iotest.ErrReader(fmt.Errorf("%w", os.ErrDeadlineExceeded)))
+
+	require.Equal(t, http.StatusInternalServerError, response.Code)
+	requireOAuthErrorCode(t, response, "server_error")
+	require.Equal(t, []ClientRegistration{{Outcome: dcr.OutcomeError, Reason: dcr.ReasonInternal, AuthMethod: ""}}, telemetry.registrations)
 }
 
 func TestOAuthHTTPRegisterRecordsInternalError(t *testing.T) {

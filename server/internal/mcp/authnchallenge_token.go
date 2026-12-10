@@ -887,6 +887,13 @@ func (s *Service) handleTokenAuthorizationCodeGrant(
 	// key minted at /authorize and carried through the grant.
 	logger = logger.With(attr.SlogOAuthFlowID(grant.FlowID))
 
+	// Until the client-mismatch check below, the presenting client is not
+	// known to own this code, so a failure fails the flow of the client the
+	// code was issued to. grantFlow differs from flow only in registration
+	// kind: the issuer and slug stay the presenting endpoint's. Credential
+	// logs still name the presenting client.
+	grantFlow := oauthFlowFor(flow.IssuerID, flow.MCPSlug, grant.ClientID)
+
 	// New grants are bound to the exact endpoint authority consented by the
 	// subject. A nil snapshot denotes only a grant minted before this field
 	// landed; the authorization-code TTL bounds that compatibility window.
@@ -894,7 +901,7 @@ func (s *Service) handleTokenAuthorizationCodeGrant(
 		if err := endpoint.ValidateGrant(ctx, *grant.Endpoint, grant.UserSessionIssuerID, baseURL); err != nil {
 			logOAuthClientCredentialEvent(ctx, logger, r, "oauth authorization_code token request rejected", clientRow.ClientID, presentedAuthMethod, "authorization_code", "code_endpoint_mismatch")
 			t.Refuse(ctx, mcpconnectionattempts.CodeResourceMismatch, mcpconnectionattempts.Detail("code_endpoint_mismatch"))
-			s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageToken)
+			s.metrics.RecordOAuthFlowFailed(ctx, grantFlow, mcpmetrics.OAuthFlowStageToken)
 			return writeTokenError(ctx, w, logger, http.StatusBadRequest, "invalid_grant", "code not found or expired")
 		}
 		authorityStarted := time.Now()
@@ -909,7 +916,7 @@ func (s *Service) handleTokenAuthorizationCodeGrant(
 			}
 			code, detail := remotesessions.AuthorityHappened(err)
 			t.Refuse(ctx, code, detail)
-			s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageToken)
+			s.metrics.RecordOAuthFlowFailed(ctx, grantFlow, mcpmetrics.OAuthFlowStageToken)
 			return writeTokenError(ctx, w, logger, http.StatusBadRequest, "invalid_grant", "code not found or expired")
 		}
 		s.recordPrivateOAuthAuthority(ctx, grant.Endpoint.Authority, authorityStarted, nil)
@@ -952,9 +959,7 @@ func (s *Service) handleTokenAuthorizationCodeGrant(
 	// A public client identifier can outlive the registration that received consent.
 	if grant.ClientID != clientRow.ClientID || grant.UserSessionClientID != clientRow.ID {
 		logOAuthClientCredentialEvent(ctx, logger, r, "oauth authorization_code token request rejected", clientRow.ClientID, presentedAuthMethod, "authorization_code", "code_client_mismatch")
-		// The flow belongs to the client the code was issued to, not to the
-		// one presenting it.
-		s.metrics.RecordOAuthFlowFailed(ctx, oauthFlowFor(flow.IssuerID, flow.MCPSlug, grant.ClientID), mcpmetrics.OAuthFlowStageToken)
+		s.metrics.RecordOAuthFlowFailed(ctx, grantFlow, mcpmetrics.OAuthFlowStageToken)
 		return rejectGrant(mcpconnectionattempts.CodeClientAuthFailed, "code was issued to a different client", mcpconnectionattempts.Detail("code_client_mismatch"))
 	}
 	if grant.RedirectURI != req.RedirectURI {

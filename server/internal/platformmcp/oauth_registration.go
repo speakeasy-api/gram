@@ -143,9 +143,21 @@ func (s *OAuthHTTP) RegisterHandler() http.Handler {
 			// Only a body delivered in full is the client's metadata. The
 			// decoder reports one that ends mid-value as io.ErrUnexpectedEOF,
 			// the same error a transport gives for a body cut short, so the
-			// body's own read result tells the two apart.
-			if body.failed != nil || ctx.Err() != nil {
-				canceled(fmt.Errorf("read registration request: %w", err))
+			// body's own read result tells the two apart. A body that ended
+			// without a read error once the request was done is classified
+			// by the request's own error, so a deadline is not taken for the
+			// caller going away.
+			if readErr := body.failed; readErr != nil || ctx.Err() != nil {
+				cause := fmt.Errorf("read registration request: %w", err)
+				if readErr == nil {
+					readErr = ctx.Err()
+					cause = fmt.Errorf("read registration request: %w", errors.Join(readErr, err))
+				}
+				if dcr.ClientEndedBodyRead(ctx, readErr) {
+					canceled(cause)
+				} else {
+					fail(cause)
+				}
 				return
 			}
 			writeOAuthError(w, http.StatusBadRequest, oautherr.CodeInvalidClientMetadata, "request body is not valid JSON")

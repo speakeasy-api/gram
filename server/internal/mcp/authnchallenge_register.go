@@ -12,9 +12,7 @@ import (
 	"io"
 	"log/slog"
 	"mime"
-	"net"
 	"net/http"
-	"syscall"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -322,15 +320,21 @@ func (s *Service) serveRegister(w http.ResponseWriter, r *http.Request, target r
 	}
 	// A body whose read failed was not delivered in full, so it is not the
 	// client's metadata even when the bytes that did arrive decode. The read
-	// error decides, whatever the decoder made of them.
+	// error decides, whatever the decoder made of them. A body that ended
+	// without a read error once the request was done is classified by the
+	// request's own error: the decoder reports a body that ends mid-value as
+	// io.ErrUnexpectedEOF, which would pass a deadline off as the caller
+	// going away. The decoder's error is kept as the logged cause only.
 	if readErr := requestBody.failed; readErr != nil || (decodeErr != nil && ctx.Err() != nil) {
+		cause := readErr
 		if readErr == nil {
-			readErr = decodeErr
+			readErr = ctx.Err()
+			cause = errors.Join(readErr, decodeErr)
 		}
-		if clientEndedBodyRead(ctx, readErr) {
-			return oops.E(oops.CodeBadRequest, readErr, "read registration request body").LogWarn(ctx, recordOutcome(dcr.OutcomeError, dcr.ReasonCanceled, ""))
+		if dcr.ClientEndedBodyRead(ctx, readErr) {
+			return oops.E(oops.CodeBadRequest, cause, "read registration request body").LogWarn(ctx, recordOutcome(dcr.OutcomeError, dcr.ReasonCanceled, ""))
 		}
-		return oops.E(oops.CodeUnexpected, readErr, "read registration request body").LogError(ctx, recordOutcome(dcr.OutcomeError, dcr.ReasonInternal, ""))
+		return oops.E(oops.CodeUnexpected, cause, "read registration request body").LogError(ctx, recordOutcome(dcr.OutcomeError, dcr.ReasonInternal, ""))
 	}
 	if decodeErr != nil {
 		// The body was delivered in full. The decoder reports one that ends
@@ -510,19 +514,6 @@ func (b *registrationBody) Read(p []byte) (int, error) {
 		b.failed = err
 	}
 	return n, err //nolint:wrapcheck // io.Reader callers compare the io.EOF sentinel by identity.
-}
-
-// clientEndedBodyRead reports whether a request body read failed because the
-// client stopped sending it: the request was canceled, the body ended short of
-// what was announced, or the client reset or closed the connection. A request
-// that ran out its deadline is not one: that says nothing of the caller.
-func clientEndedBodyRead(ctx context.Context, err error) bool {
-	return errors.Is(ctx.Err(), context.Canceled) ||
-		errors.Is(err, io.ErrUnexpectedEOF) ||
-		errors.Is(err, syscall.ECONNRESET) ||
-		errors.Is(err, syscall.EPIPE) ||
-		errors.Is(err, net.ErrClosed) ||
-		errors.Is(err, http.ErrBodyReadAfterClose)
 }
 
 // writeDCRError emits an RFC 7591 §3.2.2 client registration error response:
