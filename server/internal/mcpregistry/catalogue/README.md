@@ -124,4 +124,4 @@ Declare values an entry needs per environment, never the values themselves:
 }
 ```
 
-Keys are lowercase snake case and unique within the entry. Storing and enforcing values lands in AGE-3913. When you add or change a slot, file a Linear ticket for a human to set the value in each environment.
+Keys are lowercase snake case and unique within the entry. Storing and enforcing values lands in AGE-3913. When you add or change a slot, a human needs to set the value in each environment: agents write the ticket for it under "Tickets to file" (see the `authoring-catalogue-entries` skill) instead of filing it, and a person files it.

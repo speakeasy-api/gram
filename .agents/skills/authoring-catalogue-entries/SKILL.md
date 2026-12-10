@@ -33,7 +33,7 @@ Many existing entries hotlink `server.icons` and have no auth fields. They preda
 4. **Icon.** Download the vendor's square PNG logo (apple-touch-icon or brand kit), save it as `server-icon.png` and check it with `file server-icon.png`. It must be a PNG, 16 to 1024 px per side and at most 256 KiB. CI decodes it fully. Leave out `server.icons` so the seed publishes the file. If you can't download and check it, ship without an icon and list it as a follow-up.
 5. **Validate:** `mise run test:server ./internal/mcpregistry/catalogue/ -run TestEmbeddedCatalogueIsValid`, then `mise run test:server ./internal/mcpregistry/...`. Both start a PostgreSQL test container, so they need a working Docker runtime (the local stack doesn't need to be awake).
 6. **Changeset:** for a new entry, or a changed endpoint, auth fields or icon, add `.changeset/<slug>.md` with `"server": patch` and one sentence in the product's voice ("Asana's hosted MCP server is now in the MCP catalogue."). Title, description and docs-link edits need none.
-7. **PR:** follow the `pull-request` skill. Put the evidence for each auth and Okta decision in the description, along with any endpoints you left out and the follow-ups.
+7. **PR:** follow the `pull-request` skill. Put the evidence for each auth and Okta decision in the description, along with any endpoints you left out and the follow-ups, and any tickets this skill asks for (see "Tickets to file").
 
 ## Auth discovery
 
@@ -65,7 +65,7 @@ Each name may belong to one entry across the whole catalogue, and a clash fails 
 
 ## Secrets
 
-Declare a slot only for a value Speakeasy holds per environment. Use lowercase snake case keys, set `"required": true` unless the entry works without the value, and write a description that says where a human gets the value. You never see or write values. Until AGE-3913 lands, the seed publishes an entry regardless of its secrets, so set `"published": false` on a new entry with a required slot. For every slot added or changed, file a Linear ticket (team Control Plane) using this template:
+Declare a slot only for a value Speakeasy holds per environment. Use lowercase snake case keys, set `"required": true` unless the entry works without the value, and write a description that says where a human gets the value. You never see or write values. Until AGE-3913 lands, the seed publishes an entry regardless of its secrets, so set `"published": false` on a new entry with a required slot. For every slot added or changed, add a Control Plane ticket to "Tickets to file" using this template:
 
 ```md
 Title: Set catalogue secret <entry name> / <key> in each environment
@@ -78,6 +78,12 @@ Title: Set catalogue secret <entry name> / <key> in each environment
 - Once AGE-3913 lands, the entry is hidden in an environment until this is set (required slots only).
 - If the entry shipped with `"published": false`: publishing is a separate step for the publication owner, who confirms it is intended, every required slot is set in every environment, every listed remote installs, and nothing else is holding it, then sets `"published": true` in `entry.json` in a PR.
 ```
+
+## Tickets to file
+
+Don't file Linear tickets yourself, even if you have Linear access. The skill's runs include automated ones that are not allowed to write to Linear, so a person files every ticket from your text.
+
+Write each ticket the skill asks for ready to paste: the team, the title, and the body in a fenced block. Always put them in your reply, so whoever started the work sees them. If you open a PR, also put them in a `## Tickets to file` section of its description. When the request ends without a PR (for example, it is blocked before any change), the reply alone is the handoff. Where the skill says to name a ticket in the PR (such as the draft blocker line), write "see Tickets to file" until a person files it and edits the PR to link it.
 
 ## Updating an entry
 
@@ -95,20 +101,20 @@ Title: Set catalogue secret <entry name> / <key> in each environment
 
 Some entries have a bespoke setup wizard in the dashboard (Slack, GitHub, Salesforce, Snowflake and Okta today). Two functions decide which wizard a URL gets: `setupProviderForUrl` in `client/dashboard/src/pages/mcp/x/setup/provider-setup.ts` and `accountCatalogProvider` in `client/dashboard/src/pages/catalog/account-provider.ts` (plus the helpers they call in `client/dashboard/src/pages/catalog/provider-setup/`). Before changing `remotes`, read those functions and check whether the current or the new URL is recognised. A plain grep isn't enough: unrelated files such as logos mention vendor names, and some matchers use domain suffixes.
 
-For new entries and updates alike, never list a concrete endpoint next to an account-template remote (Okta, Snowflake) in the same entry: account setup can replace the chosen URL with the template. Report it as blocked and file a ticket instead.
+For new entries and updates alike, never list a concrete endpoint next to an account-template remote (Okta, Snowflake) in the same entry: account setup can replace the chosen URL with the template. Report it as blocked and add a ticket to "Tickets to file" instead.
 
 If the current URL is recognised and the new one isn't (or would get a different wizard):
 
-- Treat it as a blocker. File a Linear ticket (team Control Plane) titled "Update the <vendor> guided setup wizard for <new endpoint>". Say in it that the wizard must keep recognising the old URL as well as the new one, because installed servers store the URL they were installed with, and that setup should be checked on an existing install and a new one.
-- Open the PR as a draft with "Blocked: guided setup wizard matches this endpoint (<ticket>)" at the top, and leave it as a draft until the wizard change merges.
+- Treat it as a blocker. Add a Control Plane ticket to "Tickets to file" titled "Update the <vendor> guided setup wizard for <new endpoint>". Say in it that the wizard must keep recognising the old URL as well as the new one, because installed servers store the URL they were installed with, and that setup should be checked on an existing install and a new one.
+- Open the PR as a draft with "Blocked: guided setup wizard matches this endpoint (see Tickets to file)" at the top, and leave it as a draft until the wizard change merges.
 - Don't edit wizard code, even to unblock yourself. Wizard changes need design approval (see the `implementing-mcp-provider-setup` skill).
 
-Wizards are built by people, not by you. First check that the entry has no wizard (above) and no open "Propose a guided setup wizard" ticket. Then, when an entry meets **both** of these, file a Linear ticket (team Control Plane) titled "Propose a guided setup wizard for <vendor>" and link it in the PR:
+Wizards are built by people, not by you. First check that the entry has no wizard (above). Then, when an entry meets **both** of these, add a Control Plane ticket to "Tickets to file" titled "Propose a guided setup wizard for <vendor>", and ask the person filing it to check for an open ticket with that title first:
 
 - Setup needs steps outside Speakeasy that a user can get wrong and the installer doesn't cover: registering an OAuth app in the vendor's console, choosing scopes, finding an account-specific URL or domain, or running SQL or admin commands. Usually that means `authSetup` is `manual` or the endpoint is per-account.
 - The vendor documents those steps clearly enough to turn into numbered instructions. Link the vendor pages in the ticket.
 
-Put the steps you found and the vendor links in the ticket, and point it at the `implementing-mcp-provider-setup` skill. DCR, CIMD and no-auth only settle how a user signs in, so they don't count against a per-account endpoint, which still needs a way to find the URL. Don't file one when automatic sign-in is the only step. If setup is manual but the vendor has no usable instructions, don't file a ticket. List it as a follow-up in the PR.
+Put the steps you found and the vendor links in the ticket, and point it at the `implementing-mcp-provider-setup` skill. DCR, CIMD and no-auth only settle how a user signs in, so they don't count against a per-account endpoint, which still needs a way to find the URL. Don't add one when automatic sign-in is the only step. If setup is manual but the vendor has no usable instructions, don't add a ticket. List it as a follow-up in the PR.
 
 ## Not yours to do
 
