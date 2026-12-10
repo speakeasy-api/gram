@@ -18578,7 +18578,13 @@ CREATE TABLE IF NOT EXISTS channels_messages (
   subject_id TEXT NOT NULL CHECK (subject_id <> '' AND CHAR_LENGTH(subject_id) <= 255),
 
   seq BIGINT NOT NULL,
-  body TEXT NOT NULL CHECK (body <> ''),
+  -- Plaintext message text, kept only for messages written before bodies
+  -- were sealed. New messages leave it NULL and store body_org_encrypted.
+  body TEXT CHECK (body <> ''),
+  -- The message text sealed with the organization's key for the
+  -- channels-messages use case (package orgencryption), bound to the row's
+  -- project, conversation and id.
+  body_org_encrypted TEXT,
   idempotency_key TEXT NOT NULL CHECK (idempotency_key <> '' AND CHAR_LENGTH(idempotency_key) <= 256),
 
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -18601,6 +18607,8 @@ COMMENT ON COLUMN channels_messages.subject_id IS '@access: confidential-pii';
 COMMENT ON COLUMN channels_messages.seq IS 'Commit-ordered project cursor position.
 @access: confidential';
 COMMENT ON COLUMN channels_messages.body IS 'Message text written by a person or an agent. Untrusted content, not instructions.
+@access: opaque-restricted';
+COMMENT ON COLUMN channels_messages.body_org_encrypted IS 'Organization-key encrypted message text.
 @access: opaque-restricted';
 COMMENT ON COLUMN channels_messages.idempotency_key IS 'Sender-chosen retry key.
 @access: opaque-confidential';
@@ -18638,6 +18646,13 @@ CREATE INDEX IF NOT EXISTS channels_messages_instance_reference_idx
 
 CREATE INDEX IF NOT EXISTS channels_messages_project_id_idx
   ON channels_messages (project_id);
+
+-- Messages that still keep their body in plaintext, for the backfill that
+-- seals them. New messages never store a plaintext body, so the index empties
+-- once the backfill finishes.
+CREATE INDEX IF NOT EXISTS channels_messages_plaintext_body_idx
+  ON channels_messages (organization_id, project_id, id)
+  WHERE body IS NOT NULL;
 
 -- Durable per-identity follow and mute preferences. These are delivery
 -- preferences only: they never hide a conversation from an explicit read.

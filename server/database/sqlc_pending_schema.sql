@@ -10,3 +10,8 @@
 -- the new column nor expects a NULL digest.
 ALTER TABLE assets ALTER COLUMN sha256 SET NOT NULL;
 ALTER TABLE assets DROP COLUMN content_mac;
+
+-- Organization encryption of Channels message bodies (DNO-1658). Until the
+-- Channels code seals bodies, it writes and reads only the plaintext column.
+ALTER TABLE channels_messages ALTER COLUMN body SET NOT NULL;
+ALTER TABLE channels_messages DROP COLUMN body_org_encrypted;
