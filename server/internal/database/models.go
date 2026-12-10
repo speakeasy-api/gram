@@ -6529,6 +6529,12 @@ type RemoteMcpServer struct {
 	TransportType string
 	// @access: restricted
 	Url string
+	// The catalogue entry the server was installed from, such as com.example/mcp. NULL when it was added by URL, or installed before entries were recorded and its URL matches no catalogue entry.
+	// @access: confidential
+	RegistrySpecifier pgtype.Text
+	// The catalogue entry version the server was installed from, such as 1.0.0. Set together with registry_specifier.
+	// @access: confidential
+	RegistryVersion pgtype.Text
 	// @access: confidential
 	CreatedAt pgtype.Timestamptz
 	// @access: confidential

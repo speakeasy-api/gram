@@ -10842,6 +10842,8 @@ CREATE TABLE IF NOT EXISTS remote_mcp_servers (
   slug TEXT CHECK (slug IS NULL OR slug <> ''),
   transport_type TEXT NOT NULL CHECK (transport_type <> ''),
   url TEXT NOT NULL CHECK (url <> ''),
+  registry_specifier TEXT,
+  registry_version TEXT,
 
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -10858,6 +10860,10 @@ COMMENT ON COLUMN remote_mcp_servers.name IS '@access: confidential';
 COMMENT ON COLUMN remote_mcp_servers.slug IS '@access: restricted';
 COMMENT ON COLUMN remote_mcp_servers.transport_type IS '@access: confidential';
 COMMENT ON COLUMN remote_mcp_servers.url IS '@access: restricted';
+COMMENT ON COLUMN remote_mcp_servers.registry_specifier IS 'The catalogue entry the server was installed from, such as com.example/mcp. NULL when it was added by URL, or installed before entries were recorded and its URL matches no catalogue entry.
+@access: confidential';
+COMMENT ON COLUMN remote_mcp_servers.registry_version IS 'The catalogue entry version the server was installed from, such as 1.0.0. Set together with registry_specifier.
+@access: confidential';
 COMMENT ON COLUMN remote_mcp_servers.created_at IS '@access: confidential';
 COMMENT ON COLUMN remote_mcp_servers.updated_at IS '@access: confidential';
 COMMENT ON COLUMN remote_mcp_servers.deleted_at IS '@access: confidential';

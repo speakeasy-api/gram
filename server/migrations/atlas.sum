@@ -1,4 +1,4 @@
-h1:K92mHXHixzCJYxOLSZ+HJx3rzG8uRhx9Z+pu6lX3oqE=
+h1:7LcpRX6XZQW52A90wQoI+dHgQIlqXKkQ/49rVDJaQ/4=
 20250502122425_initial-tables.sql h1:Hu3O60/bB4fjZpUay8FzyOjw6vngp087zU+U/wVKn7k=
 20250502130852_initial-indexes.sql h1:oYbnwi9y9PPTqu7uVbSPSALhCY8XF3rv03nDfG4b7mo=
 20250502154250_relax-http-security-fields.sql h1:0+OYIDq7IHmx7CP5BChVwfpF2rOSrRDxnqawXio2EVo=
@@ -591,3 +591,4 @@ h1:K92mHXHixzCJYxOLSZ+HJx3rzG8uRhx9Z+pu6lX3oqE=
 20261209190756_remote-sessions-subject-client-deleted-at-index.sql h1:8gvd/3sBZFExqhoKJ/mt3iOFt/00PW/yZwdfRlmxeZU=
 20261209193822_add-organization-internal.sql h1:neJCIYu3U4CKO35gjqyQSn2NutuPRUfh9uOtLfwbqMw=
 20261209235602_mcp-registry-entries-add-source.sql h1:+/qTS/Bo7lgTEQmO+txnDtOgocjVTZeymHridBGQnZY=
+20261210013456_remote-mcp-servers-add-registry-origin.sql h1:Pzt6i7C3tB8vSJXL4Tt6cAVxN8quLuHBy2kAJU1N9A0=

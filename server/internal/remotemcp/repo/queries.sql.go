@@ -31,7 +31,7 @@ const createServer = `-- name: CreateServer :one
 
 INSERT INTO remote_mcp_servers (id, project_id, name, slug, transport_type, url)
 VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, project_id, name, slug, transport_type, url, created_at, updated_at, deleted_at, deleted
+RETURNING id, project_id, name, slug, transport_type, url, registry_specifier, registry_version, created_at, updated_at, deleted_at, deleted
 `
 
 type CreateServerParams struct {
@@ -61,6 +61,8 @@ func (q *Queries) CreateServer(ctx context.Context, arg CreateServerParams) (Rem
 		&i.Slug,
 		&i.TransportType,
 		&i.Url,
+		&i.RegistrySpecifier,
+		&i.RegistryVersion,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -169,7 +171,7 @@ const deleteServer = `-- name: DeleteServer :one
 UPDATE remote_mcp_servers
 SET deleted_at = clock_timestamp()
 WHERE id = $1 AND project_id = $2 AND deleted IS FALSE
-RETURNING id, project_id, name, slug, transport_type, url, created_at, updated_at, deleted_at, deleted
+RETURNING id, project_id, name, slug, transport_type, url, registry_specifier, registry_version, created_at, updated_at, deleted_at, deleted
 `
 
 type DeleteServerParams struct {
@@ -187,6 +189,8 @@ func (q *Queries) DeleteServer(ctx context.Context, arg DeleteServerParams) (Rem
 		&i.Slug,
 		&i.TransportType,
 		&i.Url,
+		&i.RegistrySpecifier,
+		&i.RegistryVersion,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -305,7 +309,7 @@ func (q *Queries) GetRemoteURLForMcpServerForShare(ctx context.Context, arg GetR
 }
 
 const getServerByID = `-- name: GetServerByID :one
-SELECT id, project_id, name, slug, transport_type, url, created_at, updated_at, deleted_at, deleted
+SELECT id, project_id, name, slug, transport_type, url, registry_specifier, registry_version, created_at, updated_at, deleted_at, deleted
 FROM remote_mcp_servers
 WHERE id = $1 AND project_id = $2 AND deleted IS FALSE
 `
@@ -325,6 +329,8 @@ func (q *Queries) GetServerByID(ctx context.Context, arg GetServerByIDParams) (R
 		&i.Slug,
 		&i.TransportType,
 		&i.Url,
+		&i.RegistrySpecifier,
+		&i.RegistryVersion,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -334,7 +340,7 @@ func (q *Queries) GetServerByID(ctx context.Context, arg GetServerByIDParams) (R
 }
 
 const getServerByIDForUpdate = `-- name: GetServerByIDForUpdate :one
-SELECT id, project_id, name, slug, transport_type, url, created_at, updated_at, deleted_at, deleted
+SELECT id, project_id, name, slug, transport_type, url, registry_specifier, registry_version, created_at, updated_at, deleted_at, deleted
 FROM remote_mcp_servers
 WHERE id = $1 AND project_id = $2 AND deleted IS FALSE
 FOR UPDATE
@@ -358,6 +364,8 @@ func (q *Queries) GetServerByIDForUpdate(ctx context.Context, arg GetServerByIDF
 		&i.Slug,
 		&i.TransportType,
 		&i.Url,
+		&i.RegistrySpecifier,
+		&i.RegistryVersion,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -367,7 +375,7 @@ func (q *Queries) GetServerByIDForUpdate(ctx context.Context, arg GetServerByIDF
 }
 
 const getServerBySlug = `-- name: GetServerBySlug :one
-SELECT id, project_id, name, slug, transport_type, url, created_at, updated_at, deleted_at, deleted
+SELECT id, project_id, name, slug, transport_type, url, registry_specifier, registry_version, created_at, updated_at, deleted_at, deleted
 FROM remote_mcp_servers
 WHERE slug = $1 AND project_id = $2 AND deleted IS FALSE
 `
@@ -387,6 +395,8 @@ func (q *Queries) GetServerBySlug(ctx context.Context, arg GetServerBySlugParams
 		&i.Slug,
 		&i.TransportType,
 		&i.Url,
+		&i.RegistrySpecifier,
+		&i.RegistryVersion,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -737,7 +747,7 @@ func (q *Queries) ListServerHeaders(ctx context.Context, arg ListServerHeadersPa
 }
 
 const listServersByProjectID = `-- name: ListServersByProjectID :many
-SELECT id, project_id, name, slug, transport_type, url, created_at, updated_at, deleted_at, deleted
+SELECT id, project_id, name, slug, transport_type, url, registry_specifier, registry_version, created_at, updated_at, deleted_at, deleted
 FROM remote_mcp_servers
 WHERE project_id = $1 AND deleted IS FALSE
 ORDER BY created_at DESC
@@ -759,6 +769,8 @@ func (q *Queries) ListServersByProjectID(ctx context.Context, projectID uuid.UUI
 			&i.Slug,
 			&i.TransportType,
 			&i.Url,
+			&i.RegistrySpecifier,
+			&i.RegistryVersion,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
@@ -976,7 +988,7 @@ SET
     url = COALESCE($4, url),
     updated_at = clock_timestamp()
 WHERE id = $5 AND project_id = $6 AND deleted IS FALSE
-RETURNING id, project_id, name, slug, transport_type, url, created_at, updated_at, deleted_at, deleted
+RETURNING id, project_id, name, slug, transport_type, url, registry_specifier, registry_version, created_at, updated_at, deleted_at, deleted
 `
 
 type UpdateServerParams struct {
@@ -1005,6 +1017,8 @@ func (q *Queries) UpdateServer(ctx context.Context, arg UpdateServerParams) (Rem
 		&i.Slug,
 		&i.TransportType,
 		&i.Url,
+		&i.RegistrySpecifier,
+		&i.RegistryVersion,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
