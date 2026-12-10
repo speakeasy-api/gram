@@ -898,7 +898,8 @@ CREATE TABLE IF NOT EXISTS assets (
   kind TEXT NOT NULL,
   content_type TEXT NOT NULL,
   content_length BIGINT NOT NULL,
-  sha256 TEXT NOT NULL,
+  sha256 TEXT,
+  content_mac TEXT,
 
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -913,14 +914,16 @@ CREATE TABLE IF NOT EXISTS assets (
 COMMENT ON COLUMN assets.id IS '@access: confidential';
 COMMENT ON COLUMN assets.project_id IS '@access: confidential';
 COMMENT ON COLUMN assets.organization_id IS '@access: confidential';
-COMMENT ON COLUMN assets.name IS 'Stored asset name, which includes a content digest for chat attachments.
+COMMENT ON COLUMN assets.name IS 'Stored asset name. Chat attachments stored before content_mac existed include a content digest.
 @access: restricted';
-COMMENT ON COLUMN assets.url IS 'Storage path for the asset, which includes a content digest for chat attachments.
+COMMENT ON COLUMN assets.url IS 'Storage path for the asset. Chat attachments stored before content_mac existed include a content digest.
 @access: restricted';
 COMMENT ON COLUMN assets.kind IS '@access: confidential';
 COMMENT ON COLUMN assets.content_type IS '@access: confidential';
 COMMENT ON COLUMN assets.content_length IS '@access: confidential';
-COMMENT ON COLUMN assets.sha256 IS 'SHA-256 digest of the stored asset content.
+COMMENT ON COLUMN assets.sha256 IS 'SHA-256 digest of the stored asset content. Null on assets deduplicated by content_mac instead.
+@access: restricted';
+COMMENT ON COLUMN assets.content_mac IS 'Keyed per-organization HMAC of the stored asset content, as "<pepper version>:<hex>". Deduplicates chat attachments without storing an unkeyed digest that could confirm guessed content.
 @access: restricted';
 COMMENT ON COLUMN assets.created_at IS '@access: confidential';
 COMMENT ON COLUMN assets.updated_at IS '@access: confidential';
@@ -949,6 +952,15 @@ WHERE project_id IS NULL AND organization_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS assets_platform_sha256_key
 ON assets (sha256)
 WHERE project_id IS NULL AND organization_id IS NULL;
+
+-- Keyed dedupe for project-tier assets that store content_mac instead of
+-- sha256. Like assets_project_id_sha256_key it spans soft-deleted rows, so an
+-- upsert can resurrect one. Upserts must repeat the predicate in their
+-- ON CONFLICT target:
+--   ON CONFLICT (project_id, content_mac) WHERE content_mac IS NOT NULL
+CREATE UNIQUE INDEX IF NOT EXISTS assets_project_id_content_mac_key
+ON assets (project_id, content_mac)
+WHERE content_mac IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS skills (
   id uuid NOT NULL DEFAULT generate_uuidv7(),

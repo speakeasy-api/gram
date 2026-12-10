@@ -16,10 +16,10 @@ type Asset struct {
 	ProjectID uuid.NullUUID
 	// @access: confidential
 	OrganizationID pgtype.Text
-	// Stored asset name, which includes a content digest for chat attachments.
+	// Stored asset name. Chat attachments stored before content_mac existed include a content digest.
 	// @access: restricted
 	Name string
-	// Storage path for the asset, which includes a content digest for chat attachments.
+	// Storage path for the asset. Chat attachments stored before content_mac existed include a content digest.
 	// @access: restricted
 	Url string
 	// @access: confidential
@@ -28,7 +28,7 @@ type Asset struct {
 	ContentType string
 	// @access: confidential
 	ContentLength int64
-	// SHA-256 digest of the stored asset content.
+	// SHA-256 digest of the stored asset content. Null on assets deduplicated by content_mac instead.
 	// @access: restricted
 	Sha256 string
 	// @access: confidential
