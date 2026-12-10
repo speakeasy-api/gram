@@ -3642,8 +3642,8 @@ type RemoteMcpServerUpgradeResponseBody struct {
 	// Why the upgrade can't be done in place, such as a change to how the server
 	// signs in. Present only when self_serve is false.
 	Reason *string `form:"reason,omitempty" json:"reason,omitempty" xml:"reason,omitempty"`
-	// Whether the upgrade changes the server's URL, so users who signed in through
-	// the old URL must sign in again.
+	// Whether the upgrade changes the server's stored URL, so users who signed in
+	// through the old URL may need to sign in again.
 	ReconnectRequired *bool `form:"reconnect_required,omitempty" json:"reconnect_required,omitempty" xml:"reconnect_required,omitempty"`
 }
 

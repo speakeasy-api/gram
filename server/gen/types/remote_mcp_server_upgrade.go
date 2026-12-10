@@ -21,7 +21,7 @@ type RemoteMcpServerUpgrade struct {
 	// Why the upgrade can't be done in place, such as a change to how the server
 	// signs in. Present only when self_serve is false.
 	Reason *string
-	// Whether the upgrade changes the server's URL, so users who signed in through
-	// the old URL must sign in again.
+	// Whether the upgrade changes the server's stored URL, so users who signed in
+	// through the old URL may need to sign in again.
 	ReconnectRequired bool
 }

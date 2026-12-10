@@ -34,7 +34,7 @@ type Service interface {
 	// entry's current default version. Allowed only when the server's upgrade has
 	// self_serve set: the versions sign in the same way and the server's endpoint
 	// can be chosen safely. When the URL changes, users who signed in through the
-	// old URL must sign in again.
+	// old URL may need to sign in again.
 	UpgradeServer(context.Context, *UpgradeServerPayload) (res *types.RemoteMcpServer, err error)
 	// Probe the remote MCP server's origin for an RFC 9728
 	// .well-known/oauth-protected-resource document and return either the parsed

@@ -389,7 +389,7 @@ export class RemoteMcp extends ClientSDK {
    * upgradeServer remoteMcp
    *
    * @remarks
-   * Upgrade a remote MCP server installed from Speakeasy's catalogue to the entry's current default version. Allowed only when the server's upgrade has self_serve set: the versions sign in the same way and the server's endpoint can be chosen safely. When the URL changes, users who signed in through the old URL must sign in again.
+   * Upgrade a remote MCP server installed from Speakeasy's catalogue to the entry's current default version. Allowed only when the server's upgrade has self_serve set: the versions sign in the same way and the server's endpoint can be chosen safely. When the URL changes, users who signed in through the old URL may need to sign in again.
    */
   async upgradeServer(
     request: UpgradeRemoteMcpServerRequest,

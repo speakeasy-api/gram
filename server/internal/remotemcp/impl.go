@@ -179,7 +179,7 @@ func (s *Service) CreateServer(ctx context.Context, payload *gen.CreateServerPay
 		return nil, oops.E(oops.CodeUnexpected, err, "commit transaction").LogError(ctx, logger)
 	}
 
-	return mv.BuildRemoteMcpServerView(server), nil
+	return s.serverView(ctx, logger, server), nil
 }
 
 func (s *Service) CreateServerAndMcpServer(ctx context.Context, payload *gen.CreateServerAndMcpServerPayload) (*gen.CreateServerAndMcpServerResult, error) {
@@ -227,7 +227,7 @@ func (s *Service) CreateServerAndMcpServer(ctx context.Context, payload *gen.Cre
 	mcpServerView := mv.BuildMcpServerView(result.MCPServer)
 	mcpservers.EnrichViews(ctx, logger, s.db, s.serverURL, authCtx.ActiveOrganizationID, []mcpserversrepo.McpServer{result.MCPServer}, []*types.McpServer{mcpServerView})
 	return &gen.CreateServerAndMcpServerResult{
-		RemoteMcpServer: mv.BuildRemoteMcpServerView(result.RemoteMCPServer),
+		RemoteMcpServer: s.serverView(ctx, logger, result.RemoteMCPServer),
 		McpServer:       mcpServerView,
 	}, nil
 }

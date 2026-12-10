@@ -26037,7 +26037,7 @@ func remoteMcpUsage() {
 	fmt.Fprintln(os.Stderr, `    list-servers: List all remote MCP servers for a project`)
 	fmt.Fprintln(os.Stderr, `    get-server: Get a remote MCP server by ID or slug. Exactly one of id or slug must be provided.`)
 	fmt.Fprintln(os.Stderr, `    update-server: Update a remote MCP server`)
-	fmt.Fprintln(os.Stderr, `    upgrade-server: Upgrade a remote MCP server installed from Speakeasy's catalogue to the entry's current default version. Allowed only when the server's upgrade has self_serve set: the versions sign in the same way and the server's endpoint can be chosen safely. When the URL changes, users who signed in through the old URL must sign in again.`)
+	fmt.Fprintln(os.Stderr, `    upgrade-server: Upgrade a remote MCP server installed from Speakeasy's catalogue to the entry's current default version. Allowed only when the server's upgrade has self_serve set: the versions sign in the same way and the server's endpoint can be chosen safely. When the URL changes, users who signed in through the old URL may need to sign in again.`)
 	fmt.Fprintln(os.Stderr, `    discover-protected-resource-metadata: Probe the remote MCP server's origin for an RFC 9728 .well-known/oauth-protected-resource document and return either the parsed metadata or a typed unavailability reason. Runs server-side under guardian.Policy so production resource servers without CORS can still be inspected.`)
 	fmt.Fprintln(os.Stderr, `    get-server-scopes: Report the scope state of the protected resource a remote-backed MCP server's logins are for: the operator pin, which belongs to the protected resource and so is shared by every server in the project with the same remote URL, the scopes the resource advertises and last challenged with, the organization's resource scope discovery flag, and what a login through each bound client would request now. Requires read access to the server only. Reads cached state only; never contacts the resource.`)
 	fmt.Fprintln(os.Stderr, `    set-server-scope-pin: Pin the scopes logins to a remote-backed MCP server's protected resource request, or clear the pin with an empty list. The pin belongs to the protected resource, so it applies to every server in the project with the same remote URL, and the caller needs write access to all of them. Returns the scope state re-read after the write.`)
@@ -26186,7 +26186,7 @@ func remoteMcpUpgradeServerUsage() {
 
 	// Description
 	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, `Upgrade a remote MCP server installed from Speakeasy's catalogue to the entry's current default version. Allowed only when the server's upgrade has self_serve set: the versions sign in the same way and the server's endpoint can be chosen safely. When the URL changes, users who signed in through the old URL must sign in again.`)
+	fmt.Fprintln(os.Stderr, `Upgrade a remote MCP server installed from Speakeasy's catalogue to the entry's current default version. Allowed only when the server's upgrade has self_serve set: the versions sign in the same way and the server's endpoint can be chosen safely. When the URL changes, users who signed in through the old URL may need to sign in again.`)
 
 	// Flags list
 	fmt.Fprintln(os.Stderr, `    -body JSON: `)

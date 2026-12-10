@@ -58165,7 +58165,7 @@ paths:
         name: UpdateRemoteMcpServerHeader
   /rpc/remoteMcp.upgradeServer:
     post:
-      description: 'Upgrade a remote MCP server installed from Speakeasy''s catalogue to the entry''s current default version. Allowed only when the server''s upgrade has self_serve set: the versions sign in the same way and the server''s endpoint can be chosen safely. When the URL changes, users who signed in through the old URL must sign in again.'
+      description: 'Upgrade a remote MCP server installed from Speakeasy''s catalogue to the entry''s current default version. Allowed only when the server''s upgrade has self_serve set: the versions sign in the same way and the server''s endpoint can be chosen safely. When the URL changes, users who signed in through the old URL may need to sign in again.'
       operationId: upgradeRemoteMcpServer
       parameters:
         - allowEmptyValue: true
@@ -115964,7 +115964,7 @@ components:
           description: Why the upgrade can't be done in place, such as a change to how the server signs in. Present only when self_serve is false.
         reconnect_required:
           type: boolean
-          description: Whether the upgrade changes the server's URL, so users who signed in through the old URL must sign in again.
+          description: Whether the upgrade changes the server's stored URL, so users who signed in through the old URL may need to sign in again.
         self_serve:
           type: boolean
           description: Whether the server can be upgraded in place with upgradeServer. When false, reinstall the server from the catalogue.

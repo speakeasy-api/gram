@@ -145,7 +145,7 @@ var _ = Service("remoteMcp", func() {
 	})
 
 	Method("upgradeServer", func() {
-		Description("Upgrade a remote MCP server installed from Speakeasy's catalogue to the entry's current default version. Allowed only when the server's upgrade has self_serve set: the versions sign in the same way and the server's endpoint can be chosen safely. When the URL changes, users who signed in through the old URL must sign in again.")
+		Description("Upgrade a remote MCP server installed from Speakeasy's catalogue to the entry's current default version. Allowed only when the server's upgrade has self_serve set: the versions sign in the same way and the server's endpoint can be chosen safely. When the URL changes, users who signed in through the old URL may need to sign in again.")
 
 		Payload(func() {
 			Attribute("id", String, "The ID of the remote MCP server", func() {
@@ -661,7 +661,7 @@ var RemoteMcpServerUpgrade = Type("RemoteMcpServerUpgrade", func() {
 	Attribute("url", String, "The URL the server would use after the upgrade. Absent when the upgrade can't be done in place.")
 	Attribute("self_serve", Boolean, "Whether the server can be upgraded in place with upgradeServer. When false, reinstall the server from the catalogue.")
 	Attribute("reason", String, "Why the upgrade can't be done in place, such as a change to how the server signs in. Present only when self_serve is false.")
-	Attribute("reconnect_required", Boolean, "Whether the upgrade changes the server's URL, so users who signed in through the old URL must sign in again.")
+	Attribute("reconnect_required", Boolean, "Whether the upgrade changes the server's stored URL, so users who signed in through the old URL may need to sign in again.")
 
 	Required("version", "self_serve", "reconnect_required")
 })
