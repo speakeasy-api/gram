@@ -651,6 +651,27 @@ func TestOnceLimiter_RequestMethodsFoldApart(t *testing.T) {
 	require.False(t, limiterAllows(limiter, withOption(Detail("second")), now), "a free-form detail does not split the key")
 }
 
+// Causes fold apart, so a burst of one cause never hides another under its row.
+func TestOnceLimiter_CausesFoldApart(t *testing.T) {
+	t.Parallel()
+
+	limiter := newOnceLimiter()
+	now := time.Now()
+	withCause := func(cause string) Row {
+		row := limiterRow("org", "server", "refresh_token_expired", "user:a")
+		Cause(cause).apply(&row)
+		return row
+	}
+	absolute := withCause("refresh_token_expired")
+	for range onceKeyBurst {
+		require.True(t, limiterAllows(limiter, absolute, now))
+	}
+	require.False(t, limiterAllows(limiter, absolute, now))
+	idle := withCause("session_inactivity_expired")
+	require.True(t, limiterAllows(limiter, idle, now), "another cause gets its own row")
+	require.Equal(t, "session_inactivity_expired", idle.SubReason)
+}
+
 // Past the burst, one person's failures through two service connections fold apart, each under its own id.
 func TestOnceLimiter_ServiceConnectionsFoldApart(t *testing.T) {
 	t.Parallel()

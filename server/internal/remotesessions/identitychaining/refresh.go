@@ -141,6 +141,12 @@ func (g *Governor) RefreshDecision(ctx context.Context, req Request) RefreshVerd
 	verdict.Provider = outcome.Provider
 	verdict.Reason = outcome.Reason
 	verdict.Decision = refreshDecisionFor(outcome, failures)
+	// A refusal is decided by a cached failure, so the verdict names that provider's.
+	if verdict.Decision == RefreshRefused {
+		if i := slices.IndexFunc(failures, func(f Outcome) bool { return f.Cached }); i >= 0 {
+			verdict.Provider, verdict.Reason = failures[i].Provider, failures[i].Reason
+		}
+	}
 	return verdict
 }
 

@@ -1265,7 +1265,7 @@ func (s *Service) handleTokenRefreshTokenGrant(
 	if err := req.Validate(); err != nil {
 		logOAuthClientCredentialEvent(ctx, logger, r, "oauth refresh_token request rejected", clientRow.ClientID, presentedAuthMethod, "refresh_token", "invalid_request")
 		writeErr := writeTokenOAuthError(ctx, w, logger, http.StatusBadRequest, err)
-		return refuseInboundRefresh(ctx, tracker, r, writeErr, "invalid_request")
+		return refuseInboundRefresh(ctx, tracker, r, writeErr, "invalid_request", "", nil)
 	}
 
 	// RFC 8707 §2 applies to the refresh leg too: MCP 2026-07-28 has clients
@@ -1281,7 +1281,7 @@ func (s *Service) handleTokenRefreshTokenGrant(
 		logOAuthClientCredentialEvent(ctx, logger, r, "oauth refresh_token request rejected", clientRow.ClientID, presentedAuthMethod, "refresh_token", "resource_mismatch")
 		s.recordSharedTokenResourceMismatch(ctx, logger, endpoint, req.Resources)
 		writeErr := writeTokenOAuthError(ctx, w, logger, http.StatusBadRequest, err)
-		return refuseInboundRefresh(ctx, tracker, r, writeErr, "resource_mismatch")
+		return refuseInboundRefresh(ctx, tracker, r, writeErr, "resource_mismatch", "", nil)
 	}
 
 	refreshTokenHash := sha256Hex(req.RefreshToken)
@@ -1451,7 +1451,7 @@ func (s *Service) rotateRefreshToken(
 				}
 				logOAuthClientCredentialEvent(ctx, logger, r, "oauth refresh_token request rejected", clientRow.ClientID, presentedAuthMethod, "refresh_token", reason)
 				writeErr := writeTokenError(ctx, w, logger, http.StatusBadRequest, "invalid_grant", agentRefusalDescription(reason))
-				return true, refuseInboundRefresh(ctx, tracker, r, writeErr, reason, mcpconnectionattempts.Subject(&refreshSession.SubjectUrn))
+				return true, refuseInboundRefresh(ctx, tracker, r, writeErr, reason, "", &refreshSession.SubjectUrn)
 			}
 			admittedAgentSessionID = refreshSession.ID
 		}
@@ -1472,18 +1472,19 @@ func (s *Service) rotateRefreshToken(
 			userblock.LogRefusal(ctx, logger, "mcp_refresh_token", blockedUserID)
 			logOAuthClientCredentialEvent(ctx, logger, r, "oauth refresh_token request rejected", clientRow.ClientID, presentedAuthMethod, "refresh_token", refreshUserDisabled)
 			writeErr := writeTokenError(ctx, w, logger, http.StatusBadRequest, oautherr.CodeInvalidGrant, "refresh_token is unknown or already used")
-			return true, refuseInboundRefresh(ctx, tracker, r, writeErr, refreshUserDisabled, mcpconnectionattempts.Subject(&refreshSession.SubjectUrn))
+			return true, refuseInboundRefresh(ctx, tracker, r, writeErr, refreshUserDisabled, "", &refreshSession.SubjectUrn)
 		}
 	}
 	upstreamCheck := upstreamRefreshServed
 	if lookupErr == nil &&
 		refreshSession.UserSessionClientID.Valid && refreshSession.UserSessionClientID.UUID == clientRow.ID &&
 		refreshSession.RefreshExpiresAt.Valid && refreshSession.RefreshExpiresAt.Time.After(time.Now()) {
-		upstreamCheck = s.refreshNeedsUpstreamReconnect(ctx, logger, endpoint, refreshSession.SubjectUrn, refreshSession.Jti)
-		if upstreamCheck.reconnect() {
+		verdict := s.refreshNeedsUpstreamReconnect(ctx, logger, endpoint, refreshSession.SubjectUrn, refreshSession.Jti)
+		upstreamCheck = verdict.check
+		if verdict.reconnect() {
 			logOAuthClientCredentialEvent(ctx, logger, r, "oauth refresh_token request rejected", clientRow.ClientID, presentedAuthMethod, "refresh_token", string(upstreamCheck), attr.SlogUserSessionSubjectKind(string(refreshSession.SubjectUrn.Kind)))
 			writeErr := writeTokenError(ctx, w, logger, http.StatusBadRequest, oautherr.CodeInvalidGrant, remoteSessionReconnectDescription)
-			return true, refuseInboundRefresh(ctx, tracker, r, writeErr, string(upstreamCheck), mcpconnectionattempts.Subject(&refreshSession.SubjectUrn))
+			return true, refuseInboundRefresh(ctx, tracker, r, writeErr, string(upstreamCheck), verdict.cause, &refreshSession.SubjectUrn)
 		}
 	}
 
@@ -1562,7 +1563,7 @@ func (s *Service) rotateRefreshToken(
 		case err == nil && (signIn.Fenced || (signIn.RevokedAt.Valid && signIn.RevokeReason.String != string(signins.RevokeReasonSignOut))):
 			logOAuthClientCredentialEvent(ctx, logger, r, "oauth refresh_token request rejected", clientRow.ClientID, presentedAuthMethod, "refresh_token", "sign_in_revoked")
 			writeErr := writeTokenError(ctx, w, logger, http.StatusBadRequest, oautherr.CodeInvalidGrant, "the sign-in that authorized this grant was revoked; sign in again")
-			return true, refuseInboundRefresh(ctx, tracker, r, writeErr, signInRevokedReason(signIn.RevokeReason), mcpconnectionattempts.Subject(&refreshSession.SubjectUrn))
+			return true, refuseInboundRefresh(ctx, tracker, r, writeErr, signInRevokedReason(signIn.RevokeReason), "", &refreshSession.SubjectUrn)
 		}
 	}
 	oldSession, err := txRepo.RevokeUserSessionByRefreshTokenHash(ctx, usersessions_repo.RevokeUserSessionByRefreshTokenHashParams{
@@ -1631,7 +1632,7 @@ func (s *Service) rotateRefreshToken(
 			}
 			logOAuthClientCredentialEvent(ctx, logger, r, "oauth refresh_token request rejected", clientRow.ClientID, presentedAuthMethod, "refresh_token", failureReason)
 			writeErr := writeTokenError(ctx, w, logger, http.StatusBadRequest, "invalid_grant", description)
-			return true, refuseInboundRefresh(ctx, tracker, r, writeErr, failureReason, mcpconnectionattempts.Subject(failureSubject))
+			return true, refuseInboundRefresh(ctx, tracker, r, writeErr, failureReason, "", failureSubject)
 		}
 		return true, oops.E(oops.CodeUnexpected, err, "revoke old refresh token").LogError(ctx, logger)
 	}
@@ -1649,7 +1650,7 @@ func (s *Service) rotateRefreshToken(
 	if oldSession.Resource.String != sessionResource {
 		logOAuthClientCredentialEvent(ctx, logger, r, "oauth refresh_token request rejected", clientRow.ClientID, presentedAuthMethod, "refresh_token", "refresh_token_resource_mismatch")
 		writeErr := writeTokenError(ctx, w, logger, http.StatusBadRequest, oautherr.CodeInvalidGrant, "refresh_token was issued for a different resource")
-		return true, refuseInboundRefresh(ctx, tracker, r, writeErr, "refresh_token_resource_mismatch", mcpconnectionattempts.Subject(&oldSession.SubjectUrn))
+		return true, refuseInboundRefresh(ctx, tracker, r, writeErr, "refresh_token_resource_mismatch", "", &oldSession.SubjectUrn)
 	}
 
 	// Client mismatches and expired grants are terminal. Commit their
@@ -1674,7 +1675,7 @@ func (s *Service) rotateRefreshToken(
 		)
 		logOAuthClientCredentialEvent(ctx, logger, r, "oauth refresh_token request rejected", clientRow.ClientID, presentedAuthMethod, "refresh_token", "refresh_token_client_mismatch")
 		writeErr := writeTokenError(ctx, w, logger, http.StatusBadRequest, "invalid_grant", "refresh_token was issued to a different client")
-		return published, refuseInboundRefresh(ctx, tracker, r, writeErr, "refresh_token_client_mismatch", mcpconnectionattempts.Subject(&oldSession.SubjectUrn))
+		return published, refuseInboundRefresh(ctx, tracker, r, writeErr, "refresh_token_client_mismatch", "", &oldSession.SubjectUrn)
 	}
 
 	if !oldSession.RefreshExpiresAt.Valid || !oldSession.RefreshExpiresAt.Time.After(time.Now()) {
@@ -1698,7 +1699,7 @@ func (s *Service) rotateRefreshToken(
 		)
 		logOAuthClientCredentialEvent(ctx, logger, r, "oauth refresh_token request rejected", clientRow.ClientID, presentedAuthMethod, "refresh_token", expiredReason)
 		writeErr := writeTokenError(ctx, w, logger, http.StatusBadRequest, "invalid_grant", expiredDescription)
-		return published, refuseInboundRefresh(ctx, tracker, r, writeErr, expiredReason, mcpconnectionattempts.Subject(&oldSession.SubjectUrn))
+		return published, refuseInboundRefresh(ctx, tracker, r, writeErr, expiredReason, "", &oldSession.SubjectUrn)
 	}
 
 	// Session length is an absolute authorization lifetime. Rotation carries
@@ -1712,12 +1713,12 @@ func (s *Service) rotateRefreshToken(
 	if perr != nil {
 		logOAuthClientCredentialEvent(ctx, logger, r, "oauth refresh_token request rejected", clientRow.ClientID, presentedAuthMethod, "refresh_token", "tool_selection_malformed")
 		writeErr := writeTokenError(ctx, w, logger, http.StatusBadRequest, "invalid_grant", "session tool selection is malformed; reauthorize")
-		return true, refuseInboundRefresh(ctx, tracker, r, writeErr, "tool_selection_malformed", mcpconnectionattempts.Subject(&oldSession.SubjectUrn))
+		return true, refuseInboundRefresh(ctx, tracker, r, writeErr, "tool_selection_malformed", "", &oldSession.SubjectUrn)
 	}
 	if oldSelection != nil && !endpointAcceptsToolSelectionResource(endpoint, oldSelection.Resource) {
 		logOAuthClientCredentialEvent(ctx, logger, r, "oauth refresh_token request rejected", clientRow.ClientID, presentedAuthMethod, "refresh_token", "tool_selection_resource_mismatch")
 		writeErr := writeTokenError(ctx, w, logger, http.StatusBadRequest, "invalid_grant", "session tool selection is bound to a different MCP endpoint; reauthorize")
-		return true, refuseInboundRefresh(ctx, tracker, r, writeErr, "tool_selection_resource_mismatch", mcpconnectionattempts.Subject(&oldSession.SubjectUrn))
+		return true, refuseInboundRefresh(ctx, tracker, r, writeErr, "tool_selection_resource_mismatch", "", &oldSession.SubjectUrn)
 	}
 	if oldSession.SubjectUrn.Kind == urn.SessionSubjectKindAgent {
 		var admissionErr error
@@ -1736,7 +1737,7 @@ func (s *Service) rotateRefreshToken(
 			}
 			logOAuthClientCredentialEvent(ctx, logger, r, "oauth refresh_token request rejected", clientRow.ClientID, presentedAuthMethod, "refresh_token", reason)
 			writeErr := writeTokenError(ctx, w, logger, http.StatusBadRequest, "invalid_grant", agentRefusalDescription(reason))
-			return true, refuseInboundRefresh(ctx, tracker, r, writeErr, reason, mcpconnectionattempts.Subject(&oldSession.SubjectUrn))
+			return true, refuseInboundRefresh(ctx, tracker, r, writeErr, reason, "", &oldSession.SubjectUrn)
 		}
 		ctx = admittedAgentContext
 	}
@@ -1809,7 +1810,7 @@ func (s *Service) rotateRefreshToken(
 		tracker.Refuse(ctx, mcpconnectionattempts.CodeRefreshedUnverified, mcpconnectionattempts.Subject(&minted.Subject), mcpconnectionattempts.FromRequest(r))
 	case upstreamRefreshCheckFailed:
 		tracker.Succeed(ctx, mcpconnectionattempts.ResultRefreshed, mcpconnectionattempts.Subject(&minted.Subject), mcpconnectionattempts.Detail(string(upstreamRefreshCheckFailed)), mcpconnectionattempts.FromRequest(r))
-	case upstreamRefreshServed, upstreamRefreshReconnect, upstreamRefreshEMARefused:
+	case upstreamRefreshServed, upstreamRefreshReconnect, upstreamRefreshMisconfigured, upstreamRefreshEMARefused:
 		tracker.Succeed(ctx, mcpconnectionattempts.ResultRefreshed, mcpconnectionattempts.Subject(&minted.Subject), mcpconnectionattempts.FromRequest(r))
 	}
 	return published, nil
@@ -1838,28 +1839,28 @@ func (s *Service) rotateRefreshToken(
 // provider just refused chaining for good, which only the consent page's
 // separate sign-in works around. Anything chaining cannot confirm, a failed
 // read included, fails open, because no reconnect would change it.
-func (s *Service) refreshNeedsUpstreamReconnect(ctx context.Context, logger *slog.Logger, endpoint *ResolvedMcpEndpoint, subject urn.SessionSubject, jti string) upstreamRefreshCheck {
+func (s *Service) refreshNeedsUpstreamReconnect(ctx context.Context, logger *slog.Logger, endpoint *ResolvedMcpEndpoint, subject urn.SessionSubject, jti string) upstreamRefreshVerdict {
 	switch subject.Kind {
 	case urn.SessionSubjectKindUser, urn.SessionSubjectKindAgent, urn.SessionSubjectKindWorkload, urn.SessionSubjectKindAnonymous:
 	case urn.SessionSubjectKindAPIKey:
-		return upstreamRefreshServed
+		return upstreamRefreshOf(false, "")
 	default:
-		return upstreamRefreshServed
+		return upstreamRefreshOf(false, "")
 	}
 	if endpoint.MetaMcpServerID.Valid {
-		return upstreamRefreshServed
+		return upstreamRefreshOf(false, "")
 	}
 	if endpoint.ToolsetID.Valid && endpoint.McpServerID.Valid {
 		registrationID, err := s.hostedRegistration(ctx, endpoint.OrganizationID, endpoint.ProjectID, endpoint.McpServerID.UUID)
 		if errors.Is(err, remotesessions.ErrRemoteSessionMisconfigured) {
-			return upstreamRefreshReconnect
+			return upstreamRefreshVerdict{check: upstreamRefreshMisconfigured, cause: "hosted_registration_misconfigured"}
 		}
 		if err != nil {
 			logger.WarnContext(ctx, "check hosted upstream assignment before refresh", attr.SlogError(err))
-			return upstreamRefreshCheckFailed
+			return upstreamRefreshVerdict{check: upstreamRefreshCheckFailed, cause: ""}
 		}
 		if registrationID == uuid.Nil || !s.subjectReauthorizesToReconnect(ctx, endpoint.OrganizationID, subject) {
-			return upstreamRefreshServed
+			return upstreamRefreshOf(false, "")
 		}
 		reconnect, err := s.remoteChallengeMgr.HostedRegistrationNeedsReconnect(ctx, remotesessions.AuthClientTokenRequest{
 			ProjectID: endpoint.ProjectID, OrganizationID: endpoint.OrganizationID, UserSessionIssuerID: endpoint.UserSessionIssuerID,
@@ -1867,9 +1868,9 @@ func (s *Service) refreshNeedsUpstreamReconnect(ctx context.Context, logger *slo
 		})
 		if err != nil {
 			logger.WarnContext(ctx, "check hosted outbound grant before refresh", attr.SlogError(err))
-			return upstreamRefreshCheckFailed
+			return upstreamRefreshVerdict{check: upstreamRefreshCheckFailed, cause: ""}
 		}
-		return upstreamRefreshOf(reconnect)
+		return upstreamRefreshOf(reconnect, "hosted_registration_check")
 	}
 	// Where the auth client resolver serves the organization it decides the
 	// refresh: a choice it cannot use sends the session to reconnect rather
@@ -1878,50 +1879,53 @@ func (s *Service) refreshNeedsUpstreamReconnect(ctx context.Context, logger *slo
 	resolverReconnect, chain, decided, err := s.refreshNeedsAuthClientReconnect(ctx, endpoint, subject, jti)
 	if err != nil {
 		logger.WarnContext(ctx, "resolve auth client before refresh", attr.SlogError(err))
-		return upstreamRefreshCheckFailed
+		return upstreamRefreshVerdict{check: upstreamRefreshCheckFailed, cause: ""}
 	}
 	if decided && !chain.clientID.Valid {
-		return upstreamRefreshOf(resolverReconnect)
+		return upstreamRefreshOf(resolverReconnect, "auth_client_unusable")
 	}
 	reauthorizes := s.subjectReauthorizesToReconnect(ctx, endpoint.OrganizationID, subject)
 	routing := consentRouting{backend: consentBackendNone, upstream: endpoint.UpstreamResource, members: nil, hostedClients: nil}
 	tunneled, proxied, err := s.consentDirectBackend(ctx, endpoint, routing)
 	if err != nil {
-		return upstreamRefreshCheckFailed
+		return upstreamRefreshVerdict{check: upstreamRefreshCheckFailed, cause: ""}
 	}
 	if !proxied {
 		if decided {
 			// Chaining cannot serve it, so the reconnect stands.
-			return upstreamRefreshReconnect
+			return upstreamRefreshOf(true, "auth_client_unusable")
 		}
 		if !reauthorizes {
-			return upstreamRefreshServed
+			return upstreamRefreshOf(false, "")
 		}
 		reconnect, err := s.remoteChallengeMgr.RemoteSessionsNeedReconnect(ctx, endpoint.ProjectID, endpoint.OrganizationID, endpoint.UserSessionIssuerID, subject)
 		if err != nil {
 			logger.WarnContext(ctx, "check upstream outbound sessions before refresh", attr.SlogError(err))
-			return upstreamRefreshCheckFailed
+			return upstreamRefreshVerdict{check: upstreamRefreshCheckFailed, cause: ""}
 		}
-		return upstreamRefreshOf(reconnect)
+		return upstreamRefreshOf(reconnect, "grant_unusable")
 	}
 
 	// The resolver's registration already needs reconnecting.
-	choice, reconnect := chain, decided
+	choice, reconnect, cause := chain, decided, "auth_client_unusable"
 	if !decided {
 		choice, err = s.refreshUpstreamChoice(ctx, endpoint, jti)
 		switch {
-		case errors.Is(err, errUpstreamSelectionMissing), errors.Is(err, errUpstreamSelectionUnusable):
-			return upstreamRefreshReconnect
+		case errors.Is(err, errUpstreamSelectionMissing):
+			return upstreamRefreshOf(true, "selection_missing")
+		case errors.Is(err, errUpstreamSelectionUnusable):
+			return upstreamRefreshOf(true, "selection_unusable")
 		case err != nil:
 			logger.WarnContext(ctx, "load outbound client choice before refresh", attr.SlogError(err))
-			return upstreamRefreshCheckFailed
+			return upstreamRefreshVerdict{check: upstreamRefreshCheckFailed, cause: ""}
 		case choice.noAuth(), !reauthorizes:
-			return upstreamRefreshServed
+			return upstreamRefreshOf(false, "")
 		}
+		cause = "chosen_grant_unusable"
 		reconnect, err = s.remoteChallengeMgr.ClientNeedsReconnect(ctx, endpoint.ProjectID, endpoint.OrganizationID, endpoint.UserSessionIssuerID, subject, choice.clientID.UUID)
 		if err != nil {
 			logger.WarnContext(ctx, "check chosen upstream outbound session before refresh", attr.SlogError(err))
-			return upstreamRefreshCheckFailed
+			return upstreamRefreshVerdict{check: upstreamRefreshCheckFailed, cause: ""}
 		}
 	}
 	routing.backend = consentBackendRemote
@@ -1930,14 +1934,14 @@ func (s *Service) refreshNeedsUpstreamReconnect(ctx context.Context, logger *slo
 	}
 	// Identity chaining vouches for a known user, which an anonymous subject is not.
 	if !reconnect || s.identityChainer == nil || subject.Kind != urn.SessionSubjectKindUser || subject.ID == "" {
-		return upstreamRefreshOf(reconnect)
+		return upstreamRefreshOf(reconnect, cause)
 	}
 	req, ok, err := s.directChainingRequest(ctx, endpoint, subject.ID, routing, choice)
 	switch {
 	case err != nil:
-		return upstreamRefreshCheckFailed
+		return upstreamRefreshVerdict{check: upstreamRefreshCheckFailed, cause: ""}
 	case !ok:
-		return upstreamRefreshReconnect
+		return upstreamRefreshOf(true, cause)
 	}
 	req.UserSessionJTI = jti
 	verdict := s.identityChainer.RefreshDecision(ctx, req)
@@ -1949,15 +1953,16 @@ func (s *Service) refreshNeedsUpstreamReconnect(ctx context.Context, logger *slo
 	)
 	switch verdict.Decision {
 	case identitychaining.RefreshServed:
-		return upstreamRefreshServed
+		return upstreamRefreshOf(false, "")
 	case identitychaining.RefreshUnconfirmed:
-		return unconfirmedRefreshCheck(verdict.Reason)
+		return upstreamRefreshVerdict{check: unconfirmedRefreshCheck(verdict.Reason), cause: ""}
 	case identitychaining.RefreshRefused:
-		return upstreamRefreshEMARefused
-	case identitychaining.RefreshNotChained, identitychaining.RefreshReauthenticate:
-		return upstreamRefreshReconnect
+		return upstreamRefreshVerdict{check: upstreamRefreshEMARefused, cause: string(verdict.Reason)}
+	case identitychaining.RefreshReauthenticate:
+		return upstreamRefreshOf(true, "company_sign_in_required")
+	case identitychaining.RefreshNotChained:
 	}
-	return upstreamRefreshReconnect
+	return upstreamRefreshOf(true, cause)
 }
 
 func (s *Service) releaseRefreshTokenReplayLock(ctx context.Context, lockKey, lockOwner string, logger *slog.Logger) {
@@ -2014,7 +2019,7 @@ func (s *Service) writeRefreshTokenReplay(
 		}
 		logOAuthClientCredentialEvent(ctx, logger, r, "oauth refresh_token replay rejected", clientRow.ClientID, presentedAuthMethod, "refresh_token", failureReason)
 		writeErr := writeTokenError(ctx, w, logger, http.StatusBadRequest, "invalid_grant", description)
-		return refuseInboundRefresh(ctx, tracker, r, writeErr, failureReason, mcpconnectionattempts.Subject(subject))
+		return refuseInboundRefresh(ctx, tracker, r, writeErr, failureReason, "", subject)
 	}
 	if payload.ClientID != clientRow.ID {
 		logOAuthClientCredentialEvent(ctx, logger, r, "oauth refresh_token replay rejected", clientRow.ClientID, presentedAuthMethod, "refresh_token", "refresh_token_client_mismatch")
@@ -2036,7 +2041,7 @@ func (s *Service) writeRefreshTokenReplay(
 	if payload.Resource != sessionResource {
 		logOAuthClientCredentialEvent(ctx, logger, r, "oauth refresh_token replay rejected", clientRow.ClientID, presentedAuthMethod, "refresh_token", "refresh_token_resource_mismatch")
 		writeErr := writeTokenError(ctx, w, logger, http.StatusBadRequest, oautherr.CodeInvalidGrant, "refresh_token was issued for a different resource")
-		return refuseInboundRefresh(ctx, tracker, r, writeErr, "refresh_token_resource_mismatch", mcpconnectionattempts.Subject(payload.Subject))
+		return refuseInboundRefresh(ctx, tracker, r, writeErr, "refresh_token_resource_mismatch", "", payload.Subject)
 	}
 	// The successor's refresh deadline is never earlier than its access
 	// token's expiry, because the inactivity timeout is at least the access
@@ -2045,7 +2050,7 @@ func (s *Service) writeRefreshTokenReplay(
 	if now := time.Now(); !payload.AccessExpiresAt.After(now) || !payload.AuthorizationExpiresAt.After(now) {
 		logOAuthClientCredentialEvent(ctx, logger, r, "oauth refresh_token replay rejected", clientRow.ClientID, presentedAuthMethod, "refresh_token", "refresh_token_expired")
 		writeErr := writeTokenError(ctx, w, logger, http.StatusBadRequest, "invalid_grant", "refresh_token has expired")
-		return refuseInboundRefresh(ctx, tracker, r, writeErr, "refresh_token_expired", mcpconnectionattempts.Subject(payload.Subject))
+		return refuseInboundRefresh(ctx, tracker, r, writeErr, "refresh_token_expired", "", payload.Subject)
 	}
 	if payload.Subject == nil {
 		logOAuthClientCredentialEvent(ctx, logger, r, "oauth refresh_token replay failed", clientRow.ClientID, presentedAuthMethod, "refresh_token", "refresh_token_replay_payload_invalid")
@@ -2064,7 +2069,7 @@ func (s *Service) writeRefreshTokenReplay(
 			}
 			logOAuthClientCredentialEvent(ctx, logger, r, "oauth refresh_token replay rejected", clientRow.ClientID, presentedAuthMethod, "refresh_token", reason)
 			writeErr := writeTokenError(ctx, w, logger, http.StatusBadRequest, oautherr.CodeInvalidGrant, "refreshed session is no longer active; sign in again")
-			return refuseInboundRefresh(ctx, tracker, r, writeErr, reason, mcpconnectionattempts.Subject(payload.Subject))
+			return refuseInboundRefresh(ctx, tracker, r, writeErr, reason, "", payload.Subject)
 		}
 	}
 	endpointIssuer, err := s.issuerURL(endpoint, baseURL)
@@ -2085,7 +2090,7 @@ func (s *Service) writeRefreshTokenReplay(
 			if errors.Is(err, pgx.ErrNoRows) {
 				logOAuthClientCredentialEvent(ctx, logger, r, "oauth refresh_token replay rejected", clientRow.ClientID, presentedAuthMethod, "refresh_token", "refresh_token_revoked")
 				writeErr := writeTokenError(ctx, w, logger, http.StatusBadRequest, "invalid_grant", "refreshed session is no longer active")
-				return refuseInboundRefresh(ctx, tracker, r, writeErr, "refresh_token_revoked", mcpconnectionattempts.Subject(payload.Subject))
+				return refuseInboundRefresh(ctx, tracker, r, writeErr, "refresh_token_revoked", "", payload.Subject)
 			}
 			return writeRefreshReplayLookupOutage(ctx, tracker, w, r, clientRow, presentedAuthMethod, payload.Subject, err, logger)
 		}
@@ -2093,13 +2098,13 @@ func (s *Service) writeRefreshTokenReplay(
 			replaySession.SubjectUrn.String() == payload.Subject.String() && replaySession.ExpiresAt.Valid && !replaySession.ExpiresAt.Time.After(time.Now()) {
 			logOAuthClientCredentialEvent(ctx, logger, r, "oauth refresh_token replay rejected", clientRow.ClientID, presentedAuthMethod, "refresh_token", "refresh_token_expired")
 			writeErr := writeTokenError(ctx, w, logger, http.StatusBadRequest, "invalid_grant", "refreshed session is no longer active")
-			return refuseInboundRefresh(ctx, tracker, r, writeErr, "refresh_token_expired", mcpconnectionattempts.Subject(payload.Subject))
+			return refuseInboundRefresh(ctx, tracker, r, writeErr, "refresh_token_expired", "", payload.Subject)
 		}
 		if !replaySession.UserSessionClientID.Valid || replaySession.UserSessionClientID.UUID != clientRow.ID ||
 			replaySession.SubjectUrn.String() != payload.Subject.String() || !replaySession.ExpiresAt.Valid || !replaySession.ExpiresAt.Time.After(time.Now()) {
 			logOAuthClientCredentialEvent(ctx, logger, r, "oauth refresh_token replay rejected", clientRow.ClientID, presentedAuthMethod, "refresh_token", "refresh_token_replay_session_mismatch")
 			writeErr := writeTokenError(ctx, w, logger, http.StatusBadRequest, "invalid_grant", "refreshed session is no longer active")
-			return refuseInboundRefresh(ctx, tracker, r, writeErr, "refresh_token_replay_session_mismatch", mcpconnectionattempts.Subject(payload.Subject))
+			return refuseInboundRefresh(ctx, tracker, r, writeErr, "refresh_token_replay_session_mismatch", "", payload.Subject)
 		}
 		policy, policyErr := toolfilter.ParseSessionPolicy(replaySession.ToolSelection)
 		if policyErr != nil || (policy != nil && !endpointAcceptsToolSelectionResource(endpoint, policy.Resource)) {
@@ -2107,8 +2112,12 @@ func (s *Service) writeRefreshTokenReplay(
 				tracker.Continue()
 				return err
 			}
-			tracker.Refuse(ctx, mcpconnectionattempts.CodeRefreshTokenRevoked, mcpconnectionattempts.Detail("session_policy_invalid"), mcpconnectionattempts.Subject(payload.Subject), mcpconnectionattempts.FromRequest(r))
-			return nil
+			// Named as the first refresh of this session names the same policy.
+			reason := "tool_selection_resource_mismatch"
+			if policyErr != nil {
+				reason = "tool_selection_malformed"
+			}
+			return refuseInboundRefresh(ctx, tracker, r, nil, reason, "", payload.Subject)
 		}
 		if payload.Subject.Kind == urn.SessionSubjectKindAgent {
 			credential, cerr := loadAgentSessionCredential(
@@ -2134,7 +2143,7 @@ func (s *Service) writeRefreshTokenReplay(
 				}
 				logOAuthClientCredentialEvent(ctx, logger, r, "oauth refresh_token replay rejected", clientRow.ClientID, presentedAuthMethod, "refresh_token", reason)
 				writeErr := writeTokenError(ctx, w, logger, http.StatusBadRequest, "invalid_grant", agentRefusalDescription(reason))
-				return refuseInboundRefresh(ctx, tracker, r, writeErr, reason, mcpconnectionattempts.Subject(payload.Subject))
+				return refuseInboundRefresh(ctx, tracker, r, writeErr, reason, "", payload.Subject)
 			}
 		}
 
@@ -2966,7 +2975,7 @@ func writeRefreshReplayLookupOutage(
 		tracker.Continue()
 		return writeErr
 	}
-	return refuseInboundRefresh(ctx, tracker, r, writeErr, refreshReplayLookupFailed, mcpconnectionattempts.Subject(subject))
+	return refuseInboundRefresh(ctx, tracker, r, writeErr, refreshReplayLookupFailed, "", subject)
 }
 
 // signInRevokedForGrant reports whether the sign-in a refused issuance linked

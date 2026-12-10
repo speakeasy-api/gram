@@ -78,6 +78,7 @@ func TestInboundRefreshHappened(t *testing.T) {
 		"agent_owner_cannot_connect":            mcpconnectionattempts.CodeNoServerAccess,
 		"upstream_reconnect_required":           mcpconnectionattempts.CodeUpstreamReconnectRequired,
 		"upstream_ema_refused":                  mcpconnectionattempts.CodeUpstreamEMARefused,
+		"credential_misconfigured":              mcpconnectionattempts.CodeCredentialMisconfigured,
 	} {
 		code, ok := inboundRefreshHappened(reason)
 		require.True(t, ok, reason)

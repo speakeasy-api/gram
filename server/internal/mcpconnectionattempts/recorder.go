@@ -191,6 +191,17 @@ func Detail(subReason string) Option {
 	}}
 }
 
+// Cause is a sub-reason from a fixed set of causes. Unlike Detail, Once folds each cause apart,
+// so repeats of one cause never land on another's row.
+func Cause(subReason string) Option {
+	return Option{apply: func(row *Row) {
+		if shortLabel.MatchString(subReason) {
+			row.SubReason = subReason
+			row.foldCause = subReason
+		}
+	}}
+}
+
 // Provider is the provider's issuer URL or host, normalized here.
 func Provider(issuer string) Option {
 	return Option{apply: func(row *Row) { row.ProviderHost = NormalizeProviderHost(issuer) }}
@@ -313,6 +324,9 @@ type Row struct {
 	// foldMethod separates Once repeats by request method. It is never stored.
 	foldMethod string
 
+	// foldCause separates Once repeats by cause. It is never stored.
+	foldCause string
+
 	// foldSubjects replaces the subject when folding Once repeats. It is never stored.
 	foldSubjects string
 
@@ -410,6 +424,7 @@ func newRow(scope Scope, at time.Time) Row {
 		FailedElsewhere:       "",
 		client:                requestClient{present: false, userAgent: "", ipAddress: "", appFamily: scope.appFamily, reported: nil},
 		foldMethod:            "",
+		foldCause:             "",
 		foldSubjects:          "",
 		notAtHost:             false,
 	}

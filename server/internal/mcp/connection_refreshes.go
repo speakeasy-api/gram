@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/identitychaining"
 	"github.com/speakeasy-api/gram/server/internal/signins"
+	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
 // agentAdmissionRejection tells a refused agent from an admission check that could not run.
@@ -78,7 +80,20 @@ const (
 
 	// upstreamRefreshEMARefused: the provider refused managed sign-in for good.
 	upstreamRefreshEMARefused upstreamRefreshCheck = "upstream_ema_refused"
+
+	// upstreamRefreshMisconfigured: the server's connection setup is broken, which reconnecting can't fix.
+	upstreamRefreshMisconfigured upstreamRefreshCheck = "credential_misconfigured"
 )
+
+// upstreamRefreshVerdict is a refresh check and the cause behind a refusal.
+type upstreamRefreshVerdict struct {
+	check upstreamRefreshCheck
+	cause string
+}
+
+func (v upstreamRefreshVerdict) reconnect() bool {
+	return v.check.reconnect()
+}
 
 // unconfirmedRefreshCheck blames the setup only for a reason the setup causes; an outage is no one's to fix.
 func unconfirmedRefreshCheck(reason identitychaining.Reason) upstreamRefreshCheck {
@@ -92,19 +107,20 @@ func unconfirmedRefreshCheck(reason identitychaining.Reason) upstreamRefreshChec
 	}
 }
 
-func upstreamRefreshOf(reconnect bool) upstreamRefreshCheck {
+// upstreamRefreshOf is a reconnect for cause, or a served refresh.
+func upstreamRefreshOf(reconnect bool, cause string) upstreamRefreshVerdict {
 	if reconnect {
-		return upstreamRefreshReconnect
+		return upstreamRefreshVerdict{check: upstreamRefreshReconnect, cause: cause}
 	}
-	return upstreamRefreshServed
+	return upstreamRefreshVerdict{check: upstreamRefreshServed, cause: ""}
 }
 
 func (c upstreamRefreshCheck) reconnect() bool {
-	return c == upstreamRefreshReconnect || c == upstreamRefreshEMARefused
+	return c == upstreamRefreshReconnect || c == upstreamRefreshEMARefused || c == upstreamRefreshMisconfigured
 }
 
-// refuseInboundRefresh records a refusal only after its response was delivered.
-func refuseInboundRefresh(ctx context.Context, tracker *mcpconnectionattempts.Tracker, r *http.Request, writeErr error, reason string, opts ...mcpconnectionattempts.Option) error {
+// refuseInboundRefresh records a refusal only after its response was delivered. Its sub-reason is cause, or reason when cause is empty.
+func refuseInboundRefresh(ctx context.Context, tracker *mcpconnectionattempts.Tracker, r *http.Request, writeErr error, reason, cause string, subject *urn.SessionSubject) error {
 	if writeErr != nil {
 		tracker.Continue()
 		return writeErr
@@ -114,7 +130,7 @@ func refuseInboundRefresh(ctx context.Context, tracker *mcpconnectionattempts.Tr
 		tracker.Continue()
 		return nil
 	}
-	tracker.Refuse(ctx, code, append(opts, mcpconnectionattempts.Detail(reason), mcpconnectionattempts.FromRequest(r))...)
+	tracker.Refuse(ctx, code, mcpconnectionattempts.Cause(cmp.Or(cause, reason)), mcpconnectionattempts.Subject(subject), mcpconnectionattempts.FromRequest(r))
 	return nil
 }
 
@@ -157,6 +173,8 @@ func inboundRefreshHappened(reason string) (mcpconnectionattempts.Code, bool) {
 		return mcpconnectionattempts.CodeUpstreamReconnectRequired, true
 	case string(upstreamRefreshEMARefused):
 		return mcpconnectionattempts.CodeUpstreamEMARefused, true
+	case string(upstreamRefreshMisconfigured):
+		return mcpconnectionattempts.CodeCredentialMisconfigured, true
 	case "invalid_request":
 		var none mcpconnectionattempts.Code
 		return none, false

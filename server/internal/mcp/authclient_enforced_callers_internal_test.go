@@ -341,7 +341,9 @@ func TestEnforcedRefreshIsDecidedByTheResolver(t *testing.T) {
 		require.True(t, decided)
 		require.True(t, reconnect, "no stored grant")
 		require.Equal(t, validUUID(f.registration), chain.clientID, "identity chaining is asked before the refresh is refused")
-		require.True(t, f.service.refreshNeedsUpstreamReconnect(t.Context(), testenv.NewLogger(t), endpoint, subject, endpoint.Slug).reconnect(), "without identity chaining the reconnect stands")
+		verdict := f.service.refreshNeedsUpstreamReconnect(t.Context(), testenv.NewLogger(t), endpoint, subject, endpoint.Slug)
+		require.True(t, verdict.reconnect(), "without identity chaining the reconnect stands")
+		require.Equal(t, "auth_client_unusable", verdict.cause)
 
 		f.connect(subject, "upstream-token")
 		reconnect, chain, decided, err = f.service.refreshNeedsAuthClientReconnect(t.Context(), endpoint, subject, endpoint.Slug)
@@ -387,7 +389,9 @@ func TestEnforcedRefreshIsDecidedByTheResolver(t *testing.T) {
 			require.NoError(t, f.q.SetAuthClientEnabledFixture(t.Context(), authclientbackfill.SetAuthClientEnabledFixtureParams{Enabled: false, ID: client}))
 			return validUUID(client)
 		})
-		require.True(t, f.service.refreshNeedsUpstreamReconnect(t.Context(), testenv.NewLogger(t), endpoint, subject, endpoint.Slug).reconnect())
+		verdict := f.service.refreshNeedsUpstreamReconnect(t.Context(), testenv.NewLogger(t), endpoint, subject, endpoint.Slug)
+		require.True(t, verdict.reconnect())
+		require.Equal(t, "auth_client_unusable", verdict.cause)
 	})
 
 	t.Run("a no-auth choice refreshes", func(t *testing.T) {

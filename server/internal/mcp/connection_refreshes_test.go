@@ -413,6 +413,7 @@ func TestInboundRefresh_UpstreamReconnect(t *testing.T) {
 
 	row := rec.RequireEnded(mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.CodeUpstreamReconnectRequired)
 	require.Equal(t, string(mcpconnectionattempts.WhoPerson), row.WhoFixes)
+	require.Equal(t, "hosted_registration_check", row.SubReason, "the row names which check sent the person to reconnect")
 }
 
 // A malformed request has no token to judge, and leaves without a no_verdict row.
@@ -701,4 +702,19 @@ func TestInboundRefresh_CachedUsedTokenRefusalNamesNobodyForAnotherClient(t *tes
 	row := rec.RequireEnded(mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.CodeRefreshTokenUnknownOrAlreadyUsed)
 	require.Empty(t, row.SubjectURN, "a cached refusal names its owner only to the app that drew it")
 	require.Equal(t, other.ID.String(), row.UserSessionClientID)
+}
+
+// A refresh by a client the server never registered writes nothing.
+func TestInboundRefresh_UnknownClientWritesNoRow(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestMCPService(t)
+	rec := mcpconnectionattemptstest.New(t)
+	ti.service.SetConnectionRecorder(rec.Recorder)
+	toolset, _, _, refreshToken, _ := seedRefreshReplaySessionDetails(t, ctx, ti, time.Now().Add(time.Hour))
+
+	refused := performRefreshRequest(ctx, ti, toolset.McpSlug.String, "never-registered-"+uuid.NewString(), refreshToken)
+	require.NoError(t, refused.err)
+	require.Equal(t, http.StatusBadRequest, refused.code, refused.body)
+	rec.RequireNothing()
 }
