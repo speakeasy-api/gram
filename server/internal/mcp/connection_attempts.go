@@ -3,6 +3,7 @@
 package mcp
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -29,6 +30,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/identitychaining"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/remotesessionmetrics"
+	"github.com/speakeasy-api/gram/server/internal/signins"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/assertion/idjag"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/assertion/privatekeyjwt"
@@ -449,31 +451,112 @@ func (s *Service) changedMemberStatuses(ctx context.Context, logger *slog.Logger
 	return changed
 }
 
-func refusedConsentKey(attempt mcpconnectionattempts.Attempt, clientID, signInID uuid.UUID, code mcpconnectionattempts.Code) string {
-	if signInID == uuid.Nil {
-		return "connectionAttemptIneligible:" + attempt.ID().String() + ":" + clientID.String() + ":" + code.String()
+func refusedConsentKey(attempt mcpconnectionattempts.Attempt, clientID, signInID uuid.UUID, code mcpconnectionattempts.Code, cause string) string {
+	key := "connectionAttemptIneligible:" + attempt.ID().String() + ":" + clientID.String()
+	if signInID != uuid.Nil {
+		key += ":" + signInID.String()
 	}
-	return "connectionAttemptIneligible:" + attempt.ID().String() + ":" + clientID.String() + ":" + signInID.String() + ":" + code.String()
+	key += ":" + code.String()
+	if cause != "" {
+		key += ":" + cause
+	}
+	return key
 }
 
-// chainingRefusalCode is the row for a sign-in Speakeasy won't vouch for, naming who fixes it.
-func chainingRefusalCode(reason identitychaining.Reason) (mcpconnectionattempts.Code, bool) {
-	switch reason {
+// chainingRefusalCode is the row for a company sign-in the consent check refused, naming who fixes it.
+// The exchange and the check of what it issued are the company sign-in service's answer, as the page says.
+func chainingRefusalCode(outcome identitychaining.Outcome) (mcpconnectionattempts.Code, bool) {
+	companySignIn := outcome.Stage == identitychaining.StageExchange || outcome.Stage == identitychaining.StageValidation
+	switch outcome.Reason {
 	case identitychaining.ReasonIneligibleIdentity:
 		return mcpconnectionattempts.CodeIneligibleIdentity, true
 	case identitychaining.ReasonUnmanagedAccount:
 		return mcpconnectionattempts.CodeUnmanagedAccount, true
+	case identitychaining.ReasonReauthenticationRequired:
+		return chainingReauthenticationHappened(outcome.Cause), true
+	case identitychaining.ReasonConfigurationRequired:
+		if outcome.Retained {
+			// A saved sign-in paused for automatic retries after the renewal was refused.
+			return mcpconnectionattempts.CodeRenewalMisconfigured, true
+		}
+		return mcpconnectionattempts.CodeConfigurationRequired, true
+	case identitychaining.ReasonInvalidGrant, identitychaining.ReasonAccessDenied, identitychaining.ReasonScopePolicyDenied,
+		identitychaining.ReasonInvalidClient, identitychaining.ReasonInvalidTarget, identitychaining.ReasonInsufficientScope:
+		if !companySignIn {
+			// The service refused what the exchange gave it.
+			return mcpconnectionattempts.CodeEMAProviderRejected, true
+		}
+		switch outcome.Reason {
+		case identitychaining.ReasonInvalidGrant:
+			// The company sign-in service turned down the saved sign-in, which a new one may repair.
+			return mcpconnectionattempts.CodeReauthenticationRequired, true
+		case identitychaining.ReasonAccessDenied:
+			return mcpconnectionattempts.CodeAccessDenied, true
+		case identitychaining.ReasonScopePolicyDenied:
+			return mcpconnectionattempts.CodeScopePolicyDenied, true
+		case identitychaining.ReasonInvalidTarget:
+			return mcpconnectionattempts.CodeInvalidTarget, true
+		case identitychaining.ReasonInsufficientScope:
+			return mcpconnectionattempts.CodeInsufficientScope, true
+		default:
+			return mcpconnectionattempts.CodeConfigurationRequired, true
+		}
 	default:
 		return mcpconnectionattempts.Code{}, false
 	}
 }
 
+// chainingReauthenticationHappened is the row for a company sign-in Speakeasy asked to repeat. Where the
+// recorded sign-in check names a cause a new sign-in cannot clear, the row names who can.
+func chainingReauthenticationHappened(cause string) mcpconnectionattempts.Code {
+	switch signins.Reason(cause) {
+	case signins.ReasonNotMember:
+		return mcpconnectionattempts.CodeNotOrgMember
+	case signins.ReasonDeprovisioned:
+		return mcpconnectionattempts.CodeSubjectNotProvisioned
+	case signins.ReasonOrganizationDisabled:
+		return mcpconnectionattempts.CodeOrganizationNotServed
+	case signins.ReasonUnmanagedAccount:
+		return mcpconnectionattempts.CodeUnmanagedAccount
+	case signins.ReasonMethodNotEligible, signins.ReasonMethodNotAllowed, signins.ReasonTenantNotAllowed, signins.ReasonEmailDomain,
+		signins.ReasonEmailNotVerified, signins.ReasonAccountDomainNotVerified, signins.ReasonAccountEvidenceUnavailable:
+		return mcpconnectionattempts.CodeIneligibleIdentity
+	case signins.ReasonEligible, signins.ReasonSessionNotFound, signins.ReasonSessionExpired, signins.ReasonNotLinked, signins.ReasonNotUserSubject,
+		signins.ReasonSignInRevoked, signins.ReasonExpired, signins.ReasonEmailChanged, signins.ReasonAuthTimeUnknown:
+	}
+	return mcpconnectionattempts.CodeReauthenticationRequired
+}
+
+// reconnectableCause prefers a cause a new sign-in clears, so a provider the person can reconnect to is not hidden by one only an admin can fix.
+func reconnectableCause(causes []string, fallback string) string {
+	for _, c := range causes {
+		if chainingReauthenticationHappened(c) == mcpconnectionattempts.CodeReauthenticationRequired {
+			return c
+		}
+	}
+	return fallback
+}
+
+// chainingRefusalCause is the refusal's own reason, or the check that asked for a new sign-in.
+func chainingRefusalCause(outcome identitychaining.Outcome) string {
+	return cmp.Or(outcome.Cause, string(outcome.Reason))
+}
+
+// chainingRefusalSite keeps the resource issuer as context but not as the failure's site, unless the service refused.
+func chainingRefusalSite(code mcpconnectionattempts.Code) []mcpconnectionattempts.Option {
+	if code == mcpconnectionattempts.CodeEMAProviderRejected {
+		return nil
+	}
+	return []mcpconnectionattempts.Option{mcpconnectionattempts.FailedElsewhere()}
+}
+
 // recordRefusedConsent writes one row per attempt, client, sign-in and code, however often the page reloads; a cache failure writes it anyway.
-func (s *Service) recordRefusedConsent(ctx context.Context, logger *slog.Logger, attempt mcpconnectionattempts.Attempt, clientID, signInID uuid.UUID, code mcpconnectionattempts.Code, opts ...mcpconnectionattempts.Option) {
+func (s *Service) recordRefusedConsent(ctx context.Context, logger *slog.Logger, attempt mcpconnectionattempts.Attempt, clientID, signInID uuid.UUID, code mcpconnectionattempts.Code, cause string, opts ...mcpconnectionattempts.Option) {
 	if attempt.IsZero() {
 		return
 	}
-	key := refusedConsentKey(attempt, clientID, signInID, code)
+	key := refusedConsentKey(attempt, clientID, signInID, code, cause)
+	opts = append(opts, mcpconnectionattempts.Cause(cause))
 	marked := false
 	if s.userSessionRefreshReplayCoordination != nil {
 		cacheCtx, cancel := context.WithTimeout(ctx, memberStatusTimeout)

@@ -897,7 +897,7 @@ func (s *Service) serveAuthClient(ctx context.Context, w http.ResponseWriter, au
 		authentication.checkedRegistration = true
 		return res.choice, nil
 	case authClientGap:
-		s.recordRemoteSessionRejection(ctx, authentication, "mcp issuer gate rejected: auth client unusable: "+res.reason, issuerGateReasonUpstreamSelectionUnavailable, authClientGapHappened(res.reason))
+		s.recordRemoteSessionRejection(ctx, authentication, "mcp issuer gate rejected: auth client unusable: "+res.reason, issuerGateReasonUpstreamSelectionUnavailable, authClientGapHappened(res.reason), nil)
 		needsSetup, err := s.directReconnectNeedsSetup(ctx, authentication)
 		if err != nil {
 			return none, oops.E(oops.CodeUnexpected, err, "check server sign-in setup").LogError(ctx, s.logger)

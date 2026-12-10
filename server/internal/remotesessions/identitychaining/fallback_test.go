@@ -212,6 +212,18 @@ func TestExhausted_PrefersReauthentication(t *testing.T) {
 	require.Equal(t, ReasonAccessDenied, exhausted([]Outcome{denied, invalid}).Reason, "without a reauthentication the first attempted provider explains it")
 }
 
+// Every provider's reauthentication cause reaches the refresh verdict, in provider order.
+func TestReauthenticationCauses_KeepsEveryProvidersCause(t *testing.T) {
+	t.Parallel()
+	speakeasy := reauthenticate(StageAuthorization, "sign_in_method_not_allowed")
+	external := reauthenticate(StageDelegation, "configuration_changed")
+	denied := newOutcome(StageExchange, ReasonAccessDenied, ConfidenceInferred, false)
+
+	require.Equal(t, []string{"sign_in_method_not_allowed", "configuration_changed"}, reauthenticationCauses([]Outcome{speakeasy, denied, external}))
+	require.Equal(t, []string{"configuration_changed", "sign_in_method_not_allowed"}, reauthenticationCauses([]Outcome{external, speakeasy}))
+	require.Empty(t, reauthenticationCauses([]Outcome{denied}))
+}
+
 func TestTryProviders_SubmittedTransientFailureIsNotRepeated(t *testing.T) {
 	t.Parallel()
 	c, _ := meteredChainer(t)

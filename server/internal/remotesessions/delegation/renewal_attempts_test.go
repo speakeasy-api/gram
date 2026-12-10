@@ -56,7 +56,24 @@ func TestRenewal_SuccessRecordsRenewed(t *testing.T) {
 	require.Equal(t, urn.NewUserSubject(b.HumanID).String(), row.SubjectURN)
 }
 
-func TestRenewal_NoIDTokenAsksForSignIn(t *testing.T) {
+// An identity token that came back already expired is named as such, not as missing.
+func TestRenewal_ExpiredIDTokenIsNamed(t *testing.T) {
+	t.Parallel()
+
+	s, _, p, b, allow, rec := newRenewalFixture(t, 30*time.Second)
+	s.refreshIdentity = func(context.Context, Provider, string, string, string) (*RefreshResult, error) {
+		renewal := delegationRenewal(p, s.now(), "new-id", "new-refresh")
+		renewal.Identity = &FederatedIdentity{Issuer: p.IssuerURL(), Subject: "secret-subject", ExpiresAt: s.now().Add(-time.Minute)}
+		return renewal, nil
+	}
+
+	_, err := s.Resolve(t.Context(), b, allow)
+	require.ErrorIs(t, err, ErrReauthentication)
+	require.Equal(t, "identity_token_expired", rec.RequireEnded(mcpconnectionattempts.StepSignInRenewal, mcpconnectionattempts.CodeInvalidIdentity).SubReason)
+}
+
+// A renewal with no identity token comes back after every new sign-in, so it is the setup's to fix.
+func TestRenewal_NoIDTokenIsTheSetups(t *testing.T) {
 	t.Parallel()
 
 	s, _, p, b, allow, rec := newRenewalFixture(t, 30*time.Second)
@@ -66,7 +83,9 @@ func TestRenewal_NoIDTokenAsksForSignIn(t *testing.T) {
 
 	_, err := s.Resolve(t.Context(), b, allow)
 	require.ErrorIs(t, err, ErrReauthentication)
-	rec.RequireEnded(mcpconnectionattempts.StepSignInRenewal, mcpconnectionattempts.CodeReauthenticationRequired)
+	row := rec.RequireEnded(mcpconnectionattempts.StepSignInRenewal, mcpconnectionattempts.CodeInvalidIdentity)
+	require.Equal(t, string(mcpconnectionattempts.WhoAdmin), row.WhoFixes)
+	require.Equal(t, "identity_token_missing", row.SubReason)
 }
 
 func TestRenewal_FailuresKeepWhoFixes(t *testing.T) {
@@ -99,6 +118,7 @@ func TestRenewal_FailuresKeepWhoFixes(t *testing.T) {
 			require.Error(t, err)
 			row := rec.RequireEnded(mcpconnectionattempts.StepSignInRenewal, tc.want)
 			require.Equal(t, string(tc.who), row.WhoFixes)
+			require.Equal(t, string(tc.kind), row.SubReason)
 
 			// The failure was recorded when it happened, so a later call adds nothing.
 			_, err = s.Resolve(t.Context(), b, allow)
@@ -147,6 +167,7 @@ func TestRenewal_SignInFromAnOlderSetupAsksForSignIn(t *testing.T) {
 	require.ErrorIs(t, err, ErrConfiguration)
 	row := rec.RequireEnded(mcpconnectionattempts.StepSignInRenewal, mcpconnectionattempts.CodeReauthenticationRequired)
 	require.Equal(t, string(mcpconnectionattempts.WhoPerson), row.WhoFixes)
+	require.Equal(t, "configuration_changed", row.SubReason)
 
 	require.NoError(t, s.RetainVerifiedLogin(t.Context(), &changed, b.HumanID, delegationLogin(&changed, s.now(), "new-id", "new-refresh", time.Hour), true))
 	_, err = s.Resolve(t.Context(), b, allow)
@@ -205,8 +226,8 @@ func TestRenewal_PostClaimSetupRecordsExactlyOnce(t *testing.T) {
 		{name: "local provider load failure", providerErr: errors.New("database unavailable"), wantErr: ErrTemporary, want: mcpconnectionattempts.CodeInternalError},
 		{name: "nil provider", nilProvider: true, wantErr: ErrConfiguration, want: mcpconnectionattempts.CodeRenewalMisconfigured},
 		{name: "registration changed", changed: true, wantErr: ErrStaleRegistration, want: mcpconnectionattempts.CodeReauthenticationRequired},
-		{name: "empty retained refresh", secret: "refresh", wantErr: ErrConfiguration, want: mcpconnectionattempts.CodeReauthenticationRequired},
-		{name: "missing retained subject", secret: "subject", wantErr: ErrConfiguration, want: mcpconnectionattempts.CodeReauthenticationRequired},
+		{name: "empty retained refresh", secret: "refresh", wantErr: ErrConfiguration, want: mcpconnectionattempts.CodeRenewalMisconfigured},
+		{name: "missing retained subject", secret: "subject", wantErr: ErrConfiguration, want: mcpconnectionattempts.CodeInternalError},
 		{name: "unreadable retained nonce", secret: "nonce", wantErr: ErrConfiguration, want: mcpconnectionattempts.CodeInternalError},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -434,7 +455,7 @@ func TestRenewal_UnusableKeyNeverAsksTheProvider(t *testing.T) {
 
 	_, err := s.Resolve(t.Context(), b, allow)
 	require.ErrorIs(t, err, ErrTemporary, "a key that cannot be used right now is retryable, never a reason to sign in again")
-	rec.RequireEnded(mcpconnectionattempts.StepSignInRenewal, mcpconnectionattempts.CodeRenewalRetryable)
+	rec.RequireEnded(mcpconnectionattempts.StepSignInRenewal, mcpconnectionattempts.CodeTransientFailure)
 	require.Equal(t, uuid.Nil, store.rows[b].claim, "nothing was spent, so the claim is released")
 }
 
@@ -461,7 +482,7 @@ func TestRenewal_UnusableKeyOpeningStoredSecretsIsRetryable(t *testing.T) {
 
 	_, err := s.Resolve(t.Context(), b, allow)
 	require.ErrorIs(t, err, ErrTemporary)
-	rec.RequireEnded(mcpconnectionattempts.StepSignInRenewal, mcpconnectionattempts.CodeRenewalRetryable)
+	rec.RequireEnded(mcpconnectionattempts.StepSignInRenewal, mcpconnectionattempts.CodeTransientFailure)
 	require.Equal(t, uuid.Nil, store.rows[b].claim, "nothing was spent, so the claim is released")
 }
 

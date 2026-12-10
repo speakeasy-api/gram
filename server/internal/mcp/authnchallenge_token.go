@@ -6,6 +6,7 @@
 package mcp
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -1959,7 +1960,7 @@ func (s *Service) refreshNeedsUpstreamReconnect(ctx context.Context, logger *slo
 	case identitychaining.RefreshRefused:
 		return upstreamRefreshVerdict{check: upstreamRefreshEMARefused, cause: string(verdict.Reason)}
 	case identitychaining.RefreshReauthenticate:
-		return upstreamRefreshOf(true, "company_sign_in_required")
+		return upstreamRefreshOf(true, cmp.Or(reconnectableCause(verdict.Causes, verdict.Cause), "company_sign_in_required"))
 	case identitychaining.RefreshNotChained:
 	}
 	return upstreamRefreshOf(true, cause)

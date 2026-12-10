@@ -66,6 +66,12 @@ type RefreshVerdict struct {
 
 	// Reason is the outcome behind the decision.
 	Reason Reason
+
+	// Cause names which check asked for a new sign-in, when Decision is RefreshReauthenticate.
+	Cause string
+
+	// Causes are every checked provider's reauthentication causes, in provider order.
+	Causes []string
 }
 
 // RefreshDecision judges, from stored state alone, whether identity chaining
@@ -78,7 +84,7 @@ type RefreshVerdict struct {
 // resource the cache cannot name is RefreshUnconfirmed, so an outage never
 // demands a reconnect.
 func (g *Governor) RefreshDecision(ctx context.Context, req Request) RefreshVerdict {
-	verdict := RefreshVerdict{Decision: RefreshNotChained, RemoteSessionIssuerID: uuid.Nil, Provider: "", Reason: ReasonNotApplicable}
+	verdict := RefreshVerdict{Decision: RefreshNotChained, RemoteSessionIssuerID: uuid.Nil, Provider: "", Reason: ReasonNotApplicable, Cause: "", Causes: nil}
 	if !req.complete() || req.UserID == "" {
 		return verdict
 	}
@@ -141,6 +147,8 @@ func (g *Governor) RefreshDecision(ctx context.Context, req Request) RefreshVerd
 	verdict.Provider = outcome.Provider
 	verdict.Reason = outcome.Reason
 	verdict.Decision = refreshDecisionFor(outcome, failures)
+	verdict.Cause = outcome.Cause
+	verdict.Causes = reauthenticationCauses(failures)
 	// A refusal is decided by a cached failure, so the verdict names that provider's.
 	if verdict.Decision == RefreshRefused {
 		if i := slices.IndexFunc(failures, func(f Outcome) bool { return f.Cached }); i >= 0 {
@@ -148,6 +156,17 @@ func (g *Governor) RefreshDecision(ctx context.Context, req Request) RefreshVerd
 		}
 	}
 	return verdict
+}
+
+// reauthenticationCauses lists the cause of each failure that asked for a new sign-in, in order.
+func reauthenticationCauses(failures []Outcome) []string {
+	var causes []string
+	for _, f := range failures {
+		if f.Reason == ReasonReauthenticationRequired {
+			causes = append(causes, f.Cause)
+		}
+	}
+	return causes
 }
 
 // refreshDecisionFor judges the refresh once every provider in the order

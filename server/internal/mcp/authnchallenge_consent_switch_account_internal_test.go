@@ -50,6 +50,7 @@ func TestRefusedConsentKeyWithoutSignInKeepsTheEarlierKey(t *testing.T) {
 	attempt := mcpconnectionattempts.AttemptAt(uuid.New(), time.Now(), scope)
 	clientID, signInID := uuid.New(), uuid.New()
 	code := mcpconnectionattempts.CodeUnmanagedAccount
-	require.Equal(t, "connectionAttemptIneligible:"+attempt.ID().String()+":"+clientID.String()+":"+code.String(), refusedConsentKey(attempt, clientID, uuid.Nil, code))
-	require.Equal(t, "connectionAttemptIneligible:"+attempt.ID().String()+":"+clientID.String()+":"+signInID.String()+":"+code.String(), refusedConsentKey(attempt, clientID, signInID, code))
+	require.Equal(t, "connectionAttemptIneligible:"+attempt.ID().String()+":"+clientID.String()+":"+code.String(), refusedConsentKey(attempt, clientID, uuid.Nil, code, ""))
+	require.Equal(t, "connectionAttemptIneligible:"+attempt.ID().String()+":"+clientID.String()+":"+signInID.String()+":"+code.String(), refusedConsentKey(attempt, clientID, signInID, code, ""))
+	require.NotEqual(t, refusedConsentKey(attempt, clientID, signInID, code, "access_denied"), refusedConsentKey(attempt, clientID, signInID, code, "insufficient_scope"), "different causes are written apart")
 }

@@ -126,6 +126,12 @@ func refuseInboundRefresh(ctx context.Context, tracker *mcpconnectionattempts.Tr
 		return writeErr
 	}
 	code, ok := inboundRefreshHappened(reason)
+	// A company sign-in check whose cause a new sign-in can't clear is recorded as who can.
+	if code == mcpconnectionattempts.CodeUpstreamReconnectRequired {
+		if named := chainingReauthenticationHappened(cause); named != mcpconnectionattempts.CodeReauthenticationRequired {
+			code = named
+		}
+	}
 	if !ok {
 		tracker.Continue()
 		return nil

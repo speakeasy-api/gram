@@ -74,7 +74,7 @@ func (s speakeasySource) authorize(ctx context.Context, logger *slog.Logger, req
 		return s.checkConsent(ctx, logger, req, sel)
 	}
 	if req.UserSessionJTI == "" {
-		return newOutcome(StageAuthorization, ReasonReauthenticationRequired, ConfidenceVerified, false)
+		return reauthenticate(StageAuthorization, "no_sign_in_session")
 	}
 	q := repo.New(s.g.db)
 	grant, err := q.GetSpeakeasyEMAGrant(ctx, repo.GetSpeakeasyEMAGrantParams{
@@ -82,7 +82,7 @@ func (s speakeasySource) authorize(ctx context.Context, logger *slog.Logger, req
 		UserSessionIssuerID: req.UserSessionIssuerID, Jti: req.UserSessionJTI, SubjectUrn: urn.NewUserSubject(req.UserID),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return newOutcome(StageAuthorization, ReasonReauthenticationRequired, ConfidenceVerified, false)
+		return reauthenticate(StageAuthorization, "sign_in_grant_missing")
 	}
 	if err != nil {
 		logger.ErrorContext(ctx, "read authenticated EMA grant", attr.SlogError(err))
@@ -110,13 +110,13 @@ func (s speakeasySource) authorizeIdentity(ctx context.Context, logger *slog.Log
 	if !result.Eligible() {
 		// Only the consent page ends the loop: a reconnect reuses the same sign-in, so runtime keeps sending people there.
 		if !req.consent() {
-			return newOutcome(StageAuthorization, ReasonReauthenticationRequired, ConfidenceVerified, false)
+			return reauthenticate(StageAuthorization, string(result.Reason))
 		}
 		logger.InfoContext(ctx, "Speakeasy will not vouch for the consent sign-in", attr.SlogReason(string(result.Reason)))
 		return newOutcome(StageAuthorization, signInRefusalReason(result.Reason), ConfidenceVerified, false)
 	}
 	if result.Identity.UserID != req.UserID {
-		return newOutcome(StageAuthorization, ReasonReauthenticationRequired, ConfidenceVerified, false)
+		return reauthenticate(StageAuthorization, "sign_in_user_changed")
 	}
 	status, outcome := s.configuration(ctx, logger, req.OrganizationID)
 	if !outcome.Succeeded() {

@@ -107,7 +107,7 @@ func (c *Chainer) exchangeGrant(ctx context.Context, logger *slog.Logger, req Re
 	// Subject continuity needs the verified identity provider subject the assertion
 	// was retained with; a retained row without one predates that record.
 	if assertion.Subject() == "" || assertion.SessionID() == uuid.Nil {
-		return none, newOutcome(StageDelegation, ReasonReauthenticationRequired, ConfidenceVerified, false)
+		return none, reauthenticate(StageDelegation, "retained_subject_missing")
 	}
 
 	idp, err := c.challenges.LoadIdentityProviderEndpoint(ctx, c.keys, req.OrganizationID, sel.trustedIssuerID, sel.trustedClientID)

@@ -3,6 +3,7 @@ package delegation
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -554,7 +555,7 @@ func (s *Service) Resolve(ctx context.Context, b Binding, authority Authorizer) 
 		return Assertion{}, ErrTemporary
 	}
 	if c.config != p.DelegationConfigurationHash() {
-		s.recordRenewal(ctx, b, mcpconnectionattempts.CodeReauthenticationRequired)
+		s.recordRenewal(ctx, b, mcpconnectionattempts.CodeReauthenticationRequired, mcpconnectionattempts.Cause(renewalCauseConfigurationChanged))
 		return Assertion{}, ErrStaleRegistration
 	}
 	if configurationFailureBlocks(c, now) {
@@ -637,27 +638,32 @@ func (s *Service) Resolve(ctx context.Context, b Binding, authority Authorizer) 
 		return Assertion{}, ErrConfiguration
 	}
 	if p.DelegationConfigurationHash() != c.config {
-		s.recordRenewal(ctx, b, mcpconnectionattempts.CodeReauthenticationRequired)
+		s.recordRenewal(ctx, b, mcpconnectionattempts.CodeReauthenticationRequired, mcpconnectionattempts.Cause(renewalCauseConfigurationChanged))
 		return Assertion{}, ErrStaleRegistration
 	}
 	refresh, subject, nonce, err := s.refreshSecrets(ctx, b, c)
 	if err != nil {
-		code := mcpconnectionattempts.CodeReauthenticationRequired
+		code, cause := mcpconnectionattempts.CodeReauthenticationRequired, "secret_unreadable"
 		switch {
 		case errors.Is(err, errCredentialDecryption):
-			code = mcpconnectionattempts.CodeInternalError
+			code, cause = mcpconnectionattempts.CodeInternalError, "secret_undecryptable"
 		case errors.Is(err, ErrTemporary):
-			// The organization's key could not open the secrets right now;
-			// nobody needs to sign in again.
-			code = mcpconnectionattempts.CodeRenewalRetryable
+			// The organization's key could not open the secrets right now; the provider was not asked.
+			code, cause = mcpconnectionattempts.CodeTransientFailure, "key_unavailable"
+		case errors.Is(err, errRetainedSubjectMissing):
+			// Our stored record lost the subject the login retained.
+			code, cause = mcpconnectionattempts.CodeInternalError, "retained_subject_missing"
+		case errors.Is(err, ErrConfiguration):
+			// Recorded as the configuration refusal the caller is answered with.
+			code, cause = mcpconnectionattempts.CodeRenewalMisconfigured, "refresh_secret_missing"
 		}
-		s.recordRenewal(ctx, b, code)
+		s.recordRenewal(ctx, b, code, mcpconnectionattempts.Cause(cause))
 		return Assertion{}, err
 	}
 	// A refresh may rotate the refresh token, and the only copy of the new one
 	// is what the provider answers, so it must be storable before it is asked.
 	if err := s.tokens.RequireUsable(ctx, nil, conv.ToPGText(b.OrganizationID)); err != nil {
-		s.recordRenewal(ctx, b, mcpconnectionattempts.CodeRenewalRetryable)
+		s.recordRenewal(ctx, b, mcpconnectionattempts.CodeTransientFailure, mcpconnectionattempts.Cause("token_storage_unready"))
 		return Assertion{}, ErrTemporary
 	}
 	marked, err := s.store.markRefreshAttempt(ctx, b, c.generation, claim, s.now())
@@ -736,8 +742,14 @@ func (s *Service) Resolve(ctx context.Context, b Binding, authority Authorizer) 
 		next.refresh = erasedSecret()
 		next.refreshExpiry = time.Time{}
 	}
+	// identityCause names why the renewal left no lasting identity token, if it did.
+	identityCause := "identity_token_missing"
 	if identity := result.Identity; identity != nil {
 		defer identity.DiscardCredentials()
+		identityCause = "identity_token_expiring"
+		if !identity.Expiration().After(s.now()) {
+			identityCause = "identity_token_expired"
+		}
 		if identity.SubjectID() != subject || identity.IssuerURL() != p.IssuerURL() {
 			renewalDecided = true
 			return Assertion{}, s.recordRefreshFailure(persistCtx, b, c, claim, &RefreshError{Kind: RefreshInvalidIdentity, SigningFailure: false, RetryAfter: 0})
@@ -791,7 +803,7 @@ func (s *Service) Resolve(ctx context.Context, b Binding, authority Authorizer) 
 	}
 	if liveErr == nil && live != nil && live.DelegationConfigurationHash() != c.config {
 		renewalDecided = true
-		s.recordRenewal(persistCtx, b, mcpconnectionattempts.CodeReauthenticationRequired)
+		s.recordRenewal(persistCtx, b, mcpconnectionattempts.CodeReauthenticationRequired, mcpconnectionattempts.Cause(renewalCauseConfigurationChanged))
 		return Assertion{}, ErrStaleRegistration
 	}
 	if next.status == "configuration_failure" {
@@ -801,7 +813,8 @@ func (s *Service) Resolve(ctx context.Context, b Binding, authority Authorizer) 
 	}
 	if !next.assertion.present() || !next.assertionExpiry.After(s.now().Add(time.Minute)) {
 		renewalDecided = true
-		s.recordRenewal(persistCtx, b, mcpconnectionattempts.CodeReauthenticationRequired)
+		// The provider renewed but gave no identity token that lasts, so signing in again only defers this.
+		s.recordRenewal(persistCtx, b, mcpconnectionattempts.CodeInvalidIdentity, mcpconnectionattempts.Cause(identityCause))
 		return Assertion{}, ErrReauthentication
 	}
 	assertion, err := s.assertion(ctx, b, next)
@@ -846,7 +859,10 @@ func (s *Service) refreshSecrets(ctx context.Context, b Binding, c delegationCre
 	if nonce, err = s.open(ctx, b, upstreamtokens.TrustedIssuerSessionNonce, c.nonce); err != nil {
 		return "", "", "", err
 	}
-	if refresh == "" || subject == "" {
+	if subject == "" {
+		return "", "", "", errRetainedSubjectMissing
+	}
+	if refresh == "" {
 		return "", "", "", ErrConfiguration
 	}
 	return refresh, subject, nonce, nil
@@ -879,9 +895,10 @@ func (s *Service) recordRefreshFailure(ctx context.Context, b Binding, c delegat
 	outcome := ErrTemporary
 	retained := configurationFailureRetained(c)
 	kind := failure.Kind
+	label := string(kind)
 	// A token refused this long may be dead. A client rejection or a local setup fault says nothing about it.
 	if (kind == RefreshConfiguration || kind == RefreshRetryable) && retained && !c.observedAt.IsZero() && !s.now().Before(c.observedAt.Add(configurationRetryLimit)) {
-		kind = RefreshInvalidGrant
+		kind, label = RefreshInvalidGrant, string(kind)+"_past_retry_limit"
 	}
 	switch kind {
 	case RefreshInvalidGrant:
@@ -945,18 +962,24 @@ func (s *Service) recordRefreshFailure(ctx context.Context, b Binding, c delegat
 	decided = true
 	code := renewalHappened(kind)
 	if failure.SigningFailure {
-		code = mcpconnectionattempts.CodeInternalError
+		code, label = mcpconnectionattempts.CodeInternalError, "signing_failure"
 	}
-	s.recordRenewal(ctx, b, code)
+	s.recordRenewal(ctx, b, code, mcpconnectionattempts.Cause(label))
 	return outcome
 }
 
 // recordRenewal records a renewal's outcome, or a setup that stops one. A tool call served from the held assertion writes nothing.
-func (s *Service) recordRenewal(ctx context.Context, b Binding, what mcpconnectionattempts.Happened) {
+func (s *Service) recordRenewal(ctx context.Context, b Binding, what mcpconnectionattempts.Happened, opts ...mcpconnectionattempts.Option) {
 	human := urn.NewUserSubject(b.HumanID)
 	s.connections.Once(ctx, mcpconnectionattempts.IdentityProviderScope(b.OrganizationID, mcpconnectionattempts.AppUnverified), mcpconnectionattempts.StepSignInRenewal, what,
-		mcpconnectionattempts.RemoteSessionIssuer(b.IssuerID), mcpconnectionattempts.RemoteSessionClient(b.ClientID), mcpconnectionattempts.Subject(&human))
+		append([]mcpconnectionattempts.Option{mcpconnectionattempts.RemoteSessionIssuer(b.IssuerID), mcpconnectionattempts.RemoteSessionClient(b.ClientID), mcpconnectionattempts.Subject(&human)}, opts...)...)
 }
+
+// errRetainedSubjectMissing is a retained sign-in stored without its subject; callers still see ErrConfiguration.
+var errRetainedSubjectMissing = fmt.Errorf("%w: retained subject missing", ErrConfiguration)
+
+// renewalCauseConfigurationChanged is a sign-in retained under a company sign-in setup that has since changed.
+const renewalCauseConfigurationChanged = "configuration_changed"
 
 // recordLocalFault blames Speakeasy for a local failure, unless the caller disconnected.
 func (s *Service) recordLocalFault(ctx context.Context, b Binding, err error) {

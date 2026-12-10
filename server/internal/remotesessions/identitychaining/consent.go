@@ -59,7 +59,7 @@ func (c *Chainer) consent(ctx context.Context, req Request, signInID uuid.UUID) 
 	token, attempt := c.tryProviders(ctx, logger, "consent", order, func(ctx context.Context, logger *slog.Logger, p remotesessions.EMAProvider) (Token, Outcome) {
 		if p.Kind == remotesessions.EMAProviderSpeakeasy && !req.consent() {
 			var none Token
-			return none, newOutcome(StageAuthorization, ReasonReauthenticationRequired, ConfidenceVerified, false)
+			return none, reauthenticate(StageAuthorization, "speakeasy_sign_in_outside_consent")
 		}
 		return c.acquireFrom(ctx, logger, req, sel, p)
 	})

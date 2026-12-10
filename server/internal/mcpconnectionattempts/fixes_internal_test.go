@@ -19,6 +19,7 @@ var touchedOnlyFixes = map[string]string{
 	CodeProviderOAuthInvalidScope.String():   "the auth client",
 	CodeIssuerMismatch.String():              "the auth client or issuer",
 	CodeRejectedByMember.String():            "the gateway member",
+	CodeProviderForbidden.String():           "the account's permissions at the service, which the next served request shows",
 	CodeSharedCredentialRejected.String():    "the server's shared credential",
 	CodeStaticKeyRejected.String():           "the server's key",
 	CodeConfigurationRequired.String():       "the server's sign-in setup",

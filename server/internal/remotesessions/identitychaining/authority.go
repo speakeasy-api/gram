@@ -68,8 +68,10 @@ func delegationOutcome(err error) Outcome {
 	case err == nil:
 		return success
 	// A new sign-in retains the delegation under the current registration.
-	case errors.Is(err, remotesessions.ErrDelegationReauthentication), errors.Is(err, remotesessions.ErrDelegationStaleRegistration):
-		return newOutcome(StageDelegation, ReasonReauthenticationRequired, ConfidenceVerified, false)
+	case errors.Is(err, remotesessions.ErrDelegationStaleRegistration):
+		return reauthenticate(StageDelegation, "configuration_changed")
+	case errors.Is(err, remotesessions.ErrDelegationReauthentication):
+		return reauthenticate(StageDelegation, "retained_sign_in_unusable")
 	case errors.Is(err, remotesessions.ErrDelegationRetainedConfiguration):
 		o := newOutcome(StageDelegation, ReasonConfigurationRequired, ConfidenceVerified, false)
 		o.Retained = true

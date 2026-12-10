@@ -130,4 +130,6 @@ var adminMeanings = map[Code]adminMeaning{
 	CodeCredentialChoiceInvalid:          {"The sign-in the request chose does not fit this server.", ""},
 	CodeAddressNotAllowed:                {"This server or its sign-in uses a private or internal address that Speakeasy does not connect to.", ""},
 	CodeAddressNotFound:                  {"The address for this server or its sign-in does not exist.", ""},
+	CodeOrganizationNotServed:            {"Speakeasy was not serving this organization, so the connection could not be made or used.", "The organization was disabled, not allowed, or missing."},
+	CodeProviderForbidden:                {"The server refused the request without rejecting the credential it carried, so signing in again with the same account may not help.", "The server answered HTTP 403 without error=\"invalid_token\" or error=\"insufficient_scope\" to a request carrying a credential, the person's own or one saved for the server. The cause may be the account's permissions or a permission the credential lacks."},
 }

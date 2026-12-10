@@ -138,6 +138,8 @@ var frozenCodes = []string{
 	"redirect_host_denied",
 	"registration_disabled",
 	"organization_gateway_people_only",
+	"organization_not_served",
+	"provider_forbidden",
 }
 
 // frozenResults pins each result's stored name, append-only like the codes.

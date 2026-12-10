@@ -1457,7 +1457,7 @@ func setOutageRetryAfter(w http.ResponseWriter) {
 // bearer token was accepted but whose upstream outbound session was not. The
 // response itself is byte-identical to other rejections of the same status,
 // so this line is what tells them apart in production.
-func (s *Service) recordRemoteSessionRejection(ctx context.Context, authentication *issuerGateAuthentication, message, reason string, code mcpconnectionattempts.Code, causes ...error) {
+func (s *Service) recordRemoteSessionRejection(ctx context.Context, authentication *issuerGateAuthentication, message, reason string, code mcpconnectionattempts.Code, cause error, opts ...mcpconnectionattempts.Option) {
 	endpoint := authentication.endpoint
 	endpoint.LogWith(s.logger).WarnContext(ctx, message,
 		attr.SlogUserSessionIssuerID(endpoint.UserSessionIssuerID.String()),
@@ -1467,7 +1467,7 @@ func (s *Service) recordRemoteSessionRejection(ctx context.Context, authenticati
 		attr.SlogUserSessionSubjectKind(string(authentication.subject.Kind)),
 	)
 	s.metrics.RecordMCPRequestRejected(ctx, reason, authentication.mcpURL, authentication.surface)
-	s.recordRemoteSessionOutcome(ctx, authentication, reason, code, causes...)
+	s.recordRemoteSessionOutcome(ctx, authentication, reason, code, cause, opts...)
 }
 
 // remoteSessionResolveFailed records an upstream outbound session the gate
@@ -1479,9 +1479,9 @@ func (s *Service) remoteSessionResolveFailed(ctx context.Context, logger *slog.L
 
 // recordRemoteSessionOutcome writes the request row for an upstream outbound
 // session the gate could not use, unless a refresh already wrote it.
-func (s *Service) recordRemoteSessionOutcome(ctx context.Context, authentication *issuerGateAuthentication, reason string, code mcpconnectionattempts.Code, causes ...error) {
+func (s *Service) recordRemoteSessionOutcome(ctx context.Context, authentication *issuerGateAuthentication, reason string, code mcpconnectionattempts.Code, cause error, extra ...mcpconnectionattempts.Option) {
 	// Only a fresh, admitted standalone refresh row replaces this gate row.
-	if remotesessions.RefreshFailureRecorded(errors.Join(causes...)) {
+	if remotesessions.RefreshFailureRecorded(cause) {
 		contextvalues.ClaimRefreshConnectionReference(ctx)
 		return
 	}
@@ -1490,11 +1490,12 @@ func (s *Service) recordRemoteSessionOutcome(ctx context.Context, authentication
 		mcpconnectionattempts.Detail(reason), mcpconnectionattempts.Subject(&authentication.subject),
 		s.reportedClient(ctx, authentication.request, endpoint.clientInfoProjectID(), endpoint.clientInfoScope),
 	}
-	if id, ok := remotesessions.UnreadableRemoteSessionID(errors.Join(causes...)); ok {
+	if id, ok := remotesessions.UnreadableRemoteSessionID(cause); ok {
 		opts = append(opts, mcpconnectionattempts.RemoteSession(id))
 	}
+	opts = append(opts, extra...)
 	if mcpconnectionattempts.AddressOf(code) != guardian.AddressFine {
-		opts = append(opts, remotesessions.OutageAddressOption(errors.Join(causes...)))
+		opts = append(opts, remotesessions.OutageAddressOption(cause))
 	}
 	s.recordRequestOutcome(ctx, connectionScope(endpoint, requestApp(ctx, s.aiCatalog.SnapshotFor(ctx))), code, authentication.request, opts...)
 }

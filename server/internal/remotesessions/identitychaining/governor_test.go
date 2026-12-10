@@ -114,7 +114,7 @@ func TestGovernor_RefreshDecisionFollowsDelegation(t *testing.T) {
 	g := NewGovernor(testenv.NewLogger(t), f.db, f.chainer.tokens, f.chainer.delegation)
 	external := remotesessions.EMAProviderExternal
 
-	require.Equal(t, RefreshVerdict{Decision: RefreshReauthenticate, RemoteSessionIssuerID: f.sel.remoteIssuerID, Provider: external, Reason: ReasonReauthenticationRequired}, g.RefreshDecision(t.Context(), f.req),
+	require.Equal(t, RefreshVerdict{Decision: RefreshReauthenticate, RemoteSessionIssuerID: f.sel.remoteIssuerID, Provider: external, Reason: ReasonReauthenticationRequired, Cause: "retained_sign_in_unusable", Causes: []string{"retained_sign_in_unusable"}}, g.RefreshDecision(t.Context(), f.req),
 		"a delegation with neither a live assertion nor a refresh grant needs a fresh sign-in")
 
 	f.retainRefreshableDelegation(t, "durable_credential_present")
@@ -177,7 +177,7 @@ func TestGovernor_RefreshDecisionTrustedRegistrationRotated(t *testing.T) {
 
 	_, err := clientsecretstest.New(t, f.db, f.enc).Set(t.Context(), f.db, f.sel.trustedClientID, clientsecrets.OwnerOf(pgtype.Text{String: f.req.OrganizationID, Valid: true}, uuid.NullUUID{UUID: uuid.Nil, Valid: false}), []byte("rotated-secret"), pgtype.Timestamptz{})
 	require.NoError(t, err)
-	require.Equal(t, RefreshVerdict{Decision: RefreshReauthenticate, RemoteSessionIssuerID: f.sel.remoteIssuerID, Provider: remotesessions.EMAProviderExternal, Reason: ReasonReauthenticationRequired}, g.RefreshDecision(t.Context(), f.req),
+	require.Equal(t, RefreshVerdict{Decision: RefreshReauthenticate, RemoteSessionIssuerID: f.sel.remoteIssuerID, Provider: remotesessions.EMAProviderExternal, Reason: ReasonReauthenticationRequired, Cause: "configuration_changed", Causes: []string{"configuration_changed"}}, g.RefreshDecision(t.Context(), f.req),
 		"a delegation retained under the previous registration is replaced by the next sign-in")
 }
 

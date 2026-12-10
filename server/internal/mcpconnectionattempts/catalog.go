@@ -341,4 +341,10 @@ var (
 	// Configured addresses Speakeasy did not dial.
 	CodeAddressNotAllowed = define("address_not_allowed", OutcomeFailed, WhoAdmin, "This server or its sign-in uses a private or internal address Speakeasy can't reach.", "Use a public address, or connect the private network with a tunnel.")
 	CodeAddressNotFound   = define("address_not_found", OutcomeFailed, WhoAdmin, "The address for this server or its sign-in doesn't exist.", "Check the server and sign-in addresses.")
+
+	// Sign-in that finished after the organization stopped being served.
+	CodeOrganizationNotServed = define("organization_not_served", OutcomeBlocked, WhoSpeakeasy, "Speakeasy is not serving this organization right now.", "Ask your admin to contact Speakeasy support.")
+
+	// A 403 to a sign-in the server did not reject.
+	CodeProviderForbidden = define("provider_forbidden", OutcomeBlocked, WhoAdmin, "The service refused this request.", "Ask your admin to check what this sign-in is allowed to do there.")
 )

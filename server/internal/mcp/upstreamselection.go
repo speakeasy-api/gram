@@ -339,7 +339,7 @@ func (s *Service) directPrincipalChoice(ctx context.Context, w http.ResponseWrit
 		choice, err := s.enforceAuthClient(ctx, w, authentication, profile)
 		return choice, true, err
 	}
-	s.recordRemoteSessionRejection(ctx, authentication, "mcp issuer gate rejected: no execution profile choice", issuerGateReasonUpstreamSelectionUnavailable, mcpconnectionattempts.CodeCredentialMisconfigured)
+	s.recordRemoteSessionRejection(ctx, authentication, "mcp issuer gate rejected: no execution profile choice", issuerGateReasonUpstreamSelectionUnavailable, mcpconnectionattempts.CodeCredentialMisconfigured, nil)
 	return none, true, s.writeRemoteSessionReconnectChallenge(ctx, w, authentication)
 }
 
@@ -462,7 +462,7 @@ func (s *Service) directAgentKeyError(ctx context.Context, authentication *issue
 	case err == nil:
 		return nil
 	case errors.As(err, &refused):
-		s.recordRemoteSessionRejection(ctx, authentication, "mcp issuer gate rejected: agent may not use the server's connection", issuerGateReasonUpstreamSelectionUnavailable, mcpconnectionattempts.CodeNoServerAccess)
+		s.recordRemoteSessionRejection(ctx, authentication, "mcp issuer gate rejected: agent may not use the server's connection", issuerGateReasonUpstreamSelectionUnavailable, mcpconnectionattempts.CodeNoServerAccess, nil)
 		return oops.E(oops.CodeForbidden, err, "this agent may not use this server's connection")
 	default:
 		return oops.E(oops.CodeUnexpected, err, "authorize agent key").LogError(ctx, s.logger)

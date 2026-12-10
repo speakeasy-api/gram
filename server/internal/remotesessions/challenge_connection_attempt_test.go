@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	adminrepo "github.com/speakeasy-api/gram/server/internal/admin/repo"
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts/mcpconnectionattemptstest"
@@ -386,7 +387,16 @@ func TestCompleteRemoteLogin_RetryFailuresKeepTheirOwnCode(t *testing.T) {
 		_, err := repo.New(fx.ti.conn).DeleteRemoteSessionClient(ctx, repo.DeleteRemoteSessionClientParams{ID: fx.clients[0].ID, ProjectID: uuid.NullUUID{UUID: fx.parent.ProjectID, Valid: true}})
 		require.NoError(t, err)
 		require.Error(t, callback(ctx, fx, "error=invalid_target&state="+url.QueryEscape(login)))
-		rowFor(t, rec, mcpconnectionattempts.CodeConnectionChanged)
+		require.Equal(t, "registration_not_available_for_issuer", rowFor(t, rec, mcpconnectionattempts.CodeConnectionChanged).SubReason)
+	})
+	t.Run("an organization no longer served is not the person's to fix", func(t *testing.T) {
+		t.Parallel()
+		ctx, fx, rec, login := begin(t, "attempt-retry-unserved")
+		_, err := adminrepo.New(fx.ti.conn).AdminDisableOrganization(ctx, fx.parent.OrganizationID)
+		require.NoError(t, err)
+		require.Error(t, callback(ctx, fx, "code=fake-code&state="+url.QueryEscape(login)))
+		row := rowFor(t, rec, mcpconnectionattempts.CodeOrganizationNotServed)
+		require.Equal(t, string(mcpconnectionattempts.WhoSpeakeasy), row.WhoFixes)
 	})
 }
 

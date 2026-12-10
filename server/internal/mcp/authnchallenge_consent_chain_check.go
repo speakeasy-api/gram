@@ -168,10 +168,12 @@ func (s *Service) serveIdentityChainingCheck(w http.ResponseWriter, r *http.Requ
 		attr.SlogIdentityChainingProvider(string(outcome.Provider)),
 	)
 
-	if code, refused := chainingRefusalCode(outcome.Reason); refused && result.Status == chainCheckRejected {
-		s.recordRefusedConsent(ctx, logger, challengeState.connectionAttempt(s.aiCatalog.SnapshotFor(ctx), endpoint), client.ID, signInID, code,
+	if code, refused := chainingRefusalCode(outcome); refused && result.Status == chainCheckRejected {
+		opts := append([]mcpconnectionattempts.Option{
 			mcpconnectionattempts.FromRequest(r), mcpconnectionattempts.Subject(challengeState.Subject),
-			mcpconnectionattempts.Provider(client.IssuerURL), mcpconnectionattempts.RemoteSessionClient(client.ID))
+			mcpconnectionattempts.Provider(client.IssuerURL), mcpconnectionattempts.RemoteSessionClient(client.ID),
+		}, chainingRefusalSite(code)...)
+		s.recordRefusedConsent(ctx, logger, challengeState.connectionAttempt(s.aiCatalog.SnapshotFor(ctx), endpoint), client.ID, signInID, code, chainingRefusalCause(outcome), opts...)
 	}
 
 	w.Header().Set("Content-Type", "application/json")

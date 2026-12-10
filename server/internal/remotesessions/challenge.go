@@ -477,6 +477,9 @@ var (
 	ErrTypedAuthorizationChanged       = fmt.Errorf("%w: connection changed", ErrTypedAuthorizationDenied)
 	ErrTypedAuthorizationInvalid       = fmt.Errorf("%w: invalid stored authorization", ErrTypedAuthorizationDenied)
 	ErrTypedAuthorizationConfiguration = fmt.Errorf("%w: connection setup is ambiguous", ErrTypedAuthorizationDenied)
+
+	// errOrganizationNotServed is a changed connection whose organization Speakeasy no longer serves.
+	errOrganizationNotServed = fmt.Errorf("%w: organization not served", ErrTypedAuthorizationChanged)
 )
 
 // TypedAuthorizationHappened classifies a typed authorization refusal.
@@ -484,6 +487,8 @@ func TypedAuthorizationHappened(err error) mcpconnectionattempts.Code {
 	switch {
 	case errors.Is(err, ErrTypedAuthorizationInvalid):
 		return mcpconnectionattempts.CodeInternalError
+	case errors.Is(err, errOrganizationNotServed):
+		return mcpconnectionattempts.CodeOrganizationNotServed
 	case errors.Is(err, ErrTypedAuthorizationChanged):
 		return mcpconnectionattempts.CodeConnectionChanged
 	case errors.Is(err, ErrTypedAuthorizationConfiguration):
@@ -631,14 +636,14 @@ func remoteLoginAuthorizationError(ctx context.Context, logger *slog.Logger, t *
 func (m *ChallengeManager) validateRemoteLoginAuthorization(ctx context.Context, state RemoteLoginState) error {
 	organization, err := organizationsrepo.New(m.db).GetOrganizationMetadata(ctx, state.OrganizationID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrTypedAuthorizationChanged
+		return errOrganizationNotServed
 	}
 	if err != nil {
 		return fmt.Errorf("%w: %w", errRemoteLoginOrganizationLookup, err)
 	}
 	if refusal := orgserving.Check(organization); refusal != orgserving.RefusalNone {
 		m.logger.InfoContext(ctx, "remote login organization is not served", attr.SlogOrganizationID(organization.ID), attr.SlogReason(string(refusal)))
-		return ErrTypedAuthorizationChanged
+		return errOrganizationNotServed
 	}
 	if state.HostedPlacement != nil {
 		if err := state.validateHostedPlacementState(); err != nil {
@@ -2112,11 +2117,11 @@ func (m *ChallengeManager) CompleteRemoteLogin(r *http.Request) (_ RemoteLoginRe
 		return none, oops.E(oops.CodeBadRequest, nil, "mcp slug is missing from remote login state").LogError(ctx, logger)
 	}
 	if routeMcpSlug != "" && routeMcpSlug != mcpSlug {
-		t.Refuse(ctx, mcpconnectionattempts.CodeConnectionChanged)
+		t.Refuse(ctx, mcpconnectionattempts.CodeConnectionChanged, mcpconnectionattempts.Cause("server_mismatch"))
 		return none, oops.E(oops.CodeUnauthorized, nil, "remote login state does not match this MCP server").LogError(ctx, logger)
 	}
 	if state.McpSlug != "" && state.McpSlug != mcpSlug {
-		t.Refuse(ctx, mcpconnectionattempts.CodeConnectionChanged)
+		t.Refuse(ctx, mcpconnectionattempts.CodeConnectionChanged, mcpconnectionattempts.Cause("server_mismatch"))
 		return none, oops.E(oops.CodeUnauthorized, nil, "remote login state does not match this MCP server").LogError(ctx, logger)
 	}
 
@@ -2236,14 +2241,14 @@ func (m *ChallengeManager) CompleteRemoteLogin(r *http.Request) (_ RemoteLoginRe
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			t.Refuse(ctx, mcpconnectionattempts.CodeConnectionChanged)
+			t.Refuse(ctx, mcpconnectionattempts.CodeConnectionChanged, mcpconnectionattempts.Cause("registration_gone"))
 		}
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 		return none, oops.E(oops.CodeUnexpected, err, "load Client").LogError(ctx, logger)
 	}
 	client := clientRow.RemoteSessionClient
 	if state.HostedPlacement != nil && client.RemoteSessionIssuerID != state.RemoteSessionIssuerID {
-		t.Refuse(ctx, mcpconnectionattempts.CodeConnectionChanged)
+		t.Refuse(ctx, mcpconnectionattempts.CodeConnectionChanged, mcpconnectionattempts.Cause("hosted_issuer_changed"))
 		return none, oops.E(oops.CodeUnauthorized, ErrTypedAuthorizationChanged, "hosted Authorization Server changed").LogWarn(ctx, logger)
 	}
 	// Retain provider metadata before the exchange. An administrative change
@@ -2443,7 +2448,7 @@ func (m *ChallengeManager) CompleteRemoteLogin(r *http.Request) (_ RemoteLoginRe
 	if state.HostedPlacement != nil && state.MetaMcpServerID.Valid && state.RouteBase != mcproute.OrganizationGateway {
 		if err := state.lockHostedGatewayMember(ctx, dbtx); err != nil {
 			if errors.Is(err, ErrTypedAuthorizationChanged) {
-				t.Refuse(ctx, mcpconnectionattempts.CodeConnectionChanged)
+				t.Refuse(ctx, mcpconnectionattempts.CodeConnectionChanged, mcpconnectionattempts.Cause("gateway_member_changed"))
 				return none, oops.E(oops.CodeUnauthorized, err, "hosted gateway membership is no longer valid").LogWarn(ctx, logger)
 			}
 			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
@@ -2459,7 +2464,7 @@ func (m *ChallengeManager) CompleteRemoteLogin(r *http.Request) (_ RemoteLoginRe
 		ID: state.UserSessionIssuerID, ProjectID: state.ProjectID, OrganizationID: state.OrganizationID,
 	}); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			t.Refuse(ctx, mcpconnectionattempts.CodeConnectionChanged)
+			t.Refuse(ctx, mcpconnectionattempts.CodeConnectionChanged, mcpconnectionattempts.Cause("sign_in_issuer_gone"))
 			return none, oops.E(oops.CodeUnauthorized, nil, "the identity provider this login was started from no longer exists").LogWarn(ctx, logger)
 		}
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
@@ -2469,7 +2474,7 @@ func (m *ChallengeManager) CompleteRemoteLogin(r *http.Request) (_ RemoteLoginRe
 	if state.HostedPlacement != nil {
 		_, err := txQueries.LockHostedRemoteLoginUpstreamIssuer(ctx, state.RemoteSessionIssuerID)
 		if errors.Is(err, pgx.ErrNoRows) {
-			t.Refuse(ctx, mcpconnectionattempts.CodeConnectionChanged)
+			t.Refuse(ctx, mcpconnectionattempts.CodeConnectionChanged, mcpconnectionattempts.Cause("hosted_issuer_gone"))
 			return none, oops.E(oops.CodeUnauthorized, err, "hosted Authorization Server is no longer valid").LogWarn(ctx, logger)
 		}
 		if err != nil {
@@ -2499,7 +2504,7 @@ func (m *ChallengeManager) CompleteRemoteLogin(r *http.Request) (_ RemoteLoginRe
 			RemoteSessionClientID: state.RemoteSessionClientID, McpServerID: a.ServerID,
 		}); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
-				t.Refuse(ctx, mcpconnectionattempts.CodeConnectionChanged)
+				t.Refuse(ctx, mcpconnectionattempts.CodeConnectionChanged, mcpconnectionattempts.Cause("auth_client_binding_gone"))
 				return none, oops.E(oops.CodeUnauthorized, err, "typed connection binding is no longer valid").LogWarn(ctx, logger)
 			}
 			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
@@ -2522,7 +2527,7 @@ func (m *ChallengeManager) CompleteRemoteLogin(r *http.Request) (_ RemoteLoginRe
 			return none, oops.E(oops.CodeUnexpected, err, "recheck Client binding").LogError(ctx, logger)
 		}
 		if !bound {
-			t.Refuse(ctx, mcpconnectionattempts.CodeConnectionChanged)
+			t.Refuse(ctx, mcpconnectionattempts.CodeConnectionChanged, mcpconnectionattempts.Cause("registration_unbound"))
 			return none, oops.E(oops.CodeUnauthorized, nil, "the connection this login was started from no longer exists").LogWarn(ctx, logger)
 		}
 	}
@@ -2533,7 +2538,7 @@ func (m *ChallengeManager) CompleteRemoteLogin(r *http.Request) (_ RemoteLoginRe
 		// for the issuer, registration and placement locks.
 		if err := state.validateHostedGateway(ctx, dbtx, false); err != nil {
 			if errors.Is(err, ErrTypedAuthorizationChanged) {
-				t.Refuse(ctx, mcpconnectionattempts.CodeConnectionChanged)
+				t.Refuse(ctx, mcpconnectionattempts.CodeConnectionChanged, mcpconnectionattempts.Cause("gateway_changed"))
 				return none, oops.E(oops.CodeUnauthorized, err, "hosted gateway is no longer valid").LogWarn(ctx, logger)
 			}
 			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
@@ -2545,7 +2550,7 @@ func (m *ChallengeManager) CompleteRemoteLogin(r *http.Request) (_ RemoteLoginRe
 	// serialize with grant publication.
 	lockedOrg, err := txQueries.LockOrganizationForRemoteSessionWrite(ctx, state.OrganizationID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		t.Refuse(ctx, mcpconnectionattempts.CodeConnectionChanged)
+		t.Refuse(ctx, mcpconnectionattempts.CodeOrganizationNotServed, mcpconnectionattempts.Cause("organization_missing"))
 		return none, oops.E(oops.CodeUnauthorized, ErrTypedAuthorizationChanged, "connection authorization is no longer valid").LogWarn(ctx, logger)
 	}
 	if err != nil {
@@ -2558,7 +2563,7 @@ func (m *ChallengeManager) CompleteRemoteLogin(r *http.Request) (_ RemoteLoginRe
 	servingOrg.DisabledAt = lockedOrg.DisabledAt
 	if refusal := orgserving.Check(servingOrg); refusal != orgserving.RefusalNone {
 		logger.InfoContext(ctx, "remote login organization is not served", attr.SlogOrganizationID(servingOrg.ID), attr.SlogReason(string(refusal)))
-		t.Refuse(ctx, mcpconnectionattempts.CodeConnectionChanged)
+		t.Refuse(ctx, mcpconnectionattempts.CodeOrganizationNotServed, mcpconnectionattempts.Cause(string(refusal)))
 		return none, oops.E(oops.CodeUnauthorized, ErrTypedAuthorizationChanged, "connection authorization is no longer valid").LogWarn(ctx, logger)
 	}
 
@@ -2884,7 +2889,7 @@ func (m *ChallengeManager) retryWithoutResource(r *http.Request, t *mcpconnectio
 	}
 	idx := slices.IndexFunc(clients, func(c Client) bool { return c.ID == state.RemoteSessionClientID })
 	if idx < 0 {
-		t.Refuse(ctx, mcpconnectionattempts.CodeConnectionChanged)
+		t.Refuse(ctx, mcpconnectionattempts.CodeConnectionChanged, mcpconnectionattempts.Cause("registration_not_available_for_issuer"))
 		return none, oops.E(oops.CodeUnauthorized, cause, "the connection this login was started from no longer exists").LogWarn(ctx, logger)
 	}
 	client := clients[idx]

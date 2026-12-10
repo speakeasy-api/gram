@@ -36,6 +36,9 @@ type Outcome struct {
 	// Retained reports a saved sign-in paused for automatic retry.
 	Retained bool `json:"retained,omitempty"`
 
+	// Cause names which check asked for a new sign-in, as a short label; empty otherwise.
+	Cause string `json:"cause,omitempty"`
+
 	// Failures lists every provider's failure when more than one provider in
 	// the order was tried or skipped and none succeeded.
 	Failures []ProviderFailure `json:"failures,omitempty"`
@@ -84,7 +87,14 @@ func (o Outcome) ProviderRefusal() bool {
 }
 
 func newOutcome(stage Stage, reason Reason, confidence Confidence, retryable bool) Outcome {
-	return Outcome{Stage: stage, Reason: reason, Confidence: confidence, Retryable: retryable, Cached: false, Provider: "", Unavailable: "", Submitted: false, Retained: false, Failures: nil, providerDescription: ""}
+	return Outcome{Stage: stage, Reason: reason, Confidence: confidence, Retryable: retryable, Cached: false, Provider: "", Unavailable: "", Submitted: false, Retained: false, Cause: "", Failures: nil, providerDescription: ""}
+}
+
+// reauthenticate is a new sign-in asked for by the check cause names.
+func reauthenticate(stage Stage, cause string) Outcome {
+	o := newOutcome(stage, ReasonReauthenticationRequired, ConfidenceVerified, false)
+	o.Cause = cause
+	return o
 }
 
 var (

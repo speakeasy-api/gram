@@ -324,7 +324,7 @@ func TestDevIDP_RegistrationChangeRetiresStoredToken(t *testing.T) {
 
 	requests := f.idp.Requests()
 	_, outcome = f.chainer.Acquire(t.Context(), f.req)
-	require.Equal(t, Outcome{Stage: StageDelegation, Reason: ReasonReauthenticationRequired, Confidence: ConfidenceVerified, Retryable: false, Cached: false, Provider: remotesessions.EMAProviderExternal}, outcome,
+	require.Equal(t, Outcome{Stage: StageDelegation, Reason: ReasonReauthenticationRequired, Confidence: ConfidenceVerified, Retryable: false, Cached: false, Provider: remotesessions.EMAProviderExternal, Cause: "configuration_changed"}, outcome,
 		"a token acquired under the previous trusted registration is never released, and a new sign-in repairs it")
 	require.Equal(t, requests, f.idp.Requests())
 }
@@ -335,11 +335,12 @@ func TestDevIDP_HeldDelegationClaim(t *testing.T) {
 		name      string
 		age       time.Duration
 		reason    Reason
+		cause     string
 		retryable bool
 		decision  RefreshDecision
 	}{
 		{name: "renewal may be running", age: 0, reason: ReasonTransientFailure, retryable: true, decision: RefreshUnconfirmed},
-		{name: "nothing is running", age: time.Hour, reason: ReasonReauthenticationRequired, retryable: false, decision: RefreshReauthenticate},
+		{name: "nothing is running", age: time.Hour, reason: ReasonReauthenticationRequired, cause: "retained_sign_in_unusable", retryable: false, decision: RefreshReauthenticate},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -354,7 +355,7 @@ func TestDevIDP_HeldDelegationClaim(t *testing.T) {
 
 			requests := f.idp.Requests()
 			_, outcome := f.chainer.Acquire(t.Context(), f.req)
-			require.Equal(t, Outcome{Stage: StageDelegation, Reason: tc.reason, Confidence: ConfidenceVerified, Retryable: tc.retryable, Cached: false, Provider: remotesessions.EMAProviderExternal}, outcome)
+			require.Equal(t, Outcome{Stage: StageDelegation, Reason: tc.reason, Confidence: ConfidenceVerified, Retryable: tc.retryable, Cached: false, Provider: remotesessions.EMAProviderExternal, Cause: tc.cause}, outcome)
 			require.Equal(t, requests, f.idp.Requests(), "a held claim contacts nobody")
 			require.Equal(t, tc.decision, NewGovernor(testenv.NewLogger(t), f.db, upstreamtokens.WithoutOrganizationEncryption(testenv.NewLogger(t), f.db, f.enc), f.chainer.delegation).RefreshDecision(t.Context(), f.req).Decision)
 		})
