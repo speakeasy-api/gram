@@ -64,6 +64,12 @@ type ConnectionSnapshotStore interface {
 	DeleteConnections(ctx context.Context, tunnelID string) error
 }
 
+// ConnectionOwnerStore reads live snapshots keyed by the gateway that
+// published them.
+type ConnectionOwnerStore interface {
+	ConnectionsByOwner(ctx context.Context, tunnelID string) (map[string][]Connection, error)
+}
+
 type RuntimeStore interface {
 	Store
 	ConnectionSnapshotStore

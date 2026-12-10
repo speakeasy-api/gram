@@ -27,6 +27,21 @@ import (
 const (
 	routeTTL              = 30 * time.Second
 	routeOperationTimeout = 5 * time.Second
+	// handoffPollInterval paces route-store checks while agents move away.
+	handoffPollInterval = 100 * time.Millisecond
+	// handoffConcurrency bounds route-store lookups and handoff requests.
+	handoffConcurrency    = 16
+	handoffRequestTimeout = 2 * time.Second
+
+	// Shutdown step budgets. Each step usually ends well inside its budget;
+	// the caller's context still bounds the whole shutdown.
+	defaultHandoffTimeout = 5 * time.Second
+	// routeWithdrawalGrace keeps the forward listener open after routes are
+	// withdrawn, for callers that looked this gateway up just before.
+	routeWithdrawalGrace   = time.Second
+	shutdownDrainTimeout   = 10 * time.Second
+	shutdownCloseTimeout   = 4 * time.Second
+	shutdownForwardTimeout = 10 * time.Second
 )
 
 // defaultMaxSessions caps live agent sessions per gateway process. Loopback
@@ -57,6 +72,7 @@ type Config struct {
 	AuthzPublicKeys string
 
 	routeRefreshInterval time.Duration
+	handoffTimeout       time.Duration
 }
 
 // Gateway owns live agent yamux sessions and maps internal forwards to substreams.
@@ -85,6 +101,9 @@ func New(cfg Config, keys KeyResolver, routes route.Store, logger *slog.Logger) 
 	}
 	if cfg.routeRefreshInterval <= 0 {
 		cfg.routeRefreshInterval = routeTTL / 2
+	}
+	if cfg.handoffTimeout <= 0 {
+		cfg.handoffTimeout = defaultHandoffTimeout
 	}
 	publicKeys, err := jwks.Parse(cfg.AuthzPublicKeys)
 	if err != nil {
@@ -136,6 +155,206 @@ func (g *Gateway) ActiveSessions() int { return g.reg.activeSessions() }
 // SetAdvertiseAddr lets tests publish listener addresses known only after bind.
 func (g *Gateway) SetAdvertiseAddr(addr string) { g.reconciler.address.Store(addr) }
 
+// Shutdown stops the gateway without leaving a tunnel unroutable. A tunnel
+// whose only route is withdrawn while its agent stays connected here gets no
+// traffic, so agents move before routes go: admission stops, agents that
+// support handoff open replacement sessions on sibling gateways, then routes
+// are withdrawn. Sessions that could not move are closed straight after, so
+// their agents reconnect before in-flight forwards get time to finish.
+func (g *Gateway) Shutdown(ctx context.Context, forward, public *http.Server) {
+	// Admission stops first so replacement sessions land on sibling gateways.
+	g.reg.stopAdmission()
+	step := func(budget time.Duration, run func(context.Context)) {
+		stepCtx, cancel := context.WithTimeout(ctx, budget)
+		defer cancel()
+		run(stepCtx)
+	}
+	var stranded map[string]struct{}
+	step(g.cfg.handoffTimeout, func(stepCtx context.Context) { stranded = g.handOffSessions(stepCtx) })
+	step(shutdownDrainTimeout, g.Drain)
+	step(shutdownCloseTimeout, func(stepCtx context.Context) {
+		closeSessions(stepCtx, g.reg.earlyCloseSessions(stranded))
+	})
+	select {
+	case <-time.After(routeWithdrawalGrace):
+	case <-ctx.Done():
+	}
+	// The forward drain leaves the final session close its own budget.
+	forwardBudget := shutdownForwardTimeout
+	if deadline, ok := ctx.Deadline(); ok {
+		forwardBudget = max(min(forwardBudget, time.Until(deadline)-shutdownCloseTimeout), 0)
+	}
+	step(forwardBudget, func(stepCtx context.Context) { _ = forward.Shutdown(stepCtx) })
+	step(shutdownCloseTimeout, g.CloseSessions)
+	_ = public.Shutdown(ctx)
+}
+
+// handOffSessions asks every agent that supports handoff to open a replacement
+// session elsewhere and waits within ctx until each tunnel has one. It returns
+// the tunnels that did not move.
+func (g *Gateway) handOffSessions(ctx context.Context) map[string]struct{} {
+	tunnels := g.reg.handoffTunnels()
+	if len(tunnels) == 0 {
+		return nil
+	}
+	// Tunnels move independently, so a stalled agent cannot hold up the rest;
+	// shared slots bound route-store lookups and handoff requests.
+	slots := make(chan struct{}, handoffConcurrency)
+	moved := make([]bool, len(tunnels))
+	var wg sync.WaitGroup
+	for i := range tunnels {
+		wg.Go(func() { moved[i] = g.handOffTunnel(ctx, tunnels[i], slots) })
+	}
+	wg.Wait()
+
+	stranded := make(map[string]struct{})
+	for i, tunnel := range tunnels {
+		if !moved[i] {
+			stranded[tunnel.id] = struct{}{}
+		}
+	}
+	g.logger.InfoContext(ctx, "tunnel handoff finished",
+		slog.Int("moved", len(tunnels)-len(stranded)), slog.Int("stranded", len(stranded)))
+	return stranded
+}
+
+// handOffTunnel reports whether a session that did not exist before the
+// handoff request now routes the tunnel through another gateway. Routes that
+// already existed can be stale, so they do not count.
+func (g *Gateway) handOffTunnel(ctx context.Context, tunnel handoffTunnel, slots chan struct{}) bool {
+	lookup := func() (map[string]struct{}, bool) {
+		if !acquireSlot(ctx, slots) {
+			return nil, false
+		}
+		defer func() { <-slots }()
+		seen, err := g.routesElsewhere(ctx, tunnel.id)
+		return seen, err == nil
+	}
+	baseline, ok := lookup()
+	if !ok {
+		return false
+	}
+
+	accepted := make(chan struct{})
+	var accept sync.Once
+	var sends sync.WaitGroup
+	for _, target := range tunnel.targets {
+		sends.Go(func() {
+			if !acquireSlot(ctx, slots) {
+				return
+			}
+			ok := g.requestHandoff(ctx, tunnel.id, target)
+			<-slots
+			if ok {
+				accept.Do(func() { close(accepted) })
+			}
+		})
+	}
+	sent := make(chan struct{})
+	go func() {
+		sends.Wait()
+		close(sent)
+	}()
+	// Verification starts at the first accepted request.
+	select {
+	case <-accepted:
+	case <-sent:
+		select {
+		case <-accepted:
+		default:
+			return false
+		}
+	case <-ctx.Done():
+		return false
+	}
+
+	for {
+		if seen, ok := lookup(); ok {
+			for key := range seen {
+				if _, before := baseline[key]; !before {
+					return true
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(handoffPollInterval):
+		}
+	}
+}
+
+func acquireSlot(ctx context.Context, slots chan struct{}) bool {
+	select {
+	case slots <- struct{}{}:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+// requestHandoff reports whether the agent accepted the handoff request.
+func (g *Gateway) requestHandoff(ctx context.Context, tunnelID string, target handoffTarget) bool {
+	reqCtx, cancel := context.WithTimeout(ctx, handoffRequestTimeout)
+	defer cancel()
+	client := &http.Client{Transport: substreamTransport(target.session)}
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, "http://tunnel"+wire.ControlHandoffPath, http.NoBody)
+	if err != nil {
+		return false
+	}
+	req.Header.Set(wire.HeaderHandoffToken, target.token)
+	resp, err := client.Do(req)
+	if err != nil {
+		if ctx.Err() == nil {
+			g.logger.WarnContext(ctx, "tunnel handoff request failed",
+				slog.String("tunnel_id", tunnelID), slog.Any("error", err))
+		}
+		return false
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode == http.StatusAccepted
+}
+
+// routesElsewhere lists what routes the tunnel through other gateways: the
+// sessions of gateways that still publish a route when connection snapshots
+// are available, else their addresses.
+func (g *Gateway) routesElsewhere(ctx context.Context, tunnelID string) (map[string]struct{}, error) {
+	opCtx, cancel := routeOperationContext(ctx)
+	defer cancel()
+	candidates, err := g.reconciler.routes.Candidates(opCtx, tunnelID)
+	if err != nil {
+		return nil, fmt.Errorf("lookup tunnel routes: %w", err)
+	}
+	own := g.reconciler.address.Load().(string)
+	addrs := make(map[string]struct{}, len(candidates))
+	for _, candidate := range candidates {
+		if candidate != own {
+			addrs[candidate] = struct{}{}
+		}
+	}
+	store, ok := g.reconciler.routes.(route.ConnectionOwnerStore)
+	if !ok || len(addrs) == 0 {
+		return addrs, nil
+	}
+	byOwner, err := store.ConnectionsByOwner(opCtx, tunnelID)
+	if err != nil {
+		return nil, fmt.Errorf("lookup tunnel connections: %w", err)
+	}
+	sessions := make(map[string]struct{})
+	for owner, connections := range byOwner {
+		// A snapshot only counts while its gateway still routes the tunnel.
+		if _, routed := addrs[owner]; !routed {
+			continue
+		}
+		for _, connection := range connections {
+			if connection.GatewaySessionID != "" {
+				sessions[connection.GatewaySessionID] = struct{}{}
+			}
+		}
+	}
+	return sessions, nil
+}
+
 // Drain stops session admission and removes every route this gateway has owned.
 // Existing sessions remain open until CloseSessions is called.
 func (g *Gateway) Drain(ctx context.Context) {
@@ -151,7 +370,19 @@ func (g *Gateway) Drain(ctx context.Context) {
 
 // CloseSessions closes all live agent sessions concurrently within ctx.
 func (g *Gateway) CloseSessions(ctx context.Context) {
-	sessions := g.reg.sessionsSnapshot()
+	closeSessions(ctx, g.reg.sessionsSnapshot())
+}
+
+// handoffToken returns the agent's handoff token, or "" for agents without handoff.
+func handoffToken(header http.Header) string {
+	token := header.Get(wire.HeaderHandoffToken)
+	if !wire.SupportsHandoff(header.Get(wire.HeaderCapabilities), token) {
+		return ""
+	}
+	return token
+}
+
+func closeSessions(ctx context.Context, sessions []*yamux.Session) {
 	closed := make(chan struct{}, len(sessions))
 	for _, session := range sessions {
 		go func() {
@@ -262,7 +493,7 @@ func (g *Gateway) handleConnect(w http.ResponseWriter, r *http.Request) {
 	sessionID := uuid.NewString()
 	now := time.Now().UTC()
 	diagnostics, targetDisplay, poll := agentDiagnostics(r.Header)
-	remove := g.reg.add(tunnelID, sessionID, presentedKeyHash, session, g.newSessionProxy(tunnelID, session), route.Connection{
+	remove := g.reg.addSession(tunnelID, sessionID, presentedKeyHash, session, g.newSessionProxy(tunnelID, session), route.Connection{
 		GatewaySessionID:       sessionID,
 		ServiceVersion:         serviceVersion,
 		AgentVersion:           agentVersion,
@@ -274,7 +505,7 @@ func (g *Gateway) handleConnect(w http.ResponseWriter, r *http.Request) {
 		Metadata:               metadata,
 		TargetDisplay:          targetDisplay,
 		Diagnostics:            diagnostics,
-	})
+	}, handoffToken(r.Header))
 	if remove == nil {
 		g.logger.InfoContext(r.Context(), "tunnel connect rejected",
 			slog.String("reason", "draining"), slog.String("tunnel_id", tunnelID))
@@ -391,6 +622,7 @@ func (g *Gateway) handleForward(w http.ResponseWriter, r *http.Request) {
 	r.Header.Del(wire.HeaderControlToken)
 	r.Header.Del(wire.HeaderCapabilities)
 	r.Header.Del(wire.HeaderTargetDisplay)
+	r.Header.Del(wire.HeaderHandoffToken)
 	if strings.HasPrefix(r.URL.Path, wire.ControlPathPrefix) {
 		http.NotFound(w, r)
 		return

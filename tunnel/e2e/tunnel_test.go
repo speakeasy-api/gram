@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -224,6 +226,218 @@ func TestTunnelRouteSurvivesCurrentGatewayDisconnect(t *testing.T) {
 	status, body := forwardThroughRoute(t, ctx, routes, tunnelID, forwardToken, "/mcp/after-owner-disconnect")
 	require.Equal(t, http.StatusOK, status)
 	require.Contains(t, body, peerB.label+":/mcp/after-owner-disconnect")
+}
+
+// TestTunnelGatewayShutdownKeepsTunnelRoutable drains the gateway an agent is
+// connected to, as a rollout does, while traffic keeps flowing. The agent must
+// move to the sibling gateway before the draining one withdraws its route.
+func TestTunnelGatewayShutdownKeepsTunnelRoutable(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	ctx := t.Context()
+
+	const tunnelID = "tunnel-rollout"
+	const forwardToken = "forward-token"
+	plaintext, _, err := wire.NewKey()
+	require.NoError(t, err)
+	routes := route.NewRouteTable()
+	keys := gateway.NewStaticKeyStore(map[string]string{tunnelID: plaintext})
+
+	releaseSlow := make(chan struct{})
+	var releaseOnce sync.Once
+	slowStarted := make(chan struct{})
+	var slowOnce sync.Once
+	mcp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/mcp/slow" {
+			slowOnce.Do(func() { close(slowStarted) })
+			<-releaseSlow
+		}
+		_, _ = w.Write([]byte("ok"))
+	}))
+	t.Cleanup(mcp.Close)
+	// Cleanups run last-in first-out: release the slow handler before mcp.Close waits on it.
+	t.Cleanup(func() { releaseOnce.Do(func() { close(releaseSlow) }) })
+
+	type node struct {
+		gateway *gateway.Gateway
+		public  *httptest.Server
+		forward *httptest.Server
+	}
+	startNode := func() node {
+		gw, err := gateway.New(gateway.Config{AuthzPublicKeys: "", ForwardToken: forwardToken}, keys, routes, logger)
+		require.NoError(t, err)
+		cleanupGateway(t, gw)
+		public := httptest.NewServer(gw.PublicHandler())
+		t.Cleanup(public.Close)
+		forward := httptest.NewServer(gw.ForwardHandler())
+		t.Cleanup(forward.Close)
+		gw.SetAdvertiseAddr(forward.Listener.Addr().String())
+		return node{gateway: gw, public: public, forward: forward}
+	}
+	draining, sibling := startNode(), startNode()
+
+	// Like a Service, the balancer stops sending connects to a gateway once its
+	// health check fails.
+	healthy := func(n node) bool {
+		response, err := http.Get(n.public.URL + "/healthz")
+		if err != nil {
+			return false
+		}
+		_ = response.Body.Close()
+		return response.StatusCode == http.StatusOK
+	}
+	proxyTo := func(n node) *httputil.ReverseProxy {
+		target, err := url.Parse(n.public.URL)
+		require.NoError(t, err)
+		return httputil.NewSingleHostReverseProxy(target)
+	}
+	toDraining, toSibling := proxyTo(draining), proxyTo(sibling)
+	balancer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if healthy(draining) {
+			toDraining.ServeHTTP(w, r)
+			return
+		}
+		toSibling.ServeHTTP(w, r)
+	}))
+	t.Cleanup(balancer.Close)
+
+	ag, err := agent.New(agent.Config{
+		GatewayURL:     "ws" + strings.TrimPrefix(balancer.URL, "http") + "/connect",
+		APIKey:         plaintext,
+		LocalMCPURL:    mcp.URL,
+		ServiceVersion: "0.1.0",
+		MaxBackoff:     200 * time.Millisecond,
+	}, logger)
+	require.NoError(t, err)
+	agentCtx, cancelAgent := context.WithCancel(ctx)
+	t.Cleanup(cancelAgent)
+	go func() { _ = ag.Run(agentCtx) }()
+
+	drainingAddr := draining.forward.Listener.Addr().String()
+	siblingAddr := sibling.forward.Listener.Addr().String()
+	requireEventually(t, 5*time.Second, func() bool {
+		candidates, _ := routes.Candidates(ctx, tunnelID)
+		return len(candidates) == 1 && candidates[0] == drainingAddr
+	})
+
+	// One forward is in flight on the draining gateway when shutdown starts.
+	slowDone := make(chan int, 1)
+	go func() {
+		status, _ := forwardOnce(ctx, "http://"+drainingAddr, tunnelID, forwardToken, "/mcp/slow")
+		slowDone <- status
+	}()
+	requireEventually(t, 5*time.Second, func() bool {
+		select {
+		case <-slowStarted:
+			return true
+		default:
+			return false
+		}
+	})
+
+	// Steady traffic resolves the route per request, as the MCP service does.
+	var mu sync.Mutex
+	var failures []string
+	succeeded := 0
+	stopTraffic := make(chan struct{})
+	trafficDone := make(chan struct{})
+	var stopOnce sync.Once
+	stopAndJoinTraffic := func() {
+		stopOnce.Do(func() { close(stopTraffic) })
+		<-trafficDone
+	}
+	// A failed assertion must not leave the generator running past the test.
+	t.Cleanup(stopAndJoinTraffic)
+	go func() {
+		defer close(trafficDone)
+		pace := time.NewTicker(2 * time.Millisecond)
+		defer pace.Stop()
+		for i := 0; ; i++ {
+			select {
+			case <-stopTraffic:
+				return
+			case <-ctx.Done():
+				return
+			case <-pace.C:
+			}
+			candidates, err := routes.Candidates(ctx, tunnelID)
+			failure := ""
+			switch {
+			case err != nil:
+				failure = err.Error()
+			case len(candidates) == 0:
+				failure = "no live route"
+			default:
+				status, err := forwardOnce(ctx, "http://"+candidates[i%len(candidates)], tunnelID, forwardToken, "/mcp/ping")
+				if err != nil {
+					failure = err.Error()
+				} else if status != http.StatusOK {
+					failure = fmt.Sprintf("status %d", status)
+				}
+			}
+			mu.Lock()
+			if failure != "" {
+				failures = append(failures, failure)
+			} else {
+				succeeded++
+			}
+			mu.Unlock()
+		}
+	}()
+
+	shutdownCtx, cancelShutdown := context.WithTimeout(ctx, 10*time.Second)
+	defer cancelShutdown()
+	shutdownDone := make(chan struct{})
+	go func() {
+		draining.gateway.Shutdown(shutdownCtx, draining.forward.Config, draining.public.Config)
+		close(shutdownDone)
+	}()
+	requireEventually(t, 5*time.Second, func() bool {
+		candidates, _ := routes.Candidates(ctx, tunnelID)
+		return len(candidates) == 1 && candidates[0] == siblingAddr
+	})
+	releaseOnce.Do(func() { close(releaseSlow) })
+	require.Equal(t, http.StatusOK, <-slowDone, "the in-flight forward finishes on the draining gateway")
+	requireEventually(t, 10*time.Second, func() bool {
+		select {
+		case <-shutdownDone:
+			return true
+		default:
+			return false
+		}
+	})
+	// Keep traffic going until it has run through the sibling for a while.
+	mu.Lock()
+	succeededAtShutdown := succeeded
+	mu.Unlock()
+	requireEventually(t, 5*time.Second, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return succeeded >= succeededAtShutdown+20
+	})
+	stopAndJoinTraffic()
+
+	mu.Lock()
+	defer mu.Unlock()
+	require.Empty(t, failures, "traffic failed during the drain")
+	require.Positive(t, succeeded)
+	require.Equal(t, 0, draining.gateway.ActiveSessions())
+	require.Equal(t, 1, sibling.gateway.ActiveSessions())
+}
+
+func forwardOnce(ctx context.Context, baseURL, tunnelID, forwardToken, path string) (int, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+path, nil)
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set(wire.HeaderTunnelID, tunnelID)
+	req.Header.Set(wire.HeaderTunnelForwardToken, forwardToken)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, resp.Body)
+	return resp.StatusCode, nil
 }
 
 func TestTunnelConsumerSessionSticksToAgent(t *testing.T) {

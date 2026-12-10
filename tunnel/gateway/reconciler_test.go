@@ -153,6 +153,17 @@ func (s *recordingRouteStore) Connections(_ context.Context, tunnelID string) ([
 	return connections, nil
 }
 
+func (s *recordingRouteStore) ConnectionsByOwner(_ context.Context, tunnelID string) (map[string][]route.Connection, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	byOwner := make(map[string][]route.Connection, len(s.snapshots[tunnelID]))
+	for owner, connections := range s.snapshots[tunnelID] {
+		byOwner[owner] = append([]route.Connection(nil), connections...)
+	}
+	return byOwner, nil
+}
+
 func (s *recordingRouteStore) DeleteConnectionOwner(_ context.Context, tunnelID, owner string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -293,7 +304,21 @@ type testAgent struct {
 }
 
 func dialTestAgent(ctx context.Context, publicURL, key string, handler http.Handler) (*testAgent, *http.Response, error) {
+	return dialTestAgentWithHeaders(ctx, publicURL, key, http.Header{}, handler)
+}
+
+// testHandoffToken is the session token test agents announce with handoff.
+var testHandoffToken = strings.Repeat("ab", 32)
+
+func handoffHeaders() http.Header {
 	headers := http.Header{}
+	headers.Set(wire.HeaderCapabilities, wire.HandoffCapability)
+	headers.Set(wire.HeaderHandoffToken, testHandoffToken)
+	return headers
+}
+
+func dialTestAgentWithHeaders(ctx context.Context, publicURL, key string, headers http.Header, handler http.Handler) (*testAgent, *http.Response, error) {
+	headers = headers.Clone()
 	headers.Set("Authorization", "Bearer "+key)
 	headers.Set(wire.HeaderTunnelServiceVersion, "1.0.0")
 	wsURL := "ws" + strings.TrimPrefix(publicURL, "http") + "/connect"
@@ -603,68 +628,108 @@ func TestRouteReconcilerSuppressesConnectPublishAfterRevoke(t *testing.T) {
 	require.Zero(t, store.operationCount(tunnelID, "publish"))
 }
 
-func TestGatewayShutdownLetsInflightForwardFinish(t *testing.T) {
+type forwardResult struct {
+	status int
+	body   string
+	err    error
+}
+
+// startForward sends one forward through the harness and reports its outcome.
+func startForward(t *testing.T, harness *gatewayHarness, tunnelID, path string) <-chan forwardResult {
+	t.Helper()
+	done := make(chan forwardResult, 1)
+	go func() {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, harness.forward.URL+path, nil)
+		if err != nil {
+			done <- forwardResult{status: 0, body: "", err: err}
+			return
+		}
+		req.Header.Set(wire.HeaderTunnelID, tunnelID)
+		req.Header.Set(wire.HeaderTunnelForwardToken, testForwardToken)
+		response, err := http.DefaultClient.Do(req)
+		if err != nil {
+			done <- forwardResult{status: 0, body: "", err: err}
+			return
+		}
+		defer response.Body.Close()
+		body, err := io.ReadAll(response.Body)
+		done <- forwardResult{status: response.StatusCode, body: string(body), err: err}
+	}()
+	return done
+}
+
+func shutdownHarness(harness *gatewayHarness, ctx context.Context) <-chan struct{} {
+	done := make(chan struct{})
+	go func() {
+		harness.gateway.Shutdown(ctx, harness.forward.Config, harness.public.Config)
+		close(done)
+	}()
+	return done
+}
+
+func TestGatewayShutdownHandsOffBeforeWithdrawingRoutes(t *testing.T) {
 	t.Parallel()
 
-	const key = "gram_tunnel_inflight_key"
+	const (
+		tunnelID = "tunnel-inflight"
+		key      = "gram_tunnel_inflight_key"
+		sibling  = "sibling-gateway:8091"
+	)
 	store := newRecordingRouteStore(false, false)
-	harness := newGatewayHarness(t, map[string]string{"tunnel-inflight": key}, store)
+	harness := newGatewayHarness(t, map[string]string{tunnelID: key}, store)
 	forwardStarted := make(chan struct{})
 	releaseForward := make(chan struct{})
+	handoffRouted := make(chan bool, 1)
 	var startOnce sync.Once
 	var releaseOnce sync.Once
 	t.Cleanup(func() { releaseOnce.Do(func() { close(releaseForward) }) })
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/slow" {
+		switch r.URL.Path {
+		case wire.ControlHandoffPath:
+			if r.Header.Get(wire.HeaderHandoffToken) != testHandoffToken {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			// The replacement session comes up on a sibling gateway.
+			candidates, _ := store.Candidates(r.Context(), tunnelID)
+			handoffRouted <- len(candidates) == 1 && candidates[0] == harness.owner
+			_ = store.Publish(r.Context(), tunnelID, sibling, routeTTL)
+			_ = store.PublishConnections(r.Context(), tunnelID, sibling, []route.Connection{{GatewaySessionID: "replacement-session"}}, routeTTL)
+			w.WriteHeader(http.StatusAccepted)
+			return
+		case "/slow":
 			startOnce.Do(func() { close(forwardStarted) })
 			<-releaseForward
 		}
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("complete"))
 	})
-	agent, _, err := dialTestAgent(t.Context(), harness.public.URL, key, handler)
+	agent, _, err := dialTestAgentWithHeaders(t.Context(), harness.public.URL, key, handoffHeaders(), handler)
 	require.NoError(t, err)
 	t.Cleanup(agent.Close)
 	require.Eventually(t, func() bool {
-		candidates, _ := store.Candidates(t.Context(), "tunnel-inflight")
+		candidates, _ := store.Candidates(t.Context(), tunnelID)
 		return len(candidates) == 1
 	}, 5*time.Second, 10*time.Millisecond)
 
-	type forwardResult struct {
-		status int
-		body   string
-		err    error
-	}
-	forwardDone := make(chan forwardResult, 1)
-	go func() {
-		req, requestErr := http.NewRequestWithContext(t.Context(), http.MethodGet, harness.forward.URL+"/slow", nil)
-		if requestErr != nil {
-			forwardDone <- forwardResult{status: 0, body: "", err: requestErr}
-			return
-		}
-		req.Header.Set(wire.HeaderTunnelID, "tunnel-inflight")
-		req.Header.Set(wire.HeaderTunnelForwardToken, testForwardToken)
-		response, requestErr := http.DefaultClient.Do(req)
-		if requestErr != nil {
-			forwardDone <- forwardResult{status: 0, body: "", err: requestErr}
-			return
-		}
-		defer response.Body.Close()
-		body, requestErr := io.ReadAll(response.Body)
-		forwardDone <- forwardResult{status: response.StatusCode, body: string(body), err: requestErr}
-	}()
+	forwardDone := startForward(t, harness, tunnelID, "/slow")
 	require.Eventually(t, func() bool { return channelClosed(forwardStarted) }, 5*time.Second, 10*time.Millisecond)
 
 	shutdownCtx, cancelShutdown := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancelShutdown()
-	shutdownDone := make(chan struct{})
-	go func() {
-		harness.gateway.Drain(shutdownCtx)
-		_ = harness.forward.Config.Shutdown(shutdownCtx)
-		harness.gateway.CloseSessions(shutdownCtx)
-		_ = harness.public.Config.Shutdown(shutdownCtx)
-		close(shutdownDone)
-	}()
+	shutdownDone := shutdownHarness(harness, shutdownCtx)
+
+	select {
+	case stillRouted := <-handoffRouted:
+		require.True(t, stillRouted, "handoff must be requested while this gateway still routes the tunnel")
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "agent was not asked to hand off")
+	}
+	require.Eventually(t, func() bool {
+		candidates, _ := store.Candidates(t.Context(), tunnelID)
+		return len(candidates) == 1 && candidates[0] == sibling
+	}, 5*time.Second, 10*time.Millisecond)
+	require.False(t, agent.session.IsClosed(), "a handed-off session keeps serving its in-flight forward")
 	require.Never(t, func() bool { return channelClosed(shutdownDone) }, 50*time.Millisecond, 5*time.Millisecond)
 	releaseOnce.Do(func() { close(releaseForward) })
 
@@ -678,6 +743,269 @@ func TestGatewayShutdownLetsInflightForwardFinish(t *testing.T) {
 	}
 	require.Eventually(t, func() bool { return channelClosed(shutdownDone) }, 5*time.Second, 10*time.Millisecond)
 	require.Eventually(t, func() bool { return harness.gateway.ActiveSessions() == 0 }, 5*time.Second, 10*time.Millisecond)
+}
+
+func TestGatewayShutdownClosesSessionsWithoutHandoffBeforeInflightFinishes(t *testing.T) {
+	t.Parallel()
+
+	const (
+		tunnelID = "tunnel-legacy"
+		key      = "gram_tunnel_legacy_key"
+	)
+	store := newRecordingRouteStore(false, false)
+	harness := newGatewayHarness(t, map[string]string{tunnelID: key}, store)
+	forwardStarted := make(chan struct{})
+	releaseForward := make(chan struct{})
+	var startOnce sync.Once
+	var releaseOnce sync.Once
+	t.Cleanup(func() { releaseOnce.Do(func() { close(releaseForward) }) })
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/slow" {
+			startOnce.Do(func() { close(forwardStarted) })
+			<-releaseForward
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+	agent, _, err := dialTestAgent(t.Context(), harness.public.URL, key, handler)
+	require.NoError(t, err)
+	t.Cleanup(agent.Close)
+	require.Eventually(t, func() bool {
+		candidates, _ := store.Candidates(t.Context(), tunnelID)
+		return len(candidates) == 1
+	}, 5*time.Second, 10*time.Millisecond)
+
+	forwardDone := startForward(t, harness, tunnelID, "/slow")
+	require.Eventually(t, func() bool { return channelClosed(forwardStarted) }, 5*time.Second, 10*time.Millisecond)
+
+	shutdownCtx, cancelShutdown := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancelShutdown()
+	shutdownDone := shutdownHarness(harness, shutdownCtx)
+
+	// The agent can only reconnect elsewhere once closed, so the gateway must
+	// not hold its session open for the in-flight forward.
+	require.Eventually(t, func() bool { return agent.session.IsClosed() }, 2*time.Second, 10*time.Millisecond)
+	require.Eventually(t, func() bool { return channelClosed(shutdownDone) }, 5*time.Second, 10*time.Millisecond)
+	candidates, err := store.Candidates(t.Context(), tunnelID)
+	require.NoError(t, err)
+	require.Empty(t, candidates)
+
+	select {
+	case result := <-forwardDone:
+		if result.err == nil {
+			require.Equal(t, http.StatusBadGateway, result.status)
+		}
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "cut forward did not return")
+	}
+}
+
+func TestGatewayShutdownProceedsWhenHandoffStalls(t *testing.T) {
+	t.Parallel()
+
+	const (
+		tunnelID = "tunnel-stalled-handoff"
+		key      = "gram_tunnel_stalled_handoff_key"
+	)
+	store := newRecordingRouteStore(false, false)
+	harness := newGatewayHarness(t, map[string]string{tunnelID: key}, store)
+	harness.gateway.cfg.handoffTimeout = 200 * time.Millisecond
+	handoffRequested := make(chan struct{})
+	var requestOnce sync.Once
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == wire.ControlHandoffPath {
+			// The replacement never comes up.
+			requestOnce.Do(func() { close(handoffRequested) })
+		}
+		w.WriteHeader(http.StatusAccepted)
+	})
+	agent, _, err := dialTestAgentWithHeaders(t.Context(), harness.public.URL, key, handoffHeaders(), handler)
+	require.NoError(t, err)
+	t.Cleanup(agent.Close)
+	require.Eventually(t, func() bool {
+		candidates, _ := store.Candidates(t.Context(), tunnelID)
+		return len(candidates) == 1
+	}, 5*time.Second, 10*time.Millisecond)
+
+	shutdownCtx, cancelShutdown := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancelShutdown()
+	shutdownDone := shutdownHarness(harness, shutdownCtx)
+
+	require.Eventually(t, func() bool { return channelClosed(handoffRequested) }, 2*time.Second, 10*time.Millisecond)
+	require.Eventually(t, func() bool { return channelClosed(shutdownDone) }, 5*time.Second, 10*time.Millisecond)
+	candidates, err := store.Candidates(t.Context(), tunnelID)
+	require.NoError(t, err)
+	require.Empty(t, candidates)
+	require.Eventually(t, func() bool { return agent.session.IsClosed() }, 2*time.Second, 10*time.Millisecond)
+}
+
+func TestGatewayShutdownIgnoresRoutesThatPredateHandoff(t *testing.T) {
+	t.Parallel()
+
+	const (
+		tunnelID = "tunnel-stale-sibling"
+		key      = "gram_tunnel_stale_sibling_key"
+	)
+	store := newRecordingRouteStore(false, false)
+	harness := newGatewayHarness(t, map[string]string{tunnelID: key}, store)
+	harness.gateway.cfg.handoffTimeout = 300 * time.Millisecond
+	forwardStarted := make(chan struct{})
+	releaseForward := make(chan struct{})
+	var startOnce sync.Once
+	var releaseOnce sync.Once
+	t.Cleanup(func() { releaseOnce.Do(func() { close(releaseForward) }) })
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case wire.ControlHandoffPath:
+			// Accepted, but the replacement never comes up.
+			w.WriteHeader(http.StatusAccepted)
+			return
+		case "/slow":
+			startOnce.Do(func() { close(forwardStarted) })
+			<-releaseForward
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+	agent, _, err := dialTestAgentWithHeaders(t.Context(), harness.public.URL, key, handoffHeaders(), handler)
+	require.NoError(t, err)
+	t.Cleanup(agent.Close)
+	require.Eventually(t, func() bool {
+		candidates, _ := store.Candidates(t.Context(), tunnelID)
+		return len(candidates) == 1
+	}, 5*time.Second, 10*time.Millisecond)
+	// A route left by a gateway that already went away is not a handoff.
+	require.NoError(t, store.Publish(t.Context(), tunnelID, "departed-gateway:8091", routeTTL))
+	require.NoError(t, store.PublishConnections(t.Context(), tunnelID, "departed-gateway:8091",
+		[]route.Connection{{GatewaySessionID: "departed-session"}}, routeTTL))
+
+	forwardDone := startForward(t, harness, tunnelID, "/slow")
+	require.Eventually(t, func() bool { return channelClosed(forwardStarted) }, 5*time.Second, 10*time.Millisecond)
+
+	shutdownCtx, cancelShutdown := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancelShutdown()
+	shutdownDone := shutdownHarness(harness, shutdownCtx)
+
+	// The tunnel did not move, so its session closes with the legacy ones
+	// rather than waiting on the in-flight forward.
+	require.Eventually(t, func() bool { return agent.session.IsClosed() }, 2*time.Second, 10*time.Millisecond)
+	require.Eventually(t, func() bool { return channelClosed(shutdownDone) }, 5*time.Second, 10*time.Millisecond)
+	select {
+	case <-forwardDone:
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "cut forward did not return")
+	}
+}
+
+func TestGatewayShutdownVerifiesHandoffWhileAnotherTunnelStalls(t *testing.T) {
+	t.Parallel()
+
+	const (
+		healthyID  = "tunnel-handoff-healthy"
+		healthyKey = "gram_tunnel_handoff_healthy_key"
+		stalledID  = "tunnel-handoff-stalled"
+		stalledKey = "gram_tunnel_handoff_stalled_key"
+		sibling    = "sibling-gateway:8091"
+	)
+	store := newRecordingRouteStore(false, false)
+	harness := newGatewayHarness(t, map[string]string{healthyID: healthyKey, stalledID: stalledKey}, store)
+	// Stalled requests outlast the whole handoff step.
+	harness.gateway.cfg.handoffTimeout = time.Second
+	releaseStalled := make(chan struct{})
+	forwardStarted := make(chan struct{})
+	releaseForward := make(chan struct{})
+	var startOnce, releaseOnce, stalledOnce sync.Once
+	t.Cleanup(func() {
+		releaseOnce.Do(func() { close(releaseForward) })
+		stalledOnce.Do(func() { close(releaseStalled) })
+	})
+
+	stalledHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == wire.ControlHandoffPath {
+			select {
+			case <-releaseStalled:
+			case <-r.Context().Done():
+			}
+		}
+		w.WriteHeader(http.StatusAccepted)
+	})
+	for range 3 {
+		agent, _, err := dialTestAgentWithHeaders(t.Context(), harness.public.URL, stalledKey, handoffHeaders(), stalledHandler)
+		require.NoError(t, err)
+		t.Cleanup(agent.Close)
+	}
+	healthyHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case wire.ControlHandoffPath:
+			_ = store.Publish(r.Context(), healthyID, sibling, routeTTL)
+			_ = store.PublishConnections(r.Context(), healthyID, sibling, []route.Connection{{GatewaySessionID: "replacement-session"}}, routeTTL)
+			w.WriteHeader(http.StatusAccepted)
+			return
+		case "/slow":
+			startOnce.Do(func() { close(forwardStarted) })
+			<-releaseForward
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("complete"))
+	})
+	healthy, _, err := dialTestAgentWithHeaders(t.Context(), harness.public.URL, healthyKey, handoffHeaders(), healthyHandler)
+	require.NoError(t, err)
+	t.Cleanup(healthy.Close)
+	require.Eventually(t, func() bool {
+		healthyRoutes, _ := store.Candidates(t.Context(), healthyID)
+		stalledRoutes, _ := store.Candidates(t.Context(), stalledID)
+		return len(healthyRoutes) == 1 && len(stalledRoutes) == 1
+	}, 5*time.Second, 10*time.Millisecond)
+
+	forwardDone := startForward(t, harness, healthyID, "/slow")
+	require.Eventually(t, func() bool { return channelClosed(forwardStarted) }, 5*time.Second, 10*time.Millisecond)
+
+	shutdownCtx, cancelShutdown := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancelShutdown()
+	shutdownDone := shutdownHarness(harness, shutdownCtx)
+
+	// Once routes are withdrawn, the stranded tunnel's sessions close early.
+	require.Eventually(t, func() bool {
+		healthyRoutes, _ := store.Candidates(t.Context(), healthyID)
+		stalledRoutes, _ := store.Candidates(t.Context(), stalledID)
+		return len(healthyRoutes) == 1 && healthyRoutes[0] == sibling && len(stalledRoutes) == 0
+	}, 5*time.Second, 10*time.Millisecond)
+	require.Never(t, func() bool { return healthy.session.IsClosed() }, 200*time.Millisecond, 10*time.Millisecond,
+		"a tunnel that moved keeps serving its in-flight forward")
+	releaseOnce.Do(func() { close(releaseForward) })
+
+	select {
+	case result := <-forwardDone:
+		require.NoError(t, result.err)
+		require.Equal(t, http.StatusOK, result.status)
+		require.Equal(t, "complete", result.body)
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "forward did not finish")
+	}
+	require.Eventually(t, func() bool { return channelClosed(shutdownDone) }, 5*time.Second, 10*time.Millisecond)
+}
+
+func TestRoutesElsewhereIgnoresSessionsOfUnroutedGateways(t *testing.T) {
+	t.Parallel()
+
+	const tunnelID = "tunnel-unrouted-snapshot"
+	store := newRecordingRouteStore(false, false)
+	harness := newGatewayHarness(t, map[string]string{tunnelID: "gram_tunnel_unrouted_snapshot_key"}, store)
+	ctx := t.Context()
+
+	require.NoError(t, store.Publish(ctx, tunnelID, "stale-sibling:8091", routeTTL))
+	baseline, err := harness.gateway.routesElsewhere(ctx, tunnelID)
+	require.NoError(t, err)
+
+	// A gateway that already withdrew its route still has a snapshot.
+	require.NoError(t, store.PublishConnections(ctx, tunnelID, "withdrawn-replacement:8091",
+		[]route.Connection{{GatewaySessionID: "new-session"}}, routeTTL))
+	seen, err := harness.gateway.routesElsewhere(ctx, tunnelID)
+	require.NoError(t, err)
+	require.Equal(t, baseline, seen)
+
+	require.NoError(t, store.Publish(ctx, tunnelID, "withdrawn-replacement:8091", routeTTL))
+	seen, err = harness.gateway.routesElsewhere(ctx, tunnelID)
+	require.NoError(t, err)
+	require.Contains(t, seen, "new-session")
 }
 
 func TestGatewayDrainConvergesDuringConcurrentChurn(t *testing.T) {

@@ -67,6 +67,24 @@ func TestRedisConnectionsMergeOwnerSnapshots(t *testing.T) {
 	require.Equal(t, []string{"session-a", "session-b"}, connectionSessionIDs(connections))
 }
 
+func TestRedisConnectionsByOwnerKeepsOwners(t *testing.T) {
+	store, _ := newRedisStore(t)
+	ctx := t.Context()
+
+	require.NoError(t, store.PublishConnections(ctx, "tunnel-owners", "owner-a", []Connection{
+		{GatewaySessionID: "session-a", Metadata: map[string]string{}},
+	}, time.Hour))
+	require.NoError(t, store.PublishConnections(ctx, "tunnel-owners", "owner-b", []Connection{
+		{GatewaySessionID: "session-b", Metadata: map[string]string{}},
+	}, time.Hour))
+
+	byOwner, err := store.ConnectionsByOwner(ctx, "tunnel-owners")
+	require.NoError(t, err)
+	require.Len(t, byOwner, 2)
+	require.Equal(t, []string{"session-a"}, connectionSessionIDs(byOwner["owner-a"]))
+	require.Equal(t, []string{"session-b"}, connectionSessionIDs(byOwner["owner-b"]))
+}
+
 func TestRedisDeleteConnectionOwnerLeavesOtherOwners(t *testing.T) {
 	store, _ := newRedisStore(t)
 	ctx := t.Context()

@@ -97,6 +97,18 @@ func (r *Redis) PublishConnections(ctx context.Context, tunnelID, owner string, 
 }
 
 func (r *Redis) Connections(ctx context.Context, tunnelID string) ([]Connection, error) {
+	byOwner, err := r.ConnectionsByOwner(ctx, tunnelID)
+	if err != nil || byOwner == nil {
+		return nil, err
+	}
+	connections := make([]Connection, 0)
+	for _, ownerConnections := range byOwner {
+		connections = append(connections, ownerConnections...)
+	}
+	return connections, nil
+}
+
+func (r *Redis) ConnectionsByOwner(ctx context.Context, tunnelID string) (map[string][]Connection, error) {
 	key := ConnectionKey(tunnelID)
 	fields, err := r.client.HGetAll(ctx, key).Result()
 	if err != nil {
@@ -108,7 +120,7 @@ func (r *Redis) Connections(ctx context.Context, tunnelID string) ([]Connection,
 
 	now := time.Now()
 	expiredOwners := make([]string, 0)
-	connections := make([]Connection, 0)
+	byOwner := make(map[string][]Connection, len(fields))
 	for owner, raw := range fields {
 		var snapshot connectionSnapshot
 		if err := json.Unmarshal([]byte(raw), &snapshot); err != nil {
@@ -118,12 +130,12 @@ func (r *Redis) Connections(ctx context.Context, tunnelID string) ([]Connection,
 			expiredOwners = append(expiredOwners, owner)
 			continue
 		}
-		connections = append(connections, snapshot.Connections...)
+		byOwner[owner] = snapshot.Connections
 	}
 	if len(expiredOwners) > 0 {
 		_ = r.client.HDel(ctx, key, expiredOwners...).Err()
 	}
-	return connections, nil
+	return byOwner, nil
 }
 
 func (r *Redis) DeleteConnectionOwner(ctx context.Context, tunnelID, owner string) error {
@@ -142,3 +154,4 @@ func (r *Redis) DeleteConnections(ctx context.Context, tunnelID string) error {
 
 var _ Store = (*Redis)(nil)
 var _ ConnectionSnapshotStore = (*Redis)(nil)
+var _ ConnectionOwnerStore = (*Redis)(nil)

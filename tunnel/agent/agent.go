@@ -16,6 +16,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/coder/websocket"
@@ -92,14 +93,26 @@ func New(cfg Config, logger *slog.Logger) (*Agent, error) {
 	return a, nil
 }
 
+// errHandedOff ends connectSession early: a draining gateway asked for a
+// replacement session while the current one finishes its in-flight requests.
+var errHandedOff = errors.New("tunnel gateway requested a handoff")
+
 func (a *Agent) Run(ctx context.Context) error {
 	backoff := a.cfg.MinBackoff
+	var handingOff sync.WaitGroup
+	defer handingOff.Wait()
 	for {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		start := time.Now()
-		if err := a.connectOnce(ctx); err != nil && ctx.Err() == nil {
+		err := a.connectSession(ctx, &handingOff)
+		if errors.Is(err, errHandedOff) {
+			a.logger.InfoContext(ctx, "tunnel agent handing off to a new gateway session")
+			backoff = a.cfg.MinBackoff
+			continue
+		}
+		if err != nil && ctx.Err() == nil {
 			a.logger.WarnContext(ctx, "tunnel agent session ended", slog.Any("error", err))
 		}
 		// Reset backoff after a stable session; quick failures continue backing off.
@@ -117,20 +130,35 @@ func (a *Agent) Run(ctx context.Context) error {
 	}
 }
 
-func (a *Agent) connectOnce(ctx context.Context) error {
+func randomToken() (string, error) {
+	token := make([]byte, 32)
+	if _, err := crand.Read(token); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(token), nil
+}
+
+// connectSession dials and serves one session. When the gateway requests a
+// handoff it returns errHandedOff at once and leaves the session serving in
+// the background, tracked by handingOff, until the gateway closes it.
+func (a *Agent) connectSession(ctx context.Context, handingOff *sync.WaitGroup) error {
 	header := http.Header{}
+	handoffToken, err := randomToken()
+	if err != nil {
+		return fmt.Errorf("generate tunnel handoff token: %w", err)
+	}
+	header.Set(wire.HeaderHandoffToken, handoffToken)
 	controlToken := ""
 	if a.cfg.DisableDiagnostics {
 		// Announce the opt-out so the gateway reports diagnostics as disabled
 		// instead of treating this agent as one that predates diagnostics.
-		header.Set(wire.HeaderCapabilities, wire.DiagnosticsDisabledCapability)
+		header.Set(wire.HeaderCapabilities, wire.DiagnosticsDisabledCapability+","+wire.HandoffCapability)
 	} else {
-		token := make([]byte, 32)
-		if _, err := crand.Read(token); err != nil {
+		controlToken, err = randomToken()
+		if err != nil {
 			return fmt.Errorf("generate tunnel control token: %w", err)
 		}
-		controlToken = hex.EncodeToString(token)
-		header.Set(wire.HeaderCapabilities, wire.DiagnosticsCapability)
+		header.Set(wire.HeaderCapabilities, wire.DiagnosticsCapability+","+wire.HandoffCapability)
 		header.Set(wire.HeaderControlToken, controlToken)
 		header.Set(wire.HeaderTargetDisplay, wire.TargetDisplay(a.cfg.LocalMCPURL))
 	}
@@ -173,17 +201,17 @@ func (a *Agent) connectOnce(ctx context.Context) error {
 		_ = conn.Close()
 		return err
 	}
-	defer conn.Close()
-	defer session.Close()
 
-	sessionCtx, cancelSession := context.WithCancel(ctx)
-	defer cancelSession()
+	// Diagnostics stop at handoff so only the replacement session's runner probes.
+	diagnosticsCtx, cancelDiagnostics := context.WithCancel(ctx)
+	handoff := make(chan struct{})
+	var requestHandoff sync.Once
 	handler := a.handler
 	if controlToken != "" {
 		a.diagnostics.mu.Lock()
 		a.diagnostics.lastPoll = time.Time{}
 		a.diagnostics.mu.Unlock()
-		go a.diagnostics.run(sessionCtx, a.target)
+		go a.diagnostics.run(diagnosticsCtx, a.target)
 		handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == wire.ControlStatusPath {
 				if r.Method != http.MethodGet || !wire.ConstantTimeEqual(r.Header.Get(wire.HeaderControlToken), controlToken) {
@@ -198,13 +226,29 @@ func (a *Agent) connectOnce(ctx context.Context) error {
 			a.handler.ServeHTTP(w, r)
 		})
 	}
+	sessionHandler := handler
+	handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != wire.ControlHandoffPath {
+			sessionHandler.ServeHTTP(w, r)
+			return
+		}
+		if r.Method != http.MethodPost || !wire.ConstantTimeEqual(r.Header.Get(wire.HeaderHandoffToken), handoffToken) {
+			http.NotFound(w, r)
+			return
+		}
+		requestHandoff.Do(func() { close(handoff) })
+		w.WriteHeader(http.StatusAccepted)
+	})
 	// Each yamux substream carries one HTTP exchange.
 	srv := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: substreamReadHeaderTimeout,
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 	}
-	done := make(chan struct{})
+	served := make(chan error, 1)
+	go func() {
+		served <- srv.Serve(session)
+	}()
 	go func() {
 		select {
 		case <-ctx.Done():
@@ -212,18 +256,34 @@ func (a *Agent) connectOnce(ctx context.Context) error {
 			defer cancel()
 			_ = srv.Shutdown(shutdownCtx)
 			_ = session.Close()
-		case <-done:
+		case <-session.CloseChan():
 		}
 	}()
-	err = srv.Serve(session)
-	close(done)
-	if ctx.Err() != nil {
-		return ctx.Err()
+	finish := func(err error) error {
+		cancelDiagnostics()
+		_ = session.Close()
+		_ = conn.Close()
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return err
 	}
-	if errors.Is(err, http.ErrServerClosed) {
-		return nil
+
+	select {
+	case err := <-served:
+		return finish(err)
+	case <-handoff:
 	}
-	return err
+	cancelDiagnostics()
+	handingOff.Go(func() {
+		if err := finish(<-served); err != nil && ctx.Err() == nil {
+			a.logger.InfoContext(ctx, "tunnel agent handed-off session ended", slog.Any("error", err))
+		}
+	})
+	return errHandedOff
 }
 
 func normalizeGatewayURL(raw string) (string, error) {
@@ -298,6 +358,7 @@ func (a *Agent) buildHandler(target *url.URL) http.Handler {
 
 	// Control paths terminate on the agent; all other requests hit the pinned MCP upstream.
 	mux := http.NewServeMux()
+	// ControlHandoffPath terminates in connectSession, which owns the session.
 	mux.HandleFunc(wire.ControlHelloPath, func(w http.ResponseWriter, r *http.Request) {
 		var hello wire.HelloFrame
 		_ = json.NewDecoder(io.LimitReader(r.Body, maxHelloFrameBytes)).Decode(&hello)

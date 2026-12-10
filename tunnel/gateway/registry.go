@@ -36,6 +36,9 @@ type sessEntry struct {
 	connection       route.Connection
 	activeSubstreams int
 	consumerSessions map[string]time.Time
+	// handoffToken is set for agents that open a replacement session on
+	// request; the agent accepts the request only with this token.
+	handoffToken string
 }
 
 type sessionKey struct {
@@ -52,6 +55,10 @@ func newRegistry() *registry {
 }
 
 func (r *registry) add(tunnelID, sessionID, keyHash string, s *yamux.Session, proxy http.Handler, connection route.Connection) func() {
+	return r.addSession(tunnelID, sessionID, keyHash, s, proxy, connection, "")
+}
+
+func (r *registry) addSession(tunnelID, sessionID, keyHash string, s *yamux.Session, proxy http.Handler, connection route.Connection, handoffToken string) func() {
 	entry := &sessEntry{
 		id:               sessionID,
 		keyHash:          keyHash,
@@ -60,6 +67,7 @@ func (r *registry) add(tunnelID, sessionID, keyHash string, s *yamux.Session, pr
 		connection:       connection,
 		activeSubstreams: 0,
 		consumerSessions: make(map[string]time.Time),
+		handoffToken:     handoffToken,
 	}
 	r.mu.Lock()
 	if r.draining {
@@ -138,6 +146,13 @@ func (r *registry) isDraining() bool {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return r.draining
+}
+
+// stopAdmission rejects new sessions while existing ones keep serving.
+func (r *registry) stopAdmission() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.draining = true
 }
 
 func (r *registry) beginDrain() []string {
@@ -305,19 +320,63 @@ func (r *registry) kill(tunnelID string) int {
 	return len(list)
 }
 
+// sessionsSnapshot returns every live session.
 func (r *registry) sessionsSnapshot() []*yamux.Session {
+	return r.sessionsWhere(func(string, *sessEntry) bool { return true })
+}
+
+// earlyCloseSessions returns live sessions that cannot move on their own:
+// agents without handoff, and every session of a stranded tunnel.
+func (r *registry) earlyCloseSessions(stranded map[string]struct{}) []*yamux.Session {
+	return r.sessionsWhere(func(tunnelID string, entry *sessEntry) bool {
+		_, isStranded := stranded[tunnelID]
+		return entry.handoffToken == "" || isStranded
+	})
+}
+
+func (r *registry) sessionsWhere(keep func(tunnelID string, entry *sessEntry) bool) []*yamux.Session {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
 	sessions := make([]*yamux.Session, 0)
-	for _, entries := range r.sessions {
+	for tunnelID, entries := range r.sessions {
 		for _, entry := range entries {
-			if !entry.session.IsClosed() {
+			if !entry.session.IsClosed() && keep(tunnelID, entry) {
 				sessions = append(sessions, entry.session)
 			}
 		}
 	}
 	return sessions
+}
+
+type handoffTarget struct {
+	session *yamux.Session
+	token   string
+}
+
+// handoffTunnel lists a tunnel's handoff-capable sessions.
+type handoffTunnel struct {
+	id      string
+	targets []handoffTarget
+}
+
+func (r *registry) handoffTunnels() []handoffTunnel {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	tunnels := make([]handoffTunnel, 0)
+	for tunnelID, entries := range r.sessions {
+		tunnel := handoffTunnel{id: tunnelID, targets: nil}
+		for _, entry := range entries {
+			if entry.handoffToken != "" && !entry.session.IsClosed() {
+				tunnel.targets = append(tunnel.targets, handoffTarget{session: entry.session, token: entry.handoffToken})
+			}
+		}
+		if len(tunnel.targets) > 0 {
+			tunnels = append(tunnels, tunnel)
+		}
+	}
+	return tunnels
 }
 
 func (r *registry) activeSessions() int {

@@ -110,16 +110,7 @@ func main() {
 			defer close(shutdownDone)
 			shutCtx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 			defer cancel()
-			drainCtx, cancelDrain := context.WithTimeout(shutCtx, 10*time.Second)
-			gw.Drain(drainCtx)
-			cancelDrain()
-			forwardCtx, cancelForward := context.WithTimeout(shutCtx, 10*time.Second)
-			_ = forwardSrv.Shutdown(forwardCtx)
-			cancelForward()
-			closeSessionsCtx, cancelCloseSessions := context.WithTimeout(shutCtx, 4*time.Second)
-			gw.CloseSessions(closeSessionsCtx)
-			cancelCloseSessions()
-			_ = publicSrv.Shutdown(shutCtx)
+			gw.Shutdown(shutCtx, forwardSrv, publicSrv)
 		})
 	}
 	go func() {

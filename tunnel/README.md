@@ -81,6 +81,29 @@ Redis is live data-plane state:
 - `tunnel_connections:<tunnelID>`: owner-scoped live connection snapshots for
   UI/API overview data, merged on read.
 
+## Gateway Restarts
+
+A gateway that is shutting down (`Gateway.Shutdown`) moves its tunnels before it
+stops routing them. A tunnel whose only route is withdrawn while its agent is
+still connected to that gateway is unreachable until the agent reconnects.
+
+1. It rejects new agent connects and fails `/healthz`, so agents reconnect to
+   sibling gateways.
+2. It sends `POST /_tunnel/handoff` to agents that announce `handoff.v1`,
+   carrying the per-session token the agent sent on connect
+   (`X-Gram-Tunnel-Handoff-Token`). Each agent opens a replacement session
+   elsewhere and keeps serving the old one. The gateway waits, for up to
+   5 seconds, until a session that did not exist before the request appears
+   on another gateway that routes the tunnel. Each tunnel is checked on its
+   own, so an agent that stalls does not hold up the others.
+3. It withdraws its routes, then closes sessions that cannot move on their
+   own: agents without `handoff.v1`, which only reconnect once closed, and
+   tunnels whose replacement did not appear in time.
+4. It lets in-flight forwards finish, then closes the remaining sessions.
+
+Anonymous MCP sessions pinned to the restarting gateway get a 404 on their next
+request and must initialize again.
+
 ## Diagnostics and activity
 
 The MCP server Overview separates connected agents, target network reachability,
