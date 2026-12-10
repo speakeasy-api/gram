@@ -1237,7 +1237,8 @@ VALUES
   ($1::uuid, $2::uuid, $3::text, $4::uuid, $5::uuid,
    'user:' || $6::text, ($1::uuid)::text, 'demo-inert:' || ($1::uuid)::text,
    $7::timestamptz, $8::timestamptz,
-   $9::timestamptz, $10::timestamptz, $9::timestamptz,
+   $9::timestamptz, $10::timestamptz,
+   COALESCE($11::timestamptz, $9::timestamptz),
    $11::timestamptz)
 `
 

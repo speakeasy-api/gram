@@ -91,12 +91,51 @@ func version(v string) Option { return Option{apply: func(r *Row) { r.ClientVers
 
 func person() urn.SessionSubject { return urn.NewUserSubject("user-" + uuid.NewString()) }
 
+// A sign-in reaching its time limit is not a failure: it opens no run, and does not hide or lengthen a real one.
+func TestFailingNow_ASignInReachingItsTimeLimitIsNotAFailure(t *testing.T) {
+	t.Parallel()
+	type failed struct {
+		ago  time.Duration
+		what Happened
+	}
+	for _, tc := range []struct {
+		name       string
+		attempts   []failed
+		wantReason string
+		wantOpened time.Duration
+	}{
+		{"only the time limit", []failed{{26 * time.Hour, CodeRefreshTokenExpired}, {30 * time.Minute, CodeRefreshTokenExpired}}, "", 0},
+		{"a real failure, then the time limit", []failed{{2 * time.Hour, CodeRefreshTokenRevoked}, {30 * time.Minute, CodeRefreshTokenExpired}}, CodeRefreshTokenRevoked.name, 2 * time.Hour},
+		{"the time limit, then a real failure", []failed{{26 * time.Hour, CodeRefreshTokenExpired}, {30 * time.Minute, CodeRefreshTokenRevoked}}, CodeRefreshTokenRevoked.name, 30 * time.Minute},
+		{"a real failure, a renewal, then the time limit", []failed{{2 * time.Hour, CodeRefreshTokenRevoked}, {time.Hour, ResultRefreshed}, {30 * time.Minute, CodeRefreshTokenExpired}}, "", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFailingFixture(t)
+			p := person()
+			for _, a := range tc.attempts {
+				f.attempt(f.direct(AppDCR), a.ago, StepInboundToken, a.what, Subject(&p))
+			}
+			got := f.failing()
+			if tc.wantReason == "" {
+				require.Empty(t, got)
+				return
+			}
+			require.Len(t, got, 1)
+			require.Equal(t, tc.wantReason, got[0].Reason)
+			require.Equal(t, tc.wantReason, got[0].OpeningReason)
+			require.Equal(t, f.at(tc.wantOpened), got[0].OpenedAt.UTC())
+			require.Equal(t, uint64(1), got[0].Failures, "the time limit is not counted as a failure")
+		})
+	}
+}
+
 func TestFailingNow_ARetryLoopIsOneEpisode(t *testing.T) {
 	t.Parallel()
 	f := newFailingFixture(t)
 	p := person()
 	for _, ago := range []time.Duration{40 * time.Minute, 30 * time.Minute, 20 * time.Minute} {
-		f.attempt(f.direct(AppDCR), ago, StepInboundToken, CodeRefreshTokenExpired, Subject(&p), Option{apply: func(r *Row) { r.Repeats = 9 }})
+		f.attempt(f.direct(AppDCR), ago, StepInboundToken, CodeRefreshTokenRevoked, Subject(&p), Option{apply: func(r *Row) { r.Repeats = 9 }})
 	}
 	got := f.failing()
 	require.Len(t, got, 1)
@@ -124,9 +163,9 @@ func TestFailingNow_BlockedDeclinedAndUnfinishedNeverFail(t *testing.T) {
 func TestFailingNow_RowsWithNoPersonAreNotCounted(t *testing.T) {
 	t.Parallel()
 	f := newFailingFixture(t)
-	f.attempt(f.direct(AppDCR), 30*time.Minute, StepInboundToken, CodeRefreshTokenExpired)
+	f.attempt(f.direct(AppDCR), 30*time.Minute, StepInboundToken, CodeRefreshTokenRevoked)
 	anonymous := urn.NewAnonymousSubject(uuid.NewString())
-	f.attempt(f.direct(AppDCR), 30*time.Minute, StepInboundToken, CodeRefreshTokenExpired, Subject(&anonymous))
+	f.attempt(f.direct(AppDCR), 30*time.Minute, StepInboundToken, CodeRefreshTokenRevoked, Subject(&anonymous))
 	require.Empty(t, f.failing())
 }
 
@@ -134,8 +173,8 @@ func TestFailingNow_GracePeriods(t *testing.T) {
 	t.Parallel()
 	f := newFailingFixture(t)
 	early, late, outage, setup := person(), person(), person(), person()
-	f.attempt(f.direct(AppDCR), 5*time.Minute, StepInboundToken, CodeRefreshTokenExpired, Subject(&early))
-	f.attempt(f.direct(AppDCR), 15*time.Minute, StepInboundToken, CodeRefreshTokenExpired, Subject(&late))
+	f.attempt(f.direct(AppDCR), 5*time.Minute, StepInboundToken, CodeRefreshTokenRevoked, Subject(&early))
+	f.attempt(f.direct(AppDCR), 15*time.Minute, StepInboundToken, CodeRefreshTokenRevoked, Subject(&late))
 	f.attempt(f.direct(AppDCR), 20*time.Minute, StepProviderRefresh, CodeProviderUnavailable, Subject(&outage))
 	f.attempt(f.direct(AppDCR), time.Minute, StepMCPRequest, CodeStaticKeyRejected, Subject(&setup))
 
@@ -174,11 +213,11 @@ func TestFailingNow_TriedSinceAppliesToTheOpenRunsLatestFailure(t *testing.T) {
 	f := newFailingFixture(t)
 	p := person()
 	started := f.at(90 * time.Minute)
-	stopped, err := RowAt(AttemptAt(uuid.New(), started, f.direct(AppDCR)), StepInboundToken, CodeRefreshTokenExpired, false, started.Add(time.Minute), Subject(&p))
+	stopped, err := RowAt(AttemptAt(uuid.New(), started, f.direct(AppDCR)), StepInboundToken, CodeRefreshTokenRevoked, false, started.Add(time.Minute), Subject(&p))
 	require.NoError(t, err)
 	require.NoError(t, AppendRows(t.Context(), f.ch, []Row{stopped}))
 	f.attempt(f.direct(AppDCR), 80*time.Minute, StepInboundToken, ResultRefreshed, Subject(&p))
-	f.attempt(f.direct(AppDCR), 70*time.Minute, StepInboundToken, CodeRefreshTokenExpired, Subject(&p))
+	f.attempt(f.direct(AppDCR), 70*time.Minute, StepInboundToken, CodeRefreshTokenRevoked, Subject(&p))
 
 	require.Len(t, f.failing(), 1)
 	require.Empty(t, f.read(FailingNowFilter{OrganizationID: "", ProviderHost: "", ServerID: "", TriedSince: f.at(40 * time.Minute)}))
@@ -206,7 +245,7 @@ func TestFailingNow_AnAppSignInFailureEndsOnThatAppsSignIn(t *testing.T) {
 	t.Parallel()
 	f := newFailingFixture(t)
 	p, other := person(), person()
-	f.attempt(f.direct(AppDCR), 40*time.Minute, StepInboundToken, CodeRefreshTokenExpired, Subject(&p), client(FamilyCodexCLI))
+	f.attempt(f.direct(AppDCR), 40*time.Minute, StepInboundToken, CodeRefreshTokenRevoked, Subject(&p), client(FamilyCodexCLI))
 	f.attempt(f.direct(AppDCR), 30*time.Minute, StepProviderToken, ResultSignedIn, Subject(&p))
 	f.attempt(f.direct(AppOtherMetadataURL), 25*time.Minute, StepInboundToken, ResultCodeIssued, Subject(&p))
 	f.attempt(ServerScope(f.org, f.project, uuid.New(), AppDCR), 20*time.Minute, StepInboundToken, ResultCodeIssued, Subject(&p))
@@ -224,7 +263,7 @@ func TestFailingNow_AnAppSignInFailureEndsOnThatAppsOwnServedRequest(t *testing.
 	t.Parallel()
 	f := newFailingFixture(t)
 	p, other := person(), person()
-	f.attempt(f.direct(AppDCR), 40*time.Minute, StepInboundToken, CodeRefreshTokenExpired, Subject(&p), client(FamilyCodexCLI))
+	f.attempt(f.direct(AppDCR), 40*time.Minute, StepInboundToken, CodeRefreshTokenRevoked, Subject(&p), client(FamilyCodexCLI))
 	f.answered(f.onServer(other, AppDCR), 30*time.Minute)
 	f.answered(f.conn(p, serverKindMCP, uuid.New(), AppDCR), 30*time.Minute)
 	f.answered(f.onServer(p, AppOtherMetadataURL), 30*time.Minute)
@@ -259,7 +298,7 @@ func TestFailingNow_AGatewayAppSignInFailureEndsOnAnyOwnRequestThroughIt(t *test
 	for _, member := range []string{uuid.NewString(), ""} {
 		p := person()
 		gateway := uuid.New()
-		f.attempt(GatewayScope(f.org, f.project, gateway, AppDCR), 40*time.Minute, StepInboundToken, CodeRefreshTokenExpired, Subject(&p))
+		f.attempt(GatewayScope(f.org, f.project, gateway, AppDCR), 40*time.Minute, StepInboundToken, CodeRefreshTokenRevoked, Subject(&p))
 		f.served(f.conn(p, serverKindMeta, uuid.New(), AppDCR), 30*time.Minute)
 		require.Len(t, f.failing(), 1, "another gateway")
 
@@ -274,8 +313,8 @@ func TestFailingNow_AGatewayAppSignInFailureEndsOnAnyOwnRequestThroughIt(t *test
 func (f *failingFixture) unnamedRenewalsFail(p urn.SessionSubject, opts ...Option) {
 	f.t.Helper()
 	f.attempt(f.direct(AppDCR), 96*time.Hour, StepInboundToken, ResultRefreshed, append(opts, Subject(&p))...)
-	f.attempt(f.direct(AppDCR), 26*time.Hour, StepInboundToken, CodeRefreshTokenExpired, append(opts, Subject(&p))...)
-	f.attempt(f.direct(AppDCR), 30*time.Minute, StepInboundToken, CodeRefreshTokenExpired, append(opts, Subject(&p), Option{apply: func(r *Row) { r.Repeats = 1 }})...)
+	f.attempt(f.direct(AppDCR), 26*time.Hour, StepInboundToken, CodeRefreshTokenRevoked, append(opts, Subject(&p))...)
+	f.attempt(f.direct(AppDCR), 30*time.Minute, StepInboundToken, CodeRefreshTokenRevoked, append(opts, Subject(&p), Option{apply: func(r *Row) { r.Repeats = 1 }})...)
 }
 
 // unnamedServed is p's unnamed metadata-URL app's connection to the direct server, as the served table stores it.
@@ -372,7 +411,7 @@ func TestFailingNow_AnUnnamedGatewayAppSignInFailureEndsOnAnyOwnRequestThroughAM
 	f := newFailingFixture(t)
 	p := person()
 	gateway := uuid.New()
-	f.attempt(GatewayScope(f.org, f.project, gateway, AppDCR), 40*time.Minute, StepInboundToken, CodeRefreshTokenExpired, Subject(&p))
+	f.attempt(GatewayScope(f.org, f.project, gateway, AppDCR), 40*time.Minute, StepInboundToken, CodeRefreshTokenRevoked, Subject(&p))
 	require.Len(t, f.failing(), 1)
 
 	s := f.conn(p, serverKindMeta, gateway, AppOtherMetadataURL)
@@ -491,7 +530,7 @@ func TestFailingNow_ANamedAppSignInFailureEndsOnItsSignInUnderAnotherRegistratio
 	t.Parallel()
 	f := newFailingFixture(t)
 	p := person()
-	f.attempt(f.direct(AppDCR), 40*time.Minute, StepInboundToken, CodeRefreshTokenExpired, Subject(&p), client(FamilyCodexCLI))
+	f.attempt(f.direct(AppDCR), 40*time.Minute, StepInboundToken, CodeRefreshTokenRevoked, Subject(&p), client(FamilyCodexCLI))
 	f.attempt(f.direct(AppOtherMetadataURL), 20*time.Minute, StepInboundToken, ResultCodeIssued, Subject(&p), client(FamilyCodexCLI))
 	require.Empty(t, f.failing())
 }
@@ -502,7 +541,7 @@ func (f *failingFixture) genericThenNamed(p urn.SessionSubject, ago time.Duratio
 	attempt := AttemptAt(uuid.New(), f.at(ago), f.direct(AppDCR))
 	first, err := RowAt(attempt, StepInboundAuthorize, ResultComplete, false, f.at(ago), Subject(&p), client(FamilyScript), version("1.0"))
 	require.NoError(f.t, err)
-	failed, err := RowAt(attempt, StepInboundToken, CodeRefreshTokenExpired, true, f.at(ago-time.Minute), Subject(&p), client(second), version(secondVersion))
+	failed, err := RowAt(attempt, StepInboundToken, CodeRefreshTokenRevoked, true, f.at(ago-time.Minute), Subject(&p), client(second), version(secondVersion))
 	require.NoError(f.t, err)
 	require.NoError(f.t, AppendRows(f.t.Context(), f.ch, []Row{first, failed}))
 	return attempt.ID()
@@ -550,7 +589,7 @@ func TestFailingNow_ANamedAppSignInFailureStaysWhileAnotherNamedAppWorks(t *test
 	t.Parallel()
 	f := newFailingFixture(t)
 	p := person()
-	f.attempt(f.direct(AppDCR), 40*time.Minute, StepInboundToken, CodeRefreshTokenExpired, Subject(&p), client(FamilyCodexCLI))
+	f.attempt(f.direct(AppDCR), 40*time.Minute, StepInboundToken, CodeRefreshTokenRevoked, Subject(&p), client(FamilyCodexCLI))
 	f.attempt(f.direct(AppOtherMetadataURL), 20*time.Minute, StepInboundToken, ResultCodeIssued, Subject(&p), client(FamilyClaudeCode))
 	claude := f.onServer(p, AppOtherMetadataURL)
 	claude.ClientFamily = FamilyClaudeCode
@@ -564,7 +603,7 @@ func TestFailingNow_ASuccessAndALaterFailureOpenANewRun(t *testing.T) {
 	t.Parallel()
 	f := newFailingFixture(t)
 	p := person()
-	f.attempt(f.direct(AppDCR), 50*time.Minute, StepInboundToken, CodeRefreshTokenExpired, Subject(&p))
+	f.attempt(f.direct(AppDCR), 50*time.Minute, StepInboundToken, CodeSignInRevoked, Subject(&p))
 	f.attempt(f.direct(AppDCR), 45*time.Minute, StepInboundToken, ResultCodeIssued, Subject(&p))
 	f.attempt(f.direct(AppDCR), 40*time.Minute, StepInboundToken, CodeRefreshTokenRevoked, Subject(&p))
 	f.attempt(f.direct(AppDCR), 30*time.Minute, StepInboundToken, CodeRefreshTokenRevoked, Subject(&p))
@@ -582,13 +621,13 @@ func TestFailingNow_ARunHoldsOnlyTheFailuresOfItsPart(t *testing.T) {
 	t.Parallel()
 	f := newFailingFixture(t)
 	p := person()
-	f.attempt(f.direct(AppDCR), 6*time.Hour, StepInboundToken, CodeRefreshTokenExpired, Subject(&p))
+	f.attempt(f.direct(AppDCR), 6*time.Hour, StepInboundToken, CodeRefreshTokenRevoked, Subject(&p))
 	f.attempt(f.direct(AppDCR), 6*time.Hour-time.Minute, StepInboundToken, ResultCodeIssued, Subject(&p))
 	f.attempt(f.direct(AppDCR), 2*time.Minute, StepProviderRefresh, CodeInvalidGrant, Subject(&p))
 	require.Empty(t, f.failing(), "the service sign-in failed two minutes ago, inside its grace")
 
 	q := person()
-	f.attempt(f.direct(AppDCR), 6*time.Hour, StepInboundToken, CodeRefreshTokenExpired, Subject(&q))
+	f.attempt(f.direct(AppDCR), 6*time.Hour, StepInboundToken, CodeRefreshTokenRevoked, Subject(&q))
 	f.attempt(f.direct(AppDCR), 6*time.Hour-time.Minute, StepInboundToken, ResultCodeIssued, Subject(&q))
 	f.attempt(f.direct(AppDCR), 20*time.Minute, StepProviderRefresh, CodeInvalidGrant, Subject(&q))
 	got := f.failing()
@@ -606,7 +645,7 @@ func TestFailingNow_APartStaysBrokenWhileAnotherRecovers(t *testing.T) {
 	p := person()
 	f.attempt(f.direct(AppDCR), 50*time.Minute, StepProviderRefresh, CodeInvalidGrant, Subject(&p))
 	f.attempt(f.direct(AppDCR), 20*time.Minute, StepProviderRefresh, CodeInvalidGrant, Subject(&p))
-	f.attempt(f.direct(AppDCR), 15*time.Minute, StepInboundToken, CodeRefreshTokenExpired, Subject(&p))
+	f.attempt(f.direct(AppDCR), 15*time.Minute, StepInboundToken, CodeRefreshTokenRevoked, Subject(&p))
 	f.attempt(f.direct(AppDCR), 12*time.Minute, StepInboundToken, ResultCodeIssued, Subject(&p))
 	f.served(f.onServer(p, AppDCR), 11*time.Minute)
 	got := f.failing()
@@ -1004,8 +1043,8 @@ func TestFailingNow_OneAppRecoveringLeavesAnotherFailing(t *testing.T) {
 	t.Parallel()
 	f := newFailingFixture(t)
 	p := person()
-	f.attempt(f.direct(AppDCR), 50*time.Minute, StepInboundToken, CodeRefreshTokenExpired, Subject(&p), client(FamilyCodexCLI))
-	f.attempt(f.direct(AppDCR), 40*time.Minute, StepInboundToken, CodeRefreshTokenExpired, Subject(&p), client(FamilyClaudeCode))
+	f.attempt(f.direct(AppDCR), 50*time.Minute, StepInboundToken, CodeRefreshTokenRevoked, Subject(&p), client(FamilyCodexCLI))
+	f.attempt(f.direct(AppDCR), 40*time.Minute, StepInboundToken, CodeRefreshTokenRevoked, Subject(&p), client(FamilyClaudeCode))
 	f.attempt(f.direct(AppDCR), 20*time.Minute, StepInboundToken, ResultRefreshed, Subject(&p), client(FamilyClaudeCode))
 	got := f.failing()
 	require.Len(t, got, 1)
@@ -1169,7 +1208,7 @@ func TestFailingNow_AnOrganizationWithLogsOffGetsNothing(t *testing.T) {
 	t.Parallel()
 	f := newFailingFixture(t)
 	p := person()
-	f.attempt(f.direct(AppDCR), 30*time.Minute, StepInboundToken, CodeRefreshTokenExpired, Subject(&p))
+	f.attempt(f.direct(AppDCR), 30*time.Minute, StepInboundToken, CodeRefreshTokenRevoked, Subject(&p))
 	got, err := ReadFailingNow(t.Context(), f.ch, func(context.Context, string) (bool, error) { return false, nil }, FailingNowFilter{OrganizationID: f.org, ProviderHost: "", ServerID: "", TriedSince: time.Time{}}, f.now)
 	require.ErrorIs(t, err, ErrLogsOff)
 	require.Empty(t, got)
@@ -1180,7 +1219,7 @@ func TestFailingNow_EvidenceAtTheSameTimeAsTheFailureDoesNotEndIt(t *testing.T) 
 	t.Parallel()
 	f := newFailingFixture(t)
 	p, q, someone := person(), person(), person()
-	f.attempt(f.direct(AppDCR), 40*time.Minute, StepInboundToken, CodeRefreshTokenExpired, Subject(&p))
+	f.attempt(f.direct(AppDCR), 40*time.Minute, StepInboundToken, CodeRefreshTokenRevoked, Subject(&p))
 	f.served(f.onServer(p, AppDCR), 40*time.Minute)
 
 	toolset := uuid.New()

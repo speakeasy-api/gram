@@ -852,3 +852,58 @@ func TestListProjectSuspectedProblemsOn_CountsPastTheCap(t *testing.T) {
 	require.Equal(t, int64(1), on.ProblemsTotal)
 	require.Empty(t, on.Problems, "it is past the first read, so only its count is known")
 }
+
+// Sign-ins reaching their time limit open no problem, and every surface lists and counts the real one alike.
+func TestSuspectedProblems_ASignInReachingItsTimeLimitIsNoProblemOnAnySurface(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestService(t)
+	ctx = withServerRead(t, ctx, authz.ScopeProjectRead, authz.ScopeLogRead)
+	scope := mcpconnectionattempts.GatewayScope(ti.org, ti.project, ti.server, mcpconnectionattempts.AppDCR)
+	expired, revoked := mcpconnectionattempts.CodeRefreshTokenExpired, mcpconnectionattempts.CodeRefreshTokenRevoked
+	for range 3 {
+		ti.attemptAs(t, scope, urn.NewUserSubject("user-"+uuid.NewString()), time.Hour, mcpconnectionattempts.StepInboundToken, expired)
+	}
+	require.Empty(t, ti.listProject(t, ctx, nil).Problems, "only sign-ins reaching their time limit")
+	expiryOnly, err := ti.service.ListProjectSuspectedProblemsOn(ctx, ti.server.String())
+	require.NoError(t, err)
+	require.Empty(t, expiryOnly.Problems, "the Platform MCP server filter lists none either")
+
+	for range 2 {
+		p := urn.NewUserSubject("user-" + uuid.NewString())
+		ti.attemptAs(t, scope, p, 2*time.Hour, mcpconnectionattempts.StepInboundToken, revoked)
+		ti.attemptAs(t, scope, p, 30*time.Minute, mcpconnectionattempts.StepInboundToken, expired)
+	}
+
+	project := ti.listProject(t, ctx, nil)
+	require.Len(t, project.Problems, 1)
+	require.Equal(t, int64(1), project.ProblemsTotal)
+	row := project.Problems[0]
+	require.Equal(t, int64(2), row.PeopleCount, "the people whose sign-ins only reached their time limit are not counted")
+	require.Equal(t, []string{revoked.String()}, row.Filters.Reasons)
+
+	requireSameRow(t, row, ti.listProblems(t, ctx, nil, nil).Problems, "the sign-in page")
+
+	on, err := ti.service.ListProjectSuspectedProblemsOn(ctx, ti.server.String())
+	require.NoError(t, err)
+	require.Equal(t, int64(1), on.ProblemsTotal)
+	require.Equal(t, []string{row.ID}, idsOf(on.Problems, projectID), "the server's list")
+	require.Equal(t, row.PeopleCount, on.Problems[0].PeopleCount)
+
+	explained, err := ti.service.GetProjectSuspectedProblem(ctx, row.ID)
+	require.NoError(t, err)
+	require.True(t, explained.Found, "the Platform MCP detail")
+	require.Equal(t, row.PeopleCount, explained.Problem.PeopleTotal)
+
+	detail := ti.getProblem(t, ctx, row.ID)
+	require.True(t, detail.Found)
+	require.Equal(t, row.PeopleCount, detail.Problem.PeopleCount)
+	require.Equal(t, row.PeopleCount, detail.Problem.PeopleTotal)
+	require.Len(t, detail.Problem.Messages, 1)
+	require.Equal(t, revoked.String(), detail.Problem.Messages[0].Reason)
+	require.Equal(t, int64(2), detail.Problem.Messages[0].Attempts, "the time limit's attempts are not counted")
+	var charted int64
+	for _, b := range detail.Problem.FailedPer10Minutes {
+		charted += b.Attempts
+	}
+	require.Equal(t, int64(2), charted)
+}

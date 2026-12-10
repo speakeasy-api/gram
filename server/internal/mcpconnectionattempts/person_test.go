@@ -58,7 +58,7 @@ func TestPersonConnections_LatestAttemptSucceeded(t *testing.T) {
 	t.Parallel()
 	f := newFailingFixture(t)
 	p := person()
-	f.attempt(f.direct(AppDCR), 40*time.Minute, StepInboundToken, CodeRefreshTokenExpired, Subject(&p))
+	f.attempt(f.direct(AppDCR), 40*time.Minute, StepInboundToken, CodeRefreshTokenRevoked, Subject(&p))
 	f.attempt(f.direct(AppDCR), 10*time.Minute, StepInboundToken, ResultRefreshed, Subject(&p))
 	got := f.person(p, "", 24*time.Hour)
 	require.Len(t, got, 1)
@@ -68,11 +68,24 @@ func TestPersonConnections_LatestAttemptSucceeded(t *testing.T) {
 	require.Empty(t, got[0].EarlierReason)
 }
 
+// A sign-in that reached its time limit stays the connection's latest attempt, with its reason, but is not failing.
+func TestPersonConnections_ASignInReachingItsTimeLimitIsShownButNotFailing(t *testing.T) {
+	t.Parallel()
+	f := newFailingFixture(t)
+	p := person()
+	f.attempt(f.direct(AppDCR), 40*time.Minute, StepInboundToken, CodeRefreshTokenExpired, Subject(&p))
+	got := f.person(p, "", 24*time.Hour)
+	require.Len(t, got, 1)
+	require.Equal(t, OutcomeFailed, got[0].Ending.Outcome)
+	require.Equal(t, CodeRefreshTokenExpired.name, got[0].Ending.Reason)
+	require.Empty(t, got[0].Failing)
+}
+
 func TestPersonConnections_SeveralAppsAreSeparate(t *testing.T) {
 	t.Parallel()
 	f := newFailingFixture(t)
 	p := person()
-	f.attempt(f.direct(AppDCR), 30*time.Minute, StepInboundToken, CodeRefreshTokenExpired, Subject(&p), client(FamilyCodexCLI))
+	f.attempt(f.direct(AppDCR), 30*time.Minute, StepInboundToken, CodeRefreshTokenRevoked, Subject(&p), client(FamilyCodexCLI))
 	f.attempt(f.direct(AppDCR), 20*time.Minute, StepInboundToken, ResultRefreshed, Subject(&p), client(FamilyClaudeCode))
 	got := f.person(p, "", 24*time.Hour)
 	require.Len(t, got, 2)
@@ -80,7 +93,7 @@ func TestPersonConnections_SeveralAppsAreSeparate(t *testing.T) {
 	for _, c := range got {
 		byFamily[c.ClientFamily] = c
 	}
-	require.Equal(t, CodeRefreshTokenExpired.name, byFamily[FamilyCodexCLI].Ending.Reason)
+	require.Equal(t, CodeRefreshTokenRevoked.name, byFamily[FamilyCodexCLI].Ending.Reason)
 	require.NotNil(t, byFamily[FamilyCodexCLI].Failing)
 	require.Equal(t, OutcomeConnected, byFamily[FamilyClaudeCode].Ending.Outcome)
 }
@@ -111,8 +124,8 @@ func TestPersonConnections_KeepsToItsOrganizationAndProject(t *testing.T) {
 	t.Parallel()
 	f := newFailingFixture(t)
 	p := person()
-	f.attempt(ServerScope(f.org, uuid.New(), uuid.New(), AppDCR), 20*time.Minute, StepInboundToken, CodeRefreshTokenExpired, Subject(&p))
-	f.attempt(ServerScope("org-"+uuid.NewString(), f.project, f.server, AppDCR), 20*time.Minute, StepInboundToken, CodeRefreshTokenExpired, Subject(&p))
+	f.attempt(ServerScope(f.org, uuid.New(), uuid.New(), AppDCR), 20*time.Minute, StepInboundToken, CodeRefreshTokenRevoked, Subject(&p))
+	f.attempt(ServerScope("org-"+uuid.NewString(), f.project, f.server, AppDCR), 20*time.Minute, StepInboundToken, CodeRefreshTokenRevoked, Subject(&p))
 	require.Empty(t, f.person(p, "", 24*time.Hour))
 }
 
@@ -121,7 +134,7 @@ func TestPersonConnections_StartsWhereLogsWereTurnedOn(t *testing.T) {
 	t.Parallel()
 	f := newFailingFixture(t)
 	p := person()
-	f.attempt(f.direct(AppDCR), 5*time.Hour, StepInboundToken, CodeRefreshTokenExpired, Subject(&p))
+	f.attempt(f.direct(AppDCR), 5*time.Hour, StepInboundToken, CodeRefreshTokenRevoked, Subject(&p))
 	require.Len(t, f.person(p, "", 24*time.Hour), 1)
 	require.Empty(t, f.person(p, "", 2*time.Hour))
 }

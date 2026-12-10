@@ -65,14 +65,16 @@ func PartOf(step, reason string) Part {
 	}
 }
 
-// didNotFinish are failed reasons that mean the person did not finish signing in, or
-// that a newer sign-in took over. Neither is a broken connection.
-var didNotFinish = []string{CodeExpired.name, CodeLoginExpired.name}
+// normalEnds are failed reasons that end a sign-in normally: the person did not finish
+// signing in, a newer sign-in took over, or the sign-in reached its time limit. None is a
+// broken connection.
+var normalEnds = []string{CodeExpired.name, CodeLoginExpired.name, CodeRefreshTokenExpired.name}
 
 // CountsAsFailing reports whether an ending is a broken connection. Blocked, declined
-// and unfinished attempts never are.
+// and unfinished attempts, and sign-ins that ended normally, never are. Only suspected
+// problems use it: Connection Logs, outcomes and NeedsFix still count these as failed.
 func (e Ending) CountsAsFailing() bool {
-	return e.Outcome == OutcomeFailed && !slices.Contains(didNotFinish, e.Reason)
+	return e.Outcome == OutcomeFailed && !slices.Contains(normalEnds, e.Reason)
 }
 
 const (

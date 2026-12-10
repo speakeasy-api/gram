@@ -199,6 +199,9 @@ func seededProblems(t *testing.T, seeded, now time.Time) {
 	for _, p := range got {
 		var subjects, onServers []string
 		for _, e := range p.Episodes {
+			if e.SubjectURN == subject("dana") {
+				require.Equal(t, mcpconnectionattempts.CodeRefreshTokenUnknownOrAlreadyUsed.String(), e.Reason, "her app keeps sending its old saved sign-in")
+			}
 			if !slices.Contains(subjects, e.SubjectURN) {
 				subjects = append(subjects, e.SubjectURN)
 			}

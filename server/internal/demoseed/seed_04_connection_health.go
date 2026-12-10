@@ -246,8 +246,9 @@ type healthSession struct {
 }
 
 // healthSessions are each person's past sign-ins over the month and the one they hold
-// now. Lena Park and Dana Reyes hold sign-ins past their limit (they need to sign in
-// again), and Hugo Lindqvist and Rosa Mendes have not used theirs for over a week.
+// now. Lena Park holds a sign-in past its limit and Dana Reyes signed out everywhere
+// (both need to sign in again), and Hugo Lindqvist and Rosa Mendes have not used theirs
+// for over a week.
 func (s *seeder) healthSessions() []healthSession {
 	clk := newHealthClock(s.now)
 	now := s.now
@@ -280,11 +281,13 @@ func (s *seeder) healthSessions() []healthSession {
 			lastUsed = now.Add(-time.Duration(minutes) * time.Minute)
 		}
 		refresh := lastUsed.Add(14 * day)
+		var deleted *time.Time
 		switch p.key {
 		case "lena":
 			refresh, lastUsed = now.Add(-2*time.Hour), now.Add(-2*time.Hour-20*time.Minute)
 		case "dana":
-			refresh, lastUsed = clk.danaFrom().Add(-5*time.Minute), clk.at(-3, 17, 20, 0)
+			lastUsed = clk.at(-3, 17, 20, 0)
+			refresh, deleted = lastUsed.Add(14*day), new(clk.danaFrom().Add(-5*time.Minute))
 			if c := lastUsed.Add(-2 * day); c.Before(created) {
 				created = c
 			}
@@ -295,7 +298,7 @@ func (s *seeder) healthSessions() []healthSession {
 				created = c
 			}
 		}
-		out = append(out, healthSession{userID, p.family, created, lastUsed, refresh, nil})
+		out = append(out, healthSession{userID, p.family, created, lastUsed, refresh, deleted})
 		// Some people also connect a second app.
 		second := map[string]string{
 			"sam": mcpconnectionattempts.FamilyCursor, "priya": mcpconnectionattempts.FamilyClaudeCode,

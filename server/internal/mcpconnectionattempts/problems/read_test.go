@@ -177,6 +177,56 @@ func (f *readFixture) tokenAs(p urn.SessionSubject, scope mcpconnectionattempts.
 	require.NoError(f.t, mcpconnectionattempts.AppendRows(f.t.Context(), f.ch, []mcpconnectionattempts.Row{row}))
 }
 
+// Sign-ins reaching their time limit open no problem, alone or for many people, and do not hide or lengthen a real failure.
+func TestRead_ASignInReachingItsTimeLimitOpensNoProblem(t *testing.T) {
+	t.Parallel()
+	expired, revoked := mcpconnectionattempts.CodeRefreshTokenExpired, mcpconnectionattempts.CodeRefreshTokenRevoked
+	type token struct {
+		ago  time.Duration
+		what mcpconnectionattempts.Code
+	}
+	for _, tc := range []struct {
+		name     string
+		people   int
+		tokens   []token
+		wantRule Rule
+		since    time.Duration
+	}{
+		{"many people at the time limit", minPeople + 1, []token{{2 * time.Hour, expired}}, "", 0},
+		{"one person at the time limit for a day", 1, []token{{26 * time.Hour, expired}, {30 * time.Minute, expired}}, "", 0},
+		{"many people with a real failure, then the time limit", minPeople, []token{{2 * time.Hour, revoked}, {30 * time.Minute, expired}}, RuleSameServer, 2 * time.Hour},
+		{"one person with a real failure for a day, then the time limit", 1, []token{{26 * time.Hour, revoked}, {2 * time.Hour, revoked}, {30 * time.Minute, expired}}, RuleOnePerson, 26 * time.Hour},
+		{"one person at the time limit a day ago, then a real failure", 1, []token{{26 * time.Hour, expired}, {30 * time.Minute, revoked}}, "", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newReadFixture(t)
+			org := "org-" + uuid.NewString()
+			scope := mcpconnectionattempts.ServerScope(org, uuid.New(), uuid.New(), mcpconnectionattempts.AppDCR)
+			for range tc.people {
+				p := urn.NewUserSubject("user-" + uuid.NewString())
+				for _, tok := range tc.tokens {
+					f.tokenAs(p, scope, tok.ago, tok.what)
+				}
+			}
+
+			got := f.read(org, uuid.Nil, time.Time{})
+			if tc.wantRule == "" {
+				require.Empty(t, got)
+				return
+			}
+			require.Len(t, got, 1)
+			require.Equal(t, tc.wantRule, got[0].Rule)
+			require.Equal(t, tc.people, got[0].People)
+			require.Equal(t, f.now.Add(-tc.since), got[0].Since.UTC())
+			for _, e := range got[0].Episodes {
+				require.Equal(t, revoked.String(), e.Reason)
+				require.Equal(t, revoked.String(), e.OpeningReason)
+			}
+		})
+	}
+}
+
 // A person whose unnamed app signed in again under another registration is not listed as unable to sign in.
 func TestRead_DropsAnUnnamedAppThatSignedInAgainUnderAnotherRegistration(t *testing.T) {
 	t.Parallel()
@@ -185,8 +235,8 @@ func TestRead_DropsAnUnnamedAppThatSignedInAgainUnderAnotherRegistration(t *test
 	expired := mcpconnectionattempts.ServerScope(org, project, server, mcpconnectionattempts.AppDCR)
 	p := urn.NewUserSubject("user-" + uuid.NewString())
 	f.tokenAs(p, expired, 96*time.Hour, mcpconnectionattempts.ResultRefreshed)
-	f.tokenAs(p, expired, 26*time.Hour, mcpconnectionattempts.CodeRefreshTokenExpired)
-	f.tokenAs(p, expired, 30*time.Minute, mcpconnectionattempts.CodeRefreshTokenExpired)
+	f.tokenAs(p, expired, 26*time.Hour, mcpconnectionattempts.CodeRefreshTokenRevoked)
+	f.tokenAs(p, expired, 30*time.Minute, mcpconnectionattempts.CodeRefreshTokenRevoked)
 	f.servedOn(org, project, server, urn.NewUserSubject("user-"+uuid.NewString()), mcpconnectionattempts.FamilyCodexCLI, 20*time.Minute)
 
 	got := f.read(org, uuid.Nil, time.Time{})

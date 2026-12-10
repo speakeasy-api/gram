@@ -36,10 +36,20 @@ const healthPeopleCalls = 10
 // activity reads, keyed by the person's email). A person's latest call is when their current sign-in
 // was last used, so their activity agrees with the sign-in's Connections tab.
 func (s *seeder) chHealthPeopleRows() []chTelemetryRow {
-	lastUsed := map[string]time.Time{}
+	// A person who signed out everywhere holds no sign-in, so their latest ended one counts.
+	lastUsed, lastEnded := map[string]time.Time{}, map[string]time.Time{}
 	for _, sess := range s.healthSessions() {
-		if sess.deleted == nil && sess.lastUsed.After(lastUsed[sess.userID]) {
-			lastUsed[sess.userID] = sess.lastUsed
+		latest := lastUsed
+		if sess.deleted != nil {
+			latest = lastEnded
+		}
+		if sess.lastUsed.After(latest[sess.userID]) {
+			latest[sess.userID] = sess.lastUsed
+		}
+	}
+	for userID, t := range lastEnded {
+		if _, ok := lastUsed[userID]; !ok {
+			lastUsed[userID] = t
 		}
 	}
 	rows := make([]chTelemetryRow, 0, 2*healthPeopleCalls*len(healthPeople))

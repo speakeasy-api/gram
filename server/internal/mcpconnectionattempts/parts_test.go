@@ -61,12 +61,12 @@ func TestParts_ASignInStepIsNeverTheServer(t *testing.T) {
 
 func TestParts_TheListedReasonsAreFailedCodes(t *testing.T) {
 	t.Parallel()
-	for _, reason := range slices.Concat(serverDidNotAnswer, didNotFinish) {
+	for _, reason := range slices.Concat(serverDidNotAnswer, normalEnds) {
 		meaning, ok := MeaningOf(reason)
 		require.True(t, ok, reason)
 		require.Equal(t, OutcomeFailed, meaning.Outcome, reason)
 	}
-	require.Empty(t, sharedReasons(serverDidNotAnswer, didNotFinish))
+	require.Empty(t, sharedReasons(serverDidNotAnswer, normalEnds))
 }
 
 func sharedReasons(a, b []string) []string {
@@ -78,8 +78,9 @@ func TestParts_OnlyABrokenConnectionCountsAsFailing(t *testing.T) {
 	ending := func(outcome Outcome, code Code) Ending {
 		return Ending{Step: StepMCPRequest.String(), Outcome: outcome, Reason: code.String(), At: time.Time{}}
 	}
-	require.True(t, ending(OutcomeFailed, CodeRefreshTokenExpired).CountsAsFailing())
+	require.True(t, ending(OutcomeFailed, CodeRefreshTokenRevoked).CountsAsFailing())
 	require.True(t, ending(OutcomeFailed, CodeProviderUnreachable).CountsAsFailing())
+	require.False(t, ending(OutcomeFailed, CodeRefreshTokenExpired).CountsAsFailing(), "the sign-in reached its time limit")
 	require.False(t, ending(OutcomeFailed, CodeExpired).CountsAsFailing(), "the person did not finish signing in")
 	require.False(t, ending(OutcomeFailed, CodeLoginExpired).CountsAsFailing(), "the person did not finish signing in")
 	require.False(t, ending(OutcomeBlocked, CodePolicyBlocked).CountsAsFailing())
@@ -101,7 +102,7 @@ var callerOwnOnRequest = []Code{
 	CodeInsufficientScope, CodeMalformedResponse, CodeEMAProviderRejected, CodeTransientFailure, CodeIDPTransientFailure,
 	CodeProviderTransientFailure, CodeReauthenticationRequired, CodeInvalidRemoteSession, CodeCredentialMisconfigured,
 	CodeRemoteSessionUnavailable, CodeProviderRejected, CodeCallerCredentialMissing, CodeMemberToolsMissing,
-	CodeRefreshTokenExpired, CodeSignInRevoked, CodeRefreshTokenRevoked, CodeRefreshTokenUnknownOrAlreadyUsed,
+	CodeSignInRevoked, CodeRefreshTokenRevoked, CodeRefreshTokenUnknownOrAlreadyUsed,
 	CodeUpstreamReconnectRequired, CodeUpstreamEMARefused, CodeInvalidGrant, CodeRefreshInvalidClient, CodeNoGrant,
 	CodeRefreshRejected, CodeInternalError, CodeOfflineNotRequested, CodeOfflineUnsupported, CodeRenewalRefused,
 	CodeRenewalMisconfigured, CodeInvalidIdentity, CodeRenewalRetryable, CodeRenewalAmbiguous, CodeCatalogTooLarge,
@@ -113,7 +114,7 @@ var callerOwnOnRequest = []Code{
 // A new failed reason must be placed: the server not answering anyone, or one caller's own.
 func TestParts_EveryFailedReasonIsClassifiedForRequests(t *testing.T) {
 	t.Parallel()
-	classified := slices.Concat(serverDidNotAnswer, didNotFinish, []string{CodeInvalidBearerToken.String()})
+	classified := slices.Concat(serverDidNotAnswer, normalEnds, []string{CodeInvalidBearerToken.String()})
 	for _, code := range callerOwnOnRequest {
 		require.NotContains(t, classified, code.String(), "classified twice")
 		classified = append(classified, code.String())

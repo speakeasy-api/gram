@@ -1,6 +1,8 @@
 package demoseed
 
 import (
+	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -64,7 +66,7 @@ func TestConnectionHealthRowsTellTheSampleStories(t *testing.T) {
 		require.Positive(t, finals[outcome], outcome)
 	}
 	// The suspected problems' counts.
-	require.Equal(t, 87, byReason[mcpconnectionattempts.CodeRefreshTokenUnknownOrAlreadyUsed.String()])
+	require.Equal(t, 128, byReason[mcpconnectionattempts.CodeRefreshTokenUnknownOrAlreadyUsed.String()])
 	require.Equal(t, 16, byReason[mcpconnectionattempts.CodeStaticKeyRejected.String()])
 	require.Equal(t, 1, byReason[mcpconnectionattempts.CodeRemoteSessionUnavailable.String()])
 }
@@ -85,8 +87,27 @@ func TestConnectionHealthSessionsCoverEveryState(t *testing.T) {
 			live++
 		}
 	}
-	require.Equal(t, 2, expired, "two people need to sign in again")
+	require.Equal(t, 1, expired, "one person's sign-in reached its limit")
 	require.Equal(t, 2, unused, "two people have not used their sign-in for a week")
 	require.Greater(t, live, 15)
 	require.Greater(t, ended, 20)
+}
+
+func TestConnectionHealthPeopleAllHaveToolCalls(t *testing.T) {
+	t.Parallel()
+	s := &seeder{spec: DefaultSpec(), catalog: aivendors.CompiledSnapshot(), now: time.Date(2026, 11, 20, 15, 30, 0, 0, time.UTC)}
+	serverURL, err := url.Parse("https://speakeasy.example.test")
+	require.NoError(t, err)
+	s.serverURL = serverURL
+	rows := s.chHealthPeopleRows()
+	for _, p := range healthPeople {
+		email := `"user.email":"` + s.email(p.handle()) + `"`
+		n := 0
+		for _, r := range rows {
+			if strings.Contains(r.attributes, email) {
+				n++
+			}
+		}
+		require.Positive(t, n, p.key)
+	}
 }

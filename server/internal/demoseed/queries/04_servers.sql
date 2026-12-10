@@ -1045,7 +1045,8 @@ VALUES
   (@id::uuid, @project_id::uuid, @org_id::text, @issuer_id::uuid, @client_id::uuid,
    'user:' || @user_id::text, (@id::uuid)::text, 'demo-inert:' || (@id::uuid)::text,
    @refresh_expires_at::timestamptz, @expires_at::timestamptz,
-   @last_used_at::timestamptz, @created_at::timestamptz, @last_used_at::timestamptz,
+   @last_used_at::timestamptz, @created_at::timestamptz,
+   COALESCE(sqlc.narg(deleted_at)::timestamptz, @last_used_at::timestamptz),
    sqlc.narg(deleted_at)::timestamptz);
 
 -- Support Tools: the Speakeasy-served version of the Customer Support server

@@ -682,11 +682,11 @@ func (g *healthGen) storyWiki() {
 	}
 }
 
-// storyDana: Dana's MCP sign-in reached its time limit two days ago; her app still retries.
+// storyDana: Dana signed out everywhere two days ago; her app never noticed and keeps sending its old saved sign-in.
 func (g *healthGen) storyDana() {
 	p := g.personByKey("dana")
 	for _, t := range g.spread(g.clk.danaFrom().Add(44*time.Second), g.clk.now.Add(-8*time.Minute), 41) {
-		g.renewal(p, "linear", t, mcpconnectionattempts.CodeRefreshTokenExpired)
+		g.renewal(p, "linear", t, mcpconnectionattempts.CodeRefreshTokenUnknownOrAlreadyUsed)
 	}
 	g.renewal(p, "linear", g.clk.at(-3, 17, 20, 0), mcpconnectionattempts.ResultRefreshed)
 }
