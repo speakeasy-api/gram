@@ -10,9 +10,13 @@ import (
 	gen "github.com/speakeasy-api/gram/server/gen/auth"
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/audit/audittest"
+	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	orgid "github.com/speakeasy-api/gram/server/internal/organizations/id"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
+	"github.com/speakeasy-api/gram/server/internal/orggateway"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/workos"
+	"github.com/speakeasy-api/gram/server/internal/urn"
+	"github.com/speakeasy-api/gram/server/internal/usersessions"
 	usersessionsrepo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
 
@@ -26,9 +30,10 @@ func organizationIssuers(t *testing.T, ctx context.Context, inst *e2eInstance, o
 	return rows
 }
 
-// Signup no longer creates an organization-level issuer: new MCP servers
-// default to one, which binds every outbound client to it.
-func TestRegisterCreatesNoOrganizationIssuer(t *testing.T) {
+// Signup creates the organization-level issuer in the transaction that creates
+// the organization, so the organization gateway has one issuer to sign in
+// through from the start.
+func TestRegisterCreatesOrganizationIssuer(t *testing.T) {
 	t.Parallel()
 	const name = "Issuer Signup Fixture"
 	fetcher := &mockWorkOSFetcher{members: map[string][]workos.Member{}, orgs: map[string]*workos.Organization{}}
@@ -44,8 +49,24 @@ func TestRegisterCreatesNoOrganizationIssuer(t *testing.T) {
 	organizationID := orgid.FromWorkOSID("workos_org_" + name)
 	_, err = orgrepo.New(inst.conn).GetOrganizationMetadata(ctx, organizationID)
 	require.NoError(t, err)
-	require.Empty(t, organizationIssuers(t, ctx, inst, organizationID))
+
+	issuers := organizationIssuers(t, ctx, inst, organizationID)
+	require.Len(t, issuers, 1)
+	issuer := issuers[0].UserSessionIssuer
+	require.Equal(t, usersessions.NewOrganizationIssuerSlug, issuer.Slug)
 	after, err := audittest.AuditLogCountByAction(ctx, inst.conn, audit.ActionUserSessionIssuerCreate)
 	require.NoError(t, err)
-	require.Equal(t, before, after)
+	require.Equal(t, before+1, after)
+	record, err := audittest.LatestAuditLogByActionAndSubject(ctx, inst.conn, audit.ActionUserSessionIssuerCreate, issuer.ID.String())
+	require.NoError(t, err)
+	require.Equal(t, organizationID, record.OrganizationID)
+	require.Equal(t, string(urn.PrincipalTypeUser), record.ActorType)
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	require.Equal(t, authCtx.UserID, record.ActorID)
+
+	gatewayIssuer, unavailable, err := orggateway.Resolve(ctx, usersessionsrepo.New(inst.conn), organizationID)
+	require.NoError(t, err)
+	require.Equal(t, orggateway.UnavailabilityNone, unavailable)
+	require.Equal(t, issuer.ID, gatewayIssuer)
 }

@@ -72,6 +72,7 @@ import (
 	trialsRepo "github.com/speakeasy-api/gram/server/internal/trials/repo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/speakeasy-api/gram/server/internal/usage"
+	"github.com/speakeasy-api/gram/server/internal/usersessions"
 )
 
 type Service struct {
@@ -1888,6 +1889,13 @@ func (s *Service) CreateOrganization(ctx context.Context, payload *gen.CreateOrg
 
 	if err := productfeatures.SeedNewOrganizationDefaultsTx(ctx, tx, org.ID); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, fmt.Errorf("seed organization default entitlements: %w", err), organizationCreationUncertain).LogError(ctx, logger)
+	}
+
+	// The organization was just created in WorkOS, so it is new even when the
+	// WorkOS webhook inserted its row first.
+	actor, actorDisplayName, _ := adminActor(ctx)
+	if err := usersessions.ProvisionNewOrganizationIssuerTx(ctx, tx, s.audit, org.ID, actor, actorDisplayName); err != nil {
+		return nil, oops.E(oops.CodeUnexpected, fmt.Errorf("provision organization user session issuer: %w", err), organizationCreationUncertain).LogError(ctx, logger)
 	}
 
 	if err := tx.Commit(ctx); err != nil {

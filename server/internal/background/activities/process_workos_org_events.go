@@ -40,6 +40,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/workos"
 	workosrepo "github.com/speakeasy-api/gram/server/internal/thirdparty/workos/repo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
+	"github.com/speakeasy-api/gram/server/internal/usersessions"
 )
 
 const workosOrgEventsPageSize = 100
@@ -443,6 +444,10 @@ type workosOrgExternalIDUpdate struct {
 	externalID  string
 }
 
+// workosOrganizationSyncActor is who an organization the WorkOS mirror
+// creates is attributed to.
+var workosOrganizationSyncActor = urn.NewSystemPrincipal("workos-organization-sync")
+
 type resolvedWorkOSOrganization struct {
 	row                   orgrepo.OrganizationMetadatum
 	organizationID        string
@@ -495,6 +500,9 @@ func handleOrganizationUpsert(ctx context.Context, logger *slog.Logger, dbtx dat
 		}
 		if err := authz.SeedPersonalAuthClientDefaultTx(ctx, tx, resolved.organizationID); err != nil {
 			return effects, fmt.Errorf("seed auth client defaults for organization %q from workos event: %w", payload.ID, err)
+		}
+		if err := usersessions.ProvisionNewOrganizationIssuerTx(ctx, tx, audit.NewLogger(), resolved.organizationID, workosOrganizationSyncActor, nil); err != nil {
+			return effects, fmt.Errorf("provision organization user session issuer for organization %q from workos event: %w", payload.ID, err)
 		}
 	default:
 		if err := updateOrganizationFromWorkOSEvent(ctx, repo, resolved.row, payload, event.ID); err != nil {

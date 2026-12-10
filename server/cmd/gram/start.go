@@ -1779,6 +1779,7 @@ func newStartCommand() *cli.Command {
 				authzProvisioner,
 				productfeatures.SeedOrganizationDefaultsTx,
 				productfeatures.SeedNewOrganizationDefaultsTx,
+				usersessions.NewOrganizationIssuerProvisioner(auditLogger),
 				productfeatures.SeedEnterpriseTrialBundleTx,
 				auditLogger,
 				trialEmailNotifier,

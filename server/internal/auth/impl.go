@@ -170,6 +170,7 @@ type Service struct {
 	authzProvisioner     *authz.Provisioner
 	organizationSeeder   OrganizationFeatureSeeder
 	newOrgSeeder         OrganizationFeatureSeeder
+	newOrgIssuer         OrganizationIssuerProvisioner
 	trialBundleSeeder    EnterpriseTrialBundleSeeder
 	auditLogger          *audit.Logger
 	trialNotifier        trialemails.Notifier
@@ -202,6 +203,7 @@ func NewService(
 	authzProvisioner *authz.Provisioner,
 	organizationSeeder OrganizationFeatureSeeder,
 	newOrgSeeder OrganizationFeatureSeeder,
+	newOrgIssuer OrganizationIssuerProvisioner,
 	trialBundleSeeder EnterpriseTrialBundleSeeder,
 	auditLogger *audit.Logger,
 	trialNotifier trialemails.Notifier,
@@ -236,6 +238,7 @@ func NewService(
 		authzProvisioner:     authzProvisioner,
 		organizationSeeder:   organizationSeeder,
 		newOrgSeeder:         newOrgSeeder,
+		newOrgIssuer:         newOrgIssuer,
 		trialBundleSeeder:    trialBundleSeeder,
 		auditLogger:          auditLogger,
 		trialNotifier:        trialNotifier,
@@ -1808,6 +1811,15 @@ func (s *Service) persistProvisionedOrganization(
 	}
 	if err := s.newOrgSeeder(ctx, tx, org.ID); err != nil {
 		return orgRepo.OrganizationMetadatum{}, fmt.Errorf("seed organization default entitlements: %w", err)
+	}
+
+	// The organization was just created in WorkOS, so it is new even when the
+	// WorkOS mirror inserted its row first.
+	if s.newOrgIssuer == nil {
+		return orgRepo.OrganizationMetadatum{}, errors.New("new organization issuer provisioner is not configured")
+	}
+	if err := s.newOrgIssuer(ctx, tx, org.ID, urn.NewPrincipal(urn.PrincipalTypeUser, userID), conv.PtrEmpty(opts.ActorEmail)); err != nil {
+		return orgRepo.OrganizationMetadatum{}, fmt.Errorf("provision organization user session issuer: %w", err)
 	}
 
 	if opts.StripePromotionCodeID != "" {
