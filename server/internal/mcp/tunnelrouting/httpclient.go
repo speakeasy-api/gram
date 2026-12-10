@@ -35,6 +35,12 @@ var ErrRouteStoreUnavailable = errors.New("tunnel route store unavailable")
 // ErrTransportConfiguration marks a local forwarding setup failure, not a tenant tunnel outage.
 var ErrTransportConfiguration = errors.New("tunnel transport configuration invalid")
 
+// ErrGatewayTransport marks a request that failed on Speakeasy's own hop to a tunnel
+// gateway, for any reason other than a gateway that is definitively gone. Nothing the
+// gateway, the customer's tunnel or the provider answered says they failed, so it is
+// ours, even though the request may have been sent.
+var ErrGatewayTransport = errors.New("tunnel gateway transport failed")
+
 // maxForwardAttempts bounds the gateway failover loop for one request. Each
 // retried attempt excludes the gateway that refused, so the loop also ends
 // when candidates run out.
@@ -121,21 +127,25 @@ func (c *HTTPClient) Do(req *http.Request, tunnelID string) (*http.Response, err
 	}
 
 	candidates, err := LookupRoutes(ctx, c.routes, tunnelID)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, fmt.Errorf("list tunnel routes: %w", err)
-		}
+	var lookupErr error
+	var gatewayStatus string
+	switch {
+	case errors.Is(err, ErrRouteLookupTimedOut):
+		// Still no route to the caller, but the route store, not the customer's tunnel, failed to answer.
+		lookupErr = err
+	case err != nil && ctx.Err() != nil:
+		return nil, fmt.Errorf("list tunnel routes: %w", err)
+	case err != nil:
 		return nil, fmt.Errorf("list tunnel routes: %w: %w", ErrRouteStoreUnavailable, err)
 	}
 
 	exclude := map[string]struct{}{}
 	var unpublishErr error
 	var dialErr error
-	var gatewayStatus string
 	for range maxForwardAttempts {
 		addr, ok := SelectRoute("", candidates, exclude)
 		if !ok {
-			return nil, withGatewayStatus(errors.Join(ErrNoTunnelRoute, dialErr, unpublishErr), gatewayStatus)
+			return nil, WithGatewayStatus(errors.Join(ErrNoTunnelRoute, lookupErr, dialErr, unpublishErr), gatewayStatus)
 		}
 		gatewayURL, err := GatewayURL(addr)
 		if err != nil {
@@ -154,6 +164,7 @@ func (c *HTTPClient) Do(req *http.Request, tunnelID string) (*http.Response, err
 			// so drop it from the store on the way past. Any later failure —
 			// the request is on the wire by then — is returned as-is.
 			if !isDeadGateway(err) {
+				err = fmt.Errorf("%w: %w", ErrGatewayTransport, err)
 				// The request may have reached the provider, so an earlier cleanup failure must not mark it as never sent.
 				if unpublishErr != nil {
 					return nil, fmt.Errorf("forward request via tunnel: %w (earlier route cleanup failed: %s)", err, unpublishErr.Error())
@@ -190,7 +201,7 @@ func (c *HTTPClient) Do(req *http.Request, tunnelID string) (*http.Response, err
 		}
 	}
 
-	return nil, withGatewayStatus(errors.Join(
+	return nil, WithGatewayStatus(errors.Join(
 		fmt.Errorf("no tunnel gateway accepted the request after %d attempts: %w", maxForwardAttempts, ErrNoTunnelRoute),
 		dialErr,
 		unpublishErr,
@@ -259,7 +270,11 @@ type gatewayStatusError struct {
 
 func (e *gatewayStatusError) Error() string { return e.cause.Error() }
 func (e *gatewayStatusError) Unwrap() error { return e.cause }
-func withGatewayStatus(err error, status string) error {
+
+// WithGatewayStatus attaches a gateway error status to err, for a failure the gateway's
+// response explains but which never became a response, such as an unreadable body.
+// An empty status returns err unchanged.
+func WithGatewayStatus(err error, status string) error {
 	if status == "" {
 		return err
 	}

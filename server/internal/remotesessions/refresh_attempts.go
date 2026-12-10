@@ -86,8 +86,10 @@ func canReregister(clientIDMetadataURI pgtype.Text, identityProviderConnectionID
 // refreshHappened maps a metric outcome to the row; revoked mid-refresh and canceled write none.
 func refreshHappened(outcome remotesessionmetrics.RefreshOutcome, client remotesessions_repo.GetRemoteSessionClientWithIssuerByIDRow, err error) (mcpconnectionattempts.Happened, bool) {
 	// A response body that was cut off or could not be decoded is a provider failure,
-	// even through a tunnel. Do not override canceled/deferred/no-row outcomes.
-	if (outcome == remotesessionmetrics.RefreshOutcomeUnreachable || outcome == remotesessionmetrics.RefreshOutcomeInternalError) && errors.Is(err, errRefreshUnusableAnswer) {
+	// even through a tunnel, unless the tunnel gateway's own status says we stopped it.
+	// Do not override canceled/deferred/no-row outcomes.
+	gatewayStopped := client.TunneledMcpServerID.Valid && speakeasyTunnelFault("", err)
+	if (outcome == remotesessionmetrics.RefreshOutcomeUnreachable || outcome == remotesessionmetrics.RefreshOutcomeInternalError) && errors.Is(err, errRefreshUnusableAnswer) && !gatewayStopped {
 		return mcpconnectionattempts.CodeProviderServerError, true
 	}
 	if client.TunneledMcpServerID.Valid {

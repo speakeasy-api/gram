@@ -158,7 +158,8 @@ func GatewayFailureRejection(resp *http.Response) *proxy.RejectError {
 }
 
 // FailureHappened says what a tunnel error status means. Empty means the tunnel forwarded the answer,
-// so a 502 without a status came from the server behind it.
+// so a 502 without a status came from the server behind it, unless our own route store or hop to the
+// gateway failed.
 func FailureHappened(tunnelError string, causes ...error) (mcpconnectionattempts.Code, bool) {
 	var none mcpconnectionattempts.Code
 	if tunnelError == "" {
@@ -171,6 +172,11 @@ func FailureHappened(tunnelError string, causes ...error) (mcpconnectionattempts
 	}
 	switch tunnelError {
 	case "":
+		for _, err := range causes {
+			if errors.Is(err, ErrGatewayTransport) || errors.Is(err, ErrRouteLookupTimedOut) {
+				return mcpconnectionattempts.CodeInternalError, true
+			}
+		}
 		return none, false
 	case wire.TunnelErrorTunnelBusy:
 		return mcpconnectionattempts.CodeTunnelAtCapacity, true

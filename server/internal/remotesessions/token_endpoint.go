@@ -75,7 +75,7 @@ func (e *TokenEndpoint) Post(ctx context.Context, form url.Values) (TokenRespons
 			if errors.Is(err, errClientAssertionKeyUnconfigured) || errors.Is(err, pgx.ErrNoRows) {
 				return none, fmt.Errorf("sign client assertion: %w", ErrTokenEndpointConfiguration)
 			}
-			return none, &TokenEndpointError{StatusCode: 0, Code: "", Description: "", Transport: false, Signing: true, address: guardian.AddressFine, issuer: ""}
+			return none, &TokenEndpointError{StatusCode: 0, Code: "", Description: "", Transport: false, Signing: true, address: guardian.AddressFine, issuer: "", speakeasyFault: false}
 		}
 		return none, fmt.Errorf("build token request: %w", err)
 	}
@@ -85,12 +85,16 @@ func (e *TokenEndpoint) Post(ctx context.Context, form url.Values) (TokenRespons
 		return none, fmt.Errorf("post token: %w", err)
 	}
 	if err != nil {
-		return none, &TokenEndpointError{StatusCode: 0, Code: "", Description: "", Transport: true, Signing: false, address: guardian.AddressFailureOf(err, e.tunneled), issuer: e.issuer}
+		return none, &TokenEndpointError{StatusCode: 0, Code: "", Description: "", Transport: true, Signing: false, address: guardian.AddressFailureOf(err, e.tunneled), issuer: e.issuer, speakeasyFault: e.tunneled && speakeasyTunnelFault("", err)}
 	}
 	defer o11y.NoLogDefer(func() error { return resp.Body.Close() })
+	// Only a tunnel's own gateway sets the error status (it strips any copy from the provider's
+	// response), so a direct provider's header is ignored. It is read before the body so a
+	// failed read keeps it.
+	speakeasyFault := e.tunneled && speakeasyTunnelFault(resp.Header.Get(tunnelrouting.ErrorHeader), nil)
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxTokenEndpointResponseBytes+1))
 	if err != nil {
-		return none, &TokenEndpointError{StatusCode: resp.StatusCode, Code: "", Description: "", Transport: true, Signing: false, address: guardian.AddressFine, issuer: ""}
+		return none, &TokenEndpointError{StatusCode: resp.StatusCode, Code: "", Description: "", Transport: true, Signing: false, address: guardian.AddressFine, issuer: "", speakeasyFault: speakeasyFault}
 	}
 	if len(body) > maxTokenEndpointResponseBytes {
 		return none, fmt.Errorf("token response exceeds %d bytes", maxTokenEndpointResponseBytes)
@@ -100,7 +104,7 @@ func (e *TokenEndpoint) Post(ctx context.Context, form url.Values) (TokenRespons
 		if parsed, ok := oautherr.ParseTokenError(body); ok {
 			code, description = tokenEndpointErrorCode(parsed.Code), providerErrorDescriptionField(body)
 		}
-		return none, &TokenEndpointError{StatusCode: resp.StatusCode, Code: code, Description: description, Transport: false, Signing: false, address: guardian.AddressFine, issuer: ""}
+		return none, &TokenEndpointError{StatusCode: resp.StatusCode, Code: code, Description: description, Transport: false, Signing: false, address: guardian.AddressFine, issuer: "", speakeasyFault: speakeasyFault}
 	}
 	tok, err := DecodeTokenResponse(body)
 	if err != nil {
@@ -108,7 +112,7 @@ func (e *TokenEndpoint) Post(ctx context.Context, form url.Values) (TokenRespons
 	}
 	if tok.AccessToken() == "" {
 		if parsed, ok := oautherr.ParseTokenError(body); ok {
-			return none, &TokenEndpointError{StatusCode: resp.StatusCode, Code: tokenEndpointErrorCode(parsed.Code), Description: providerErrorDescriptionField(body), Transport: false, Signing: false, address: guardian.AddressFine, issuer: ""}
+			return none, &TokenEndpointError{StatusCode: resp.StatusCode, Code: tokenEndpointErrorCode(parsed.Code), Description: providerErrorDescriptionField(body), Transport: false, Signing: false, address: guardian.AddressFine, issuer: "", speakeasyFault: false}
 		}
 		return none, errors.New("token response has no access_token")
 	}

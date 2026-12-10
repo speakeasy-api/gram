@@ -27,6 +27,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/encryption"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
+	"github.com/speakeasy-api/gram/server/internal/mcp/tunnelrouting"
 	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 	"github.com/speakeasy-api/gram/server/internal/orgencryption/orgencryptiontest"
@@ -35,6 +36,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
+	"github.com/speakeasy-api/gram/tunnel/wire"
 )
 
 // tokenRequestCapture records the last token request a fake endpoint received.
@@ -170,6 +172,86 @@ func TestTokenEndpointPost_UnreachableIsAmbiguous(t *testing.T) {
 	var failure *TokenEndpointError
 	require.ErrorAs(t, err, &failure)
 	require.True(t, failure.Transport)
+}
+
+// A tunnel gateway status Speakeasy causes is our fault; one naming the customer's tunnel, or a direct provider's header, is not.
+func TestTokenEndpointPost_TunnelGatewayStatusNamesTheFault(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name        string
+		status      int
+		tunnelError string
+		tunneled    bool
+		external    bool
+	}{
+		{name: "forward token rejected", status: http.StatusForbidden, tunnelError: wire.TunnelErrorForwardRejected, tunneled: true, external: false},
+		{name: "route lookup failed", status: http.StatusBadGateway, tunnelError: wire.TunnelErrorRouteLookupFailed, tunneled: true, external: false},
+		{name: "no route", status: http.StatusBadGateway, tunnelError: wire.TunnelErrorNoRoute, tunneled: true, external: true},
+		{name: "provider 502 through the tunnel", status: http.StatusBadGateway, tunnelError: "", tunneled: true, external: true},
+		{name: "direct provider sets the header", status: http.StatusForbidden, tunnelError: wire.TunnelErrorForwardRejected, tunneled: false, external: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if tc.tunnelError != "" {
+					w.Header().Set(tunnelrouting.ErrorHeader, tc.tunnelError)
+				}
+				w.WriteHeader(tc.status)
+			}))
+			t.Cleanup(srv.Close)
+			endpoint := basicTokenEndpoint(srv)
+			endpoint.tunneled = tc.tunneled
+
+			_, err := endpoint.Post(t.Context(), url.Values{})
+			var failure *TokenEndpointError
+			require.ErrorAs(t, err, &failure)
+			require.Equal(t, !tc.external, failure.speakeasyFault)
+		})
+	}
+}
+
+// A gateway rejection whose body can't be read is still ours.
+func TestTokenEndpointPost_TruncatedGatewayRejectionIsOurs(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set(tunnelrouting.ErrorHeader, wire.TunnelErrorForwardRejected)
+		w.Header().Set("Content-Length", "100")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte("forbidden"))
+	}))
+	t.Cleanup(srv.Close)
+	endpoint := basicTokenEndpoint(srv)
+	endpoint.tunneled = true
+
+	_, err := endpoint.Post(t.Context(), url.Values{})
+	var failure *TokenEndpointError
+	require.ErrorAs(t, err, &failure)
+	require.True(t, failure.Transport, "the body was cut off")
+	require.True(t, failure.speakeasyFault)
+	require.False(t, TokenEndpointCausedOutage(err))
+}
+
+// A tunneled request that Speakeasy's own forwarding could not send is our fault, though it never reached the provider.
+func TestTokenEndpointPost_LocalTunnelTransportIsOurs(t *testing.T) {
+	t.Parallel()
+	srv, _ := newFakeTokenEndpoint(t, http.StatusOK, map[string]any{})
+	endpoint := basicTokenEndpoint(srv)
+	endpoint.tunneled = true
+	endpoint.doer = federatedHTTPDoerFunc(func(*http.Request) (*http.Response, error) {
+		return nil, fmt.Errorf("forward: %w", tunnelrouting.ErrTransportConfiguration)
+	})
+
+	_, err := endpoint.Post(t.Context(), url.Values{})
+	var failure *TokenEndpointError
+	require.ErrorAs(t, err, &failure)
+	require.True(t, failure.Transport)
+	require.False(t, TokenEndpointCausedOutage(err))
+
+	endpoint.doer = federatedHTTPDoerFunc(func(*http.Request) (*http.Response, error) {
+		return nil, fmt.Errorf("forward: %w", tunnelrouting.ErrNoTunnelRoute)
+	})
+	_, err = endpoint.Post(t.Context(), url.Values{})
+	require.True(t, TokenEndpointCausedOutage(err), "the customer's tunnel being offline is not ours")
 }
 
 func TestTokenEndpoint_FormatsRedacted(t *testing.T) {

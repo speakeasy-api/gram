@@ -393,6 +393,7 @@ func TestHTTPClientBlockedGatewayAddressIsNotUnpublished(t *testing.T) {
 	require.Error(t, err)
 	require.Nil(t, resp)
 	require.NotErrorIs(t, err, ErrNoTunnelRoute, "an egress rejection is not an exhausted route pool")
+	require.ErrorIs(t, err, ErrGatewayTransport, "our own gateway allowlist refused it, not the customer's tunnel")
 
 	candidates, err := routes.Candidates(t.Context(), "tunnel-1")
 	require.NoError(t, err)
@@ -516,4 +517,56 @@ func TestHTTPClientRouteWaitCancellationIsNotStoreFailure(t *testing.T) {
 	require.Nil(t, resp)
 	require.ErrorIs(t, err, context.Canceled)
 	require.NotErrorIs(t, err, ErrRouteStoreUnavailable)
+}
+
+// A route store read that runs out the lookup budget is still answered as no live route, but it is ours.
+func TestHTTPClientRouteLookupTimeoutIsOurs(t *testing.T) {
+	t.Parallel()
+	store := lookupStore{candidates: func(ctx context.Context, _ string) ([]string, error) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}}
+
+	resp, err := newTestHTTPClient(t, store).Do(tokenRequest(t, "https://idp.example.com/token"), "tunnel-1") //nolint:bodyclose // error path returns a nil response
+	require.Nil(t, resp)
+	require.ErrorIs(t, err, ErrNoTunnelRoute, "callers keep answering it like no live route")
+	require.ErrorIs(t, err, ErrRouteLookupTimedOut)
+	require.NotErrorIs(t, err, ErrRouteStoreUnavailable, "its pacing stays that of no live route")
+	code, ok := FailureHappened("", err)
+	require.True(t, ok)
+	require.Equal(t, mcpconnectionattempts.CodeInternalError, code)
+}
+
+// An empty route list after the publication wait stays the customer's tunnel.
+func TestHTTPClientNoPublishedRouteIsTheTunnel(t *testing.T) {
+	t.Parallel()
+	_, err := newTestHTTPClient(t, route.NewRouteTable()).Do(tokenRequest(t, "https://idp.example.com/token"), "tunnel-1") //nolint:bodyclose // error path returns a nil response
+	require.ErrorIs(t, err, ErrNoTunnelRoute)
+	require.NotErrorIs(t, err, ErrRouteLookupTimedOut)
+	code, ok := FailureHappened("", err)
+	require.False(t, ok, "no gateway status, so callers read it as the tunnel: %v", code)
+}
+
+// A failure on our own hop to the gateway is ours unless the gateway is definitively gone; the route stays published.
+func TestHTTPClientGatewayTransportFailureIsOurs(t *testing.T) {
+	t.Parallel()
+	gateway := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer gateway.Close()
+	routes := route.NewRouteTable()
+	require.NoError(t, routes.Publish(t.Context(), "tunnel-1", gateway.URL, time.Minute))
+
+	// The gateway's certificate is untrusted, which no dead peer explains.
+	resp, err := newTestHTTPClient(t, routes).Do(tokenRequest(t, "https://idp.example.com/token"), "tunnel-1") //nolint:bodyclose // error path returns a nil response
+	require.Nil(t, resp)
+	require.ErrorIs(t, err, ErrGatewayTransport)
+	require.NotErrorIs(t, err, ErrNoTunnelRoute)
+	code, ok := FailureHappened("", err)
+	require.True(t, ok)
+	require.Equal(t, mcpconnectionattempts.CodeInternalError, code)
+
+	candidates, err := routes.Candidates(t.Context(), "tunnel-1")
+	require.NoError(t, err)
+	require.Equal(t, []string{gateway.URL}, candidates)
 }

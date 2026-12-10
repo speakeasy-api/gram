@@ -15,21 +15,23 @@ import (
 // Even a consumed attempt is left open: the disconnect likely caused the outage, so it reads as abandoned.
 func TestTracker_ExplicitRefusalAfterDisconnectIsSilent(t *testing.T) {
 	t.Parallel()
-	for _, consumed := range []bool{false, true} {
-		t.Run(map[bool]string{false: "open", true: "consumed"}[consumed], func(t *testing.T) {
-			t.Parallel()
-			rec := New(t)
-			ctx, cancel := context.WithCancel(t.Context())
-			tracked := rec.Recorder.Track(trackerScope(), mcpconnectionattempts.StepProviderToken)
-			tracked.Attach(mcpconnectionattempts.Begin(trackerScope()))
-			if consumed {
-				tracked.Consumed()
-			}
-			cancel()
-			tracked.Refuse(ctx, mcpconnectionattempts.CodeProviderUnreachable)
-			tracked.Finish(ctx)
-			rec.RequireNothing()
-		})
+	for _, code := range []mcpconnectionattempts.Code{mcpconnectionattempts.CodeProviderUnreachable, mcpconnectionattempts.CodeTunnelAtCapacity} {
+		for _, consumed := range []bool{false, true} {
+			t.Run(code.String()+"/"+map[bool]string{false: "open", true: "consumed"}[consumed], func(t *testing.T) {
+				t.Parallel()
+				rec := New(t)
+				ctx, cancel := context.WithCancel(t.Context())
+				tracked := rec.Recorder.Track(trackerScope(), mcpconnectionattempts.StepProviderToken)
+				tracked.Attach(mcpconnectionattempts.Begin(trackerScope()))
+				if consumed {
+					tracked.Consumed()
+				}
+				cancel()
+				tracked.Refuse(ctx, code)
+				tracked.Finish(ctx)
+				rec.RequireNothing()
+			})
+		}
 	}
 }
 

@@ -27,6 +27,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcpmetrics"
+	"github.com/speakeasy-api/gram/server/internal/mcp/tunnelrouting"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts/mcpconnectionattemptstest"
 	"github.com/speakeasy-api/gram/server/internal/networkingress"
@@ -272,6 +273,8 @@ func TestVerdictHappened(t *testing.T) {
 	require.Equal(t, mcpconnectionattempts.Happened(mcpconnectionattempts.CodeProviderServerError), unknownThroughTunnel(probeFailure{status: http.StatusBadGateway}), "a 502 without the gateway's status is the server's")
 	require.Equal(t, mcpconnectionattempts.Happened(mcpconnectionattempts.CodeProviderServerError), unknownThroughTunnel(probeFailure{status: http.StatusOK, err: errors.New("decode")}), "a malformed answer")
 	require.Equal(t, mcpconnectionattempts.Happened(mcpconnectionattempts.CodeProviderUnreachable), unknownThroughTunnel(probeFailure{err: context.DeadlineExceeded}))
+	lookupTimedOut := probeFailure{err: errors.Join(errTunnelNoRoute, fmt.Errorf("list tunnel routes: %w", tunnelrouting.ErrRouteLookupTimedOut))}
+	require.Equal(t, mcpconnectionattempts.Happened(mcpconnectionattempts.CodeInternalError), unknownThroughTunnel(lookupTimedOut), "our route store not answering is not the provider")
 }
 
 // A check names the MCP server only when it answered; a tunnel's refusal or a probe that never arrived names no one.

@@ -195,6 +195,23 @@ func TestRefreshHappened_TruncatedBodyPrecedesTunnelOutage(t *testing.T) {
 	}
 }
 
+// A tunnel gateway's own rejection whose body was cut off is ours, not a provider failure.
+func TestRefreshHappened_TruncatedGatewayRejectionIsOurs(t *testing.T) {
+	t.Parallel()
+	err := fmt.Errorf("read refresh response: %w: %w: %w", errRefreshUpstreamUnreachable, errRefreshUnusableAnswer, tunnelrouting.WithGatewayStatus(io.ErrUnexpectedEOF, wire.TunnelErrorForwardRejected))
+	outcome := refreshOutcomeForError(context.Background(), err)
+	require.Equal(t, remotesessionmetrics.RefreshOutcomeUnreachable, outcome)
+	tunneled := remotesessions_repo.GetRemoteSessionClientWithIssuerByIDRow{TunneledMcpServerID: uuid.NullUUID{UUID: uuid.New(), Valid: true}}
+	what, ok := refreshHappened(outcome, tunneled, err)
+	require.True(t, ok)
+	require.Equal(t, mcpconnectionattempts.CodeInternalError, what)
+
+	direct := remotesessions_repo.GetRemoteSessionClientWithIssuerByIDRow{}
+	what, ok = refreshHappened(outcome, direct, err)
+	require.True(t, ok)
+	require.Equal(t, mcpconnectionattempts.CodeProviderServerError, what, "a direct provider's header is ignored")
+}
+
 func TestRefreshHappened_ExhaustedTunnelPreservesGatewayCause(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

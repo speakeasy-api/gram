@@ -29,10 +29,30 @@ func ConnectionOutageHappened(err error) mcpconnectionattempts.Code {
 	case RefreshOutageProvider:
 		return mcpconnectionattempts.CodeRemoteSessionUnavailable
 	case RefreshOutageTunnel:
+		// Speakeasy's own tunnel forwarding failures are paced like the tunnel's, but they are ours.
+		if code, ok := refreshTunnelFailure(refreshErr.Outcome, refreshErr.err); ok {
+			return code
+		}
 		return mcpconnectionattempts.CodeTunnelUnavailable
 	case RefreshOutageNone:
 	}
 	return mcpconnectionattempts.CodeInternalError
+}
+
+// OutageExternal reports an ErrRemoteSessionUnavailable caused outside Speakeasy: the
+// provider, the customer's tunnel, or a provider address the customer configured. Its
+// response does not count as a Speakeasy fault. The codes are listed explicitly rather
+// than read from who fixes them, so a copy change cannot silently change alerting.
+func OutageExternal(err error) bool {
+	switch ConnectionOutageHappened(err) {
+	case mcpconnectionattempts.CodeRemoteSessionUnavailable,
+		mcpconnectionattempts.CodeTunnelUnavailable,
+		mcpconnectionattempts.CodeTunnelAtCapacity,
+		mcpconnectionattempts.CodeAddressNotAllowed,
+		mcpconnectionattempts.CodeAddressNotFound:
+		return true
+	}
+	return false
 }
 
 // OutageAddress is the configured sign-in provider address an outage never reached, AddressFine for any other outage.

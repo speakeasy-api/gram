@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/speakeasy-api/gram/server/internal/authz"
+	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	mcpendpointsrepo "github.com/speakeasy-api/gram/server/internal/mcpendpoints/repo"
@@ -99,7 +100,9 @@ func TestServePublic_IssuerGate_UnavailableUpstreamAnswersRetryableUnavailable(t
 
 	subject := urn.NewUserSubject("gate-unavailable-user-" + uuid.NewString())
 	upsertExpiredRefreshableRemoteSession(t, ctx, ti, fixture.UserSessionIssuer.ID, fixture.RemoteSessionClient.ID, subject)
+	var refreshes atomic.Int32
 	pointRemoteSessionTokenEndpoint(t, ctx, ti, authCtx, fixture.RemoteSessionClient.ID, func(w http.ResponseWriter, _ *http.Request) {
+		refreshes.Add(1)
 		w.WriteHeader(http.StatusServiceUnavailable)
 	})
 	sessionToken := mintUserSessionBearerForSubject(t, ti, fixture.Toolset, subject)
@@ -108,6 +111,14 @@ func TestServePublic_IssuerGate_UnavailableUpstreamAnswersRetryableUnavailable(t
 	requireOopsCode(t, err, oops.CodeUnavailable)
 	require.Equal(t, "30", w.Header().Get("Retry-After"))
 	require.Empty(t, w.Header().Get("WWW-Authenticate"), "a temporary upstream failure must not challenge the client to reauthorize")
+	require.Equal(t, "1", w.Header().Get(constants.HeaderProxiedResponse), "the provider being down doesn't alert on-call")
+
+	// The client's retry inside the cooldown is deferred without calling the provider, and still isn't ours.
+	deferred, err := servePublicHTTP(t, context.Background(), ti, fixture.Toolset.McpSlug.String, makeInitializeBody(), sessionToken, nil)
+	requireOopsCode(t, err, oops.CodeUnavailable)
+	require.NotEmpty(t, deferred.Header().Get("Retry-After"))
+	require.Equal(t, "1", deferred.Header().Get(constants.HeaderProxiedResponse), "a deferred retry after the provider's outage doesn't alert on-call")
+	require.Equal(t, int32(1), refreshes.Load(), "the retry was deferred by the cooldown, not refused by a second refresh")
 }
 
 func TestServePublic_IssuerGate_MisconfiguredUpstreamNamesAdministrator(t *testing.T) {

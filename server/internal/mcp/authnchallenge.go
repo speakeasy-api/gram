@@ -41,6 +41,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/auth/principalcredential"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/cache"
+	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcpmetrics"
@@ -1430,7 +1431,11 @@ func clientCredentialMisconfiguredError(err error) *oops.ShareableError {
 }
 
 // remoteSessionUnavailableError returns the 503 for a required token endpoint that failed; only an outage sets its own Retry-After.
+// A failure outside Speakeasy is tagged external so it doesn't alert on-call.
 func remoteSessionUnavailableError(w http.ResponseWriter, err error) *oops.ShareableError {
+	if remotesessions.OutageExternal(err) {
+		w.Header().Set(constants.HeaderProxiedResponse, "1")
+	}
 	if address := remotesessions.OutageAddress(err); address != guardian.AddressFine {
 		// Still a 503, but without Retry-After: waiting does not fix an address.
 		return oops.E(oops.CodeUnavailable, err, "%s", address.EndUserMessage("This server", guardian.SignInAddress)).Unpaced()

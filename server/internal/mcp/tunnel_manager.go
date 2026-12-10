@@ -95,10 +95,13 @@ var errTunnelNoRoute = errors.New("tunnel has no live route")
 const tunnelUnavailableMessage = "This MCP server can't be reached right now. Retry shortly. If it keeps happening, ask your administrator to check that it's running."
 
 // tagTunnelOutage paces the retry and tags the 503 external: the customer runs the tunnel.
+// A route lookup our own store never answered is paced the same way but stays ours.
 func tagTunnelOutage(w http.ResponseWriter, err error) {
 	if errors.Is(err, errTunnelNoRoute) {
 		setOutageRetryAfter(w)
-		w.Header().Set(constants.HeaderProxiedResponse, "1")
+		if !errors.Is(err, tunnelrouting.ErrRouteLookupTimedOut) {
+			w.Header().Set(constants.HeaderProxiedResponse, "1")
+		}
 	}
 }
 
@@ -120,10 +123,15 @@ func (m *tunnelManager) buildProxy(
 	}
 
 	candidates, err := tunnelrouting.LookupRoutes(ctx, m.routes, tunnelID)
-	if err != nil {
+	lookupTimedOut := errors.Is(err, tunnelrouting.ErrRouteLookupTimedOut)
+	if err != nil && !lookupTimedOut {
 		return nil, oops.E(oops.CodeGatewayError, err, "list tunnel routes").LogError(ctx, logger)
 	}
 	addr, ok := tunnelrouting.SelectRoute(params.ClientAffinityKey, candidates, nil)
+	if !ok && lookupTimedOut {
+		// The same retryable answer as no live route, but our route store is what failed.
+		return nil, oops.E(oops.CodeUnavailable, errors.Join(errTunnelNoRoute, err), "%s", tunnelUnavailableMessage).LogError(ctx, logger)
+	}
 	if !ok {
 		// Likely customer-side, so warn. A 404 would read as a lost session or server.
 		m.observeNoRoute(tunnelID, mcpServer.ID.String(), params.Request)

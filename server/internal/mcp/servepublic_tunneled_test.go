@@ -27,6 +27,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/mcp"
+	"github.com/speakeasy-api/gram/server/internal/mcp/tunnelrouting"
 	mcpendpointsrepo "github.com/speakeasy-api/gram/server/internal/mcpendpoints/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers"
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
@@ -934,4 +935,9 @@ func TestTagTunnelOutage(t *testing.T) {
 	mcp.TagTunnelOutage(other, errors.New("tunnel route is invalid"))
 	require.Empty(t, other.Header().Get("Retry-After"))
 	require.Empty(t, other.Header().Get(constants.HeaderProxiedResponse), "a fault on our side stays counted")
+
+	slowStore := httptest.NewRecorder()
+	mcp.TagTunnelOutage(slowStore, errors.Join(mcp.ErrTunnelNoRoute, fmt.Errorf("list tunnel routes: %w", tunnelrouting.ErrRouteLookupTimedOut)))
+	require.NotEmpty(t, slowStore.Header().Get("Retry-After"), "paced like no live route")
+	require.Empty(t, slowStore.Header().Get(constants.HeaderProxiedResponse), "our route store not answering stays counted")
 }

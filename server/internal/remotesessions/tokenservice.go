@@ -1086,10 +1086,11 @@ func OutageKindOf(err error) RefreshOutageKind {
 // errRefreshStoreFault marks a broken query or write: a retry can't help, and it fails only this member on a gateway.
 var errRefreshStoreFault = errors.New("refresh store fault")
 
-// TokenEndpointCausedOutage reports a client credential outage the token endpoint caused, not signing or our own stores.
+// TokenEndpointCausedOutage reports a client credential outage the token endpoint caused,
+// not signing, our own stores or our own tunnel forwarding.
 func TokenEndpointCausedOutage(err error) bool {
 	endpoint, ok := errors.AsType[*TokenEndpointError](err)
-	return ok && !endpoint.Signing
+	return ok && !endpoint.Signing && !endpoint.speakeasyFault
 }
 
 // OutageProviderHost is the issuer host behind a provider outage; a tunneled provider's stays off the page.
@@ -1791,13 +1792,15 @@ func (s *RefreshService) postRefreshGrant(
 	}
 	defer o11y.NoLogDefer(func() error { return resp.Body.Close() })
 
+	// Read before the body so an unreadable body keeps the tunnel gateway's own error status.
+	tunnelError := resp.Header.Get(tunnelrouting.ErrorHeader)
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	if err != nil {
-		return zero, fmt.Errorf("read refresh response: %w: %w: %w", errRefreshUpstreamUnreachable, errRefreshUnusableAnswer, err)
+		return zero, fmt.Errorf("read refresh response: %w: %w: %w", errRefreshUpstreamUnreachable, errRefreshUnusableAnswer, tunnelrouting.WithGatewayStatus(err, tunnelError))
 	}
 	if resp.StatusCode/100 != 2 {
 		refreshErr := newTokenRefreshErrorFromHTTP(client.IssuerUrl, resp.StatusCode, resp.Status, body)
-		refreshErr.tunnelError = resp.Header.Get(tunnelrouting.ErrorHeader)
+		refreshErr.tunnelError = tunnelError
 		refreshErr.retryAfter = parseRetryAfter(resp.Header.Get("Retry-After"), time.Now())
 		return zero, refreshErr
 	}

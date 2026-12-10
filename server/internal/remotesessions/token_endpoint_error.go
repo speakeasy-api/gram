@@ -2,11 +2,14 @@ package remotesessions
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"unicode"
 
 	"github.com/speakeasy-api/gram/server/internal/guardian"
+	"github.com/speakeasy-api/gram/server/internal/mcp/tunnelrouting"
+	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/oautherr"
 )
 
@@ -43,6 +46,21 @@ type TokenEndpointError struct {
 
 	// issuer is the configured issuer whose token endpoint that address is, set with address.
 	issuer string
+
+	// speakeasyFault reports that Speakeasy's own tunnel forwarding stopped the
+	// request, not the provider or the customer's tunnel.
+	speakeasyFault bool
+}
+
+// speakeasyTunnelFault reports a tunneled request that Speakeasy's own forwarding
+// stopped: its local transport configuration, or a gateway status Speakeasy causes.
+// tunnelError is the gateway's error status header, empty when it sent none.
+func speakeasyTunnelFault(tunnelError string, err error) bool {
+	if errors.Is(err, tunnelrouting.ErrTransportConfiguration) {
+		return true
+	}
+	code, ok := tunnelrouting.FailureHappened(tunnelError, err)
+	return ok && code == mcpconnectionattempts.CodeInternalError
 }
 
 func (e *TokenEndpointError) Error() string {

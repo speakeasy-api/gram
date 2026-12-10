@@ -79,10 +79,24 @@ func TestLookupRoutesStoreReadBudget(t *testing.T) {
 	}}
 	start := time.Now()
 	routes, err := LookupRoutes(t.Context(), store, "tunnel-1")
-	require.NoError(t, err)
+	require.ErrorIs(t, err, ErrRouteLookupTimedOut, "the store never answered, which is not the same as no published route")
+	require.NotErrorIs(t, err, context.DeadlineExceeded, "the lookup's own deadline is not the request's")
 	require.Empty(t, routes)
 	require.Less(t, time.Since(start), 2*time.Second)
 	require.Equal(t, 1, calls)
+}
+
+// A route the store finds only after the budget ran out is not the same as no published route.
+func TestLookupRoutesLateRouteIsATimeout(t *testing.T) {
+	t.Parallel()
+	store := lookupStore{candidates: func(ctx context.Context, _ string) ([]string, error) {
+		<-ctx.Done()
+		return []string{"gateway"}, nil
+	}}
+	routes, err := LookupRoutes(t.Context(), store, "tunnel-1")
+	require.ErrorIs(t, err, ErrRouteLookupTimedOut)
+	require.NotErrorIs(t, err, context.DeadlineExceeded, "the lookup's own deadline is not the request's")
+	require.Empty(t, routes)
 }
 
 func TestLookupRoutesParentCancellation(t *testing.T) {

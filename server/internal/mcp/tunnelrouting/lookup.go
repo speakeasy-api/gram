@@ -10,10 +10,17 @@ import (
 	"github.com/speakeasy-api/gram/tunnel/route"
 )
 
+// ErrRouteLookupTimedOut marks a lookup whose own store read ran out the lookup
+// budget. Callers answer it as having no live route, but the route store, not the
+// customer's tunnel, failed to answer.
+var ErrRouteLookupTimedOut = errors.New("tunnel route lookup timed out")
+
 // LookupRoutes waits briefly for route publication when the initial lookup is
 // empty. Its one-second budget includes store reads, not upstream requests.
-// Internal expiry preserves the caller's existing no-route behavior; parent
-// cancellation and store failures are returned without retrying.
+// Internal expiry while waiting for publication returns no routes and no error;
+// a store read that runs out the budget, or finds a route only after it, returns
+// ErrRouteLookupTimedOut. Parent cancellation and store failures are returned
+// without retrying.
 func LookupRoutes(ctx context.Context, store route.Store, tunnelID string) ([]string, error) {
 	lookupCtx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
@@ -32,11 +39,16 @@ func LookupRoutes(ctx context.Context, store route.Store, tunnelID string) ([]st
 		}
 		if err != nil {
 			if lookupCtx.Err() != nil && errors.Is(err, lookupCtx.Err()) {
-				return nil, nil
+				// The lookup's own deadline is left out, so callers never read it as the request's.
+				return nil, fmt.Errorf("list tunnel routes: %w", ErrRouteLookupTimedOut)
 			}
 			return nil, fmt.Errorf("list tunnel routes: %w", err)
 		}
 		if lookupCtx.Err() != nil {
+			if len(candidates) > 0 {
+				// The store found a route, but only after the budget ran out.
+				return nil, fmt.Errorf("list tunnel routes: %w", ErrRouteLookupTimedOut)
+			}
 			return nil, nil
 		}
 		if len(candidates) > 0 {

@@ -342,7 +342,19 @@ func TestRemoteSessionUnavailable_MessageHonoursALongWait(t *testing.T) {
 		answer := mcp.RemoteSessionUnavailableError(w, token.ClientCredentialErr)
 		require.Equal(t, "This MCP server can't get the credential it needs right now. Retry in about 5 minutes. If it keeps happening, ask your administrator.", answer.Error())
 		require.Equal(t, "300", w.Header().Get("Retry-After"))
+		require.Equal(t, "1", w.Header().Get(constants.HeaderProxiedResponse), "the provider being down doesn't alert on-call")
 	}
+}
+
+// An outage Speakeasy can't attribute outside itself keeps alerting.
+func TestRemoteSessionUnavailable_UnattributedOutageStaysOurs(t *testing.T) {
+	t.Parallel()
+
+	w := httptest.NewRecorder()
+	answer := mcp.RemoteSessionUnavailableError(w, fmt.Errorf("resolve: %w", remotesessions.ErrRemoteSessionUnavailable))
+	require.Equal(t, oops.CodeUnavailable, answer.Code)
+	require.NotEmpty(t, w.Header().Get("Retry-After"))
+	require.Empty(t, w.Header().Get(constants.HeaderProxiedResponse), "our own failure keeps alerting")
 }
 
 // A revocation store outage judges nothing: the app keeps its token and retries

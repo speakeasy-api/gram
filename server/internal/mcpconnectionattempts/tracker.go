@@ -81,7 +81,7 @@ func (t *Tracker) Refuse(ctx context.Context, code Code, opts ...Option) {
 	if errors.Is(ctx.Err(), context.Canceled) {
 		switch code {
 		case CodeInternalError, CodeProviderUnreachable, CodeProviderUnavailable,
-			CodeIDPUnavailable, CodeIDPTransientFailure, CodeRemoteSessionUnavailable, CodeTunnelUnavailable,
+			CodeIDPUnavailable, CodeIDPTransientFailure, CodeRemoteSessionUnavailable, CodeTunnelUnavailable, CodeTunnelAtCapacity,
 			CodeAIToolCheckUnavailable, CodeCIMDFetchFailed, CodeAssertionCheckUnavailable:
 			t.Continue()
 			return
