@@ -33,6 +33,17 @@ func (s *Service) CheckWritable(name string) error {
 	return nil
 }
 
+// CheckWritableEntry is CheckWritable for a stored entry. It also refuses an
+// entry the last sync marked as code's, so ownership holds in a build whose
+// embedded catalogue differs from the one that synced, such as an admin pod
+// rolled out before the worker.
+func (s *Service) CheckWritableEntry(e Entry) error {
+	if e.Source == SourceCode {
+		return &CodeOwnedError{Name: recordName(e.Data)}
+	}
+	return s.CheckWritable(recordName(e.Data))
+}
+
 // onlyCatalogIconsDiffer reports whether two records are equal once
 // _meta."com.speakeasy.ai/icons" is removed from both. When neither has
 // catalog icons, the records must match exactly, so dropping an empty _meta

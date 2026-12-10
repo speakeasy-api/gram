@@ -98,6 +98,40 @@ func TestRegistryEntryWriterRejectsCodeOwnedNames(t *testing.T) {
 	require.Equal(t, before.UpdatedAt, after.UpdatedAt)
 }
 
+// TestRegistryEntryWriterReportsStoredCodeOwnership checks a duplicate of a
+// synced entry this build's catalogue doesn't list points at the
+// repository, not at an admin editor that would refuse it.
+func TestRegistryEntryWriterReportsStoredCodeOwnership(t *testing.T) {
+	t.Parallel()
+	f := newWriteFixture(t, "admin_mcp_registry_create_stored_code")
+	writer, registry := newRegistryEntryWriter(t, f)
+	ctx := writeContext(t, f)
+	synced := "example.test/" + uuid.NewString()
+	_, err := registry.Sync(t.Context(), []mcpregistry.SyncRecord{{Data: json.RawMessage(registryRecord(synced)), Published: true, KeepServerIcons: false}})
+	require.NoError(t, err)
+
+	_, err = writer.apply(ctx, CreateRegistryEntryInput{RecordJSON: registryRecord(synced)})
+	var codeOwned *mcpregistry.CodeOwnedError
+	require.ErrorAs(t, err, &codeOwned)
+
+	staff := "example.test/" + uuid.NewString()
+	_, err = registry.Create(t.Context(), json.RawMessage(registryRecord(staff)))
+	require.NoError(t, err)
+	_, err = writer.apply(ctx, CreateRegistryEntryInput{RecordJSON: registryRecord(staff)})
+	require.ErrorContains(t, err, "edit it in the admin site instead")
+
+	// A trailing case-variant "Name" must not redirect the duplicate lookup
+	// away from the exact name the registry stores.
+	fresh := "example.test/" + uuid.NewString()
+	aliased := strings.Replace(registryRecord(fresh), `"name":"`+fresh+`"`, `"name":"`+fresh+`","Name":"`+staff+`"`, 1)
+	require.NotEqual(t, registryRecord(fresh), aliased)
+	_, err = writer.apply(ctx, CreateRegistryEntryInput{RecordJSON: aliased})
+	require.NoError(t, err)
+	created, err := registry.GetByName(t.Context(), fresh)
+	require.NoError(t, err)
+	require.Equal(t, mcpregistry.SourceDatabase, created.Source)
+}
+
 func TestRegistryEntryWriterAcceptsMoreRemotesThanAReadPage(t *testing.T) {
 	t.Parallel()
 	f := newWriteFixture(t, "admin_mcp_registry_create_many_remotes")

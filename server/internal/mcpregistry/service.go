@@ -24,12 +24,23 @@ import (
 )
 
 type Entry struct {
-	ID                   uuid.UUID
-	Data                 json.RawMessage
-	Published            bool
-	PublishedAt          time.Time
+	ID          uuid.UUID
+	Data        json.RawMessage
+	Published   bool
+	PublishedAt time.Time
+	// Source is SourceCode or SourceDatabase.
+	Source               string
 	CreatedAt, UpdatedAt time.Time
 }
+
+const (
+	// SourceCode entries are synced from the code catalogue on deploy and
+	// are read-only to staff.
+	SourceCode = "code"
+	// SourceDatabase entries are created by staff or promotion and stay
+	// editable.
+	SourceDatabase = "database"
+)
 
 type ListOptions struct {
 	Query     string
@@ -95,7 +106,7 @@ func entry(row repo.McpRegistryEntry, err error) (Entry, error) {
 	if err != nil {
 		return Entry{}, err
 	}
-	return Entry{ID: row.ID, Data: row.Data, Published: row.Published, PublishedAt: row.PublishedAt.Time, CreatedAt: row.CreatedAt.Time, UpdatedAt: row.UpdatedAt.Time}, nil
+	return Entry{ID: row.ID, Data: row.Data, Published: row.Published, PublishedAt: row.PublishedAt.Time, Source: row.Source, CreatedAt: row.CreatedAt.Time, UpdatedAt: row.UpdatedAt.Time}, nil
 }
 
 func (s *Service) Get(ctx context.Context, id uuid.UUID) (Entry, error) {

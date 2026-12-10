@@ -44,6 +44,10 @@ type SyncOutcome struct {
 // Sync is for code-owned catalogue entries only. It bypasses the
 // endpoint-structure freeze that protects staff edits, because a code change
 // to remotes is reviewed in a pull request.
+//
+// records must be the whole code catalogue. Every synced entry is marked
+// SourceCode, and any entry an earlier sync marked SourceCode that is not
+// in records goes back to SourceDatabase, so staff can edit it again.
 func (s *Service) Sync(ctx context.Context, records []SyncRecord) ([]SyncOutcome, error) {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
@@ -54,6 +58,16 @@ func (s *Service) Sync(ctx context.Context, records []SyncRecord) ([]SyncOutcome
 	// every row lock, the same order single-entry writes use.
 	sorted := slices.Clone(records)
 	slices.SortFunc(sorted, func(a, b SyncRecord) int { return strings.Compare(recordName(a.Data), recordName(b.Data)) })
+	names := make([]string, 0, len(sorted))
+	for _, record := range sorted {
+		names = append(names, recordName(record.Data))
+	}
+	// One sync at a time: overlapping syncs with different catalogues would
+	// otherwise lock shared rows in different orders and deadlock.
+	q := repo.New(tx)
+	if err := q.LockCatalogueSync(ctx); err != nil {
+		return nil, fmt.Errorf("lock catalogue sync: %w", err)
+	}
 	outcomes := make([]SyncOutcome, 0, len(sorted))
 	var written []Entry
 	for _, record := range sorted {
@@ -66,9 +80,17 @@ func (s *Service) Sync(ctx context.Context, records []SyncRecord) ([]SyncOutcome
 			written = append(written, row)
 		}
 	}
+	// Release runs before the Okta lock below, keeping the row-then-Okta
+	// order an icon save on a released row uses.
+	released, err := q.ReleaseCodeEntries(ctx, names)
+	if err != nil {
+		return nil, fmt.Errorf("release entries removed from code: %w", err)
+	}
+	for _, name := range released {
+		outcomes = append(outcomes, SyncOutcome{Name: name, Outcome: "released", Drift: nil})
+	}
 	// Claims are checked once every record is written, against the final
 	// state, so an Okta name can move from one synced entry to another.
-	q := repo.New(tx)
 	for _, row := range written {
 		if err := checkOktaMappingConflicts(ctx, q, row.ID, row.Data); err != nil {
 			return nil, fmt.Errorf("sync %s: %w", recordName(row.Data), err)
@@ -91,7 +113,7 @@ func (s *Service) syncTx(ctx context.Context, tx pgx.Tx, record SyncRecord) (Syn
 	found, err := entry(q.GetEntryByName(ctx, name))
 	switch {
 	case errors.Is(err, ErrNotFound):
-		created, err := s.insertTx(ctx, tx, record.Data, record.Published, false)
+		created, err := s.insertTx(ctx, tx, record.Data, record.Published, SourceCode)
 		if err != nil {
 			return SyncOutcome{}, Entry{}, err
 		}
@@ -103,6 +125,12 @@ func (s *Service) syncTx(ctx context.Context, tx pgx.Tx, record SyncRecord) (Syn
 	if err != nil {
 		return SyncOutcome{}, Entry{}, err
 	}
+	// Claim the row for code even when its content already matches, such as
+	// an entry staff created before it was added to the catalogue.
+	if err := q.SetEntrySource(ctx, repo.SetEntrySourceParams{ID: old.ID, Source: SourceCode}); err != nil {
+		return SyncOutcome{}, Entry{}, fmt.Errorf("mark registry entry as code: %w", err)
+	}
+	old.Source = SourceCode
 	if issues := s.validator.Validate(record.Data); len(issues) > 0 {
 		return SyncOutcome{}, Entry{}, &InvalidError{Issues: issues}
 	}

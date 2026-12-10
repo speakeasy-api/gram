@@ -55,7 +55,8 @@ const (
 	// seedRevision is raised when Apply changes what it writes for the same
 	// files, so that deployed environments apply the seed again.
 	// 2: entries are synced from code instead of only gap-filled.
-	seedRevision = 2
+	// 3: synced entries are marked as code-owned, and dropped ones released.
+	seedRevision = 3
 
 	// versionHexLength keeps 48 bits of the content hash: enough to tell seed
 	// versions apart, short enough to read in a workflow ID.

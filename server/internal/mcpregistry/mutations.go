@@ -85,12 +85,18 @@ func (s *Service) CreateTx(ctx context.Context, tx pgx.Tx, data json.RawMessage)
 }
 
 func (s *Service) createTx(ctx context.Context, tx pgx.Tx, data json.RawMessage, published bool) (Entry, error) {
-	return s.insertTx(ctx, tx, data, published, true)
+	return s.insertTx(ctx, tx, data, published, SourceDatabase)
 }
 
-// insertTx creates an entry. checkOkta false skips the Okta claim check for
-// callers that check the final claims of a whole batch themselves.
-func (s *Service) insertTx(ctx context.Context, tx pgx.Tx, data json.RawMessage, published, checkOkta bool) (Entry, error) {
+// insertTx creates an entry. A SourceCode insert comes from Sync, which
+// checks the final Okta claims of the whole batch itself, so it skips the
+// check here.
+func (s *Service) insertTx(ctx context.Context, tx pgx.Tx, data json.RawMessage, published bool, source string) (Entry, error) {
+	// The column has no CHECK constraint, so the writer guards its values.
+	if source != SourceCode && source != SourceDatabase {
+		return Entry{}, fmt.Errorf("unknown registry entry source %q", source)
+	}
+	checkOkta := source != SourceCode
 	if issues := s.validator.Validate(data); len(issues) > 0 {
 		return Entry{}, &InvalidError{Issues: issues}
 	}
@@ -120,6 +126,7 @@ func (s *Service) insertTx(ctx context.Context, tx pgx.Tx, data json.RawMessage,
 			InfinityModifier: pgtype.Finite,
 			Valid:            published,
 		},
+		Source:            source,
 		StoredRecordLimit: StoredRecordByteLimit,
 	}
 	row, err := q.CreateEntry(ctx, params)
@@ -131,6 +138,11 @@ func (s *Service) insertTx(ctx context.Context, tx pgx.Tx, data json.RawMessage,
 		return Entry{}, ErrConflict
 	}
 	return entry(row, err)
+}
+
+// GetByNameTx reads an entry by server name inside the caller's transaction.
+func (s *Service) GetByNameTx(ctx context.Context, tx pgx.Tx, name string) (Entry, error) {
+	return entry(repo.New(tx).GetEntryByName(ctx, name))
 }
 
 // NameTakenTx reports whether an entry already uses the record's server name.
@@ -190,7 +202,7 @@ func (s *Service) mutateTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, token s
 		return Entry{}, ErrConflict
 	}
 	if !iconsOnly {
-		if err := s.CheckWritable(recordName(old.Data)); err != nil {
+		if err := s.CheckWritableEntry(old); err != nil {
 			// The staff editor saves icon uploads and removals as a full
 			// record, so a save that changes nothing but the catalog icons
 			// counts as an icon replacement. Only code-owned saves pay for
@@ -397,6 +409,10 @@ func normalizeNumbers(value any) (any, bool) {
 	}
 	return value, true
 }
+
+// RecordName returns a record's server name exactly as the registry stores
+// and looks it up, or "" when it has none.
+func RecordName(raw json.RawMessage) string { return recordName(raw) }
 
 // Match PostgreSQL's exact, case-sensitive server/name JSON path.
 func recordName(raw json.RawMessage) string {

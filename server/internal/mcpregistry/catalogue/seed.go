@@ -57,6 +57,9 @@ type Result struct {
 	Created   int
 	Updated   int
 	Unchanged int
+	// Released counts entries removed from the catalogue that went back to
+	// staff ownership.
+	Released int
 }
 
 // Remote is one endpoint of an entry's default version.
@@ -210,6 +213,8 @@ func ApplyEntries(ctx context.Context, logger *slog.Logger, svc *mcpregistry.Ser
 		case "updated":
 			result.Updated++
 			logger.WarnContext(ctx, "mcp catalogue seed replaced registry drift", attr.SlogRegistryEntryName(o.Name), attr.SlogRegistrySeedDrift(o.Drift))
+		case "released":
+			result.Released++
 		default:
 			result.Unchanged++
 		}

@@ -130,7 +130,7 @@ func TestApplyEmbeddedCatalogue(t *testing.T) {
 
 func TestApplyIsAtomicAndCodeWins(t *testing.T) {
 	t.Parallel()
-	svc, _, _, assetQueries := newService(t, "catalogueconflicttestdb")
+	svc, _, queries, assetQueries := newService(t, "catalogueconflicttestdb")
 	ctx := t.Context()
 	logger := testenv.NewLogger(t)
 	_, first := vendor(t)
@@ -169,9 +169,12 @@ func TestApplyIsAtomicAndCodeWins(t *testing.T) {
 	icon := &mcpregistry.CatalogIcon{Src: assets.ServeImageURL(base, iconAsset.ID), MimeType: "image/svg+xml", Sizes: []string{"any"}}
 
 	// Edits made outside the repository, here through a service without the
-	// code-owned guard, are replaced by the next sync.
+	// code-owned guard on a row that predates source tracking, are replaced
+	// by the next sync.
 	created, err := svc.GetByName(ctx, vendorName)
 	require.NoError(t, err)
+	require.Equal(t, mcpregistry.SourceCode, created.Source)
+	require.NoError(t, queries.SetEntrySource(ctx, registryrepo.SetEntrySourceParams{ID: created.ID, Source: mcpregistry.SourceDatabase}))
 	var root map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal(created.Data, &root))
 	var meta map[string]json.RawMessage
@@ -201,6 +204,7 @@ func TestApplyIsAtomicAndCodeWins(t *testing.T) {
 	e, err := svc.GetByName(ctx, vendorName)
 	require.NoError(t, err)
 	require.Equal(t, created.ID, e.ID, "the row ID installations reference is kept")
+	require.Equal(t, mcpregistry.SourceCode, e.Source, "the sync claims the row back for code")
 	require.True(t, e.Published)
 	require.Equal(t, created.PublishedAt, e.PublishedAt, "the first publication time is kept")
 	require.NotContains(t, string(e.Data), "https://docs.example.test/edited")
@@ -243,7 +247,7 @@ func TestApplyValidatesEveryVersionBeforeWriting(t *testing.T) {
 
 func TestApplyEntriesWithoutOktaMappingAndUnpublished(t *testing.T) {
 	t.Parallel()
-	svc, _, _, _ := newService(t, "cataloguenooktatestdb")
+	svc, _, queries, _ := newService(t, "cataloguenooktatestdb")
 	ctx := t.Context()
 
 	entries := fixture(t, fstest.MapFS{
@@ -263,8 +267,10 @@ func TestApplyEntriesWithoutOktaMappingAndUnpublished(t *testing.T) {
 	_, err = mcpregistry.ParseOktaMapping(e.Data)
 	require.ErrorIs(t, err, mcpregistry.ErrNoOktaMapping)
 
-	// Code owns publication: an entry published outside the repository is
-	// unpublished again, keeping when it was first published.
+	// Code owns publication: an entry published outside the repository (by
+	// a build that predates source tracking) is unpublished again, keeping
+	// when it was first published.
+	require.NoError(t, queries.SetEntrySource(ctx, registryrepo.SetEntrySourceParams{ID: e.ID, Source: mcpregistry.SourceDatabase}))
 	published, err := svc.SetPublished(ctx, e.ID, mcpregistry.Token(e), true)
 	require.NoError(t, err)
 	require.False(t, published.PublishedAt.IsZero())
@@ -465,11 +471,70 @@ func TestCodeOwnedEntriesRejectStaffWrites(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, mcpregistry.Token(owned), mcpregistry.Token(unchanged))
 
-	// Entries code does not own stay editable.
-	other, err := svc.GetByName(ctx, plainName)
+	// The stored source also guards an entry this build's catalogue does
+	// not list, as when an admin pod rolls out before the worker that
+	// synced it.
+	synced, err := svc.GetByName(ctx, plainName)
 	require.NoError(t, err)
-	_, err = svc.SetPublished(ctx, other.ID, mcpregistry.Token(other), false)
+	require.Equal(t, mcpregistry.SourceCode, synced.Source)
+	_, err = svc.SetPublished(ctx, synced.ID, mcpregistry.Token(synced), false)
+	require.ErrorAs(t, err, &codeOwned)
+
+	// Staff-created entries stay editable.
+	staff, err := svc.Create(ctx, json.RawMessage(strings.Replace(plainRecord, plainName, "example.test/staff", 1)))
 	require.NoError(t, err)
+	require.Equal(t, mcpregistry.SourceDatabase, staff.Source)
+	_, err = svc.SetPublished(ctx, staff.ID, mcpregistry.Token(staff), false)
+	require.NoError(t, err)
+}
+
+// TestApplyClaimsAndReleasesEntries checks the sync records which rows code
+// owns: an existing staff row it syncs becomes code's, and a code row the
+// catalogue drops goes back to staff.
+func TestApplyClaimsAndReleasesEntries(t *testing.T) {
+	t.Parallel()
+	svc, _, _, _ := newService(t, "cataloguesourcetestdb")
+	ctx := t.Context()
+	logger := testenv.NewLogger(t)
+	vendorOnly, _ := vendor(t)
+	both := fixture(t, fstest.MapFS{
+		plainName + "/entry.json":           {Data: []byte(publishedOne)},
+		plainName + "/versions/1.0.0.json":  {Data: []byte(plainRecord)},
+		vendorName + "/entry.json":          {Data: []byte(publishedOne)},
+		vendorName + "/versions/1.0.0.json": {Data: []byte(vendorVersion)},
+	})
+
+	// A staff entry the catalogue later adds is claimed even though its
+	// content already matches.
+	staff, err := svc.Create(ctx, json.RawMessage(plainRecord))
+	require.NoError(t, err)
+	require.Equal(t, mcpregistry.SourceDatabase, staff.Source)
+	result, err := catalogue.ApplyEntries(ctx, logger, svc, both, nil)
+	require.NoError(t, err)
+	require.Equal(t, 1, result.Created)
+	require.Zero(t, result.Released)
+	for _, name := range []string{plainName, vendorName} {
+		e, err := svc.GetByName(ctx, name)
+		require.NoError(t, err)
+		require.Equal(t, mcpregistry.SourceCode, e.Source, name)
+	}
+	claimed, err := svc.GetByName(ctx, plainName)
+	require.NoError(t, err)
+	require.Equal(t, staff.ID, claimed.ID)
+
+	// Dropping an entry from the catalogue hands it back to staff, who can
+	// edit it again.
+	result, err = catalogue.ApplyEntries(ctx, logger, svc, vendorOnly, nil)
+	require.NoError(t, err)
+	require.Equal(t, catalogue.Result{Created: 0, Updated: 0, Unchanged: 1, Released: 1}, result)
+	released, err := svc.GetByName(ctx, plainName)
+	require.NoError(t, err)
+	require.Equal(t, mcpregistry.SourceDatabase, released.Source)
+	_, err = svc.SetPublished(ctx, released.ID, mcpregistry.Token(released), false)
+	require.NoError(t, err)
+	kept, err := svc.GetByName(ctx, vendorName)
+	require.NoError(t, err)
+	require.Equal(t, mcpregistry.SourceCode, kept.Source)
 }
 
 // storedSupportsDCR reads the catalog flag and whether the record sets it.

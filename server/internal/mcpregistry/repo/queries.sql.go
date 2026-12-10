@@ -24,12 +24,13 @@ func (q *Queries) CountRegistryEntries(ctx context.Context) (int64, error) {
 }
 
 const createEntry = `-- name: CreateEntry :one
-INSERT INTO mcp_registry_entries(data, published, published_at)
+INSERT INTO mcp_registry_entries(data, published, published_at, source)
 SELECT
     $1::jsonb,
     $2::boolean,
-    $3::timestamptz
-WHERE octet_length($1::jsonb::text) <= $4::bigint
+    $3::timestamptz,
+    $4::text
+WHERE octet_length($1::jsonb::text) <= $5::bigint
 RETURNING id, data, published, published_at, source, created_at, updated_at
 `
 
@@ -37,6 +38,7 @@ type CreateEntryParams struct {
 	Data              []byte
 	Published         bool
 	PublishedAt       pgtype.Timestamptz
+	Source            string
 	StoredRecordLimit int64
 }
 
@@ -45,6 +47,7 @@ func (q *Queries) CreateEntry(ctx context.Context, arg CreateEntryParams) (McpRe
 		arg.Data,
 		arg.Published,
 		arg.PublishedAt,
+		arg.Source,
 		arg.StoredRecordLimit,
 	)
 	var i McpRegistryEntry
@@ -550,6 +553,17 @@ func (q *Queries) ListOktaMappingConflicts(ctx context.Context, arg ListOktaMapp
 	return items, nil
 }
 
+const lockCatalogueSync = `-- name: LockCatalogueSync :exec
+SELECT pg_advisory_xact_lock(hashtextextended('mcp_registry_entries:catalogue-sync', 0))
+`
+
+// Serializes catalogue syncs, so two syncs never hold row locks at once.
+// Taken before any row lock.
+func (q *Queries) LockCatalogueSync(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockCatalogueSync)
+	return err
+}
+
 const lockEntry = `-- name: LockEntry :one
 SELECT id, data, published, published_at, source, created_at, updated_at
 FROM mcp_registry_entries
@@ -593,6 +607,36 @@ func (q *Queries) RegistryReady(ctx context.Context) (bool, error) {
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const releaseCodeEntries = `-- name: ReleaseCodeEntries :many
+UPDATE mcp_registry_entries
+SET source = 'database'
+WHERE source = 'code'
+AND NOT ((data #>> '{server,name}') = ANY($1::text[]))
+RETURNING (data #>> '{server,name}')::text AS name
+`
+
+// Hand back to the database every code-owned entry that is no longer in the
+// code catalogue, so staff can edit it again.
+func (q *Queries) ReleaseCodeEntries(ctx context.Context, names []string) ([]string, error) {
+	rows, err := q.db.Query(ctx, releaseCodeEntries, names)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		items = append(items, name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const restorePlatformIconAssetFixture = `-- name: RestorePlatformIconAssetFixture :exec
@@ -685,6 +729,25 @@ func (q *Queries) SetEntryPublished(ctx context.Context, arg SetEntryPublishedPa
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const setEntrySource = `-- name: SetEntrySource :exec
+UPDATE mcp_registry_entries
+SET source = $1::text
+WHERE id = $2
+AND source <> $1::text
+`
+
+type SetEntrySourceParams struct {
+	Source string
+	ID     uuid.UUID
+}
+
+// Source is ownership, not record content, so the edit token (updated_at)
+// does not move.
+func (q *Queries) SetEntrySource(ctx context.Context, arg SetEntrySourceParams) error {
+	_, err := q.db.Exec(ctx, setEntrySource, arg.Source, arg.ID)
+	return err
 }
 
 const setRegistryEntryPublishedFixture = `-- name: SetRegistryEntryPublishedFixture :exec

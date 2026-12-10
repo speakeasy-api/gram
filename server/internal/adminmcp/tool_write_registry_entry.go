@@ -87,16 +87,25 @@ func (s *registryEntryWriter) apply(ctx context.Context, input CreateRegistryEnt
 	}
 	target := writeTarget{ResourceKind: "registry_entry", ResourceID: projection.Name}
 	return runWrite(ctx, s.runner, authority, target, func(ctx context.Context, tx pgx.Tx) (registryCreateReceipt, error) {
+		// The projection decodes keys case-insensitively for display, so
+		// identity checks use the exact name the registry stores.
+		name := mcpregistry.RecordName(record)
 		// Checked before the name lookup so a code-owned name is reported as
 		// such, not as an existing entry to edit in the admin site.
-		if err := s.registry.CheckWritable(projection.Name); err != nil {
+		if err := s.registry.CheckWritable(name); err != nil {
 			return registryCreateReceipt{}, fmt.Errorf("create registry entry: %w", err)
 		}
-		taken, err := mcpregistry.NameTakenTx(ctx, tx, record)
-		if err != nil {
+		existing, err := s.registry.GetByNameTx(ctx, tx, name)
+		switch {
+		case errors.Is(err, mcpregistry.ErrNotFound):
+		case err != nil:
 			return registryCreateReceipt{}, fmt.Errorf("check registry entry name: %w", err)
-		}
-		if taken {
+		default:
+			// A stored code-owned entry this build's catalogue doesn't list
+			// can't be edited in the admin site either.
+			if err := s.registry.CheckWritableEntry(existing); err != nil {
+				return registryCreateReceipt{}, fmt.Errorf("create registry entry: %w", err)
+			}
 			return registryCreateReceipt{}, errors.New("a registry entry with this server name already exists; edit it in the admin site instead")
 		}
 		created, err := s.registry.CreateTx(ctx, tx, record)

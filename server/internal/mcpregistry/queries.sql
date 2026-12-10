@@ -87,13 +87,36 @@ SELECT
 FROM generate_series(1,60) n;
 
 -- name: CreateEntry :one
-INSERT INTO mcp_registry_entries(data, published, published_at)
+INSERT INTO mcp_registry_entries(data, published, published_at, source)
 SELECT
     sqlc.arg(data)::jsonb,
     sqlc.arg(published)::boolean,
-    sqlc.narg(published_at)::timestamptz
+    sqlc.narg(published_at)::timestamptz,
+    sqlc.arg(source)::text
 WHERE octet_length(sqlc.arg(data)::jsonb::text) <= sqlc.arg(stored_record_limit)::bigint
 RETURNING *;
+
+-- name: SetEntrySource :exec
+-- Source is ownership, not record content, so the edit token (updated_at)
+-- does not move.
+UPDATE mcp_registry_entries
+SET source = sqlc.arg(source)::text
+WHERE id = @id
+AND source <> sqlc.arg(source)::text;
+
+-- name: LockCatalogueSync :exec
+-- Serializes catalogue syncs, so two syncs never hold row locks at once.
+-- Taken before any row lock.
+SELECT pg_advisory_xact_lock(hashtextextended('mcp_registry_entries:catalogue-sync', 0));
+
+-- name: ReleaseCodeEntries :many
+-- Hand back to the database every code-owned entry that is no longer in the
+-- code catalogue, so staff can edit it again.
+UPDATE mcp_registry_entries
+SET source = 'database'
+WHERE source = 'code'
+AND NOT ((data #>> '{server,name}') = ANY(sqlc.arg(names)::text[]))
+RETURNING (data #>> '{server,name}')::text AS name;
 
 -- name: LockEntry :one
 SELECT *
