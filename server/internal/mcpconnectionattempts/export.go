@@ -360,7 +360,7 @@ func newExportRecord(eventName string, at time.Time, severity log.Severity, seve
 // the configured host Speakeasy did not dial. A failure on Speakeasy's side, or one a call site
 // marked as elsewhere, such as a server's request stopped by its sign-in's address, is not that host's.
 func addressNamesTheFailure(row Row) bool {
-	return !row.failedElsewhere && WhoFixes(row.WhoFixes) != WhoSpeakeasy
+	return !row.notAtHost && WhoFixes(row.WhoFixes) != WhoSpeakeasy
 }
 
 // splitProviderHost undoes NormalizeProviderHost's host:port and IPv6 brackets.

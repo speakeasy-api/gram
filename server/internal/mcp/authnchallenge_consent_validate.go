@@ -110,6 +110,19 @@ func classifyCheckFailure(ctx context.Context, err error) (checkFailure, bool) {
 	return checkFailure{code: code, page: checkFailurePage(code)}, true
 }
 
+// checkFailureAt is Speakeasy when its own store or token resolver failed the check. Anything else is not
+// certain and stores nothing, so it keeps the source its code gives.
+func checkFailureAt(code mcpconnectionattempts.Code, err error) mcpconnectionattempts.Elsewhere {
+	var none mcpconnectionattempts.Elsewhere
+	if _, member := errors.AsType[memberConnectionError](err); member {
+		return none
+	}
+	if code == mcpconnectionattempts.CodeAuthCheckUnavailable || code == mcpconnectionattempts.CodeInternalError {
+		return mcpconnectionattempts.ElsewhereSpeakeasy
+	}
+	return none
+}
+
 // checkFailureCode names the cause of a failed check: a store outage, a credential or member failure, or our own fault.
 func checkFailureCode(ctx context.Context, err error) mcpconnectionattempts.Code {
 	// Access to the server, or to the connection it uses, is the admin's to grant.
@@ -254,7 +267,7 @@ func (s *Service) probeRemoteSession(
 	attribution = attribution.NotingSkips(skipped)
 	defer func() {
 		if failure, ok := classifyCheckFailure(ctx, retErr); ok {
-			s.recordRemoteSessionCheck(ctx, fromRequest, endpoint, challengeState, client, trigger, failure.code, mcpconnectionattempts.FailedElsewhere())
+			s.recordRemoteSessionCheck(ctx, fromRequest, endpoint, challengeState, client, trigger, failure.code, mcpconnectionattempts.FailedElsewhere(), mcpconnectionattempts.FailedAt(checkFailureAt(failure.code, retErr)))
 		}
 	}()
 

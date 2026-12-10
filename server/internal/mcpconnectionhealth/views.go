@@ -212,7 +212,7 @@ func (n names) row(r attemptlog.Row) *gen.ConnectionAttemptRow {
 		Reason:           conv.PtrEmpty(r.Reason),
 		Message:          conv.PtrEmpty(meaning.WhatHappenedForAdmin),
 		TechnicalMessage: conv.PtrEmpty(meaning.Technical),
-		Source:           conv.PtrEmpty(gen.ConnectionFailureSource(attemptlog.SourceOf(r.Reason, attemptlog.Outcome(r.Outcome)))),
+		Source:           conv.PtrEmpty(gen.ConnectionFailureSource(attemptlog.SourceOf(r.Reason, attemptlog.Outcome(r.Outcome), r.FailedElsewhere))),
 		Person:           n.person(r.Subject, false),
 		Network:          networkView(r.Network),
 		App:              appView(r.App, r.AppVersion, r.AppKey),

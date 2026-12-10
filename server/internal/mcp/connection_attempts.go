@@ -33,6 +33,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/usersessions/assertion/idjag"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/assertion/privatekeyjwt"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/jwks"
+	"github.com/speakeasy-api/gram/tunnel/wire"
 )
 
 // connectionAttemptEndTTL outlives the longest a browser attempt can stay live.
@@ -828,13 +829,22 @@ func (s *Service) claimAttemptEnding(ctx context.Context, logger *slog.Logger, a
 // session mismatch: no browser can complete that expired connection anymore.
 func (s *Service) recordRemoteLoginRefusal(r *http.Request, remote remotesessions.RemoteLoginState, err error) {
 	ctx := r.Context()
-	// Speakeasy's own checks refused it, not the provider.
-	opts := append(remote.ConnectionOptions(), mcpconnectionattempts.FromRequest(r), mcpconnectionattempts.FailedElsewhere())
+	opts := append(remote.ConnectionOptions(), mcpconnectionattempts.FromRequest(r))
 	if errors.Is(err, redisCache.ErrCacheMiss) || errors.Is(err, errRecoveryLoginExpired) {
-		s.endAttemptOnce(ctx, s.logger, remote.Attempt, mcpconnectionattempts.StepProviderSignIn, mcpconnectionattempts.CodeExpired, opts...)
+		s.endAttemptOnce(ctx, s.logger, remote.Attempt, mcpconnectionattempts.StepProviderSignIn, mcpconnectionattempts.CodeExpired, append(opts, refusalElsewhere(mcpconnectionattempts.CodeExpired))...)
 		return
 	}
-	s.connections.Step(ctx, remote.Attempt, mcpconnectionattempts.StepProviderSignIn, remoteLoginRefusalHappened(err), opts...)
+	code := remoteLoginRefusalHappened(err)
+	s.connections.Step(ctx, remote.Attempt, mcpconnectionattempts.StepProviderSignIn, code, append(opts, refusalElsewhere(code))...)
+}
+
+// refusalElsewhere says a callback refusal was Speakeasy's checks, not the provider's. Only our own
+// fault is stored as Speakeasy's; the others keep the source their code gives.
+func refusalElsewhere(code mcpconnectionattempts.Code) mcpconnectionattempts.Option {
+	if code == mcpconnectionattempts.CodeInternalError {
+		return mcpconnectionattempts.FailedAt(mcpconnectionattempts.ElsewhereSpeakeasy)
+	}
+	return mcpconnectionattempts.FailedElsewhere()
 }
 
 func remoteLoginRefusalHappened(err error) mcpconnectionattempts.Code {
@@ -940,9 +950,9 @@ func (s *Service) recordRemoteSessionVerdict(
 		what = mcpconnectionattempts.CodeMemberToolsMissing
 	}
 	opts := []mcpconnectionattempts.Option{mcpconnectionattempts.Member(target.memberID), mcpconnectionattempts.RemoteSession(remoteSessionID)}
-	// Only an inactive verdict came from the issuer; the others are about the MCP server.
+	// Only an inactive verdict came from the issuer.
 	if verdict != remotesessions.ValidationOutcomeInactive {
-		opts = append(opts, mcpconnectionattempts.FailedElsewhere())
+		opts = append(opts, mcpconnectionattempts.FailedElsewhere(), mcpconnectionattempts.FailedAt(rejectionAt(verdict, target.tunnelID.Valid, failure)))
 	}
 	s.recordRemoteSessionCheck(ctx, fromRequest, endpoint, challengeState, client, trigger, what, opts...)
 }
@@ -989,6 +999,22 @@ func verdictHappened(verdict remotesessions.ValidationOutcome, tunneled bool, fa
 		return code
 	}
 	return mcpconnectionattempts.CodeProviderUnavailable
+}
+
+// rejectionAt is who certainly refused a check: our tunnel gateway when it refused to forward,
+// otherwise the member that answered 401 or 403. Anything else is not certain and stores nothing.
+func rejectionAt(verdict remotesessions.ValidationOutcome, tunneled bool, failure probeFailure) mcpconnectionattempts.Elsewhere {
+	var none mcpconnectionattempts.Elsewhere
+	switch {
+	case verdict != remotesessions.ValidationOutcomeRejectedByMember:
+		return none
+	case tunneled && failure.tunnelError == wire.TunnelErrorForwardRejected:
+		return mcpconnectionattempts.ElsewhereSpeakeasy
+	case tunneled && failure.tunnelError != "":
+		return none
+	default:
+		return mcpconnectionattempts.ElsewhereServer
+	}
 }
 
 // tunneledProbeHappened blames the tunnel only when it reported the failure itself.

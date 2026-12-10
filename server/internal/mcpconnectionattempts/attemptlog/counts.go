@@ -3,7 +3,6 @@ package attemptlog
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"slices"
 	"time"
 
@@ -191,11 +190,14 @@ func countTotal(ctx context.Context, ch driver.Conn, s Scope, f Filters, now tim
 	}
 	where, filterArgs := filterSQL(f)
 	args = append(args, filterArgs...)
-	var total uint64
-	if err := ch.QueryRow(ctx, `SELECT toUInt64(sum(a_weight)) FROM (`+attempts+`) WHERE `+where+readSettings, args...).Scan(&total); err != nil {
-		return 0, fmt.Errorf("query attempt total: %w", err)
+	type totalRow struct {
+		Total uint64 `ch:"t_total"`
 	}
-	return total, nil
+	rows, err := queryAll[totalRow](ctx, ch, "attempt total", `SELECT toUInt64(sum(a_weight)) AS t_total FROM (`+attempts+`) WHERE `+where+readSettings, args...)
+	if err != nil || len(rows) == 0 {
+		return 0, err
+	}
+	return rows[0].Total, nil
 }
 
 func countCube(cube []cubeRow, f Filters) Counts {

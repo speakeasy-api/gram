@@ -86,6 +86,7 @@ func TestServeConsentAction_ValidateMalformedActorRecordsAndSaysNoRetry(t *testi
 	row := rec.RequireStep(mcpconnectionattempts.StepProviderSignIn, mcpconnectionattempts.CodeInternalError)
 	require.Equal(t, string(mcpconnectionattempts.WhoSpeakeasy), row.WhoFixes)
 	require.Equal(t, fx.clientID.String(), row.RemoteSessionClientID)
+	require.Equal(t, mcpconnectionattempts.ElsewhereSpeakeasy.String(), row.FailedElsewhere, "Speakeasy's own resolver failed")
 	require.Empty(t, fx.member.drain(), "no probe reached the member")
 }
 

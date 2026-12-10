@@ -117,6 +117,7 @@ var connectionRequestEndings = []connectionEnding{
 	{mcpconnectionattempts.StepSignInRenewal, mcpconnectionattempts.CodeRenewalRetryable},
 	{mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeAddressNotAllowed},
 	{mcpconnectionattempts.StepProviderRefresh, mcpconnectionattempts.CodeAddressNotFound},
+	{mcpconnectionattempts.StepProviderRefresh, mcpconnectionattempts.CodeStoredSignInUnreadable},
 }
 
 // connectionRequestRows seeds single-row outcomes each day, each its own attempt.

@@ -9,10 +9,13 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"os"
+	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -503,19 +506,19 @@ func TestSignIns_SixHourBucketsStartOnUTCBoundaries(t *testing.T) {
 func TestSourceOf_NamesTheServerForRejectedCredentials(t *testing.T) {
 	t.Parallel()
 	failed := attemptlog.OutcomeFailed
-	require.Equal(t, attemptlog.SourceServer, attemptlog.SourceOf(mcpconnectionattempts.CodeRejectedByMember.String(), failed))
-	require.Equal(t, attemptlog.SourceService, attemptlog.SourceOf(mcpconnectionattempts.CodeProviderOAuthInvalidClient.String(), failed))
-	require.Equal(t, attemptlog.SourceApp, attemptlog.SourceOf(mcpconnectionattempts.CodePKCEMismatch.String(), failed))
-	require.Equal(t, attemptlog.SourceSpeakeasySetting, attemptlog.SourceOf(mcpconnectionattempts.CodeCIMDAdmissionDenied.String(), attemptlog.OutcomeBlocked))
-	require.Equal(t, attemptlog.SourceIdentityProvider, attemptlog.SourceOf(mcpconnectionattempts.CodeIDPUnavailable.String(), failed))
-	require.Equal(t, attemptlog.Source(""), attemptlog.SourceOf("", failed))
+	require.Equal(t, attemptlog.SourceServer, attemptlog.SourceOf(mcpconnectionattempts.CodeRejectedByMember.String(), failed, ""))
+	require.Equal(t, attemptlog.SourceService, attemptlog.SourceOf(mcpconnectionattempts.CodeProviderOAuthInvalidClient.String(), failed, ""))
+	require.Equal(t, attemptlog.SourceApp, attemptlog.SourceOf(mcpconnectionattempts.CodePKCEMismatch.String(), failed, ""))
+	require.Equal(t, attemptlog.SourceSpeakeasySetting, attemptlog.SourceOf(mcpconnectionattempts.CodeCIMDAdmissionDenied.String(), attemptlog.OutcomeBlocked, ""))
+	require.Equal(t, attemptlog.SourceIdentityProvider, attemptlog.SourceOf(mcpconnectionattempts.CodeIDPUnavailable.String(), failed, ""))
+	require.Equal(t, attemptlog.Source(""), attemptlog.SourceOf("", failed, ""))
 }
 
 func TestSourceOf_NoneForSuccessLiveAttemptsOrThePersonsOwnDoing(t *testing.T) {
 	t.Parallel()
-	require.Equal(t, attemptlog.Source(""), attemptlog.SourceOf(mcpconnectionattempts.CodeRefreshedUnverified.String(), attemptlog.OutcomeConnected))
-	require.Equal(t, attemptlog.Source(""), attemptlog.SourceOf(mcpconnectionattempts.CodeProviderUnavailable.String(), attemptlog.OutcomeInProgress))
-	require.Equal(t, attemptlog.Source(""), attemptlog.SourceOf(mcpconnectionattempts.CodeCanceled.String(), attemptlog.OutcomeDeclined))
+	require.Equal(t, attemptlog.Source(""), attemptlog.SourceOf(mcpconnectionattempts.CodeRefreshedUnverified.String(), attemptlog.OutcomeConnected, ""))
+	require.Equal(t, attemptlog.Source(""), attemptlog.SourceOf(mcpconnectionattempts.CodeProviderUnavailable.String(), attemptlog.OutcomeInProgress, ""))
+	require.Equal(t, attemptlog.Source(""), attemptlog.SourceOf(mcpconnectionattempts.CodeCanceled.String(), attemptlog.OutcomeDeclined, ""))
 	// Recorded for more than one party, so they name none.
 	unattributed := []string{
 		mcpconnectionattempts.CodeSharedCredentialRejected.String(),
@@ -532,15 +535,112 @@ func TestSourceOf_NoneForSuccessLiveAttemptsOrThePersonsOwnDoing(t *testing.T) {
 		mcpconnectionattempts.CodeUpstreamEMARefused.String(),
 	}
 	for _, code := range unattributed {
-		require.Empty(t, attemptlog.SourceOf(code, attemptlog.OutcomeFailed), code)
+		require.Empty(t, attemptlog.SourceOf(code, attemptlog.OutcomeFailed, ""), code)
 	}
 	for _, code := range mcpconnectionattempts.Codes() {
 		meaning, ok := mcpconnectionattempts.MeaningOf(code)
 		require.True(t, ok)
 		if meaning.WhoFixes != mcpconnectionattempts.WhoPerson && meaning.WhoFixes != mcpconnectionattempts.WhoNobody && !slices.Contains(unattributed, code) {
-			require.NotEmpty(t, attemptlog.SourceOf(code, attemptlog.OutcomeFailed), code)
+			require.NotEmpty(t, attemptlog.SourceOf(code, attemptlog.OutcomeFailed, ""), code)
 		}
 	}
+}
+
+// A certain mark names its place. Every other row, including one stored as unknown before the mark was
+// narrowed, shows the source its reason gives, the same as an unmarked row.
+func TestSourceOf_OnlyACertainMarkChangesTheSource(t *testing.T) {
+	t.Parallel()
+	failed := attemptlog.OutcomeFailed
+	speakeasy, server := mcpconnectionattempts.ElsewhereSpeakeasy.String(), mcpconnectionattempts.ElsewhereServer.String()
+	for _, tc := range []struct {
+		code      mcpconnectionattempts.Code
+		elsewhere string
+		want      attemptlog.Source
+	}{
+		{mcpconnectionattempts.CodeStoredSignInUnreadable, speakeasy, attemptlog.SourceSpeakeasy},
+		{mcpconnectionattempts.CodeInternalError, speakeasy, attemptlog.SourceSpeakeasy},
+		{mcpconnectionattempts.CodeAuthCheckUnavailable, speakeasy, attemptlog.SourceSpeakeasy},
+		{mcpconnectionattempts.CodeRejectedByMember, speakeasy, attemptlog.SourceSpeakeasy},
+		{mcpconnectionattempts.CodeRejectedByMember, server, attemptlog.SourceServer},
+		{mcpconnectionattempts.CodeNoServerAccess, speakeasy, attemptlog.SourceSpeakeasySetting},
+	} {
+		require.Equal(t, tc.want, attemptlog.SourceOf(tc.code.String(), failed, tc.elsewhere), "%s %q", tc.code, tc.elsewhere)
+	}
+	for _, code := range mcpconnectionattempts.Codes() {
+		for _, stored := range []string{"", "unknown"} {
+			require.Equal(t, attemptlog.SourceOf(code, failed, ""), attemptlog.SourceOf(code, failed, stored), code)
+		}
+	}
+	require.Empty(t, attemptlog.SourceOf(mcpconnectionattempts.CodeProviderServerError.String(), attemptlog.OutcomeConnected, speakeasy))
+}
+
+// The ending step's mark reaches the list and the attempt, and two failures marked differently never fold.
+func TestList_CarriesWhereTheEndingStepFailed(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	marked := f.attempt(f.org, f.project, f.server, f.now.Add(-2*time.Hour))
+	f.row(marked, mcpconnectionattempts.StepProviderSignIn, mcpconnectionattempts.CodeProviderServerError, true, 0, person("u1"),
+		mcpconnectionattempts.FailedAt(mcpconnectionattempts.ElsewhereServer))
+	unmarked := f.attempt(f.org, f.project, f.server, f.now.Add(-2*time.Hour+time.Minute))
+	f.row(unmarked, mcpconnectionattempts.StepProviderSignIn, mcpconnectionattempts.CodeProviderServerError, true, 0, person("u1"))
+	f.insert()
+
+	rows := list(t, f, f.scope(), attemptlog.Filters{})
+	require.Len(t, rows, 2, "a failure at the server and one the code can't place are told apart")
+	got := map[uuid.UUID]string{}
+	for _, r := range rows {
+		got[r.ID] = r.FailedElsewhere
+	}
+	require.Equal(t, map[uuid.UUID]string{marked.ID(): mcpconnectionattempts.ElsewhereServer.String(), unmarked.ID(): ""}, got)
+
+	s := f.scope()
+	s.AttemptID = marked.ID()
+	row, _, err := attemptlog.Get(t.Context(), f.ch, s, f.now)
+	require.NoError(t, err)
+	require.NotNil(t, row)
+	require.Equal(t, mcpconnectionattempts.ElsewhereServer.String(), row.FailedElsewhere)
+}
+
+// missingColumnConn is a ClickHouse whose events table has not had failed_elsewhere added.
+type missingColumnConn struct {
+	driver.Conn
+
+	queries []string
+
+	// rows is how many rows each answered query returns.
+	rows int
+}
+
+func (c *missingColumnConn) Select(_ context.Context, dest any, query string, _ ...any) error {
+	c.queries = append(c.queries, query)
+	if strings.Contains(query, "failed_elsewhere") {
+		return &clickhouse.Exception{Code: 47, Name: "UNKNOWN_IDENTIFIER", Message: "Missing columns: 'failed_elsewhere'"}
+	}
+	out := reflect.ValueOf(dest).Elem()
+	out.Set(reflect.MakeSlice(out.Type(), c.rows, c.rows))
+	return nil
+}
+
+// Connection Logs still read a table its migration has not reached, as if nothing were marked.
+func TestList_ReadsATableWithoutFailedElsewhere(t *testing.T) {
+	t.Parallel()
+	f := &fixture{t: t, org: "org-" + uuid.NewString(), project: uuid.New(), issuer: uuid.New(), server: uuid.New(), other: uuid.New(), now: time.Now().UTC()}
+	conn := &missingColumnConn{}
+	_, _, err := attemptlog.List(t.Context(), conn, f.scope(), attemptlog.Filters{}, nil, attemptlog.MaxPageSize, f.now)
+	require.NoError(t, err)
+	require.Len(t, conn.queries, 2)
+	require.NotContains(t, conn.queries[1], "failed_elsewhere")
+}
+
+// A cut count still reads its exact total from a table without failed_elsewhere.
+func TestCount_ReadsATableWithoutFailedElsewhere(t *testing.T) {
+	t.Parallel()
+	f := &fixture{t: t, org: "org-" + uuid.NewString(), project: uuid.New(), issuer: uuid.New(), server: uuid.New(), other: uuid.New(), now: time.Now().UTC()}
+	conn := &missingColumnConn{rows: 20_001}
+	counts, err := attemptlog.Count(t.Context(), conn, f.scope(), attemptlog.Filters{}, f.now)
+	require.NoError(t, err)
+	require.True(t, counts.Truncated)
+	require.Len(t, conn.queries, 4, "the cube and the total each retry once")
 }
 
 func TestValidateRange_AllowsALast30DaysRangeComputedAMomentAgo(t *testing.T) {

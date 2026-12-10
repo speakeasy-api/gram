@@ -274,6 +274,53 @@ func TestVerdictHappened(t *testing.T) {
 	require.Equal(t, mcpconnectionattempts.Happened(mcpconnectionattempts.CodeProviderUnreachable), unknownThroughTunnel(probeFailure{err: context.DeadlineExceeded}))
 }
 
+// A check names the MCP server only when it answered; a tunnel's refusal or a probe that never arrived names no one.
+// A check stores where it failed only when that is certain: the member's own 401 or 403, or our gateway
+// refusing to forward. Every other check row stays unmarked, as before the mark existed.
+func TestRecordRemoteSessionVerdict_MarksOnlyCertainRejections(t *testing.T) {
+	t.Parallel()
+
+	tunnel := uuid.NullUUID{UUID: uuid.New(), Valid: true}
+	for name, tc := range map[string]struct {
+		verdict remotesessions.ValidationOutcome
+		target  validationTarget
+		failure probeFailure
+		want    string
+	}{
+		"member rejects":             {remotesessions.ValidationOutcomeRejectedByMember, validationTarget{}, probeFailure{status: http.StatusUnauthorized}, mcpconnectionattempts.ElsewhereServer.String()},
+		"tunneled member rejects":    {remotesessions.ValidationOutcomeRejectedByMember, validationTarget{tunnelID: tunnel}, probeFailure{status: http.StatusForbidden}, mcpconnectionattempts.ElsewhereServer.String()},
+		"gateway refused to forward": {remotesessions.ValidationOutcomeRejectedByMember, validationTarget{tunnelID: tunnel}, probeFailure{status: http.StatusForbidden, tunnelError: wire.TunnelErrorForwardRejected}, mcpconnectionattempts.ElsewhereSpeakeasy.String()},
+		"other gateway refusal":      {remotesessions.ValidationOutcomeRejectedByMember, validationTarget{tunnelID: tunnel}, probeFailure{status: http.StatusForbidden, tunnelError: wire.TunnelErrorNoLiveSession}, ""},
+		"allowed":                    {remotesessions.ValidationOutcomeValid, validationTarget{}, probeFailure{}, ""},
+		"server error":               {remotesessions.ValidationOutcomeUnknown, validationTarget{}, probeFailure{status: http.StatusInternalServerError}, ""},
+		"bare 502 through a tunnel":  {remotesessions.ValidationOutcomeUnknown, validationTarget{tunnelID: tunnel}, probeFailure{status: http.StatusBadGateway}, ""},
+		"tunnel down":                {remotesessions.ValidationOutcomeUnknown, validationTarget{tunnelID: tunnel}, probeFailure{status: http.StatusBadGateway, tunnelError: wire.TunnelErrorNoLiveSession}, ""},
+		"tunnel at capacity":         {remotesessions.ValidationOutcomeUnknown, validationTarget{tunnelID: tunnel}, probeFailure{status: http.StatusBadGateway, tunnelError: wire.TunnelErrorTunnelBusy}, ""},
+		"our tunnel gateway":         {remotesessions.ValidationOutcomeUnknown, validationTarget{tunnelID: tunnel}, probeFailure{status: http.StatusBadGateway, tunnelError: wire.TunnelErrorRouteLookupFailed}, ""},
+		"never connected":            {remotesessions.ValidationOutcomeUnknown, validationTarget{}, probeFailure{err: errors.New("dial")}, ""},
+		"timed out":                  {remotesessions.ValidationOutcomeUnknown, validationTarget{tunnelID: tunnel}, probeFailure{err: context.DeadlineExceeded}, ""},
+	} {
+		rec := mcpconnectionattemptstest.New(t)
+		service := &Service{aiCatalog: aivendorstest.NewStore(), connections: rec.Recorder}
+		service.recordRemoteSessionVerdict(t.Context(), mcpconnectionattempts.FromRequest(nil), directEndpoint(), openState(), remotesessions.Client{}, tc.target, uuid.New(), tc.verdict, tc.failure, remotesessionmetrics.ValidationTriggerVerify)
+		rows := rec.Rows()
+		require.Len(t, rows, 1, name)
+		require.Equal(t, tc.want, rows[0].FailedElsewhere, name)
+	}
+}
+
+// A failed check stores Speakeasy only when its own store or token resolver failed; others stay unmarked.
+func TestCheckFailureAt(t *testing.T) {
+	t.Parallel()
+
+	var none mcpconnectionattempts.Elsewhere
+	require.Equal(t, mcpconnectionattempts.ElsewhereSpeakeasy, checkFailureAt(mcpconnectionattempts.CodeAuthCheckUnavailable, errors.New("store")))
+	require.Equal(t, mcpconnectionattempts.ElsewhereSpeakeasy, checkFailureAt(mcpconnectionattempts.CodeInternalError, errors.New("resolver")))
+	require.Equal(t, none, checkFailureAt(mcpconnectionattempts.CodeNoServerAccess, errors.New("denied")))
+	require.Equal(t, none, checkFailureAt(mcpconnectionattempts.CodeCredentialMisconfigured, errors.New("setup")))
+	require.Equal(t, none, checkFailureAt(mcpconnectionattempts.CodeInternalError, memberConnectionError{error: errors.New("member"), code: mcpconnectionattempts.CodeInternalError}))
+}
+
 func TestRecordRemoteSessionVerdict_KeepaliveBelongsToNoAttempt(t *testing.T) {
 	t.Parallel()
 

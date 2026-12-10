@@ -164,6 +164,9 @@ type Row struct {
 
 	// IssuerIDs are the issuers the newest attempt's rows name.
 	IssuerIDs []string `ch:"r_issuers"`
+
+	// FailedElsewhere is where the ending step failed when not at its provider host, empty when not marked.
+	FailedElsewhere string `ch:"r_elsewhere"`
 }
 
 // Cursor is where the next page starts.
@@ -279,6 +282,7 @@ func attemptsSQL(s Scope, now time.Time) (string, []any, error) {
 		tupleElement(a_end, 6) AS d_trace,
 		if(tupleElement(a_end, 7) != '', tupleElement(a_end, 7), a_first_service) AS d_service,
 		tupleElement(a_end, 8) AS d_at,
+		tupleElement(a_end, 9) AS d_elsewhere,
 		toString(multiIf(
 			a_has_final, tupleElement(a_end, 2),
 			a_started > fromUnixTimestamp64Nano(?), '` + string(OutcomeInProgress) + `',
@@ -308,9 +312,9 @@ func attemptsSQL(s Scope, now time.Time) (string, []any, error) {
 			argMinIf(` + mcpconnectionattempts.AttemptHostSQL + `, (event_time, ` + mcpconnectionattempts.AttemptHostSQL + `), ` + mcpconnectionattempts.AttemptHostSQL + ` != '') AS a_first_service,
 			countIf(is_final) > 0 AS a_has_final,
 			if(a_has_final,
-				argMinIf((toString(step), toString(outcome), toString(reason), toString(grant_type), member_id, trace_id, ` + mcpconnectionattempts.AttemptHostSQL + `, event_time),
+				argMinIf((toString(step), toString(outcome), toString(reason), toString(grant_type), member_id, trace_id, ` + mcpconnectionattempts.AttemptHostSQL + `, event_time, ` + failedElsewhereSQL + `),
 					(event_time, step, outcome, reason, ` + mcpconnectionattempts.AttemptHostSQL + `), is_final),
-				argMax((toString(step), toString(outcome), toString(reason), toString(grant_type), member_id, trace_id, ` + mcpconnectionattempts.AttemptHostSQL + `, event_time),
+				argMax((toString(step), toString(outcome), toString(reason), toString(grant_type), member_id, trace_id, ` + mcpconnectionattempts.AttemptHostSQL + `, event_time, ` + failedElsewhereSQL + `),
 					(event_time, step, reason, ` + mcpconnectionattempts.AttemptHostSQL + `))) AS a_end
 		FROM ` + mcpconnectionattempts.EventsTable + `
 		WHERE ` + strings.Join(conds, " AND ") + `
@@ -412,14 +416,15 @@ func List(ctx context.Context, ch driver.Conn, s Scope, f Filters, after *Cursor
 			argMax(a_app_key, (d_at, a_id)) AS r_app_key,
 			any(d_version) AS r_version,
 			any(d_member) AS r_member,
-			any(d_service) AS r_service
+			any(d_service) AS r_service,
+			any(d_elsewhere) AS r_elsewhere
 		FROM (
 			SELECT *, sum(new_run) OVER (PARTITION BY fold_key ORDER BY a_started, a_id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS run
 			FROM (
 				SELECT *, if(a_started > lagInFrame(d_at, 1, toDateTime64(0, 9, 'UTC')) OVER (PARTITION BY fold_key ORDER BY a_started, a_id ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) + toIntervalSecond(?), 1, 0) AS new_run
 				FROM (
 					SELECT *, if(d_outcome IN ` + failing + `,
-						cityHash64(multiIf(a_subject != '', a_subject, a_device != '', concat('network:', a_device), concat('attempt:', toString(a_id))), a_server, a_kind, d_member, d_step, d_outcome, d_reason, d_app, d_version, d_service),
+						cityHash64(multiIf(a_subject != '', a_subject, a_device != '', concat('network:', a_device), concat('attempt:', toString(a_id))), a_server, a_kind, d_member, d_step, d_outcome, d_reason, d_app, d_version, d_service, d_elsewhere),
 						cityHash64(toString(a_id))) AS fold_key
 					FROM attempts
 				)
@@ -458,7 +463,7 @@ func Get(ctx context.Context, ch driver.Conn, s Scope, now time.Time) (*Row, []S
 		d_step AS r_step, d_reason AS r_reason, a_subject AS r_subject,
 		a_device AS r_network, a_server AS r_server, a_kind AS r_kind, d_app AS r_app, a_app_key AS r_app_key,
 		d_version AS r_version, d_member AS r_member, d_service AS r_service, d_trace AS r_trace,
-		d_grant AS r_grant, a_issuers AS r_issuers
+		d_grant AS r_grant, a_issuers AS r_issuers, d_elsewhere AS r_elsewhere
 	FROM (` + attempts + `)
 	LIMIT 1` + readSettings
 	rows, err := queryAll[Row](ctx, ch, "connection attempts", query, args...)
@@ -474,6 +479,12 @@ func Get(ctx context.Context, ch driver.Conn, s Scope, now time.Time) (*Row, []S
 	}
 	return &rows[0], steps, nil
 }
+
+// failedElsewhereSQL reads failed_elsewhere. A table its migration has not reached reads it as empty.
+const failedElsewhereSQL = "toString(failed_elsewhere)"
+
+// missingColumnCodes are ClickHouse's NO_SUCH_COLUMN_IN_TABLE and UNKNOWN_IDENTIFIER.
+var missingColumnCodes = []int32{16, 47}
 
 // ServersOf lists every server, gateway, toolset, issuer or gateway member the
 // events of one attempt name, sorted.
@@ -506,7 +517,12 @@ func ServersOf(ctx context.Context, ch driver.Conn, s Scope) ([]string, error) {
 
 func queryAll[T any](ctx context.Context, ch driver.Conn, what, query string, args ...any) ([]T, error) {
 	var out []T
-	if err := ch.Select(ctx, &out, query, args...); err != nil {
+	err := ch.Select(ctx, &out, query, args...)
+	if exception, ok := errors.AsType[*clickhouse.Exception](err); ok && slices.Contains(missingColumnCodes, exception.Code) && strings.Contains(query, failedElsewhereSQL) {
+		out = nil
+		err = ch.Select(ctx, &out, strings.ReplaceAll(query, failedElsewhereSQL, "''"), args...)
+	}
+	if err != nil {
 		return nil, fmt.Errorf("query %s: %w", what, err)
 	}
 	return out, nil

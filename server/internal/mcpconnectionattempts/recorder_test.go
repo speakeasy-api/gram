@@ -416,6 +416,47 @@ func TestRecord_MissingTableDropsAndCounts(t *testing.T) {
 	require.Equal(t, int64(3), recorder.dropped(t, dropTableMissing))
 }
 
+// A table its migration has not reached yet still takes every row, without failed_elsewhere.
+func TestRecord_MissingFailedElsewhereColumnStillWrites(t *testing.T) {
+	t.Parallel()
+
+	conn := clickhouseConn(t)
+	table := "mcp_connection_events_before_" + strings.ReplaceAll(uuid.NewString()[:8], "-", "")
+	require.NoError(t, conn.Exec(t.Context(), "CREATE TABLE "+table+" AS "+EventsTable))
+	require.NoError(t, conn.Exec(t.Context(), "ALTER TABLE "+table+" DROP COLUMN failed_elsewhere"))
+	t.Cleanup(func() { _ = conn.Exec(context.Background(), "DROP TABLE IF EXISTS "+table) })
+
+	cfg := testConfig()
+	cfg.table = table
+	recorder := newTestRecorder(t, conn, cfg)
+	attempt := Begin(testScope())
+	for range 3 {
+		recorder.Step(t.Context(), attempt, StepInboundAuthorize, CodeInternalError, FailedAt(ElsewhereSpeakeasy))
+	}
+	require.NoError(t, recorder.Shutdown(t.Context()))
+
+	var written uint64
+	require.NoError(t, conn.QueryRow(t.Context(), "SELECT count() FROM "+table+" WHERE attempt_id = ?", attempt.ID()).Scan(&written))
+	require.Equal(t, uint64(3), written)
+	require.Zero(t, recorder.droppedTotal(t))
+	require.Equal(t, int64(3), recorder.counted(t, meterWithoutFailedElsewhere, ""))
+}
+
+// Every path that records an unreadable stored sign-in names Speakeasy, and it stays the person's to fix.
+func TestRowAt_UnreadableStoredSignInIsSpeakeasys(t *testing.T) {
+	t.Parallel()
+
+	for _, opts := range [][]Option{nil, {FailedElsewhere()}} {
+		row, err := RowAt(Begin(testScope()), StepMCPRequest, CodeStoredSignInUnreadable, true, time.Now(), opts...)
+		require.NoError(t, err)
+		require.Equal(t, ElsewhereSpeakeasy.String(), row.FailedElsewhere)
+		require.Equal(t, string(WhoPerson), row.WhoFixes)
+	}
+	other, err := RowAt(Begin(testScope()), StepMCPRequest, CodeProviderServerError, true, time.Now())
+	require.NoError(t, err)
+	require.Empty(t, other.FailedElsewhere)
+}
+
 // scriptedConn stands in for a ClickHouse that stalls or refuses. Real
 // ClickHouse cannot be made to stall on demand from a test.
 type scriptedConn struct {

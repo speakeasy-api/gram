@@ -35,13 +35,22 @@ const (
 
 	meterReferenceTimeouts = "mcp.connection.references.timed_out"
 
-	insertStatement = `INSERT INTO %s (
-		organization_id, project_id, attempt_id, attempt_started_at, event_time,
+	meterWithoutFailedElsewhere = "mcp.connection.events.without_failed_elsewhere"
+
+	insertColumns = `organization_id, project_id, attempt_id, attempt_started_at, event_time,
 		server_kind, server_id, member_id, step, step_result, outcome, reason,
 		sub_reason, who_fixes, grant_type, is_final, retries, auth_client_id,
 		remote_session_issuer_id, user_session_issuer_id, user_session_client_id,
 		remote_session_client_id, subject_urn, user_session_id, remote_session_id,
-		trace_id, provider_host, app_key, client_family, client_version, repeats, device_key)`
+		trace_id, provider_host, app_key, client_family, client_version, repeats, device_key`
+
+	insertStatement = `INSERT INTO %s (` + insertColumns + `, failed_elsewhere)`
+
+	// insertWithoutFailedElsewhere writes to a table that has not had failed_elsewhere added yet.
+	insertWithoutFailedElsewhere = `INSERT INTO %s (` + insertColumns + `)`
+
+	// noSuchColumnCode is ClickHouse's NO_SUCH_COLUMN_IN_TABLE.
+	noSuchColumnCode = 16
 
 	// EventsTable holds one row per step of an attempt.
 	EventsTable = "mcp_connection_events"
@@ -187,9 +196,34 @@ func Provider(issuer string) Option {
 	return Option{apply: func(row *Row) { row.ProviderHost = NormalizeProviderHost(issuer) }}
 }
 
-// FailedElsewhere marks a row whose failure was not at the provider host it names, so the export leaves the host out.
+// Elsewhere is where a failure certainly happened when it was not at the provider host its row names.
+type Elsewhere struct{ name string }
+
+var (
+	// ElsewhereSpeakeasy is Speakeasy's own check, store or gateway.
+	ElsewhereSpeakeasy = Elsewhere{"speakeasy"}
+
+	// ElsewhereServer is the MCP server Speakeasy connected to.
+	ElsewhereServer = Elsewhere{"server"}
+)
+
+// String is the stored failed_elsewhere value.
+func (e Elsewhere) String() string { return e.name }
+
+// FailedElsewhere marks a row whose failure was not at the provider host it names, so the export leaves
+// the host out. It stores nothing: the logs show the source the reason gives.
 func FailedElsewhere() Option {
-	return Option{apply: func(row *Row) { row.failedElsewhere = true }}
+	return Option{apply: func(row *Row) { row.notAtHost = true }}
+}
+
+// FailedAt stores where a failure certainly happened, for the logs, and leaves the host out of the export.
+// Use it only where the code knows; elsewhere use FailedElsewhere or nothing.
+func FailedAt(where Elsewhere) Option {
+	return Option{apply: func(row *Row) {
+		if where.name != "" {
+			row.FailedElsewhere, row.notAtHost = where.name, true
+		}
+	}}
 }
 
 // Member is the gateway member for member-level steps.
@@ -271,6 +305,7 @@ type Row struct {
 	ClientVersion         string
 	Repeats               uint32
 	DeviceKey             string
+	FailedElsewhere       string
 
 	// client waits here for the writer to read it. It is never stored or logged.
 	client requestClient
@@ -281,8 +316,8 @@ type Row struct {
 	// foldSubjects replaces the subject when folding Once repeats. It is never stored.
 	foldSubjects string
 
-	// failedElsewhere is for the export only and is never stored.
-	failedElsewhere bool
+	// notAtHost is for the export only and is never stored.
+	notAtHost bool
 }
 
 var errInvalidEvent = errors.New("invalid connection event")
@@ -326,6 +361,10 @@ func RowAt(attempt Attempt, step Step, what Happened, final bool, at time.Time, 
 	row.Step, row.StepResult, row.Outcome, row.Reason = step.name, result, storedOutcome, reason
 	row.WhoFixes, row.IsFinal = string(who), final
 	row.apply(opts)
+	// Speakeasy failing to read its own stored sign-in is Speakeasy's on every path that records it.
+	if reason == CodeStoredSignInUnreadable.name {
+		row.FailedElsewhere, row.notAtHost = ElsewhereSpeakeasy.name, true
+	}
 	return row, nil
 }
 
@@ -368,10 +407,11 @@ func newRow(scope Scope, at time.Time) Row {
 		ClientVersion:         "",
 		Repeats:               0,
 		DeviceKey:             "",
+		FailedElsewhere:       "",
 		client:                requestClient{present: false, userAgent: "", ipAddress: "", appFamily: scope.appFamily, reported: nil},
 		foldMethod:            "",
 		foldSubjects:          "",
-		failedElsewhere:       false,
+		notAtHost:             false,
 	}
 }
 
@@ -394,33 +434,44 @@ func idString(id uuid.UUID) string {
 // AppendRows inserts rows with the posture the context carries. It never
 // retries: a repeated insert would double count step_events in the rollup.
 func AppendRows(ctx context.Context, conn driver.Conn, rows []Row) error {
-	return appendRowsInto(ctx, conn, EventsTable, rows)
+	_, err := appendRowsInto(ctx, conn, EventsTable, rows)
+	return err
 }
 
-func appendRowsInto(ctx context.Context, conn driver.Conn, table string, rows []Row) error {
+// appendRowsInto reports whether it wrote without failed_elsewhere, for a table its migration has not reached.
+// Nothing is sent before the retry, so a row is never written twice.
+func appendRowsInto(ctx context.Context, conn driver.Conn, table string, rows []Row) (withoutFailedElsewhere bool, err error) {
 	batch, err := conn.PrepareBatch(ctx, fmt.Sprintf(insertStatement, table))
+	if exception, ok := errors.AsType[*clickhouse.Exception](err); ok && exception.Code == noSuchColumnCode {
+		withoutFailedElsewhere = true
+		batch, err = conn.PrepareBatch(ctx, fmt.Sprintf(insertWithoutFailedElsewhere, table))
+	}
 	if err != nil {
-		return fmt.Errorf("prepare connection events: %w", err)
+		return withoutFailedElsewhere, fmt.Errorf("prepare connection events: %w", err)
 	}
 	defer o11y.NoLogDefer(func() error { return batch.Abort() })
 
 	for i := range rows {
 		row := &rows[i]
-		if err := batch.Append(
+		values := []any{
 			row.OrganizationID, row.ProjectID, row.AttemptID, row.AttemptStartedAt, row.EventTime,
 			row.ServerKind, row.ServerID, row.MemberID, row.Step, row.StepResult, row.Outcome, row.Reason,
 			row.SubReason, row.WhoFixes, row.GrantType, row.IsFinal, row.Retries, row.AuthClientID,
 			row.RemoteSessionIssuerID, row.UserSessionIssuerID, row.UserSessionClientID,
 			row.RemoteSessionClientID, row.SubjectURN, row.UserSessionID, row.RemoteSessionID,
-			row.TraceID, row.ProviderHost, row.AppKey, row.ClientFamily, row.ClientVersion, row.Repeats, row.DeviceKey,
-		); err != nil {
-			return fmt.Errorf("append connection event: %w", err)
+			row.TraceID, row.ProviderHost, row.AppKey, row.ClientFamily, row.ClientVersion, row.Repeats, row.DeviceKey, row.FailedElsewhere,
+		}
+		if withoutFailedElsewhere {
+			values = values[:len(values)-1]
+		}
+		if err := batch.Append(values...); err != nil {
+			return withoutFailedElsewhere, fmt.Errorf("append connection event: %w", err)
 		}
 	}
 	if err := batch.Send(); err != nil {
-		return fmt.Errorf("insert connection events: %w", err)
+		return withoutFailedElsewhere, fmt.Errorf("insert connection events: %w", err)
 	}
-	return nil
+	return withoutFailedElsewhere, nil
 }
 
 // config holds the write path's bounds.
@@ -473,6 +524,10 @@ type Recorder struct {
 	lastServedDrop map[dropReason]*atomic.Int64
 
 	dropped metric.Int64Counter
+
+	// withoutFailedElsewhere counts rows written to a table that lacks failed_elsewhere, logged once.
+	withoutFailedElsewhere       metric.Int64Counter
+	loggedWithoutFailedElsewhere atomic.Bool
 
 	// referenceTimeouts counts references not shown because the logs check outran its wait.
 	referenceTimeouts metric.Int64Counter
@@ -576,6 +631,12 @@ func newRecorder(logger *slog.Logger, meterProvider metric.MeterProvider, conn d
 	if err != nil {
 		logger.ErrorContext(context.Background(), "create metric", attr.SlogMetricName(meterDropped), attr.SlogError(err))
 	}
+	withoutFailedElsewhere, err := meter.Int64Counter(meterWithoutFailedElsewhere,
+		metric.WithDescription("MCP connection events written without failed_elsewhere because the table does not have it yet."),
+		metric.WithUnit("{row}"))
+	if err != nil {
+		logger.ErrorContext(context.Background(), "create metric", attr.SlogMetricName(meterWithoutFailedElsewhere), attr.SlogError(err))
+	}
 	referenceTimeouts, err := meter.Int64Counter(meterReferenceTimeouts,
 		metric.WithDescription("MCP connection references not shown because the logs check was slower than its wait."),
 		metric.WithUnit("{reference}"))
@@ -608,6 +669,9 @@ func newRecorder(logger *slog.Logger, meterProvider metric.MeterProvider, conn d
 		cfg:         cfg,
 		steps:       steps,
 		dropped:     dropped,
+
+		withoutFailedElsewhere:       withoutFailedElsewhere,
+		loggedWithoutFailedElsewhere: atomic.Bool{},
 
 		served:         newServedConnections(cfg.servedInterval, servedMaxConnections, servedMaxPending),
 		captureServed:  nil,
@@ -665,17 +729,20 @@ func NewCapturing(capture func(Row), captureServed func(Served), logsEnabled fun
 		lastServedDrop: newDropCounters(),
 
 		referenceTimeouts: nil,
-		queue:             nil,
-		stop:              nil,
-		done:              nil,
-		stopOnce:          sync.Once{},
-		writerCtx:         context.Background(),
-		cancelWriter:      nil,
-		stopMu:            sync.RWMutex{},
-		stopped:           false,
-		lastDrop:          newDropCounters(),
-		unfinished:        atomic.Int64{},
-		dropTotals:        newDropCounters(),
+
+		withoutFailedElsewhere:       nil,
+		loggedWithoutFailedElsewhere: atomic.Bool{},
+		queue:                        nil,
+		stop:                         nil,
+		done:                         nil,
+		stopOnce:                     sync.Once{},
+		writerCtx:                    context.Background(),
+		cancelWriter:                 nil,
+		stopMu:                       sync.RWMutex{},
+		stopped:                      false,
+		lastDrop:                     newDropCounters(),
+		unfinished:                   atomic.Int64{},
+		dropTotals:                   newDropCounters(),
 
 		insertFailing: atomic.Bool{},
 		referableOrgs: nil,
@@ -1232,7 +1299,10 @@ func (r *Recorder) insert(rows []Row) bool {
 	defer cancel()
 
 	ctx = clickhouse.Context(ctx, clickhouse.WithSettings(clickhouse.Settings{"async_insert": 1, "wait_for_async_insert": 1}))
-	err := appendRowsInto(ctx, r.conn, r.cfg.table, rows)
+	without, err := appendRowsInto(ctx, r.conn, r.cfg.table, rows)
+	if without && err == nil {
+		r.notedWithoutFailedElsewhere(ctx, len(rows))
+	}
 	r.insertFailing.Store(err != nil)
 	if err == nil {
 		return true
@@ -1243,6 +1313,15 @@ func (r *Recorder) insert(rows []Row) bool {
 	}
 	r.drop(ctx, reason, events(rows...), err)
 	return false
+}
+
+func (r *Recorder) notedWithoutFailedElsewhere(ctx context.Context, rows int) {
+	if r.withoutFailedElsewhere != nil {
+		r.withoutFailedElsewhere.Add(ctx, int64(rows))
+	}
+	if r.loggedWithoutFailedElsewhere.CompareAndSwap(false, true) {
+		r.logger.WarnContext(ctx, "connection events table has no failed_elsewhere column, writing without it until it is migrated")
+	}
 }
 
 // countSteps counts stored rows only, so dropped rows, including every row of an

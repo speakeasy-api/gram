@@ -385,9 +385,9 @@ type repeatsBatch struct {
 
 func (b *repeatsBatch) Append(values ...any) error {
 	b.conn.rows.Add(1)
-	repeats, ok := values[len(values)-2].(uint32)
+	repeats, ok := values[len(values)-3].(uint32)
 	if !ok {
-		return errors.New("repeats is the second last column")
+		return errors.New("repeats is the third last column")
 	}
 	b.conn.repeats.Add(int64(repeats))
 	traceID, ok := values[25].(string)

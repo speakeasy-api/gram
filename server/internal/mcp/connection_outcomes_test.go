@@ -436,6 +436,11 @@ func TestConnectionOutcome_PostSignInCheck(t *testing.T) {
 			require.Equal(t, "connect", row.SubReason)
 			require.Equal(t, fx.clientID.String(), row.RemoteSessionClientID)
 			require.NotEmpty(t, row.RemoteSessionID)
+			if tc.forbid {
+				require.Equal(t, mcpconnectionattempts.ElsewhereServer.String(), row.FailedElsewhere, "the member refused it")
+			} else {
+				require.Empty(t, row.FailedElsewhere)
+			}
 			rec.RequireNotEnded()
 		})
 	}

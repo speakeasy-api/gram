@@ -675,7 +675,7 @@ func detailView(n names, p problems.Problem, view *gen.SuspectedProblem, widened
 	var sources []attemptlog.Source
 	for _, e := range p.Episodes {
 		lastWorked = later(lastWorked, e.LastWorkedAt)
-		if source := attemptlog.SourceOf(e.Reason, attemptlog.OutcomeFailed); !slices.Contains(sources, source) {
+		if source := attemptlog.SourceOf(e.Reason, attemptlog.OutcomeFailed, ""); !slices.Contains(sources, source) {
 			sources = append(sources, source)
 		}
 	}

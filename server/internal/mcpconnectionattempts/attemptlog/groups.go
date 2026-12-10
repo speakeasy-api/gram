@@ -135,12 +135,26 @@ var serviceReasons = []string{
 	mcpconnectionattempts.CodeRefreshRejected.String(),
 }
 
-// SourceOf names who returned a failure with this reason, derived from the code
-// since rows do not store it. Successes, live attempts and the person's own doing have none.
-func SourceOf(reason string, outcome Outcome) Source {
+// SourceOf names who returned a failure with this reason. A row marked with where it certainly failed
+// names that place. Any other row, including rows written before the mark was stored, derives it from
+// the code, as before. Successes, live attempts and the person's own doing have none.
+func SourceOf(reason string, outcome Outcome, elsewhere string) Source {
 	if reason == "" || outcome == OutcomeConnected || outcome == OutcomeInProgress {
 		return ""
 	}
+	source := sourceOfReason(reason)
+	switch elsewhere {
+	case mcpconnectionattempts.ElsewhereSpeakeasy.String():
+		if source != SourceSpeakeasySetting {
+			return SourceSpeakeasy
+		}
+	case mcpconnectionattempts.ElsewhereServer.String():
+		return SourceServer
+	}
+	return source
+}
+
+func sourceOfReason(reason string) Source {
 	if slices.Contains(unattributedReasons, reason) {
 		return ""
 	}

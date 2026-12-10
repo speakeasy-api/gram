@@ -52,9 +52,9 @@ func (b *subjectsBatch) Append(values ...any) error {
 	if !ok {
 		return errors.New("subject_urn is column 22")
 	}
-	repeats, ok := values[len(values)-2].(uint32)
+	repeats, ok := values[len(values)-3].(uint32)
 	if !ok {
-		return errors.New("repeats is the second last column")
+		return errors.New("repeats is the third last column")
 	}
 	b.conn.mu.Lock()
 	defer b.conn.mu.Unlock()

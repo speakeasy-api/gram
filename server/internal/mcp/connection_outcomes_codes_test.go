@@ -584,7 +584,8 @@ func TestConnectionOutcome_RecoveryCallbackRefusal(t *testing.T) {
 		f, rec := newFixture(t)
 		state, _ := login(t, f)
 		require.Error(t, f.ti.service.HandleRemoteLoginCallback(httptest.NewRecorder(), callback(f, state, nil)))
-		rec.RequireStep(mcpconnectionattempts.StepProviderSignIn, mcpconnectionattempts.CodeSessionChanged)
+		row := rec.RequireStep(mcpconnectionattempts.StepProviderSignIn, mcpconnectionattempts.CodeSessionChanged)
+		require.Empty(t, row.FailedElsewhere, "the person's to redo, so it keeps the source its code gives")
 	})
 	t.Run("membership check down", func(t *testing.T) {
 		t.Parallel()
