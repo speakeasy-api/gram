@@ -66,6 +66,12 @@ type RemoteSession struct {
 	RefreshTokenOrgEncrypted pgtype.Text
 	// @access: confidential
 	AuthorizedAt pgtype.Timestamptz
+	// Deadline set by the client's maximum session duration: the start of the grant plus that maximum. NULL means no maximum.
+	// @access: confidential
+	SessionExpiresAt pgtype.Timestamptz
+	// Deadline set by the client's inactivity timeout: the last use plus that timeout, never past session_expires_at. NULL means no inactivity timeout.
+	// @access: confidential
+	SessionIdleExpiresAt pgtype.Timestamptz
 	// @access: confidential
 	AuthorizationExpiresAt pgtype.Timestamptz
 	// @access: confidential

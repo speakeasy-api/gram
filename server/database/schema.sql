@@ -6831,6 +6831,11 @@ CREATE TABLE IF NOT EXISTS remote_sessions (
   -- Start of the current upstream authorization grant. NULL on grants created
   -- before session policy began recording it. Token refresh does not move it.
   authorized_at timestamptz,
+  -- Local deadlines set from the client's session limits when the grant is
+  -- authorized, and recomputed when those limits change. NULL means no limit
+  -- of that kind. Token refresh does not move either one.
+  session_expires_at timestamptz,
+  session_idle_expires_at timestamptz,
   -- Absolute upstream authorization deadline reported via
   -- authorization_expires_in. Separate from the sliding refresh-token idle
   -- deadline because exchanging a token resets only the latter.
@@ -6913,6 +6918,10 @@ COMMENT ON COLUMN remote_sessions.access_expires_at IS '@access: confidential';
 COMMENT ON COLUMN remote_sessions.refresh_token_encrypted IS '@access: secret-restricted';
 COMMENT ON COLUMN remote_sessions.refresh_token_org_encrypted IS '@access: secret-restricted';
 COMMENT ON COLUMN remote_sessions.authorized_at IS '@access: confidential';
+COMMENT ON COLUMN remote_sessions.session_expires_at IS 'Deadline set by the client''s maximum session duration: the start of the grant plus that maximum. NULL means no maximum.
+@access: confidential';
+COMMENT ON COLUMN remote_sessions.session_idle_expires_at IS 'Deadline set by the client''s inactivity timeout: the last use plus that timeout, never past session_expires_at. NULL means no inactivity timeout.
+@access: confidential';
 COMMENT ON COLUMN remote_sessions.authorization_expires_at IS '@access: confidential';
 COMMENT ON COLUMN remote_sessions.refresh_expires_at IS '@access: confidential';
 COMMENT ON COLUMN remote_sessions.scopes IS '@access: opaque-restricted';
