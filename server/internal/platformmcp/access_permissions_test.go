@@ -48,6 +48,8 @@ func TestDescribeAccessPermissionsFollowsTheCatalogue(t *testing.T) {
 	require.Equal(t, want, sensitive)
 	require.Equal(t, "tool_logs", bySlug["log:read"].Sensitivity)
 	require.Equal(t, "View tool logs", bySlug["log:read"].Label)
+	require.Contains(t, bySlug["log:read"].Description, "Also shows everyone's MCP connection activity in the project.")
+	require.Contains(t, bySlug["mcp:write"].Description, "A person holding it also sees everyone's MCP connection attempts on those servers, and all of the project's connection activity, suspected problems included, when it is set on the whole project with no server left out.")
 
 	for _, task := range output.Tasks {
 		require.NotEmpty(t, task.Slug)

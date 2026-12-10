@@ -214,7 +214,7 @@
     {
       "slug": "mcp:write",
       "label": "Manage MCP servers",
-      "description": "Create, change and delete MCP servers and their configuration. Also shows every member's connection attempts on those servers. With every server in a project, it also shows that project's suspected connection problems.",
+      "description": "Change and delete MCP servers and their configuration. Set on the whole project, it also allows adding servers. A person holding it also sees everyone's MCP connection attempts on those servers, and all of the project's connection activity, suspected problems included, when it is set on the whole project with no server left out.",
       "resource_type": "mcp",
       "category": "mcp",
       "sensitive": false,
@@ -575,7 +575,7 @@
     {
       "slug": "log:read",
       "label": "View tool logs",
-      "description": "View every member's tool-call logs and traces in the project, including tool arguments, results, and prompt text. Everyone keeps the logs of their own sessions and of agents they own. Not implied by project or organization admin access.",
+      "description": "View every member's tool-call logs and traces in the project, including tool arguments, results, and prompt text. Also shows everyone's MCP connection activity in the project. Everyone keeps the logs of their own sessions and of agents they own. Not implied by project or organization admin access.",
       "resource_type": "project",
       "category": "log",
       "sensitive": true,

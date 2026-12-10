@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
 
@@ -342,4 +343,29 @@ func renderScopeTable(t *testing.T, entries []ScopeEntry) string {
 // displayWidth counts characters, not bytes, so an em dash pads like a letter.
 func displayWidth(s string) int {
 	return len([]rune(s))
+}
+
+// Both scopes ResolveConnectionReadScope accepts let a person read everyone's
+// MCP connection activity, so their descriptions must say so.
+func TestScopeCatalog_ConnectionActivityReadersSaySo(t *testing.T) {
+	t.Parallel()
+
+	type described struct {
+		scope    Scope
+		sentence string
+	}
+	sentences := []described{
+		{ScopeMCPWrite, "A person holding it also sees everyone's MCP connection attempts on those servers, and all of the project's connection activity, suspected problems included, when it is set on the whole project with no server left out."},
+		{ScopeLogRead, "Also shows everyone's MCP connection activity in the project."},
+	}
+	readers := ConnectionActivityRead(ProjectIDOf(uuid.New())).group
+	require.Len(t, readers, 2)
+	for _, reader := range readers {
+		idx := slices.IndexFunc(sentences, func(d described) bool { return d.scope == reader.Scope })
+		require.GreaterOrEqual(t, idx, 0, "%s opens connection activity but its description is not checked", reader.Scope)
+		entry, ok := scopeCatalogByScope[reader.Scope]
+		require.True(t, ok, "%s is not catalogued", reader.Scope)
+		require.Contains(t, entry.Description, sentences[idx].sentence, "%s", reader.Scope)
+	}
+	require.Contains(t, scopeCatalogByScope[ScopeMCPWrite].Description, "Set on the whole project, it also allows adding servers.")
 }

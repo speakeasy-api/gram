@@ -35,6 +35,7 @@ import {
   mcpAllows,
   mcpBlockedTools,
   mcpBlocks,
+  mcpLevelDescription,
   mcpLevelIncludes,
   mcpRowDenied,
   mcpRowKey,
@@ -329,7 +330,12 @@ function McpMatrix({
     },
     {
       level: "manage",
-      hint: columnHint("manage", "Change, publish and delete the server."),
+      // Manage also opens connection activity; the catalogue words it.
+      hint: columnHint(
+        "manage",
+        mcpLevelDescription(scopes, "manage") ||
+          "Change, publish and delete the server.",
+      ),
     },
   ];
   const [query, setQuery] = useState("");

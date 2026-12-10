@@ -42,7 +42,7 @@ const (
 	ScopePluginWrite Scope = "plugin:write"
 	// ScopePluginBlockedWrite stores exceptions for plugin write access. Internal: granted, never checked directly.
 	ScopePluginBlockedWrite Scope = "plugin:blocked_write"
-	// ScopeLogRead is "View tool logs": View every member's tool-call logs and traces in the project, including tool arguments, results, and prompt text. Everyone keeps the logs of their own sessions and of agents they own. Not implied by project or organization admin access.
+	// ScopeLogRead is "View tool logs": View every member's tool-call logs and traces in the project, including tool arguments, results, and prompt text. Also shows everyone's MCP connection activity in the project. Everyone keeps the logs of their own sessions and of agents they own. Not implied by project or organization admin access.
 	ScopeLogRead Scope = "log:read"
 	// ScopeMemoryRead is "Team memory": Search and recall the project's team memory: masked session summaries, memos and digests from every member. The built-in Admin role holds it by default; other roles need an explicit grant.
 	ScopeMemoryRead Scope = "memory:read"
@@ -52,7 +52,7 @@ const (
 	ScopeMCPRead Scope = "mcp:read"
 	// ScopeMCPBlockedRead stores exceptions for MCP read access. Internal: granted, never checked directly.
 	ScopeMCPBlockedRead Scope = "mcp:blocked_read"
-	// ScopeMCPWrite is "Manage MCP servers": Create, change and delete MCP servers and their configuration. Also shows every member's connection attempts on those servers. With every server in a project, it also shows that project's suspected connection problems.
+	// ScopeMCPWrite is "Manage MCP servers": Change and delete MCP servers and their configuration. Set on the whole project, it also allows adding servers. A person holding it also sees everyone's MCP connection attempts on those servers, and all of the project's connection activity, suspected problems included, when it is set on the whole project with no server left out.
 	ScopeMCPWrite Scope = "mcp:write"
 	// ScopeMCPBlockedWrite stores exceptions for MCP write access. Internal: granted, never checked directly.
 	ScopeMCPBlockedWrite Scope = "mcp:blocked_write"

@@ -115,7 +115,7 @@ func (r ProjectRef) PluginWrite() Check {
 	return newRefCheck(ScopePluginWrite, r.id.String(), r.dimensions())
 }
 
-// LogRead requests ScopeLogRead: View every member's tool-call logs and traces in the project, including tool arguments, results, and prompt text. Everyone keeps the logs of their own sessions and of agents they own. Not implied by project or organization admin access.
+// LogRead requests ScopeLogRead: View every member's tool-call logs and traces in the project, including tool arguments, results, and prompt text. Also shows everyone's MCP connection activity in the project. Everyone keeps the logs of their own sessions and of agents they own. Not implied by project or organization admin access.
 func (r ProjectRef) LogRead() Check {
 	return newRefCheck(ScopeLogRead, r.id.String(), r.dimensions())
 }
@@ -152,7 +152,7 @@ func (r MCPServerRef) Read() Check {
 	return newRefCheck(ScopeMCPRead, r.id.String(), r.dimensions())
 }
 
-// Write requests ScopeMCPWrite: Create, change and delete MCP servers and their configuration. Also shows every member's connection attempts on those servers. With every server in a project, it also shows that project's suspected connection problems.
+// Write requests ScopeMCPWrite: Change and delete MCP servers and their configuration. Set on the whole project, it also allows adding servers. A person holding it also sees everyone's MCP connection attempts on those servers, and all of the project's connection activity, suspected problems included, when it is set on the whole project with no server left out.
 func (r MCPServerRef) Write() Check {
 	return newRefCheck(ScopeMCPWrite, r.id.String(), r.dimensions())
 }

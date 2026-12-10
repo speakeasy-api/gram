@@ -83,63 +83,71 @@ vi.mock("@gram/client/react-query/directoryRoleMappings.js", () => ({
     refetch: vi.fn(),
   }),
 }));
-vi.mock("@gram/client/react-query/listScopes.js", () => ({
-  useListScopes: () => ({
-    isLoading: mocks.scopesState === "loading",
-    isError: mocks.scopesState === "error",
-    refetch: mocks.refetchScopes,
-    data:
-      mocks.scopesState !== "ready"
-        ? undefined
-        : {
-            scopes: [
-              {
-                slug: "org:read",
-                resourceType: "org",
-                category: "org",
-                visibility: "user_visible",
-                label: "Read organization",
-              },
-              {
-                slug: "project:read",
-                resourceType: "project",
-                category: "project",
-                visibility: "user_visible",
-                description: "Read projects",
-                exclusionScope: "project:blocked_read",
-              },
-              {
-                slug: "inference:execute",
-                resourceType: "inference",
-                category: "inference",
-                visibility: "user_visible",
-                label: "Run inference",
-                description: "Call the inference API in the selected projects.",
-              },
-              {
-                slug: "log:read",
-                resourceType: "project",
-                category: "log",
-                visibility: "user_visible",
-                label: "View tool logs",
-                description: "Read tool arguments and results.",
-                sensitive: true,
-                subScopes: [],
-              },
-              ...(["connect", "read", "write"] as const).map((action) => ({
-                slug: `mcp:${action}`,
-                resourceType: "mcp",
-                category: "mcp",
-                visibility: "user_visible",
-                exclusionScope: `mcp:blocked_${action}`,
-                // As the server lists them: Manage includes View, and
-                // neither includes Connect.
-                subScopes: action === "write" ? ["mcp:read"] : [],
-              })),
-            ],
-          },
-  }),
-}));
+vi.mock("@gram/client/react-query/listScopes.js", async () => {
+  // Descriptions the editor must show verbatim come from the served catalogue.
+  const served = (await import("./listScopes.fixture.json")).default.scopes;
+  const servedDescription = (slug: string) =>
+    served.find((scope) => scope.slug === slug)?.description;
+  return {
+    useListScopes: () => ({
+      isLoading: mocks.scopesState === "loading",
+      isError: mocks.scopesState === "error",
+      refetch: mocks.refetchScopes,
+      data:
+        mocks.scopesState !== "ready"
+          ? undefined
+          : {
+              scopes: [
+                {
+                  slug: "org:read",
+                  resourceType: "org",
+                  category: "org",
+                  visibility: "user_visible",
+                  label: "Read organization",
+                },
+                {
+                  slug: "project:read",
+                  resourceType: "project",
+                  category: "project",
+                  visibility: "user_visible",
+                  description: "Read projects",
+                  exclusionScope: "project:blocked_read",
+                },
+                {
+                  slug: "inference:execute",
+                  resourceType: "inference",
+                  category: "inference",
+                  visibility: "user_visible",
+                  label: "Run inference",
+                  description:
+                    "Call the inference API in the selected projects.",
+                },
+                {
+                  slug: "log:read",
+                  resourceType: "project",
+                  category: "log",
+                  visibility: "user_visible",
+                  label: "View tool logs",
+                  description: servedDescription("log:read"),
+                  sensitive: true,
+                  subScopes: [],
+                },
+                ...(["connect", "read", "write"] as const).map((action) => ({
+                  slug: `mcp:${action}`,
+                  resourceType: "mcp",
+                  category: "mcp",
+                  visibility: "user_visible",
+                  exclusionScope: `mcp:blocked_${action}`,
+                  description: servedDescription(`mcp:${action}`),
+                  // As the server lists them: Manage includes View, and
+                  // neither includes Connect.
+                  subScopes: action === "write" ? ["mcp:read"] : [],
+                })),
+              ],
+            },
+    }),
+  };
+});
 vi.mock("@gram/client/react-query/createRole.js", () => ({
   useCreateRoleMutation: () => ({ mutate: mocks.create, isPending: false }),
 }));
@@ -1499,5 +1507,28 @@ describe("a role read again while the editor is open", () => {
         .getByRole("button", { name: "Save Changes" })
         .getAttribute("disabled"),
     ).not.toBeNull();
+  });
+});
+
+describe("connection activity", () => {
+  const sentences = {
+    "mcp:write":
+      "A person holding it also sees everyone's MCP connection attempts on those servers, and all of the project's connection activity, suspected problems included, when it is set on the whole project with no server left out.",
+    "log:read": "Also shows everyone's MCP connection activity in the project.",
+  };
+
+  it("says Manage MCP servers shows everyone's connection activity", () => {
+    renderEditor(role);
+    expect(
+      screen.getByLabelText(/^Manage: /).getAttribute("aria-label"),
+    ).toContain(sentences["mcp:write"]);
+  });
+
+  it("says View tool logs shows everyone's connection activity", () => {
+    renderEditor(role);
+    openMenu("Tool logs access level");
+    expect(
+      screen.getByRole("menuitemradio", { name: "View" }).textContent,
+    ).toContain(sentences["log:read"]);
   });
 });

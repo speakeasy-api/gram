@@ -744,6 +744,15 @@ export function platformAreas(scopes: ScopeDefinition[]): PlatformArea[] {
   });
 }
 
+/** What a level of the MCP table lets a role do, in the catalogue's words. */
+export function mcpLevelDescription(
+  scopes: ScopeDefinition[],
+  level: Level,
+): string | undefined {
+  return scopes.find((scope) => scope.slug === MCP_LEVEL_SCOPE[level])
+    ?.description;
+}
+
 /**
  * The levels of the MCP table that a level's permission includes, as the
  * server describes it: Manage includes View; neither includes Connect.
