@@ -15,6 +15,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/audit/audittest"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
@@ -89,7 +90,7 @@ func TestService_UploadImage_BackfillsOrganizationOnConflict(t *testing.T) {
 		Name:          "image-" + expectedSha256 + ".png",
 		Url:           "file://legacy/image.png",
 		ProjectID:     *authCtx.ProjectID,
-		Sha256:        expectedSha256,
+		Sha256:        conv.ToPGText(expectedSha256),
 		Kind:          "image",
 		ContentType:   "image/png",
 		ContentLength: int64(len(imageContent)),

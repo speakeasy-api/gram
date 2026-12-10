@@ -17,6 +17,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/audit/audittest"
 	"github.com/speakeasy-api/gram/server/internal/authztest"
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 )
@@ -49,7 +50,7 @@ func TestService_UploadOrganizationImage_Success(t *testing.T) {
 	// project_id NULL, and the blob stored under the organizations/ prefix.
 	row, err := ti.repo.GetOrganizationAssetBySHA256(ctx, repo.GetOrganizationAssetBySHA256Params{
 		OrganizationID: testidp.MockOrgID,
-		Sha256:         expectedSha256,
+		Sha256:         conv.ToPGText(expectedSha256),
 	})
 	require.NoError(t, err)
 	require.Equal(t, result.Asset.ID, row.ID.String())
@@ -126,7 +127,7 @@ func TestService_UploadOrganizationImage_DoesNotCollideWithPlatformTier(t *testi
 	platformAsset, err := ti.repo.CreatePlatformAsset(ctx, repo.CreatePlatformAssetParams{
 		Name:          "image-" + expectedSha256 + ".png",
 		Url:           "file://platform/image.png",
-		Sha256:        expectedSha256,
+		Sha256:        conv.ToPGText(expectedSha256),
 		Kind:          "image",
 		ContentType:   "image/png",
 		ContentLength: int64(len(imageContent)),
@@ -141,7 +142,7 @@ func TestService_UploadOrganizationImage_DoesNotCollideWithPlatformTier(t *testi
 	require.NoError(t, err)
 	require.NotEqual(t, platformAsset.ID.String(), result.Asset.ID)
 
-	platformRow, err := ti.repo.GetPlatformAssetBySHA256(ctx, expectedSha256)
+	platformRow, err := ti.repo.GetPlatformAssetBySHA256(ctx, conv.ToPGText(expectedSha256))
 	require.NoError(t, err)
 	require.Equal(t, platformAsset.ID, platformRow.ID)
 	require.Equal(t, "file://platform/image.png", platformRow.Url, "platform asset url must be untouched by the organization upload")
@@ -173,7 +174,7 @@ func TestService_UploadOrganizationImage_DoesNotCollideWithOtherOrganization(t *
 		Name:           "image-" + expectedSha256 + ".png",
 		Url:            "file://organizations/other/image.png",
 		OrganizationID: otherOrgID,
-		Sha256:         expectedSha256,
+		Sha256:         conv.ToPGText(expectedSha256),
 		Kind:           "image",
 		ContentType:    "image/png",
 		ContentLength:  int64(len(imageContent)),
@@ -190,7 +191,7 @@ func TestService_UploadOrganizationImage_DoesNotCollideWithOtherOrganization(t *
 
 	otherRow, err := ti.repo.GetOrganizationAssetBySHA256(ctx, repo.GetOrganizationAssetBySHA256Params{
 		OrganizationID: otherOrgID,
-		Sha256:         expectedSha256,
+		Sha256:         conv.ToPGText(expectedSha256),
 	})
 	require.NoError(t, err)
 	require.Equal(t, otherAsset.ID, otherRow.ID)
@@ -218,7 +219,7 @@ func TestService_UploadOrganizationImage_Forbidden(t *testing.T) {
 
 	_, err = ti.repo.GetOrganizationAssetBySHA256(ctx, repo.GetOrganizationAssetBySHA256Params{
 		OrganizationID: testidp.MockOrgID,
-		Sha256:         mustSHA256("denied"),
+		Sha256:         conv.ToPGText(mustSHA256("denied")),
 	})
 	require.Error(t, err, "no organization asset row may exist after a denied upload")
 }

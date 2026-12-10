@@ -97,7 +97,7 @@ func seedToolExposureFixture(t *testing.T, ctx context.Context, name string) (co
 	assetID, deploymentID, functionID := uuid.New(), uuid.New(), uuid.New()
 	require.NoError(t, fixtures.InsertDeploymentAssetFixture(ctx, testrepo.InsertDeploymentAssetFixtureParams{
 		ID: assetID, ProjectID: uuid.NullUUID{UUID: project.ID, Valid: true}, OrganizationID: conv.ToPGText(principal.OrganizationID),
-		Name: "functions.zip", Url: "memory://functions.zip", Kind: "functions", ContentType: "application/zip", Sha256: uuid.NewString(),
+		Name: "functions.zip", Url: "memory://functions.zip", Kind: "functions", ContentType: "application/zip", Sha256: conv.ToPGText(uuid.NewString()),
 	}))
 	require.NoError(t, fixtures.InsertCompletedDeploymentFixture(ctx, testrepo.InsertCompletedDeploymentFixtureParams{
 		ID: deploymentID, UserID: principal.UserID, ProjectID: project.ID,

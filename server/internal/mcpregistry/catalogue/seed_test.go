@@ -17,6 +17,7 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/assets"
 	assetrepo "github.com/speakeasy-api/gram/server/internal/assets/repo"
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry"
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry/catalogue"
 	registryrepo "github.com/speakeasy-api/gram/server/internal/mcpregistry/repo"
@@ -164,7 +165,7 @@ func TestApplyIsAtomicAndCodeWins(t *testing.T) {
 	base, err := url.Parse("https://assets.example")
 	require.NoError(t, err)
 	svc.WithAssetBaseURL(base)
-	iconAsset, err := assetQueries.CreatePlatformAsset(ctx, assetrepo.CreatePlatformAssetParams{Name: "icon.svg", Url: "icon.svg", Sha256: "icon", Kind: "image", ContentType: "image/svg+xml", ContentLength: 10})
+	iconAsset, err := assetQueries.CreatePlatformAsset(ctx, assetrepo.CreatePlatformAssetParams{Name: "icon.svg", Url: "icon.svg", Sha256: conv.ToPGText("icon"), Kind: "image", ContentType: "image/svg+xml", ContentLength: 10})
 	require.NoError(t, err)
 	icon := &mcpregistry.CatalogIcon{Src: assets.ServeImageURL(base, iconAsset.ID), MimeType: "image/svg+xml", Sizes: []string{"any"}}
 

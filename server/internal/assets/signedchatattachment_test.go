@@ -15,6 +15,7 @@ import (
 	assetsinternal "github.com/speakeasy-api/gram/server/internal/assets"
 	"github.com/speakeasy-api/gram/server/internal/assets/repo"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 )
 
@@ -48,7 +49,7 @@ func TestService_CreateSignedChatAttachmentURL_Success(t *testing.T) {
 		Url:            uri.String(),
 		ProjectID:      projectID,
 		OrganizationID: testidp.MockOrgID,
-		Sha256:         "abc123",
+		Sha256:         conv.ToPGText("abc123"),
 		Kind:           "chat_attachment",
 		ContentType:    contentType,
 		ContentLength:  contentLength,
@@ -108,7 +109,7 @@ func TestService_CreateSignedChatAttachmentURL_CustomTTL(t *testing.T) {
 		Url:            uri.String(),
 		ProjectID:      projectID,
 		OrganizationID: testidp.MockOrgID,
-		Sha256:         "abc123",
+		Sha256:         conv.ToPGText("abc123"),
 		Kind:           "chat_attachment",
 		ContentType:    contentType,
 		ContentLength:  contentLength,
@@ -211,7 +212,7 @@ func TestService_ServeChatAttachmentSigned_Success(t *testing.T) {
 		Url:            uri.String(),
 		ProjectID:      projectID,
 		OrganizationID: testidp.MockOrgID,
-		Sha256:         "abc123",
+		Sha256:         conv.ToPGText("abc123"),
 		Kind:           "chat_attachment",
 		ContentType:    contentType,
 		ContentLength:  contentLength,
@@ -362,7 +363,7 @@ func TestService_ServeChatAttachmentSigned_DisabledOrganization(t *testing.T) {
 		Url:            uri.String(),
 		ProjectID:      projectID,
 		OrganizationID: authCtx.ActiveOrganizationID,
-		Sha256:         "abc123",
+		Sha256:         conv.ToPGText("abc123"),
 		Kind:           "chat_attachment",
 		ContentType:    "text/plain",
 		ContentLength:  int64(len(testContent)),
@@ -415,7 +416,7 @@ func TestService_SignedChatAttachment_EndToEnd(t *testing.T) {
 		Url:            uri.String(),
 		ProjectID:      projectID,
 		OrganizationID: testidp.MockOrgID,
-		Sha256:         "def456",
+		Sha256:         conv.ToPGText("def456"),
 		Kind:           "chat_attachment",
 		ContentType:    contentType,
 		ContentLength:  contentLength,

@@ -20,6 +20,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/authztest"
 	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
+	"github.com/speakeasy-api/gram/server/internal/conv"
 )
 
 func TestChatSessionEpoch_AssetEndpoints(t *testing.T) {
@@ -43,7 +44,7 @@ func TestChatSessionEpoch_AssetEndpoints(t *testing.T) {
 
 			asset, err := ti.repo.CreateAsset(ctx, repo.CreateAssetParams{
 				Name: "attachment.txt", Url: uri.String(), ProjectID: *ac.ProjectID,
-				OrganizationID: ac.ActiveOrganizationID, Sha256: "test-hash", Kind: "chat_attachment",
+				OrganizationID: ac.ActiveOrganizationID, Sha256: conv.ToPGText("test-hash"), Kind: "chat_attachment",
 				ContentType: "text/plain", ContentLength: int64(len(content)),
 			})
 			require.NoError(t, err)

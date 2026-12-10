@@ -238,7 +238,7 @@ func (d *DeployFunctionRunners) preflightFunction(
 	if fa.Url == "" {
 		return empty, oops.E(oops.CodeInvariantViolation, nil, "function has empty asset URL").LogError(ctx, logger)
 	}
-	if fa.Sha256 == "" {
+	if fa.Sha256.String == "" {
 		return empty, oops.E(oops.CodeInvariantViolation, nil, "function has empty asset integrity hash").LogError(ctx, logger)
 	}
 
@@ -298,7 +298,7 @@ func (d *DeployFunctionRunners) preflightFunction(
 		bearerSecret:     base64.StdEncoding.EncodeToString(sec),
 		assetID:          fnc.AssetID,
 		assetURL:         assetURL,
-		assetSHA256:      fa.Sha256,
+		assetSHA256:      fa.Sha256.String,
 		assetSize:        fa.ContentLength,
 		assetContentType: fa.ContentType,
 	}, nil

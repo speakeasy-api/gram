@@ -18,6 +18,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/assets/repo"
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/auth"
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oops"
@@ -127,7 +128,7 @@ func (s *Service) StorePlatformImage(ctx context.Context, logger *slog.Logger, o
 	asset, err := s.repo.CreatePlatformAsset(ctx, repo.CreatePlatformAssetParams{
 		Name:          filename,
 		Url:           uri.String(),
-		Sha256:        result.hash,
+		Sha256:        conv.ToPGText(result.hash),
 		Kind:          "image",
 		ContentType:   inContentType,
 		ContentLength: contentLength,
@@ -151,7 +152,7 @@ func (s *Service) StorePlatformImage(ctx context.Context, logger *slog.Logger, o
 		Asset: &admingen.Asset{
 			ID:            asset.ID.String(),
 			Kind:          asset.Kind,
-			Sha256:        asset.Sha256,
+			Sha256:        asset.Sha256.String,
 			ContentType:   asset.ContentType,
 			ContentLength: asset.ContentLength,
 			CreatedAt:     asset.CreatedAt.Time.Format(time.RFC3339),

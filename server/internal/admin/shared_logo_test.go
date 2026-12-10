@@ -21,6 +21,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/assets"
 	assetsrepo "github.com/speakeasy-api/gram/server/internal/assets/repo"
 	"github.com/speakeasy-api/gram/server/internal/constants"
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/encryption"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
@@ -80,7 +81,7 @@ func TestStandaloneIssuerLogo_SharedDashboardStorageAndReplacement(t *testing.T)
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &result))
 		require.NotEmpty(t, result.Asset.ID)
 		digest := sha256.Sum256(data)
-		row, err := assetsrepo.New(db).GetPlatformAssetBySHA256(ctx, hex.EncodeToString(digest[:]))
+		row, err := assetsrepo.New(db).GetPlatformAssetBySHA256(ctx, conv.ToPGText(hex.EncodeToString(digest[:])))
 		require.NoError(t, err)
 		require.Equal(t, result.Asset.ID, row.ID.String())
 		require.False(t, row.ProjectID.Valid)

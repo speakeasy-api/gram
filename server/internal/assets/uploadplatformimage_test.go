@@ -18,6 +18,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/assets/repo"
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/audit/audittest"
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 )
 
@@ -47,7 +48,7 @@ func TestService_UploadPlatformImage_Success(t *testing.T) {
 
 	// The row must land in the platform tier: both owner columns NULL and the
 	// blob stored under the platform/ prefix.
-	row, err := ti.repo.GetPlatformAssetBySHA256(ctx, expectedSha256)
+	row, err := ti.repo.GetPlatformAssetBySHA256(ctx, conv.ToPGText(expectedSha256))
 	require.NoError(t, err)
 	require.Equal(t, result.Asset.ID, row.ID.String())
 	require.False(t, row.ProjectID.Valid)
@@ -128,7 +129,7 @@ func TestService_UploadPlatformImage_DoesNotCollideWithOrganizationTier(t *testi
 		Name:           "image-" + expectedSha256 + ".png",
 		Url:            "file://organizations/mock/image.png",
 		OrganizationID: testidp.MockOrgID,
-		Sha256:         expectedSha256,
+		Sha256:         conv.ToPGText(expectedSha256),
 		Kind:           "image",
 		ContentType:    "image/png",
 		ContentLength:  int64(len(imageContent)),
@@ -145,7 +146,7 @@ func TestService_UploadPlatformImage_DoesNotCollideWithOrganizationTier(t *testi
 
 	orgRow, err := ti.repo.GetOrganizationAssetBySHA256(ctx, repo.GetOrganizationAssetBySHA256Params{
 		OrganizationID: testidp.MockOrgID,
-		Sha256:         expectedSha256,
+		Sha256:         conv.ToPGText(expectedSha256),
 	})
 	require.NoError(t, err)
 	require.Equal(t, orgAsset.ID, orgRow.ID)
@@ -169,7 +170,7 @@ func TestService_UploadPlatformImage_ForbiddenForNonAdmin(t *testing.T) {
 	require.ErrorAs(t, err, &oopsErr)
 	require.Equal(t, oops.CodeForbidden, oopsErr.Code)
 
-	_, err = ti.repo.GetPlatformAssetBySHA256(ctx, mustSHA256("denied"))
+	_, err = ti.repo.GetPlatformAssetBySHA256(ctx, conv.ToPGText(mustSHA256("denied")))
 	require.Error(t, err, "no platform asset row may exist after a denied upload")
 }
 
@@ -281,7 +282,7 @@ func TestService_UploadPlatformImage_RejectsEncodedXMLBeforeStorage(t *testing.T
 				var unsupported *oops.ShareableError
 				require.ErrorAs(t, err, &unsupported)
 				require.Equal(t, oops.CodeUnsupportedMedia, unsupported.Code)
-				_, err = ti.repo.GetPlatformAssetBySHA256(ctx, mustSHA256(body))
+				_, err = ti.repo.GetPlatformAssetBySHA256(ctx, conv.ToPGText(mustSHA256(body)))
 				require.ErrorIs(t, err, pgx.ErrNoRows, "encoded XML must not reach storage")
 			}
 		})

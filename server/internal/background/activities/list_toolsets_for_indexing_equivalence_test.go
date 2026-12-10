@@ -12,6 +12,7 @@ import (
 
 	assetsrepo "github.com/speakeasy-api/gram/server/internal/assets/repo"
 	"github.com/speakeasy-api/gram/server/internal/background/activities"
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	deploymentsrepo "github.com/speakeasy-api/gram/server/internal/deployments/repo"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
@@ -207,7 +208,7 @@ func equivCreateFunctionTool(
 		Url:            "file:///functions.zip",
 		ProjectID:      projectID,
 		OrganizationID: organizationID,
-		Sha256:         uuid.NewString(),
+		Sha256:         conv.ToPGText(uuid.NewString()),
 		Kind:           "functions",
 		ContentType:    "application/zip",
 		ContentLength:  1,

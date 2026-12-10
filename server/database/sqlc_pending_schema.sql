@@ -5,10 +5,8 @@
 -- a database the migration has not reached. Remove each statement in the PR
 -- that updates its callers.
 
--- Keyed dedupe of chat attachments (DNO-1661). Until asset readers handle a
--- NULL sha256 and chat attachments write content_mac, the code neither reads
--- the new column nor expects a NULL digest.
-ALTER TABLE assets ALTER COLUMN sha256 SET NOT NULL;
+-- Keyed dedupe of chat attachments (DNO-1661). Until chat attachments write
+-- content_mac, the code does not read it.
 ALTER TABLE assets DROP COLUMN content_mac;
 
 -- Organization encryption of Channels message bodies (DNO-1658). Until the

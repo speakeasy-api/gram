@@ -3475,7 +3475,7 @@ type InsertDeploymentAssetFixtureParams struct {
 	Url            string
 	Kind           string
 	ContentType    string
-	Sha256         string
+	Sha256         pgtype.Text
 }
 
 func (q *Queries) InsertDeploymentAssetFixture(ctx context.Context, arg InsertDeploymentAssetFixtureParams) error {

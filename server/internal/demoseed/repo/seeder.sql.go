@@ -31,7 +31,7 @@ WHERE id = $4 AND project_id = $5::uuid
 
 type PointAssetAtUploadParams struct {
 	Url           string
-	Sha256        string
+	Sha256        pgtype.Text
 	ContentLength int64
 	ID            uuid.UUID
 	ProjectID     uuid.UUID

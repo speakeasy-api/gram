@@ -22,6 +22,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/assets/assetstest"
 	assetsrepo "github.com/speakeasy-api/gram/server/internal/assets/repo"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	mcpmetadatarepo "github.com/speakeasy-api/gram/server/internal/mcpmetadata/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 )
@@ -166,7 +167,7 @@ func storeLogo(t *testing.T, conn *pgxpool.Pool, storage assets.BlobStore, proje
 		Url:            objectURL.String(),
 		ProjectID:      project.ID,
 		OrganizationID: organizationID,
-		Sha256:         hash,
+		Sha256:         conv.ToPGText(hash),
 		Kind:           "image",
 		ContentType:    contentType,
 		ContentLength:  int64(len(body)),

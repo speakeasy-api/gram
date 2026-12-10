@@ -10,6 +10,7 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/assets/assetstest"
 	assetsrepo "github.com/speakeasy-api/gram/server/internal/assets/repo"
+	"github.com/speakeasy-api/gram/server/internal/conv"
 )
 
 // Exercises the real turn path: an uploaded asset's bytes must reach the model
@@ -34,7 +35,7 @@ func TestDashboardTurnAttachmentPartsInlinesText(t *testing.T) {
 		Url:            assetURL.String(),
 		ProjectID:      projectID,
 		OrganizationID: "org-test",
-		Sha256:         uuid.NewString(),
+		Sha256:         conv.ToPGText(uuid.NewString()),
 		Kind:           "chat_attachment",
 		ContentType:    "application/yaml",
 		ContentLength:  int64(len(spec)),

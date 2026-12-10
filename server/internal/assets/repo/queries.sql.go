@@ -45,7 +45,7 @@ type CreateAssetParams struct {
 	Url            string
 	ProjectID      uuid.UUID
 	OrganizationID string
-	Sha256         string
+	Sha256         pgtype.Text
 	Kind           string
 	ContentType    string
 	ContentLength  int64
@@ -115,7 +115,7 @@ type CreateOrganizationAssetParams struct {
 	Name           string
 	Url            string
 	OrganizationID string
-	Sha256         string
+	Sha256         pgtype.Text
 	Kind           string
 	ContentType    string
 	ContentLength  int64
@@ -183,7 +183,7 @@ RETURNING id, project_id, organization_id, name, url, kind, content_type, conten
 type CreatePlatformAssetParams struct {
 	Name          string
 	Url           string
-	Sha256        string
+	Sha256        pgtype.Text
 	Kind          string
 	ContentType   string
 	ContentLength int64
@@ -237,7 +237,7 @@ type GetAssetsByIDParams struct {
 type GetAssetsByIDRow struct {
 	ID            uuid.UUID
 	Url           string
-	Sha256        string
+	Sha256        pgtype.Text
 	ContentType   string
 	ContentLength int64
 }
@@ -404,7 +404,7 @@ WHERE organization_id = $1::text
 
 type GetOrganizationAssetBySHA256Params struct {
 	OrganizationID string
-	Sha256         string
+	Sha256         pgtype.Text
 }
 
 func (q *Queries) GetOrganizationAssetBySHA256(ctx context.Context, arg GetOrganizationAssetBySHA256Params) (Asset, error) {
@@ -436,7 +436,7 @@ WHERE project_id IS NULL
   AND deleted IS FALSE
 `
 
-func (q *Queries) GetPlatformAssetBySHA256(ctx context.Context, sha256 string) (Asset, error) {
+func (q *Queries) GetPlatformAssetBySHA256(ctx context.Context, sha256 pgtype.Text) (Asset, error) {
 	row := q.db.QueryRow(ctx, getPlatformAssetBySHA256, sha256)
 	var i Asset
 	err := row.Scan(
@@ -496,7 +496,7 @@ WHERE project_id = $1::uuid
 
 type GetProjectAssetBySHA256Params struct {
 	ProjectID uuid.UUID
-	Sha256    string
+	Sha256    pgtype.Text
 }
 
 // Dedupe lookups skip soft-deleted rows so uploads of previously deleted
@@ -587,7 +587,7 @@ type SeedProjectAssetWithoutOrganizationParams struct {
 	Name          string
 	Url           string
 	ProjectID     uuid.UUID
-	Sha256        string
+	Sha256        pgtype.Text
 	Kind          string
 	ContentType   string
 	ContentLength int64

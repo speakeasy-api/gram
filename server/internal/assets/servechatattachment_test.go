@@ -13,6 +13,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/assets/repo"
 	"github.com/speakeasy-api/gram/server/internal/auth/chatsessions"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 )
@@ -47,7 +48,7 @@ func TestService_ServeChatAttachment_Success(t *testing.T) {
 		Url:            uri.String(),
 		ProjectID:      projectID,
 		OrganizationID: testidp.MockOrgID,
-		Sha256:         "abc123",
+		Sha256:         conv.ToPGText("abc123"),
 		Kind:           "chat_attachment",
 		ContentType:    contentType,
 		ContentLength:  contentLength,
@@ -224,7 +225,7 @@ func TestService_ServeChatAttachment_WrongProject(t *testing.T) {
 		Url:            "file://test-attachment.txt",
 		ProjectID:      differentProjectID,
 		OrganizationID: testidp.MockOrgID,
-		Sha256:         "abc123",
+		Sha256:         conv.ToPGText("abc123"),
 		Kind:           "chat_attachment",
 		ContentType:    "text/plain",
 		ContentLength:  1024,
@@ -259,7 +260,7 @@ func TestService_ServeChatAttachment_FileNotInStorage(t *testing.T) {
 		Url:            "file://missing-asset.txt",
 		ProjectID:      projectID,
 		OrganizationID: testidp.MockOrgID,
-		Sha256:         "abc123",
+		Sha256:         conv.ToPGText("abc123"),
 		Kind:           "chat_attachment",
 		ContentType:    "text/plain",
 		ContentLength:  1024,
@@ -320,7 +321,7 @@ func TestService_ServeChatAttachment_CrossProjectAccess(t *testing.T) {
 		Url:            uri.String(),
 		ProjectID:      project1ID,
 		OrganizationID: testidp.MockOrgID,
-		Sha256:         "project1hash",
+		Sha256:         conv.ToPGText("project1hash"),
 		Kind:           "chat_attachment",
 		ContentType:    contentType,
 		ContentLength:  contentLength,
@@ -402,7 +403,7 @@ func TestService_ServeChatAttachment_WithChatSessionToken_Success(t *testing.T) 
 		Url:            uri.String(),
 		ProjectID:      projectID,
 		OrganizationID: testidp.MockOrgID,
-		Sha256:         "chatsessionhash123",
+		Sha256:         conv.ToPGText("chatsessionhash123"),
 		Kind:           "chat_attachment",
 		ContentType:    contentType,
 		ContentLength:  contentLength,
@@ -526,7 +527,7 @@ func TestService_ServeChatAttachment_WithChatSessionToken_WrongProject(t *testin
 		Url:            uri.String(),
 		ProjectID:      project1ID,
 		OrganizationID: testidp.MockOrgID,
-		Sha256:         "project1hash",
+		Sha256:         conv.ToPGText("project1hash"),
 		Kind:           "chat_attachment",
 		ContentType:    contentType,
 		ContentLength:  contentLength,

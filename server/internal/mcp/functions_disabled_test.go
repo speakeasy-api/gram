@@ -46,7 +46,7 @@ func seedDisabledFunctionsServer(t *testing.T) (context.Context, *testInstance, 
 	}))
 	asset, err := assetsrepo.New(ti.conn).CreateAsset(ctx, assetsrepo.CreateAssetParams{
 		Name: "functions-disabled.zip", Url: "file://functions-disabled.zip", ProjectID: projectID,
-		OrganizationID: authCtx.ActiveOrganizationID, Sha256: "functions-disabled-asset",
+		OrganizationID: authCtx.ActiveOrganizationID, Sha256: conv.ToPGText("functions-disabled-asset"),
 		Kind: "functions", ContentType: "application/zip", ContentLength: 1,
 	})
 	require.NoError(t, err)

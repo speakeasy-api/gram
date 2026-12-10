@@ -17,6 +17,7 @@ import (
 	goahttp "goa.design/goa/v3/http"
 
 	"github.com/speakeasy-api/gram/server/internal/constants"
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	deploymentsrepo "github.com/speakeasy-api/gram/server/internal/deployments/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
@@ -170,7 +171,7 @@ func TestMCPServerSourcesRoutesMembership(t *testing.T) {
 	deploymentID := seedCompletedDeployment(t, ctx, conn, orgID, projectID)
 	includedID, excludedID := uuid.New(), uuid.New()
 	for name, assetID := range map[string]uuid.UUID{"included": includedID, "excluded": excludedID} {
-		err := testrepo.New(conn).InsertDeploymentAssetFixture(ctx, testrepo.InsertDeploymentAssetFixtureParams{ID: assetID, ProjectID: uuid.NullUUID{UUID: projectID, Valid: true}, Name: name, Url: "gs://source-routes/" + name, Kind: "openapiv3", ContentType: "application/yaml", Sha256: name})
+		err := testrepo.New(conn).InsertDeploymentAssetFixture(ctx, testrepo.InsertDeploymentAssetFixtureParams{ID: assetID, ProjectID: uuid.NullUUID{UUID: projectID, Valid: true}, Name: name, Url: "gs://source-routes/" + name, Kind: "openapiv3", ContentType: "application/yaml", Sha256: conv.ToPGText(name)})
 		require.NoError(t, err)
 		document, err := deploymentsrepo.New(conn).UpsertDeploymentOpenAPIv3Asset(ctx, deploymentsrepo.UpsertDeploymentOpenAPIv3AssetParams{DeploymentID: deploymentID, AssetID: assetID, Name: name, Slug: name})
 		require.NoError(t, err)

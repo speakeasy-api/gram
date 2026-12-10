@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/speakeasy-api/gram/server/internal/admin/repo"
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	deploymentsrepo "github.com/speakeasy-api/gram/server/internal/deployments/repo"
 	mcpregistryrepo "github.com/speakeasy-api/gram/server/internal/mcpregistry/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
@@ -77,7 +78,7 @@ func TestProjectMCPServerSources_EffectiveMembershipAndAssetOwnership(t *testing
 		if name == "foreign" {
 			owner = otherProject
 		}
-		err := testrepo.New(conn).InsertDeploymentAssetFixture(ctx, testrepo.InsertDeploymentAssetFixtureParams{ID: assetID, ProjectID: uuid.NullUUID{UUID: owner, Valid: true}, Name: name, Url: "s3://sources/" + name, Kind: "openapiv3", ContentType: "application/yaml", Sha256: name})
+		err := testrepo.New(conn).InsertDeploymentAssetFixture(ctx, testrepo.InsertDeploymentAssetFixtureParams{ID: assetID, ProjectID: uuid.NullUUID{UUID: owner, Valid: true}, Name: name, Url: "s3://sources/" + name, Kind: "openapiv3", ContentType: "application/yaml", Sha256: conv.ToPGText(name)})
 		require.NoError(t, err)
 		if name == "deleted" {
 			err = mcpregistryrepo.New(conn).SoftDeleteAssetFixture(ctx, assetID)

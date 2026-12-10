@@ -480,7 +480,7 @@ func createTestImageAsset(t *testing.T, ctx context.Context, conn *pgxpool.Pool)
 		Url:            "https://assets.example.com/issuer-logo.png",
 		ProjectID:      *authCtx.ProjectID,
 		OrganizationID: authCtx.ActiveOrganizationID,
-		Sha256:         hex.EncodeToString(sum[:]),
+		Sha256:         conv.ToPGText(hex.EncodeToString(sum[:])),
 		Kind:           "image",
 		ContentType:    "image/png",
 		ContentLength:  1024,

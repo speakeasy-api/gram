@@ -11,6 +11,7 @@ import (
 	testidp "github.com/speakeasy-api/gram/dev-idp/pkg/testidp"
 	"github.com/speakeasy-api/gram/server/gen/assets"
 	"github.com/speakeasy-api/gram/server/internal/assets/repo"
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 )
 
@@ -41,7 +42,7 @@ func TestService_ServeImage_Success(t *testing.T) {
 		Url:            uri.String(),
 		ProjectID:      projectID,
 		OrganizationID: testidp.MockOrgID,
-		Sha256:         "abc123",
+		Sha256:         conv.ToPGText("abc123"),
 		Kind:           "image",
 		ContentType:    contentType,
 		ContentLength:  contentLength,
@@ -113,7 +114,7 @@ func TestService_ServeImage_FileNotInStorage(t *testing.T) {
 		Url:            "file://missing-asset.png",
 		ProjectID:      projectID,
 		OrganizationID: testidp.MockOrgID,
-		Sha256:         "abc123",
+		Sha256:         conv.ToPGText("abc123"),
 		Kind:           "image",
 		ContentType:    "image/png",
 		ContentLength:  1024,
@@ -142,7 +143,7 @@ func TestService_ServeImage_InvalidAssetURL(t *testing.T) {
 		Url:            "invalid-url",
 		ProjectID:      projectID,
 		OrganizationID: testidp.MockOrgID,
-		Sha256:         "abc123",
+		Sha256:         conv.ToPGText("abc123"),
 		Kind:           "image",
 		ContentType:    "image/png",
 		ContentLength:  1024,

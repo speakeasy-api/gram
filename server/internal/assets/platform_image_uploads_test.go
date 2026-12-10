@@ -7,9 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	admingen "github.com/speakeasy-api/gram/server/gen/admin_assets"
-	assethttp "github.com/speakeasy-api/gram/server/gen/http/assets/server"
-	goahttp "goa.design/goa/v3/http"
 	"image"
 	"image/jpeg"
 	"image/png"
@@ -20,11 +17,16 @@ import (
 	"strings"
 	"testing"
 
+	admingen "github.com/speakeasy-api/gram/server/gen/admin_assets"
+	assethttp "github.com/speakeasy-api/gram/server/gen/http/assets/server"
+	goahttp "goa.design/goa/v3/http"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/speakeasy-api/gram/server/gen/assets"
 	assetsvc "github.com/speakeasy-api/gram/server/internal/assets"
 	"github.com/speakeasy-api/gram/server/internal/cache"
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/middleware"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 )
@@ -82,7 +84,7 @@ func TestPlatformImageUploads_StoresServableImageOnce(t *testing.T) {
 	require.Equal(t, "image/png", stored.ContentType, "the type comes from the bytes, not the request header")
 	require.Equal(t, "https://app.example.test/rpc/assets.serveImage?id="+stored.AssetID, stored.URL)
 
-	row, err := ti.repo.GetPlatformAssetBySHA256(ctx, stored.SHA256)
+	row, err := ti.repo.GetPlatformAssetBySHA256(ctx, conv.ToPGText(stored.SHA256))
 	require.NoError(t, err)
 	require.Equal(t, stored.AssetID, row.ID.String())
 	require.False(t, row.OrganizationID.Valid)

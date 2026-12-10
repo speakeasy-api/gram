@@ -672,7 +672,7 @@ type Asset struct {
 	ContentLength int64
 	// SHA-256 digest of the stored asset content. Null on assets deduplicated by content_mac instead.
 	// @access: restricted
-	Sha256 string
+	Sha256 pgtype.Text
 	// @access: confidential
 	CreatedAt pgtype.Timestamptz
 	// @access: confidential

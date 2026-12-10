@@ -27,6 +27,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/aivendors/catalogseed"
 	"github.com/speakeasy-api/gram/server/internal/assets"
 	"github.com/speakeasy-api/gram/server/internal/attr"
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/demoseed/fixture/fixtureauth"
 	"github.com/speakeasy-api/gram/server/internal/demoseed/repo"
 	"github.com/speakeasy-api/gram/server/internal/encryption"
@@ -211,7 +212,7 @@ func (s *seeder) uploadOpenAPIDoc(ctx context.Context, blob assets.BlobStore) er
 	}
 	if err := s.q.PointAssetAtUpload(ctx, repo.PointAssetAtUploadParams{
 		Url:           objURL.String(),
-		Sha256:        hex.EncodeToString(docSHA[:]),
+		Sha256:        conv.ToPGText(hex.EncodeToString(docSHA[:])),
 		ContentLength: int64(len(openapiDoc)),
 		ID:            s.assetID(),
 		ProjectID:     s.projectID(),

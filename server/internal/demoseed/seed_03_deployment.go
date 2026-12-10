@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/demoseed/repo"
 	platformtoolscore "github.com/speakeasy-api/gram/server/internal/platformtools/core"
 
@@ -47,7 +48,7 @@ func (s *seeder) seedDeploymentStack(ctx context.Context) error {
 		OrganizationID: s.orgID(),
 		// The tenant's uuid prefix padded to a 64-char placeholder digest; the
 		// runner points the row at the uploaded spec afterwards.
-		Sha256: s.spec.UUIDPrefix + "00000000000000000000000000000000000000000000000000000001",
+		Sha256: conv.ToPGText(s.spec.UUIDPrefix + "00000000000000000000000000000000000000000000000000000001"),
 	}); err != nil {
 		return fmt.Errorf("insert demo openapi asset: %w", err)
 	}

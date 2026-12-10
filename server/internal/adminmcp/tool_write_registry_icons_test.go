@@ -12,6 +12,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/adminmcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/assets"
 	assetrepo "github.com/speakeasy-api/gram/server/internal/assets/repo"
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry"
 	registryrepo "github.com/speakeasy-api/gram/server/internal/mcpregistry/repo"
 	"github.com/stretchr/testify/require"
@@ -27,7 +28,7 @@ func TestRegistryIconsAppliesAndChecksRevision(t *testing.T) {
 	require.NoError(t, err)
 	base, _ := url.Parse("https://assets.example.test")
 	registry.WithAssetBaseURL(base)
-	asset, err := assetrepo.New(f.db).CreatePlatformAsset(t.Context(), assetrepo.CreatePlatformAssetParams{Name: "icon.svg", Url: "icon.svg", Sha256: "icons-test", Kind: "image", ContentType: "image/svg+xml", ContentLength: 10})
+	asset, err := assetrepo.New(f.db).CreatePlatformAsset(t.Context(), assetrepo.CreatePlatformAssetParams{Name: "icon.svg", Url: "icon.svg", Sha256: conv.ToPGText("icons-test"), Kind: "image", ContentType: "image/svg+xml", ContentLength: 10})
 	require.NoError(t, err)
 	icon := &mcpregistry.CatalogIcon{Src: assets.ServeImageURL(base, asset.ID), MimeType: "image/svg+xml", Sizes: []string{"any"}}
 	input := SetRegistryIconsInput{EntryID: original.ID.String(), ExpectedUpdatedAt: mcpregistry.Token(original), Icons: mcpregistry.CatalogIcons{Default: icon, Dark: icon}}
@@ -91,7 +92,7 @@ func TestRegistryIconsTrustedProjection(t *testing.T) { //nolint:tparallel // Su
 	base, err := url.Parse("https://assets.example")
 	require.NoError(t, err)
 	registry.WithAssetBaseURL(base)
-	asset, err := assetrepo.New(f.db).CreatePlatformAsset(t.Context(), assetrepo.CreatePlatformAssetParams{Name: "icon.svg", Url: "icon.svg", Sha256: "projection-icon", Kind: "image", ContentType: "image/svg+xml", ContentLength: 10})
+	asset, err := assetrepo.New(f.db).CreatePlatformAsset(t.Context(), assetrepo.CreatePlatformAssetParams{Name: "icon.svg", Url: "icon.svg", Sha256: conv.ToPGText("projection-icon"), Kind: "image", ContentType: "image/svg+xml", ContentLength: 10})
 	require.NoError(t, err)
 	canonical := assets.ServeImageURL(base, asset.ID)
 	for _, tc := range []struct {

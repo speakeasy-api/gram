@@ -2,15 +2,17 @@ package mcpregistry
 
 import (
 	"encoding/json"
-	"github.com/google/uuid"
-	"github.com/speakeasy-api/gram/server/internal/assets"
-	assetrepo "github.com/speakeasy-api/gram/server/internal/assets/repo"
-	"github.com/speakeasy-api/gram/server/internal/mcpregistry/repo"
-	"github.com/speakeasy-api/gram/server/internal/testenv"
-	"github.com/stretchr/testify/require"
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/google/uuid"
+	"github.com/speakeasy-api/gram/server/internal/assets"
+	assetrepo "github.com/speakeasy-api/gram/server/internal/assets/repo"
+	"github.com/speakeasy-api/gram/server/internal/conv"
+	"github.com/speakeasy-api/gram/server/internal/mcpregistry/repo"
+	"github.com/speakeasy-api/gram/server/internal/testenv"
+	"github.com/stretchr/testify/require"
 )
 
 func TestSetCatalogIconsTxRollbackAndRevision(t *testing.T) {
@@ -22,7 +24,7 @@ func TestSetCatalogIconsTxRollbackAndRevision(t *testing.T) {
 	base, err := url.Parse("https://assets.example")
 	require.NoError(t, err)
 	s.WithAssetBaseURL(base)
-	asset, err := assetrepo.New(db).CreatePlatformAsset(ctx, assetrepo.CreatePlatformAssetParams{Name: "icon.svg", Url: "icon.svg", Sha256: "icon", Kind: "image", ContentType: "image/svg+xml", ContentLength: 10})
+	asset, err := assetrepo.New(db).CreatePlatformAsset(ctx, assetrepo.CreatePlatformAssetParams{Name: "icon.svg", Url: "icon.svg", Sha256: conv.ToPGText("icon"), Kind: "image", ContentType: "image/svg+xml", ContentLength: 10})
 	require.NoError(t, err)
 	icons := CatalogIcons{Default: &CatalogIcon{Src: assets.ServeImageURL(base, asset.ID), MimeType: "image/svg+xml", Sizes: []string{"any"}}}
 	tx := testenv.BeginTx(t, ctx, db)
@@ -68,7 +70,7 @@ func TestCatalogIconsPrepareSizeAdmission(t *testing.T) {
 	base, err := url.Parse("https://assets.example")
 	require.NoError(t, err)
 	s.WithAssetBaseURL(base)
-	asset, err := assetrepo.New(db).CreatePlatformAsset(ctx, assetrepo.CreatePlatformAssetParams{Name: "icon.svg", Url: "icon.svg", Sha256: "icon", Kind: "image", ContentType: "image/svg+xml", ContentLength: 10})
+	asset, err := assetrepo.New(db).CreatePlatformAsset(ctx, assetrepo.CreatePlatformAssetParams{Name: "icon.svg", Url: "icon.svg", Sha256: conv.ToPGText("icon"), Kind: "image", ContentType: "image/svg+xml", ContentLength: 10})
 	require.NoError(t, err)
 	tx := testenv.BeginTx(t, ctx, db)
 	_, err = s.CheckCatalogIconsTx(ctx, tx, id, Token(old), CatalogIcons{Default: &CatalogIcon{Src: assets.ServeImageURL(base, asset.ID), MimeType: "image/svg+xml", Sizes: []string{"any"}}})

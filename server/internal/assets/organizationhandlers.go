@@ -15,6 +15,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -114,7 +115,7 @@ func (s *Service) UploadOrganizationImage(ctx context.Context, payload *orggen.U
 		Name:           filename,
 		Url:            uri.String(),
 		OrganizationID: authCtx.ActiveOrganizationID,
-		Sha256:         result.hash,
+		Sha256:         conv.ToPGText(result.hash),
 		Kind:           "image",
 		ContentType:    inContentType,
 		ContentLength:  payload.ContentLength,
@@ -145,7 +146,7 @@ func (s *Service) UploadOrganizationImage(ctx context.Context, payload *orggen.U
 		Asset: &orggen.Asset{
 			ID:            asset.ID.String(),
 			Kind:          asset.Kind,
-			Sha256:        asset.Sha256,
+			Sha256:        asset.Sha256.String,
 			ContentType:   asset.ContentType,
 			ContentLength: asset.ContentLength,
 			CreatedAt:     asset.CreatedAt.Time.Format(time.RFC3339),

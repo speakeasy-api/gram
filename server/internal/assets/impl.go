@@ -40,6 +40,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/auth/sessions"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/inv"
 	"github.com/speakeasy-api/gram/server/internal/middleware"
@@ -171,7 +172,7 @@ func (s *Service) ListAssets(ctx context.Context, payload *gen.ListAssetsPayload
 		assetsResult[i] = &gen.Asset{
 			ID:            asset.ID.String(),
 			Kind:          asset.Kind,
-			Sha256:        asset.Sha256,
+			Sha256:        asset.Sha256.String,
 			ContentType:   asset.ContentType,
 			ContentLength: asset.ContentLength,
 			CreatedAt:     asset.CreatedAt.Time.Format(time.RFC3339),
@@ -313,7 +314,7 @@ func (s *Service) UploadImage(ctx context.Context, payload *gen.UploadImageForm,
 		Url:            uri.String(),
 		ProjectID:      *authCtx.ProjectID,
 		OrganizationID: authCtx.ActiveOrganizationID,
-		Sha256:         result.hash,
+		Sha256:         conv.ToPGText(result.hash),
 		Kind:           "image",
 		ContentType:    inContentType,
 		ContentLength:  payload.ContentLength,
@@ -344,7 +345,7 @@ func (s *Service) UploadImage(ctx context.Context, payload *gen.UploadImageForm,
 		Asset: &gen.Asset{
 			ID:            asset.ID.String(),
 			Kind:          asset.Kind,
-			Sha256:        asset.Sha256,
+			Sha256:        asset.Sha256.String,
 			ContentType:   asset.ContentType,
 			ContentLength: asset.ContentLength,
 			CreatedAt:     asset.CreatedAt.Time.Format(time.RFC3339),
@@ -445,7 +446,7 @@ func (s *Service) UploadFunctions(ctx context.Context, payload *gen.UploadFuncti
 		Url:            uri.String(),
 		ProjectID:      *authCtx.ProjectID,
 		OrganizationID: authCtx.ActiveOrganizationID,
-		Sha256:         result.hash,
+		Sha256:         conv.ToPGText(result.hash),
 		Kind:           "functions",
 		ContentType:    contentType,
 		ContentLength:  payload.ContentLength,
@@ -476,7 +477,7 @@ func (s *Service) UploadFunctions(ctx context.Context, payload *gen.UploadFuncti
 		Asset: &gen.Asset{
 			ID:            asset.ID.String(),
 			Kind:          asset.Kind,
-			Sha256:        asset.Sha256,
+			Sha256:        asset.Sha256.String,
 			ContentType:   asset.ContentType,
 			ContentLength: asset.ContentLength,
 			CreatedAt:     asset.CreatedAt.Time.Format(time.RFC3339),
@@ -566,7 +567,7 @@ func (s *Service) UploadOpenAPIv3(ctx context.Context, payload *gen.UploadOpenAP
 		Url:            uri.String(),
 		ProjectID:      *authCtx.ProjectID,
 		OrganizationID: authCtx.ActiveOrganizationID,
-		Sha256:         result.hash,
+		Sha256:         conv.ToPGText(result.hash),
 		Kind:           "openapiv3",
 		ContentType:    contentType,
 		ContentLength:  payload.ContentLength,
@@ -597,7 +598,7 @@ func (s *Service) UploadOpenAPIv3(ctx context.Context, payload *gen.UploadOpenAP
 		Asset: &gen.Asset{
 			ID:            asset.ID.String(),
 			Kind:          asset.Kind,
-			Sha256:        asset.Sha256,
+			Sha256:        asset.Sha256.String,
 			ContentType:   asset.ContentType,
 			ContentLength: asset.ContentLength,
 			CreatedAt:     asset.CreatedAt.Time.Format(time.RFC3339),
@@ -708,15 +709,15 @@ func (s *Service) findExistingAsset(ctx context.Context, params *findAssetParams
 	case tierProject:
 		asset, err = s.repo.GetProjectAssetBySHA256(ctx, repo.GetProjectAssetBySHA256Params{
 			ProjectID: params.projectID,
-			Sha256:    params.hash,
+			Sha256:    conv.ToPGText(params.hash),
 		})
 	case tierOrganization:
 		asset, err = s.repo.GetOrganizationAssetBySHA256(ctx, repo.GetOrganizationAssetBySHA256Params{
 			OrganizationID: params.organizationID,
-			Sha256:         params.hash,
+			Sha256:         conv.ToPGText(params.hash),
 		})
 	case tierPlatform:
-		asset, err = s.repo.GetPlatformAssetBySHA256(ctx, params.hash)
+		asset, err = s.repo.GetPlatformAssetBySHA256(ctx, conv.ToPGText(params.hash))
 	default:
 		return nil, oops.E(oops.CodeUnexpected, fmt.Errorf("find asset by hash: unknown asset tier %q", params.tier), "error loading document data")
 	}
@@ -733,7 +734,7 @@ func (s *Service) findExistingAsset(ctx context.Context, params *findAssetParams
 				return &gen.Asset{
 					ID:            asset.ID.String(),
 					Kind:          asset.Kind,
-					Sha256:        asset.Sha256,
+					Sha256:        asset.Sha256.String,
 					ContentType:   asset.ContentType,
 					ContentLength: asset.ContentLength,
 					CreatedAt:     asset.CreatedAt.Time.Format(time.RFC3339),
@@ -1068,7 +1069,7 @@ func (s *Service) FetchOpenAPIv3FromURL(ctx context.Context, payload *gen.FetchO
 		Url:            uri.String(),
 		ProjectID:      *authCtx.ProjectID,
 		OrganizationID: authCtx.ActiveOrganizationID,
-		Sha256:         result.hash,
+		Sha256:         conv.ToPGText(result.hash),
 		Kind:           "openapiv3",
 		ContentType:    mediaType,
 		ContentLength:  actualContentLength,
@@ -1099,7 +1100,7 @@ func (s *Service) FetchOpenAPIv3FromURL(ctx context.Context, payload *gen.FetchO
 		Asset: &gen.Asset{
 			ID:            asset.ID.String(),
 			Kind:          asset.Kind,
-			Sha256:        asset.Sha256,
+			Sha256:        asset.Sha256.String,
 			ContentType:   asset.ContentType,
 			ContentLength: asset.ContentLength,
 			CreatedAt:     asset.CreatedAt.Time.Format(time.RFC3339),
@@ -1243,7 +1244,7 @@ func (s *Service) FetchImageAssetFromURL(ctx context.Context, imageURL string) (
 		Url:            uri.String(),
 		ProjectID:      *authCtx.ProjectID,
 		OrganizationID: authCtx.ActiveOrganizationID,
-		Sha256:         result.hash,
+		Sha256:         conv.ToPGText(result.hash),
 		Kind:           "image",
 		ContentType:    inContentType,
 		ContentLength:  actualContentLength,
@@ -1273,7 +1274,7 @@ func (s *Service) FetchImageAssetFromURL(ctx context.Context, imageURL string) (
 	return &gen.Asset{
 		ID:            asset.ID.String(),
 		Kind:          asset.Kind,
-		Sha256:        asset.Sha256,
+		Sha256:        asset.Sha256.String,
 		ContentType:   asset.ContentType,
 		ContentLength: asset.ContentLength,
 		CreatedAt:     asset.CreatedAt.Time.Format(time.RFC3339),
@@ -1503,7 +1504,7 @@ func (s *Service) UploadChatAttachment(ctx context.Context, payload *gen.UploadC
 		Url:            uri.String(),
 		ProjectID:      *authCtx.ProjectID,
 		OrganizationID: authCtx.ActiveOrganizationID,
-		Sha256:         result.hash,
+		Sha256:         conv.ToPGText(result.hash),
 		Kind:           "chat_attachment",
 		ContentType:    mimeType,
 		ContentLength:  payload.ContentLength,
@@ -1524,7 +1525,7 @@ func (s *Service) UploadChatAttachment(ctx context.Context, payload *gen.UploadC
 		Asset: &gen.Asset{
 			ID:            asset.ID.String(),
 			Kind:          asset.Kind,
-			Sha256:        asset.Sha256,
+			Sha256:        asset.Sha256.String,
 			ContentType:   asset.ContentType,
 			ContentLength: asset.ContentLength,
 			CreatedAt:     asset.CreatedAt.Time.Format(time.RFC3339),

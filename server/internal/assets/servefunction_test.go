@@ -12,6 +12,7 @@ import (
 	"github.com/speakeasy-api/gram/server/gen/assets"
 	"github.com/speakeasy-api/gram/server/internal/assets/repo"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 )
@@ -46,7 +47,7 @@ func TestService_ServeFunction_Success(t *testing.T) {
 		Url:            uri.String(),
 		ProjectID:      projectID,
 		OrganizationID: testidp.MockOrgID,
-		Sha256:         "abc123",
+		Sha256:         conv.ToPGText("abc123"),
 		Kind:           "functions",
 		ContentType:    contentType,
 		ContentLength:  contentLength,
@@ -181,7 +182,7 @@ func TestService_ServeFunction_WrongProject(t *testing.T) {
 		Url:            "file://test-functions.zip",
 		ProjectID:      differentProjectID,
 		OrganizationID: testidp.MockOrgID,
-		Sha256:         "abc123",
+		Sha256:         conv.ToPGText("abc123"),
 		Kind:           "functions",
 		ContentType:    "application/zip",
 		ContentLength:  1024,
@@ -216,7 +217,7 @@ func TestService_ServeFunction_FileNotInStorage(t *testing.T) {
 		Url:            "file://missing-asset.zip",
 		ProjectID:      projectID,
 		OrganizationID: testidp.MockOrgID,
-		Sha256:         "abc123",
+		Sha256:         conv.ToPGText("abc123"),
 		Kind:           "functions",
 		ContentType:    "application/zip",
 		ContentLength:  1024,
@@ -251,7 +252,7 @@ func TestService_ServeFunction_InvalidAssetURL(t *testing.T) {
 		Url:            "ht\\ttp://invalid-url",
 		ProjectID:      projectID,
 		OrganizationID: testidp.MockOrgID,
-		Sha256:         "abc123",
+		Sha256:         conv.ToPGText("abc123"),
 		Kind:           "functions",
 		ContentType:    "application/zip",
 		ContentLength:  1024,
@@ -312,7 +313,7 @@ func TestService_ServeFunction_CrossProjectAccess(t *testing.T) {
 		Url:            uri.String(),
 		ProjectID:      project1ID,
 		OrganizationID: testidp.MockOrgID,
-		Sha256:         "project1hash",
+		Sha256:         conv.ToPGText("project1hash"),
 		Kind:           "functions",
 		ContentType:    contentType,
 		ContentLength:  contentLength,

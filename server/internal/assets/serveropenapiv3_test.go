@@ -12,6 +12,7 @@ import (
 	"github.com/speakeasy-api/gram/server/gen/assets"
 	"github.com/speakeasy-api/gram/server/internal/assets/repo"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 )
@@ -46,7 +47,7 @@ func TestService_ServeOpenAPIv3_Success(t *testing.T) {
 		Url:            uri.String(),
 		ProjectID:      projectID,
 		OrganizationID: testidp.MockOrgID,
-		Sha256:         "abc123",
+		Sha256:         conv.ToPGText("abc123"),
 		Kind:           "openapiv3",
 		ContentType:    contentType,
 		ContentLength:  contentLength,
@@ -181,7 +182,7 @@ func TestService_ServeOpenAPIv3_WrongProject(t *testing.T) {
 		Url:            "file://test-openapi.yaml",
 		ProjectID:      differentProjectID,
 		OrganizationID: testidp.MockOrgID,
-		Sha256:         "abc123",
+		Sha256:         conv.ToPGText("abc123"),
 		Kind:           "openapiv3",
 		ContentType:    "application/yaml",
 		ContentLength:  1024,
@@ -216,7 +217,7 @@ func TestService_ServeOpenAPIv3_FileNotInStorage(t *testing.T) {
 		Url:            "file://missing-asset.yaml",
 		ProjectID:      projectID,
 		OrganizationID: testidp.MockOrgID,
-		Sha256:         "abc123",
+		Sha256:         conv.ToPGText("abc123"),
 		Kind:           "openapiv3",
 		ContentType:    "application/yaml",
 		ContentLength:  1024,
@@ -251,7 +252,7 @@ func TestService_ServeOpenAPIv3_InvalidAssetURL(t *testing.T) {
 		Url:            "ht\ttp://invalid-url",
 		ProjectID:      projectID,
 		OrganizationID: testidp.MockOrgID,
-		Sha256:         "abc123",
+		Sha256:         conv.ToPGText("abc123"),
 		Kind:           "openapiv3",
 		ContentType:    "application/yaml",
 		ContentLength:  1024,
@@ -300,7 +301,7 @@ func TestService_ServeOpenAPIv3_JSONContent(t *testing.T) {
 		Url:            uri.String(),
 		ProjectID:      projectID,
 		OrganizationID: testidp.MockOrgID,
-		Sha256:         "def456",
+		Sha256:         conv.ToPGText("def456"),
 		Kind:           "openapiv3",
 		ContentType:    contentType,
 		ContentLength:  contentLength,
@@ -373,7 +374,7 @@ func TestService_ServeOpenAPIv3_CrossProjectAccess(t *testing.T) {
 		Url:            uri.String(),
 		ProjectID:      project1ID,
 		OrganizationID: testidp.MockOrgID,
-		Sha256:         "project1hash",
+		Sha256:         conv.ToPGText("project1hash"),
 		Kind:           "openapiv3",
 		ContentType:    contentType,
 		ContentLength:  contentLength,

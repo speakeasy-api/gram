@@ -27,7 +27,7 @@ func seedReadyFlyApp(t *testing.T, db *pgxpool.Pool, organizationID string, proj
 	deploymentID := createPendingDeployment(t, db, organizationID, projectID)
 	asset, err := assetsrepo.New(db).CreateAsset(ctx, assetsrepo.CreateAssetParams{
 		Name: "reap.zip", Url: "file://reap.zip", ProjectID: projectID,
-		OrganizationID: organizationID, Sha256: "reap-" + uuid.NewString(),
+		OrganizationID: organizationID, Sha256: conv.ToPGText("reap-" + uuid.NewString()),
 		Kind: "functions", ContentType: "application/zip", ContentLength: 1,
 	})
 	require.NoError(t, err)

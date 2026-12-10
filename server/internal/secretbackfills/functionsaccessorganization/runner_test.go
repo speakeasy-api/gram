@@ -129,7 +129,7 @@ func seedRunnerKey(t *testing.T, ctx context.Context, pool *pgxpool.Pool, assetO
 
 	asset, err := assetsrepo.New(pool).CreateAsset(ctx, assetsrepo.CreateAssetParams{
 		Name: "fn.zip", Url: "file://fn.zip", ProjectID: projectID,
-		OrganizationID: assetOrganizationID, Sha256: "fn-" + uuid.NewString(),
+		OrganizationID: assetOrganizationID, Sha256: conv.ToPGText("fn-" + uuid.NewString()),
 		Kind: "functions", ContentType: "application/zip", ContentLength: 1,
 	})
 	require.NoError(t, err)

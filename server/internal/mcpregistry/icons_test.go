@@ -2,14 +2,16 @@ package mcpregistry
 
 import (
 	"encoding/json"
-	"github.com/google/uuid"
-	"github.com/speakeasy-api/gram/server/internal/assets"
-	assetrepo "github.com/speakeasy-api/gram/server/internal/assets/repo"
-	"github.com/speakeasy-api/gram/server/internal/mcpregistry/repo"
-	"github.com/stretchr/testify/require"
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/google/uuid"
+	"github.com/speakeasy-api/gram/server/internal/assets"
+	assetrepo "github.com/speakeasy-api/gram/server/internal/assets/repo"
+	"github.com/speakeasy-api/gram/server/internal/conv"
+	"github.com/speakeasy-api/gram/server/internal/mcpregistry/repo"
+	"github.com/stretchr/testify/require"
 )
 
 func TestCatalogIconsRoundTrip(t *testing.T) {
@@ -36,7 +38,7 @@ func TestCatalogIconsAssociation(t *testing.T) {
 	ctx, s, db := newTestService(t)
 	base, _ := url.Parse("https://assets.example")
 	s.WithAssetBaseURL(base)
-	asset, err := assetrepo.New(db).CreatePlatformAsset(ctx, assetrepo.CreatePlatformAssetParams{Name: "icon.svg", Url: "icon.svg", Sha256: "icon", Kind: "image", ContentType: "image/svg+xml", ContentLength: 10})
+	asset, err := assetrepo.New(db).CreatePlatformAsset(ctx, assetrepo.CreatePlatformAssetParams{Name: "icon.svg", Url: "icon.svg", Sha256: conv.ToPGText("icon"), Kind: "image", ContentType: "image/svg+xml", ContentLength: 10})
 	require.NoError(t, err)
 	icon := &CatalogIcon{Src: assets.ServeImageURL(base, asset.ID), MimeType: "image/svg+xml", Sizes: []string{"any"}}
 	raw, err := WithCatalogIcons(json.RawMessage(basicRecord), CatalogIcons{Default: icon, Dark: icon})
@@ -111,7 +113,7 @@ func TestCatalogIconsPersistedLifecycleDiscoveryParity(t *testing.T) {
 	s.WithAssetBaseURL(base)
 	icons := make([]*CatalogIcon, 2)
 	for i := range icons {
-		asset, err := assetrepo.New(db).CreatePlatformAsset(ctx, assetrepo.CreatePlatformAssetParams{Name: "icon.svg", Url: uuid.NewString(), Sha256: uuid.NewString(), Kind: "image", ContentType: "image/svg+xml", ContentLength: 10})
+		asset, err := assetrepo.New(db).CreatePlatformAsset(ctx, assetrepo.CreatePlatformAssetParams{Name: "icon.svg", Url: uuid.NewString(), Sha256: conv.ToPGText(uuid.NewString()), Kind: "image", ContentType: "image/svg+xml", ContentLength: 10})
 		require.NoError(t, err)
 		icons[i] = &CatalogIcon{Src: assets.ServeImageURL(base, asset.ID), MimeType: "image/svg+xml", Sizes: []string{"any"}}
 	}

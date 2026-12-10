@@ -18,6 +18,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/assets"
 	"github.com/speakeasy-api/gram/server/internal/assets/assetstest"
 	assetrepo "github.com/speakeasy-api/gram/server/internal/assets/repo"
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry"
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry/catalogue"
 	registryrepo "github.com/speakeasy-api/gram/server/internal/mcpregistry/repo"
@@ -33,7 +34,7 @@ func storeIcon(t *testing.T, db *pgxpool.Pool, storage assets.BlobStore, name, c
 	require.NoError(t, err)
 	require.NoError(t, w.Close())
 	asset, err := assetrepo.New(db).CreatePlatformAsset(t.Context(), assetrepo.CreatePlatformAssetParams{
-		Name: name, Url: location.String(), Sha256: name, Kind: "image", ContentType: contentType, ContentLength: int64(len(data)),
+		Name: name, Url: location.String(), Sha256: conv.ToPGText(name), Kind: "image", ContentType: contentType, ContentLength: int64(len(data)),
 	})
 	require.NoError(t, err)
 	return asset.ID

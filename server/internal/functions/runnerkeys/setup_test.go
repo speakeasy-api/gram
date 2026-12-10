@@ -134,7 +134,7 @@ func (ti *testInstance) createFunction(t *testing.T, assetOrganizationID string,
 
 	asset, err := assetsrepo.New(ti.conn).CreateAsset(ctx, assetsrepo.CreateAssetParams{
 		Name: "fn.zip", Url: "file://fn.zip", ProjectID: projectID,
-		OrganizationID: assetOrganizationID, Sha256: "fn-" + uuid.NewString(),
+		OrganizationID: assetOrganizationID, Sha256: conv.ToPGText("fn-" + uuid.NewString()),
 		Kind: "functions", ContentType: "application/zip", ContentLength: 1,
 	})
 	require.NoError(t, err)

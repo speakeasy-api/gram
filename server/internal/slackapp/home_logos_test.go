@@ -12,6 +12,7 @@ import (
 	accessrepo "github.com/speakeasy-api/gram/server/internal/access/repo"
 	assetsrepo "github.com/speakeasy-api/gram/server/internal/assets/repo"
 	"github.com/speakeasy-api/gram/server/internal/authz"
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	metadatarepo "github.com/speakeasy-api/gram/server/internal/mcpmetadata/repo"
 	mcprepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	remoterepo "github.com/speakeasy-api/gram/server/internal/remotemcp/repo"
@@ -40,7 +41,7 @@ func TestHomeLoadsExistingMCPLogo(t *testing.T) {
 		mime  string
 		image bool
 	}{{"image/png", true}, {"image/svg+xml", false}} {
-		asset, err := assetsrepo.New(f.db).CreateAsset(ctx, assetsrepo.CreateAssetParams{Name: "logo", Url: "s3://fixtures/logo", ProjectID: f.projectID, OrganizationID: homeTestOrg, Sha256: strings.Repeat("a", 64) + format.mime, Kind: "image", ContentType: format.mime, ContentLength: 10})
+		asset, err := assetsrepo.New(f.db).CreateAsset(ctx, assetsrepo.CreateAssetParams{Name: "logo", Url: "s3://fixtures/logo", ProjectID: f.projectID, OrganizationID: homeTestOrg, Sha256: conv.ToPGText(strings.Repeat("a", 64) + format.mime), Kind: "image", ContentType: format.mime, ContentLength: 10})
 		require.NoError(t, err)
 		_, err = metadatarepo.New(f.db).UpsertMetadataByMcpServerID(ctx, metadatarepo.UpsertMetadataByMcpServerIDParams{McpServerID: server.ID, ProjectID: f.projectID, LogoID: uuid.NullUUID{UUID: asset.ID, Valid: true}})
 		require.NoError(t, err)

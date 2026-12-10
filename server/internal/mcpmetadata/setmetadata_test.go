@@ -167,7 +167,7 @@ func TestService_SetMcpMetadata(t *testing.T) {
 			Url:            "https://example.com/logo.png",
 			ProjectID:      *authCtx.ProjectID,
 			OrganizationID: authCtx.ActiveOrganizationID,
-			Sha256:         "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+			Sha256:         conv.ToPGText("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
 			Kind:           "image",
 			ContentType:    "image/png",
 			ContentLength:  1024,

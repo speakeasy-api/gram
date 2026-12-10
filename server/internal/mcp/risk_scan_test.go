@@ -644,7 +644,7 @@ func TestRiskScan_ResourceReadKeepsIdentityAndSyntheticBody(t *testing.T) {
 	require.NoError(t, err)
 	asset, err := assetsrepo.New(ti.conn).CreateAsset(ctx, assetsrepo.CreateAssetParams{
 		Name: "scan-resource.zip", Url: "file://scan-resource.zip", ProjectID: projectID,
-		OrganizationID: authCtx.ActiveOrganizationID, Sha256: "scan-resource-asset",
+		OrganizationID: authCtx.ActiveOrganizationID, Sha256: conv.ToPGText("scan-resource-asset"),
 		Kind: "functions", ContentType: "application/zip", ContentLength: 1,
 	})
 	require.NoError(t, err)

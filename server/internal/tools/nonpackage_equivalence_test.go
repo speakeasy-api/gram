@@ -206,7 +206,7 @@ func seedNonPackageProject(t *testing.T, ctx context.Context, conn *pgxpool.Pool
 		Url:            "memory://" + source + "/functions.zip",
 		Kind:           "functions",
 		ContentType:    "application/zip",
-		Sha256:         uuid.NewString(),
+		Sha256:         conv.ToPGText(uuid.NewString()),
 	}))
 	require.NoError(t, fixtures.InsertDeploymentFunctionFixture(ctx, testrepo.InsertDeploymentFunctionFixtureParams{
 		ID:           functionID,

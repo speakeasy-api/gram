@@ -46,7 +46,7 @@ type DeployInsertAssetParams struct {
 	ID             uuid.UUID
 	ProjectID      uuid.UUID
 	OrganizationID string
-	Sha256         string
+	Sha256         pgtype.Text
 }
 
 func (q *Queries) DeployInsertAsset(ctx context.Context, arg DeployInsertAssetParams) error {

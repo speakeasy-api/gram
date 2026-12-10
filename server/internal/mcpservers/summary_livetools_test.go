@@ -9,6 +9,7 @@ import (
 
 	"github.com/speakeasy-api/gram/server/gen/types"
 	assetsrepo "github.com/speakeasy-api/gram/server/internal/assets/repo"
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	deploymentsrepo "github.com/speakeasy-api/gram/server/internal/deployments/repo"
 	"github.com/speakeasy-api/gram/server/internal/mv"
 	"github.com/speakeasy-api/gram/server/internal/platformtools"
@@ -55,7 +56,7 @@ func seedSummaryFunctionTool(t *testing.T, ctx context.Context, ti *testInstance
 	t.Helper()
 	asset, err := assetsrepo.New(ti.conn).CreateAsset(ctx, assetsrepo.CreateAssetParams{
 		Name: name + ".zip", Url: "https://example.com/" + name + ".zip", ProjectID: projectID, OrganizationID: organizationID,
-		Sha256: uuid.NewString(), Kind: "functions", ContentType: "application/zip", ContentLength: 1,
+		Sha256: conv.ToPGText(uuid.NewString()), Kind: "functions", ContentType: "application/zip", ContentLength: 1,
 	})
 	require.NoError(t, err)
 	queries := deploymentsrepo.New(ti.conn)

@@ -18,6 +18,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/authztest"
 	bgtriggers "github.com/speakeasy-api/gram/server/internal/background/triggers"
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	hooksrepo "github.com/speakeasy-api/gram/server/internal/hooks/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	projectsRepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
@@ -331,7 +332,7 @@ func createChatAttachmentFixture(t *testing.T, conn *pgxpool.Pool, projectID uui
 		Url:            "file://" + name,
 		ProjectID:      projectID,
 		OrganizationID: "org-test",
-		Sha256:         uuid.NewString(),
+		Sha256:         conv.ToPGText(uuid.NewString()),
 		Kind:           "chat_attachment",
 		ContentType:    contentType,
 		ContentLength:  12,

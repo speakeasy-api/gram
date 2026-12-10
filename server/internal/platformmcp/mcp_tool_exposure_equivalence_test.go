@@ -36,7 +36,7 @@ func seedExposureDeployment(t *testing.T, ctx context.Context, fixture toolExpos
 		assetID, functionID := uuid.New(), uuid.New()
 		require.NoError(t, fixtures.InsertDeploymentAssetFixture(ctx, testrepo.InsertDeploymentAssetFixtureParams{
 			ID: assetID, ProjectID: uuid.NullUUID{UUID: fixture.project.ID, Valid: true}, OrganizationID: conv.ToPGText(fixture.principal.OrganizationID),
-			Name: "weather.zip", Url: "memory://weather.zip", Kind: "functions", ContentType: "application/zip", Sha256: uuid.NewString(),
+			Name: "weather.zip", Url: "memory://weather.zip", Kind: "functions", ContentType: "application/zip", Sha256: conv.ToPGText(uuid.NewString()),
 		}))
 		require.NoError(t, fixtures.InsertDeploymentFunctionFixture(ctx, testrepo.InsertDeploymentFunctionFixtureParams{
 			ID: functionID, DeploymentID: deploymentID, AssetID: assetID, Name: "Weather", Slug: "weather", Runtime: "nodejs:22",
