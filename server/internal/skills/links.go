@@ -165,7 +165,7 @@ func (s *Service) requireLinkTargetWrite(ctx context.Context, authCtx *contextva
 		case err != nil:
 			return nil, oops.E(oops.CodeUnexpected, err, "resolve gateway for skill link").LogError(ctx, logger)
 		}
-		if err := s.requireProjectMCPWrite(ctx, projectID); err != nil {
+		if err := s.authz.Require(ctx, authz.MCPServer(authz.MCPServerIDOf(server.ID), authz.ProjectIDOf(projectID)).Write()); err != nil {
 			return nil, err
 		}
 		return &server.Name, nil
@@ -185,15 +185,13 @@ func (s *Service) requireStoredLinkTargetWrite(ctx context.Context, projectID uu
 	if link.TargetKind == string(skilllink.TargetMCPServer) && link.McpServerID.Valid {
 		return s.authz.Require(ctx, authz.MCPServer(authz.MCPServerIDFrom(mcpGrantResourceID(link.McpServerID.UUID, toolsetID)), authz.ProjectIDOf(projectID)).Write())
 	}
+	if link.TargetKind == string(skilllink.TargetMetaMCPServer) && link.MetaMcpServerID.Valid {
+		return s.authz.Require(ctx, authz.MCPServer(authz.MCPServerIDOf(link.MetaMcpServerID.UUID), authz.ProjectIDOf(projectID)).Write())
+	}
 	if link.TargetKind == string(skilllink.TargetMetaMCPServer) {
-		return s.requireProjectMCPWrite(ctx, projectID)
+		return s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(projectID)).Write())
 	}
 	return s.requireProjectWrite(ctx, projectID)
-}
-
-// requireProjectMCPWrite matches the check the gateway write APIs make.
-func (s *Service) requireProjectMCPWrite(ctx context.Context, projectID uuid.UUID) error {
-	return s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(projectID)).Write())
 }
 
 func (s *Service) requireProjectWrite(ctx context.Context, projectID uuid.UUID) error {
@@ -538,8 +536,8 @@ func (s *Service) ListLinks(ctx context.Context, payload *gen.ListLinksPayload) 
 }
 
 // readableLinkTargets reports, per row, whether the caller may read the
-// link's target: mcp:read on a stored MCP server, and mcp:read on the project
-// for a gateway, as the gateway read APIs check. The organization gateway has
+// link's target: mcp:read on a stored MCP server, and mcp:read on the gateway,
+// as the gateway read APIs check. The organization gateway has
 // no row to grant on, so skill read is enough.
 func (s *Service) readableLinkTargets(ctx context.Context, projectID uuid.UUID, rows []mcpskillsrepo.ListMCPSkillLinksRow) ([]bool, error) {
 	readable := make([]bool, len(rows))
@@ -552,7 +550,7 @@ func (s *Service) readableLinkTargets(ctx context.Context, projectID uuid.UUID, 
 			checks = append(checks, authz.MCPServer(authz.MCPServerIDFrom(mcpGrantResourceID(link.McpServerID.UUID, row.McpServerToolsetID)), authz.ProjectIDOf(projectID)).Read())
 			checkRows = append(checkRows, i)
 		case link.TargetKind == string(skilllink.TargetMetaMCPServer) && link.MetaMcpServerID.Valid:
-			checks = append(checks, authz.MCPServers(authz.ProjectIDOf(projectID)).Read())
+			checks = append(checks, authz.MCPServer(authz.MCPServerIDOf(link.MetaMcpServerID.UUID), authz.ProjectIDOf(projectID)).Read())
 			checkRows = append(checkRows, i)
 		default:
 			readable[i] = true

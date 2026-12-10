@@ -301,7 +301,6 @@ type resolvedAccessRequestTarget struct {
 	grantID     string
 	name        string
 	projectID   string
-	isGateway   bool
 	isProject   bool
 }
 
@@ -324,17 +323,11 @@ func accessRequestTargetReadCheck(kind accessRequestLookupKind, id string, targe
 	}
 	switch kind {
 	case accessRequestLookupMCPServer, accessRequestLookupMCPResource:
-		var mcpCheck authz.Check
-		if target.isGateway {
-			mcpCheck = authz.MCPServers(authz.ProjectIDFrom(target.projectID)).Read()
-		} else {
-			grantID := target.grantID
-			if grantID == "" {
-				grantID = id
-			}
-			mcpCheck = authz.MCPServer(authz.MCPServerIDFrom(grantID), authz.ProjectIDFrom(target.projectID)).Read()
+		grantID := target.grantID
+		if grantID == "" {
+			grantID = id
 		}
-		return singleReadRequirement(mcpCheck), true
+		return singleReadRequirement(authz.MCPServer(authz.MCPServerIDFrom(grantID), authz.ProjectIDFrom(target.projectID)).Read()), true
 	case accessRequestLookupEnvironment:
 		return singleReadRequirement(authz.Project(authz.ProjectIDFrom(target.projectID)).Read()), true
 	case accessRequestLookupSkill:
@@ -707,7 +700,6 @@ func batchResolveAccessRequestTargets(ctx context.Context, db database.DBTX, org
 					grantID:     organizationID,
 					name:        resolvedOrgName,
 					projectID:   "",
-					isGateway:   false,
 					isProject:   false,
 				}
 			}
@@ -734,7 +726,6 @@ func batchResolveAccessRequestTargets(ctx context.Context, db database.DBTX, org
 					grantID:     row.ID,
 					name:        row.Name,
 					projectID:   row.ID,
-					isGateway:   false,
 					isProject:   row.IsProject,
 				}
 			}
@@ -749,7 +740,6 @@ func batchResolveAccessRequestTargets(ctx context.Context, db database.DBTX, org
 					grantID:     row.GrantID,
 					name:        row.Name,
 					projectID:   row.ProjectID,
-					isGateway:   row.IsGateway,
 					isProject:   row.IsProject,
 				}
 			}
@@ -764,7 +754,6 @@ func batchResolveAccessRequestTargets(ctx context.Context, db database.DBTX, org
 					grantID:     row.CanonicalID,
 					name:        row.Name,
 					projectID:   row.ProjectID,
-					isGateway:   row.IsGateway,
 					isProject:   row.IsProject,
 				}
 			}
@@ -779,7 +768,6 @@ func batchResolveAccessRequestTargets(ctx context.Context, db database.DBTX, org
 					grantID:     row.ID,
 					name:        row.Name,
 					projectID:   row.ProjectID,
-					isGateway:   false,
 					isProject:   row.IsProject,
 				}
 			}
@@ -794,7 +782,6 @@ func batchResolveAccessRequestTargets(ctx context.Context, db database.DBTX, org
 					grantID:     row.ID,
 					name:        row.Name,
 					projectID:   row.ProjectID,
-					isGateway:   false,
 					isProject:   row.IsProject,
 				}
 			}
@@ -809,7 +796,6 @@ func batchResolveAccessRequestTargets(ctx context.Context, db database.DBTX, org
 					grantID:     row.ID,
 					name:        row.Name,
 					projectID:   row.ProjectID,
-					isGateway:   false,
 					isProject:   row.IsProject,
 				}
 			}
@@ -824,7 +810,6 @@ func batchResolveAccessRequestTargets(ctx context.Context, db database.DBTX, org
 					grantID:     row.ID,
 					name:        row.Name,
 					projectID:   "",
-					isGateway:   false,
 					isProject:   row.IsProject,
 				}
 			}
@@ -839,7 +824,6 @@ func batchResolveAccessRequestTargets(ctx context.Context, db database.DBTX, org
 					grantID:     row.ID,
 					name:        row.Name,
 					projectID:   "",
-					isGateway:   false,
 					isProject:   row.IsProject,
 				}
 			}

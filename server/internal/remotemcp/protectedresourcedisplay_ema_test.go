@@ -15,7 +15,7 @@ import (
 func TestUpdateServer_EMABindingBlocksResourceIdentityChange(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestServiceForProbe(t)
-	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrant(authz.ScopeMCPWrite, getProjectID(t, ctx)))
+	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrantWithSelector(authz.ScopeMCPWrite, authz.ProjectServersSelector(getProjectID(t, ctx))))
 	auth, _ := contextvalues.GetAuthContext(ctx)
 	upstream, _ := launchResourceMetadata(t, "Example MCP", "https://docs.example.test/mcp", "")
 	server := seedRemoteMcpServerWithURL(t, ctx, ti, "https://old.example.test")

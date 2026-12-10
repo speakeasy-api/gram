@@ -284,6 +284,46 @@ func TestSetMCPAddressRemoteServerAndGateway(t *testing.T) {
 	require.ErrorIs(t, err, ErrMCPConnectionMutationMissing, "another target's endpoint is not found")
 }
 
+func TestSetMCPAddressNeedsManageOnlyOnItsTarget(t *testing.T) {
+	t.Parallel()
+	ctx, f := seedConnectionMutationFixture(t, "platform_mcp_set_address_one_server", allowConnectionNetworkAccess{})
+	remote := f.seedRemoteMember(t, ctx, "Remote")
+	all := f.grantMCP(ctx, f.project.ID, remote, f.hostedID)
+	gateway, err := f.create(all, "Connectors", remote)
+	require.NoError(t, err)
+	gatewayID := uuid.MustParse(gateway.Gateway.ID)
+
+	managesRemote := authz.GrantsToContext(ctx, []authz.Grant{
+		authz.NewGrant(authz.ScopeOrgAdmin, f.principal.OrganizationID),
+		authz.NewGrant(authz.ScopeMCPRead, remote.String()),
+		authz.NewGrant(authz.ScopeMCPWrite, remote.String()),
+	})
+	version := f.settings(t, all, MCPConnectionSettingsMCPServer, remote).Version
+	out, err := f.setAddress(managesRemote, MCPConnectionSettingsMCPServer, remote, version, "", f.orgSlug+"-remote", "", true)
+	require.NoError(t, err)
+	require.Len(t, out.Settings.Endpoints, 1)
+	out, err = f.setAddress(managesRemote, MCPConnectionSettingsMCPServer, remote, out.Settings.Version, out.Settings.Endpoints[0].ID, f.orgSlug+"-remote-moved", "", true)
+	require.NoError(t, err)
+	require.Equal(t, f.orgSlug+"-remote-moved", out.Settings.Endpoints[0].Slug)
+
+	var denied *ExternalAuthorizationError
+	hostedVersion := f.settings(t, all, MCPConnectionSettingsMCPServer, f.hostedID).Version
+	_, err = f.setAddress(managesRemote, MCPConnectionSettingsMCPServer, f.hostedID, hostedVersion, "", f.orgSlug+"-hosted", "", true)
+	require.ErrorAs(t, err, &denied, "Manage on one server does not reach another")
+	gatewaySettings := f.settings(t, all, MCPConnectionSettingsGateway, gatewayID)
+	_, err = f.setAddress(managesRemote, MCPConnectionSettingsGateway, gatewayID, gatewaySettings.Version, gatewaySettings.Endpoints[0].ID, f.orgSlug+"-gateway-moved", "", true)
+	require.ErrorAs(t, err, &denied, "Manage on a member server does not reach its gateway")
+
+	managesGateway := authz.GrantsToContext(ctx, []authz.Grant{
+		authz.NewGrant(authz.ScopeOrgAdmin, f.principal.OrganizationID),
+		authz.NewGrant(authz.ScopeMCPRead, gatewayID.String()),
+		authz.NewGrant(authz.ScopeMCPWrite, gatewayID.String()),
+	})
+	out, err = f.setAddress(managesGateway, MCPConnectionSettingsGateway, gatewayID, gatewaySettings.Version, gatewaySettings.Endpoints[0].ID, f.orgSlug+"-gateway-moved", "", true)
+	require.NoError(t, err)
+	require.Equal(t, f.orgSlug+"-gateway-moved", out.Settings.Endpoints[0].Slug)
+}
+
 func TestSetMCPConnectionMutationRefusesOtherProjectsAndMissingWrite(t *testing.T) {
 	t.Parallel()
 	ctx, f := seedConnectionMutationFixture(t, "platform_mcp_set_address_scoping", allowConnectionNetworkAccess{})

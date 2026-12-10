@@ -209,10 +209,6 @@ func (s *Service) GetServer(ctx context.Context, payload *gen.GetServerPayload) 
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
 
-	if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Read()); err != nil {
-		return nil, err
-	}
-
 	idProvided := payload.ID != nil && *payload.ID != ""
 	slugProvided := payload.Slug != nil && *payload.Slug != ""
 	if !idProvided && !slugProvided {
@@ -243,10 +239,21 @@ func (s *Service) GetServer(ctx context.Context, payload *gen.GetServerPayload) 
 	}
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
+			// Only callers who can read every server learn that it does not exist.
+			if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Read()); err != nil {
+				return nil, err
+			}
 			return nil, oops.E(oops.CodeNotFound, err, "unproxied mcp server not found").LogError(ctx, s.logger)
 		}
 
 		return nil, oops.E(oops.CodeUnexpected, err, "get unproxied mcp server").LogError(ctx, s.logger)
+	}
+	backendCheck, err := serveraccess.UnproxiedBackend(*authCtx.ProjectID, server.ID).ReadCheck(ctx, s.db)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "check unproxied mcp server access").LogError(ctx, s.logger)
+	}
+	if err := s.authz.Require(ctx, backendCheck); err != nil {
+		return nil, err
 	}
 
 	return mv.BuildUnproxiedMcpServerView(server), nil
@@ -258,10 +265,6 @@ func (s *Service) DeleteServer(ctx context.Context, payload *gen.DeleteServerPay
 		return oops.C(oops.CodeUnauthorized)
 	}
 
-	if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
-		return err
-	}
-
 	logger := s.logger.With(attr.SlogProjectID(authCtx.ProjectID.String()))
 
 	if err := access.RequireStaffForUnproxiedMcp(ctx, authCtx, "deleted", logger); err != nil {
@@ -271,6 +274,13 @@ func (s *Service) DeleteServer(ctx context.Context, payload *gen.DeleteServerPay
 	serverID, err := uuid.Parse(payload.ID)
 	if err != nil {
 		return oops.E(oops.CodeBadRequest, err, "invalid server id").LogError(ctx, logger)
+	}
+	backendChecks, err := serveraccess.UnproxiedBackend(*authCtx.ProjectID, serverID).ManageChecks(ctx, s.db)
+	if err != nil {
+		return oops.E(oops.CodeUnexpected, err, "check unproxied mcp server access").LogError(ctx, logger)
+	}
+	if err := s.authz.Require(ctx, backendChecks...); err != nil {
+		return err
 	}
 
 	dbtx, err := s.db.Begin(ctx)

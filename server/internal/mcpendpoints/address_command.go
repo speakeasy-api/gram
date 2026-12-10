@@ -20,6 +20,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcpendpoints/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers"
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
+	"github.com/speakeasy-api/gram/server/internal/mcpservers/serveraccess"
 	"github.com/speakeasy-api/gram/server/internal/mv"
 	networkingressrepo "github.com/speakeasy-api/gram/server/internal/networkingress/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
@@ -46,8 +47,12 @@ func (s *Service) CreateMcpEndpointInTransaction(ctx context.Context, tx pgx.Tx,
 	if tx == nil || authCtx == nil || authCtx.ProjectID == nil || authCtx.ActiveOrganizationID == "" || authCtx.OrganizationSlug == "" || input.Slug == "" || input.McpServerID.Valid == input.MetaMcpServerID.Valid {
 		return nil, fmt.Errorf("invalid MCP endpoint create input")
 	}
-	if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
+	authorized, err := s.requireEndpointCreateWrite(ctx, tx, s.logger, authCtx, input.McpServerID, input.MetaMcpServerID)
+	if err != nil {
 		return nil, err
+	}
+	if authorized.ServerOnly && input.CustomDomainID.Valid {
+		return nil, oops.E(oops.CodeForbidden, nil, "a custom-domain address needs Manage on every MCP server in the project")
 	}
 	if err := ValidateSlugOwnership(ctx, tx, input.Slug, input.CustomDomainID, authCtx.ActiveOrganizationID, authCtx.OrganizationSlug); err != nil {
 		if IsSlugOwnershipError(err) {
@@ -70,7 +75,7 @@ func (s *Service) CreateMcpEndpointInTransaction(ctx context.Context, tx pgx.Tx,
 		}
 		return nil, oops.E(oops.CodeUnexpected, err, "lock custom domain")
 	}
-	var hostedServer *mcpserversrepo.McpServer
+	var lockedServer, hostedServer *mcpserversrepo.McpServer
 	if input.McpServerID.Valid {
 		servers, err := mcpserversrepo.New(tx).LockMCPServersByIDs(ctx, mcpserversrepo.LockMCPServersByIDsParams{ProjectID: *authCtx.ProjectID, Ids: []uuid.UUID{input.McpServerID.UUID}})
 		if err != nil {
@@ -79,6 +84,7 @@ func (s *Service) CreateMcpEndpointInTransaction(ctx context.Context, tx pgx.Tx,
 		if len(servers) != 1 {
 			return nil, oops.E(oops.CodeInvalid, nil, "mcp_server_id does not reference a resource in this project")
 		}
+		lockedServer = &servers[0]
 		if isCanonicalHosted(servers[0]) {
 			hostedServer = &servers[0]
 		}
@@ -88,6 +94,9 @@ func (s *Service) CreateMcpEndpointInTransaction(ctx context.Context, tx pgx.Tx,
 	}
 	if err := verifyEndpointReferenceOwnership(ctx, tx, *authCtx.ProjectID, authCtx.ActiveOrganizationID, input.McpServerID, input.MetaMcpServerID, input.CustomDomainID); err != nil {
 		return nil, oops.E(oops.CodeInvalid, err, "invalid mcp endpoint")
+	}
+	if (hostedServer != nil) != authorized.Hosted || (authorized.ServerOnly && lockedServer != nil && serveraccess.ResourceID(lockedServer.ID, lockedServer.ToolsetID).String() != authorized.Server) {
+		return nil, oops.E(oops.CodeConflict, nil, "mcp server changed while creating its endpoint")
 	}
 	if hostedServer != nil {
 		if err := s.authz.Require(ctx, authz.MCPServer(authz.MCPServerIDOf(hostedServer.ID), authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
@@ -158,9 +167,6 @@ func (s *Service) UpdateMcpEndpointAddressInTransaction(ctx context.Context, tx 
 	if tx == nil || authCtx == nil || authCtx.ProjectID == nil || authCtx.ActiveOrganizationID == "" || authCtx.OrganizationSlug == "" || input.EndpointID == uuid.Nil || input.Slug == "" {
 		return nil, nil, fmt.Errorf("invalid MCP endpoint address update input")
 	}
-	if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
-		return nil, nil, err
-	}
 	// Keep the shared writer order: ingress lifecycle, project admission,
 	// domains, endpoint, then its backing server. The ingress lock serializes
 	// this mutation with ingress state changes before any row locks are taken.
@@ -173,6 +179,10 @@ func (s *Service) UpdateMcpEndpointAddressInTransaction(ctx context.Context, tx 
 
 	preexisting, err := repo.New(tx).GetMCPEndpointByID(ctx, repo.GetMCPEndpointByIDParams{ID: input.EndpointID, ProjectID: *authCtx.ProjectID})
 	if errors.Is(err, pgx.ErrNoRows) {
+		// Only callers who manage every server learn that it does not exist.
+		if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
+			return nil, nil, err
+		}
 		return nil, nil, oops.E(oops.CodeNotFound, err, "mcp endpoint not found")
 	}
 	if err != nil {
@@ -187,6 +197,12 @@ func (s *Service) UpdateMcpEndpointAddressInTransaction(ctx context.Context, tx 
 		case err != nil && !errors.Is(err, pgx.ErrNoRows):
 			return nil, nil, oops.E(oops.CodeUnexpected, err, "get endpoint backing server")
 		}
+	}
+	if err := s.requireEndpointWrite(ctx, tx, s.logger, *authCtx.ProjectID,
+		[]uuid.NullUUID{preexisting.CustomDomainID, input.CustomDomainID},
+		[]endpointOwner{{server: preexisting.McpServerID, gateway: preexisting.MetaMcpServerID}},
+	); err != nil {
+		return nil, nil, err
 	}
 	if err := lockCustomDomainsForOrganization(ctx, tx, authCtx.ActiveOrganizationID, uniqueIDs(preexisting.CustomDomainID, input.CustomDomainID)); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -203,7 +219,7 @@ func (s *Service) UpdateMcpEndpointAddressInTransaction(ctx context.Context, tx 
 	if err != nil {
 		return nil, nil, oops.E(oops.CodeUnexpected, err, "lock mcp endpoint")
 	}
-	if existing.CustomDomainID != preexisting.CustomDomainID {
+	if endpointMoved(existing, preexisting) {
 		return nil, nil, oops.E(oops.CodeConflict, nil, "mcp endpoint changed concurrently; retry the request")
 	}
 	// An unchanged address keeps its slug, so an endpoint created before the prefix rule can still be saved.

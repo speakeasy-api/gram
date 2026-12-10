@@ -263,7 +263,11 @@ func (s *Service) GetServer(ctx context.Context, payload *gen.GetServerPayload) 
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid server id").LogWarn(ctx, s.logger)
 	}
 
-	if err := s.requireTunnelRead(ctx, *authCtx.ProjectID, serverID); err != nil {
+	backendCheck, err := serveraccess.TunneledBackend(*authCtx.ProjectID, serverID).ReadCheck(ctx, s.db)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "check tunneled mcp server access").LogError(ctx, s.logger)
+	}
+	if err := s.authz.Require(ctx, backendCheck); err != nil {
 		return nil, err
 	}
 
@@ -292,7 +296,11 @@ func (s *Service) ListServerConnections(ctx context.Context, payload *gen.ListSe
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid server id").LogWarn(ctx, s.logger)
 	}
 
-	if err := s.requireTunnelRead(ctx, *authCtx.ProjectID, serverID); err != nil {
+	backendCheck, err := serveraccess.TunneledBackend(*authCtx.ProjectID, serverID).ReadCheck(ctx, s.db)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "check tunneled mcp server access").LogError(ctx, s.logger)
+	}
+	if err := s.authz.Require(ctx, backendCheck); err != nil {
 		return nil, err
 	}
 
@@ -316,10 +324,6 @@ func (s *Service) UpdateServer(ctx context.Context, payload *gen.UpdateServerPay
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
 
-	if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
-		return nil, err
-	}
-
 	logger := s.logger.With(attr.SlogProjectID(authCtx.ProjectID.String()))
 
 	// Tri-state: omitted leaves the stored name.
@@ -335,6 +339,13 @@ func (s *Service) UpdateServer(ctx context.Context, payload *gen.UpdateServerPay
 	serverID, err := uuid.Parse(payload.ID)
 	if err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid server id").LogWarn(ctx, logger)
+	}
+	backendChecks, err := serveraccess.TunneledBackend(*authCtx.ProjectID, serverID).ManageChecks(ctx, s.db)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "check tunneled mcp server access").LogError(ctx, logger)
+	}
+	if err := s.authz.Require(ctx, backendChecks...); err != nil {
+		return nil, err
 	}
 
 	// With every field tri-state, an empty form would otherwise still run the
@@ -460,14 +471,17 @@ func (s *Service) RotateServerKey(ctx context.Context, payload *gen.RotateServer
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
 
-	if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
-		return nil, err
-	}
-
 	logger := s.logger.With(attr.SlogProjectID(authCtx.ProjectID.String()))
 	serverID, err := uuid.Parse(payload.ID)
 	if err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid server id").LogWarn(ctx, logger)
+	}
+	backendChecks, err := serveraccess.TunneledBackend(*authCtx.ProjectID, serverID).ManageChecks(ctx, s.db)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "check tunneled mcp server access").LogError(ctx, logger)
+	}
+	if err := s.authz.Require(ctx, backendChecks...); err != nil {
+		return nil, err
 	}
 
 	issuedKey, err := s.tunnelManager.issueKey()
@@ -541,14 +555,17 @@ func (s *Service) DeleteServer(ctx context.Context, payload *gen.DeleteServerPay
 		return oops.C(oops.CodeUnauthorized)
 	}
 
-	if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
-		return err
-	}
-
 	logger := s.logger.With(attr.SlogProjectID(authCtx.ProjectID.String()))
 	serverID, err := uuid.Parse(payload.ID)
 	if err != nil {
 		return oops.E(oops.CodeBadRequest, err, "invalid server id").LogWarn(ctx, logger)
+	}
+	backendChecks, err := serveraccess.TunneledBackend(*authCtx.ProjectID, serverID).ManageChecks(ctx, s.db)
+	if err != nil {
+		return oops.E(oops.CodeUnexpected, err, "check tunneled mcp server access").LogError(ctx, logger)
+	}
+	if err := s.authz.Require(ctx, backendChecks...); err != nil {
+		return err
 	}
 
 	dbtx, err := s.db.Begin(ctx)
@@ -618,26 +635,4 @@ func effectiveTunneledMcpServerLimit(accountType string, configured pgtype.Int4)
 	default:
 		return 0
 	}
-}
-
-// requireTunnelRead lets a caller read a tunnel when they can read an MCP
-// server served through it, so a role limited to that server shows its tunnel
-// status on the server's page. A block on any of those servers refuses it. A
-// tunnel no server uses needs read on every MCP server of the project.
-func (s *Service) requireTunnelRead(ctx context.Context, projectID uuid.UUID, tunnelID uuid.UUID) error {
-	fronting, err := mcpserversrepo.New(s.db).ListMCPServersByProjectID(ctx, mcpserversrepo.ListMCPServersByProjectIDParams{
-		ProjectID:            projectID,
-		RemoteMcpServerID:    uuid.NullUUID{UUID: uuid.Nil, Valid: false},
-		TunneledMcpServerID:  uuid.NullUUID{UUID: tunnelID, Valid: true},
-		ToolsetID:            uuid.NullUUID{UUID: uuid.Nil, Valid: false},
-		UnproxiedMcpServerID: uuid.NullUUID{UUID: uuid.Nil, Valid: false},
-	})
-	if err != nil {
-		return oops.E(oops.CodeUnexpected, err, "list mcp servers for tunnel").LogError(ctx, s.logger)
-	}
-	checks := make([]authz.Check, len(fronting))
-	for i, server := range fronting {
-		checks[i] = serveraccess.ReadCheck(projectID, server.ID, server.ToolsetID)
-	}
-	return s.authz.Require(ctx, serveraccess.BackendReadCheck(projectID, checks))
 }

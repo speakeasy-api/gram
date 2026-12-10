@@ -14,9 +14,9 @@ import (
 	gen "github.com/speakeasy-api/gram/server/gen/remote_mcp"
 	"github.com/speakeasy-api/gram/server/gen/types"
 	"github.com/speakeasy-api/gram/server/internal/attr"
-	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry/catalogue"
+	"github.com/speakeasy-api/gram/server/internal/mcpservers/serveraccess"
 	"github.com/speakeasy-api/gram/server/internal/mv"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oops"
@@ -142,13 +142,17 @@ func (s *Service) UpgradeServer(ctx context.Context, payload *gen.UpgradeServerP
 	if !ok || authCtx == nil || authCtx.ProjectID == nil {
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
-	if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
-		return nil, err
-	}
 	logger := s.logger.With(attr.SlogProjectID(authCtx.ProjectID.String()))
 	serverID, err := uuid.Parse(payload.ID)
 	if err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid server id").LogError(ctx, logger)
+	}
+	backendChecks, err := serveraccess.RemoteBackend(*authCtx.ProjectID, serverID).ManageChecks(ctx, s.db)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "check remote mcp server access").LogError(ctx, logger)
+	}
+	if err := s.authz.Require(ctx, backendChecks...); err != nil {
+		return nil, err
 	}
 	cat, err := s.loadVersionCatalogue()
 	if err != nil {
@@ -200,7 +204,11 @@ func (s *Service) UpgradeServer(ctx context.Context, payload *gen.UpgradeServerP
 		return nil, oops.E(oops.CodeUnexpected, err, "commit transaction").LogError(ctx, logger)
 	}
 
-	s.refreshProtectedResourceDisplay(ctx, logger, scope, saved.after.ID, saved.after.Url, saved.claimed)
+	// As in UpdateServer: the refresh records discovery for every server on the
+	// URL, so it only runs for whoever manages all of them.
+	if s.managesEveryServerOnURL(ctx, logger, *authCtx.ProjectID, saved.after.Url) {
+		s.refreshProtectedResourceDisplay(ctx, logger, scope, saved.after.ID, saved.after.Url, saved.claimed)
+	}
 	return s.serverView(ctx, logger, saved.after), nil
 }
 

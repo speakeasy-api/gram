@@ -59,7 +59,7 @@ func TestDiscoverProtectedResourceMetadata_HappyPath(t *testing.T) {
 	t.Parallel()
 
 	ctx, ti := newTestServiceForProbe(t)
-	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrant(authz.ScopeMCPWrite, getProjectID(t, ctx)))
+	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrantWithSelector(authz.ScopeMCPWrite, authz.ProjectServersSelector(getProjectID(t, ctx))))
 
 	// LaunchProtectedResourceServer JSON-encodes opts.Metadata on each
 	// request, so mutating it after the server is up (but before any probe
@@ -108,7 +108,7 @@ func TestDiscoverProtectedResourceMetadata_NotFound(t *testing.T) {
 	t.Parallel()
 
 	ctx, ti := newTestServiceForProbe(t)
-	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrant(authz.ScopeMCPWrite, getProjectID(t, ctx)))
+	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrantWithSelector(authz.ScopeMCPWrite, authz.ProjectServersSelector(getProjectID(t, ctx))))
 
 	// Empty opts → upstream 404s at the well-known path.
 	server := oauthtest.LaunchProtectedResourceServer(t, oauthtest.ProtectedResourceServerOpts{
@@ -137,7 +137,7 @@ func TestDiscoverProtectedResourceMetadata_ServerError(t *testing.T) {
 	t.Parallel()
 
 	ctx, ti := newTestServiceForProbe(t)
-	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrant(authz.ScopeMCPWrite, getProjectID(t, ctx)))
+	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrantWithSelector(authz.ScopeMCPWrite, authz.ProjectServersSelector(getProjectID(t, ctx))))
 
 	server := oauthtest.LaunchProtectedResourceServer(t, oauthtest.ProtectedResourceServerOpts{
 		Metadata:   nil,
@@ -163,7 +163,7 @@ func TestDiscoverProtectedResourceMetadata_Malformed(t *testing.T) {
 	t.Parallel()
 
 	ctx, ti := newTestServiceForProbe(t)
-	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrant(authz.ScopeMCPWrite, getProjectID(t, ctx)))
+	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrantWithSelector(authz.ScopeMCPWrite, authz.ProjectServersSelector(getProjectID(t, ctx))))
 
 	server := oauthtest.LaunchProtectedResourceServer(t, oauthtest.ProtectedResourceServerOpts{
 		Metadata:   nil,
@@ -188,7 +188,7 @@ func TestDiscoverProtectedResourceMetadata_TransportError(t *testing.T) {
 	t.Parallel()
 
 	ctx, ti := newTestServiceForProbe(t)
-	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrant(authz.ScopeMCPWrite, getProjectID(t, ctx)))
+	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrantWithSelector(authz.ScopeMCPWrite, authz.ProjectServersSelector(getProjectID(t, ctx))))
 
 	// Stand up a server, capture its URL, then close so the probe transport-errors.
 	server := oauthtest.LaunchProtectedResourceServer(t, oauthtest.ProtectedResourceServerOpts{
@@ -216,7 +216,7 @@ func TestDiscoverProtectedResourceMetadata_DiscoveryWarnings(t *testing.T) {
 	t.Parallel()
 
 	ctx, ti := newTestServiceForProbe(t)
-	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrant(authz.ScopeMCPWrite, getProjectID(t, ctx)))
+	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrantWithSelector(authz.ScopeMCPWrite, authz.ProjectServersSelector(getProjectID(t, ctx))))
 
 	// Upstream advertises authorization_servers but no resource field; the
 	// probe still succeeds and the missing field surfaces as a warning.
@@ -253,7 +253,7 @@ func TestDiscoverProtectedResourceMetadata_BadServerID(t *testing.T) {
 	t.Parallel()
 
 	ctx, ti := newTestServiceForProbe(t)
-	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrant(authz.ScopeMCPWrite, getProjectID(t, ctx)))
+	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrantWithSelector(authz.ScopeMCPWrite, authz.ProjectServersSelector(getProjectID(t, ctx))))
 
 	_, err := ti.service.DiscoverProtectedResourceMetadata(ctx, &gen.DiscoverProtectedResourceMetadataPayload{
 		RemoteMcpServerID: "not-a-uuid",
@@ -268,7 +268,7 @@ func TestDiscoverProtectedResourceMetadata_ServerNotFound(t *testing.T) {
 	t.Parallel()
 
 	ctx, ti := newTestServiceForProbe(t)
-	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrant(authz.ScopeMCPWrite, getProjectID(t, ctx)))
+	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrantWithSelector(authz.ScopeMCPWrite, authz.ProjectServersSelector(getProjectID(t, ctx))))
 
 	_, err := ti.service.DiscoverProtectedResourceMetadata(ctx, &gen.DiscoverProtectedResourceMetadataPayload{
 		RemoteMcpServerID: uuid.Must(uuid.NewV7()).String(),
@@ -284,7 +284,7 @@ func TestDiscoverProtectedResourceMetadata_RBACForbidden(t *testing.T) {
 
 	ctx, ti := newTestServiceForProbe(t)
 	// Grant only ScopeMCPRead — ScopeMCPWrite is strictly required.
-	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrant(authz.ScopeMCPRead, getProjectID(t, ctx)))
+	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrantWithSelector(authz.ScopeMCPRead, authz.ProjectServersSelector(getProjectID(t, ctx))))
 
 	server := oauthtest.LaunchProtectedResourceServer(t, oauthtest.ProtectedResourceServerOpts{
 		Metadata:   nil,

@@ -259,10 +259,6 @@ func (s *Service) GetServer(ctx context.Context, payload *gen.GetServerPayload) 
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
 
-	if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Read()); err != nil {
-		return nil, err
-	}
-
 	idProvided := payload.ID != nil && *payload.ID != ""
 	slugProvided := payload.Slug != nil && *payload.Slug != ""
 	if !idProvided && !slugProvided {
@@ -291,12 +287,22 @@ func (s *Service) GetServer(ctx context.Context, payload *gen.GetServerPayload) 
 			ProjectID: *authCtx.ProjectID,
 		})
 	}
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "remote mcp server not found").LogError(ctx, s.logger)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		// Only callers who can read every server learn that it does not exist.
+		if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Read()); err != nil {
+			return nil, err
 		}
-
+		return nil, oops.E(oops.CodeNotFound, err, "remote mcp server not found").LogError(ctx, s.logger)
+	case err != nil:
 		return nil, oops.E(oops.CodeUnexpected, err, "get remote mcp server").LogError(ctx, s.logger)
+	}
+	backendCheck, err := serveraccess.RemoteBackend(*authCtx.ProjectID, server.ID).ReadCheck(ctx, s.db)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "check remote mcp server access").LogError(ctx, s.logger)
+	}
+	if err := s.authz.Require(ctx, backendCheck); err != nil {
+		return nil, err
 	}
 
 	return s.serverView(ctx, s.logger, server), nil
@@ -308,15 +314,18 @@ func (s *Service) UpdateServer(ctx context.Context, payload *gen.UpdateServerPay
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
 
-	if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
-		return nil, err
-	}
-
 	logger := s.logger.With(attr.SlogProjectID(authCtx.ProjectID.String()))
 
 	serverID, err := uuid.Parse(payload.ID)
 	if err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid server id").LogError(ctx, logger)
+	}
+	backendChecks, err := serveraccess.RemoteBackend(*authCtx.ProjectID, serverID).ManageChecks(ctx, s.db)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "check remote mcp server access").LogError(ctx, logger)
+	}
+	if err := s.authz.Require(ctx, backendChecks...); err != nil {
+		return nil, err
 	}
 
 	if payload.URL != nil {
@@ -353,7 +362,11 @@ func (s *Service) UpdateServer(ctx context.Context, payload *gen.UpdateServerPay
 		return nil, oops.E(oops.CodeUnexpected, err, "commit transaction").LogError(ctx, logger)
 	}
 
-	s.refreshProtectedResourceDisplay(ctx, logger, scope, saved.after.ID, saved.after.Url, saved.claimed)
+	// The refresh records discovery for every server on the URL, so it only
+	// runs for whoever manages all of them.
+	if s.managesEveryServerOnURL(ctx, logger, *authCtx.ProjectID, saved.after.Url) {
+		s.refreshProtectedResourceDisplay(ctx, logger, scope, saved.after.ID, saved.after.Url, saved.claimed)
+	}
 
 	return s.serverView(ctx, logger, saved.after), nil
 }
@@ -534,7 +547,8 @@ func (s *Service) VerifyURL(ctx context.Context, payload *gen.VerifyURLPayload) 
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
 
-	if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
+	servers := authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID))
+	if err := s.authz.Require(ctx, authz.Either(servers.Create(), servers.Write())); err != nil {
 		return nil, err
 	}
 
@@ -588,15 +602,18 @@ func (s *Service) DeleteServer(ctx context.Context, payload *gen.DeleteServerPay
 		return oops.C(oops.CodeUnauthorized)
 	}
 
-	if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
-		return err
-	}
-
 	logger := s.logger.With(attr.SlogProjectID(authCtx.ProjectID.String()))
 
 	serverID, err := uuid.Parse(payload.ID)
 	if err != nil {
 		return oops.E(oops.CodeBadRequest, err, "invalid server id").LogError(ctx, logger)
+	}
+	backendChecks, err := serveraccess.RemoteBackend(*authCtx.ProjectID, serverID).ManageChecks(ctx, s.db)
+	if err != nil {
+		return oops.E(oops.CodeUnexpected, err, "check remote mcp server access").LogError(ctx, logger)
+	}
+	if err := s.authz.Require(ctx, backendChecks...); err != nil {
+		return err
 	}
 
 	dbtx, err := s.db.Begin(ctx)
@@ -683,13 +700,16 @@ func (s *Service) ListServerHeaders(ctx context.Context, payload *gen.ListServer
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
 
-	if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Read()); err != nil {
-		return nil, err
-	}
-
 	serverID, err := uuid.Parse(payload.RemoteMcpServerID)
 	if err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid server id").LogError(ctx, s.logger)
+	}
+	backendCheck, err := serveraccess.RemoteBackend(*authCtx.ProjectID, serverID).ReadCheck(ctx, s.db)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "check remote mcp server access").LogError(ctx, s.logger)
+	}
+	if err := s.authz.Require(ctx, backendCheck); err != nil {
+		return nil, err
 	}
 
 	// Resolve the parent first so an unknown server, or one owned by another
@@ -719,13 +739,20 @@ func (s *Service) GetServerHeader(ctx context.Context, payload *gen.GetServerHea
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
 
-	if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Read()); err != nil {
-		return nil, err
-	}
-
 	headerID, err := uuid.Parse(payload.ID)
 	if err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid header id").LogError(ctx, s.logger)
+	}
+	backend, err := s.headerBackend(ctx, s.logger, *authCtx.ProjectID, headerID)
+	if err != nil {
+		return nil, err
+	}
+	backendCheck, err := serveraccess.RemoteBackend(*authCtx.ProjectID, backend).ReadCheck(ctx, s.db)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "check remote mcp server access").LogError(ctx, s.logger)
+	}
+	if err := s.authz.Require(ctx, backendCheck); err != nil {
+		return nil, err
 	}
 
 	header, err := s.headers.GetServerHeader(ctx, headerID, *authCtx.ProjectID, true)
@@ -752,24 +779,11 @@ func (s *Service) CreateServerHeader(ctx context.Context, payload *gen.CreateSer
 	if err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid server id").LogError(ctx, logger)
 	}
-	// The add flow sets a new server's headers right after creating it, so
-	// whoever manages a server in front of this backend may add headers.
-	project := authz.ProjectIDOf(*authCtx.ProjectID)
-	managesAll, err := s.authz.Decide(authz.WithoutChallenges(ctx), authz.MCPServers(project).Write())
+	backendChecks, err := serveraccess.RemoteBackend(*authCtx.ProjectID, serverID).ManageChecks(ctx, s.db)
 	if err != nil {
-		return nil, err
+		return nil, oops.E(oops.CodeUnexpected, err, "check remote mcp server access").LogError(ctx, logger)
 	}
-	if managesAll.AllAllowed {
-		err = s.authz.Require(ctx, authz.MCPServers(project).Write())
-	} else {
-		var checks []authz.Check
-		checks, err = serveraccess.RemoteBackendWriteChecks(ctx, s.db, *authCtx.ProjectID, serverID)
-		if err != nil {
-			return nil, oops.E(oops.CodeUnexpected, err, "check remote mcp server access").LogError(ctx, logger)
-		}
-		err = s.authz.Require(ctx, checks...)
-	}
-	if err != nil {
+	if err := s.authz.Require(ctx, backendChecks...); err != nil {
 		return nil, err
 	}
 
@@ -863,15 +877,22 @@ func (s *Service) UpdateServerHeader(ctx context.Context, payload *gen.UpdateSer
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
 
-	if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
-		return nil, err
-	}
-
 	logger := s.logger.With(attr.SlogProjectID(authCtx.ProjectID.String()))
 
 	headerID, err := uuid.Parse(payload.ID)
 	if err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid header id").LogError(ctx, logger)
+	}
+	backend, err := s.headerBackend(ctx, logger, *authCtx.ProjectID, headerID)
+	if err != nil {
+		return nil, err
+	}
+	backendChecks, err := serveraccess.RemoteBackend(*authCtx.ProjectID, backend).ManageChecks(ctx, s.db)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "check remote mcp server access").LogError(ctx, logger)
+	}
+	if err := s.authz.Require(ctx, backendChecks...); err != nil {
+		return nil, err
 	}
 
 	isSecret := conv.PtrValOr(payload.IsSecret, false)
@@ -998,15 +1019,22 @@ func (s *Service) DeleteServerHeader(ctx context.Context, payload *gen.DeleteSer
 		return oops.C(oops.CodeUnauthorized)
 	}
 
-	if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
-		return err
-	}
-
 	logger := s.logger.With(attr.SlogProjectID(authCtx.ProjectID.String()))
 
 	headerID, err := uuid.Parse(payload.ID)
 	if err != nil {
 		return oops.E(oops.CodeBadRequest, err, "invalid header id").LogError(ctx, logger)
+	}
+	backend, err := s.headerBackend(ctx, logger, *authCtx.ProjectID, headerID)
+	if err != nil {
+		return err
+	}
+	backendChecks, err := serveraccess.RemoteBackend(*authCtx.ProjectID, backend).ManageChecks(ctx, s.db)
+	if err != nil {
+		return oops.E(oops.CodeUnexpected, err, "check remote mcp server access").LogError(ctx, logger)
+	}
+	if err := s.authz.Require(ctx, backendChecks...); err != nil {
+		return err
 	}
 
 	dbtx, err := s.db.Begin(ctx)

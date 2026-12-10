@@ -223,7 +223,7 @@ func TestUpdateServer_ReprobesResourceDisplayOnClientRegardlessOfIssuerSlug(t *t
 	t.Parallel()
 
 	ctx, ti := newTestServiceForProbe(t)
-	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrant(authz.ScopeMCPWrite, getProjectID(t, ctx)))
+	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrantWithSelector(authz.ScopeMCPWrite, authz.ProjectServersSelector(getProjectID(t, ctx))))
 	upstream, _ := launchResourceMetadata(t, "Example MCP", "https://docs.example.test/mcp", "https://example.test/tos")
 
 	server := seedRemoteMcpServerWithURL(t, ctx, ti, "https://old.example.test")
@@ -258,7 +258,7 @@ func TestUpdateServer_ReprobesResourceDisplayOnClientRegardlessOfIssuerSlug(t *t
 func TestUpdateServer_OfferWithdrawnDuringDiscoveryKeepsBareClaim(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestServiceForProbe(t)
-	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrant(authz.ScopeMCPWrite, getProjectID(t, ctx)))
+	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrantWithSelector(authz.ScopeMCPWrite, authz.ProjectServersSelector(getProjectID(t, ctx))))
 	server := seedRemoteMcpServerWithURL(t, ctx, ti, "https://old.example.test")
 	attached := seedAttachedResource(t, ctx, ti, server, server.Url)
 	withdrawn := make(chan error, 1)
@@ -295,7 +295,7 @@ func TestUpdateServer_ReprobeUnchangedDocumentWritesNothing(t *testing.T) {
 	t.Parallel()
 
 	ctx, ti := newTestServiceForProbe(t)
-	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrant(authz.ScopeMCPWrite, getProjectID(t, ctx)))
+	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrantWithSelector(authz.ScopeMCPWrite, authz.ProjectServersSelector(getProjectID(t, ctx))))
 	upstream, _ := launchResourceMetadata(t, "Example MCP", "https://docs.example.test/mcp", "")
 
 	server := seedRemoteMcpServerWithURL(t, ctx, ti, "https://old.example.test")
@@ -327,7 +327,7 @@ func TestUpdateServer_ReprobeFillsClientWithoutRecordedResource(t *testing.T) {
 	t.Parallel()
 
 	ctx, ti := newTestServiceForProbe(t)
-	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrant(authz.ScopeMCPWrite, getProjectID(t, ctx)))
+	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrantWithSelector(authz.ScopeMCPWrite, authz.ProjectServersSelector(getProjectID(t, ctx))))
 	upstream, _ := launchResourceMetadata(t, "Example MCP", "https://docs.example.test/mcp", "")
 
 	server := seedRemoteMcpServerWithURL(t, ctx, ti, "https://old.example.test")
@@ -344,7 +344,7 @@ func TestUpdateServer_NoURLChangeSkipsReprobe(t *testing.T) {
 	t.Parallel()
 
 	ctx, ti := newTestServiceForProbe(t)
-	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrant(authz.ScopeMCPWrite, getProjectID(t, ctx)))
+	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrantWithSelector(authz.ScopeMCPWrite, authz.ProjectServersSelector(getProjectID(t, ctx))))
 
 	var probed atomic.Bool
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -395,7 +395,7 @@ func TestUpdateServer_FailedReprobeClearsStaleDisplay(t *testing.T) {
 	t.Parallel()
 
 	ctx, ti := newTestServiceForProbe(t)
-	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrant(authz.ScopeMCPWrite, getProjectID(t, ctx)))
+	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrantWithSelector(authz.ScopeMCPWrite, authz.ProjectServersSelector(getProjectID(t, ctx))))
 	upstream := oauthtest.LaunchProtectedResourceServer(t, oauthtest.ProtectedResourceServerOpts{Metadata: nil, StatusCode: 0, Body: nil})
 
 	server := seedRemoteMcpServerWithURL(t, ctx, ti, "https://old.example.test")
@@ -420,7 +420,7 @@ func TestUpdateServer_ReprobeRetriesOnResaveAfterFailedMove(t *testing.T) {
 	t.Parallel()
 
 	ctx, ti := newTestServiceForProbe(t)
-	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrant(authz.ScopeMCPWrite, getProjectID(t, ctx)))
+	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrantWithSelector(authz.ScopeMCPWrite, authz.ProjectServersSelector(getProjectID(t, ctx))))
 
 	var origin string
 	var available atomic.Bool
@@ -463,7 +463,7 @@ func TestUpdateServer_FailedMoveRecoversEveryOfferedClient(t *testing.T) {
 	t.Parallel()
 
 	ctx, ti := newTestServiceForProbe(t)
-	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrant(authz.ScopeMCPWrite, getProjectID(t, ctx)))
+	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrantWithSelector(authz.ScopeMCPWrite, authz.ProjectServersSelector(getProjectID(t, ctx))))
 
 	var origin string
 	var available atomic.Bool
@@ -510,7 +510,7 @@ func TestUpdateServer_MismatchedResourceMetadataDoesNotOverwriteLinks(t *testing
 	t.Parallel()
 
 	ctx, ti := newTestServiceForProbe(t)
-	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrant(authz.ScopeMCPWrite, getProjectID(t, ctx)))
+	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrantWithSelector(authz.ScopeMCPWrite, authz.ProjectServersSelector(getProjectID(t, ctx))))
 
 	var origin string
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -544,7 +544,7 @@ func TestUpdateServer_ReprobeLeavesOtherResourceClientUntouched(t *testing.T) {
 	t.Parallel()
 
 	ctx, ti := newTestServiceForProbe(t)
-	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrant(authz.ScopeMCPWrite, getProjectID(t, ctx)))
+	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrantWithSelector(authz.ScopeMCPWrite, authz.ProjectServersSelector(getProjectID(t, ctx))))
 	upstream, _ := launchResourceMetadata(t, "Resource A", "https://a.example.test/docs", "")
 
 	server := seedRemoteMcpServerWithURL(t, ctx, ti, "https://a.example.test/mcp")
@@ -565,7 +565,7 @@ func TestUpdateServer_TrailingSlashVariantIsAnotherResource(t *testing.T) {
 	t.Parallel()
 
 	ctx, ti := newTestServiceForProbe(t)
-	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrant(authz.ScopeMCPWrite, getProjectID(t, ctx)))
+	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrantWithSelector(authz.ScopeMCPWrite, authz.ProjectServersSelector(getProjectID(t, ctx))))
 
 	var origin string
 	var served atomic.Pointer[string]
@@ -604,7 +604,7 @@ func TestUpdateServer_OverlappingMoveKeepsOwnershipWithLatestURL(t *testing.T) {
 	t.Parallel()
 
 	ctx, ti := newTestServiceForProbe(t)
-	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrant(authz.ScopeMCPWrite, getProjectID(t, ctx)))
+	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrantWithSelector(authz.ScopeMCPWrite, authz.ProjectServersSelector(getProjectID(t, ctx))))
 
 	probeStarted := make(chan struct{})
 	release := make(chan struct{})
@@ -666,7 +666,7 @@ func TestUpdateServer_OverlappingSavesReadPreviousURLUnderLock(t *testing.T) {
 	t.Parallel()
 
 	ctx, ti := newTestServiceForProbe(t)
-	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrant(authz.ScopeMCPWrite, getProjectID(t, ctx)))
+	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrantWithSelector(authz.ScopeMCPWrite, authz.ProjectServersSelector(getProjectID(t, ctx))))
 
 	upstreamB := oauthtest.LaunchProtectedResourceServer(t, oauthtest.ProtectedResourceServerOpts{Metadata: nil, StatusCode: 0, Body: nil})
 	upstreamC, _ := launchResourceMetadata(t, "Resource C", "https://c.example.test/docs", "")
@@ -741,7 +741,7 @@ func TestUpdateServer_ClientDeletedDuringClaimIsSkipped(t *testing.T) {
 	t.Parallel()
 
 	ctx, ti := newTestServiceForProbe(t)
-	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrant(authz.ScopeMCPWrite, getProjectID(t, ctx)))
+	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrantWithSelector(authz.ScopeMCPWrite, authz.ProjectServersSelector(getProjectID(t, ctx))))
 	upstream, _ := launchResourceMetadata(t, "Resource B", "", "https://b.example.test/tos")
 
 	server := seedRemoteMcpServerWithURL(t, ctx, ti, "https://a.example.test/mcp")
@@ -778,7 +778,7 @@ func TestUpdateServer_ReprobesOrganizationScopedClient(t *testing.T) {
 	t.Parallel()
 
 	ctx, ti := newTestServiceForProbe(t)
-	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrant(authz.ScopeMCPWrite, getProjectID(t, ctx)))
+	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrantWithSelector(authz.ScopeMCPWrite, authz.ProjectServersSelector(getProjectID(t, ctx))))
 	upstream, _ := launchResourceMetadata(t, "Resource B", "https://docs.b.example.test", "https://b.example.test/tos")
 
 	server := seedRemoteMcpServerWithURL(t, ctx, ti, "https://a.example.test/mcp")

@@ -135,7 +135,7 @@ func (s *Service) CreateMcpEndpoint(ctx context.Context, payload *gen.CreateMcpE
 
 	// Like updates, a hosted endpoint create checks mcp:write on its server instead of the project, and so does one
 	// by a caller who manages only the server or gateway.
-	authorized, err := s.requireEndpointCreateWrite(ctx, logger, authCtx, mcpServerID, metaMcpServerID)
+	authorized, err := s.requireEndpointCreateWrite(ctx, s.db, logger, authCtx, mcpServerID, metaMcpServerID)
 	if err != nil {
 		return nil, err
 	}
@@ -337,10 +337,6 @@ func (s *Service) GetMcpEndpoint(ctx context.Context, payload *gen.GetMcpEndpoin
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
 
-	if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Read()); err != nil {
-		return nil, err
-	}
-
 	hasID := payload.ID != nil && *payload.ID != ""
 	hasSlug := payload.Slug != nil && *payload.Slug != ""
 
@@ -364,14 +360,7 @@ func (s *Service) GetMcpEndpoint(ctx context.Context, payload *gen.GetMcpEndpoin
 			ID:        endpointID,
 			ProjectID: *authCtx.ProjectID,
 		})
-		if err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return nil, oops.E(oops.CodeNotFound, err, "mcp endpoint not found").LogError(ctx, s.logger)
-			}
-			return nil, oops.E(oops.CodeUnexpected, err, "get mcp endpoint").LogError(ctx, s.logger)
-		}
-
-		return mv.BuildMcpEndpointView(row), nil
+		return s.readableEndpointView(ctx, *authCtx.ProjectID, row, err)
 	}
 
 	customDomainID, err := conv.PtrToNullUUID(payload.CustomDomainID)
@@ -384,13 +373,29 @@ func (s *Service) GetMcpEndpoint(ctx context.Context, payload *gen.GetMcpEndpoin
 		Slug:           string(*payload.Slug),
 		CustomDomainID: customDomainID,
 	})
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "mcp endpoint not found").LogError(ctx, s.logger)
+	return s.readableEndpointView(ctx, *authCtx.ProjectID, row, err)
+}
+
+// readableEndpointView answers one endpoint lookup with the same rule the
+// endpoint list filters by: read on its server or gateway. Only callers who
+// can read every server learn that an endpoint does not exist.
+func (s *Service) readableEndpointView(ctx context.Context, projectID uuid.UUID, row repo.McpEndpoint, err error) (*types.McpEndpoint, error) {
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(projectID)).Read()); err != nil {
+			return nil, err
 		}
+		return nil, oops.E(oops.CodeNotFound, err, "mcp endpoint not found").LogError(ctx, s.logger)
+	case err != nil:
 		return nil, oops.E(oops.CodeUnexpected, err, "get mcp endpoint").LogError(ctx, s.logger)
 	}
-
+	checks, err := s.endpointReadChecks(ctx, projectID, []repo.McpEndpoint{row})
+	if err != nil {
+		return nil, err
+	}
+	if err := s.authz.Require(ctx, checks...); err != nil {
+		return nil, err
+	}
 	return mv.BuildMcpEndpointView(row), nil
 }
 
@@ -480,13 +485,9 @@ func (s *Service) ListMcpEndpoints(ctx context.Context, payload *gen.ListMcpEndp
 	return &gen.ListMcpEndpointsResult{McpEndpoints: mv.BuildMcpEndpointListView(allowed)}, nil
 }
 
-// readableEndpoints keeps the endpoints whose owner the caller can read, with
-// one check per endpoint in a single authz batch. An endpoint whose owner the
-// project no longer holds, or that has no owner, needs read on every server.
-func (s *Service) readableEndpoints(ctx context.Context, projectID uuid.UUID, rows []repo.McpEndpoint) ([]repo.McpEndpoint, error) {
-	if len(rows) == 0 {
-		return rows, nil
-	}
+// endpointReadChecks is the read check for each endpoint: read on its server
+// or gateway, or on every server when it has neither.
+func (s *Service) endpointReadChecks(ctx context.Context, projectID uuid.UUID, rows []repo.McpEndpoint) ([]authz.Check, error) {
 	project := authz.ProjectIDOf(projectID)
 
 	serverIDs := make([]uuid.UUID, 0, len(rows))
@@ -520,6 +521,20 @@ func (s *Service) readableEndpoints(ctx context.Context, projectID uuid.UUID, ro
 		default:
 			checks[i] = authz.MCPServers(project).Read()
 		}
+	}
+	return checks, nil
+}
+
+// readableEndpoints keeps the endpoints whose owner the caller can read, with
+// one check per endpoint in a single authz batch. An endpoint whose owner the
+// project no longer holds, or that has no owner, needs read on every server.
+func (s *Service) readableEndpoints(ctx context.Context, projectID uuid.UUID, rows []repo.McpEndpoint) ([]repo.McpEndpoint, error) {
+	if len(rows) == 0 {
+		return rows, nil
+	}
+	checks, err := s.endpointReadChecks(ctx, projectID, rows)
+	if err != nil {
+		return nil, err
 	}
 	decisions, err := s.authz.Decide(ctx, checks...)
 	if err != nil {
@@ -584,7 +599,10 @@ func (s *Service) UpdateMcpEndpoint(ctx context.Context, payload *gen.UpdateMcpE
 			return nil, oops.E(oops.CodeUnexpected, err, "get endpoint backing server").LogError(ctx, logger)
 		}
 	}
-	if err := requireProjectWrite(); err != nil {
+	if err := s.requireEndpointWrite(ctx, s.db, logger, *authCtx.ProjectID,
+		[]uuid.NullUUID{preexisting.CustomDomainID, customDomainID},
+		[]endpointOwner{{server: preexisting.McpServerID, gateway: preexisting.MetaMcpServerID}, {server: mcpServerID, gateway: metaMcpServerID}},
+	); err != nil {
 		return nil, err
 	}
 
@@ -617,7 +635,7 @@ func (s *Service) UpdateMcpEndpoint(ctx context.Context, payload *gen.UpdateMcpE
 		}
 		return nil, oops.E(oops.CodeUnexpected, err, "get mcp endpoint").LogError(ctx, logger)
 	}
-	if existing.CustomDomainID != preexisting.CustomDomainID {
+	if endpointMoved(existing, preexisting) {
 		return nil, oops.E(oops.CodeConflict, nil, "mcp endpoint changed concurrently; retry the request").LogError(ctx, logger)
 	}
 	// An unchanged address keeps its slug, so an endpoint created before the prefix rule can still be saved.
@@ -761,7 +779,9 @@ func (s *Service) CheckMcpEndpointSlugAvailability(ctx context.Context, payload 
 		return false, oops.C(oops.CodeUnauthorized)
 	}
 
-	if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Read()); err != nil {
+	// Asked while adding a server, before it exists, so creators may ask too.
+	servers := authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID))
+	if err := s.authz.Require(ctx, authz.Either(servers.Create(), servers.Read())); err != nil {
 		return false, err
 	}
 
@@ -804,10 +824,6 @@ func (s *Service) DeleteMcpEndpoint(ctx context.Context, payload *gen.DeleteMcpE
 		return oops.C(oops.CodeUnauthorized)
 	}
 
-	if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
-		return err
-	}
-
 	logger := s.logger.With(attr.SlogProjectID(authCtx.ProjectID.String()))
 
 	endpointID, err := uuid.Parse(payload.ID)
@@ -819,11 +835,21 @@ func (s *Service) DeleteMcpEndpoint(ctx context.Context, payload *gen.DeleteMcpE
 		ID:        endpointID,
 		ProjectID: *authCtx.ProjectID,
 	})
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return oops.E(oops.CodeNotFound, err, "mcp endpoint not found").LogError(ctx, logger)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		// Only callers who manage every server learn that it does not exist.
+		if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
+			return err
 		}
+		return oops.E(oops.CodeNotFound, err, "mcp endpoint not found").LogError(ctx, logger)
+	case err != nil:
 		return oops.E(oops.CodeUnexpected, err, "get mcp endpoint").LogError(ctx, logger)
+	}
+	if err := s.requireEndpointWrite(ctx, s.db, logger, *authCtx.ProjectID,
+		[]uuid.NullUUID{preexisting.CustomDomainID},
+		[]endpointOwner{{server: preexisting.McpServerID, gateway: preexisting.MetaMcpServerID}},
+	); err != nil {
+		return err
 	}
 
 	dbtx, err := s.db.Begin(ctx)
@@ -855,7 +881,7 @@ func (s *Service) DeleteMcpEndpoint(ctx context.Context, payload *gen.DeleteMcpE
 		}
 		return oops.E(oops.CodeUnexpected, err, "lock mcp endpoint").LogError(ctx, logger)
 	}
-	if existing.CustomDomainID != preexisting.CustomDomainID {
+	if endpointMoved(existing, preexisting) {
 		return oops.E(oops.CodeConflict, nil, "mcp endpoint changed concurrently; retry the request").LogError(ctx, logger)
 	}
 	if existing.McpServerID.Valid {
@@ -1092,4 +1118,59 @@ func verifyEndpointReferenceOwnership(
 	}
 
 	return nil
+}
+
+// endpointOwner is the MCP server or gateway an endpoint serves.
+type endpointOwner struct {
+	server  uuid.NullUUID
+	gateway uuid.NullUUID
+}
+
+// requireEndpointWrite lets a caller change or remove a platform address when
+// they manage each server or gateway it serves, before and after the change.
+// An address on a custom domain, or one that serves nothing, needs Manage on
+// every server in the project, as creating one does.
+func (s *Service) requireEndpointWrite(ctx context.Context, db repo.DBTX, logger *slog.Logger, projectID uuid.UUID, domains []uuid.NullUUID, owners []endpointOwner) error {
+	project := authz.ProjectIDOf(projectID)
+	servers := make([]authz.Check, 0, len(owners))
+	gateways := make([]authz.Check, 0, len(owners))
+	needsAll := slices.ContainsFunc(domains, func(d uuid.NullUUID) bool { return d.Valid })
+	for _, owner := range owners {
+		switch {
+		case owner.server.Valid:
+			server, err := mcpserversrepo.New(db).GetMCPServerByIDAndProjectID(ctx, mcpserversrepo.GetMCPServerByIDAndProjectIDParams{ID: owner.server.UUID, ProjectID: projectID})
+			switch {
+			case errors.Is(err, pgx.ErrNoRows):
+				needsAll = true
+			case err != nil:
+				return oops.E(oops.CodeUnexpected, err, "get endpoint backing server").LogError(ctx, logger)
+			default:
+				servers = append(servers, authz.MCPServer(serveraccess.ResourceID(server.ID, server.ToolsetID), project).Write())
+			}
+		case owner.gateway.Valid:
+			gateways = append(gateways, authz.MCPServer(authz.MCPServerIDOf(owner.gateway.UUID), project).Write())
+		}
+	}
+	checks := gateways
+	if len(servers) > 0 {
+		checks = append(checks, serveraccess.WriteChecks(projectID, servers)...)
+	}
+	if needsAll || len(checks) == 0 {
+		checks = append(checks, authz.MCPServers(project).Write())
+	}
+	// Each check stands alone: Require takes an Either only as its single check.
+	for _, check := range checks {
+		if err := s.authz.Require(ctx, check); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// endpointMoved reports whether an endpoint changed domain, server or gateway
+// between the access check and the row lock.
+func endpointMoved(locked, checked repo.McpEndpoint) bool {
+	return locked.CustomDomainID != checked.CustomDomainID ||
+		locked.McpServerID != checked.McpServerID ||
+		locked.MetaMcpServerID != checked.MetaMcpServerID
 }

@@ -283,7 +283,7 @@ func (s *Service) GetServerIdentityImpact(ctx context.Context, payload *gen.GetS
 			ProjectName: row.ProjectName,
 			Impact:      impact,
 		})
-		checks = append(checks, authz.MCPServers(authz.ProjectIDOf(row.ProjectID)).Read())
+		checks = append(checks, authz.MCPServer(authz.MCPServerIDOf(row.ID), authz.ProjectIDOf(row.ProjectID)).Read())
 	}
 
 	decisions, err := s.authz.Decide(ctx, checks...)

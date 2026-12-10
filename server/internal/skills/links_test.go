@@ -309,7 +309,7 @@ func TestSkillLinkRBAC(t *testing.T) {
 	require.NoError(t, ti.service.Unlink(serverWriter, &gen.UnlinkPayload{LinkID: visibleLink.ID}))
 }
 
-func TestSkillLinkGatewayVisibleWithProjectMCPRead(t *testing.T) {
+func TestSkillLinkGatewayVisibleWithReadOnTheGateway(t *testing.T) {
 	t.Parallel()
 
 	ctx, ti, _ := newLinkTestService(t)
@@ -320,12 +320,21 @@ func TestSkillLinkGatewayVisibleWithProjectMCPRead(t *testing.T) {
 
 	reader := authztest.WithExactGrants(t, ctx,
 		authz.NewGrant(authz.ScopeSkillRead, ti.projectID.String()),
-		authz.NewGrant(authz.ScopeMCPRead, ti.projectID.String()),
+		authz.NewGrant(authz.ScopeMCPRead, gatewayID.String()),
 	)
 	listed, err := ti.service.ListLinks(reader, listLinks(gen.ListLinksPayload{}))
 	require.NoError(t, err)
 	require.Len(t, listed.Links, 1)
-	require.Equal(t, gatewayLink.ID, listed.Links[0].ID, "project mcp read, which the gateway read APIs check, shows gateway links")
+	require.Equal(t, gatewayLink.ID, listed.Links[0].ID, "read on the gateway, which the gateway read APIs check, shows its links")
+
+	otherGateway := createLinkGateway(t, ctx, ti, "other-read-gateway")
+	readsOther := authztest.WithExactGrants(t, ctx,
+		authz.NewGrant(authz.ScopeSkillRead, ti.projectID.String()),
+		authz.NewGrant(authz.ScopeMCPRead, otherGateway.String()),
+	)
+	listed, err = ti.service.ListLinks(readsOther, listLinks(gen.ListLinksPayload{}))
+	require.NoError(t, err)
+	require.Empty(t, listed.Links, "read on another gateway does not show this gateway's link")
 
 	skillOnly := authztest.WithExactGrants(t, ctx, authz.NewGrant(authz.ScopeSkillRead, ti.projectID.String()))
 	listed, err = ti.service.ListLinks(skillOnly, listLinks(gen.ListLinksPayload{}))
@@ -377,7 +386,7 @@ func createProjectContextID(t *testing.T, ctx context.Context, ti *testInstance)
 	return projectID
 }
 
-func TestSkillLinkGatewayWritableWithProjectMCPWrite(t *testing.T) {
+func TestSkillLinkGatewayWritableWithManageOnTheGateway(t *testing.T) {
 	t.Parallel()
 
 	ctx, ti, _ := newLinkTestService(t)
@@ -386,11 +395,19 @@ func TestSkillLinkGatewayWritableWithProjectMCPWrite(t *testing.T) {
 
 	gatewayWriter := authztest.WithExactGrants(t, ctx,
 		authz.NewGrant(authz.ScopeSkillRead, ti.projectID.String()),
-		authz.NewGrant(authz.ScopeMCPWrite, ti.projectID.String()),
+		authz.NewGrant(authz.ScopeMCPWrite, gatewayID.String()),
 	)
 	gatewayLink, err := ti.service.Link(gatewayWriter, &gen.LinkPayload{ID: created.Skill.ID, TargetKind: "meta_mcp_server", MetaMcpServerID: new(gatewayID.String())})
-	require.NoError(t, err, "project mcp write, which the gateway write APIs check, is enough to link a gateway")
+	require.NoError(t, err, "Manage on the gateway, which the gateway write APIs check, is enough to link it")
 	require.NoError(t, ti.service.Unlink(gatewayWriter, &gen.UnlinkPayload{LinkID: gatewayLink.ID}))
+
+	otherGateway := createLinkGateway(t, ctx, ti, "other-write-gateway")
+	managesOther := authztest.WithExactGrants(t, ctx,
+		authz.NewGrant(authz.ScopeSkillRead, ti.projectID.String()),
+		authz.NewGrant(authz.ScopeMCPWrite, otherGateway.String()),
+	)
+	_, err = ti.service.Link(managesOther, &gen.LinkPayload{ID: created.Skill.ID, TargetKind: "meta_mcp_server", MetaMcpServerID: new(gatewayID.String())})
+	requireOopsCode(t, err, oops.CodeForbidden)
 
 	skillOnly := authztest.WithExactGrants(t, ctx, authz.NewGrant(authz.ScopeSkillRead, ti.projectID.String()))
 	_, err = ti.service.Link(skillOnly, &gen.LinkPayload{ID: created.Skill.ID, TargetKind: "meta_mcp_server", MetaMcpServerID: new(gatewayID.String())})

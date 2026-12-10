@@ -165,7 +165,7 @@ func (s *Service) authorizeServerIdentityTarget(ctx context.Context, logger *slo
 		return mcpserversrepo.McpServer{}, oops.E(oops.CodeUnexpected, err, "get MCP server").LogError(ctx, logger)
 	}
 
-	checks := []authz.Check{authz.MCPServer(authz.MCPServerIDOf(target.ID), authz.ProjectIDOf(target.ProjectID)).Write()}
+	checks := []authz.Check{authz.MCPServer(authz.MCPServerIDOf(mcpGrantResourceID(target.ID, target.ToolsetID)), authz.ProjectIDOf(target.ProjectID)).Write()}
 	if req.createProvider != nil || req.clientMode != serverIdentityClientModeExisting {
 		checks = append(checks, authz.Project(authz.ProjectIDOf(*authCtx.ProjectID)).Write())
 	}

@@ -55,6 +55,11 @@ type toolExposureFixture struct {
 func (f toolExposureFixture) grantMCP(ctx context.Context, ids ...uuid.UUID) context.Context {
 	grants := slices.Clone(f.grants)
 	for _, id := range ids {
+		if id == f.project.ID {
+			every := authz.ProjectServersSelector(id.String())
+			grants = append(grants, authz.NewGrantWithSelector(authz.ScopeMCPRead, every), authz.NewGrantWithSelector(authz.ScopeMCPWrite, every))
+			continue
+		}
 		grants = append(grants, authz.NewGrant(authz.ScopeMCPRead, id.String()), authz.NewGrant(authz.ScopeMCPWrite, id.String()))
 	}
 	return authz.GrantsToContext(ctx, grants)

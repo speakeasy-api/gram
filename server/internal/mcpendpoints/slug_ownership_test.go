@@ -76,8 +76,8 @@ func seedSlugTenant(t *testing.T, baseCtx context.Context, conn *pgxpool.Pool, o
 		t,
 		ctx,
 		conn,
-		authz.NewGrant(authz.ScopeMCPRead, project.ID.String()),
-		authz.NewGrant(authz.ScopeMCPWrite, project.ID.String()),
+		authz.NewGrantWithSelector(authz.ScopeMCPRead, authz.ProjectServersSelector(project.ID.String())),
+		authz.NewGrantWithSelector(authz.ScopeMCPWrite, authz.ProjectServersSelector(project.ID.String())),
 		authz.NewGrant(authz.ScopeMCPWrite, hostedID.String()),
 	)
 

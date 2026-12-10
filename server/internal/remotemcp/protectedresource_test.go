@@ -64,7 +64,7 @@ func TestUpdateServer_ReprobeRecordsProtectedResource(t *testing.T) {
 	t.Parallel()
 
 	ctx, ti := newTestServiceForProbe(t)
-	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrant(authz.ScopeMCPWrite, getProjectID(t, ctx)))
+	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrantWithSelector(authz.ScopeMCPWrite, authz.ProjectServersSelector(getProjectID(t, ctx))))
 	upstream, _ := launchResourceMetadata(t, "Example MCP", "https://docs.example.test/mcp", "https://example.test/tos")
 
 	server := seedRemoteMcpServerWithURL(t, ctx, ti, "https://old.example.test")
@@ -100,7 +100,7 @@ func TestUpdateServer_ReprobeRecordsEmptyScopesSupported(t *testing.T) {
 	t.Parallel()
 
 	ctx, ti := newTestServiceForProbe(t)
-	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrant(authz.ScopeMCPWrite, getProjectID(t, ctx)))
+	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrantWithSelector(authz.ScopeMCPWrite, authz.ProjectServersSelector(getProjectID(t, ctx))))
 	upstream := launchRawResourceMetadata(t, `{"resource":"{{origin}}","authorization_servers":["https://auth.example.test"],"scopes_supported":[],"bearer_methods_supported":["header"],"dpop_bound_access_tokens_required":true,"dpop_signing_alg_values_supported":["ES256"]}`)
 
 	server := seedRemoteMcpServerWithURL(t, ctx, ti, "https://old.example.test")
@@ -121,7 +121,7 @@ func TestUpdateServer_ReprobeRecordsOmittedAuthorizationServers(t *testing.T) {
 	t.Parallel()
 
 	ctx, ti := newTestServiceForProbe(t)
-	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrant(authz.ScopeMCPWrite, getProjectID(t, ctx)))
+	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrantWithSelector(authz.ScopeMCPWrite, authz.ProjectServersSelector(getProjectID(t, ctx))))
 	upstream := launchRawResourceMetadata(t, `{"resource":"{{origin}}"}`)
 
 	server := seedRemoteMcpServerWithURL(t, ctx, ti, "https://old.example.test")
@@ -138,7 +138,7 @@ func TestUpdateServer_FailedReprobeRecordsErrorThenRecoversInPlace(t *testing.T)
 	t.Parallel()
 
 	ctx, ti := newTestServiceForProbe(t)
-	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrant(authz.ScopeMCPWrite, getProjectID(t, ctx)))
+	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrantWithSelector(authz.ScopeMCPWrite, authz.ProjectServersSelector(getProjectID(t, ctx))))
 
 	var origin string
 	var available atomic.Bool
@@ -188,7 +188,7 @@ func TestDiscoverProtectedResourceMetadata_RecordsProtectedResource(t *testing.T
 	t.Parallel()
 
 	ctx, ti := newTestServiceForProbe(t)
-	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrant(authz.ScopeMCPWrite, getProjectID(t, ctx)))
+	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrantWithSelector(authz.ScopeMCPWrite, authz.ProjectServersSelector(getProjectID(t, ctx))))
 
 	metadata := &wellknown.OAuthProtectedResourceMetadata{
 		Resource:               "",
@@ -227,7 +227,7 @@ func TestDiscoverProtectedResourceMetadata_RecordsFetchError(t *testing.T) {
 	t.Parallel()
 
 	ctx, ti := newTestServiceForProbe(t)
-	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrant(authz.ScopeMCPWrite, getProjectID(t, ctx)))
+	ctx = withExactAccessGrants(t, ctx, ti.conn, authz.NewGrantWithSelector(authz.ScopeMCPWrite, authz.ProjectServersSelector(getProjectID(t, ctx))))
 
 	upstream := oauthtest.LaunchProtectedResourceServer(t, oauthtest.ProtectedResourceServerOpts{Metadata: nil, StatusCode: 0, Body: nil})
 	server := seedRemoteMcpServerWithURL(t, ctx, ti, upstream.URL)

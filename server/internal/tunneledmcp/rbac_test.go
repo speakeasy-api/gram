@@ -300,3 +300,90 @@ func TestTunnelReadsHonourABlockOnAServerUsingTheTunnel(t *testing.T) {
 	}
 	require.ElementsMatch(t, []string{unused.ID.String()}, ids)
 }
+
+func TestManagerOfTheServerUsingTheTunnelCanChangeIt(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestService(t)
+	authCtx := requireAuthContext(t, ctx)
+	tunnel := seedTunneledMcpServer(t, ctx, ti.conn, *authCtx.ProjectID)
+	fronting := seedMcpServerUsingTunnel(t, ctx, ti.conn, *authCtx.ProjectID, tunnel.ID)
+	manageIt := authztest.WithExactGrants(t, ctx, authz.NewGrant(authz.ScopeMCPWrite, fronting.String()))
+
+	renamed, err := ti.service.UpdateServer(manageIt, &gen.UpdateServerPayload{
+		SessionToken:       nil,
+		ApikeyToken:        nil,
+		ProjectSlugInput:   nil,
+		ID:                 tunnel.ID.String(),
+		Name:               new("renamed"),
+		ResourceIdentifier: new("https://mcp.example.com/mcp"),
+	})
+	require.NoError(t, err)
+	require.Equal(t, "renamed", renamed.Name)
+
+	rotated, err := ti.service.RotateServerKey(manageIt, &gen.RotateServerKeyPayload{
+		SessionToken:     nil,
+		ApikeyToken:      nil,
+		ProjectSlugInput: nil,
+		ID:               tunnel.ID.String(),
+	})
+	require.NoError(t, err)
+	require.NotEmpty(t, rotated.TunnelKey)
+
+	_, err = ti.service.RotateServerKey(authztest.WithExactGrants(t, ctx, authz.NewGrant(authz.ScopeMCPWrite, uuid.NewString())), &gen.RotateServerKeyPayload{
+		SessionToken:     nil,
+		ApikeyToken:      nil,
+		ProjectSlugInput: nil,
+		ID:               tunnel.ID.String(),
+	})
+	requireOopsCode(t, err, oops.CodeForbidden)
+}
+
+func TestManagerOfOneOfTwoServersUsingTheTunnelCannotChangeIt(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestService(t)
+	authCtx := requireAuthContext(t, ctx)
+	tunnel := seedTunneledMcpServer(t, ctx, ti.conn, *authCtx.ProjectID)
+	mine := seedMcpServerUsingTunnel(t, ctx, ti.conn, *authCtx.ProjectID, tunnel.ID)
+	seedMcpServerUsingTunnel(t, ctx, ti.conn, *authCtx.ProjectID, tunnel.ID)
+	manageMine := authztest.WithExactGrants(t, ctx, authz.NewGrant(authz.ScopeMCPWrite, mine.String()))
+
+	_, err := ti.service.UpdateServer(manageMine, &gen.UpdateServerPayload{
+		SessionToken:     nil,
+		ApikeyToken:      nil,
+		ProjectSlugInput: nil,
+		ID:               tunnel.ID.String(),
+		AllowPublic:      new(true),
+	})
+	requireOopsCode(t, err, oops.CodeForbidden)
+
+	err = ti.service.DeleteServer(manageMine, &gen.DeleteServerPayload{
+		ID:               tunnel.ID.String(),
+		SessionToken:     nil,
+		ApikeyToken:      nil,
+		ProjectSlugInput: nil,
+	})
+	requireOopsCode(t, err, oops.CodeForbidden)
+}
+
+func TestBlockOnAServerUsingTheTunnelRefusesAnAllServersManager(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestService(t)
+	authCtx := requireAuthContext(t, ctx)
+	tunnel := seedTunneledMcpServer(t, ctx, ti.conn, *authCtx.ProjectID)
+	blocked := seedMcpServerUsingTunnel(t, ctx, ti.conn, *authCtx.ProjectID, tunnel.ID)
+	blockedOnOne := authztest.WithExactGrants(t, ctx,
+		authz.NewGrant(authz.ScopeMCPWrite, authz.WildcardResource),
+		authz.NewGrant(authz.ScopeMCPBlockedWrite, blocked.String()),
+	)
+
+	_, err := ti.service.RotateServerKey(blockedOnOne, &gen.RotateServerKeyPayload{
+		SessionToken:     nil,
+		ApikeyToken:      nil,
+		ProjectSlugInput: nil,
+		ID:               tunnel.ID.String(),
+	})
+	requireOopsCode(t, err, oops.CodeForbidden)
+}

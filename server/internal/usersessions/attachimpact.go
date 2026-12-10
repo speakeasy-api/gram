@@ -140,7 +140,7 @@ func (s *Service) loadAttachTarget(ctx context.Context, logger *slog.Logger, pay
 		if err != nil {
 			return none, oops.E(oops.CodeBadRequest, err, "invalid meta_mcp_server_id").LogWarn(ctx, logger)
 		}
-		if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(projectID)).Write()); err != nil {
+		if err := s.authz.Require(ctx, authz.MCPServer(authz.MCPServerIDOf(id), authz.ProjectIDOf(projectID)).Write()); err != nil {
 			return none, err
 		}
 		server, err := metamcprepo.New(s.db).GetMetaMCPServer(ctx, metamcprepo.GetMetaMCPServerParams{ID: id, OrganizationID: organizationID, ProjectID: projectID})

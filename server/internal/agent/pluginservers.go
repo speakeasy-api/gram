@@ -88,7 +88,7 @@ func (s *Service) pluginServerDashboardURL(grants []authz.Grant, row repo.ListAg
 		check = authz.MCPServer(authz.MCPServerIDFrom(resourceID), authz.ProjectIDFrom(projectID)).Read()
 		route = []string{mcpservers.DashboardRouteParam(row.McpServerSlug.String, row.McpServerID.UUID)}
 	case row.GatewayID.Valid:
-		check = authz.MCPServers(authz.ProjectIDFrom(projectID)).Read()
+		check = authz.MCPServer(authz.MCPServerIDOf(row.GatewayID.UUID), authz.ProjectIDFrom(projectID)).Read()
 		route = []string{"gateway", row.GatewayID.UUID.String()}
 	default:
 		return nil, nil

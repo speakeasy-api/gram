@@ -78,7 +78,7 @@ func TestSetMCPNetworkAccessHostedToolsetUsesCanonicalPolicy(t *testing.T) {
 	ctx = authz.GrantsToContext(ctx, []authz.Grant{
 		authz.NewGrant(authz.ScopeOrgAdmin, principal.OrganizationID),
 		authz.NewGrant(authz.ScopeMCPRead, toolset.ID.String()),
-		authz.NewGrant(authz.ScopeMCPWrite, project.ID.String()),
+		authz.NewGrantWithSelector(authz.ScopeMCPWrite, authz.ProjectServersSelector(project.ID.String())),
 	})
 	settings := NewMCPConnectionSettingsService(conn)
 	authorizer := authz.NewEngine(testenv.NewLogger(t), conn, func(context.Context, string) (bool, error) { return false, nil }, nil)

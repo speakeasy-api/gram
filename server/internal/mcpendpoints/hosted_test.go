@@ -604,7 +604,7 @@ func TestUpdateMcpEndpointHostedAcceptsServerScopedWrite(t *testing.T) {
 		McpServerID:      new(otherServerID.String()),
 		Slug:             types.McpEndpointSlug(f.authCtx.OrganizationSlug + "-plain-renamed"),
 	})
-	requireOopsCode(t, err, oops.CodeForbidden)
+	require.NoError(t, err, "Manage on a server is enough to rename its platform address, hosted or not")
 }
 
 func TestUpdateMcpEndpointHostedRejectsOtherServerScopedWrite(t *testing.T) {

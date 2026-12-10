@@ -14,6 +14,8 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/authclients"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/mcp/metamcp"
+	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
+	"github.com/speakeasy-api/gram/server/internal/mcpservers/serveraccess"
 	metamcprepo "github.com/speakeasy-api/gram/server/internal/metamcp/repo"
 	platformrepo "github.com/speakeasy-api/gram/server/internal/platformmcp/repo"
 )
@@ -281,7 +283,14 @@ func (s *MCPConnectionSettingsService) get(ctx context.Context, db platformrepo.
 		return MCPConnectionSettings{}, ErrMCPConnectionSettingsNotFound
 	}
 	if input.TargetKind == MCPConnectionSettingsMCPServer {
-		allowed, err := authz.GrantsAuthorize(grants, authz.MCPServer(authz.MCPServerIDOf(targetID), authz.ProjectIDOf(projectID)).Read())
+		server, err := mcpserversrepo.New(db).GetMCPServerByIDAndProjectID(ctx, mcpserversrepo.GetMCPServerByIDAndProjectIDParams{ID: targetID, ProjectID: projectID})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return MCPConnectionSettings{}, ErrMCPConnectionSettingsNotFound
+		}
+		if err != nil {
+			return MCPConnectionSettings{}, fmt.Errorf("get MCP connection settings target: %w", err)
+		}
+		allowed, err := authz.GrantsAuthorize(grants, serveraccess.ReadCheck(projectID, server.ID, server.ToolsetID))
 		if err != nil {
 			return MCPConnectionSettings{}, fmt.Errorf("authorize MCP connection settings target: %w", err)
 		}

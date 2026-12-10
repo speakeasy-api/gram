@@ -26,6 +26,7 @@ import (
 	mcpendpointsrepo "github.com/speakeasy-api/gram/server/internal/mcpendpoints/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers"
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
+	"github.com/speakeasy-api/gram/server/internal/mcpservers/serveraccess"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
 	"github.com/speakeasy-api/gram/server/internal/metamcp"
 	"github.com/speakeasy-api/gram/server/internal/networkaccess"
@@ -370,9 +371,12 @@ func (s *MCPConnectionMutationService) validateInput(ctx context.Context, princi
 	if err != nil {
 		return fail(fmt.Errorf("resolve live connection mutation project: %w", err))
 	}
-	writeServers := authz.MCPServers(authz.ProjectIDOf(project.ID)).Write()
-	if err := s.authorizer.Require(ctx, writeServers); err != nil {
-		return fail(connectionMutationAuthorizationError(err, writeServers.Scope))
+	manageTarget, err := targetWriteCheck(ctx, s.db, project.ID, kind, parsedTarget)
+	if err != nil {
+		return fail(err)
+	}
+	if err := s.authorizer.Require(ctx, manageTarget); err != nil {
+		return fail(connectionMutationAuthorizationError(err, manageTarget.Scope))
 	}
 	orgAdmin := authz.Org(authz.OrgIDFrom(principal.OrganizationID)).Admin()
 	if err := s.authorizer.Require(ctx, orgAdmin); err != nil {
@@ -386,6 +390,25 @@ func (s *MCPConnectionMutationService) validateInput(ctx context.Context, princi
 		return fail(err)
 	}
 	return kind, parsedTarget, ResolvedProject{ID: project.ID, Name: project.Name, Slug: project.Slug}, settings, nil
+}
+
+// targetWriteCheck is Manage on the server or gateway whose connection
+// settings change, named by the id grants use. A server the project does not
+// hold needs Manage on every server, so only those callers learn that it is
+// missing.
+func targetWriteCheck(ctx context.Context, db mcpserversrepo.DBTX, projectID uuid.UUID, kind MCPConnectionSettingsTargetKind, targetID uuid.UUID) (authz.Check, error) {
+	project := authz.ProjectIDOf(projectID)
+	if kind == MCPConnectionSettingsGateway {
+		return authz.MCPServer(authz.MCPServerIDOf(targetID), project).Write(), nil
+	}
+	server, err := mcpserversrepo.New(db).GetMCPServerByIDAndProjectID(ctx, mcpserversrepo.GetMCPServerByIDAndProjectIDParams{ID: targetID, ProjectID: projectID})
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return authz.MCPServers(project).Write(), nil
+	case err != nil:
+		return authz.Check{}, fmt.Errorf("load connection target server: %w", err)
+	}
+	return authz.MCPServer(serveraccess.ResourceID(server.ID, server.ToolsetID), project).Write(), nil
 }
 
 // addressPreview reports the address change a confirmed call would make, against the settings it would lock. It
@@ -527,6 +550,16 @@ func (s *MCPConnectionMutationService) lockAndCheck(ctx context.Context, tx pgx.
 	}
 	if !hmac.Equal([]byte(settings.Version), []byte(expectedVersion)) {
 		return MCPConnectionSettings{}, ErrMCPConnectionMutationConflict
+	}
+	// The server's grant id can change before the lock, so Manage is asked
+	// again here, without recording a challenge: that write would need a second
+	// connection while this one holds the writer locks.
+	manageTarget, err := targetWriteCheck(ctx, tx, project.ID, kind, targetID)
+	if err != nil {
+		return MCPConnectionSettings{}, err
+	}
+	if err := s.authorizer.Require(authz.WithoutChallenges(ctx), manageTarget); err != nil {
+		return MCPConnectionSettings{}, connectionMutationAuthorizationError(err, manageTarget.Scope)
 	}
 	return settings, nil
 }

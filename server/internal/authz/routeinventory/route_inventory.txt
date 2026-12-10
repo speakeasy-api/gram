@@ -568,7 +568,7 @@ mcpConnectionHealth.listAttempts | session+project, key(producer)+project | proj
 mcpConnectionHealth.listDeniedClients | session+project, key(producer)+project | project:read (project slug), ResolveConnectionReadScope
 mcpConnectionHealth.listProjectSuspectedProblems | session+project, key(producer)+project | project:read (project slug), ResolveConnectionReadScope, mcp:read, project:read
 mcpConnectionHealth.listSuspectedProblems | session+project, key(producer)+project | project:read (project slug), ResolveConnectionReadScope
-mcpEndpoints.checkMcpEndpointSlugAvailability | session+project, key(producer)+project | project:read (project slug), mcp:read
+mcpEndpoints.checkMcpEndpointSlugAvailability | session+project, key(producer)+project | project:read (project slug), mcp:create, mcp:read
 mcpEndpoints.createMcpEndpoint | session+project, key(producer)+project | project:read (project slug), mcp:write
 mcpEndpoints.deleteMcpEndpoint | session+project, key(producer)+project | project:read (project slug), mcp:write
 mcpEndpoints.getMcpEndpoint | session+project, key(producer)+project | project:read (project slug), mcp:read
@@ -754,21 +754,21 @@ registryDiscovery.discoverVersion | session+project, key(producer)+project | pro
 registryDiscovery.discoverVersions | session+project, key(producer)+project | project:read (project slug), project:read
 remoteMcp.createServer | session+project, key(producer)+project | project:read (project slug), mcp:create, mcp:write
 remoteMcp.createServerAndMcpServer | session+project, key(producer)+project | project:read (project slug), mcp:create, mcp:write
-remoteMcp.createServerHeader | session+project, key(producer)+project | project:read (project slug), mcp:write
-remoteMcp.deleteServer | session+project, key(producer)+project | project:read (project slug), mcp:write
-remoteMcp.deleteServerHeader | session+project, key(producer)+project | project:read (project slug), mcp:write
+remoteMcp.createServerHeader | session+project, key(producer)+project | project:read (project slug), Require
+remoteMcp.deleteServer | session+project, key(producer)+project | project:read (project slug), Require
+remoteMcp.deleteServerHeader | session+project, key(producer)+project | project:read (project slug), Require
 remoteMcp.discoverProtectedResourceMetadata | session+project, key(producer)+project | project:read (project slug), mcp:write
 remoteMcp.getServer | session+project, key(producer)+project | project:read (project slug), mcp:read
-remoteMcp.getServerHeader | session+project, key(producer)+project | project:read (project slug), mcp:read
+remoteMcp.getServerHeader | session+project, key(producer)+project | project:read (project slug), Require
 remoteMcp.getServerScopes | session+project, key(producer)+project | project:read (project slug), mcp:read, mcp:write
-remoteMcp.listServerHeaders | session+project, key(producer)+project | project:read (project slug), mcp:read
+remoteMcp.listServerHeaders | session+project, key(producer)+project | project:read (project slug), Require
 remoteMcp.listServers | session+project, key(producer)+project | project:read (project slug)
 remoteMcp.probeURL | session+project, key(producer)+project | project:read (project slug), mcp:create, mcp:write
 remoteMcp.setServerScopePin | session+project, key(producer)+project | project:read (project slug), mcp:write
 remoteMcp.updateServer | session+project, key(producer)+project | project:read (project slug), mcp:write
-remoteMcp.updateServerHeader | session+project, key(producer)+project | project:read (project slug), mcp:write
+remoteMcp.updateServerHeader | session+project, key(producer)+project | project:read (project slug), Require
 remoteMcp.upgradeServer | session+project, key(producer)+project | project:read (project slug), mcp:write
-remoteMcp.verifyURL | session+project, key(producer)+project | project:read (project slug), mcp:write
+remoteMcp.verifyURL | session+project, key(producer)+project | project:read (project slug), mcp:create, mcp:write
 remoteSessionClients.attachKeySet | session+project, key(producer)+project | project:write
 remoteSessionClients.createCimd | session+project, key(producer)+project | project:write
 remoteSessionClients.createRemoteSessionClient | session+project, key(producer)+project | project:write
@@ -990,15 +990,15 @@ triggers.pauseTriggerInstance | session+project | project:read (project slug), p
 triggers.resumeTriggerInstance | session+project | project:read (project slug), assistant:write, project:write
 triggers.updateTriggerInstance | session+project | project:read (project slug), assistant:write, project:write
 tunneledMcp.createServer | session+project, key(producer)+project | project:read (project slug), mcp:create, mcp:write
-tunneledMcp.deleteServer | session+project, key(producer)+project | project:read (project slug), mcp:write
+tunneledMcp.deleteServer | session+project, key(producer)+project | project:read (project slug), Require
 tunneledMcp.getServer | session+project, key(producer)+project | project:read (project slug), Require
 tunneledMcp.getServerMetrics | session+project, key(producer)+project | project:read (project slug), Require
 tunneledMcp.listServerConnections | session+project, key(producer)+project | project:read (project slug), Require
 tunneledMcp.listServers | session+project, key(producer)+project | project:read (project slug)
-tunneledMcp.rotateServerKey | session+project, key(producer)+project | project:read (project slug), mcp:write
-tunneledMcp.updateServer | session+project, key(producer)+project | project:read (project slug), mcp:write
+tunneledMcp.rotateServerKey | session+project, key(producer)+project | project:read (project slug), Require
+tunneledMcp.updateServer | session+project, key(producer)+project | project:read (project slug), Require
 unproxiedMcp.createServer | session+project, key(producer)+project | project:read (project slug), mcp:create, mcp:write
-unproxiedMcp.deleteServer | session+project, key(producer)+project | project:read (project slug), mcp:write
+unproxiedMcp.deleteServer | session+project, key(producer)+project | project:read (project slug), Require
 unproxiedMcp.getServer | session+project, key(producer)+project | project:read (project slug), mcp:read
 unproxiedMcp.listServers | session+project, key(producer)+project | project:read (project slug)
 usage.cancelStripeSubscription | session | org:admin

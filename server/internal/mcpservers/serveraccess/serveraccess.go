@@ -91,28 +91,88 @@ func BackendReadCheck(projectID uuid.UUID, fronting []authz.Check) authz.Check {
 	return authz.Either(fronting...)
 }
 
-// RemoteBackendWriteChecks are the write checks for one remote backend, all of
-// which must pass: Manage on every MCP server in front of it, since a change to
-// the backend reaches each of them, or Manage on every server in the project
-// when none uses it yet.
-func RemoteBackendWriteChecks(ctx context.Context, db repo.DBTX, projectID uuid.UUID, remoteID uuid.UUID) ([]authz.Check, error) {
-	none := uuid.NullUUID{UUID: uuid.Nil, Valid: false}
-	servers, err := repo.New(db).ListMCPServersByProjectID(ctx, repo.ListMCPServersByProjectIDParams{
-		ProjectID:            projectID,
-		RemoteMcpServerID:    uuid.NullUUID{UUID: remoteID, Valid: true},
-		TunneledMcpServerID:  none,
-		ToolsetID:            none,
-		UnproxiedMcpServerID: none,
-	})
+// Backend is one remote, tunneled or unproxied backend in a project, which MCP
+// servers can sit in front of.
+type Backend struct {
+	projectID uuid.UUID
+	remote    uuid.NullUUID
+	tunneled  uuid.NullUUID
+	unproxied uuid.NullUUID
+}
+
+// RemoteBackend names a remote backend.
+func RemoteBackend(projectID, id uuid.UUID) Backend {
+	return Backend{projectID: projectID, remote: uuid.NullUUID{UUID: id, Valid: true}, tunneled: uuid.NullUUID{UUID: uuid.Nil, Valid: false}, unproxied: uuid.NullUUID{UUID: uuid.Nil, Valid: false}}
+}
+
+// TunneledBackend names a tunneled backend.
+func TunneledBackend(projectID, id uuid.UUID) Backend {
+	return Backend{projectID: projectID, remote: uuid.NullUUID{UUID: uuid.Nil, Valid: false}, tunneled: uuid.NullUUID{UUID: id, Valid: true}, unproxied: uuid.NullUUID{UUID: uuid.Nil, Valid: false}}
+}
+
+// UnproxiedBackend names an unproxied backend.
+func UnproxiedBackend(projectID, id uuid.UUID) Backend {
+	return Backend{projectID: projectID, remote: uuid.NullUUID{UUID: uuid.Nil, Valid: false}, tunneled: uuid.NullUUID{UUID: uuid.Nil, Valid: false}, unproxied: uuid.NullUUID{UUID: id, Valid: true}}
+}
+
+// ReadCheck is the read check for the backend: read on one of the MCP servers
+// in front of it, the rule FilterReadableBackends lists by. A backend no server
+// uses needs read on every server in the project.
+func (backend Backend) ReadCheck(ctx context.Context, db repo.DBTX) (authz.Check, error) {
+	servers, err := backend.serversInFront(ctx, db)
 	if err != nil {
-		return nil, fmt.Errorf("list mcp servers in front of remote backend: %w", err)
-	}
-	if len(servers) == 0 {
-		return []authz.Check{authz.MCPServers(authz.ProjectIDOf(projectID)).Write()}, nil
+		return authz.Check{}, err
 	}
 	fronting := make([]authz.Check, len(servers))
 	for i, server := range servers {
-		fronting[i] = authz.MCPServer(ResourceID(server.ID, server.ToolsetID), authz.ProjectIDOf(projectID)).Write()
+		fronting[i] = ReadCheck(backend.projectID, server.ID, server.ToolsetID)
 	}
-	return fronting, nil
+	return BackendReadCheck(backend.projectID, fronting), nil
+}
+
+// ManageChecks are the checks for changing or deleting the backend, all of
+// which must pass: Manage on each MCP server in front of it, since the change
+// reaches each of them. A backend no server uses needs Manage on every server
+// in the project.
+func (backend Backend) ManageChecks(ctx context.Context, db repo.DBTX) ([]authz.Check, error) {
+	servers, err := backend.serversInFront(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	return WriteChecks(backend.projectID, writeChecks(backend.projectID, servers)), nil
+}
+
+// WriteChecks are the checks for changing something every server in perServer
+// shares, each to be required on its own: Manage on that server, which a grant
+// on every server in the project also passes. With perServer empty, only
+// Manage on every server passes.
+func WriteChecks(projectID uuid.UUID, perServer []authz.Check) []authz.Check {
+	if len(perServer) == 0 {
+		return []authz.Check{authz.MCPServers(authz.ProjectIDOf(projectID)).Write()}
+	}
+	return perServer
+}
+
+func writeChecks(projectID uuid.UUID, servers []repo.McpServer) []authz.Check {
+	checks := make([]authz.Check, len(servers))
+	for i, server := range servers {
+		checks[i] = authz.MCPServer(ResourceID(server.ID, server.ToolsetID), authz.ProjectIDOf(projectID)).Write()
+	}
+	return checks
+}
+
+// serversInFront lists the MCP servers, not deleted, that sit in front of the
+// backend: every check on the backend is built from them.
+func (backend Backend) serversInFront(ctx context.Context, db repo.DBTX) ([]repo.McpServer, error) {
+	servers, err := repo.New(db).ListMCPServersByProjectID(ctx, repo.ListMCPServersByProjectIDParams{
+		ProjectID:            backend.projectID,
+		RemoteMcpServerID:    backend.remote,
+		TunneledMcpServerID:  backend.tunneled,
+		ToolsetID:            uuid.NullUUID{UUID: uuid.Nil, Valid: false},
+		UnproxiedMcpServerID: backend.unproxied,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list mcp servers in front of backend: %w", err)
+	}
+	return servers, nil
 }
