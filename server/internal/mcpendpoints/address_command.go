@@ -47,6 +47,9 @@ func (s *Service) CreateMcpEndpointInTransaction(ctx context.Context, tx pgx.Tx,
 	if tx == nil || authCtx == nil || authCtx.ProjectID == nil || authCtx.ActiveOrganizationID == "" || authCtx.OrganizationSlug == "" || input.Slug == "" || input.McpServerID.Valid == input.MetaMcpServerID.Valid {
 		return nil, fmt.Errorf("invalid MCP endpoint create input")
 	}
+	// The caller holds its writer locks already, and recording a challenge
+	// would write on a second connection while they are held.
+	ctx = authz.WithoutChallenges(ctx)
 	authorized, err := s.requireEndpointCreateWrite(ctx, tx, s.logger, authCtx, input.McpServerID, input.MetaMcpServerID)
 	if err != nil {
 		return nil, err
@@ -167,6 +170,9 @@ func (s *Service) UpdateMcpEndpointAddressInTransaction(ctx context.Context, tx 
 	if tx == nil || authCtx == nil || authCtx.ProjectID == nil || authCtx.ActiveOrganizationID == "" || authCtx.OrganizationSlug == "" || input.EndpointID == uuid.Nil || input.Slug == "" {
 		return nil, nil, fmt.Errorf("invalid MCP endpoint address update input")
 	}
+	// The caller holds its writer locks already, and recording a challenge
+	// would write on a second connection while they are held.
+	ctx = authz.WithoutChallenges(ctx)
 	// Keep the shared writer order: ingress lifecycle, project admission,
 	// domains, endpoint, then its backing server. The ingress lock serializes
 	// this mutation with ingress state changes before any row locks are taken.

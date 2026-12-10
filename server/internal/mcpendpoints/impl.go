@@ -1158,13 +1158,7 @@ func (s *Service) requireEndpointWrite(ctx context.Context, db repo.DBTX, logger
 	if needsAll || len(checks) == 0 {
 		checks = append(checks, authz.MCPServers(project).Write())
 	}
-	// Each check stands alone: Require takes an Either only as its single check.
-	for _, check := range checks {
-		if err := s.authz.Require(ctx, check); err != nil {
-			return err
-		}
-	}
-	return nil
+	return s.authz.Require(ctx, checks...)
 }
 
 // endpointMoved reports whether an endpoint changed domain, server or gateway
