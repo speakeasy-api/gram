@@ -18,6 +18,14 @@ export type CreateServerForm = {
    */
   name?: string | undefined;
   /**
+   * The catalogue entry the server is installed from, such as com.example/mcp. Send together with registry_version. Recorded only when it names a version in Speakeasy's catalogue; entries from other registries are accepted and not recorded.
+   */
+  registrySpecifier?: string | undefined;
+  /**
+   * The version of the catalogue entry the server is installed from, such as 1.0.0. Send together with registry_specifier.
+   */
+  registryVersion?: string | undefined;
+  /**
    * The transport type for the remote MCP server (e.g. streamable-http)
    */
   transportType: string;
@@ -35,6 +43,8 @@ export type CreateServerForm = {
 export type CreateServerForm$Outbound = {
   creator_connects?: boolean | undefined;
   name?: string | undefined;
+  registry_specifier?: string | undefined;
+  registry_version?: string | undefined;
   transport_type: string;
   url: string;
   user_session_issuer_id?: string | undefined;
@@ -48,6 +58,8 @@ export const CreateServerForm$outboundSchema: z.ZodMiniType<
   z.object({
     creatorConnects: z.optional(z.boolean()),
     name: z.optional(z.string()),
+    registrySpecifier: z.optional(z.string()),
+    registryVersion: z.optional(z.string()),
     transportType: z.string(),
     url: z.string(),
     userSessionIssuerId: z.optional(z.string()),
@@ -55,6 +67,8 @@ export const CreateServerForm$outboundSchema: z.ZodMiniType<
   z.transform((v) => {
     return remap$(v, {
       creatorConnects: "creator_connects",
+      registrySpecifier: "registry_specifier",
+      registryVersion: "registry_version",
       transportType: "transport_type",
       userSessionIssuerId: "user_session_issuer_id",
     });

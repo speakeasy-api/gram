@@ -33,6 +33,14 @@ type CreateServerRequestBody struct {
 	// Manage only, never Connect. Ignored for API keys. The source-only
 	// createServer method rejects this field.
 	CreatorConnects *bool `form:"creator_connects,omitempty" json:"creator_connects,omitempty" xml:"creator_connects,omitempty"`
+	// The catalogue entry the server is installed from, such as com.example/mcp.
+	// Send together with registry_version. Recorded only when it names a version
+	// in Speakeasy's catalogue; entries from other registries are accepted and not
+	// recorded.
+	RegistrySpecifier *string `form:"registry_specifier,omitempty" json:"registry_specifier,omitempty" xml:"registry_specifier,omitempty"`
+	// The version of the catalogue entry the server is installed from, such as
+	// 1.0.0. Send together with registry_specifier.
+	RegistryVersion *string `form:"registry_version,omitempty" json:"registry_version,omitempty" xml:"registry_version,omitempty"`
 }
 
 // CreateServerAndMcpServerRequestBody is the type of the "remoteMcp" service
@@ -55,6 +63,14 @@ type CreateServerAndMcpServerRequestBody struct {
 	// Manage only, never Connect. Ignored for API keys. The source-only
 	// createServer method rejects this field.
 	CreatorConnects *bool `form:"creator_connects,omitempty" json:"creator_connects,omitempty" xml:"creator_connects,omitempty"`
+	// The catalogue entry the server is installed from, such as com.example/mcp.
+	// Send together with registry_version. Recorded only when it names a version
+	// in Speakeasy's catalogue; entries from other registries are accepted and not
+	// recorded.
+	RegistrySpecifier *string `form:"registry_specifier,omitempty" json:"registry_specifier,omitempty" xml:"registry_specifier,omitempty"`
+	// The version of the catalogue entry the server is installed from, such as
+	// 1.0.0. Send together with registry_specifier.
+	RegistryVersion *string `form:"registry_version,omitempty" json:"registry_version,omitempty" xml:"registry_version,omitempty"`
 }
 
 // UpdateServerRequestBody is the type of the "remoteMcp" service
@@ -3569,6 +3585,8 @@ func NewCreateServerRequestBody(p *remotemcp.CreateServerPayload) *CreateServerR
 		TransportType:       p.TransportType,
 		UserSessionIssuerID: p.UserSessionIssuerID,
 		CreatorConnects:     p.CreatorConnects,
+		RegistrySpecifier:   p.RegistrySpecifier,
+		RegistryVersion:     p.RegistryVersion,
 	}
 	return body
 }
@@ -3583,6 +3601,8 @@ func NewCreateServerAndMcpServerRequestBody(p *remotemcp.CreateServerAndMcpServe
 		TransportType:       p.TransportType,
 		UserSessionIssuerID: p.UserSessionIssuerID,
 		CreatorConnects:     p.CreatorConnects,
+		RegistrySpecifier:   p.RegistrySpecifier,
+		RegistryVersion:     p.RegistryVersion,
 	}
 	return body
 }

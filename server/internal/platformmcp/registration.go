@@ -30,6 +30,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
 	organizationsrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	platformrepo "github.com/speakeasy-api/gram/server/internal/platformmcp/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotemcp"
 	remotemcprepo "github.com/speakeasy-api/gram/server/internal/remotemcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/sessionlimits"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -823,13 +824,22 @@ func (s *RegistrationStore) createPrivateRegistrationComponents(ctx context.Cont
 	if displayName == "" {
 		displayName = "MCP Catalogue server"
 	}
+	var origin remotemcp.CatalogueOrigin
+	if configuration.catalogRef != "" && configuration.version != "" {
+		origin, err = remotemcp.ResolveCatalogueOrigin(&configuration.catalogRef, &configuration.version, configuration.remoteURL)
+		if err != nil {
+			return platformrepo.PlatformMcpCatalogRegistration{}, fmt.Errorf("resolve platform mcp catalogue origin: %w", err)
+		}
+	}
 	remote, err := remotemcprepo.New(tx).CreateServer(ctx, remotemcprepo.CreateServerParams{
-		ID:            remoteID,
-		ProjectID:     project.ID,
-		Name:          optionalText(displayName + " source"),
-		Slug:          optionalText(remoteSlug),
-		TransportType: "streamable-http",
-		Url:           configuration.remoteURL,
+		ID:                remoteID,
+		ProjectID:         project.ID,
+		Name:              optionalText(displayName + " source"),
+		Slug:              optionalText(remoteSlug),
+		TransportType:     "streamable-http",
+		Url:               configuration.remoteURL,
+		RegistrySpecifier: origin.Specifier,
+		RegistryVersion:   origin.Version,
 	})
 	if err != nil {
 		return platformrepo.PlatformMcpCatalogRegistration{}, fmt.Errorf("create platform mcp remote source: %w", err)

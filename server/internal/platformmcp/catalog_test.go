@@ -63,6 +63,7 @@ func TestCatalogConfigurationRejectsSecretAndUndeclaredValues(t *testing.T) {
 	t.Parallel()
 
 	details := CatalogDetails{
+		CatalogCandidate: CatalogCandidate{CatalogRef: "example.test/mcp", Version: "2.0.0"},
 		Configuration: []CatalogConfigurationField{
 			{Key: "header:x-label", Kind: "header", Name: "X-Label", Required: true},
 			{Key: "header:x-api-key", Kind: "header", Name: "X-API-Key", Required: true, Secret: true},
@@ -91,6 +92,8 @@ func TestCatalogConfigurationRejectsSecretAndUndeclaredValues(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, "https://example.test/eu/mcp", resolved.remoteURL)
+	require.Equal(t, "example.test/mcp", resolved.catalogRef, "the remote source records the entry it came from")
+	require.Equal(t, "2.0.0", resolved.version)
 	require.Equal(t, []resolvedCatalogHeader{
 		{name: "X-Label", required: true, value: "label"},
 		{name: "X-API-Key", required: true, secret: true},

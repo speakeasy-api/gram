@@ -323,6 +323,8 @@ describe("useRemoteMcpInstallWorkflow", () => {
             name: accountSpecifiers[provider],
             url: accountSetupUrls[provider],
             transportType: "streamable-http",
+            registrySpecifier: accountSpecifiers[provider],
+            registryVersion: "1.0.0",
           },
         },
         undefined,
@@ -748,6 +750,29 @@ describe("useRemoteMcpInstallWorkflow", () => {
     });
   }
 
+  it.each([
+    ["test/server", ""],
+    ["", "1.0.0"],
+    ["  ", "  "],
+  ])(
+    "omits an incomplete catalogue origin (%j, %j)",
+    async (registrySpecifier, version) => {
+      const servers = [
+        makeServer({ title: "My Server", registrySpecifier, version }),
+      ];
+      const { result } = renderHook(() =>
+        useRemoteMcpInstallWorkflow({ servers }),
+      );
+
+      await startInstall(result);
+
+      await waitFor(() => expect(mockCreateServer).toHaveBeenCalled());
+      const form = mockCreateServer.mock.calls[0]?.[0].createServerForm;
+      expect(form).not.toHaveProperty("registrySpecifier");
+      expect(form).not.toHaveProperty("registryVersion");
+    },
+  );
+
   it("probes, creates disabled, then enables a remote MCP server", async () => {
     const servers = [makeServer({ title: "My Server" })];
     const { result } = renderHook(() =>
@@ -763,6 +788,8 @@ describe("useRemoteMcpInstallWorkflow", () => {
           name: "My Server",
           url: "https://mcp.example.com/mcp",
           transportType: "streamable-http",
+          registrySpecifier: "test/server",
+          registryVersion: "1.0.0",
         },
       },
       undefined,

@@ -118,6 +118,14 @@ type CreateServerAndMcpServerPayload struct {
 	// Manage only, never Connect. Ignored for API keys. The source-only
 	// createServer method rejects this field.
 	CreatorConnects *bool
+	// The catalogue entry the server is installed from, such as com.example/mcp.
+	// Send together with registry_version. Recorded only when it names a version
+	// in Speakeasy's catalogue; entries from other registries are accepted and not
+	// recorded.
+	RegistrySpecifier *string
+	// The version of the catalogue entry the server is installed from, such as
+	// 1.0.0. Send together with registry_specifier.
+	RegistryVersion *string
 }
 
 // CreateServerAndMcpServerResult is the result type of the remoteMcp service
@@ -174,6 +182,14 @@ type CreateServerPayload struct {
 	// Manage only, never Connect. Ignored for API keys. The source-only
 	// createServer method rejects this field.
 	CreatorConnects *bool
+	// The catalogue entry the server is installed from, such as com.example/mcp.
+	// Send together with registry_version. Recorded only when it names a version
+	// in Speakeasy's catalogue; entries from other registries are accepted and not
+	// recorded.
+	RegistrySpecifier *string
+	// The version of the catalogue entry the server is installed from, such as
+	// 1.0.0. Send together with registry_specifier.
+	RegistryVersion *string
 }
 
 // DeleteServerHeaderPayload is the payload type of the remoteMcp service

@@ -17,6 +17,8 @@
 //     MARKETPLACE_TOKENS_BACKFILL.md. It defaults to a dry run.
 //   - functions-access-organization: PostgreSQL application-data backfill; see
 //     FUNCTIONS_ACCESS_ORGANIZATION_BACKFILL.md. It defaults to a dry run.
+//   - remote-mcp-catalogue-origin: PostgreSQL application-data backfill; see
+//     REMOTE_MCP_CATALOGUE_ORIGIN_BACKFILL.md. It defaults to a dry run.
 //
 // Each guide documents its own connectivity, secret environment variables,
 // invocation modes, output, and recovery procedure. Flags are subcommand-local;
@@ -77,9 +79,11 @@ func run() int {
 		return runMarketplaceTokens(args, os.Stdout, os.Getenv)
 	case functionsAccessOrganizationName:
 		return runFunctionsAccessOrganization(args, os.Stdout, os.Getenv)
+	case remoteMCPCatalogueOriginName:
+		return runRemoteMCPCatalogueOrigin(args, os.Stdout, os.Getenv)
 	default:
 		// The unrecognized name is deliberately not echoed (log injection).
-		log.Printf("unknown migration subcommand (available: riskfindingscols, openrouter-disable-causes, pro-entitlements, assistant-role-grants, audit-kit-runtime-security, remote-sessions-organization, marketplace-tokens, functions-access-organization)")
+		log.Printf("unknown migration subcommand (available: riskfindingscols, openrouter-disable-causes, pro-entitlements, assistant-role-grants, audit-kit-runtime-security, remote-sessions-organization, marketplace-tokens, functions-access-organization, remote-mcp-catalogue-origin)")
 		return 2
 	}
 }

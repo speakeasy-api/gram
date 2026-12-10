@@ -24,7 +24,7 @@ func BuildCreateServerPayload(remoteMcpCreateServerBody string, remoteMcpCreateS
 	{
 		err = json.Unmarshal([]byte(remoteMcpCreateServerBody), &body)
 		if err != nil {
-			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"creator_connects\": false,\n      \"name\": \"abc123\",\n      \"transport_type\": \"abc123\",\n      \"url\": \"https://example.com/foo\",\n      \"user_session_issuer_id\": \"550e8400-e29b-41d4-a716-446655440000\"\n   }'")
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"creator_connects\": false,\n      \"name\": \"abc123\",\n      \"registry_specifier\": \"abc123\",\n      \"registry_version\": \"abc123\",\n      \"transport_type\": \"abc123\",\n      \"url\": \"https://example.com/foo\",\n      \"user_session_issuer_id\": \"550e8400-e29b-41d4-a716-446655440000\"\n   }'")
 		}
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.url", body.URL, goa.FormatURI))
 		if body.UserSessionIssuerID != nil {
@@ -58,6 +58,8 @@ func BuildCreateServerPayload(remoteMcpCreateServerBody string, remoteMcpCreateS
 		TransportType:       body.TransportType,
 		UserSessionIssuerID: body.UserSessionIssuerID,
 		CreatorConnects:     body.CreatorConnects,
+		RegistrySpecifier:   body.RegistrySpecifier,
+		RegistryVersion:     body.RegistryVersion,
 	}
 	v.SessionToken = sessionToken
 	v.ApikeyToken = apikeyToken
@@ -74,7 +76,7 @@ func BuildCreateServerAndMcpServerPayload(remoteMcpCreateServerAndMcpServerBody 
 	{
 		err = json.Unmarshal([]byte(remoteMcpCreateServerAndMcpServerBody), &body)
 		if err != nil {
-			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"creator_connects\": false,\n      \"name\": \"abc123\",\n      \"transport_type\": \"abc123\",\n      \"url\": \"https://example.com/foo\",\n      \"user_session_issuer_id\": \"550e8400-e29b-41d4-a716-446655440000\"\n   }'")
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"creator_connects\": false,\n      \"name\": \"abc123\",\n      \"registry_specifier\": \"abc123\",\n      \"registry_version\": \"abc123\",\n      \"transport_type\": \"abc123\",\n      \"url\": \"https://example.com/foo\",\n      \"user_session_issuer_id\": \"550e8400-e29b-41d4-a716-446655440000\"\n   }'")
 		}
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.url", body.URL, goa.FormatURI))
 		if body.UserSessionIssuerID != nil {
@@ -108,6 +110,8 @@ func BuildCreateServerAndMcpServerPayload(remoteMcpCreateServerAndMcpServerBody 
 		TransportType:       body.TransportType,
 		UserSessionIssuerID: body.UserSessionIssuerID,
 		CreatorConnects:     body.CreatorConnects,
+		RegistrySpecifier:   body.RegistrySpecifier,
+		RegistryVersion:     body.RegistryVersion,
 	}
 	v.SessionToken = sessionToken
 	v.ApikeyToken = apikeyToken

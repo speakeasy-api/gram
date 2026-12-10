@@ -98856,6 +98856,12 @@ components:
         name:
           type: string
           description: Optional human-readable name for the remote MCP server. Empty values are stored as null.
+        registry_specifier:
+          type: string
+          description: The catalogue entry the server is installed from, such as com.example/mcp. Send together with registry_version. Recorded only when it names a version in Speakeasy's catalogue; entries from other registries are accepted and not recorded.
+        registry_version:
+          type: string
+          description: The version of the catalogue entry the server is installed from, such as 1.0.0. Send together with registry_specifier.
         transport_type:
           type: string
           description: The transport type for the remote MCP server (e.g. streamable-http)

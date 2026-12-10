@@ -719,6 +719,18 @@ export function useRemoteMcpInstallWorkflow({
             name: target.name,
             url: remoteUrl,
             transportType: "streamable-http",
+            // Records which catalogue entry version this install came from,
+            // so a newer version can be offered as an upgrade later. The
+            // server ignores entries outside Speakeasy's catalogue. Some
+            // sources (such as Okta suggestions) have no version, so the
+            // pair is sent only when both halves are known.
+            ...(target.server.registrySpecifier?.trim() &&
+            target.server.version?.trim()
+              ? {
+                  registrySpecifier: target.server.registrySpecifier,
+                  registryVersion: target.server.version,
+                }
+              : {}),
           },
         },
         undefined,

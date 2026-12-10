@@ -21,6 +21,10 @@ type resolvedCatalogConfiguration struct {
 	headers             []resolvedCatalogHeader
 	pendingSecretFields []CatalogConfigurationField
 	displayName         string
+	// catalogRef and version name the entry version being installed, so the
+	// remote source records where it came from.
+	catalogRef string
+	version    string
 }
 
 type resolvedCatalogHeader struct {
@@ -85,6 +89,8 @@ func (d CatalogDetails) resolveConfiguration(values CatalogConfigurationValues) 
 		return resolvedCatalogConfiguration{}, ErrCatalogConfigurationRejected
 	}
 	resolved.remoteURL = remoteURL
+	resolved.catalogRef = d.CatalogRef
+	resolved.version = d.Version
 
 	for _, field := range d.Configuration {
 		if field.Kind != "header" {

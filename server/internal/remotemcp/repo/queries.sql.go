@@ -29,18 +29,20 @@ func (q *Queries) AcquireRemoteProtectedResourceLock(ctx context.Context, arg Ac
 
 const createServer = `-- name: CreateServer :one
 
-INSERT INTO remote_mcp_servers (id, project_id, name, slug, transport_type, url)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO remote_mcp_servers (id, project_id, name, slug, transport_type, url, registry_specifier, registry_version)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 RETURNING id, project_id, name, slug, transport_type, url, registry_specifier, registry_version, created_at, updated_at, deleted_at, deleted
 `
 
 type CreateServerParams struct {
-	ID            uuid.UUID
-	ProjectID     uuid.UUID
-	Name          pgtype.Text
-	Slug          pgtype.Text
-	TransportType string
-	Url           string
+	ID                uuid.UUID
+	ProjectID         uuid.UUID
+	Name              pgtype.Text
+	Slug              pgtype.Text
+	TransportType     string
+	Url               string
+	RegistrySpecifier pgtype.Text
+	RegistryVersion   pgtype.Text
 }
 
 // Remote MCP Servers
@@ -52,6 +54,8 @@ func (q *Queries) CreateServer(ctx context.Context, arg CreateServerParams) (Rem
 		arg.Slug,
 		arg.TransportType,
 		arg.Url,
+		arg.RegistrySpecifier,
+		arg.RegistryVersion,
 	)
 	var i RemoteMcpServer
 	err := row.Scan(
@@ -786,6 +790,40 @@ func (q *Queries) ListServersByProjectID(ctx context.Context, projectID uuid.UUI
 	return items, nil
 }
 
+const listServersWithoutCatalogueOrigin = `-- name: ListServersWithoutCatalogueOrigin :many
+SELECT id, url
+FROM remote_mcp_servers
+WHERE registry_specifier IS NULL AND registry_version IS NULL AND deleted IS FALSE
+ORDER BY id
+`
+
+type ListServersWithoutCatalogueOriginRow struct {
+	ID  uuid.UUID
+	Url string
+}
+
+// Live servers with neither origin field recorded, for the catalogue origin
+// backfill. The table holds hundreds of rows, so one read is enough.
+func (q *Queries) ListServersWithoutCatalogueOrigin(ctx context.Context) ([]ListServersWithoutCatalogueOriginRow, error) {
+	rows, err := q.db.Query(ctx, listServersWithoutCatalogueOrigin)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListServersWithoutCatalogueOriginRow
+	for rows.Next() {
+		var i ListServersWithoutCatalogueOriginRow
+		if err := rows.Scan(&i.ID, &i.Url); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockLiveProjectForRemoteMCPProvisioning = `-- name: LockLiveProjectForRemoteMCPProvisioning :one
 SELECT id
 FROM projects
@@ -972,6 +1010,36 @@ func (q *Queries) SetRemoteProtectedResourceMetadataTimestamps(ctx context.Conte
 		arg.MetadataLastErrorAt,
 		arg.ProjectID,
 		arg.ResourceIdentifier,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setServerCatalogueOrigin = `-- name: SetServerCatalogueOrigin :execrows
+UPDATE remote_mcp_servers
+SET registry_specifier = $1, registry_version = $2
+WHERE id = $3 AND url = $4
+  AND registry_specifier IS NULL AND registry_version IS NULL AND deleted IS FALSE
+`
+
+type SetServerCatalogueOriginParams struct {
+	RegistrySpecifier pgtype.Text
+	RegistryVersion   pgtype.Text
+	ID                uuid.UUID
+	Url               string
+}
+
+// Records a server's catalogue entry if it is still live, unrecorded and on
+// the URL the backfill scanned, so it never overwrites an origin written at
+// install or stamps a URL the server no longer has.
+func (q *Queries) SetServerCatalogueOrigin(ctx context.Context, arg SetServerCatalogueOriginParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setServerCatalogueOrigin,
+		arg.RegistrySpecifier,
+		arg.RegistryVersion,
+		arg.ID,
+		arg.Url,
 	)
 	if err != nil {
 		return 0, err

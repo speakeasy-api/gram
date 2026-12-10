@@ -4,11 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/speakeasy-api/gram/server/internal/catalogauth"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/speakeasy-api/gram/server/internal/catalogauth"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgerrcode"
@@ -143,6 +144,10 @@ func (s *Service) CreateServer(ctx context.Context, payload *gen.CreateServerPay
 	if _, err := proxy.ValidateRemoteMCPURL(ctx, s.policy, payload.URL); err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid url").LogError(ctx, logger)
 	}
+	origin, err := ResolveCatalogueOrigin(payload.RegistrySpecifier, payload.RegistryVersion, payload.URL)
+	if err != nil {
+		return nil, err
+	}
 
 	dbtx, err := s.db.Begin(ctx)
 	if err != nil {
@@ -157,6 +162,7 @@ func (s *Service) CreateServer(ctx context.Context, payload *gen.CreateServerPay
 		Name:          payload.Name,
 		URL:           payload.URL,
 		TransportType: payload.TransportType,
+		Origin:        origin,
 	})
 	if err != nil {
 		if shareableErr, ok := errors.AsType[*oops.ShareableError](err); ok {
@@ -193,6 +199,8 @@ func (s *Service) CreateServerAndMcpServer(ctx context.Context, payload *gen.Cre
 		TransportType:       payload.TransportType,
 		UserSessionIssuerID: payload.UserSessionIssuerID,
 		Creator:             creator,
+		RegistrySpecifier:   payload.RegistrySpecifier,
+		RegistryVersion:     payload.RegistryVersion,
 	})
 	if err != nil {
 		if shareableErr, ok := errors.AsType[*oops.ShareableError](err); ok {

@@ -458,6 +458,8 @@ var CreateServerForm = Type("CreateServerForm", func() {
 		Format(FormatUUID)
 	})
 	Attribute("creator_connects", Boolean, "For createServerAndMcpServer, also give the signed-in user creating the server Connect on the linked MCP server. Creating a server gives its creator Manage only, never Connect. Ignored for API keys. The source-only createServer method rejects this field.")
+	Attribute("registry_specifier", String, "The catalogue entry the server is installed from, such as com.example/mcp. Send together with registry_version. Recorded only when it names a version in Speakeasy's catalogue; entries from other registries are accepted and not recorded.")
+	Attribute("registry_version", String, "The version of the catalogue entry the server is installed from, such as 1.0.0. Send together with registry_specifier.")
 
 	Required("url", "transport_type")
 })

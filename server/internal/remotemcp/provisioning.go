@@ -36,6 +36,7 @@ type remoteMCPSourceInput struct {
 	Name          *string
 	URL           string
 	TransportType string
+	Origin        CatalogueOrigin
 }
 
 // RemoteMCPProvisioningService owns the transactional source-plus-linked-server
@@ -54,6 +55,10 @@ type DashboardRemoteMCPProvisioningInput struct {
 	TransportType       string
 	UserSessionIssuerID *string
 	Creator             serveraccess.Creator
+	// RegistrySpecifier and RegistryVersion name the catalogue entry version
+	// being installed, or are both nil.
+	RegistrySpecifier *string
+	RegistryVersion   *string
 }
 
 type RemoteMCPProvisioningResult struct {
@@ -86,6 +91,10 @@ func (s *RemoteMCPProvisioningService) ProvisionDashboardRemoteMCP(ctx context.C
 	if err != nil {
 		return RemoteMCPProvisioningResult{}, oops.E(oops.CodeBadRequest, err, "invalid user_session_issuer_id")
 	}
+	origin, err := ResolveCatalogueOrigin(input.RegistrySpecifier, input.RegistryVersion, input.URL)
+	if err != nil {
+		return RemoteMCPProvisioningResult{}, err
+	}
 
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
@@ -103,6 +112,7 @@ func (s *RemoteMCPProvisioningService) ProvisionDashboardRemoteMCP(ctx context.C
 		Name:          input.Name,
 		URL:           input.URL,
 		TransportType: input.TransportType,
+		Origin:        origin,
 	})
 	if err != nil {
 		return RemoteMCPProvisioningResult{}, err
@@ -242,12 +252,14 @@ func createRemoteMCPSource(ctx context.Context, tx pgx.Tx, auditLogger *audit.Lo
 		return repo.RemoteMcpServer{}, oops.E(oops.CodeUnexpected, err, "compute remote MCP server slug")
 	}
 	remote, err := repo.New(tx).CreateServer(ctx, repo.CreateServerParams{
-		ID:            remoteID,
-		ProjectID:     *authCtx.ProjectID,
-		Name:          normalizedRemoteMCPSourceName(input.Name),
-		Slug:          conv.ToPGText(remoteSlug),
-		TransportType: input.TransportType,
-		Url:           input.URL,
+		ID:                remoteID,
+		ProjectID:         *authCtx.ProjectID,
+		Name:              normalizedRemoteMCPSourceName(input.Name),
+		Slug:              conv.ToPGText(remoteSlug),
+		TransportType:     input.TransportType,
+		Url:               input.URL,
+		RegistrySpecifier: input.Origin.Specifier,
+		RegistryVersion:   input.Origin.Version,
 	})
 	if err != nil {
 		var pgErr *pgconn.PgError

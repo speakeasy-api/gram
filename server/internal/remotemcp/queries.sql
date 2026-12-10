@@ -1,9 +1,26 @@
 -- Remote MCP Servers
 
 -- name: CreateServer :one
-INSERT INTO remote_mcp_servers (id, project_id, name, slug, transport_type, url)
-VALUES (@id, @project_id, @name, @slug, @transport_type, @url)
+INSERT INTO remote_mcp_servers (id, project_id, name, slug, transport_type, url, registry_specifier, registry_version)
+VALUES (@id, @project_id, @name, @slug, @transport_type, @url, @registry_specifier, @registry_version)
 RETURNING *;
+
+-- name: ListServersWithoutCatalogueOrigin :many
+-- Live servers with neither origin field recorded, for the catalogue origin
+-- backfill. The table holds hundreds of rows, so one read is enough.
+SELECT id, url
+FROM remote_mcp_servers
+WHERE registry_specifier IS NULL AND registry_version IS NULL AND deleted IS FALSE
+ORDER BY id;
+
+-- name: SetServerCatalogueOrigin :execrows
+-- Records a server's catalogue entry if it is still live, unrecorded and on
+-- the URL the backfill scanned, so it never overwrites an origin written at
+-- install or stamps a URL the server no longer has.
+UPDATE remote_mcp_servers
+SET registry_specifier = @registry_specifier, registry_version = @registry_version
+WHERE id = @id AND url = @url
+  AND registry_specifier IS NULL AND registry_version IS NULL AND deleted IS FALSE;
 
 -- name: GetServerByID :one
 SELECT *
