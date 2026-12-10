@@ -144,6 +144,35 @@ var _ = Service("remoteMcp", func() {
 		Meta("openapi:extension:x-speakeasy-react-hook", `{"name": "UpdateRemoteMcpServer"}`)
 	})
 
+	Method("upgradeServer", func() {
+		Description("Upgrade a remote MCP server installed from Speakeasy's catalogue to the entry's current default version. Allowed only when the server's upgrade has self_serve set: the versions sign in the same way and the server's endpoint can be chosen safely. When the URL changes, users who signed in through the old URL must sign in again.")
+
+		Payload(func() {
+			Attribute("id", String, "The ID of the remote MCP server", func() {
+				Format(FormatUUID)
+			})
+			Attribute("to_version", String, "The version to upgrade to, from the server's upgrade. The upgrade is refused if the catalogue's default has moved on.")
+			security.SessionPayload()
+			security.ByKeyPayload()
+			security.ProjectPayload()
+			Required("id", "to_version")
+		})
+
+		Result(RemoteMcpServer)
+
+		HTTP(func() {
+			POST("/rpc/remoteMcp.upgradeServer")
+			security.SessionHeader()
+			security.ByKeyHeader()
+			security.ProjectHeader()
+			Response(StatusOK)
+		})
+
+		Meta("openapi:operationId", "upgradeRemoteMcpServer")
+		Meta("openapi:extension:x-speakeasy-name-override", "upgradeServer")
+		Meta("openapi:extension:x-speakeasy-react-hook", `{"name": "UpgradeRemoteMcpServer"}`)
+	})
+
 	Method("discoverProtectedResourceMetadata", func() {
 		Description("Probe the remote MCP server's origin for an RFC 9728 .well-known/oauth-protected-resource document and return either the parsed metadata or a typed unavailability reason. Runs server-side under guardian.Policy so production resource servers without CORS can still be inspected.")
 
@@ -617,8 +646,24 @@ var RemoteMcpServer = Type("RemoteMcpServer", func() {
 		Description("When the remote MCP server was last updated")
 		Format(FormatDateTime)
 	})
+	Attribute("catalogue_version", String, "The version of the Speakeasy catalogue entry the server was installed from or last upgraded to. Absent when none is recorded.")
+	Attribute("upgrade", RemoteMcpServerUpgrade, "Present when the catalogue entry the server came from has a newer default version.")
 
 	Required("id", "project_id", "url", "transport_type", "created_at", "updated_at")
+})
+
+var RemoteMcpServerUpgrade = Type("RemoteMcpServerUpgrade", func() {
+	Meta("struct:pkg:path", "types")
+
+	Description("A newer default version of the catalogue entry a remote MCP server was installed from")
+
+	Attribute("version", String, "The entry's default version")
+	Attribute("url", String, "The URL the server would use after the upgrade. Absent when the upgrade can't be done in place.")
+	Attribute("self_serve", Boolean, "Whether the server can be upgraded in place with upgradeServer. When false, reinstall the server from the catalogue.")
+	Attribute("reason", String, "Why the upgrade can't be done in place, such as a change to how the server signs in. Present only when self_serve is false.")
+	Attribute("reconnect_required", Boolean, "Whether the upgrade changes the server's URL, so users who signed in through the old URL must sign in again.")
+
+	Required("version", "self_serve", "reconnect_required")
 })
 
 var RemoteMcpServerHeader = Type("RemoteMcpServerHeader", func() {

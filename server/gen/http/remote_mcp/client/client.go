@@ -37,6 +37,10 @@ type Client struct {
 	// updateServer endpoint.
 	UpdateServerDoer goahttp.Doer
 
+	// UpgradeServer Doer is the HTTP client used to make requests to the
+	// upgradeServer endpoint.
+	UpgradeServerDoer goahttp.Doer
+
 	// DiscoverProtectedResourceMetadata Doer is the HTTP client used to make
 	// requests to the discoverProtectedResourceMetadata endpoint.
 	DiscoverProtectedResourceMetadataDoer goahttp.Doer
@@ -106,6 +110,7 @@ func NewClient(
 		ListServersDoer:                       doer,
 		GetServerDoer:                         doer,
 		UpdateServerDoer:                      doer,
+		UpgradeServerDoer:                     doer,
 		DiscoverProtectedResourceMetadataDoer: doer,
 		GetServerScopesDoer:                   doer,
 		SetServerScopePinDoer:                 doer,
@@ -240,6 +245,30 @@ func (c *Client) UpdateServer() goa.Endpoint {
 		resp, err := c.UpdateServerDoer.Do(req)
 		if err != nil {
 			return nil, goahttp.ErrRequestError("remoteMcp", "updateServer", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// UpgradeServer returns an endpoint that makes HTTP requests to the remoteMcp
+// service upgradeServer server.
+func (c *Client) UpgradeServer() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeUpgradeServerRequest(c.encoder)
+		decodeResponse = DecodeUpgradeServerResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildUpgradeServerRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.UpgradeServerDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("remoteMcp", "upgradeServer", err)
 		}
 		return decodeResponse(resp)
 	}

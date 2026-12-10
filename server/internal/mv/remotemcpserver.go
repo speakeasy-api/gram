@@ -10,17 +10,23 @@ import (
 
 // BuildRemoteMcpServerView converts a repo server row into the API response
 // type. Headers are managed through their own endpoints and are not embedded
-// here.
+// here. The remote MCP service adds any catalogue upgrade.
 func BuildRemoteMcpServerView(server repo.RemoteMcpServer) *types.RemoteMcpServer {
+	var catalogueVersion *string
+	if server.RegistrySpecifier.Valid && server.RegistryVersion.Valid {
+		catalogueVersion = &server.RegistryVersion.String
+	}
 	return &types.RemoteMcpServer{
-		ID:            server.ID.String(),
-		ProjectID:     server.ProjectID.String(),
-		Name:          conv.FromPGText[string](server.Name),
-		Slug:          conv.FromPGText[string](server.Slug),
-		URL:           server.Url,
-		TransportType: server.TransportType,
-		CreatedAt:     server.CreatedAt.Time.Format(time.RFC3339),
-		UpdatedAt:     server.UpdatedAt.Time.Format(time.RFC3339),
+		ID:               server.ID.String(),
+		ProjectID:        server.ProjectID.String(),
+		Name:             conv.FromPGText[string](server.Name),
+		Slug:             conv.FromPGText[string](server.Slug),
+		URL:              server.Url,
+		TransportType:    server.TransportType,
+		CreatedAt:        server.CreatedAt.Time.Format(time.RFC3339),
+		UpdatedAt:        server.UpdatedAt.Time.Format(time.RFC3339),
+		CatalogueVersion: catalogueVersion,
+		Upgrade:          nil,
 	}
 }
 

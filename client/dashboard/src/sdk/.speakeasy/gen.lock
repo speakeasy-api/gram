@@ -626,6 +626,7 @@ trackedFiles:
   src/funcs/remoteMcpSetServerScopePin.ts: {}
   src/funcs/remoteMcpUpdateServer.ts: {}
   src/funcs/remoteMcpUpdateServerHeader.ts: {}
+  src/funcs/remoteMcpUpgradeServer.ts: {}
   src/funcs/remoteMcpVerifyURL.ts: {}
   src/funcs/remoteSessionClientsAttachKeySet.ts: {}
   src/funcs/remoteSessionClientsCreate.ts: {}
@@ -1899,6 +1900,7 @@ trackedFiles:
   src/models/components/remotemcpserverclientscopes.ts: {}
   src/models/components/remotemcpserverheader.ts: {}
   src/models/components/remotemcpserverscopes.ts: {}
+  src/models/components/remotemcpserverupgrade.ts: {}
   src/models/components/remotesession.ts: {}
   src/models/components/remotesessionclient.ts: {}
   src/models/components/remotesessionissuer.ts: {}
@@ -2328,6 +2330,7 @@ trackedFiles:
   src/models/components/updatewidgetrequestbody.ts: {}
   src/models/components/updateworkloadissuerform.ts: {}
   src/models/components/updateworkloadsubjectform.ts: {}
+  src/models/components/upgradeserverrequestbody.ts: {}
   src/models/components/uploadchatattachmentresult.ts: {}
   src/models/components/uploadfunctionsresult.ts: {}
   src/models/components/uploadimageresult.ts: {}
@@ -3270,6 +3273,7 @@ trackedFiles:
   src/models/operations/updatewidget.ts: {}
   src/models/operations/updateworkloadissuer.ts: {}
   src/models/operations/updateworkloadsubject.ts: {}
+  src/models/operations/upgraderemotemcpserver.ts: {}
   src/models/operations/uploadchatattachment.ts: {}
   src/models/operations/uploadfunctions.ts: {}
   src/models/operations/uploadimage.ts: {}
@@ -4512,6 +4516,7 @@ trackedFiles:
   src/react-query/updateWidget.ts: {}
   src/react-query/updateWorkloadIssuer.ts: {}
   src/react-query/updateWorkloadSubject.ts: {}
+  src/react-query/upgradeRemoteMcpServer.ts: {}
   src/react-query/uploadChatAttachment.ts: {}
   src/react-query/uploadFunctions.ts: {}
   src/react-query/uploadImage.ts: {}
@@ -15365,6 +15370,17 @@ examples:
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
         "500":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+  upgradeRemoteMcpServer:
+    speakeasy-default-upgrade-remote-mcp-server:
+      requestBody:
+        application/json: {"id": "d759aaf2-1850-40b3-ab94-007190d01e72", "to_version": "<value>"}
+      responses:
+        "200":
+          application/json: {"created_at": "2026-02-23T05:33:15.647Z", "id": "34d10841-57a4-4679-9c97-c424883760c0", "project_id": "a723977d-34ae-434a-b16f-a2c798c76db3", "transport_type": "<value>", "updated_at": "2026-07-14T21:53:14.727Z", "url": "https://gracious-place.name"}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
   uploadChatAttachment:
     speakeasy-default-upload-chat-attachment:
       parameters:

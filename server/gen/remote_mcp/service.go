@@ -30,6 +30,12 @@ type Service interface {
 	GetServer(context.Context, *GetServerPayload) (res *types.RemoteMcpServer, err error)
 	// Update a remote MCP server
 	UpdateServer(context.Context, *UpdateServerPayload) (res *types.RemoteMcpServer, err error)
+	// Upgrade a remote MCP server installed from Speakeasy's catalogue to the
+	// entry's current default version. Allowed only when the server's upgrade has
+	// self_serve set: the versions sign in the same way and the server's endpoint
+	// can be chosen safely. When the URL changes, users who signed in through the
+	// old URL must sign in again.
+	UpgradeServer(context.Context, *UpgradeServerPayload) (res *types.RemoteMcpServer, err error)
 	// Probe the remote MCP server's origin for an RFC 9728
 	// .well-known/oauth-protected-resource document and return either the parsed
 	// metadata or a typed unavailability reason. Runs server-side under
@@ -93,7 +99,7 @@ const ServiceName = "remoteMcp"
 // MethodNames lists the service method names as defined in the design. These
 // are the same values that are set in the endpoint request contexts under the
 // MethodKey key.
-var MethodNames = [16]string{"createServer", "createServerAndMcpServer", "listServers", "getServer", "updateServer", "discoverProtectedResourceMetadata", "getServerScopes", "setServerScopePin", "probeURL", "verifyURL", "deleteServer", "listServerHeaders", "getServerHeader", "createServerHeader", "updateServerHeader", "deleteServerHeader"}
+var MethodNames = [17]string{"createServer", "createServerAndMcpServer", "listServers", "getServer", "updateServer", "upgradeServer", "discoverProtectedResourceMetadata", "getServerScopes", "setServerScopePin", "probeURL", "verifyURL", "deleteServer", "listServerHeaders", "getServerHeader", "createServerHeader", "updateServerHeader", "deleteServerHeader"}
 
 // CreateServerAndMcpServerPayload is the payload type of the remoteMcp service
 // createServerAndMcpServer method.
@@ -478,6 +484,19 @@ type UpdateServerPayload struct {
 	URL *string
 	// The transport type for the remote MCP server
 	TransportType *string
+}
+
+// UpgradeServerPayload is the payload type of the remoteMcp service
+// upgradeServer method.
+type UpgradeServerPayload struct {
+	// The ID of the remote MCP server
+	ID string
+	// The version to upgrade to, from the server's upgrade. The upgrade is refused
+	// if the catalogue's default has moved on.
+	ToVersion        string
+	SessionToken     *string
+	ApikeyToken      *string
+	ProjectSlugInput *string
 }
 
 // VerifyURLPayload is the payload type of the remoteMcp service verifyURL

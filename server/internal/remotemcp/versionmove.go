@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -76,15 +77,24 @@ type versionCatalogue struct {
 	byURL   map[string][]remoteOrigin
 }
 
-func (s *Service) loadVersionCatalogue() (versionCatalogue, error) {
-	entries := s.catalogueEntries
-	if entries == nil {
-		loaded, err := catalogue.Load()
-		if err != nil {
-			return versionCatalogue{}, fmt.Errorf("read catalogue: %w", err)
-		}
-		entries = loaded
+// embeddedVersionCatalogue is built once: the embedded catalogue is fixed for
+// the life of the process, and server reads consult it.
+var embeddedVersionCatalogue = sync.OnceValues(func() (versionCatalogue, error) {
+	entries, err := catalogue.Load()
+	if err != nil {
+		return versionCatalogue{}, fmt.Errorf("read catalogue: %w", err)
 	}
+	return newVersionCatalogue(entries)
+})
+
+func (s *Service) loadVersionCatalogue() (versionCatalogue, error) {
+	if s.catalogueEntries == nil {
+		return embeddedVersionCatalogue()
+	}
+	return newVersionCatalogue(s.catalogueEntries)
+}
+
+func newVersionCatalogue(entries []catalogue.Entry) (versionCatalogue, error) {
 	byURL, err := remotesByURL(entries)
 	if err != nil {
 		return versionCatalogue{}, err

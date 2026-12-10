@@ -21,6 +21,7 @@ type Client struct {
 	ListServersEndpoint                       goa.Endpoint
 	GetServerEndpoint                         goa.Endpoint
 	UpdateServerEndpoint                      goa.Endpoint
+	UpgradeServerEndpoint                     goa.Endpoint
 	DiscoverProtectedResourceMetadataEndpoint goa.Endpoint
 	GetServerScopesEndpoint                   goa.Endpoint
 	SetServerScopePinEndpoint                 goa.Endpoint
@@ -35,13 +36,14 @@ type Client struct {
 }
 
 // NewClient initializes a "remoteMcp" service client given the endpoints.
-func NewClient(createServer, createServerAndMcpServer, listServers, getServer, updateServer, discoverProtectedResourceMetadata, getServerScopes, setServerScopePin, probeURL, verifyURL, deleteServer, listServerHeaders, getServerHeader, createServerHeader, updateServerHeader, deleteServerHeader goa.Endpoint) *Client {
+func NewClient(createServer, createServerAndMcpServer, listServers, getServer, updateServer, upgradeServer, discoverProtectedResourceMetadata, getServerScopes, setServerScopePin, probeURL, verifyURL, deleteServer, listServerHeaders, getServerHeader, createServerHeader, updateServerHeader, deleteServerHeader goa.Endpoint) *Client {
 	return &Client{
 		CreateServerEndpoint:                      createServer,
 		CreateServerAndMcpServerEndpoint:          createServerAndMcpServer,
 		ListServersEndpoint:                       listServers,
 		GetServerEndpoint:                         getServer,
 		UpdateServerEndpoint:                      updateServer,
+		UpgradeServerEndpoint:                     upgradeServer,
 		DiscoverProtectedResourceMetadataEndpoint: discoverProtectedResourceMetadata,
 		GetServerScopesEndpoint:                   getServerScopes,
 		SetServerScopePinEndpoint:                 setServerScopePin,
@@ -161,6 +163,28 @@ func (c *Client) GetServer(ctx context.Context, p *GetServerPayload) (res *types
 func (c *Client) UpdateServer(ctx context.Context, p *UpdateServerPayload) (res *types.RemoteMcpServer, err error) {
 	var ires any
 	ires, err = c.UpdateServerEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*types.RemoteMcpServer), nil
+}
+
+// UpgradeServer calls the "upgradeServer" endpoint of the "remoteMcp" service.
+// UpgradeServer may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - error: internal error
+func (c *Client) UpgradeServer(ctx context.Context, p *UpgradeServerPayload) (res *types.RemoteMcpServer, err error) {
+	var ires any
+	ires, err = c.UpgradeServerEndpoint(ctx, p)
 	if err != nil {
 		return
 	}

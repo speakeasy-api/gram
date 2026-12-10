@@ -1,0 +1,74 @@
+package remotemcp_test
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	gen "github.com/speakeasy-api/gram/server/gen/remote_mcp"
+	"github.com/speakeasy-api/gram/server/internal/oops"
+)
+
+func TestServerViewOffersCatalogueUpgrade(t *testing.T) {
+	t.Parallel()
+	ctx, f := newMoveFixture(t)
+	old := f.insert(t, ctx, "https://mcp.example.test/move/v1", "1.0.0")
+	current := f.insert(t, ctx, "https://mcp.example.test/move/v2", "2.0.0")
+	unrecorded := f.insert(t, ctx, "https://mcp.example.test/move/v1", "")
+	otherTransport := f.insertWith(t, ctx, "sse", "https://mcp.example.test/move/v1", "1.0.0")
+
+	get := func(id string) *gen.GetServerPayload { return &gen.GetServerPayload{ID: &id} }
+
+	view, err := f.ti.service.GetServer(ctx, get(old.String()))
+	require.NoError(t, err)
+	require.Equal(t, "1.0.0", *view.CatalogueVersion)
+	require.NotNil(t, view.Upgrade)
+	require.Equal(t, "2.0.0", view.Upgrade.Version)
+	require.True(t, view.Upgrade.SelfServe)
+	require.Equal(t, "https://mcp.example.test/move/v2", *view.Upgrade.URL)
+	require.True(t, view.Upgrade.ReconnectRequired, "the URL changes, so sign-ins bound to the old one stop routing")
+	require.Nil(t, view.Upgrade.Reason)
+
+	view, err = f.ti.service.GetServer(ctx, get(current.String()))
+	require.NoError(t, err)
+	require.Nil(t, view.Upgrade, "a server on the default version has no upgrade")
+
+	view, err = f.ti.service.GetServer(ctx, get(unrecorded.String()))
+	require.NoError(t, err)
+	require.Nil(t, view.CatalogueVersion)
+	require.Nil(t, view.Upgrade, "an unrecorded server goes through the staff path")
+
+	view, err = f.ti.service.GetServer(ctx, get(otherTransport.String()))
+	require.NoError(t, err)
+	require.NotNil(t, view.Upgrade)
+	require.False(t, view.Upgrade.SelfServe)
+	require.Nil(t, view.Upgrade.URL)
+	require.Contains(t, *view.Upgrade.Reason, "reinstall")
+}
+
+func TestUpgradeServer(t *testing.T) {
+	t.Parallel()
+	ctx, f := newMoveFixture(t)
+	old := f.insert(t, ctx, "https://mcp.example.test/move/v1", "1.0.0")
+	otherTransport := f.insertWith(t, ctx, "sse", "https://mcp.example.test/move/v1", "1.0.0")
+
+	_, err := f.ti.service.UpgradeServer(ctx, &gen.UpgradeServerPayload{ID: old.String(), ToVersion: "3.0.0"})
+	requireOopsCode(t, err, oops.CodeConflict)
+	require.Equal(t, "https://mcp.example.test/move/v1", f.get(t, ctx, old).Url, "a refused upgrade changes nothing")
+
+	view, err := f.ti.service.UpgradeServer(ctx, &gen.UpgradeServerPayload{ID: old.String(), ToVersion: "2.0.0"})
+	require.NoError(t, err)
+	require.Equal(t, "https://mcp.example.test/move/v2", view.URL)
+	require.Equal(t, "2.0.0", *view.CatalogueVersion)
+	require.Nil(t, view.Upgrade)
+	row := f.get(t, ctx, old)
+	require.Equal(t, moveEntry, row.RegistrySpecifier.String)
+	require.Equal(t, "2.0.0", row.RegistryVersion.String)
+
+	_, err = f.ti.service.UpgradeServer(ctx, &gen.UpgradeServerPayload{ID: old.String(), ToVersion: "2.0.0"})
+	requireOopsCode(t, err, oops.CodeConflict)
+
+	_, err = f.ti.service.UpgradeServer(ctx, &gen.UpgradeServerPayload{ID: otherTransport.String(), ToVersion: "2.0.0"})
+	requireOopsCode(t, err, oops.CodeBadRequest)
+	require.Equal(t, "https://mcp.example.test/move/v1", f.get(t, ctx, otherTransport).Url)
+}

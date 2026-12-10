@@ -24,6 +24,7 @@ type Server struct {
 	ListServers                       http.Handler
 	GetServer                         http.Handler
 	UpdateServer                      http.Handler
+	UpgradeServer                     http.Handler
 	DiscoverProtectedResourceMetadata http.Handler
 	GetServerScopes                   http.Handler
 	SetServerScopePin                 http.Handler
@@ -69,6 +70,7 @@ func New(
 			{"ListServers", "GET", "/rpc/remoteMcp.listServers"},
 			{"GetServer", "GET", "/rpc/remoteMcp.getServer"},
 			{"UpdateServer", "POST", "/rpc/remoteMcp.updateServer"},
+			{"UpgradeServer", "POST", "/rpc/remoteMcp.upgradeServer"},
 			{"DiscoverProtectedResourceMetadata", "POST", "/rpc/remoteMcp.discoverProtectedResourceMetadata"},
 			{"GetServerScopes", "GET", "/rpc/remoteMcp.getServerScopes"},
 			{"SetServerScopePin", "POST", "/rpc/remoteMcp.setServerScopePin"},
@@ -86,6 +88,7 @@ func New(
 		ListServers:                       NewListServersHandler(e.ListServers, mux, decoder, encoder, errhandler, formatter),
 		GetServer:                         NewGetServerHandler(e.GetServer, mux, decoder, encoder, errhandler, formatter),
 		UpdateServer:                      NewUpdateServerHandler(e.UpdateServer, mux, decoder, encoder, errhandler, formatter),
+		UpgradeServer:                     NewUpgradeServerHandler(e.UpgradeServer, mux, decoder, encoder, errhandler, formatter),
 		DiscoverProtectedResourceMetadata: NewDiscoverProtectedResourceMetadataHandler(e.DiscoverProtectedResourceMetadata, mux, decoder, encoder, errhandler, formatter),
 		GetServerScopes:                   NewGetServerScopesHandler(e.GetServerScopes, mux, decoder, encoder, errhandler, formatter),
 		SetServerScopePin:                 NewSetServerScopePinHandler(e.SetServerScopePin, mux, decoder, encoder, errhandler, formatter),
@@ -110,6 +113,7 @@ func (s *Server) Use(m func(http.Handler) http.Handler) {
 	s.ListServers = m(s.ListServers)
 	s.GetServer = m(s.GetServer)
 	s.UpdateServer = m(s.UpdateServer)
+	s.UpgradeServer = m(s.UpgradeServer)
 	s.DiscoverProtectedResourceMetadata = m(s.DiscoverProtectedResourceMetadata)
 	s.GetServerScopes = m(s.GetServerScopes)
 	s.SetServerScopePin = m(s.SetServerScopePin)
@@ -133,6 +137,7 @@ func Mount(mux goahttp.Muxer, h *Server) {
 	MountListServersHandler(mux, h.ListServers)
 	MountGetServerHandler(mux, h.GetServer)
 	MountUpdateServerHandler(mux, h.UpdateServer)
+	MountUpgradeServerHandler(mux, h.UpgradeServer)
 	MountDiscoverProtectedResourceMetadataHandler(mux, h.DiscoverProtectedResourceMetadata)
 	MountGetServerScopesHandler(mux, h.GetServerScopes)
 	MountSetServerScopePinHandler(mux, h.SetServerScopePin)
@@ -394,6 +399,59 @@ func NewUpdateServerHandler(
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
 		ctx = context.WithValue(ctx, goa.MethodKey, "updateServer")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "remoteMcp")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountUpgradeServerHandler configures the mux to serve the "remoteMcp"
+// service "upgradeServer" endpoint.
+func MountUpgradeServerHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/rpc/remoteMcp.upgradeServer", f)
+}
+
+// NewUpgradeServerHandler creates a HTTP handler which loads the HTTP request
+// and calls the "remoteMcp" service "upgradeServer" endpoint.
+func NewUpgradeServerHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeUpgradeServerRequest(mux, decoder)
+		encodeResponse = EncodeUpgradeServerResponse(encoder)
+		encodeError    = EncodeUpgradeServerError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "upgradeServer")
 		ctx = context.WithValue(ctx, goa.ServiceKey, "remoteMcp")
 		payload, err := decodeRequest(r)
 		if err != nil {

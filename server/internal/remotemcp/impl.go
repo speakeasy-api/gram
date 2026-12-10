@@ -250,12 +250,7 @@ func (s *Service) ListServers(ctx context.Context, payload *gen.ListServersPaylo
 		return nil, err
 	}
 
-	result := make([]*types.RemoteMcpServer, 0, len(servers))
-	for _, server := range servers {
-		result = append(result, mv.BuildRemoteMcpServerView(server))
-	}
-
-	return &gen.ListServersResult{RemoteMcpServers: result}, nil
+	return &gen.ListServersResult{RemoteMcpServers: s.serverViews(ctx, s.logger, servers...)}, nil
 }
 
 func (s *Service) GetServer(ctx context.Context, payload *gen.GetServerPayload) (*types.RemoteMcpServer, error) {
@@ -304,7 +299,7 @@ func (s *Service) GetServer(ctx context.Context, payload *gen.GetServerPayload) 
 		return nil, oops.E(oops.CodeUnexpected, err, "get remote mcp server").LogError(ctx, s.logger)
 	}
 
-	return mv.BuildRemoteMcpServerView(server), nil
+	return s.serverView(ctx, s.logger, server), nil
 }
 
 func (s *Service) UpdateServer(ctx context.Context, payload *gen.UpdateServerPayload) (*types.RemoteMcpServer, error) {
@@ -360,7 +355,7 @@ func (s *Service) UpdateServer(ctx context.Context, payload *gen.UpdateServerPay
 
 	s.refreshProtectedResourceDisplay(ctx, logger, scope, saved.after.ID, saved.after.Url, saved.claimed)
 
-	return mv.BuildRemoteMcpServerView(saved.after), nil
+	return s.serverView(ctx, logger, saved.after), nil
 }
 
 // serverChange is what a save sets on a locked server.

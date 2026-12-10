@@ -871,6 +871,7 @@ var routes = map[string]route{
 	"POST /rpc/remoteMcp.setServerScopePin":                                   {headers: []string{"Gram-Key", "Gram-Session"}, cookies: []string{"gram_session"}},
 	"POST /rpc/remoteMcp.updateServer":                                        {headers: []string{"Gram-Key", "Gram-Session"}, cookies: []string{"gram_session"}},
 	"POST /rpc/remoteMcp.updateServerHeader":                                  {headers: []string{"Gram-Key", "Gram-Session"}, cookies: []string{"gram_session"}},
+	"POST /rpc/remoteMcp.upgradeServer":                                       {headers: []string{"Gram-Key", "Gram-Session"}, cookies: []string{"gram_session"}},
 	"POST /rpc/remoteMcp.verifyURL":                                           {headers: []string{"Gram-Key", "Gram-Session"}, cookies: []string{"gram_session"}},
 	"POST /rpc/remoteSessionClients.attachKeySet":                             {headers: []string{"Gram-Key", "Gram-Session"}, cookies: []string{"gram_session"}},
 	"POST /rpc/remoteSessionClients.create":                                   {headers: []string{"Gram-Key", "Gram-Session"}, cookies: []string{"gram_session"}},

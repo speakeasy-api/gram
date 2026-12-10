@@ -15,6 +15,7 @@ import { standsInForToolset } from "@/pages/mcp/x/MCPServerDetailsRouting";
 import type { McpServer } from "@gram/client/models/components/mcpserver.js";
 import { TunneledMcpConnectionsPanel } from "./TunneledMcpConnectionsPanel";
 import { UnproxiedMcpOverviewTab } from "./UnproxiedMcpOverviewTab";
+import { RemoteMcpUpgradeBanner } from "./RemoteMcpUpgradeBanner";
 import { PluginDistributionLine } from "@/pages/mcp/overview/PluginDistributionLine";
 import { pluginServerRef } from "@/pages/mcp/overview/serverMatchesRef";
 
@@ -117,6 +118,16 @@ export function OverviewTab({
     />
   ) : null;
 
+  if (mcpServer.remoteMcpServerId) {
+    return (
+      <Stack gap={6}>
+        <RemoteMcpUpgradeBanner
+          remoteMcpServerId={mcpServer.remoteMcpServerId}
+        />
+        {usage}
+      </Stack>
+    );
+  }
   if (!mcpServer.tunneledMcpServerId) return usage;
 
   const filters = serializeFilters([

@@ -89,6 +89,16 @@ type UpdateServerRequestBody struct {
 	TransportType *string `form:"transport_type,omitempty" json:"transport_type,omitempty" xml:"transport_type,omitempty"`
 }
 
+// UpgradeServerRequestBody is the type of the "remoteMcp" service
+// "upgradeServer" endpoint HTTP request body.
+type UpgradeServerRequestBody struct {
+	// The ID of the remote MCP server
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// The version to upgrade to, from the server's upgrade. The upgrade is refused
+	// if the catalogue's default has moved on.
+	ToVersion *string `form:"to_version,omitempty" json:"to_version,omitempty" xml:"to_version,omitempty"`
+}
+
 // DiscoverProtectedResourceMetadataRequestBody is the type of the "remoteMcp"
 // service "discoverProtectedResourceMetadata" endpoint HTTP request body.
 type DiscoverProtectedResourceMetadataRequestBody struct {
@@ -186,6 +196,12 @@ type CreateServerResponseBody struct {
 	CreatedAt string `form:"created_at" json:"created_at" xml:"created_at"`
 	// When the remote MCP server was last updated
 	UpdatedAt string `form:"updated_at" json:"updated_at" xml:"updated_at"`
+	// The version of the Speakeasy catalogue entry the server was installed from
+	// or last upgraded to. Absent when none is recorded.
+	CatalogueVersion *string `form:"catalogue_version,omitempty" json:"catalogue_version,omitempty" xml:"catalogue_version,omitempty"`
+	// Present when the catalogue entry the server came from has a newer default
+	// version.
+	Upgrade *RemoteMcpServerUpgradeResponseBody `form:"upgrade,omitempty" json:"upgrade,omitempty" xml:"upgrade,omitempty"`
 }
 
 // CreateServerAndMcpServerResponseBody is the type of the "remoteMcp" service
@@ -220,6 +236,12 @@ type GetServerResponseBody struct {
 	CreatedAt string `form:"created_at" json:"created_at" xml:"created_at"`
 	// When the remote MCP server was last updated
 	UpdatedAt string `form:"updated_at" json:"updated_at" xml:"updated_at"`
+	// The version of the Speakeasy catalogue entry the server was installed from
+	// or last upgraded to. Absent when none is recorded.
+	CatalogueVersion *string `form:"catalogue_version,omitempty" json:"catalogue_version,omitempty" xml:"catalogue_version,omitempty"`
+	// Present when the catalogue entry the server came from has a newer default
+	// version.
+	Upgrade *RemoteMcpServerUpgradeResponseBody `form:"upgrade,omitempty" json:"upgrade,omitempty" xml:"upgrade,omitempty"`
 }
 
 // UpdateServerResponseBody is the type of the "remoteMcp" service
@@ -241,6 +263,39 @@ type UpdateServerResponseBody struct {
 	CreatedAt string `form:"created_at" json:"created_at" xml:"created_at"`
 	// When the remote MCP server was last updated
 	UpdatedAt string `form:"updated_at" json:"updated_at" xml:"updated_at"`
+	// The version of the Speakeasy catalogue entry the server was installed from
+	// or last upgraded to. Absent when none is recorded.
+	CatalogueVersion *string `form:"catalogue_version,omitempty" json:"catalogue_version,omitempty" xml:"catalogue_version,omitempty"`
+	// Present when the catalogue entry the server came from has a newer default
+	// version.
+	Upgrade *RemoteMcpServerUpgradeResponseBody `form:"upgrade,omitempty" json:"upgrade,omitempty" xml:"upgrade,omitempty"`
+}
+
+// UpgradeServerResponseBody is the type of the "remoteMcp" service
+// "upgradeServer" endpoint HTTP response body.
+type UpgradeServerResponseBody struct {
+	// The ID of the remote MCP server
+	ID string `form:"id" json:"id" xml:"id"`
+	// The project ID this remote MCP server belongs to
+	ProjectID string `form:"project_id" json:"project_id" xml:"project_id"`
+	// Optional human-readable name for the remote MCP server
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// URL-friendly slug derived from the URL and ID.
+	Slug *string `form:"slug,omitempty" json:"slug,omitempty" xml:"slug,omitempty"`
+	// The URL of the remote MCP server
+	URL string `form:"url" json:"url" xml:"url"`
+	// The transport type for the remote MCP server
+	TransportType string `form:"transport_type" json:"transport_type" xml:"transport_type"`
+	// When the remote MCP server was created
+	CreatedAt string `form:"created_at" json:"created_at" xml:"created_at"`
+	// When the remote MCP server was last updated
+	UpdatedAt string `form:"updated_at" json:"updated_at" xml:"updated_at"`
+	// The version of the Speakeasy catalogue entry the server was installed from
+	// or last upgraded to. Absent when none is recorded.
+	CatalogueVersion *string `form:"catalogue_version,omitempty" json:"catalogue_version,omitempty" xml:"catalogue_version,omitempty"`
+	// Present when the catalogue entry the server came from has a newer default
+	// version.
+	Upgrade *RemoteMcpServerUpgradeResponseBody `form:"upgrade,omitempty" json:"upgrade,omitempty" xml:"upgrade,omitempty"`
 }
 
 // DiscoverProtectedResourceMetadataResponseBody is the type of the "remoteMcp"
@@ -1335,6 +1390,188 @@ type UpdateServerUnexpectedResponseBody struct {
 // UpdateServerGatewayErrorResponseBody is the type of the "remoteMcp" service
 // "updateServer" endpoint HTTP response body for the "gateway_error" error.
 type UpdateServerGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// UpgradeServerUnauthorizedResponseBody is the type of the "remoteMcp" service
+// "upgradeServer" endpoint HTTP response body for the "unauthorized" error.
+type UpgradeServerUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// UpgradeServerForbiddenResponseBody is the type of the "remoteMcp" service
+// "upgradeServer" endpoint HTTP response body for the "forbidden" error.
+type UpgradeServerForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// UpgradeServerBadRequestResponseBody is the type of the "remoteMcp" service
+// "upgradeServer" endpoint HTTP response body for the "bad_request" error.
+type UpgradeServerBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// UpgradeServerNotFoundResponseBody is the type of the "remoteMcp" service
+// "upgradeServer" endpoint HTTP response body for the "not_found" error.
+type UpgradeServerNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// UpgradeServerConflictResponseBody is the type of the "remoteMcp" service
+// "upgradeServer" endpoint HTTP response body for the "conflict" error.
+type UpgradeServerConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// UpgradeServerUnsupportedMediaResponseBody is the type of the "remoteMcp"
+// service "upgradeServer" endpoint HTTP response body for the
+// "unsupported_media" error.
+type UpgradeServerUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// UpgradeServerInvalidResponseBody is the type of the "remoteMcp" service
+// "upgradeServer" endpoint HTTP response body for the "invalid" error.
+type UpgradeServerInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// UpgradeServerInvariantViolationResponseBody is the type of the "remoteMcp"
+// service "upgradeServer" endpoint HTTP response body for the
+// "invariant_violation" error.
+type UpgradeServerInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// UpgradeServerUnexpectedResponseBody is the type of the "remoteMcp" service
+// "upgradeServer" endpoint HTTP response body for the "unexpected" error.
+type UpgradeServerUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// UpgradeServerGatewayErrorResponseBody is the type of the "remoteMcp" service
+// "upgradeServer" endpoint HTTP response body for the "gateway_error" error.
+type UpgradeServerGatewayErrorResponseBody struct {
 	// Name is the name of this class of errors.
 	Name string `form:"name" json:"name" xml:"name"`
 	// ID is a unique identifier for this particular occurrence of the problem.
@@ -3393,6 +3630,25 @@ type DeleteServerHeaderGatewayErrorResponseBody struct {
 	Fault bool `form:"fault" json:"fault" xml:"fault"`
 }
 
+// RemoteMcpServerUpgradeResponseBody is used to define fields on response body
+// types.
+type RemoteMcpServerUpgradeResponseBody struct {
+	// The entry's default version
+	Version string `form:"version" json:"version" xml:"version"`
+	// The URL the server would use after the upgrade. Absent when the upgrade
+	// can't be done in place.
+	URL *string `form:"url,omitempty" json:"url,omitempty" xml:"url,omitempty"`
+	// Whether the server can be upgraded in place with upgradeServer. When false,
+	// reinstall the server from the catalogue.
+	SelfServe bool `form:"self_serve" json:"self_serve" xml:"self_serve"`
+	// Why the upgrade can't be done in place, such as a change to how the server
+	// signs in. Present only when self_serve is false.
+	Reason *string `form:"reason,omitempty" json:"reason,omitempty" xml:"reason,omitempty"`
+	// Whether the upgrade changes the server's URL, so users who signed in through
+	// the old URL must sign in again.
+	ReconnectRequired bool `form:"reconnect_required" json:"reconnect_required" xml:"reconnect_required"`
+}
+
 // RemoteMcpServerResponseBody is used to define fields on response body types.
 type RemoteMcpServerResponseBody struct {
 	// The ID of the remote MCP server
@@ -3411,6 +3667,12 @@ type RemoteMcpServerResponseBody struct {
 	CreatedAt string `form:"created_at" json:"created_at" xml:"created_at"`
 	// When the remote MCP server was last updated
 	UpdatedAt string `form:"updated_at" json:"updated_at" xml:"updated_at"`
+	// The version of the Speakeasy catalogue entry the server was installed from
+	// or last upgraded to. Absent when none is recorded.
+	CatalogueVersion *string `form:"catalogue_version,omitempty" json:"catalogue_version,omitempty" xml:"catalogue_version,omitempty"`
+	// Present when the catalogue entry the server came from has a newer default
+	// version.
+	Upgrade *RemoteMcpServerUpgradeResponseBody `form:"upgrade,omitempty" json:"upgrade,omitempty" xml:"upgrade,omitempty"`
 }
 
 // McpServerResponseBody is used to define fields on response body types.
@@ -3582,14 +3844,18 @@ type RemoteMcpServerHeaderResponseBody struct {
 // the "createServer" endpoint of the "remoteMcp" service.
 func NewCreateServerResponseBody(res *types.RemoteMcpServer) *CreateServerResponseBody {
 	body := &CreateServerResponseBody{
-		ID:            res.ID,
-		ProjectID:     res.ProjectID,
-		Name:          res.Name,
-		Slug:          res.Slug,
-		URL:           res.URL,
-		TransportType: res.TransportType,
-		CreatedAt:     res.CreatedAt,
-		UpdatedAt:     res.UpdatedAt,
+		ID:               res.ID,
+		ProjectID:        res.ProjectID,
+		Name:             res.Name,
+		Slug:             res.Slug,
+		URL:              res.URL,
+		TransportType:    res.TransportType,
+		CreatedAt:        res.CreatedAt,
+		UpdatedAt:        res.UpdatedAt,
+		CatalogueVersion: res.CatalogueVersion,
+	}
+	if res.Upgrade != nil {
+		body.Upgrade = marshalTypesRemoteMcpServerUpgradeToRemoteMcpServerUpgradeResponseBody(res.Upgrade)
 	}
 	return body
 }
@@ -3631,14 +3897,18 @@ func NewListServersResponseBody(res *remotemcp.ListServersResult) *ListServersRe
 // the "getServer" endpoint of the "remoteMcp" service.
 func NewGetServerResponseBody(res *types.RemoteMcpServer) *GetServerResponseBody {
 	body := &GetServerResponseBody{
-		ID:            res.ID,
-		ProjectID:     res.ProjectID,
-		Name:          res.Name,
-		Slug:          res.Slug,
-		URL:           res.URL,
-		TransportType: res.TransportType,
-		CreatedAt:     res.CreatedAt,
-		UpdatedAt:     res.UpdatedAt,
+		ID:               res.ID,
+		ProjectID:        res.ProjectID,
+		Name:             res.Name,
+		Slug:             res.Slug,
+		URL:              res.URL,
+		TransportType:    res.TransportType,
+		CreatedAt:        res.CreatedAt,
+		UpdatedAt:        res.UpdatedAt,
+		CatalogueVersion: res.CatalogueVersion,
+	}
+	if res.Upgrade != nil {
+		body.Upgrade = marshalTypesRemoteMcpServerUpgradeToRemoteMcpServerUpgradeResponseBody(res.Upgrade)
 	}
 	return body
 }
@@ -3647,14 +3917,38 @@ func NewGetServerResponseBody(res *types.RemoteMcpServer) *GetServerResponseBody
 // the "updateServer" endpoint of the "remoteMcp" service.
 func NewUpdateServerResponseBody(res *types.RemoteMcpServer) *UpdateServerResponseBody {
 	body := &UpdateServerResponseBody{
-		ID:            res.ID,
-		ProjectID:     res.ProjectID,
-		Name:          res.Name,
-		Slug:          res.Slug,
-		URL:           res.URL,
-		TransportType: res.TransportType,
-		CreatedAt:     res.CreatedAt,
-		UpdatedAt:     res.UpdatedAt,
+		ID:               res.ID,
+		ProjectID:        res.ProjectID,
+		Name:             res.Name,
+		Slug:             res.Slug,
+		URL:              res.URL,
+		TransportType:    res.TransportType,
+		CreatedAt:        res.CreatedAt,
+		UpdatedAt:        res.UpdatedAt,
+		CatalogueVersion: res.CatalogueVersion,
+	}
+	if res.Upgrade != nil {
+		body.Upgrade = marshalTypesRemoteMcpServerUpgradeToRemoteMcpServerUpgradeResponseBody(res.Upgrade)
+	}
+	return body
+}
+
+// NewUpgradeServerResponseBody builds the HTTP response body from the result
+// of the "upgradeServer" endpoint of the "remoteMcp" service.
+func NewUpgradeServerResponseBody(res *types.RemoteMcpServer) *UpgradeServerResponseBody {
+	body := &UpgradeServerResponseBody{
+		ID:               res.ID,
+		ProjectID:        res.ProjectID,
+		Name:             res.Name,
+		Slug:             res.Slug,
+		URL:              res.URL,
+		TransportType:    res.TransportType,
+		CreatedAt:        res.CreatedAt,
+		UpdatedAt:        res.UpdatedAt,
+		CatalogueVersion: res.CatalogueVersion,
+	}
+	if res.Upgrade != nil {
+		body.Upgrade = marshalTypesRemoteMcpServerUpgradeToRemoteMcpServerUpgradeResponseBody(res.Upgrade)
 	}
 	return body
 }
@@ -4572,6 +4866,146 @@ func NewUpdateServerUnexpectedResponseBody(res *goa.ServiceError) *UpdateServerU
 // the result of the "updateServer" endpoint of the "remoteMcp" service.
 func NewUpdateServerGatewayErrorResponseBody(res *goa.ServiceError) *UpdateServerGatewayErrorResponseBody {
 	body := &UpdateServerGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewUpgradeServerUnauthorizedResponseBody builds the HTTP response body from
+// the result of the "upgradeServer" endpoint of the "remoteMcp" service.
+func NewUpgradeServerUnauthorizedResponseBody(res *goa.ServiceError) *UpgradeServerUnauthorizedResponseBody {
+	body := &UpgradeServerUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewUpgradeServerForbiddenResponseBody builds the HTTP response body from the
+// result of the "upgradeServer" endpoint of the "remoteMcp" service.
+func NewUpgradeServerForbiddenResponseBody(res *goa.ServiceError) *UpgradeServerForbiddenResponseBody {
+	body := &UpgradeServerForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewUpgradeServerBadRequestResponseBody builds the HTTP response body from
+// the result of the "upgradeServer" endpoint of the "remoteMcp" service.
+func NewUpgradeServerBadRequestResponseBody(res *goa.ServiceError) *UpgradeServerBadRequestResponseBody {
+	body := &UpgradeServerBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewUpgradeServerNotFoundResponseBody builds the HTTP response body from the
+// result of the "upgradeServer" endpoint of the "remoteMcp" service.
+func NewUpgradeServerNotFoundResponseBody(res *goa.ServiceError) *UpgradeServerNotFoundResponseBody {
+	body := &UpgradeServerNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewUpgradeServerConflictResponseBody builds the HTTP response body from the
+// result of the "upgradeServer" endpoint of the "remoteMcp" service.
+func NewUpgradeServerConflictResponseBody(res *goa.ServiceError) *UpgradeServerConflictResponseBody {
+	body := &UpgradeServerConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewUpgradeServerUnsupportedMediaResponseBody builds the HTTP response body
+// from the result of the "upgradeServer" endpoint of the "remoteMcp" service.
+func NewUpgradeServerUnsupportedMediaResponseBody(res *goa.ServiceError) *UpgradeServerUnsupportedMediaResponseBody {
+	body := &UpgradeServerUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewUpgradeServerInvalidResponseBody builds the HTTP response body from the
+// result of the "upgradeServer" endpoint of the "remoteMcp" service.
+func NewUpgradeServerInvalidResponseBody(res *goa.ServiceError) *UpgradeServerInvalidResponseBody {
+	body := &UpgradeServerInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewUpgradeServerInvariantViolationResponseBody builds the HTTP response body
+// from the result of the "upgradeServer" endpoint of the "remoteMcp" service.
+func NewUpgradeServerInvariantViolationResponseBody(res *goa.ServiceError) *UpgradeServerInvariantViolationResponseBody {
+	body := &UpgradeServerInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewUpgradeServerUnexpectedResponseBody builds the HTTP response body from
+// the result of the "upgradeServer" endpoint of the "remoteMcp" service.
+func NewUpgradeServerUnexpectedResponseBody(res *goa.ServiceError) *UpgradeServerUnexpectedResponseBody {
+	body := &UpgradeServerUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewUpgradeServerGatewayErrorResponseBody builds the HTTP response body from
+// the result of the "upgradeServer" endpoint of the "remoteMcp" service.
+func NewUpgradeServerGatewayErrorResponseBody(res *goa.ServiceError) *UpgradeServerGatewayErrorResponseBody {
+	body := &UpgradeServerGatewayErrorResponseBody{
 		Name:      res.Name,
 		ID:        res.ID,
 		Message:   res.Message,
@@ -6244,6 +6678,20 @@ func NewUpdateServerPayload(body *UpdateServerRequestBody, sessionToken *string,
 	return v
 }
 
+// NewUpgradeServerPayload builds a remoteMcp service upgradeServer endpoint
+// payload.
+func NewUpgradeServerPayload(body *UpgradeServerRequestBody, sessionToken *string, apikeyToken *string, projectSlugInput *string) *remotemcp.UpgradeServerPayload {
+	v := &remotemcp.UpgradeServerPayload{
+		ID:        *body.ID,
+		ToVersion: *body.ToVersion,
+	}
+	v.SessionToken = sessionToken
+	v.ApikeyToken = apikeyToken
+	v.ProjectSlugInput = projectSlugInput
+
+	return v
+}
+
 // NewDiscoverProtectedResourceMetadataPayload builds a remoteMcp service
 // discoverProtectedResourceMetadata endpoint payload.
 func NewDiscoverProtectedResourceMetadataPayload(body *DiscoverProtectedResourceMetadataRequestBody, sessionToken *string, apikeyToken *string, projectSlugInput *string) *remotemcp.DiscoverProtectedResourceMetadataPayload {
@@ -6441,6 +6889,21 @@ func ValidateUpdateServerRequestBody(body *UpdateServerRequestBody) (err error) 
 	}
 	if body.URL != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.url", *body.URL, goa.FormatURI))
+	}
+	return
+}
+
+// ValidateUpgradeServerRequestBody runs the validations defined on
+// UpgradeServerRequestBody
+func ValidateUpgradeServerRequestBody(body *UpgradeServerRequestBody) (err error) {
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.ToVersion == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("to_version", "body"))
+	}
+	if body.ID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", *body.ID, goa.FormatUUID))
 	}
 	return
 }

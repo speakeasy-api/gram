@@ -1230,6 +1230,248 @@ func DecodeUpdateServerResponse(decoder func(*http.Response) goahttp.Decoder, re
 	}
 }
 
+// BuildUpgradeServerRequest instantiates a HTTP request object with method and
+// path set to call the "remoteMcp" service "upgradeServer" endpoint
+func (c *Client) BuildUpgradeServerRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: UpgradeServerRemoteMcpPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("remoteMcp", "upgradeServer", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeUpgradeServerRequest returns an encoder for requests sent to the
+// remoteMcp upgradeServer server.
+func EncodeUpgradeServerRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*remotemcp.UpgradeServerPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("remoteMcp", "upgradeServer", "*remotemcp.UpgradeServerPayload", v)
+		}
+		if p.SessionToken != nil {
+			head := *p.SessionToken
+			req.Header.Set("Gram-Session", head)
+		}
+		if p.ApikeyToken != nil {
+			head := *p.ApikeyToken
+			req.Header.Set("Gram-Key", head)
+		}
+		if p.ProjectSlugInput != nil {
+			head := *p.ProjectSlugInput
+			req.Header.Set("Gram-Project", head)
+		}
+		body := NewUpgradeServerRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("remoteMcp", "upgradeServer", err)
+		}
+		return nil
+	}
+}
+
+// DecodeUpgradeServerResponse returns a decoder for responses returned by the
+// remoteMcp upgradeServer endpoint. restoreBody controls whether the response
+// body should be restored after having been read.
+// DecodeUpgradeServerResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeUpgradeServerResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body UpgradeServerResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("remoteMcp", "upgradeServer", err)
+			}
+			err = ValidateUpgradeServerResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("remoteMcp", "upgradeServer", err)
+			}
+			res := NewUpgradeServerRemoteMcpServerOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body UpgradeServerUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("remoteMcp", "upgradeServer", err)
+			}
+			err = ValidateUpgradeServerUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("remoteMcp", "upgradeServer", err)
+			}
+			return nil, NewUpgradeServerUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body UpgradeServerForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("remoteMcp", "upgradeServer", err)
+			}
+			err = ValidateUpgradeServerForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("remoteMcp", "upgradeServer", err)
+			}
+			return nil, NewUpgradeServerForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body UpgradeServerBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("remoteMcp", "upgradeServer", err)
+			}
+			err = ValidateUpgradeServerBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("remoteMcp", "upgradeServer", err)
+			}
+			return nil, NewUpgradeServerBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body UpgradeServerNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("remoteMcp", "upgradeServer", err)
+			}
+			err = ValidateUpgradeServerNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("remoteMcp", "upgradeServer", err)
+			}
+			return nil, NewUpgradeServerNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body UpgradeServerConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("remoteMcp", "upgradeServer", err)
+			}
+			err = ValidateUpgradeServerConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("remoteMcp", "upgradeServer", err)
+			}
+			return nil, NewUpgradeServerConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body UpgradeServerUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("remoteMcp", "upgradeServer", err)
+			}
+			err = ValidateUpgradeServerUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("remoteMcp", "upgradeServer", err)
+			}
+			return nil, NewUpgradeServerUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body UpgradeServerInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("remoteMcp", "upgradeServer", err)
+			}
+			err = ValidateUpgradeServerInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("remoteMcp", "upgradeServer", err)
+			}
+			return nil, NewUpgradeServerInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body UpgradeServerInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("remoteMcp", "upgradeServer", err)
+				}
+				err = ValidateUpgradeServerInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("remoteMcp", "upgradeServer", err)
+				}
+				return nil, NewUpgradeServerInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body UpgradeServerUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("remoteMcp", "upgradeServer", err)
+				}
+				err = ValidateUpgradeServerUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("remoteMcp", "upgradeServer", err)
+				}
+				return nil, NewUpgradeServerUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("remoteMcp", "upgradeServer", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body UpgradeServerGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("remoteMcp", "upgradeServer", err)
+			}
+			err = ValidateUpgradeServerGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("remoteMcp", "upgradeServer", err)
+			}
+			return nil, NewUpgradeServerGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("remoteMcp", "upgradeServer", resp.StatusCode, string(body))
+		}
+	}
+}
+
 // BuildDiscoverProtectedResourceMetadataRequest instantiates a HTTP request
 // object with method and path set to call the "remoteMcp" service
 // "discoverProtectedResourceMetadata" endpoint
@@ -3867,19 +4109,41 @@ func DecodeDeleteServerHeaderResponse(decoder func(*http.Response) goahttp.Decod
 	}
 }
 
+// unmarshalRemoteMcpServerUpgradeResponseBodyToTypesRemoteMcpServerUpgrade
+// builds a value of type *types.RemoteMcpServerUpgrade from a value of type
+// *RemoteMcpServerUpgradeResponseBody.
+func unmarshalRemoteMcpServerUpgradeResponseBodyToTypesRemoteMcpServerUpgrade(v *RemoteMcpServerUpgradeResponseBody) *types.RemoteMcpServerUpgrade {
+	if v == nil {
+		return nil
+	}
+	res := &types.RemoteMcpServerUpgrade{
+		Version:           *v.Version,
+		URL:               v.URL,
+		SelfServe:         *v.SelfServe,
+		Reason:            v.Reason,
+		ReconnectRequired: *v.ReconnectRequired,
+	}
+
+	return res
+}
+
 // unmarshalRemoteMcpServerResponseBodyToTypesRemoteMcpServer builds a value of
 // type *types.RemoteMcpServer from a value of type
 // *RemoteMcpServerResponseBody.
 func unmarshalRemoteMcpServerResponseBodyToTypesRemoteMcpServer(v *RemoteMcpServerResponseBody) *types.RemoteMcpServer {
 	res := &types.RemoteMcpServer{
-		ID:            *v.ID,
-		ProjectID:     *v.ProjectID,
-		Name:          v.Name,
-		Slug:          v.Slug,
-		URL:           *v.URL,
-		TransportType: *v.TransportType,
-		CreatedAt:     *v.CreatedAt,
-		UpdatedAt:     *v.UpdatedAt,
+		ID:               *v.ID,
+		ProjectID:        *v.ProjectID,
+		Name:             v.Name,
+		Slug:             v.Slug,
+		URL:              *v.URL,
+		TransportType:    *v.TransportType,
+		CreatedAt:        *v.CreatedAt,
+		UpdatedAt:        *v.UpdatedAt,
+		CatalogueVersion: v.CatalogueVersion,
+	}
+	if v.Upgrade != nil {
+		res.Upgrade = unmarshalRemoteMcpServerUpgradeResponseBodyToTypesRemoteMcpServerUpgrade(v.Upgrade)
 	}
 
 	return res

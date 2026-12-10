@@ -26,4 +26,10 @@ type RemoteMcpServer struct {
 	CreatedAt string
 	// When the remote MCP server was last updated
 	UpdatedAt string
+	// The version of the Speakeasy catalogue entry the server was installed from
+	// or last upgraded to. Absent when none is recorded.
+	CatalogueVersion *string
+	// Present when the catalogue entry the server came from has a newer default
+	// version.
+	Upgrade *RemoteMcpServerUpgrade
 }

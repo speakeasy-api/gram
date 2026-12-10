@@ -7,11 +7,19 @@ import { remap as remap$ } from "../../lib/primitives.js";
 import { safeParse } from "../../lib/schemas.js";
 import { Result as SafeParseResult } from "../../types/fp.js";
 import { SDKValidationError } from "../errors/sdkvalidationerror.js";
+import {
+  RemoteMcpServerUpgrade,
+  RemoteMcpServerUpgrade$inboundSchema,
+} from "./remotemcpserverupgrade.js";
 
 /**
  * A remote MCP server configuration
  */
 export type RemoteMcpServer = {
+  /**
+   * The version of the Speakeasy catalogue entry the server was installed from or last upgraded to. Absent when none is recorded.
+   */
+  catalogueVersion?: string | undefined;
   /**
    * When the remote MCP server was created
    */
@@ -41,6 +49,10 @@ export type RemoteMcpServer = {
    */
   updatedAt: Date;
   /**
+   * A newer default version of the catalogue entry a remote MCP server was installed from
+   */
+  upgrade?: RemoteMcpServerUpgrade | undefined;
+  /**
    * The URL of the remote MCP server
    */
   url: string;
@@ -52,6 +64,7 @@ export const RemoteMcpServer$inboundSchema: z.ZodMiniType<
   unknown
 > = z.pipe(
   z.object({
+    catalogue_version: z.optional(z.string()),
     created_at: z.pipe(
       z.iso.datetime({ offset: true }),
       z.transform(v => new Date(v)),
@@ -65,10 +78,12 @@ export const RemoteMcpServer$inboundSchema: z.ZodMiniType<
       z.iso.datetime({ offset: true }),
       z.transform(v => new Date(v)),
     ),
+    upgrade: z.optional(RemoteMcpServerUpgrade$inboundSchema),
     url: z.string(),
   }),
   z.transform((v) => {
     return remap$(v, {
+      "catalogue_version": "catalogueVersion",
       "created_at": "createdAt",
       "project_id": "projectId",
       "transport_type": "transportType",

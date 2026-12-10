@@ -17,6 +17,7 @@ import { remoteMcpProbeURL } from "../funcs/remoteMcpProbeURL.js";
 import { remoteMcpSetServerScopePin } from "../funcs/remoteMcpSetServerScopePin.js";
 import { remoteMcpUpdateServer } from "../funcs/remoteMcpUpdateServer.js";
 import { remoteMcpUpdateServerHeader } from "../funcs/remoteMcpUpdateServerHeader.js";
+import { remoteMcpUpgradeServer } from "../funcs/remoteMcpUpgradeServer.js";
 import { remoteMcpVerifyURL } from "../funcs/remoteMcpVerifyURL.js";
 import { ClientSDK, RequestOptions } from "../lib/sdks.js";
 import { CreateServerAndMcpServerResult } from "../models/components/createserverandmcpserverresult.js";
@@ -88,6 +89,10 @@ import {
   UpdateRemoteMcpServerHeaderRequest,
   UpdateRemoteMcpServerHeaderSecurity,
 } from "../models/operations/updateremotemcpserverheader.js";
+import {
+  UpgradeRemoteMcpServerRequest,
+  UpgradeRemoteMcpServerSecurity,
+} from "../models/operations/upgraderemotemcpserver.js";
 import {
   VerifyRemoteMcpURLRequest,
   VerifyRemoteMcpURLSecurity,
@@ -373,6 +378,25 @@ export class RemoteMcp extends ClientSDK {
     options?: RequestOptions,
   ): Promise<RemoteMcpServerHeader> {
     return unwrapAsync(remoteMcpUpdateServerHeader(
+      this,
+      request,
+      security,
+      options,
+    ));
+  }
+
+  /**
+   * upgradeServer remoteMcp
+   *
+   * @remarks
+   * Upgrade a remote MCP server installed from Speakeasy's catalogue to the entry's current default version. Allowed only when the server's upgrade has self_serve set: the versions sign in the same way and the server's endpoint can be chosen safely. When the URL changes, users who signed in through the old URL must sign in again.
+   */
+  async upgradeServer(
+    request: UpgradeRemoteMcpServerRequest,
+    security?: UpgradeRemoteMcpServerSecurity | undefined,
+    options?: RequestOptions,
+  ): Promise<RemoteMcpServer> {
+    return unwrapAsync(remoteMcpUpgradeServer(
       this,
       request,
       security,

@@ -762,6 +762,7 @@ remoteMcp.probeURL | session+project, key(producer)+project | project:read (proj
 remoteMcp.setServerScopePin | session+project, key(producer)+project | project:read (project slug), mcp:write
 remoteMcp.updateServer | session+project, key(producer)+project | project:read (project slug), mcp:write
 remoteMcp.updateServerHeader | session+project, key(producer)+project | project:read (project slug), mcp:write
+remoteMcp.upgradeServer | session+project, key(producer)+project | project:read (project slug), mcp:write
 remoteMcp.verifyURL | session+project, key(producer)+project | project:read (project slug), mcp:write
 remoteSessionClients.attachKeySet | session+project, key(producer)+project | project:write
 remoteSessionClients.createCimd | session+project, key(producer)+project | project:write

@@ -32,6 +32,11 @@ func UpdateServerRemoteMcpPath() string {
 	return "/rpc/remoteMcp.updateServer"
 }
 
+// UpgradeServerRemoteMcpPath returns the URL path to the remoteMcp service upgradeServer HTTP endpoint.
+func UpgradeServerRemoteMcpPath() string {
+	return "/rpc/remoteMcp.upgradeServer"
+}
+
 // DiscoverProtectedResourceMetadataRemoteMcpPath returns the URL path to the remoteMcp service discoverProtectedResourceMetadata HTTP endpoint.
 func DiscoverProtectedResourceMetadataRemoteMcpPath() string {
 	return "/rpc/remoteMcp.discoverProtectedResourceMetadata"

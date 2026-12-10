@@ -58163,6 +58163,111 @@ paths:
       x-speakeasy-name-override: updateServerHeader
       x-speakeasy-react-hook:
         name: UpdateRemoteMcpServerHeader
+  /rpc/remoteMcp.upgradeServer:
+    post:
+      description: 'Upgrade a remote MCP server installed from Speakeasy''s catalogue to the entry''s current default version. Allowed only when the server''s upgrade has self_serve set: the versions sign in the same way and the server''s endpoint can be chosen safely. When the URL changes, users who signed in through the old URL must sign in again.'
+      operationId: upgradeRemoteMcpServer
+      parameters:
+        - allowEmptyValue: true
+          description: Session header
+          in: header
+          name: Gram-Session
+          schema:
+            description: Session header
+            type: string
+        - allowEmptyValue: true
+          description: API Key header
+          in: header
+          name: Gram-Key
+          schema:
+            description: API Key header
+            type: string
+        - allowEmptyValue: true
+          description: project header
+          in: header
+          name: Gram-Project
+          schema:
+            description: project header
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpgradeServerRequestBody'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RemoteMcpServer'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      security:
+        - project_slug_header_Gram-Project: []
+          session_header_Gram-Session: []
+        - apikey_header_Gram-Key: []
+          project_slug_header_Gram-Project: []
+        - {}
+      summary: upgradeServer remoteMcp
+      tags:
+        - remoteMcp
+      x-speakeasy-name-override: upgradeServer
+      x-speakeasy-react-hook:
+        name: UpgradeRemoteMcpServer
   /rpc/remoteMcp.verifyURL:
     post:
       deprecated: true
@@ -115672,6 +115777,9 @@ components:
     RemoteMcpServer:
       type: object
       properties:
+        catalogue_version:
+          type: string
+          description: The version of the Speakeasy catalogue entry the server was installed from or last upgraded to. Absent when none is recorded.
         created_at:
           type: string
           description: When the remote MCP server was created
@@ -115697,6 +115805,8 @@ components:
           type: string
           description: When the remote MCP server was last updated
           format: date-time
+        upgrade:
+          $ref: '#/components/schemas/RemoteMcpServerUpgrade'
         url:
           type: string
           description: The URL of the remote MCP server
@@ -115846,6 +115956,29 @@ components:
         - clients
         - shared_server_count
         - can_pin
+    RemoteMcpServerUpgrade:
+      type: object
+      properties:
+        reason:
+          type: string
+          description: Why the upgrade can't be done in place, such as a change to how the server signs in. Present only when self_serve is false.
+        reconnect_required:
+          type: boolean
+          description: Whether the upgrade changes the server's URL, so users who signed in through the old URL must sign in again.
+        self_serve:
+          type: boolean
+          description: Whether the server can be upgraded in place with upgradeServer. When false, reinstall the server from the catalogue.
+        url:
+          type: string
+          description: The URL the server would use after the upgrade. Absent when the upgrade can't be done in place.
+        version:
+          type: string
+          description: The entry's default version
+      description: A newer default version of the catalogue entry a remote MCP server was installed from
+      required:
+        - version
+        - self_serve
+        - reconnect_required
     RemoteSession:
       type: object
       properties:
@@ -129344,6 +129477,19 @@ components:
       description: Form for editing an admitted workload subject. Every field but id is optional; an omitted field is left unchanged.
       required:
         - id
+    UpgradeServerRequestBody:
+      type: object
+      properties:
+        id:
+          type: string
+          description: The ID of the remote MCP server
+          format: uuid
+        to_version:
+          type: string
+          description: The version to upgrade to, from the server's upgrade. The upgrade is refused if the catalogue's default has moved on.
+      required:
+        - id
+        - to_version
     UploadChatAttachmentResult:
       type: object
       properties:
