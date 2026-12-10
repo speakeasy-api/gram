@@ -37,6 +37,11 @@ export interface ConsentToolsAppProps {
    * runs after approval, so access is given with all tools.
    */
   inventoryDeferred: boolean;
+  /**
+   * Set by the server when no card's Connect can work and every card says
+   * why, so the panel must not ask the person to connect.
+   */
+  noCardCanConnect?: boolean;
   serverName: string;
   prefill: ConsentSelection;
 }
@@ -189,6 +194,7 @@ function errorPhase(
   err: unknown,
   canDefer: boolean,
   hasPrefill: boolean,
+  noCardCanConnect = false,
 ): ConsentPhase {
   if (err instanceof ConsentAccessDeniedError) {
     return {
@@ -236,11 +242,19 @@ function errorPhase(
     return { name: "deferred" };
   }
   if (status === 409) {
-    return {
-      name: "error",
-      conflict: true,
-      message: "The resource behind this MCP server is not connected.",
-    };
+    // When no card can connect, the cards say why: asking to connect or retry would point at a disabled button.
+    return noCardCanConnect
+      ? {
+          name: "error",
+          conflict: true,
+          permanent: true,
+          message: "The resource behind this MCP server is not connected.",
+        }
+      : {
+          name: "error",
+          conflict: true,
+          message: "The resource behind this MCP server is not connected.",
+        };
   }
   return { name: "error", conflict: false, message: GENERIC_ERROR_MESSAGE };
 }
@@ -315,6 +329,7 @@ function ConsentToolsSelection({
   gateway = false,
   gatewayInventory,
   inventoryDeferred,
+  noCardCanConnect = false,
   serverName,
   prefill,
   authClient,
@@ -416,6 +431,7 @@ function ConsentToolsSelection({
           err,
           !gateway && inventoryDeferred && prefill === null,
           prefill !== null,
+          noCardCanConnect,
         ),
       );
     });
@@ -431,6 +447,7 @@ function ConsentToolsSelection({
     csrfToken,
     prefill,
     inventoryDeferred,
+    noCardCanConnect,
     gateway,
     gatewayInventory,
   ]);
@@ -565,7 +582,7 @@ function ConsentToolsSelection({
           <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
           {phase.message}
         </p>
-        {phase.conflict && (
+        {phase.conflict && !phase.permanent && (
           <p className="text-muted-foreground">
             Connect the service above, then retry.
           </p>

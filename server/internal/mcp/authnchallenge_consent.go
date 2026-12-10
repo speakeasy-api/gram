@@ -429,6 +429,8 @@ type remoteSessionCard struct {
 	Connected  bool
 	Expired    bool
 	Unroutable bool
+	// Reason says why an expired, unroutable or ended connection can't be used; empty otherwise.
+	Reason string
 	// Chained marks a card without a usable interactive link whose upstream identity chaining is configured to serve; Connect stays a fallback.
 	Chained bool
 	// ChainCheck is a chained card's exchange check state; the page script settles pending.
@@ -757,7 +759,7 @@ func (s *Service) serveConsentGet(w http.ResponseWriter, r *http.Request, endpoi
 		return err
 	}
 
-	cards, err := s.buildRemoteSessionCards(ctx, endpoint, challengeState)
+	cards, err := s.buildRemoteSessionCards(ctx, endpoint, challengeState, true, nil)
 	if err != nil {
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 		return oops.E(oops.CodeUnexpected, err, "build Authorization Server session cards").LogError(ctx, logger)
@@ -1702,7 +1704,7 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 	}
 
 	// Revalidate the picked typed option before consuming the challenge.
-	cards, err := s.buildRemoteSessionCards(ctx, endpoint, pickState)
+	cards, err := s.buildRemoteSessionCards(ctx, endpoint, pickState, false, nil)
 	if err != nil {
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 		return oops.E(oops.CodeUnavailable, err, "build Authorization Server session cards").LogError(ctx, logger)
@@ -2479,12 +2481,18 @@ func (s *Service) buildRemoteSessionCards(
 	ctx context.Context,
 	endpoint *ResolvedMcpEndpoint,
 	challengeState AuthnChallengeState,
+	explainEnded bool,
+	only []uuid.UUID,
 ) ([]remoteSessionCard, error) {
 	clients, typed, err := s.listEndpointClientsAndRegistrations(ctx, endpoint, challengeState)
 	if err != nil {
 		return nil, fmt.Errorf("list outbound session clients: %w", err)
 	}
 	clients = subjectConnectedClients(clients)
+	// only, when set, limits the cards to those registrations.
+	if only != nil {
+		clients = slices.DeleteFunc(clients, func(c remotesessions.Client) bool { return !slices.Contains(only, c.ID) })
+	}
 	if len(clients) == 0 {
 		return nil, nil
 	}
@@ -2532,6 +2540,10 @@ func (s *Service) buildRemoteSessionCards(
 	}
 	memberResources := s.gatewayMemberResourceScopes(ctx, endpoint, challengeState, connectedClients, discoverScopes)
 	chainRequests := s.consentChainingRequests(ctx, endpoint, challengeState, clients, routing)
+	var ended map[uuid.UUID]remotesessions.EndedConnection
+	if explainEnded {
+		ended = s.consentEndedConnections(ctx, endpoint, challengeState, clients, statuses)
+	}
 
 	cards := make([]remoteSessionCard, 0, len(clients))
 	renderedAt := time.Now()
@@ -2607,6 +2619,17 @@ func (s *Service) buildRemoteSessionCards(
 		for _, scope := range requested {
 			reuseReady = reuseReady && slices.Contains(state.Scopes, scope)
 		}
+		var reason string
+		switch {
+		case hasSession && state.Status == remotesessions.RemoteSessionExpired:
+			reason = expiredReason(renderedAt, issuerDisplay, state)
+		case unroutable:
+			reason = unroutableReason(issuerDisplay)
+		case !hasSession:
+			if last, ok := ended[c.ID]; ok {
+				reason = endedReason(renderedAt, last)
+			}
+		}
 		cards = append(cards, remoteSessionCard{
 			consentPermissionsHash: permissionHash,
 			consentReuseReady:      reuseReady,
@@ -2620,6 +2643,7 @@ func (s *Service) buildRemoteSessionCards(
 			Connected:              connected,
 			Expired:                state.Status == remotesessions.RemoteSessionExpired,
 			Unroutable:             unroutable,
+			Reason:                 reason,
 			Chained:                chained,
 			ChainCheck:             chainCheck,
 			ChainMessage:           "",

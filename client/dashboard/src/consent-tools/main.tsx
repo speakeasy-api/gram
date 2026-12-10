@@ -48,6 +48,7 @@ function readBootstrap(el: HTMLElement): ConsentToolsAppProps | null {
     consentEnabled: consentEnabled === "true",
     gateway: el.dataset["gateway"] === "true",
     inventoryDeferred: inventoryDeferred === "true",
+    noCardCanConnect: el.dataset["noCardCanConnect"] === "true",
     ...(gatewayInventory ? { gatewayInventory } : {}),
     serverName,
     prefill: parsePrefillBootstrap(el.dataset["prefill"]),

@@ -283,7 +283,7 @@ func TestServeConsentAction_ValidateExpiredGrantNamesTheCause(t *testing.T) {
 
 const (
 	verifyNotConnectedCard = ">Not connected</span"
-	verifyExpiredCard      = ">Expired — reconnect to continue</span"
+	verifyExpiredCard      = ">Expired</span>"
 	verifyNoSignInNotice   = "data-validation-notice >We could not get a working sign-in for this service. Try again. If it keeps failing, disconnect it and connect again, or ask your administrator.</span"
 	verifyUnservedMessage  = "This connection can't be checked here."
 	verifyReconnectNotice  = "data-validation-notice >Disconnect this service, then connect it again."

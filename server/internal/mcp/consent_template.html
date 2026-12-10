@@ -392,7 +392,7 @@
                   <span class="truncate font-mono text-sm"
                     >{{.IssuerDisplay}}</span
                   >
-                  {{if and .ConnectBlock.Status (not .Connected)}}
+                  {{if and .ConnectBlock.Status (not .Connected) (not .HasHistory)}}
                   <span class="text-xs text-default-warning" data-connect-block-status>{{.ConnectBlock.Status}}</span>
                   <span class="text-xs text-muted-foreground">{{.ConnectBlock.Reason}}</span>
                   {{else if .Connected}}
@@ -455,17 +455,19 @@
                   >
                   {{end}}
                   {{else if .Expired}}
-                  <span class="text-xs text-default-warning"
-                    >Expired — reconnect to continue</span
-                  >
+                  <span class="text-xs text-default-warning">Expired</span>
+                  {{template "cardReason" .Reason}}
                   {{else if .Unroutable}}
-                  <span class="text-xs text-default-warning"
-                    >Connected elsewhere — reconnect to continue</span
-                  >
+                  <span class="text-xs text-default-warning">Needs reconnecting</span>
+                  {{template "cardReason" .Reason}}
                   {{else}}
                   <span class="text-xs text-muted-foreground"
                     >Not connected</span
                   >
+                  {{template "cardReason" .Reason}}
+                  {{end}} {{if and .ConnectBlock.Status (not .Connected) .HasHistory}}
+                  {{/* What happened to the old connection stays; the setup that stops a new one follows. */}}
+                  <span class="text-xs text-muted-foreground" data-connect-block-reason>{{.ConnectBlock.Reason}}</span>
                   {{end}} {{if .ValidationNotice}}
                   <span class="text-xs text-default-warning" data-validation-notice
                     >{{.ValidationNotice}}</span
@@ -785,6 +787,7 @@
             data-gateway="{{if or .ShowDiscoveryMode .DashboardInspectGateway .CatalogChanges}}true{{else}}false{{end}}"
             data-consent-enabled="{{if .ConsentEnabled}}true{{else}}false{{end}}"
             data-inventory-deferred="{{if .ConsentToolsDeferred}}true{{else}}false{{end}}"
+            data-no-card-can-connect="{{if .NoCardCanConnect}}true{{else}}false{{end}}"
             data-server-name="{{.MCPSlug}}"
             {{if
             .ConsentToolsPrefill}}data-prefill="{{.ConsentToolsPrefill}}"
@@ -966,7 +969,7 @@
         </div>
         {{if and (not .ConsentEnabled) (not .ApprovalError) (not .SelfApprovalError)}}
         <p data-agent-self-only data-connect-hint class="text-muted-foreground text-xs">
-          Connect or reconnect a service above to give access.
+          {{.ConnectHint}}
         </p>
         {{end}}
         </div>
@@ -1003,6 +1006,7 @@
       {{if .Hidden}}hidden{{end}}
       >{{.StatusLabel}}</span
     >
+    {{with .Reason}}<span class="text-xs text-muted-foreground break-words" data-card-reason {{if $server.Hidden}}hidden{{end}}>{{.}}</span>{{end}}
     {{if .ConnectBlock.ShowsButton}}
     <span id="connect-block-{{.Slug}}" class="text-xs text-muted-foreground" data-connect-block {{if .Hidden}}hidden{{end}}>{{.ConnectBlock.Why}}</span>
     {{end}}
@@ -1100,6 +1104,8 @@
   </span>
 </li>
 {{end}}
+
+{{define "cardReason"}}{{if .}}<span class="text-xs text-muted-foreground break-words" data-card-reason>{{.}}</span>{{end}}{{end}}
 
 {{define "consentSubject"}}
 <span data-consent-subject-mode>Signing in as</span>

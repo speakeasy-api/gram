@@ -364,7 +364,7 @@ func (s *Service) ServeConsentAction(w http.ResponseWriter, r *http.Request, end
 // the gateway row whose Connect was clicked, judged like its server's page.
 func (s *Service) connectBlockedNow(ctx context.Context, logger *slog.Logger, endpoint *ResolvedMcpEndpoint, challengeState AuthnChallengeState, access consentAccessDecision, clientID uuid.UUID, focusServer, row string) (bool, error) {
 	// Unknown state blocks nothing; starting the sign-in checks it again.
-	cards, err := s.buildRemoteSessionCards(ctx, endpoint, challengeState)
+	cards, err := s.buildRemoteSessionCards(ctx, endpoint, challengeState, false, nil)
 	cardsRead := err == nil
 	if err != nil {
 		logger.WarnContext(ctx, "read cards to check connect", attr.SlogError(err))

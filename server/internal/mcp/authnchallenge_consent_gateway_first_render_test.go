@@ -169,6 +169,8 @@ func TestGatewayConsentList_FirstRenderMatchesReload(t *testing.T) {
 	generic := gatewayConsentOutcome{Status: "unavailable", Label: "Unavailable · try again shortly, or ask your administrator"}
 	signInDown := gatewayListRow{outcome: gatewayConsentOutcome{Status: "unavailable", Label: "Unavailable · Its sign-in service isn't working right now. Try again shortly."}, action: "Reconnect button"}
 	signInAgain := gatewayListRow{outcome: gatewayConsentOutcome{Status: "reconnect", Label: "Needs reconnecting"}, action: "Reconnect button"}
+	// The refusal ended the grant, so both renders name the state.
+	expired := gatewayListRow{outcome: gatewayConsentOutcome{Status: "reconnect", Label: "Expired"}, action: "Reconnect button"}
 	addressRow := func(problem string) gatewayListRow {
 		return gatewayListRow{outcome: gatewayConsentOutcome{Status: "unavailable", Label: "Can't connect · " + problem + " Ask your administrator."}, action: "Manage link"}
 	}
@@ -184,8 +186,8 @@ func TestGatewayConsentList_FirstRenderMatchesReload(t *testing.T) {
 		{gatewayListCase: gatewayListCase{name: "provider outage, older outage recorded", handler: serviceUnavailable, olderOutage: true}, want: signInDown},
 		{gatewayListCase: gatewayListCase{name: "rate limited", handler: func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTooManyRequests) }}, want: signInDown},
 		{gatewayListCase: gatewayListCase{name: "rate limited, older outage recorded", handler: func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTooManyRequests) }, olderOutage: true}, want: signInDown},
-		{gatewayListCase: gatewayListCase{name: "renewal refused", handler: jsonError("invalid_grant")}, want: signInAgain},
-		{gatewayListCase: gatewayListCase{name: "renewal refused, older outage recorded", handler: jsonError("invalid_grant"), olderOutage: true}, want: signInAgain},
+		{gatewayListCase: gatewayListCase{name: "renewal refused", handler: jsonError("invalid_grant")}, want: expired},
+		{gatewayListCase: gatewayListCase{name: "renewal refused, older outage recorded", handler: jsonError("invalid_grant"), olderOutage: true}, want: expired},
 		{gatewayListCase: gatewayListCase{name: "client refused", handler: jsonError("unauthorized_client")}, want: signInAgain},
 		// The grant is kept, so a new sign-in would not help: the stored outage's status stands, with no Reconnect.
 		{gatewayListCase: gatewayListCase{name: "client refused, older outage recorded", handler: jsonError("unauthorized_client"), olderOutage: true}, want: gatewayListRow{outcome: generic, action: "Manage link"}},

@@ -9767,6 +9767,72 @@ func (q *Queries) ListIdentityReplacementTargets(ctx context.Context, arg ListId
 	return items, nil
 }
 
+const listLatestEndedRemoteSessionsForSubject = `-- name: ListLatestEndedRemoteSessionsForSubject :many
+SELECT DISTINCT ON (s.remote_session_client_id)
+  s.remote_session_client_id,
+  s.deleted_at
+FROM remote_sessions AS s
+JOIN remote_session_clients AS c ON c.id = s.remote_session_client_id AND c.deleted IS FALSE
+JOIN user_session_issuers AS minted_by ON minted_by.id = s.user_session_issuer_id
+LEFT JOIN projects AS minted_project ON minted_project.id = minted_by.project_id
+WHERE s.subject_urn = $1
+  AND s.remote_session_client_id = ANY($2::uuid[])
+  AND s.deleted IS TRUE
+  AND COALESCE(minted_project.organization_id, minted_by.organization_id) = $3::text
+  AND (
+    c.project_id = $4::uuid
+    OR (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = $3::text))
+    OR ($5::boolean AND c.project_id IN (
+      SELECT p.id FROM projects AS p WHERE p.organization_id = $3::text AND p.deleted IS FALSE
+    ))
+  )
+ORDER BY s.remote_session_client_id, s.deleted_at DESC
+`
+
+type ListLatestEndedRemoteSessionsForSubjectParams struct {
+	SubjectUrn             urn.SessionSubject
+	RemoteSessionClientIds []uuid.UUID
+	OrganizationID         string
+	ProjectID              uuid.UUID
+	OrganizationWide       bool
+}
+
+type ListLatestEndedRemoteSessionsForSubjectRow struct {
+	RemoteSessionClientID uuid.UUID
+	DeletedAt             pgtype.Timestamptz
+}
+
+// The newest removed grant per client, for the consent page's cards with no
+// live grant. Reads no token column and calls nothing upstream. Tenancy
+// mirrors ListRemoteSessionStatusesForSubject: the grant's minting issuer's
+// organization, and the client's own project tier. deleted IS TRUE is written
+// literally so remote_sessions_subject_client_deleted_at_idx serves it.
+func (q *Queries) ListLatestEndedRemoteSessionsForSubject(ctx context.Context, arg ListLatestEndedRemoteSessionsForSubjectParams) ([]ListLatestEndedRemoteSessionsForSubjectRow, error) {
+	rows, err := q.db.Query(ctx, listLatestEndedRemoteSessionsForSubject,
+		arg.SubjectUrn,
+		arg.RemoteSessionClientIds,
+		arg.OrganizationID,
+		arg.ProjectID,
+		arg.OrganizationWide,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListLatestEndedRemoteSessionsForSubjectRow
+	for rows.Next() {
+		var i ListLatestEndedRemoteSessionsForSubjectRow
+		if err := rows.Scan(&i.RemoteSessionClientID, &i.DeletedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOnlyOrganizationUserSessionIssuer = `-- name: ListOnlyOrganizationUserSessionIssuer :many
 SELECT issuer.id
 FROM user_session_issuers AS issuer
@@ -12401,6 +12467,13 @@ SELECT
   s.access_token_org_encrypted,
   s.refresh_token_encrypted,
   s.refresh_token_org_encrypted,
+  s.authorized_at,
+  s.created_at,
+  s.last_used_at,
+  s.ended_reason,
+  s.ended_at,
+  c.session_inactivity_timeout_seconds,
+  c.session_maximum_duration_seconds,
   ((s.refresh_token_encrypted IS NOT NULL OR s.refresh_token_org_encrypted IS NOT NULL)
     AND (s.authorization_expires_at IS NULL OR s.authorization_expires_at > now())
     AND (s.refresh_expires_at IS NULL OR s.refresh_expires_at > now())
@@ -12493,38 +12566,45 @@ type ListRemoteSessionStatusesForSubjectParams struct {
 }
 
 type ListRemoteSessionStatusesForSubjectRow struct {
-	RemoteSessionClientID        uuid.UUID
-	Resource                     pgtype.Text
-	Scopes                       []string
-	AccessExpiresAt              pgtype.Timestamptz
-	AuthorizationExpiresAt       pgtype.Timestamptz
-	RefreshExpiresAt             pgtype.Timestamptz
-	UpstreamSubject              pgtype.Text
-	UpstreamEmail                pgtype.Text
-	UpstreamDisplayName          pgtype.Text
-	IdentitySource               pgtype.Text
-	Enrichment                   []byte
-	ID                           uuid.UUID
-	UpdatedAt                    pgtype.Timestamptz
-	LastValidatedAt              pgtype.Timestamptz
-	ValidationStatus             pgtype.Text
-	ValidationReason             pgtype.Text
-	OrganizationID               pgtype.Text
-	AccessTokenEncrypted         pgtype.Text
-	AccessTokenOrgEncrypted      pgtype.Text
-	RefreshTokenEncrypted        pgtype.Text
-	RefreshTokenOrgEncrypted     pgtype.Text
-	CanRefresh                   bool
-	Status                       string
-	InactivityLimitReached       bool
-	MaximumDurationReached       bool
-	UpstreamRejectedAt           pgtype.Timestamptz
-	IssuerRegistrationEndpoint   pgtype.Text
-	ClientIDMetadataUri          pgtype.Text
-	IdentityProviderConnectionID uuid.NullUUID
-	TokenEndpointAuthMethod      pgtype.Text
-	CredentialOwner              string
-	EmaBound                     bool
+	RemoteSessionClientID           uuid.UUID
+	Resource                        pgtype.Text
+	Scopes                          []string
+	AccessExpiresAt                 pgtype.Timestamptz
+	AuthorizationExpiresAt          pgtype.Timestamptz
+	RefreshExpiresAt                pgtype.Timestamptz
+	UpstreamSubject                 pgtype.Text
+	UpstreamEmail                   pgtype.Text
+	UpstreamDisplayName             pgtype.Text
+	IdentitySource                  pgtype.Text
+	Enrichment                      []byte
+	ID                              uuid.UUID
+	UpdatedAt                       pgtype.Timestamptz
+	LastValidatedAt                 pgtype.Timestamptz
+	ValidationStatus                pgtype.Text
+	ValidationReason                pgtype.Text
+	OrganizationID                  pgtype.Text
+	AccessTokenEncrypted            pgtype.Text
+	AccessTokenOrgEncrypted         pgtype.Text
+	RefreshTokenEncrypted           pgtype.Text
+	RefreshTokenOrgEncrypted        pgtype.Text
+	AuthorizedAt                    pgtype.Timestamptz
+	CreatedAt                       pgtype.Timestamptz
+	LastUsedAt                      pgtype.Timestamptz
+	EndedReason                     pgtype.Text
+	EndedAt                         pgtype.Timestamptz
+	SessionInactivityTimeoutSeconds pgtype.Int4
+	SessionMaximumDurationSeconds   pgtype.Int4
+	CanRefresh                      bool
+	Status                          string
+	InactivityLimitReached          bool
+	MaximumDurationReached          bool
+	UpstreamRejectedAt              pgtype.Timestamptz
+	IssuerRegistrationEndpoint      pgtype.Text
+	ClientIDMetadataUri             pgtype.Text
+	IdentityProviderConnectionID    uuid.NullUUID
+	TokenEndpointAuthMethod         pgtype.Text
+	CredentialOwner                 string
+	EmaBound                        bool
 }
 
 // Bulk lookup for the consent renderer: returns each non-deleted
@@ -12601,6 +12681,13 @@ func (q *Queries) ListRemoteSessionStatusesForSubject(ctx context.Context, arg L
 			&i.AccessTokenOrgEncrypted,
 			&i.RefreshTokenEncrypted,
 			&i.RefreshTokenOrgEncrypted,
+			&i.AuthorizedAt,
+			&i.CreatedAt,
+			&i.LastUsedAt,
+			&i.EndedReason,
+			&i.EndedAt,
+			&i.SessionInactivityTimeoutSeconds,
+			&i.SessionMaximumDurationSeconds,
 			&i.CanRefresh,
 			&i.Status,
 			&i.InactivityLimitReached,
@@ -12646,6 +12733,13 @@ SELECT
   s.access_token_org_encrypted,
   s.refresh_token_encrypted,
   s.refresh_token_org_encrypted,
+  s.authorized_at,
+  s.created_at,
+  s.last_used_at,
+  s.ended_reason,
+  s.ended_at,
+  c.session_inactivity_timeout_seconds,
+  c.session_maximum_duration_seconds,
   ((s.refresh_token_encrypted IS NOT NULL OR s.refresh_token_org_encrypted IS NOT NULL)
     AND (s.authorization_expires_at IS NULL OR s.authorization_expires_at > now())
     AND (s.refresh_expires_at IS NULL OR s.refresh_expires_at > now())
@@ -12696,38 +12790,45 @@ type ListRemoteSessionStatusesInTenantParams struct {
 }
 
 type ListRemoteSessionStatusesInTenantRow struct {
-	RemoteSessionClientID        uuid.UUID
-	Resource                     pgtype.Text
-	Scopes                       []string
-	AccessExpiresAt              pgtype.Timestamptz
-	AuthorizationExpiresAt       pgtype.Timestamptz
-	RefreshExpiresAt             pgtype.Timestamptz
-	UpstreamSubject              pgtype.Text
-	UpstreamEmail                pgtype.Text
-	UpstreamDisplayName          pgtype.Text
-	IdentitySource               pgtype.Text
-	Enrichment                   []byte
-	ID                           uuid.UUID
-	UpdatedAt                    pgtype.Timestamptz
-	LastValidatedAt              pgtype.Timestamptz
-	ValidationStatus             pgtype.Text
-	ValidationReason             pgtype.Text
-	OrganizationID               pgtype.Text
-	AccessTokenEncrypted         pgtype.Text
-	AccessTokenOrgEncrypted      pgtype.Text
-	RefreshTokenEncrypted        pgtype.Text
-	RefreshTokenOrgEncrypted     pgtype.Text
-	CanRefresh                   bool
-	Status                       string
-	InactivityLimitReached       bool
-	MaximumDurationReached       bool
-	UpstreamRejectedAt           pgtype.Timestamptz
-	IssuerRegistrationEndpoint   pgtype.Text
-	ClientIDMetadataUri          pgtype.Text
-	IdentityProviderConnectionID uuid.NullUUID
-	TokenEndpointAuthMethod      pgtype.Text
-	CredentialOwner              string
-	EmaBound                     bool
+	RemoteSessionClientID           uuid.UUID
+	Resource                        pgtype.Text
+	Scopes                          []string
+	AccessExpiresAt                 pgtype.Timestamptz
+	AuthorizationExpiresAt          pgtype.Timestamptz
+	RefreshExpiresAt                pgtype.Timestamptz
+	UpstreamSubject                 pgtype.Text
+	UpstreamEmail                   pgtype.Text
+	UpstreamDisplayName             pgtype.Text
+	IdentitySource                  pgtype.Text
+	Enrichment                      []byte
+	ID                              uuid.UUID
+	UpdatedAt                       pgtype.Timestamptz
+	LastValidatedAt                 pgtype.Timestamptz
+	ValidationStatus                pgtype.Text
+	ValidationReason                pgtype.Text
+	OrganizationID                  pgtype.Text
+	AccessTokenEncrypted            pgtype.Text
+	AccessTokenOrgEncrypted         pgtype.Text
+	RefreshTokenEncrypted           pgtype.Text
+	RefreshTokenOrgEncrypted        pgtype.Text
+	AuthorizedAt                    pgtype.Timestamptz
+	CreatedAt                       pgtype.Timestamptz
+	LastUsedAt                      pgtype.Timestamptz
+	EndedReason                     pgtype.Text
+	EndedAt                         pgtype.Timestamptz
+	SessionInactivityTimeoutSeconds pgtype.Int4
+	SessionMaximumDurationSeconds   pgtype.Int4
+	CanRefresh                      bool
+	Status                          string
+	InactivityLimitReached          bool
+	MaximumDurationReached          bool
+	UpstreamRejectedAt              pgtype.Timestamptz
+	IssuerRegistrationEndpoint      pgtype.Text
+	ClientIDMetadataUri             pgtype.Text
+	IdentityProviderConnectionID    uuid.NullUUID
+	TokenEndpointAuthMethod         pgtype.Text
+	CredentialOwner                 string
+	EmaBound                        bool
 }
 
 // ListRemoteSessionStatusesForSubject for the auth client resolver, over the
@@ -12772,6 +12873,13 @@ func (q *Queries) ListRemoteSessionStatusesInTenant(ctx context.Context, arg Lis
 			&i.AccessTokenOrgEncrypted,
 			&i.RefreshTokenEncrypted,
 			&i.RefreshTokenOrgEncrypted,
+			&i.AuthorizedAt,
+			&i.CreatedAt,
+			&i.LastUsedAt,
+			&i.EndedReason,
+			&i.EndedAt,
+			&i.SessionInactivityTimeoutSeconds,
+			&i.SessionMaximumDurationSeconds,
 			&i.CanRefresh,
 			&i.Status,
 			&i.InactivityLimitReached,

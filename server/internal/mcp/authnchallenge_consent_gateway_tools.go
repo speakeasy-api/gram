@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -137,6 +138,9 @@ func (s *Service) captureGatewayConsentInventory(r *http.Request, endpoint *Reso
 	}
 	if !published {
 		return "", errConsentCaptureSuperseded
+	}
+	if ended := view.cardsCaptureMayHaveEnded(outcomes); len(ended) > 0 {
+		s.rereadEndedCards(ctx, endpoint, state, view, ended)
 	}
 	view.applyOutcomes(outcomes)
 	// Definitions stay server-side; the picker receives only selection evidence.
@@ -340,7 +344,7 @@ func (s *Service) enumerateGatewayConsentInventory(r *http.Request, endpoint *Re
 			cause, host = gate.credentialListingCause(member, lost)
 		}
 		// Stored for later readers, so it names no cause that may have passed.
-		label := (gatewayServer{Slug: member.slug, Name: member.name, Status: status, ConnectClientID: "", ServerID: "", Hidden: false, cardIDs: nil, providerOutage: false, connectionDown: false, address: address, signInAddress: signInAddress, cause: mcpconnectionattempts.Code{}, upstreamHost: "", Auth: nil}).StatusLabel()
+		label := (gatewayServer{Slug: member.slug, Name: member.name, Status: status, ConnectClientID: "", ServerID: "", Hidden: false, cardIDs: nil, card: nil, providerOutage: false, connectionDown: false, address: address, signInAddress: signInAddress, cause: mcpconnectionattempts.Code{}, upstreamHost: "", Auth: nil}).StatusLabel()
 		outcomes = append(outcomes, consentMemberOutcome{Slug: member.slug, ServerID: member.serverID, Name: conv.Default(member.name, member.slug), Status: status, Label: label, address: address, signInAddress: signInAddress, cause: cause, host: host, outage: outage, credentialFailed: credentialFailed})
 	}
 	tools := make([]consentInventoryTool, 0, len(inventory))
@@ -417,4 +421,50 @@ func memberRefusedCredential(err error) bool {
 func refusedSignIn(err error) bool {
 	failure, ok := errors.AsType[memberConnectionError](err)
 	return ok && (failure.code == mcpconnectionattempts.CodeUnmanagedAccount || failure.code == mcpconnectionattempts.CodeIneligibleIdentity)
+}
+
+// rereadEndedCards re-reads the cards after a capture whose discovery ended a
+// grant, so the row and its card say why on this render. Only a card whose
+// grant ended takes the fresh state; discovery decides everything else.
+func (s *Service) rereadEndedCards(ctx context.Context, endpoint *ResolvedMcpEndpoint, state AuthnChallengeState, view *gatewayConsentView, registrations []uuid.UUID) {
+	fresh, err := s.buildRemoteSessionCards(ctx, endpoint, state, true, registrations)
+	if err != nil {
+		s.logger.WarnContext(ctx, "re-read consent cards after gateway capture", attr.SlogError(err))
+		return
+	}
+	for i := range view.cards {
+		card := &view.cards[i]
+		for _, now := range fresh {
+			if now.ClientID != card.ClientID || card.Expired || !now.Expired {
+				continue
+			}
+			now.ConnectBlock, now.signsInToTwoResources, now.SharedServerNote = card.ConnectBlock, card.signsInToTwoResources, card.SharedServerNote
+			*card = now
+		}
+	}
+}
+
+// cardsCaptureMayHaveEnded are the registrations of cards, not yet expired,
+// that serve a member discovery says needs reconnecting: only their grants
+// can have ended during capture. A card already expired has nothing to re-read.
+func (v *gatewayConsentView) cardsCaptureMayHaveEnded(outcomes []consentMemberOutcome) []uuid.UUID {
+	var ended []uuid.UUID
+	for _, outcome := range outcomes {
+		if outcome.Status != gatewayServerReconnect {
+			continue
+		}
+		for _, server := range v.Servers {
+			if server.Slug != outcome.Slug {
+				continue
+			}
+			for _, card := range v.cards {
+				id, err := uuid.Parse(card.ClientID)
+				if err != nil || card.Expired || !slices.Contains(server.cardIDs, card.ClientID) || slices.Contains(ended, id) {
+					continue
+				}
+				ended = append(ended, id)
+			}
+		}
+	}
+	return ended
 }

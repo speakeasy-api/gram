@@ -2158,6 +2158,13 @@ SELECT
   s.access_token_org_encrypted,
   s.refresh_token_encrypted,
   s.refresh_token_org_encrypted,
+  s.authorized_at,
+  s.created_at,
+  s.last_used_at,
+  s.ended_reason,
+  s.ended_at,
+  c.session_inactivity_timeout_seconds,
+  c.session_maximum_duration_seconds,
   ((s.refresh_token_encrypted IS NOT NULL OR s.refresh_token_org_encrypted IS NOT NULL)
     AND (s.authorization_expires_at IS NULL OR s.authorization_expires_at > now())
     AND (s.refresh_expires_at IS NULL OR s.refresh_expires_at > now())
@@ -2239,6 +2246,32 @@ WHERE s.subject_urn = @subject_urn
   AND c.deleted IS FALSE
   AND usi.deleted IS FALSE
   AND s.deleted IS FALSE;
+
+-- name: ListLatestEndedRemoteSessionsForSubject :many
+-- The newest removed grant per client, for the consent page's cards with no
+-- live grant. Reads no token column and calls nothing upstream. Tenancy
+-- mirrors ListRemoteSessionStatusesForSubject: the grant's minting issuer's
+-- organization, and the client's own project tier. deleted IS TRUE is written
+-- literally so remote_sessions_subject_client_deleted_at_idx serves it.
+SELECT DISTINCT ON (s.remote_session_client_id)
+  s.remote_session_client_id,
+  s.deleted_at
+FROM remote_sessions AS s
+JOIN remote_session_clients AS c ON c.id = s.remote_session_client_id AND c.deleted IS FALSE
+JOIN user_session_issuers AS minted_by ON minted_by.id = s.user_session_issuer_id
+LEFT JOIN projects AS minted_project ON minted_project.id = minted_by.project_id
+WHERE s.subject_urn = @subject_urn
+  AND s.remote_session_client_id = ANY(@remote_session_client_ids::uuid[])
+  AND s.deleted IS TRUE
+  AND COALESCE(minted_project.organization_id, minted_by.organization_id) = @organization_id::text
+  AND (
+    c.project_id = @project_id::uuid
+    OR (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = @organization_id::text))
+    OR (@organization_wide::boolean AND c.project_id IN (
+      SELECT p.id FROM projects AS p WHERE p.organization_id = @organization_id::text AND p.deleted IS FALSE
+    ))
+  )
+ORDER BY s.remote_session_client_id, s.deleted_at DESC;
 
 -- name: SetRemoteSessionClientLifetimeFixture :exec
 UPDATE remote_session_clients
@@ -7105,6 +7138,13 @@ SELECT
   s.access_token_org_encrypted,
   s.refresh_token_encrypted,
   s.refresh_token_org_encrypted,
+  s.authorized_at,
+  s.created_at,
+  s.last_used_at,
+  s.ended_reason,
+  s.ended_at,
+  c.session_inactivity_timeout_seconds,
+  c.session_maximum_duration_seconds,
   ((s.refresh_token_encrypted IS NOT NULL OR s.refresh_token_org_encrypted IS NOT NULL)
     AND (s.authorization_expires_at IS NULL OR s.authorization_expires_at > now())
     AND (s.refresh_expires_at IS NULL OR s.refresh_expires_at > now())

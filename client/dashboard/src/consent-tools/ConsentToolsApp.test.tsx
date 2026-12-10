@@ -450,6 +450,34 @@ describe("ConsentToolsApp", () => {
     expect(formFieldValues("tool_filtering")).toEqual([]);
   });
 
+  it("asks to connect when a card can connect", async () => {
+    connect.mockRejectedValue(new StreamableHTTPError(409, "not connected"));
+    renderApp();
+    await screen.findByText(
+      "The resource behind this MCP server is not connected.",
+    );
+    expect(
+      screen.getByText("Connect the service above, then retry."),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+  });
+
+  it("asks nothing when no card can connect", async () => {
+    connect.mockRejectedValue(new StreamableHTTPError(409, "not connected"));
+    const { button } = renderApp({ noCardCanConnect: true });
+    await screen.findByText(
+      "The resource behind this MCP server is not connected.",
+    );
+    expect(
+      screen.queryByText("Connect the service above, then retry."),
+    ).toBeNull();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Give access to all tools" }),
+    ).toBeNull();
+    expect(button.disabled).toBe(true);
+  });
+
   describe("a connection whose card changed", () => {
     const reload = vi.fn();
     let originalLocation: Location;

@@ -773,7 +773,7 @@ func (s *Service) endChainedFirstPartyInBackground(ctx context.Context, logger *
 	if challengeState.CodeReconnect.undecidedOrCanceled() {
 		return
 	}
-	cards, err := s.buildRemoteSessionCards(ctx, endpoint, challengeState)
+	cards, err := s.buildRemoteSessionCards(ctx, endpoint, challengeState, false, nil)
 	if err != nil {
 		logger.WarnContext(ctx, "read cards to end connection attempt", attr.SlogError(err))
 		return

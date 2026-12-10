@@ -120,10 +120,11 @@ func TestConsentTemplateAdminBlock(t *testing.T) {
 	html := renderConsentCards(t, card)
 
 	require.Contains(t, html, `disabled aria-describedby="connect-block-client"`)
-	require.Contains(t, html, `<span class="text-xs text-default-warning" data-connect-block-status>Can't connect</span>`)
+	// The expired connection's history stays; the setup that stops a new one follows.
+	require.Contains(t, html, `<span class="text-xs text-default-warning">Expired</span>`)
+	require.NotContains(t, html, "data-connect-block-status")
 	require.Contains(t, html, "This service's sign-in isn't set up yet.")
 	require.Contains(t, html, "Ask your administrator.")
-	require.NotContains(t, html, "Expired — reconnect", "the block's status replaces the card's")
 }
 
 // A blocked chained card disables its own-account fallback, not the company sign-in, which the block doesn't stop.

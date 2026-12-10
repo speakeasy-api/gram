@@ -282,7 +282,7 @@ func TestConsentInventory_AmbiguousBindingRequiresAConnection(t *testing.T) {
 	// Governed but served by no single binding: the page renders no chained card.
 	g.governs = true
 
-	requireConsentInventoryError(t, fx, "", oops.CodeFailedPrecondition)
+	requireConsentInventoryError(t, fx, "", oops.CodeConflict)
 	require.Empty(t, logRecords(t, logs, deferredConflictLog))
 	warned := logRecords(t, logs, "Connect a credential before previewing tools.")
 	require.Len(t, warned, 1)

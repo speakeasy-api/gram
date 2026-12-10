@@ -441,6 +441,10 @@ func (s *Service) serveConsentProxiedMCP(
 	}
 	auth, err := s.consentDirectPreviewAuth(ctx, endpoint, challengeState, postedAuthClient)
 	if err != nil {
+		if errors.Is(err, errConsentPreviewNothingConnected) {
+			// Nothing is connected yet: the panel asks for a connection, not a reload.
+			return oops.E(oops.CodeConflict, err, "Connect a credential before previewing tools.").LogWarn(ctx, logger)
+		}
 		if errors.Is(err, errConsentNoUsableConnection) {
 			return oops.E(oops.CodeFailedPrecondition, err, "Connect a credential before previewing tools.").LogWarn(ctx, logger)
 		}
@@ -672,7 +676,7 @@ func consentInventoryDeferred(cards []remoteSessionCard, hasPrefill bool) bool {
 // transport's "not connected" answer, so only the conflict the page treats
 // as deferred is logged as expected. Any lookup fault reads as not deferred.
 func (s *Service) consentTransportDeferred(ctx context.Context, logger *slog.Logger, endpoint *ResolvedMcpEndpoint, challengeState AuthnChallengeState) bool {
-	cards, err := s.buildRemoteSessionCards(ctx, endpoint, challengeState)
+	cards, err := s.buildRemoteSessionCards(ctx, endpoint, challengeState, false, nil)
 	if err != nil {
 		logger.WarnContext(ctx, "build consent cards for inventory deferral", attr.SlogError(err))
 		return false
@@ -1060,7 +1064,7 @@ func (s *Service) flagFailedConsentConnection(ctx context.Context, logger *slog.
 	// A refresh that waited out the upstream budget must not leave the cards unread.
 	ctx, cancel := context.WithTimeout(ctx, consentFailedConnectionCardsTimeout)
 	defer cancel()
-	cards, err := s.buildRemoteSessionCards(ctx, endpoint, challengeState)
+	cards, err := s.buildRemoteSessionCards(ctx, endpoint, challengeState, false, nil)
 	if err != nil {
 		logger.WarnContext(ctx, "build consent cards for a failed connection", attr.SlogError(err))
 		return

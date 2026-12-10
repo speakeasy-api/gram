@@ -32,7 +32,7 @@ import (
 	usersessions_repo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
 
-const consentReconnectCopy = "Connected elsewhere — reconnect to continue"
+const consentReconnectCopy = ">Needs reconnecting</span>"
 
 // grant writes a live session for the fixture subject on clientID; an empty
 // resource is the pre-resource legacy shape.

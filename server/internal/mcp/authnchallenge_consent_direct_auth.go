@@ -2,7 +2,9 @@ package mcp
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -10,6 +12,9 @@ import (
 
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 )
+
+// errConsentPreviewNothingConnected refuses a preview while no card is connected.
+var errConsentPreviewNothingConnected = errors.New("no service is connected for the tool preview")
 
 // consentDirectPreviewAuth uses the same offered choices and authorization as
 // approval. A successful preview always captures a typed choice or no auth.
@@ -24,13 +29,17 @@ func (s *Service) consentDirectPreviewAuth(ctx context.Context, endpoint *Resolv
 		// let token resolution report why this credential cannot preview.
 		selected = id
 	} else {
-		cards, err := s.buildRemoteSessionCards(ctx, endpoint, state)
+		cards, err := s.buildRemoteSessionCards(ctx, endpoint, state, false, nil)
 		if err != nil {
 			return nil, fmt.Errorf("build consent connection cards: %w", err)
 		}
 		auth, err := s.directConsentAuthChoice(ctx, endpoint, state, cards, uuid.Nil)
 		if err != nil {
 			return nil, err
+		}
+		// Offers exist, but none this person may use: that is no access, not a changed configuration.
+		if auth != nil && auth.Status == consentAuthNoAccess {
+			return nil, errAuthClientNoAccess
 		}
 		if option := auth.Selected(); option != nil {
 			if option.Type == authz.AuthClientTypeEMA {
@@ -39,6 +48,17 @@ func (s *Service) consentDirectPreviewAuth(ctx context.Context, endpoint *Resolv
 			selected = option.ID
 		} else {
 			if _, err := s.consentDirectAuthClientPick(ctx, endpoint, state, "", nil, cards); err != nil {
+				// A choice left open among usable credentials is not "nothing connected";
+				// an offer that needs reconnecting is.
+				nothingUsable := auth != nil && !slices.ContainsFunc(auth.Options, consentAuthClientOption.Usable)
+				if auth == nil {
+					nothingUsable = len(cards) > 0 && !slices.ContainsFunc(cards, func(card remoteSessionCard) bool {
+						return card.Connected && !card.connectionDown()
+					})
+				}
+				if errors.Is(err, errConsentNoUsableConnection) && nothingUsable {
+					return nil, fmt.Errorf("%w: %w", errConsentPreviewNothingConnected, err)
+				}
 				return nil, err
 			}
 			res := gapResolution("")

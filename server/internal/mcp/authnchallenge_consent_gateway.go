@@ -83,6 +83,8 @@ type gatewayServer struct {
 	Hidden bool
 	// cardIDs are the services the server signs in through.
 	cardIDs []string
+	// card is the one service's card when the server signs in through exactly one.
+	card *remoteSessionCard
 
 	// providerOutage marks a service of this server a provider outage stopped, which reconnecting may repair.
 	providerOutage bool
@@ -135,13 +137,60 @@ func (g gatewayServer) StatusLabel() string {
 	case gatewayServerChainPending:
 		return "Managed by your identity provider"
 	case gatewayServerReconnect:
-		return "Needs reconnecting"
+		label, _ := g.reconnectState()
+		return label
 	case gatewayServerNotConnected:
 		return "Not connected"
 	case gatewayServerNotSetUp:
 		return "Sign-in not set up"
 	}
 	return ""
+}
+
+// statusCard is the row's one card when that card set the row's status, nil otherwise.
+func (g gatewayServer) statusCard() *remoteSessionCard {
+	if g.card == nil || cardStatus(*g.card) != g.Status {
+		return nil
+	}
+	return g.card
+}
+
+// Reason is the sentence under the status of a row that signs in through one
+// service: its card's reason. A row with several services links to its page,
+// which names each.
+func (g gatewayServer) Reason() string {
+	switch g.Status {
+	case gatewayServerReconnect:
+		_, reason := g.reconnectState()
+		return reason
+	case gatewayServerNotConnected:
+		if card := g.statusCard(); card != nil {
+			return card.Reason
+		}
+	case gatewayServerUnavailable, gatewayServerNoAccess, gatewayServerNoSignIn, gatewayServerConnected, gatewayServerChained, gatewayServerChainPending, gatewayServerNotSetUp:
+	}
+	return ""
+}
+
+// reconnectState is a reconnect row's status word and sentence, decided
+// together so the sentence always explains the word.
+func (g gatewayServer) reconnectState() (string, string) {
+	const none = ""
+	card := g.statusCard()
+	switch {
+	case card == nil:
+		return "Needs reconnecting", none
+	case card.Expired:
+		return "Expired", card.Reason
+	case card.Unroutable:
+		return "Needs reconnecting", card.Reason
+	case card.Rejected:
+		// Which server the probe asked is not recorded, so no server is named.
+		return "Refused", none
+	case card.Inactive:
+		return "Needs reconnecting", card.IssuerDisplay + " says this connection is no longer active."
+	}
+	return "Needs reconnecting", none
 }
 
 // unavailableGenericLabel is the card for a cause it does not name.
@@ -573,15 +622,16 @@ func (v *gatewayConsentView) setConnectBlocks(auth map[uuid.UUID]*consentServerA
 func gatewayServersView(members []metaMember, cards []remoteSessionCard) *gatewayConsentView {
 	view := &gatewayConsentView{Servers: make([]gatewayServer, 0, len(members)), ReadyCount: 0, ListOpen: false, Focus: nil, FocusUnavailable: false, CanHide: false, members: members, cards: cards, auth: nil, focusAuth: nil, blocks: nil, chooseSignIn: nil}
 	for _, member := range members {
-		server := gatewayServer{Slug: member.slug, Name: cmp.Or(member.name, member.slug), Status: gatewayServerNoSignIn, ConnectClientID: "", ServerID: member.serverID.String(), Hidden: false, cardIDs: nil, providerOutage: false, connectionDown: false, address: guardian.AddressFine, signInAddress: false, cause: mcpconnectionattempts.Code{}, upstreamHost: "", Auth: nil}
+		server := gatewayServer{Slug: member.slug, Name: cmp.Or(member.name, member.slug), Status: gatewayServerNoSignIn, ConnectClientID: "", ServerID: member.serverID.String(), Hidden: false, cardIDs: nil, card: nil, providerOutage: false, connectionDown: false, address: guardian.AddressFine, signInAddress: false, cause: mcpconnectionattempts.Code{}, upstreamHost: "", Auth: nil}
 		if errors.Is(member.upstreamUnavailable, errHostedConsentSetupIncomplete) {
 			server.Status = gatewayServerNotSetUp
 			server.cause = mcpconnectionattempts.CodeUpstreamSignInNotSetUp
 			view.Servers = append(view.Servers, server)
 			continue
 		}
-		for _, card := range cards {
+		for i, card := range cards {
 			if cardServesMember(card, member) {
+				server.card = &cards[i]
 				server.cardIDs = append(server.cardIDs, card.ClientID)
 				server.Status = strongerStatus(server.Status, cardStatus(card))
 				server.providerOutage = server.providerOutage || (card.Unavailable && !card.UnavailableTunnel)
@@ -590,6 +640,9 @@ func gatewayServersView(members []metaMember, cards []remoteSessionCard) *gatewa
 					server.address, server.signInAddress = card.signInAddressFailure, true
 				}
 			}
+		}
+		if len(server.cardIDs) != 1 {
+			server.card = nil
 		}
 		if memberNeedsSignIn(member) && len(server.cardIDs) == 0 {
 			server.Status = gatewayServerNotSetUp

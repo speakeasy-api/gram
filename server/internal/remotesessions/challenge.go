@@ -1472,11 +1472,98 @@ type RemoteSessionState struct {
 	// SignInUnreadable marks a stored sign-in no token of which can be read; only a new sign-in replaces it.
 	SignInUnreadable bool
 
+	// HasRefreshToken reports a stored refresh token, readable or not.
+	HasRefreshToken bool
+	// EndedReason and EndedAt are why and when the grant stopped renewing, recorded since its latest
+	// authorization; empty and nil when none was, or when the record predates that authorization.
+	EndedReason EndedReason
+	EndedAt     *time.Time
+	// IdleEndsAt and IdleLimit are the client's inactivity limit for this grant; nil and zero without one.
+	IdleEndsAt *time.Time
+	IdleLimit  time.Duration
+	// MaxEndsAt and MaxDuration are the client's maximum duration for this grant; nil and zero without one.
+	MaxEndsAt   *time.Time
+	MaxDuration time.Duration
+
 	// ExpiredBecause is why an expired row can't be used; empty for an active one.
 	ExpiredBecause ExpiryCause
 
 	// CanReregister says the provider's refusal of this registration is repaired by connecting again.
 	CanReregister bool
+}
+
+// EndedConnection is a subject's newest removed grant on a client.
+type EndedConnection struct {
+	// At is when it was removed. A recorded end may predate that (a renewal
+	// refused days before a disconnect), so it is never used here.
+	At time.Time
+}
+
+// LatestEndedConnections returns, for each of clientIDs, subject's newest
+// removed grant in the organization, for clients with no live grant. It reads
+// no token and calls nothing upstream. organizationWide widens the client's
+// project tier as RemoteSessionStatuses does.
+func (m *ChallengeManager) LatestEndedConnections(ctx context.Context, subject urn.SessionSubject, projectID uuid.UUID, organizationID string, organizationWide bool, clientIDs []uuid.UUID) (map[uuid.UUID]EndedConnection, error) {
+	if subject.IsZero() || len(clientIDs) == 0 {
+		return map[uuid.UUID]EndedConnection{}, nil
+	}
+	rows, err := remotesessions_repo.New(m.db).ListLatestEndedRemoteSessionsForSubject(ctx, remotesessions_repo.ListLatestEndedRemoteSessionsForSubjectParams{
+		SubjectUrn:             subject,
+		RemoteSessionClientIds: clientIDs,
+		OrganizationID:         organizationID,
+		ProjectID:              projectID,
+		OrganizationWide:       organizationWide,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list ended outbound sessions: %w", err)
+	}
+	ended := make(map[uuid.UUID]EndedConnection, len(rows))
+	for _, row := range rows {
+		if row.DeletedAt.Valid {
+			ended[row.RemoteSessionClientID] = EndedConnection{At: row.DeletedAt.Time}
+		}
+	}
+	return ended, nil
+}
+
+// currentEnded is the row's recorded end, unless an authorization since replaced the grant it describes.
+func currentEnded(row remotesessions_repo.ListRemoteSessionStatusesForSubjectRow) (EndedReason, *time.Time) {
+	if !row.EndedReason.Valid || !row.EndedAt.Valid {
+		return "", nil
+	}
+	authorized := row.CreatedAt.Time
+	if row.AuthorizedAt.Valid {
+		authorized = row.AuthorizedAt.Time
+	}
+	if row.EndedAt.Time.Before(authorized) {
+		return "", nil
+	}
+	at := row.EndedAt.Time
+	return EndedReason(row.EndedReason.String), &at
+}
+
+// sessionLimits are the client's inactivity and maximum-duration deadlines for
+// the row, by the expressions the status query applies.
+func sessionLimits(row remotesessions_repo.ListRemoteSessionStatusesForSubjectRow) (idleEndsAt *time.Time, idle time.Duration, maxEndsAt *time.Time, maxDuration time.Duration) {
+	authorized := row.CreatedAt.Time
+	if row.AuthorizedAt.Valid {
+		authorized = row.AuthorizedAt.Time
+	}
+	if row.SessionInactivityTimeoutSeconds.Valid {
+		idle = time.Duration(max(row.SessionInactivityTimeoutSeconds.Int32, 3600)) * time.Second
+		lastUsed := authorized
+		if row.LastUsedAt.Valid {
+			lastUsed = row.LastUsedAt.Time
+		}
+		ends := lastUsed.Add(idle)
+		idleEndsAt = &ends
+	}
+	if row.SessionMaximumDurationSeconds.Valid {
+		maxDuration = time.Duration(row.SessionMaximumDurationSeconds.Int32) * time.Second
+		ends := authorized.Add(maxDuration)
+		maxEndsAt = &ends
+	}
+	return idleEndsAt, idle, maxEndsAt, maxDuration
 }
 
 // ConnectionOutage reads the outage on record for subject's grant on clientID, and
@@ -1598,7 +1685,16 @@ func (m *ChallengeManager) remoteSessionStates(ctx context.Context, rows []remot
 			token = &introspected
 		}
 		label := RemoteSessionAccountLabel(row.UpstreamEmail.String, row.UpstreamDisplayName.String, row.UpstreamSubject.String, row.IdentitySource.String, row.Enrichment)
+		endedReason, endedAt := currentEnded(row)
+		idleEndsAt, idleLimit, maxEndsAt, maxDuration := sessionLimits(row)
 		statuses[row.RemoteSessionClientID] = RemoteSessionState{
+			HasRefreshToken:        hasRefreshToken(stored),
+			EndedReason:            endedReason,
+			EndedAt:                endedAt,
+			IdleEndsAt:             idleEndsAt,
+			IdleLimit:              idleLimit,
+			MaxEndsAt:              maxEndsAt,
+			MaxDuration:            maxDuration,
 			Status:                 status,
 			AccessExpiresAt:        accessExpiresAt,
 			RefreshExpiresAt:       refreshExpiresAt,

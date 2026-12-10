@@ -110,7 +110,7 @@ func (s *Service) offerAccountSwitch(w http.ResponseWriter, r *http.Request, log
 	verdict, err := s.accountSwitchOffered(r, endpoint, state, time.Now())
 	var cards []remoteSessionCard
 	if err == nil && verdict == accountSwitchOK {
-		cards, err = s.buildRemoteSessionCards(ctx, endpoint, state)
+		cards, err = s.buildRemoteSessionCards(ctx, endpoint, state, false, nil)
 	}
 	chained, err := pickAccountSwitch(verdict, cards, err)
 	if err != nil {

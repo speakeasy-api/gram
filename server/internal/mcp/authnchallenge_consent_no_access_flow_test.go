@@ -26,6 +26,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcpservers"
 	mcpservers_repo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	remotesessions_repo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/speakeasy-api/gram/server/internal/userblock"
@@ -415,4 +416,71 @@ func TestConsentNoConnect_PersonWithAccessRetriesAfterACheckOutage(t *testing.T)
 	redirect, err := url.Parse(w.Header().Get("Location"))
 	require.NoError(t, err)
 	require.NotEmpty(t, redirect.Query().Get("code"))
+}
+
+// A person who may use none of the server's connections is told that, not
+// that the server's configuration changed.
+func TestConsentNoConnect_PreviewWithoutConnectionAccessSaysSo(t *testing.T) {
+	t.Parallel()
+	fx := seedNoConnectConsent(t, mcpservers.VisibilityPrivate)
+	fx.grantConnect(t, fx.endpoint.McpServerID.UUID.String())
+	fx.ti.service.SetAuthClientPermitted(false)
+
+	// The page offers no credential to post, so the island posts none.
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/mcp/"+fx.endpoint.Slug+"/connect/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"island","version":"1"}}}`))
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Gram-Consent-State", fx.stateID)
+	req.Header.Set("Gram-Consent-Csrf", "csrf-token")
+	req.Header.Set("Gram-Consent-Inventory-Attempt", uuid.NewString())
+	w := httptest.NewRecorder()
+	err := fx.ti.service.ServeConsentMCP(w, req, fx.endpoint)
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), "can no longer be used")
+	require.Contains(t, err.Error(), "You don't have access to the connection this server uses.")
+	require.Equal(t, "connection", w.Header().Get("Gram-Consent-Access-Denied"))
+}
+
+// With nothing usable connected, the preview asks for a connection rather than a reload:
+// whether the only connection is gone or refused.
+func TestConsentPreview_NothingConnectedAsksForAConnection(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		arrange func(t *testing.T, fx noConnectConsent)
+	}{
+		{name: "removed", arrange: func(t *testing.T, fx noConnectConsent) {
+			t.Helper()
+			_, err := remotesessions_repo.New(fx.ti.conn).SoftDeleteRemoteSessionsByClientID(t.Context(), remotesessions_repo.SoftDeleteRemoteSessionsByClientIDParams{EndedReason: "", RemoteSessionClientID: fx.registration})
+			require.NoError(t, err)
+		}},
+		{name: "refused by the server", arrange: func(t *testing.T, fx noConnectConsent) {
+			t.Helper()
+			_, err := fx.ti.conn.Exec(t.Context(), "UPDATE remote_sessions SET validation_status = 'rejected_by_member', last_validated_at = now() WHERE remote_session_client_id = $1 AND deleted IS FALSE", fx.registration) //nolint:glint // notestingrawsql: records the probe's refusal without running a probe
+			require.NoError(t, err)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			fx := seedNoConnectConsent(t, mcpservers.VisibilityPrivate)
+			fx.grantConnect(t, fx.endpoint.McpServerID.UUID.String())
+			tc.arrange(t, fx)
+			requirePreviewConflict(t, fx)
+		})
+	}
+}
+
+func requirePreviewConflict(t *testing.T, fx noConnectConsent) {
+	t.Helper()
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/mcp/"+fx.endpoint.Slug+"/connect/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"island","version":"1"}}}`))
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Gram-Consent-State", fx.stateID)
+	req.Header.Set("Gram-Consent-Csrf", "csrf-token")
+	req.Header.Set("Gram-Consent-Inventory-Attempt", uuid.NewString())
+	err := fx.ti.service.ServeConsentMCP(httptest.NewRecorder(), req, fx.endpoint)
+	var shareable *oops.ShareableError
+	require.ErrorAs(t, err, &shareable)
+	require.Equal(t, oops.CodeConflict, shareable.Code)
 }
