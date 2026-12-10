@@ -247,7 +247,10 @@ type platformMCPConfig struct {
 	// RecentToolCalls reads only the bounded Tool Logs summary path.
 	// Nil keeps the tool visible as unavailable rather than returning an empty list.
 	RecentToolCalls platformmcp.RecentToolCallReader
-	NetworkTraffic  platformmcp.MCPNetworkTrafficReader
+	// ConnectionHealth is the dashboard's connection health read, which the
+	// connection tools call as the caller. Nil keeps them visible as unavailable.
+	ConnectionHealth platformmcp.ConnectionHealthReader
+	NetworkTraffic   platformmcp.MCPNetworkTrafficReader
 	// LogsEnabled is the org Logs product-feature gate. Nil, or a false
 	// result for the caller's organization, withholds live network traffic
 	// reads.
@@ -986,6 +989,7 @@ func configurePlatformMCP(ctx context.Context, config platformMCPConfig) (Assist
 		WithDataExportTestEvent(platformmcp.NewDataExportTestEventService(config.Logger, config.DB, config.DataExportRouteTests, authorizer)).
 		WithCanonicalIdentityGate(config.CanonicalIdentity).
 		WithRecentToolCalls(config.RecentToolCalls, config.DashboardURL).
+		WithConnectionHealth(config.ConnectionHealth, budgets.SensitiveDiagnostics, config.JWTSigningKey).
 		WithMCPNetworkTraffic(config.NetworkTraffic, config.LogsEnabled).
 		WithNetworkIngressStatus(config.DashboardURL).
 		WithFreeTrialStatus(config.FeatureFlags, config.DashboardURL, config.ServerURL).

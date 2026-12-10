@@ -26,6 +26,17 @@ import (
 )
 
 func (s *Service) ListProjectSuspectedProblems(ctx context.Context, payload *gen.ListProjectSuspectedProblemsPayload) (res *gen.ListProjectSuspectedProblemsResult, err error) {
+	return s.listProjectProblems(ctx, conv.PtrValOr(payload.Limit, maxProblems), "")
+}
+
+// ListProjectSuspectedProblemsOn is the project's problems with a failure on serverID,
+// directly or as a gateway member, for the Platform MCP. ProblemsTotal counts every
+// such problem, including ones past the first maxProblems that are not returned.
+func (s *Service) ListProjectSuspectedProblemsOn(ctx context.Context, serverID string) (*gen.ListProjectSuspectedProblemsResult, error) {
+	return s.listProjectProblems(ctx, maxProblems, serverID)
+}
+
+func (s *Service) listProjectProblems(ctx context.Context, limit int, serverID string) (res *gen.ListProjectSuspectedProblemsResult, err error) {
 	ctx, cancel := s.problemsContext(ctx)
 	defer cancel()
 	defer func() { err = s.answerProblems(ctx, err) }()
@@ -54,11 +65,22 @@ func (s *Service) ListProjectSuspectedProblems(ctx context.Context, payload *gen
 		result.LoggingEnabled = false
 		return result, nil
 	}
-	shown := read.problems[:min(len(read.problems), conv.PtrValOr(payload.Limit, maxProblems))]
+	shown, total := read.problems, read.total
+	if serverID != "" {
+		on := map[string]bool{}
+		for _, p := range read.grouped {
+			if peopleOn(p, serverID) > 0 {
+				on[p.ID] = true
+			}
+		}
+		shown = slices.DeleteFunc(slices.Clone(shown), func(p *gen.ProjectSuspectedProblem) bool { return !on[p.ID] })
+		total = int64(len(on))
+	}
+	shown = shown[:min(len(shown), limit)]
 	if result.Problems, err = s.linksForCaller(ctx, c, read, shown); err != nil {
 		return nil, err
 	}
-	result.ProblemsTotal = read.total
+	result.ProblemsTotal = total
 	return result, nil
 }
 
@@ -71,6 +93,9 @@ type projectRead struct {
 
 	// grants are the ids the linked servers' permissions name.
 	grants map[string]uuid.UUID
+
+	// grouped are every problem the read grouped, so one problem's detail reads from the same read.
+	grouped []problems.Problem
 }
 
 // sharedProjectProblems runs one read per project and recording start for every concurrent caller, detached from the first caller's cancellation.
@@ -117,7 +142,7 @@ func (s *Service) sharedProjectProblems(ctx context.Context, c caller, recordedS
 
 // projectProblems groups the project's failures across its MCP sign-ins, in the MCP sign-in list's order, with the pages that list each.
 func (s *Service) projectProblems(ctx context.Context, c caller, recordedSince time.Time) (projectRead, error) {
-	out := projectRead{loggingEnabled: true, problems: []*gen.ProjectSuspectedProblem{}, total: 0, grants: map[string]uuid.UUID{}}
+	out := projectRead{loggingEnabled: true, problems: []*gen.ProjectSuspectedProblem{}, total: 0, grants: map[string]uuid.UUID{}, grouped: nil}
 	g, err := s.groupProblems(ctx, problems.ReadScope{
 		OrganizationID: c.organizationID, ProjectID: c.projectID, WholeOrganization: false,
 		IssuerID: uuid.Nil, IssuerServerIDs: nil,
@@ -129,6 +154,7 @@ func (s *Service) projectProblems(ctx context.Context, c caller, recordedSince t
 	case err != nil:
 		return out, err
 	}
+	out.grouped = g.Problems
 	ps, total := capProblems(slices.Clone(g.Problems), maxProblems)
 	out.total = total
 	if len(ps) == 0 {

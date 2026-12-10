@@ -220,7 +220,17 @@ func (s *Service) ListSuspectedProblems(ctx context.Context, payload *gen.ListSu
 	return result, nil
 }
 
-func (s *Service) GetSuspectedProblem(ctx context.Context, payload *gen.GetSuspectedProblemPayload) (res *gen.GetSuspectedProblemResult, err error) {
+func (s *Service) GetSuspectedProblem(ctx context.Context, payload *gen.GetSuspectedProblemPayload) (*gen.GetSuspectedProblemResult, error) {
+	return s.suspectedProblem(ctx, payload, false)
+}
+
+// GetSignInSuspectedProblem is GetSuspectedProblem for the Platform MCP: each
+// person carries their email, which the caller masks.
+func (s *Service) GetSignInSuspectedProblem(ctx context.Context, payload *gen.GetSuspectedProblemPayload) (*gen.GetSuspectedProblemResult, error) {
+	return s.suspectedProblem(ctx, payload, true)
+}
+
+func (s *Service) suspectedProblem(ctx context.Context, payload *gen.GetSuspectedProblemPayload, forPlatform bool) (res *gen.GetSuspectedProblemResult, err error) {
 	ctx, cancel := s.problemsContext(ctx)
 	defer cancel()
 	defer func() { err = s.answerProblems(ctx, err) }()
@@ -238,7 +248,19 @@ func (s *Service) GetSuspectedProblem(ctx context.Context, payload *gen.GetSuspe
 	if i < 0 {
 		return result, nil
 	}
-	p := l.problems[i]
+	detail, err := s.problemDetail(ctx, c, l.problems[i], l.issuerID, l.issuerServers, l.serverID, now, forPlatform)
+	if err != nil {
+		return nil, err
+	}
+	result.Found, result.Problem = true, detail
+	return result, nil
+}
+
+// problemDetail is one problem with its people, servers, reasons and chart, read in
+// the issuer's scope, or the project's when issuerID is nil. forPlatform is the
+// Platform MCP's projection: each person keeps their email, for the caller to mask,
+// and the reasons are the ones the episodes recorded rather than the dashboard's recount.
+func (s *Service) problemDetail(ctx context.Context, c caller, p problems.Problem, issuerID uuid.UUID, issuerServers []string, listedServer string, now time.Time, forPlatform bool) (*gen.SuspectedProblemDetail, error) {
 	rows := detailRowsOf(p)
 	ids := newCollector()
 	listedIDs(ids, p)
@@ -247,7 +269,29 @@ func (s *Service) GetSuspectedProblem(ctx context.Context, payload *gen.GetSuspe
 	if err != nil {
 		return nil, err
 	}
-	view, widened := problemView(n, p, l.serverID)
+	view, widened := problemView(n, p, listedServer)
+	var reasons []attemptlog.FacetValue
+	var buckets []attemptlog.TimeCount
+	if forPlatform {
+		// The Platform MCP reports the reasons the grouped episodes recorded, not a recount.
+		reasons, widened = episodeReasons(p), false
+	} else if reasons, buckets, err = s.recount(ctx, c, p, view, issuerID, issuerServers, now); err != nil {
+		return nil, err
+	}
+	detail := detailView(n, p, view, widened, rows, reasons, buckets, now)
+	if detail.ServerCount, detail.ServerLink, err = s.problemServer(ctx, c, p); err != nil {
+		return nil, err
+	}
+	if forPlatform {
+		for i, row := range rows.people {
+			detail.People[i].Person = n.person(row.subject, true)
+		}
+	}
+	return detail, nil
+}
+
+// recount is the dashboard's tally of the problem's attempts by reason and over time.
+func (s *Service) recount(ctx context.Context, c caller, p problems.Problem, view *gen.SuspectedProblem, issuerID uuid.UUID, issuerServers []string, now time.Time) ([]attemptlog.FacetValue, []attemptlog.TimeCount, error) {
 	filters := filtersOf(&gen.ConnectionAttemptFilters{
 		Outcomes:    view.Filters.Outcomes,
 		Steps:       nil,
@@ -264,8 +308,8 @@ func (s *Service) GetSuspectedProblem(ctx context.Context, payload *gen.GetSuspe
 	scope := attemptlog.Scope{
 		OrganizationID:  c.organizationID,
 		ProjectID:       c.projectID,
-		IssuerID:        l.issuerID,
-		IssuerServerIDs: l.issuerServers,
+		IssuerID:        issuerID,
+		IssuerServerIDs: issuerServers,
 		ServerID:        "",
 		AttemptID:       uuid.Nil,
 		From:            from,
@@ -278,7 +322,7 @@ func (s *Service) GetSuspectedProblem(ctx context.Context, payload *gen.GetSuspe
 	if len(filters.ServerIDs) == 0 {
 		removed, err := repo.New(s.db).ListRemovedGatewaysInProject(ctx, repo.ListRemovedGatewaysInProjectParams{ProjectID: c.projectID, OrganizationID: c.organizationID})
 		if err != nil {
-			return nil, s.unexpected(ctx, err, "list removed gateways")
+			return nil, nil, s.unexpected(ctx, err, "list removed gateways")
 		}
 		for _, id := range removed {
 			filters.ExcludeServerIDs = append(filters.ExcludeServerIDs, id.String())
@@ -304,15 +348,25 @@ func (s *Service) GetSuspectedProblem(ctx context.Context, payload *gen.GetSuspe
 		return nil
 	})
 	if err := eg.Wait(); err != nil {
-		return nil, s.unexpected(ctx, err, "count suspected problem attempts")
+		return nil, nil, s.unexpected(ctx, err, "count suspected problem attempts")
 	}
 
-	result.Found = true
-	result.Problem = detailView(n, p, view, widened, rows, reasons, buckets, now)
-	if result.Problem.ServerCount, result.Problem.ServerLink, err = s.problemServer(ctx, c, p); err != nil {
-		return nil, err
+	return reasons, buckets, nil
+}
+
+// episodeReasons are the distinct opening and latest reasons the problem's episodes recorded, in the order first seen.
+func episodeReasons(p problems.Problem) []attemptlog.FacetValue {
+	var out []attemptlog.FacetValue
+	seen := map[string]bool{}
+	for _, e := range p.Episodes {
+		for _, reason := range []string{e.OpeningReason, e.Reason} {
+			if reason != "" && !seen[reason] {
+				seen[reason] = true
+				out = append(out, attemptlog.FacetValue{Value: reason, Attempts: 0})
+			}
+		}
 	}
-	return result, nil
+	return out
 }
 
 // problemServer counts the servers the problem's failures reached, nil when one reached none, and links

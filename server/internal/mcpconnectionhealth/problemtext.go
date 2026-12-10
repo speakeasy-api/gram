@@ -45,7 +45,8 @@ const (
 	factConnectSome    = "For each person, the connection their app asked for on at least one of these servers is missing, has expired, or can no longer be used."
 	factConnectOne     = "The connection their app asked for on {server} is missing, has expired, or can no longer be used."
 	factConnectOneEach = "The connection their app asked for on each of these servers is missing, has expired, or can no longer be used."
-	factConnectLink    = "If their app shows a connection link, they can use it to connect or reconnect."
+	// ConnectLinkAdvice is advice, not a fact: the Platform MCP tools leave it out.
+	ConnectLinkAdvice = "If their app shows a connection link, they can use it to connect or reconnect."
 )
 
 // savedCredentialReasons fail a saved key or shared credential: nobody signs in.
@@ -113,7 +114,7 @@ func headline(n names, p problems.Problem, scope string) string {
 // fact states what failed in plain words, using the catalog's own sentences.
 func fact(n names, p problems.Problem) string {
 	if needsOwnConnection(p) {
-		return strings.Join(append(sharedAppFact(p, false), connectFact(n, p), factConnectLink), " ")
+		return strings.Join(append(sharedAppFact(p, false), connectFact(n, p), ConnectLinkAdvice), " ")
 	}
 	var out []string
 	servers := problemServers(p)

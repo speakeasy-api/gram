@@ -770,3 +770,30 @@ func TestSuspectedProblems_StartWhenLogsWereLastTurnedOn(t *testing.T) {
 }
 
 func problemsOf(g problems.Grouped, err error) ([]problems.Problem, error) { return g.Problems, err }
+
+// The Platform MCP's sign-in read carries each known person's email, for it to mask; the dashboard's does not.
+func TestGetSignInSuspectedProblem_CarriesTheEmail(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestService(t)
+	ctx = withProjectGrants(t, ctx, authz.ScopeProjectRead, authz.ScopeLogRead)
+	me := urn.NewUserSubject(ti.userID)
+	ti.failOn(t, ti.org, ti.project, ti.server, me, 30*time.Hour, mcpconnectionattempts.CodeStaticKeyRejected)
+	ti.failOn(t, ti.org, ti.project, ti.server, me, time.Hour, mcpconnectionattempts.CodeStaticKeyRejected)
+	listed := ti.listProblems(t, ctx, nil, nil).Problems
+	require.Len(t, listed, 1)
+	payload := &gen.GetSuspectedProblemPayload{UserSessionIssuerID: ti.issuer.String(), ID: listed[0].ID, ServerID: nil, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil}
+
+	dashboard, err := ti.service.GetSuspectedProblem(ctx, payload)
+	require.NoError(t, err)
+	require.Nil(t, dashboard.Problem.People[0].Person.Email)
+	platform, err := ti.service.GetSignInSuspectedProblem(ctx, payload)
+	require.NoError(t, err)
+	require.NotNil(t, platform.Problem.People[0].Person.Email)
+
+	// The Platform MCP reads the reasons the episodes recorded, not the dashboard's recount.
+	require.NotZero(t, dashboard.Problem.Messages[0].Attempts)
+	require.Len(t, platform.Problem.Messages, 1)
+	require.Equal(t, mcpconnectionattempts.CodeStaticKeyRejected.String(), platform.Problem.Messages[0].Reason)
+	require.Zero(t, platform.Problem.Messages[0].Attempts)
+	require.Empty(t, platform.Problem.FailedPer10Minutes)
+}

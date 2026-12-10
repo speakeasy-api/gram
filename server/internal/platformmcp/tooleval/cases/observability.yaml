@@ -298,3 +298,24 @@
     project_slug: payments
     mcp_id: 5f1e2a00-0000-4000-8000-000000000021
     severity: blocked
+
+# Connection problems: suspected problems across people vs one server's call outcomes.
+- id: obs-connection-problems-default
+  prompt: Are people having trouble connecting to our MCP servers in the Default project? I keep hearing sign-ins fail.
+  expect: [list_connection_problems]
+  args:
+    project_slug: default
+- id: obs-connection-problems-linear
+  prompt: In Default, are there any connection problems where several people can't connect to Linear?
+  expect: [list_connection_problems]
+  allow: [find_mcp, get_mcp]
+  args:
+    project_slug: default
+    mcp_id: 5f1e2a00-0000-4000-8000-000000000012
+- id: obs-explain-connection-problem
+  prompt: The Default project lists suspected connection problem 9c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f. Who is affected, which servers and apps, and what failed?
+  expect: [explain_connection_problem]
+  allow: [list_connection_problems]
+  args:
+    project_slug: default
+    problem_id: 9c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f

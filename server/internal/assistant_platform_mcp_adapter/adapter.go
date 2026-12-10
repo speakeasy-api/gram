@@ -81,10 +81,12 @@ func ExternalTools(admitted []platformmcp.Descriptor, authorizer platformmcp.Aut
 // assistantRequiredScope hides tools that list individual tool calls from an
 // assistant turn without log:read on its project. Every call to them would be
 // refused, and log:read is held by no system role and no agent runtime policy.
-// Other discovery scopes are coarse "held somewhere" hints, so they are not
-// carried here.
+// The connection tools also open to mcp:write, which the organization
+// administrators who use this assistant hold, so they are not hidden. Other
+// discovery scopes are coarse "held somewhere" hints, so they are not carried here.
 func assistantRequiredScope(descriptor platformmcp.Descriptor) string {
-	if slices.Contains(descriptor.Meta.DiscoveryScopes, authz.ScopeLogRead) {
+	scopes := descriptor.Meta.DiscoveryScopes
+	if slices.Contains(scopes, authz.ScopeLogRead) && !slices.Contains(scopes, authz.ScopeMCPWrite) {
 		return string(authz.ScopeLogRead)
 	}
 	return ""

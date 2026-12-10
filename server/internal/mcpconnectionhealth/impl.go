@@ -139,6 +139,11 @@ func (s *Service) begin(ctx context.Context) (caller, error) {
 	return caller{organizationID: authCtx.ActiveOrganizationID, projectID: *authCtx.ProjectID, ownSubjects: nil}, nil
 }
 
+// ConnectionReadPermission names, in the dashboard's words, what reads everyone's
+// connection activity in a project. Every reader of connection data, the
+// Platform MCP tools included, takes it from here.
+const ConnectionReadPermission = "Manage MCP servers on every server of the project, or View tool logs"
+
 // beginLogs adds the read scope. Every member's attempts need mcp:write on every
 // server of the project, or log:read; a read limited to serverID also accepts
 // mcp:write on that server, gateway or toolset. Otherwise the member reads their

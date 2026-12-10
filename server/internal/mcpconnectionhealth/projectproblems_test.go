@@ -803,3 +803,52 @@ func TestListProjectSuspectedProblems_CountsPastTheMostShown(t *testing.T) {
 	require.Len(t, one.Problems, 1)
 	require.Equal(t, int64(most+1), one.ProblemsTotal)
 }
+
+// The server filter matches the problems' own failures, a gateway member included.
+func TestListProjectSuspectedProblemsOn_MatchesAGatewayMember(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestService(t)
+	ctx = withServerRead(t, ctx, authz.ScopeProjectRead, authz.ScopeLogRead)
+	member := uuid.New()
+	ti.failOn(t, ti.org, ti.project, ti.server, urn.NewUserSubject("user-"+uuid.NewString()), time.Hour, mcpconnectionattempts.CodeStaticKeyRejected, mcpconnectionattempts.Member(member))
+	ti.failOn(t, ti.org, ti.project, ti.server, urn.NewUserSubject("user-"+uuid.NewString()), time.Hour, mcpconnectionattempts.CodeStaticKeyRejected, mcpconnectionattempts.Member(member))
+
+	on, err := ti.service.ListProjectSuspectedProblemsOn(ctx, member.String())
+	require.NoError(t, err)
+	require.Len(t, on.Problems, 1)
+	require.Equal(t, int64(1), on.ProblemsTotal)
+	elsewhere, err := ti.service.ListProjectSuspectedProblemsOn(ctx, uuid.NewString())
+	require.NoError(t, err)
+	require.Empty(t, elsewhere.Problems)
+	require.Zero(t, elsewhere.ProblemsTotal)
+}
+
+// A server whose only problem sits past the first maxProblems groups is still counted.
+func TestListProjectSuspectedProblemsOn_CountsPastTheCap(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestService(t)
+	ctx = withServerRead(t, ctx, authz.ScopeProjectRead, authz.ScopeLogRead)
+	var rows []mcpconnectionattempts.Row
+	fail := func(gateway uuid.UUID, people int) {
+		for range people {
+			person := urn.NewUserSubject("user-" + uuid.NewString())
+			at := ti.now.Add(-time.Hour)
+			a := mcpconnectionattempts.AttemptAt(uuid.New(), at, mcpconnectionattempts.GatewayScope(ti.org, ti.project, gateway, mcpconnectionattempts.AppDCR))
+			row, err := mcpconnectionattempts.RowAt(a, mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeStaticKeyRejected, true, at.Add(time.Second), mcpconnectionattempts.Subject(&person))
+			require.NoError(t, err)
+			rows = append(rows, row)
+		}
+	}
+	// More people come first, so the target's two-person problem sorts after every three-person one.
+	for range 100 {
+		fail(uuid.New(), 3)
+	}
+	target := uuid.New()
+	fail(target, 2)
+	require.NoError(t, mcpconnectionattempts.AppendRows(t.Context(), ti.ch, rows))
+
+	on, err := ti.service.ListProjectSuspectedProblemsOn(ctx, target.String())
+	require.NoError(t, err)
+	require.Equal(t, int64(1), on.ProblemsTotal)
+	require.Empty(t, on.Problems, "it is past the first read, so only its count is known")
+}

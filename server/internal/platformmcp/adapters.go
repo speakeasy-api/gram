@@ -404,6 +404,7 @@ type PostgresReader struct {
 	dataExportRouteToggle     *DataExportRouteToggleService
 	dataExportTestEvent       *DataExportTestEventService
 	recentToolCalls           *RecentToolCallReadService
+	connectionHealth          *ConnectionHealthService
 	networkTraffic            MCPNetworkTrafficReader
 	networkTrafficLogsEnabled FeatureChecker
 	networkIngress            *NetworkIngressStatusService
@@ -464,6 +465,7 @@ func NewPostgresReader(logger *slog.Logger, db *pgxpool.Pool) *PostgresReader {
 		dataExportRouteToggle:      nil,
 		dataExportTestEvent:        nil,
 		recentToolCalls:            nil,
+		connectionHealth:           nil,
 		networkTraffic:             nil,
 		networkTrafficLogsEnabled:  nil,
 		networkIngress:             nil,

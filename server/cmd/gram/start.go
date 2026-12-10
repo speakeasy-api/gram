@@ -1976,7 +1976,8 @@ func newStartCommand() *cli.Command {
 			userSessionsService := usersessions.NewService(aiCatalog, logger, tracerProvider, meterProvider, db, sessionManager, chatSessionsManager, authzEngine, auditLogger, guardianPolicy, tunnelHTTPClient, encryptionClient, clientSecrets, upstreamTokens, usersessions.NewSigner(c.String(usersessions.JWTSigningKeyFlag)), serverURL.String(), sharedAuthorizationServerHosts, ratelimit.NewRedisStore(redisClient), mcpService.CodeModeAvailable, clientAssertionSigner)
 			userSessionsService.SetDashboardInspectClientRedirects(mcpService.DashboardInspectClientRedirects())
 			usersessions.Attach(mux, userSessionsService)
-			mcpconnectionhealth.Attach(mux, mcpconnectionhealth.NewService(logger, tracerProvider, db, chReadDB, sessionManager, authzEngine, featureFlags, mcpconnectionhealth.LogsEnabled(logsEnabled)))
+			connectionHealthService := mcpconnectionhealth.NewService(logger, tracerProvider, db, chReadDB, sessionManager, authzEngine, featureFlags, mcpconnectionhealth.LogsEnabled(logsEnabled))
+			mcpconnectionhealth.Attach(mux, connectionHealthService)
 			tokenexchange.Attach(mux, tokenexchange.NewService(logger, tracerProvider, db, sessionManager, authzEngine, c.String("environment")))
 			remoteSessionsService.SetCallbackOrigins(callbackOrigins)
 			remoteSessionsService.SetFeatureFlags(featureFlags)
@@ -2166,6 +2167,7 @@ func newStartCommand() *cli.Command {
 				WorkflowRun:                  posthogClient,
 				CanonicalIdentity:            telemSvc,
 				RecentToolCalls:              telemetryrepo.New(chReadDB),
+				ConnectionHealth:             connectionHealthService,
 				NetworkTraffic:               telemetryrepo.New(chReadDB),
 				LogsEnabled:                  platformmcp.FeatureChecker(logsEnabled),
 				ShadowInventory:              accessService,
