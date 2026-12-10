@@ -227,6 +227,7 @@ var textOnlyTools = map[string]string{
 	"list_recent_tool_calls":               textOnlyLog,
 	"list_connection_problems":             textOnlyLog,
 	"explain_connection_problem":           textOnlyLog,
+	"explain_mcp_connection":               textOnlyLog,
 	"search_tool_calls":                    textOnlyLog,
 	"list_gateway_sessions":                textOnlyLog,
 	"search_chats":                         textOnlyLog,

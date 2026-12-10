@@ -297,3 +297,78 @@ SELECT EXISTS (
   SELECT 1 FROM projects
   WHERE id = @project_id AND organization_id = @organization_id::text AND deleted IS FALSE
 )::boolean AS belongs;
+
+-- name: GetConnectionTarget :one
+-- An MCP server or gateway in the project, removed ones included so earlier
+-- attempts keep their name, with its MCP sign-in and that sign-in's mode, and the
+-- id an MCP server's permissions name (its toolset when it has one).
+SELECT target.kind::text AS kind, target.name::text AS name, target.deleted::boolean AS deleted,
+  target.user_session_issuer_id, COALESCE(issuer.authorization_server_mode, '')::text AS issuer_mode,
+  target.grant_id::uuid AS grant_id
+FROM (
+  SELECT 'mcp'::text AS kind, COALESCE(server.name, server.slug, '')::text AS name, server.deleted, server.user_session_issuer_id,
+    COALESCE(server.toolset_id, server.id) AS grant_id
+  FROM mcp_servers AS server
+  JOIN projects AS project ON project.id = server.project_id
+  WHERE server.id = @id AND server.project_id = @project_id AND project.organization_id = @organization_id::text
+  UNION ALL
+  SELECT 'gateway'::text AS kind, gateway.name::text AS name, gateway.deleted, gateway.user_session_issuer_id, gateway.id AS grant_id
+  FROM meta_mcp_servers AS gateway
+  WHERE gateway.id = @id AND gateway.project_id = @project_id AND gateway.organization_id = @organization_id::text
+) AS target
+LEFT JOIN user_session_issuers AS issuer ON issuer.id = target.user_session_issuer_id AND issuer.deleted IS FALSE
+LIMIT 1;
+
+-- name: ListOfferedServiceRegistrations :many
+-- The service registrations the servers offer through typed auth-client offers,
+-- with the name the setup shows for each. A gateway's members are passed by the
+-- caller, which keeps only the ones the reader may see.
+SELECT DISTINCT ac.remote_session_client_id::uuid AS registration_id,
+  COALESCE(NULLIF(rc.display_name, ''), NULLIF(ri.name, ''), ri.slug, '')::text AS name
+FROM mcp_server_auth_clients AS offer
+JOIN mcp_auth_clients AS ac ON ac.id = offer.auth_client_id AND ac.organization_id = offer.organization_id
+JOIN remote_session_clients AS rc ON rc.id = ac.remote_session_client_id
+JOIN remote_session_issuers AS ri ON ri.id = rc.remote_session_issuer_id
+WHERE offer.project_id = @project_id
+  AND offer.organization_id = @organization_id::text
+  AND offer.deleted IS FALSE
+  AND ac.deleted IS FALSE AND ac.enabled
+  AND ac.remote_session_client_id IS NOT NULL
+  AND rc.deleted IS FALSE
+  AND offer.mcp_server_id = ANY(@server_ids::uuid[]);
+
+-- name: ListLiveServerGrants :many
+-- Live MCP servers in the project, with the id their permissions name (their toolset when they have one).
+SELECT server.id, COALESCE(server.toolset_id, server.id) AS grant_id
+FROM mcp_servers AS server
+WHERE server.project_id = @project_id
+  AND server.id = ANY(@ids::uuid[])
+  AND server.deleted IS FALSE;
+
+-- name: ListRecentChangesOnSubjects :many
+-- The newest audit entries on any of these subjects in an organization within a time range, at most row_limit.
+SELECT subject_id, action, actor_type, actor_id, is_internal, created_at
+FROM audit_logs
+WHERE organization_id = @organization_id
+  AND subject_id = ANY(@subject_ids::text[])
+  AND created_at > @after
+  AND created_at < @before
+ORDER BY seq DESC
+LIMIT @row_limit;
+
+-- name: ListGatewayPlacements :many
+-- The servers currently placed in these gateways.
+SELECT member.meta_mcp_server_id AS gateway_id, member.mcp_server_id AS member_id
+FROM meta_mcp_server_members AS member
+WHERE member.project_id = @project_id
+  AND member.meta_mcp_server_id = ANY(@gateway_ids::uuid[])
+  AND member.deleted IS FALSE;
+
+-- name: ListLiveGateways :many
+-- The gateways among these ids that are live in the project.
+SELECT gateway.id
+FROM meta_mcp_servers AS gateway
+WHERE gateway.project_id = @project_id
+  AND gateway.organization_id = @organization_id::text
+  AND gateway.id = ANY(@ids::uuid[])
+  AND gateway.deleted IS FALSE;

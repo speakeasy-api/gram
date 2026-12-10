@@ -24,6 +24,8 @@ type fakeConnectionHealth struct {
 	problem *gen.GetSuspectedProblemResult
 	err     error
 	project *uuid.UUID
+	report  *mcpconnectionhealth.PersonReport
+	query   mcpconnectionhealth.PersonQuery
 	signIn  string
 	viewer  gen.ConnectionViewerScope
 	// signInErr is the sign-in read's own error.
@@ -31,6 +33,12 @@ type fakeConnectionHealth struct {
 	// on is the server the filtered list was asked about; onList is its answer.
 	on     string
 	onList *gen.ListProjectSuspectedProblemsResult
+}
+
+func (f *fakeConnectionHealth) GetPersonReport(ctx context.Context, query mcpconnectionhealth.PersonQuery) (*mcpconnectionhealth.PersonReport, error) {
+	f.record(ctx)
+	f.query = query
+	return f.report, f.err
 }
 
 func (f *fakeConnectionHealth) record(ctx context.Context) {
@@ -87,7 +95,7 @@ func newConnectionProblemsFixture(t *testing.T, name string) connectionProblemsF
 	require.NoError(t, err)
 	principal, project := seedRegistrationLifecycle(t, ctx, conn)
 	engine := authz.NewEngine(testenv.NewLogger(t), conn, func(context.Context, string) (bool, error) { return false, nil }, nil)
-	health := &fakeConnectionHealth{list: nil, problem: nil, err: nil, project: nil, signIn: "", viewer: "", signInErr: nil, on: "", onList: nil}
+	health := &fakeConnectionHealth{list: nil, problem: nil, err: nil, project: nil, report: nil, query: mcpconnectionhealth.PersonQuery{}, signIn: "", viewer: "", signInErr: nil, on: "", onList: nil}
 	reader := NewPostgresReader(testenv.NewLogger(t), conn).WithAuthorization(engine).WithConnectionHealth(health, allowBudget(), "connection-problems-test-key")
 	require.NotNil(t, reader.connectionHealth)
 	member := platformMemberContext(ctx, principal, authz.NewGrant(authz.ScopeProjectRead, project.ID.String()), authz.NewGrant(authz.ScopeLogRead, project.ID.String()))

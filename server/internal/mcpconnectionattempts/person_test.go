@@ -3,6 +3,7 @@ package mcpconnectionattempts
 import (
 	"context"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -391,4 +392,16 @@ func TestFailingNow_OwnEvidenceNeedsOnePerson(t *testing.T) {
 	f := newFailingFixture(t)
 	_, err := ReadFailingNow(t.Context(), f.ch, logsOn, FailingNowFilter{OrganizationID: f.org, OwnEvidence: true}, f.now)
 	require.Error(t, err)
+}
+
+// Reading a gateway member's own server keeps its listings made through the gateway.
+func TestPersonConnections_AMemberServerKeepsItsListings(t *testing.T) {
+	t.Parallel()
+	f := newFailingFixture(t)
+	p := person()
+	gateway, member := uuid.New(), uuid.New()
+	f.listing(p, gateway, 10*time.Minute, map[uuid.UUID]Happened{member: CodeTunnelUnavailable})
+	got, err := ReadPersonConnections(t.Context(), f.ch, logsOn, PersonFilter{OrganizationID: f.org, ProjectID: f.project, Subject: p.String(), ServerID: member.String(), From: f.at(24 * time.Hour)}, f.now)
+	require.NoError(t, err)
+	require.True(t, slices.ContainsFunc(got, func(c PersonConnection) bool { return c.MemberID == member.String() }), "the failed listing is the member's connection")
 }

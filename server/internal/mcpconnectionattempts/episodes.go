@@ -197,11 +197,7 @@ var episodeColumns = attemptColumns + `,
 	if(countIf(is_final) > 0,
 		argMinIf(remote_session_client_id, (event_time, step, outcome, reason, remote_session_client_id), is_final),
 		argMax(remote_session_client_id, (event_time, step, reason, remote_session_client_id))) AS ending_client,
-	if(countIf(is_final) > 0,
-		argMinIf(subject_urn, (event_time, step, outcome, reason, subject_urn), is_final),
-		argMax(subject_urn, (event_time, step, reason, subject_urn))) AS ending_subject,
-	uniqExactIf(subject_urn, ` + userRows + `) AS users,
-	argMinIf(subject_urn, (event_time, subject_urn), ` + userRows + `) AS first_user,
+` + creditColumns + `,
 	argMinIf(client_family, (event_time, client_family, client_version), ` + namedClientRows + `) AS named_family,
 	argMinIf(client_version, (event_time, client_family, client_version), ` + namedClientRows + `) AS named_version,
 	if(countIf(client_family NOT IN ('', 'browser')) > 0,
@@ -383,6 +379,36 @@ func indexEvidence(attempts []attemptFacts, served, answers []lastServed, now ti
 		}
 	}
 	return ev
+}
+
+// creditColumns are what credited reads from an attempt's rows.
+var creditColumns = `
+	if(countIf(is_final) > 0,
+		argMinIf(subject_urn, (event_time, step, outcome, reason, subject_urn), is_final),
+		argMax(subject_urn, (event_time, step, reason, subject_urn))) AS ending_subject,
+	uniqExactIf(subject_urn, ` + userRows + `) AS users,
+	argMinIf(subject_urn, (event_time, subject_urn), ` + userRows + `) AS first_user`
+
+// CreditedSubject is whom one attempt is credited to, as the person reads credit it:
+// the subject that received its ending, else its only user. Empty for none.
+func CreditedSubject(ctx context.Context, ch driver.Conn, organizationID string, attemptID uuid.UUID, from, to time.Time) (string, error) {
+	rows, err := ch.Query(failingReadContext(ctx), `SELECT`+creditColumns+` FROM `+EventsTable+
+		` WHERE organization_id = ? AND attempt_id = ? AND event_time >= fromUnixTimestamp64Nano(?) AND event_time <= fromUnixTimestamp64Nano(?)`+failingReadSQL,
+		organizationID, attemptID, from.UnixNano(), to.UnixNano())
+	if err != nil {
+		return "", readFailed("query attempt credit", err)
+	}
+	defer o11y.NoLogDefer(func() error { return rows.Close() })
+	var a attemptFacts
+	for rows.Next() {
+		if err := rows.Scan(&a.EndingSubject, &a.Users, &a.FirstUser); err != nil {
+			return "", fmt.Errorf("scan attempt credit: %w", err)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return "", readFailed("read attempt credit", err)
+	}
+	return a.credited(a.EndingSubject), nil
 }
 
 // credited is the row's subject, else the attempt's only user, else none; a non-user subject is credited only to itself.

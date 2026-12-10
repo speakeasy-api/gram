@@ -319,3 +319,10 @@
   args:
     project_slug: default
     problem_id: 9c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f
+- id: obs-explain-my-connection-linear
+  prompt: Why can't I connect to Linear in the Default project? And when will I have to sign in to it again?
+  expect: [explain_mcp_connection]
+  allow: [find_mcp, get_mcp]
+  args:
+    project_slug: default
+    server_id: 5f1e2a00-0000-4000-8000-000000000012

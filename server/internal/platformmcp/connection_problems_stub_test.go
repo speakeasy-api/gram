@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	gen "github.com/speakeasy-api/gram/server/gen/mcp_connection_health"
+	"github.com/speakeasy-api/gram/server/internal/mcpconnectionhealth"
 )
 
 // stubConnectionHealth composes the connection tools where no read is made.
@@ -17,6 +18,10 @@ func (stubConnectionHealth) ListProjectSuspectedProblems(context.Context, *gen.L
 }
 
 func (stubConnectionHealth) GetProjectSuspectedProblem(context.Context, string) (*gen.GetSuspectedProblemResult, error) {
+	return nil, errStubConnectionHealth
+}
+
+func (stubConnectionHealth) GetPersonReport(context.Context, mcpconnectionhealth.PersonQuery) (*mcpconnectionhealth.PersonReport, error) {
 	return nil, errStubConnectionHealth
 }
 

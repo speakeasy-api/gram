@@ -246,7 +246,14 @@ func readPersonAttempts(ctx context.Context, ch driver.Conn, filter PersonFilter
 // is the person's when it names them, or names nobody on an attempt whose only user is
 // them. A row with no reason worked, except a pending company sign-in. Arguments: the
 // person's rows' scope, then the sole-user scope, then subject.
-var memberRowsSQL = `
+// memberRowsSQL is the member reduction; with a server, both the rows and the sole-user
+// attempts are narrowed to that server's attempts before anything is grouped.
+func memberRowsSQL(server bool) string {
+	narrow := ""
+	if server {
+		narrow = personServerAttempts
+	}
+	return `
 SELECT m_kind, m_server, m_member, m_app,
 	argMax(attempt_id, (event_time, attempt_id)) AS m_attempt,
 	argMax(attempt_started_at, (event_time, attempt_id)) AS m_started,
@@ -267,24 +274,38 @@ FROM (
 	WHERE organization_id = ? AND project_id = ?
 		AND attempt_started_at >= fromUnixTimestamp64Nano(?) AND attempt_started_at < fromUnixTimestamp64Nano(?)
 		AND event_time <= fromUnixTimestamp64Nano(?)
-		AND step = '` + StepDiscoveryMember.name + `' AND member_id != ''
+		AND step = '` + StepDiscoveryMember.name + `' AND member_id != ''` + narrow + `
 		AND (subject_urn = ? OR (subject_urn = '' AND attempt_id IN (
 			SELECT attempt_id FROM ` + EventsTable + `
 			WHERE organization_id = ? AND project_id = ?
-				AND attempt_started_at >= fromUnixTimestamp64Nano(?) AND attempt_started_at < fromUnixTimestamp64Nano(?)
+				AND attempt_started_at >= fromUnixTimestamp64Nano(?) AND attempt_started_at < fromUnixTimestamp64Nano(?)` + narrow + `
 			GROUP BY attempt_id
 			HAVING uniqExactIf(subject_urn, ` + userRows + `) = 1 AND anyIf(subject_urn, ` + userRows + `) = ?)))
 	WINDOW w AS (PARTITION BY server_kind, server_id, member_id, app_key)
 )
 GROUP BY m_kind, m_server, m_member, m_app`
+}
+
+// personServerAttempts keeps the attempts on one server, gateway or member. Arguments:
+// organization, project, from, before, the server twice.
+var personServerAttempts = `
+		AND attempt_id IN (SELECT attempt_id FROM ` + EventsTable + ` WHERE organization_id = ? AND project_id = ?
+			AND attempt_started_at >= fromUnixTimestamp64Nano(?) AND attempt_started_at < fromUnixTimestamp64Nano(?)
+			AND (server_id = ? OR member_id = ?))`
 
 func readMemberConnections(ctx context.Context, ch driver.Conn, filter PersonFilter, before, now time.Time) ([]memberConnection, error) {
 	from, until := filter.From.UnixNano(), before.UnixNano()
-	args := []any{
-		filter.OrganizationID, filter.ProjectID, from, until, now.UnixNano(), filter.Subject,
-		filter.OrganizationID, filter.ProjectID, from, until, filter.Subject,
+	server := filter.ServerID != ""
+	narrow := func() []any {
+		if !server {
+			return nil
+		}
+		return []any{filter.OrganizationID, filter.ProjectID, from, until, filter.ServerID, filter.ServerID}
 	}
-	rows, err := ch.Query(failingReadContext(ctx), memberRowsSQL+failingReadSQL, args...)
+	args := append([]any{filter.OrganizationID, filter.ProjectID, from, until, now.UnixNano()}, narrow()...)
+	args = append(args, filter.Subject, filter.OrganizationID, filter.ProjectID, from, until)
+	args = append(append(args, narrow()...), filter.Subject)
+	rows, err := ch.Query(failingReadContext(ctx), memberRowsSQL(server)+failingReadSQL, args...)
 	if err != nil {
 		return nil, readFailed("query person member rows", err)
 	}

@@ -22,6 +22,7 @@ import (
 type ConnectionHealthReader interface {
 	ListProjectSuspectedProblems(ctx context.Context, payload *gen.ListProjectSuspectedProblemsPayload) (*gen.ListProjectSuspectedProblemsResult, error)
 	GetProjectSuspectedProblem(ctx context.Context, problemID string) (*gen.GetSuspectedProblemResult, error)
+	GetPersonReport(ctx context.Context, query mcpconnectionhealth.PersonQuery) (*mcpconnectionhealth.PersonReport, error)
 	ListProjectSuspectedProblemsOn(ctx context.Context, serverID string) (*gen.ListProjectSuspectedProblemsResult, error)
 	GetSignInSuspectedProblem(ctx context.Context, payload *gen.GetSuspectedProblemPayload) (*gen.GetSuspectedProblemResult, error)
 	ViewerScope(ctx context.Context) (gen.ConnectionViewerScope, error)
@@ -392,7 +393,7 @@ type ConnectionProblemReason struct {
 type ConnectionProblemPerson struct {
 	Name        string `json:"name,omitempty"`
 	MaskedEmail string `json:"masked_email,omitempty"`
-	// PersonReference names the person to the other connection reads. It expires.
+	// PersonReference names the person to explain_mcp_connection. It expires.
 	PersonReference string          `json:"person_reference,omitempty"`
 	Kind            string          `json:"kind"`
 	Apps            []ConnectionApp `json:"apps"`

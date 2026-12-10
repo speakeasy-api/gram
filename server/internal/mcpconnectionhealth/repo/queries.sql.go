@@ -13,6 +13,57 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
+const getConnectionTarget = `-- name: GetConnectionTarget :one
+SELECT target.kind::text AS kind, target.name::text AS name, target.deleted::boolean AS deleted,
+  target.user_session_issuer_id, COALESCE(issuer.authorization_server_mode, '')::text AS issuer_mode,
+  target.grant_id::uuid AS grant_id
+FROM (
+  SELECT 'mcp'::text AS kind, COALESCE(server.name, server.slug, '')::text AS name, server.deleted, server.user_session_issuer_id,
+    COALESCE(server.toolset_id, server.id) AS grant_id
+  FROM mcp_servers AS server
+  JOIN projects AS project ON project.id = server.project_id
+  WHERE server.id = $1 AND server.project_id = $2 AND project.organization_id = $3::text
+  UNION ALL
+  SELECT 'gateway'::text AS kind, gateway.name::text AS name, gateway.deleted, gateway.user_session_issuer_id, gateway.id AS grant_id
+  FROM meta_mcp_servers AS gateway
+  WHERE gateway.id = $1 AND gateway.project_id = $2 AND gateway.organization_id = $3::text
+) AS target
+LEFT JOIN user_session_issuers AS issuer ON issuer.id = target.user_session_issuer_id AND issuer.deleted IS FALSE
+LIMIT 1
+`
+
+type GetConnectionTargetParams struct {
+	ID             uuid.UUID
+	ProjectID      uuid.UUID
+	OrganizationID string
+}
+
+type GetConnectionTargetRow struct {
+	Kind                string
+	Name                string
+	Deleted             bool
+	UserSessionIssuerID uuid.NullUUID
+	IssuerMode          string
+	GrantID             uuid.UUID
+}
+
+// An MCP server or gateway in the project, removed ones included so earlier
+// attempts keep their name, with its MCP sign-in and that sign-in's mode, and the
+// id an MCP server's permissions name (its toolset when it has one).
+func (q *Queries) GetConnectionTarget(ctx context.Context, arg GetConnectionTargetParams) (GetConnectionTargetRow, error) {
+	row := q.db.QueryRow(ctx, getConnectionTarget, arg.ID, arg.ProjectID, arg.OrganizationID)
+	var i GetConnectionTargetRow
+	err := row.Scan(
+		&i.Kind,
+		&i.Name,
+		&i.Deleted,
+		&i.UserSessionIssuerID,
+		&i.IssuerMode,
+		&i.GrantID,
+	)
+	return i, err
+}
+
 const getLiveServerPage = `-- name: GetLiveServerPage :one
 SELECT server.id, server.slug, COALESCE(server.name, server.slug, '')::text AS name, COALESCE(server.toolset_id, server.id) AS grant_id
 FROM mcp_servers AS server
@@ -275,6 +326,45 @@ func (q *Queries) GetSessionActivity(ctx context.Context, arg GetSessionActivity
 	return items, nil
 }
 
+const listGatewayPlacements = `-- name: ListGatewayPlacements :many
+SELECT member.meta_mcp_server_id AS gateway_id, member.mcp_server_id AS member_id
+FROM meta_mcp_server_members AS member
+WHERE member.project_id = $1
+  AND member.meta_mcp_server_id = ANY($2::uuid[])
+  AND member.deleted IS FALSE
+`
+
+type ListGatewayPlacementsParams struct {
+	ProjectID  uuid.UUID
+	GatewayIds []uuid.UUID
+}
+
+type ListGatewayPlacementsRow struct {
+	GatewayID uuid.UUID
+	MemberID  uuid.UUID
+}
+
+// The servers currently placed in these gateways.
+func (q *Queries) ListGatewayPlacements(ctx context.Context, arg ListGatewayPlacementsParams) ([]ListGatewayPlacementsRow, error) {
+	rows, err := q.db.Query(ctx, listGatewayPlacements, arg.ProjectID, arg.GatewayIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListGatewayPlacementsRow
+	for rows.Next() {
+		var i ListGatewayPlacementsRow
+		if err := rows.Scan(&i.GatewayID, &i.MemberID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listIssuerServerIDs = `-- name: ListIssuerServerIDs :many
 SELECT server.id
 FROM mcp_servers AS server
@@ -316,6 +406,81 @@ func (q *Queries) ListIssuerServerIDs(ctx context.Context, arg ListIssuerServerI
 	return items, nil
 }
 
+const listLiveGateways = `-- name: ListLiveGateways :many
+SELECT gateway.id
+FROM meta_mcp_servers AS gateway
+WHERE gateway.project_id = $1
+  AND gateway.organization_id = $2::text
+  AND gateway.id = ANY($3::uuid[])
+  AND gateway.deleted IS FALSE
+`
+
+type ListLiveGatewaysParams struct {
+	ProjectID      uuid.UUID
+	OrganizationID string
+	Ids            []uuid.UUID
+}
+
+// The gateways among these ids that are live in the project.
+func (q *Queries) ListLiveGateways(ctx context.Context, arg ListLiveGatewaysParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listLiveGateways, arg.ProjectID, arg.OrganizationID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLiveServerGrants = `-- name: ListLiveServerGrants :many
+SELECT server.id, COALESCE(server.toolset_id, server.id) AS grant_id
+FROM mcp_servers AS server
+WHERE server.project_id = $1
+  AND server.id = ANY($2::uuid[])
+  AND server.deleted IS FALSE
+`
+
+type ListLiveServerGrantsParams struct {
+	ProjectID uuid.UUID
+	Ids       []uuid.UUID
+}
+
+type ListLiveServerGrantsRow struct {
+	ID      uuid.UUID
+	GrantID uuid.UUID
+}
+
+// Live MCP servers in the project, with the id their permissions name (their toolset when they have one).
+func (q *Queries) ListLiveServerGrants(ctx context.Context, arg ListLiveServerGrantsParams) ([]ListLiveServerGrantsRow, error) {
+	rows, err := q.db.Query(ctx, listLiveServerGrants, arg.ProjectID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListLiveServerGrantsRow
+	for rows.Next() {
+		var i ListLiveServerGrantsRow
+		if err := rows.Scan(&i.ID, &i.GrantID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMemberNames = `-- name: ListMemberNames :many
 SELECT member.id, member.display_name, member.email
 FROM users AS member
@@ -348,6 +513,56 @@ func (q *Queries) ListMemberNames(ctx context.Context, arg ListMemberNamesParams
 	for rows.Next() {
 		var i ListMemberNamesRow
 		if err := rows.Scan(&i.ID, &i.DisplayName, &i.Email); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOfferedServiceRegistrations = `-- name: ListOfferedServiceRegistrations :many
+SELECT DISTINCT ac.remote_session_client_id::uuid AS registration_id,
+  COALESCE(NULLIF(rc.display_name, ''), NULLIF(ri.name, ''), ri.slug, '')::text AS name
+FROM mcp_server_auth_clients AS offer
+JOIN mcp_auth_clients AS ac ON ac.id = offer.auth_client_id AND ac.organization_id = offer.organization_id
+JOIN remote_session_clients AS rc ON rc.id = ac.remote_session_client_id
+JOIN remote_session_issuers AS ri ON ri.id = rc.remote_session_issuer_id
+WHERE offer.project_id = $1
+  AND offer.organization_id = $2::text
+  AND offer.deleted IS FALSE
+  AND ac.deleted IS FALSE AND ac.enabled
+  AND ac.remote_session_client_id IS NOT NULL
+  AND rc.deleted IS FALSE
+  AND offer.mcp_server_id = ANY($3::uuid[])
+`
+
+type ListOfferedServiceRegistrationsParams struct {
+	ProjectID      uuid.UUID
+	OrganizationID string
+	ServerIds      []uuid.UUID
+}
+
+type ListOfferedServiceRegistrationsRow struct {
+	RegistrationID uuid.UUID
+	Name           string
+}
+
+// The service registrations the servers offer through typed auth-client offers,
+// with the name the setup shows for each. A gateway's members are passed by the
+// caller, which keeps only the ones the reader may see.
+func (q *Queries) ListOfferedServiceRegistrations(ctx context.Context, arg ListOfferedServiceRegistrationsParams) ([]ListOfferedServiceRegistrationsRow, error) {
+	rows, err := q.db.Query(ctx, listOfferedServiceRegistrations, arg.ProjectID, arg.OrganizationID, arg.ServerIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOfferedServiceRegistrationsRow
+	for rows.Next() {
+		var i ListOfferedServiceRegistrationsRow
+		if err := rows.Scan(&i.RegistrationID, &i.Name); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -440,6 +655,68 @@ func (q *Queries) ListPersonSignIns(ctx context.Context, arg ListPersonSignInsPa
 			&i.SessionInactivityTimeoutSeconds,
 			&i.SessionAbsoluteExpiresAt,
 			&i.ResourceUnrecorded,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRecentChangesOnSubjects = `-- name: ListRecentChangesOnSubjects :many
+SELECT subject_id, action, actor_type, actor_id, is_internal, created_at
+FROM audit_logs
+WHERE organization_id = $1
+  AND subject_id = ANY($2::text[])
+  AND created_at > $3
+  AND created_at < $4
+ORDER BY seq DESC
+LIMIT $5
+`
+
+type ListRecentChangesOnSubjectsParams struct {
+	OrganizationID string
+	SubjectIds     []string
+	After          pgtype.Timestamptz
+	Before         pgtype.Timestamptz
+	RowLimit       int32
+}
+
+type ListRecentChangesOnSubjectsRow struct {
+	SubjectID  string
+	Action     string
+	ActorType  string
+	ActorID    string
+	IsInternal bool
+	CreatedAt  pgtype.Timestamptz
+}
+
+// The newest audit entries on any of these subjects in an organization within a time range, at most row_limit.
+func (q *Queries) ListRecentChangesOnSubjects(ctx context.Context, arg ListRecentChangesOnSubjectsParams) ([]ListRecentChangesOnSubjectsRow, error) {
+	rows, err := q.db.Query(ctx, listRecentChangesOnSubjects,
+		arg.OrganizationID,
+		arg.SubjectIds,
+		arg.After,
+		arg.Before,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRecentChangesOnSubjectsRow
+	for rows.Next() {
+		var i ListRecentChangesOnSubjectsRow
+		if err := rows.Scan(
+			&i.SubjectID,
+			&i.Action,
+			&i.ActorType,
+			&i.ActorID,
+			&i.IsInternal,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
