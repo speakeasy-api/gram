@@ -31,6 +31,7 @@ guide documents the flags, output, and recovery.
 | `remote_sessions.organization_id` from each session's client                | [REMOTE_SESSIONS_ORGANIZATION_BACKFILL.md](./REMOTE_SESSIONS_ORGANIZATION_BACKFILL.md)   |
 | Plaintext plugin marketplace tokens moved to their hash and sealed copy     | [MARKETPLACE_TOKENS_BACKFILL.md](./MARKETPLACE_TOKENS_BACKFILL.md)                       |
 | `functions_access.organization_id` from each runner key's project           | [FUNCTIONS_ACCESS_ORGANIZATION_BACKFILL.md](./FUNCTIONS_ACCESS_ORGANIZATION_BACKFILL.md) |
+| MCP sign-ins with an old default length moved to the current defaults       | [MCP_SIGN_IN_DEFAULTS_MIGRATION.md](./MCP_SIGN_IN_DEFAULTS_MIGRATION.md)                 |
 | Catalogue entry of remote MCP servers installed before it was recorded      | [REMOTE_MCP_CATALOGUE_ORIGIN_BACKFILL.md](./REMOTE_MCP_CATALOGUE_ORIGIN_BACKFILL.md)     |
 
 The rest of this document covers the pipeline.
