@@ -62,7 +62,7 @@ type Result struct {
 	Released int
 }
 
-// Remote is one endpoint of an entry's default version.
+// Remote is one endpoint of an entry version.
 type Remote struct {
 	Type string `json:"type"`
 	URL  string `json:"url"`

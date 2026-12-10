@@ -86,38 +86,11 @@ func versionFiles(fsys fs.FS) ([]string, error) {
 // consequentialChanges names the consequential fields that differ between
 // two records. Formatting and key order do not count as changes.
 func consequentialChanges(before, after []byte) ([]string, error) {
-	type fields struct {
-		remotes []byte
-		auth    map[string][]byte
-	}
-	read := func(data []byte) (fields, error) {
-		root, err := object(data)
-		if err != nil {
-			return fields{}, fmt.Errorf("decode record: %w", err)
-		}
-		server, err := object(root["server"])
-		if err != nil {
-			return fields{}, fmt.Errorf("decode server: %w", err)
-		}
-		meta, err := object(root["_meta"])
-		if err != nil {
-			return fields{}, fmt.Errorf("decode _meta: %w", err)
-		}
-		catalog, err := object(meta[catalogNamespace])
-		if err != nil {
-			return fields{}, fmt.Errorf("decode _meta.%q: %w", catalogNamespace, err)
-		}
-		auth := map[string][]byte{}
-		for _, key := range consequentialAuthFields {
-			auth[key] = catalog[key]
-		}
-		return fields{remotes: server["remotes"], auth: auth}, nil
-	}
-	a, err := read(before)
+	a, err := readConsequential(before)
 	if err != nil {
 		return nil, fmt.Errorf("base version: %w", err)
 	}
-	b, err := read(after)
+	b, err := readConsequential(after)
 	if err != nil {
 		return nil, err
 	}
@@ -125,12 +98,49 @@ func consequentialChanges(before, after []byte) ([]string, error) {
 	if !sameJSON(a.remotes, b.remotes) {
 		changed = append(changed, "server.remotes")
 	}
+	return append(changed, a.authChanges(b)...), nil
+}
+
+// consequential holds the raw fields of a version record that an
+// installation depends on: its server URLs and how it signs in.
+type consequential struct {
+	remotes []byte
+	auth    map[string][]byte
+}
+
+func readConsequential(data []byte) (consequential, error) {
+	root, err := object(data)
+	if err != nil {
+		return consequential{}, fmt.Errorf("decode record: %w", err)
+	}
+	server, err := object(root["server"])
+	if err != nil {
+		return consequential{}, fmt.Errorf("decode server: %w", err)
+	}
+	meta, err := object(root["_meta"])
+	if err != nil {
+		return consequential{}, fmt.Errorf("decode _meta: %w", err)
+	}
+	catalog, err := object(meta[catalogNamespace])
+	if err != nil {
+		return consequential{}, fmt.Errorf("decode _meta.%q: %w", catalogNamespace, err)
+	}
+	auth := map[string][]byte{}
 	for _, key := range consequentialAuthFields {
-		if !sameJSON(a.auth[key], b.auth[key]) {
+		auth[key] = catalog[key]
+	}
+	return consequential{remotes: server["remotes"], auth: auth}, nil
+}
+
+// authChanges names the auth fields that differ from other.
+func (c consequential) authChanges(other consequential) []string {
+	var changed []string
+	for _, key := range consequentialAuthFields {
+		if !sameJSON(c.auth[key], other.auth[key]) {
 			changed = append(changed, key)
 		}
 	}
-	return changed, nil
+	return changed
 }
 
 // sameJSON is jsonEqual that also treats two absent values as equal.
