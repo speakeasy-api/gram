@@ -8,6 +8,14 @@
   args:
     project_slug: default
     agent_id: 1d2c3b4a-0000-4000-8000-0000000000a1
+- id: obs-search-agent-failures-month
+  prompt: Over the past 30 days, which calls by agent 1d2c3b4a-0000-4000-8000-0000000000a1 in Default failed?
+  expect: [search_tool_calls]
+  args:
+    project_slug: default
+    agent_id: 1d2c3b4a-0000-4000-8000-0000000000a1
+    outcome: failure
+    window: 30d
 - id: obs-search-calls-by-tool-name
   prompt: Did anyone in Default call anything that deletes a repository this month? Look for tools with "delete" in the name on any server.
   expect: [search_tool_calls]

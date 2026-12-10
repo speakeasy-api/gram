@@ -58,6 +58,16 @@ FROM agents
 WHERE organization_id = @organization_id
 ORDER BY deleted ASC, created_at DESC;
 
+-- name: ListAgentNamesByIDs :many
+-- Reads the names of the given live agents of an organization, with the owner
+-- columns the caller needs to apply the agent visibility rule before showing a
+-- name. Deleted agents and agents of other organizations are not returned.
+SELECT id, name, owner_user_id, owner_reassignment_required_at
+FROM agents
+WHERE organization_id = @organization_id
+  AND id = ANY(@ids::uuid[])
+  AND deleted IS FALSE;
+
 -- name: LockAgentIncludingDeleted :one
 -- Locks an agent whatever its lifecycle, for cleanup that must still run
 -- after the agent is deleted.

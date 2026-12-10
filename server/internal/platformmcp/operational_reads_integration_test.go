@@ -486,6 +486,57 @@ func TestListRecentToolCallsProjectsAgentIdentityAndFilters(t *testing.T) {
 	require.NotContains(t, string(encoded), telemetry.rows[3].UserKey)
 }
 
+// An agent row is named only for an agent the caller may read: one they own
+// and are not awaiting reassignment of, or one they hold agent:read on. Every
+// other agent row keeps its ID and kind, as Tool Logs shows it as agent:<id>.
+func TestListRecentToolCallsNamesOnlyReadableAgents(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	conn, err := platformMCPInfra.CloneTestDatabase(t, "platform_mcp_recent_agent_names")
+	require.NoError(t, err)
+	principal, project := seedRegistrationLifecycle(t, ctx, conn)
+	agents := seedOwnerScopeAgents(t, ctx, conn, principal)
+	deleted := uuid.NewString()
+	telemetry := &recordingRecentToolCallReader{rows: []telemetryrepo.ToolUsageTraceSummary{
+		{UserKind: "agent_id", UserKey: agents.own.String()},
+		{UserKind: "agent_id", UserKey: agents.latched.String()},
+		{UserKind: "agent_id", UserKey: agents.foreign.String()},
+		{UserKind: "agent_id", UserKey: deleted},
+		{UserKind: "email", UserKey: "private-person@example.test"},
+	}}
+	engine := authz.NewEngine(testenv.NewLogger(t), conn, func(context.Context, string) (bool, error) { return false, nil }, nil)
+	reader := NewPostgresReader(testenv.NewLogger(t), conn).
+		WithAuthorization(engine).
+		WithRecentToolCalls(telemetry, mustParseURL(t, "https://app.getgram.test"))
+
+	list := func(grants ...authz.Grant) []RecentToolCall {
+		t.Helper()
+		callCtx := platformMemberContext(ctx, principal, append([]authz.Grant{authz.NewGrant(authz.ScopeLogRead, project.ID.String())}, grants...)...)
+		output, err := reader.ListRecentToolCalls(callCtx, principal, ListRecentToolCallsInput{ProjectID: project.ID.String()})
+		require.NoError(t, err)
+		require.Len(t, output.Calls, 5)
+		return output.Calls
+	}
+
+	calls := list()
+	for i, want := range []string{agents.own.String(), agents.latched.String(), agents.foreign.String(), deleted} {
+		require.Equal(t, toolCallUserKindAgent, calls[i].UserKind)
+		require.Equal(t, want, calls[i].AgentID)
+	}
+	require.Equal(t, "Own agent", calls[0].AgentName)
+	require.Empty(t, calls[1].AgentName, "an owner awaiting reassignment no longer reads the agent")
+	require.Empty(t, calls[2].AgentName, "someone else's agent is not named without agent:read")
+	require.Empty(t, calls[3].AgentName, "an unknown or deleted agent has no name")
+	require.Equal(t, toolCallUserKindPerson, calls[4].UserKind)
+	require.Empty(t, calls[4].AgentID)
+	require.Empty(t, calls[4].AgentName)
+
+	calls = list(authz.NewGrant(authz.ScopeAgentRead, agents.foreign.String()))
+	require.Equal(t, "Someone else's agent", calls[2].AgentName, "agent:read on the agent names it")
+	require.Empty(t, calls[1].AgentName, "a grant on another agent names nothing else")
+}
+
 func TestListRecentToolCallsRejectsInvalidAgentBeforeReadingLogs(t *testing.T) {
 	t.Parallel()
 	for _, agentID := range []string{"not-an-agent-id", uuid.Nil.String()} {

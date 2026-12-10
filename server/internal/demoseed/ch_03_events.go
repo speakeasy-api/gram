@@ -53,6 +53,9 @@ func (s *seeder) chCheckArgs() []any {
 		clickhouse.Named("orggateway", orggateway.GatewayID(s.orgID()).String()),
 		clickhouse.Named("gateway_suffix", "/mcp/"+s.spec.OrgSlug+"-gateway"),
 		clickhouse.Named("owner_agent", s.ownerAgentID().String()),
+		clickhouse.Named("workload_agent", s.det("managed-agent-1").String()),
+		clickhouse.Named("workload_issuer", s.det("workload-issuer-1").String()),
+		clickhouse.Named("workload_subject", demoPaymentsSubject),
 		clickhouse.Named("owner_user", s.userID(demoAgentOwner.handle)),
 		clickhouse.Named("health_issuer", s.healthIssuer().String()),
 		clickhouse.Named("refunds_skill", s.skillID(1).String()),
@@ -189,6 +192,21 @@ func (s *seeder) chTelemetryChecks() []chCheck {
      AND agent_id != '') < 80`,
 			settings: "",
 			msg:      "demo seed postflight: agent-sent hook calls missing",
+		},
+		// A workload's gateway calls are recorded as the agent it acts for and
+		// keep the workload's issuer and subject; Tool Logs and the Platform
+		// MCP tool-call reads attribute them to that agent with no person.
+		{
+			cond: `(SELECT uniqExact(trace_id) FROM trace_summaries
+   WHERE gram_project_id = toUUID(@proj)
+     AND event_source = 'tool_call'
+     AND agent_id = @workload_agent AND user_email = '' AND user_id = ''
+     AND trace_id IN (SELECT trace_id FROM telemetry_logs
+       WHERE gram_project_id = toUUID(@proj)
+         AND toString(attributes.gram.workload_issuer.id) = @workload_issuer
+         AND toString(attributes.gram.workload.subject) = @workload_subject)) != ` + strconv.Itoa(workloadToolCallCount),
+			settings: "",
+			msg:      "demo seed postflight: workload tool calls missing or not attributed to their agent",
 		},
 		// The staff hooks fleet view reads one install per machine.
 		{

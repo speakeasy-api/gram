@@ -141,6 +141,8 @@ func (g stubCanonicalIdentityGate) CanonicalOrgFor(_ context.Context, orgID stri
 
 var toolCallSearchTestNow = time.Date(2026, 9, 27, 12, 0, 0, 0, time.UTC)
 
+const toolCallSearchTestAgent = "1d2c3b4a-0000-4000-8000-0000000000a1"
+
 const toolCallSearchTestProject = "00000000-0000-0000-0000-000000000001"
 
 // newToolCallSearchService composes the search without Postgres or ClickHouse:
@@ -221,8 +223,11 @@ func TestSearchToolCallsOutput_ProjectsOnlyAllowlistedFields(t *testing.T) {
 			Target:         "Payments",
 			Outcome:        ToolCallOutcomeFailure,
 			Client:         "claude-code",
+			UserKind:       toolCallUserKindPerson,
 			MaskedIdentity: "p***@e***",
 			UserReference:  "opaque",
+			AgentID:        "00000000-0000-0000-0000-000000000003",
+			AgentName:      "Release bot",
 		}},
 		NextCursor:             "opaque-cursor",
 		AttributionUnavailable: true,
@@ -231,7 +236,7 @@ func TestSearchToolCallsOutput_ProjectsOnlyAllowlistedFields(t *testing.T) {
 	require.ElementsMatch(t, []string{
 		"project_id", "mcp_id",
 		"data", "queried_at", "data_through", "freshness", "no_observations", "resolved_window", "window", "from", "to",
-		"calls", "occurred_at", "tool_name", "target_type", "target_kind", "target", "outcome", "client", "masked_identity", "user_reference",
+		"calls", "occurred_at", "tool_name", "target_type", "target_kind", "target", "outcome", "client", "user_kind", "masked_identity", "user_reference", "agent_id", "agent_name",
 		"next_cursor", "attribution_unavailable",
 	}, decodeKeys(t, output))
 }
@@ -278,6 +283,10 @@ func TestNormalizeToolCallSearch_RefusesInvalidInput(t *testing.T) {
 		"eq without value":          {ProjectID: toolCallSearchTestProject, Attributes: []ToolCallAttributeFilter{{Key: "@region", Op: "eq", Values: nil}}},
 		"exists with value":         {ProjectID: toolCallSearchTestProject, Attributes: []ToolCallAttributeFilter{{Key: "@region", Op: "exists", Values: []string{"eu"}}}},
 		"in without values":         {ProjectID: toolCallSearchTestProject, Attributes: []ToolCallAttributeFilter{{Key: "@region", Op: "in", Values: nil}}},
+		"malformed agent":           {ProjectID: toolCallSearchTestProject, AgentID: "agent-42"},
+		"nil agent":                 {ProjectID: toolCallSearchTestProject, AgentID: uuid.Nil.String()},
+		"blank agent":               {ProjectID: toolCallSearchTestProject, AgentID: " "},
+		"padded agent":              {ProjectID: toolCallSearchTestProject, AgentID: " " + toolCallSearchTestAgent + " "},
 		"oversized attribute value": {ProjectID: toolCallSearchTestProject, Attributes: []ToolCallAttributeFilter{{Key: "@region", Op: "eq", Values: []string{strings.Repeat("v", maxToolCallAttributeValLen+1)}}}},
 	} {
 		_, err := normalizeToolCallSearch(input)
@@ -385,24 +394,26 @@ func TestSearchToolCalls_ForwardsFiltersToTheToolLogsQuery(t *testing.T) {
 }
 
 // TestSearchToolCalls_MasksIdentitiesAndMintsReferences pins that a page names
-// nobody: the identity is masked, the raw key never serializes, and the
+// no person: the identity is masked, the raw key never serializes, and the
 // reference it carries resolves back to the same person only through this
-// search in this project.
+// search in this project. An agent is a non-human principal and is reported by
+// its ID, with no masked label or person reference.
 func TestSearchToolCalls_MasksIdentitiesAndMintsReferences(t *testing.T) {
 	t.Parallel()
 
 	auditor := &recordingDrilldownAuditor{}
 	reader := &recordingToolCallSearchReader{rows: []telemetryrepo.ToolUsageTraceSummary{
 		toolCallSearchRow("row-1", toolCallSearchTestNow.Add(-time.Minute), "email", "person@example.test", 500),
-		toolCallSearchRow("row-2", toolCallSearchTestNow.Add(-2*time.Minute), "agent_id", "agent-42", 200),
+		toolCallSearchRow("row-2", toolCallSearchTestNow.Add(-2*time.Minute), "agent_id", toolCallSearchTestAgent, 200),
 		toolCallSearchRow("row-3", toolCallSearchTestNow.Add(-3*time.Minute), "unknown", "Unknown", 200),
+		toolCallSearchRow("row-4", toolCallSearchTestNow.Add(-4*time.Minute), "agent_id", "agent-42", 200),
 	}}
 	service := newToolCallSearchService(t, reader, auditor)
 	principal := testPrincipal()
 
 	output, err := service.SearchToolCalls(t.Context(), principal, SearchToolCallsInput{ProjectID: toolCallSearchTestProject})
 	require.NoError(t, err)
-	require.Len(t, output.Calls, 3)
+	require.Len(t, output.Calls, 4)
 	require.Empty(t, output.NextCursor)
 	require.False(t, output.Envelope.NoObservations)
 
@@ -411,6 +422,8 @@ func TestSearchToolCalls_MasksIdentitiesAndMintsReferences(t *testing.T) {
 	require.Equal(t, "p***@e***", person.MaskedIdentity)
 	require.Equal(t, "Payments", person.Target)
 	require.Equal(t, "claude-code", person.Client)
+	require.Equal(t, toolCallUserKindPerson, person.UserKind)
+	require.Empty(t, person.AgentID)
 	require.NotEmpty(t, person.UserReference)
 	subject, err := service.references.DecodeScoped(person.UserReference, principal, subjectKindUser, toolCallSearchUserScope(toolCallSearchTestProject), toolCallSearchTestNow)
 	require.NoError(t, err)
@@ -418,9 +431,18 @@ func TestSearchToolCalls_MasksIdentitiesAndMintsReferences(t *testing.T) {
 
 	agent := output.Calls[1]
 	require.Equal(t, ToolCallOutcomeSuccess, agent.Outcome)
-	require.Equal(t, "a***", agent.MaskedIdentity)
+	require.Equal(t, toolCallUserKindAgent, agent.UserKind)
+	require.Equal(t, toolCallSearchTestAgent, agent.AgentID)
+	require.Empty(t, agent.AgentName, "without Postgres no agent is named")
+	require.Empty(t, agent.MaskedIdentity, "an agent is reported by its ID, not a masked label")
 	require.Empty(t, agent.UserReference, "agents have no referenceable identity column")
 	require.Empty(t, output.Calls[2].MaskedIdentity)
+	require.Empty(t, output.Calls[2].UserKind)
+	require.Empty(t, output.Calls[2].AgentID)
+	malformed := output.Calls[3]
+	require.Equal(t, toolCallUserKindAgent, malformed.UserKind)
+	require.Empty(t, malformed.AgentID, "a key that is not an agent UUID is never echoed")
+	require.Empty(t, malformed.MaskedIdentity)
 
 	encoded, err := json.Marshal(output)
 	require.NoError(t, err)
@@ -1218,4 +1240,61 @@ func TestToolCallSearchTools_AreRegisteredForBothAudiences(t *testing.T) {
 		require.Equal(t, discoveryProjectRead, keys.Meta.DiscoveryScopes)
 		require.True(t, keys.Annotations.ReadOnlyHint)
 	}
+}
+
+// TestSearchToolCalls_NarrowsToOneAgent pins the agent filter: it forwards the
+// canonical UUID to the Tool Logs query, selects no person, records no
+// attribution read, and binds the cursor so a page cannot be replayed for
+// another agent.
+func TestSearchToolCalls_NarrowsToOneAgent(t *testing.T) {
+	t.Parallel()
+
+	auditor := &recordingDrilldownAuditor{}
+	rows := make([]telemetryrepo.ToolUsageTraceSummary, 0, 3)
+	for i := range 3 {
+		rows = append(rows, toolCallSearchRow(fmt.Sprintf("row-%d", i), toolCallSearchTestNow.Add(-time.Duration(i+1)*time.Minute), "agent_id", toolCallSearchTestAgent, 200))
+	}
+	reader := &recordingToolCallSearchReader{rows: rows, paged: true}
+	service := newToolCallSearchService(t, reader, auditor)
+	principal := testPrincipal()
+
+	output, err := service.SearchToolCalls(t.Context(), principal, SearchToolCallsInput{ProjectID: toolCallSearchTestProject, AgentID: strings.ToUpper(toolCallSearchTestAgent), Limit: 2})
+	require.NoError(t, err)
+	require.Equal(t, []string{toolCallSearchTestAgent}, reader.traceParams.AgentIDs)
+	require.Empty(t, reader.traceParams.UserFilters)
+	require.Empty(t, auditor.attributions, "an agent filter is not a person attribution read")
+	require.Len(t, output.Calls, 2)
+	require.NotEmpty(t, output.NextCursor)
+	for _, call := range output.Calls {
+		require.Equal(t, toolCallSearchTestAgent, call.AgentID)
+	}
+
+	_, err = service.SearchToolCalls(t.Context(), principal, SearchToolCallsInput{ProjectID: toolCallSearchTestProject, AgentID: uuid.NewString(), Limit: 2, Cursor: output.NextCursor})
+	require.ErrorIs(t, err, ErrSubjectReferenceNotFound, "a cursor resolves only for the agent it was minted for")
+
+	_, err = service.SearchToolCalls(t.Context(), principal, SearchToolCallsInput{ProjectID: toolCallSearchTestProject, AgentID: toolCallSearchTestAgent, Limit: 2, Cursor: output.NextCursor})
+	require.NoError(t, err)
+	require.Equal(t, []string{toolCallSearchTestAgent}, reader.traceParams.AgentIDs)
+
+	_, err = service.SearchToolCalls(t.Context(), principal, SearchToolCallsInput{ProjectID: toolCallSearchTestProject, Limit: 2, Cursor: output.NextCursor})
+	require.ErrorIs(t, err, ErrSubjectReferenceNotFound, "dropping the agent filter does not reuse its cursor")
+}
+
+// A search without an agent keeps the cursor scope it had before the agent
+// filter existed, so cursors minted by the previous release still resolve
+// within their lifetime.
+func TestToolCallSearchCursorScopeWithoutAgentIsUnchanged(t *testing.T) {
+	t.Parallel()
+
+	search, err := normalizeToolCallSearch(SearchToolCallsInput{ProjectID: toolCallSearchTestProject, ToolNameContains: "refund", Outcome: "failure", Attributes: []ToolCallAttributeFilter{{Key: "@region", Values: []string{"eu"}}}})
+	require.NoError(t, err)
+	search.window.Window = DiagnosticWindowLastDay
+	require.Equal(t,
+		queryScope("tool_call_search", toolCallSearchTestProject, "", string(DiagnosticWindowLastDay), "refund", "", "failure", "", "@region", "eq", "eu"),
+		search.cursorScope())
+
+	search.agentID = toolCallSearchTestAgent
+	require.NotEqual(t,
+		queryScope("tool_call_search", toolCallSearchTestProject, "", string(DiagnosticWindowLastDay), "refund", "", "failure", "", "@region", "eq", "eu"),
+		search.cursorScope())
 }

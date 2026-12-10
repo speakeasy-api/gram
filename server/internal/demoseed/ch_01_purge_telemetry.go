@@ -74,6 +74,7 @@ func (s *seeder) chPurgeAndTelemetry(ctx context.Context, ch driver.Conn) error 
 		rows func() []chTelemetryRow
 	}{
 		{"hosted tool calls", s.chToolCallRows},
+		{"workload tool calls", s.chWorkloadToolCallRows},
 		{"unattributed agent tool calls", s.chUnattributedToolRows},
 		{"unattributed person api requests", s.chUnattributedAPIRows},
 		{"connection health people tool calls", s.chHealthPeopleRows},

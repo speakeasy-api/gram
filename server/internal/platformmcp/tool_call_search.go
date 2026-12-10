@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	agentsrepo "github.com/speakeasy-api/gram/server/internal/agents/repo"
 	telemetrysvc "github.com/speakeasy-api/gram/server/internal/telemetry"
 	telemetryrepo "github.com/speakeasy-api/gram/server/internal/telemetry/repo"
 )
@@ -152,6 +153,7 @@ type SearchToolCallsInput struct {
 	Outcome          string                    `json:"outcome,omitempty" jsonschema:"optional outcome filter: success, failure, blocked, or pending; pending means no result was reported; a call still pending ten minutes after it started most likely ended without reporting one, and Tool logs show it as Unknown"`
 	MCPID            string                    `json:"mcp_id,omitempty" jsonschema:"optional configured MCP ID, as returned by find_mcp or get_mcp, to narrow to one server; matches only calls the platform tied to that server, never calls an app merely reported under a matching name"`
 	UserReference    string                    `json:"user_reference,omitempty" jsonschema:"optional person reference from a previous search_tool_calls row in this project, or from list_mcp_usage_users when the same mcp_id and window are supplied"`
+	AgentID          string                    `json:"agent_id,omitempty" jsonschema:"optional exact agent UUID, as a previous search_tool_calls or list_recent_tool_calls row returns it; narrows to that agent's authenticated gateway, workload and hook calls without selecting user identities"`
 	Attributes       []ToolCallAttributeFilter `json:"attributes,omitempty" jsonschema:"optional attribute filters, at most 5, combined with AND; discover keys with list_attribute_keys. A system key is refused when it identifies a person, in which case narrow to one person with user_reference instead, and when it carries tool content or an HTTP header. An @-prefixed custom key is the project's own integration data and allows every operator, whatever it is named"`
 	Limit            int                       `json:"limit,omitempty" jsonschema:"maximum calls to return; defaults to 20 and is capped at 50"`
 	Cursor           string                    `json:"cursor,omitempty" jsonschema:"opaque cursor returned by a previous search_tool_calls result; it pins the observation window to the interval the first page read, so paging a relative window does not drift as time passes. One search walks at most 500 calls in total, so a missing next cursor can mean that budget ran out rather than that nothing else matches"`
@@ -161,15 +163,24 @@ type SearchToolCallsInput struct {
 // carries no arguments, results, bodies, headers, URLs, trace IDs, or raw
 // identities; the identity is masked and the reference is short-lived.
 type ToolCallMatch struct {
-	OccurredAt     string `json:"occurred_at"`
-	ToolName       string `json:"tool_name,omitempty"`
-	TargetType     string `json:"target_type"`
-	TargetKind     string `json:"target_kind"`
-	Target         string `json:"target,omitempty"`
-	Outcome        string `json:"outcome"`
-	Client         string `json:"client,omitempty"`
+	OccurredAt string `json:"occurred_at"`
+	ToolName   string `json:"tool_name,omitempty"`
+	TargetType string `json:"target_type"`
+	TargetKind string `json:"target_kind"`
+	Target     string `json:"target,omitempty"`
+	Outcome    string `json:"outcome"`
+	Client     string `json:"client,omitempty"`
+	// UserKind says what kind of principal made the call, agent or person.
+	UserKind string `json:"user_kind,omitempty" jsonschema:"agent or person; absent when no actor was recorded"`
+	// MaskedIdentity and UserReference describe a person. An agent is a
+	// non-human principal reported by AgentID instead, so naming it crosses no
+	// person-reference boundary and needs no audited reference.
 	MaskedIdentity string `json:"masked_identity,omitempty"`
 	UserReference  string `json:"user_reference,omitempty"`
+	AgentID        string `json:"agent_id,omitempty" jsonschema:"the agent's UUID when an agent made the call; pass it back as agent_id to narrow to that agent"`
+	// AgentName is present only for an agent the caller may read: they own it
+	// and it is not awaiting owner reassignment, or they hold agent:read on it.
+	AgentName string `json:"agent_name,omitempty" jsonschema:"the agent's current name, present only when the caller owns the agent and it is not awaiting owner reassignment, or holds agent:read on it; absent for a deleted or unreadable agent, which Tool Logs shows as agent:<agent_id>"`
 }
 
 type SearchToolCallsOutput struct {
@@ -210,6 +221,8 @@ type toolCallSearch struct {
 	attributes []telemetryrepo.AttributeFilter
 	// identity is the decoded user filter, "kind:identifier", or empty.
 	identity string
+	// agentID is the canonical agent filter UUID, or empty.
+	agentID string
 }
 
 func (s *DiagnosticsService) SearchToolCalls(ctx context.Context, principal Principal, input SearchToolCallsInput) (SearchToolCallsOutput, error) {
@@ -314,6 +327,9 @@ func (s *DiagnosticsService) SearchToolCalls(ctx context.Context, principal Prin
 		ShadowServerNames: nil,
 		MetaMCPServerIDs:  nil,
 		UserFilters:       userFilters,
+		// Narrows within the caller's scope like every other filter: a member
+		// without log:read naming an agent they do not own matches nothing.
+		AgentIDs: search.agentIDs(),
 		// Folded exactly as the lists that produce a person reference are, so a
 		// reference selects every address the person's calls are stored under
 		// rather than only the one spelling the producer happened to report.
@@ -347,9 +363,13 @@ func (s *DiagnosticsService) SearchToolCalls(ctx context.Context, principal Prin
 		rows = rows[:max(remaining, 0)]
 		more = false
 	}
+	agentNames, err := s.toolCallSearchAgentNames(ctx, principal, rows)
+	if err != nil {
+		return SearchToolCallsOutput{}, err
+	}
 	calls := make([]ToolCallMatch, 0, len(rows))
 	for _, row := range rows {
-		call, err := s.toolCallMatch(principal, search, row)
+		call, err := s.toolCallMatch(principal, search, row, agentNames)
 		if err != nil {
 			return SearchToolCallsOutput{}, err
 		}
@@ -397,6 +417,7 @@ func normalizeToolCallSearch(input SearchToolCallsInput) (toolCallSearch, error)
 		limit:      input.Limit,
 		attributes: nil,
 		identity:   "",
+		agentID:    "",
 	}
 	if search.projectID == "" {
 		return toolCallSearch{}, fmt.Errorf("%w: project_slug is required", ErrToolCallSearchInvalid)
@@ -407,6 +428,11 @@ func normalizeToolCallSearch(input SearchToolCallsInput) (toolCallSearch, error)
 	if search.outcome != "" && !validToolCallOutcome(search.outcome) {
 		return toolCallSearch{}, fmt.Errorf("%w: outcome must be one of %s, %s, %s, %s", ErrToolCallSearchInvalid, ToolCallOutcomeSuccess, ToolCallOutcomeFailure, ToolCallOutcomeBlocked, ToolCallOutcomePending)
 	}
+	agentID, ok := parseAgentFilter(input.AgentID)
+	if !ok {
+		return toolCallSearch{}, fmt.Errorf("%w: agent_id must be exactly a nonzero agent UUID", ErrToolCallSearchInvalid)
+	}
+	search.agentID = agentID
 	if search.limit <= 0 {
 		search.limit = defaultToolCallSearchLimit
 	}
@@ -576,6 +602,34 @@ func (q toolCallSearch) repoFilters() []telemetryrepo.AttributeFilter {
 	return append(filters, q.attributes...)
 }
 
+// agentIDs is the repository's agent selector for this search.
+func (q toolCallSearch) agentIDs() []string {
+	if q.agentID == "" {
+		return nil
+	}
+	return []string{q.agentID}
+}
+
+// toolCallSearchAgentNames names the agents on a page that the caller may read.
+// Without Postgres no agent is named and rows report their agent_id alone.
+func (s *DiagnosticsService) toolCallSearchAgentNames(ctx context.Context, principal Principal, rows []telemetryrepo.ToolUsageTraceSummary) (map[string]string, error) {
+	ids := make([]string, 0, len(rows))
+	for _, row := range rows {
+		if id := toolCallAgentID(row.UserKind, row.UserKey); id != "" {
+			ids = append(ids, id)
+		}
+	}
+	var lister agentNameLister
+	if s.db != nil {
+		lister = agentsrepo.New(s.db)
+	}
+	names, err := readableAgentNames(ctx, lister, s.authz, principal, ids)
+	if err != nil {
+		return nil, fmt.Errorf("name tool call search agents: %w", err)
+	}
+	return names, nil
+}
+
 // cursorScope is the normalized query a search cursor belongs to: every filter,
 // the window, and the decoded person. The attribute filters are rendered in
 // order so the same predicates in a different order are a different scope,
@@ -584,6 +638,12 @@ func (q toolCallSearch) cursorScope() string {
 	parts := []string{"tool_call_search", q.projectID, q.mcpID, string(q.window.Window), q.toolName, q.errorText, q.outcome, q.identity}
 	for _, filter := range q.attributes {
 		parts = append(parts, filter.Path, filter.Op, strings.Join(filter.Values, "\x1f"))
+	}
+	// Appended only when set, after everything else, so a search without an
+	// agent keeps the scope it had before the agent filter existed and cursors
+	// minted then still resolve.
+	if q.agentID != "" {
+		parts = append(parts, "agent", q.agentID)
 	}
 	return queryScope(parts...)
 }
@@ -723,11 +783,14 @@ func (s *DiagnosticsService) toolCallSearchEnvelope(ctx context.Context, search 
 	return newDataEnvelope(search.now, watermarkTime(watermark), search.window, observed), nil
 }
 
-// toolCallMatch projects one trace summary. The identity is masked and, when
-// it is a person recorded under a referenceable column, accompanied by a
-// reference this search can be narrowed with. Agents and unknown actors get a
-// masked label and no reference.
-func (s *DiagnosticsService) toolCallMatch(principal Principal, search toolCallSearch, row telemetryrepo.ToolUsageTraceSummary) (ToolCallMatch, error) {
+// toolCallMatch projects one trace summary. A person's identity is masked and,
+// when it is recorded under a referenceable column, accompanied by a reference
+// this search can be narrowed with. An agent is reported by its ID, and by its
+// name when the caller may read it, with no masked label or reference: it is a
+// non-human principal, as list_recent_tool_calls and list_chats report it, and
+// it is narrowed to with agent_id rather than a person reference. Unknown
+// actors get neither.
+func (s *DiagnosticsService) toolCallMatch(principal Principal, search toolCallSearch, row telemetryrepo.ToolUsageTraceSummary, agentNames map[string]string) (ToolCallMatch, error) {
 	match := ToolCallMatch{
 		OccurredAt:     time.Unix(0, row.StartTimeUnixNano).UTC().Format(time.RFC3339Nano),
 		ToolName:       row.ToolName,
@@ -736,10 +799,20 @@ func (s *DiagnosticsService) toolCallMatch(principal Principal, search toolCallS
 		Target:         recentToolCallTarget(row),
 		Outcome:        toolCallOutcome(row),
 		Client:         dereferenceString(row.HookSource),
+		UserKind:       toolCallActorKind(row.UserKind, row.UserKey),
 		MaskedIdentity: "",
 		UserReference:  "",
+		AgentID:        "",
+		AgentName:      "",
 	}
-	if row.UserKind == "" || row.UserKind == "unknown" || row.UserKey == "" {
+	switch match.UserKind {
+	case "":
+		return match, nil
+	case toolCallUserKindAgent:
+		// An agent row whose key is not a valid agent UUID reports only its kind:
+		// the raw key is never echoed.
+		match.AgentID = toolCallAgentID(row.UserKind, row.UserKey)
+		match.AgentName = agentNames[match.AgentID]
 		return match, nil
 	}
 	match.MaskedIdentity = maskSubject(row.UserKey)

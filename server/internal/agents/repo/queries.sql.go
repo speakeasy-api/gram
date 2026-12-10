@@ -836,6 +836,54 @@ func (q *Queries) ListActiveAgentsForAuthorization(ctx context.Context, organiza
 	return items, nil
 }
 
+const listAgentNamesByIDs = `-- name: ListAgentNamesByIDs :many
+SELECT id, name, owner_user_id, owner_reassignment_required_at
+FROM agents
+WHERE organization_id = $1
+  AND id = ANY($2::uuid[])
+  AND deleted IS FALSE
+`
+
+type ListAgentNamesByIDsParams struct {
+	OrganizationID string
+	Ids            []uuid.UUID
+}
+
+type ListAgentNamesByIDsRow struct {
+	ID                          uuid.UUID
+	Name                        string
+	OwnerUserID                 string
+	OwnerReassignmentRequiredAt pgtype.Timestamptz
+}
+
+// Reads the names of the given live agents of an organization, with the owner
+// columns the caller needs to apply the agent visibility rule before showing a
+// name. Deleted agents and agents of other organizations are not returned.
+func (q *Queries) ListAgentNamesByIDs(ctx context.Context, arg ListAgentNamesByIDsParams) ([]ListAgentNamesByIDsRow, error) {
+	rows, err := q.db.Query(ctx, listAgentNamesByIDs, arg.OrganizationID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAgentNamesByIDsRow
+	for rows.Next() {
+		var i ListAgentNamesByIDsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.OwnerUserID,
+			&i.OwnerReassignmentRequiredAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAgentNamesIncludingDeleted = `-- name: ListAgentNamesIncludingDeleted :many
 SELECT id, name, deleted, owner_user_id, owner_reassignment_required_at
 FROM agents

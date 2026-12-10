@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	agentsrepo "github.com/speakeasy-api/gram/server/internal/agents/repo"
 	organizationsrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	telemetrysvc "github.com/speakeasy-api/gram/server/internal/telemetry"
 	telemetryrepo "github.com/speakeasy-api/gram/server/internal/telemetry/repo"
@@ -55,7 +55,7 @@ type ListRecentToolCallsInput struct {
 	Window      string `json:"window,omitempty" jsonschema:"observation window: 1h (default) or 24h"`
 	Outcome     string `json:"outcome,omitempty" jsonschema:"optional outcome filter: success, error, blocked, or pending; pending means no result was reported; a call still pending ten minutes after it started most likely ended without reporting one, and Tool logs show it as Unknown"`
 	// AgentID selects only calls attributed to this authenticated agent.
-	AgentID string `json:"agent_id,omitempty" jsonschema:"optional exact agent UUID; filters authenticated gateway and hook calls without selecting user identities"`
+	AgentID string `json:"agent_id,omitempty" jsonschema:"optional exact agent UUID; filters that agent's authenticated gateway, workload and hook calls without selecting user identities"`
 
 	Limit int `json:"limit,omitempty" jsonschema:"maximum calls to return; defaults to 10 and is capped at 50"`
 }
@@ -68,8 +68,17 @@ type RecentToolCall struct {
 	Target     string `json:"target,omitempty"`
 	Outcome    string `json:"outcome" jsonschema:"success, error, blocked, or pending; pending means no result was reported; a call still pending ten minutes after it started most likely ended without reporting one, and Tool logs show it as Unknown"`
 	Client     string `json:"client,omitempty"`
+	// UserKind says what kind of principal made the call, agent or person,
+	// without naming a person. It is absent when no actor was recorded.
+	UserKind string `json:"user_kind,omitempty" jsonschema:"agent or person; absent when no actor was recorded. A person's identity is never returned"`
 	// AgentID is present only for the trusted agent identity in Tool Logs.
 	AgentID string `json:"agent_id,omitempty"`
+	// AgentName is the agent's current name, present only when the caller may
+	// read the agent: they own it and it is not awaiting owner reassignment, or
+	// they hold agent:read on it. A deleted agent or
+	// one the caller may not read reports its agent_id alone, as Tool Logs
+	// shows it as agent:<id>.
+	AgentName string `json:"agent_name,omitempty" jsonschema:"the agent's current name, present only when the caller owns the agent and it is not awaiting owner reassignment, or holds agent:read on it; absent for a deleted or unreadable agent, which Tool Logs shows as agent:<agent_id>"`
 }
 
 type ListRecentToolCallsOutput struct {
@@ -94,12 +103,12 @@ func (r *PostgresReader) ListRecentToolCalls(ctx context.Context, principal Prin
 		return ListRecentToolCallsOutput{}, fmt.Errorf("outcome must be one of success, error, blocked, pending")
 	}
 	var agentIDs []string
-	if input.AgentID != "" {
-		agentID, err := uuid.Parse(input.AgentID)
-		if err != nil || agentID == uuid.Nil {
-			return ListRecentToolCallsOutput{}, fmt.Errorf("agent_id must be a nonzero agent UUID")
-		}
-		agentIDs = []string{agentID.String()}
+	agentID, ok := parseAgentFilter(input.AgentID)
+	if !ok {
+		return ListRecentToolCallsOutput{}, fmt.Errorf("agent_id must be exactly a nonzero agent UUID")
+	}
+	if agentID != "" {
+		agentIDs = []string{agentID}
 	}
 
 	// A member without log:read lists their own sessions and their agents'
@@ -162,16 +171,25 @@ func (r *PostgresReader) ListRecentToolCalls(ctx context.Context, principal Prin
 		return ListRecentToolCallsOutput{}, fmt.Errorf("list recent tool calls: %w", err)
 	}
 	rows, more := boundedRows(rows, limit)
+	agentIDsOnPage := make([]string, 0, len(rows))
+	for _, row := range rows {
+		if id := toolCallAgentID(row.UserKind, row.UserKey); id != "" {
+			agentIDsOnPage = append(agentIDsOnPage, id)
+		}
+	}
+	var agentLister agentNameLister
+	if r.db != nil {
+		agentLister = agentsrepo.New(r.db)
+	}
+	agentNames, err := readableAgentNames(ctx, agentLister, r.authz, principal, agentIDsOnPage)
+	if err != nil {
+		return ListRecentToolCallsOutput{}, fmt.Errorf("name recent tool call agents: %w", err)
+	}
 	calls := make([]RecentToolCall, 0, len(rows))
 	for _, row := range rows {
 		// UserKey is an identity union. Only its authenticated agent variant
 		// can leave this summary; user and external subject IDs stay private.
-		agentID := ""
-		if row.UserKind == "agent_id" {
-			if id, err := uuid.Parse(row.UserKey); err == nil && id != uuid.Nil {
-				agentID = id.String()
-			}
-		}
+		agentID := toolCallAgentID(row.UserKind, row.UserKey)
 		calls = append(calls, RecentToolCall{
 			OccurredAt: time.Unix(0, row.StartTimeUnixNano).UTC().Format(time.RFC3339Nano),
 			ToolName:   row.ToolName,
@@ -180,7 +198,9 @@ func (r *PostgresReader) ListRecentToolCalls(ctx context.Context, principal Prin
 			Target:     recentToolCallTarget(row),
 			Outcome:    recentToolCallOutcome(row),
 			Client:     dereferenceString(row.HookSource),
+			UserKind:   toolCallActorKind(row.UserKind, row.UserKey),
 			AgentID:    agentID,
+			AgentName:  agentNames[agentID],
 		})
 	}
 	organization, err := organizationsrepo.New(r.db).GetOrganizationMetadata(ctx, principal.OrganizationID)
@@ -244,7 +264,7 @@ func registerRecentToolCallTools(reg *Registrar, reader *PostgresReader) {
 	addTool(reg, &mcp.Tool{
 		Name:        "list_recent_tool_calls",
 		Title:       "List Recent Tool Calls",
-		Description: "List the newest Tool Logs summaries for one project, defaulting to 10 calls from the last hour. Every member sees the calls of their own sessions and of the agents they currently own; log:read on the project widens this to every call in the project. Optionally filter by an exact agent_id to inspect that agent's gateway and hook calls. Each call is reduced to when it happened, the tool and target, how it ended, the calling app, and the authenticated agent ID when known. Agent names can be resolved through the agent directory with its separate permissions. Constraints: this uses the bounded Tool Logs summary path and never returns arguments, results, bodies, headers, URLs, attributes, or user identities; a filter never widens what the caller may see. The returned dashboard link opens the full Tool Logs page.",
+		Description: "List the newest Tool Logs summaries for one project, defaulting to 10 calls from the last hour. Every member sees the calls of their own sessions and of the agents they currently own; log:read on the project widens this to every call in the project. Optionally filter by an exact agent_id to inspect that agent's gateway, workload and hook calls; a workload's calls are recorded as the agent it is assigned to. Each call is reduced to when it happened, the tool and target, how it ended, the calling app, whether an agent or a person made it, and for an agent its ID and, when the caller owns the agent and it is not awaiting owner reassignment or the caller holds agent:read on it, its name. A deleted agent or one the caller may not read keeps its agent_id without a name, as Tool Logs shows it as agent:<agent_id>. Constraints: this uses the bounded Tool Logs summary path and never returns arguments, results, bodies, headers, URLs, attributes, or user identities; a filter never widens what the caller may see. The returned dashboard link opens the full Tool Logs page.",
 		Annotations: readOnlyAnnotations(),
 	}, recentToolCallsMeta, func(ctx context.Context, _ *mcp.CallToolRequest, input ListRecentToolCallsInput) (*mcp.CallToolResult, ListRecentToolCallsOutput, error) {
 		principal, err := principalFromToolContext(ctx)
