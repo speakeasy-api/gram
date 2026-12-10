@@ -181,6 +181,10 @@ func coverageFindings(guides []guide, entries []catalogueEntry, p pairing) []fin
 		}
 		body := fmt.Sprintf("[%s](%s) (`%s`) is published in the MCP catalogue, but no setup guide in [mcp-setup-docs](%s) matches it: no matching alias or endpoint found (%s).\n\nWrite a guide for it, following that repository's guide workflow. If a guide already covers this server under another endpoint, add `%s` to its `aliases` and update its endpoint.",
 			e.Title, e.treeURL(), e.Name, guidesRepoURL, codeList(e.URLs), e.Name)
+		if e.speakeasyHosted() {
+			body = fmt.Sprintf("[%s](%s) (`%s`) is published in the MCP catalogue and served from Speakeasy's hosted catalogue (%s), but no setup guide in [mcp-setup-docs](%s) documents it.\n\nWrite a guide for Speakeasy's hosted server, following that repository's guide workflow; the Microsoft 365 guide is an example. A guide for the provider's own MCP server documents a different server, so do not alias it to this entry or change this entry's endpoint to match it. `%s` is only reachable on Speakeasy's network, so it not resolving publicly does not mean the endpoint is broken.",
+				e.Title, e.treeURL(), e.Name, codeList(e.URLs), guidesRepoURL, catalogueDomain)
+		}
 		out = append(out, finding{
 			Check:   checkCoverage,
 			Subject: "entry:" + e.Name,
@@ -324,6 +328,26 @@ func linkText(name, locator string) string {
 		return "<" + locator + ">"
 	}
 	return "[" + name + "](" + locator + ")"
+}
+
+// catalogueDomain serves Speakeasy's hosted MCP servers. It matches the
+// server's default GRAM_REMOTE_MCP_CATALOG_DOMAIN (server/cmd/gram/flags_catalog.go).
+const catalogueDomain = "catalog.speakeasy.com"
+
+// speakeasyHosted reports whether any of the entry's endpoints is served from
+// Speakeasy's hosted catalogue rather than by the provider.
+func (e catalogueEntry) speakeasyHosted() bool {
+	for _, raw := range e.URLs {
+		u, err := url.Parse(raw)
+		if err != nil {
+			continue
+		}
+		host := strings.ToLower(u.Hostname())
+		if host == catalogueDomain || strings.HasSuffix(host, "."+catalogueDomain) {
+			return true
+		}
+	}
+	return false
 }
 
 func codeList(items []string) string {

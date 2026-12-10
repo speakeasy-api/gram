@@ -346,6 +346,17 @@ func TestCoverage(t *testing.T) {
 	require.Len(t, got, 2)
 	require.Equal(t, "Write a setup guide for Lonely", got["entry:com.lonely/mcp"].Title)
 	require.Contains(t, got["guide:missing"].Body, "sets `speakeasy_add_server: catalog`")
+	require.Contains(t, got["entry:com.lonely/mcp"].Body, "add `com.lonely/mcp` to its `aliases`")
+
+	// Speakeasy-hosted entries ask for a guide to the hosted server and warn
+	// against aliasing the provider's own guide.
+	hosted := []catalogueEntry{{Name: "com.speakeasy/google-calendar", Title: "Google Calendar", Published: true, URLs: []string{"https://catalog.speakeasy.com/calendar/mcp"}}}
+	providerGuide := []guide{testGuide("google-calendar", "custom-remote", "", remote("https://calendarmcp.googleapis.com/mcp/v1"))}
+	findings := coverageFindings(providerGuide, hosted, pair(providerGuide, hosted))
+	require.Len(t, findings, 1)
+	require.Contains(t, findings[0].Body, "served from Speakeasy's hosted catalogue")
+	require.Contains(t, findings[0].Body, "do not alias it to this entry")
+	require.NotContains(t, findings[0].Body, "add `com.speakeasy/google-calendar` to its `aliases`")
 
 	// A guide whose only entries are unpublished is still a gap.
 	for _, tc := range []struct {
