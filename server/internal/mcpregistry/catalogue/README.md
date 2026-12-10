@@ -71,7 +71,9 @@ Use only public vendor information: never customer names, tenant data, private e
 
 ## Versions
 
-Edit an existing version in place for inconsequential changes: title, description, documentation URL and most `_meta`. Add a new version file and move `defaultVersion` for consequential changes: server URLs (`remotes`) or `supportsDcr`. Existing installations keep the version they were created from once version history is served (AGE-3912). Until then only the default version is applied.
+Edit an existing version in place for inconsequential changes: title, description, documentation URL and most `_meta`. Add a new version file and move `defaultVersion` for consequential changes: server URLs (`server.remotes`) or the auth fields in `_meta."com.speakeasy.ai/catalog"` (`supportsDcr`, `supportsCimd`, `authSetup`, `authDiscoveryStatus`). Existing installations keep the version they were created from once version history is served (AGE-3912). Until then only the default version is applied.
+
+CI enforces this: `mise run catalogue:check-edits -base <ref>` fails when a version file that exists on the base has any of those fields changed in place. Formatting, key order and every other field may change freely, and new version files are not compared.
 
 ## Export entries from an environment
 
