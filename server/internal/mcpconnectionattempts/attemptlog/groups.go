@@ -101,11 +101,13 @@ var unattributedReasons = []string{
 	mcpconnectionattempts.CodeProviderUnreachable.String(),
 	mcpconnectionattempts.CodeProviderRejected.String(),
 	mcpconnectionattempts.CodeUpstreamEMARefused.String(),
+	mcpconnectionattempts.CodeInsufficientScope.String(),
 }
 
 // serverReasons come back from the MCP server Speakeasy connected to.
 var serverReasons = []string{
 	mcpconnectionattempts.CodeRejectedByMember.String(),
+	mcpconnectionattempts.CodeProviderForbidden.String(),
 }
 
 // identityProviderReasons come back from the organization's sign-in service.

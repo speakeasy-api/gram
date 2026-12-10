@@ -168,12 +168,12 @@ func TestServePublic_MetaEndpoint_ExecuteTool_SavedKeyRefusedAsksAnAdmin(t *test
 	}{
 		{name: "no sign-in, 401", status: http.StatusUnauthorized, want: refused, recorded: mcpconnectionattempts.CodeStaticKeyRejected},
 		{name: "no sign-in, 401 on tools/call after a live session", status: http.StatusUnauthorized, when: refuseToolsCall, want: refused, recorded: mcpconnectionattempts.CodeStaticKeyRejected},
-		{name: "no sign-in, 403", status: http.StatusForbidden, want: forbidden},
+		{name: "no sign-in, 403", status: http.StatusForbidden, want: forbidden, recorded: mcpconnectionattempts.CodeProviderForbidden},
 		{name: "no sign-in, 403 invalid token", status: http.StatusForbidden, challenge: `Bearer error="invalid_token"`, want: refused, recorded: mcpconnectionattempts.CodeStaticKeyRejected},
 		{name: "no sign-in, key stripped by a redirect", status: http.StatusUnauthorized, when: refuseAfterRedirect, want: noKey},
 		{name: "sign-in not connected, 401", signIn: true, status: http.StatusUnauthorized, want: connectFirst, recorded: mcpconnectionattempts.CodeInvalidRemoteSession},
 		{name: "sign-in not connected, 401 bearer challenge", signIn: true, status: http.StatusUnauthorized, challenge: bearer, want: connectFirst, recorded: mcpconnectionattempts.CodeInvalidRemoteSession},
-		{name: "sign-in not connected, 403", signIn: true, status: http.StatusForbidden, want: connectFirst},
+		{name: "sign-in not connected, 403", signIn: true, status: http.StatusForbidden, want: connectFirst, recorded: mcpconnectionattempts.CodeProviderForbidden},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

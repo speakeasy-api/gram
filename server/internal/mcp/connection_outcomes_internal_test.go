@@ -932,8 +932,8 @@ func TestListingFailureNamesAnAddressOnly(t *testing.T) {
 
 	member := metaMember{slug: "member", serverID: uuid.New()}
 	lost := func(dialErr error) error {
-		attempt := newMemberAttempt(nil)
-		attempt.recordFailure(true, false, false, dialErr)
+		attempt := newMemberAttempt(nil, false)
+		attempt.recordFailure(true, false, false, 0, "", dialErr)
 		return memberClientFailure(t.Context(), testenv.NewLogger(t), attempt, memberDial{}, member, dialErr)
 	}
 	for _, tc := range []struct {

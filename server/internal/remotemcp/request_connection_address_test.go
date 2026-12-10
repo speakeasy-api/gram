@@ -129,7 +129,7 @@ func TestUpstreamFailureHappened_TunnelDialIsNeverAnAddress(t *testing.T) {
 	t.Parallel()
 
 	refused := fmt.Errorf("dial gateway: %w", guardian.ErrBlockedIP)
-	code, ok := UpstreamFailureHappened(0, false, UpstreamCredentialSent{Attached: true, Self: false, Configured: false}, true, "", refused)
+	code, ok := UpstreamFailureHappened(0, AnswerUnknown, UpstreamCredentialSent{Attached: true, Self: false, Configured: false}, true, "", refused)
 	require.True(t, ok)
 	require.Equal(t, mcpconnectionattempts.CodeInternalError, code)
 }
@@ -138,7 +138,7 @@ func TestUpstreamFailureHappened_TunnelDialIsNeverAnAddress(t *testing.T) {
 func TestUpstreamFailureHappened_TimeoutWinsOverAddress(t *testing.T) {
 	t.Parallel()
 
-	code, ok := UpstreamFailureHappened(0, false, UpstreamCredentialSent{Attached: true, Self: false, Configured: false}, false, "",
+	code, ok := UpstreamFailureHappened(0, AnswerUnknown, UpstreamCredentialSent{Attached: true, Self: false, Configured: false}, false, "",
 		fmt.Errorf("forward: %w", proxy.ErrUpstreamTimedOut), fmt.Errorf("dial: %w", guardian.ErrBlockedIP))
 	require.True(t, ok)
 	require.Equal(t, mcpconnectionattempts.CodeProviderUnreachable, code)

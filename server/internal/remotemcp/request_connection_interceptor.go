@@ -175,7 +175,7 @@ func (c *requestConnections) upstreamFailureHappened(status int, sent, response 
 	}
 	authorization, configured := credentialHeadersSent(sent, c.credentialHeaders)
 	credential := SentCredential(authorization, configured, c.upstreamAuth, c.SelfCredential)
-	return UpstreamFailureHappened(status, CredentialRejected(status, response.Values("WWW-Authenticate")), credential, c.tunneled, response.Get(tunnelrouting.ErrorHeader), cause)
+	return UpstreamFailureHappened(status, CredentialAnswerOf(status, response.Values("WWW-Authenticate")), credential, c.tunneled, response.Get(tunnelrouting.ErrorHeader), cause)
 }
 
 // CredentialHeadersSent reports whether a request that reached the server still carried an
@@ -200,16 +200,43 @@ func SentCredential(authorization, configured, bearerAttached, self bool) Upstre
 // whose Bearer or DPoP challenge says error="invalid_token" (RFC 6750 §3.1, RFC 9449 §7.1). A 403
 // for insufficient_scope, or with no such challenge, is a permission answer from a working credential.
 func CredentialRejected(status int, wwwAuthenticate []string) bool {
-	switch status {
-	case http.StatusUnauthorized:
-		return true
-	case http.StatusForbidden:
+	return CredentialAnswerOf(status, wwwAuthenticate) == AnswerRejected
+}
+
+// CredentialAnswer is what a 401 or 403 said about the credential a request carried.
+type CredentialAnswer int
+
+const (
+	// AnswerUnknown is any other answer, or one nobody read.
+	AnswerUnknown CredentialAnswer = iota
+	// AnswerRejected is a 401, or a 403 with error="invalid_token": the credential itself failed.
+	AnswerRejected
+	// AnswerForbidden is a 403 to a working credential whose account may not do this.
+	AnswerForbidden
+	// AnswerInsufficientScope is a 403 with error="insufficient_scope": the credential lacks a permission.
+	AnswerInsufficientScope
+)
+
+// CredentialAnswerOf reads a 401 or 403 and its Bearer or DPoP challenge.
+func CredentialAnswerOf(status int, wwwAuthenticate []string) CredentialAnswer {
+	challengeError := func(value string) bool {
 		return slices.ContainsFunc(authParams(wwwAuthenticate), func(p authParam) bool {
 			return (strings.EqualFold(p.scheme, "Bearer") || strings.EqualFold(p.scheme, "DPoP")) &&
-				strings.EqualFold(p.name, "error") && strings.EqualFold(p.value, "invalid_token")
+				strings.EqualFold(p.name, "error") && strings.EqualFold(p.value, value)
 		})
 	}
-	return false
+	switch {
+	case status == http.StatusUnauthorized:
+		return AnswerRejected
+	case status != http.StatusForbidden:
+		return AnswerUnknown
+	case challengeError("invalid_token"):
+		return AnswerRejected
+	case challengeError("insufficient_scope"):
+		return AnswerInsufficientScope
+	default:
+		return AnswerForbidden
+	}
 }
 
 // requestMethodDetail bounds a client-supplied method to a known label.
@@ -257,9 +284,9 @@ func configuredCredentialNames(headers []proxy.ConfiguredHeader) []string {
 }
 
 // UpstreamFailureHappened classifies a failed upstream call for direct servers and gateway members.
-// credentialRejected says a 401 or 403 rejected the credential sent, as [CredentialRejected] decides.
+// answer is what a 401 or 403 said about the credential sent, as [CredentialAnswerOf] reads it.
 // tunnelError is the tunnel gateway's own error status, when it answered instead of the server.
-func UpstreamFailureHappened(status int, credentialRejected bool, credential UpstreamCredentialSent, tunneled bool, tunnelError string, causes ...error) (mcpconnectionattempts.Code, bool) {
+func UpstreamFailureHappened(status int, answer CredentialAnswer, credential UpstreamCredentialSent, tunneled bool, tunnelError string, causes ...error) (mcpconnectionattempts.Code, bool) {
 	var none mcpconnectionattempts.Code
 	if status == 0 {
 		for _, cause := range causes {
@@ -297,8 +324,22 @@ func UpstreamFailureHappened(status int, credentialRejected bool, credential Ups
 	case status == 0:
 		return mcpconnectionattempts.CodeProviderUnreachable, true
 	case status == http.StatusUnauthorized || status == http.StatusForbidden:
-		if !credentialRejected {
+		// The answer decides before the credential's owner: only a rejected credential needs replacing.
+		reached := credential.Attached || credential.Configured
+		switch answer {
+		case AnswerInsufficientScope:
+			if reached {
+				return mcpconnectionattempts.CodeInsufficientScope, true
+			}
 			return none, false
+		case AnswerForbidden:
+			if reached {
+				return mcpconnectionattempts.CodeProviderForbidden, true
+			}
+			return none, false
+		case AnswerUnknown:
+			return none, false
+		case AnswerRejected:
 		}
 		switch {
 		case credential.Self:
@@ -351,7 +392,7 @@ func refusalHappened(err error, tunneled bool) (mcpconnectionattempts.Code, bool
 		// The proxy's own timeout also reads as canceled; only a caller that left is not the server's.
 		left := errors.Is(listing.Cause, context.Canceled) && !errors.Is(listing.Cause, proxy.ErrUpstreamTimedOut)
 		if !rejected && !left {
-			return UpstreamFailureHappened(0, false, UpstreamCredentialSent{Attached: false, Self: false, Configured: false}, tunneled, "", listing.Cause)
+			return UpstreamFailureHappened(0, AnswerUnknown, UpstreamCredentialSent{Attached: false, Self: false, Configured: false}, tunneled, "", listing.Cause)
 		}
 	}
 	if code, ok := mcpconnectionattempts.AddressHappened(err, tunneled); ok {

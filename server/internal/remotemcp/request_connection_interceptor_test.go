@@ -146,6 +146,8 @@ func TestToolsCallConnections_UpstreamOutcomes(t *testing.T) {
 	}{
 		{name: "provider rejects", status: http.StatusUnauthorized, want: mcpconnectionattempts.CodeProviderRejected, who: mcpconnectionattempts.WhoPerson},
 		{name: "provider forbids an invalid token", status: http.StatusForbidden, challenge: `Bearer error="invalid_token"`, want: mcpconnectionattempts.CodeProviderRejected, who: mcpconnectionattempts.WhoPerson},
+		{name: "account may not do this", status: http.StatusForbidden, want: mcpconnectionattempts.CodeProviderForbidden, who: mcpconnectionattempts.WhoAdmin},
+		{name: "sign-in lacks a permission", status: http.StatusForbidden, challenge: `Bearer error="insufficient_scope", scope="repo"`, want: mcpconnectionattempts.CodeInsufficientScope, who: mcpconnectionattempts.WhoAdmin},
 		{name: "rate limited", status: http.StatusTooManyRequests, want: mcpconnectionattempts.CodeProviderRateLimited, who: mcpconnectionattempts.WhoProvider},
 		{name: "server error", status: http.StatusBadGateway, want: mcpconnectionattempts.CodeProviderServerError, who: mcpconnectionattempts.WhoProvider},
 	} {
@@ -166,6 +168,21 @@ func TestToolsCallConnections_UpstreamOutcomes(t *testing.T) {
 			require.Len(t, rec.Rows(), 1)
 		})
 	}
+}
+
+// Through the real proxy, a plain 403 to a saved key is a permission refusal, not a rejected key.
+func TestToolsCallConnections_PlainForbiddenToASavedKey(t *testing.T) {
+	t.Parallel()
+
+	secret := proxy.ConfiguredHeader{IsRequired: true, IsSecret: true, Name: "X-Api-Key", StaticValue: "key", ValueFromRequestHeader: ""}
+	attribution := &ConnectionAttribution{Scope: mcpconnectionattempts.ServerScope("org", uuid.New(), uuid.New(), mcpconnectionattempts.AppUnverified), UpstreamOutcomes: true}
+	rec := mcpconnectionattemptstest.New(t)
+	serveToolsCall(t.Context(), t, newConnectionsUnderTest(attribution, rec.Recorder, proxy.ServerIdentity{}, "https://provider.example.com/mcp", "", []proxy.ConfiguredHeader{secret}),
+		func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusForbidden) }, continueCheckpoint())
+	row := rec.RequireEnded(mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeProviderForbidden)
+	require.Equal(t, string(mcpconnectionattempts.WhoAdmin), row.WhoFixes)
+	require.Equal(t, string(mcpconnectionattempts.OutcomeBlocked), row.Outcome)
+	require.Equal(t, "provider.example.com", row.ProviderHost)
 }
 
 // Through the real proxy: only a 502 the tunnel gateway answered is the tunnel's.
@@ -261,16 +278,37 @@ func TestUpstreamFailureHappened(t *testing.T) {
 	t.Parallel()
 
 	attached := UpstreamCredentialSent{Attached: true, Self: false, Configured: false}
-	code, ok := UpstreamFailureHappened(http.StatusUnauthorized, true, UpstreamCredentialSent{Attached: true, Self: true, Configured: false}, false, "")
+	code, ok := UpstreamFailureHappened(http.StatusUnauthorized, AnswerRejected, UpstreamCredentialSent{Attached: true, Self: true, Configured: false}, false, "")
 	require.True(t, ok)
 	require.Equal(t, mcpconnectionattempts.CodeSharedCredentialRejected, code)
 
-	code, ok = UpstreamFailureHappened(http.StatusUnauthorized, true, UpstreamCredentialSent{Attached: false, Self: false, Configured: true}, false, "")
+	code, ok = UpstreamFailureHappened(http.StatusUnauthorized, AnswerRejected, UpstreamCredentialSent{Attached: false, Self: false, Configured: true}, false, "")
 	require.True(t, ok)
 	require.Equal(t, mcpconnectionattempts.CodeStaticKeyRejected, code)
 
-	_, ok = UpstreamFailureHappened(http.StatusUnauthorized, true, UpstreamCredentialSent{Attached: false, Self: false, Configured: false}, false, "")
+	_, ok = UpstreamFailureHappened(http.StatusUnauthorized, AnswerRejected, UpstreamCredentialSent{Attached: false, Self: false, Configured: false}, false, "")
 	require.False(t, ok, "a 401 with no credential is the sign-in challenge")
+
+	code, ok = UpstreamFailureHappened(http.StatusForbidden, CredentialAnswerOf(http.StatusForbidden, nil), attached, false, "")
+	require.True(t, ok)
+	require.Equal(t, mcpconnectionattempts.CodeProviderForbidden, code, "the person's working sign-in may not do this")
+	code, ok = UpstreamFailureHappened(http.StatusForbidden, CredentialAnswerOf(http.StatusForbidden, []string{`Bearer error="insufficient_scope", scope="repo"`}), attached, false, "")
+	require.True(t, ok)
+	require.Equal(t, mcpconnectionattempts.CodeInsufficientScope, code)
+	code, ok = UpstreamFailureHappened(http.StatusForbidden, CredentialAnswerOf(http.StatusForbidden, []string{`Bearer error="invalid_token"`}), attached, false, "")
+	require.True(t, ok)
+	require.Equal(t, mcpconnectionattempts.CodeProviderRejected, code, "an invalid token is still a rejection")
+	code, ok = UpstreamFailureHappened(http.StatusForbidden, AnswerForbidden, UpstreamCredentialSent{Attached: true, Self: true, Configured: false}, false, "")
+	require.True(t, ok)
+	require.Equal(t, mcpconnectionattempts.CodeProviderForbidden, code, "a working shared sign-in refused for permission is not rejected")
+	code, ok = UpstreamFailureHappened(http.StatusForbidden, AnswerForbidden, UpstreamCredentialSent{Attached: false, Self: false, Configured: true}, false, "")
+	require.True(t, ok)
+	require.Equal(t, mcpconnectionattempts.CodeProviderForbidden, code, "a working saved key refused for permission is not rejected")
+	code, ok = UpstreamFailureHappened(http.StatusForbidden, AnswerInsufficientScope, UpstreamCredentialSent{Attached: false, Self: false, Configured: true}, false, "")
+	require.True(t, ok)
+	require.Equal(t, mcpconnectionattempts.CodeInsufficientScope, code, "a reported missing permission keeps its diagnosis")
+	_, ok = UpstreamFailureHappened(http.StatusForbidden, AnswerForbidden, UpstreamCredentialSent{Attached: false, Self: false, Configured: false}, false, "")
+	require.False(t, ok, "a 403 to a request carrying no credential refuses nobody's")
 
 	for tunnelError, want := range map[string]mcpconnectionattempts.Code{
 		"":                                    mcpconnectionattempts.CodeProviderServerError,
@@ -281,23 +319,23 @@ func TestUpstreamFailureHappened(t *testing.T) {
 		wire.TunnelErrorRouteLookupFailed:     mcpconnectionattempts.CodeInternalError,
 		wire.TunnelErrorRouteStoreUnavailable: mcpconnectionattempts.CodeInternalError,
 	} {
-		code, _ = UpstreamFailureHappened(http.StatusBadGateway, true, attached, true, tunnelError)
+		code, _ = UpstreamFailureHappened(http.StatusBadGateway, AnswerRejected, attached, true, tunnelError)
 		require.Equal(t, want, code, tunnelError)
 	}
-	code, _ = UpstreamFailureHappened(http.StatusBadGateway, true, attached, false, wire.TunnelErrorNoRoute)
+	code, _ = UpstreamFailureHappened(http.StatusBadGateway, AnswerRejected, attached, false, wire.TunnelErrorNoRoute)
 	require.Equal(t, mcpconnectionattempts.CodeProviderServerError, code, "only a tunneled server has a tunnel")
-	code, _ = UpstreamFailureHappened(0, true, attached, true, "")
+	code, _ = UpstreamFailureHappened(0, AnswerRejected, attached, true, "")
 	require.Equal(t, mcpconnectionattempts.CodeInternalError, code)
-	code, _ = UpstreamFailureHappened(0, true, attached, false, "")
+	code, _ = UpstreamFailureHappened(0, AnswerRejected, attached, false, "")
 	require.Equal(t, mcpconnectionattempts.CodeProviderUnreachable, code)
-	code, _ = UpstreamFailureHappened(0, true, attached, true, "", fmt.Errorf("forward: %w", proxy.ErrUpstreamTimedOut))
+	code, _ = UpstreamFailureHappened(0, AnswerRejected, attached, true, "", fmt.Errorf("forward: %w", proxy.ErrUpstreamTimedOut))
 	require.Equal(t, mcpconnectionattempts.CodeProviderUnreachable, code, "a slow server behind a tunnel is not ours")
-	code, _ = UpstreamFailureHappened(0, true, attached, true, "", fmt.Errorf("forward: %w", context.DeadlineExceeded))
+	code, _ = UpstreamFailureHappened(0, AnswerRejected, attached, true, "", fmt.Errorf("forward: %w", context.DeadlineExceeded))
 	require.Equal(t, mcpconnectionattempts.CodeInternalError, code, "a tunnel gateway that hangs is ours")
-	code, _ = UpstreamFailureHappened(0, true, attached, false, "", fmt.Errorf("forward: %w", context.DeadlineExceeded))
+	code, _ = UpstreamFailureHappened(0, AnswerRejected, attached, false, "", fmt.Errorf("forward: %w", context.DeadlineExceeded))
 	require.Equal(t, mcpconnectionattempts.CodeProviderUnreachable, code)
 
-	_, ok = UpstreamFailureHappened(http.StatusNotFound, true, attached, false, "")
+	_, ok = UpstreamFailureHappened(http.StatusNotFound, AnswerRejected, attached, false, "")
 	require.False(t, ok)
 }
 
@@ -883,7 +921,7 @@ func TestCredentialRejected(t *testing.T) {
 	}
 }
 
-// A 403 on a direct server's handshake or tool call is a rejection only when its challenge says the token is invalid.
+// A 403 on a direct server's handshake or tool call is a rejection only when its challenge says the token is invalid; otherwise it is the account's permission.
 func TestRequestConnections_ForbiddenNeedsAnInvalidToken(t *testing.T) {
 	t.Parallel()
 
@@ -891,12 +929,13 @@ func TestRequestConnections_ForbiddenNeedsAnInvalidToken(t *testing.T) {
 		name      string
 		status    int
 		challenge string
-		recorded  bool
+		want      mcpconnectionattempts.Code
+		who       mcpconnectionattempts.WhoFixes
 	}{
-		{name: "401", status: http.StatusUnauthorized, recorded: true},
-		{name: "403 without a challenge", status: http.StatusForbidden},
-		{name: "403 insufficient scope", status: http.StatusForbidden, challenge: `Bearer error="insufficient_scope"`},
-		{name: "403 invalid token", status: http.StatusForbidden, challenge: `Bearer error="invalid_token"`, recorded: true},
+		{name: "401", status: http.StatusUnauthorized, want: mcpconnectionattempts.CodeProviderRejected, who: mcpconnectionattempts.WhoPerson},
+		{name: "403 without a challenge", status: http.StatusForbidden, want: mcpconnectionattempts.CodeProviderForbidden, who: mcpconnectionattempts.WhoAdmin},
+		{name: "403 insufficient scope", status: http.StatusForbidden, challenge: `Bearer error="insufficient_scope"`, want: mcpconnectionattempts.CodeInsufficientScope, who: mcpconnectionattempts.WhoAdmin},
+		{name: "403 invalid token", status: http.StatusForbidden, challenge: `Bearer error="invalid_token"`, want: mcpconnectionattempts.CodeProviderRejected, who: mcpconnectionattempts.WhoPerson},
 	} {
 		upstream := func(w http.ResponseWriter, _ *http.Request) {
 			if tc.challenge != "" {
@@ -910,25 +949,16 @@ func TestRequestConnections_ForbiddenNeedsAnInvalidToken(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(upstream))
 			t.Cleanup(server.Close)
 			serveRequest(t, recordingConnections(rec, "token"), server.URL, connectionInitialize)
-			if !tc.recorded {
-				rec.RequireNothing()
-				return
-			}
-			row := rec.RequireEnded(mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeProviderRejected)
-			require.Equal(t, string(mcpconnectionattempts.WhoPerson), row.WhoFixes)
+			row := rec.RequireEnded(mcpconnectionattempts.StepMCPRequest, tc.want)
+			require.Equal(t, string(tc.who), row.WhoFixes)
 			require.Equal(t, "initialize", row.SubReason)
 		})
 		t.Run("tools/call "+tc.name, func(t *testing.T) {
 			t.Parallel()
 			rec := mcpconnectionattemptstest.New(t)
 			serveToolsCall(t.Context(), t, recordingConnections(rec, "token"), upstream, continueCheckpoint())
-			if !tc.recorded {
-				rec.RequireNothing()
-				return
-			}
-			row := rec.RequireEnded(mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeProviderRejected)
-			require.Equal(t, string(mcpconnectionattempts.WhoPerson), row.WhoFixes)
-			require.Empty(t, row.SubReason)
+			row := rec.RequireEnded(mcpconnectionattempts.StepMCPRequest, tc.want)
+			require.Equal(t, string(tc.who), row.WhoFixes)
 		})
 	}
 }

@@ -292,7 +292,7 @@ func (b *metaCodeBackend) verifyConnection(ctx context.Context, gate *metaGateCo
 		state.Authentication, state.Instructions = connectionRouteFailure(err, codeConnectAvailable(gate))
 		return state
 	}
-	verdict, _, failure := b.service.probeUpstream(ctx, b.service.logger, probeProxyBuilder(dial.build), member.name)
+	verdict, _, failure := b.service.probeUpstream(ctx, b.service.logger, probeProxyBuilder(dial.build), dial.tunneled, member.name)
 	now = time.Now().UTC()
 	state.CheckedAt = &now
 	switch verdict {

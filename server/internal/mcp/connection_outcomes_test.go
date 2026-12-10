@@ -406,9 +406,10 @@ func TestConnectionOutcome_PostSignInCheck(t *testing.T) {
 	for name, tc := range map[string]struct {
 		forbid bool
 		what   mcpconnectionattempts.Happened
+		detail string
 	}{
-		"accepted": {false, mcpconnectionattempts.ResultAllowed},
-		"rejected": {true, mcpconnectionattempts.CodeRejectedByMember},
+		"accepted": {false, mcpconnectionattempts.ResultAllowed, "connect"},
+		"rejected": {true, mcpconnectionattempts.CodeRejectedByMember, "connect:forbidden"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -433,7 +434,7 @@ func TestConnectionOutcome_PostSignInCheck(t *testing.T) {
 
 			row := rec.RequireStep(mcpconnectionattempts.StepProviderSignIn, tc.what)
 			require.Equal(t, state.FlowID, row.AttemptID.String())
-			require.Equal(t, "connect", row.SubReason)
+			require.Equal(t, tc.detail, row.SubReason, "a refusal names how the server answered")
 			require.Equal(t, fx.clientID.String(), row.RemoteSessionClientID)
 			require.NotEmpty(t, row.RemoteSessionID)
 			if tc.forbid {

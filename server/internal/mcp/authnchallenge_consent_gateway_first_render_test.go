@@ -204,9 +204,13 @@ func TestGatewayConsentList_FirstRenderMatchesReload(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			rows, reasons := gatewayListRenders(t, tc.gatewayListCase)
-			if tc.name == "renewal refused, older outage recorded" || tc.name == "renewed, member refuses the renewed token, older outage recorded" {
+			switch tc.name {
+			case "renewal refused, older outage recorded":
 				// The member row and the page's problem now say a sign-in is needed, as the reload records.
 				require.Equal(t, []string{"discovery_member:needs_sign_in", "inbound_consent:needs_sign_in"}, reasons[0])
+			case "renewed, member refuses the renewed token, older outage recorded":
+				// A 403 to the renewed token is the account's permission, which the member row keeps.
+				require.Equal(t, []string{"discovery_member:provider_forbidden", "inbound_consent:needs_sign_in"}, reasons[0])
 			}
 			require.Equal(t, tc.want, rows[0], "first render")
 			reload := rows[0]

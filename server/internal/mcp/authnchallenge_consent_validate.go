@@ -464,7 +464,7 @@ func (s *Service) runRemoteSessionProbe(ctx, probeCtx context.Context, logger *s
 		}
 	}()
 	probedAt := time.Now()
-	verdict, reason, failure := s.probeUpstream(probeCtx, logger, target.build, target.name)
+	verdict, reason, failure := s.probeUpstream(probeCtx, logger, target.build, target.tunnelID.Valid, target.name)
 	<-enriched
 	ownResource := s.newResourceDisplayOwner(endpoint, challengeState).ownsOrFallsBack(ctx, logger, client)
 	issuerDisplay, _ := issuerCardBranding(client, ownResource, s.serverURL)

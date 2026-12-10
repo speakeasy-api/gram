@@ -1037,6 +1037,10 @@ func (s *Service) recordRemoteSessionVerdict(
 	if verdict != remotesessions.ValidationOutcomeInactive {
 		opts = append(opts, mcpconnectionattempts.FailedElsewhere(), mcpconnectionattempts.FailedAt(rejectionAt(verdict, target.tunnelID.Valid, failure)))
 	}
+	// A refusal keeps its trigger and names how the server answered, as trigger:answer.
+	if verdict == remotesessions.ValidationOutcomeRejectedByMember && failure.rejection != "" {
+		opts = append(opts, mcpconnectionattempts.Cause(string(trigger)+":"+failure.rejection))
+	}
 	s.recordRemoteSessionCheck(ctx, fromRequest, endpoint, challengeState, client, trigger, what, opts...)
 }
 
@@ -1106,7 +1110,7 @@ func tunneledProbeHappened(failure probeFailure) mcpconnectionattempts.Code {
 		return mcpconnectionattempts.CodeProviderUnreachable
 	}
 	credential := remotemcp.UpstreamCredentialSent{Attached: false, Self: false, Configured: false}
-	if code, ok := remotemcp.UpstreamFailureHappened(failure.status, false, credential, true, failure.tunnelError, failure.err); ok {
+	if code, ok := remotemcp.UpstreamFailureHappened(failure.status, remotemcp.AnswerUnknown, credential, true, failure.tunnelError, failure.err); ok {
 		return code
 	}
 	// It answered, but not with a usable result.

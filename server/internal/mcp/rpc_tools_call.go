@@ -833,7 +833,7 @@ func httpToolRejectionHappened(status int, report *toolconfig.CredentialReport, 
 	case toolconfig.ClientGrantMisconfigured:
 		return mcpconnectionattempts.CodeCredentialMisconfigured
 	}
-	code, _ := remotemcp.UpstreamFailureHappened(status, true, sent, false, "")
+	code, _ := remotemcp.UpstreamFailureHappened(status, remotemcp.AnswerRejected, sent, false, "")
 	return code
 }
 

@@ -494,7 +494,7 @@ type memberRedial func(ctx context.Context, gate *metaGateContext, member metaMe
 // session's dial is the route it was opened on.
 func (s *Service) openMemberSession(ctx context.Context, logger *slog.Logger, dial memberDial, redial memberRedial, member metaMember) (context.Context, *memberSession, error) {
 	connect := func(ctx context.Context) (*mcp.ClientSession, *memberRoundTripper, error) {
-		return s.connectMetaMember(ctx, logger, dial.build, memberSessionCloseTimeout)
+		return s.connectMetaMember(ctx, logger, dial.build, dial.tunneled, memberSessionCloseTimeout)
 	}
 	own := func(ctx context.Context) (context.Context, *memberSession, error) {
 		session, rt, err := connect(ctx)
@@ -563,7 +563,7 @@ func (s *Service) openMemberSession(ctx context.Context, logger *slog.Logger, di
 			// The pool will not hold this session; serve the call on its own.
 			return own(ctx)
 		}
-		attempt := newMemberAttempt(dial.build)
+		attempt := newMemberAttempt(dial.build, dial.tunneled)
 		callCtx := context.WithValue(ctx, memberAttemptKey{}, attempt)
 		ms := &memberSession{session: got.session, outcome: attempt, dial: dial, scope: scope, entry: got.entry, lease: got.lease}
 		switch {

@@ -46,6 +46,8 @@ var errMemberUnroutable = errors.New("member is not reachable")
 // context, so concurrent calls never share a proxy build or a failure.
 type memberAttempt struct {
 	build memberProxyBuilder
+	// tunneled is a route through the tunnel gateway, the only one whose tunnel error header is the gateway's own.
+	tunneled bool
 
 	mu              sync.Mutex
 	rejected        int
@@ -70,8 +72,8 @@ type memberAttempt struct {
 
 type memberAttemptKey struct{}
 
-func newMemberAttempt(build memberProxyBuilder) *memberAttempt {
-	return &memberAttempt{build: build, mu: sync.Mutex{}, rejected: 0, rejectedAnswer: memberRejection{challenges: nil, authorizationSent: false, configuredSent: false}, lastStatus: 0, lastTunnelError: "", lastForwarded: false, lastRetryAfter: "", lastErr: nil, lastCut: false, refused: false, sentCall: false}
+func newMemberAttempt(build memberProxyBuilder, tunneled bool) *memberAttempt {
+	return &memberAttempt{build: build, tunneled: tunneled, mu: sync.Mutex{}, rejected: 0, rejectedAnswer: memberRejection{challenges: nil, authorizationSent: false, configuredSent: false}, lastStatus: 0, lastTunnelError: "", lastForwarded: false, lastRetryAfter: "", lastErr: nil, lastCut: false, refused: false, sentCall: false}
 }
 
 func (a *memberAttempt) memberRefused() bool {
@@ -170,7 +172,7 @@ func (rt *memberRoundTripper) RoundTrip(req *http.Request) (*http.Response, erro
 	p, err := attempt.build(ctx)
 	if err != nil {
 		err = fmt.Errorf("%w: %w", errMemberUnroutable, err)
-		attempt.recordFailure(record, false, listingCutOff(ctx, tokenEndpointAnswered(err)), err)
+		attempt.recordFailure(record, false, listingCutOff(ctx, tokenEndpointAnswered(err)), 0, "", err)
 		return nil, err
 	}
 	if capture, ok := ctx.Value(memberToolResultKey{}).(*memberToolResult); ok {
@@ -198,9 +200,13 @@ func (rt *memberRoundTripper) RoundTrip(req *http.Request) (*http.Response, erro
 	p.UpstreamResponseInterceptor = func(ctx context.Context, resp *http.Response) error {
 		answeredStatus = resp.StatusCode
 		mintedSession = resp.Header.Get(proxy.McpSessionIDHeader)
-		tunnelError = resp.Header.Get(tunnelrouting.ErrorHeader)
+		// Tunnel error headers count only on tunneled routes: the gateway strips them from what a member sends.
+		tunnelError = ""
+		if attempt.tunneled {
+			tunnelError = resp.Header.Get(tunnelrouting.ErrorHeader)
+		}
 		answered = memberRejection{challenges: nil, authorizationSent: false, configuredSent: false}
-		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		if tunnelError == "" && (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden) {
 			answered.challenges = resp.Header.Values("WWW-Authenticate")
 			if resp.Request != nil {
 				answered.authorizationSent, answered.configuredSent = remotemcp.CredentialHeadersSent(resp.Request.Header, p.Headers)
@@ -223,9 +229,9 @@ func (rt *memberRoundTripper) RoundTrip(req *http.Request) (*http.Response, erro
 		exchangeErr = errMemberResponseTooLarge
 	}
 	if exchangeErr != nil {
-		attempt.recordFailure(record, forwarded, listingCutOff(ctx, answeredStatus != 0), exchangeErr)
+		attempt.recordFailure(record, forwarded, listingCutOff(ctx, answeredStatus != 0), answeredStatus, tunnelError, exchangeErr)
 		// A 401 or 403 whose body then failed is still the member's answer.
-		attempt.recordRejection(record, answeredStatus, answered)
+		attempt.recordRejection(record, answeredStatus, tunnelError, answered)
 		return nil, exchangeErr
 	}
 	attempt.mu.Lock()
@@ -238,7 +244,7 @@ func (rt *memberRoundTripper) RoundTrip(req *http.Request) (*http.Response, erro
 		attempt.lastCut = false
 	}
 	attempt.mu.Unlock()
-	attempt.recordRejection(record, rec.status, answered)
+	attempt.recordRejection(record, rec.status, tunnelError, answered)
 	return &http.Response{
 		Status:           fmt.Sprintf("%d %s", rec.status, http.StatusText(rec.status)),
 		StatusCode:       rec.status,
@@ -260,14 +266,18 @@ func (rt *memberRoundTripper) RoundTrip(req *http.Request) (*http.Response, erro
 // recordFailure marks the latest exchange as unanswered, so classification
 // does not report the status of an earlier exchange for it. forwarded keeps
 // that a tunnel client had started answering it, and cut that the listing's own time ended it.
-func (a *memberAttempt) recordFailure(record, forwarded, cut bool, err error) {
+// The tunnel gateway's own answer keeps its status and error even when its body then failed.
+func (a *memberAttempt) recordFailure(record, forwarded, cut bool, status int, tunnelError string, err error) {
 	if !record {
 		return
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.lastStatus = 0
-	a.lastTunnelError = ""
+	if tunnelError != "" {
+		a.lastStatus = status
+	}
+	a.lastTunnelError = tunnelError
 	a.lastForwarded = forwarded
 	a.lastRetryAfter = ""
 	a.lastErr = err
@@ -280,8 +290,9 @@ func (a *memberAttempt) cutByListing() bool {
 	return a.lastCut
 }
 
-func (a *memberAttempt) recordRejection(record bool, status int, answer memberRejection) {
-	if !record || (status != http.StatusUnauthorized && status != http.StatusForbidden) {
+// recordRejection keeps a member's 401 or 403; the tunnel gateway's own refusal never reached the member.
+func (a *memberAttempt) recordRejection(record bool, status int, tunnelError string, answer memberRejection) {
+	if !record || tunnelError != "" || (status != http.StatusUnauthorized && status != http.StatusForbidden) {
 		return
 	}
 	a.mu.Lock()
@@ -372,9 +383,9 @@ func closeUnobservedMemberSession(ctx context.Context, logger *slog.Logger, buil
 // connectMetaMember opens an SDK connection with its own transport state; only
 // a Code Mode execution shares one, across its own operations.
 // The SDK owns negotiation and sessions; the proxy retains routing and enforcement.
-func (s *Service) connectMetaMember(ctx context.Context, logger *slog.Logger, build memberProxyBuilder, closeFloor time.Duration) (*mcp.ClientSession, *memberRoundTripper, error) {
+func (s *Service) connectMetaMember(ctx context.Context, logger *slog.Logger, build memberProxyBuilder, tunneled bool, closeFloor time.Duration) (*mcp.ClientSession, *memberRoundTripper, error) {
 	deadline, _ := ctx.Deadline()
-	rt := &memberRoundTripper{memberAttempt: newMemberAttempt(build), deadline: deadline, closeFloor: closeFloor, sessionMu: sync.Mutex{}, initialSessionID: "", deleteAttempted: false}
+	rt := &memberRoundTripper{memberAttempt: newMemberAttempt(build, tunneled), deadline: deadline, closeFloor: closeFloor, sessionMu: sync.Mutex{}, initialSessionID: "", deleteAttempted: false}
 	client := mcp.NewClient(&mcp.Implementation{Name: "gram-gateway", Version: "1", Title: "", Description: "", WebsiteURL: "", Icons: nil}, nil)
 	// Actual network requests remain inside the member proxy and its policy.
 	// No retry layer is added here; the operation context bounds all calls.
@@ -468,6 +479,7 @@ func (e memberRefusedCredentialError) Unwrap() error { return e.error }
 func (d memberDial) upstreamFailed(failure error, code mcpconnectionattempts.Code) error {
 	switch code {
 	case mcpconnectionattempts.CodeProviderRejected, mcpconnectionattempts.CodeSharedCredentialRejected, mcpconnectionattempts.CodeStaticKeyRejected,
+		mcpconnectionattempts.CodeProviderForbidden, mcpconnectionattempts.CodeInsufficientScope,
 		mcpconnectionattempts.CodeProviderRateLimited, mcpconnectionattempts.CodeProviderServerError, mcpconnectionattempts.CodeProviderUnreachable,
 		mcpconnectionattempts.CodeAddressNotAllowed, mcpconnectionattempts.CodeAddressNotFound:
 		if d.provider != "" {
@@ -530,7 +542,8 @@ func memberClientFailure(ctx context.Context, logger *slog.Logger, rt memberOutc
 	if status, rejected := rt.rejection(); rejected {
 		// As on a direct server: only a rejected credential the final request still carried is recorded.
 		answer := rt.rejectedBy()
-		credentialRejected, sent := remotemcp.CredentialRejected(status, answer.challenges), dial.sentCredential(answer)
+		credentialAnswer, sent := remotemcp.CredentialAnswerOf(status, answer.challenges), dial.sentCredential(answer)
+		credentialRejected := credentialAnswer == remotemcp.AnswerRejected
 		if status == http.StatusUnauthorized && sent.Attached && !dial.clientCredential && dial.recoverPersonal != nil {
 			if recoveryErr, ok := dial.recoverPersonal(ctx); ok {
 				if _, memberErr := errors.AsType[*metaMemberError](recoveryErr); memberErr {
@@ -539,12 +552,12 @@ func memberClientFailure(ctx context.Context, logger *slog.Logger, rt memberOutc
 				return recoveryErr
 			}
 		}
-		code, ok := remotemcp.UpstreamFailureHappened(status, credentialRejected, sent, dial.tunneled, "", errors.Join(err, exchangeErr))
+		code, ok := remotemcp.UpstreamFailureHappened(status, credentialAnswer, sent, dial.tunneled, rt.tunnelError(), errors.Join(err, exchangeErr))
 		switch {
 		case !ok && dial.anonymous && !dial.configuredHeaders:
 			// Nothing could be sent, so the caller has no connection to it.
 			code = mcpconnectionattempts.CodeInvalidRemoteSession
-		case ok && dial.connectsFirst(sent.Configured):
+		case ok && credentialRejected && dial.connectsFirst(sent.Configured):
 			// The message sends the person to connect first, so the row does too.
 			code = mcpconnectionattempts.CodeInvalidRemoteSession
 		}
@@ -568,7 +581,7 @@ func memberClientFailure(ctx context.Context, logger *slog.Logger, rt memberOutc
 		// The caller went away, so this says nothing about the member.
 		return upstreamFailure(fmt.Sprintf("server %q did not answer: it is unreachable or timed out", member.slug), false)
 	case ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded):
-		code, _ := remotemcp.UpstreamFailureHappened(0, false, dial.upstreamCredential(), dial.tunneled, "", errors.Join(err, exchangeErr))
+		code, _ := remotemcp.UpstreamFailureHappened(0, remotemcp.AnswerUnknown, dial.upstreamCredential(), dial.tunneled, "", errors.Join(err, exchangeErr))
 		if memberDeadlineRanOut(ctx, rt, dial, err, exchangeErr) {
 			code = mcpconnectionattempts.CodeProviderUnreachable
 		}
@@ -582,6 +595,15 @@ func memberClientFailure(ctx context.Context, logger *slog.Logger, rt memberOutc
 			code = mcpconnectionattempts.CodeTunnelUnavailable
 		}
 		return memberConnectionError{upstreamFailure(fmt.Sprintf("server %q can't be reached right now", member.slug), false), code}
+	case rt.tunnelError() != "":
+		// The tunnel gateway answered for itself, so the member never saw the request and its credential says nothing.
+		code, _ := remotemcp.UpstreamFailureHappened(status, remotemcp.AnswerUnknown, dial.upstreamCredential(), dial.tunneled, rt.tunnelError(), errors.Join(err, exchangeErr))
+		failure := upstreamFailure(fmt.Sprintf("server %q call failed with status %d", member.slug, rt.status()), retryableStatus)
+		// The tunnel's JSON-RPC message says whether the call may have run or can be retried, so the caller keeps it.
+		if rpcErr, ok := errors.AsType[*jsonrpc.Error](err); ok && exchangeErr == nil {
+			failure = upstreamFailure(fmt.Sprintf("server %q rejected the call: %s", member.slug, rpcErr.Message), false)
+		}
+		return memberConnectionError{dial.upstreamFailed(failure, code), code}
 	case exchangeErr != nil:
 		// A transport failure may clear on a retry, unless it timed out, which
 		// already spent the attempt's time, or no retry can change it: egress
@@ -589,7 +611,7 @@ func memberClientFailure(ctx context.Context, logger *slog.Logger, rt memberOutc
 		netErr, isNetErr := errors.AsType[net.Error](exchangeErr)
 		spent := (isNetErr && netErr.Timeout()) || errors.Is(exchangeErr, context.DeadlineExceeded) || errors.Is(exchangeErr, context.Canceled)
 		_, untrusted := errors.AsType[*tls.CertificateVerificationError](exchangeErr)
-		code, _ := remotemcp.UpstreamFailureHappened(0, false, dial.upstreamCredential(), dial.tunneled, "", errors.Join(err, exchangeErr))
+		code, _ := remotemcp.UpstreamFailureHappened(0, remotemcp.AnswerUnknown, dial.upstreamCredential(), dial.tunneled, "", errors.Join(err, exchangeErr))
 		refused := untrusted || errors.Is(exchangeErr, guardian.ErrBlockedIP) || errors.Is(exchangeErr, guardian.ErrBadHost) || mcpconnectionattempts.AddressOf(code) != guardian.AddressFine
 		failure := upstreamFailure(memberNoAnswerMessage(member.slug, mcpconnectionattempts.AddressOf(code)), !spent && !refused)
 		// A refused or missing address the upstream redirected to is not the member's own, so it names no host.
@@ -605,11 +627,11 @@ func memberClientFailure(ctx context.Context, logger *slog.Logger, rt memberOutc
 	}
 	switch {
 	case retryableStatus:
-		code, _ := remotemcp.UpstreamFailureHappened(status, false, dial.upstreamCredential(), dial.tunneled, rt.tunnelError(), errors.Join(err, exchangeErr))
+		code, _ := remotemcp.UpstreamFailureHappened(status, remotemcp.AnswerUnknown, dial.upstreamCredential(), dial.tunneled, rt.tunnelError(), errors.Join(err, exchangeErr))
 		return memberConnectionError{dial.upstreamFailed(upstreamFailure(message, true), code), code}
 	case isRPC && rpcErr.Message == sdkTransportRejected && rt.status() == 0:
 		// The SDK could not send the call, so the member never saw it.
-		code, _ := remotemcp.UpstreamFailureHappened(0, false, dial.upstreamCredential(), dial.tunneled, "", errors.Join(err, exchangeErr))
+		code, _ := remotemcp.UpstreamFailureHappened(0, remotemcp.AnswerUnknown, dial.upstreamCredential(), dial.tunneled, "", errors.Join(err, exchangeErr))
 		return memberConnectionError{dial.upstreamFailed(upstreamFailure(message, false), code), code}
 	// An HTTP-successful JSON-RPC error is a tool result, not evidence of a
 	// failed connection. Local proxy refusals already recorded their own row.
