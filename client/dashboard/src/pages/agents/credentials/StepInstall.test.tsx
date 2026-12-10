@@ -55,6 +55,99 @@ it("adds the gateway to OpenClaw by hand with the key from the environment", () 
   expect(copied).not.toContain("gram_secret");
 });
 
+it("copies a Grokbot prompt for the assigned gateway without the API key", () => {
+  const writeText = vi.fn<(text: string) => Promise<void>>(() =>
+    Promise.resolve(),
+  );
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText },
+  });
+  render(
+    <StepInstall
+      onIssue={vi.fn<() => void>()}
+      issuing={false}
+      secret="gram_secret"
+      existingKey={null}
+      gatewayURL={gatewayURL}
+      serverCount={1}
+    />,
+  );
+
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "Grokbot" }), {
+    button: 0,
+    ctrlKey: false,
+  });
+  expect(
+    screen.getByRole("tab", { name: "Grokbot" }).getAttribute("aria-selected"),
+  ).toBe("true");
+  expect(screen.getByText("Paste this prompt into Grokbot.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Copy Grokbot prompt" }));
+
+  const copied = writeText.mock.calls[0]?.[0] ?? "";
+  expect(copied).toContain("masked secret input (secret-request)");
+  expect(copied).toContain('labeled "Speakeasy Gateway API key"');
+  expect(copied).toContain(
+    "Don't ask me to paste it in chat, and never print or echo the value.",
+  );
+  expect(copied).toContain('test -n "$SPEAKEASY_AGENT_KEY"');
+  const argsLine = copied
+    .split("\n")
+    .find((line) => line.startsWith("   args: "));
+  expect(JSON.parse(argsLine!.slice("   args: ".length))).toEqual([
+    "-y",
+    "mcp-remote",
+    gatewayURL,
+    "--header",
+    "Authorization: Bearer ${SPEAKEASY_AGENT_KEY}",
+  ]);
+  expect(copied).toContain("command: npx");
+  expect(copied).not.toContain("command: sh");
+  expect(copied).toContain(
+    "Ask me which existing Grokbot MCP connection to update",
+  );
+  expect(copied).toContain(`verify its URL is exactly ${gatewayURL}`);
+  expect(copied).toContain(
+    "ask me to confirm it belongs to the intended Agent Identity",
+  );
+  expect(copied).toContain(
+    'Keep its name, even if it is not "speakeasy-gateway"',
+  );
+  expect(copied).toContain(
+    "Stop before making changes if the selected entry or URL cannot be verified",
+  );
+  expect(copied).toContain("Do not create a duplicate when I choose an update");
+  expect(copied).toContain("leave every other connection unchanged");
+  expect(copied).toContain("Choose a fresh, unused secret slot");
+  expect(copied).toContain(
+    "Stop before making changes if the slot cannot be verified as unused",
+  );
+  expect(copied).toContain(
+    "Do not read, overwrite, or delete any existing secret",
+  );
+  expect(copied).toContain(
+    "update only the selected entry, binding it to the fresh secret slot",
+  );
+  expect(copied).toContain(
+    "if the bridge requests OAuth or browser sign-in, cancel",
+  );
+  expect(copied).toContain(
+    "do not authorize it or substitute a user-session token",
+  );
+  expect(copied).toContain(
+    "substitute that name in the literal header reference",
+  );
+  expect(copied).toContain(
+    "Do not use a shell to expand the key into process arguments",
+  );
+  expect(copied).toContain(
+    "Verify the intended server's URL and binding to the newly submitted key before connecting",
+  );
+  expect(copied).toContain("connection_status");
+  expect(copied).toContain("sign-in status as a card");
+  expect(copied).not.toContain("gram_secret");
+});
+
 function covered(existingKey: { lastUsedAt?: Date } | null | undefined) {
   render(
     <StepInstall
@@ -150,6 +243,10 @@ it.each([
     expect(screen.getByRole("alert").textContent).toContain(action);
     expect(screen.queryByRole("tab", { name: "One-line setup" })).toBeNull();
     expect(screen.queryByLabelText("Claude Code")).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Grokbot" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Copy Grokbot prompt" }),
+    ).toBeNull();
   },
 );
 
@@ -172,13 +269,9 @@ it.each([
         serverCount={1}
       />,
     );
-    const notice = screen.queryByText(
+    const notices = screen.queryAllByText(
       /Unused keys are revoked after 30 days\./,
     );
-    if (shown) {
-      expect(notice).not.toBeNull();
-      return;
-    }
-    expect(notice).toBeNull();
+    expect(notices).toHaveLength(shown ? 2 : 0);
   },
 );

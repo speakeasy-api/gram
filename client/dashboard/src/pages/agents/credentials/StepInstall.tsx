@@ -14,6 +14,7 @@ import { isCredentialSafe } from "./gateway";
 const INSTALL_TABS = [
   { value: "manual", label: "Manual" },
   { value: "programmatic", label: "Programmatic" },
+  { value: "grokbot", label: "Grokbot" },
 ];
 
 /**
@@ -121,6 +122,16 @@ export function StepInstall({
     serverCount === "all"
       ? "Every server sits"
       : `${serverCount} ${serverCount === 1 ? "server sits" : "servers sit"}`;
+  const grokbotPrompt = `Connect my Speakeasy Gateway MCP server using an API key, without the key ever appearing in chat.
+
+1. Ask me which existing Grokbot MCP connection to update, or whether to create a new one. For an update, inspect only the selected entry without displaying secrets: verify its URL is exactly ${gatewayURL} and ask me to confirm it belongs to the intended Agent Identity. Keep its name, even if it is not "speakeasy-gateway". Stop before making changes if the selected entry or URL cannot be verified or I cannot confirm the identity. For a new connection, use "speakeasy-gateway" only if that name is unused; otherwise ask me for an unused name. Do not create a duplicate when I choose an update, and leave every other connection unchanged.
+2. Choose a fresh, unused secret slot: use ${KEY_ENV} only if unused, otherwise choose an unused alternative such as ${KEY_ENV}_2. Stop before making changes if the slot cannot be verified as unused. Open a masked secret input (secret-request) with that name, labeled "Speakeasy Gateway API key", so I can paste the key from this setup. Don't ask me to paste it in chat, and never print or echo the value. Do not read, overwrite, or delete any existing secret.
+3. Once I submit it, confirm the chosen variable is set (test -n "$${KEY_ENV}" for the default name) without revealing it. Add the new connection or update only the selected entry, binding it to the fresh secret slot in its local process environment:
+   command: npx
+   args: ${JSON.stringify(["-y", "mcp-remote", gatewayURL, "--header", `Authorization: Bearer \${${KEY_ENV}}`])}
+   If a different secret name was chosen, substitute that name in the literal header reference. Keep the header reference literal: let mcp-remote expand it internally. Do not use a shell to expand the key into process arguments, and never put the key value in configuration or command text.
+4. Verify the intended server's URL and binding to the newly submitted key before connecting. Use API-key authentication only: if the bridge requests OAuth or browser sign-in, cancel and report that API-key authentication needs attention; do not authorize it or substitute a user-session token. Only then call that server's connection_status tool so I can see the member servers and their sign-in status as a card, and tell me if anything needs attention.`;
+
   const key = secret ?? `<your ${KEY_ENV}>`;
   const cover = keyCover(existingKey);
   // One complete call per runtime, not the pair of values on their own: the
@@ -384,6 +395,28 @@ export function StepInstall({
               {reachClause} behind that one endpoint. Changing what this agent
               may reach changes what it finds there, without reconnecting.
             </Text>
+          </PanelTab>
+
+          <PanelTab value="grokbot">
+            <Text muted small>
+              Paste this prompt into Grokbot.
+            </Text>
+            <CodeBlock
+              value={grokbotPrompt}
+              label="Grokbot prompt"
+              language="text"
+            />
+            <CodeBlock
+              value={key}
+              label="API key — shown once"
+              language="shell"
+              breakAnywhere
+            />
+            {idleKeyNotice && (
+              <Text muted small>
+                {idleKeyNotice}
+              </Text>
+            )}
           </PanelTab>
 
           <PanelTab value="programmatic">
