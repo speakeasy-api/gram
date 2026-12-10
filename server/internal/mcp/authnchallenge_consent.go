@@ -477,6 +477,13 @@ type remoteSessionCard struct {
 	// signInAddressFailure is which address problem SignInAddress is.
 	signInAddressFailure guardian.AddressFailure
 
+	// cannotStartSignIn: the provider offers no browser sign-in.
+	cannotStartSignIn bool
+	// signsInToTwoResources: gateway members at different resources share this card, so the login can't pick one.
+	signsInToTwoResources bool
+	// ConnectBlock is why Connect can't work for this person, when it can't.
+	ConnectBlock connectBlocked
+
 	// Verified, Rejected, Inactive, Unverified: the last probe's verdict; all false when none ran.
 	Verified   bool
 	Rejected   bool
@@ -707,7 +714,14 @@ func (s *Service) serveConsentGet(w http.ResponseWriter, r *http.Request, endpoi
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 		return oops.E(oops.CodeBadRequest, nil, "authn challenge subject is not resolved").LogWarn(ctx, logger)
 	}
-	access := s.decideConsentAccess(ctx, logger, endpoint, challengeState)
+	// A reload invalidates approval from earlier tabs, refused or not.
+	if endpoint.MetaMcpServerID.Valid {
+		if err := s.consentToolInventoryCache.DeleteByPrefix(ctx, "consentToolInventory:"+stateID+":"); err != nil {
+			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
+			return oops.E(oops.CodeUnavailable, err, "could not invalidate the previous gateway capture")
+		}
+	}
+	access := s.decideConsentAccess(ctx, logger, endpoint, challengeState, consentApproves(challengeState, consentFocus(endpoint, challengeState, r)))
 	if access.access == consentAccessRefused {
 		if offered, err := s.offerAccountSwitch(w, r, logger, endpoint, challengeState, t, clientName); offered || err != nil {
 			return err
@@ -715,13 +729,6 @@ func (s *Service) serveConsentGet(w http.ResponseWriter, r *http.Request, endpoi
 	}
 	if refusal := access.refusal(ctx, logger, t, false); refusal != nil {
 		return refusal
-	}
-
-	if endpoint.MetaMcpServerID.Valid {
-		if err := s.consentToolInventoryCache.DeleteByPrefix(ctx, "consentToolInventory:"+stateID+":"); err != nil {
-			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
-			return oops.E(oops.CodeUnavailable, err, "could not invalidate the previous gateway capture")
-		}
 	}
 
 	if isDirectHostedValidation(endpoint) {
@@ -819,18 +826,12 @@ func (s *Service) serveConsentGet(w http.ResponseWriter, r *http.Request, endpoi
 	var gateway *gatewayConsentView
 	focusServer := ""
 	if endpoint.MetaMcpServerID.Valid {
-		focus := challengeState.FocusServer
-		if catalogReview {
-			focus = ""
-		}
-		if challengeState.CodeReconnect == nil && r.URL.Query().Has("server") {
-			focus = r.URL.Query().Get("server")
-		}
+		focus := consentFocus(endpoint, challengeState, r)
 		if len(focus) > maxFocusServerLength {
 			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError, mcpconnectionattempts.Detail("focus_server_too_long"))
 			return oops.E(oops.CodeBadRequest, nil, "server is too long").LogError(ctx, logger)
 		}
-		view, focused, gerr := s.gatewayConsent(ctx, endpoint, challengeState, cards, focus)
+		view, focused, gerr := s.gatewayConsent(ctx, endpoint, challengeState, cards, focus, access.members, focus)
 		if gerr != nil {
 			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 			return oops.E(oops.CodeUnexpected, gerr, "build gateway consent").LogError(ctx, logger)
@@ -851,9 +852,23 @@ func (s *Service) serveConsentGet(w http.ResponseWriter, r *http.Request, endpoi
 	}
 
 	upstreamAuth, err := s.directConsentAuthChoice(ctx, endpoint, challengeState, cards, uuid.Nil)
+	if err != nil && challengeState.FirstParty {
+		// It only decides blocks here, which an unknown choice leaves open.
+		logger.WarnContext(ctx, "read credential choices", attr.SlogError(err))
+		upstreamAuth, err = nil, nil
+	}
 	if err != nil {
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 		return oops.E(oops.CodeUnavailable, err, "read credential choices").LogError(ctx, logger)
+	}
+	cardAuth := upstreamAuth
+	if gateway != nil && gateway.Focus != nil {
+		cardAuth = gateway.focusAuth
+	}
+	setConnectBlocks(cards, cardAuth, access)
+	// A first-party page approves nothing, so it offers no credential to choose.
+	if challengeState.FirstParty {
+		upstreamAuth = nil
 	}
 
 	connectedCardCount := 0
@@ -933,6 +948,7 @@ func (s *Service) serveConsentGet(w http.ResponseWriter, r *http.Request, endpoi
 			for i := range cards {
 				if cards[i].ClientID == pendingClient.String() {
 					cards[i].AttachmentReconnect = true
+					cards[i].ConnectBlock = connectBlock(cards[i], cardAuth, access)
 					target := cards[i]
 					target.Connected = false
 					autoConnectCards = []remoteSessionCard{target}
@@ -1069,17 +1085,8 @@ func (s *Service) serveConsentGet(w http.ResponseWriter, r *http.Request, endpoi
 		problem := &consentApprovalError{Message: upstreamAuth.Problem(), ActionURL: "", ActionLabel: ""}
 		consentProblem = mcpconnectionattempts.CodeUpstreamSignInNotSetUp
 		if upstreamAuth.Status == consentAuthNoAccess {
+			// No link: access to a connection comes from its audience, which can't be requested.
 			consentProblem = mcpconnectionattempts.CodeNoServerAccess
-			// The link names the person's organization, which their own
-			// context carries.
-			accessCtx := ctx
-			if stamped, serr := s.contextForSessionSubject(ctx, endpoint, *challengeState.Subject, "consent:"+challengeState.ID, challengeState.ClientID); serr == nil {
-				accessCtx = stamped
-			}
-			problem.ActionURL = s.requestAccessURL(accessCtx, endpoint.McpServerID.UUID.String(), endpoint.Slug)
-			if problem.ActionURL != "" {
-				problem.ActionLabel = "Request access"
-			}
 		}
 		if agentSelectionEnabled {
 			selfApprovalError = problem
@@ -1483,7 +1490,7 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 		}
 	}
 	if (action == "approve" || action == "approve_agent") && endpoint.MetaMcpServerID.Valid {
-		view, _, err := s.gatewayConsent(ctx, endpoint, challengeState, nil, "")
+		view, _, err := s.gatewayConsent(ctx, endpoint, challengeState, nil, "", nil, "")
 		if err != nil {
 			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 			return oops.E(oops.CodeUnavailable, err, "read gateway authentication setup").LogError(ctx, logger)
@@ -1502,7 +1509,7 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 		return oops.E(oops.CodeBadRequest, nil, "agent approval action and selection do not match").LogError(ctx, logger)
 	}
 	// One decision with the page's: a person without access approves only for an eligible agent.
-	if refusal := s.decideConsentAccess(ctx, logger, endpoint, challengeState).refusal(ctx, logger, t, selectedAgentID == ""); refusal != nil {
+	if refusal := s.decideConsentAccess(ctx, logger, endpoint, challengeState, !challengeState.FirstParty || catalogReview).refusal(ctx, logger, t, selectedAgentID == ""); refusal != nil {
 		return refusal
 	}
 	// The credential the grant mints is the selected agent's for an agent
@@ -1578,6 +1585,17 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 		if materializeGateway && len(inventory.MemberBindings) == 0 {
 			t.Refuse(ctx, mcpconnectionattempts.CodeMemberToolsMissing)
 			return oops.E(oops.CodeFailedPrecondition, nil, "No servers could be verified. Resolve the server statuses before approving access.")
+		}
+		if materializeGateway {
+			admitted, merr := s.capturedMembersAdmitted(ctx, endpoint, challengeState, inventory)
+			if merr != nil {
+				t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
+				return oops.E(oops.CodeUnavailable, merr, "service temporarily unavailable").LogError(ctx, logger)
+			}
+			if !admitted {
+				t.Continue()
+				return oops.E(oops.CodeConflict, nil, "Your access to this gateway's servers changed. Reload the page and try again.").LogWarn(ctx, logger)
+			}
 		}
 	}
 
@@ -2622,6 +2640,9 @@ func (s *Service) buildRemoteSessionCards(
 			UnavailableTunnel:      unavailableTunnel,
 			SignInAddress:          signInAddressFailure != guardian.AddressFine,
 			signInAddressFailure:   signInAddressFailure,
+			cannotStartSignIn:      !c.CanStartSignIn(),
+			signsInToTwoResources:  false,
+			ConnectBlock:           connectBlocked{blocked: false, Why: "", Status: "", Reason: ""},
 			Verified:               state.ValidationStatus == remotesessions.ValidationOutcomeValid,
 			Rejected:               state.ValidationStatus == remotesessions.ValidationOutcomeRejectedByMember,
 			Inactive:               state.ValidationStatus == remotesessions.ValidationOutcomeInactive,
@@ -2704,7 +2725,7 @@ func (s *Service) maybeAutoConnect(
 	cards []remoteSessionCard,
 	focusServer string,
 ) (bool, error) {
-	if challengeState.AutoConnectDone || len(cards) != 1 || cards[0].Connected || cards[0].Chained {
+	if challengeState.AutoConnectDone || len(cards) != 1 || cards[0].Connected || cards[0].Chained || cards[0].ConnectBlock.Blocked() {
 		return false, nil
 	}
 

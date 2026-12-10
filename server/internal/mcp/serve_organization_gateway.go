@@ -705,7 +705,7 @@ func (s *Service) consentSubjectMembers(ctx context.Context, endpoint *ResolvedM
 		return nil, fmt.Errorf("stamp consent subject context: %w", err)
 	}
 	memberCtx = withMandatoryAdmission(memberCtx)
-	_, members, err := s.resolveEndpointMemberSnapshot(memberCtx, s.logger, mandatorySurfaceConsent, endpoint)
+	_, members, _, err := s.resolveEndpointMemberSnapshot(memberCtx, s.logger, mandatorySurfaceConsent, endpoint)
 	if err != nil {
 		return nil, fmt.Errorf("resolve gateway members: %w", err)
 	}

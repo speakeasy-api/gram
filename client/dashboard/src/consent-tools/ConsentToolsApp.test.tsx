@@ -329,10 +329,7 @@ describe("ConsentToolsApp", () => {
         "server",
         "You don't have access to this MCP server. Ask your IT administrators for access.",
       ],
-      [
-        "connection",
-        "You don't have access to the connection this server uses. Ask your IT administrators for access.",
-      ],
+      ["connection", "You don't have access to this server."],
     ])("says what the person lacks: %s", async (denied, message) => {
       refuse(denied);
       const { button } = renderApp();
@@ -571,7 +568,7 @@ describe("ConsentToolsApp", () => {
       const { button } = renderApp();
 
       const message = await screen.findByText(
-        "The sign-in for Fake Notes stopped working. Its card above says what to do.",
+        "The connection to Fake Notes stopped working. Its card above says why.",
       );
       expect(message.closest('[role="alert"]')).not.toBeNull();
       expect(document.body.textContent).toContain(

@@ -702,7 +702,7 @@ func (s *Service) endChainedFirstPartyInBackground(ctx context.Context, logger *
 	}
 	var gateway *gatewayConsentView
 	if endpoint.MetaMcpServerID.Valid {
-		gateway, cards, err = s.gatewayConsent(ctx, endpoint, challengeState, cards, challengeState.FocusServer)
+		gateway, cards, err = s.gatewayConsent(ctx, endpoint, challengeState, cards, challengeState.FocusServer, nil, challengeState.FocusServer)
 		if err != nil {
 			logger.WarnContext(ctx, "read gateway to end connection attempt", attr.SlogError(err))
 			return

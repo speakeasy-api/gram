@@ -72,6 +72,8 @@ type consentAuthClientOption struct {
 	registrationID uuid.NullUUID
 	// unavailable marks an outage; the option can still be picked explicitly.
 	unavailable bool
+	// gapReason is why a client in setup can't serve yet.
+	gapReason string
 }
 
 // TypeLabel names how the client authenticates, in the person's words.
@@ -106,6 +108,9 @@ type consentServerAuth struct {
 	ServerID uuid.UUID
 	Status   consentServerAuthStatus
 	Options  []consentAuthClientOption
+
+	// deniedRegistrations are the registrations of offers this person may not use.
+	deniedRegistrations map[uuid.UUID]bool
 }
 
 // Selected is the option the credential will record, if any is usable.
@@ -124,6 +129,20 @@ func (a *consentServerAuth) Selected() *consentAuthClientOption {
 // ShowPicker reports whether the person has a choice to make.
 func (a *consentServerAuth) ShowPicker() bool {
 	return a != nil && a.Status == consentAuthChoose && len(a.Options) > 1
+}
+
+// canChoose reports a picker with at least two options usable now, so picking resolves the choice.
+func (a *consentServerAuth) canChoose() bool {
+	if !a.ShowPicker() {
+		return false
+	}
+	usable := 0
+	for _, o := range a.Options {
+		if o.Usable() {
+			usable++
+		}
+	}
+	return usable >= 2
 }
 
 // Approvable reports whether the server can be approved as it stands.
@@ -237,7 +256,7 @@ func (s *Service) consentAuthChoices(ctx context.Context, organizationID string,
 	choices := make(map[uuid.UUID]*consentServerAuth, len(servers))
 	for _, server := range servers {
 		offer, known := offers[server.id]
-		auth := &consentServerAuth{ServerID: server.id, Status: consentAuthChoose, Options: nil}
+		auth := &consentServerAuth{ServerID: server.id, Status: consentAuthChoose, Options: nil, deniedRegistrations: nil}
 		choices[server.id] = auth
 
 		offered := offer.clients
@@ -272,6 +291,12 @@ func (s *Service) consentAuthChoices(ctx context.Context, organizationID string,
 			}
 			if res.outcome == authClientNoAccess {
 				denied++
+				if row.RemoteSessionClientID.Valid {
+					if auth.deniedRegistrations == nil {
+						auth.deniedRegistrations = map[uuid.UUID]bool{}
+					}
+					auth.deniedRegistrations[row.RemoteSessionClientID.UUID] = true
+				}
 				continue
 			}
 			option := consentAuthClientOption{
@@ -283,10 +308,11 @@ func (s *Service) consentAuthChoices(ctx context.Context, organizationID string,
 				Selected:        false,
 				registrationID:  row.RemoteSessionClientID,
 				unavailable:     row.RemoteSessionClientID.Valid && unavailable[row.RemoteSessionClientID.UUID.String()],
+				gapReason:       "",
 			}
 			switch {
 			case res.outcome == authClientGap:
-				option.State = consentClientSetup
+				option.State, option.gapReason = consentClientSetup, res.reason
 			case (clientType == authz.AuthClientTypeRemoteSession || clientType == authz.AuthClientTypeEMA) && deferPersonal:
 				option.State = consentClientConnect
 			case clientType == authz.AuthClientTypeRemoteSession || clientType == authz.AuthClientTypeEMA:
@@ -411,10 +437,9 @@ func preselectionRank(clientType string) int {
 
 // directConsentAuthChoice is the outbound credential choice of a direct
 // proxied server's consent page, with picked selected when it is usable. It
-// is nil for gateways, hosted servers, first-party pages, and challenges
-// without a subject.
+// is nil for gateways, hosted servers, and challenges without a subject.
 func (s *Service) directConsentAuthChoice(ctx context.Context, endpoint *ResolvedMcpEndpoint, challengeState AuthnChallengeState, cards []remoteSessionCard, picked uuid.UUID) (*consentServerAuth, error) {
-	if challengeState.FirstParty || challengeState.Subject == nil || !endpoint.McpServerID.Valid || endpoint.ToolsetID.Valid || endpoint.MetaMcpServerID.Valid {
+	if challengeState.Subject == nil || !endpoint.McpServerID.Valid || endpoint.ToolsetID.Valid || endpoint.MetaMcpServerID.Valid {
 		return nil, nil
 	}
 	// Permission is judged for the consenting person, as their requests will
@@ -454,9 +479,13 @@ func (s *Service) consentDirectAuthClientPick(ctx context.Context, endpoint *Res
 		}
 		picked = parsed
 	}
-	auth, err := s.directConsentAuthChoice(ctx, endpoint, challengeState, cards, picked)
-	if err != nil {
-		return nil, err
+	// A first-party page approves nothing, so it has no credential to pick.
+	var auth *consentServerAuth
+	if !challengeState.FirstParty {
+		var err error
+		if auth, err = s.directConsentAuthChoice(ctx, endpoint, challengeState, cards, picked); err != nil {
+			return nil, err
+		}
 	}
 	if auth == nil {
 		// An agent's attached connection is stored under its owner, so its own cards can't decide.

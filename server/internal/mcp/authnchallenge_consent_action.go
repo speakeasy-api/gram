@@ -152,6 +152,27 @@ func (s *Service) ServeConsentAction(w http.ResponseWriter, r *http.Request, end
 		return s.serveConsentHideServer(w, r, endpoint, challengeState, stateID)
 	}
 
+	// A card on a gateway server's connect page posts that server, so every
+	// action returns the user to the page they acted on.
+	focusServer := r.PostForm.Get("server")
+	if len(focusServer) > maxFocusServerLength {
+		return oops.E(oops.CodeBadRequest, nil, "server is too long").LogError(ctx, logger)
+	}
+	backURL := endpoint.consentPath() + "?state=" + url.QueryEscape(stateID)
+	if focusServer != "" {
+		backURL += "&server=" + url.QueryEscape(focusServer)
+	}
+	// A connect from a page rendered before access was removed returns to the
+	// page, which now says why.
+	var access consentAccessDecision
+	if action == "connect" {
+		access = s.decideConsentAccess(ctx, logger, endpoint, challengeState, consentApproves(challengeState, focusServer))
+		if access.deniesPersonalConnect() {
+			http.Redirect(w, r, backURL, http.StatusSeeOther)
+			return nil
+		}
+	}
+
 	// offered maps each registration the endpoint offers through a typed auth
 	// client to the project it is served in. Actions on those run from that
 	// offer, which authorizes them whether or not the sign-in links the
@@ -176,31 +197,25 @@ func (s *Service) ServeConsentAction(w http.ResponseWriter, r *http.Request, end
 		return nil, oops.E(oops.CodeBadRequest, nil, "unknown Client for this MCP server").LogError(ctx, logger)
 	}
 
-	// A card on a gateway server's connect page posts that server, so every
-	// action returns the user to the page they acted on.
-	focusServer := r.PostForm.Get("server")
-	if len(focusServer) > maxFocusServerLength {
-		return oops.E(oops.CodeBadRequest, nil, "server is too long").LogError(ctx, logger)
-	}
-	backURL := endpoint.consentPath() + "?state=" + url.QueryEscape(stateID)
-	if focusServer != "" {
-		backURL += "&server=" + url.QueryEscape(focusServer)
-	}
-
 	switch r.PostForm.Get("action") {
 	case "connect":
-		if focusServer != "" && endpoint.MetaMcpServerID.Valid {
-			view, _, err := s.gatewayConsent(ctx, endpoint, challengeState, nil, focusServer)
-			if err != nil {
-				return oops.E(oops.CodeUnavailable, err, "read hosted member setup").LogError(ctx, logger)
-			}
-			if view.Focus != nil && !view.Focus.Hidden && view.Focus.HostedSetupNotice() != "" {
-				return oops.E(oops.CodeBadRequest, nil, hostedSetupNotice).LogWarn(ctx, logger)
-			}
-		}
 		client, cerr := resolveClient()
 		if cerr != nil {
 			return cerr
+		}
+		// A click from a page rendered before the state changed returns to the
+		// page, which now shows why it can't connect.
+		row := r.PostForm.Get("row")
+		if len(row) > maxFocusServerLength {
+			return oops.E(oops.CodeBadRequest, nil, "row is too long").LogError(ctx, logger)
+		}
+		blocked, err := s.connectBlockedNow(ctx, logger, endpoint, challengeState, access, client.ID, focusServer, row)
+		if err != nil {
+			return err
+		}
+		if blocked {
+			http.Redirect(w, r, backURL, http.StatusSeeOther)
+			return nil
 		}
 		challengeURL, hop, berr := s.buildRemoteConnectURL(r, logger, endpoint, challengeState, *client, bound, focusServer)
 		if berr != nil {
@@ -344,6 +359,69 @@ func (s *Service) ServeConsentAction(w http.ResponseWriter, r *http.Request, end
 	}
 }
 
+// connectBlockedNow decides again, on fresh state, whether connecting
+// clientID can work for this person, as the page decided its button. row is
+// the gateway row whose Connect was clicked, judged like its server's page.
+func (s *Service) connectBlockedNow(ctx context.Context, logger *slog.Logger, endpoint *ResolvedMcpEndpoint, challengeState AuthnChallengeState, access consentAccessDecision, clientID uuid.UUID, focusServer, row string) (bool, error) {
+	// Unknown state blocks nothing; starting the sign-in checks it again.
+	cards, err := s.buildRemoteSessionCards(ctx, endpoint, challengeState)
+	cardsRead := err == nil
+	if err != nil {
+		logger.WarnContext(ctx, "read cards to check connect", attr.SlogError(err))
+		cards = nil
+	}
+	var auth *consentServerAuth
+	targeted := false
+	if endpoint.MetaMcpServerID.Valid {
+		target := focusServer
+		if target == "" {
+			target = row
+		}
+		view, focused, err := s.gatewayConsent(ctx, endpoint, challengeState, cards, target, access.members, focusServer)
+		switch {
+		case err != nil && focusServer != "":
+			return false, oops.E(oops.CodeUnavailable, err, "read hosted member setup").LogError(ctx, logger)
+		case err != nil:
+			logger.WarnContext(ctx, "read gateway servers to check connect", attr.SlogError(err))
+			return false, nil
+		}
+		switch {
+		case target != "" && view.Focus == nil:
+			// The server the click was for is gone from this person's list.
+			return true, nil
+		case view.Focus != nil && !view.Focus.Hidden && view.Focus.HostedSetupNotice() != "":
+			return true, nil
+		case view.Focus != nil:
+			cards, auth, targeted = focused, view.focusAuth, cardsRead
+		case target == "":
+			// The gateway's own page connects from its rows: blocked only when every row offering it is.
+			offered := false
+			for _, server := range view.Servers {
+				if server.ConnectClientID != clientID.String() {
+					continue
+				}
+				if !view.blocks[server.Slug].Blocked() {
+					return false, nil
+				}
+				offered = true
+			}
+			if offered {
+				return true, nil
+			}
+		}
+	} else if auth, err = s.directConsentAuthChoice(ctx, endpoint, challengeState, cards, uuid.Nil); err != nil {
+		logger.WarnContext(ctx, "read credential choices", attr.SlogError(err))
+		auth = nil
+	}
+	for _, card := range cards {
+		if card.ClientID == clientID.String() {
+			return connectBlock(card, auth, access).Blocked(), nil
+		}
+	}
+	// A server that no longer signs in through this service can't connect it.
+	return targeted, nil
+}
+
 // hostedLoginPlacement selects an admitted hosted server, not an issuer-wide
 // registration. A gateway shared registration must identify one live member.
 func (s *Service) hostedLoginPlacement(ctx context.Context, endpoint *ResolvedMcpEndpoint, challenge AuthnChallengeState, client remotesessions.Client, focusServer string) (*remotesessions.HostedPlacement, error) {
@@ -386,6 +464,67 @@ func (s *Service) hostedLoginPlacement(ctx context.Context, endpoint *ResolvedMc
 	return placement, nil
 }
 
+// connectSignIn is what a connect of a client signs in to.
+type connectSignIn struct {
+	hostedPlacement *remotesessions.HostedPlacement
+	resource        string
+	member          chosenMetaMember
+	claimed         bool
+	typed           *remotesessions.TypedAuthorization
+}
+
+// signInStage is the step of selectConnectSignIn that failed.
+type signInStage int
+
+const (
+	signInStageSubject signInStage = iota
+	signInStageServer
+	signInStageTyped
+)
+
+// selectConnectSignIn picks the server a connect of client signs in to, as the login does. focusServer is
+// the server the connect form posts. The consent page asks it too, so its Connect and the login agree.
+func (s *Service) selectConnectSignIn(ctx context.Context, logger *slog.Logger, endpoint *ResolvedMcpEndpoint, challengeState AuthnChallengeState, client remotesessions.Client, focusServer string) (connectSignIn, signInStage, error) {
+	out := connectSignIn{hostedPlacement: nil, resource: "", member: chosenMetaMember{serverID: uuid.NullUUID{UUID: uuid.Nil, Valid: false}, projectID: uuid.Nil}, claimed: false, typed: nil}
+	// Resolve a stored gateway's proxied resource before falling back to a
+	// hosted member, unless consent explicitly identifies that hosted member.
+	var err error
+	if focusServer != "" || endpoint.ToolsetID.Valid {
+		out.hostedPlacement, err = s.hostedLoginPlacement(ctx, endpoint, challengeState, client, focusServer)
+	}
+	if err == nil && out.hostedPlacement == nil && endpoint.MetaMcpServerID.Valid {
+		// Member visibility is judged against the consent subject, as the runtime
+		// request the minted session will make will be.
+		memberCtx, cerr := s.contextForSessionSubject(ctx, endpoint, *challengeState.Subject, "consent:"+challengeState.ID, challengeState.ClientID)
+		if cerr != nil {
+			return out, signInStageSubject, cerr
+		}
+		out.resource, out.member, out.claimed, err = s.resolveMetaMemberResource(memberCtx, logger, endpoint, client)
+	}
+	// An ambiguous proxied claim must not fall through to another server.
+	if err == nil && out.hostedPlacement == nil && !out.claimed && focusServer == "" && endpoint.MetaMcpServerID.Valid {
+		out.hostedPlacement, err = s.hostedLoginPlacement(ctx, endpoint, challengeState, client, "")
+	}
+	if err != nil {
+		return out, signInStageServer, err
+	}
+	// A hosted toolset uses its server's placed registration, just like the
+	// hosted runtime. Only a proxied login is authorized by a typed offer.
+	if out.hostedPlacement == nil {
+		out.typed, err = s.remoteLoginTypedAuthorization(ctx, endpoint, challengeState, client, out.member)
+		if errors.Is(err, errTypedLoginNotOffered) && endpoint.IsOrganizationGateway() && focusServer == "" {
+			out.hostedPlacement, err = s.hostedLoginPlacement(ctx, endpoint, challengeState, client, "")
+			if err == nil && out.hostedPlacement == nil {
+				err = errTypedLoginNotOffered
+			}
+		}
+	}
+	if err != nil {
+		return out, signInStageTyped, err
+	}
+	return out, signInStageTyped, nil
+}
+
 // buildRemoteConnectURL builds the upstream authorization URL for one outbound
 // session client. Shared by the page's explicit Connect action and by the
 // consent page's auto-connect, so both legs resolve the upstream resource
@@ -408,75 +547,41 @@ func (s *Service) buildRemoteConnectURL(
 		mcpconnectionattempts.FromRequest(r), mcpconnectionattempts.Provider(client.IssuerURL), mcpconnectionattempts.RemoteSessionClient(client.ID), mcpconnectionattempts.Subject(challengeState.Subject))
 	t.Attach(challengeState.connectionAttempt(s.aiCatalog.SnapshotFor(ctx), endpoint))
 	defer t.Finish(ctx)
-	// Resolve a stored gateway's proxied resource before falling back to a
-	// hosted member, unless consent explicitly identifies that hosted member.
-	var clientResource string
-	var rerr error
-	claimedByMember := false
-	resourceMember := chosenMetaMember{serverID: uuid.NullUUID{UUID: uuid.Nil, Valid: false}, projectID: uuid.Nil}
-	var hostedPlacement *remotesessions.HostedPlacement
-	if focusServer != "" || endpoint.ToolsetID.Valid {
-		hostedPlacement, rerr = s.hostedLoginPlacement(ctx, endpoint, challengeState, client, focusServer)
-	}
-	if rerr == nil && hostedPlacement == nil && endpoint.MetaMcpServerID.Valid {
-		// Member visibility is judged against the consent subject, as the runtime
-		// request the minted session will make will be.
-		memberCtx, cerr := s.contextForSessionSubject(ctx, endpoint, *challengeState.Subject, "consent:"+challengeState.ID, challengeState.ClientID)
-		if cerr != nil {
-			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
-			return "", false, oops.E(oops.CodeUnexpected, cerr, "stamp consent subject context").LogError(ctx, logger)
-		}
-		clientResource, resourceMember, claimedByMember, rerr = s.resolveMetaMemberResource(memberCtx, logger, endpoint, client)
-	}
-	// An ambiguous proxied claim must not fall through to another server.
-	if rerr == nil && hostedPlacement == nil && !claimedByMember && focusServer == "" && endpoint.MetaMcpServerID.Valid {
-		hostedPlacement, rerr = s.hostedLoginPlacement(ctx, endpoint, challengeState, client, "")
-	}
-	if rerr != nil {
-		if errors.Is(rerr, remotesessions.ErrTypedAuthorizationDenied) {
-			t.Refuse(ctx, remotesessions.TypedAuthorizationHappened(rerr))
-			return "", false, fmt.Errorf("start remote login: %w", oops.WithBrowserReason(oops.E(oops.CodeForbidden, rerr, "connection is not authorized for this server").LogWarn(ctx, logger), remotesessions.TypedAuthorizationReason(rerr)))
-		}
-		if errors.Is(rerr, remotesessions.ErrTypedAuthorizationChanged) {
-			t.Refuse(ctx, remotesessions.TypedAuthorizationHappened(rerr))
-			return "", false, oops.E(oops.CodeConflict, rerr, "server Authorization Server configuration changed; refresh and try again").LogWarn(ctx, logger)
-		}
-		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
-		return "", false, oops.E(oops.CodeUnexpected, rerr, "select Authorization Server for sign-in").LogError(ctx, logger)
-	}
-
 	// The upstream callback returns to the consent page.
 	consentURL, err := s.remoteLoginConsentURL(endpoint, challengeState)
 	if err != nil {
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 		return "", false, oops.E(oops.CodeUnexpected, err, "build consent URL").LogError(ctx, logger)
 	}
+	target, stage, err := s.selectConnectSignIn(ctx, logger, endpoint, challengeState, client, focusServer)
+	switch {
+	case err == nil:
+	case stage == signInStageSubject:
+		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
+		return "", false, oops.E(oops.CodeUnexpected, err, "stamp consent subject context").LogError(ctx, logger)
+	case stage == signInStageServer && errors.Is(err, remotesessions.ErrTypedAuthorizationDenied):
+		t.Refuse(ctx, remotesessions.TypedAuthorizationHappened(err))
+		return "", false, fmt.Errorf("start remote login: %w", oops.WithBrowserReason(oops.E(oops.CodeForbidden, err, "connection is not authorized for this server").LogWarn(ctx, logger), remotesessions.TypedAuthorizationReason(err)))
+	case stage == signInStageServer && errors.Is(err, remotesessions.ErrTypedAuthorizationChanged):
+		t.Refuse(ctx, remotesessions.TypedAuthorizationHappened(err))
+		return "", false, oops.E(oops.CodeConflict, err, "server Authorization Server configuration changed; refresh and try again").LogWarn(ctx, logger)
+	case stage == signInStageServer:
+		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
+		return "", false, oops.E(oops.CodeUnexpected, err, "select Authorization Server for sign-in").LogError(ctx, logger)
+	case errors.Is(err, remotesessions.ErrTypedAuthorizationDenied):
+		t.Refuse(ctx, remotesessions.TypedAuthorizationHappened(err))
+		return "", false, fmt.Errorf("start remote login: %w", oops.WithBrowserReason(oops.E(oops.CodeForbidden, err, "connection is not authorized").LogWarn(ctx, logger), typedLoginReason(err)))
+	default:
+		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
+		return "", false, oops.E(oops.CodeUnexpected, err, "resolve typed connection authorization").LogError(ctx, logger)
+	}
+	hostedPlacement, clientResource, resourceMember, claimedByMember, typedAuthorization := target.hostedPlacement, target.resource, target.member, target.claimed, target.typed
 	// The login runs in the client's own project. An organization-level client
 	// on an organization gateway belongs to none, so it runs in the project of
 	// the member it was qualified to, whose resource the login reads.
 	loginProjectID := endpoint.clientProjectID(client)
 	if loginProjectID == uuid.Nil && resourceMember.serverID.Valid {
 		loginProjectID = resourceMember.projectID
-	}
-	// A hosted toolset uses its server's placed registration, just like the
-	// hosted runtime. Only a proxied login is authorized by a typed offer.
-	var typedAuthorization *remotesessions.TypedAuthorization
-	if hostedPlacement == nil {
-		typedAuthorization, err = s.remoteLoginTypedAuthorization(ctx, endpoint, challengeState, client, resourceMember)
-		if errors.Is(err, errTypedLoginNotOffered) && endpoint.IsOrganizationGateway() && focusServer == "" {
-			hostedPlacement, err = s.hostedLoginPlacement(ctx, endpoint, challengeState, client, "")
-			if err == nil && hostedPlacement == nil {
-				err = errTypedLoginNotOffered
-			}
-		}
-	}
-	if err != nil {
-		if errors.Is(err, remotesessions.ErrTypedAuthorizationDenied) {
-			t.Refuse(ctx, remotesessions.TypedAuthorizationHappened(err))
-			return "", false, fmt.Errorf("start remote login: %w", oops.WithBrowserReason(oops.E(oops.CodeForbidden, err, "connection is not authorized").LogWarn(ctx, logger), typedLoginReason(err)))
-		}
-		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
-		return "", false, oops.E(oops.CodeUnexpected, err, "resolve typed connection authorization").LogError(ctx, logger)
 	}
 	if hostedPlacement != nil {
 		loginProjectID = hostedPlacement.ProjectID

@@ -350,3 +350,49 @@ assert.equal(render('challenge-one').value, '');
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, "consent discovery persistence: %s", out)
 }
+
+// Hide and Show move a gateway row in place; its Connect reason moves with its status and actions.
+func TestConsentScriptHideMovesTheConnectReason(t *testing.T) {
+	t.Parallel()
+
+	node, err := exec.LookPath("node")
+	require.NoError(t, err, "node is required to exercise the consent script")
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, node, "-e", `
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const source = require('node:fs').readFileSync(0, 'utf8');
+(async () => {
+  for (const [action, hidden] of [['hide_server', true], ['show_server', false]]) {
+    const list = () => ({ hidden: false, appendChild() {}, querySelectorAll: () => [] });
+    const lists = { '[data-gateway-visible-list]': list(), '[data-gateway-hidden-list]': list() };
+    for (const sel of ['[data-gateway-hidden-section]', '[data-gateway-all-hidden]', '[data-gateway-summary]', '[data-gateway-hidden-count]', '[data-gateway-visibility-error]']) {
+      lists[sel] = { hidden: false, textContent: '' };
+    }
+    const parts = ['[data-gateway-server-status]', '[data-gateway-server-actions]', '[data-connect-block]'].map((sel) => ({ sel, hidden: !hidden }));
+    const toggle = { value: action, disabled: false, focus() {} };
+    const row = { querySelectorAll: (selector) => parts.filter((p) => selector.includes(p.sel)), querySelector: () => toggle, toggleAttribute() {} };
+    const form = { matches: () => true, querySelector: () => toggle, getAttribute: () => '/connect/remote-session', closest: () => row };
+    let submit;
+    vm.runInNewContext(source, {
+      document: {
+        body: { hasAttribute: () => false },
+        addEventListener(type, handler) { if (type === 'submit') submit = handler; },
+        querySelector: (selector) => lists[selector] || null,
+        querySelectorAll: () => [],
+      },
+      window: { setTimeout() {}, location: {}, sessionStorage: { getItem: () => null, setItem() {} } },
+      fetch: async () => ({ ok: true }),
+      FormData: function () { return []; },
+      URLSearchParams,
+    });
+    await submit({ target: form, preventDefault() {} });
+    for (const part of parts) assert.equal(part.hidden, hidden, part.sel + ' after ' + action);
+  }
+})().catch((err) => { console.error(err); process.exit(1); });
+`)
+	cmd.Stdin = bytes.NewReader(consentScriptData)
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, "consent script hide: %s", out)
+}

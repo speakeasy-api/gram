@@ -184,7 +184,7 @@ func TestConsentTemplateRendersIdentityChainedServiceWithFallback(t *testing.T) 
 	require.Regexp(t, `<span class="text-xs text-muted-foreground" data-card-status data-identity-chained data-chain-check="pending"`, html)
 	require.Contains(t, html, "data-connect-fallback")
 	require.Contains(t, html, "data-connect-fallback > Use your own account </button>")
-	require.Regexp(t, `<button type="submit" name="action" value="connect" class="interact:bg-accent flex h-8 shrink-0 items-center whitespace-nowrap border px-3 text-sm" data-connect-link data-connect-fallback > Use your own account </button>`, html, "the outlined Refresh-style button, short until the page script names the service")
+	require.Regexp(t, `<button type="submit" name="action" value="connect" class="enabled:interact:bg-accent flex h-8 shrink-0 items-center whitespace-nowrap border px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60" data-connect-link data-connect-fallback > Use your own account </button>`, html, "the outlined Refresh-style button, short until the page script names the service")
 	require.NotContains(t, html, "bg-primary text-primary-foreground interact:bg-foreground flex h-8 items-center px-3 text-sm\" data-connect-link data-connect-fallback", "never the filled primary")
 	require.Contains(t, html, `data-connected-summary data-connected-count="0" data-connected-total="1"`)
 	require.Contains(t, html, "0 of 1 connected")
@@ -206,7 +206,7 @@ func TestConsentTemplateRendersRejectedChainedServiceWithOwnAccountButton(t *tes
 
 	html := renderChainedCard(t, chainCheckRejected, "Example didn't accept your identity provider sign-in.", 0)
 	require.Regexp(t, `<span class="text-xs text-default-warning" data-card-status data-identity-chained data-chain-check="rejected" >Example didn&#39;t accept your identity provider sign-in.`, html)
-	require.Regexp(t, `value="connect" class="interact:bg-accent flex h-8 shrink-0 items-center whitespace-nowrap border px-3 text-sm" data-connect-link data-connect-fallback > Use your own account </button>`, html, "the same outlined button as every other state")
+	require.Regexp(t, `value="connect" class="enabled:interact:bg-accent flex h-8 shrink-0 items-center whitespace-nowrap border px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60" data-connect-link data-connect-fallback > Use your own account </button>`, html, "the same outlined button as every other state")
 	require.NotContains(t, html, "> Connect </button>")
 	require.Contains(t, html, "0 of 1 connected")
 }

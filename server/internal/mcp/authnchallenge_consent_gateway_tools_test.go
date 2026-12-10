@@ -38,6 +38,10 @@ const gatewayConsentVerifier = "gateway-consent-verifier-for-catalog-tests"
 func seedGatewayConsentChallenge(t *testing.T, ctx context.Context, ti *testInstance, issuerID uuid.UUID, client usersessions_repo.UserSessionClient, gatewayID uuid.UUID, endpointSlug string) (string, string) {
 	t.Helper()
 	subject := urn.NewUserSubject(mockidp.MockUserID)
+	// The approval checks the person's own access to the gateway.
+	if auth, ok := contextvalues.GetAuthContext(ctx); ok {
+		seedUserMCPConnectGrant(t, ctx, ti.conn, auth.ActiveOrganizationID, subject.ID, gatewayID.String())
+	}
 	challenge := sha256.Sum256([]byte(gatewayConsentVerifier))
 	stateID := uuid.NewString()
 	csrfToken := "csrf-" + uuid.NewString()

@@ -107,7 +107,7 @@
     var moveGatewayRow = function (row, hide) {
       Array.prototype.forEach.call(
         row.querySelectorAll(
-          "[data-gateway-server-status], [data-gateway-server-actions]",
+          "[data-gateway-server-status], [data-gateway-server-actions], [data-connect-block]",
         ),
         function (el) {
           el.hidden = hide;

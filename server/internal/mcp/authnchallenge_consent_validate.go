@@ -867,7 +867,7 @@ func (s *Service) metaValidationTarget(
 
 	var members []metaMember
 	if scope == nil {
-		ctx, members, err = s.resolveEndpointMemberSnapshot(ctx, logger, mandatorySurfaceConsent, endpoint)
+		ctx, members, _, err = s.resolveEndpointMemberSnapshot(ctx, logger, mandatorySurfaceConsent, endpoint)
 	} else {
 		// The SQL placement already pins the issuer, tenant, and member.
 		// Use the authorized member snapshot without reading browser inventory.

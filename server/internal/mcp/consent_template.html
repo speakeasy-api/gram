@@ -392,7 +392,10 @@
                   <span class="truncate font-mono text-sm"
                     >{{.IssuerDisplay}}</span
                   >
-                  {{if .Connected}}
+                  {{if and .ConnectBlock.Status (not .Connected)}}
+                  <span class="text-xs text-default-warning" data-connect-block-status>{{.ConnectBlock.Status}}</span>
+                  <span class="text-xs text-muted-foreground">{{.ConnectBlock.Reason}}</span>
+                  {{else if .Connected}}
                   {{/* One status line: the connection and the last verdict. A
                   rejection or revocation needs action, so it replaces the line
                   rather than hiding under it; a pending automatic verification
@@ -470,6 +473,10 @@
                   {{end}} {{if .SharedServerNote}}
                   <span class="text-xs text-muted-foreground" data-shared-server-note
                     >{{.SharedServerNote}}</span
+                  >
+                  {{end}} {{if .ConnectBlock.ShowsButton}}
+                  <span id="connect-block-{{.ClientID}}" class="text-xs text-muted-foreground" data-connect-block
+                    >{{.ConnectBlock.Why}}</span
                   >
                   {{end}}
                 {{$panel := .Panel}} {{if $panel.ShowDetails}}
@@ -621,7 +628,7 @@
                 >
                   Verify
                 </button>
-                {{end}} {{if .OffersConnect}}
+                {{end}} {{if and .OffersConnect (or (not .ConnectBlock.Blocked) .ConnectBlock.ShowsButton)}}
                 {{if .Chained}}
                 {{/* Shown by the page script only when the check offers it. */}}
                 <button
@@ -641,9 +648,10 @@
                   type="submit"
                   name="action"
                   value="connect"
-                  class="interact:bg-accent flex h-8 shrink-0 items-center whitespace-nowrap border px-3 text-sm"
+                  class="enabled:interact:bg-accent flex h-8 shrink-0 items-center whitespace-nowrap border px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60"
                   data-connect-link
                   data-connect-fallback
+                  {{if .ConnectBlock.Blocked}}disabled aria-describedby="connect-block-{{.ClientID}}"{{end}}
                 >
                   Use your own account
                 </button>
@@ -652,8 +660,9 @@
                   type="submit"
                   name="action"
                   value="connect"
-                  class="bg-primary text-primary-foreground interact:bg-foreground flex h-8 items-center px-3 text-sm"
+                  class="bg-primary text-primary-foreground enabled:interact:bg-foreground flex h-8 items-center px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60"
                   data-connect-link
+                  {{if .ConnectBlock.Blocked}}disabled aria-describedby="connect-block-{{.ClientID}}"{{end}}
                 >
                   {{if or .Expired .Unavailable .Unroutable .IdentityReconnect .AttachmentReconnect .Rejected .Inactive}}Reconnect{{else}}Connect{{end}}
                 </button>
@@ -994,6 +1003,9 @@
       {{if .Hidden}}hidden{{end}}
       >{{.StatusLabel}}</span
     >
+    {{if .ConnectBlock.ShowsButton}}
+    <span id="connect-block-{{.Slug}}" class="text-xs text-muted-foreground" data-connect-block {{if .Hidden}}hidden{{end}}>{{.ConnectBlock.Why}}</span>
+    {{end}}
                     {{with .Auth}}{{if .ShowPicker}}
                     <select
                       name="auth_client.{{$server.Slug}}"
@@ -1049,17 +1061,22 @@
     </form>
     {{end}}
     <span class="flex shrink-0 items-center gap-3" data-gateway-server-actions {{if .Hidden}}hidden{{end}}>
-      {{if .ConnectClientID}}
+      {{if .ChooseSignIn}}
+      {{/* The row's picker above is the action. */}}
+      {{else if and .ConnectClientID .ConnectBlock.Blocked (not .ConnectBlock.ShowsButton)}}
+      {{else if .ConnectClientID}}
       <form method="POST" action="{{.ConsentPath}}/remote-session" class="shrink-0">
         <input type="hidden" name="state" value="{{.State}}" />
         <input type="hidden" name="csrf_token" value="{{.CSRFToken}}" />
         <input type="hidden" name="client_id" value="{{.ConnectClientID}}" />
+        <input type="hidden" name="row" value="{{.Slug}}" />
         <button
           type="submit"
           name="action"
           value="connect"
-          class="bg-primary text-primary-foreground interact:bg-foreground flex h-8 items-center px-3 text-sm"
+          class="bg-primary text-primary-foreground enabled:interact:bg-foreground flex h-8 items-center px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60"
           data-connect-link
+          {{if .ConnectBlock.Blocked}}disabled aria-describedby="connect-block-{{.Slug}}"{{end}}
         >
           {{if .NeedsAttention}}Reconnect{{else}}Connect{{end}}
         </button>

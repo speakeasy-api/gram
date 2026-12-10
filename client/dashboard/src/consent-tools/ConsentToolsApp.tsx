@@ -175,15 +175,14 @@ const SIGN_IN_CHANGED_MESSAGE =
 
 /** Points at the card the island just updated in place. */
 function cardUpdatedMessage(service: string): string {
-  const who = service ? `The sign-in for ${service}` : "This sign-in";
-  return `${who} stopped working. Its card above says what to do.`;
+  const who = service ? `The connection to ${service}` : "This connection";
+  return `${who} stopped working. Its card above says why.`;
 }
 
 const NO_ACCESS_MESSAGES: Record<ConsentAccessDenied, string> = {
   server:
     "You don't have access to this MCP server. Ask your IT administrators for access.",
-  connection:
-    "You don't have access to the connection this server uses. Ask your IT administrators for access.",
+  connection: "You don't have access to this server.",
 };
 
 function errorPhase(

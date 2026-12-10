@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 
 	"github.com/google/uuid"
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/authz"
+	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/mcpaccess"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/oauthui"
@@ -23,8 +25,8 @@ import (
 type consentAccess int
 
 const (
-	// consentAccessOpen: the person may connect, the server is public or a
-	// gateway, or the check could not run.
+	// consentAccessOpen: the person may connect, the server is public, the
+	// page is a stored gateway's connect-only page, or the check could not run.
 	consentAccessOpen consentAccess = iota
 	// consentAccessAgentOnly: the person may not connect, but may approve
 	// for an agent that can.
@@ -61,17 +63,26 @@ type consentAccessDecision struct {
 	// requireConnect checks the person's mcp:connect again and records a
 	// refusal for the admin to review; nil when there is nothing to refuse.
 	requireConnect func() error
+
+	// members are an organization gateway's members this decision resolved, for the page to reuse.
+	members []metaMember
 }
+
+// openConsentAccess is a person the page doesn't refuse.
+var openConsentAccess = consentAccessDecision{access: consentAccessOpen, agents: nil, agentsLoaded: false, requestAccessURL: "", requireConnect: nil, members: nil}
 
 // decideConsentAccess decides mcp:connect for the person on a private
 // server's own connect page, as serving the server decides it. It records no
 // authorization challenge; refuse does that for a refusal the person sees.
-func (s *Service) decideConsentAccess(ctx context.Context, logger *slog.Logger, endpoint *ResolvedMcpEndpoint, state AuthnChallengeState) consentAccessDecision {
-	open := consentAccessDecision{access: consentAccessOpen, agents: nil, agentsLoaded: false, requestAccessURL: "", requireConnect: nil}
-	// Nothing to decide here: no authorization, a public server, a gateway
-	// (decided per member), an endpoint that names no single server (a shared
+// approves is a page or request that can approve; a stored gateway's page
+// that approves nothing is left to its members.
+func (s *Service) decideConsentAccess(ctx context.Context, logger *slog.Logger, endpoint *ResolvedMcpEndpoint, state AuthnChallengeState, approves bool) consentAccessDecision {
+	open := openConsentAccess
+	// Nothing to decide here: no authorization, a public server, a stored
+	// gateway's page that approves nothing (its members decide; an older token
+	// may still use them), an endpoint that names no single server (a shared
 	// authorization server, decided by each server it serves), or no person.
-	if s.authz == nil || endpoint.IsPublic || endpoint.isGateway() || endpoint.connectResourceID() == uuid.Nil ||
+	if s.authz == nil || endpoint.IsPublic || (endpoint.isGateway() && !endpoint.IsOrganizationGateway() && !approves) || endpoint.connectResourceID() == uuid.Nil ||
 		state.Subject == nil || state.Subject.Kind == urn.SessionSubjectKindAnonymous {
 		return open
 	}
@@ -79,6 +90,9 @@ func (s *Service) decideConsentAccess(ctx context.Context, logger *slog.Logger, 
 	if errors.Is(err, userblock.ErrBlocked) {
 		open.access = consentAccessBlocked
 		return open
+	}
+	if err == nil && endpoint.IsOrganizationGateway() {
+		return s.decideOrganizationGatewayAccess(ctx, logger, endpoint, authzCtx)
 	}
 	if err == nil {
 		authzCtx, err = s.authz.PrepareContext(authzCtx)
@@ -99,7 +113,7 @@ func (s *Service) decideConsentAccess(ctx context.Context, logger *slog.Logger, 
 	if decision.AllAllowed {
 		return open
 	}
-	refused := consentAccessDecision{access: consentAccessRefused, agents: nil, agentsLoaded: false, requestAccessURL: s.requestAccessURL(authzCtx, resourceID.String(), consentServerName(endpoint)), requireConnect: func() error { return s.authz.Require(authzCtx, connect) }}
+	refused := consentAccessDecision{access: consentAccessRefused, agents: nil, agentsLoaded: false, requestAccessURL: s.requestAccessURL(authzCtx, resourceID.String(), consentServerName(endpoint)), requireConnect: func() error { return s.authz.Require(authzCtx, connect) }, members: nil}
 	if state.FirstParty || state.AuthorizerUserID == "" {
 		return refused
 	}
@@ -117,6 +131,56 @@ func (s *Service) decideConsentAccess(ctx context.Context, logger *slog.Logger, 
 	case consentAccessOpen, consentAccessRefused, consentAccessBlocked, consentAccessUnknown:
 	}
 	return refused
+}
+
+// decideOrganizationGatewayAccess refuses a person an organization or
+// project gateway only when it lists servers and they may connect to none.
+// The gateway has no grant of its own.
+func (s *Service) decideOrganizationGatewayAccess(ctx context.Context, logger *slog.Logger, endpoint *ResolvedMcpEndpoint, authzCtx context.Context) consentAccessDecision {
+	decision := openConsentAccess
+	// Listing the members it can reach names none of them, so it records no challenge.
+	memberCtx := withMandatoryAdmission(context.WithValue(authz.WithoutChallenges(authzCtx), hostedConsentPresentationKey{}, true))
+	_, members, denied, err := s.resolveEndpointMemberSnapshot(memberCtx, logger, mandatorySurfaceConsent, endpoint)
+	if err != nil {
+		logger.WarnContext(ctx, "consent access check unavailable", attr.SlogError(err))
+		decision.access = consentAccessUnknown
+		return decision
+	}
+	if len(members) > 0 || len(denied) == 0 {
+		decision.members = members
+		return decision
+	}
+	decision.access = consentAccessRefused
+	if auth, ok := contextvalues.GetAuthContext(authzCtx); ok && auth != nil {
+		decision.requestAccessURL = mcpaccess.AuthorizationChallengesURL(s.platformBaseURL(authzCtx), auth.OrganizationSlug)
+	}
+	decision.requireConnect = func() error {
+		return oops.E(oops.CodeForbidden, authz.ErrDenied, "subject cannot access any gateway members")
+	}
+	return decision
+}
+
+// consentApproves reports a consent page, or a request from one, that can
+// approve: an MCP client's page or a catalog review, but not one server's
+// page on a gateway.
+func consentApproves(state AuthnChallengeState, focus string) bool {
+	return (!state.FirstParty || state.CodeReconnect.reviewReady()) && focus == ""
+}
+
+// consentFocus is the gateway server a consent page is for, empty for the
+// gateway's own page and for other endpoints.
+func consentFocus(endpoint *ResolvedMcpEndpoint, state AuthnChallengeState, r *http.Request) string {
+	if !endpoint.MetaMcpServerID.Valid {
+		return ""
+	}
+	focus := state.FocusServer
+	if state.CodeReconnect.reviewReady() {
+		focus = ""
+	}
+	if state.CodeReconnect == nil && r.URL.Query().Has("server") {
+		focus = r.URL.Query().Get("server")
+	}
+	return focus
 }
 
 // accessWithAgents is the access of a person without their own, from the

@@ -273,6 +273,13 @@ type gatewayConsentView struct {
 
 	// CanHide offers Hide and Show, which only a signed-in person has.
 	CanHide bool
+
+	// focusAuth is the focused server's credential choice.
+	focusAuth *consentServerAuth
+	// blocks are the rows, by slug, whose Connect can't work for this person.
+	blocks map[string]connectBlocked
+	// chooseSignIn are the rows, by slug, the person fixes by choosing how to sign in.
+	chooseSignIn map[string]bool
 }
 
 // gatewayServerRow is a server with the page's form fields, shared by both lists.
@@ -282,6 +289,18 @@ type gatewayServerRow struct {
 	State       string
 	CSRFToken   string
 	CanHide     bool
+	// ConnectBlock is why the row's Connect can't work for this person, when it can't.
+	ConnectBlock connectBlocked
+	// ChooseSignIn is a row the person fixes by choosing how to sign in.
+	ChooseSignIn bool
+}
+
+// StatusLabel is the row's status line.
+func (r gatewayServerRow) StatusLabel() string {
+	if r.ChooseSignIn {
+		return "Choose how to sign in"
+	}
+	return r.gatewayServer.StatusLabel()
 }
 
 // VisibleGatewayRows are the rows of the servers the person has not hidden.
@@ -297,7 +316,7 @@ func (d consentTemplateData) HiddenGatewayRows() []gatewayServerRow {
 func (d consentTemplateData) gatewayRows(servers []gatewayServer) []gatewayServerRow {
 	rows := make([]gatewayServerRow, 0, len(servers))
 	for _, server := range servers {
-		rows = append(rows, gatewayServerRow{gatewayServer: server, ConsentPath: d.ConsentPath(), State: d.State, CSRFToken: d.CSRFToken, CanHide: d.Gateway.CanHide})
+		rows = append(rows, gatewayServerRow{gatewayServer: server, ConsentPath: d.ConsentPath(), State: d.State, CSRFToken: d.CSRFToken, CanHide: d.Gateway.CanHide, ConnectBlock: d.Gateway.blocks[server.Slug], ChooseSignIn: d.Gateway.chooseSignIn[server.Slug]})
 	}
 	return rows
 }
@@ -367,22 +386,29 @@ func compareBool(a, b bool) int {
 // subject. focus names the server whose connect page is requested, empty for
 // the gateway's own page. It returns the cards the page renders: those of the
 // focused server, or none on the gateway's own page, which lists servers
-// instead.
+// instead. members, when set, are the subject's members already resolved. postedServer is the server
+// the page's Connect forms post, or the connect being checked posted, which the login selects by.
 func (s *Service) gatewayConsent(
 	ctx context.Context,
 	endpoint *ResolvedMcpEndpoint,
 	challengeState AuthnChallengeState,
 	cards []remoteSessionCard,
 	focus string,
+	members []metaMember,
+	postedServer string,
 ) (*gatewayConsentView, []remoteSessionCard, error) {
-	members, err := s.consentSubjectMembers(context.WithValue(ctx, hostedConsentPresentationKey{}, true), endpoint, challengeState)
-	if err != nil {
-		return nil, nil, err
+	if members == nil || challengeState.CodeReconnect != nil {
+		var err error
+		if members, err = s.consentSubjectMembers(context.WithValue(ctx, hostedConsentPresentationKey{}, true), endpoint, challengeState); err != nil {
+			return nil, nil, err
+		}
 	}
 	if err := s.markUnreachableHostedConsentPlacements(ctx, endpoint.OrganizationID, members); err != nil {
 		return nil, nil, fmt.Errorf("read hosted gateway consent registrations: %w", err)
 	}
+	cards = slices.Clone(cards)
 	view := gatewayServersView(members, cards)
+	s.markCardsSigningInToTwoResources(ctx, endpoint, challengeState, view, postedServer)
 	// Rendering may name an admitted server with incomplete setup. It must
 	// not become a candidate for the tool inventory or an approval.
 	view.members = slices.DeleteFunc(slices.Clone(members), func(member metaMember) bool {
@@ -397,26 +423,155 @@ func (s *Service) gatewayConsent(
 		view.markHidden(hidden)
 	}
 	view.ListOpen = challengeState.FirstParty || len(view.VisibleServers()) <= gatewayListOpenLimit
+	for i := range view.Servers {
+		if focus != "" && view.Servers[i].Slug == focus {
+			focused := view.Servers[i]
+			view.Focus = &focused
+		}
+	}
+	auth, err := s.gatewayConnectAuth(ctx, endpoint, challengeState, view, cards)
+	if err != nil {
+		// Unknown choices block nothing; the connect action still checks them.
+		endpoint.LogWith(s.logger).WarnContext(ctx, "read gateway credential choices", attr.SlogError(err))
+	}
+	view.setConnectBlocks(auth)
 	if focus == "" {
 		return view, nil, nil
 	}
-	for i := range view.Servers {
-		if view.Servers[i].Slug != focus {
+	if view.Focus == nil {
+		view.FocusUnavailable = true
+		return view, nil, nil
+	}
+	if member, ok := view.member(view.Focus.Slug); ok {
+		view.focusAuth = auth[member.serverID]
+	}
+	return view, focusedCards(view, *view.Focus, cards), nil
+}
+
+// sharedConnectCards are the cards offering Connect that two or more rows sign in through. Only these can
+// be ambiguous at login, which lists the same members, so a page with no shared card reads nothing more.
+func (v *gatewayConsentView) sharedConnectCards() []int {
+	var shared []int
+	for i, card := range v.cards {
+		if !card.OffersConnect() {
 			continue
 		}
-		focused := view.Servers[i]
-		view.Focus = &focused
-		return view, focusedCards(view, focused, cards), nil
+		rows := 0
+		for _, server := range v.Servers {
+			if slices.Contains(server.cardIDs, card.ClientID) {
+				rows++
+			}
+		}
+		if rows > 1 {
+			shared = append(shared, i)
+		}
 	}
-	view.FocusUnavailable = true
-	return view, nil, nil
+	return shared
+}
+
+// markCardsSigningInToTwoResources asks the login's own selection, with the server the card's Connect form
+// posts, whether each shared card signs in to one server. Only its typed refusal blocks; a fault blocks nothing.
+func (s *Service) markCardsSigningInToTwoResources(ctx context.Context, endpoint *ResolvedMcpEndpoint, challengeState AuthnChallengeState, view *gatewayConsentView, postedServer string) {
+	shared := view.sharedConnectCards()
+	if len(shared) == 0 || challengeState.Subject == nil {
+		return
+	}
+	for _, i := range shared {
+		card := &view.cards[i]
+		clientID, err := uuid.Parse(card.ClientID)
+		if err != nil {
+			continue
+		}
+		//nolint:exhaustruct_v5 // Sign-in selection reads only the client's id, project and authorization server.
+		client := remotesessions.Client{ID: clientID, ProjectID: card.projectID, RemoteSessionIssuerID: card.remoteSessionIssuerID}
+		_, stage, err := s.selectConnectSignIn(ctx, quietLogger, endpoint, challengeState, client, postedServer)
+		card.signsInToTwoResources = stage == signInStageTyped && errors.Is(err, remotesessions.ErrTypedAuthorizationConfiguration)
+	}
+}
+
+// gatewayConnectAuth is the credential choice of each proxied member whose
+// Connect the page shows: the focused server's cards, or else the rows' buttons.
+func (s *Service) gatewayConnectAuth(ctx context.Context, endpoint *ResolvedMcpEndpoint, challengeState AuthnChallengeState, view *gatewayConsentView, cards []remoteSessionCard) (map[uuid.UUID]*consentServerAuth, error) {
+	if challengeState.Subject == nil {
+		return nil, nil
+	}
+	var servers []consentAuthServer
+	for _, server := range view.Servers {
+		member, ok := view.member(server.Slug)
+		shown := server.ConnectClientID != ""
+		if view.Focus != nil {
+			shown = view.Focus.Slug == server.Slug
+		}
+		if !ok || member.backend != metaMemberBackendProxied || !shown {
+			continue
+		}
+		servers = append(servers, consentAuthServer{id: member.serverID, projectID: member.projectID})
+	}
+	if len(servers) == 0 {
+		return nil, nil
+	}
+	subjectCtx, err := s.contextForSessionSubject(ctx, endpoint, *challengeState.Subject, "consent:"+challengeState.ID, challengeState.ClientID)
+	if err != nil {
+		return nil, fmt.Errorf("stamp consent subject context: %w", err)
+	}
+	auth, err := s.consentAuthChoices(withTypedConsentAuth(withMandatoryAdmission(subjectCtx)), endpoint.OrganizationID, *challengeState.Subject, servers, cards, nil, false)
+	if err != nil {
+		return nil, fmt.Errorf("read gateway credential choices: %w", err)
+	}
+	return auth, nil
+}
+
+// capturedMembersAdmitted reports whether the person may still use every
+// server the capture lists, so a capture made before access was removed
+// can't approve it.
+func (s *Service) capturedMembersAdmitted(ctx context.Context, endpoint *ResolvedMcpEndpoint, challengeState AuthnChallengeState, inventory consentToolInventory) (bool, error) {
+	members, err := s.consentSubjectMembers(ctx, endpoint, challengeState)
+	if err != nil {
+		return false, err
+	}
+	for _, captured := range inventory.MemberBindings {
+		if !slices.ContainsFunc(members, func(member metaMember) bool { return member.serverID == captured.ServerID }) {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// member is the member listed as slug.
+func (v *gatewayConsentView) member(slug string) (metaMember, bool) {
+	for _, member := range v.members {
+		if member.slug == slug {
+			return member, true
+		}
+	}
+	return metaMember{}, false //nolint:exhaustruct_v5 // Not found.
+}
+
+// setConnectBlocks decides, per row, whether its Connect can work for this
+// person. A person refused the gateway itself never sees its rows.
+func (v *gatewayConsentView) setConnectBlocks(auth map[uuid.UUID]*consentServerAuth) {
+	v.blocks = map[string]connectBlocked{}
+	for _, server := range v.Servers {
+		if server.ConnectClientID == "" {
+			continue
+		}
+		var memberAuth *consentServerAuth
+		if member, ok := v.member(server.Slug); ok {
+			memberAuth = auth[member.serverID]
+		}
+		for _, card := range v.cards {
+			if card.ClientID == server.ConnectClientID {
+				v.blocks[server.Slug] = connectBlock(card, memberAuth, openConsentAccess)
+			}
+		}
+	}
 }
 
 // gatewayServersView lists members with the status their cards give them.
 // A card serves a member when it signs in to the member's authorization
 // server, from the member's own project unless no project owns it.
 func gatewayServersView(members []metaMember, cards []remoteSessionCard) *gatewayConsentView {
-	view := &gatewayConsentView{Servers: make([]gatewayServer, 0, len(members)), ReadyCount: 0, ListOpen: false, Focus: nil, FocusUnavailable: false, CanHide: false, members: members, cards: cards, auth: nil}
+	view := &gatewayConsentView{Servers: make([]gatewayServer, 0, len(members)), ReadyCount: 0, ListOpen: false, Focus: nil, FocusUnavailable: false, CanHide: false, members: members, cards: cards, auth: nil, focusAuth: nil, blocks: nil, chooseSignIn: nil}
 	for _, member := range members {
 		server := gatewayServer{Slug: member.slug, Name: cmp.Or(member.name, member.slug), Status: gatewayServerNoSignIn, ConnectClientID: "", ServerID: member.serverID.String(), Hidden: false, cardIDs: nil, providerOutage: false, connectionDown: false, address: guardian.AddressFine, signInAddress: false, cause: mcpconnectionattempts.Code{}, upstreamHost: "", Auth: nil}
 		if errors.Is(member.upstreamUnavailable, errHostedConsentSetupIncomplete) {
@@ -480,7 +635,19 @@ func (v *gatewayConsentView) applyOutcomes(outcomes []consentMemberOutcome) {
 		if len(server.cardIDs) == 1 && (server.Status == gatewayServerReconnect || server.Status == gatewayServerNotConnected || server.reconnectsOutage()) {
 			server.ConnectClientID = server.cardIDs[0]
 		}
+		// A choice the person can make in the row's picker: one left unset among usable offers, or a stored ambiguous one.
+		// Offers that need connecting first keep the row's Connect.
+		member, ok := v.member(server.Slug)
+		storedAmbiguous := ok && server.Status == gatewayServerNotSetUp && member.authClient != nil && member.authClient.reason == authClientReasonAmbiguous
+		unpicked := server.Auth.Selected() == nil && !server.Ready()
+		if (storedAmbiguous || unpicked) && server.Auth.canChoose() {
+			if v.chooseSignIn == nil {
+				v.chooseSignIn = map[string]bool{}
+			}
+			v.chooseSignIn[server.Slug] = true
+		}
 	}
+	v.setConnectBlocks(v.auth)
 	v.recount()
 	sortGatewayServers(v.Servers)
 	visible := len(v.VisibleServers())

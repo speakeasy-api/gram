@@ -262,30 +262,31 @@ func (s *Service) resolveGatewayMembers(ctx context.Context, logger *slog.Logger
 }
 
 // resolveEndpointMemberSnapshot resolves the members an OAuth flow for a
-// gateway endpoint authorizes against. People run OAuth flows, so a derived
-// gateway resolves the signed-in person's members.
-func (s *Service) resolveEndpointMemberSnapshot(ctx context.Context, logger *slog.Logger, surface string, endpoint *ResolvedMcpEndpoint) (context.Context, []metaMember, error) {
+// gateway endpoint authorizes against, and the private members it may not
+// connect to. People run OAuth flows, so a derived gateway resolves the
+// signed-in person's members.
+func (s *Service) resolveEndpointMemberSnapshot(ctx context.Context, logger *slog.Logger, surface string, endpoint *ResolvedMcpEndpoint) (context.Context, []metaMember, []metaMember, error) {
 	kind := endpoint.gatewayKind()
 	if kind.derived() && surface == mandatorySurfaceConsent && usesTypedConsentInventory(ctx) {
 		ctx = withTypedConsentAuth(ctx)
 	}
-	ctx, members, _, err := s.resolveGatewayMembers(ctx, logger, surface, kind, endpoint.OrganizationID, endpoint.MetaMcpServerID.UUID, endpoint.ProjectID, endpoint.UserSessionIssuerID, true, false, nil)
+	ctx, members, denied, err := s.resolveGatewayMembers(ctx, logger, surface, kind, endpoint.OrganizationID, endpoint.MetaMcpServerID.UUID, endpoint.ProjectID, endpoint.UserSessionIssuerID, true, false, nil)
 	if err != nil {
-		return ctx, nil, err
+		return ctx, nil, nil, err
 	}
 	switch {
 	case kind.derived():
 		// Derived members carry their typed offers and clients already.
 	case surface == mandatorySurfaceConsent && usesTypedConsentInventory(ctx):
 		if err := s.withTypedMemberRegistrations(ctx, endpoint.OrganizationID, members); err != nil {
-			return ctx, nil, oops.E(oops.CodeUnexpected, err, "load gateway member offers").LogError(ctx, logger)
+			return ctx, nil, nil, oops.E(oops.CodeUnexpected, err, "load gateway member offers").LogError(ctx, logger)
 		}
 	case endpoint.UserSessionIssuerID != uuid.Nil:
 		if err := s.attachAssociatedClients(ctx, endpoint.OrganizationID, members); err != nil {
-			return ctx, nil, oops.E(oops.CodeUnexpected, err, "load gateway member clients").LogError(ctx, logger)
+			return ctx, nil, nil, oops.E(oops.CodeUnexpected, err, "load gateway member clients").LogError(ctx, logger)
 		}
 	}
-	return ctx, members, nil
+	return ctx, members, denied, nil
 }
 
 // resolveGateMemberSnapshot resolves the members a serving request answers

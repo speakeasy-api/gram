@@ -500,7 +500,6 @@ func TestServeConsentAction_ConnectRefusalPage(t *testing.T) {
 		recorded mcpconnectionattempts.Code
 		want     []string
 	}{
-		{name: "no server access", offer: true, recorded: mcpconnectionattempts.CodeNoServerAccess, want: []string{"You don't have access to this MCP server.", "Ask your IT administrators for access. Share the technical details below with them."}},
 		{name: "connection changed", offer: true, grant: true, disable: true, recorded: mcpconnectionattempts.CodeConnectionChanged, want: []string{generic, "Try connecting again from your MCP client."}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -611,7 +610,9 @@ func TestServeConsentAction_ConnectDerivationErrorFailsClosed(t *testing.T) {
 
 // A connect to an authorization server with no authorization endpoint is a 400
 // that names the problem, and mints no upstream redirect.
-func TestServeConsentAction_ConnectWithoutAuthorizationEndpointIsBadRequest(t *testing.T) {
+// A service whose provider offers no browser sign-in can't be connected, so a
+// click returns to the page, which says to ask the administrator.
+func TestServeConsentAction_ConnectWithoutAuthorizationEndpointReturnsToThePage(t *testing.T) {
 	t.Parallel()
 
 	ctx, fx := seedMultiClientConsentEndpoint(t)
@@ -648,13 +649,12 @@ func TestServeConsentAction_ConnectWithoutAuthorizationEndpointIsBadRequest(t *t
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w := httptest.NewRecorder()
 
-	err = fx.ti.service.ServeConsentAction(w, req, fx.endpoint)
-	var oopsErr *oops.ShareableError
-	require.ErrorAs(t, err, &oopsErr)
-	require.Equal(t, oops.CodeBadRequest, oopsErr.Code)
-	require.Equal(t, "This service doesn't support signing in from Speakeasy.", oopsErr.Error())
-	require.ErrorIs(t, err, remotesessions.ErrIssuerNoAuthorizationEndpoint)
-	require.Empty(t, w.Header().Get("Location"))
+	require.NoError(t, fx.ti.service.ServeConsentAction(w, req, fx.endpoint))
+	require.Equal(t, http.StatusSeeOther, w.Code)
+	loc, err := url.Parse(w.Header().Get("Location"))
+	require.NoError(t, err)
+	require.Empty(t, loc.Host, "no sign-in starts")
+	require.Equal(t, fx.stateID, loc.Query().Get("state"))
 }
 
 // consentExchangeCapture records the resource param of a token POST.

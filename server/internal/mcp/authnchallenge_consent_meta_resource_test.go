@@ -333,8 +333,8 @@ func TestServeConsentAction_MetaMCPConnectRejectsSharedRegistrationAcrossResourc
 	memberB := createMetaMember(t, ctx, fx.ti.conn, fx.projectID, metaServerID, "aim87-shared-b", "https://shared-b.example.com/mcp", conv.ToNullUUID(issuerID), 1)
 	seedAuthorizedMetaConsentOffer(t, ctx, fx, memberB, clientID)
 
-	err := requireConnectActionFailsClosed(t, fx, clientID, oops.CodeForbidden)
-	require.ErrorIs(t, err, remotesessions.ErrTypedAuthorizationConfiguration)
+	// The page's re-check asks the same member resolution and returns to the page before any sign-in.
+	requireBackToPage(t, fx, postCardAction(t, fx, "connect", clientID))
 }
 
 // An ambiguous typed offer cannot fall back to a server outside the gateway.
@@ -361,8 +361,8 @@ func TestServeConsentAction_MetaMCPConnectAmbiguityDoesNotFallBack(t *testing.T)
 	memberB := createMetaMember(t, ctx, fx.ti.conn, fx.projectID, metaServerID, "aim87-ambig-fb-b", "https://ambig-b.example.com/mcp", conv.ToNullUUID(issuerID), 1)
 	seedAuthorizedMetaConsentOffer(t, ctx, fx, memberB, clientID)
 
-	err := requireConnectActionFailsClosed(t, fx, clientID, oops.CodeForbidden)
-	require.ErrorIs(t, err, remotesessions.ErrTypedAuthorizationConfiguration)
+	// The page's re-check asks the same member resolution and returns to the page before any sign-in.
+	requireBackToPage(t, fx, postCardAction(t, fx, "connect", clientID))
 }
 
 // A member the caller cannot see offers its client to nobody, and nothing
@@ -848,4 +848,81 @@ func TestServeConsentAction_MetaMCPConnectRequiresATypedOfferAfterRestamp(t *tes
 		OrganizationID: orgID, ProjectID: projectID, McpServerID: member.mcpServerID, AuthClientID: authClientID, Source: "admin",
 	}))
 	assertOfferedLogin()
+}
+
+// A second server whose offer the person can't use leaves the login one server, so Connect stays.
+func TestGatewayConnect_SharedServiceWithOneOfferDeniedStaysEnabled(t *testing.T) {
+	t.Parallel()
+	ctx, fx, metaServerID := seedMetaConsentEndpoint(t, "denied-gw-"+uuid.NewString()[:8])
+	registerPageClient(t, ctx, fx)
+	registration := createConsentRemoteClient(t, ctx, fx.ti.conn, fx.projectID, fx.orgID, "denied-"+uuid.NewString()[:8], "")
+	issuerID := clientRemoteIssuerID(t, ctx, fx.ti.conn, fx.projectID, fx.orgID, registration)
+	slugA := "denied-a-" + uuid.NewString()[:8]
+	memberA := createMetaMember(t, ctx, fx.ti.conn, fx.projectID, metaServerID, slugA, "https://denied-a.example.com/mcp", conv.ToNullUUID(issuerID), 0)
+	seedAuthorizedMetaConsentOffer(t, ctx, fx, memberA, registration)
+	memberB := createMetaMemberWithVisibility(t, ctx, fx.ti.conn, fx.projectID, metaServerID, "denied-b-"+uuid.NewString()[:8], "https://denied-b.example.com/mcp", conv.ToNullUUID(issuerID), 1, "private")
+	seedConsentAuthOffer(t, ctx, fx.ti, fx.orgID, fx.projectID, memberB.mcpServerID, registration, "remote_session")
+
+	status, page := renderPage(t, fx)
+
+	require.Equal(t, http.StatusOK, status, page)
+	require.NotContains(t, page, "data-connect-block")
+	require.NotEmpty(t, postRowConnect(t, fx, registration, slugA).Host, "the sign-in starts")
+}
+
+// A hosted server and a tunneled server with no recorded resource share a service: the login signs in
+// through the tunneled one alone, so Connect stays.
+func TestGatewayConnect_HostedAndUnqualifiedTunnelShareAServiceStaysEnabled(t *testing.T) {
+	t.Parallel()
+	ctx, fx, metaServerID := seedMetaConsentEndpoint(t, "hosted-tunnel-gw-"+uuid.NewString()[:8])
+	registerPageClient(t, ctx, fx)
+	registration := createConsentRemoteClient(t, ctx, fx.ti.conn, fx.projectID, fx.orgID, "hosted-tunnel-"+uuid.NewString()[:8], "")
+	issuerID := clientRemoteIssuerID(t, ctx, fx.ti.conn, fx.projectID, fx.orgID, registration)
+	tunnelSlug := "tunnel-" + uuid.NewString()[:8]
+	tunnel := createTunneledMetaMember(t, ctx, fx.ti.conn, fx.projectID, metaServerID, tunnelSlug, "", conv.ToNullUUID(issuerID), 0)
+	seedAuthorizedMetaConsentOffer(t, ctx, fx, tunnel, registration)
+	hosted := seedHostedMetaMember(t, ctx, fx.ti, metaServerID, "Hosted", 1, "public")
+	seedUserMCPConnectGrant(t, ctx, fx.ti.conn, fx.orgID, fx.subject.ID, hosted.serverID.String())
+	_, err := authclientbackfill.New(fx.ti.conn).SeedAssociationFixture(ctx, authclientbackfill.SeedAssociationFixtureParams{
+		ProjectID: fx.projectID, OrganizationID: fx.orgID, McpServerID: hosted.serverID, RemoteSessionClientID: registration,
+	})
+	require.NoError(t, err)
+
+	status, page := renderPage(t, fx)
+
+	require.Equal(t, http.StatusOK, status, page)
+	require.Contains(t, page, `name="row" value="`+tunnelSlug+`"`)
+	require.NotContains(t, page, "data-connect-block")
+	require.NotEmpty(t, postRowConnect(t, fx, registration, tunnelSlug).Host, "the sign-in starts")
+}
+
+// A hosted server sharing the service with two servers at different resources: its own page posts it, so the
+// login picks its placement and Connect works; the gateway's rows and a proxied server's page still can't.
+func TestGatewayConnect_HostedServerPageKeepsSharedServiceWorking(t *testing.T) {
+	t.Parallel()
+	ctx, fx, registration, _, slugA, _ := seedSharedRegistrationGateway(t, "https://shared-a.example.com/mcp", "https://shared-b.example.com/mcp")
+	hosted := seedHostedMetaMember(t, ctx, fx.ti, fx.endpoint.MetaMcpServerID.UUID, "Hosted", 2, "public")
+	seedUserMCPConnectGrant(t, ctx, fx.ti.conn, fx.orgID, fx.subject.ID, hosted.serverID.String())
+	_, err := authclientbackfill.New(fx.ti.conn).SeedAssociationFixture(ctx, authclientbackfill.SeedAssociationFixtureParams{
+		ProjectID: fx.projectID, OrganizationID: fx.orgID, McpServerID: hosted.serverID, RemoteSessionClientID: registration,
+	})
+	require.NoError(t, err)
+
+	_, page := renderPage(t, fx)
+	require.Contains(t, page, `disabled aria-describedby="connect-block-`+slugA+`"`, "no server is posted, so the login can't pick one")
+	requireBackToPage(t, fx, postRowConnect(t, fx, registration, slugA))
+
+	fx.server = slugA
+	_, page = renderPage(t, fx)
+	require.Contains(t, page, `disabled aria-describedby="connect-block-`+registration.String()+`"`, "a proxied server's page posts a server the login can't place")
+	requireBackToPage(t, fx, postCardAction(t, fx, "connect", registration))
+
+	fx.server = hosted.slug
+	status, page := renderPage(t, fx)
+	require.Equal(t, http.StatusOK, status, page)
+	require.Contains(t, page, `name="server" value="`+hosted.slug+`"`)
+	require.NotContains(t, page, "data-connect-block")
+	loc := postCardAction(t, fx, "connect", registration)
+	require.NotEmpty(t, loc.Host, "the hosted sign-in starts")
+	require.False(t, loc.Query().Has("resource"), "the hosted server borrows no resource")
 }
