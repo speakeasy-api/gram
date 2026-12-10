@@ -718,3 +718,286 @@ func TestInboundRefresh_UnknownClientWritesNoRow(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, refused.code, refused.body)
 	rec.RequireNothing()
 }
+
+// rotateTwice refreshes the seeded token and then its successor, so the seeded token is spent behind a live sign-in.
+func rotateTwice(t *testing.T, ctx context.Context, ti *testInstance, mcpSlug, clientID, refreshToken string) (first, second tokenResponseFixture) {
+	t.Helper()
+	refreshed := performRefreshRequest(ctx, ti, mcpSlug, clientID, refreshToken)
+	require.NoError(t, refreshed.err)
+	require.Equal(t, http.StatusOK, refreshed.code, refreshed.body)
+	require.NoError(t, json.Unmarshal([]byte(refreshed.body), &first))
+
+	refreshed = performRefreshRequest(ctx, ti, mcpSlug, clientID, first.RefreshToken)
+	require.NoError(t, refreshed.err)
+	require.Equal(t, http.StatusOK, refreshed.code, refreshed.body)
+	require.NoError(t, json.Unmarshal([]byte(refreshed.body), &second))
+	return first, second
+}
+
+// sessionOfAccessToken loads the live session an access token was minted for.
+func sessionOfAccessToken(t *testing.T, ctx context.Context, ti *testInstance, issuerID uuid.UUID, accessToken string) usersessions_repo.UserSession {
+	t.Helper()
+	claims, err := sessiontokens.NewSigner("test-jwt-secret").Validate(accessToken, urn.NewUserSessionIssuer(issuerID).String())
+	require.NoError(t, err)
+	session, err := usersessions_repo.New(ti.conn).GetUserSessionByJTI(ctx, usersessions_repo.GetUserSessionByJTIParams{UserSessionIssuerID: issuerID, Jti: claims.ID})
+	require.NoError(t, err)
+	return session
+}
+
+// An old token replayed after its successor was rotated is an already used token: the sign-in lives on.
+func TestInboundRefresh_ReplayAfterRotationWithLiveSignInIsAlreadyUsed(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestMCPService(t)
+	toolset, _, client, refreshToken, _ := seedRefreshReplaySessionDetails(t, ctx, ti, time.Now().Add(time.Hour))
+	_, current := rotateTwice(t, ctx, ti, toolset.McpSlug.String, client.ClientID, refreshToken)
+
+	rec := mcpconnectionattemptstest.New(t)
+	ti.service.SetConnectionRecorder(rec.Recorder)
+	replayed := performRefreshRequest(ctx, ti, toolset.McpSlug.String, client.ClientID, refreshToken)
+	require.NoError(t, replayed.err)
+	require.Equal(t, http.StatusBadRequest, replayed.code)
+	require.JSONEq(t, `{"error":"invalid_grant","error_description":"refresh_token is unknown or already used"}`, replayed.body)
+
+	row := rec.RequireEnded(mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.CodeRefreshTokenUnknownOrAlreadyUsed)
+	require.Equal(t, urn.NewUserSubject("refresh-replay-user").String(), row.SubjectURN)
+	require.Equal(t, "refresh_token_unknown_or_already_used", row.SubReason)
+
+	again := performRefreshRequest(ctx, ti, toolset.McpSlug.String, client.ClientID, current.RefreshToken)
+	require.NoError(t, again.err)
+	require.Equal(t, http.StatusOK, again.code, "the sign-in's current refresh token still works: %s", again.body)
+}
+
+// Inside the replay window an unrotated successor is handed back unchanged.
+func TestInboundRefresh_ReplayInsideGraceReturnsTheSameTokens(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestMCPService(t)
+	toolset, _, client, refreshToken, _ := seedRefreshReplaySessionDetails(t, ctx, ti, time.Now().Add(time.Hour))
+
+	first := performRefreshRequest(ctx, ti, toolset.McpSlug.String, client.ClientID, refreshToken)
+	require.NoError(t, first.err)
+	require.Equal(t, http.StatusOK, first.code, first.body)
+	replayed := performRefreshRequest(ctx, ti, toolset.McpSlug.String, client.ClientID, refreshToken)
+	require.NoError(t, replayed.err)
+	require.Equal(t, http.StatusOK, replayed.code, replayed.body)
+
+	var want, got tokenResponseFixture
+	require.NoError(t, json.Unmarshal([]byte(first.body), &want))
+	require.NoError(t, json.Unmarshal([]byte(replayed.body), &got))
+	require.Equal(t, want.RefreshToken, got.RefreshToken)
+}
+
+// A replay after the person ended the connection still says it was ended.
+func TestInboundRefresh_ReplayAfterTheConnectionWasEndedIsRevoked(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestMCPService(t)
+	toolset, issuer, client, refreshToken, _ := seedRefreshReplaySessionDetails(t, ctx, ti, time.Now().Add(time.Hour))
+	_, current := rotateTwice(t, ctx, ti, toolset.McpSlug.String, client.ClientID, refreshToken)
+	session := sessionOfAccessToken(t, ctx, ti, issuer.ID, current.AccessToken)
+	_, err := usersessions_repo.New(ti.conn).RevokeUserSession(ctx, usersessions_repo.RevokeUserSessionParams{
+		ID: session.ID, ProjectID: toolset.ProjectID, OrganizationID: toolset.OrganizationID,
+	})
+	require.NoError(t, err)
+
+	rec := mcpconnectionattemptstest.New(t)
+	ti.service.SetConnectionRecorder(rec.Recorder)
+	replayed := performRefreshRequest(ctx, ti, toolset.McpSlug.String, client.ClientID, refreshToken)
+	require.NoError(t, replayed.err)
+	require.JSONEq(t, `{"error":"invalid_grant","error_description":"refreshed session is no longer active; sign in again"}`, replayed.body)
+
+	row := rec.RequireEnded(mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.CodeRefreshTokenRevoked)
+	require.Equal(t, urn.NewUserSubject("refresh-replay-user").String(), row.SubjectURN)
+}
+
+// A replay after an admin ended the person's sign-in still says it was ended.
+func TestInboundRefresh_ReplayAfterAnAdminEndedTheSignInIsRevoked(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestMCPService(t)
+	toolset, _, client := seedPrivateToolsetWithIssuer(t, ctx, ti)
+	signins.EnableForTests(ti.features, toolset.OrganizationID)
+	userID := "replay-user-" + uuid.NewString()
+	signIn, err := signins.Record(ctx, ti.conn, signins.RecordParams{OrganizationID: toolset.OrganizationID, UserID: userID, WorkOSSessionID: "session_" + uuid.NewString(), AuthenticationMethod: signins.MethodSSO, AuthenticatedAt: time.Now()})
+	require.NoError(t, err)
+	tokens := exchangeLinkedCode(t, ctx, ti, toolset, client, userID, &signIn.ID.UUID)
+	rotateTwice(t, ctx, ti, toolset.McpSlug.String, client.ClientID, tokens.RefreshToken)
+	_, err = signins.RevokeUser(ctx, ti.conn, []string{toolset.OrganizationID}, userID, signins.RevokeReasonAdmin)
+	require.NoError(t, err)
+
+	rec := mcpconnectionattemptstest.New(t)
+	ti.service.SetConnectionRecorder(rec.Recorder)
+	replayed := performRefreshRequest(ctx, ti, toolset.McpSlug.String, client.ClientID, tokens.RefreshToken)
+	require.NoError(t, replayed.err)
+	require.Equal(t, http.StatusBadRequest, replayed.code, replayed.body)
+	require.NotContains(t, replayed.body, "already used")
+
+	row := rec.RequireEnded(mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.CodeRefreshTokenRevoked)
+	require.Equal(t, urn.NewUserSubject(userID).String(), row.SubjectURN)
+}
+
+// A replay after the sign-in reached its deadline is expiry.
+func TestInboundRefresh_ReplayAfterTheSignInExpiredIsExpiry(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestMCPService(t)
+	toolset, issuer, client, refreshToken, _ := seedRefreshReplaySessionDetails(t, ctx, ti, time.Now().Add(time.Hour))
+	_, current := rotateTwice(t, ctx, ti, toolset.McpSlug.String, client.ClientID, refreshToken)
+	session := sessionOfAccessToken(t, ctx, ti, issuer.ID, current.AccessToken)
+	expired, err := testrepo.New(ti.conn).ExpireUserSessionAuthorizationFixture(ctx, testrepo.ExpireUserSessionAuthorizationFixtureParams{
+		ID: session.ID, OrganizationID: toolset.OrganizationID, ProjectID: toolset.ProjectID, UserSessionIssuerID: issuer.ID,
+	})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, expired)
+
+	rec := mcpconnectionattemptstest.New(t)
+	ti.service.SetConnectionRecorder(rec.Recorder)
+	replayed := performRefreshRequest(ctx, ti, toolset.McpSlug.String, client.ClientID, refreshToken)
+	require.NoError(t, replayed.err)
+	require.Equal(t, http.StatusBadRequest, replayed.code, replayed.body)
+	require.NotContains(t, replayed.body, "already used")
+
+	row := rec.RequireEnded(mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.CodeRefreshTokenExpired)
+	require.Equal(t, urn.NewUserSubject("refresh-replay-user").String(), row.SubjectURN)
+}
+
+// A made-up token names nobody.
+func TestInboundRefresh_UnknownTokenNamesNobody(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestMCPService(t)
+	toolset, _, client, _, _ := seedRefreshReplaySessionDetails(t, ctx, ti, time.Now().Add(time.Hour))
+
+	rec := mcpconnectionattemptstest.New(t)
+	ti.service.SetConnectionRecorder(rec.Recorder)
+	refused := performRefreshRequest(ctx, ti, toolset.McpSlug.String, client.ClientID, "refresh-"+uuid.NewString())
+	require.NoError(t, refused.err)
+	require.JSONEq(t, `{"error":"invalid_grant","error_description":"refresh_token is unknown or already used"}`, refused.body)
+
+	row := rec.RequireEnded(mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.CodeRefreshTokenUnknownOrAlreadyUsed)
+	require.Empty(t, row.SubjectURN)
+}
+
+func TestInboundRefresh_AgentReplayAfterRotationIsAlreadyUsed(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestMCPService(t)
+	fx, _, refreshToken, session := seedAgentRefreshSession(t, ctx, ti)
+	rotateTwice(t, ctx, ti, fx.toolset.McpSlug.String, fx.client.ClientID, refreshToken)
+
+	rec := mcpconnectionattemptstest.New(t)
+	ti.service.SetConnectionRecorder(rec.Recorder)
+	replayed := performRefreshRequest(ctx, ti, fx.toolset.McpSlug.String, fx.client.ClientID, refreshToken)
+	require.NoError(t, replayed.err)
+	require.JSONEq(t, `{"error":"invalid_grant","error_description":"refresh_token is unknown or already used"}`, replayed.body)
+
+	row := rec.RequireEnded(mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.CodeRefreshTokenUnknownOrAlreadyUsed)
+	require.Equal(t, session.SubjectUrn.String(), row.SubjectURN)
+}
+
+// A replay whose sign-in an admin revoked, with the current session not yet swept, names the admin.
+func TestInboundRefresh_ReplayAfterRotationOfARevokedSignInNamesTheAdmin(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestMCPService(t)
+	toolset, _, client := seedPrivateToolsetWithIssuer(t, ctx, ti)
+	signins.EnableForTests(ti.features, toolset.OrganizationID)
+	userID := "replay-user-" + uuid.NewString()
+	signIn, err := signins.Record(ctx, ti.conn, signins.RecordParams{OrganizationID: toolset.OrganizationID, UserID: userID, WorkOSSessionID: "session_" + uuid.NewString(), AuthenticationMethod: signins.MethodSSO, AuthenticatedAt: time.Now()})
+	require.NoError(t, err)
+	tokens := exchangeLinkedCode(t, ctx, ti, toolset, client, userID, &signIn.ID.UUID)
+	rotateTwice(t, ctx, ti, toolset.McpSlug.String, client.ClientID, tokens.RefreshToken)
+	_, err = signinsrepo.New(ti.conn).RevokeUserSignIns(ctx, signinsrepo.RevokeUserSignInsParams{
+		RevokeReason:    conv.ToPGText(string(signins.RevokeReasonAdmin)),
+		OrganizationIds: []string{toolset.OrganizationID},
+		UserID:          userID,
+	})
+	require.NoError(t, err)
+
+	rec := mcpconnectionattemptstest.New(t)
+	ti.service.SetConnectionRecorder(rec.Recorder)
+	replayed := performRefreshRequest(ctx, ti, toolset.McpSlug.String, client.ClientID, tokens.RefreshToken)
+	require.NoError(t, replayed.err)
+	require.Equal(t, http.StatusBadRequest, replayed.code, replayed.body)
+	require.NotContains(t, replayed.body, "already used")
+
+	row := rec.RequireEnded(mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.CodeSignInRevokedByAdmin)
+	require.Equal(t, urn.NewUserSubject(userID).String(), row.SubjectURN)
+}
+
+// A single sign-out leaves the grant usable, so a replay is still an already used token.
+func TestInboundRefresh_ReplayAfterRotationOfASignedOutSignInIsAlreadyUsed(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestMCPService(t)
+	toolset, _, client := seedPrivateToolsetWithIssuer(t, ctx, ti)
+	signins.EnableForTests(ti.features, toolset.OrganizationID)
+	userID := "replay-user-" + uuid.NewString()
+	signIn, err := signins.Record(ctx, ti.conn, signins.RecordParams{OrganizationID: toolset.OrganizationID, UserID: userID, WorkOSSessionID: "session_" + uuid.NewString(), AuthenticationMethod: signins.MethodSSO, AuthenticatedAt: time.Now()})
+	require.NoError(t, err)
+	tokens := exchangeLinkedCode(t, ctx, ti, toolset, client, userID, &signIn.ID.UUID)
+	rotateTwice(t, ctx, ti, toolset.McpSlug.String, client.ClientID, tokens.RefreshToken)
+	_, err = signinsrepo.New(ti.conn).RevokeUserSignIns(ctx, signinsrepo.RevokeUserSignInsParams{
+		RevokeReason:    conv.ToPGText(string(signins.RevokeReasonSignOut)),
+		OrganizationIds: []string{toolset.OrganizationID},
+		UserID:          userID,
+	})
+	require.NoError(t, err)
+
+	rec := mcpconnectionattemptstest.New(t)
+	ti.service.SetConnectionRecorder(rec.Recorder)
+	replayed := performRefreshRequest(ctx, ti, toolset.McpSlug.String, client.ClientID, tokens.RefreshToken)
+	require.NoError(t, replayed.err)
+	require.JSONEq(t, `{"error":"invalid_grant","error_description":"refresh_token is unknown or already used"}`, replayed.body)
+
+	row := rec.RequireEnded(mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.CodeRefreshTokenUnknownOrAlreadyUsed)
+	require.Equal(t, urn.NewUserSubject(userID).String(), row.SubjectURN)
+}
+
+// A replay after the current token was refused at its deadline is still expiry.
+func TestInboundRefresh_ReplayAfterTheCurrentTokenWasRetiredAtExpiryIsExpiry(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestMCPService(t)
+	toolset, issuer, client, refreshToken, _ := seedRefreshReplaySessionDetails(t, ctx, ti, time.Now().Add(time.Hour))
+	_, current := rotateTwice(t, ctx, ti, toolset.McpSlug.String, client.ClientID, refreshToken)
+	session := sessionOfAccessToken(t, ctx, ti, issuer.ID, current.AccessToken)
+	expired, err := testrepo.New(ti.conn).ExpireUserSessionAuthorizationFixture(ctx, testrepo.ExpireUserSessionAuthorizationFixtureParams{
+		ID: session.ID, OrganizationID: toolset.OrganizationID, ProjectID: toolset.ProjectID, UserSessionIssuerID: issuer.ID,
+	})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, expired)
+	retired := performRefreshRequest(ctx, ti, toolset.McpSlug.String, client.ClientID, current.RefreshToken)
+	require.NoError(t, retired.err)
+	require.Equal(t, http.StatusBadRequest, retired.code, retired.body)
+
+	rec := mcpconnectionattemptstest.New(t)
+	ti.service.SetConnectionRecorder(rec.Recorder)
+	replayed := performRefreshRequest(ctx, ti, toolset.McpSlug.String, client.ClientID, refreshToken)
+	require.NoError(t, replayed.err)
+	require.Equal(t, http.StatusBadRequest, replayed.code, replayed.body)
+
+	row := rec.RequireEnded(mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.CodeRefreshTokenExpired)
+	require.Equal(t, urn.NewUserSubject("refresh-replay-user").String(), row.SubjectURN)
+}
+
+// A suspended agent's replay after rotation names admission, not the stale token.
+func TestInboundRefresh_SuspendedAgentReplayAfterRotationIsNotAdmitted(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestMCPService(t)
+	fx, agent, refreshToken, _ := seedAgentRefreshSession(t, ctx, ti)
+	rotateTwice(t, ctx, ti, fx.toolset.McpSlug.String, fx.client.ClientID, refreshToken)
+	_, err := agents_repo.New(ti.conn).SuspendAgent(ctx, agents_repo.SuspendAgentParams{OrganizationID: fx.orgID, ID: agent.ID})
+	require.NoError(t, err)
+
+	rec := mcpconnectionattemptstest.New(t)
+	ti.service.SetConnectionRecorder(rec.Recorder)
+	replayed := performRefreshRequest(ctx, ti, fx.toolset.McpSlug.String, fx.client.ClientID, refreshToken)
+	require.NoError(t, replayed.err)
+	require.Equal(t, http.StatusBadRequest, replayed.code, replayed.body)
+	require.NotContains(t, replayed.body, "already used")
+
+	rec.RequireEnded(mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.CodeSubjectNotAdmitted)
+}

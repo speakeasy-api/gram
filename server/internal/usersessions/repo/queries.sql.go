@@ -1488,6 +1488,59 @@ func (q *Queries) DeleteUserSessionIssuerCimdClient(ctx context.Context, arg Del
 	return i, err
 }
 
+const getCurrentSessionOfSpentRefreshToken = `-- name: GetCurrentSessionOfSpentRefreshToken :one
+SELECT
+  live.subject_urn,
+  live.sign_in_id,
+  live.jti,
+  live.deleted,
+  (CASE
+    WHEN live.deleted THEN COALESCE(live.deleted_at >= live.refresh_expires_at, FALSE)
+    ELSE COALESCE(live.refresh_expires_at <= clock_timestamp(), TRUE)
+  END)::boolean AS expired
+FROM user_sessions AS spent
+JOIN user_sessions AS live
+  ON live.user_session_issuer_id = spent.user_session_issuer_id
+  AND live.user_session_client_id = spent.user_session_client_id
+  AND live.subject_urn = spent.subject_urn
+  AND COALESCE(live.credential_id, live.id) = COALESCE(spent.credential_id, spent.id)
+WHERE spent.user_session_issuer_id = $1
+  AND spent.user_session_client_id = $2::uuid
+  AND spent.refresh_token_hash = $3::text
+  AND spent.refresh_token_hash IS NOT NULL
+  AND spent.deleted IS TRUE
+ORDER BY live.created_at DESC, live.id DESC
+LIMIT 1
+`
+
+type GetCurrentSessionOfSpentRefreshTokenParams struct {
+	UserSessionIssuerID uuid.UUID
+	UserSessionClientID uuid.UUID
+	RefreshTokenHash    string
+}
+
+type GetCurrentSessionOfSpentRefreshTokenRow struct {
+	SubjectUrn urn.SessionSubject
+	SignInID   uuid.NullUUID
+	Jti        string
+	Deleted    bool
+	Expired    bool
+}
+
+// The newest session of the credential a spent refresh token belonged to, for the presenting issuer and client; a retired one counts as expired only if retired at its deadline.
+func (q *Queries) GetCurrentSessionOfSpentRefreshToken(ctx context.Context, arg GetCurrentSessionOfSpentRefreshTokenParams) (GetCurrentSessionOfSpentRefreshTokenRow, error) {
+	row := q.db.QueryRow(ctx, getCurrentSessionOfSpentRefreshToken, arg.UserSessionIssuerID, arg.UserSessionClientID, arg.RefreshTokenHash)
+	var i GetCurrentSessionOfSpentRefreshTokenRow
+	err := row.Scan(
+		&i.SubjectUrn,
+		&i.SignInID,
+		&i.Jti,
+		&i.Deleted,
+		&i.Expired,
+	)
+	return i, err
+}
+
 const getGatewaySessionScope = `-- name: GetGatewaySessionScope :one
 SELECT g.project_id, g.user_session_issuer_id
 FROM meta_mcp_servers g

@@ -2415,6 +2415,15 @@ WHERE id = @id
   AND project_id = @project_id::uuid
   AND user_session_issuer_id = @user_session_issuer_id;
 
+-- name: ExpireUserSessionAuthorizationFixture :execrows
+-- Test-only fixture: puts a live session past its refresh deadline without soft-deleting it.
+UPDATE user_sessions
+SET refresh_expires_at = clock_timestamp() - interval '1 second'
+WHERE id = @id
+  AND organization_id = @organization_id::text
+  AND project_id = @project_id::uuid
+  AND user_session_issuer_id = @user_session_issuer_id;
+
 -- name: ExpireAPIKeyFixture :exec
 -- Test-only fixture: puts a key's expiry in the past.
 UPDATE api_keys

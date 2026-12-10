@@ -1805,6 +1805,36 @@ func (q *Queries) ExpireRemoteSessionAccessTokenFixture(ctx context.Context, id 
 	return err
 }
 
+const expireUserSessionAuthorizationFixture = `-- name: ExpireUserSessionAuthorizationFixture :execrows
+UPDATE user_sessions
+SET refresh_expires_at = clock_timestamp() - interval '1 second'
+WHERE id = $1
+  AND organization_id = $2::text
+  AND project_id = $3::uuid
+  AND user_session_issuer_id = $4
+`
+
+type ExpireUserSessionAuthorizationFixtureParams struct {
+	ID                  uuid.UUID
+	OrganizationID      string
+	ProjectID           uuid.UUID
+	UserSessionIssuerID uuid.UUID
+}
+
+// Test-only fixture: puts a live session past its refresh deadline without soft-deleting it.
+func (q *Queries) ExpireUserSessionAuthorizationFixture(ctx context.Context, arg ExpireUserSessionAuthorizationFixtureParams) (int64, error) {
+	result, err := q.db.Exec(ctx, expireUserSessionAuthorizationFixture,
+		arg.ID,
+		arg.OrganizationID,
+		arg.ProjectID,
+		arg.UserSessionIssuerID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const expireUserSessionFixture = `-- name: ExpireUserSessionFixture :execrows
 UPDATE user_sessions
 SET expires_at = clock_timestamp() - interval '1 second'

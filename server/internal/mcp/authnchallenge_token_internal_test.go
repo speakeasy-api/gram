@@ -168,6 +168,7 @@ func TestWriteRefreshTokenReplayRejectsDifferentCacheKey(t *testing.T) {
 		"https://gram.example",
 		"none",
 		"userSessionRefreshReplay:different",
+		"",
 		replay,
 		testenv.NewLogger(t),
 	)
@@ -192,6 +193,7 @@ func TestWriteRefreshTokenReplayRejectsExpiredCredentials(t *testing.T) {
 		"https://gram.example",
 		"none",
 		"userSessionRefreshReplay:expected",
+		"",
 		replay,
 		logger,
 	)
@@ -210,7 +212,7 @@ func TestWriteRefreshTokenReplayRecomputesRemainingLifetimes(t *testing.T) {
 	r := httptest.NewRequest(http.MethodPost, "/mcp/test/token", nil)
 	err := service.writeRefreshTokenReplay(
 		t.Context(), nil, w, r, endpoint, clientRow, "https://gram.example", "none",
-		"userSessionRefreshReplay:expected", replay, testenv.NewLogger(t),
+		"userSessionRefreshReplay:expected", "", replay, testenv.NewLogger(t),
 	)
 	require.NoError(t, err)
 
@@ -241,7 +243,7 @@ func TestWriteRefreshTokenReplayFailurePrecedesClientBinding(t *testing.T) {
 	r := httptest.NewRequest(http.MethodPost, "/mcp/test/token", nil)
 	err = service.writeRefreshTokenReplay(
 		t.Context(), nil, w, r, endpoint, clientRow, "https://gram.example", "none",
-		"userSessionRefreshReplay:expected", replay, testenv.NewLogger(t),
+		"userSessionRefreshReplay:expected", "", replay, testenv.NewLogger(t),
 	)
 	require.NoError(t, err)
 	require.Equal(t, http.StatusBadRequest, w.Code)
@@ -295,6 +297,7 @@ func TestWriteRefreshTokenReplayRecordsServedEvent(t *testing.T) {
 		"https://gram.example",
 		"none",
 		"userSessionRefreshReplay:expected",
+		"",
 		replay,
 		logger,
 	)
@@ -358,7 +361,9 @@ func newRefreshTokenReplayTestFixture(
 	service.enc = enc
 	service.metrics = &mcpmetrics.Metrics{}
 	service.userSessionSigner = sessiontokens.NewSigner("test-jwt-secret")
-	service.replayLiveness = func(context.Context, *ResolvedMcpEndpoint, string) (string, bool, error) { return "", true, nil }
+	service.replayLiveness = func(context.Context, *ResolvedMcpEndpoint, uuid.UUID, string, string) (string, bool, error) {
+		return "", true, nil
+	}
 	return service, endpoint, &clientRow, userSessionRefreshReplay{
 		Key:        payload.ReplayKey,
 		Ciphertext: ciphertext,
@@ -434,12 +439,12 @@ func TestRefreshReplayLookupOutage(t *testing.T) {
 	service, endpoint, client, replay := newRefreshTokenReplayTestFixture(t, time.Now().Add(time.Hour))
 	rec := mcpconnectionattemptstest.New(t)
 	endpoint.McpServerID = uuid.NullUUID{UUID: uuid.New(), Valid: true}
-	service.replayLiveness = func(context.Context, *ResolvedMcpEndpoint, string) (string, bool, error) {
+	service.replayLiveness = func(context.Context, *ResolvedMcpEndpoint, uuid.UUID, string, string) (string, bool, error) {
 		return "refresh_token_replay_lookup_failed", false, errors.New("database unavailable")
 	}
 	tracker := rec.Recorder.Track(connectionScope(endpoint, mcpconnectionattempts.AppUnverified), mcpconnectionattempts.StepInboundToken)
 	w := httptest.NewRecorder()
-	err := service.writeRefreshTokenReplay(t.Context(), tracker, w, httptest.NewRequest(http.MethodPost, "/token", nil), endpoint, client, "https://example.com", "none", "userSessionRefreshReplay:expected", replay, testenv.NewLogger(t))
+	err := service.writeRefreshTokenReplay(t.Context(), tracker, w, httptest.NewRequest(http.MethodPost, "/token", nil), endpoint, client, "https://example.com", "none", "userSessionRefreshReplay:expected", "", replay, testenv.NewLogger(t))
 	tracker.Finish(t.Context())
 	require.NoError(t, err)
 	require.Equal(t, http.StatusServiceUnavailable, w.Code)
@@ -466,7 +471,7 @@ func TestRefreshReplayResignLookupOutage(t *testing.T) {
 	endpoint.McpServerID = uuid.NullUUID{UUID: uuid.New(), Valid: true}
 	tracker := rec.Recorder.Track(connectionScope(endpoint, mcpconnectionattempts.AppUnverified), mcpconnectionattempts.StepInboundToken)
 	w := httptest.NewRecorder()
-	err := service.writeRefreshTokenReplay(t.Context(), tracker, w, httptest.NewRequest(http.MethodPost, "/token", nil), endpoint, client, "https://example.com", "none", "userSessionRefreshReplay:expected", replay, testenv.NewLogger(t))
+	err := service.writeRefreshTokenReplay(t.Context(), tracker, w, httptest.NewRequest(http.MethodPost, "/token", nil), endpoint, client, "https://example.com", "none", "userSessionRefreshReplay:expected", "", replay, testenv.NewLogger(t))
 	tracker.Finish(t.Context())
 	require.NoError(t, err)
 	require.Equal(t, http.StatusServiceUnavailable, w.Code)
@@ -486,7 +491,7 @@ func TestRefreshReplayResignLookupClientDisconnectRecordsNothing(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	w := httptest.NewRecorder()
-	err := service.writeRefreshTokenReplay(ctx, tracker, w, httptest.NewRequest(http.MethodPost, "/token", nil), endpoint, client, "https://example.com", "none", "userSessionRefreshReplay:expected", replay, testenv.NewLogger(t))
+	err := service.writeRefreshTokenReplay(ctx, tracker, w, httptest.NewRequest(http.MethodPost, "/token", nil), endpoint, client, "https://example.com", "none", "userSessionRefreshReplay:expected", "", replay, testenv.NewLogger(t))
 	tracker.Finish(t.Context())
 	require.NoError(t, err)
 	require.Equal(t, http.StatusServiceUnavailable, w.Code)
@@ -498,14 +503,14 @@ func TestRefreshReplayLookupClientDisconnectRecordsNothing(t *testing.T) {
 	service, endpoint, client, replay := newRefreshTokenReplayTestFixture(t, time.Now().Add(time.Hour))
 	rec := mcpconnectionattemptstest.New(t)
 	endpoint.McpServerID = uuid.NullUUID{UUID: uuid.New(), Valid: true}
-	service.replayLiveness = func(context.Context, *ResolvedMcpEndpoint, string) (string, bool, error) {
+	service.replayLiveness = func(context.Context, *ResolvedMcpEndpoint, uuid.UUID, string, string) (string, bool, error) {
 		return "refresh_token_replay_lookup_failed", false, context.Canceled
 	}
 	tracker := rec.Recorder.Track(connectionScope(endpoint, mcpconnectionattempts.AppUnverified), mcpconnectionattempts.StepInboundToken)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	w := httptest.NewRecorder()
-	err := service.writeRefreshTokenReplay(ctx, tracker, w, httptest.NewRequest(http.MethodPost, "/token", nil), endpoint, client, "https://example.com", "none", "userSessionRefreshReplay:expected", replay, testenv.NewLogger(t))
+	err := service.writeRefreshTokenReplay(ctx, tracker, w, httptest.NewRequest(http.MethodPost, "/token", nil), endpoint, client, "https://example.com", "none", "userSessionRefreshReplay:expected", "", replay, testenv.NewLogger(t))
 	tracker.Finish(t.Context())
 	require.NoError(t, err)
 	require.Equal(t, http.StatusServiceUnavailable, w.Code)

@@ -1303,7 +1303,7 @@ func (s *Service) handleTokenRefreshTokenGrant(
 		// A completed outcome is authoritative and avoids renewing a coordination
 		// lock after the original winner has already published.
 		if replay, replayErr := s.userSessionRefreshReplayCache.Get(ctx, replayKey); replayErr == nil {
-			return s.writeRefreshTokenReplay(ctx, tracker, w, r, endpoint, clientRow, baseURL, presentedAuthMethod, replayKey, replay, logger)
+			return s.writeRefreshTokenReplay(ctx, tracker, w, r, endpoint, clientRow, baseURL, presentedAuthMethod, replayKey, refreshTokenHash, replay, logger)
 		}
 
 		rotationWinner := !waitForWinner
@@ -1364,7 +1364,7 @@ func (s *Service) handleTokenRefreshTokenGrant(
 
 		replay, replayErr := s.userSessionRefreshReplayCache.Get(ctx, replayKey)
 		if replayErr == nil {
-			return s.writeRefreshTokenReplay(ctx, tracker, w, r, endpoint, clientRow, baseURL, presentedAuthMethod, replayKey, replay, logger)
+			return s.writeRefreshTokenReplay(ctx, tracker, w, r, endpoint, clientRow, baseURL, presentedAuthMethod, replayKey, refreshTokenHash, replay, logger)
 		}
 		if !errors.Is(replayErr, redisCache.ErrCacheMiss) {
 			logger.WarnContext(ctx, "failed to read refresh token replay response", attr.SlogError(replayErr))
@@ -1384,7 +1384,7 @@ func (s *Service) handleTokenRefreshTokenGrant(
 			return oops.E(oops.CodeCanceled, ctx.Err(), "wait for refresh token rotation")
 		case <-timeout.C:
 			if replay, finalErr := s.userSessionRefreshReplayCache.Get(ctx, replayKey); finalErr == nil {
-				return s.writeRefreshTokenReplay(ctx, tracker, w, r, endpoint, clientRow, baseURL, presentedAuthMethod, replayKey, replay, logger)
+				return s.writeRefreshTokenReplay(ctx, tracker, w, r, endpoint, clientRow, baseURL, presentedAuthMethod, replayKey, refreshTokenHash, replay, logger)
 			} else if !errors.Is(finalErr, redisCache.ErrCacheMiss) {
 				logger.WarnContext(ctx, "failed final refresh token replay lookup", attr.SlogError(finalErr))
 			}
@@ -1591,7 +1591,7 @@ func (s *Service) rotateRefreshToken(
 			// during a Redis reconnect. Adopt a completed winner when possible.
 			replay, replayErr := s.userSessionRefreshReplayCache.Get(ctx, replayKey)
 			if replayErr == nil {
-				return true, s.writeRefreshTokenReplay(ctx, tracker, w, r, endpoint, clientRow, baseURL, presentedAuthMethod, replayKey, replay, logger)
+				return true, s.writeRefreshTokenReplay(ctx, tracker, w, r, endpoint, clientRow, baseURL, presentedAuthMethod, replayKey, refreshTokenHash, replay, logger)
 			}
 			if !errors.Is(replayErr, redisCache.ErrCacheMiss) {
 				logger.WarnContext(ctx, "failed to read refresh token replay after database claim loss", attr.SlogError(replayErr))
@@ -1606,7 +1606,7 @@ func (s *Service) rotateRefreshToken(
 				return true, writeTokenError(ctx, w, logger, http.StatusServiceUnavailable, "temporarily_unavailable", "refresh token rotation outcome is unavailable")
 			}
 
-			failureReason, description := "refresh_token_unknown_or_already_used", "refresh_token is unknown or already used"
+			failureReason, description := refreshTokenAlreadyUsed, refreshTokenAlreadyUsedDescription
 			var failureSubject *urn.SessionSubject
 			spent, spentErr := usersessions_repo.New(s.db).GetSpentUserSessionByRefreshTokenHash(ctx, usersessions_repo.GetSpentUserSessionByRefreshTokenHashParams{
 				UserSessionIssuerID: endpoint.UserSessionIssuerID,
@@ -1628,7 +1628,7 @@ func (s *Service) rotateRefreshToken(
 			published := s.storeRefreshTokenReplayFailure(ctx, replayKey, clientRow.ID, failureSubject, failureReason, description, logger)
 			if !published {
 				if existing, existingErr := s.userSessionRefreshReplayCache.Get(ctx, replayKey); existingErr == nil {
-					return true, s.writeRefreshTokenReplay(ctx, tracker, w, r, endpoint, clientRow, baseURL, presentedAuthMethod, replayKey, existing, logger)
+					return true, s.writeRefreshTokenReplay(ctx, tracker, w, r, endpoint, clientRow, baseURL, presentedAuthMethod, replayKey, refreshTokenHash, existing, logger)
 				}
 			}
 			logOAuthClientCredentialEvent(ctx, logger, r, "oauth refresh_token request rejected", clientRow.ClientID, presentedAuthMethod, "refresh_token", failureReason)
@@ -1992,6 +1992,7 @@ func (s *Service) writeRefreshTokenReplay(
 	baseURL string,
 	presentedAuthMethod string,
 	replayKey string,
+	refreshTokenHash string,
 	replay userSessionRefreshReplay,
 	logger *slog.Logger,
 ) error {
@@ -2016,7 +2017,7 @@ func (s *Service) writeRefreshTokenReplay(
 		}
 		if payload.ClientID != clientRow.ID {
 			// A cached refusal describes the client that drew it, not this one.
-			failureReason, description, subject = "refresh_token_unknown_or_already_used", "refresh_token is unknown or already used", nil
+			failureReason, description, subject = refreshTokenAlreadyUsed, refreshTokenAlreadyUsedDescription, nil
 		}
 		logOAuthClientCredentialEvent(ctx, logger, r, "oauth refresh_token replay rejected", clientRow.ClientID, presentedAuthMethod, "refresh_token", failureReason)
 		writeErr := writeTokenError(ctx, w, logger, http.StatusBadRequest, "invalid_grant", description)
@@ -2064,12 +2065,16 @@ func (s *Service) writeRefreshTokenReplay(
 		if s.replayLiveness != nil {
 			check = s.replayLiveness
 		}
-		if reason, ok, checkErr := check(ctx, endpoint, payload.JTI); !ok {
+		if reason, ok, checkErr := check(ctx, endpoint, clientRow.ID, refreshTokenHash, payload.JTI); !ok {
 			if reason == refreshReplayLookupFailed {
 				return writeRefreshReplayLookupOutage(ctx, tracker, w, r, clientRow, presentedAuthMethod, payload.Subject, checkErr, logger)
 			}
+			description := "refreshed session is no longer active; sign in again"
+			if reason == refreshTokenAlreadyUsed {
+				description = refreshTokenAlreadyUsedDescription
+			}
 			logOAuthClientCredentialEvent(ctx, logger, r, "oauth refresh_token replay rejected", clientRow.ClientID, presentedAuthMethod, "refresh_token", reason)
-			writeErr := writeTokenError(ctx, w, logger, http.StatusBadRequest, oautherr.CodeInvalidGrant, "refreshed session is no longer active; sign in again")
+			writeErr := writeTokenError(ctx, w, logger, http.StatusBadRequest, oautherr.CodeInvalidGrant, description)
 			return refuseInboundRefresh(ctx, tracker, r, writeErr, reason, "", payload.Subject)
 		}
 	}
@@ -2082,18 +2087,70 @@ func (s *Service) writeRefreshTokenReplay(
 	if sessionResource != "" {
 		audience = sessionResource
 	}
+	// refuseUnadmittedAgent refuses the replay when the agent behind session is no longer admitted.
+	refuseUnadmittedAgent := func(session usersessions_repo.UserSession) (bool, error) {
+		credential, cerr := loadAgentSessionCredential(
+			endpoint, *payload.Subject, session.SubjectUrn, session.OrganizationID,
+			session.AuthorizerUserID, session.DelegatedGrants, session.DelegatedGrantsVersion,
+		)
+		authorizationCtx := ctx
+		if cerr == nil {
+			authorizationCtx, cerr = s.contextForSessionSubject(ctx, endpoint, *payload.Subject, "", clientRow.ClientID)
+		}
+		if cerr == nil {
+			_, cerr = s.admitAgentSession(authorizationCtx, endpoint, *payload.Subject, credential)
+		}
+		if cerr == nil {
+			return false, nil
+		}
+		var rolloutErr *oops.ShareableError
+		if errors.As(cerr, &rolloutErr) && rolloutErr.Code == oops.CodeNotFound {
+			tracker.Continue()
+			return true, cerr
+		}
+		reason := agentAdmissionRejection(cerr)
+		if credentialCheckFault(cerr) || reason == "agent_admission_unavailable" {
+			return true, oops.E(oops.CodeUnexpected, cerr, "admit agent session").LogError(ctx, logger)
+		}
+		logOAuthClientCredentialEvent(ctx, logger, r, "oauth refresh_token replay rejected", clientRow.ClientID, presentedAuthMethod, "refresh_token", reason)
+		writeErr := writeTokenError(ctx, w, logger, http.StatusBadRequest, "invalid_grant", agentRefusalDescription(reason))
+		return true, refuseInboundRefresh(ctx, tracker, r, writeErr, reason, "", payload.Subject)
+	}
 	if payload.Subject.Kind == urn.SessionSubjectKindAgent || payload.EndpointIssuer != endpointIssuer || payload.AudienceURN != audience {
 		replaySession, err := usersessions_repo.New(s.db).GetUserSessionByJTI(ctx, usersessions_repo.GetUserSessionByJTIParams{
 			UserSessionIssuerID: endpoint.UserSessionIssuerID,
 			Jti:                 payload.JTI,
 		})
 		if err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				logOAuthClientCredentialEvent(ctx, logger, r, "oauth refresh_token replay rejected", clientRow.ClientID, presentedAuthMethod, "refresh_token", "refresh_token_revoked")
-				writeErr := writeTokenError(ctx, w, logger, http.StatusBadRequest, "invalid_grant", "refreshed session is no longer active")
-				return refuseInboundRefresh(ctx, tracker, r, writeErr, "refresh_token_revoked", "", payload.Subject)
+			if !errors.Is(err, pgx.ErrNoRows) {
+				return writeRefreshReplayLookupOutage(ctx, tracker, w, r, clientRow, presentedAuthMethod, payload.Subject, err, logger)
 			}
-			return writeRefreshReplayLookupOutage(ctx, tracker, w, r, clientRow, presentedAuthMethod, payload.Subject, err, logger)
+			current, reason, lookupErr := spentRefreshTokenSession(ctx, usersessions_repo.New(s.db), endpoint, clientRow.ID, refreshTokenHash)
+			if reason == refreshTokenAlreadyUsed && payload.Subject.Kind == urn.SessionSubjectKindAgent {
+				// Its current token would fail admission too, so name that instead.
+				currentSession, err := usersessions_repo.New(s.db).GetUserSessionByJTI(ctx, usersessions_repo.GetUserSessionByJTIParams{
+					UserSessionIssuerID: endpoint.UserSessionIssuerID,
+					Jti:                 current.Jti,
+				})
+				switch {
+				case err == nil:
+					if refused, err := refuseUnadmittedAgent(currentSession); refused {
+						return err
+					}
+				case !errors.Is(err, pgx.ErrNoRows):
+					reason, lookupErr = refreshReplayLookupFailed, fmt.Errorf("load current session of spent refresh token: %w", err)
+				}
+			}
+			if reason == refreshReplayLookupFailed {
+				return writeRefreshReplayLookupOutage(ctx, tracker, w, r, clientRow, presentedAuthMethod, payload.Subject, lookupErr, logger)
+			}
+			description := "refreshed session is no longer active"
+			if reason == refreshTokenAlreadyUsed {
+				description = refreshTokenAlreadyUsedDescription
+			}
+			logOAuthClientCredentialEvent(ctx, logger, r, "oauth refresh_token replay rejected", clientRow.ClientID, presentedAuthMethod, "refresh_token", reason)
+			writeErr := writeTokenError(ctx, w, logger, http.StatusBadRequest, oautherr.CodeInvalidGrant, description)
+			return refuseInboundRefresh(ctx, tracker, r, writeErr, reason, "", payload.Subject)
 		}
 		if replaySession.UserSessionClientID.Valid && replaySession.UserSessionClientID.UUID == clientRow.ID &&
 			replaySession.SubjectUrn.String() == payload.Subject.String() && replaySession.ExpiresAt.Valid && !replaySession.ExpiresAt.Time.After(time.Now()) {
@@ -2121,30 +2178,8 @@ func (s *Service) writeRefreshTokenReplay(
 			return refuseInboundRefresh(ctx, tracker, r, nil, reason, "", payload.Subject)
 		}
 		if payload.Subject.Kind == urn.SessionSubjectKindAgent {
-			credential, cerr := loadAgentSessionCredential(
-				endpoint, *payload.Subject, replaySession.SubjectUrn, replaySession.OrganizationID,
-				replaySession.AuthorizerUserID, replaySession.DelegatedGrants, replaySession.DelegatedGrantsVersion,
-			)
-			authorizationCtx := ctx
-			if cerr == nil {
-				authorizationCtx, cerr = s.contextForSessionSubject(ctx, endpoint, *payload.Subject, "", clientRow.ClientID)
-			}
-			if cerr == nil {
-				_, cerr = s.admitAgentSession(authorizationCtx, endpoint, *payload.Subject, credential)
-			}
-			if cerr != nil {
-				var rolloutErr *oops.ShareableError
-				if errors.As(cerr, &rolloutErr) && rolloutErr.Code == oops.CodeNotFound {
-					tracker.Continue()
-					return cerr
-				}
-				reason := agentAdmissionRejection(cerr)
-				if credentialCheckFault(cerr) || reason == "agent_admission_unavailable" {
-					return oops.E(oops.CodeUnexpected, cerr, "admit agent session").LogError(ctx, logger)
-				}
-				logOAuthClientCredentialEvent(ctx, logger, r, "oauth refresh_token replay rejected", clientRow.ClientID, presentedAuthMethod, "refresh_token", reason)
-				writeErr := writeTokenError(ctx, w, logger, http.StatusBadRequest, "invalid_grant", agentRefusalDescription(reason))
-				return refuseInboundRefresh(ctx, tracker, r, writeErr, reason, "", payload.Subject)
+			if refused, err := refuseUnadmittedAgent(replaySession); refused {
+				return err
 			}
 		}
 
@@ -2915,35 +2950,81 @@ func signInUserID(issuance sessionIssuance) pgtype.Text {
 
 // humanReplayRevoked reports whether a human refresh replay may be served:
 // its successor session is still live and its sign-in not revoked other than
-// by a single sign-out. A lookup failure refuses the replay.
-func (s *Service) humanReplayRevoked(ctx context.Context, endpoint *ResolvedMcpEndpoint, jti string) (string, bool, error) {
+// by a single sign-out. A lookup failure refuses the replay. A successor
+// already rotated is refused as an already-used token when the sign-in lives on.
+func (s *Service) humanReplayRevoked(ctx context.Context, endpoint *ResolvedMcpEndpoint, clientID uuid.UUID, refreshTokenHash, jti string) (string, bool, error) {
 	q := usersessions_repo.New(s.db)
+	subject, signInID, refusal := urn.SessionSubject{Kind: "", ID: ""}, uuid.NullUUID{UUID: uuid.Nil, Valid: false}, ""
 	session, err := q.GetUserSessionByJTI(ctx, usersessions_repo.GetUserSessionByJTIParams{UserSessionIssuerID: endpoint.UserSessionIssuerID, Jti: jti})
-	if err != nil {
-		return replayLookupFailureReason(err, "refresh_token_revoked"), false, err
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		current, reason, err := spentRefreshTokenSession(ctx, q, endpoint, clientID, refreshTokenHash)
+		if reason != refreshTokenAlreadyUsed {
+			return reason, false, err
+		}
+		subject, signInID, refusal = current.SubjectUrn, current.SignInID, reason
+	case err != nil:
+		return refreshReplayLookupFailed, false, fmt.Errorf("load replay successor session: %w", err)
+	default:
+		subject, signInID = session.SubjectUrn, session.SignInID
 	}
 	// Nor a successor for a user staff blocked since the rotation.
-	if session.SubjectUrn.Kind == urn.SessionSubjectKindUser {
-		blocked, err := s.sessions.IsUserBlocked(ctx, session.SubjectUrn.ID)
+	if subject.Kind == urn.SessionSubjectKindUser {
+		blocked, err := s.sessions.IsUserBlocked(ctx, subject.ID)
 		if err != nil {
 			return refreshReplayLookupFailed, false, fmt.Errorf("check replay user block: %w", err)
 		}
 		if blocked {
-			userblock.LogRefusal(ctx, endpoint.LogWith(s.logger), "mcp_refresh_token_replay", session.SubjectUrn.ID)
+			userblock.LogRefusal(ctx, endpoint.LogWith(s.logger), "mcp_refresh_token_replay", subject.ID)
 			return refreshUserDisabled, false, nil
 		}
 	}
-	if !session.SignInID.Valid {
-		return "", true, nil
+	if signInID.Valid {
+		row, err := q.LockSignInForGrant(ctx, usersessions_repo.LockSignInForGrantParams{ID: signInID.UUID, OrganizationID: endpoint.OrganizationID})
+		if err != nil {
+			return replayLookupFailureReason(err, "sign_in_revoked"), false, err
+		}
+		if row.Fenced || (row.RevokedAt.Valid && row.RevokeReason.String != string(signins.RevokeReasonSignOut)) {
+			return signInRevokedReason(row.RevokeReason), false, nil
+		}
 	}
-	row, err := q.LockSignInForGrant(ctx, usersessions_repo.LockSignInForGrantParams{ID: session.SignInID.UUID, OrganizationID: endpoint.OrganizationID})
-	if err != nil {
-		return replayLookupFailureReason(err, "sign_in_revoked"), false, err
-	}
-	if row.Fenced || (row.RevokedAt.Valid && row.RevokeReason.String != string(signins.RevokeReasonSignOut)) {
-		return signInRevokedReason(row.RevokeReason), false, nil
+	if refusal != "" {
+		return refusal, false, nil
 	}
 	return "", true, nil
+}
+
+const (
+	// refreshTokenAlreadyUsed is the refusal reason for an unknown refresh
+	// token, or a used one whose sign-in is still live.
+	refreshTokenAlreadyUsed = "refresh_token_unknown_or_already_used"
+
+	// refreshTokenAlreadyUsedDescription is its error_description, as for any
+	// other used or unknown refresh token.
+	refreshTokenAlreadyUsedDescription = "refresh_token is unknown or already used"
+)
+
+// spentRefreshTokenSession finds the live session of the credential a spent
+// refresh token belonged to, once a replay's successor is gone. The reason is
+// refreshTokenAlreadyUsed while that session lives, refresh_token_expired
+// once it is past its deadline or was retired at it, and
+// refresh_token_revoked when it was retired before its deadline.
+func spentRefreshTokenSession(ctx context.Context, q *usersessions_repo.Queries, endpoint *ResolvedMcpEndpoint, clientID uuid.UUID, refreshTokenHash string) (usersessions_repo.GetCurrentSessionOfSpentRefreshTokenRow, string, error) {
+	current, err := q.GetCurrentSessionOfSpentRefreshToken(ctx, usersessions_repo.GetCurrentSessionOfSpentRefreshTokenParams{
+		UserSessionIssuerID: endpoint.UserSessionIssuerID,
+		UserSessionClientID: clientID,
+		RefreshTokenHash:    refreshTokenHash,
+	})
+	switch {
+	case err != nil:
+		return current, replayLookupFailureReason(err, "refresh_token_revoked"), fmt.Errorf("load current session of spent refresh token: %w", err)
+	case current.Expired:
+		return current, "refresh_token_expired", nil
+	case current.Deleted:
+		return current, "refresh_token_revoked", nil
+	default:
+		return current, refreshTokenAlreadyUsed, nil
+	}
 }
 
 // replayLookupFailureReason distinguishes a vanished authorization from a failed check.

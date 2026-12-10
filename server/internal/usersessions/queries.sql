@@ -2179,6 +2179,31 @@ WHERE user_session_issuer_id = @user_session_issuer_id
 ORDER BY expired DESC
 LIMIT 1;
 
+-- name: GetCurrentSessionOfSpentRefreshToken :one
+-- The newest session of the credential a spent refresh token belonged to, for the presenting issuer and client; a retired one counts as expired only if retired at its deadline.
+SELECT
+  live.subject_urn,
+  live.sign_in_id,
+  live.jti,
+  live.deleted,
+  (CASE
+    WHEN live.deleted THEN COALESCE(live.deleted_at >= live.refresh_expires_at, FALSE)
+    ELSE COALESCE(live.refresh_expires_at <= clock_timestamp(), TRUE)
+  END)::boolean AS expired
+FROM user_sessions AS spent
+JOIN user_sessions AS live
+  ON live.user_session_issuer_id = spent.user_session_issuer_id
+  AND live.user_session_client_id = spent.user_session_client_id
+  AND live.subject_urn = spent.subject_urn
+  AND COALESCE(live.credential_id, live.id) = COALESCE(spent.credential_id, spent.id)
+WHERE spent.user_session_issuer_id = @user_session_issuer_id
+  AND spent.user_session_client_id = @user_session_client_id::uuid
+  AND spent.refresh_token_hash = @refresh_token_hash::text
+  AND spent.refresh_token_hash IS NOT NULL
+  AND spent.deleted IS TRUE
+ORDER BY live.created_at DESC, live.id DESC
+LIMIT 1;
+
 -- name: GetUserSessionPolicyByJTI :one
 -- Serve-path lookup for immutable session policy, keyed the same way
 -- runtime requests are addressed (issuer + jti). Deliberately narrow: request
