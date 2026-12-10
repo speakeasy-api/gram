@@ -4,7 +4,6 @@ import {
 } from "@/components/sessions/useDrainedPages";
 import { useOrganization, useProject } from "@/contexts/Auth";
 import { useSdkClient } from "@/contexts/Sdk";
-import { useConnectionHealthFlag } from "@/pages/mcp-sessions/connection-health/flag";
 import { providerScopeLabel } from "@/pages/mcp-sessions/providers";
 import { scrollWithinPage } from "@/lib/scroll-within-page";
 import { useRoutes } from "@/routes";
@@ -44,7 +43,6 @@ export function useMcpSignInCandidates({
   const location = useLocation();
   const currentHref = useRef("");
   currentHref.current = location.pathname + location.hash;
-  const health = useConnectionHealthFlag();
   const query = buildUserSessionIssuersInfiniteQuery(sdk, {
     gramProject: project.slug,
     limit: PAGE_FETCH_LIMIT,
@@ -76,13 +74,6 @@ export function useMcpSignInCandidates({
   return useMemo(() => {
     if (!enabled) return [];
     const provider = routes.mcpSessions.provider;
-    // When the flag is still resolving, the provider route picks its landing tab.
-    const landing =
-      health === "on"
-        ? provider.overview
-        : health === "off"
-          ? provider.connections
-          : provider;
     return (data?.pages ?? [])
       .flatMap((page) => page.result.items)
       .filter(
@@ -114,7 +105,8 @@ export function useMcpSignInCandidates({
             verbs: ["open"],
             icon: "users",
             group: "MCP Sign-ins",
-            run: () => landing.goTo(issuer.id),
+            // The provider page picks Overview or Connections.
+            run: () => provider.goTo(issuer.id),
           },
         ];
         if (canReadSettings) {
@@ -158,7 +150,6 @@ export function useMcpSignInCandidates({
     canReadSettings,
     data,
     enabled,
-    health,
     navigate,
     organization.id,
     project.id,

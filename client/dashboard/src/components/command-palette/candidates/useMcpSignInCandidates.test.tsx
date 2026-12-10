@@ -11,7 +11,6 @@ import { useMcpSignInCandidates } from "./useMcpSignInCandidates";
 const mocks = vi.hoisted(() => ({
   organization: { id: "org-one", slug: "one" },
   project: { id: "project-one", slug: "default" },
-  health: "off",
   loadPage: vi.fn(),
 }));
 
@@ -25,9 +24,6 @@ vi.mock("@/contexts/Sdk", () => ({
     orgSlug: mocks.organization.slug,
     projectSlug: mocks.project.slug,
   }),
-}));
-vi.mock("@/pages/mcp-sessions/connection-health/flag", () => ({
-  useConnectionHealthFlag: () => mocks.health,
 }));
 vi.mock("@gram/client/react-query/userSessionIssuers.js", () => ({
   buildUserSessionIssuersInfiniteQuery: (
@@ -76,7 +72,6 @@ function setup(initialProps = { enabled: true, canReadSettings: true }) {
 beforeEach(() => {
   mocks.organization = { id: "org-one", slug: "one" };
   mocks.project = { id: "project-one", slug: "default" };
-  mocks.health = "off";
   mocks.loadPage.mockReset().mockResolvedValue(page([inherited]));
 });
 
@@ -138,24 +133,16 @@ describe("MCP sign-in Command K candidates", () => {
     }
   });
 
-  it.each([
-    ["on", "/overview"],
-    ["off", "/connections"],
-    ["pending", ""],
-  ])(
-    "opens the named provider landing with connection health %s",
-    async (health, suffix) => {
-      mocks.health = health;
-      const { result } = setup({ enabled: true, canReadSettings: false });
-      await waitFor(() => expect(result.current.candidates).toHaveLength(1));
-      act(() => {
-        void result.current.candidates[0]?.run("open");
-      });
-      expect(result.current.destination).toBe(
-        `/one/projects/default/mcp-sessions/inherited${suffix}`,
-      );
-    },
-  );
+  it("opens the named provider, which picks its landing tab", async () => {
+    const { result } = setup({ enabled: true, canReadSettings: false });
+    await waitFor(() => expect(result.current.candidates).toHaveLength(1));
+    act(() => {
+      void result.current.candidates[0]?.run("open");
+    });
+    expect(result.current.destination).toBe(
+      "/one/projects/default/mcp-sessions/inherited",
+    );
+  });
 
   it("opens the provider itself on an exact slug or ID search", async () => {
     const longSlug = {

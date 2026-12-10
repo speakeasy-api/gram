@@ -14,6 +14,7 @@ import { MemoryRouter, useLocation, useNavigate } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectSuspectedProblem } from "@gram/client/models/components/projectsuspectedproblem.js";
 import { GramError } from "@gram/client/models/errors/gramerror.js";
+import { resetConnectionHealthLatch } from "@/pages/mcp-sessions/connection-health/flag";
 import { formatSince } from "@/pages/mcp-sessions/connection-health/format";
 
 const state = vi.hoisted(() => ({
@@ -184,6 +185,7 @@ vi.mock("@/hooks/useRBAC", () => ({
 }));
 vi.mock("@/contexts/Auth", () => ({
   useOrganization: () => ({ id: "org-1" }),
+  useSession: () => ({ user: { id: "user-1" }, organization: { id: "org-1" } }),
   useProject: () => ({ id: state.projectId, slug: state.projectSlug }),
   useIsPlatformAdmin: () => false,
 }));
@@ -380,6 +382,7 @@ async function settled(): Promise<void> {
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+  resetConnectionHealthLatch();
 });
 
 afterEach(() => {
@@ -640,6 +643,7 @@ describe("Needs attention connection rows", () => {
       /^People who can't connect/,
     );
     cleanup();
+    resetConnectionHealthLatch();
     state.flag = "disabled";
     renderWidgets();
     await settled();

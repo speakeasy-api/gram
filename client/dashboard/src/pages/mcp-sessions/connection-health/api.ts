@@ -16,6 +16,7 @@ import {
   type UseQueryResult,
 } from "@tanstack/react-query";
 import { useState } from "react";
+import { markConnectionHealthServed } from "./flag";
 import { presetWindow } from "./filters";
 import * as sdk from "./sdk";
 import type {
@@ -65,7 +66,14 @@ const ROOT = CONNECTION_HEALTH_QUERY_ROOT;
 function useClient() {
   const client = useGramContext();
   const project = useProject();
-  return { client, gramProject: project.slug, projectId: project.id };
+  const { user, organization } = useSession();
+  // A read the server answered proves health is on for this organization.
+  const served = <T>(read: Promise<T>): Promise<T> =>
+    read.then((result) => {
+      markConnectionHealthServed(user.id, organization.id);
+      return result;
+    });
+  return { client, gramProject: project.slug, projectId: project.id, served };
 }
 
 // A 4xx (flag off, bad range) will not change on retry.
@@ -78,7 +86,7 @@ export function useConnectionAttempts(
   filters: AttemptFilters,
   options: { limit?: number; enabled?: boolean } = {},
 ): UseInfiniteQueryResult<InfiniteData<ListAttemptsResponse>> {
-  const { client, gramProject, projectId } = useClient();
+  const { client, gramProject, projectId, served } = useClient();
   return useInfiniteQuery({
     queryKey: [
       ROOT,
@@ -90,14 +98,16 @@ export function useConnectionAttempts(
       options.limit,
     ],
     queryFn: ({ pageParam }) =>
-      sdk.listAttempts(client, gramProject, {
-        userSessionIssuerId: scope.providerId,
-        serverId: scope.serverId,
-        ...window,
-        filters,
-        cursor: pageParam,
-        limit: options.limit,
-      }),
+      served(
+        sdk.listAttempts(client, gramProject, {
+          userSessionIssuerId: scope.providerId,
+          serverId: scope.serverId,
+          ...window,
+          filters,
+          cursor: pageParam,
+          limit: options.limit,
+        }),
+      ),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor,
     placeholderData: keepPreviousData,
@@ -113,16 +123,18 @@ export function useAttemptCounts(
   filters: AttemptFilters,
   options: { enabled?: boolean } = {},
 ): UseQueryResult<AttemptCountsResponse> {
-  const { client, gramProject, projectId } = useClient();
+  const { client, gramProject, projectId, served } = useClient();
   return useQuery({
     queryKey: [ROOT, projectId, "getAttemptCounts", scope, window, filters],
     queryFn: () =>
-      sdk.getAttemptCounts(client, gramProject, {
-        userSessionIssuerId: scope.providerId,
-        serverId: scope.serverId,
-        ...window,
-        filters,
-      }),
+      served(
+        sdk.getAttemptCounts(client, gramProject, {
+          userSessionIssuerId: scope.providerId,
+          serverId: scope.serverId,
+          ...window,
+          filters,
+        }),
+      ),
     placeholderData: keepPreviousData,
     enabled: options.enabled ?? true,
     retry,
@@ -133,10 +145,10 @@ export function useAttemptCounts(
 function useAttempt(
   reference: string | null,
 ): UseQueryResult<GetAttemptResponse> {
-  const { client, gramProject, projectId } = useClient();
+  const { client, gramProject, projectId, served } = useClient();
   return useQuery({
     queryKey: [ROOT, projectId, "getAttempt", reference],
-    queryFn: () => sdk.getAttempt(client, gramProject, reference ?? ""),
+    queryFn: () => served(sdk.getAttempt(client, gramProject, reference ?? "")),
     enabled: !!reference,
     retry,
     throwOnError: false,
@@ -149,7 +161,7 @@ export function useSignInSummary(
   bucket?: SummaryBucket,
   steps?: readonly StepGroup[],
 ): UseQueryResult<SignInSummaryResponse> {
-  const { client, gramProject, projectId } = useClient();
+  const { client, gramProject, projectId, served } = useClient();
   return useQuery({
     queryKey: [
       ROOT,
@@ -161,13 +173,15 @@ export function useSignInSummary(
       steps,
     ],
     queryFn: () =>
-      sdk.getSignInSummary(client, gramProject, {
-        userSessionIssuerId: scope.providerId,
-        serverId: scope.serverId,
-        ...window,
-        bucket,
-        steps,
-      }),
+      served(
+        sdk.getSignInSummary(client, gramProject, {
+          userSessionIssuerId: scope.providerId,
+          serverId: scope.serverId,
+          ...window,
+          bucket,
+          steps,
+        }),
+      ),
     retry,
     throwOnError: false,
   });
@@ -178,14 +192,16 @@ export function useSessionActivity(
   window: Window,
   options: { enabled?: boolean } = {},
 ): UseQueryResult<SessionActivityResponse> {
-  const { client, gramProject, projectId } = useClient();
+  const { client, gramProject, projectId, served } = useClient();
   return useQuery({
     queryKey: [ROOT, projectId, "getSessionActivity", providerId, window],
     queryFn: () =>
-      sdk.getSessionActivity(client, gramProject, {
-        userSessionIssuerId: providerId,
-        ...window,
-      }),
+      served(
+        sdk.getSessionActivity(client, gramProject, {
+          userSessionIssuerId: providerId,
+          ...window,
+        }),
+      ),
     enabled: options.enabled ?? true,
     retry,
     throwOnError: false,
@@ -197,14 +213,16 @@ export function useSessionSummary(
   providerId: string,
   options: { enabled?: boolean; staleTime?: number } = {},
 ): UseQueryResult<SessionActivityResponse> {
-  const { client, gramProject, projectId } = useClient();
+  const { client, gramProject, projectId, served } = useClient();
   return useQuery({
     queryKey: [ROOT, projectId, "sessionSummary", providerId],
     queryFn: () =>
-      sdk.getSessionActivity(client, gramProject, {
-        userSessionIssuerId: providerId,
-        ...presetWindow("1d", connectionHealthNow()),
-      }),
+      served(
+        sdk.getSessionActivity(client, gramProject, {
+          userSessionIssuerId: providerId,
+          ...presetWindow("1d", connectionHealthNow()),
+        }),
+      ),
     enabled: options.enabled ?? true,
     staleTime: options.staleTime,
     retry,
@@ -216,15 +234,17 @@ export function useDeniedClients(
   scope: Scope,
   window: Window,
 ): UseQueryResult<DeniedClientsResponse> {
-  const { client, gramProject, projectId } = useClient();
+  const { client, gramProject, projectId, served } = useClient();
   return useQuery({
     queryKey: [ROOT, projectId, "listDeniedClients", scope, window],
     queryFn: () =>
-      sdk.listDeniedClients(client, gramProject, {
-        userSessionIssuerId: scope.providerId,
-        serverId: scope.serverId,
-        ...window,
-      }),
+      served(
+        sdk.listDeniedClients(client, gramProject, {
+          userSessionIssuerId: scope.providerId,
+          serverId: scope.serverId,
+          ...window,
+        }),
+      ),
     retry,
     throwOnError: false,
   });
@@ -332,15 +352,17 @@ export function useSuspectedProblems(
   scope: Scope,
   part?: ProblemPart,
 ): UseQueryResult<ListSuspectedProblemsResponse> {
-  const { client, gramProject, projectId } = useClient();
+  const { client, gramProject, projectId, served } = useClient();
   return useQuery({
     queryKey: [ROOT, projectId, "listSuspectedProblems", scope, part],
     queryFn: () =>
-      sdk.listSuspectedProblems(client, gramProject, {
-        userSessionIssuerId: scope.providerId,
-        serverId: scope.serverId,
-        part,
-      }),
+      served(
+        sdk.listSuspectedProblems(client, gramProject, {
+          userSessionIssuerId: scope.providerId,
+          serverId: scope.serverId,
+          part,
+        }),
+      ),
     ...PROBLEM_QUERY,
   });
 }
@@ -349,7 +371,7 @@ export function useProjectSuspectedProblems(options: {
   limit: number;
   enabled: boolean;
 }): UseQueryResult<ListProjectSuspectedProblemsResponse> {
-  const { client, gramProject, projectId } = useClient();
+  const { client, gramProject, projectId, served } = useClient();
   // Rows link by the caller's access, so a role preview change must not reuse them.
   const scopeOverride = useRBACScopeOverride();
   return useQuery({
@@ -361,7 +383,9 @@ export function useProjectSuspectedProblems(options: {
       scopeOverride,
     ],
     queryFn: () =>
-      sdk.listProjectSuspectedProblems(client, gramProject, options.limit),
+      served(
+        sdk.listProjectSuspectedProblems(client, gramProject, options.limit),
+      ),
     enabled: options.enabled,
     ...PROBLEM_QUERY,
     // The overview stays open; a stale list must not look current on return.
@@ -373,7 +397,7 @@ export function useSuspectedProblem(
   scope: Scope,
   id: string | null,
 ): UseQueryResult<GetSuspectedProblemResponse> {
-  const { client, gramProject, projectId } = useClient();
+  const { client, gramProject, projectId, served } = useClient();
   // Its server link follows the caller's access, so a role preview change must not reuse it.
   const scopeOverride = useRBACScopeOverride();
   return useQuery({
@@ -386,11 +410,13 @@ export function useSuspectedProblem(
       scopeOverride,
     ],
     queryFn: () =>
-      sdk.getSuspectedProblem(client, gramProject, {
-        userSessionIssuerId: scope.providerId,
-        serverId: scope.serverId,
-        id: id ?? "",
-      }),
+      served(
+        sdk.getSuspectedProblem(client, gramProject, {
+          userSessionIssuerId: scope.providerId,
+          serverId: scope.serverId,
+          id: id ?? "",
+        }),
+      ),
     enabled: !!id,
     ...PROBLEM_QUERY,
   });
