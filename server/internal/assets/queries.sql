@@ -137,6 +137,64 @@ WHERE project_id IS NULL
   AND sha256 = @sha256
   AND deleted IS FALSE;
 
+-- name: ListProjectAssetsByContentMAC :many
+-- Keyed dedupe lookup for chat attachments. content_macs lists the content's
+-- keyed hash under every pepper version, current first; rows come back in
+-- that order, so a match under the current pepper is tried first.
+SELECT * FROM assets
+WHERE project_id = @project_id::uuid
+  AND content_mac = ANY(@content_macs::text[])
+  AND deleted IS FALSE
+ORDER BY array_position(@content_macs::text[], content_mac), created_at;
+
+-- name: CreateChatAttachmentAsset :one
+-- Project-tier upsert for chat attachments. They store a keyed content_mac in
+-- place of sha256, so the stored row cannot confirm guessed content. A NULL
+-- content_mac (no pepper configured) never conflicts, so each upload gets its
+-- own row. On conflict a live row keeps its url, so a concurrent upload of
+-- the same bytes cannot orphan the object it already references; the caller
+-- deletes its own upload when the returned url differs. The ON CONFLICT
+-- target repeats the assets_project_id_content_mac_key predicate verbatim.
+INSERT INTO assets (
+    name
+  , url
+  , project_id
+  , organization_id
+  , content_mac
+  , kind
+  , content_type
+  , content_length
+) VALUES (
+    @name
+  , @url
+  , @project_id::uuid
+  , @organization_id::text
+  , @content_mac
+  , @kind
+  , @content_type
+  , @content_length
+)
+ON CONFLICT (project_id, content_mac) WHERE content_mac IS NOT NULL DO UPDATE SET
+    deleted_at = NULL,
+    url = CASE WHEN assets.deleted THEN EXCLUDED.url ELSE assets.url END,
+    organization_id = EXCLUDED.organization_id,
+    updated_at = clock_timestamp()
+RETURNING *;
+
+-- name: RepairChatAttachmentAssetURL :one
+-- Points a live chat attachment whose object is missing at a fresh upload,
+-- keeping its id so links already in chats keep working. Matching
+-- previous_url makes concurrent repairs race safely: only the first updates
+-- the row.
+UPDATE assets
+SET url = @url
+  , updated_at = clock_timestamp()
+WHERE project_id = @project_id::uuid
+  AND id = @id
+  AND url = @previous_url
+  AND deleted IS FALSE
+RETURNING *;
+
 -- name: GetImageAssetURL :one
 SELECT url, content_type, content_length, updated_at FROM assets WHERE id = @id AND kind = 'image';
 

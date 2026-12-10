@@ -37,7 +37,7 @@ ON CONFLICT (project_id, sha256) DO UPDATE SET
     url = $2,
     organization_id = EXCLUDED.organization_id,
     updated_at = clock_timestamp()
-RETURNING id, project_id, organization_id, name, url, kind, content_type, content_length, sha256, created_at, updated_at, deleted_at, deleted
+RETURNING id, project_id, organization_id, name, url, kind, content_type, content_length, sha256, content_mac, created_at, updated_at, deleted_at, deleted
 `
 
 type CreateAssetParams struct {
@@ -76,6 +76,84 @@ func (q *Queries) CreateAsset(ctx context.Context, arg CreateAssetParams) (Asset
 		&i.ContentType,
 		&i.ContentLength,
 		&i.Sha256,
+		&i.ContentMac,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+		&i.Deleted,
+	)
+	return i, err
+}
+
+const createChatAttachmentAsset = `-- name: CreateChatAttachmentAsset :one
+INSERT INTO assets (
+    name
+  , url
+  , project_id
+  , organization_id
+  , content_mac
+  , kind
+  , content_type
+  , content_length
+) VALUES (
+    $1
+  , $2
+  , $3::uuid
+  , $4::text
+  , $5
+  , $6
+  , $7
+  , $8
+)
+ON CONFLICT (project_id, content_mac) WHERE content_mac IS NOT NULL DO UPDATE SET
+    deleted_at = NULL,
+    url = CASE WHEN assets.deleted THEN EXCLUDED.url ELSE assets.url END,
+    organization_id = EXCLUDED.organization_id,
+    updated_at = clock_timestamp()
+RETURNING id, project_id, organization_id, name, url, kind, content_type, content_length, sha256, content_mac, created_at, updated_at, deleted_at, deleted
+`
+
+type CreateChatAttachmentAssetParams struct {
+	Name           string
+	Url            string
+	ProjectID      uuid.UUID
+	OrganizationID string
+	ContentMac     pgtype.Text
+	Kind           string
+	ContentType    string
+	ContentLength  int64
+}
+
+// Project-tier upsert for chat attachments. They store a keyed content_mac in
+// place of sha256, so the stored row cannot confirm guessed content. A NULL
+// content_mac (no pepper configured) never conflicts, so each upload gets its
+// own row. On conflict a live row keeps its url, so a concurrent upload of
+// the same bytes cannot orphan the object it already references; the caller
+// deletes its own upload when the returned url differs. The ON CONFLICT
+// target repeats the assets_project_id_content_mac_key predicate verbatim.
+func (q *Queries) CreateChatAttachmentAsset(ctx context.Context, arg CreateChatAttachmentAssetParams) (Asset, error) {
+	row := q.db.QueryRow(ctx, createChatAttachmentAsset,
+		arg.Name,
+		arg.Url,
+		arg.ProjectID,
+		arg.OrganizationID,
+		arg.ContentMac,
+		arg.Kind,
+		arg.ContentType,
+		arg.ContentLength,
+	)
+	var i Asset
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.OrganizationID,
+		&i.Name,
+		&i.Url,
+		&i.Kind,
+		&i.ContentType,
+		&i.ContentLength,
+		&i.Sha256,
+		&i.ContentMac,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -108,7 +186,7 @@ DO UPDATE SET
     deleted_at = NULL,
     url = $2,
     updated_at = clock_timestamp()
-RETURNING id, project_id, organization_id, name, url, kind, content_type, content_length, sha256, created_at, updated_at, deleted_at, deleted
+RETURNING id, project_id, organization_id, name, url, kind, content_type, content_length, sha256, content_mac, created_at, updated_at, deleted_at, deleted
 `
 
 type CreateOrganizationAssetParams struct {
@@ -147,6 +225,7 @@ func (q *Queries) CreateOrganizationAsset(ctx context.Context, arg CreateOrganiz
 		&i.ContentType,
 		&i.ContentLength,
 		&i.Sha256,
+		&i.ContentMac,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -177,7 +256,7 @@ DO UPDATE SET
     deleted_at = NULL,
     url = $2,
     updated_at = clock_timestamp()
-RETURNING id, project_id, organization_id, name, url, kind, content_type, content_length, sha256, created_at, updated_at, deleted_at, deleted
+RETURNING id, project_id, organization_id, name, url, kind, content_type, content_length, sha256, content_mac, created_at, updated_at, deleted_at, deleted
 `
 
 type CreatePlatformAssetParams struct {
@@ -213,6 +292,7 @@ func (q *Queries) CreatePlatformAsset(ctx context.Context, arg CreatePlatformAss
 		&i.ContentType,
 		&i.ContentLength,
 		&i.Sha256,
+		&i.ContentMac,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -395,7 +475,7 @@ func (q *Queries) GetOpenAPIv3AssetURL(ctx context.Context, arg GetOpenAPIv3Asse
 }
 
 const getOrganizationAssetBySHA256 = `-- name: GetOrganizationAssetBySHA256 :one
-SELECT id, project_id, organization_id, name, url, kind, content_type, content_length, sha256, created_at, updated_at, deleted_at, deleted FROM assets
+SELECT id, project_id, organization_id, name, url, kind, content_type, content_length, sha256, content_mac, created_at, updated_at, deleted_at, deleted FROM assets
 WHERE organization_id = $1::text
   AND project_id IS NULL
   AND sha256 = $2
@@ -420,6 +500,7 @@ func (q *Queries) GetOrganizationAssetBySHA256(ctx context.Context, arg GetOrgan
 		&i.ContentType,
 		&i.ContentLength,
 		&i.Sha256,
+		&i.ContentMac,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -429,7 +510,7 @@ func (q *Queries) GetOrganizationAssetBySHA256(ctx context.Context, arg GetOrgan
 }
 
 const getPlatformAssetBySHA256 = `-- name: GetPlatformAssetBySHA256 :one
-SELECT id, project_id, organization_id, name, url, kind, content_type, content_length, sha256, created_at, updated_at, deleted_at, deleted FROM assets
+SELECT id, project_id, organization_id, name, url, kind, content_type, content_length, sha256, content_mac, created_at, updated_at, deleted_at, deleted FROM assets
 WHERE project_id IS NULL
   AND organization_id IS NULL
   AND sha256 = $1
@@ -449,6 +530,7 @@ func (q *Queries) GetPlatformAssetBySHA256(ctx context.Context, sha256 pgtype.Te
 		&i.ContentType,
 		&i.ContentLength,
 		&i.Sha256,
+		&i.ContentMac,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -458,7 +540,7 @@ func (q *Queries) GetPlatformAssetBySHA256(ctx context.Context, sha256 pgtype.Te
 }
 
 const getProjectAsset = `-- name: GetProjectAsset :one
-SELECT id, project_id, organization_id, name, url, kind, content_type, content_length, sha256, created_at, updated_at, deleted_at, deleted FROM assets WHERE project_id = $1::uuid AND id = $2
+SELECT id, project_id, organization_id, name, url, kind, content_type, content_length, sha256, content_mac, created_at, updated_at, deleted_at, deleted FROM assets WHERE project_id = $1::uuid AND id = $2
 `
 
 type GetProjectAssetParams struct {
@@ -479,6 +561,7 @@ func (q *Queries) GetProjectAsset(ctx context.Context, arg GetProjectAssetParams
 		&i.ContentType,
 		&i.ContentLength,
 		&i.Sha256,
+		&i.ContentMac,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -488,7 +571,7 @@ func (q *Queries) GetProjectAsset(ctx context.Context, arg GetProjectAssetParams
 }
 
 const getProjectAssetBySHA256 = `-- name: GetProjectAssetBySHA256 :one
-SELECT id, project_id, organization_id, name, url, kind, content_type, content_length, sha256, created_at, updated_at, deleted_at, deleted FROM assets
+SELECT id, project_id, organization_id, name, url, kind, content_type, content_length, sha256, content_mac, created_at, updated_at, deleted_at, deleted FROM assets
 WHERE project_id = $1::uuid
   AND sha256 = $2
   AND deleted IS FALSE
@@ -516,6 +599,7 @@ func (q *Queries) GetProjectAssetBySHA256(ctx context.Context, arg GetProjectAss
 		&i.ContentType,
 		&i.ContentLength,
 		&i.Sha256,
+		&i.ContentMac,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -525,7 +609,7 @@ func (q *Queries) GetProjectAssetBySHA256(ctx context.Context, arg GetProjectAss
 }
 
 const listAssets = `-- name: ListAssets :many
-SELECT id, project_id, organization_id, name, url, kind, content_type, content_length, sha256, created_at, updated_at, deleted_at, deleted FROM assets WHERE project_id = $1::uuid
+SELECT id, project_id, organization_id, name, url, kind, content_type, content_length, sha256, content_mac, created_at, updated_at, deleted_at, deleted FROM assets WHERE project_id = $1::uuid
 `
 
 func (q *Queries) ListAssets(ctx context.Context, projectID uuid.UUID) ([]Asset, error) {
@@ -547,6 +631,7 @@ func (q *Queries) ListAssets(ctx context.Context, projectID uuid.UUID) ([]Asset,
 			&i.ContentType,
 			&i.ContentLength,
 			&i.Sha256,
+			&i.ContentMac,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
@@ -560,6 +645,106 @@ func (q *Queries) ListAssets(ctx context.Context, projectID uuid.UUID) ([]Asset,
 		return nil, err
 	}
 	return items, nil
+}
+
+const listProjectAssetsByContentMAC = `-- name: ListProjectAssetsByContentMAC :many
+SELECT id, project_id, organization_id, name, url, kind, content_type, content_length, sha256, content_mac, created_at, updated_at, deleted_at, deleted FROM assets
+WHERE project_id = $1::uuid
+  AND content_mac = ANY($2::text[])
+  AND deleted IS FALSE
+ORDER BY array_position($2::text[], content_mac), created_at
+`
+
+type ListProjectAssetsByContentMACParams struct {
+	ProjectID   uuid.UUID
+	ContentMacs []string
+}
+
+// Keyed dedupe lookup for chat attachments. content_macs lists the content's
+// keyed hash under every pepper version, current first; rows come back in
+// that order, so a match under the current pepper is tried first.
+func (q *Queries) ListProjectAssetsByContentMAC(ctx context.Context, arg ListProjectAssetsByContentMACParams) ([]Asset, error) {
+	rows, err := q.db.Query(ctx, listProjectAssetsByContentMAC, arg.ProjectID, arg.ContentMacs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Asset
+	for rows.Next() {
+		var i Asset
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.OrganizationID,
+			&i.Name,
+			&i.Url,
+			&i.Kind,
+			&i.ContentType,
+			&i.ContentLength,
+			&i.Sha256,
+			&i.ContentMac,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.DeletedAt,
+			&i.Deleted,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const repairChatAttachmentAssetURL = `-- name: RepairChatAttachmentAssetURL :one
+UPDATE assets
+SET url = $1
+  , updated_at = clock_timestamp()
+WHERE project_id = $2::uuid
+  AND id = $3
+  AND url = $4
+  AND deleted IS FALSE
+RETURNING id, project_id, organization_id, name, url, kind, content_type, content_length, sha256, content_mac, created_at, updated_at, deleted_at, deleted
+`
+
+type RepairChatAttachmentAssetURLParams struct {
+	Url         string
+	ProjectID   uuid.UUID
+	ID          uuid.UUID
+	PreviousUrl string
+}
+
+// Points a live chat attachment whose object is missing at a fresh upload,
+// keeping its id so links already in chats keep working. Matching
+// previous_url makes concurrent repairs race safely: only the first updates
+// the row.
+func (q *Queries) RepairChatAttachmentAssetURL(ctx context.Context, arg RepairChatAttachmentAssetURLParams) (Asset, error) {
+	row := q.db.QueryRow(ctx, repairChatAttachmentAssetURL,
+		arg.Url,
+		arg.ProjectID,
+		arg.ID,
+		arg.PreviousUrl,
+	)
+	var i Asset
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.OrganizationID,
+		&i.Name,
+		&i.Url,
+		&i.Kind,
+		&i.ContentType,
+		&i.ContentLength,
+		&i.Sha256,
+		&i.ContentMac,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+		&i.Deleted,
+	)
+	return i, err
 }
 
 const seedProjectAssetWithoutOrganization = `-- name: SeedProjectAssetWithoutOrganization :one
@@ -580,7 +765,7 @@ INSERT INTO assets (
   , $6
   , $7
 )
-RETURNING id, project_id, organization_id, name, url, kind, content_type, content_length, sha256, created_at, updated_at, deleted_at, deleted
+RETURNING id, project_id, organization_id, name, url, kind, content_type, content_length, sha256, content_mac, created_at, updated_at, deleted_at, deleted
 `
 
 type SeedProjectAssetWithoutOrganizationParams struct {
@@ -617,6 +802,7 @@ func (q *Queries) SeedProjectAssetWithoutOrganization(ctx context.Context, arg S
 		&i.ContentType,
 		&i.ContentLength,
 		&i.Sha256,
+		&i.ContentMac,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,

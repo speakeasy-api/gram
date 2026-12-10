@@ -20,6 +20,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.opentelemetry.io/otel/trace"
 	goahttp "goa.design/goa/v3/http"
@@ -39,6 +41,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/auth/chatsessions"
 	"github.com/speakeasy-api/gram/server/internal/auth/sessions"
 	"github.com/speakeasy-api/gram/server/internal/authz"
+	"github.com/speakeasy-api/gram/server/internal/contentmac"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
@@ -73,11 +76,25 @@ type Service struct {
 	repo         *repo.Queries
 	audit        *audit.Logger
 
+	// chatAttachmentMACs computes the keyed hash chat attachments deduplicate
+	// on. Its zero value means no pepper is configured.
+	chatAttachmentMACs contentmac.Hasher
+
 	// functionsAvailable is whether this deployment can run Functions. It
 	// comes from the Functions provider, so it is the same for every
 	// organization.
 	functionsAvailable bool
 }
+
+// discardChatAttachmentTimeout bounds the delete of an unreferenced chat
+// attachment object once the request has ended. A single object delete takes
+// well under a second; ten seconds allows for a slow storage backend without
+// holding the goroutine indefinitely.
+const discardChatAttachmentTimeout = 10 * time.Second
+
+// chatAttachmentMACPurpose separates the keys chat attachments are hashed
+// under from every other use of the content MAC pepper.
+const chatAttachmentMACPurpose = "assets/chat-attachment"
 
 var _ gen.Service = (*Service)(nil)
 var _ gen.Auther = (*Service)(nil)
@@ -98,6 +115,7 @@ func NewService(
 	authzEngine *authz.Engine,
 	auditLogger *audit.Logger,
 	functionsAvailable bool,
+	contentMACKeys contentmac.Keyring,
 ) *Service {
 	logger = logger.With(attr.SlogComponent("assets"))
 
@@ -115,6 +133,7 @@ func NewService(
 		repo:           repo.New(db),
 		audit:          auditLogger,
 
+		chatAttachmentMACs: contentmac.New(contentMACKeys, chatAttachmentMACPurpose),
 		functionsAvailable: functionsAvailable,
 	}
 }
@@ -1460,24 +1479,42 @@ func (s *Service) UploadChatAttachment(ctx context.Context, payload *gen.UploadC
 		return result.cleanup()
 	})
 
-	existing, err := s.findExistingAsset(ctx, &findAssetParams{
-		tier:           tierProject,
-		projectID:      *authCtx.ProjectID,
-		organizationID: authCtx.ActiveOrganizationID,
-		hash:           result.hash,
-	})
-	if err != nil {
-		return nil, err
+	projectID := *authCtx.ProjectID
+
+	// Attachments deduplicate on a keyed hash of their digest, so the stored
+	// row cannot confirm guessed content. Without a pepper there is no keyed
+	// hash, and every upload gets its own row.
+	contentMACs, err := s.chatAttachmentMACs.SumAll(authCtx.ActiveOrganizationID, result.hash)
+	switch {
+	case errors.Is(err, contentmac.ErrUnavailable):
+		contentMACs = nil
+	case err != nil:
+		return nil, oops.E(oops.CodeUnexpected, fmt.Errorf("hash chat attachment: %w", err), "error saving document info").LogError(ctx, s.logger)
 	}
-	if existing != nil {
-		existingServeURL := url.URL{
-			Path: srv.ServeChatAttachmentAssetsPath(),
-			RawQuery: url.Values{
-				"project_id": {authCtx.ProjectID.String()},
-				"id":         {existing.ID},
-			}.Encode(),
+
+	// A matching row whose object is gone is repaired in place, so links
+	// already shared in chats keep working.
+	var missing *repo.Asset
+	if len(contentMACs) > 0 {
+		rows, err := s.repo.ListProjectAssetsByContentMAC(ctx, repo.ListProjectAssetsByContentMACParams{
+			ProjectID:   projectID,
+			ContentMacs: contentMACs,
+		})
+		if err != nil {
+			return nil, oops.E(oops.CodeUnexpected, fmt.Errorf("find chat attachment by content mac: %w", err), "error loading document data").LogError(ctx, s.logger)
 		}
-		return &gen.UploadChatAttachmentResult{Asset: existing, URL: existingServeURL.String()}, nil
+		for _, row := range rows {
+			stored, err := s.assetObjectExists(ctx, row.Url)
+			if err != nil {
+				return nil, oops.E(oops.CodeUnexpected, err, "error loading document data").LogError(ctx, s.logger)
+			}
+			if stored {
+				return chatAttachmentResult(projectID, row), nil
+			}
+		}
+		if len(rows) > 0 {
+			missing = &rows[0]
+		}
 	}
 
 	mimeType, ext, err := validateChatAttachmentContentType(payload.ContentType)
@@ -1485,10 +1522,10 @@ func (s *Service) UploadChatAttachment(ctx context.Context, payload *gen.UploadC
 		return nil, err
 	}
 
-	filename := fmt.Sprintf("attachment-%s%s", result.hash, ext)
+	filename := fmt.Sprintf("attachment-%s%s", uuid.NewString(), ext)
 	uri, err := s.uploadAsset(ctx, &uploadAssetParams{
 		tier:           tierProject,
-		projectID:      *authCtx.ProjectID,
+		projectID:      projectID,
 		organizationID: authCtx.ActiveOrganizationID,
 		filename:       filename,
 		contentType:    mimeType,
@@ -1499,24 +1536,72 @@ func (s *Service) UploadChatAttachment(ctx context.Context, payload *gen.UploadC
 		return nil, err
 	}
 
-	asset, err := s.repo.CreateAsset(ctx, repo.CreateAssetParams{
+	if missing != nil {
+		asset, err := s.repo.RepairChatAttachmentAssetURL(ctx, repo.RepairChatAttachmentAssetURLParams{
+			Url:         uri.String(),
+			ProjectID:   projectID,
+			ID:          missing.ID,
+			PreviousUrl: missing.Url,
+		})
+		switch {
+		case err == nil:
+			return chatAttachmentResult(projectID, asset), nil
+		case !errors.Is(err, pgx.ErrNoRows):
+			// Only a guaranteed no-send proves the row does not reference this
+			// object; any other failure may follow a commit, so keep it.
+			if pgconn.SafeToRetry(err) {
+				s.discardChatAttachmentObject(ctx, uri)
+			}
+			return nil, oops.E(oops.CodeUnexpected, fmt.Errorf("repair chat attachment url: %w", err), "error saving document info").LogError(ctx, s.logger)
+		}
+
+		// A concurrent upload repaired the row first; keep its object.
+		s.discardChatAttachmentObject(ctx, uri)
+		asset, err = s.repo.GetProjectAsset(ctx, repo.GetProjectAssetParams{ProjectID: projectID, ID: missing.ID})
+		if err != nil || asset.Deleted {
+			return nil, oops.E(oops.CodeConflict, err, "attachment changed during upload, try again").LogWarn(ctx, s.logger)
+		}
+		return chatAttachmentResult(projectID, asset), nil
+	}
+
+	var contentMAC pgtype.Text
+	if len(contentMACs) > 0 {
+		contentMAC = conv.ToPGText(contentMACs[0])
+	}
+
+	asset, err := s.repo.CreateChatAttachmentAsset(ctx, repo.CreateChatAttachmentAssetParams{
 		Name:           filename,
 		Url:            uri.String(),
-		ProjectID:      *authCtx.ProjectID,
+		ProjectID:      projectID,
 		OrganizationID: authCtx.ActiveOrganizationID,
-		Sha256:         conv.ToPGText(result.hash),
+		ContentMac:     contentMAC,
 		Kind:           "chat_attachment",
 		ContentType:    mimeType,
 		ContentLength:  payload.ContentLength,
 	})
 	if err != nil {
+		if pgconn.SafeToRetry(err) {
+			s.discardChatAttachmentObject(ctx, uri)
+		}
 		return nil, oops.E(oops.CodeUnexpected, fmt.Errorf("create asset in database: %w", err), "error saving document info")
 	}
 
+	// A concurrent upload of the same bytes inserted the row first; it keeps
+	// its object and this one is removed.
+	if asset.Url != uri.String() {
+		s.discardChatAttachmentObject(ctx, uri)
+	}
+
+	return chatAttachmentResult(projectID, asset), nil
+}
+
+// chatAttachmentResult describes a stored chat attachment and the URL that
+// serves it.
+func chatAttachmentResult(projectID uuid.UUID, asset repo.Asset) *gen.UploadChatAttachmentResult {
 	serveURL := url.URL{
 		Path: srv.ServeChatAttachmentAssetsPath(),
 		RawQuery: url.Values{
-			"project_id": {authCtx.ProjectID.String()},
+			"project_id": {projectID.String()},
 			"id":         {asset.ID.String()},
 		}.Encode(),
 	}
@@ -1532,7 +1617,36 @@ func (s *Service) UploadChatAttachment(ctx context.Context, payload *gen.UploadC
 			UpdatedAt:     asset.UpdatedAt.Time.Format(time.RFC3339),
 		},
 		URL: serveURL.String(),
-	}, nil
+	}
+}
+
+// assetObjectExists reports whether the object at rawURL is in storage. A URL
+// that does not parse counts as missing; a storage error is returned rather
+// than read as absence.
+func (s *Service) assetObjectExists(ctx context.Context, rawURL string) (bool, error) {
+	assetURL, err := url.Parse(rawURL)
+	if err != nil {
+		s.logger.ErrorContext(ctx, "failed to parse asset url", attr.SlogURLFull(rawURL), attr.SlogError(err))
+		return false, nil
+	}
+
+	exists, err := s.storage.Exists(ctx, assetURL)
+	if err != nil {
+		return false, fmt.Errorf("check asset object exists: %w", err)
+	}
+	return exists, nil
+}
+
+// discardChatAttachmentObject deletes an uploaded object that a row is known
+// not to reference. It runs past request cancellation, because a retry uploads
+// under a new name and would leave this object behind for good.
+func (s *Service) discardChatAttachmentObject(ctx context.Context, uri *url.URL) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), discardChatAttachmentTimeout)
+	defer cancel()
+
+	if err := s.storage.Delete(ctx, uri); err != nil {
+		s.logger.ErrorContext(ctx, "failed to delete unreferenced chat attachment object", attr.SlogURLFull(uri.String()), attr.SlogError(err))
+	}
 }
 
 func (s *Service) ServeChatAttachment(ctx context.Context, payload *gen.ServeChatAttachmentForm) (*gen.ServeChatAttachmentResult, io.ReadCloser, error) {

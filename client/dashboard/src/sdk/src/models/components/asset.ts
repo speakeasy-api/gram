@@ -38,7 +38,7 @@ export type Asset = {
   id: string;
   kind: AssetKind;
   /**
-   * The SHA256 hash of the asset
+   * The SHA256 hash of the asset, or empty when none is stored. New chat attachments store none; older ones may still return a digest.
    */
   sha256: string;
   /**

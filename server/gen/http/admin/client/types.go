@@ -38979,7 +38979,8 @@ type AssetResponseBody struct {
 	// The ID of the asset
 	ID   *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
 	Kind *string `form:"kind,omitempty" json:"kind,omitempty" xml:"kind,omitempty"`
-	// The SHA256 hash of the asset
+	// The SHA256 hash of the asset, or empty when none is stored. New chat
+	// attachments store none; older ones may still return a digest.
 	Sha256 *string `form:"sha256,omitempty" json:"sha256,omitempty" xml:"sha256,omitempty"`
 	// The content type of the asset
 	ContentType *string `form:"content_type,omitempty" json:"content_type,omitempty" xml:"content_type,omitempty"`

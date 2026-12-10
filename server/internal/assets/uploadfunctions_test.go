@@ -436,6 +436,7 @@ func TestService_UploadFunctions_RefusedWhenFunctionsDisabled(t *testing.T) {
 		authz.NewEngine(logger, ti.conn, authztest.ChallengeLoggingAlwaysDisabled, workos.NewStubClient()),
 		audit.NewLogger(),
 		false,
+		nil,
 	)
 	beforeCount, err := audittest.AuditLogCountByAction(ctx, ti.conn, audit.ActionAssetCreate)
 	require.NoError(t, err)

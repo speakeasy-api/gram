@@ -101,7 +101,7 @@ func TestChatAttachmentServeRoutes_ConfineAttachments(t *testing.T) {
 				disposition, params, err := mime.ParseMediaType(response.Header().Get("Content-Disposition"))
 				require.NoError(t, err, "%s route", route)
 				require.Equal(t, tc.disposition, disposition, "%s route", route)
-				require.True(t, strings.HasPrefix(params["filename"], "attachment-"+uploaded.Asset.Sha256), "%s route filename %q", route, params["filename"])
+				require.True(t, strings.HasPrefix(params["filename"], "attachment-"), "%s route filename %q", route, params["filename"])
 
 				require.Equal(t, tc.body, response.Body.Bytes(), "%s route", route)
 			}

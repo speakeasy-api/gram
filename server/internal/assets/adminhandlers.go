@@ -18,6 +18,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/assets/repo"
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/auth"
+	"github.com/speakeasy-api/gram/server/internal/contentmac"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
@@ -178,6 +179,7 @@ func NewPlatformService(logger *slog.Logger, tp trace.TracerProvider, policy *gu
 		storage:        storage,
 		repo:           repo.New(db),
 		// The platform service only serves and uploads images.
+		chatAttachmentMACs: contentmac.Hasher{},
 		functionsAvailable: false,
 	}
 }

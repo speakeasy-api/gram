@@ -49,7 +49,8 @@ type Asset struct {
 	// The ID of the asset
 	ID   string
 	Kind string
-	// The SHA256 hash of the asset
+	// The SHA256 hash of the asset, or empty when none is stored. New chat
+	// attachments store none; older ones may still return a digest.
 	Sha256 string
 	// The content type of the asset
 	ContentType string

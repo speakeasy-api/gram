@@ -31,6 +31,9 @@ type Asset struct {
 	// SHA-256 digest of the stored asset content. Null on assets deduplicated by content_mac instead.
 	// @access: restricted
 	Sha256 pgtype.Text
+	// Keyed per-organization HMAC of the stored asset content, as "<pepper version>:<hex>". Deduplicates chat attachments without storing an unkeyed digest that could confirm guessed content.
+	// @access: restricted
+	ContentMac pgtype.Text
 	// @access: confidential
 	CreatedAt pgtype.Timestamptz
 	// @access: confidential

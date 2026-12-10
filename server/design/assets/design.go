@@ -494,7 +494,7 @@ var Asset = Type("Asset", func() {
 	Attribute("kind", String, func() {
 		Enum("openapiv3", "image", "functions", "chat_attachment", "unknown")
 	})
-	Attribute("sha256", String, "The SHA256 hash of the asset")
+	Attribute("sha256", String, "The SHA256 hash of the asset, or empty when none is stored. New chat attachments store none; older ones may still return a digest.")
 	Attribute("content_type", String, "The content type of the asset")
 	Attribute("content_length", Int64, "The content length of the asset")
 	Attribute("created_at", String, func() {

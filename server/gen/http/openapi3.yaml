@@ -113110,7 +113110,7 @@ components:
                         - unknown
                 sha256:
                     type: string
-                    description: The SHA256 hash of the asset
+                    description: The SHA256 hash of the asset, or empty when none is stored. New chat attachments store none; older ones may still return a digest.
                 updated_at:
                     type: string
                     description: The last update date of the asset.

@@ -2,6 +2,7 @@ package assets_test
 
 import (
 	"context"
+	"encoding/base64"
 	"log"
 	"os"
 	"testing"
@@ -19,8 +20,10 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/authztest"
 	"github.com/speakeasy-api/gram/server/internal/billing"
 	"github.com/speakeasy-api/gram/server/internal/cache"
+	"github.com/speakeasy-api/gram/server/internal/contentmac"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
+	"github.com/speakeasy-api/gram/server/internal/risk"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/workos"
 )
@@ -72,6 +75,16 @@ func newTestAssetsService(t *testing.T) (context.Context, *testInstance) {
 func newTestAssetsServiceWithPolicy(t *testing.T, guardianPolicy *guardian.Policy) (context.Context, *testInstance) {
 	t.Helper()
 
+	keys, err := risk.ParsePepperKeyRing([]byte(`{"current":"v1","keys":{"v1":"` + base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef")) + `"}}`))
+	require.NoError(t, err)
+	return newTestAssetsServiceWithKeys(t, guardianPolicy, keys)
+}
+
+// newTestAssetsServiceWithKeys builds the service with keys as its content MAC
+// keyring; nil keys behave like a deployment with no pepper configured.
+func newTestAssetsServiceWithKeys(t *testing.T, guardianPolicy *guardian.Policy, keys contentmac.Keyring) (context.Context, *testInstance) {
+	t.Helper()
+
 	ctx := t.Context()
 
 	logger := testenv.NewLogger(t)
@@ -111,6 +124,7 @@ func newTestAssetsServiceWithPolicy(t *testing.T, guardianPolicy *guardian.Polic
 
 		auditLogger,
 		true,
+		keys,
 	)
 	repository := repo.New(conn)
 
