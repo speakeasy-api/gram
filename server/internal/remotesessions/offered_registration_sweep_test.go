@@ -234,7 +234,6 @@ func TestRefreshSweep_OfferedRegistrationIgnoresStoredPreference(t *testing.T) {
 		t.Run(fmt.Sprintf("auto_refresh=%v", autoRefresh), func(t *testing.T) {
 			t.Parallel()
 			ctx, o := seedOfferedRegistration(t, "sweep-policy", "https://issuer.example.com/sweep-policy")
-			enforceUpstreamAuth(t, ctx, o.ti.conn, o.organization)
 			sessionID := o.grant(t, ctx, o.signIn, true, autoRefresh)
 			seedGramSession(t, ctx, o.ti, o.subject, o.signIn, "sweep-policy", 24*time.Hour)
 			window := newSweepWindow()
@@ -256,7 +255,6 @@ func TestRefreshSweep_OfferedRegistrationIgnoresStoredPreference(t *testing.T) {
 func TestRefreshSweep_OfferedRegistrationConsentedThroughAnotherSignIn(t *testing.T) {
 	t.Parallel()
 	ctx, o := seedOfferedRegistration(t, "sweep-gateway", "https://issuer.example.com/sweep-gateway")
-	enforceUpstreamAuth(t, ctx, o.ti.conn, o.organization)
 	issuer := seedOrgLevelRemoteIssuer(t, ctx, o.ti.conn, o.organization, "sweep-gateway-org-issuer")
 	o.registration = seedOrgLevelRemoteClient(t, ctx, o.ti.conn, o.organization, issuer, "sweep-gateway-org-cid")
 	offerRegistration(t, ctx, o.ti.conn, o.organization, o.projectID, o.serverID, o.registration)
@@ -314,7 +312,6 @@ func TestRefreshSweep_OfferedRegistrationStaysInItsOrganization(t *testing.T) {
 	t.Run("a grant consented in another organization", func(t *testing.T) {
 		t.Parallel()
 		ctx, o := seedOfferedRegistration(t, "sweep-foreign-grant", "https://issuer.example.com/sweep-foreign-grant")
-		enforceUpstreamAuth(t, ctx, o.ti.conn, o.organization)
 		foreign := seedForeignOrganizationSignIn(t, ctx, o.ti, "sweep-foreign-grant")
 		sessionID := o.grant(t, ctx, foreign.signIn, true, true)
 		seedGramSession(t, ctx, o.ti, o.subject, o.signIn, "sweep-foreign-grant-a", 24*time.Hour)
@@ -334,7 +331,6 @@ func TestRefreshSweep_OfferedRegistrationStaysInItsOrganization(t *testing.T) {
 	t.Run("an offering server behind another organization's sign-in", func(t *testing.T) {
 		t.Parallel()
 		ctx, o := seedOfferedRegistration(t, "sweep-foreign-server", "https://issuer.example.com/sweep-foreign-server")
-		enforceUpstreamAuth(t, ctx, o.ti.conn, o.organization)
 		issuer := seedOrgLevelRemoteIssuer(t, ctx, o.ti.conn, o.organization, "sweep-foreign-server-org-issuer")
 		o.registration = seedOrgLevelRemoteClient(t, ctx, o.ti.conn, o.organization, issuer, "sweep-foreign-server-org-cid")
 		foreign := seedForeignOrganizationSignIn(t, ctx, o.ti, "sweep-foreign-server")
@@ -577,7 +573,6 @@ func TestRefreshSweep_ProjectClientWithOrganizationSignIn(t *testing.T) {
 				ID: o.signIn, ProjectID: uuid.NullUUID{}, OrganizationID: organization,
 			}))
 
-			enforceUpstreamAuth(t, ctx, o.ti.conn, o.organization)
 			o.requireNoLink(t, ctx)
 			sessionID := o.grant(t, ctx, o.signIn, true, false)
 			seedGramSession(t, ctx, o.ti, o.subject, o.signIn, slug, 24*time.Hour)

@@ -14,8 +14,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	mcpservers_repo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
-	"github.com/speakeasy-api/gram/server/internal/productfeatures"
-	productfeaturesrepo "github.com/speakeasy-api/gram/server/internal/productfeatures/repo"
 	remotesessionsrepo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	tunneledmcprepo "github.com/speakeasy-api/gram/server/internal/tunneledmcp/repo"
 )
@@ -75,8 +73,6 @@ func TestConsentValidationVerifiesATypedOfferBesideASameProviderClientUnderEnfor
 	t.Parallel()
 	ctx, fx := seedMetaValidationFixture(t, "validate-typed-meta")
 	projectID, orgID := consentTestTenant(t, ctx)
-	_, err := productfeaturesrepo.New(fx.ti.conn).EnableFeature(ctx, productfeaturesrepo.EnableFeatureParams{OrganizationID: orgID, FeatureName: string(productfeatures.FeatureUpstreamAuthEnforced)})
-	require.NoError(t, err)
 	fx.ti.service.SetAuthClientPermission(func() bool { return true })
 
 	q := remotesessionsrepo.New(fx.ti.conn)

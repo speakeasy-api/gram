@@ -82,9 +82,7 @@ admin.deleteOnboardingPlaybook | admin_auth | none
 admin.deleteOnboardingUseCase | admin_auth | none
 admin.describeMcpServerHealth | admin_auth | none
 admin.disableOrganization | admin_auth | none
-admin.disableUpstreamAuthEnforcement | admin_auth | none
 admin.enableOrganization | admin_auth | none
-admin.enableUpstreamAuthEnforcement | admin_auth | none
 admin.enrollOrganizationEncryption | admin_auth | none
 admin.extendTrial | admin_auth | none
 admin.fetchGlobalIssuerMetadata | admin_auth | none
@@ -130,7 +128,6 @@ admin.getStripeSubscription | admin_auth | none
 admin.getStripeSubscriptionCandidate | admin_auth | none
 admin.getSupportCoverage | admin_auth | none
 admin.getSupportMatrix | admin_auth | none
-admin.getUpstreamOAuthMigrationStatus | admin_auth | none
 admin.listAIProducts | admin_auth | none
 admin.listAssistantOrganizations | admin_auth | none
 admin.listCIMDClientCandidates | admin_auth | none
@@ -158,7 +155,6 @@ admin.listRegistryOktaUnmapped | admin_auth | none
 admin.listRegistryPromotionCandidates | admin_auth | none
 admin.listSignupOffers | admin_auth | none
 admin.listTailscaleOAuthMigration | admin_auth | none
-admin.listUpstreamOAuthMigrationOrganizations | admin_auth | none
 admin.listUserOrganizations | admin_auth | none
 admin.listUsers | admin_auth | none
 admin.login | public | none
@@ -192,7 +188,6 @@ admin.runMarketplaceTokenBackfill | admin_auth | none
 admin.runOrganizationEncryption | admin_auth | none
 admin.runRunnerKeyOrganizationBackfill | admin_auth | none
 admin.runTailscaleOAuthMigrationStep | admin_auth | none
-admin.runUpstreamOAuthMigration | admin_auth | none
 admin.saveRegistryEntry | admin_auth | none
 admin.searchAPIKeyRevocationTargets | admin_auth | none
 admin.serveImage | public | none

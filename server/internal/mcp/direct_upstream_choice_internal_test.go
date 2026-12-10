@@ -35,39 +35,31 @@ func TestDirectUpstreamNoAuthNeverChains(t *testing.T) {
 	t.Parallel()
 	pool, err := TestInfra.CloneTestDatabase(t, "mcp_direct_no_auth")
 	require.NoError(t, err)
-	for _, mode := range []string{"not_enrolled", "enforced"} {
-		t.Run(mode, func(t *testing.T) {
-			t.Parallel()
-			f := newAuthClientFixture(t, pool)
-			if mode == "enforced" {
-				f.enforce()
-			}
-			selector := f.choose(uuid.NullUUID{})
-			issuerID := uuid.New()
-			subject := urn.NewUserSubject("user_1")
-			proof := validatedSessionProof(t, subject)
-			ctx := mcpidentity.NewValidatorBoundary().StampValidatedSession(t.Context(), proof)
-			ctx = context.WithValue(ctx, liveSessionPolicyKey{}, true)
-			ctx = contextvalues.SetAuthContext(ctx, &contextvalues.AuthContext{UserID: "user_1", ActiveOrganizationID: f.orgID})
-			require.NoError(t, f.q.SeedUserSessionIssuerFixture(ctx, authclientbackfill.SeedUserSessionIssuerFixtureParams{ID: issuerID, ProjectID: validUUID(f.projectID), Slug: "issuer"}))
-			require.NoError(t, f.q.SeedUserSessionFixture(ctx, authclientbackfill.SeedUserSessionFixtureParams{
-				ProjectID: validUUID(f.projectID), OrganizationID: text(f.orgID), UserSessionIssuerID: issuerID,
-				SubjectUrn: subject, Jti: proof.JTI(), CredentialID: validUUID(selector.credentialID),
-			}))
-			// Any chain probe or acquisition panics; token resolution is likewise unset.
-			f.service.identityChainer = unusedChainer{}
-			for _, tunneled := range []bool{false, true} {
-				authentication := &issuerGateAuthentication{
-					endpoint: &ResolvedMcpEndpoint{OrganizationID: f.orgID, ProjectID: f.projectID, UserSessionIssuerID: issuerID, McpServerID: validUUID(f.serverID)},
-					subject:  subject, chosenClient: validUUID(f.registration),
-				}
-				token, issuer, err := f.service.resolveDirectUpstreamToken(ctx, httptest.NewRecorder(), testenv.NewLogger(t), authentication, "https://upstream.example.com", tunneled, validUUID(f.issuerID))
-				require.NoError(t, err)
-				require.Equal(t, remotesessions.UpstreamToken{}, token)
-				require.False(t, issuer.Valid, "a no-auth choice routes no provider")
-				require.True(t, authentication.chosenNoAuth)
-			}
-		})
+	f := newAuthClientFixture(t, pool)
+	selector := f.choose(uuid.NullUUID{})
+	issuerID := uuid.New()
+	subject := urn.NewUserSubject("user_1")
+	proof := validatedSessionProof(t, subject)
+	ctx := mcpidentity.NewValidatorBoundary().StampValidatedSession(t.Context(), proof)
+	ctx = context.WithValue(ctx, liveSessionPolicyKey{}, true)
+	ctx = contextvalues.SetAuthContext(ctx, &contextvalues.AuthContext{UserID: "user_1", ActiveOrganizationID: f.orgID})
+	require.NoError(t, f.q.SeedUserSessionIssuerFixture(ctx, authclientbackfill.SeedUserSessionIssuerFixtureParams{ID: issuerID, ProjectID: validUUID(f.projectID), Slug: "issuer"}))
+	require.NoError(t, f.q.SeedUserSessionFixture(ctx, authclientbackfill.SeedUserSessionFixtureParams{
+		ProjectID: validUUID(f.projectID), OrganizationID: text(f.orgID), UserSessionIssuerID: issuerID,
+		SubjectUrn: subject, Jti: proof.JTI(), CredentialID: validUUID(selector.credentialID),
+	}))
+	// Any chain probe or acquisition panics; token resolution is likewise unset.
+	f.service.identityChainer = unusedChainer{}
+	for _, tunneled := range []bool{false, true} {
+		authentication := &issuerGateAuthentication{
+			endpoint: &ResolvedMcpEndpoint{OrganizationID: f.orgID, ProjectID: f.projectID, UserSessionIssuerID: issuerID, McpServerID: validUUID(f.serverID)},
+			subject:  subject, chosenClient: validUUID(f.registration),
+		}
+		token, issuer, err := f.service.resolveDirectUpstreamToken(ctx, httptest.NewRecorder(), testenv.NewLogger(t), authentication, "https://upstream.example.com", tunneled, validUUID(f.issuerID))
+		require.NoError(t, err)
+		require.Equal(t, remotesessions.UpstreamToken{}, token)
+		require.False(t, issuer.Valid, "a no-auth choice routes no provider")
+		require.True(t, authentication.chosenNoAuth)
 	}
 }
 
@@ -119,7 +111,6 @@ func TestAgentKeyDirectNoAuthNeverChains(t *testing.T) {
 	pool, err := TestInfra.CloneTestDatabase(t, "mcp_agent_key_no_auth")
 	require.NoError(t, err)
 	f := newAuthClientFixture(t, pool)
-	f.enforce()
 	keyID, agentID := uuid.New(), uuid.New()
 	inserted, err := upstreamclientsrepo.New(pool).RecordAuthClientChoice(t.Context(), upstreamclientsrepo.RecordAuthClientChoiceParams{
 		CredentialKind: upstreamclients.CredentialKindAPIKey, CredentialID: keyID, Source: upstreamclients.SelectionSourceIssuance, OrganizationID: f.orgID, AuthClientID: uuid.NullUUID{}, McpServerID: f.serverID,
@@ -143,7 +134,6 @@ func TestAgentKeyUngatedChallengeHasResourceMetadata(t *testing.T) {
 	pool, err := TestInfra.CloneTestDatabase(t, "mcp_ungated_challenge")
 	require.NoError(t, err)
 	f := newAuthClientFixture(t, pool)
-	f.enforce()
 	reader := sdkmetric.NewManualReader()
 	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
 	t.Cleanup(func() { require.NoError(t, provider.Shutdown(context.Background())) })

@@ -100,7 +100,7 @@ func TestFeatureWriteCannotDisableUpstreamAuthEnforcement(t *testing.T) {
 	f := newWriteFixture(t, "admin_mcp_feature_no_upstream_auth_rollback")
 	writer, features := newFeatureWriterFixture(t, f)
 	ctx := writeContext(t, f)
-	feature := productfeatures.FeatureUpstreamAuthEnforced
+	feature := productfeatures.Feature("upstream_auth_enforced")
 	require.NoError(t, features.SetFeatureEnabled(ctx, f.orgA, feature, true))
 
 	_, err := writer.apply(ctx, FeatureInput{OrganizationID: f.orgA, Feature: string(feature), Enabled: false})

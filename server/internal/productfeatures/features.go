@@ -50,12 +50,6 @@ const (
 	// deployment with the runtime configured. Without it, Code Mode gateways
 	// serve Progressive discovery.
 	FeatureCodeMode Feature = "code_mode"
-	// FeatureUpstreamAuthEnforced serves the organization's direct proxied
-	// servers through the typed auth client resolver and requires mcp:auth on
-	// the chosen auth client. Staff turn it on through the admin enforcement
-	// endpoint once the organization's readiness checks pass, so it is left out
-	// of the productFeatures.set enum and cannot be toggled there.
-	FeatureUpstreamAuthEnforced Feature = "upstream_auth_enforced"
 )
 
 // isRetiredFeature reports whether feature names a removed flag whose stored
@@ -63,7 +57,8 @@ const (
 func isRetiredFeature(f Feature) bool {
 	switch f {
 	case "automatic-role-distribution", "provider_setup",
-		"remote_session_auto_refresh", "remote_session_auto_refresh_enforced":
+		"remote_session_auto_refresh", "remote_session_auto_refresh_enforced",
+		"upstream_auth_enforced":
 		return true
 	default:
 		return false

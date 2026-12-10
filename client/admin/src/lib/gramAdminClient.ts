@@ -50,11 +50,6 @@ import { buildAdminPromoteRegistryCandidateMutation } from "@gram/admin-client/r
 import type { AdminListRegistryPromotionCandidatesRequest } from "@gram/admin-client/models/operations/adminlistregistrypromotioncandidates";
 import type { GetRegistryPromotionCandidateRequestBody } from "@gram/admin-client/models/components/getregistrypromotioncandidaterequestbody";
 import type { AdminInferenceKey } from "@gram/admin-client/models/components/admininferencekey";
-import { buildAdminGetUpstreamOAuthMigrationStatusQuery } from "@gram/admin-client/react-query/adminGetUpstreamOAuthMigrationStatus.core";
-import { buildAdminListUpstreamOAuthMigrationOrganizationsQuery } from "@gram/admin-client/react-query/adminListUpstreamOAuthMigrationOrganizations.core";
-import { buildAdminEnableUpstreamAuthEnforcementMutation } from "@gram/admin-client/react-query/adminEnableUpstreamAuthEnforcement";
-import type { AdminUpstreamOAuthMigrationOrganizations } from "@gram/admin-client/models/components/adminupstreamoauthmigrationorganizations";
-import type { AdminUpstreamOAuthMigrationStatus } from "@gram/admin-client/models/components/adminupstreamoauthmigrationstatus";
 import { buildAdminListTailscaleOAuthMigrationQuery } from "@gram/admin-client/react-query/adminListTailscaleOAuthMigration.core";
 import { buildAdminRunTailscaleOAuthMigrationStepMutation } from "@gram/admin-client/react-query/adminRunTailscaleOAuthMigrationStep";
 import type { AdminTailscaleOAuthMigrationOrganization } from "@gram/admin-client/models/components/admintailscaleoauthmigrationorganization";
@@ -1142,33 +1137,6 @@ export function inferenceKeysQuery(
   });
 }
 
-export function upstreamOAuthMigrationOrganizationsQuery(): UseQueryOptions<AdminUpstreamOAuthMigrationOrganizations> {
-  const generated = buildAdminListUpstreamOAuthMigrationOrganizationsQuery(
-    redirectingClient,
-    { retries: { strategy: "none" } },
-  );
-  return queryOptions({
-    ...generated,
-    queryFn: (context) => redirecting(generated.queryFn(context)),
-    retry: false,
-  });
-}
-
-export function upstreamOAuthMigrationStatusQuery(
-  organizationID: string,
-): UseQueryOptions<AdminUpstreamOAuthMigrationStatus> {
-  const generated = buildAdminGetUpstreamOAuthMigrationStatusQuery(
-    redirectingClient,
-    { organizationId: organizationID },
-    { retries: { strategy: "none" } },
-  );
-  return queryOptions({
-    ...generated,
-    queryFn: (context) => redirecting(generated.queryFn(context)),
-    retry: false,
-  });
-}
-
 export function tailscaleOAuthMigrationQuery(): UseQueryOptions<AdminTailscaleOAuthMigrationOrganizations> {
   const generated = buildAdminListTailscaleOAuthMigrationQuery(
     redirectingClient,
@@ -1262,27 +1230,6 @@ export function runRunnerKeyOrganizationBackfill(
   return redirecting(
     generatedRunRunnerKeyOrganizationBackfillMutation.mutationFn({
       request: { organizationId },
-    }),
-  );
-}
-
-const generatedEnableUpstreamAuthEnforcementMutation =
-  buildAdminEnableUpstreamAuthEnforcementMutation(redirectingClient, {
-    retries: { strategy: "none" },
-  });
-
-// The caller confirms what the server cannot check: the shadow evaluation
-// agrees, and the organization was told about the cross-organization denial.
-export function enableUpstreamAuthEnforcement(
-  organizationID: string,
-): Promise<AdminUpstreamOAuthMigrationStatus> {
-  return redirecting(
-    generatedEnableUpstreamAuthEnforcementMutation.mutationFn({
-      request: {
-        organizationId: organizationID,
-        shadowParityConfirmed: true,
-        crossOrganizationDenialCommunicated: true,
-      },
     }),
   );
 }

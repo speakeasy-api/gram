@@ -37,33 +37,28 @@ func TestTypedConsentRegistrationsReuseMemberSnapshot(t *testing.T) {
 	require.Equal(t, map[uuid.UUID]uuid.UUID{registration: f.projectID}, typed, "reuse only typed registrations; the first member owns a shared registration's project")
 }
 
-// Where typed auth client resolution is enforced, a proxied member is matched
-// to the registrations it offers through typed auth clients, never to a
-// client only an older association or its derived authorization server names.
+// A proxied member is matched to the registrations it offers through typed
+// auth clients, never to a client only an older association or its derived
+// authorization server names.
 func TestTypedMemberRegistrationsDecideMemberClients(t *testing.T) {
 	t.Parallel()
 	pool, err := TestInfra.CloneTestDatabase(t, "mcp_typed_member_clients")
 	require.NoError(t, err)
 	for _, tc := range []struct {
 		name         string
-		enforced     bool
 		offer        string
 		usesTyped    bool
 		usesOlder    bool
 		serverStatus gatewayServerStatus
 	}{
-		{name: "personal offer replaces association without rollout flag", offer: authClientTypeRemoteSession, usesTyped: true, serverStatus: gatewayServerNotSetUp},
-		{name: "personal offer replaces the association", enforced: true, offer: authClientTypeRemoteSession, usesTyped: true, serverStatus: gatewayServerNotSetUp},
-		{name: "identity provider offer replaces the association", enforced: true, offer: authClientTypeEMA, usesTyped: true, serverStatus: gatewayServerNotSetUp},
-		{name: "shared credential offers no sign-in", enforced: true, offer: authClientTypeStaticCredential, serverStatus: gatewayServerNoSignIn},
-		{name: "no offer offers no sign-in", enforced: true, serverStatus: gatewayServerNoSignIn},
+		{name: "personal offer replaces the association", offer: authClientTypeRemoteSession, usesTyped: true, serverStatus: gatewayServerNotSetUp},
+		{name: "identity provider offer replaces the association", offer: authClientTypeEMA, usesTyped: true, serverStatus: gatewayServerNotSetUp},
+		{name: "shared credential offers no sign-in", offer: authClientTypeStaticCredential, serverStatus: gatewayServerNoSignIn},
+		{name: "no offer offers no sign-in", serverStatus: gatewayServerNoSignIn},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newAuthClientFixture(t, pool)
-			if tc.enforced {
-				f.enforce()
-			}
 			switch tc.offer {
 			case authClientTypeStaticCredential:
 				f.adminClient(tc.offer, uuid.NullUUID{})

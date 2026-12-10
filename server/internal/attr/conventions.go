@@ -40,9 +40,6 @@ const (
 	// SigintSensorDefinitionHashKey identifies the evaluated sensor configuration version.
 	SigintSensorDefinitionHashKey = attribute.Key("gram.sigint.sensor.definition_hash")
 
-	// AuthClientBackfillPhaseKey names a typed auth client backfill phase.
-	AuthClientBackfillPhaseKey = attribute.Key("gram.auth_client_backfill.phase")
-
 	// AuthClientBackfillKindKey names the kind of configured outbound identity a typed auth client backfill count covers.
 	AuthClientBackfillKindKey = attribute.Key("gram.auth_client_backfill.kind")
 
@@ -1525,11 +1522,6 @@ func SlogSigintSensorMode(v string) slog.Attr { return slog.String(string(Sigint
 // SlogSigintSensorDefinitionHash identifies the evaluated sensor configuration version.
 func SlogSigintSensorDefinitionHash(v string) slog.Attr {
 	return slog.String(string(SigintSensorDefinitionHashKey), v)
-}
-
-// SlogAuthClientBackfillPhase names a typed auth client backfill phase.
-func SlogAuthClientBackfillPhase(v string) slog.Attr {
-	return slog.String(string(AuthClientBackfillPhaseKey), v)
 }
 
 // SlogAuthClientBackfillKind names the kind of configured outbound identity a count covers.

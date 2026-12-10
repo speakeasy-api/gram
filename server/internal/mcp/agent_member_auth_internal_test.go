@@ -137,7 +137,6 @@ func TestAgentMemberResolvedTypeRequiresAttachment(t *testing.T) {
 	require.NoError(t, err)
 	f := newAuthClientFixture(t, pool)
 	f.oauthClient(authClientTypeRemoteSession)
-	f.enforce()
 	member := metaMember{serverID: f.serverID, projectID: f.projectID, slug: "member", backend: metaMemberBackendProxied}
 	gate := &metaGateContext{agentID: uuid.New(), organizationID: f.orgID}
 	// The catalog supplies the personal client type even when the caller has
@@ -178,7 +177,6 @@ func TestAgentMemberLegacyClientUsesTheAgentKeysAuthorizer(t *testing.T) {
 			t.Parallel()
 			f := newAuthClientFixture(t, pool)
 			client := f.oauthClient(authClientTypeRemoteSession)
-			f.enforce()
 			owner := []authz.Grant{personal}
 			if tc.block {
 				owner = append(owner, authz.NewGrantWithSelector(authz.ScopeMCPBlockedAuth, authz.Selector{
@@ -254,7 +252,6 @@ func TestAgentMemberServesAnotherMembersAttachedConnection(t *testing.T) {
 			t.Parallel()
 			f := newAuthClientFixture(t, pool)
 			client := f.oauthClient(authClientTypeRemoteSession)
-			f.enforce()
 			f.service.authz = authz.NewEngine(testenv.NewLogger(t), nil, func(context.Context, string) (bool, error) { return false, nil }, workos.NewStubClient(), authz.EngineOpts{
 				AdmitPrincipalCredential: func(context.Context, *pgxpool.Pool) (authz.PrincipalCredentialAdmission, error) {
 					return authz.PrincipalCredentialAdmission{

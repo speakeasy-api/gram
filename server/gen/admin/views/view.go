@@ -86,10 +86,6 @@ type ProductFeaturesView struct {
 	// setting, not an organization entitlement: false when the deployment runs
 	// with the disabled Functions provider. Absent from staff admin responses.
 	FunctionsAvailable *bool
-	// Whether auth client enforcement is on for the organization. Absent when the
-	// state could not be read. Staff change it through the admin enforcement
-	// endpoint.
-	UpstreamAuthEnforced *bool
 }
 
 var (
@@ -121,7 +117,6 @@ var (
 			"device_agent",
 			"assistants_available",
 			"functions_available",
-			"upstream_auth_enforced",
 		},
 	}
 )

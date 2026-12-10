@@ -20,8 +20,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcproute"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers"
 	"github.com/speakeasy-api/gram/server/internal/oops"
-	"github.com/speakeasy-api/gram/server/internal/productfeatures"
-	productfeaturesrepo "github.com/speakeasy-api/gram/server/internal/productfeatures/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -362,8 +360,6 @@ func TestConsentConnect_ForcedReconnectShowsTheBlock(t *testing.T) {
 func TestGatewayConnect_RowClickChecksThatRowsServer(t *testing.T) {
 	t.Parallel()
 	ctx, fx, metaServerID := seedMetaConsentEndpoint(t, "row-gw-"+uuid.NewString()[:8])
-	_, err := productfeaturesrepo.New(fx.ti.conn).EnableFeature(ctx, productfeaturesrepo.EnableFeatureParams{OrganizationID: fx.orgID, FeatureName: string(productfeatures.FeatureUpstreamAuthEnforced)})
-	require.NoError(t, err)
 	registration := createConsentRemoteClient(t, ctx, fx.ti.conn, fx.projectID, fx.orgID, "row-"+uuid.NewString()[:8], "")
 	slug := "row-member-" + uuid.NewString()[:8]
 	member := createMetaMember(t, ctx, fx.ti.conn, fx.projectID, metaServerID, slug, "https://row-member.example.com/mcp", uuid.NullUUID{}, 0)

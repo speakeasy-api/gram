@@ -14,8 +14,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcproute"
 	authclientfixtures "github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
 	upstreamclientsrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/repo"
-	"github.com/speakeasy-api/gram/server/internal/productfeatures"
-	productfeaturesrepo "github.com/speakeasy-api/gram/server/internal/productfeatures/repo"
 	remotesessionsrepo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
@@ -51,10 +49,6 @@ func TestGatewayConnectFollowsTypedOffers(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			ctx, fx, metaServerID := seedMetaConsentEndpoint(t, "typed-gw-"+uuid.NewString()[:8])
-			if !tc.legacyRuntime {
-				_, err := productfeaturesrepo.New(fx.ti.conn).EnableFeature(ctx, productfeaturesrepo.EnableFeatureParams{OrganizationID: fx.orgID, FeatureName: string(productfeatures.FeatureUpstreamAuthEnforced)})
-				require.NoError(t, err)
-			}
 			fx.ti.service.SetAuthClientPermission(func() bool { return true })
 
 			if tc.orgGateway {

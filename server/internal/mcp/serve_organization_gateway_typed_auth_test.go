@@ -15,8 +15,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcp"
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	upstreamclientsrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/repo"
-	"github.com/speakeasy-api/gram/server/internal/productfeatures"
-	featuresrepo "github.com/speakeasy-api/gram/server/internal/productfeatures/repo"
 	remotesessionsrepo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/stretchr/testify/require"
@@ -113,8 +111,6 @@ func TestOrganizationGatewayTypedAuthEligibility(t *testing.T) {
 			require.NoError(t, err)
 			stateID := uuid.NewString()
 			require.NoError(t, ti.authnChallengeCache.Store(ctx, mcp.AuthnChallengeState{ID: stateID, UserSessionIssuerID: fx.issuerID, Endpoint: mcp.EndpointRef{McpSlug: endpoint.Slug, RouteBase: endpoint.RouteBase, MetaMcpServerID: endpoint.MetaMcpServerID}, RedirectURI: "http://example.com/cb", CSRFToken: "csrf-token", Subject: &fx.subject, CreatedAt: time.Now(), FirstParty: true, AutoConnectDone: true}))
-			_, err = featuresrepo.New(ti.conn).EnableFeature(ctx, featuresrepo.EnableFeatureParams{OrganizationID: ac.ActiveOrganizationID, FeatureName: string(productfeatures.FeatureUpstreamAuthEnforced)})
-			require.NoError(t, err)
 			runtimeVisible := tc.visibleEnforced
 			w, err := serveOrganizationGatewayHTTP(t, t.Context(), ti, fx.organizationSlug, token, listServersBody(t))
 			require.NoError(t, err)

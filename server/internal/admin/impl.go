@@ -420,8 +420,6 @@ func productFeaturesResult(snapshot productfeatures.ProductFeaturesSnapshot) *ge
 		// Deployment-wide settings, not part of an organization's features.
 		AssistantsAvailable: nil,
 		FunctionsAvailable:  nil,
-		// Staff read enforcement through the upstream auth enforcement status.
-		UpstreamAuthEnforced: nil,
 	}
 }
 
@@ -638,11 +636,6 @@ func Attach(mux goahttp.Muxer, service *Service) {
 	server.UpdateSignupOffer = service.strictAdminJSON(server.UpdateSignupOffer, func() any { return new(adminserver.UpdateSignupOfferRequestBody) })
 	server.GetSelfServeStatus = service.preauthorizeAdmin(server.GetSelfServeStatus)
 	server.SetSelfServeDisabled = service.strictAdminJSON(server.SetSelfServeDisabled, func() any { return new(adminserver.SetSelfServeDisabledRequestBody) })
-	server.ListUpstreamOAuthMigrationOrganizations = service.preauthorizeAdmin(server.ListUpstreamOAuthMigrationOrganizations)
-	server.GetUpstreamOAuthMigrationStatus = service.preauthorizeAdmin(server.GetUpstreamOAuthMigrationStatus)
-	server.RunUpstreamOAuthMigration = service.strictAdminJSON(server.RunUpstreamOAuthMigration, func() any { return new(adminserver.RunUpstreamOAuthMigrationRequestBody) })
-	server.EnableUpstreamAuthEnforcement = service.strictAdminJSON(server.EnableUpstreamAuthEnforcement, func() any { return new(adminserver.EnableUpstreamAuthEnforcementRequestBody) })
-	server.DisableUpstreamAuthEnforcement = service.strictAdminJSON(server.DisableUpstreamAuthEnforcement, func() any { return new(adminserver.DisableUpstreamAuthEnforcementRequestBody) })
 	server.ListPlatformExternalCredentials = service.preauthorizeAdmin(server.ListPlatformExternalCredentials)
 	server.GetGcpIamPlatformCredential = service.preauthorizeAdmin(server.GetGcpIamPlatformCredential)
 	server.CreateGcpIamPlatformCredential = service.strictAdminJSON(server.CreateGcpIamPlatformCredential, func() any { return new(adminserver.CreateGcpIamPlatformCredentialRequestBody) })

@@ -7,8 +7,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/speakeasy-api/gram/server/internal/oops"
-	"github.com/speakeasy-api/gram/server/internal/productfeatures"
-	productfeaturesrepo "github.com/speakeasy-api/gram/server/internal/productfeatures/repo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
@@ -20,11 +18,6 @@ func TestServePublic_IssuerGate_AnonymousKeepsBareChallengeUnderEnforcement(t *t
 	ctx, ti := newTestMCPService(t)
 	authCtx := requireProjectAuthContext(t, ctx)
 	fixture := createRemoteSessionResolverFixture(t, ctx, ti, authCtx, "gate-anon-enforced")
-	_, err := productfeaturesrepo.New(ti.conn).EnableFeature(ctx, productfeaturesrepo.EnableFeatureParams{
-		OrganizationID: authCtx.ActiveOrganizationID,
-		FeatureName:    string(productfeatures.FeatureUpstreamAuthEnforced),
-	})
-	require.NoError(t, err)
 
 	sessionToken := mintUserSessionBearerForSubject(t, ti, fixture.Toolset, urn.NewAnonymousSubject(uuid.NewString()))
 

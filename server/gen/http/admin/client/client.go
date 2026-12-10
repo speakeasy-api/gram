@@ -480,26 +480,6 @@ type Client struct {
 	// listCustomerUsage endpoint.
 	ListCustomerUsageDoer goahttp.Doer
 
-	// ListUpstreamOAuthMigrationOrganizations Doer is the HTTP client used to make
-	// requests to the listUpstreamOAuthMigrationOrganizations endpoint.
-	ListUpstreamOAuthMigrationOrganizationsDoer goahttp.Doer
-
-	// GetUpstreamOAuthMigrationStatus Doer is the HTTP client used to make
-	// requests to the getUpstreamOAuthMigrationStatus endpoint.
-	GetUpstreamOAuthMigrationStatusDoer goahttp.Doer
-
-	// RunUpstreamOAuthMigration Doer is the HTTP client used to make requests to
-	// the runUpstreamOAuthMigration endpoint.
-	RunUpstreamOAuthMigrationDoer goahttp.Doer
-
-	// EnableUpstreamAuthEnforcement Doer is the HTTP client used to make requests
-	// to the enableUpstreamAuthEnforcement endpoint.
-	EnableUpstreamAuthEnforcementDoer goahttp.Doer
-
-	// DisableUpstreamAuthEnforcement Doer is the HTTP client used to make requests
-	// to the disableUpstreamAuthEnforcement endpoint.
-	DisableUpstreamAuthEnforcementDoer goahttp.Doer
-
 	// BackfillMcpAuthGrants Doer is the HTTP client used to make requests to the
 	// backfillMcpAuthGrants endpoint.
 	BackfillMcpAuthGrantsDoer goahttp.Doer
@@ -845,11 +825,6 @@ func NewClient(
 		GetStripeSubscriptionCandidateDoer:                   doer,
 		SetStripeSubscriptionDoer:                            doer,
 		ListCustomerUsageDoer:                                doer,
-		ListUpstreamOAuthMigrationOrganizationsDoer:          doer,
-		GetUpstreamOAuthMigrationStatusDoer:                  doer,
-		RunUpstreamOAuthMigrationDoer:                        doer,
-		EnableUpstreamAuthEnforcementDoer:                    doer,
-		DisableUpstreamAuthEnforcementDoer:                   doer,
 		BackfillMcpAuthGrantsDoer:                            doer,
 		BackfillMcpConnectGrantsDoer:                         doer,
 		GetSecretBackfillsDoer:                               doer,
@@ -3694,126 +3669,6 @@ func (c *Client) ListCustomerUsage() goa.Endpoint {
 		resp, err := c.ListCustomerUsageDoer.Do(req)
 		if err != nil {
 			return nil, goahttp.ErrRequestError("admin", "listCustomerUsage", err)
-		}
-		return decodeResponse(resp)
-	}
-}
-
-// ListUpstreamOAuthMigrationOrganizations returns an endpoint that makes HTTP
-// requests to the admin service listUpstreamOAuthMigrationOrganizations server.
-func (c *Client) ListUpstreamOAuthMigrationOrganizations() goa.Endpoint {
-	var (
-		encodeRequest  = EncodeListUpstreamOAuthMigrationOrganizationsRequest(c.encoder)
-		decodeResponse = DecodeListUpstreamOAuthMigrationOrganizationsResponse(c.decoder, c.RestoreResponseBody)
-	)
-	return func(ctx context.Context, v any) (any, error) {
-		req, err := c.BuildListUpstreamOAuthMigrationOrganizationsRequest(ctx, v)
-		if err != nil {
-			return nil, err
-		}
-		err = encodeRequest(req, v)
-		if err != nil {
-			return nil, err
-		}
-		resp, err := c.ListUpstreamOAuthMigrationOrganizationsDoer.Do(req)
-		if err != nil {
-			return nil, goahttp.ErrRequestError("admin", "listUpstreamOAuthMigrationOrganizations", err)
-		}
-		return decodeResponse(resp)
-	}
-}
-
-// GetUpstreamOAuthMigrationStatus returns an endpoint that makes HTTP requests
-// to the admin service getUpstreamOAuthMigrationStatus server.
-func (c *Client) GetUpstreamOAuthMigrationStatus() goa.Endpoint {
-	var (
-		encodeRequest  = EncodeGetUpstreamOAuthMigrationStatusRequest(c.encoder)
-		decodeResponse = DecodeGetUpstreamOAuthMigrationStatusResponse(c.decoder, c.RestoreResponseBody)
-	)
-	return func(ctx context.Context, v any) (any, error) {
-		req, err := c.BuildGetUpstreamOAuthMigrationStatusRequest(ctx, v)
-		if err != nil {
-			return nil, err
-		}
-		err = encodeRequest(req, v)
-		if err != nil {
-			return nil, err
-		}
-		resp, err := c.GetUpstreamOAuthMigrationStatusDoer.Do(req)
-		if err != nil {
-			return nil, goahttp.ErrRequestError("admin", "getUpstreamOAuthMigrationStatus", err)
-		}
-		return decodeResponse(resp)
-	}
-}
-
-// RunUpstreamOAuthMigration returns an endpoint that makes HTTP requests to
-// the admin service runUpstreamOAuthMigration server.
-func (c *Client) RunUpstreamOAuthMigration() goa.Endpoint {
-	var (
-		encodeRequest  = EncodeRunUpstreamOAuthMigrationRequest(c.encoder)
-		decodeResponse = DecodeRunUpstreamOAuthMigrationResponse(c.decoder, c.RestoreResponseBody)
-	)
-	return func(ctx context.Context, v any) (any, error) {
-		req, err := c.BuildRunUpstreamOAuthMigrationRequest(ctx, v)
-		if err != nil {
-			return nil, err
-		}
-		err = encodeRequest(req, v)
-		if err != nil {
-			return nil, err
-		}
-		resp, err := c.RunUpstreamOAuthMigrationDoer.Do(req)
-		if err != nil {
-			return nil, goahttp.ErrRequestError("admin", "runUpstreamOAuthMigration", err)
-		}
-		return decodeResponse(resp)
-	}
-}
-
-// EnableUpstreamAuthEnforcement returns an endpoint that makes HTTP requests
-// to the admin service enableUpstreamAuthEnforcement server.
-func (c *Client) EnableUpstreamAuthEnforcement() goa.Endpoint {
-	var (
-		encodeRequest  = EncodeEnableUpstreamAuthEnforcementRequest(c.encoder)
-		decodeResponse = DecodeEnableUpstreamAuthEnforcementResponse(c.decoder, c.RestoreResponseBody)
-	)
-	return func(ctx context.Context, v any) (any, error) {
-		req, err := c.BuildEnableUpstreamAuthEnforcementRequest(ctx, v)
-		if err != nil {
-			return nil, err
-		}
-		err = encodeRequest(req, v)
-		if err != nil {
-			return nil, err
-		}
-		resp, err := c.EnableUpstreamAuthEnforcementDoer.Do(req)
-		if err != nil {
-			return nil, goahttp.ErrRequestError("admin", "enableUpstreamAuthEnforcement", err)
-		}
-		return decodeResponse(resp)
-	}
-}
-
-// DisableUpstreamAuthEnforcement returns an endpoint that makes HTTP requests
-// to the admin service disableUpstreamAuthEnforcement server.
-func (c *Client) DisableUpstreamAuthEnforcement() goa.Endpoint {
-	var (
-		encodeRequest  = EncodeDisableUpstreamAuthEnforcementRequest(c.encoder)
-		decodeResponse = DecodeDisableUpstreamAuthEnforcementResponse(c.decoder, c.RestoreResponseBody)
-	)
-	return func(ctx context.Context, v any) (any, error) {
-		req, err := c.BuildDisableUpstreamAuthEnforcementRequest(ctx, v)
-		if err != nil {
-			return nil, err
-		}
-		err = encodeRequest(req, v)
-		if err != nil {
-			return nil, err
-		}
-		resp, err := c.DisableUpstreamAuthEnforcementDoer.Do(req)
-		if err != nil {
-			return nil, goahttp.ErrRequestError("admin", "disableUpstreamAuthEnforcement", err)
 		}
 		return decodeResponse(resp)
 	}

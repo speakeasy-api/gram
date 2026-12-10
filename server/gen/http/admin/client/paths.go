@@ -587,31 +587,6 @@ func ListCustomerUsageAdminPath() string {
 	return "/admin/organizations.customerUsage"
 }
 
-// ListUpstreamOAuthMigrationOrganizationsAdminPath returns the URL path to the admin service listUpstreamOAuthMigrationOrganizations HTTP endpoint.
-func ListUpstreamOAuthMigrationOrganizationsAdminPath() string {
-	return "/admin/upstreamOAuthMigration.organizations"
-}
-
-// GetUpstreamOAuthMigrationStatusAdminPath returns the URL path to the admin service getUpstreamOAuthMigrationStatus HTTP endpoint.
-func GetUpstreamOAuthMigrationStatusAdminPath() string {
-	return "/admin/upstreamOAuthMigration.status"
-}
-
-// RunUpstreamOAuthMigrationAdminPath returns the URL path to the admin service runUpstreamOAuthMigration HTTP endpoint.
-func RunUpstreamOAuthMigrationAdminPath() string {
-	return "/admin/upstreamOAuthMigration.run"
-}
-
-// EnableUpstreamAuthEnforcementAdminPath returns the URL path to the admin service enableUpstreamAuthEnforcement HTTP endpoint.
-func EnableUpstreamAuthEnforcementAdminPath() string {
-	return "/admin/upstreamOAuthMigration.enableEnforcement"
-}
-
-// DisableUpstreamAuthEnforcementAdminPath returns the URL path to the admin service disableUpstreamAuthEnforcement HTTP endpoint.
-func DisableUpstreamAuthEnforcementAdminPath() string {
-	return "/admin/upstreamOAuthMigration.disableEnforcement"
-}
-
 // BackfillMcpAuthGrantsAdminPath returns the URL path to the admin service backfillMcpAuthGrants HTTP endpoint.
 func BackfillMcpAuthGrantsAdminPath() string {
 	return "/admin/mcpAuthGrants.backfill"

@@ -23,8 +23,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/executionprofiles"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
-	"github.com/speakeasy-api/gram/server/internal/productfeatures"
-	productfeaturesrepo "github.com/speakeasy-api/gram/server/internal/productfeatures/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/workos"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -67,10 +65,6 @@ func TestAssistantProfileSelectionsStayPinnedAndFailClosedPerServer(t *testing.T
 	require.NoError(t, err)
 	require.Contains(t, choices, executionprofiles.ListVersionChoicesRow{McpServerID: openServer, NoAuth: true, Source: executionprofiles.SourceIssuance})
 	userlessGap := bind(executionprofiles.ContextUserless)
-	_, err = productfeaturesrepo.New(pool).EnableFeature(ctx, productfeaturesrepo.EnableFeatureParams{
-		OrganizationID: f.orgID, FeatureName: string(productfeatures.FeatureUpstreamAuthEnforced),
-	})
-	require.NoError(t, err)
 	require.Equal(t, personal, f.resolve(human).clientID)
 	require.Equal(t, authClientReasonMissingChoice, f.resolve(userlessGap).reason)
 

@@ -25,21 +25,19 @@ import (
 	authclientfixtures "github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	organizationsrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
-	"github.com/speakeasy-api/gram/server/internal/productfeatures"
-	productfeaturesrepo "github.com/speakeasy-api/gram/server/internal/productfeatures/repo"
 	remotesessionsrepo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/stretchr/testify/require"
 )
 
-func seedDirectScopeConsent(t *testing.T, enforced bool) (context.Context, consentActionFixture, *validationMember) {
+func seedDirectScopeConsent(t *testing.T) (context.Context, consentActionFixture, *validationMember) {
 	t.Helper()
-	ctx, fx, member := seedDirectScopeConsentFixture(t, enforced)
+	ctx, fx, member := seedDirectScopeConsentFixture(t)
 	fx.ti.service.SetAuthClientPermitted(true)
 	return ctx, fx, member
 }
 
-func seedDirectScopeConsentFixture(t *testing.T, enforced bool) (context.Context, consentActionFixture, *validationMember) {
+func seedDirectScopeConsentFixture(t *testing.T) (context.Context, consentActionFixture, *validationMember) {
 	t.Helper()
 	member := newValidationMember(t)
 	ctx, fx := standaloneConsent(t, "direct-scope", member.url, func(ctx context.Context, ti *testInstance, projectID, issuerID uuid.UUID, slug string) uuid.UUID {
@@ -47,10 +45,6 @@ func seedDirectScopeConsentFixture(t *testing.T, enforced bool) (context.Context
 	})
 	fx.endpoint.IsPublic = true
 	fx.ti.service.manual = true
-	if enforced {
-		_, err := productfeaturesrepo.New(fx.ti.conn).EnableFeature(ctx, productfeaturesrepo.EnableFeatureParams{OrganizationID: fx.orgID, FeatureName: string(productfeatures.FeatureUpstreamAuthEnforced)})
-		require.NoError(t, err)
-	}
 	return ctx, fx, member
 }
 
@@ -83,7 +77,7 @@ func approveDirectScope(ctx context.Context, fx consentActionFixture, id uuid.UU
 
 func TestConsentDirectScope_PersonalSessionIgnoresUnrelatedLegacyClient(t *testing.T) {
 	t.Parallel()
-	ctx, fx, member := seedDirectScopeConsentFixture(t, false)
+	ctx, fx, member := seedDirectScopeConsentFixture(t)
 	// An expired unrelated registration must not be refreshed to preview the selected client.
 	var refreshes atomic.Int32
 	legacyAS := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -141,8 +135,6 @@ func TestConsentDirectScope_PersonalSessionIgnoresUnrelatedLegacyClient(t *testi
 	require.Zero(t, refreshes.Load(), "refusing a stale choice must not refresh a legacy grant")
 	_, err = clients.AttachAuthClientToServer(ctx, authclientsrepo.AttachAuthClientToServerParams{OrganizationID: fx.orgID, McpServerID: serverID, AuthClientID: id})
 	require.NoError(t, err)
-	_, err = productfeaturesrepo.New(fx.ti.conn).EnableFeature(ctx, productfeaturesrepo.EnableFeatureParams{OrganizationID: fx.orgID, FeatureName: string(productfeatures.FeatureUpstreamAuthEnforced)})
-	require.NoError(t, err)
 	attempt := previewDirectScope(t, ctx, fx, id)
 	requests := member.drain()
 	require.NotEmpty(t, requests)
@@ -191,7 +183,7 @@ func TestConsentDirectScope_PersonalSessionIgnoresUnrelatedLegacyClient(t *testi
 
 func TestConsentDirectScope_InventoryCannotApproveAnotherChoice(t *testing.T) {
 	t.Parallel()
-	ctx, fx, member := seedDirectScopeConsent(t, true)
+	ctx, fx, member := seedDirectScopeConsent(t)
 	first, _ := addDirectScopePersonal(t, ctx, fx, "choice-first", fx.shared)
 	second, _ := addDirectScopePersonal(t, ctx, fx, "choice-second", fx.shared)
 	attempt := previewDirectScope(t, ctx, fx, first)
@@ -215,25 +207,20 @@ func TestConsentDirectScope_InventoryCannotApproveAnotherChoice(t *testing.T) {
 	require.Equal(t, http.StatusSeeOther, w.Code, w.Body.String())
 }
 
-func TestConsentDirectScope_OffAndShadowUseTypedPreview(t *testing.T) {
+func TestConsentDirectScope_PreviewUsesTypedChoiceOverLegacyToken(t *testing.T) {
 	t.Parallel()
-	for _, mode := range []string{"not_enrolled"} {
-		t.Run(mode, func(t *testing.T) {
-			t.Parallel()
-			ctx, fx, member := seedDirectScopeConsent(t, false)
-			legacy := createConsentRemoteClient(t, ctx, fx.ti.conn, fx.projectID, fx.orgID, "legacy-connected", "")
-			issuer := clientRemoteIssuerID(t, ctx, fx.ti.conn, fx.projectID, fx.orgID, legacy)
-			err := authclientfixtures.New(fx.ti.conn).SetServerRemoteSessionIssuerFixture(ctx, authclientfixtures.SetServerRemoteSessionIssuerFixtureParams{RemoteSessionIssuerID: conv.ToNullUUID(issuer), ID: fx.endpoint.McpServerID.UUID})
-			require.NoError(t, err)
-			insertQualifiedRemoteSessionToken(t, ctx, fx.ti, fx.shared, legacy, fx.subject, "legacy-token", fx.endpoint.UpstreamResource)
-			typed, _ := addDirectScopePersonal(t, ctx, fx, "typed-token", fx.shared)
-			previewDirectScope(t, ctx, fx, typed)
-			requests := member.drain()
-			require.NotEmpty(t, requests)
-			for _, request := range requests {
-				require.Equal(t, "Bearer typed-token", request.auth)
-			}
-		})
+	ctx, fx, member := seedDirectScopeConsent(t)
+	legacy := createConsentRemoteClient(t, ctx, fx.ti.conn, fx.projectID, fx.orgID, "legacy-connected", "")
+	issuer := clientRemoteIssuerID(t, ctx, fx.ti.conn, fx.projectID, fx.orgID, legacy)
+	err := authclientfixtures.New(fx.ti.conn).SetServerRemoteSessionIssuerFixture(ctx, authclientfixtures.SetServerRemoteSessionIssuerFixtureParams{RemoteSessionIssuerID: conv.ToNullUUID(issuer), ID: fx.endpoint.McpServerID.UUID})
+	require.NoError(t, err)
+	insertQualifiedRemoteSessionToken(t, ctx, fx.ti, fx.shared, legacy, fx.subject, "legacy-token", fx.endpoint.UpstreamResource)
+	typed, _ := addDirectScopePersonal(t, ctx, fx, "typed-token", fx.shared)
+	previewDirectScope(t, ctx, fx, typed)
+	requests := member.drain()
+	require.NotEmpty(t, requests)
+	for _, request := range requests {
+		require.Equal(t, "Bearer typed-token", request.auth)
 	}
 }
 
@@ -242,7 +229,7 @@ func TestConsentDirectScope_RejectsUnavailableChoicesBeforeUpstream(t *testing.T
 	for _, kind := range []string{"unknown", "disabled", "detached", "cross-org"} {
 		t.Run(kind, func(t *testing.T) {
 			t.Parallel()
-			ctx, fx, member := seedDirectScopeConsent(t, true)
+			ctx, fx, member := seedDirectScopeConsent(t)
 			// Keep a usable offered choice to detect accidental fallback after an invalid selection.
 			addDirectScopePersonal(t, ctx, fx, "valid-fallback", fx.shared)
 			id := uuid.New()

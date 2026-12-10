@@ -417,30 +417,6 @@ type Service interface {
 	// organization: enterprise organizations not on a running or ending trial, and
 	// pro or payg organizations that never trialled.
 	ListCustomerUsage(context.Context, *ListCustomerUsagePayload) (res *AdminCustomerUsageResponse, err error)
-	// Lists every organization the Client migration applies to, so staff can check
-	// and migrate them one by one.
-	ListUpstreamOAuthMigrationOrganizations(context.Context, *ListUpstreamOAuthMigrationOrganizationsPayload) (res *AdminUpstreamOAuthMigrationOrganizations, err error)
-	// Reports typed auth client readiness for one organization without making
-	// changes.
-	GetUpstreamOAuthMigrationStatus(context.Context, *GetUpstreamOAuthMigrationStatusPayload) (res *AdminUpstreamOAuthMigrationStatus, err error)
-	// Retired. Rejects authenticated calls and does not change authentication
-	// configuration.
-	RunUpstreamOAuthMigration(context.Context, *RunUpstreamOAuthMigrationPayload) (res *AdminUpstreamOAuthMigrationRun, err error)
-	// Enables auth client enforcement for one organization: its direct proxied
-	// servers and assistant turns are served by the typed auth client resolver,
-	// and using the chosen auth client requires mcp:auth. Refused unless the
-	// organization is migrated, its auth clients are recorded, its default auth
-	// permissions are granted, every credential choice that can name an auth
-	// client does, and its assistant profiles are recorded. Choices left ambiguous
-	// and profile gaps are not blocking: those credentials are asked to reconnect
-	// and those turns are refused with the reason. Shadow parity and the
-	// cross-organization denial notice are confirmed by the caller, since they are
-	// read from telemetry and communication outside the database. Enabled
-	// enforcement does not depend on the auth-client-resolver flags.
-	EnableUpstreamAuthEnforcement(context.Context, *EnableUpstreamAuthEnforcementPayload) (res *AdminUpstreamOAuthMigrationStatus, err error)
-	// Retired. Older staff clients can still reach this endpoint, but requests are
-	// rejected. Auth client enforcement cannot be turned off.
-	DisableUpstreamAuthEnforcement(context.Context, *DisableUpstreamAuthEnforcementPayload) (res *AdminUpstreamOAuthMigrationStatus, err error)
 	// Retired. Rejects authenticated calls and does not modify grants.
 	BackfillMcpAuthGrants(context.Context, *BackfillMcpAuthGrantsPayload) (res *AdminBackfillMCPAuthGrantsResult, err error)
 	// Adds an explicit mcp:connect grant, with the same principal, selectors and
@@ -702,7 +678,7 @@ const ServiceName = "admin"
 // MethodNames lists the service method names as defined in the design. These
 // are the same values that are set in the endpoint request contexts under the
 // MethodKey key.
-var MethodNames = [173]string{"login", "callback", "logout", "getSession", "getOrganizationFeatures", "setOrganizationFeature", "getOrganizationChatAnalysisSettings", "setOrganizationChatAnalysisSettings", "triggerOrganizationChatAnalysis", "openOrganizationInDashboard", "getProject", "updateOrganization", "bulkUpdateAccountType", "disableOrganization", "enableOrganization", "resolveOrganizations", "bulkDisableOrganizations", "getOrganization", "listOrganizationMembers", "listOrganizationProjects", "listProjectMcpServers", "listOrganizationActivity", "listUsers", "listUserOrganizations", "listOrganizations", "extendTrial", "createOrganization", "rearmTrial", "getOrganizationStats", "repairInferenceKey", "getInferenceKeys", "setInferenceKeyMonthlyLimit", "getInferenceSpendHistory", "getPaygBillingSummary", "getStripeCustomer", "setStripeCustomer", "setAdoptionDashboardUrl", "getStripeSubscription", "cancelStripeSubscription", "resumeStripeSubscription", "markEnterpriseTrialConverted", "createGlobalIssuer", "getGlobalIssuerDuplicatePreflight", "listGlobalIssuers", "getGlobalIssuer", "updateGlobalIssuer", "deleteGlobalIssuer", "fetchGlobalIssuerMetadata", "refreshGlobalIssuerMetadata", "listGlobalIssuerConvergenceCandidates", "getGlobalIssuerMigratePreflight", "migrateToGlobalIssuer", "uploadPlatformImage", "serveImage", "startTrial", "changeTrialEndDate", "getMeterUsage", "getSpendBreakdown", "getSupportMatrix", "updateSupportMatrix", "getSupportCoverage", "describeMcpServerHealth", "setMcpServerScopePin", "getMcpServerToolCalls", "getHookClients", "getOrganizationHookFleet", "listRegistryPromotionCandidates", "getRegistryPromotionCandidate", "promoteRegistryCandidate", "curateRegistryPromotionCandidate", "retryRegistryPromotionDocs", "getRegistryOktaCandidates", "listRegistryOktaUnmapped", "listRegistryEntries", "getRegistryEntry", "createRegistryEntry", "saveRegistryEntry", "setRegistryEntryPublished", "listAIProducts", "getAIProduct", "createAIProduct", "updateAIProduct", "deleteAIProduct", "restoreAIProduct", "createAIProductDocument", "setAIProductDocumentEnabled", "deleteAIProductDocument", "reverifyAIProductDocument", "listCIMDClientCandidates", "getCIMDClientCandidate", "decideCIMDClientCandidate", "approveCIMDClientCandidate", "listOnboardingSteps", "getOnboardingStackOptions", "getOrganizationOnboardingStack", "setOrganizationOnboardingStack", "listOnboardingUseCases", "createOnboardingUseCase", "updateOnboardingUseCase", "deleteOnboardingUseCase", "listOnboardingPlaybooks", "createOnboardingPlaybook", "updateOnboardingPlaybook", "deleteOnboardingPlaybook", "cloneOnboardingPlaybook", "getOrganizationOnboardingPlaybook", "assignOrganizationOnboardingPlaybook", "listSignupOffers", "createSignupOffer", "updateSignupOffer", "getSelfServeStatus", "setSelfServeDisabled", "listPlatformMcpFeedback", "getStripeSubscriptionCandidate", "setStripeSubscription", "listCustomerUsage", "listUpstreamOAuthMigrationOrganizations", "getUpstreamOAuthMigrationStatus", "runUpstreamOAuthMigration", "enableUpstreamAuthEnforcement", "disableUpstreamAuthEnforcement", "backfillMcpAuthGrants", "backfillMcpConnectGrants", "getSecretBackfills", "runMarketplaceTokenBackfill", "runRunnerKeyOrganizationBackfill", "getProjectRedeployPreview", "redeployProject", "searchAPIKeyRevocationTargets", "previewAPIKeyRevocation", "revokeAPIKeys", "previewIdleAPIKeyRevocation", "runIdleAPIKeyRevocation", "listCustomDomains", "listPlatformExternalCredentials", "getGcpIamPlatformCredential", "createGcpIamPlatformCredential", "updateGcpIamPlatformCredential", "verifyGcpIamPlatformCredential", "deleteGcpIamPlatformCredential", "getMemoryEvalOptions", "listMemoryEvalRuns", "getMemoryEvalRun", "startMemoryEvalRun", "listAssistantOrganizations", "repairOrganizationAssistantAgentNames", "backfillOrganizationAssistantBuiltinGrants", "migrateOrganizationAssistantSlack", "listOrganizationAssistants", "migrateOrganizationAssistantIdentities", "migrateOrganizationAssistantsToKit", "getHooksRollout", "getHooksReleaseProgress", "setHooksRolloutDefault", "getOrganizationHooksRollout", "setOrganizationHooksRollout", "clearOrganizationHooksRollout", "listTailscaleOAuthMigration", "runTailscaleOAuthMigrationStep", "getOrganizationEncryption", "listOrganizationEncryptionTransitions", "enrollOrganizationEncryption", "rollbackOrganizationEncryption", "runOrganizationEncryption", "finalizeOrganizationEncryption", "listPluginRepositoryMigrations", "applyPluginRepositoryMigrations", "reprovisionPluginRepository", "listOrganizationUserSessionIssuers", "createOrganizationUserSessionIssuer", "renameOrganizationUserSessionIssuer", "getOrganizationUserSessionIssuerMigratePreflight", "migrateOrganizationUserSessionIssuer"}
+var MethodNames = [168]string{"login", "callback", "logout", "getSession", "getOrganizationFeatures", "setOrganizationFeature", "getOrganizationChatAnalysisSettings", "setOrganizationChatAnalysisSettings", "triggerOrganizationChatAnalysis", "openOrganizationInDashboard", "getProject", "updateOrganization", "bulkUpdateAccountType", "disableOrganization", "enableOrganization", "resolveOrganizations", "bulkDisableOrganizations", "getOrganization", "listOrganizationMembers", "listOrganizationProjects", "listProjectMcpServers", "listOrganizationActivity", "listUsers", "listUserOrganizations", "listOrganizations", "extendTrial", "createOrganization", "rearmTrial", "getOrganizationStats", "repairInferenceKey", "getInferenceKeys", "setInferenceKeyMonthlyLimit", "getInferenceSpendHistory", "getPaygBillingSummary", "getStripeCustomer", "setStripeCustomer", "setAdoptionDashboardUrl", "getStripeSubscription", "cancelStripeSubscription", "resumeStripeSubscription", "markEnterpriseTrialConverted", "createGlobalIssuer", "getGlobalIssuerDuplicatePreflight", "listGlobalIssuers", "getGlobalIssuer", "updateGlobalIssuer", "deleteGlobalIssuer", "fetchGlobalIssuerMetadata", "refreshGlobalIssuerMetadata", "listGlobalIssuerConvergenceCandidates", "getGlobalIssuerMigratePreflight", "migrateToGlobalIssuer", "uploadPlatformImage", "serveImage", "startTrial", "changeTrialEndDate", "getMeterUsage", "getSpendBreakdown", "getSupportMatrix", "updateSupportMatrix", "getSupportCoverage", "describeMcpServerHealth", "setMcpServerScopePin", "getMcpServerToolCalls", "getHookClients", "getOrganizationHookFleet", "listRegistryPromotionCandidates", "getRegistryPromotionCandidate", "promoteRegistryCandidate", "curateRegistryPromotionCandidate", "retryRegistryPromotionDocs", "getRegistryOktaCandidates", "listRegistryOktaUnmapped", "listRegistryEntries", "getRegistryEntry", "createRegistryEntry", "saveRegistryEntry", "setRegistryEntryPublished", "listAIProducts", "getAIProduct", "createAIProduct", "updateAIProduct", "deleteAIProduct", "restoreAIProduct", "createAIProductDocument", "setAIProductDocumentEnabled", "deleteAIProductDocument", "reverifyAIProductDocument", "listCIMDClientCandidates", "getCIMDClientCandidate", "decideCIMDClientCandidate", "approveCIMDClientCandidate", "listOnboardingSteps", "getOnboardingStackOptions", "getOrganizationOnboardingStack", "setOrganizationOnboardingStack", "listOnboardingUseCases", "createOnboardingUseCase", "updateOnboardingUseCase", "deleteOnboardingUseCase", "listOnboardingPlaybooks", "createOnboardingPlaybook", "updateOnboardingPlaybook", "deleteOnboardingPlaybook", "cloneOnboardingPlaybook", "getOrganizationOnboardingPlaybook", "assignOrganizationOnboardingPlaybook", "listSignupOffers", "createSignupOffer", "updateSignupOffer", "getSelfServeStatus", "setSelfServeDisabled", "listPlatformMcpFeedback", "getStripeSubscriptionCandidate", "setStripeSubscription", "listCustomerUsage", "backfillMcpAuthGrants", "backfillMcpConnectGrants", "getSecretBackfills", "runMarketplaceTokenBackfill", "runRunnerKeyOrganizationBackfill", "getProjectRedeployPreview", "redeployProject", "searchAPIKeyRevocationTargets", "previewAPIKeyRevocation", "revokeAPIKeys", "previewIdleAPIKeyRevocation", "runIdleAPIKeyRevocation", "listCustomDomains", "listPlatformExternalCredentials", "getGcpIamPlatformCredential", "createGcpIamPlatformCredential", "updateGcpIamPlatformCredential", "verifyGcpIamPlatformCredential", "deleteGcpIamPlatformCredential", "getMemoryEvalOptions", "listMemoryEvalRuns", "getMemoryEvalRun", "startMemoryEvalRun", "listAssistantOrganizations", "repairOrganizationAssistantAgentNames", "backfillOrganizationAssistantBuiltinGrants", "migrateOrganizationAssistantSlack", "listOrganizationAssistants", "migrateOrganizationAssistantIdentities", "migrateOrganizationAssistantsToKit", "getHooksRollout", "getHooksReleaseProgress", "setHooksRolloutDefault", "getOrganizationHooksRollout", "setOrganizationHooksRollout", "clearOrganizationHooksRollout", "listTailscaleOAuthMigration", "runTailscaleOAuthMigrationStep", "getOrganizationEncryption", "listOrganizationEncryptionTransitions", "enrollOrganizationEncryption", "rollbackOrganizationEncryption", "runOrganizationEncryption", "finalizeOrganizationEncryption", "listPluginRepositoryMigrations", "applyPluginRepositoryMigrations", "reprovisionPluginRepository", "listOrganizationUserSessionIssuers", "createOrganizationUserSessionIssuer", "renameOrganizationUserSessionIssuer", "getOrganizationUserSessionIssuerMigratePreflight", "migrateOrganizationUserSessionIssuer"}
 
 // AdminAIProduct is the result type of the admin service getAIProduct method.
 type AdminAIProduct struct {
@@ -3348,311 +3324,6 @@ type AdminUploadImageResult struct {
 	URL string
 }
 
-// One organization's auth client enforcement.
-type AdminUpstreamAuthEnforcement struct {
-	// Whether enforcement is on.
-	Enabled bool
-	// Whether the coverage enforcement needs is in place, so it can be turned on.
-	Ready bool
-	// What keeps enforcement from being turned on, empty when ready.
-	Blockers []string
-}
-
-// Where one kind of configured identity stands.
-type AdminUpstreamOAuthMigrationAuthClientKind struct {
-	// The kind: oauth, header or ema.
-	Kind string
-	// Configuration and server links decided.
-	Decided int64
-	// Auth clients not yet recorded.
-	PendingClients int64
-	// Server to auth client links not yet recorded.
-	PendingLinks int64
-	// Header copies and EMA scope sets not yet up to date.
-	PendingHeaders int64
-	// Backfilled auth clients and server links the configuration no longer yields,
-	// not yet retired.
-	PendingRetirements int64
-	// Configuration that cannot be recorded without a guess.
-	Unresolved int64
-}
-
-// Where one organization stands in recording a typed auth client for every
-// identity its servers are configured with (Clients, source credential headers
-// and identity chaining services), and in retiring backfilled records the
-// configuration no longer yields. Nothing reads these records yet.
-type AdminUpstreamOAuthMigrationAuthClients struct {
-	// Whether every configured identity has its auth client, server links and
-	// header copies recorded, no backfilled record is left to retire, and no phase
-	// failed.
-	Complete bool
-	// Whether a run is recording typed auth clients for the organization right
-	// now. The other counts are then empty; check again when it finishes.
-	InProgress bool
-	// Deprecated: always 0. Whether a server needs authentication follows from the
-	// auth clients it offers, so no server is marked.
-	PendingMarkedServers int64
-	// Configured identities and server links decided.
-	Associations int64
-	// Auth clients not yet recorded.
-	PendingClients int64
-	// Server to auth client links not yet recorded.
-	PendingLinks int64
-	// Header copies and EMA scope sets not yet up to date.
-	PendingHeaders int64
-	// Backfilled auth clients and server links the configuration no longer yields,
-	// not yet retired.
-	PendingRetirements int64
-	// Configured identities that cannot be recorded without a guess and need
-	// attention.
-	Unresolved int64
-	// The configuration counted in unresolved.
-	UnresolvedAssociations []*AdminUpstreamOAuthMigrationUnresolvedAssociation
-	// Configuration worth a look that needs no action and does not hold back
-	// complete, such as a server at the origin of a service reached through
-	// identity chaining that only live discovery could confirm.
-	Warnings []*AdminUpstreamOAuthMigrationUnresolvedAssociation
-	// The same counts for each kind of configured identity.
-	Kinds []*AdminUpstreamOAuthMigrationAuthClientKind
-	// Phases whose check failed: oauth, headers, ema, ema_warnings, reconcile,
-	// mark, selections or grants. The counts cover the other phases.
-	FailedPhases []string
-	// Whether every live credential choice names a usable auth client or is an
-	// explicit no-auth choice, and the selections check did not fail.
-	SelectionsComplete *bool
-	// Live credential choices with exactly one auth client to name, not yet named.
-	PendingSelectionMappings *int64
-	// Default auth permission grants (mcp:auth) the organization's roles, users,
-	// agents and API keys are missing, which a run adds. Enforcement needs them,
-	// so existing callers keep their access.
-	PendingGrants *int64
-	// Agent attachments whose grants a run does not write while the organization's
-	// credential selector writes are not allowed. While any wait, complete is
-	// false.
-	AttachmentsWaiting *int64
-	// Credential choice coverage for each credential class.
-	SelectionClasses []*AdminUpstreamOAuthMigrationSelectionClass
-	// The first live credential choices left without a usable auth client.
-	SelectionGaps []*AdminUpstreamOAuthMigrationSelectionGap
-	// Every live credential choice left without a usable auth client, including
-	// those beyond selection_gaps.
-	SelectionGapCount *int64
-}
-
-// MCP servers execution-selection profiles hold no choice for, for one
-// execution context and reason.
-type AdminUpstreamOAuthMigrationExecutionProfileGap struct {
-	// user_backed for turns run for a user the event identified, userless for
-	// turns run as the trigger's workload.
-	ExecutionContext string
-	// Why there is no choice: selection_required (several clients could serve it),
-	// personal_requires_user (only a personal client serves it, and the turn has
-	// no user), no_client (no live, enabled auth client carries its Client) or
-	// setup_incomplete (no auth client was ever linked to it, live or detached,
-	// but it has credentials that no auth client records yet).
-	Reason string
-	// Profile and server pairs with no choice for this reason.
-	Servers int64
-}
-
-// Where one organization stands in recording, for each assistant, trigger and
-// execution context, the versioned auth client choices its turns use.
-type AdminUpstreamOAuthMigrationExecutionProfiles struct {
-	// Whether every profile that is pending is recorded and each holds a choice
-	// for every server its assistant reaches.
-	Complete bool
-	// Assistant and trigger pairs, each with a profile per execution context.
-	Targets int64
-	// Profile versions not yet recorded.
-	PendingVersions int64
-	// Profiles with no version recorded yet, in an organization enforcing auth
-	// clients. They are not pending: a turn records its own profile when its
-	// credential is issued. Zero until enforcement is on, since a run records
-	// every profile before then. Absent when the serving replica predates the
-	// field, which is not a reported zero.
-	UnexercisedVersions *int64
-	// Servers the profiles hold no choice for, by execution context and reason.
-	// They are never guessed: configure the server's auth clients.
-	Gaps []*AdminUpstreamOAuthMigrationExecutionProfileGap
-}
-
-// An organization the Client migration applies to: it has a live MCP server
-// signed in through an MCP sign-in.
-type AdminUpstreamOAuthMigrationOrganization struct {
-	// The organization ID.
-	ID string
-	// The organization name.
-	Name string
-	// The organization slug.
-	Slug string
-	// Live MCP servers in the organization signed in through an MCP sign-in.
-	Servers int64
-}
-
-// AdminUpstreamOAuthMigrationOrganizations is the result type of the admin
-// service listUpstreamOAuthMigrationOrganizations method.
-type AdminUpstreamOAuthMigrationOrganizations struct {
-	// Every organization the migration applies to, by name.
-	Organizations []*AdminUpstreamOAuthMigrationOrganization
-}
-
-// AdminUpstreamOAuthMigrationRun is the result type of the admin service
-// runUpstreamOAuthMigration method.
-type AdminUpstreamOAuthMigrationRun struct {
-	// Server to client associations recorded.
-	AssociationsWritten int64
-	// Associations not recorded because their configuration changed during the
-	// run. Run again to pick them up.
-	AssociationsSkipped int64
-	// Credential choices recorded.
-	SelectionsWritten int64
-	// Typed auth clients recorded.
-	AuthClientsWritten *int64
-	// Server to auth client links recorded.
-	AuthClientLinksWritten *int64
-	// Deprecated: always omitted. Whether a server needs authentication follows
-	// from the auth clients it offers, so no server is marked.
-	ServersMarkedRequiringUpstreamAuth *int64
-	// Credential choices this run named a typed auth client on.
-	SelectionsMapped *int64
-	// Execution-selection profile versions this run recorded.
-	ExecutionProfileVersionsWritten *int64
-	// Default auth permissions this run granted across the organization: the
-	// personal default and shared client grants for every recorded client, and API
-	// key policies once every client is recorded. The auth-permission-defaults
-	// backfill grants the rest.
-	AuthPermissionGrantsWritten *int64
-	// Why recording typed auth clients failed, when it did. For an organization
-	// enforcing auth clients, the run recorded no credential choices, since those
-	// are decided from the typed auth clients. Otherwise the Client migration
-	// itself is unaffected.
-	AuthClientsError *string
-	// The organization's status after the run.
-	Status *AdminUpstreamOAuthMigrationStatus
-}
-
-// How the live credential choices of one credential class map onto typed auth
-// clients.
-type AdminUpstreamOAuthMigrationSelectionClass struct {
-	// The class: interactive, id_jag, dashboard_mint, workload or agent.
-	CredentialClass string
-	// Live credential choices of this class.
-	Selections int64
-	// Choices that already name a usable auth client.
-	Mapped int64
-	// Choices with exactly one auth client to name, not yet named.
-	Pending int64
-	// Explicit no-auth choices on servers with no auth client.
-	NoAuth int64
-	// Choices several auth clients could serve. They are never guessed: configure
-	// the server or ask the credential to reconnect.
-	Ambiguous int64
-	// Choices whose Client has no live, enabled auth client linked to the server.
-	NoClient int64
-	// No-auth choices, and choices naming the server's headers, on servers that
-	// now offer an OAuth-backed client; the credential reconnects.
-	StaleNoAuth int64
-	// Choices naming an auth client that is no longer usable for the server; the
-	// credential reconnects.
-	Unusable int64
-}
-
-// One live credential choice left without a usable typed auth client.
-type AdminUpstreamOAuthMigrationSelectionGap struct {
-	// The choice.
-	SelectionID string
-	// The class of the credential the choice belongs to.
-	CredentialClass string
-	// The credential.
-	CredentialID string
-	// The server the choice is for.
-	McpServerID string
-	// The server's project.
-	ProjectID string
-	// Why the choice has no usable auth client: ambiguous, no_client,
-	// stale_no_auth, unusable or skipped_race.
-	Outcome string
-}
-
-// An MCP server whose Client the existing configuration does not prove. An
-// administrator must associate its client before the organization is migrated.
-type AdminUpstreamOAuthMigrationServer struct {
-	// The MCP server ID.
-	McpServerID string
-	// The server's project ID.
-	ProjectID string
-}
-
-// AdminUpstreamOAuthMigrationStatus is the result type of the admin service
-// getUpstreamOAuthMigrationStatus method.
-type AdminUpstreamOAuthMigrationStatus struct {
-	// The organization ID.
-	OrganizationID string
-	// Whether the organization has nothing left to write and no server needing
-	// configuration.
-	Migrated bool
-	// MCP servers on an MCP sign-in that the association backfill decided.
-	Servers int64
-	// Server to client associations the configuration proves that are not yet
-	// recorded.
-	PendingAssociations int64
-	// Servers whose Client must be associated by an administrator.
-	UnresolvedServers []*AdminUpstreamOAuthMigrationServer
-	// Live MCP session credentials scanned.
-	Credentials int64
-	// Credential choices the configuration decides that are not yet recorded.
-	PendingSelections int64
-	// Credential and server pairs without a choice that are not pending, because
-	// the credential was issued for the servers approved at consent and is refused
-	// anywhere else. Absent when the serving replica predates the field, which is
-	// not a reported zero.
-	ConsentScopedSelections *int64
-	// Credentials with at least one server they will be asked to reconnect to,
-	// because no single client is decided for them.
-	ReconnectCredentials int64
-	// Where the organization stands in recording typed auth clients. Separate from
-	// migrated: it never gates the Client cutover. Absent when its check failed.
-	AuthClients *AdminUpstreamOAuthMigrationAuthClients
-	// Where the organization stands in recording the auth client choices its
-	// assistants' turns use. Separate from migrated. Absent when its check failed.
-	ExecutionProfiles *AdminUpstreamOAuthMigrationExecutionProfiles
-	// Whether auth client enforcement is on for the organization, and whether it
-	// can be turned on.
-	Enforcement *AdminUpstreamAuthEnforcement
-}
-
-// Configuration the typed auth client backfill cannot record without a guess,
-// and why. ID fields that do not apply to its kind are the nil UUID.
-type AdminUpstreamOAuthMigrationUnresolvedAssociation struct {
-	// What was decided: oauth, header or ema.
-	Kind string
-	// Why it cannot be recorded: unknown_owner, type_mismatch, project_mismatch,
-	// multiple_authorization_headers, duplicate_header_names, denied_source,
-	// mixed_credential_headers, oauth_client_shared_across_sources,
-	// ema_client_shared_across_sources, conflicting_scopes, resource_variants,
-	// resource_not_matched, issuer_not_allowed or registration_out_of_reach; for a
-	// warning, server_not_matched.
-	Reason string
-	// The association, source, Client or first binding decided.
-	SubjectID string
-	// The server to Client association ID, for an oauth association.
-	AssociationID string
-	// The MCP server ID, when one server is concerned.
-	McpServerID string
-	// The project the configuration belongs to.
-	ProjectID string
-	// The Client ID, for oauth and ema.
-	RemoteSessionClientID string
-	// Every identity chaining binding decided together, for ema.
-	BindingIds []string
-	// The sources concerned, for a Client shared across sources.
-	SourceIds []string
-	// The servers concerned, for a Client shared across sources.
-	ServerIds []string
-	// The auth client already recorded, if any.
-	AuthClientID *string
-}
-
 type AdminUser struct {
 	ID                string
 	DisplayName       string
@@ -4147,35 +3818,12 @@ type DisableOrganizationPayload struct {
 	ID string
 }
 
-// DisableUpstreamAuthEnforcementPayload is the payload type of the admin
-// service disableUpstreamAuthEnforcement method.
-type DisableUpstreamAuthEnforcementPayload struct {
-	AdminSessionToken *string
-	// The organization ID.
-	OrganizationID string
-}
-
 // EnableOrganizationPayload is the payload type of the admin service
 // enableOrganization method.
 type EnableOrganizationPayload struct {
 	AdminSessionToken *string
 	// Organization ID.
 	ID string
-}
-
-// EnableUpstreamAuthEnforcementPayload is the payload type of the admin
-// service enableUpstreamAuthEnforcement method.
-type EnableUpstreamAuthEnforcementPayload struct {
-	AdminSessionToken *string
-	// The organization ID.
-	OrganizationID string
-	// The caller checked the organization's mandatory authorization shadow
-	// (mcp.authz.mandatory_shadow) and found no unexplained new denial.
-	ShadowParityConfirmed bool
-	// The organization was told that valid credentials from another organization
-	// are refused on its public servers once enforcement is on, instead of being
-	// served anonymously.
-	CrossOrganizationDenialCommunicated bool
 }
 
 // EnrollOrganizationEncryptionPayload is the payload type of the admin service
@@ -4600,14 +4248,6 @@ type GetSupportCoveragePayload struct {
 // getSupportMatrix method.
 type GetSupportMatrixPayload struct {
 	AdminSessionToken *string
-}
-
-// GetUpstreamOAuthMigrationStatusPayload is the payload type of the admin
-// service getUpstreamOAuthMigrationStatus method.
-type GetUpstreamOAuthMigrationStatusPayload struct {
-	AdminSessionToken *string
-	// The organization ID.
-	OrganizationID string
 }
 
 // GlobalRemoteSessionIssuer is the result type of the admin service
@@ -5081,12 +4721,6 @@ type ListTailscaleOAuthMigrationPayload struct {
 	AdminSessionToken *string
 }
 
-// ListUpstreamOAuthMigrationOrganizationsPayload is the payload type of the
-// admin service listUpstreamOAuthMigrationOrganizations method.
-type ListUpstreamOAuthMigrationOrganizationsPayload struct {
-	AdminSessionToken *string
-}
-
 // ListUserOrganizationsPayload is the payload type of the admin service
 // listUserOrganizations method.
 type ListUserOrganizationsPayload struct {
@@ -5317,10 +4951,6 @@ type ProductFeatures struct {
 	// setting, not an organization entitlement: false when the deployment runs
 	// with the disabled Functions provider. Absent from staff admin responses.
 	FunctionsAvailable *bool
-	// Whether auth client enforcement is on for the organization. Absent when the
-	// state could not be read. Staff change it through the admin enforcement
-	// endpoint.
-	UpstreamAuthEnforced *bool
 }
 
 // PromoteRegistryCandidatePayload is the payload type of the admin service
@@ -5537,14 +5167,6 @@ type RunTailscaleOAuthMigrationStepPayload struct {
 	OrganizationID string
 	// The step to run.
 	Step string
-}
-
-// RunUpstreamOAuthMigrationPayload is the payload type of the admin service
-// runUpstreamOAuthMigration method.
-type RunUpstreamOAuthMigrationPayload struct {
-	AdminSessionToken *string
-	// The organization ID.
-	OrganizationID string
 }
 
 // SaveRegistryEntryPayload is the payload type of the admin service
@@ -6177,9 +5799,8 @@ func NewViewedProductFeatures(res *ProductFeatures, view string) *adminviews.Pro
 // ProductFeatures.
 func newProductFeatures(vres *adminviews.ProductFeaturesView) *ProductFeatures {
 	res := &ProductFeatures{
-		AssistantsAvailable:  vres.AssistantsAvailable,
-		FunctionsAvailable:   vres.FunctionsAvailable,
-		UpstreamAuthEnforced: vres.UpstreamAuthEnforced,
+		AssistantsAvailable: vres.AssistantsAvailable,
+		FunctionsAvailable:  vres.FunctionsAvailable,
 	}
 	if vres.LogsEnabled != nil {
 		res.LogsEnabled = *vres.LogsEnabled
@@ -6278,7 +5899,6 @@ func newProductFeaturesView(res *ProductFeatures) *adminviews.ProductFeaturesVie
 		DeviceAgent:                             &res.DeviceAgent,
 		AssistantsAvailable:                     res.AssistantsAvailable,
 		FunctionsAvailable:                      res.FunctionsAvailable,
-		UpstreamAuthEnforced:                    res.UpstreamAuthEnforced,
 	}
 	return vres
 }

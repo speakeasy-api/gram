@@ -248,7 +248,6 @@ func TestAttachServerClientAssociation_ReattachAfterDetach(t *testing.T) {
 func TestAttachServerClientAssociation_RestoresAnEnforcedDetach(t *testing.T) {
 	t.Parallel()
 	ctx, f := newAttachFixture(t)
-	enforceUpstreamAuth(t, ctx, f.ti.conn, f.orgID)
 
 	issuer := f.issuer(t, ctx, "attach-enforced")
 	target := f.serverAt(t, ctx, "attach-enforced", "https://example.com/mcp", issuer)

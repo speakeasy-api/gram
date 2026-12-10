@@ -38,8 +38,6 @@ import (
 	authclientfixtures "github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
 	upstreamclientsrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/repo"
 	organizationsrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
-	"github.com/speakeasy-api/gram/server/internal/productfeatures"
-	productfeaturesrepo "github.com/speakeasy-api/gram/server/internal/productfeatures/repo"
 	remotesessionsrepo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/sessiontokens"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -157,8 +155,6 @@ func (g *staleChoiceGateway) refresh(t *testing.T, refreshToken string) *httptes
 // enforce turns on the typed resolver for the organization.
 func (g *staleChoiceGateway) enforce(t *testing.T, ctx context.Context) {
 	t.Helper()
-	_, err := productfeaturesrepo.New(g.ti.conn).EnableFeature(ctx, productfeaturesrepo.EnableFeatureParams{OrganizationID: g.org, FeatureName: string(productfeatures.FeatureUpstreamAuthEnforced)})
-	require.NoError(t, err)
 }
 
 // sessionWithoutCatalog mints a session on the stale credential with no consent catalog.
@@ -646,8 +642,6 @@ func TestStaleNoAuthConnectRefusalBeatsAnEarlierLink(t *testing.T) {
 func TestStaleNoAuthDirectServerKeepsReconnectChallenge(t *testing.T) {
 	t.Parallel()
 	ctx, f := newSelectionFixture(t)
-	_, err := productfeaturesrepo.New(f.ti.conn).EnableFeature(ctx, productfeaturesrepo.EnableFeatureParams{OrganizationID: f.orgID, FeatureName: string(productfeatures.FeatureUpstreamAuthEnforced)})
-	require.NoError(t, err)
 	issuerID := createUserSessionIssuer(t, ctx, f.ti.conn, f.projectID)
 	upstream := newRecordingUpstream(t, "ping")
 	slug := "stale-direct-" + uuid.NewString()[:8]
@@ -685,8 +679,6 @@ func TestEnforcedNoAuthServerIgnoresALeftoverAssociation(t *testing.T) {
 	f.associate(t, ctx, server.ID, registration)
 	fixtures := authclientfixtures.New(f.ti.conn)
 	authClient, err := fixtures.SeedAuthClientFixture(ctx, authclientfixtures.SeedAuthClientFixtureParams{OrganizationID: f.orgID, ProjectID: uuid.NullUUID{UUID: f.projectID, Valid: true}, ClientType: "remote_session", Source: "admin", RemoteSessionClientID: uuid.NullUUID{UUID: registration, Valid: true}})
-	require.NoError(t, err)
-	_, err = productfeaturesrepo.New(f.ti.conn).EnableFeature(ctx, productfeaturesrepo.EnableFeatureParams{OrganizationID: f.orgID, FeatureName: string(productfeatures.FeatureUpstreamAuthEnforced)})
 	require.NoError(t, err)
 	router := goahttp.NewMuxer()
 	mcp.Attach(router, f.ti.service.Service, nil)

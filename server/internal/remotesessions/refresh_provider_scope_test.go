@@ -65,7 +65,6 @@ func TestRefreshSweepProviderScope(t *testing.T) {
 
 					serverID := seedRemoteMcpServerForLogin(t, ctx, ti.conn, projectID, signIn, "provider-scope", "https://provider-scope.example.com/mcp")
 					offerRegistration(t, ctx, ti.conn, organization, projectID, serverID, clientID)
-					enforceUpstreamAuth(t, ctx, ti.conn, organization)
 					o := offeredRegistration{ti: ti, projectID: projectID, organization: organization, signIn: signIn, registration: clientID, subject: urn.NewUserSubject("provider-scope-subject")}
 					sessionID := o.grant(t, ctx, signIn, true, true)
 					seedGramSession(t, ctx, ti, o.subject, signIn, "provider-scope", 24*time.Hour)

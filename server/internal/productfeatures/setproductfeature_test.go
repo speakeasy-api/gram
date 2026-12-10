@@ -266,31 +266,32 @@ func TestProductFeaturesService_SetProductFeatureRefusesUpstreamAuthEnforcement(
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	require.True(t, ok)
 	require.NotNil(t, authCtx)
+	retired := productfeatures.Feature("upstream_auth_enforced")
 
 	err := ti.service.SetProductFeature(ctx, &gen.SetProductFeaturePayload{
 		OrganizationID: requestedOrganizationID(ctx),
-		FeatureName:    gen.ProductFeatureName(productfeatures.FeatureUpstreamAuthEnforced),
+		FeatureName:    gen.ProductFeatureName(retired),
 		Enabled:        true,
 	})
 	requireOopsCode(t, err, oops.CodeInvalid)
 
 	enabled, err := repo.New(ti.conn).IsFeatureEnabled(ctx, repo.IsFeatureEnabledParams{
 		OrganizationID: authCtx.ActiveOrganizationID,
-		FeatureName:    string(productfeatures.FeatureUpstreamAuthEnforced),
+		FeatureName:    string(retired),
 	})
 	require.NoError(t, err)
 	require.False(t, enabled, "refused toggle must not write the feature row")
 
-	require.NoError(t, ti.client.SetFeatureEnabled(ctx, authCtx.ActiveOrganizationID, productfeatures.FeatureUpstreamAuthEnforced, true))
+	require.NoError(t, ti.client.SetFeatureEnabled(ctx, authCtx.ActiveOrganizationID, retired, true))
 	err = ti.service.SetProductFeature(ctx, &gen.SetProductFeaturePayload{
 		OrganizationID: requestedOrganizationID(ctx),
-		FeatureName:    gen.ProductFeatureName(productfeatures.FeatureUpstreamAuthEnforced),
+		FeatureName:    gen.ProductFeatureName(retired),
 		Enabled:        false,
 	})
 	requireOopsCode(t, err, oops.CodeInvalid)
 	enabled, err = repo.New(ti.conn).IsFeatureEnabled(ctx, repo.IsFeatureEnabledParams{
 		OrganizationID: authCtx.ActiveOrganizationID,
-		FeatureName:    string(productfeatures.FeatureUpstreamAuthEnforced),
+		FeatureName:    string(retired),
 	})
 	require.NoError(t, err)
 	require.True(t, enabled, "refused toggle must not clear enforcement")

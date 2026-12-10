@@ -76,7 +76,6 @@ func TestConsentBackendFingerprintUsesTypedEvidence(t *testing.T) {
 	t.Run("typed auth clients still cover a hosted server's derived issuer", func(t *testing.T) {
 		t.Parallel()
 		f := newAuthClientFixture(t, pool)
-		f.enforce()
 		hosted := f.hosted()
 		endpoint := &ResolvedMcpEndpoint{OrganizationID: f.orgID, ProjectID: f.projectID, McpServerID: validUUID(hosted)}
 		before, err := f.service.consentBackendFingerprint(ctx, endpoint)

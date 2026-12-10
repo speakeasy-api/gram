@@ -1,7 +1,6 @@
 package mcpservers_test
 
 import (
-	"fmt"
 	"testing"
 
 	"github.com/google/uuid"
@@ -15,34 +14,15 @@ import (
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients"
 	backfill "github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
-	"github.com/speakeasy-api/gram/server/internal/productfeatures"
-	productfeaturesrepo "github.com/speakeasy-api/gram/server/internal/productfeatures/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 )
 
 // Selecting an inbound issuer does not configure its registrations as outbound offers.
 func TestCreateMCPServerInTransaction_DoesNotInheritOAuthBeforeCommit(t *testing.T) {
 	t.Parallel()
-	for _, enforced := range []bool{false, true} {
-		t.Run(fmt.Sprintf("enforced=%t", enforced), func(t *testing.T) {
-			t.Parallel()
-			testCreateDoesNotInheritOAuthBeforeCommit(t, enforced)
-		})
-	}
-}
-
-func testCreateDoesNotInheritOAuthBeforeCommit(t *testing.T, enforced bool) {
-	t.Helper()
 	ctx, ti := newTestService(t)
 	auth, ok := contextvalues.GetAuthContext(ctx)
 	require.True(t, ok)
-	if enforced {
-		_, err := productfeaturesrepo.New(ti.conn).EnableFeature(ctx, productfeaturesrepo.EnableFeatureParams{
-			OrganizationID: auth.ActiveOrganizationID,
-			FeatureName:    string(productfeatures.FeatureUpstreamAuthEnforced),
-		})
-		require.NoError(t, err)
-	}
 	issuer := createOrganizationIssuer(t, ctx, ti, auth.ActiveOrganizationID)
 	seedRemoteRegistration(t, ctx, ti, auth.ActiveOrganizationID, *auth.ProjectID)
 	source := uuid.New()
@@ -74,68 +54,48 @@ func testCreateDoesNotInheritOAuthBeforeCommit(t *testing.T, enforced bool) {
 func TestCreateMCPServerInTransaction_DoesNotInheritIssuerClient(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name     string
-		enforced bool
-	}{
-		{name: "enforcement off", enforced: false},
-		{name: "enforcement on", enforced: true},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			ctx, ti := newTestService(t)
-			auth, ok := contextvalues.GetAuthContext(ctx)
-			require.True(t, ok)
-			if tc.enforced {
-				_, err := productfeaturesrepo.New(ti.conn).EnableFeature(ctx, productfeaturesrepo.EnableFeatureParams{
-					OrganizationID: auth.ActiveOrganizationID,
-					FeatureName:    string(productfeatures.FeatureUpstreamAuthEnforced),
-				})
-				require.NoError(t, err)
-			}
-			issuer := createOrganizationIssuer(t, ctx, ti, auth.ActiveOrganizationID)
-			fixtures := backfill.New(ti.conn)
-			create := func(name, url string) uuid.UUID {
-				source := uuid.New()
-				require.NoError(t, fixtures.SeedRemoteMCPServerFixture(ctx, backfill.SeedRemoteMCPServerFixtureParams{ID: source, ProjectID: *auth.ProjectID, Url: url}))
-				tx := testenv.BeginTx(t, ctx, ti.conn)
-				server, err := mcpservers.CreateProjectMCPServerInTransaction(ctx, tx, audit.NewLogger(), mcpservers.MCPServerTransactionInput{
-					OrganizationID: auth.ActiveOrganizationID, ProjectID: *auth.ProjectID, ActorUserID: auth.UserID, ActorEmail: auth.Email,
-					Name: name, Visibility: mcpservers.VisibilityPrivate,
-					UserSessionIssuerID: uuid.NullUUID{UUID: uuid.MustParse(issuer), Valid: true},
-					RemoteMCPServerID:   uuid.NullUUID{UUID: source, Valid: true},
-				})
-				require.NoError(t, err)
-				require.NoError(t, tx.Commit(ctx))
-				return server.ID
-			}
-
-			// The registration writer explicitly configures the first server.
-			first := create("Configured server", "https://mcp.example.com/configured")
-			_, remoteClient := seedRemoteRegistration(t, ctx, ti, auth.ActiveOrganizationID, *auth.ProjectID)
-			issuerIDs := []uuid.UUID{uuid.MustParse(issuer)}
-			require.NoError(t, upstreamclients.CaptureSoleConsumers(ctx, ti.conn, auth.ActiveOrganizationID, *auth.ProjectID, issuerIDs, []uuid.UUID{remoteClient}))
-			typedClient := backfill.OAuthClientID(auth.ActiveOrganizationID, remoteClient, backfill.TypeRemoteSession)
-			links, err := fixtures.ListServerAuthClientsFixture(ctx, first)
-			require.NoError(t, err)
-			require.Equal(t, []uuid.UUID{typedClient}, links)
-
-			second := create("Unconfigured server", "https://mcp.example.com/unconfigured")
-
-			links, err = fixtures.ListServerAuthClientsFixture(ctx, second)
-			require.NoError(t, err)
-			require.Empty(t, links, "the sibling's offer cannot stamp or qualify a new server")
-			links, err = fixtures.ListServerAuthClientsFixture(ctx, first)
-			require.NoError(t, err)
-			require.Equal(t, []uuid.UUID{typedClient}, links)
-
-			// Becoming the issuer's sole consumer does not configure an offer.
-			require.NoError(t, ti.service.DeleteMcpServer(ctx, &gen.DeleteMcpServerPayload{ID: first.String()}))
-			links, err = fixtures.ListServerAuthClientsFixture(ctx, second)
-			require.NoError(t, err)
-			require.Empty(t, links, "deleting a sibling does not give away its offers")
+	ctx, ti := newTestService(t)
+	auth, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	issuer := createOrganizationIssuer(t, ctx, ti, auth.ActiveOrganizationID)
+	fixtures := backfill.New(ti.conn)
+	create := func(name, url string) uuid.UUID {
+		source := uuid.New()
+		require.NoError(t, fixtures.SeedRemoteMCPServerFixture(ctx, backfill.SeedRemoteMCPServerFixtureParams{ID: source, ProjectID: *auth.ProjectID, Url: url}))
+		tx := testenv.BeginTx(t, ctx, ti.conn)
+		server, err := mcpservers.CreateProjectMCPServerInTransaction(ctx, tx, audit.NewLogger(), mcpservers.MCPServerTransactionInput{
+			OrganizationID: auth.ActiveOrganizationID, ProjectID: *auth.ProjectID, ActorUserID: auth.UserID, ActorEmail: auth.Email,
+			Name: name, Visibility: mcpservers.VisibilityPrivate,
+			UserSessionIssuerID: uuid.NullUUID{UUID: uuid.MustParse(issuer), Valid: true},
+			RemoteMCPServerID:   uuid.NullUUID{UUID: source, Valid: true},
 		})
+		require.NoError(t, err)
+		require.NoError(t, tx.Commit(ctx))
+		return server.ID
 	}
+
+	// The registration writer explicitly configures the first server.
+	first := create("Configured server", "https://mcp.example.com/configured")
+	_, remoteClient := seedRemoteRegistration(t, ctx, ti, auth.ActiveOrganizationID, *auth.ProjectID)
+	issuerIDs := []uuid.UUID{uuid.MustParse(issuer)}
+	require.NoError(t, upstreamclients.CaptureSoleConsumers(ctx, ti.conn, auth.ActiveOrganizationID, *auth.ProjectID, issuerIDs, []uuid.UUID{remoteClient}))
+	typedClient := backfill.OAuthClientID(auth.ActiveOrganizationID, remoteClient, backfill.TypeRemoteSession)
+	links, err := fixtures.ListServerAuthClientsFixture(ctx, first)
+	require.NoError(t, err)
+	require.Equal(t, []uuid.UUID{typedClient}, links)
+
+	second := create("Unconfigured server", "https://mcp.example.com/unconfigured")
+
+	links, err = fixtures.ListServerAuthClientsFixture(ctx, second)
+	require.NoError(t, err)
+	require.Empty(t, links, "the sibling's offer cannot stamp or qualify a new server")
+	links, err = fixtures.ListServerAuthClientsFixture(ctx, first)
+	require.NoError(t, err)
+	require.Equal(t, []uuid.UUID{typedClient}, links)
+
+	// Becoming the issuer's sole consumer does not configure an offer.
+	require.NoError(t, ti.service.DeleteMcpServer(ctx, &gen.DeleteMcpServerPayload{ID: first.String()}))
+	links, err = fixtures.ListServerAuthClientsFixture(ctx, second)
+	require.NoError(t, err)
+	require.Empty(t, links, "deleting a sibling does not give away its offers")
 }

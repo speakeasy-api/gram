@@ -42,8 +42,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oauthtest"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
-	"github.com/speakeasy-api/gram/server/internal/productfeatures"
-	productfeaturesrepo "github.com/speakeasy-api/gram/server/internal/productfeatures/repo"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotemcp"
 	remotesessions_repo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
@@ -254,15 +252,13 @@ func TestOrganizationMismatchRefusalRecordsNoSubject(t *testing.T) {
 	ctx, ti := newTestMCPService(t)
 	authCtx := requireProjectAuthContext(t, ctx)
 	fixture := createRemoteSessionResolverFixture(t, ctx, ti, authCtx, "gate-mismatch")
-	_, err := productfeaturesrepo.New(ti.conn).EnableFeature(ctx, productfeaturesrepo.EnableFeatureParams{OrganizationID: authCtx.ActiveOrganizationID, FeatureName: string(productfeatures.FeatureUpstreamAuthEnforced)})
-	require.NoError(t, err)
 	here := ti.serverURL.String() + "/mcp/" + fixture.Toolset.McpSlug.String
 	token, _ := mintRefusedSession(t, ti, fixture.UserSessionIssuer.ID, urn.NewAnonymousSubject(uuid.NewString()), urn.NewUserSessionIssuer(fixture.UserSessionIssuer.ID).String(), here, nil)
 
 	rec := mcpconnectionattemptstest.New(t)
 	ti.service.SetConnectionRecorder(rec.Recorder)
 	foreign := contextvalues.SetAuthContext(context.Background(), &contextvalues.AuthContext{ActiveOrganizationID: "org-" + uuid.NewString(), UserID: "foreign-user"})
-	_, err = servePublicHTTP(t, foreign, ti, fixture.Toolset.McpSlug.String, makeInitializeBody(), token, nil)
+	_, err := servePublicHTTP(t, foreign, ti, fixture.Toolset.McpSlug.String, makeInitializeBody(), token, nil)
 	require.Error(t, err)
 	row := rec.RequireEnded(mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeNoServerAccess)
 	require.Equal(t, "organization_mismatch", row.SubReason)

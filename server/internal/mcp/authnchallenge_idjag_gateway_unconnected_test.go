@@ -35,8 +35,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oautherr"
 	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 	"github.com/speakeasy-api/gram/server/internal/oops"
-	"github.com/speakeasy-api/gram/server/internal/productfeatures"
-	featuresrepo "github.com/speakeasy-api/gram/server/internal/productfeatures/repo"
 	"github.com/speakeasy-api/gram/server/internal/ratelimit"
 	remotesessionsrepo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/signins"
@@ -91,8 +89,6 @@ func newIDJAGGatewayFixture(t *testing.T) (context.Context, idJAGGatewayFixture)
 
 	ti.service.manual = true
 	ti.service.SetAuthClientPermitted(true)
-	_, err := featuresrepo.New(ti.conn).EnableFeature(ctx, featuresrepo.EnableFeatureParams{OrganizationID: orgID, FeatureName: string(productfeatures.FeatureUpstreamAuthEnforced)})
-	require.NoError(t, err)
 
 	return ctx, idJAGGatewayFixture{
 		ti: ti, signer: signer, orgID: orgID, projectID: *authCtx.ProjectID,

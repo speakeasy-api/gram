@@ -25,26 +25,24 @@ func TestDirectConsentConnectionCards(t *testing.T) {
 		name         string
 		clientType   string
 		state        string
-		enforced     bool
 		hosted       bool
 		issuerLinked bool
 		wantCard     bool
 		wantTyped    bool
 		reconnect    string
 	}{
-		{name: "reconnect excludes unrelated typed card", clientType: authClientTypeRemoteSession, enforced: true, reconnect: "other"},
-		{name: "reconnect retains bound typed card", clientType: authClientTypeRemoteSession, enforced: true, reconnect: "bound", wantCard: true, wantTyped: true},
-		{name: "legacy only enforced", enforced: true, issuerLinked: true},
-		{name: "personal without issuer link", clientType: authClientTypeRemoteSession, enforced: true, wantCard: true, wantTyped: true},
-		{name: "EMA without issuer link", clientType: authClientTypeEMA, enforced: true, wantCard: true, wantTyped: true},
-		{name: "personal with issuer link", clientType: authClientTypeRemoteSession, enforced: true, issuerLinked: true, wantCard: true, wantTyped: true},
-		{name: "shared excluded", clientType: authClientTypeServiceAccount, enforced: true, issuerLinked: true},
-		{name: "static excluded", clientType: authClientTypeStaticCredential, enforced: true, issuerLinked: true},
-		{name: "disabled excluded", clientType: authClientTypeRemoteSession, state: "disabled", enforced: true, issuerLinked: true},
-		{name: "deleted excluded", clientType: authClientTypeRemoteSession, state: "deleted", enforced: true, issuerLinked: true},
-		{name: "unlinked excluded", clientType: authClientTypeRemoteSession, state: "unlinked", enforced: true, issuerLinked: true},
-		{name: "off ignores legacy attachment", issuerLinked: true},
-		{name: "hosted assignment without issuer link", hosted: true, enforced: true, wantCard: true},
+		{name: "reconnect excludes unrelated typed card", clientType: authClientTypeRemoteSession, reconnect: "other"},
+		{name: "reconnect retains bound typed card", clientType: authClientTypeRemoteSession, reconnect: "bound", wantCard: true, wantTyped: true},
+		{name: "legacy attachment only", issuerLinked: true},
+		{name: "personal without issuer link", clientType: authClientTypeRemoteSession, wantCard: true, wantTyped: true},
+		{name: "EMA without issuer link", clientType: authClientTypeEMA, wantCard: true, wantTyped: true},
+		{name: "personal with issuer link", clientType: authClientTypeRemoteSession, issuerLinked: true, wantCard: true, wantTyped: true},
+		{name: "shared excluded", clientType: authClientTypeServiceAccount, issuerLinked: true},
+		{name: "static excluded", clientType: authClientTypeStaticCredential, issuerLinked: true},
+		{name: "disabled excluded", clientType: authClientTypeRemoteSession, state: "disabled", issuerLinked: true},
+		{name: "deleted excluded", clientType: authClientTypeRemoteSession, state: "deleted", issuerLinked: true},
+		{name: "unlinked excluded", clientType: authClientTypeRemoteSession, state: "unlinked", issuerLinked: true},
+		{name: "hosted assignment without issuer link", hosted: true, wantCard: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -52,9 +50,6 @@ func TestDirectConsentConnectionCards(t *testing.T) {
 			ctx := t.Context()
 			flags := new(feature.InMemory)
 			f.service.features = flags
-			if tc.enforced {
-				f.enforce()
-			}
 			policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), []string{})
 			require.NoError(t, err)
 			f.service.remoteChallengeMgr = remotesessions.NewChallengeManager(testenv.NewLogger(t), testenv.NewTracerProvider(t), testenv.NewMeterProvider(t), pool, f.service.enc, policy, nil, cache.NoopCache, &url.URL{Scheme: "http", Host: "localhost"})
@@ -121,7 +116,7 @@ func TestDirectConsentConnectionCardsOfferReadErrorFailsClosed(t *testing.T) {
 	f := newAuthClientFixture(t, pool)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	// No challenge manager: mode lookup must fail before reading legacy clients.
+	// No challenge manager: the auth offer read must fail before reading legacy clients.
 	clients, typed, err := f.service.listEndpointClientsAndRegistrations(ctx, &ResolvedMcpEndpoint{OrganizationID: f.orgID, ProjectID: f.projectID, McpServerID: validUUID(f.serverID)}, AuthnChallengeState{})
 	require.ErrorContains(t, err, "list configured auth offers")
 	require.Empty(t, clients)

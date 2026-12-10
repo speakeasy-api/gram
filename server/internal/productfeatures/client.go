@@ -361,14 +361,7 @@ func SeedOrganizationDefaultsTx(ctx context.Context, tx pgx.Tx, organizationID s
 // Unlike OrganizationDefaultFeatures, they are never seeded onto an
 // organization that already exists, since an existing organization can hold
 // state that has to be migrated first.
-//
-// FeatureUpstreamAuthEnforced is here because a new organization has no
-// legacy auth state to migrate, so it passes the enforcement readiness checks
-// by construction. Staff can still disable it through the admin enforcement
-// endpoint.
-var NewOrganizationFeatures = []Feature{
-	FeatureUpstreamAuthEnforced,
-}
+var NewOrganizationFeatures = []Feature{}
 
 // SeedNewOrganizationDefaultsTx enables OrganizationDefaultFeatures and
 // NewOrganizationFeatures for an organization created in the same transaction.

@@ -94,10 +94,6 @@ type GetProductFeaturesResponseBody struct {
 	// setting, not an organization entitlement: false when the deployment runs
 	// with the disabled Functions provider. Absent from staff admin responses.
 	FunctionsAvailable *bool `form:"functions_available,omitempty" json:"functions_available,omitempty" xml:"functions_available,omitempty"`
-	// Whether auth client enforcement is on for the organization. Absent when the
-	// state could not be read. Staff change it through the admin enforcement
-	// endpoint.
-	UpstreamAuthEnforced *bool `form:"upstream_auth_enforced,omitempty" json:"upstream_auth_enforced,omitempty" xml:"upstream_auth_enforced,omitempty"`
 }
 
 // GetProductFeaturesUnauthorizedResponseBody is the type of the "features"
@@ -501,7 +497,6 @@ func NewGetProductFeaturesResponseBody(res *featuresviews.ProductFeaturesView) *
 		DeviceAgent:                             *res.DeviceAgent,
 		AssistantsAvailable:                     res.AssistantsAvailable,
 		FunctionsAvailable:                      res.FunctionsAvailable,
-		UpstreamAuthEnforced:                    res.UpstreamAuthEnforced,
 	}
 	return body
 }

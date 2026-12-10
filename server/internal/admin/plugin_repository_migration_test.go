@@ -16,6 +16,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/hooksrollout"
+	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/selectionbackfill"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/plugins"
 	pluginsrepo "github.com/speakeasy-api/gram/server/internal/plugins/repo"
@@ -58,9 +59,26 @@ func (g *migrationGitHub) CreatePrivateRepository(_ context.Context, installatio
 	return id, nil
 }
 
-func seedPluginRepositoryMigration(t *testing.T, ctx context.Context, db *pgxpool.Pool, slug string) *migrationOrg {
+// pluginRepositoryOrg is one enterprise organization with a single project.
+type pluginRepositoryOrg struct {
+	// id is the organization's id.
+	id string
+
+	// projectID is the organization's only project.
+	projectID uuid.UUID
+}
+
+func newPluginRepositoryOrg(t *testing.T, ctx context.Context, db *pgxpool.Pool, name string) *pluginRepositoryOrg {
 	t.Helper()
-	org := newMigrationOrg(t, ctx, db, slug)
+	o := &pluginRepositoryOrg{id: "org_" + uuid.NewString(), projectID: uuid.New()}
+	seedOrg(t, ctx, db, orgFixture{id: o.id, name: name, slug: name, accountType: "enterprise"})
+	require.NoError(t, selectionbackfill.New(db).SeedProjectFixture(ctx, selectionbackfill.SeedProjectFixtureParams{ID: o.projectID, Slug: "p-" + o.projectID.String()[:8], OrganizationID: o.id}))
+	return o
+}
+
+func seedPluginRepositoryMigration(t *testing.T, ctx context.Context, db *pgxpool.Pool, slug string) *pluginRepositoryOrg {
+	t.Helper()
+	org := newPluginRepositoryOrg(t, ctx, db, slug)
 	_, err := db.Exec(ctx, //nolint:glint // notestingrawsql: seed legacy encrypted values and snapshots without invoking the new publish path.
 		`INSERT INTO plugin_github_connections
 		(project_id, organization_id, installation_id, repo_owner, repo_name, marketplace_token_hash, marketplace_token_encrypted,
@@ -134,7 +152,7 @@ func TestPluginRepositoryMigrationApply(t *testing.T) {
 		}
 	}}
 	svc.SetPluginRepositoryGitHub(&plugins.GitHubConfig{Client: github, Org: "Publisher", InstallationID: testPluginRepositoryInstallation})
-	entry := func(org *migrationOrg, id string) *gen.AdminPluginRepositoryMigrationEntry {
+	entry := func(org *pluginRepositoryOrg, id string) *gen.AdminPluginRepositoryMigrationEntry {
 		return &gen.AdminPluginRepositoryMigrationEntry{ProjectID: org.projectID.String(), RepositoryID: id, Evidence: "historical record reference"}
 	}
 	apply := func(dryRun bool, entries ...*gen.AdminPluginRepositoryMigrationEntry) []string {
@@ -208,7 +226,7 @@ func TestPluginRepositoryMigrationPagination(t *testing.T) {
 	t.Parallel()
 	ctx, svc, db := newTestAdminService(t)
 	staff := withPlatformCredentialStaff(ctx)
-	org := newMigrationOrg(t, ctx, db, "plugin-repository-pages")
+	org := newPluginRepositoryOrg(t, ctx, db, "plugin-repository-pages")
 	const lastProjectID = "00000000-0000-0000-0000-000000000101"
 	// Model a first publish that already created its binding but has not yet
 	// persisted a connection, alongside older connections without a binding.

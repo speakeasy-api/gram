@@ -141,7 +141,6 @@ func TestAgentKeyStaleChoiceGetsOwnerCopy(t *testing.T) {
 	pool, err := TestInfra.CloneTestDatabase(t, "mcp_agent_key_stale_choice")
 	require.NoError(t, err)
 	f := newAuthClientFixture(t, pool)
-	f.enforce()
 	keyID := uuid.New()
 	_, err = upstreamclientsrepo.New(pool).RecordAuthClientChoice(t.Context(), upstreamclientsrepo.RecordAuthClientChoiceParams{
 		CredentialKind: upstreamclients.CredentialKindAPIKey, CredentialID: keyID, Source: upstreamclients.SelectionSourceIssuance, OrganizationID: f.orgID, AuthClientID: uuid.NullUUID{}, McpServerID: f.serverID,

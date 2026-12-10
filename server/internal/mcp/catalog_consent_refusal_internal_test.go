@@ -296,7 +296,6 @@ func TestCatalogConsentNoSignInMemberReconnectsUnderEnforcement(t *testing.T) {
 	f := newAuthClientFixture(t, pool)
 	f.service.features = new(feature.InMemory)
 	f.service.staleChoiceConsent = expirable.NewLRU[string, bool](10, nil, time.Minute)
-	f.enforce()
 	rec := mcpconnectionattemptstest.New(t)
 	f.service.connections = rec.Recorder
 	f.service.staleNoAuthLog = newOnceLog()

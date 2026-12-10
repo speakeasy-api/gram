@@ -14,8 +14,6 @@ import (
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
-	"github.com/speakeasy-api/gram/server/internal/productfeatures"
-	productfeaturesrepo "github.com/speakeasy-api/gram/server/internal/productfeatures/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 )
 
@@ -144,7 +142,6 @@ func TestClientWritersLeaveADeletedServersClientOffTheSoleServerUnderEnforcement
 			ctx, ti := newTestService(t)
 			orgID := activeOrganizationID(t, ctx)
 			projectID := projectIDFromContext(t, ctx)
-			enforceUpstreamAuth(t, ctx, ti.conn, orgID)
 			shared := seedSharedIssuer(t, ctx, ti, "leftover", "")
 			_, err := mcpserversrepo.New(ti.conn).DeleteMCPServer(ctx, mcpserversrepo.DeleteMCPServerParams{ID: shared.first, ProjectID: projectID})
 			require.NoError(t, err)
@@ -224,7 +221,6 @@ func TestCapturesLeaveAServerWithItsOwnOfferAloneAfterRollback(t *testing.T) {
 				ctx, ti := newTestService(t)
 				orgID := activeOrganizationID(t, ctx)
 				projectID := projectIDFromContext(t, ctx)
-				enforceUpstreamAuth(t, ctx, ti.conn, orgID)
 				shared := seedSharedIssuerOn(t, ctx, ti, "rollback", "", tc.issuer(t, ctx, ti))
 				providerID := createServerIdentityProvider(t, ctx, ti, "rollback-second-provider", "", false, []string{"none"})
 				secondClient, _ := offerOwnRegistration(t, ctx, ti, shared.second, providerID, "rollback-second-client")
@@ -237,11 +233,6 @@ func TestCapturesLeaveAServerWithItsOwnOfferAloneAfterRollback(t *testing.T) {
 					_, err = queries.UpdateAuthClient(ctx, authclientsrepo.UpdateAuthClientParams{Name: offers[0].Name, Enabled: false, ID: offers[0].ID, OrganizationID: orgID})
 					require.NoError(t, err)
 				}
-				_, err = productfeaturesrepo.New(ti.conn).DeleteFeature(ctx, productfeaturesrepo.DeleteFeatureParams{
-					OrganizationID: orgID,
-					FeatureName:    string(productfeatures.FeatureUpstreamAuthEnforced),
-				})
-				require.NoError(t, err)
 				if tc.deleteFirst {
 					_, err = mcpserversrepo.New(ti.conn).DeleteMCPServer(ctx, mcpserversrepo.DeleteMCPServerParams{ID: shared.first, ProjectID: projectID})
 					require.NoError(t, err)
@@ -297,7 +288,6 @@ func TestCapturesLeaveAServerWithAStaticCredentialOfferAloneAfterRollback(t *tes
 			ctx, ti := newTestService(t)
 			orgID := activeOrganizationID(t, ctx)
 			projectID := projectIDFromContext(t, ctx)
-			enforceUpstreamAuth(t, ctx, ti.conn, orgID)
 			shared := seedSharedIssuerOn(t, ctx, ti, "static", "", tc.issuer(t, ctx, ti))
 			fixtures := authclientbackfill.New(ti.conn)
 			staticID, err := fixtures.SeedAuthClientFixture(ctx, authclientbackfill.SeedAuthClientFixtureParams{
@@ -315,11 +305,6 @@ func TestCapturesLeaveAServerWithAStaticCredentialOfferAloneAfterRollback(t *tes
 				AuthClientID:   staticID,
 				Source:         "admin",
 			}))
-			_, err = productfeaturesrepo.New(ti.conn).DeleteFeature(ctx, productfeaturesrepo.DeleteFeatureParams{
-				OrganizationID: orgID,
-				FeatureName:    string(productfeatures.FeatureUpstreamAuthEnforced),
-			})
-			require.NoError(t, err)
 			if tc.deleteFirst {
 				_, err = mcpserversrepo.New(ti.conn).DeleteMCPServer(ctx, mcpserversrepo.DeleteMCPServerParams{ID: shared.first, ProjectID: projectID})
 				require.NoError(t, err)

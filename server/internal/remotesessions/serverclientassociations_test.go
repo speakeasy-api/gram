@@ -22,8 +22,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
 	upstreamclientsrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
-	"github.com/speakeasy-api/gram/server/internal/productfeatures"
-	productfeaturesrepo "github.com/speakeasy-api/gram/server/internal/productfeatures/repo"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
@@ -72,17 +70,6 @@ func recordTypedClients(t *testing.T, ctx context.Context, conn *pgxpool.Pool, o
 	tx := testenv.BeginTx(t, ctx, conn)
 	require.NoError(t, authclientbackfill.SyncServerAssociations(ctx, tx, organizationID, serverIDs...))
 	require.NoError(t, tx.Commit(ctx))
-}
-
-// enforceUpstreamAuth turns on the organization's outbound auth enforcement,
-// the state in which its servers are served from typed auth clients.
-func enforceUpstreamAuth(t *testing.T, ctx context.Context, conn *pgxpool.Pool, organizationID string) {
-	t.Helper()
-	_, err := productfeaturesrepo.New(conn).EnableFeature(ctx, productfeaturesrepo.EnableFeatureParams{
-		OrganizationID: organizationID,
-		FeatureName:    string(productfeatures.FeatureUpstreamAuthEnforced),
-	})
-	require.NoError(t, err)
 }
 
 // seedAdministratorAuthClient creates a static-credential auth client an
@@ -349,7 +336,6 @@ func TestDetachServerClientAssociation_EnforcedOrganization(t *testing.T) {
 	require.NotNil(t, authCtx.ProjectID)
 	projectID := *authCtx.ProjectID
 	orgID := authCtx.ActiveOrganizationID
-	enforceUpstreamAuth(t, ctx, ti.conn, orgID)
 
 	userIssuerID := createUserSessionIssuerInProject(t, ctx, ti.conn, projectID, "usi-enforced")
 	first := seedServerOnIssuer(t, ctx, ti.conn, projectID, userIssuerID, "enforced-a")
@@ -382,7 +368,6 @@ func TestDetachServerClientAssociation_EnforcedSoleConsumer(t *testing.T) {
 	require.NotNil(t, authCtx.ProjectID)
 	projectID := *authCtx.ProjectID
 	orgID := authCtx.ActiveOrganizationID
-	enforceUpstreamAuth(t, ctx, ti.conn, orgID)
 
 	userIssuerID := createUserSessionIssuerInProject(t, ctx, ti.conn, projectID, "usi-enforced-own")
 	serverID := seedServerOnIssuer(t, ctx, ti.conn, projectID, userIssuerID, "enforced-own")
@@ -430,7 +415,6 @@ func TestDetachServerClientAssociation_KeepsAdministratorLinkToTypedClient(t *te
 	auth, ok := contextvalues.GetAuthContext(ctx)
 	require.True(t, ok)
 	projectID, orgID := *auth.ProjectID, auth.ActiveOrganizationID
-	enforceUpstreamAuth(t, ctx, ti.conn, orgID)
 	issuerID := createUserSessionIssuerInProject(t, ctx, ti.conn, projectID, "usi-adminlink")
 	serverID := seedServerOnIssuer(t, ctx, ti.conn, projectID, issuerID, "adminlink")
 	clientID, _ := seedActiveClient(t, ctx, ti.conn, projectID, uuid.Nil, orgID, "rsi-adminlink")

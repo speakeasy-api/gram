@@ -25,8 +25,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
 	upstreamclientsrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
-	"github.com/speakeasy-api/gram/server/internal/productfeatures"
-	productfeaturesrepo "github.com/speakeasy-api/gram/server/internal/productfeatures/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotemcp/proxy"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	remotesessionsrepo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
@@ -946,7 +944,6 @@ func TestRefreshNeedsAuthClientReconnectUnderEnforcement(t *testing.T) {
 	policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), []string{})
 	require.NoError(t, err)
 	f.service.remoteChallengeMgr = remotesessions.NewChallengeManager(testenv.NewLogger(t), testenv.NewTracerProvider(t), testenv.NewMeterProvider(t), pool, f.service.enc, policy, nil, cache.NoopCache, &url.URL{Scheme: "http", Host: "localhost"})
-	f.enforce()
 	f.service.sessionPolicyCache = cache.NewTypedObjectCache[sessionPolicyEntry](testenv.NewLogger(t), cache.NewRedisCacheAdapter(redisClient), cache.SuffixNone)
 
 	consentedUnder, serverSignIn := uuid.New(), uuid.New()
@@ -1144,13 +1141,6 @@ func TestAuthClientConsentUsesSharedResolver(t *testing.T) {
 	})
 }
 
-// enforce enables outbound auth enforcement for the fixture's organization.
-func (f *authClientFixture) enforce() {
-	f.t.Helper()
-	_, err := productfeaturesrepo.New(f.service.db).EnableFeature(f.t.Context(), productfeaturesrepo.EnableFeatureParams{OrganizationID: f.orgID, FeatureName: string(productfeatures.FeatureUpstreamAuthEnforced)})
-	require.NoError(f.t, err)
-}
-
 func TestProfileSelectorReadsOnlyATurnCredentialsOwnProfile(t *testing.T) {
 	t.Parallel()
 
@@ -1265,7 +1255,6 @@ func TestResolveAuthClientReadsTypedStateUnderEnforcement(t *testing.T) {
 		selector := f.choose(validUUID(id))
 		require.Equal(t, authClientResolved, f.resolve(selector).outcome, "serving uses the typed offer without enrollment or a legacy link")
 
-		f.enforce()
 		res := f.resolve(selector)
 		require.Equal(t, authClientResolved, res.outcome)
 		require.Equal(t, validUUID(f.registration), res.choice.clientID)
@@ -1281,7 +1270,6 @@ func TestResolveAuthClientReadsTypedStateUnderEnforcement(t *testing.T) {
 		f.attach()
 		selector := f.choose(uuid.NullUUID{})
 
-		f.enforce()
 		res, err := f.service.resolveEnforcedAuthClient(t.Context(), selector, f.serverID, f.projectID, urn.NewUserSubject("user_1"))
 		require.NoError(t, err)
 		require.Equal(t, authClientGap, res.outcome)
@@ -1296,7 +1284,6 @@ func TestResolveAuthClientReadsTypedStateUnderEnforcement(t *testing.T) {
 		require.NoError(t, f.q.SoftDeleteServerAuthClientLinksFixture(t.Context(), f.serverID))
 		selector := f.choose(uuid.NullUUID{})
 
-		f.enforce()
 		res, err := f.service.resolveEnforcedAuthClient(t.Context(), selector, f.serverID, f.projectID, urn.NewUserSubject("user_1"))
 		require.NoError(t, err)
 		require.Equal(t, authClientNoAuth, res.outcome)
@@ -1311,7 +1298,6 @@ func TestResolveAuthClientReadsTypedStateUnderEnforcement(t *testing.T) {
 		require.NoError(t, f.q.SetAuthClientEnabledFixture(t.Context(), authclientbackfill.SetAuthClientEnabledFixtureParams{Enabled: false, ID: id}))
 		selector := f.choose(uuid.NullUUID{})
 
-		f.enforce()
 		res := f.resolve(selector)
 		require.Equal(t, authClientLegacy, res.outcome)
 		require.Equal(t, authClientReasonNoAuthDeclared, res.reason, "only auth clients say whether the server has OAuth clients")

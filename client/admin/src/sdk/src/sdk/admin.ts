@@ -34,9 +34,7 @@ import { adminDeleteOnboardingPlaybook } from "../funcs/adminDeleteOnboardingPla
 import { adminDeleteOnboardingUseCase } from "../funcs/adminDeleteOnboardingUseCase.js";
 import { adminDescribeMcpServerHealth } from "../funcs/adminDescribeMcpServerHealth.js";
 import { adminDisableOrganization } from "../funcs/adminDisableOrganization.js";
-import { adminDisableUpstreamAuthEnforcement } from "../funcs/adminDisableUpstreamAuthEnforcement.js";
 import { adminEnableOrganization } from "../funcs/adminEnableOrganization.js";
-import { adminEnableUpstreamAuthEnforcement } from "../funcs/adminEnableUpstreamAuthEnforcement.js";
 import { adminEnrollOrganizationEncryption } from "../funcs/adminEnrollOrganizationEncryption.js";
 import { adminExtendTrial } from "../funcs/adminExtendTrial.js";
 import { adminFetchGlobalIssuerMetadata } from "../funcs/adminFetchGlobalIssuerMetadata.js";
@@ -82,7 +80,6 @@ import { adminGetStripeSubscription } from "../funcs/adminGetStripeSubscription.
 import { adminGetStripeSubscriptionCandidate } from "../funcs/adminGetStripeSubscriptionCandidate.js";
 import { adminGetSupportCoverage } from "../funcs/adminGetSupportCoverage.js";
 import { adminGetSupportMatrix } from "../funcs/adminGetSupportMatrix.js";
-import { adminGetUpstreamOAuthMigrationStatus } from "../funcs/adminGetUpstreamOAuthMigrationStatus.js";
 import { adminListAIProducts } from "../funcs/adminListAIProducts.js";
 import { adminListAssistantOrganizations } from "../funcs/adminListAssistantOrganizations.js";
 import { adminListCIMDClientCandidates } from "../funcs/adminListCIMDClientCandidates.js";
@@ -110,7 +107,6 @@ import { adminListRegistryOktaUnmapped } from "../funcs/adminListRegistryOktaUnm
 import { adminListRegistryPromotionCandidates } from "../funcs/adminListRegistryPromotionCandidates.js";
 import { adminListSignupOffers } from "../funcs/adminListSignupOffers.js";
 import { adminListTailscaleOAuthMigration } from "../funcs/adminListTailscaleOAuthMigration.js";
-import { adminListUpstreamOAuthMigrationOrganizations } from "../funcs/adminListUpstreamOAuthMigrationOrganizations.js";
 import { adminListUserOrganizations } from "../funcs/adminListUserOrganizations.js";
 import { adminListUsers } from "../funcs/adminListUsers.js";
 import { adminLogout } from "../funcs/adminLogout.js";
@@ -142,7 +138,6 @@ import { adminRunMarketplaceTokenBackfill } from "../funcs/adminRunMarketplaceTo
 import { adminRunOrganizationEncryption } from "../funcs/adminRunOrganizationEncryption.js";
 import { adminRunRunnerKeyOrganizationBackfill } from "../funcs/adminRunRunnerKeyOrganizationBackfill.js";
 import { adminRunTailscaleOAuthMigrationStep } from "../funcs/adminRunTailscaleOAuthMigrationStep.js";
-import { adminRunUpstreamOAuthMigration } from "../funcs/adminRunUpstreamOAuthMigration.js";
 import { adminSaveRegistryEntry } from "../funcs/adminSaveRegistryEntry.js";
 import { adminSearchAPIKeyRevocationTargets } from "../funcs/adminSearchAPIKeyRevocationTargets.js";
 import { adminServeImage } from "../funcs/adminServeImage.js";
@@ -259,9 +254,6 @@ import { AdminStripeSubscriptionCandidate } from "../models/components/adminstri
 import { AdminTailscaleOAuthMigrationOrganization } from "../models/components/admintailscaleoauthmigrationorganization.js";
 import { AdminTailscaleOAuthMigrationOrganizations } from "../models/components/admintailscaleoauthmigrationorganizations.js";
 import { AdminUploadImageResult } from "../models/components/adminuploadimageresult.js";
-import { AdminUpstreamOAuthMigrationOrganizations } from "../models/components/adminupstreamoauthmigrationorganizations.js";
-import { AdminUpstreamOAuthMigrationRun } from "../models/components/adminupstreamoauthmigrationrun.js";
-import { AdminUpstreamOAuthMigrationStatus } from "../models/components/adminupstreamoauthmigrationstatus.js";
 import { ApplyPluginRepositoryMigrationsRequestBody } from "../models/components/applypluginrepositorymigrationsrequestbody.js";
 import { ApproveCIMDClientCandidateRequestBody } from "../models/components/approvecimdclientcandidaterequestbody.js";
 import { AssignOrganizationOnboardingPlaybookRequestBody } from "../models/components/assignorganizationonboardingplaybookrequestbody.js";
@@ -288,9 +280,7 @@ import { DecideCIMDClientCandidateRequestBody } from "../models/components/decid
 import { DeleteOnboardingPlaybookRequestBody } from "../models/components/deleteonboardingplaybookrequestbody.js";
 import { DeleteOnboardingUseCaseRequestBody } from "../models/components/deleteonboardingusecaserequestbody.js";
 import { DisableOrganizationRequestBody } from "../models/components/disableorganizationrequestbody.js";
-import { DisableUpstreamAuthEnforcementRequestBody } from "../models/components/disableupstreamauthenforcementrequestbody.js";
 import { EnableOrganizationRequestBody } from "../models/components/enableorganizationrequestbody.js";
-import { EnableUpstreamAuthEnforcementRequestBody } from "../models/components/enableupstreamauthenforcementrequestbody.js";
 import { EnrollOrganizationEncryptionRequestBody } from "../models/components/enrollorganizationencryptionrequestbody.js";
 import { ExtendTrialRequestBody } from "../models/components/extendtrialrequestbody.js";
 import { FetchIssuerMetadataRequestBody } from "../models/components/fetchissuermetadatarequestbody.js";
@@ -336,7 +326,6 @@ import { RunMarketplaceTokenBackfillRequestBody } from "../models/components/run
 import { RunOrganizationEncryptionRequestBody } from "../models/components/runorganizationencryptionrequestbody.js";
 import { RunRunnerKeyOrganizationBackfillRequestBody } from "../models/components/runrunnerkeyorganizationbackfillrequestbody.js";
 import { RunTailscaleOAuthMigrationStepRequestBody } from "../models/components/runtailscaleoauthmigrationsteprequestbody.js";
-import { RunUpstreamOAuthMigrationRequestBody } from "../models/components/runupstreamoauthmigrationrequestbody.js";
 import { SaveRegistryEntryRequestBody } from "../models/components/saveregistryentryrequestbody.js";
 import { SetAdoptionDashboardURLRequestBody } from "../models/components/setadoptiondashboardurlrequestbody.js";
 import { SetAIProductDocumentEnabledRequestBody } from "../models/components/setaiproductdocumentenabledrequestbody.js";
@@ -398,7 +387,6 @@ import { AdminGetStripeCustomerRequest } from "../models/operations/admingetstri
 import { AdminGetStripeSubscriptionRequest } from "../models/operations/admingetstripesubscription.js";
 import { AdminGetStripeSubscriptionCandidateRequest } from "../models/operations/admingetstripesubscriptioncandidate.js";
 import { AdminGetSupportCoverageRequest } from "../models/operations/admingetsupportcoverage.js";
-import { AdminGetUpstreamOAuthMigrationStatusRequest } from "../models/operations/admingetupstreamoauthmigrationstatus.js";
 import { AdminListAIProductsRequest } from "../models/operations/adminlistaiproducts.js";
 import { AdminListCIMDClientCandidatesRequest } from "../models/operations/adminlistcimdclientcandidates.js";
 import { AdminListCustomDomainsRequest } from "../models/operations/adminlistcustomdomains.js";
@@ -3083,89 +3071,6 @@ export class Admin extends ClientSDK {
     options?: RequestOptions,
   ): Promise<AdminOrganization> {
     return unwrapAsync(adminStartTrial(
-      this,
-      request,
-      options,
-    ));
-  }
-
-  /**
-   * disableUpstreamAuthEnforcement admin
-   *
-   * @remarks
-   * Retired. Older staff clients can still reach this endpoint, but requests are rejected. Auth client enforcement cannot be turned off.
-   */
-  async disableUpstreamAuthEnforcement(
-    request: DisableUpstreamAuthEnforcementRequestBody,
-    options?: RequestOptions,
-  ): Promise<AdminUpstreamOAuthMigrationStatus> {
-    return unwrapAsync(adminDisableUpstreamAuthEnforcement(
-      this,
-      request,
-      options,
-    ));
-  }
-
-  /**
-   * enableUpstreamAuthEnforcement admin
-   *
-   * @remarks
-   * Enables auth client enforcement for one organization: its direct proxied servers and assistant turns are served by the typed auth client resolver, and using the chosen auth client requires mcp:auth. Refused unless the organization is migrated, its auth clients are recorded, its default auth permissions are granted, every credential choice that can name an auth client does, and its assistant profiles are recorded. Choices left ambiguous and profile gaps are not blocking: those credentials are asked to reconnect and those turns are refused with the reason. Shadow parity and the cross-organization denial notice are confirmed by the caller, since they are read from telemetry and communication outside the database. Enabled enforcement does not depend on the auth-client-resolver flags.
-   */
-  async enableUpstreamAuthEnforcement(
-    request: EnableUpstreamAuthEnforcementRequestBody,
-    options?: RequestOptions,
-  ): Promise<AdminUpstreamOAuthMigrationStatus> {
-    return unwrapAsync(adminEnableUpstreamAuthEnforcement(
-      this,
-      request,
-      options,
-    ));
-  }
-
-  /**
-   * listUpstreamOAuthMigrationOrganizations admin
-   *
-   * @remarks
-   * Lists every organization the Client migration applies to, so staff can check and migrate them one by one.
-   */
-  async listUpstreamOAuthMigrationOrganizations(
-    options?: RequestOptions,
-  ): Promise<AdminUpstreamOAuthMigrationOrganizations> {
-    return unwrapAsync(adminListUpstreamOAuthMigrationOrganizations(
-      this,
-      options,
-    ));
-  }
-
-  /**
-   * runUpstreamOAuthMigration admin
-   *
-   * @remarks
-   * Retired. Rejects authenticated calls and does not change authentication configuration.
-   */
-  async runUpstreamOAuthMigration(
-    request: RunUpstreamOAuthMigrationRequestBody,
-    options?: RequestOptions,
-  ): Promise<AdminUpstreamOAuthMigrationRun> {
-    return unwrapAsync(adminRunUpstreamOAuthMigration(
-      this,
-      request,
-      options,
-    ));
-  }
-
-  /**
-   * getUpstreamOAuthMigrationStatus admin
-   *
-   * @remarks
-   * Reports typed auth client readiness for one organization without making changes.
-   */
-  async getUpstreamOAuthMigrationStatus(
-    request: AdminGetUpstreamOAuthMigrationStatusRequest,
-    options?: RequestOptions,
-  ): Promise<AdminUpstreamOAuthMigrationStatus> {
-    return unwrapAsync(adminGetUpstreamOAuthMigrationStatus(
       this,
       request,
       options,

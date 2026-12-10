@@ -30,8 +30,6 @@ const mocks = vi.hoisted(() => ({
   listDelegableGrants: vi.fn(),
   checkPolicyGrants: vi.fn(),
   checkAuthGrant: vi.fn(),
-  // Undefined while loading; "error" when the state could not be read.
-  authEnforced: false as boolean | undefined | "error",
   mcpServers: vi.fn(),
   // Holds the token endpoints in their loading state.
   tokenEndpointsPending: false,
@@ -123,19 +121,6 @@ vi.mock("@gram/client/react-query/mcpServerAuthClientChoices.js", () => ({
     isError: false,
     isSuccess: true,
     data: { choices: mocks.choices },
-  }),
-}));
-
-// Whether staff turned on upstream auth enforcement for the organization.
-vi.mock("@gram/client/react-query/productFeatures.js", () => ({
-  useProductFeatures: () => ({
-    isPending: mocks.authEnforced === undefined,
-    data:
-      mocks.authEnforced === undefined
-        ? undefined
-        : mocks.authEnforced === "error"
-          ? {}
-          : { upstreamAuthEnforced: mocks.authEnforced },
   }),
 }));
 
@@ -759,7 +744,6 @@ beforeEach(() => {
   mocks.listDelegableGrants.mockResolvedValue([grant]);
   mocks.checkPolicyGrants.mockImplementation(answerChecks());
   mocks.checkAuthGrant.mockResolvedValue({ results: [{ allowed: true }] });
-  mocks.authEnforced = false;
   mocks.createKey.mockResolvedValue({ id: "key_new", key: "gram_secret" });
   mocks.listKeys.mockResolvedValue({ keys: [] });
   mocks.agentKeys.mockReturnValue([]);
@@ -977,7 +961,6 @@ describe("Provisioning a new agent", () => {
   });
 
   it("does not ask about the sign-in grant before a server is chosen", async () => {
-    mocks.authEnforced = true;
     mocks.checkAuthGrant.mockResolvedValue({
       results: [{ allowed: false, limitedBy: "caller" }],
     });
@@ -2602,7 +2585,6 @@ describe("Editing an agent that already exists", () => {
   }
 
   it("does not ask about the sign-in grant an agent already holds", async () => {
-    mocks.authEnforced = true;
     editing();
     await screen.findByLabelText("Name");
     expect(mocks.checkAuthGrant).not.toHaveBeenCalled();
@@ -2659,7 +2641,6 @@ describe("Editing an agent that already exists", () => {
   });
 
   it("gives no sign-in grant to an edited agent that reaches no server", async () => {
-    mocks.authEnforced = true;
     mocks.checkAuthGrant.mockResolvedValue({
       results: [{ allowed: false, limitedBy: "caller" }],
     });
@@ -5837,7 +5818,6 @@ describe("Servers that sign in as a person", () => {
   });
 
   it("attaches only the caller session matching the server's typed offer", async () => {
-    mocks.authEnforced = "error";
     // The organization-wide issuer also lists another server's sign-in,
     // which the creator happens to have connected.
     mocks.sessionClients.mockResolvedValue([

@@ -137,11 +137,6 @@ type Server struct {
 	GetStripeSubscriptionCandidate                   http.Handler
 	SetStripeSubscription                            http.Handler
 	ListCustomerUsage                                http.Handler
-	ListUpstreamOAuthMigrationOrganizations          http.Handler
-	GetUpstreamOAuthMigrationStatus                  http.Handler
-	RunUpstreamOAuthMigration                        http.Handler
-	EnableUpstreamAuthEnforcement                    http.Handler
-	DisableUpstreamAuthEnforcement                   http.Handler
 	BackfillMcpAuthGrants                            http.Handler
 	BackfillMcpConnectGrants                         http.Handler
 	GetSecretBackfills                               http.Handler
@@ -339,11 +334,6 @@ func New(
 			{"GetStripeSubscriptionCandidate", "GET", "/admin/organization.stripeSubscriptionCandidate"},
 			{"SetStripeSubscription", "POST", "/admin/organization.setStripeSubscription"},
 			{"ListCustomerUsage", "GET", "/admin/organizations.customerUsage"},
-			{"ListUpstreamOAuthMigrationOrganizations", "GET", "/admin/upstreamOAuthMigration.organizations"},
-			{"GetUpstreamOAuthMigrationStatus", "GET", "/admin/upstreamOAuthMigration.status"},
-			{"RunUpstreamOAuthMigration", "POST", "/admin/upstreamOAuthMigration.run"},
-			{"EnableUpstreamAuthEnforcement", "POST", "/admin/upstreamOAuthMigration.enableEnforcement"},
-			{"DisableUpstreamAuthEnforcement", "POST", "/admin/upstreamOAuthMigration.disableEnforcement"},
 			{"BackfillMcpAuthGrants", "POST", "/admin/mcpAuthGrants.backfill"},
 			{"BackfillMcpConnectGrants", "POST", "/admin/mcpConnectGrants.backfill"},
 			{"GetSecretBackfills", "GET", "/admin/secretBackfills.get"},
@@ -513,11 +503,6 @@ func New(
 		GetStripeSubscriptionCandidate:                   NewGetStripeSubscriptionCandidateHandler(e.GetStripeSubscriptionCandidate, mux, decoder, encoder, errhandler, formatter),
 		SetStripeSubscription:                            NewSetStripeSubscriptionHandler(e.SetStripeSubscription, mux, decoder, encoder, errhandler, formatter),
 		ListCustomerUsage:                                NewListCustomerUsageHandler(e.ListCustomerUsage, mux, decoder, encoder, errhandler, formatter),
-		ListUpstreamOAuthMigrationOrganizations:          NewListUpstreamOAuthMigrationOrganizationsHandler(e.ListUpstreamOAuthMigrationOrganizations, mux, decoder, encoder, errhandler, formatter),
-		GetUpstreamOAuthMigrationStatus:                  NewGetUpstreamOAuthMigrationStatusHandler(e.GetUpstreamOAuthMigrationStatus, mux, decoder, encoder, errhandler, formatter),
-		RunUpstreamOAuthMigration:                        NewRunUpstreamOAuthMigrationHandler(e.RunUpstreamOAuthMigration, mux, decoder, encoder, errhandler, formatter),
-		EnableUpstreamAuthEnforcement:                    NewEnableUpstreamAuthEnforcementHandler(e.EnableUpstreamAuthEnforcement, mux, decoder, encoder, errhandler, formatter),
-		DisableUpstreamAuthEnforcement:                   NewDisableUpstreamAuthEnforcementHandler(e.DisableUpstreamAuthEnforcement, mux, decoder, encoder, errhandler, formatter),
 		BackfillMcpAuthGrants:                            NewBackfillMcpAuthGrantsHandler(e.BackfillMcpAuthGrants, mux, decoder, encoder, errhandler, formatter),
 		BackfillMcpConnectGrants:                         NewBackfillMcpConnectGrantsHandler(e.BackfillMcpConnectGrants, mux, decoder, encoder, errhandler, formatter),
 		GetSecretBackfills:                               NewGetSecretBackfillsHandler(e.GetSecretBackfills, mux, decoder, encoder, errhandler, formatter),
@@ -694,11 +679,6 @@ func (s *Server) Use(m func(http.Handler) http.Handler) {
 	s.GetStripeSubscriptionCandidate = m(s.GetStripeSubscriptionCandidate)
 	s.SetStripeSubscription = m(s.SetStripeSubscription)
 	s.ListCustomerUsage = m(s.ListCustomerUsage)
-	s.ListUpstreamOAuthMigrationOrganizations = m(s.ListUpstreamOAuthMigrationOrganizations)
-	s.GetUpstreamOAuthMigrationStatus = m(s.GetUpstreamOAuthMigrationStatus)
-	s.RunUpstreamOAuthMigration = m(s.RunUpstreamOAuthMigration)
-	s.EnableUpstreamAuthEnforcement = m(s.EnableUpstreamAuthEnforcement)
-	s.DisableUpstreamAuthEnforcement = m(s.DisableUpstreamAuthEnforcement)
 	s.BackfillMcpAuthGrants = m(s.BackfillMcpAuthGrants)
 	s.BackfillMcpConnectGrants = m(s.BackfillMcpConnectGrants)
 	s.GetSecretBackfills = m(s.GetSecretBackfills)
@@ -874,11 +854,6 @@ func Mount(mux goahttp.Muxer, h *Server) {
 	MountGetStripeSubscriptionCandidateHandler(mux, h.GetStripeSubscriptionCandidate)
 	MountSetStripeSubscriptionHandler(mux, h.SetStripeSubscription)
 	MountListCustomerUsageHandler(mux, h.ListCustomerUsage)
-	MountListUpstreamOAuthMigrationOrganizationsHandler(mux, h.ListUpstreamOAuthMigrationOrganizations)
-	MountGetUpstreamOAuthMigrationStatusHandler(mux, h.GetUpstreamOAuthMigrationStatus)
-	MountRunUpstreamOAuthMigrationHandler(mux, h.RunUpstreamOAuthMigration)
-	MountEnableUpstreamAuthEnforcementHandler(mux, h.EnableUpstreamAuthEnforcement)
-	MountDisableUpstreamAuthEnforcementHandler(mux, h.DisableUpstreamAuthEnforcement)
 	MountBackfillMcpAuthGrantsHandler(mux, h.BackfillMcpAuthGrants)
 	MountBackfillMcpConnectGrantsHandler(mux, h.BackfillMcpConnectGrants)
 	MountGetSecretBackfillsHandler(mux, h.GetSecretBackfills)
@@ -7151,276 +7126,6 @@ func NewListCustomerUsageHandler(
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
 		ctx = context.WithValue(ctx, goa.MethodKey, "listCustomerUsage")
-		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
-		payload, err := decodeRequest(r)
-		if err != nil {
-			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
-				errhandler(ctx, w, err)
-			}
-			return
-		}
-		res, err := endpoint(ctx, payload)
-		if err != nil {
-			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
-				errhandler(ctx, w, err)
-			}
-			return
-		}
-		if err := encodeResponse(ctx, w, res); err != nil {
-			if errhandler != nil {
-				errhandler(ctx, w, err)
-			}
-		}
-	})
-}
-
-// MountListUpstreamOAuthMigrationOrganizationsHandler configures the mux to
-// serve the "admin" service "listUpstreamOAuthMigrationOrganizations" endpoint.
-func MountListUpstreamOAuthMigrationOrganizationsHandler(mux goahttp.Muxer, h http.Handler) {
-	f, ok := h.(http.HandlerFunc)
-	if !ok {
-		f = func(w http.ResponseWriter, r *http.Request) {
-			h.ServeHTTP(w, r)
-		}
-	}
-	mux.Handle("GET", "/admin/upstreamOAuthMigration.organizations", f)
-}
-
-// NewListUpstreamOAuthMigrationOrganizationsHandler creates a HTTP handler
-// which loads the HTTP request and calls the "admin" service
-// "listUpstreamOAuthMigrationOrganizations" endpoint.
-func NewListUpstreamOAuthMigrationOrganizationsHandler(
-	endpoint goa.Endpoint,
-	mux goahttp.Muxer,
-	decoder func(*http.Request) goahttp.Decoder,
-	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
-	errhandler func(context.Context, http.ResponseWriter, error),
-	formatter func(ctx context.Context, err error) goahttp.Statuser,
-) http.Handler {
-	var (
-		decodeRequest  = DecodeListUpstreamOAuthMigrationOrganizationsRequest(mux, decoder)
-		encodeResponse = EncodeListUpstreamOAuthMigrationOrganizationsResponse(encoder)
-		encodeError    = EncodeListUpstreamOAuthMigrationOrganizationsError(encoder, formatter)
-	)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
-		ctx = context.WithValue(ctx, goa.MethodKey, "listUpstreamOAuthMigrationOrganizations")
-		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
-		payload, err := decodeRequest(r)
-		if err != nil {
-			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
-				errhandler(ctx, w, err)
-			}
-			return
-		}
-		res, err := endpoint(ctx, payload)
-		if err != nil {
-			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
-				errhandler(ctx, w, err)
-			}
-			return
-		}
-		if err := encodeResponse(ctx, w, res); err != nil {
-			if errhandler != nil {
-				errhandler(ctx, w, err)
-			}
-		}
-	})
-}
-
-// MountGetUpstreamOAuthMigrationStatusHandler configures the mux to serve the
-// "admin" service "getUpstreamOAuthMigrationStatus" endpoint.
-func MountGetUpstreamOAuthMigrationStatusHandler(mux goahttp.Muxer, h http.Handler) {
-	f, ok := h.(http.HandlerFunc)
-	if !ok {
-		f = func(w http.ResponseWriter, r *http.Request) {
-			h.ServeHTTP(w, r)
-		}
-	}
-	mux.Handle("GET", "/admin/upstreamOAuthMigration.status", f)
-}
-
-// NewGetUpstreamOAuthMigrationStatusHandler creates a HTTP handler which loads
-// the HTTP request and calls the "admin" service
-// "getUpstreamOAuthMigrationStatus" endpoint.
-func NewGetUpstreamOAuthMigrationStatusHandler(
-	endpoint goa.Endpoint,
-	mux goahttp.Muxer,
-	decoder func(*http.Request) goahttp.Decoder,
-	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
-	errhandler func(context.Context, http.ResponseWriter, error),
-	formatter func(ctx context.Context, err error) goahttp.Statuser,
-) http.Handler {
-	var (
-		decodeRequest  = DecodeGetUpstreamOAuthMigrationStatusRequest(mux, decoder)
-		encodeResponse = EncodeGetUpstreamOAuthMigrationStatusResponse(encoder)
-		encodeError    = EncodeGetUpstreamOAuthMigrationStatusError(encoder, formatter)
-	)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
-		ctx = context.WithValue(ctx, goa.MethodKey, "getUpstreamOAuthMigrationStatus")
-		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
-		payload, err := decodeRequest(r)
-		if err != nil {
-			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
-				errhandler(ctx, w, err)
-			}
-			return
-		}
-		res, err := endpoint(ctx, payload)
-		if err != nil {
-			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
-				errhandler(ctx, w, err)
-			}
-			return
-		}
-		if err := encodeResponse(ctx, w, res); err != nil {
-			if errhandler != nil {
-				errhandler(ctx, w, err)
-			}
-		}
-	})
-}
-
-// MountRunUpstreamOAuthMigrationHandler configures the mux to serve the
-// "admin" service "runUpstreamOAuthMigration" endpoint.
-func MountRunUpstreamOAuthMigrationHandler(mux goahttp.Muxer, h http.Handler) {
-	f, ok := h.(http.HandlerFunc)
-	if !ok {
-		f = func(w http.ResponseWriter, r *http.Request) {
-			h.ServeHTTP(w, r)
-		}
-	}
-	mux.Handle("POST", "/admin/upstreamOAuthMigration.run", f)
-}
-
-// NewRunUpstreamOAuthMigrationHandler creates a HTTP handler which loads the
-// HTTP request and calls the "admin" service "runUpstreamOAuthMigration"
-// endpoint.
-func NewRunUpstreamOAuthMigrationHandler(
-	endpoint goa.Endpoint,
-	mux goahttp.Muxer,
-	decoder func(*http.Request) goahttp.Decoder,
-	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
-	errhandler func(context.Context, http.ResponseWriter, error),
-	formatter func(ctx context.Context, err error) goahttp.Statuser,
-) http.Handler {
-	var (
-		decodeRequest  = DecodeRunUpstreamOAuthMigrationRequest(mux, decoder)
-		encodeResponse = EncodeRunUpstreamOAuthMigrationResponse(encoder)
-		encodeError    = EncodeRunUpstreamOAuthMigrationError(encoder, formatter)
-	)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
-		ctx = context.WithValue(ctx, goa.MethodKey, "runUpstreamOAuthMigration")
-		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
-		payload, err := decodeRequest(r)
-		if err != nil {
-			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
-				errhandler(ctx, w, err)
-			}
-			return
-		}
-		res, err := endpoint(ctx, payload)
-		if err != nil {
-			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
-				errhandler(ctx, w, err)
-			}
-			return
-		}
-		if err := encodeResponse(ctx, w, res); err != nil {
-			if errhandler != nil {
-				errhandler(ctx, w, err)
-			}
-		}
-	})
-}
-
-// MountEnableUpstreamAuthEnforcementHandler configures the mux to serve the
-// "admin" service "enableUpstreamAuthEnforcement" endpoint.
-func MountEnableUpstreamAuthEnforcementHandler(mux goahttp.Muxer, h http.Handler) {
-	f, ok := h.(http.HandlerFunc)
-	if !ok {
-		f = func(w http.ResponseWriter, r *http.Request) {
-			h.ServeHTTP(w, r)
-		}
-	}
-	mux.Handle("POST", "/admin/upstreamOAuthMigration.enableEnforcement", f)
-}
-
-// NewEnableUpstreamAuthEnforcementHandler creates a HTTP handler which loads
-// the HTTP request and calls the "admin" service
-// "enableUpstreamAuthEnforcement" endpoint.
-func NewEnableUpstreamAuthEnforcementHandler(
-	endpoint goa.Endpoint,
-	mux goahttp.Muxer,
-	decoder func(*http.Request) goahttp.Decoder,
-	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
-	errhandler func(context.Context, http.ResponseWriter, error),
-	formatter func(ctx context.Context, err error) goahttp.Statuser,
-) http.Handler {
-	var (
-		decodeRequest  = DecodeEnableUpstreamAuthEnforcementRequest(mux, decoder)
-		encodeResponse = EncodeEnableUpstreamAuthEnforcementResponse(encoder)
-		encodeError    = EncodeEnableUpstreamAuthEnforcementError(encoder, formatter)
-	)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
-		ctx = context.WithValue(ctx, goa.MethodKey, "enableUpstreamAuthEnforcement")
-		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
-		payload, err := decodeRequest(r)
-		if err != nil {
-			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
-				errhandler(ctx, w, err)
-			}
-			return
-		}
-		res, err := endpoint(ctx, payload)
-		if err != nil {
-			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
-				errhandler(ctx, w, err)
-			}
-			return
-		}
-		if err := encodeResponse(ctx, w, res); err != nil {
-			if errhandler != nil {
-				errhandler(ctx, w, err)
-			}
-		}
-	})
-}
-
-// MountDisableUpstreamAuthEnforcementHandler configures the mux to serve the
-// "admin" service "disableUpstreamAuthEnforcement" endpoint.
-func MountDisableUpstreamAuthEnforcementHandler(mux goahttp.Muxer, h http.Handler) {
-	f, ok := h.(http.HandlerFunc)
-	if !ok {
-		f = func(w http.ResponseWriter, r *http.Request) {
-			h.ServeHTTP(w, r)
-		}
-	}
-	mux.Handle("POST", "/admin/upstreamOAuthMigration.disableEnforcement", f)
-}
-
-// NewDisableUpstreamAuthEnforcementHandler creates a HTTP handler which loads
-// the HTTP request and calls the "admin" service
-// "disableUpstreamAuthEnforcement" endpoint.
-func NewDisableUpstreamAuthEnforcementHandler(
-	endpoint goa.Endpoint,
-	mux goahttp.Muxer,
-	decoder func(*http.Request) goahttp.Decoder,
-	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
-	errhandler func(context.Context, http.ResponseWriter, error),
-	formatter func(ctx context.Context, err error) goahttp.Statuser,
-) http.Handler {
-	var (
-		decodeRequest  = DecodeDisableUpstreamAuthEnforcementRequest(mux, decoder)
-		encodeResponse = EncodeDisableUpstreamAuthEnforcementResponse(encoder)
-		encodeError    = EncodeDisableUpstreamAuthEnforcementError(encoder, formatter)
-	)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
-		ctx = context.WithValue(ctx, goa.MethodKey, "disableUpstreamAuthEnforcement")
 		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
 		payload, err := decodeRequest(r)
 		if err != nil {

@@ -35,7 +35,6 @@ func TestAgentKeyMemberChoicesUsesGatewayIssuer(t *testing.T) {
 	pool, err := TestInfra.CloneTestDatabase(t, "mcp_agent_key_gateway_issuer")
 	require.NoError(t, err)
 	f := newAuthClientFixture(t, pool)
-	f.enforce()
 	agentID, gatewayIssuerID := uuid.New(), uuid.New()
 	ctx := contextvalues.WithPrincipalAPIKeyAuthorization(t.Context(), &contextvalues.AuthContext{ActiveOrganizationID: f.orgID, APIKeyID: uuid.NewString()}, urn.NewPrincipal(urn.PrincipalTypeAgent, agentID.String()), contextvalues.PrincipalCredential{AuthorizerUserID: "user_1"})
 
@@ -51,7 +50,6 @@ func TestAgentKeyMemberChoicesPreservesRequestAttribution(t *testing.T) {
 	pool, err := TestInfra.CloneTestDatabase(t, "mcp_agent_key_refresh_attribution")
 	require.NoError(t, err)
 	f := newAuthClientFixture(t, pool)
-	f.enforce()
 	agentID := uuid.New()
 	ctx := contextvalues.WithPrincipalAPIKeyAuthorization(t.Context(), &contextvalues.AuthContext{ActiveOrganizationID: f.orgID, APIKeyID: uuid.NewString()}, urn.NewPrincipal(urn.PrincipalTypeAgent, agentID.String()), contextvalues.PrincipalCredential{AuthorizerUserID: "user_1"})
 	request := httptest.NewRequest("POST", "https://mcp.example.com/mcp", nil)

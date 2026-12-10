@@ -14,8 +14,6 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
-	"github.com/speakeasy-api/gram/server/internal/productfeatures"
-	productfeaturesrepo "github.com/speakeasy-api/gram/server/internal/productfeatures/repo"
 	remotesessionsrepo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -486,13 +484,6 @@ func (f *fixture) namedAuthClient(credentialID, serverID uuid.UUID) GetSelection
 	return row
 }
 
-// enforce turns on outbound auth enforcement for organizationID.
-func (f *fixture) enforce(organizationID string) {
-	f.t.Helper()
-	_, err := productfeaturesrepo.New(f.pool).EnableFeature(f.t.Context(), productfeaturesrepo.EnableFeatureParams{OrganizationID: organizationID, FeatureName: string(productfeatures.FeatureUpstreamAuthEnforced)})
-	require.NoError(f.t, err)
-}
-
 // detachAuthClients soft-deletes every auth client link of serverID, which is
 // what a detach leaves for these statements to read. The associations stay.
 func (f *fixture) detachAuthClients(serverID uuid.UUID) {
@@ -692,7 +683,6 @@ func TestRunReadsTypedStateUnderEnforcement(t *testing.T) {
 		server := f.server(issuer, registration)
 		f.authClient("remote_session", registration, server)
 		f.detachAuthClients(server)
-		f.enforce(f.orgID)
 		credential := f.session(issuer)
 
 		predicted, err := Run(t.Context(), f.pool, Options{OrganizationID: f.orgID, Apply: false})
@@ -719,7 +709,6 @@ func TestRunReadsTypedStateUnderEnforcement(t *testing.T) {
 		issuer := f.projectIssuer()
 		server := f.server(issuer)
 		f.authClient("remote_session", f.client(issuer), server)
-		f.enforce(f.orgID)
 		f.session(issuer)
 
 		predicted, err := Run(t.Context(), f.pool, Options{OrganizationID: f.orgID, Apply: false})
@@ -743,7 +732,6 @@ func TestRunReadsTypedStateUnderEnforcement(t *testing.T) {
 		server := f.server(issuer)
 		registration := f.client()
 		f.authClient("remote_session", registration, server)
-		f.enforce(f.orgID)
 		credential := f.session(issuer)
 
 		report, err := Run(t.Context(), f.pool, Options{OrganizationID: f.orgID, Apply: true})
@@ -759,7 +747,6 @@ func TestRunReadsTypedStateUnderEnforcement(t *testing.T) {
 		registration := f.client(issuer)
 		server := f.server(issuer)
 		f.authClient("remote_session", registration, server)
-		f.enforce(f.orgID)
 		credential := f.session(issuer)
 		_, err := Run(t.Context(), f.pool, Options{OrganizationID: f.orgID, Apply: true})
 		require.NoError(t, err)

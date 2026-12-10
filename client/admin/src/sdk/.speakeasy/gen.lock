@@ -64,9 +64,7 @@ trackedFiles:
   src/funcs/adminDeleteOnboardingUseCase.ts: {}
   src/funcs/adminDescribeMcpServerHealth.ts: {}
   src/funcs/adminDisableOrganization.ts: {}
-  src/funcs/adminDisableUpstreamAuthEnforcement.ts: {}
   src/funcs/adminEnableOrganization.ts: {}
-  src/funcs/adminEnableUpstreamAuthEnforcement.ts: {}
   src/funcs/adminEnrollOrganizationEncryption.ts: {}
   src/funcs/adminExtendTrial.ts: {}
   src/funcs/adminFetchGlobalIssuerMetadata.ts: {}
@@ -112,7 +110,6 @@ trackedFiles:
   src/funcs/adminGetStripeSubscriptionCandidate.ts: {}
   src/funcs/adminGetSupportCoverage.ts: {}
   src/funcs/adminGetSupportMatrix.ts: {}
-  src/funcs/adminGetUpstreamOAuthMigrationStatus.ts: {}
   src/funcs/adminListAIProducts.ts: {}
   src/funcs/adminListAssistantOrganizations.ts: {}
   src/funcs/adminListCIMDClientCandidates.ts: {}
@@ -140,7 +137,6 @@ trackedFiles:
   src/funcs/adminListRegistryPromotionCandidates.ts: {}
   src/funcs/adminListSignupOffers.ts: {}
   src/funcs/adminListTailscaleOAuthMigration.ts: {}
-  src/funcs/adminListUpstreamOAuthMigrationOrganizations.ts: {}
   src/funcs/adminListUserOrganizations.ts: {}
   src/funcs/adminListUsers.ts: {}
   src/funcs/adminLogout.ts: {}
@@ -172,7 +168,6 @@ trackedFiles:
   src/funcs/adminRunOrganizationEncryption.ts: {}
   src/funcs/adminRunRunnerKeyOrganizationBackfill.ts: {}
   src/funcs/adminRunTailscaleOAuthMigrationStep.ts: {}
-  src/funcs/adminRunUpstreamOAuthMigration.ts: {}
   src/funcs/adminSaveRegistryEntry.ts: {}
   src/funcs/adminSearchAPIKeyRevocationTargets.ts: {}
   src/funcs/adminServeImage.ts: {}
@@ -390,19 +385,6 @@ trackedFiles:
   src/models/components/admintailscaleoauthmigrationorganizations.ts: {}
   src/models/components/admintrialcardsharingorganization.ts: {}
   src/models/components/adminuploadimageresult.ts: {}
-  src/models/components/adminupstreamauthenforcement.ts: {}
-  src/models/components/adminupstreamoauthmigrationauthclientkind.ts: {}
-  src/models/components/adminupstreamoauthmigrationauthclients.ts: {}
-  src/models/components/adminupstreamoauthmigrationexecutionprofilegap.ts: {}
-  src/models/components/adminupstreamoauthmigrationexecutionprofiles.ts: {}
-  src/models/components/adminupstreamoauthmigrationorganization.ts: {}
-  src/models/components/adminupstreamoauthmigrationorganizations.ts: {}
-  src/models/components/adminupstreamoauthmigrationrun.ts: {}
-  src/models/components/adminupstreamoauthmigrationselectionclass.ts: {}
-  src/models/components/adminupstreamoauthmigrationselectiongap.ts: {}
-  src/models/components/adminupstreamoauthmigrationserver.ts: {}
-  src/models/components/adminupstreamoauthmigrationstatus.ts: {}
-  src/models/components/adminupstreamoauthmigrationunresolvedassociation.ts: {}
   src/models/components/adminuser.ts: {}
   src/models/components/adminuserorganization.ts: {}
   src/models/components/applypluginrepositorymigrationsrequestbody.ts: {}
@@ -432,11 +414,9 @@ trackedFiles:
   src/models/components/deleteonboardingplaybookrequestbody.ts: {}
   src/models/components/deleteonboardingusecaserequestbody.ts: {}
   src/models/components/disableorganizationrequestbody.ts: {}
-  src/models/components/disableupstreamauthenforcementrequestbody.ts: {}
   src/models/components/emaprovider.ts: {}
   src/models/components/emaproviderorder.ts: {}
   src/models/components/enableorganizationrequestbody.ts: {}
-  src/models/components/enableupstreamauthenforcementrequestbody.ts: {}
   src/models/components/enrollorganizationencryptionrequestbody.ts: {}
   src/models/components/extendtrialrequestbody.ts: {}
   src/models/components/externalcredentialsummary.ts: {}
@@ -491,7 +471,6 @@ trackedFiles:
   src/models/components/runorganizationencryptionrequestbody.ts: {}
   src/models/components/runrunnerkeyorganizationbackfillrequestbody.ts: {}
   src/models/components/runtailscaleoauthmigrationsteprequestbody.ts: {}
-  src/models/components/runupstreamoauthmigrationrequestbody.ts: {}
   src/models/components/saveregistryentryrequestbody.ts: {}
   src/models/components/setadoptiondashboardurlrequestbody.ts: {}
   src/models/components/setaiproductdocumentenabledrequestbody.ts: {}
@@ -574,7 +553,6 @@ trackedFiles:
   src/models/operations/admingetstripesubscription.ts: {}
   src/models/operations/admingetstripesubscriptioncandidate.ts: {}
   src/models/operations/admingetsupportcoverage.ts: {}
-  src/models/operations/admingetupstreamoauthmigrationstatus.ts: {}
   src/models/operations/adminlistaiproducts.ts: {}
   src/models/operations/adminlistcimdclientcandidates.ts: {}
   src/models/operations/adminlistcustomdomains.ts: {}
@@ -629,9 +607,7 @@ trackedFiles:
   src/react-query/adminDescribeMcpServerHealth.core.ts: {}
   src/react-query/adminDescribeMcpServerHealth.ts: {}
   src/react-query/adminDisableOrganization.ts: {}
-  src/react-query/adminDisableUpstreamAuthEnforcement.ts: {}
   src/react-query/adminEnableOrganization.ts: {}
-  src/react-query/adminEnableUpstreamAuthEnforcement.ts: {}
   src/react-query/adminEnrollOrganizationEncryption.ts: {}
   src/react-query/adminExtendTrial.ts: {}
   src/react-query/adminFetchGlobalIssuerMetadata.ts: {}
@@ -708,8 +684,6 @@ trackedFiles:
   src/react-query/adminGetSupportCoverage.ts: {}
   src/react-query/adminGetSupportMatrix.core.ts: {}
   src/react-query/adminGetSupportMatrix.ts: {}
-  src/react-query/adminGetUpstreamOAuthMigrationStatus.core.ts: {}
-  src/react-query/adminGetUpstreamOAuthMigrationStatus.ts: {}
   src/react-query/adminListAIProducts.core.ts: {}
   src/react-query/adminListAIProducts.ts: {}
   src/react-query/adminListAssistantOrganizations.core.ts: {}
@@ -758,8 +732,6 @@ trackedFiles:
   src/react-query/adminListSignupOffers.ts: {}
   src/react-query/adminListTailscaleOAuthMigration.core.ts: {}
   src/react-query/adminListTailscaleOAuthMigration.ts: {}
-  src/react-query/adminListUpstreamOAuthMigrationOrganizations.core.ts: {}
-  src/react-query/adminListUpstreamOAuthMigrationOrganizations.ts: {}
   src/react-query/adminListUserOrganizations.core.ts: {}
   src/react-query/adminListUserOrganizations.ts: {}
   src/react-query/adminListUsers.core.ts: {}
@@ -808,7 +780,6 @@ trackedFiles:
   src/react-query/adminRunOrganizationEncryption.ts: {}
   src/react-query/adminRunRunnerKeyOrganizationBackfill.ts: {}
   src/react-query/adminRunTailscaleOAuthMigrationStep.ts: {}
-  src/react-query/adminRunUpstreamOAuthMigration.ts: {}
   src/react-query/adminSaveRegistryEntry.ts: {}
   src/react-query/adminSearchAPIKeyRevocationTargets.core.ts: {}
   src/react-query/adminSearchAPIKeyRevocationTargets.ts: {}
@@ -1251,17 +1222,6 @@ examples:
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
         "500":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
-  adminDisableUpstreamAuthEnforcement:
-    speakeasy-default-admin-disable-upstream-auth-enforcement:
-      requestBody:
-        application/json: {"organization_id": "<id>"}
-      responses:
-        "200":
-          application/json: {"credentials": 23173, "migrated": false, "organization_id": "<id>", "pending_associations": 912265, "pending_selections": 44397, "reconnect_credentials": 169705, "servers": 411189, "unresolved_servers": []}
-        "400":
-          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
-        "500":
-          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
   adminEnableOrganization:
     speakeasy-default-admin-enable-organization:
       requestBody:
@@ -1273,17 +1233,6 @@ examples:
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
         "500":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
-  adminEnableUpstreamAuthEnforcement:
-    speakeasy-default-admin-enable-upstream-auth-enforcement:
-      requestBody:
-        application/json: {"cross_organization_denial_communicated": true, "organization_id": "<id>", "shadow_parity_confirmed": false}
-      responses:
-        "200":
-          application/json: {"credentials": 282773, "migrated": true, "organization_id": "<id>", "pending_associations": 614923, "pending_selections": 681368, "reconnect_credentials": 361153, "servers": 559255, "unresolved_servers": [{"mcp_server_id": "43f57f6e-9b2c-4a12-9c76-686930a3db4a", "project_id": "094eb9c1-e6da-4112-bf2b-5fd0bb742f20"}]}
-        "400":
-          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
-        "500":
-          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
   adminEnrollOrganizationEncryption:
     speakeasy-default-admin-enroll-organization-encryption:
       requestBody:
@@ -1856,18 +1805,6 @@ examples:
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
         "500":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
-  adminGetUpstreamOAuthMigrationStatus:
-    speakeasy-default-admin-get-upstream-O-auth-migration-status:
-      parameters:
-        query:
-          organization_id: "<id>"
-      responses:
-        "200":
-          application/json: {"credentials": 25241, "migrated": false, "organization_id": "<id>", "pending_associations": 186443, "pending_selections": 857379, "reconnect_credentials": 119352, "servers": 862692, "unresolved_servers": []}
-        "400":
-          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
-        "500":
-          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
   adminListAIProducts:
     speakeasy-default-admin-list-AI-products:
       parameters:
@@ -2188,15 +2125,6 @@ examples:
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
         "500":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
-  adminListUpstreamOAuthMigrationOrganizations:
-    speakeasy-default-admin-list-upstream-O-auth-migration-organizations:
-      responses:
-        "200":
-          application/json: {"organizations": [{"id": "<id>", "name": "<value>", "servers": 66900, "slug": "<value>"}]}
-        "400":
-          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
-        "500":
-          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
   adminListUserOrganizations:
     speakeasy-default-admin-list-user-organizations:
       parameters:
@@ -2573,17 +2501,6 @@ examples:
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
         "500":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
-  adminRunUpstreamOAuthMigration:
-    speakeasy-default-admin-run-upstream-O-auth-migration:
-      requestBody:
-        application/json: {"organization_id": "<id>"}
-      responses:
-        "200":
-          application/json: {"associations_skipped": 67326, "associations_written": 330466, "selections_written": 785394, "status": {"credentials": 750081, "migrated": false, "organization_id": "<id>", "pending_associations": 952390, "pending_selections": 757662, "reconnect_credentials": 960257, "servers": 262316, "unresolved_servers": [{"mcp_server_id": "72e356f1-554c-4c6e-ba60-b3eb618a9b9a", "project_id": "5b6f7a7d-b860-43fe-9479-f10f4cee3ed6"}]}}
-        "400":
-          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
-        "500":
-          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
   adminSaveRegistryEntry:
     speakeasy-default-admin-save-registry-entry:
       requestBody:

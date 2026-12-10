@@ -36,7 +36,6 @@ import { Route as SelfServeRouteImport } from './routes/self-serve'
 import { Route as SignupOffersRouteImport } from './routes/signup-offers'
 import { Route as StokenCalculatorRouteImport } from './routes/stoken-calculator'
 import { Route as TailscaleOauthMigrationRouteImport } from './routes/tailscale-oauth-migration'
-import { Route as UpstreamOauthMigrationRouteImport } from './routes/upstream-oauth-migration'
 import { Route as UsersRouteImport } from './routes/users'
 import { Route as AiClientsIndexRouteImport } from './routes/ai-clients.index'
 import { Route as AiClientsProductsRouteImport } from './routes/ai-clients.products'
@@ -211,11 +210,6 @@ const StokenCalculatorRoute = StokenCalculatorRouteImport.update({
 const TailscaleOauthMigrationRoute = TailscaleOauthMigrationRouteImport.update({
   id: '/tailscale-oauth-migration',
   path: '/tailscale-oauth-migration',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const UpstreamOauthMigrationRoute = UpstreamOauthMigrationRouteImport.update({
-  id: '/upstream-oauth-migration',
-  path: '/upstream-oauth-migration',
   getParentRoute: () => rootRouteImport,
 } as any)
 const UsersRoute = UsersRouteImport.update({
@@ -467,7 +461,6 @@ export interface FileRoutesByFullPath {
   '/signup-offers': typeof SignupOffersRoute
   '/stoken-calculator': typeof StokenCalculatorRoute
   '/tailscale-oauth-migration': typeof TailscaleOauthMigrationRoute
-  '/upstream-oauth-migration': typeof UpstreamOauthMigrationRoute
   '/users': typeof UsersRouteWithChildren
   '/ai-clients/products': typeof AiClientsProductsRouteWithChildren
   '/ai-clients/review': typeof AiClientsReviewRouteWithChildren
@@ -530,7 +523,6 @@ export interface FileRoutesByTo {
   '/signup-offers': typeof SignupOffersRoute
   '/stoken-calculator': typeof StokenCalculatorRoute
   '/tailscale-oauth-migration': typeof TailscaleOauthMigrationRoute
-  '/upstream-oauth-migration': typeof UpstreamOauthMigrationRoute
   '/platform-credentials/$credentialId': typeof PlatformCredentialsCredentialIdRoute
   '/projects/$idOrSlug': typeof ProjectsIdOrSlugRoute
   '/registry/$entryId': typeof RegistryEntryIdRoute
@@ -594,7 +586,6 @@ export interface FileRoutesById {
   '/signup-offers': typeof SignupOffersRoute
   '/stoken-calculator': typeof StokenCalculatorRoute
   '/tailscale-oauth-migration': typeof TailscaleOauthMigrationRoute
-  '/upstream-oauth-migration': typeof UpstreamOauthMigrationRoute
   '/users': typeof UsersRouteWithChildren
   '/ai-clients/products': typeof AiClientsProductsRouteWithChildren
   '/ai-clients/review': typeof AiClientsReviewRouteWithChildren
@@ -665,7 +656,6 @@ export interface FileRouteTypes {
     | '/signup-offers'
     | '/stoken-calculator'
     | '/tailscale-oauth-migration'
-    | '/upstream-oauth-migration'
     | '/users'
     | '/ai-clients/products'
     | '/ai-clients/review'
@@ -728,7 +718,6 @@ export interface FileRouteTypes {
     | '/signup-offers'
     | '/stoken-calculator'
     | '/tailscale-oauth-migration'
-    | '/upstream-oauth-migration'
     | '/platform-credentials/$credentialId'
     | '/projects/$idOrSlug'
     | '/registry/$entryId'
@@ -791,7 +780,6 @@ export interface FileRouteTypes {
     | '/signup-offers'
     | '/stoken-calculator'
     | '/tailscale-oauth-migration'
-    | '/upstream-oauth-migration'
     | '/users'
     | '/ai-clients/products'
     | '/ai-clients/review'
@@ -861,7 +849,6 @@ export interface RootRouteChildren {
   SignupOffersRoute: typeof SignupOffersRoute
   StokenCalculatorRoute: typeof StokenCalculatorRoute
   TailscaleOauthMigrationRoute: typeof TailscaleOauthMigrationRoute
-  UpstreamOauthMigrationRoute: typeof UpstreamOauthMigrationRoute
   UsersRoute: typeof UsersRouteWithChildren
 }
 
@@ -1054,13 +1041,6 @@ declare module '@tanstack/react-router' {
       path: '/tailscale-oauth-migration'
       fullPath: '/tailscale-oauth-migration'
       preLoaderRoute: typeof TailscaleOauthMigrationRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/upstream-oauth-migration': {
-      id: '/upstream-oauth-migration'
-      path: '/upstream-oauth-migration'
-      fullPath: '/upstream-oauth-migration'
-      preLoaderRoute: typeof UpstreamOauthMigrationRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/users': {
@@ -1573,7 +1553,6 @@ const rootRouteChildren: RootRouteChildren = {
   SignupOffersRoute: SignupOffersRoute,
   StokenCalculatorRoute: StokenCalculatorRoute,
   TailscaleOauthMigrationRoute: TailscaleOauthMigrationRoute,
-  UpstreamOauthMigrationRoute: UpstreamOauthMigrationRoute,
   UsersRoute: UsersRouteWithChildren,
 }
 export const routeTree = rootRouteImport

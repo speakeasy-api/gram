@@ -126,10 +126,6 @@ type ProductFeatures struct {
 	// setting, not an organization entitlement: false when the deployment runs
 	// with the disabled Functions provider. Absent from staff admin responses.
 	FunctionsAvailable *bool
-	// Whether auth client enforcement is on for the organization. Absent when the
-	// state could not be read. Staff change it through the admin enforcement
-	// endpoint.
-	UpstreamAuthEnforced *bool
 }
 
 // SetProductFeaturePayload is the payload type of the features service
@@ -211,9 +207,8 @@ func NewViewedProductFeatures(res *ProductFeatures, view string) *featuresviews.
 // ProductFeatures.
 func newProductFeatures(vres *featuresviews.ProductFeaturesView) *ProductFeatures {
 	res := &ProductFeatures{
-		AssistantsAvailable:  vres.AssistantsAvailable,
-		FunctionsAvailable:   vres.FunctionsAvailable,
-		UpstreamAuthEnforced: vres.UpstreamAuthEnforced,
+		AssistantsAvailable: vres.AssistantsAvailable,
+		FunctionsAvailable:  vres.FunctionsAvailable,
 	}
 	if vres.LogsEnabled != nil {
 		res.LogsEnabled = *vres.LogsEnabled
@@ -312,7 +307,6 @@ func newProductFeaturesView(res *ProductFeatures) *featuresviews.ProductFeatures
 		DeviceAgent:                             &res.DeviceAgent,
 		AssistantsAvailable:                     res.AssistantsAvailable,
 		FunctionsAvailable:                      res.FunctionsAvailable,
-		UpstreamAuthEnforced:                    res.UpstreamAuthEnforced,
 	}
 	return vres
 }

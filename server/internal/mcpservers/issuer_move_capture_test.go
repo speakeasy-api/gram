@@ -12,8 +12,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	backfill "github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
-	"github.com/speakeasy-api/gram/server/internal/productfeatures"
-	productfeaturesrepo "github.com/speakeasy-api/gram/server/internal/productfeatures/repo"
 )
 
 // Moving to another inbound issuer must not add outbound offers.
@@ -36,11 +34,6 @@ func TestUpdateMcpServer_IssuerMoveDoesNotInheritOffers(t *testing.T) {
 			require.True(t, ok)
 			projectID := *authCtx.ProjectID
 			orgID := authCtx.ActiveOrganizationID
-			_, err := productfeaturesrepo.New(ti.conn).EnableFeature(ctx, productfeaturesrepo.EnableFeatureParams{
-				OrganizationID: orgID,
-				FeatureName:    string(productfeatures.FeatureUpstreamAuthEnforced),
-			})
-			require.NoError(t, err)
 
 			origin := createOrganizationIssuer(t, ctx, ti, orgID)
 			target := createOrganizationIssuer(t, ctx, ti, orgID)

@@ -116,7 +116,6 @@ func TestResourceForClientAtUpstream_OfferedTunneledServer(t *testing.T) {
 			issuerID := seedRemoteIssuerWithURL(t, ctx, ti.conn, conv.ToNullUUID(projectID), conv.ToPGText(organizationID), "offered-tunnel-issuer", "https://issuer.example.com/offered-tunnel")
 			registration := seedProjectRemoteClientNoOrg(t, ctx, ti.conn, projectID, issuerID, "offered-tunnel-cid")
 			offerRegistration(t, ctx, ti.conn, organizationID, projectID, serverID, registration)
-			enforceUpstreamAuth(t, ctx, ti.conn, organizationID)
 
 			got, err := newResolveManager(t, ti.conn, testenv.NewEncryptionClient(t)).ResourceForClientAtUpstream(ctx, organizationID, registration, nil, tc.identifier)
 			require.NoError(t, err)
@@ -140,7 +139,6 @@ func TestClientMcpServers_IncludeOfferingServersWithoutASignInLink(t *testing.T)
 	issuerID := seedRemoteIssuerWithURL(t, ctx, ti.conn, conv.ToNullUUID(projectID), conv.ToPGText(organizationID), "offered-impact-issuer", "https://issuer.example.com/offered-impact")
 	registration := seedProjectRemoteClientNoOrg(t, ctx, ti.conn, projectID, issuerID, "offered-impact-cid")
 	offerRegistration(t, ctx, ti.conn, organizationID, projectID, serverID, registration)
-	enforceUpstreamAuth(t, ctx, ti.conn, organizationID)
 
 	preflight, err := ti.service.GetClientDeletePreflight(ctx, &orgclientsgen.GetClientDeletePreflightPayload{ID: registration.String()})
 	require.NoError(t, err)
@@ -203,7 +201,6 @@ func TestClientMcpServers_DoNotShowATunnelIdentifierAsItsURL(t *testing.T) {
 	issuerID := seedRemoteIssuerWithURL(t, ctx, ti.conn, conv.ToNullUUID(projectID), conv.ToPGText(organizationID), "offered-tunnel-url-issuer", "https://issuer.example.com/offered-tunnel-url")
 	registration := seedProjectRemoteClientNoOrg(t, ctx, ti.conn, projectID, issuerID, "offered-tunnel-url-cid")
 	offerRegistration(t, ctx, ti.conn, organizationID, projectID, serverID, registration)
-	enforceUpstreamAuth(t, ctx, ti.conn, organizationID)
 
 	servers, err := ti.service.ListClientMcpServers(ctx, &orgclientsgen.ListClientMcpServersPayload{ClientID: registration.String()})
 	require.NoError(t, err)
@@ -228,7 +225,6 @@ func TestClientDeletePreflight_NamesAnUnnamedTunnelBySlug(t *testing.T) {
 	issuerID := seedRemoteIssuerWithURL(t, ctx, ti.conn, conv.ToNullUUID(projectID), conv.ToPGText(organizationID), "unnamed-tunnel-issuer", "https://issuer.example.com/unnamed-tunnel")
 	registration := seedProjectRemoteClientNoOrg(t, ctx, ti.conn, projectID, issuerID, "unnamed-tunnel-cid")
 	offerRegistration(t, ctx, ti.conn, organizationID, projectID, serverID, registration)
-	enforceUpstreamAuth(t, ctx, ti.conn, organizationID)
 
 	preflight, err := ti.service.GetClientDeletePreflight(ctx, &orgclientsgen.GetClientDeletePreflightPayload{ID: registration.String()})
 	require.NoError(t, err)
@@ -402,8 +398,6 @@ func TestClientMcpServers_AlwaysUsesTenantTypedOffers(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"mode-list-unnamed"}, preflight.McpServerNames)
 	require.Equal(t, []string{unnamedServer.String()}, listed())
-
-	enforceUpstreamAuth(t, ctx, ti.conn, organizationID)
 
 	preflight, err = ti.service.GetClientDeletePreflight(ctx, &orgclientsgen.GetClientDeletePreflightPayload{ID: registration.String()})
 	require.NoError(t, err)

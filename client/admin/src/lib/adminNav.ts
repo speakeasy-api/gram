@@ -149,12 +149,6 @@ export const ADMIN_NAV_GROUPS = [
         icon: KeyRoundIcon,
       },
       {
-        to: "/upstream-oauth-migration",
-        label: "Upstream OAuth migration",
-        keywords: "oauth clients associations credentials backfill migrate",
-        icon: KeyRoundIcon,
-      },
-      {
         to: "/tailscale-oauth-migration",
         label: "Tailscale OAuth migration",
         keywords:

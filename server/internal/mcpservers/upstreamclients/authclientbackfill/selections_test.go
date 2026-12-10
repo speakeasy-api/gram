@@ -16,7 +16,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	productfeaturesrepo "github.com/speakeasy-api/gram/server/internal/productfeatures/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
@@ -844,41 +843,30 @@ func TestReconcileUserSessionSelectionsReportsGuardedBulkSkips(t *testing.T) {
 	}
 }
 
-// Typed issuer repair maps only live offers, regardless of rollout state.
+// Typed issuer repair maps only live offers.
 func TestReconcileUserSessionSelectionsTypedOnlyWithoutAssociation(t *testing.T) {
 	t.Parallel()
-	for _, enforced := range []bool{false, true} {
-		t.Run(fmt.Sprintf("enforced_%t", enforced), func(t *testing.T) {
-			t.Parallel()
-			ctx := t.Context()
-			f := newFixture(t)
-			server, registration := f.server(), f.client("subject")
-			association := f.associate(server, registration)
-			f.runTypedSelections(true)
-			require.NoError(t, f.q.SoftDeleteAssociationFixture(ctx, association))
-			if enforced {
-				_, err := productfeaturesrepo.New(f.pool).EnableFeature(ctx, productfeaturesrepo.EnableFeatureParams{
-					OrganizationID: f.orgID, FeatureName: "upstream_auth_enforced",
-				})
-				require.NoError(t, err)
-			}
-			var credentials []uuid.UUID
-			for range 3 {
-				credential := f.interactiveCredential()
-				f.oauthSelection(credential, server, registration)
-				credentials = append(credentials, credential)
-			}
-			tx := testenv.BeginTx(t, ctx, f.pool)
-			require.NoError(t, LockEMAWriterScope(ctx, tx, f.orgID, []uuid.UUID{f.projectID}))
-			require.NoError(t, PreflightServerAssociations(ctx, tx, f.orgID, server))
-			require.NoError(t, reconcileFixtureTypedSelections(ctx, tx, f.orgID, f.sessionIssuer()))
-			require.NoError(t, tx.Commit(ctx))
-			for _, credential := range credentials {
-				choice := f.selection(credential, server)
-				require.True(t, choice.AuthClientID.Valid)
-				require.Equal(t, OAuthClientID(f.orgID, registration, TypeRemoteSession), choice.AuthClientID.UUID)
-			}
-		})
+	ctx := t.Context()
+	f := newFixture(t)
+	server, registration := f.server(), f.client("subject")
+	association := f.associate(server, registration)
+	f.runTypedSelections(true)
+	require.NoError(t, f.q.SoftDeleteAssociationFixture(ctx, association))
+	var credentials []uuid.UUID
+	for range 3 {
+		credential := f.interactiveCredential()
+		f.oauthSelection(credential, server, registration)
+		credentials = append(credentials, credential)
+	}
+	tx := testenv.BeginTx(t, ctx, f.pool)
+	require.NoError(t, LockEMAWriterScope(ctx, tx, f.orgID, []uuid.UUID{f.projectID}))
+	require.NoError(t, PreflightServerAssociations(ctx, tx, f.orgID, server))
+	require.NoError(t, reconcileFixtureTypedSelections(ctx, tx, f.orgID, f.sessionIssuer()))
+	require.NoError(t, tx.Commit(ctx))
+	for _, credential := range credentials {
+		choice := f.selection(credential, server)
+		require.True(t, choice.AuthClientID.Valid)
+		require.Equal(t, OAuthClientID(f.orgID, registration, TypeRemoteSession), choice.AuthClientID.UUID)
 	}
 }
 

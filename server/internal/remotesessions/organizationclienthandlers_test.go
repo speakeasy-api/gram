@@ -910,7 +910,6 @@ func TestRemoveClientFromMcpServer_RevokesDerivedHostedOffer(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestService(t)
 	projectID, orgID := projectIDFromContext(t, ctx), activeOrganizationID(t, ctx)
-	enforceUpstreamAuth(t, ctx, ti.conn, orgID)
 	issuer := createUserSessionIssuer(t, ctx, ti.conn, "admin-hosted-detach")
 	server := (attachFixture{ti: ti, projectID: projectID, orgID: orgID}).hostedServer(t, ctx, "admin-hosted-detach", conv.ToNullUUID(issuer))
 	client, _ := seedActiveClient(t, ctx, ti.conn, projectID, uuid.Nil, orgID, "admin-hosted-detach")

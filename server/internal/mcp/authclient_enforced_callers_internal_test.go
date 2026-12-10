@@ -324,7 +324,6 @@ func TestEnforcedRefreshIsDecidedByTheResolver(t *testing.T) {
 	setup := func(t *testing.T, choice func(f *enforcedCallerFixture) uuid.NullUUID) (*enforcedCallerFixture, *ResolvedMcpEndpoint) {
 		t.Helper()
 		f := newEnforcedCallerFixture(t, pool)
-		f.enforce() // Refresh issuance retains its existing rollout.
 		f.service.sessionPolicyCache = cache.NewTypedObjectCache[sessionPolicyEntry](testenv.NewLogger(t), cache.NewRedisCacheAdapter(redisClient), cache.SuffixNone)
 		selector := f.choose(choice(f))
 		jti := "jti-" + uuid.NewString()

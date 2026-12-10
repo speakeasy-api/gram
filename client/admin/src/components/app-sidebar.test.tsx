@@ -238,10 +238,6 @@ describe("AppSidebar", () => {
             href: "/consolidation-station",
           },
           {
-            label: "Upstream OAuth migration",
-            href: "/upstream-oauth-migration",
-          },
-          {
             label: "Tailscale OAuth migration",
             href: "/tailscale-oauth-migration",
           },

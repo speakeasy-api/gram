@@ -21,8 +21,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcp/metamcp"
 	"github.com/speakeasy-api/gram/server/internal/mcp/toolfilter"
 	authclientfixtures "github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
-	"github.com/speakeasy-api/gram/server/internal/productfeatures"
-	featuresrepo "github.com/speakeasy-api/gram/server/internal/productfeatures/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	usersessionsrepo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
@@ -67,8 +65,6 @@ func testOrganizationGatewayTypedPersonalConsentExecution(t *testing.T, clientTy
 		seedUserMCPConnectGrant(t, ctx, ti.conn, ac.ActiveOrganizationID, fx.subject.ID, id.String())
 	}
 	ti.service.manual = true
-	_, err := featuresrepo.New(ti.conn).EnableFeature(ctx, featuresrepo.EnableFeatureParams{OrganizationID: ac.ActiveOrganizationID, FeatureName: string(productfeatures.FeatureUpstreamAuthEnforced)})
-	require.NoError(t, err)
 	clients := authclientsrepo.New(ti.conn)
 	var selectedClient uuid.UUID
 	tokens := []string{"selected-personal-token"}
