@@ -133,6 +133,8 @@ function person(id: string) {
   };
 }
 
+const CHECKING = "Checking for suspected problems";
+
 function listed(
   problems: SuspectedProblem[],
   more: Partial<ListSuspectedProblemsResponse> = {},
@@ -300,7 +302,7 @@ describe("SuspectedProblems", () => {
     }
   });
 
-  it("reserves no space while loading, so an empty result moves nothing", () => {
+  it("shows a skeleton while loading, then folds it away or swaps it for the panel", () => {
     const pending = {
       data: undefined,
       isPending: true,
@@ -308,7 +310,7 @@ describe("SuspectedProblems", () => {
       error: null,
     };
     const note = <ServiceProblemsNote serversHref="/servers" />;
-    // First visit without problems: nothing while loading, nothing after.
+    // First visit without problems: the skeleton while loading, folded away after.
     const first = render(
       <MemoryRouter>
         <SuspectedProblems
@@ -319,7 +321,11 @@ describe("SuspectedProblems", () => {
         />
       </MemoryRouter>,
     );
-    expect(first.container.innerHTML).toBe("");
+    const line = first.container.firstElementChild as HTMLElement;
+    expect(line.textContent).toBe("Checking for suspected problems");
+    expect(line.getAttribute("role")).toBe("status");
+    expect(line.querySelectorAll(".skeleton").length).toBeGreaterThan(1);
+    expect(line.className).toContain("grid-rows-[1fr]");
     first.rerender(
       <MemoryRouter>
         <SuspectedProblems
@@ -330,9 +336,14 @@ describe("SuspectedProblems", () => {
         />
       </MemoryRouter>,
     );
-    expect(first.container.innerHTML).toBe("");
+    // The same node collapses with its gap, so what is under it slides up.
+    expect(first.container.firstElementChild).toBe(line);
+    expect(line.className).toContain("grid-rows-[0fr]");
+    expect(line.className).toContain("mb-0");
+    expect(line.getAttribute("aria-hidden")).toBe("true");
+    expect(first.container.textContent).not.toContain("MCP servers");
     cleanup();
-    // First visit with problems: nothing while loading, then the panel in one move.
+    // First visit with problems: the skeleton while loading, then the panel.
     const second = render(
       <MemoryRouter>
         <SuspectedProblems
@@ -343,7 +354,7 @@ describe("SuspectedProblems", () => {
         />
       </MemoryRouter>,
     );
-    expect(second.container.innerHTML).toBe("");
+    expect(second.getByText(CHECKING)).toBeTruthy();
     second.rerender(
       <MemoryRouter>
         <SuspectedProblems
@@ -355,7 +366,70 @@ describe("SuspectedProblems", () => {
       </MemoryRouter>,
     );
     expect(screen.getByText("Suspected problems · 1")).toBeTruthy();
-    expect(screen.queryByLabelText("Loading suspected problems")).toBeNull();
+    expect(screen.queryByText(CHECKING)).toBeNull();
+  });
+
+  it("folds the line away for someone who may not see problems", () => {
+    const pending = {
+      data: undefined,
+      isPending: true,
+      isError: false,
+      error: null,
+    };
+    for (const data of [
+      { ...listed([PROBLEM]).data, loggingEnabled: false },
+      { ...listed([PROBLEM]).data, viewerScope: "own" as const },
+    ]) {
+      const view = render(
+        <SuspectedProblems query={pending} now={NOW} onOpen={noop} />,
+      );
+      const line = view.container.firstElementChild as HTMLElement;
+      expect(line.textContent).toBe(CHECKING);
+      view.rerender(
+        <SuspectedProblems
+          query={{ ...listed([PROBLEM]), data }}
+          now={NOW}
+          onOpen={noop}
+        />,
+      );
+      expect(view.container.firstElementChild).toBe(line);
+      expect(line.className).toContain("grid-rows-[0fr]");
+      expect(view.container.textContent).not.toContain("Suspected problems ·");
+      cleanup();
+    }
+  });
+
+  it("opens the panel smoothly only after a load that showed the skeleton", () => {
+    const pending = {
+      data: undefined,
+      isPending: true,
+      isError: false,
+      error: null,
+    };
+    const panel = (container: HTMLElement) =>
+      container.firstElementChild?.className ?? "";
+    const cached = render(
+      <SuspectedProblems query={listed([PROBLEM])} now={NOW} onOpen={noop} />,
+    );
+    expect(panel(cached.container)).not.toContain("starting:");
+    // A reset puts a mounted query back to pending: the skeleton shows, then folds or fades as on a first load.
+    cached.rerender(
+      <SuspectedProblems query={pending} now={NOW} onOpen={noop} />,
+    );
+    expect(cached.getByText(CHECKING)).toBeTruthy();
+    cached.rerender(
+      <SuspectedProblems query={listed([PROBLEM])} now={NOW} onOpen={noop} />,
+    );
+    expect(panel(cached.container)).toContain("starting:grid-rows-[0fr]");
+    cached.rerender(
+      <SuspectedProblems query={pending} now={NOW} onOpen={noop} />,
+    );
+    cached.rerender(
+      <SuspectedProblems query={listed([])} now={NOW} onOpen={noop} />,
+    );
+    expect(cached.container.firstElementChild?.className).toContain(
+      "grid-rows-[0fr]",
+    );
   });
 
   it("shows a cached list at once and nothing for a cached empty one", () => {

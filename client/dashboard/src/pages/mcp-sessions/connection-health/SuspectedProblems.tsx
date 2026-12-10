@@ -1,8 +1,10 @@
 import { ArrowRight, ChevronDown } from "lucide-react";
 import { InlineEmptyState } from "@/components/inline-empty-state";
+import { Skeleton } from "@/components/ui/Skeleton";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
+import { cn } from "@/lib/utils";
 import { ASK_AI_LABEL } from "./askAi";
 import { AskAiButton } from "./AskAiButton";
 import { problemHeadline, type ServerNoun } from "./format";
@@ -44,7 +46,34 @@ export function ServiceProblemsNote({
   );
 }
 
-/** The one panel that says we suspect something; nothing at all while loading or when there is nothing to list. */
+/** A skeleton of the panel with one row while the first load runs; it folds away, with its gap, when there is nothing to list. */
+function Checking({ done }: { done: boolean }): JSX.Element {
+  return (
+    <div
+      role="status"
+      aria-hidden={done || undefined}
+      className={cn(
+        "grid transition-[grid-template-rows,margin,opacity] duration-300 ease-out motion-reduce:transition-none",
+        done ? "mb-0 grid-rows-[0fr] opacity-0" : "grid-rows-[1fr]",
+      )}
+    >
+      <div className="min-h-0 overflow-hidden">
+        <span className="sr-only">Checking for suspected problems</span>
+        <Skeleton className="h-3.5 w-44" />
+        <Skeleton className="mt-1 w-96 max-w-full" />
+        <div className="bg-card mt-3 flex items-center gap-3 border border-l-2 px-5 py-4">
+          <Skeleton className="size-2 shrink-0 rounded-full" />
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <Skeleton className="w-72 max-w-full" />
+            <Skeleton className="h-4 w-1/2" />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** The one panel that says we suspect something; a skeleton while loading and nothing when there is nothing to list. */
 export function SuspectedProblems({
   query,
   now,
@@ -69,8 +98,10 @@ export function SuspectedProblems({
   viewedOn?: { id: string; name?: string };
 }): JSX.Element | null {
   const [expanded, setExpanded] = useState(false);
-  // Cached results show at once; with none, nothing is reserved, so an empty result moves nothing.
-  if (query.isPending) return null;
+  // Cached results show at once; only a load that showed the skeleton animates what follows it.
+  const [loadedHere, setLoadedHere] = useState(query.isPending);
+  if (query.isPending && !loadedHere) setLoadedHere(true);
+  if (query.isPending) return <Checking done={false} />;
   if (query.isError)
     return (
       <InlineEmptyState
@@ -87,9 +118,10 @@ export function SuspectedProblems({
     );
   const data = query.data;
   // Problems name other people: nothing shows with logging off or to someone who reads only their own logs.
-  if (!data?.loggingEnabled || data.viewerScope !== "all") return null;
-  const problems = data.problems;
-  if (problems.length === 0) return null;
+  const problems =
+    data?.loggingEnabled && data.viewerScope === "all" ? data.problems : [];
+  if (!data || problems.length === 0)
+    return loadedHere ? <Checking done /> : null;
   const hint =
     rule ??
     (problems.some((p) => p.part === "speakeasy")
@@ -98,81 +130,95 @@ export function SuspectedProblems({
   const shown = expanded ? problems : problems.slice(0, VISIBLE);
   const hidden = problems.length - shown.length;
   return (
-    <div className="space-y-3">
-      <section className="space-y-3" aria-labelledby="suspected-problems">
-        <div>
-          <h2 id="suspected-problems" className="text-eyebrow">
-            Suspected problems · {data.problemsTotal}
-          </h2>
-          <p className="text-muted-foreground mt-1 text-sm">
-            {hint}
-            {data.problemsTotal > problems.length
-              ? ` Showing the first ${problems.length}.`
-              : ""}
-          </p>
-        </div>
-        <ul className="bg-card border-l-destructive divide-y border border-l-2">
-          {shown.map((problem) => (
-            <li
-              key={problem.id}
-              className="hover:bg-muted/40 relative flex flex-wrap items-center gap-x-3 gap-y-3 px-5 py-4"
-            >
-              {/* The open button covers the row; the Ask AI button sits above it. */}
-              <button
-                type="button"
-                onClick={() => onOpen(problem)}
-                className="flex min-w-[min(100%,20rem)] flex-1 items-center gap-3 text-left after:absolute after:inset-0"
+    <div
+      className={cn(
+        "grid grid-rows-[1fr]",
+        loadedHere &&
+          "transition-[grid-template-rows,opacity] duration-300 ease-out motion-reduce:transition-none starting:grid-rows-[0fr] starting:opacity-0",
+      )}
+    >
+      {/* Starts at the skeleton's height so nothing below moves up first; the padding keeps focus outlines unclipped. */}
+      <div
+        className={cn(
+          "space-y-3",
+          loadedHere && "-m-1 min-h-32.5 overflow-hidden p-1",
+        )}
+      >
+        <section className="space-y-3" aria-labelledby="suspected-problems">
+          <div>
+            <h2 id="suspected-problems" className="text-eyebrow">
+              Suspected problems · {data.problemsTotal}
+            </h2>
+            <p className="text-muted-foreground mt-1 text-sm">
+              {hint}
+              {data.problemsTotal > problems.length
+                ? ` Showing the first ${problems.length}.`
+                : ""}
+            </p>
+          </div>
+          <ul className="bg-card border-l-destructive divide-y border border-l-2">
+            {shown.map((problem) => (
+              <li
+                key={problem.id}
+                className="hover:bg-muted/40 relative flex flex-wrap items-center gap-x-3 gap-y-3 px-5 py-4"
               >
-                <span
-                  className="bg-destructive size-2 shrink-0 rounded-full"
+                {/* The open button covers the row; the Ask AI button sits above it. */}
+                <button
+                  type="button"
+                  onClick={() => onOpen(problem)}
+                  className="flex min-w-[min(100%,20rem)] flex-1 items-center gap-3 text-left after:absolute after:inset-0"
+                >
+                  <span
+                    className="bg-destructive size-2 shrink-0 rounded-full"
+                    aria-hidden
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[15px]">
+                      {problemHeadline(problem, now)}
+                    </span>
+                    <span className="text-muted-foreground block text-xs">
+                      {problem.peopleOnServerCount !== undefined &&
+                      problem.peopleOnServerCount < problem.peopleCount
+                        ? `${problem.peopleOnServerCount} on this ${serverNoun} · ${problem.peopleCount} ${problem.scope.kind === "service" ? `on all servers that use ${problem.scope.name}` : "in all"}. `
+                        : ""}
+                      {problem.fact}
+                    </span>
+                  </span>
+                </button>
+                <AskAiButton
+                  className="z-10"
+                  investigation={listedProblemInvestigation(
+                    problem,
+                    viewedOn && { ...viewedOn, noun: serverNoun },
+                  )}
+                  aria-label={`${ASK_AI_LABEL}: ${problemHeadline(problem, now)}`}
+                />
+                <ArrowRight
+                  className="text-muted-foreground size-4 shrink-0"
                   aria-hidden
                 />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[15px]">
-                    {problemHeadline(problem, now)}
-                  </span>
-                  <span className="text-muted-foreground block text-xs">
-                    {problem.peopleOnServerCount !== undefined &&
-                    problem.peopleOnServerCount < problem.peopleCount
-                      ? `${problem.peopleOnServerCount} on this ${serverNoun} · ${problem.peopleCount} ${problem.scope.kind === "service" ? `on all servers that use ${problem.scope.name}` : "in all"}. `
-                      : ""}
-                    {problem.fact}
-                  </span>
-                </span>
-              </button>
-              <AskAiButton
-                className="z-10"
-                investigation={listedProblemInvestigation(
-                  problem,
-                  viewedOn && { ...viewedOn, noun: serverNoun },
-                )}
-                aria-label={`${ASK_AI_LABEL}: ${problemHeadline(problem, now)}`}
-              />
-              <ArrowRight
-                className="text-muted-foreground size-4 shrink-0"
-                aria-hidden
-              />
-            </li>
-          ))}
-          {problems.length > VISIBLE ? (
-            <li>
-              <button
-                type="button"
-                onClick={() => setExpanded((v) => !v)}
-                aria-expanded={expanded}
-                className="flex items-center gap-2 px-5 py-3 text-sm"
-              >
-                <ChevronDown
-                  className={`size-4 transition-transform ${expanded ? "rotate-180" : ""}`}
-                  aria-hidden
-                />
-                {expanded ? "Show fewer" : `Show ${hidden} more`}
-              </button>
-            </li>
-          ) : null}
-        </ul>
-      </section>
-      {note}
+              </li>
+            ))}
+            {problems.length > VISIBLE ? (
+              <li>
+                <button
+                  type="button"
+                  onClick={() => setExpanded((v) => !v)}
+                  aria-expanded={expanded}
+                  className="flex items-center gap-2 px-5 py-3 text-sm"
+                >
+                  <ChevronDown
+                    className={`size-4 transition-transform ${expanded ? "rotate-180" : ""}`}
+                    aria-hidden
+                  />
+                  {expanded ? "Show fewer" : `Show ${hidden} more`}
+                </button>
+              </li>
+            ) : null}
+          </ul>
+        </section>
+        {note}
+      </div>
     </div>
   );
 }
