@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -246,15 +245,20 @@ func (w *ChatMessageWriter) WriteContentPartAssets(ctx context.Context, projectI
 		return nil, fmt.Errorf("content part asset storage unavailable")
 	}
 
+	// Each distinct content gets one randomly named asset, so duplicates share
+	// a single upload and the stored path reveals nothing about the content.
 	paths := make([]string, len(contents))
-	leaders := make(map[string]int, len(contents))
+	leaders := make(map[string]int, len(contents))                  // assetPath -> first index that dispatches the upload
+	pathsByKey := make(map[chatAssetDedupKey]string, len(contents)) // dedup key -> assetPath
 	for i, content := range contents {
-		hash := sha256.Sum256(content)
-		assetPath := path.Join(projectID.String(), "chats", chatID.String(), "content-parts", hex.EncodeToString(hash[:])+".txt")
-		paths[i] = assetPath
-		if _, ok := leaders[assetPath]; !ok {
+		key := chatAssetDedupKey{projectID: projectID, chatID: chatID, digest: sha256.Sum256(content)}
+		assetPath, ok := pathsByKey[key]
+		if !ok {
+			assetPath = path.Join(projectID.String(), "chats", chatID.String(), "content-parts", uuid.NewString()+".txt")
+			pathsByKey[key] = assetPath
 			leaders[assetPath] = i
 		}
+		paths[i] = assetPath
 	}
 
 	type uploadResult struct {

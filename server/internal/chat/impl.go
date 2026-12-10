@@ -6,7 +6,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -3359,6 +3358,15 @@ const (
 	maxConcurrentChatAssetWork = 32
 )
 
+// chatAssetDedupKey identifies identical content within one chat while a batch
+// of chat assets is uploaded. It is held in memory only; stored asset paths are
+// random so they reveal nothing about the content.
+type chatAssetDedupKey struct {
+	projectID uuid.UUID
+	chatID    uuid.UUID
+	digest    [sha256.Size]byte
+}
+
 func prepareMessages(ctx context.Context, logger *slog.Logger, assetStorage assets.BlobStore, rows []chatMessageRow) ([]MessageWrite, error) {
 	if len(rows) == 0 {
 		return nil, nil
@@ -3371,11 +3379,11 @@ func prepareMessages(ctx context.Context, logger *slog.Logger, assetStorage asse
 		err      error // non-nil if upload failed
 	}
 
-	// Phase 1: marshal + hash + path in parallel. Asset paths are
-	// content-addressable (sha256 of jsonData), so the path also serves as
-	// the dedup key in Phase 2.
+	// Phase 1: marshal + sanitize + digest in parallel. The digest is the
+	// in-batch dedup key for Phase 2 and never leaves memory.
 	type rowPrep struct {
 		jsonData []byte
+		key      chatAssetDedupKey
 		path     string
 		err      error
 	}
@@ -3386,16 +3394,14 @@ func prepareMessages(ctx context.Context, logger *slog.Logger, assetStorage asse
 		marshalWg.Go(func() error {
 			jsonData, err := openrouter.GetContentJSON(row.content)
 			if err != nil {
-				preps[i] = rowPrep{jsonData: nil, path: "", err: fmt.Errorf("marshal message content: %w", err)}
+				preps[i] = rowPrep{jsonData: nil, key: chatAssetDedupKey{projectID: row.projectID, chatID: row.chatID, digest: [sha256.Size]byte{}}, path: "", err: fmt.Errorf("marshal message content: %w", err)}
 				return nil
 			}
-			// Sanitize before hashing so the asset path (and the dedup key
-			// derived from it) addresses the bytes actually stored.
+			// Sanitize before digesting so duplicates are matched on the bytes
+			// actually stored.
 			jsonData = sanitizeContentJSON(jsonData)
-			hash := sha256.Sum256(jsonData)
-			hashHex := hex.EncodeToString(hash[:])
-			assetPath := path.Join(row.projectID.String(), "chats", row.chatID.String(), hashHex+".json")
-			preps[i] = rowPrep{jsonData: jsonData, path: assetPath, err: nil}
+			key := chatAssetDedupKey{projectID: row.projectID, chatID: row.chatID, digest: sha256.Sum256(jsonData)}
+			preps[i] = rowPrep{jsonData: jsonData, key: key, path: "", err: nil}
 			return nil
 		})
 	}
@@ -3406,17 +3412,22 @@ func prepareMessages(ctx context.Context, logger *slog.Logger, assetStorage asse
 		logger.ErrorContext(ctx, "chat asset marshal phase reported unexpected error", attr.SlogError(err))
 	}
 
-	// Phase 2: dedup by asset path so duplicate-content rows dispatch a
-	// single upload. Without this, concurrent writers race to the same GCS
-	// object and hit the per-object 1-write/sec rate limit.
-	leaders := make(map[string]int, len(rows)) // assetPath -> first row index that dispatches the upload
-	for i, prep := range preps {
-		if prep.err != nil {
+	// Phase 2: give each distinct content one randomly named asset, so
+	// duplicate-content rows share a single upload and the stored path
+	// reveals nothing about the content.
+	leaders := make(map[string]int, len(rows))                  // assetPath -> first row index that dispatches the upload
+	pathsByKey := make(map[chatAssetDedupKey]string, len(rows)) // dedup key -> assetPath
+	for i := range preps {
+		if preps[i].err != nil {
 			continue
 		}
-		if _, ok := leaders[prep.path]; !ok {
-			leaders[prep.path] = i
+		assetPath, ok := pathsByKey[preps[i].key]
+		if !ok {
+			assetPath = path.Join(preps[i].key.projectID.String(), "chats", preps[i].key.chatID.String(), uuid.NewString()+".json")
+			pathsByKey[preps[i].key] = assetPath
+			leaders[assetPath] = i
 		}
+		preps[i].path = assetPath
 	}
 
 	results := make([]uploadResult, len(rows))
