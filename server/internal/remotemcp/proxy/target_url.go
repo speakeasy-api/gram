@@ -21,6 +21,9 @@ var (
 	// ErrCrossOriginRemoteMCPRedirect indicates a redirect that would replay the
 	// request body to an origin the server was not configured for.
 	ErrCrossOriginRemoteMCPRedirect = errors.New("remote MCP redirect must not carry the request body to another origin")
+
+	// ErrRemoteMCPRedirectRefused marks any redirect the proxy would not follow; the server answered.
+	ErrRemoteMCPRedirectRefused = errors.New("remote MCP redirect refused")
 )
 
 // ValidateRemoteMCPURL applies transport requirements and the Guardian policy.

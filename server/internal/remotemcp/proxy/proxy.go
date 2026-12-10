@@ -623,7 +623,14 @@ func (p *Proxy) Get(w http.ResponseWriter, r *http.Request) (err error) {
 func (p *Proxy) Post(w http.ResponseWriter, r *http.Request) (err error) {
 	start := time.Now()
 	// A row from earlier in the request is about something else, not this forward's failure.
-	r = r.WithContext(contextvalues.WithConnectionReferenceSlot(r.Context()))
+	outer := r.Context()
+	r = r.WithContext(contextvalues.WithConnectionReferenceSlot(outer))
+	// The caller writes the returned error, so it gets this forward's reference.
+	defer func() {
+		if err != nil {
+			contextvalues.ReplaceConnectionReference(outer, contextvalues.ConnectionReference(r.Context()))
+		}
+	}()
 	ctx, span := p.Tracer.Start(r.Context(), "remotemcp.proxy.Post", trace.WithAttributes(p.requestSpanAttributes(r, http.MethodPost)...))
 	defer span.End()
 	defer func() {
@@ -896,6 +903,10 @@ func (p *Proxy) Post(w http.ResponseWriter, r *http.Request) (err error) {
 		}
 		if shutdowndrain.Interrupted(forwardCtx) {
 			return answerInterrupted(nil)
+		}
+		// As on a tool call, a message owed no reply is not recorded. A refused redirect was answered.
+		if !toolsCallForwarded && userReqID.IsValid() && r.Context().Err() == nil && !errors.Is(err, ErrRemoteMCPRedirectRefused) {
+			p.runRequestFailureInterceptors(ctx, &RequestFailure{Method: jsonrpcMethod, StatusCode: 0, Header: http.Header{}, SentHeader: http.Header{}, Err: err})
 		}
 		return err
 	}
@@ -1299,16 +1310,16 @@ func (p *Proxy) forwardRequest(
 			// it an upstream redirect loop runs until the phase timeout
 			// instead of stopping after a bounded number of hops.
 			if len(via) > maxRemoteMCPRedirects {
-				return fmt.Errorf("stopped after %d redirects", maxRemoteMCPRedirects)
+				return fmt.Errorf("stopped after %d redirects: %w", maxRemoteMCPRedirects, ErrRemoteMCPRedirectRefused)
 			}
 			if _, err := validateRemoteMCPTransportURL(req.URL.String()); err != nil {
-				return fmt.Errorf("validate remote MCP redirect: %w", err)
+				return fmt.Errorf("validate remote MCP redirect: %w: %w", ErrRemoteMCPRedirectRefused, err)
 			}
 			// A 307 or 308 off-origin would hand the JSON-RPC request — tool
 			// arguments included — to a host the upstream chose. Stripping
 			// credentials does not cover that, so refuse.
 			if CrossOriginBodyReplay(configuredOrigin, req) {
-				return fmt.Errorf("remote MCP redirect to %s: %w", req.URL.Host, ErrCrossOriginRemoteMCPRedirect)
+				return fmt.Errorf("remote MCP redirect to %s: %w: %w", req.URL.Host, ErrRemoteMCPRedirectRefused, ErrCrossOriginRemoteMCPRedirect)
 			}
 			// Other redirects are still followed, but a hop off the
 			// configured origin travels without the project's credentials.

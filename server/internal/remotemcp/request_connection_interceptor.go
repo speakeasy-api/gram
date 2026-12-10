@@ -41,7 +41,7 @@ type ConnectionAttribution struct {
 	Request *http.Request
 }
 
-// requestConnections records refused and failed tool calls, and rejected credentials on other requests; nil adds no interceptor.
+// requestConnections records refused and failed tool calls, and rejected credentials and unanswered requests otherwise; nil adds no interceptor.
 type requestConnections struct {
 	ConnectionAttribution
 
@@ -100,7 +100,7 @@ func (c *requestConnections) withFailures(interceptors []proxy.ToolsCallFailureI
 	return append(interceptors, c)
 }
 
-// requestFailures records credential rejections on requests other than tools/call.
+// requestFailures records rejected credentials and unanswered requests other than tools/call.
 func (c *requestConnections) requestFailures() []proxy.RequestFailureInterceptor {
 	if c == nil || !c.UpstreamOutcomes {
 		return nil
@@ -138,12 +138,16 @@ func (c *requestConnections) InterceptToolsCallFailure(ctx context.Context, fail
 	}
 }
 
-// InterceptRequestFailure implements [proxy.RequestFailureInterceptor]. Only a
-// 401 or 403 is recorded: a rejected credential, or through a tunnel, the
-// tunnel gateway's own refusal. Other statuses on these requests say less about
-// the connection than a failed tool call does. The row names the method.
+// InterceptRequestFailure implements [proxy.RequestFailureInterceptor]. Recorded
+// are a 401 or 403: a rejected credential, or through a tunnel, the tunnel
+// gateway's own refusal; and a server that never answered, read as on a tool
+// call. Other statuses on these requests say less about the connection than a
+// failed tool call does. The row names the method.
 func (c *requestConnections) InterceptRequestFailure(ctx context.Context, failure *proxy.RequestFailure) {
-	if failure.StatusCode != http.StatusUnauthorized && failure.StatusCode != http.StatusForbidden {
+	if failure.StatusCode != 0 && failure.StatusCode != http.StatusUnauthorized && failure.StatusCode != http.StatusForbidden {
+		return
+	}
+	if errors.Is(failure.Err, shutdowndrain.ErrInterrupted) {
 		return
 	}
 	if code, ok := c.upstreamFailureHappened(failure.StatusCode, failure.SentHeader, failure.Header, failure.Err); ok {

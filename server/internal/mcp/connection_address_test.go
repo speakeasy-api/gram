@@ -58,8 +58,8 @@ func callMemberAt(t *testing.T, memberURL string, guardianOpts ...func(*guardian
 	text, isError := metaToolResultText(t, executeMetaTool(t, ti, metaSlug, bearer, "member--ping"))
 	require.True(t, isError)
 	rows := rec.Rows()
-	require.NotEmpty(t, rows, text)
-	return text, rows[len(rows)-1]
+	require.Len(t, rows, 1, "one row, the member's: %s", text)
+	return text, rows[0]
 }
 
 func TestGatewayMemberAtBlockedAddress(t *testing.T) {
@@ -111,6 +111,20 @@ func TestGatewayMemberAtHostWhoseLookupFails(t *testing.T) {
 	text, row := callMemberAt(t, "https://"+missingMemberHost+"/mcp", guardian.WithResolver(resolver))
 
 	require.Equal(t, mcpconnectionattempts.CodeProviderUnreachable.String(), row.Reason)
+	require.Equal(t, `server "member" did not answer: it is unreachable or timed out`+contextvalues.ConnectionReferenceMarker+row.AttemptID.String(), text)
+}
+
+// A member nothing answers at is the provider's, on the member's row, with the reference.
+func TestGatewayMemberThatRefusesConnections(t *testing.T) {
+	t.Parallel()
+
+	closed := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	closed.Close()
+	text, row := callMemberAt(t, closed.URL)
+
+	require.Equal(t, mcpconnectionattempts.CodeProviderUnreachable.String(), row.Reason)
+	require.Equal(t, string(mcpconnectionattempts.WhoProvider), row.WhoFixes)
+	require.NotEmpty(t, row.MemberID)
 	require.Equal(t, `server "member" did not answer: it is unreachable or timed out`+contextvalues.ConnectionReferenceMarker+row.AttemptID.String(), text)
 }
 

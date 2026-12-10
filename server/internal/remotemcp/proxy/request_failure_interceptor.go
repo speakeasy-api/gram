@@ -7,12 +7,12 @@ import (
 
 // RequestFailure describes a forwarded request other than "tools/call", such
 // as "initialize" or "tools/list", that the remote MCP server answered with a
-// non-2xx HTTP status.
+// non-2xx HTTP status or never answered.
 type RequestFailure struct {
 	// Method is the JSON-RPC method, empty for a forwarded JSON-RPC response.
 	Method string
 
-	// StatusCode is the remote MCP server's HTTP status.
+	// StatusCode is the remote MCP server's HTTP status, 0 when it never answered.
 	StatusCode int
 
 	// Header is the remote MCP server's response header.
@@ -23,7 +23,7 @@ type RequestFailure struct {
 	SentHeader http.Header
 
 	// Err is the error the proxy returned to its caller, such as a response
-	// interceptor's, or nil when the response was relayed.
+	// interceptor's or the failed forward's, or nil when the response was relayed.
 	Err error
 }
 
