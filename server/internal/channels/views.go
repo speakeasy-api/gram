@@ -5,6 +5,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/speakeasy-api/gram/server/internal/channels/messagebodies"
 	"github.com/speakeasy-api/gram/server/internal/channels/repo"
 )
 
@@ -38,6 +39,10 @@ type messageView struct {
 	Text           string    `json:"text"`
 	IdempotencyKey string    `json:"idempotencyKey"`
 	CreatedAt      time.Time `json:"createdAt"`
+
+	// stored is the body as stored, opened into Text after the operation's
+	// transaction ends. Nil once Text is set.
+	stored *storedBody
 }
 
 type threadView struct {
@@ -148,15 +153,21 @@ func newParticipantView(row repo.ChannelsInstance) participantView {
 	}
 }
 
+// newMessageView leaves the stored body for openResult to open.
 func newMessageView(row repo.ChannelsMessage) messageView {
 	return messageView{
 		ID:             row.Seq,
 		ThreadID:       row.ConversationID.String(),
 		InstanceID:     row.InstanceID.String(),
 		SubjectID:      row.SubjectID,
-		Text:           row.Body,
+		Text:           "",
 		IdempotencyKey: row.IdempotencyKey,
 		CreatedAt:      row.CreatedAt.Time.UTC(),
+		stored: &storedBody{
+			plaintext: row.Body,
+			sealed:    row.BodyOrgEncrypted,
+			identity:  messagebodies.Identity{ProjectID: row.ProjectID, ConversationID: row.ConversationID, MessageID: row.ID},
+		},
 	}
 }
 

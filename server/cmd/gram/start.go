@@ -2086,10 +2086,12 @@ func newStartCommand() *cli.Command {
 				Logger: logger, Mux: mux, DB: db, ServerURL: serverURL, DashboardURL: siteURL,
 				Authz: authzEngine, Sessions: sessionManager, AuditLogger: auditLogger,
 				Features: featureFlags, JWTSigningKey: c.String(usersessions.JWTSigningKeyFlag), resolveTarget: nil,
+				MessageBodies: newChannelsMessageBodies(orgEncryption),
 			}
 			if err := configureChannels(ctx, channelsCfg); err != nil {
 				return err
 			}
+			shutdownFuncs = append(shutdownFuncs, keepChannelsMessageKeysWarm(ctx, orgEncryption))
 			dashboardInspectClientID, dashboardInspectRedirectURIs := mcpService.DashboardInspectClientRedirects()
 			platformMCPCfg := platformMCPConfig{
 				Transcripts:                  transcripts,

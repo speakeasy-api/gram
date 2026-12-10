@@ -255,12 +255,14 @@ SELECT sqlc.embed(c),
        COALESCE(last_message.seq, 0)::bigint AS last_message_seq_value,
        COALESCE(last_message.instance_id, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS last_message_instance_id,
        COALESCE(last_message.subject_id, '')::text AS last_message_subject_id,
-       COALESCE(last_message.body, '')::text AS last_message_body,
+       COALESCE(last_message.id, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS last_message_id,
+       last_message.body AS last_message_body,
+       last_message.body_org_encrypted AS last_message_body_org_encrypted,
        COALESCE(last_message.idempotency_key, '')::text AS last_message_idempotency_key,
        COALESCE(last_message.created_at, to_timestamp(0))::timestamptz AS last_message_created_at
 FROM channels_conversations c
 LEFT JOIN LATERAL (
-    SELECT m.seq, m.instance_id, m.subject_id, m.body, m.idempotency_key, m.created_at
+    SELECT m.id, m.seq, m.instance_id, m.subject_id, m.body, m.body_org_encrypted, m.idempotency_key, m.created_at
     FROM channels_messages m
     WHERE m.organization_id = c.organization_id AND m.project_id = c.project_id
       AND m.conversation_id = c.id
@@ -353,7 +355,7 @@ WHERE organization_id = @organization_id AND project_id = @project_id::uuid
 -- then re-reads the winner and compares its payload rather than returning an
 -- unrelated message.
 INSERT INTO channels_messages (organization_id, project_id, conversation_id, instance_id, subject_id, seq, body, idempotency_key)
-VALUES (@organization_id, @project_id, @conversation_id, @instance_id, @subject_id, @seq, @body, @idempotency_key)
+VALUES (@organization_id, @project_id, @conversation_id, @instance_id, @subject_id, @seq, @body::text, @idempotency_key)
 ON CONFLICT (organization_id, project_id, subject_id, idempotency_key) WHERE deleted IS FALSE
 DO NOTHING
 RETURNING *;
@@ -576,6 +578,19 @@ UPDATE channels_messages
 SET created_at = clock_timestamp() - make_interval(days => @age_days::int)
 WHERE organization_id = @organization_id AND project_id = @project_id::uuid
   AND seq <= @through_seq::bigint;
+
+-- name: FixtureGetMessageStorage :one
+-- The stored body columns of one message.
+SELECT id, body, body_org_encrypted FROM channels_messages
+WHERE organization_id = @organization_id AND project_id = @project_id::uuid
+  AND seq = @seq;
+
+-- name: FixtureSetMessageBodies :exec
+-- Replaces the stored body columns of one message.
+UPDATE channels_messages
+SET body = sqlc.narg(body), body_org_encrypted = sqlc.narg(body_org_encrypted)
+WHERE organization_id = @organization_id AND project_id = @project_id::uuid
+  AND seq = @seq;
 
 -- name: FixtureAgeInstances :exec
 UPDATE channels_instances

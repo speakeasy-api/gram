@@ -55,6 +55,17 @@ interface ChannelsAction {
 
 export interface ChannelsWorkspace {
   data: ChannelsSnapshot | undefined;
+  /**
+   * What the settings panel shows: the snapshot, or, when the snapshot is
+   * unavailable, an administrator's message-free settings read. Channels can
+   * then still be managed while its messages cannot be opened.
+   */
+  settings: ChannelsSnapshot | undefined;
+  /**
+   * The last settled snapshot failed with 503: messages cannot be opened
+   * right now, which is not the same as lacking access.
+   */
+  messagesUnavailable: boolean;
   /** Messages the viewer has loaded, and how far back each conversation goes. */
   store: MessageStore;
   /** Sizes the server enforces, so the composer never invents its own. */
@@ -115,6 +126,9 @@ function isSnapshot(result: unknown): result is ChannelsSnapshot {
   );
 }
 
+/** The settings read's result when the viewer may not administer Channels. */
+const SETTINGS_REFUSED = "refused";
+
 function revoked(error: unknown): boolean {
   return (
     error instanceof ChannelsRequestError &&
@@ -160,6 +174,7 @@ export function useChannelsWorkspace(
     [organizationId, userId, project.id],
   );
   const queryKey = scopeKey;
+  const settingsKey = useMemo(() => [...scopeKey, "settings"], [scopeKey]);
 
   const [store, dispatch] = useReducer(messageReducer, emptyStore);
   const [pages, setPages] = useState<ConversationPages>(NO_PAGES);
@@ -167,11 +182,19 @@ export function useChannelsWorkspace(
   const [lastReadAt, setLastReadAt] = useState<number>();
   // Requests begun before an access/retention boundary cannot repopulate it.
   const generation = useRef(0);
+  // Administrative outcomes outlive read resets: a change or its refusal
+  // stays in force until sign-out, denial or another project, not until the
+  // next board reset.
+  const authorization = useRef(0);
+  // Settings refusals so far: a settings read begun before the latest one
+  // cannot publish its result over it.
+  const settingsRefusals = useRef(0);
   // Invalidate before useQuery can begin reads for a newly selected project.
   const identity = JSON.stringify(queryKey);
   const activeIdentity = useRef(identity);
   if (activeIdentity.current !== identity) {
     generation.current++;
+    authorization.current++;
     activeIdentity.current = identity;
   }
   useEffect(
@@ -182,11 +205,16 @@ export function useChannelsWorkspace(
     [queryClient, queryKey],
   );
   const [readEpoch, setReadEpoch] = useState(0);
+  // Set by a snapshot that cannot open messages and cleared only by one that
+  // succeeds, so neither a retry in flight nor a different failure switches
+  // the page back to a board read under earlier access.
+  const [messagesUnavailable, setMessagesUnavailable] = useState(false);
   const denied = useRef(false);
   const loading = useRef(new Map<string, number>());
   const readingConversations = useRef<number | undefined>(undefined);
   const invalidateGeneration = useCallback(() => {
     generation.current++;
+    authorization.current++;
   }, []);
   useEffect(() => {
     setReadEpoch(generation.current);
@@ -203,18 +231,38 @@ export function useChannelsWorkspace(
   const denyAccess = useCallback(
     (failure: Error) => {
       denied.current = true;
+      authorization.current++;
+      settingsRefusals.current++;
       resetReads();
       setReadError(failure);
       // Cancel before replacing: even a transport which ignores AbortSignal must
       // not commit an older successful snapshot after this authorization failure.
       void queryClient.cancelQueries({ queryKey: scopeKey });
-      queryClient.setQueriesData<ChannelsSnapshot>(
-        { queryKey: scopeKey },
-        (cached) => (cached ? withoutContent(cached) : undefined),
+      queryClient.setQueryData<ChannelsSnapshot>(queryKey, (cached) =>
+        cached ? withoutContent(cached) : undefined,
       );
+      // Settings read before the denial are not shown again until a settings
+      // read made after it succeeds.
+      queryClient.setQueryData(settingsKey, SETTINGS_REFUSED);
     },
-    [queryClient, scopeKey, resetReads],
+    [queryClient, scopeKey, queryKey, settingsKey, resetReads],
   );
+  // A refused administrative change withdraws administration alone: the
+  // viewer may still read, and the next snapshot says what access remains.
+  const withholdAdministration = useCallback(() => {
+    settingsRefusals.current++;
+    queryClient.setQueryData(settingsKey, SETTINGS_REFUSED);
+    queryClient.setQueryData<ChannelsSnapshot>(queryKey, (cached) =>
+      cached
+        ? {
+            ...cached,
+            grants: undefined,
+            viewer: { ...cached.viewer, canAdmin: false },
+          }
+        : undefined,
+    );
+    void queryClient.invalidateQueries({ queryKey, exact: true });
+  }, [queryClient, queryKey, settingsKey]);
   const acceptSnapshot = useCallback(
     (next: ChannelsSnapshot) => {
       const previous = queryClient.getQueryData<ChannelsSnapshot>(queryKey);
@@ -244,10 +292,25 @@ export function useChannelsWorkspace(
         );
         if (started !== generation.current || signal.aborted)
           return queryClient.getQueryData<ChannelsSnapshot>(queryKey)!;
+        setMessagesUnavailable(false);
         return acceptSnapshot(next);
       } catch (failure) {
-        if (started === generation.current && revoked(failure))
-          denyAccess(failure as Error);
+        if (started === generation.current) {
+          if (revoked(failure)) denyAccess(failure as Error);
+          // Only a snapshot that succeeds ends an outage: any other failure
+          // leaves the page as it was, settings fallback included.
+          const outage =
+            failure instanceof ChannelsRequestError && failure.status === 503;
+          // The failed snapshot may have carried reduced access, so nothing
+          // read under the access held before it stays on the page.
+          if (outage) {
+            setMessagesUnavailable(true);
+            resetReads();
+            queryClient.setQueryData<ChannelsSnapshot>(queryKey, (cached) =>
+              cached ? withoutContent(cached) : undefined,
+            );
+          }
+        }
         throw failure;
       }
     },
@@ -261,12 +324,15 @@ export function useChannelsWorkspace(
   // either one closes the page down.
   const accessDenied = revoked(snapshot.error) || revoked(readError);
   // A transient refresh failure can use cached data; revoked access cannot.
-  const current = accessDenied ? undefined : snapshot.data;
+  // While messages cannot be opened, the current access is unknown, so the
+  // page shows the outage rather than a board read under older access.
+  const current =
+    accessDenied || messagesUnavailable ? undefined : snapshot.data;
   // Channels being off, or the viewer's own access withheld, leaves only
   // configuration to show: nothing read before that point stays on screen.
   const restricted =
     current !== undefined && !(current.enabled && current.viewer.canConnect);
-  const withheld = accessDenied || restricted;
+  const withheld = accessDenied || restricted || messagesUnavailable;
   // The snapshot carries the most recently active conversations; pages read
   // past it fill in the rest. The snapshot's own copy of a conversation is
   // the fresher one, so it wins.
@@ -281,6 +347,89 @@ export function useChannelsWorkspace(
       return current;
     return { ...current, threads: { ...pages.threads, ...current.threads } };
   }, [current, restricted, pages.threads]);
+  // A 503 snapshot can mean the organization's message key is unusable while
+  // configuration is still readable. Settings then come from a read that
+  // opens no message bodies, even when an older snapshot is still cached, so
+  // the panel shows access as it stands now. The read is refused unless the
+  // viewer administers Channels: a 403 hides settings without counting as a
+  // loss of Channels access, while a 401 is a sign-out like any other.
+  const settingsFallbackActive = messagesUnavailable && !accessDenied;
+  // Access a settings response reports as reduced is applied to the cached
+  // board at once, as a full snapshot would: the full snapshot may keep
+  // failing and never deliver the reduction itself.
+  const applySettingsAccess = useCallback(
+    (next: ChannelsSnapshot) => {
+      const board = queryClient.getQueryData<ChannelsSnapshot>(queryKey);
+      if (
+        !board ||
+        !(
+          (board.viewer.canReadAll && !next.viewer.canReadAll) ||
+          (board.enabled && !next.enabled) ||
+          (board.viewer.canConnect && !next.viewer.canConnect)
+        )
+      )
+        return;
+      resetReads();
+      void queryClient.cancelQueries({ queryKey, exact: true });
+      // Only narrow: an answer older than the board cannot restore access
+      // the board has already lost.
+      queryClient.setQueryData<ChannelsSnapshot>(queryKey, {
+        ...withoutContent(board),
+        enabled: board.enabled && next.enabled,
+        viewer: {
+          ...board.viewer,
+          canConnect: board.viewer.canConnect && next.viewer.canConnect,
+          canReadAll: board.viewer.canReadAll && next.viewer.canReadAll,
+          canAdmin: board.viewer.canAdmin && next.viewer.canAdmin,
+        },
+      });
+    },
+    [queryClient, queryKey, resetReads],
+  );
+  // A refusal is stored as the settings read's result rather than its error,
+  // so it belongs to this viewer and project, outlives a remount, and only a
+  // later successful read replaces it; a transient failure cannot.
+  const settingsFallback = useQuery<ChannelsSnapshot | typeof SETTINGS_REFUSED>(
+    {
+      queryKey: settingsKey,
+      enabled: settingsFallbackActive,
+      queryFn: async ({ signal }) => {
+        const startedFor = activeIdentity.current;
+        const refusals = settingsRefusals.current;
+        try {
+          const next = await channelsRequest<ChannelsSnapshot>(
+            target,
+            "channels_settings",
+            {},
+            signal,
+          );
+          if (startedFor === activeIdentity.current) applySettingsAccess(next);
+          // Settings were refused while this read was in flight: only a read
+          // begun after the refusal may show them again.
+          if (refusals !== settingsRefusals.current) return SETTINGS_REFUSED;
+          return next;
+        } catch (failure) {
+          if (!revoked(failure)) throw failure;
+          if (
+            startedFor === activeIdentity.current &&
+            failure instanceof ChannelsRequestError &&
+            failure.status === 401
+          )
+            denyAccess(failure);
+          return SETTINGS_REFUSED;
+        }
+      },
+      refetchInterval: SNAPSHOT_INTERVAL_MS,
+      staleTime: SNAPSHOT_INTERVAL_MS,
+      throwOnError: false,
+      retry: false,
+    },
+  );
+  const settings = !settingsFallbackActive
+    ? data
+    : settingsFallback.data === SETTINGS_REFUSED
+      ? undefined
+      : (settingsFallback.data ?? data);
   const limits = useMemo(
     () => ({ ...DEFAULT_LIMITS, ...snapshot.data?.limits }),
     [snapshot.data?.limits],
@@ -595,16 +744,16 @@ export function useChannelsWorkspace(
   }, [target]);
 
   const action = useMutation({
-    onMutate: () => generation.current,
+    onMutate: () => authorization.current,
     mutationFn: async ({ operation, args, withSession }: ChannelsAction) => {
-      const started = generation.current;
+      const started = authorization.current;
       const speaker = withSession
         ? {
             instanceId:
               currentSession.current(Date.now()) ?? (await ensureSession()),
           }
         : undefined;
-      if (started !== generation.current)
+      if (started !== authorization.current)
         throw new Error("Channels project changed");
       return channelsRequest<unknown>(target, operation, {
         ...speaker,
@@ -613,20 +762,36 @@ export function useChannelsWorkspace(
     },
     throwOnError: false,
     retry: false,
-    onError: (failure, _action, started) => {
-      if (started === generation.current && revoked(failure))
-        denyAccess(failure);
+    onError: (failure, { operation }, started) => {
+      if (started !== authorization.current) return;
+      if (
+        operation === "channels_admin" &&
+        failure instanceof ChannelsRequestError &&
+        failure.status === 403
+      )
+        return withholdAdministration();
+      if (revoked(failure)) denyAccess(failure);
     },
     onSuccess: (result, { operation }, started) => {
-      if (started !== generation.current) return;
-      // An administrative change answers with the snapshot as it stands after
-      // the change, so the page reflects it, including any access it
-      // withdrew, before the refetch.
+      if (started !== authorization.current) return;
+      // An administrative change answers with the message-free settings view
+      // as it stands after the change, so a saved change is acknowledged even
+      // when messages cannot be opened. The answer may only narrow the board's
+      // access at once: it can arrive after a newer snapshot, so anything it
+      // would widen waits for the refresh that follows.
       if (operation === "channels_admin" && isSnapshot(result)) {
-        void queryClient.cancelQueries({ queryKey, exact: true });
-        queryClient.setQueryData<ChannelsSnapshot>(
-          queryKey,
-          acceptSnapshot(result),
+        applySettingsAccess(result);
+        // The exceptions shown before the change are out of date, so none
+        // are shown until a read made after it returns them.
+        queryClient.setQueryData<ChannelsSnapshot>(queryKey, (cached) =>
+          cached ? { ...cached, grants: undefined } : undefined,
+        );
+        queryClient.setQueryData<ChannelsSnapshot | typeof SETTINGS_REFUSED>(
+          settingsKey,
+          (cached) =>
+            cached && cached !== SETTINGS_REFUSED
+              ? { ...cached, grants: undefined }
+              : cached,
         );
       }
       return queryClient.invalidateQueries({ queryKey });
@@ -661,6 +826,7 @@ export function useChannelsWorkspace(
     setPages(NO_PAGES);
     setReadError(null);
     setLastReadAt(undefined);
+    setMessagesUnavailable(false);
     setOpened(undefined);
     opening.current = null;
     currentSession.current = () => undefined;
@@ -669,6 +835,8 @@ export function useChannelsWorkspace(
 
   return {
     data,
+    settings,
+    messagesUnavailable: messagesUnavailable && !accessDenied,
     store: withheld ? emptyStore : store,
     limits,
     isLoading: snapshot.isPending && !data && !accessDenied,
@@ -681,12 +849,16 @@ export function useChannelsWorkspace(
     lastReadAt,
     isActing: action.isPending,
     actionFailed: action.error !== null,
-    canAdmin: data?.viewer.canAdmin === true,
+    canAdmin: settings?.viewer.canAdmin === true,
     canParticipate: live,
     sessionInstanceId,
     run: async (next) => {
       try {
-        return await action.mutateAsync(next);
+        return await action.mutateAsync(
+          next.operation === "channels_admin"
+            ? { ...next, args: { ...next.args, settingsOnly: true } }
+            : next,
+        );
       } catch {
         // Failures are reported inline through `error`, and a failed send must
         // leave the composer's draft alone, so callers branch on the result.

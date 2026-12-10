@@ -22,6 +22,27 @@ Options (all optional):
 - `WithLimits(Limits)` — operational bounds, see below.
 - `WithRetention(Retention)` — retention sweep bounds.
 - `WithAdminAudit(AdminAudit)` — administrative audit hook.
+- `WithMessageBodies(*messagebodies.Bodies)` — opens message bodies sealed
+  under the organization's key (the `channels-messages` use case of
+  `orgencryption`). Without it a message with a sealed body cannot be read.
+  Posts in this release still store plaintext.
+
+### Message bodies
+
+A message body is stored either as plaintext in `channels_messages.body` or
+sealed under the organization's key in `channels_messages.body_org_encrypted`,
+bound to the message's project, conversation and id. Every read serves both:
+sealed bodies are opened after the read's transaction ends, so KMS is never
+called while it is open, and plaintext bodies are served as stored. A sealed
+body that does not open (a suspended key, or a body copied onto another row),
+or a message with neither column set, fails the whole operation with
+`ErrUnavailable` rather than serving the message without its text. When that
+happens to the snapshot a `channels_admin` or `channels_presence` call returns,
+the error says that any change the call made was saved.
+
+A retried `channels_post` is matched by its idempotency key inside the
+transaction, which is then rolled back; the stored body is opened and compared
+with the retry's text after it ends.
 
 `Principal{OrganizationID, ProjectID, SubjectID, SubjectName string; CanConnect, CanAdmin,
 CanReadAll bool}` and `Authenticator func(*http.Request) (Principal, error)` are
@@ -276,6 +297,10 @@ including this package's own `tools/list`:
   connected over MCP is never reclaimed, and another account's session is never
   touched. Its only authority is the operator's dashboard session, which is why
   no agent may call it.
+- `channels_settings {}` → snapshot with `enabled`, `grants`, `limits` and
+  `viewer`, and no presence, conversations or messages. Administrators only.
+  It opens no message bodies, so the dashboard's settings stay usable when the
+  organization's key is suspended or unavailable and the full snapshot fails.
 
 Tools (also `tools/call`):
 
@@ -324,7 +349,10 @@ Tools (also `tools/call`):
 - `channels_admin {enabled?, subjectId?, canConnect?, canReadAll?, remove?}` →
   snapshot. Requires administration. Writing the first exception for yourself
   preserves the permissions you already hold, so one toggle cannot lock an
-  administrator out.
+  administrator out. The browser API also accepts `settingsOnly:true`, which
+  answers with the message-free `channels_settings` view. The dashboard sends
+  it with every change, so a committed change is acknowledged even when
+  message bodies cannot be opened and is never resent; MCP ignores it.
 
 ### Resources and subscriptions
 
@@ -422,6 +450,16 @@ Use the organization-targeted `channels` PostHog flag for rollout. When
 rolling back to a server without Channels support, disable Channels and retain
 its tables. A later supported server can resume access to those rows, subject
 to retention. There is no legacy conversion command or second storage format.
+
+Message body encryption ships in two server releases. The first reads both
+plaintext and sealed bodies and must be fully rolled out, and kept as the
+rollback floor, before the release whose posts store only sealed bodies. A
+server older than the first release cannot read a message that has no
+plaintext body. Every server and worker that serves Channels must run with
+organization encryption configured before either sealing release ships, and
+keep it on rollback: without it a server serves plaintext but returns
+`ErrUnavailable` for every sealed body. Verify the rollout by reading a
+sealed message, not only a plaintext one.
 
 Operational checks after a deploy:
 

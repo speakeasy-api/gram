@@ -63,7 +63,9 @@ export function ChannelsSettings({
   const [subjectId, setSubjectId] = useState("");
   const [canConnect, setCanConnect] = useState(true);
   const [canReadAll, setCanReadAll] = useState(false);
-  const grants = Object.entries(snapshot.grants ?? {});
+  // Administrators always receive their exceptions, even an empty list, so
+  // none at all means they are not known yet, not that there are none.
+  const grants = snapshot.grants && Object.entries(snapshot.grants);
   const limits = { ...DEFAULT_LIMITS, ...snapshot.limits };
 
   return (
@@ -191,7 +193,11 @@ export function ChannelsSettings({
                   <Button.Text>Add an exception</Button.Text>
                 </Button>
               )}
-              {grants.length === 0 ? (
+              {grants === undefined ? (
+                <p className="text-muted-foreground text-xs">
+                  Checking the current exceptions…
+                </p>
+              ) : grants.length === 0 ? (
                 <p className="text-muted-foreground text-xs">
                   No exceptions. Everyone follows their project role.
                 </p>

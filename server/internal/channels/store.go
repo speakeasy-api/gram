@@ -52,6 +52,12 @@ type arguments struct {
 	CanConnect *bool           `json:"canConnect"`
 	CanReadAll *bool           `json:"canReadAll"`
 	Remove     bool            `json:"remove"`
+
+	// SettingsOnly asks channels_admin to answer with the message-free
+	// settings view instead of a full snapshot, so a dashboard managing
+	// Channels while message bodies cannot be opened sees its change land.
+	// It is honored only on the dashboard surface.
+	SettingsOnly bool `json:"settingsOnly"`
 }
 
 // noArguments is the input of an operation that takes none.
@@ -177,15 +183,32 @@ func (h *Handler) pageSize(requested, fallback int) int {
 	return requested
 }
 
-// operate runs one operation in its own transaction. Authorization is loaded
-// inside that transaction from live storage, never from an admission-time copy.
-func (h *Handler) operate(ctx context.Context, p Principal, op string, a arguments) (any, error) {
+// operate runs one operation, narrows its result with project when project is
+// non-nil, and then opens the message bodies the narrowed result carries once
+// the operation's transaction has ended. A body the projection drops can
+// therefore never fail the operation.
+func (h *Handler) operate(ctx context.Context, p Principal, op string, a arguments, project func(any) (any, error)) (any, error) {
 	if h.db == nil {
 		return nil, fmt.Errorf("%w: no database", ErrUnavailable)
 	}
 	if writeOperations[op] && !h.writes.allow(subjectKey(p), time.Now()) {
 		return nil, fmt.Errorf("%w: slow down and retry with the same idempotency key", ErrLimited)
 	}
+	result, err := h.transact(ctx, p, op, a)
+	if err != nil {
+		return nil, err
+	}
+	if project != nil {
+		if result, err = project(result); err != nil {
+			return nil, err
+		}
+	}
+	return h.openResult(ctx, p.OrganizationID, op, result)
+}
+
+// transact runs one operation in its own transaction. Authorization is loaded
+// inside that transaction from live storage, never from an admission-time copy.
+func (h *Handler) transact(ctx context.Context, p Principal, op string, a arguments) (any, error) {
 	tx, err := h.db.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("begin channels transaction: %w", err)
@@ -199,6 +222,12 @@ func (h *Handler) operate(ctx context.Context, p Principal, op string, a argumen
 	result, err := h.dispatch(ctx, tx, q, p, acc, op, a)
 	if err != nil {
 		return nil, err
+	}
+	// A replayed post writes nothing, so its transaction is rolled back. That
+	// also releases a sequence number the post allocated before it found the
+	// replay.
+	if _, replayed := result.(*replayedPost); replayed {
+		return result, nil
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("commit channels transaction: %w", err)
@@ -236,6 +265,9 @@ func loadAccess(ctx context.Context, q *repo.Queries, p Principal) (access, erro
 func (h *Handler) dispatch(ctx context.Context, tx pgx.Tx, q *repo.Queries, p Principal, acc access, op string, a arguments) (any, error) {
 	if op == "channels_admin" {
 		return h.administer(ctx, tx, q, p, acc, a)
+	}
+	if op == "channels_settings" {
+		return h.settings(ctx, q, p, acc, a)
 	}
 	if !acc.permitted() {
 		// An administrator may still inspect configuration while Channels is
@@ -756,8 +788,12 @@ func (h *Handler) post(ctx context.Context, q *repo.Queries, p Principal, acc ac
 	if a.IdempotencyKey == "" || len(a.IdempotencyKey) > h.limits.IdempotencyKeyBytes {
 		return nil, fmt.Errorf("%w: a stable idempotencyKey of at most %d bytes is required", ErrInvalid, h.limits.IdempotencyKeyBytes)
 	}
-	if replay, err := h.replayedMessage(ctx, q, p, conversation, a); err != nil || replay != nil {
-		return replay, err
+	replay, err := h.replayedMessage(ctx, q, p, conversation, a)
+	if err != nil {
+		return nil, err
+	}
+	if replay != nil {
+		return replay, nil
 	}
 	// The sequence is allocated last. Its row lock is held until this
 	// transaction commits, so commit order and cursor order agree.
@@ -801,13 +837,15 @@ func (h *Handler) post(ctx context.Context, q *repo.Queries, p Principal, acc ac
 		return nil, err
 	}
 	view := newMessageView(row)
+	view.Text, view.stored = a.Text, nil
 	return &view, nil
 }
 
 // replayedMessage returns the message a retry of this request already wrote, or
-// nil when the key is unused. A key reused for different content is a conflict
-// rather than a silent return of an unrelated message.
-func (h *Handler) replayedMessage(ctx context.Context, q *repo.Queries, p Principal, conversation repo.ChannelsConversation, a arguments) (*messageView, error) {
+// nil when the key is unused. A key reused in another conversation is a
+// conflict rather than a silent return of an unrelated message; openResult
+// compares the body once the transaction has ended.
+func (h *Handler) replayedMessage(ctx context.Context, q *repo.Queries, p Principal, conversation repo.ChannelsConversation, a arguments) (*replayedPost, error) {
 	existing, err := q.GetMessageByIdempotencyKey(ctx, repo.GetMessageByIdempotencyKeyParams{
 		OrganizationID: p.OrganizationID, ProjectID: uuid.MustParse(p.ProjectID),
 		SubjectID:      p.SubjectID,
@@ -819,11 +857,10 @@ func (h *Handler) replayedMessage(ctx context.Context, q *repo.Queries, p Princi
 	case err != nil:
 		return nil, fmt.Errorf("load channels message by idempotency key: %w", err)
 	}
-	if existing.ConversationID != conversation.ID || existing.Body != a.Text {
+	if existing.ConversationID != conversation.ID {
 		return nil, fmt.Errorf("%w: idempotency key conflict", ErrInvalid)
 	}
-	view := newMessageView(existing)
-	return &view, nil
+	return &replayedPost{message: newMessageView(existing), text: a.Text}, nil
 }
 
 func (h *Handler) read(ctx context.Context, q *repo.Queries, p Principal, acc access, a arguments) (any, error) {

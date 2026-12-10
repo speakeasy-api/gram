@@ -59,6 +59,12 @@ const (
 	// UseCaseDeviceIntegrationCredentials is the use case for the MDM and GRC
 	// provider credentials organizations save for device integrations.
 	UseCaseDeviceIntegrationCredentials UseCase = "device-integration-credentials"
+
+	// UseCaseChannelsMessages is the use case for Channels message bodies.
+	// Messages written before it existed are plaintext, not platform-key
+	// ciphertexts, so it has no transitions: new bodies are sealed only under
+	// organization keys.
+	UseCaseChannelsMessages UseCase = "channels-messages"
 )
 
 // registeredUseCases lists every use case the package accepts. Add a consumer
@@ -75,6 +81,7 @@ var registeredUseCases = []UseCase{
 	UseCaseTailscaleOAuthClients,
 	UseCaseSlackWorkspaceTokens,
 	UseCaseDeviceIntegrationCredentials,
+	UseCaseChannelsMessages,
 }
 
 // ParseUseCase returns the registered use case named value.
@@ -106,15 +113,18 @@ func (u UseCase) AlwaysOrgKMS() bool {
 	return u == UseCaseAIIntegrationKeys
 }
 
-// validateTransition refuses to report or change migration state until a
-// consumer has a complete storage integration. In particular, existing chat
-// transcripts are plaintext, not platform-key ciphertexts that Cipher can open.
+// validateTransition refuses to report or change migration state for a use
+// case whose existing values are plaintext, not platform-key ciphertexts that
+// Cipher can open: chat transcripts and Channels message bodies.
 func (u UseCase) validateTransition() error {
 	if err := u.validate(); err != nil {
 		return err
 	}
 	if u == UseCaseChatTranscripts {
 		return fmt.Errorf("%w: chat transcript storage migration is not available", ErrTransitionNotAllowed)
+	}
+	if u == UseCaseChannelsMessages {
+		return fmt.Errorf("%w: channels message storage migration is not available", ErrTransitionNotAllowed)
 	}
 
 	return nil

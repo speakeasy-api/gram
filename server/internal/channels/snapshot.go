@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/speakeasy-api/gram/server/internal/channels/messagebodies"
 	"github.com/speakeasy-api/gram/server/internal/channels/repo"
 )
 
@@ -195,6 +196,20 @@ func (h *Handler) administrativeSnapshot(ctx context.Context, q *repo.Queries, p
 	}, nil
 }
 
+// settings returns an administrator's view of Channels configuration: the
+// enablement flag, access exceptions, limits and the caller's own access,
+// without presence or messages. It opens no message bodies, so the dashboard
+// can still manage Channels when the organization's key is unusable.
+func (h *Handler) settings(ctx context.Context, q *repo.Queries, p Principal, acc access, a arguments) (any, error) {
+	if a.Surface != surfaceDashboard {
+		return nil, fmt.Errorf("%w: channels settings belong to the dashboard", ErrDenied)
+	}
+	if !p.CanAdmin {
+		return nil, fmt.Errorf("%w: channels administration permission required", ErrDenied)
+	}
+	return h.administrativeSnapshot(ctx, q, p, acc)
+}
+
 // administer applies a project-level Channels control change. It is the
 // only operation an administrator may run while Channels is disabled, and it
 // never grants administration or private-conversation participation.
@@ -248,7 +263,10 @@ func (h *Handler) administer(ctx context.Context, tx pgx.Tx, q *repo.Queries, p 
 			return nil, fmt.Errorf("record channels administration audit: %w", err)
 		}
 	}
-	if acc.permitted() {
+	// Only the dashboard may ask for the message-free answer; it is not part
+	// of the MCP tool's schema.
+	settingsOnly := a.SettingsOnly && a.Surface == surfaceDashboard
+	if acc.permitted() && !settingsOnly {
 		return h.snapshot(ctx, q, p, acc)
 	}
 	return h.administrativeSnapshot(ctx, q, p, acc)
@@ -464,8 +482,17 @@ func lastMessageView(row repo.ListVisibleConversationsRow) *messageView {
 		ThreadID:       row.ChannelsConversation.ID.String(),
 		InstanceID:     row.LastMessageInstanceID.String(),
 		SubjectID:      row.LastMessageSubjectID,
-		Text:           row.LastMessageBody,
+		Text:           "",
 		IdempotencyKey: row.LastMessageIdempotencyKey,
 		CreatedAt:      row.LastMessageCreatedAt.Time.UTC(),
+		stored: &storedBody{
+			plaintext: row.LastMessageBody,
+			sealed:    row.LastMessageBodyOrgEncrypted,
+			identity: messagebodies.Identity{
+				ProjectID:      row.ChannelsConversation.ProjectID,
+				ConversationID: row.ChannelsConversation.ID,
+				MessageID:      row.LastMessageID,
+			},
+		},
 	}
 }

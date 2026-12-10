@@ -186,6 +186,12 @@ func channelEndpoint(path string) string {
 func isDashboardAPI(path string) bool { return channelEndpoint(path) == "api" }
 
 func (h *Handler) execute(r *http.Request, op string, a arguments) (any, error) {
+	return h.executeProjected(r, op, a, nil)
+}
+
+// executeProjected is execute with a projection applied before message bodies
+// are opened.
+func (h *Handler) executeProjected(r *http.Request, op string, a arguments, project func(any) (any, error)) (any, error) {
 	p, err := h.principal(r)
 	if err != nil {
 		return nil, err
@@ -194,7 +200,7 @@ func (h *Handler) execute(r *http.Request, op string, a arguments) (any, error) 
 	if isDashboardAPI(r.URL.EscapedPath()) {
 		a.Surface = surfaceDashboard
 	}
-	return h.operate(r.Context(), p, op, a)
+	return h.operate(r.Context(), p, op, a, project)
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -417,18 +423,18 @@ func (h *Handler) readResource(r *http.Request, uri string) (any, error) {
 	if parsed.RawQuery != "" {
 		return nil, fmt.Errorf("%w: query unsupported for this resource", ErrInvalid)
 	}
-	snapshot, err := h.execute(r, "snapshot", noArguments)
-	if err != nil {
-		return nil, err
-	}
-	view, ok := snapshot.(snapshotView)
-	if !ok {
-		return nil, fmt.Errorf("%w: unexpected snapshot shape", ErrUnavailable)
-	}
-	if field == "instances" {
-		return view.Instances, nil
-	}
-	return view.Threads, nil
+	// The resource is selected before bodies are opened, so presence opens
+	// none and threads open only the previews it returns.
+	return h.executeProjected(r, "snapshot", noArguments, func(result any) (any, error) {
+		view, ok := result.(snapshotView)
+		if !ok {
+			return nil, fmt.Errorf("%w: unexpected snapshot shape", ErrUnavailable)
+		}
+		if field == "instances" {
+			return view.Instances, nil
+		}
+		return threadsResource(view.Threads), nil
+	})
 }
 
 func messageResourceArguments(rawQuery string, maxLimit int) (arguments, error) {

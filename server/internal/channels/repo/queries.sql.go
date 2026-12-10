@@ -572,6 +572,32 @@ func (q *Queries) FixtureExpireInstance(ctx context.Context, arg FixtureExpireIn
 	return err
 }
 
+const fixtureGetMessageStorage = `-- name: FixtureGetMessageStorage :one
+SELECT id, body, body_org_encrypted FROM channels_messages
+WHERE organization_id = $1 AND project_id = $2::uuid
+  AND seq = $3
+`
+
+type FixtureGetMessageStorageParams struct {
+	OrganizationID string
+	ProjectID      uuid.UUID
+	Seq            int64
+}
+
+type FixtureGetMessageStorageRow struct {
+	ID               uuid.UUID
+	Body             pgtype.Text
+	BodyOrgEncrypted pgtype.Text
+}
+
+// The stored body columns of one message.
+func (q *Queries) FixtureGetMessageStorage(ctx context.Context, arg FixtureGetMessageStorageParams) (FixtureGetMessageStorageRow, error) {
+	row := q.db.QueryRow(ctx, fixtureGetMessageStorage, arg.OrganizationID, arg.ProjectID, arg.Seq)
+	var i FixtureGetMessageStorageRow
+	err := row.Scan(&i.ID, &i.Body, &i.BodyOrgEncrypted)
+	return i, err
+}
+
 const fixtureMessageSeqStats = `-- name: FixtureMessageSeqStats :one
 SELECT count(DISTINCT seq)::bigint AS distinct_seqs,
        count(*)::bigint AS total,
@@ -603,6 +629,33 @@ func (q *Queries) FixtureMessageSeqStats(ctx context.Context, arg FixtureMessage
 		&i.Highest,
 	)
 	return i, err
+}
+
+const fixtureSetMessageBodies = `-- name: FixtureSetMessageBodies :exec
+UPDATE channels_messages
+SET body = $1, body_org_encrypted = $2
+WHERE organization_id = $3 AND project_id = $4::uuid
+  AND seq = $5
+`
+
+type FixtureSetMessageBodiesParams struct {
+	Body             pgtype.Text
+	BodyOrgEncrypted pgtype.Text
+	OrganizationID   string
+	ProjectID        uuid.UUID
+	Seq              int64
+}
+
+// Replaces the stored body columns of one message.
+func (q *Queries) FixtureSetMessageBodies(ctx context.Context, arg FixtureSetMessageBodiesParams) error {
+	_, err := q.db.Exec(ctx, fixtureSetMessageBodies,
+		arg.Body,
+		arg.BodyOrgEncrypted,
+		arg.OrganizationID,
+		arg.ProjectID,
+		arg.Seq,
+	)
+	return err
 }
 
 const fixtureSetMessageRetentionDays = `-- name: FixtureSetMessageRetentionDays :exec
@@ -935,7 +988,7 @@ func (q *Queries) GetMaxVisibleMessageSeq(ctx context.Context, arg GetMaxVisible
 }
 
 const getMessageByIdempotencyKey = `-- name: GetMessageByIdempotencyKey :one
-SELECT id, organization_id, project_id, conversation_id, instance_id, subject_id, seq, body, idempotency_key, created_at, updated_at, deleted_at, deleted FROM channels_messages
+SELECT id, organization_id, project_id, conversation_id, instance_id, subject_id, seq, body, body_org_encrypted, idempotency_key, created_at, updated_at, deleted_at, deleted FROM channels_messages
 WHERE organization_id = $1 AND project_id = $2::uuid
   AND subject_id = $3
   AND idempotency_key = $4
@@ -966,6 +1019,7 @@ func (q *Queries) GetMessageByIdempotencyKey(ctx context.Context, arg GetMessage
 		&i.SubjectID,
 		&i.Seq,
 		&i.Body,
+		&i.BodyOrgEncrypted,
 		&i.IdempotencyKey,
 		&i.CreatedAt,
 		&i.UpdatedAt,
@@ -1058,10 +1112,10 @@ func (q *Queries) GetPresenceDigest(ctx context.Context, arg GetPresenceDigestPa
 
 const insertMessage = `-- name: InsertMessage :one
 INSERT INTO channels_messages (organization_id, project_id, conversation_id, instance_id, subject_id, seq, body, idempotency_key)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+VALUES ($1, $2, $3, $4, $5, $6, $7::text, $8)
 ON CONFLICT (organization_id, project_id, subject_id, idempotency_key) WHERE deleted IS FALSE
 DO NOTHING
-RETURNING id, organization_id, project_id, conversation_id, instance_id, subject_id, seq, body, idempotency_key, created_at, updated_at, deleted_at, deleted
+RETURNING id, organization_id, project_id, conversation_id, instance_id, subject_id, seq, body, body_org_encrypted, idempotency_key, created_at, updated_at, deleted_at, deleted
 `
 
 type InsertMessageParams struct {
@@ -1099,6 +1153,7 @@ func (q *Queries) InsertMessage(ctx context.Context, arg InsertMessageParams) (C
 		&i.SubjectID,
 		&i.Seq,
 		&i.Body,
+		&i.BodyOrgEncrypted,
 		&i.IdempotencyKey,
 		&i.CreatedAt,
 		&i.UpdatedAt,
@@ -1400,7 +1455,7 @@ func (q *Queries) ListLiveInstances(ctx context.Context, arg ListLiveInstancesPa
 }
 
 const listMessagesBackward = `-- name: ListMessagesBackward :many
-SELECT m.id, m.organization_id, m.project_id, m.conversation_id, m.instance_id, m.subject_id, m.seq, m.body, m.idempotency_key, m.created_at, m.updated_at, m.deleted_at, m.deleted
+SELECT m.id, m.organization_id, m.project_id, m.conversation_id, m.instance_id, m.subject_id, m.seq, m.body, m.body_org_encrypted, m.idempotency_key, m.created_at, m.updated_at, m.deleted_at, m.deleted
 FROM channels_messages m
 JOIN channels_conversations c
   ON c.organization_id = m.organization_id AND c.project_id = m.project_id AND c.id = m.conversation_id
@@ -1461,6 +1516,7 @@ func (q *Queries) ListMessagesBackward(ctx context.Context, arg ListMessagesBack
 			&i.SubjectID,
 			&i.Seq,
 			&i.Body,
+			&i.BodyOrgEncrypted,
 			&i.IdempotencyKey,
 			&i.CreatedAt,
 			&i.UpdatedAt,
@@ -1478,7 +1534,7 @@ func (q *Queries) ListMessagesBackward(ctx context.Context, arg ListMessagesBack
 }
 
 const listMessagesForward = `-- name: ListMessagesForward :many
-SELECT m.id, m.organization_id, m.project_id, m.conversation_id, m.instance_id, m.subject_id, m.seq, m.body, m.idempotency_key, m.created_at, m.updated_at, m.deleted_at, m.deleted
+SELECT m.id, m.organization_id, m.project_id, m.conversation_id, m.instance_id, m.subject_id, m.seq, m.body, m.body_org_encrypted, m.idempotency_key, m.created_at, m.updated_at, m.deleted_at, m.deleted
 FROM channels_messages m
 JOIN channels_conversations c
   ON c.organization_id = m.organization_id AND c.project_id = m.project_id AND c.id = m.conversation_id
@@ -1539,6 +1595,7 @@ func (q *Queries) ListMessagesForward(ctx context.Context, arg ListMessagesForwa
 			&i.SubjectID,
 			&i.Seq,
 			&i.Body,
+			&i.BodyOrgEncrypted,
 			&i.IdempotencyKey,
 			&i.CreatedAt,
 			&i.UpdatedAt,
@@ -1595,7 +1652,7 @@ func (q *Queries) ListParticipantsForConversations(ctx context.Context, arg List
 }
 
 const listRecentVisibleMessages = `-- name: ListRecentVisibleMessages :many
-SELECT m.id, m.organization_id, m.project_id, m.conversation_id, m.instance_id, m.subject_id, m.seq, m.body, m.idempotency_key, m.created_at, m.updated_at, m.deleted_at, m.deleted
+SELECT m.id, m.organization_id, m.project_id, m.conversation_id, m.instance_id, m.subject_id, m.seq, m.body, m.body_org_encrypted, m.idempotency_key, m.created_at, m.updated_at, m.deleted_at, m.deleted
 FROM channels_messages m
 JOIN channels_conversations c
   ON c.organization_id = m.organization_id AND c.project_id = m.project_id AND c.id = m.conversation_id
@@ -1649,6 +1706,7 @@ func (q *Queries) ListRecentVisibleMessages(ctx context.Context, arg ListRecentV
 			&i.SubjectID,
 			&i.Seq,
 			&i.Body,
+			&i.BodyOrgEncrypted,
 			&i.IdempotencyKey,
 			&i.CreatedAt,
 			&i.UpdatedAt,
@@ -1721,12 +1779,14 @@ SELECT c.id, c.organization_id, c.project_id, c.title, c.parent_id, c.private, c
        COALESCE(last_message.seq, 0)::bigint AS last_message_seq_value,
        COALESCE(last_message.instance_id, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS last_message_instance_id,
        COALESCE(last_message.subject_id, '')::text AS last_message_subject_id,
-       COALESCE(last_message.body, '')::text AS last_message_body,
+       COALESCE(last_message.id, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS last_message_id,
+       last_message.body AS last_message_body,
+       last_message.body_org_encrypted AS last_message_body_org_encrypted,
        COALESCE(last_message.idempotency_key, '')::text AS last_message_idempotency_key,
        COALESCE(last_message.created_at, to_timestamp(0))::timestamptz AS last_message_created_at
 FROM channels_conversations c
 LEFT JOIN LATERAL (
-    SELECT m.seq, m.instance_id, m.subject_id, m.body, m.idempotency_key, m.created_at
+    SELECT m.id, m.seq, m.instance_id, m.subject_id, m.body, m.body_org_encrypted, m.idempotency_key, m.created_at
     FROM channels_messages m
     WHERE m.organization_id = c.organization_id AND m.project_id = c.project_id
       AND m.conversation_id = c.id
@@ -1767,13 +1827,15 @@ type ListVisibleConversationsParams struct {
 }
 
 type ListVisibleConversationsRow struct {
-	ChannelsConversation      ChannelsConversation
-	LastMessageSeqValue       int64
-	LastMessageInstanceID     uuid.UUID
-	LastMessageSubjectID      string
-	LastMessageBody           string
-	LastMessageIdempotencyKey string
-	LastMessageCreatedAt      pgtype.Timestamptz
+	ChannelsConversation        ChannelsConversation
+	LastMessageSeqValue         int64
+	LastMessageInstanceID       uuid.UUID
+	LastMessageSubjectID        string
+	LastMessageID               uuid.UUID
+	LastMessageBody             pgtype.Text
+	LastMessageBodyOrgEncrypted pgtype.Text
+	LastMessageIdempotencyKey   string
+	LastMessageCreatedAt        pgtype.Timestamptz
 }
 
 // One keyset page of conversations the subject may read, newest activity
@@ -1821,7 +1883,9 @@ func (q *Queries) ListVisibleConversations(ctx context.Context, arg ListVisibleC
 			&i.LastMessageSeqValue,
 			&i.LastMessageInstanceID,
 			&i.LastMessageSubjectID,
+			&i.LastMessageID,
 			&i.LastMessageBody,
+			&i.LastMessageBodyOrgEncrypted,
 			&i.LastMessageIdempotencyKey,
 			&i.LastMessageCreatedAt,
 		); err != nil {

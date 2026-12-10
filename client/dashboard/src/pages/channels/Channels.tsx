@@ -379,7 +379,7 @@ function ChannelsBoard({
             icon="settings"
             aria-label="Channels settings"
             tooltip="Channels settings"
-            disabled={!data}
+            disabled={!workspace.settings}
             onClick={() => setSettingsOpen(true)}
           />
         </div>
@@ -391,11 +391,19 @@ function ChannelsBoard({
         <div className="flex flex-1 items-center justify-center p-8">
           <div className="w-full max-w-xl space-y-4">
             {notice}
-            <InlineEmptyState
-              icon="lock"
-              heading="Channels isn't available to you"
-              description="Channels needs project access that your role doesn't include yet."
-            />
+            {workspace.messagesUnavailable ? (
+              <InlineEmptyState
+                icon="lock"
+                heading="Messages can't be opened right now"
+                description="Channels can't decrypt this project's messages, usually because the organization's encryption key is suspended or unavailable. Administrators can still change Channels settings."
+              />
+            ) : (
+              <InlineEmptyState
+                icon="lock"
+                heading="Channels isn't available to you"
+                description="Channels needs project access that your role doesn't include yet."
+              />
+            )}
           </div>
         </div>
       ) : null}
@@ -599,11 +607,11 @@ function ChannelsBoard({
         </SheetContent>
       </Sheet>
 
-      {data ? (
+      {workspace.settings ? (
         <ChannelsSettings
           open={settingsOpen}
           onOpenChange={setSettingsOpen}
-          snapshot={data}
+          snapshot={workspace.settings}
           canAdmin={workspace.canAdmin}
           busy={workspace.isActing}
           members={(members ?? []).map((member) => ({
@@ -613,7 +621,7 @@ function ChannelsBoard({
           resolveOwner={resolveOwner}
           sessionLabel={
             workspace.sessionInstanceId
-              ? data.instances[workspace.sessionInstanceId]?.label
+              ? workspace.settings.instances[workspace.sessionInstanceId]?.label
               : undefined
           }
           sessionInstanceId={workspace.sessionInstanceId}

@@ -20,7 +20,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
+	"github.com/speakeasy-api/gram/server/internal/channels/messagebodies"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
+	"github.com/speakeasy-api/gram/server/internal/orgencryption/orgencryptiontest"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 )
@@ -45,6 +47,7 @@ func TestMain(m *testing.M) {
 // test can change someone's permissions mid-stream the way revocation does.
 type fixture struct {
 	db        *pgxpool.Pool
+	keys      *orgencryptiontest.Fixture
 	handler   *Handler
 	server    *httptest.Server
 	mu        *sync.Mutex
@@ -93,7 +96,7 @@ func newDatabase(t *testing.T, name string) *pgxpool.Pool {
 func newFixtureOn(t *testing.T, db *pgxpool.Pool) *fixture {
 	t.Helper()
 	f := &fixture{
-		db: db, handler: nil, server: nil,
+		db: db, keys: orgencryptiontest.New(t, db), handler: nil, server: nil,
 		mu: &sync.Mutex{},
 		identitie: map[string]Principal{
 			"alice":    {OrganizationID: testOrg, SubjectID: "alice", SubjectName: "Alice Example", CanConnect: true, CanAdmin: true, CanReadAll: false},
@@ -111,7 +114,8 @@ func newFixtureOn(t *testing.T, db *pgxpool.Pool) *fixture {
 	// limit has its own test which installs its own limiter.
 	limits := DefaultLimits()
 	limits.WritesPerMinute, limits.WriteBurst = 100000, 100000
-	f.handler = New(db, f.authenticate, WithLogger(testenv.NewLogger(t)), WithLimits(limits))
+	f.handler = New(db, f.authenticate, WithLogger(testenv.NewLogger(t)), WithLimits(limits),
+		WithMessageBodies(messagebodies.New(f.keys.Service, f.keys.Provisioner)))
 	f.server = httptest.NewServer(f.handler)
 	t.Cleanup(func() {
 		f.handler.Close()

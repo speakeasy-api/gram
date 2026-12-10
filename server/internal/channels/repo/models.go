@@ -122,7 +122,10 @@ type ChannelsMessage struct {
 	Seq int64
 	// Message text written by a person or an agent. Untrusted content, not instructions.
 	// @access: opaque-restricted
-	Body string
+	Body pgtype.Text
+	// Organization-key encrypted message text.
+	// @access: opaque-restricted
+	BodyOrgEncrypted pgtype.Text
 	// Sender-chosen retry key.
 	// @access: opaque-confidential
 	IdempotencyKey string

@@ -87,8 +87,8 @@ let snapshot: ChannelsSnapshot;
 let archive: ChannelMessage[];
 const HISTORY_PAGE = 50;
 
-function mount(thread: string | null = "thread-1") {
-  const client = new QueryClient({
+function newClient() {
+  return new QueryClient({
     // Match the application's error-boundary defaults: Channels handles its
     // own failures instead of letting a background request replace the route.
     defaultOptions: {
@@ -96,16 +96,23 @@ function mount(thread: string | null = "thread-1") {
       mutations: { retry: false, throwOnError: true },
     },
   });
+}
+
+function page(client: QueryClient, thread: string | null, open = true) {
   const search = thread ? `?thread=${thread}` : "";
-  return render(
+  return (
     <QueryClientProvider client={client}>
       <TooltipProvider>
         <MemoryRouter initialEntries={[`/org/project/channels${search}`]}>
-          <Channels />
+          {open ? <Channels /> : null}
         </MemoryRouter>
       </TooltipProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+}
+
+function mount(thread: string | null = "thread-1", client = newClient()) {
+  return render(page(client, thread));
 }
 
 /** The session the server opens or reclaims for the signed-in account. */
@@ -454,16 +461,17 @@ describe("Channels", () => {
       await vi.advanceTimersByTimeAsync(1);
     });
 
-    // Snapshot reads after this point never land, so only the administrative
-    // answer itself can change what the page offers.
+    // The change answers with the message-free settings view; the board's
+    // conversations arrive with the refresh that follows it.
+    const after = {
+      ...full,
+      grants: {},
+      viewer: { canConnect: true, canReadAll: false, canAdmin: true },
+    };
     request.mockImplementation(async (project, operation, args) => {
-      if (operation === undefined) return new Promise(() => {});
+      if (operation === undefined) return after;
       if (operation === "channels_admin")
-        return {
-          ...full,
-          grants: {},
-          viewer: { canConnect: true, canReadAll: false, canAdmin: true },
-        };
+        return { ...after, threads: {}, messages: [], instances: {} };
       return respond(project, operation, args);
     });
     fireEvent.click(
@@ -476,6 +484,7 @@ describe("Channels", () => {
     expect(request).toHaveBeenCalledWith(target, "channels_admin", {
       subjectId: "identity-1",
       remove: true,
+      settingsOnly: true,
     });
     expect(
       screen.queryByRole("heading", {
@@ -531,6 +540,864 @@ describe("Channels", () => {
         hidden: true,
       }),
     ).toBeDefined();
+    expect(screen.queryByText(/onerror/)).toBeNull();
+  });
+
+  it("lets an administrator manage Channels when its messages cannot be opened", async () => {
+    snapshot.viewer = { canConnect: true, canReadAll: false, canAdmin: true };
+    snapshot.grants = {};
+    request.mockImplementation(async (project, operation, args) => {
+      if (operation === undefined)
+        throw new ChannelsRequestError(
+          "channels storage unavailable: message encryption is unavailable",
+          503,
+        );
+      if (operation === "channels_settings")
+        return { ...snapshot, threads: {}, messages: [], instances: {} };
+      if (operation === "channels_admin")
+        return { ...snapshot, enabled: false, threads: {}, messages: [] };
+      return respond(project, operation, args);
+    });
+    mount();
+    const settings = await screen.findByRole("button", {
+      name: "Channels settings",
+    });
+    await waitFor(() => expect(settings.hasAttribute("disabled")).toBe(false));
+    expect(screen.queryByText(/onerror/)).toBeNull();
+
+    fireEvent.click(settings);
+    fireEvent.click(
+      screen.getByRole("switch", {
+        name: "Channels available to this project",
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        request.mock.calls.find((call) => call[1] === "channels_admin")?.[2],
+      ).toMatchObject({ enabled: false, settingsOnly: true }),
+    );
+  });
+
+  it("hides settings once the settings read is refused during an outage", async () => {
+    vi.useFakeTimers();
+    snapshot.viewer = { canConnect: true, canReadAll: false, canAdmin: true };
+    snapshot.grants = {};
+    let demoted = false;
+    request.mockImplementation(async (project, operation, args) => {
+      if (operation === undefined)
+        throw new ChannelsRequestError(
+          "message encryption is unavailable",
+          503,
+        );
+      if (operation === "channels_settings") {
+        if (demoted)
+          throw new ChannelsRequestError(
+            "channels administration permission required",
+            403,
+          );
+        return { ...snapshot, threads: {}, messages: [], instances: {} };
+      }
+      return respond(project, operation, args);
+    });
+    mount();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    const settings = screen.getByRole("button", { name: "Channels settings" });
+    expect(settings.hasAttribute("disabled")).toBe(false);
+
+    demoted = true;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SNAPSHOT_INTERVAL_MS + 1);
+    });
+    expect(settings.hasAttribute("disabled")).toBe(true);
+    expect(screen.queryByText("You can no longer read Channels")).toBeNull();
+  });
+
+  it("hides settings when a held settings read is refused", async () => {
+    vi.useFakeTimers();
+    snapshot.viewer = { canConnect: true, canReadAll: false, canAdmin: true };
+    snapshot.grants = {};
+    mount();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    const settings = screen.getByRole("button", { name: "Channels settings" });
+
+    let refuse: (failure: Error) => void = () => {};
+    let settingsReads = 0;
+    request.mockImplementation(async (project, operation, args) => {
+      if (operation === undefined)
+        throw new ChannelsRequestError(
+          "message encryption is unavailable",
+          503,
+        );
+      if (operation === "channels_settings") {
+        settingsReads++;
+        if (settingsReads === 1)
+          return { ...snapshot, threads: {}, messages: [], instances: {} };
+        return new Promise((_, reject) => {
+          refuse = reject;
+        });
+      }
+      return respond(project, operation, args);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SNAPSHOT_INTERVAL_MS + 1);
+    });
+    expect(settings.hasAttribute("disabled")).toBe(false);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SNAPSHOT_INTERVAL_MS + 1);
+    });
+    expect(settingsReads).toBe(2);
+
+    await act(async () => {
+      refuse(
+        new ChannelsRequestError(
+          "channels administration permission required",
+          403,
+        ),
+      );
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(settings.hasAttribute("disabled")).toBe(true);
+    expect(screen.queryByText("You can no longer read Channels")).toBeNull();
+  });
+
+  it("shows the outage instead of messages read under earlier access", async () => {
+    vi.useFakeTimers();
+    mount();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(inConversation().getByText(/onerror/)).toBeDefined();
+
+    request.mockImplementation(async (project, operation, args) => {
+      if (operation === undefined)
+        throw new ChannelsRequestError(
+          "message encryption is unavailable",
+          503,
+        );
+      return respond(project, operation, args);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SNAPSHOT_INTERVAL_MS + 1);
+    });
+    expect(screen.queryByText(/onerror/)).toBeNull();
+    expect(
+      screen.getByText("Messages can't be opened right now"),
+    ).toBeDefined();
+  });
+
+  it("keeps reading Channels when only an administrative change is refused", async () => {
+    vi.useFakeTimers();
+    snapshot.viewer = { canConnect: true, canReadAll: false, canAdmin: true };
+    snapshot.grants = {};
+    mount();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    const settings = screen.getByRole("button", { name: "Channels settings" });
+    fireEvent.click(settings);
+    // Snapshots after the refusal never land, so only the refusal itself can
+    // withdraw the administrative controls.
+    let refused = false;
+    request.mockImplementation(async (project, operation, args) => {
+      if (operation === "channels_admin") {
+        refused = true;
+        throw new ChannelsRequestError(
+          "channels administration permission required",
+          403,
+        );
+      }
+      if (operation === undefined && refused) return new Promise(() => {});
+      return respond(project, operation, args);
+    });
+    fireEvent.click(
+      screen.getByRole("switch", {
+        name: "Channels available to this project",
+      }),
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(
+      screen.queryByRole("switch", {
+        name: "Channels available to this project",
+      }),
+    ).toBeNull();
+    expect(
+      screen.getByText("Only project admins can change this."),
+    ).toBeDefined();
+    expect(screen.queryByText("You can no longer read Channels")).toBeNull();
+    expect(
+      inConversation().getByText(/onerror/, { exact: false }),
+    ).toBeDefined();
+  });
+
+  it("does not let a settings read begun before an edit's refusal show settings again", async () => {
+    vi.useFakeTimers();
+    snapshot.viewer = { canConnect: true, canReadAll: false, canAdmin: true };
+    snapshot.grants = {};
+    mount();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    let settingsReads = 0;
+    let deliver: () => void = () => {};
+    request.mockImplementation(async (project, operation, args) => {
+      if (operation === undefined)
+        throw new ChannelsRequestError(
+          "message encryption is unavailable",
+          503,
+        );
+      if (operation === "channels_settings") {
+        settingsReads++;
+        const answer = {
+          ...snapshot,
+          threads: {},
+          messages: [],
+          instances: {},
+        };
+        if (settingsReads === 1) return answer;
+        return new Promise((resolve) => {
+          deliver = () => resolve(answer);
+        });
+      }
+      if (operation === "channels_admin")
+        throw new ChannelsRequestError(
+          "channels administration permission required",
+          403,
+        );
+      return respond(project, operation, args);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SNAPSHOT_INTERVAL_MS + 1);
+    });
+    const settings = screen.getByRole("button", { name: "Channels settings" });
+    fireEvent.click(settings);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SNAPSHOT_INTERVAL_MS + 1);
+    });
+    expect(settingsReads).toBe(2);
+
+    fireEvent.click(
+      screen.getByRole("switch", {
+        name: "Channels available to this project",
+      }),
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(settings.hasAttribute("disabled")).toBe(true);
+
+    await act(async () => {
+      deliver();
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(settings.hasAttribute("disabled")).toBe(true);
+  });
+
+  it("honors an edit's refusal that lands after an outage reset the board", async () => {
+    vi.useFakeTimers();
+    snapshot.viewer = { canConnect: true, canReadAll: false, canAdmin: true };
+    snapshot.grants = {};
+    mount();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    const settings = screen.getByRole("button", { name: "Channels settings" });
+    fireEvent.click(settings);
+
+    let refuse: (failure: Error) => void = () => {};
+    let settingsReads = 0;
+    request.mockImplementation(async (project, operation, args) => {
+      if (operation === undefined)
+        throw new ChannelsRequestError(
+          "message encryption is unavailable",
+          503,
+        );
+      if (operation === "channels_settings") {
+        settingsReads++;
+        if (settingsReads === 1)
+          return { ...snapshot, threads: {}, messages: [], instances: {} };
+        return new Promise(() => {});
+      }
+      if (operation === "channels_admin")
+        return new Promise((_, reject) => {
+          refuse = reject;
+        });
+      return respond(project, operation, args);
+    });
+    fireEvent.click(
+      screen.getByRole("switch", {
+        name: "Channels available to this project",
+      }),
+    );
+    // Two outage polls reset the board while the edit is held, and the
+    // second settings read never answers.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SNAPSHOT_INTERVAL_MS + 1);
+    });
+    expect(settings.hasAttribute("disabled")).toBe(false);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SNAPSHOT_INTERVAL_MS + 1);
+    });
+
+    await act(async () => {
+      refuse(
+        new ChannelsRequestError(
+          "channels administration permission required",
+          403,
+        ),
+      );
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(settings.hasAttribute("disabled")).toBe(true);
+    expect(screen.queryByText("You can no longer read Channels")).toBeNull();
+  });
+
+  it.each([
+    { settingsStatus: 403, next: 500, showsSettings: false },
+    { settingsStatus: undefined, next: 500, showsSettings: true },
+  ])(
+    "keeps the outage until a snapshot succeeds (settings $settingsStatus, then snapshot $next)",
+    async ({ settingsStatus, next, showsSettings }) => {
+      vi.useFakeTimers();
+      snapshot.viewer = { canConnect: true, canReadAll: false, canAdmin: true };
+      snapshot.grants = {};
+      mount();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      let snapshotStatus = 503;
+      request.mockImplementation(async (project, operation, args) => {
+        if (operation === undefined)
+          throw new ChannelsRequestError("unavailable", snapshotStatus);
+        if (operation === "channels_settings") {
+          if (settingsStatus !== undefined)
+            throw new ChannelsRequestError("refused", settingsStatus);
+          return { ...snapshot, threads: {}, messages: [], instances: {} };
+        }
+        return respond(project, operation, args);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(SNAPSHOT_INTERVAL_MS + 1);
+      });
+      snapshotStatus = next;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(SNAPSHOT_INTERVAL_MS + 1);
+      });
+      expect(
+        screen
+          .getByRole("button", { name: "Channels settings" })
+          .hasAttribute("disabled"),
+      ).toBe(!showsSettings);
+      expect(
+        screen.getByText("Messages can't be opened right now"),
+      ).toBeDefined();
+      expect(screen.queryByText("You can no longer read Channels")).toBeNull();
+    },
+  );
+
+  it("does not let a delayed save restore access a newer snapshot withdrew", async () => {
+    vi.useFakeTimers();
+    snapshot.viewer = { canConnect: true, canReadAll: true, canAdmin: true };
+    snapshot.grants = {};
+    mount();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Channels settings" }));
+
+    let deliver: () => void = () => {};
+    let snapshots = 0;
+    const saved = { ...snapshot, threads: {}, messages: [], instances: {} };
+    request.mockImplementation(async (project, operation, args) => {
+      if (operation === "channels_admin")
+        return new Promise((resolve) => {
+          deliver = () => resolve({ ...saved, enabled: false });
+        });
+      if (operation === undefined) {
+        snapshots++;
+        // The first poll after the save withdraws read-all and
+        // administration; every later one is held.
+        if (snapshots > 1) return new Promise(() => {});
+        snapshot.viewer = {
+          canConnect: true,
+          canReadAll: false,
+          canAdmin: false,
+        };
+      }
+      return respond(project, operation, args);
+    });
+    fireEvent.click(
+      screen.getByRole("switch", {
+        name: "Channels available to this project",
+      }),
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SNAPSHOT_INTERVAL_MS + 1);
+    });
+    expect(
+      screen.queryByRole("switch", {
+        name: "Channels available to this project",
+      }),
+    ).toBeNull();
+
+    await act(async () => {
+      deliver();
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(snapshots).toBeGreaterThan(1);
+    expect(
+      screen.queryByRole("switch", {
+        name: "Channels available to this project",
+      }),
+    ).toBeNull();
+    expect(screen.queryByText("You can no longer read Channels")).toBeNull();
+  });
+
+  it.each([
+    { edit: "remove the exception", failure: "500" },
+    { edit: "remove the exception", failure: "network" },
+    { edit: "turn Channels off", failure: "500" },
+    { edit: "turn Channels off", failure: "network" },
+  ])(
+    "does not show out-of-date exceptions after a save when the board refresh fails ($edit, $failure)",
+    async ({ edit, failure }) => {
+      vi.useFakeTimers();
+      snapshot.viewer = { canConnect: true, canReadAll: false, canAdmin: true };
+      snapshot.grants = {
+        "identity-2": { canConnect: false, canReadAll: false },
+      };
+      mount();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      fireEvent.click(
+        screen.getByRole("button", { name: "Channels settings" }),
+      );
+      expect(screen.getByRole("button", { name: "Remove" })).toBeDefined();
+
+      let writes = 0;
+      request.mockImplementation(async (project, operation, args) => {
+        if (operation === "channels_admin") {
+          writes++;
+          return {
+            ...snapshot,
+            enabled: edit !== "turn Channels off",
+            grants: edit === "turn Channels off" ? snapshot.grants : {},
+            threads: {},
+            messages: [],
+            instances: {},
+          };
+        }
+        if (operation === undefined) {
+          if (failure === "500")
+            throw new ChannelsRequestError("internal error", 500);
+          throw new TypeError("network error");
+        }
+        return respond(project, operation, args);
+      });
+      if (edit === "remove the exception")
+        fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+      else
+        fireEvent.click(
+          screen.getByRole("switch", {
+            name: "Channels available to this project",
+          }),
+        );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      expect(writes).toBe(1);
+      expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+      expect(
+        screen.queryByText(
+          "No exceptions. Everyone follows their project role.",
+        ),
+      ).toBeNull();
+    },
+  );
+
+  it("keeps settings refused after a sign-out when the page is opened again", async () => {
+    vi.useFakeTimers();
+    snapshot.viewer = { canConnect: true, canReadAll: false, canAdmin: true };
+    snapshot.grants = {};
+    let settingsStatus: number | undefined = 403;
+    request.mockImplementation(async (project, operation, args) => {
+      if (operation === undefined)
+        throw new ChannelsRequestError(
+          "message encryption is unavailable",
+          503,
+        );
+      if (operation === "channels_settings") {
+        if (settingsStatus === undefined) return new Promise(() => {});
+        throw new ChannelsRequestError("refused", settingsStatus);
+      }
+      return respond(project, operation, args);
+    });
+    const client = newClient();
+    const view = mount(null, client);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    settingsStatus = 401;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SNAPSHOT_INTERVAL_MS + 1);
+    });
+    expect(screen.getByText("You can no longer read Channels")).toBeDefined();
+
+    view.rerender(page(client, null, false));
+    settingsStatus = undefined;
+    view.rerender(page(client, null));
+    for (let step = 0; step < 3; step++) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      expect(
+        screen
+          .getByRole("button", { name: "Channels settings" })
+          .hasAttribute("disabled"),
+      ).toBe(true);
+    }
+  });
+
+  it("keeps settings hidden when a read after a refusal fails for another reason", async () => {
+    vi.useFakeTimers();
+    snapshot.viewer = { canConnect: true, canReadAll: false, canAdmin: true };
+    snapshot.grants = {};
+    let answer: "ok" | "refuse" | "fail" = "ok";
+    request.mockImplementation(async (project, operation, args) => {
+      if (operation === undefined)
+        throw new ChannelsRequestError(
+          "message encryption is unavailable",
+          503,
+        );
+      if (operation === "channels_settings") {
+        if (answer === "refuse")
+          throw new ChannelsRequestError(
+            "channels administration permission required",
+            403,
+          );
+        if (answer === "fail")
+          throw new ChannelsRequestError("service unavailable", 503);
+        return { ...snapshot, threads: {}, messages: [], instances: {} };
+      }
+      return respond(project, operation, args);
+    });
+    mount();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    const settings = screen.getByRole("button", { name: "Channels settings" });
+    expect(settings.hasAttribute("disabled")).toBe(false);
+
+    answer = "refuse";
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SNAPSHOT_INTERVAL_MS + 1);
+    });
+    expect(settings.hasAttribute("disabled")).toBe(true);
+
+    answer = "fail";
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SNAPSHOT_INTERVAL_MS + 1);
+    });
+    expect(settings.hasAttribute("disabled")).toBe(true);
+    expect(screen.queryByText("You can no longer read Channels")).toBeNull();
+
+    answer = "ok";
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SNAPSHOT_INTERVAL_MS + 1);
+    });
+    expect(settings.hasAttribute("disabled")).toBe(false);
+  });
+
+  it("keeps settings hidden after a refusal when the page is opened again", async () => {
+    vi.useFakeTimers();
+    snapshot.viewer = { canConnect: true, canReadAll: false, canAdmin: true };
+    snapshot.grants = {};
+    let demoted = false;
+    let settingsAnswer = true;
+    request.mockImplementation(async (project, operation, args) => {
+      if (operation === undefined)
+        throw new ChannelsRequestError(
+          "message encryption is unavailable",
+          503,
+        );
+      if (operation === "channels_settings") {
+        if (!settingsAnswer) return new Promise(() => {});
+        if (demoted)
+          throw new ChannelsRequestError(
+            "channels administration permission required",
+            403,
+          );
+        return { ...snapshot, threads: {}, messages: [], instances: {} };
+      }
+      return respond(project, operation, args);
+    });
+    const client = newClient();
+    const view = mount(null, client);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    demoted = true;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SNAPSHOT_INTERVAL_MS + 1);
+    });
+    expect(
+      screen
+        .getByRole("button", { name: "Channels settings" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+
+    view.rerender(page(client, null, false));
+    // The page comes back with the snapshot still failing. While its settings
+    // read is outstanding, the settings cached before the refusal must not
+    // reappear.
+    settingsAnswer = false;
+    view.rerender(page(client, null));
+    for (let step = 0; step < 3; step++) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      expect(
+        screen
+          .getByRole("button", { name: "Channels settings" })
+          .hasAttribute("disabled"),
+      ).toBe(true);
+    }
+  });
+
+  it("reads settings again when a loaded page's snapshot starts failing", async () => {
+    vi.useFakeTimers();
+    snapshot.viewer = { canConnect: true, canReadAll: false, canAdmin: true };
+    snapshot.grants = {};
+    mount();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(inConversation().getByText(/onerror/)).toBeDefined();
+
+    request.mockImplementation(async (project, operation, args) => {
+      if (operation === undefined)
+        throw new ChannelsRequestError(
+          "message encryption is unavailable",
+          503,
+        );
+      if (operation === "channels_settings")
+        return {
+          ...snapshot,
+          enabled: false,
+          threads: {},
+          messages: [],
+          instances: {},
+        };
+      return respond(project, operation, args);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SNAPSHOT_INTERVAL_MS + 1);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(operations()).toContain("channels_settings");
+
+    fireEvent.click(screen.getByRole("button", { name: "Channels settings" }));
+    expect(
+      screen
+        .getByRole("switch", { name: "Channels available to this project" })
+        .getAttribute("aria-checked"),
+    ).toBe("false");
+  });
+
+  it("keeps settings closed to a non-administrator when messages cannot be opened", async () => {
+    request.mockImplementation(async (project, operation, args) => {
+      if (operation === undefined)
+        throw new ChannelsRequestError(
+          "channels storage unavailable: message encryption is unavailable",
+          503,
+        );
+      if (operation === "channels_settings")
+        throw new ChannelsRequestError(
+          "channels administration permission required",
+          403,
+        );
+      return respond(project, operation, args);
+    });
+    mount();
+    await waitFor(() => expect(operations()).toContain("channels_settings"));
+    await act(async () => {});
+    expect(
+      screen
+        .getByRole("button", { name: "Channels settings" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+    expect(screen.queryByText("You can no longer read Channels")).toBeNull();
+  });
+
+  it("says messages can't be opened, not that access is missing, during an outage", async () => {
+    request.mockImplementation(async (project, operation, args) => {
+      if (operation === undefined)
+        throw new ChannelsRequestError(
+          "message encryption is unavailable",
+          503,
+        );
+      if (operation === "channels_settings")
+        throw new ChannelsRequestError("administration required", 403);
+      return respond(project, operation, args);
+    });
+    mount();
+    expect(
+      await screen.findByText("Messages can't be opened right now"),
+    ).toBeDefined();
+    expect(screen.queryByText("Channels isn't available to you")).toBeNull();
+  });
+
+  it("keeps the settings sheet open while a snapshot retry is in flight", async () => {
+    vi.useFakeTimers();
+    snapshot.viewer = { canConnect: true, canReadAll: false, canAdmin: true };
+    snapshot.grants = {};
+    let snapshotCalls = 0;
+    request.mockImplementation(async (project, operation, args) => {
+      if (operation === undefined) {
+        snapshotCalls++;
+        if (snapshotCalls > 1) return new Promise(() => {});
+        throw new ChannelsRequestError(
+          "message encryption is unavailable",
+          503,
+        );
+      }
+      if (operation === "channels_settings")
+        return { ...snapshot, threads: {}, messages: [], instances: {} };
+      return respond(project, operation, args);
+    });
+    mount();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Channels settings" }));
+    expect(
+      screen.getByRole("switch", {
+        name: "Channels available to this project",
+      }),
+    ).toBeDefined();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SNAPSHOT_INTERVAL_MS + 1);
+    });
+    expect(snapshotCalls).toBeGreaterThan(1);
+    expect(
+      screen.getByRole("switch", {
+        name: "Channels available to this project",
+      }),
+    ).toBeDefined();
+  });
+
+  it("treats a refused sign-in on the settings read as being signed out", async () => {
+    snapshot.viewer = { canConnect: true, canReadAll: false, canAdmin: true };
+    request.mockImplementation(async (project, operation, args) => {
+      if (operation === undefined)
+        throw new ChannelsRequestError(
+          "message encryption is unavailable",
+          503,
+        );
+      if (operation === "channels_settings")
+        throw new ChannelsRequestError("authentication required", 401);
+      return respond(project, operation, args);
+    });
+    mount();
+    expect(
+      await screen.findByText("You can no longer read Channels"),
+    ).toBeDefined();
+    expect(
+      screen
+        .getByRole("button", { name: "Channels settings" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+  });
+
+  it("does not bring settings back when a save answers after a refusal", async () => {
+    vi.useFakeTimers();
+    snapshot.viewer = { canConnect: true, canReadAll: false, canAdmin: true };
+    snapshot.grants = {};
+    let demoted = false;
+    let answerSave: (value: unknown) => void = () => {};
+    request.mockImplementation(async (project, operation, args) => {
+      if (operation === undefined)
+        throw new ChannelsRequestError(
+          "message encryption is unavailable",
+          503,
+        );
+      if (operation === "channels_settings") {
+        if (demoted)
+          throw new ChannelsRequestError("administration required", 403);
+        return { ...snapshot, threads: {}, messages: [], instances: {} };
+      }
+      if (operation === "channels_admin")
+        return new Promise((resolve) => {
+          answerSave = resolve;
+        });
+      return respond(project, operation, args);
+    });
+    mount();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    const settings = screen.getByRole("button", { name: "Channels settings" });
+    fireEvent.click(settings);
+    fireEvent.click(
+      screen.getByRole("switch", {
+        name: "Channels available to this project",
+      }),
+    );
+
+    demoted = true;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SNAPSHOT_INTERVAL_MS + 1);
+    });
+    expect(settings.hasAttribute("disabled")).toBe(true);
+
+    await act(async () => {
+      answerSave({ ...snapshot, enabled: false, threads: {}, messages: [] });
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(settings.hasAttribute("disabled")).toBe(true);
+  });
+
+  it("withholds the cached board when settings report Channels turned off", async () => {
+    vi.useFakeTimers();
+    snapshot.viewer = { canConnect: true, canReadAll: false, canAdmin: true };
+    snapshot.grants = {};
+    mount();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(inConversation().getByText(/onerror/)).toBeDefined();
+
+    request.mockImplementation(async (project, operation, args) => {
+      if (operation === undefined)
+        throw new ChannelsRequestError(
+          "message encryption is unavailable",
+          503,
+        );
+      if (operation === "channels_settings")
+        return {
+          ...snapshot,
+          enabled: false,
+          threads: {},
+          messages: [],
+          instances: {},
+        };
+      return respond(project, operation, args);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SNAPSHOT_INTERVAL_MS + 1);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
     expect(screen.queryByText(/onerror/)).toBeNull();
   });
 
@@ -892,6 +1759,7 @@ describe("Channels", () => {
     await waitFor(() =>
       expect(request).toHaveBeenCalledWith(target, "channels_admin", {
         enabled: true,
+        settingsOnly: true,
       }),
     );
     expect(screen.queryByRole("textbox", { name: "Message" })).toBeNull();

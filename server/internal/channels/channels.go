@@ -15,6 +15,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/speakeasy-api/gram/server/internal/channels/messagebodies"
 	"github.com/speakeasy-api/gram/server/internal/channels/repo"
 )
 
@@ -147,6 +148,7 @@ type Handler struct {
 	events       *broker
 	writes       *burstLimiter
 	adminAudit   AdminAudit
+	bodies       *messagebodies.Bodies
 	stopEvents   context.CancelFunc
 
 	mu         sync.Mutex
@@ -179,6 +181,12 @@ func WithRetention(retention Retention) Option {
 	return func(h *Handler) { h.retention = retention }
 }
 
+// WithMessageBodies opens message bodies sealed under the organization's key.
+// Without it a message with a sealed body cannot be read.
+func WithMessageBodies(bodies *messagebodies.Bodies) Option {
+	return func(h *Handler) { h.bodies = bodies }
+}
+
 // New builds a Handler and starts its shared delivery listener. One listener
 // per process serves every subscriber, so subscriptions never consume a
 // database connection each.
@@ -194,6 +202,7 @@ func New(db *pgxpool.Pool, authenticate Authenticator, opts ...Option) *Handler 
 		events:       newBroker(),
 		writes:       newBurstLimiter(limits.WritesPerMinute, limits.WriteBurst),
 		adminAudit:   nil,
+		bodies:       nil,
 		stopEvents:   func() {},
 		mu:           sync.Mutex{},
 		streams:      map[string]*stream{},

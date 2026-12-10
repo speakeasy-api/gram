@@ -23,11 +23,13 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/channels"
 	"github.com/speakeasy-api/gram/server/internal/channels/authn"
+	"github.com/speakeasy-api/gram/server/internal/channels/messagebodies"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcpversions"
 	organizationsrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
+	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	"github.com/speakeasy-api/gram/server/internal/requestorigin"
 	"github.com/speakeasy-api/gram/server/internal/sessiontokens"
@@ -48,6 +50,10 @@ type channelsConfig struct {
 	Features                feature.Provider
 	JWTSigningKey           string
 	resolveTarget           func(context.Context, string, string) (authn.Target, error)
+
+	// MessageBodies opens message bodies sealed under organization keys.
+	// Nil in a process without organization encryption, where posting fails.
+	MessageBodies *messagebodies.Bodies
 }
 
 type channelsTokenAuthenticator interface {
@@ -392,6 +398,7 @@ func attachChannels(ctx context.Context, config channelsConfig, tokens channelsT
 	handler := channels.New(config.DB, newChannelsAuthenticator(config, tokens, config.Sessions, authorizer, names),
 		channels.WithAdminAudit(newChannelsAdminAudit(config.AuditLogger)),
 		channels.WithLogger(config.Logger),
+		channels.WithMessageBodies(config.MessageBodies),
 	)
 	closeChannelsOnShutdown(ctx, config.Logger, handler)
 	// The independent Channels authorization server owns its credentials and metadata.
@@ -460,4 +467,30 @@ func closeChannelsOnShutdown(ctx context.Context, logger *slog.Logger, handler c
 			logger.ErrorContext(ctx, "channels subscription streams did not complete", attr.SlogError(err))
 		}
 	}()
+}
+
+// newChannelsMessageBodies builds the seal and open seam for Channels message
+// bodies. It returns nil in a process without organization encryption.
+func newChannelsMessageBodies(orgEncryption orgEncryptionDeps) *messagebodies.Bodies {
+	if orgEncryption.Service == nil || orgEncryption.Provisioner == nil {
+		return nil
+	}
+	return messagebodies.New(orgEncryption.Service, orgEncryption.Provisioner)
+}
+
+// keepChannelsMessageKeysWarm refreshes the Channels message keys used
+// recently, so a request does not wait for KMS each time a cached key expires.
+// The refresh outlives ctx, which some processes cancel before they drain;
+// the returned stop ends it.
+func keepChannelsMessageKeysWarm(ctx context.Context, orgEncryption orgEncryptionDeps) func(context.Context) error {
+	if orgEncryption.Service == nil {
+		return func(context.Context) error { return nil }
+	}
+	warmCtx, stopWarm := context.WithCancel(context.WithoutCancel(ctx))
+	warmDone := make(chan struct{})
+	go func() {
+		defer close(warmDone)
+		orgEncryption.Service.KeepWarm(warmCtx, orgencryption.UseCaseChannelsMessages)
+	}()
+	return stopKeepWarm(stopWarm, warmDone)
 }
