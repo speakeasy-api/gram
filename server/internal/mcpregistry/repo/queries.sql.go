@@ -611,14 +611,18 @@ func (q *Queries) RegistryReady(ctx context.Context) (bool, error) {
 
 const releaseCodeEntries = `-- name: ReleaseCodeEntries :many
 UPDATE mcp_registry_entries
-SET source = 'database'
+SET
+    source = 'database',
+    published = false,
+    updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
 WHERE source = 'code'
 AND NOT ((data #>> '{server,name}') = ANY($1::text[]))
 RETURNING (data #>> '{server,name}')::text AS name
 `
 
-// Hand back to the database every code-owned entry that is no longer in the
-// code catalogue, so staff can edit it again.
+// Unpublish every code-owned entry that is no longer in the code catalogue
+// and hand it back to the database, so staff can edit it again. Existing
+// installs are untouched.
 func (q *Queries) ReleaseCodeEntries(ctx context.Context, names []string) ([]string, error) {
 	rows, err := q.db.Query(ctx, releaseCodeEntries, names)
 	if err != nil {

@@ -57,8 +57,8 @@ type Result struct {
 	Created   int
 	Updated   int
 	Unchanged int
-	// Released counts entries removed from the catalogue that went back to
-	// staff ownership.
+	// Released counts entries removed from the catalogue that were
+	// unpublished and went back to staff ownership.
 	Released int
 }
 
@@ -215,6 +215,7 @@ func ApplyEntries(ctx context.Context, logger *slog.Logger, svc *mcpregistry.Ser
 			logger.WarnContext(ctx, "mcp catalogue seed replaced registry drift", attr.SlogRegistryEntryName(o.Name), attr.SlogRegistrySeedDrift(o.Drift))
 		case "released":
 			result.Released++
+			logger.InfoContext(ctx, "mcp catalogue seed unpublished an entry removed from code", attr.SlogRegistryEntryName(o.Name))
 		default:
 			result.Unchanged++
 		}

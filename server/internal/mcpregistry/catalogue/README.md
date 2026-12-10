@@ -8,7 +8,7 @@ See `docs/design/code-driven-mcp-catalogue.md` for the wider plan.
 
 This directory is the source of truth for every entry in it. On each deploy that changes these files, the seed makes each entry's registry record match its default version and `published` flag. It keeps the row ID, which installations reference, and the first publication time. Anything stored that differs is replaced and logged as drift (`mcp catalogue seed replaced registry drift`). All entries are written in one transaction, so one invalid entry, an Okta name another entry claims or a record over the stored size limit changes nothing.
 
-The admin registry editor and Admin MCP refuse to create, edit, publish or unpublish entries named here, and point at this directory instead. Two things still come from the environment: the light and dark SVG icons (`com.speakeasy.ai/icons`), which staff upload until the seed serves `icon.svg`, and entries that are not in this directory, such as promoted ones, which stay editable. The seed never removes entries.
+The admin registry editor and Admin MCP refuse to create, edit, publish or unpublish entries named here, and point at this directory instead. Two things still come from the environment: the light and dark SVG icons (`com.speakeasy.ai/icons`), which staff upload until the seed serves `icon.svg`, and entries that are not in this directory, such as promoted ones, which stay editable. The seed never removes entries: deleting an entry's directory unpublishes the entry on the next deploy and hands it back to staff, and existing installs keep working.
 
 ## Add an entry
 

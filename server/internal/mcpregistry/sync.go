@@ -47,7 +47,8 @@ type SyncOutcome struct {
 //
 // records must be the whole code catalogue. Every synced entry is marked
 // SourceCode, and any entry an earlier sync marked SourceCode that is not
-// in records goes back to SourceDatabase, so staff can edit it again.
+// in records is unpublished and goes back to SourceDatabase, so staff can
+// edit it again.
 func (s *Service) Sync(ctx context.Context, records []SyncRecord) ([]SyncOutcome, error) {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {

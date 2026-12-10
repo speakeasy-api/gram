@@ -110,10 +110,14 @@ AND source <> sqlc.arg(source)::text;
 SELECT pg_advisory_xact_lock(hashtextextended('mcp_registry_entries:catalogue-sync', 0));
 
 -- name: ReleaseCodeEntries :many
--- Hand back to the database every code-owned entry that is no longer in the
--- code catalogue, so staff can edit it again.
+-- Unpublish every code-owned entry that is no longer in the code catalogue
+-- and hand it back to the database, so staff can edit it again. Existing
+-- installs are untouched.
 UPDATE mcp_registry_entries
-SET source = 'database'
+SET
+    source = 'database',
+    published = false,
+    updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
 WHERE source = 'code'
 AND NOT ((data #>> '{server,name}') = ANY(sqlc.arg(names)::text[]))
 RETURNING (data #>> '{server,name}')::text AS name;

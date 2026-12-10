@@ -490,7 +490,7 @@ func TestCodeOwnedEntriesRejectStaffWrites(t *testing.T) {
 
 // TestApplyClaimsAndReleasesEntries checks the sync records which rows code
 // owns: an existing staff row it syncs becomes code's, and a code row the
-// catalogue drops goes back to staff.
+// catalogue drops is unpublished and goes back to staff.
 func TestApplyClaimsAndReleasesEntries(t *testing.T) {
 	t.Parallel()
 	svc, _, _, _ := newService(t, "cataloguesourcetestdb")
@@ -522,16 +522,22 @@ func TestApplyClaimsAndReleasesEntries(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, staff.ID, claimed.ID)
 
-	// Dropping an entry from the catalogue hands it back to staff, who can
-	// edit it again.
+	// Dropping an entry from the catalogue unpublishes it and hands it back
+	// to staff, who can publish it again.
+	published, err := svc.GetByName(ctx, plainName)
+	require.NoError(t, err)
+	require.True(t, published.Published)
 	result, err = catalogue.ApplyEntries(ctx, logger, svc, vendorOnly, nil)
 	require.NoError(t, err)
 	require.Equal(t, catalogue.Result{Created: 0, Updated: 0, Unchanged: 1, Released: 1}, result)
 	released, err := svc.GetByName(ctx, plainName)
 	require.NoError(t, err)
 	require.Equal(t, mcpregistry.SourceDatabase, released.Source)
-	_, err = svc.SetPublished(ctx, released.ID, mcpregistry.Token(released), false)
+	require.False(t, released.Published)
+	require.NotEqual(t, mcpregistry.Token(published), mcpregistry.Token(released), "unpublishing moves the edit token")
+	republished, err := svc.SetPublished(ctx, released.ID, mcpregistry.Token(released), true)
 	require.NoError(t, err)
+	require.True(t, republished.Published)
 	kept, err := svc.GetByName(ctx, vendorName)
 	require.NoError(t, err)
 	require.Equal(t, mcpregistry.SourceCode, kept.Source)
