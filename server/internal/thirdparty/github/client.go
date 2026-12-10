@@ -218,6 +218,9 @@ func (c *Client) requestInstallationToken(ctx context.Context, installationID, r
 		if repositoryID > 0 && (resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusUnprocessableEntity) {
 			return cachedToken{}, fmt.Errorf("%w: %w", err, ErrRepositoryNotAccessible)
 		}
+		if resp.StatusCode >= http.StatusInternalServerError {
+			return cachedToken{}, fmt.Errorf("%w: %w", err, ErrServerError)
+		}
 		return cachedToken{}, err
 	}
 

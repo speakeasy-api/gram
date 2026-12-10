@@ -22,6 +22,11 @@ type Upstream struct {
 
 var ErrNotFound = errors.New("upstream not found for token")
 
+// ErrUpstreamUnavailable means GitHub failed while the token was resolved,
+// for example while checking the bound repository or minting its credential.
+// The failure is GitHub's, not ours.
+var ErrUpstreamUnavailable = errors.New("upstream unavailable")
+
 // Resolver maps an opaque URL token to the upstream repo it fronts. The
 // production implementation is DBResolver, which checks a stored repository
 // binding and resolves a repository-scoped GitHub credential.

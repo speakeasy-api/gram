@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,6 +14,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 )
 
@@ -104,10 +107,96 @@ func TestProxyRejectsGitHubRedirect(t *testing.T) {
 			server.Routes().ServeHTTP(rec, req)
 			require.Equal(t, 1, calls)
 			require.Equal(t, http.StatusBadGateway, rec.Code)
+			require.Empty(t, rec.Header().Get(constants.HeaderProxiedResponse), "a refused redirect is not GitHub's outage")
 			require.Empty(t, rec.Header().Get("Location"))
 			require.NotContains(t, rec.Body.String(), "replacement")
 		})
 	}
+}
+
+// githubAnswers returns a client whose every request GitHub answers with status.
+func githubAnswers(status int) *http.Client {
+	return &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: status,
+			Header:     http.Header{"Content-Type": {"text/plain"}},
+			Body:       io.NopCloser(strings.NewReader("github says")),
+		}, nil
+	})}
+}
+
+// A server error from GitHub is GitHub's outage: an external 502, logged as a warning.
+func TestProxyAnswersGitHubServerErrorsAsExternal(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name         string
+		method       string
+		path         string
+		githubStatus int
+	}{
+		{"info/refs unavailable", http.MethodGet, "/info/refs?service=git-upload-pack", http.StatusServiceUnavailable},
+		{"upload-pack server error", http.MethodPost, "/git-upload-pack", http.StatusInternalServerError},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var logs bytes.Buffer
+			server := NewServer(&fixedResolver{}, githubAnswers(tt.githubStatus), slog.New(slog.NewJSONHandler(&logs, nil)))
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(tt.method, RoutePrefix+strings.Repeat("a", 43)+".git"+tt.path, strings.NewReader(""))
+			server.Routes().ServeHTTP(rec, req)
+
+			require.Equal(t, http.StatusBadGateway, rec.Code)
+			require.Equal(t, "1", rec.Header().Get(constants.HeaderProxiedResponse))
+			require.NotContains(t, rec.Body.String(), "github says")
+			require.Contains(t, logs.String(), `"level":"WARN"`)
+			require.Contains(t, logs.String(), `"reason":"github_upstream_unavailable"`)
+		})
+	}
+}
+
+// Any other answer from GitHub reaches the git client unchanged.
+func TestProxyPassesGitHubClientErrorsThrough(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name         string
+		method       string
+		path         string
+		githubStatus int
+	}{
+		{"info/refs refused", http.MethodGet, "/info/refs?service=git-upload-pack", http.StatusUnauthorized},
+		{"upload-pack not found", http.MethodPost, "/git-upload-pack", http.StatusNotFound},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			server := NewServer(&fixedResolver{}, githubAnswers(tt.githubStatus), testenv.NewLogger(t))
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(tt.method, RoutePrefix+strings.Repeat("a", 43)+".git"+tt.path, strings.NewReader(""))
+			server.Routes().ServeHTTP(rec, req)
+
+			require.Equal(t, tt.githubStatus, rec.Code)
+			require.Empty(t, rec.Header().Get(constants.HeaderProxiedResponse))
+			require.Equal(t, "github says", rec.Body.String())
+		})
+	}
+}
+
+// A request that never got an answer from GitHub is not known to be GitHub's
+// failure, so it stays an untagged 502.
+func TestProxyTransportErrorIsNotExternal(t *testing.T) {
+	t.Parallel()
+
+	client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return nil, errors.New("connection reset")
+	})}
+	server := NewServer(&fixedResolver{}, client, testenv.NewLogger(t))
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, RoutePrefix+strings.Repeat("a", 43)+".git/info/refs?service=git-upload-pack", nil)
+	server.Routes().ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusBadGateway, rec.Code)
+	require.Empty(t, rec.Header().Get(constants.HeaderProxiedResponse))
 }
 
 func TestUploadPackRequestIsReplayable(t *testing.T) {

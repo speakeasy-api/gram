@@ -49,6 +49,13 @@ var ErrRepositoryNameTaken = fmt.Errorf("%w: name already exists", ErrRepository
 // the ID is wrong. Callers can treat it as "not found" rather than an outage.
 var ErrRepositoryNotAccessible = errors.New("github repository not accessible to installation")
 
+// ErrServerError means GitHub answered an installation token request or a
+// ForRepository identity check with a 5xx status: the failure is on GitHub's
+// side, not in the request, the credential or the repository. Other calls do
+// not return it. It needs an HTTP client that does not retry 5xx answers
+// itself, since a retrying client reports them as a different error.
+var ErrServerError = errors.New("github server error")
+
 // ErrFileNotFound is returned by GetFileContent when the repository, branch,
 // or file path does not exist, so callers can treat an absent file as a
 // normal condition rather than an error.
@@ -182,6 +189,9 @@ func (c *Client) ForRepository(ctx context.Context, installationID, repositoryID
 	defer o11y.NoLogDefer(func() error { return resp.Body.Close() })
 	if resp.StatusCode == http.StatusNotFound {
 		return nil, fmt.Errorf("verify private repository: %w", ErrRepoNotFound)
+	}
+	if resp.StatusCode >= http.StatusInternalServerError {
+		return nil, fmt.Errorf("verify private repository: %w: status %d", ErrServerError, resp.StatusCode)
 	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("verify private repository: status %d", resp.StatusCode)

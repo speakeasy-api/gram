@@ -130,6 +130,8 @@ func (r *DBResolver) Resolve(ctx context.Context, token string) (Upstream, error
 		r.logger.InfoContext(ctx, "refuse marketplace repository binding",
 			attr.SlogProjectID(conn.ProjectID.String()), attr.SlogReason("unverified_repository_identity"))
 		return Upstream{}, ErrNotFound
+	case errors.Is(err, ghclient.ErrServerError):
+		return Upstream{}, fmt.Errorf("verify marketplace repository binding: %w: %w", ErrUpstreamUnavailable, err)
 	case err != nil:
 		return Upstream{}, fmt.Errorf("verify marketplace repository binding: %w", err)
 	}
@@ -139,6 +141,9 @@ func (r *DBResolver) Resolve(ctx context.Context, token string) (Upstream, error
 		r.logger.InfoContext(ctx, "refuse marketplace repository binding",
 			attr.SlogProjectID(conn.ProjectID.String()), attr.SlogReason("repository_not_accessible"))
 		return Upstream{}, ErrNotFound
+	}
+	if errors.Is(err, ghclient.ErrServerError) {
+		return Upstream{}, fmt.Errorf("get marketplace repository token: %w: %w", ErrUpstreamUnavailable, err)
 	}
 	if err != nil {
 		return Upstream{}, fmt.Errorf("get marketplace repository token: %w", err)

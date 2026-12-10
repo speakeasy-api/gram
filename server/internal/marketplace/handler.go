@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
+	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 )
@@ -21,6 +22,10 @@ import (
 // out one namespace, and so the dispatch logic stays here rather than leaking
 // into the server bootstrap.
 const RoutePrefix = "/marketplace/"
+
+// githubUnavailableReason is the log reason for a request GitHub failed, so
+// GitHub outages can be tracked apart from our own failures.
+const githubUnavailableReason = "github_upstream_unavailable"
 
 // Upload-pack requests contain ref negotiation data rather than packfiles.
 // Bounding and buffering them lets net/http replay the read-only POST if an
@@ -211,6 +216,12 @@ func (s *Server) proxyToGitHub(
 		http.Error(w, "unexpected upstream redirect", http.StatusBadGateway)
 		return
 	}
+	if resp.StatusCode >= http.StatusInternalServerError {
+		s.logger.WarnContext(ctx, "upstream server error",
+			attr.SlogHTTPResponseStatusCode(resp.StatusCode), attr.SlogReason(githubUnavailableReason))
+		githubUnavailable(w)
+		return
+	}
 
 	// Mirror the response shape the git client expects. We pass through
 	// Content-Type (carries the application/x-git-* media type), Cache-Control,
@@ -232,6 +243,18 @@ func (s *Server) errorResponse(w http.ResponseWriter, r *http.Request, err error
 		http.NotFound(w, r)
 		return
 	}
+	if errors.Is(err, ErrUpstreamUnavailable) {
+		s.logger.WarnContext(r.Context(), "resolve token", attr.SlogError(err), attr.SlogReason(githubUnavailableReason))
+		githubUnavailable(w)
+		return
+	}
 	s.logger.ErrorContext(r.Context(), "resolve token", attr.SlogError(err))
 	http.Error(w, "internal error", http.StatusInternalServerError)
+}
+
+// githubUnavailable answers a request GitHub failed. The request log marks the
+// response external, so GitHub's outages do not page as our own errors.
+func githubUnavailable(w http.ResponseWriter) {
+	w.Header().Set(constants.HeaderProxiedResponse, "1")
+	http.Error(w, "upstream unavailable", http.StatusBadGateway)
 }

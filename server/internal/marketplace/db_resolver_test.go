@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	adminrepo "github.com/speakeasy-api/gram/server/internal/admin/repo"
+	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/marketplace"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
@@ -183,9 +184,11 @@ func TestMarketplaceProxyRequiresVerifiedRepositoryBinding(t *testing.T) {
 		{"mismatched installation", 2, 0, 0, http.StatusNotFound, nil, "mismatched_repository_binding", http.StatusCreated},
 		{"repository outside installation", 1, 0, 0, http.StatusNotFound, []string{"mint"}, "repository_not_accessible", http.StatusUnprocessableEntity},
 		{"deleted repository", 1, 0, 0, http.StatusNotFound, []string{"mint"}, "repository_not_accessible", http.StatusNotFound},
-		{"token unavailable", 1, 0, 0, http.StatusInternalServerError, []string{"mint"}, "", http.StatusInternalServerError},
+		{"token unavailable", 1, 0, 0, http.StatusBadGateway, []string{"mint"}, "", http.StatusInternalServerError},
+		{"token refused", 1, 0, 0, http.StatusInternalServerError, []string{"mint"}, "", http.StatusUnauthorized},
 		{"replacement repository", 1, 99, http.StatusOK, http.StatusNotFound, []string{"mint", "verify"}, "unverified_repository_identity", http.StatusCreated},
-		{"verification unavailable", 1, 0, http.StatusServiceUnavailable, http.StatusInternalServerError, []string{"mint", "verify"}, "", http.StatusCreated},
+		{"verification unavailable", 1, 0, http.StatusServiceUnavailable, http.StatusBadGateway, []string{"mint", "verify"}, "", http.StatusCreated},
+		{"verification refused", 1, 0, http.StatusForbidden, http.StatusInternalServerError, []string{"mint", "verify"}, "", http.StatusCreated},
 		{"verified binding", 1, 42, http.StatusOK, http.StatusOK, []string{"mint", "verify", "download"}, "", http.StatusCreated},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -251,6 +254,21 @@ func TestMarketplaceProxyRequiresVerifiedRepositoryBinding(t *testing.T) {
 				marketplace.RoutePrefix+token+".git/info/refs?service=git-upload-pack", nil))
 			require.Equal(t, tt.wantStatus, rec.Code)
 			require.Equal(t, tt.wantRequests, requests)
+			// Only GitHub's own failures are answered as external, so ours still alert.
+			switch tt.wantStatus {
+			case http.StatusBadGateway:
+				require.Equal(t, "1", rec.Header().Get(constants.HeaderProxiedResponse))
+				require.Contains(t, logs.String(), `"level":"WARN","msg":"resolve token"`)
+				require.Contains(t, logs.String(), `"reason":"github_upstream_unavailable"`)
+				require.NotContains(t, logs.String(), `"level":"ERROR"`)
+			case http.StatusInternalServerError:
+				require.Empty(t, rec.Header().Get(constants.HeaderProxiedResponse))
+				require.Contains(t, logs.String(), `"level":"ERROR","msg":"resolve token"`)
+				require.NotContains(t, logs.String(), "github_upstream_unavailable")
+			default:
+				require.Empty(t, rec.Header().Get(constants.HeaderProxiedResponse))
+				require.NotContains(t, logs.String(), "github_upstream_unavailable")
+			}
 			require.NotContains(t, logs.String(), token)
 			require.NotContains(t, logs.String(), "scoped-token")
 			if tt.wantRefusal != "" {

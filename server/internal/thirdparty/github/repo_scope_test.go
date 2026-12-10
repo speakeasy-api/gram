@@ -98,7 +98,10 @@ func TestForRepository(t *testing.T) {
 		{"public", http.StatusCreated, http.StatusOK, `{"id":42,"full_name":"org/repo","private":false}`, false, true},
 		{"mint denied", http.StatusForbidden, 0, `null`, false, false},
 		{"mint redirect", http.StatusTemporaryRedirect, 0, `null`, false, false},
+		{"mint outage", http.StatusServiceUnavailable, 0, `null`, false, false},
 		{"verify denied", http.StatusCreated, http.StatusNotFound, `null`, false, false},
+		{"verify forbidden", http.StatusCreated, http.StatusForbidden, `null`, false, false},
+		{"verify outage", http.StatusCreated, http.StatusServiceUnavailable, `null`, false, false},
 		{"verify redirect", http.StatusCreated, http.StatusMovedPermanently, `null`, false, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -185,6 +188,9 @@ func TestForRepository(t *testing.T) {
 				} else {
 					require.NotErrorIs(t, err, ErrRepoNotFound)
 				}
+				// Only a 5xx answer from GitHub is GitHub's own failure.
+				githubFailed := tt.mintStatus >= http.StatusInternalServerError || tt.verifyStatus >= http.StatusInternalServerError
+				require.Equal(t, githubFailed, errors.Is(err, ErrServerError))
 				require.Nil(t, scoped)
 			}
 			token, err := client.InstallationToken(t.Context(), 1)
@@ -311,6 +317,7 @@ func TestRepositoryScopedTokenReportsInaccessibleRepository(t *testing.T) {
 			require.Error(t, err)
 			require.NotContains(t, err.Error(), "secret")
 			require.Equal(t, tt.want, errors.Is(err, ErrRepositoryNotAccessible))
+			require.Equal(t, tt.status >= http.StatusInternalServerError, errors.Is(err, ErrServerError))
 		})
 	}
 
