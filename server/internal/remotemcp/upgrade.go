@@ -118,6 +118,13 @@ func (s *Service) serverViews(ctx context.Context, logger *slog.Logger, servers 
 	}
 	for _, server := range servers {
 		view := mv.BuildRemoteMcpServerView(server)
+		if view.CatalogueEntry != nil && (err != nil || !cat.servesFromVersion(server)) {
+			// The entry picks guided setup, which sends the user's provider
+			// credentials to the server's URL. An operator can edit that URL
+			// and keep the recorded origin, so the entry is only reported
+			// while the URL is still the recorded version's.
+			view.CatalogueEntry = nil
+		}
 		if recorded && err == nil {
 			upgrade, ok, upgradeErr := cat.upgradeFor(server)
 			if upgradeErr != nil {
@@ -129,6 +136,17 @@ func (s *Service) serverViews(ctx context.Context, logger *slog.Logger, servers 
 		views = append(views, view)
 	}
 	return views
+}
+
+// servesFromVersion reports whether the server's URL and transport are one of
+// the remotes of the catalogue version it records.
+func (c versionCatalogue) servesFromVersion(server repo.RemoteMcpServer) bool {
+	v, ok, err := catalogue.FindVersion(c.entries, server.RegistrySpecifier.String, server.RegistryVersion.String)
+	if err != nil || !ok {
+		return false
+	}
+	key := normalizeRemoteURL(server.Url)
+	return key != "" && len(remotesAt(v.Remotes, key, server.TransportType)) > 0
 }
 
 func (s *Service) serverView(ctx context.Context, logger *slog.Logger, server repo.RemoteMcpServer) *types.RemoteMcpServer {

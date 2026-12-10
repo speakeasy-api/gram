@@ -10,7 +10,7 @@ Use this reference for differences between implemented providers. The [developer
 | Snowflake  | `com.snowflake/cortex-mcp`; existing/new native server                                  | Account OAuth, required ID + primary secret, PKCE, `client_secret_post`    |
 | Okta       | `com.okta/managed-mcp`; new/existing Web or Native app                                  | Web: ID + secret / `client_secret_basic`; Native: ID / `none`; both PKCE   |
 
-Registry names alone do not establish compatibility: match the supported remote template or endpoint. Native Salesforce, Snowflake and Okta are distinct from their older integrations. Generic Manual/Shared credential resolution of account-specific URL templates is outside the guided User Identity contract; do not claim those paths are implemented by this wizard.
+Registry names alone do not establish compatibility: match the supported remote template or endpoint. The one exception is the catalogue entry an installed server recorded (`catalogueEntry` on the remote MCP server). The server records it only when the installed URL is one of that code catalogue entry's versions, so `setupProviderFor` in `provider-setup.ts` matches it first. That keeps a guided setup opening after a new catalogue version changes the URL. A guided setup for a code catalogue entry registers the entry's name in `setupProviderEntries`. When an entry adds a version with a new URL, also teach the URL matchers the new endpoint, because catalog listings, installs that recorded no entry, and the setup flow itself still use the URL. Native Salesforce, Snowflake and Okta are distinct from their older integrations. Generic Manual/Shared credential resolution of account-specific URL templates is outside the guided User Identity contract; do not claim those paths are implemented by this wizard.
 
 ## Slack
 
@@ -21,6 +21,8 @@ Changing saved permissions revokes the target issuer's users' grants before upda
 Use organization-owned OAuth app settings for new and existing apps, with the actual callback and Device Flow off. GitHub advertises issuer response parameters; Slack does not. Organization approval and SSO are possible recovery instructions, not causes inferred from the backend's bounded errors. Keep GitHub outside Slack's permission-sync and grant-revocation paths.
 
 ## Salesforce
+
+A new `com.salesforce/hosted-mcp` catalogue version whose endpoints `salesforce.ts` can't map back to an environment and server variant must update that mapping in the same PR, or the wizard falls back to its production Reads defaults.
 
 Source: [published Salesforce setup guide](https://www.speakeasy.com/docs/ai-control-plane/guides/salesforce).
 

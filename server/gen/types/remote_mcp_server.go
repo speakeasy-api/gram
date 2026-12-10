@@ -26,6 +26,12 @@ type RemoteMcpServer struct {
 	CreatedAt string
 	// When the remote MCP server was last updated
 	UpdatedAt string
+	// The Speakeasy catalogue entry the server was installed from, such as
+	// com.example/mcp. Absent when none is recorded, or when the server's URL and
+	// transport are no longer one of the recorded version's remotes. Unlike the
+	// URL, it stays the same when the server is upgraded to a version with a new
+	// URL.
+	CatalogueEntry *string
 	// The version of the Speakeasy catalogue entry the server was installed from
 	// or last upgraded to. Absent when none is recorded.
 	CatalogueVersion *string

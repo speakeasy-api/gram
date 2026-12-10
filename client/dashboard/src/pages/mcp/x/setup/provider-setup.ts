@@ -20,6 +20,52 @@ import type { ServerInstallStatus } from "@/pages/catalog/useRemoteMcpInstallWor
 
 export type SetupProvider = Provider;
 
+/**
+ * The Speakeasy catalogue entries each guided setup serves. A new guided
+ * setup registers its entry names here, so its installs keep opening it when
+ * a new catalogue version changes their URL. Okta and Snowflake install from
+ * account templates rather than code catalogue entries and match by URL.
+ */
+const setupProviderEntries: Partial<Record<SetupProvider, readonly string[]>> =
+  {
+    slack: ["com.slack/mcp"],
+    github: ["com.github/mcp"],
+    salesforce: ["com.salesforce/hosted-mcp"],
+  };
+
+/** The guided setup that serves a catalogue entry, if any. */
+export function setupProviderForEntry(
+  entry: string | undefined,
+): SetupProvider | null {
+  if (!entry) return null;
+  for (const [provider, entries] of Object.entries(setupProviderEntries)) {
+    if (entries?.includes(entry)) return provider as SetupProvider;
+  }
+  return null;
+}
+
+/**
+ * An installed server's upstream, as far as guided setup cares.
+ * catalogueEntry is the entry the server recorded at install, which the
+ * server only records when the installed URL is one of that entry's
+ * versions. A catalog listing's registry name is not one: it is only a name.
+ */
+export type SetupRemote = { url?: string; catalogueEntry?: string };
+
+/**
+ * The guided setup for an installed server: by the catalogue entry it was
+ * installed from, or by its URL when it records no entry (installs made
+ * before version tracking, and servers added by URL).
+ */
+export function setupProviderFor(
+  remote: SetupRemote | undefined,
+): SetupProvider | null {
+  return (
+    setupProviderForEntry(remote?.catalogueEntry) ??
+    setupProviderForUrl(remote?.url)
+  );
+}
+
 /** Match exact official upstream endpoints, never names or hostname substrings. */
 export function setupProviderForUrl(
   value: string | undefined,
@@ -61,9 +107,9 @@ export function guidedSetupStatus(
   mcpServer:
     | Pick<McpServer, "remoteMcpServerId" | "setupGuideCompletedAt">
     | undefined,
-  upstreamUrl: string | undefined,
+  remote: SetupRemote | undefined,
 ): GuidedSetupStatus {
-  if (!mcpServer?.remoteMcpServerId || !setupProviderForUrl(upstreamUrl))
+  if (!mcpServer?.remoteMcpServerId || !setupProviderFor(remote))
     return "unavailable";
   return mcpServer.setupGuideCompletedAt ? "done" : "pending";
 }

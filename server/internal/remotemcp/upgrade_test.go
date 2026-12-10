@@ -16,12 +16,14 @@ func TestServerViewOffersCatalogueUpgrade(t *testing.T) {
 	current := f.insert(t, ctx, "https://mcp.example.test/move/v2", "2.0.0")
 	unrecorded := f.insert(t, ctx, "https://mcp.example.test/move/v1", "")
 	otherTransport := f.insertWith(t, ctx, "sse", "https://mcp.example.test/move/v1", "1.0.0")
+	edited := f.insert(t, ctx, "https://elsewhere.example.test/mcp", "1.0.0")
 
 	get := func(id string) *gen.GetServerPayload { return &gen.GetServerPayload{ID: &id} }
 
 	view, err := f.ti.service.GetServer(ctx, get(old.String()))
 	require.NoError(t, err)
 	require.Equal(t, "1.0.0", *view.CatalogueVersion)
+	require.Equal(t, moveEntry, *view.CatalogueEntry)
 	require.NotNil(t, view.Upgrade)
 	require.Equal(t, "2.0.0", view.Upgrade.Version)
 	require.True(t, view.Upgrade.SelfServe)
@@ -36,6 +38,7 @@ func TestServerViewOffersCatalogueUpgrade(t *testing.T) {
 	view, err = f.ti.service.GetServer(ctx, get(unrecorded.String()))
 	require.NoError(t, err)
 	require.Nil(t, view.CatalogueVersion)
+	require.Nil(t, view.CatalogueEntry)
 	require.Nil(t, view.Upgrade, "an unrecorded server goes through the staff path")
 
 	view, err = f.ti.service.GetServer(ctx, get(otherTransport.String()))
@@ -44,6 +47,12 @@ func TestServerViewOffersCatalogueUpgrade(t *testing.T) {
 	require.False(t, view.Upgrade.SelfServe)
 	require.Nil(t, view.Upgrade.URL)
 	require.Contains(t, *view.Upgrade.Reason, "reinstall")
+	require.Nil(t, view.CatalogueEntry, "the recorded version doesn't list the URL for this transport")
+
+	view, err = f.ti.service.GetServer(ctx, get(edited.String()))
+	require.NoError(t, err)
+	require.Equal(t, "1.0.0", *view.CatalogueVersion)
+	require.Nil(t, view.CatalogueEntry, "an edited URL no longer serves the recorded entry, so guided setup falls back to the URL")
 }
 
 func TestUpgradeServer(t *testing.T) {
@@ -60,6 +69,7 @@ func TestUpgradeServer(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "https://mcp.example.test/move/v2", view.URL)
 	require.Equal(t, "2.0.0", *view.CatalogueVersion)
+	require.Equal(t, moveEntry, *view.CatalogueEntry, "the entry stays the same across a URL change")
 	require.Nil(t, view.Upgrade)
 	row := f.get(t, ctx, old)
 	require.Equal(t, moveEntry, row.RegistrySpecifier.String)

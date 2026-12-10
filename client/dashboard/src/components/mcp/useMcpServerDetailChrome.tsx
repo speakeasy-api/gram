@@ -21,7 +21,7 @@ import {
 import {
   type SetupProvider,
   guidedSetupStatus,
-  setupProviderForUrl,
+  setupProviderFor,
 } from "@/pages/mcp/x/setup/provider-setup";
 import { useOrganization, useProject } from "@/contexts/Auth";
 import { usePluginWriteAccess } from "@/hooks/usePluginWriteAccess";
@@ -347,7 +347,11 @@ export function useMcpServerDetailChrome(): McpDetailChrome | null {
 
   // Fixed order, and each check says when it is still loading, so the chip
   // reads the same however the queries race.
-  const setupProvider = setupProviderForUrl(upstreamUrl);
+  const setupRemote = {
+    url: upstreamUrl,
+    catalogueEntry: remoteMcpServer?.catalogueEntry,
+  };
+  const setupProvider = setupProviderFor(setupRemote);
   const showSetup =
     !!mcpServer?.remoteMcpServerId &&
     (!!setupProvider || !!setupGuide) &&
@@ -356,7 +360,7 @@ export function useMcpServerDetailChrome(): McpDetailChrome | null {
   // someone completes it (or after Settings restarts it), Overview and the
   // header send the admin to the Setup page.
   const needsSetup =
-    showSetup && guidedSetupStatus(mcpServer, upstreamUrl) === "pending";
+    showSetup && guidedSetupStatus(mcpServer, setupRemote) === "pending";
   const setupHref = mcpServerTabHref(routes, idOrSlug, "setup");
   const setupName = setupProvider ? SETUP_PROVIDER_NAME[setupProvider] : "";
   const checks: McpReadinessCheck[] = mcpServer

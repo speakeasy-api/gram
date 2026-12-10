@@ -4002,6 +4002,7 @@ func marshalTypesRemoteMcpServerToRemoteMcpServerResponseBody(v *types.RemoteMcp
 		TransportType:    v.TransportType,
 		CreatedAt:        v.CreatedAt,
 		UpdatedAt:        v.UpdatedAt,
+		CatalogueEntry:   v.CatalogueEntry,
 		CatalogueVersion: v.CatalogueVersion,
 	}
 	if v.Upgrade != nil {

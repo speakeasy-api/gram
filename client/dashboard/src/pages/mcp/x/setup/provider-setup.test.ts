@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { initialState } from "@/pages/catalog/provider-setup/state";
 import {
+  setupProviderFor,
+  setupProviderForEntry,
   setupProviderForUrl,
   providerSetupInstallTarget,
   saveProviderProgress,
@@ -749,7 +751,51 @@ describe("guided setup status", () => {
       slack,
       "done",
     ],
-  ] as const)("reports %s", (_case, server, url, status) => {
-    expect(guidedSetupStatus(server, url)).toBe(status);
+    [
+      "a catalogue install whose URL changed",
+      { remoteMcpServerId: "remote" },
+      { url: "https://mcp.slack.com/v2/mcp", catalogueEntry: "com.slack/mcp" },
+      "pending",
+    ],
+  ] as const)("reports %s", (_case, server, remote, status) => {
+    expect(
+      guidedSetupStatus(
+        server,
+        typeof remote === "string" || remote === undefined
+          ? { url: remote }
+          : remote,
+      ),
+    ).toBe(status);
+  });
+});
+
+describe("guided setup by catalogue entry", () => {
+  it("matches a recorded entry even when the URL no longer does", () => {
+    const moved = "https://api.githubcopilot.com/v2/mcp";
+    expect(setupProviderForUrl(moved)).toBeNull();
+    expect(
+      setupProviderFor({ url: moved, catalogueEntry: "com.github/mcp" }),
+    ).toBe("github");
+    expect(setupProviderForEntry("com.salesforce/hosted-mcp")).toBe(
+      "salesforce",
+    );
+  });
+  it("falls back to the URL when no entry is recorded or the entry has no guided setup", () => {
+    expect(setupProviderFor({ url: "https://mcp.slack.com/mcp" })).toBe(
+      "slack",
+    );
+    expect(
+      setupProviderFor({
+        url: "https://mcp.slack.com/mcp",
+        catalogueEntry: "com.example/mcp",
+      }),
+    ).toBe("slack");
+    expect(
+      setupProviderFor({
+        url: "https://other.example/mcp",
+        catalogueEntry: "com.example/mcp",
+      }),
+    ).toBeNull();
+    expect(setupProviderFor(undefined)).toBeNull();
   });
 });

@@ -17,6 +17,10 @@ import {
  */
 export type RemoteMcpServer = {
   /**
+   * The Speakeasy catalogue entry the server was installed from, such as com.example/mcp. Absent when none is recorded, or when the server's URL and transport are no longer one of the recorded version's remotes. Unlike the URL, it stays the same when the server is upgraded to a version with a new URL.
+   */
+  catalogueEntry?: string | undefined;
+  /**
    * The version of the Speakeasy catalogue entry the server was installed from or last upgraded to. Absent when none is recorded.
    */
   catalogueVersion?: string | undefined;
@@ -64,6 +68,7 @@ export const RemoteMcpServer$inboundSchema: z.ZodMiniType<
   unknown
 > = z.pipe(
   z.object({
+    catalogue_entry: z.optional(z.string()),
     catalogue_version: z.optional(z.string()),
     created_at: z.pipe(
       z.iso.datetime({ offset: true }),
@@ -83,6 +88,7 @@ export const RemoteMcpServer$inboundSchema: z.ZodMiniType<
   }),
   z.transform((v) => {
     return remap$(v, {
+      "catalogue_entry": "catalogueEntry",
       "catalogue_version": "catalogueVersion",
       "created_at": "createdAt",
       "project_id": "projectId",

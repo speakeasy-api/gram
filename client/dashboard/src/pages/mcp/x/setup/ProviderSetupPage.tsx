@@ -33,11 +33,10 @@ import { GuideSetupPage } from "./GuideSetupPage";
 import {
   type SetupProvider,
   providerProgressKey,
-  setupProviderForUrl,
+  setupProviderFor,
   loadProviderProgress,
   saveProviderProgress,
   providerSourceFingerprint,
-  guidedSetupStatus,
 } from "./provider-setup";
 
 export function ProviderSetupPage({
@@ -65,7 +64,7 @@ export function ProviderSetupPage({
         </Button>
       </Alert>
     );
-  const provider = setupProviderForUrl(remote.data?.url);
+  const provider = setupProviderFor(remote.data);
   // Providers without a guided flow get their written guide, full page.
   if (!provider)
     return (
@@ -262,10 +261,7 @@ function RetainedProviderSetup({
     // A completed setup reopens on its connection check, not the plan. A
     // saved path without one (Salesforce support) keeps its own step.
     const ids = steps(progress).map((step) => step.id);
-    if (
-      guidedSetupStatus(mcpServer, serverUrl) !== "done" ||
-      !ids.includes("test")
-    )
+    if (!mcpServer.setupGuideCompletedAt || !ids.includes("test"))
       return progress;
     return {
       ...progress,

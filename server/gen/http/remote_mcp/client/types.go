@@ -194,6 +194,12 @@ type CreateServerResponseBody struct {
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 	// When the remote MCP server was last updated
 	UpdatedAt *string `form:"updated_at,omitempty" json:"updated_at,omitempty" xml:"updated_at,omitempty"`
+	// The Speakeasy catalogue entry the server was installed from, such as
+	// com.example/mcp. Absent when none is recorded, or when the server's URL and
+	// transport are no longer one of the recorded version's remotes. Unlike the
+	// URL, it stays the same when the server is upgraded to a version with a new
+	// URL.
+	CatalogueEntry *string `form:"catalogue_entry,omitempty" json:"catalogue_entry,omitempty" xml:"catalogue_entry,omitempty"`
 	// The version of the Speakeasy catalogue entry the server was installed from
 	// or last upgraded to. Absent when none is recorded.
 	CatalogueVersion *string `form:"catalogue_version,omitempty" json:"catalogue_version,omitempty" xml:"catalogue_version,omitempty"`
@@ -234,6 +240,12 @@ type GetServerResponseBody struct {
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 	// When the remote MCP server was last updated
 	UpdatedAt *string `form:"updated_at,omitempty" json:"updated_at,omitempty" xml:"updated_at,omitempty"`
+	// The Speakeasy catalogue entry the server was installed from, such as
+	// com.example/mcp. Absent when none is recorded, or when the server's URL and
+	// transport are no longer one of the recorded version's remotes. Unlike the
+	// URL, it stays the same when the server is upgraded to a version with a new
+	// URL.
+	CatalogueEntry *string `form:"catalogue_entry,omitempty" json:"catalogue_entry,omitempty" xml:"catalogue_entry,omitempty"`
 	// The version of the Speakeasy catalogue entry the server was installed from
 	// or last upgraded to. Absent when none is recorded.
 	CatalogueVersion *string `form:"catalogue_version,omitempty" json:"catalogue_version,omitempty" xml:"catalogue_version,omitempty"`
@@ -261,6 +273,12 @@ type UpdateServerResponseBody struct {
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 	// When the remote MCP server was last updated
 	UpdatedAt *string `form:"updated_at,omitempty" json:"updated_at,omitempty" xml:"updated_at,omitempty"`
+	// The Speakeasy catalogue entry the server was installed from, such as
+	// com.example/mcp. Absent when none is recorded, or when the server's URL and
+	// transport are no longer one of the recorded version's remotes. Unlike the
+	// URL, it stays the same when the server is upgraded to a version with a new
+	// URL.
+	CatalogueEntry *string `form:"catalogue_entry,omitempty" json:"catalogue_entry,omitempty" xml:"catalogue_entry,omitempty"`
 	// The version of the Speakeasy catalogue entry the server was installed from
 	// or last upgraded to. Absent when none is recorded.
 	CatalogueVersion *string `form:"catalogue_version,omitempty" json:"catalogue_version,omitempty" xml:"catalogue_version,omitempty"`
@@ -288,6 +306,12 @@ type UpgradeServerResponseBody struct {
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 	// When the remote MCP server was last updated
 	UpdatedAt *string `form:"updated_at,omitempty" json:"updated_at,omitempty" xml:"updated_at,omitempty"`
+	// The Speakeasy catalogue entry the server was installed from, such as
+	// com.example/mcp. Absent when none is recorded, or when the server's URL and
+	// transport are no longer one of the recorded version's remotes. Unlike the
+	// URL, it stays the same when the server is upgraded to a version with a new
+	// URL.
+	CatalogueEntry *string `form:"catalogue_entry,omitempty" json:"catalogue_entry,omitempty" xml:"catalogue_entry,omitempty"`
 	// The version of the Speakeasy catalogue entry the server was installed from
 	// or last upgraded to. Absent when none is recorded.
 	CatalogueVersion *string `form:"catalogue_version,omitempty" json:"catalogue_version,omitempty" xml:"catalogue_version,omitempty"`
@@ -3665,6 +3689,12 @@ type RemoteMcpServerResponseBody struct {
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 	// When the remote MCP server was last updated
 	UpdatedAt *string `form:"updated_at,omitempty" json:"updated_at,omitempty" xml:"updated_at,omitempty"`
+	// The Speakeasy catalogue entry the server was installed from, such as
+	// com.example/mcp. Absent when none is recorded, or when the server's URL and
+	// transport are no longer one of the recorded version's remotes. Unlike the
+	// URL, it stays the same when the server is upgraded to a version with a new
+	// URL.
+	CatalogueEntry *string `form:"catalogue_entry,omitempty" json:"catalogue_entry,omitempty" xml:"catalogue_entry,omitempty"`
 	// The version of the Speakeasy catalogue entry the server was installed from
 	// or last upgraded to. Absent when none is recorded.
 	CatalogueVersion *string `form:"catalogue_version,omitempty" json:"catalogue_version,omitempty" xml:"catalogue_version,omitempty"`
@@ -3979,6 +4009,7 @@ func NewCreateServerRemoteMcpServerOK(body *CreateServerResponseBody) *types.Rem
 		TransportType:    *body.TransportType,
 		CreatedAt:        *body.CreatedAt,
 		UpdatedAt:        *body.UpdatedAt,
+		CatalogueEntry:   body.CatalogueEntry,
 		CatalogueVersion: body.CatalogueVersion,
 	}
 	if body.Upgrade != nil {
@@ -4476,6 +4507,7 @@ func NewGetServerRemoteMcpServerOK(body *GetServerResponseBody) *types.RemoteMcp
 		TransportType:    *body.TransportType,
 		CreatedAt:        *body.CreatedAt,
 		UpdatedAt:        *body.UpdatedAt,
+		CatalogueEntry:   body.CatalogueEntry,
 		CatalogueVersion: body.CatalogueVersion,
 	}
 	if body.Upgrade != nil {
@@ -4647,6 +4679,7 @@ func NewUpdateServerRemoteMcpServerOK(body *UpdateServerResponseBody) *types.Rem
 		TransportType:    *body.TransportType,
 		CreatedAt:        *body.CreatedAt,
 		UpdatedAt:        *body.UpdatedAt,
+		CatalogueEntry:   body.CatalogueEntry,
 		CatalogueVersion: body.CatalogueVersion,
 	}
 	if body.Upgrade != nil {
@@ -4818,6 +4851,7 @@ func NewUpgradeServerRemoteMcpServerOK(body *UpgradeServerResponseBody) *types.R
 		TransportType:    *body.TransportType,
 		CreatedAt:        *body.CreatedAt,
 		UpdatedAt:        *body.UpdatedAt,
+		CatalogueEntry:   body.CatalogueEntry,
 		CatalogueVersion: body.CatalogueVersion,
 	}
 	if body.Upgrade != nil {

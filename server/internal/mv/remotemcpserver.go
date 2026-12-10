@@ -12,8 +12,9 @@ import (
 // type. Headers are managed through their own endpoints and are not embedded
 // here. The remote MCP service adds any catalogue upgrade.
 func BuildRemoteMcpServerView(server repo.RemoteMcpServer) *types.RemoteMcpServer {
-	var catalogueVersion *string
+	var catalogueEntry, catalogueVersion *string
 	if server.RegistrySpecifier.Valid && server.RegistryVersion.Valid {
+		catalogueEntry = &server.RegistrySpecifier.String
 		catalogueVersion = &server.RegistryVersion.String
 	}
 	return &types.RemoteMcpServer{
@@ -25,6 +26,7 @@ func BuildRemoteMcpServerView(server repo.RemoteMcpServer) *types.RemoteMcpServe
 		TransportType:    server.TransportType,
 		CreatedAt:        server.CreatedAt.Time.Format(time.RFC3339),
 		UpdatedAt:        server.UpdatedAt.Time.Format(time.RFC3339),
+		CatalogueEntry:   catalogueEntry,
 		CatalogueVersion: catalogueVersion,
 		Upgrade:          nil,
 	}

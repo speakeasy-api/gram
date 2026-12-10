@@ -431,7 +431,7 @@ export function SettingsTab({
             content: <ToolFilteringSection mcpServer={mcpServer} />,
           },
           // Finished guided setup moves here from the Setup page.
-          guidedSetupStatus(mcpServer, remoteMcpServer?.url) === "done" &&
+          guidedSetupStatus(mcpServer, remoteMcpServer) === "done" &&
             hasScope("mcp:write", mcpServer.id) && {
               ...G.setup,
               content: <RestartSetupSection mcpServer={mcpServer} />,

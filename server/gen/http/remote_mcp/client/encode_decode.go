@@ -4140,6 +4140,7 @@ func unmarshalRemoteMcpServerResponseBodyToTypesRemoteMcpServer(v *RemoteMcpServ
 		TransportType:    *v.TransportType,
 		CreatedAt:        *v.CreatedAt,
 		UpdatedAt:        *v.UpdatedAt,
+		CatalogueEntry:   v.CatalogueEntry,
 		CatalogueVersion: v.CatalogueVersion,
 	}
 	if v.Upgrade != nil {
