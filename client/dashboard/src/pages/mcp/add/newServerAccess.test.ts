@@ -1,9 +1,14 @@
 import type { ResourceAudienceEntry } from "@gram/client/models/components/resourceaudienceentry.js";
 import { describe, expect, it } from "vitest";
 import {
+  accessPicks,
+  agentPickerLimits,
+  agentsUsingEveryServer,
   audienceAfterCreate,
   everyServerRows,
+  everyServerRulesWithoutAgentUse,
   nobodyCanConnect,
+  type NewServerAccessPick,
 } from "./newServerAccess";
 
 function rule(
@@ -94,8 +99,8 @@ describe("audienceAfterCreate", () => {
     const entries = audienceAfterCreate(
       [{ principalUrn: "user:creator", level: "manage" }],
       [
-        { key: "role:a", name: "A", kind: "role", level: "Manage and use" },
-        { key: "user:b", name: "B", kind: "user", level: "View" },
+        { key: "role:a", kind: "role", levels: ["manage", "use"] },
+        { key: "user:b", kind: "user", levels: ["view"] },
       ],
     );
     expect(entries.map((entry) => [entry.principalUrn, entry.level])).toEqual([
@@ -107,19 +112,36 @@ describe("audienceAfterCreate", () => {
   });
 });
 
+describe("accessPicks", () => {
+  it("joins each principal's boxes and leaves out the creator", () => {
+    expect(
+      accessPicks(
+        {
+          use: ["user:creator", "role:a", "agent:x"],
+          view: ["user:b"],
+          manage: ["role:a", "user:creator"],
+        },
+        "user:creator",
+      ),
+    ).toEqual([
+      { key: "role:a", kind: "role", levels: ["use", "manage"] },
+      { key: "agent:x", kind: "agent", levels: ["use"] },
+      { key: "user:b", kind: "user", levels: ["view"] },
+    ]);
+  });
+});
+
 describe("nobodyCanConnect", () => {
-  const role = {
+  const role: NewServerAccessPick = {
     key: "role:a",
-    name: "A",
     kind: "role",
-    level: "Use",
-  } as const;
-  const person = {
+    levels: ["use"],
+  };
+  const person: NewServerAccessPick = {
     key: "user:b",
-    name: "B",
     kind: "user",
-    level: "Use",
-  } as const;
+    levels: ["use"],
+  };
   const everyoneBlocked = rule("user:all", "blocked", { kind: "everyone" });
 
   it("is true with no Use anywhere", () => {
@@ -128,6 +150,12 @@ describe("nobodyCanConnect", () => {
 
   it("is false once the creator uses it", () => {
     expect(nobodyCanConnect([], [], true)).toBe(false);
+  });
+
+  it("does not count a role picked only to manage or view", () => {
+    expect(
+      nobodyCanConnect([], [{ ...role, levels: ["manage", "view"] }], false),
+    ).toBe(true);
   });
 
   it("does not count a role added here past a block on everyone", () => {
@@ -144,6 +172,18 @@ describe("nobodyCanConnect", () => {
     expect(nobodyCanConnect([everyoneBlocked], [person], false)).toBe(false);
   });
 
+  it("does not count an agent's rule on every server", () => {
+    expect(
+      nobodyCanConnect([rule("agent:x", "use", { kind: "agent" })], [], false),
+    ).toBe(true);
+  });
+
+  it("does not count an agent added here", () => {
+    expect(
+      nobodyCanConnect([], [{ ...role, key: "agent:x", kind: "agent" }], false),
+    ).toBe(true);
+  });
+
   it("does not count a person added here past their own block", () => {
     expect(
       nobodyCanConnect(
@@ -152,5 +192,73 @@ describe("nobodyCanConnect", () => {
         false,
       ),
     ).toBe(true);
+  });
+});
+
+describe("agentsUsingEveryServer", () => {
+  const agent = (id: string) =>
+    rule(`agent:${id}`, "use", { kind: "agent", displayName: id });
+
+  it("names agents whose own rule on every server gives Use", () => {
+    expect(
+      agentsUsingEveryServer([agent("x"), rule("role:a", "use")]).map(
+        (row) => row.key,
+      ),
+    ).toEqual(["agent:x"]);
+  });
+
+  it("leaves out an agent a role's block on every server stops", () => {
+    expect(
+      agentsUsingEveryServer([
+        agent("x"),
+        agent("y"),
+        rule("role:a", "blocked", { agentIds: ["x"] }),
+      ]).map((row) => row.key),
+    ).toEqual(["agent:y"]);
+  });
+});
+
+describe("agentPickerLimits", () => {
+  it("withholds agents a block on every server stops, and only agents", () => {
+    const limits = agentPickerLimits([
+      rule("role:a", "blocked", {
+        displayName: "Contractors",
+        agentIds: ["x"],
+      }),
+    ]);
+    expect(limits.blockedReason("agent:x")).toBe(
+      "Blocked by Contractors on every server",
+    );
+    expect(limits.blockedReason("agent:y")).toBeUndefined();
+    expect(limits.blockedReason("role:a")).toBeUndefined();
+  });
+
+  it("marks agents that can already use every server", () => {
+    const limits = agentPickerLimits([
+      rule("agent:x", "use", { kind: "agent" }),
+      rule("agent:y", "use", { kind: "agent", tools: ["search"] }),
+    ]);
+    expect(limits.alreadyReaches).toEqual([
+      {
+        principalUrn: "agent:x",
+        reason: "Already can use every server in this project",
+      },
+    ]);
+  });
+});
+
+describe("everyServerRulesWithoutAgentUse", () => {
+  it("keeps an agent's Manage as a row and drops its Use", () => {
+    expect(
+      everyServerRulesWithoutAgentUse([
+        rule("agent:x", "manage", { kind: "agent" }),
+        rule("agent:x", "use", { kind: "agent" }),
+        rule("agent:y", "use", { kind: "agent" }),
+        rule("role:a", "use"),
+      ]).map((row) => [row.key, row.level]),
+    ).toEqual([
+      ["agent:x", "Manage"],
+      ["role:a", "Use"],
+    ]);
   });
 });

@@ -104,7 +104,7 @@ import {
 } from "./accessWrites";
 import { PrincipalBadge } from "./PrincipalBadge";
 import { RoleLink } from "@/components/role-link";
-import { isUnnarrowed, ownRules, LEVEL_VERB } from "./serverAudience";
+import { agentConnectBlocker, ownRules, LEVEL_VERB } from "./serverAudience";
 
 /** Narrowing the tool dialog is currently editing, and the row it belongs to. */
 /** A clear or removal that rewrites a role's rule covering every server. */
@@ -238,22 +238,10 @@ export function ManageAccess({
 
   const rows = useMemo(() => buildAccessRows(entries), [entries]);
 
-  // Agents a role's or everyone's unnarrowed connect block reaches. Unlike a
-  // person's, an agent's own rule here does not outrank that block, so the
-  // agent picker withholds them rather than writing a rule that does nothing.
   const agentBlockedReason = useMemo(() => {
-    const byAgent = new Map<string, string>();
-    let everyone: string | undefined;
-    for (const entry of entries) {
-      if (entry.level !== "blocked" || !isUnnarrowed(entry)) continue;
-      if (entry.kind === "agent") continue;
-      if (entry.kind === "everyone") everyone ??= entry.displayName;
-      for (const agentId of entry.agentIds ?? []) {
-        if (!byAgent.has(agentId)) byAgent.set(agentId, entry.displayName);
-      }
-    }
+    const blocker = agentConnectBlocker(entries);
     return (principalUrn: string): string | undefined => {
-      const by = byAgent.get(principalUrn.replace(/^agent:/, "")) ?? everyone;
+      const by = blocker(principalUrn);
       return by ? `Blocked by ${by} on this server` : undefined;
     };
   }, [entries]);

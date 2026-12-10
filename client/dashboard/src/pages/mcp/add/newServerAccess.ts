@@ -4,16 +4,12 @@ import {
   withRule,
   type AudienceRule,
 } from "@/pages/mcp/access/manageAccessState";
-import type { AudienceLevel } from "@/pages/mcp/access/serverAudience";
+import {
+  agentConnectBlocker,
+  type AudienceLevel,
+} from "@/pages/mcp/access/serverAudience";
 
-export type NewServerAccessLevel = "Use" | "View" | "Manage" | "Manage and use";
-
-export const NEW_SERVER_ACCESS_LEVELS: NewServerAccessLevel[] = [
-  "Use",
-  "View",
-  "Manage",
-  "Manage and use",
-];
+type NewServerAccessLevel = "Use" | "View" | "Manage" | "Manage and use";
 
 export interface NewServerAccessRow {
   key: string;
@@ -100,20 +96,62 @@ export function everyServerRows(
   });
 }
 
+/** The level pickers of the create-time Access section. */
+export type NewServerAccessPicker = "use" | "view" | "manage";
+
+export type NewServerAccessPicked = Record<NewServerAccessPicker, string[]>;
+
+/** One principal picked on the form, with every level it was picked for. */
+export interface NewServerAccessPick {
+  key: string;
+  kind: string;
+  levels: AudienceLevel[];
+}
+
+/**
+ * The principals picked in the Use, View and Manage boxes, one entry each. The
+ * creator is left out: the create call writes their own grant.
+ */
+export function accessPicks(
+  picked: NewServerAccessPicked,
+  creatorKey: string,
+): NewServerAccessPick[] {
+  const byKey = new Map<string, NewServerAccessPick>();
+  for (const level of ["use", "view", "manage"] as const) {
+    for (const key of picked[level]) {
+      if (key === creatorKey) continue;
+      const pick = byKey.get(key) ?? { key, kind: kindOf(key), levels: [] };
+      if (!pick.levels.includes(level)) pick.levels.push(level);
+      byKey.set(key, pick);
+    }
+  }
+  return [...byKey.values()];
+}
+
+function kindOf(principalUrn: string): string {
+  return principalUrn.split(":", 1)[0] ?? "unknown";
+}
+
 /**
  * Whether nobody would be able to connect to a server created now. Use from a
- * rule on every server counts once its blocks are applied. Use added on the
- * form names the new server, so a person's own rule outranks a block from a
- * role or everyone, but a role's does not, and neither outranks the
- * principal's own block on every server.
+ * rule on every server counts once its blocks are applied. Agents never count:
+ * an agent can only connect where its owner can, so a person must reach it. Use
+ * picked on the form names the new server, so a person's own rule outranks a
+ * block from a role or everyone, but a role's does not, and neither outranks
+ * the principal's own block on every server.
  */
 export function nobodyCanConnect(
   entries: ResourceAudienceEntry[],
-  added: NewServerAccessRow[],
+  picks: NewServerAccessPick[],
   creatorConnects: boolean,
 ): boolean {
   if (creatorConnects) return false;
-  if (everyServerRows(entries).some((row) => canUse(row.level))) return false;
+  if (
+    everyServerRows(entries).some(
+      (row) => row.kind !== "agent" && canUse(row.level),
+    )
+  )
+    return false;
   const connectBlocked = (principalUrn: string) =>
     entries.some(
       (entry) =>
@@ -130,12 +168,13 @@ export function nobodyCanConnect(
         !isNarrowed(entry) &&
         entry.principalUrn === principalUrn,
     );
-  return !added.some(
-    (row) =>
-      canUse(row.level) &&
-      (row.kind === "user"
-        ? !ownConnectBlock(row.key)
-        : !connectBlocked(row.key)),
+  return !picks.some(
+    (pick) =>
+      pick.kind !== "agent" &&
+      pick.levels.includes("use") &&
+      (pick.kind === "user"
+        ? !ownConnectBlock(pick.key)
+        : !connectBlocked(pick.key)),
   );
 }
 
@@ -162,19 +201,79 @@ function levelOf(granted: Set<string>): NewServerAccessLevel | null {
 /**
  * The rules to save on a server just created: the ones already naming it
  * (the creator's own, written by the create call) and one per level picked
- * for each person or role added on the form.
+ * for each person, role or agent.
  */
 export function audienceAfterCreate(
   own: AudienceRule[],
-  added: NewServerAccessRow[],
+  picks: NewServerAccessPick[],
 ): SetResourceAudienceEntry[] {
   let next: AudienceRule[] = own;
   let written: SetResourceAudienceEntry[] | null = null;
-  for (const row of added) {
-    for (const level of LEVEL_RULES[row.level]) {
-      written = withRule(next, row.key, level);
+  for (const pick of picks) {
+    for (const level of pick.levels) {
+      written = withRule(next, pick.key, level);
       next = written;
     }
   }
   return written ?? [];
+}
+
+/**
+ * Agents a rule on every server lets use a server created now, after blocks.
+ * They are listed by name rather than as rows: the rule is the agent's own
+ * setup, and what it reaches is still bounded by its owner.
+ */
+export function agentsUsingEveryServer(
+  entries: ResourceAudienceEntry[],
+): NewServerAccessRow[] {
+  const blocker = agentConnectBlocker(
+    entries.filter((entry) => entry.appliesTo === "all_resources"),
+  );
+  return everyServerRows(entries).filter(
+    (row) => row.kind === "agent" && canUse(row.level) && !blocker(row.key),
+  );
+}
+
+/**
+ * What the create-time picker says about each agent: withheld when a role's or
+ * everyone's block on every server would make a rule here do nothing, or
+ * already covered by its own unnarrowed rule on every server.
+ */
+export function agentPickerLimits(entries: ResourceAudienceEntry[]): {
+  blockedReason: (principalUrn: string) => string | undefined;
+  alreadyReaches: { principalUrn: string; reason: string }[];
+} {
+  const everyServer = entries.filter(
+    (entry) => entry.appliesTo === "all_resources",
+  );
+  const blocker = agentConnectBlocker(everyServer);
+  return {
+    blockedReason: (principalUrn) => {
+      if (!principalUrn.startsWith("agent:")) return undefined;
+      const by = blocker(principalUrn);
+      return by ? `Blocked by ${by} on every server` : undefined;
+    },
+    alreadyReaches: agentsUsingEveryServer(entries)
+      .filter((row) => !row.narrowed)
+      .map((row) => ({
+        principalUrn: row.key,
+        reason: "Already can use every server in this project",
+      })),
+  };
+}
+
+/**
+ * The rows for every-server rules, with agents' Use taken out: it is named in
+ * the agents line instead, or gone when a role's or everyone's block stops
+ * it. An agent's Manage or View stays as its own row.
+ */
+export function everyServerRulesWithoutAgentUse(
+  entries: ResourceAudienceEntry[],
+): NewServerAccessRow[] {
+  return everyServerRows(entries).flatMap((row) => {
+    if (row.kind !== "agent" || !canUse(row.level)) return [row];
+    if (row.level === "Manage and use")
+      return [{ ...row, level: "Manage" as const, narrowed: false }];
+    return [];
+  });
 }

@@ -139,6 +139,29 @@ export function isUnnarrowed(entry: {
   );
 }
 
+/**
+ * Who blocks each agent from connecting: a role's or everyone's unnarrowed
+ * connect block. Unlike a person's, an agent's own rule on one server does not
+ * outrank that block, so pickers withhold the agent rather than write a rule
+ * that does nothing. Returns the blocker's name, or undefined.
+ */
+export function agentConnectBlocker(
+  entries: ResourceAudienceEntry[],
+): (principalUrn: string) => string | undefined {
+  const byAgent = new Map<string, string>();
+  let everyone: string | undefined;
+  for (const entry of entries) {
+    if (entry.level !== "blocked" || !isUnnarrowed(entry)) continue;
+    if (entry.kind === "agent") continue;
+    if (entry.kind === "everyone") everyone ??= entry.displayName;
+    for (const agentId of entry.agentIds ?? []) {
+      if (!byAgent.has(agentId)) byAgent.set(agentId, entry.displayName);
+    }
+  }
+  return (principalUrn) =>
+    byAgent.get(principalUrn.replace(/^agent:/, "")) ?? everyone;
+}
+
 /** Whether a rule names this tool, by name or by annotation. */
 export function coversTool(
   entry: { tools?: string[]; dispositions?: string[] },

@@ -226,6 +226,39 @@ describe("MultiSelect disabled selected options", () => {
     expect(onValueChange).toHaveBeenCalledWith([]);
   });
 
+  it("keeps a locked option on clear and gives it no remove button", () => {
+    const onValueChange = vi.fn<(values: string[]) => void>();
+    render(
+      <MultiSelect
+        options={[
+          { label: "Owner", value: "owner", disabled: true, locked: true },
+          { label: "Other", value: "other" },
+        ]}
+        defaultValue={["owner", "other"]}
+        onValueChange={onValueChange}
+      />,
+    );
+
+    expect(
+      screen.queryByRole("button", { name: "Remove Owner from selection" }),
+    ).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Clear all 2 selected options" }),
+    );
+    expect(onValueChange).toHaveBeenCalledWith(["owner"]);
+  });
+
+  it("hides clear all when only locked options are selected", () => {
+    render(
+      <MultiSelect
+        options={[{ label: "Owner", value: "owner", locked: true }]}
+        defaultValue={["owner"]}
+        onValueChange={() => undefined}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: /Clear all/ })).toBeNull();
+  });
+
   it("removes nested actions from keyboard navigation", () => {
     render(
       <MultiSelect

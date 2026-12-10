@@ -89,6 +89,11 @@ interface MultiSelectOption {
    * values (e.g. Manual vs Captured) so the meaning is visible while choosing.
    */
   description?: string;
+  /**
+   * Once selected, the option stays: its badge has no remove button and
+   * clearing keeps it. Pair with `disabled` to stop it being unticked.
+   */
+  locked?: boolean;
   /** Whether this option is disabled */
   disabled?: boolean;
   /** Optional presentation class for the option row. */
@@ -350,6 +355,13 @@ interface MultiSelectProps
    * Optional, defaults to false.
    */
   single?: boolean;
+
+  /**
+   * If true, the list always opens below the field and shrinks to the room
+   * left there, instead of flipping above it when it is tall. Optional,
+   * defaults to false.
+   */
+  stayBelow?: boolean;
 }
 
 /**
@@ -468,6 +480,7 @@ export const MultiSelect = React.forwardRef<MultiSelectRef, MultiSelectProps>(
       canCreate,
       overflowAsText = false,
       single = false,
+      stayBelow = false,
       ...props
     },
     ref,
@@ -881,9 +894,12 @@ export const MultiSelect = React.forwardRef<MultiSelectRef, MultiSelectProps>(
       }
     };
 
+    const lockedValues = selectedValues.filter(
+      (value) => getOptionByValue(value)?.locked,
+    );
     const handleClear = () => {
       if (disabled) return;
-      updateSelectedValues([]);
+      updateSelectedValues(lockedValues);
     };
 
     const collapsedSelection = collapseSelectedValues?.(selectedValues);
@@ -1191,25 +1207,27 @@ export const MultiSelect = React.forwardRef<MultiSelectRef, MultiSelectProps>(
                             <span className="min-w-0 truncate">
                               {option.label}
                             </span>
-                            <button
-                              type="button"
-                              disabled={disabled}
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                removeOption(value);
-                              }}
-                              onKeyDown={stopNestedActionKeyDown}
-                              aria-label={`Remove ${option.label} from selection`}
-                              className="pointer-events-auto flex h-4 w-4 shrink-0 cursor-pointer hover:bg-white/20 focus:ring-1 focus:ring-white/50 focus:outline-none"
-                            >
-                              <XIcon
-                                className={cn(
-                                  "text-muted-foreground/80 m-auto h-4 w-4",
-                                  responsiveSettings.compactMode &&
-                                    "h-2.5 w-2.5",
-                                )}
-                              />
-                            </button>
+                            {option.locked ? null : (
+                              <button
+                                type="button"
+                                disabled={disabled}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  removeOption(value);
+                                }}
+                                onKeyDown={stopNestedActionKeyDown}
+                                aria-label={`Remove ${option.label} from selection`}
+                                className="pointer-events-auto flex h-4 w-4 shrink-0 cursor-pointer hover:bg-white/20 focus:ring-1 focus:ring-white/50 focus:outline-none"
+                              >
+                                <XIcon
+                                  className={cn(
+                                    "text-muted-foreground/80 m-auto h-4 w-4",
+                                    responsiveSettings.compactMode &&
+                                      "h-2.5 w-2.5",
+                                  )}
+                                />
+                              </button>
+                            )}
                           </Badge>
                         );
                       })
@@ -1277,23 +1295,27 @@ export const MultiSelect = React.forwardRef<MultiSelectRef, MultiSelectProps>(
                   {/* Level with the first row of badges, at any height. */}
                   <div className="flex shrink-0 self-stretch">
                     <div className="flex h-full max-h-[var(--multiselect-actions-height,34px)] items-center justify-between">
-                      <button
-                        type="button"
-                        disabled={disabled}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          handleClear();
-                        }}
-                        onKeyDown={stopNestedActionKeyDown}
-                        aria-label={`Clear all ${selectedValues.length} selected options`}
-                        className="text-muted-foreground hover:text-foreground focus:ring-ring pointer-events-auto mx-2 flex h-4 w-4 cursor-pointer items-center justify-center focus:ring-2 focus:ring-offset-1 focus:outline-none"
-                      >
-                        <XIcon className="h-4 w-4" />
-                      </button>
-                      <Separator
-                        orientation="vertical"
-                        className="flex h-6 min-h-6"
-                      />
+                      {lockedValues.length < selectedValues.length ? (
+                        <>
+                          <button
+                            type="button"
+                            disabled={disabled}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              handleClear();
+                            }}
+                            onKeyDown={stopNestedActionKeyDown}
+                            aria-label={`Clear all ${selectedValues.length} selected options`}
+                            className="text-muted-foreground hover:text-foreground focus:ring-ring pointer-events-auto mx-2 flex h-4 w-4 cursor-pointer items-center justify-center focus:ring-2 focus:ring-offset-1 focus:outline-none"
+                          >
+                            <XIcon className="h-4 w-4" />
+                          </button>
+                          <Separator
+                            orientation="vertical"
+                            className="flex h-6 min-h-6"
+                          />
+                        </>
+                      ) : null}
                       <ChevronDown
                         className="text-muted-foreground mx-2 h-4 cursor-pointer"
                         aria-hidden="true"
@@ -1332,6 +1354,7 @@ export const MultiSelect = React.forwardRef<MultiSelectRef, MultiSelectProps>(
               touchAction: "manipulation",
             }}
             align="start"
+            avoidCollisions={!stayBelow}
             onEscapeKeyDown={() => setIsPopoverOpen(false)}
           >
             <Command shouldFilter={false}>
@@ -1354,6 +1377,8 @@ export const MultiSelect = React.forwardRef<MultiSelectRef, MultiSelectProps>(
                 className={cn(
                   "multiselect-scrollbar max-h-[40vh] overflow-y-auto",
                   screenSize === "mobile" && "max-h-[50vh]",
+                  stayBelow &&
+                    "max-h-[max(10rem,min(40vh,calc(var(--radix-popover-content-available-height)-4rem)))]",
                   "overscroll-behavior-y-contain",
                 )}
               >
