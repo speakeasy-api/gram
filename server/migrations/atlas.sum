@@ -1,4 +1,4 @@
-h1:SM1FurIamBlN35us6oGXsnXssasQmHN3WANS8JBevWM=
+h1:Ib2PK0RjBRfS8umTLEMWyZDRZV5rbud/4PNrkIj5tmw=
 20250502122425_initial-tables.sql h1:Hu3O60/bB4fjZpUay8FzyOjw6vngp087zU+U/wVKn7k=
 20250502130852_initial-indexes.sql h1:oYbnwi9y9PPTqu7uVbSPSALhCY8XF3rv03nDfG4b7mo=
 20250502154250_relax-http-security-fields.sql h1:0+OYIDq7IHmx7CP5BChVwfpF2rOSrRDxnqawXio2EVo=
@@ -597,3 +597,4 @@ h1:SM1FurIamBlN35us6oGXsnXssasQmHN3WANS8JBevWM=
 20261210162932_channels-messages-plaintext-body-index.sql h1:LyqNEk3tYQVIXQRcf9rD6SLlkVFLkXssl/cRYSUjBQc=
 20261210171205_remote-session-deadlines.sql h1:arBVj9qNqtsHwz/ZLSZRE/GUuKmnTyC2LlZWG5PFUr0=
 20261210215143_skills-add-skill-version-files.sql h1:8OlF+/X0Uz/Q3gWHOc1c3YLUUhRh35xI/6zLVL19Xgo=
+20261210215501_skills-add-suggestion-change-path.sql h1:phXpZXgM6DoO9HQuMJN6bLncb1EGPhrdTx1dJvNK+2I=
