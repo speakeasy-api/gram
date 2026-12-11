@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/speakeasy-api/gram/server/internal/jsonschema"
 	"github.com/speakeasy-api/gram/server/internal/platformtools"
 	"github.com/speakeasy-api/gram/server/internal/platformtools/logs"
 	platformslack "github.com/speakeasy-api/gram/server/internal/platformtools/slack"
@@ -174,4 +175,23 @@ func TestAssistantSlackToolsCoverEverySlackPlatformTool(t *testing.T) {
 		got[tool.Descriptor().ToolURN().String()] = struct{}{}
 	}
 	require.Equal(t, want, got, "assistant-slack built-in must cover every tools:platform:slack:* tool")
+}
+
+// The gateway refuses a call to a tool whose input schema does not compile.
+func TestPlatformToolInputSchemasCompile(t *testing.T) {
+	t.Parallel()
+
+	tools := platformtools.ListPlatformTools()
+	for _, tool := range platformslack.NewAssistantSlackTools(nil, nil, nil, nil, nil) {
+		tools = append(tools, tool.Descriptor())
+	}
+	require.NotEmpty(t, tools)
+
+	for _, desc := range tools {
+		if len(desc.InputSchema) == 0 {
+			continue
+		}
+		_, err := jsonschema.CompileSchema(desc.InputSchema)
+		require.NoError(t, err, "input schema of %s must compile", desc.ToolURN().String())
+	}
 }

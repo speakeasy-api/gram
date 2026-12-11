@@ -4,15 +4,24 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
+	"slices"
+	"strconv"
+	"strings"
+
+	santhosh "github.com/santhosh-tekuri/jsonschema/v6"
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
 )
 
 func validateAndAttemptHealing(ctx context.Context, logger *slog.Logger, bodyBytes []byte, toolSchema string) (json.RawMessage, error) {
-	err := validateToolCallBody(ctx, logger, bodyBytes, toolSchema)
+	err := validateToolCallBody(bodyBytes, toolSchema)
 	if err == nil { // Validation passed, return the body as is
 		return bodyBytes, nil
+	}
+	if errors.Is(err, errToolSchemaInvalid) {
+		return bodyBytes, err
 	}
 
 	// Validation failed, attempt to heal the body by recursively parsing stringified JSON
@@ -20,10 +29,10 @@ func validateAndAttemptHealing(ctx context.Context, logger *slog.Logger, bodyByt
 		return bodyBytes, err
 	}
 
-	healed, didHeal := healStringifiedJSON(ctx, logger, bodyBytes, toolSchema)
+	healed, didHeal := healStringifiedJSON(ctx, logger, bodyBytes, toolSchema, failingInstanceLocations(err))
 	if didHeal {
 		// Re-validate after healing
-		if err = validateToolCallBody(ctx, logger, healed, toolSchema); err == nil {
+		if err = validateToolCallBody(healed, toolSchema); err == nil {
 			logger.InfoContext(ctx, "successfully healed stringified JSON body")
 			return healed, nil
 		}
@@ -32,13 +41,40 @@ func validateAndAttemptHealing(ctx context.Context, logger *slog.Logger, bodyByt
 	return bodyBytes, err
 }
 
-// healStringifiedJSON recursively attempts to parse stringified JSON in a body,
-// using the JSON schema to identify where objects are expected but strings are provided.
-// Returns the healed body and a boolean indicating if any healing was performed.
-func healStringifiedJSON(ctx context.Context, logger *slog.Logger, body json.RawMessage, schemaStr string) (json.RawMessage, bool) {
+// failingInstanceLocations returns the locations, as keys from locationKey, of
+// every value that schema validation reported in err. It returns an empty set
+// when err carries no validation result.
+func failingInstanceLocations(err error) map[string]struct{} {
+	locations := make(map[string]struct{})
+	var validationErr *santhosh.ValidationError
+	if !errors.As(err, &validationErr) {
+		return locations
+	}
+	var collect func(*santhosh.ValidationError)
+	collect = func(e *santhosh.ValidationError) {
+		locations[locationKey(e.InstanceLocation)] = struct{}{}
+		for _, cause := range e.Causes {
+			collect(cause)
+		}
+	}
+	collect(validationErr)
+	return locations
+}
+
+// locationKey encodes a JSON value location as a map key.
+func locationKey(location []string) string {
+	return strings.Join(location, "\x00")
+}
+
+// healStringifiedJSON attempts to parse stringified JSON in a body. Only a
+// string at a location in failing, where validation reported an error, is
+// parsed; once parsed, its whole value is healed. Arguments that passed
+// validation are kept as sent. Returns the healed body and a boolean
+// indicating if any healing was performed.
+func healStringifiedJSON(ctx context.Context, logger *slog.Logger, body json.RawMessage, schemaStr string, failing map[string]struct{}) (json.RawMessage, bool) {
 	// Parse the body as a generic value (could be object, string, array, etc.)
 	var bodyValue any
-	if err := json.Unmarshal(body, &bodyValue); err != nil {
+	if err := decodeSingleJSONValue(body, &bodyValue); err != nil {
 		// Not valid JSON, can't heal
 		return body, false
 	}
@@ -51,7 +87,7 @@ func healStringifiedJSON(ctx context.Context, logger *slog.Logger, body json.Raw
 	}
 
 	// Recursively heal the body based on the schema
-	healed := healValue(bodyValue, schemaMap)
+	healed := healValue(bodyValue, schemaMap, nil, failing)
 
 	// Marshal the healed body back to JSON
 	healedBytes, err := json.Marshal(healed)
@@ -65,19 +101,26 @@ func healStringifiedJSON(ctx context.Context, logger *slog.Logger, body json.Raw
 	return json.RawMessage(healedBytes), changed
 }
 
-// healValue recursively heals a value based on its schema definition.
-// If the value is a string, attempt to parse it as JSON first.
-func healValue(value any, schema any) any {
-	// Step 1: If value is a string, try to parse it as JSON
+// healValue recursively heals a value based on its schema definition. path is
+// the location of value in the body. A string is parsed as JSON only when its
+// location is in failing; a nil failing heals every string, which applies
+// inside a value that was itself parsed.
+func healValue(value any, schema any, path []string, failing map[string]struct{}) any {
+	// Step 1: If value is a string at a failing location, try to parse it as JSON
 	if strVal, isString := value.(string); isString {
+		if failing != nil {
+			if _, ok := failing[locationKey(path)]; !ok {
+				return value
+			}
+		}
 		var parsed any
-		if err := json.Unmarshal([]byte(strVal), &parsed); err == nil {
-			// Successfully parsed, continue healing with the parsed value
-			value = parsed
-		} else {
+		if err := decodeSingleJSONValue([]byte(strVal), &parsed); err != nil {
 			// If the value is a string but not valid JSON, there's nothing more to check
 			return value
 		}
+		// Successfully parsed, continue healing the whole parsed value
+		value = parsed
+		failing = nil
 	}
 
 	// Step 2: If value is an object, recursively heal its properties
@@ -91,7 +134,7 @@ func healValue(value any, schema any) any {
 				if items, hasItems := schemaMap["items"]; hasItems {
 					healed := make([]any, len(arr))
 					for i, item := range arr {
-						healed[i] = healValue(item, items)
+						healed[i] = healValue(item, items, childPath(path, strconv.Itoa(i)), failing)
 					}
 					return healed
 				}
@@ -136,7 +179,7 @@ func healValue(value any, schema any) any {
 		healed := make(map[string]any)
 		for key, val := range valueMap {
 			if propSchema, ok := propertiesSchema[key]; ok {
-				healed[key] = healValue(val, propSchema)
+				healed[key] = healValue(val, propSchema, childPath(path, key), failing)
 			} else {
 				healed[key] = val
 			}
@@ -146,4 +189,9 @@ func healValue(value any, schema any) any {
 
 	// No schema found, return the value as-is
 	return valueMap
+}
+
+// childPath returns path extended with name, without sharing its backing array.
+func childPath(path []string, name string) []string {
+	return append(slices.Clip(path), name)
 }

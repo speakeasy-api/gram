@@ -241,8 +241,11 @@ type operationTask[O any, P any] struct {
 	operation        *O
 	sharedParameters []*P
 	globalSecurity   []byte
-	serverEnvVar     string
-	defaultServer    *string
+	// securitySchemes holds the document's supported security schemes keyed
+	// by their name in components.securitySchemes.
+	securitySchemes map[string]*repo.CreateHTTPSecurityParams
+	serverEnvVar    string
+	defaultServer   *string
 }
 
 type operationMetadata[T any] struct {

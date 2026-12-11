@@ -326,8 +326,8 @@ func TestToolProxy_Do_HeaderParams(t *testing.T) {
 	}{
 		{
 			name:           "string header param",
-			headerParam:    map[string]any{"Authorization": "Bearer token123"},
-			expectedHeader: "Bearer token123",
+			headerParam:    map[string]any{"X-Custom-Token": "token123"},
+			expectedHeader: "token123",
 			expectedError:  false,
 		},
 		{

@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	tm "github.com/speakeasy-api/gram/server/internal/telemetry"
@@ -298,11 +299,14 @@ func (tp *ToolProxy) doPlatform(
 
 	payloadBytes, err := extractPlatformPayload(bodyBytes)
 	if err != nil {
-		return oops.E(oops.CodeBadRequest, err, "invalid request body").LogError(ctx, logger)
+		return oops.E(oops.CodeBadRequest, fmt.Errorf("%w: %w", ErrToolInputRejected, err), "invalid request body").LogError(ctx, logger)
 	}
 
 	if len(plan.Platform.InputSchema) > 0 {
 		payloadBytes, err = validateAndAttemptHealing(ctx, logger, payloadBytes, string(plan.Platform.InputSchema))
+		if errors.Is(err, errToolSchemaInvalid) {
+			return oops.E(oops.CodeInvalid, err, "tool input schema is invalid; the call is refused").LogError(ctx, logger)
+		}
 		if err != nil {
 			logger.InfoContext(ctx, "platform tool request schema failed validation", attr.SlogError(err))
 			responseStatusCode = http.StatusBadRequest
@@ -345,15 +349,28 @@ func (tp *ToolProxy) doPlatform(
 	return nil
 }
 
+// extractPlatformPayload returns the platform tool input carried by bodyBytes.
+// A non-empty body, including one of only whitespace, must be a single JSON
+// value with no duplicate object keys.
 func extractPlatformPayload(bodyBytes []byte) ([]byte, error) {
+	if len(bodyBytes) == 0 {
+		return bodyBytes, nil
+	}
+
+	var payload any
+	if err := decodeSingleJSONValue(bodyBytes, &payload); err != nil {
+		return nil, fmt.Errorf("decode tool call body: %w", err)
+	}
+	if err := checkNoDuplicateJSONKeys(bodyBytes); err != nil {
+		return nil, fmt.Errorf("decode tool call body: %w", err)
+	}
+
 	if !looksLikeToolCallEnvelope(bodyBytes) {
 		return bodyBytes, nil
 	}
 
-	var toolCallBody ToolCallBody
-	dec := json.NewDecoder(bytes.NewReader(bodyBytes))
-	dec.UseNumber()
-	if err := dec.Decode(&toolCallBody); err != nil {
+	toolCallBody, err := decodeToolCallBody(bodyBytes)
+	if err != nil {
 		return nil, fmt.Errorf("decode tool call body: %w", err)
 	}
 
@@ -675,22 +692,35 @@ func (tp *ToolProxy) doHTTP(
 		return oops.E(oops.CodeBadRequest, err, "failed to read request body").LogError(ctx, logger)
 	}
 
-	var toolCallBody ToolCallBody
-	dec := json.NewDecoder(bytes.NewReader(bodyBytes))
-	// We use json.Number for accurate decoding in path, query, and header parameters.
-	dec.UseNumber()
-
-	if err := dec.Decode(&toolCallBody); err != nil {
+	// json.Number keeps path, query, and header parameters accurate. The body
+	// must be a single JSON value whether or not the tool has a schema.
+	toolCallBody, err := decodeToolCallBody(bodyBytes)
+	if err != nil {
 		return oops.E(oops.CodeBadRequest, fmt.Errorf("%w: %w", ErrToolInputRejected, err), "invalid request body").LogError(ctx, logger)
 	}
 
-	if len(plan.Schema) > 0 {
-		bodyBytes, err = validateAndAttemptHealing(ctx, logger, bodyBytes, string(plan.Schema))
+	owned := gatewayOwnedParameters(plan)
+	// effectiveSchema is the input schema the call is validated against, with
+	// gateway-owned parameters left out.
+	effectiveSchema := plan.Schema
 
-		// Extract the body field from healed bodyBytes
-		var healedToolCallBody ToolCallBody
-		if unmarshalErr := json.Unmarshal(bodyBytes, &healedToolCallBody); unmarshalErr == nil {
-			toolCallBody.Body = healedToolCallBody.Body
+	// Gateway-owned header and query parameters are left out of the schema a
+	// call is validated against, and out of the arguments validated: the
+	// gateway supplies or refuses them, so a call is never asked for them.
+	if len(plan.Schema) > 0 {
+		schema, err := withoutGatewayOwnedParameters(plan.Schema, owned)
+		if err != nil {
+			return oops.E(oops.CodeInvalid, err, "tool input schema is invalid; the call is refused").LogError(ctx, logger)
+		}
+		effectiveSchema = schema
+		validationBody, err := withoutGatewayOwnedArguments(bodyBytes, owned)
+		if err != nil {
+			return oops.E(oops.CodeUnexpected, err, "failed to prepare tool call for validation").LogError(ctx, logger)
+		}
+
+		validatedBody, err := validateAndAttemptHealing(ctx, logger, validationBody, string(schema))
+		if errors.Is(err, errToolSchemaInvalid) {
+			return oops.E(oops.CodeInvalid, err, "tool input schema is invalid; the call is refused").LogError(ctx, logger)
 		}
 
 		// If still invalid after healing attempt, return error
@@ -707,6 +737,15 @@ func (tp *ToolProxy) doHTTP(
 			}
 			return nil
 		}
+
+		// The call dispatches the arguments that passed validation: the call as
+		// sent without gateway-owned arguments, or its healed form. body keeps
+		// its raw bytes unless healing rewrote it.
+		validated, err := decodeToolCallBody(validatedBody)
+		if err != nil {
+			return oops.E(oops.CodeUnexpected, err, "failed to decode validated tool call").LogError(ctx, logger)
+		}
+		toolCallBody = validated
 	}
 
 	// A tool call's arguments do not set variables: those come from system
@@ -786,7 +825,7 @@ func (tp *ToolProxy) doHTTP(
 		if len(toolCallBody.Body) > 0 {
 			// Assume toolCallBody.Body is a JSON object (map[string]interface{})
 			var formMap map[string]any
-			if err := json.Unmarshal(toolCallBody.Body, &formMap); err != nil {
+			if err := decodeSingleJSONValue(toolCallBody.Body, &formMap); err != nil {
 				return oops.E(oops.CodeBadRequest, err, "failed to parse form body").LogError(ctx, logger)
 			}
 			values := url.Values{}
@@ -820,50 +859,76 @@ func (tp *ToolProxy) doHTTP(
 		}
 	}
 
+	// A tool call sets only the query parameters the tool declares, and never
+	// one that belongs to the gateway. An object argument may contain only
+	// declared members, and every name a parameter serializes to is checked:
+	// see declaredQueryObjectMembers and queryWireNameError.
 	if toolCallBody.QueryParameters != nil {
 		values := url.Values{}
+		emittedBy := make(map[string]string)
+		schemaRoot := sync.OnceValue(func() map[string]any { return decodeSchemaForMembers(effectiveSchema) })
 		for name, value := range toolCallBody.QueryParameters {
 			param := plan.QueryParams[name]
-			var settings *serialization.HTTPParameter
 			if param == nil {
-				logger.WarnContext(ctx, "no parameter settings found for query parameter", attr.SlogHTTPParamName(name))
-			} else {
-				settings = &serialization.HTTPParameter{
-					Name:            param.Name,
-					Style:           param.Style,
-					Explode:         param.Explode,
-					AllowEmptyValue: param.AllowEmptyValue,
-				}
+				logger.WarnContext(ctx, "query parameter not declared by tool, not sent", attr.SlogHTTPParamName(name))
+				continue
+			}
+			if owned.Query(name) {
+				logger.WarnContext(ctx, "query parameter reserved for credentials, not sent", attr.SlogHTTPParamName(name))
+				continue
+			}
+			settings := &serialization.HTTPParameter{
+				Name:            param.Name,
+				Style:           param.Style,
+				Explode:         param.Explode,
+				AllowEmptyValue: param.AllowEmptyValue,
+			}
+			// An object argument may contain only the members listed in the
+			// plain properties of the parameter in the effective schema.
+			if member, found := undeclaredQueryObjectMember(value, declaredQueryObjectMembers(schemaRoot(), name)); found {
+				return oops.E(oops.CodeBadRequest, fmt.Errorf("%w: query parameter %q has member %q, which the tool does not declare", ErrToolInputRejected, name, member), "invalid query parameter").LogWarn(ctx, logger)
 			}
 			// style: form and explode: true with , delimiter is default for query parameters
 			params := serialization.ParseQueryParameter(ctx, logger, name, reflect.TypeOf(value), reflect.ValueOf(value), settings)
-			if len(params) > 0 {
-				for name, value := range params {
-					for _, vv := range value {
-						values.Add(name, vv)
+			if len(params) == 0 {
+				logger.ErrorContext(ctx, "failed to parse query parameter", attr.SlogHTTPParamName(name))
+				continue
+			}
+			for wireName, wireValues := range params {
+				if wireName != name {
+					if err := queryWireNameError(plan, owned, name, wireName, emittedBy); err != nil {
+						return oops.E(oops.CodeBadRequest, fmt.Errorf("%w: %w", ErrToolInputRejected, err), "invalid query parameter").LogWarn(ctx, logger)
 					}
 				}
-			} else {
-				logger.ErrorContext(ctx, "failed to parse query parameter", attr.SlogHTTPParamName(name))
+				emittedBy[wireName] = name
+				for _, v := range wireValues {
+					values.Add(wireName, v)
+				}
 			}
 		}
 		req.URL.RawQuery = values.Encode()
 	}
 
-	// Handle header parameters (non security schemes)
+	// Handle header parameters (non security schemes). A tool call sets only
+	// the headers the tool declares, and never one that belongs to the
+	// gateway: see toolparams.GatewayOwned. Security processing below runs
+	// afterwards, so tenant credentials are applied last.
 	if toolCallBody.HeaderParameters != nil {
 		for name, value := range toolCallBody.HeaderParameters {
 			param := plan.HeaderParams[name]
-			var settings *serialization.HTTPParameter
 			if param == nil {
-				logger.WarnContext(ctx, "no parameter settings found for header parameter", attr.SlogHTTPParamName(name))
-			} else {
-				settings = &serialization.HTTPParameter{
-					Name:            param.Name,
-					Style:           param.Style,
-					Explode:         param.Explode,
-					AllowEmptyValue: param.AllowEmptyValue,
-				}
+				logger.WarnContext(ctx, "header parameter not declared by tool, not sent", attr.SlogHTTPParamName(name))
+				continue
+			}
+			if owned.Header(name) {
+				logger.WarnContext(ctx, "header parameter is reserved, not sent", attr.SlogHTTPParamName(name))
+				continue
+			}
+			settings := &serialization.HTTPParameter{
+				Name:            param.Name,
+				Style:           param.Style,
+				Explode:         param.Explode,
+				AllowEmptyValue: param.AllowEmptyValue,
 			}
 			// style: simple and explode: false is the default serialization for headers
 			params := serialization.ParsePathAndHeaderParameter(ctx, logger, name, reflect.TypeOf(value), reflect.ValueOf(value), settings)

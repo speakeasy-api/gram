@@ -40,6 +40,8 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/orderedmap"
+	"github.com/speakeasy-api/gram/server/internal/toolparams"
+	toolsecurity "github.com/speakeasy-api/gram/server/internal/tools/security"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
@@ -425,6 +427,7 @@ func extractDocumentSpeakeasy(
 						operation:        item.operation,
 						sharedParameters: item.sharedParameters,
 						globalSecurity:   globalSecurity,
+						securitySchemes:  securitySchemes,
 						serverEnvVar:     globalServerEnvVar,
 						defaultServer:    globalDefaultServer,
 					}
@@ -614,6 +617,32 @@ func (p *ToolExtractor) doSpeakeasy(
 		DocumentUpgrade:         extracted.upgradeOutcome,
 		DocumentUpgradeDuration: extracted.upgradeDuration,
 	}, nil
+}
+
+// operationOptsOutOfSecurity reports whether op declares an explicit, empty
+// security list (`security: []`), as opposed to omitting security.
+func operationOptsOutOfSecurity(op *openapi.Operation) bool {
+	return op.GetCore().Security.Present && len(op.GetSecurity()) == 0
+}
+
+// gatewayOwnedParameters returns the header and query parameter names that
+// belong to the gateway for an operation with the serialized security
+// requirements security: the reserved headers and the parameters that its API
+// key security schemes place credentials in.
+func gatewayOwnedParameters(security []byte, schemes map[string]*repo.CreateHTTPSecurityParams) (*toolparams.GatewayOwned, error) {
+	owned := toolparams.NewGatewayOwned()
+	keys, _, err := toolsecurity.ParseHTTPToolSecurityKeys(security)
+	if err != nil {
+		return nil, fmt.Errorf("parse security requirements: %w", err)
+	}
+	for _, key := range keys {
+		scheme := schemes[key]
+		if scheme == nil || scheme.Type.String != "apiKey" {
+			continue
+		}
+		owned.AddAPIKey(scheme.InPlacement.String, scheme.Name.String)
+	}
+	return owned, nil
 }
 
 func serializeSecuritySpeakeasy(security []*openapi.SecurityRequirement) ([]byte, error) {
@@ -855,9 +884,41 @@ func extractToolDefSpeakeasy(ctx context.Context, logger *slog.Logger, doc *open
 		}
 	}
 
+	security, err := serializeSecuritySpeakeasy(op.GetSecurity())
+	if err != nil {
+		loc := "-"
+		node := op.GetCore().Security.GetKeyNodeOrRoot(op.GetRootNode())
+		if node != nil {
+			loc = fmt.Sprintf("%d:%d", node.Line, node.Column)
+		}
+
+		return empty, deploymentEvents, fmt.Errorf("error serializing operation security [%s]: %w", loc, err)
+	}
+
+	// An operation that omits `security` inherits the document's security. An
+	// operation that declares `security: []` opts out of it: the tool stores an
+	// empty requirement list, so it carries no credentials and has no
+	// credential carriers.
+	switch {
+	case operationOptsOutOfSecurity(op):
+		security = []byte("[]")
+	case len(security) == 0:
+		security = globalSecurity
+	}
+
+	// Header and query parameters that belong to the gateway (reserved headers
+	// and the carriers of the operation's API key security schemes) are left
+	// out of the tool input schema and parameter settings: the gateway supplies
+	// or refuses them, so callers are never asked for them.
+	owned, err := gatewayOwnedParameters(security, task.securitySchemes)
+	if err != nil {
+		return empty, deploymentEvents, fmt.Errorf("error reading operation security: %w", err)
+	}
+
 	headerParams := orderedmap.New[string, *openapi.Parameter]()
 	queryParams := orderedmap.New[string, *openapi.Parameter]()
 	pathParams := orderedmap.New[string, *openapi.Parameter]()
+	ownedParamsRemoved := false
 
 	for _, p := range append(sharedParameters, op.Parameters...) {
 		var param *openapi.Parameter
@@ -877,10 +938,18 @@ func extractToolDefSpeakeasy(ctx context.Context, logger *slog.Logger, doc *open
 
 		switch param.GetIn() {
 		case openapi.ParameterInHeader:
+			if owned.Header(param.Name) {
+				ownedParamsRemoved = true
+				continue
+			}
 			headerParams.Set(param.Name, param)
 		case openapi.ParameterInPath:
 			pathParams.Set(param.Name, param)
 		case openapi.ParameterInQuery:
+			if owned.Query(param.Name) {
+				ownedParamsRemoved = true
+				continue
+			}
 			queryParams.Set(param.Name, param)
 		default:
 			continue
@@ -942,8 +1011,10 @@ func extractToolDefSpeakeasy(ctx context.Context, logger *slog.Logger, doc *open
 		schema.Properties.Set("responseFilter", responseFilterSchema)
 	}
 
+	// An operation whose only inputs belong to the gateway keeps a closed,
+	// empty input schema, so calls to it are still validated.
 	var schemaBytes []byte
-	if schema.Properties.Len() > 0 {
+	if schema.Properties.Len() > 0 || ownedParamsRemoved {
 		marshalLimit, ok := marshalLimitForBudget(MaxOperationSchemaBytes, outputBudget)
 		if !ok {
 			return empty, deploymentEvents, fmt.Errorf("%w: total inlined schema size exceeded the %d MiB limit", ErrDocumentLimitExceeded, MaxTotalInlinedSchemaBytes>>20)
@@ -987,21 +1058,6 @@ func extractToolDefSpeakeasy(ctx context.Context, logger *slog.Logger, doc *open
 			}
 			return empty, deploymentEvents, fmt.Errorf("%w: operation %s schema exceeded the %d MiB per-operation limit", ErrDocumentLimitExceeded, opID, MaxOperationSchemaBytes>>20)
 		}
-	}
-
-	security, err := serializeSecuritySpeakeasy(op.GetSecurity())
-	if err != nil {
-		loc := "-"
-		node := op.GetCore().Security.GetKeyNodeOrRoot(op.GetRootNode())
-		if node != nil {
-			loc = fmt.Sprintf("%d:%d", node.Line, node.Column)
-		}
-
-		return empty, deploymentEvents, fmt.Errorf("error serializing operation security [%s]: %w", loc, err)
-	}
-
-	if len(security) == 0 {
-		security = globalSecurity
 	}
 
 	if len(op.Servers) > 0 {
