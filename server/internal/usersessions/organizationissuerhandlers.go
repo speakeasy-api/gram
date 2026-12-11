@@ -51,6 +51,21 @@ func (s *Service) requireOrganizationIssuerScope(ctx context.Context, permission
 	return authCtx, nil
 }
 
+// requireOrganizationIssuerAdmin authorizes a change to an organization-owned
+// sign-in issuer or its clients. It requires org:admin and refuses support and
+// impersonated sessions: those sessions hold every scope, and an issuer change
+// keeps deciding who can sign in after the session ends.
+func (s *Service) requireOrganizationIssuerAdmin(ctx context.Context) (*contextvalues.AuthContext, error) {
+	authCtx, err := s.requireOrganizationIssuerScope(ctx, authz.OrgRef.Admin)
+	if err != nil {
+		return nil, err
+	}
+	if err := authz.RefuseImpersonatedSession(ctx, "sign-in issuer changes"); err != nil {
+		return nil, err
+	}
+	return authCtx, nil
+}
+
 var errTrustedRemoteSessionClientConfiguration = errors.New("invalid trusted inbound identity provider client configuration")
 
 var errTrustedRemoteSessionIssuerHasNoJWKS = errors.New("trusted inbound identity provider has no jwks_uri")
@@ -153,7 +168,7 @@ func parseTrustedRemoteSessionClientID(raw *string, allowClear bool) (uuid.NullU
 // CreateIssuer creates an organization-owned issuer inherited by every project
 // in the caller's organization.
 func (s *Service) CreateIssuer(ctx context.Context, payload *orggen.CreateIssuerPayload) (*types.UserSessionIssuer, error) {
-	authCtx, err := s.requireOrganizationIssuerScope(ctx, authz.OrgRef.Admin)
+	authCtx, err := s.requireOrganizationIssuerAdmin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -468,7 +483,7 @@ func (s *Service) UpdateIssuerIfTrusting(ctx context.Context, payload *orggen.Up
 }
 
 func (s *Service) updateIssuer(ctx context.Context, payload *orggen.UpdateIssuerPayload, expectedTrustedIssuerID *string) (*types.UserSessionIssuer, error) {
-	authCtx, err := s.requireOrganizationIssuerScope(ctx, authz.OrgRef.Admin)
+	authCtx, err := s.requireOrganizationIssuerAdmin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -692,7 +707,7 @@ func (s *Service) GetIssuerDeletePreflight(ctx context.Context, payload *orggen.
 // DeleteIssuer soft-deletes an organization-owned issuer once no live MCP
 // server or toolset references it.
 func (s *Service) DeleteIssuer(ctx context.Context, payload *orggen.DeleteIssuerPayload) error {
-	authCtx, err := s.requireOrganizationIssuerScope(ctx, authz.OrgRef.Admin)
+	authCtx, err := s.requireOrganizationIssuerAdmin(ctx)
 	if err != nil {
 		return err
 	}

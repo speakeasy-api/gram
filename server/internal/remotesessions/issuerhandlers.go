@@ -273,6 +273,9 @@ func (s *Service) RefreshRemoteSessionIssuerMetadata(ctx context.Context, payloa
 	if err := s.authz.Require(ctx, authz.Project(authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
 		return nil, err
 	}
+	if err := authz.RefuseImpersonatedSession(ctx, "remote sign-in issuer changes"); err != nil {
+		return nil, err
+	}
 
 	// Loaded before the transaction opens, because discovery below is an
 	// upstream HTTP call under a ten-second budget and must not run while
@@ -373,6 +376,9 @@ func (s *Service) CreateRemoteSessionIssuer(ctx context.Context, payload *gen.Cr
 	}
 
 	if err := s.authz.Require(ctx, authz.Project(authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
+		return nil, err
+	}
+	if err := authz.RefuseImpersonatedSession(ctx, "remote sign-in issuer changes"); err != nil {
 		return nil, err
 	}
 
@@ -572,6 +578,9 @@ func (s *Service) UpdateRemoteSessionIssuer(ctx context.Context, payload *gen.Up
 	}
 
 	if err := s.authz.Require(ctx, authz.Project(authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
+		return nil, err
+	}
+	if err := authz.RefuseImpersonatedSession(ctx, "remote sign-in issuer changes"); err != nil {
 		return nil, err
 	}
 	if v := conv.PtrValOr(tunneledMcpServerID, ""); v != "" {

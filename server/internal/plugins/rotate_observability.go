@@ -57,6 +57,9 @@ func (s *Service) RotateObservabilityCredential(ctx context.Context, payload *ge
 	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin()); err != nil {
 		return nil, err
 	}
+	if err := authz.RefuseImpersonatedSession(ctx, pluginKeyMintingAction); err != nil {
+		return nil, err
+	}
 
 	if ac.ProjectSlug == nil {
 		return nil, oops.E(oops.CodeUnauthorized, nil, "observability credential rotation requires a session-authenticated context")
@@ -86,7 +89,7 @@ func (s *Service) RotateObservabilityCredential(ctx context.Context, payload *ge
 		return nil, oops.E(oops.CodeUnexpected, err, "read rotation cutoff").LogError(ctx, s.logger)
 	}
 
-	candidate, err := s.buildPluginAPIKeyCandidate(auth.APIKeyScopeHooks, "hooks")
+	candidate, err := s.buildPluginAPIKeyCandidate(ctx, auth.APIKeyScopeHooks, "hooks")
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "build hooks api key").LogError(ctx, s.logger)
 	}

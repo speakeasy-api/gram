@@ -133,6 +133,9 @@ func (s *Service) AttachKeySet(ctx context.Context, payload *clientsgen.AttachKe
 	if err := s.authz.Require(ctx, authz.Project(authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
 		return nil, err
 	}
+	if err := authz.RefuseImpersonatedSession(ctx, "remote sign-in client changes"); err != nil {
+		return nil, err
+	}
 
 	logger := s.logger.With(attr.SlogProjectID(authCtx.ProjectID.String()))
 

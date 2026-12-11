@@ -82,6 +82,9 @@ func (s *Service) CreateUserSessionIssuer(ctx context.Context, payload *gen.Crea
 	if err := s.authz.Require(ctx, authz.Project(authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
 		return nil, err
 	}
+	if err := authz.RefuseImpersonatedSession(ctx, "sign-in issuer changes"); err != nil {
+		return nil, err
+	}
 
 	logger := s.logger.With(attr.SlogProjectID(authCtx.ProjectID.String()))
 
@@ -171,6 +174,9 @@ func (s *Service) UpdateUserSessionIssuer(ctx context.Context, payload *gen.Upda
 	}
 
 	if err := s.authz.Require(ctx, authz.Project(authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
+		return nil, err
+	}
+	if err := authz.RefuseImpersonatedSession(ctx, "sign-in issuer changes"); err != nil {
 		return nil, err
 	}
 

@@ -309,7 +309,12 @@ func (s *Service) requireInstanceAdmin(ctx context.Context) (*contextvalues.Auth
 	return authCtx, *authCtx.ProjectID, nil
 }
 
+// mintInstanceKey creates an instance's hooks key. It refuses a support or
+// impersonated session, because the key outlives the session that minted it.
 func (s *Service) mintInstanceKey(ctx context.Context, queries *keysrepo.Queries, organizationID string, projectID uuid.UUID, userID string, instanceID uuid.UUID) (keysrepo.ApiKey, string, error) {
+	if err := authz.RefuseImpersonatedSession(ctx, "LiteLLM instance key issuance"); err != nil {
+		return keysrepo.ApiKey{}, "", err
+	}
 	plaintext, hash, displayPrefix, err := auth.GenerateAPIKeyMaterial(s.keyPrefix)
 	if err != nil {
 		return keysrepo.ApiKey{}, "", oops.E(oops.CodeUnexpected, err, "generate LiteLLM API key").LogError(ctx, s.logger)

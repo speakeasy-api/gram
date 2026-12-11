@@ -35,7 +35,7 @@ func TestDirectoryEndpointsRequireAdminSession(t *testing.T) {
 	support := *f.auth
 	support.IsAdmin = true
 	support.SupportOrganizationID = support.ActiveOrganizationID
-	denied := []context.Context{authztest.WithExactGrants(t, ctx), contextvalues.SetAuthContext(ctx, &missingSession), contextvalues.WithLegacyAPIKeyAuthorization(ctx, f.auth), contextvalues.WithValidatedSupportSession(ctx, &support)}
+	denied := []context.Context{authztest.WithExactGrants(t, ctx), contextvalues.SetAuthContext(ctx, &missingSession), contextvalues.WithLegacyAPIKeyAuthorization(ctx, f.auth), contextvalues.WithValidatedSupportSession(ctx, &support), contextvalues.WithValidatedGramSession(ctx, f.auth, true)}
 	for _, deniedCtx := range denied {
 		_, err := f.service.Sync(deniedCtx, request)
 		require.Error(t, err)

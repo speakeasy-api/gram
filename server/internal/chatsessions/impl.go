@@ -73,6 +73,13 @@ func (s *Service) Create(ctx context.Context, p *gen.CreatePayload) (*gen.Create
 	if authCtx.ProjectID == nil {
 		return nil, oops.C(oops.CodeUnauthorized).LogError(ctx, s.logger)
 	}
+	// A legacy impersonated session acts as the customer's user, and the token
+	// would carry that user's identity with no impersonation marker for as long
+	// as it lives. A support session mints a token for the staff member's own
+	// user, which carries none of the support session's grants.
+	if contextvalues.IsLegacyImpersonatedSession(ctx) {
+		return nil, oops.E(oops.CodeForbidden, nil, "chat session creation is not available while impersonating a user").LogWarn(ctx, s.logger)
+	}
 
 	// Extract user identity from the caller's auth context. When the dashboard
 	// user creates a chat session, their UserID and SessionID are carried into

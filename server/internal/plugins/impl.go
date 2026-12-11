@@ -1568,6 +1568,9 @@ func (s *Service) DownloadObservabilityPlugin(ctx context.Context, payload *gen.
 	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin()); err != nil {
 		return nil, nil, err
 	}
+	if err := authz.RefuseImpersonatedSession(ctx, pluginKeyMintingAction); err != nil {
+		return nil, nil, err
+	}
 
 	if ac.ProjectSlug == nil {
 		return nil, nil, oops.E(oops.CodeUnauthorized, nil, "observability plugin download requires a session-authenticated context")
@@ -1598,7 +1601,7 @@ func (s *Service) DownloadObservabilityPlugin(ctx context.Context, payload *gen.
 		return nil, nil, oops.E(oops.CodeFailedPrecondition, nil, "the organization name produces a plugin name that does not satisfy the Agent Plugins 1.0 name schema (max 64 characters, starting with a letter or digit)")
 	}
 
-	candidate, err := s.buildPluginAPIKeyCandidate(auth.APIKeyScopeHooks, "hooks-download")
+	candidate, err := s.buildPluginAPIKeyCandidate(ctx, auth.APIKeyScopeHooks, "hooks-download")
 	if err != nil {
 		return nil, nil, oops.E(oops.CodeUnexpected, err, "build hooks api key").LogError(ctx, s.logger)
 	}
@@ -1648,6 +1651,9 @@ func (s *Service) DownloadCodexInstallScript(ctx context.Context, payload *gen.D
 	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin()); err != nil {
 		return nil, nil, err
 	}
+	if err := authz.RefuseImpersonatedSession(ctx, pluginKeyMintingAction); err != nil {
+		return nil, nil, err
+	}
 
 	if s.github == nil {
 		return nil, nil, oops.E(oops.CodeBadRequest, nil, "GitHub publishing is not configured; publish plugins first to get a marketplace URL")
@@ -1680,7 +1686,7 @@ func (s *Service) DownloadCodexInstallScript(ctx context.Context, payload *gen.D
 	}
 	marketplaceURL := fmt.Sprintf("%s%s%s.git", s.serverURL, marketplace.RoutePrefix, token)
 
-	candidate, err := s.buildPluginAPIKeyCandidate(auth.APIKeyScopeHooks, "hooks-download")
+	candidate, err := s.buildPluginAPIKeyCandidate(ctx, auth.APIKeyScopeHooks, "hooks-download")
 	if err != nil {
 		return nil, nil, oops.E(oops.CodeUnexpected, err, "build hooks api key").LogError(ctx, s.logger)
 	}
@@ -1894,8 +1900,11 @@ func (s *Service) GetPublishStatus(ctx context.Context, payload *gen.GetPublishS
 					result.VibeObservabilityPlugin = conv.PtrEmpty(vibeStatus.Plugin)
 				}
 			}
-			// The marketplace URL contains a bearer token, not just a package location.
-			if stored := marketplacetokens.FromConnection(conn); decision.AllAllowed && stored.Has() && s.serverURL != "" {
+			// The marketplace URL contains a bearer token, not just a package
+			// location, and keeps granting package access after a support or
+			// impersonated session ends, so those sessions never receive it.
+			showMarketplaceURL := decision.AllAllowed && authz.RefuseImpersonatedSession(ctx, "marketplace URL access") == nil
+			if stored := marketplacetokens.FromConnection(conn); showMarketplaceURL && stored.Has() && s.serverURL != "" {
 				token, err := s.marketplaceTokens.Open(ctx, s.db, stored)
 				if err != nil {
 					return nil, marketplacetokens.OpenError(ctx, s.logger, err, ac.ActiveOrganizationID)
@@ -2160,6 +2169,11 @@ func (s *Service) PublishPlugins(ctx context.Context, payload *gen.PublishPlugin
 
 	if err := s.authz.RequirePluginWrite(ctx, ac.ActiveOrganizationID, ac.ProjectID.String()); err != nil {
 		return nil, fmt.Errorf("authorize plugin write: %w", err)
+	}
+	// A publish mints plugin keys and grants the named GitHub users access to
+	// the repository that holds them.
+	if err := authz.RefuseImpersonatedSession(ctx, "plugin publishing"); err != nil {
+		return nil, err
 	}
 
 	if s.github == nil {
@@ -2479,6 +2493,13 @@ type publishOutcome struct {
 }
 
 func (s *Service) publishProject(ctx context.Context, input publishProjectInput) (*publishOutcome, error) {
+	// A publish mints plugin keys and pushes them to the marketplace
+	// repository, so a support or impersonated session cannot run one.
+	// Background publishes carry no such session.
+	if err := authz.RefuseImpersonatedSession(ctx, "plugin publishing"); err != nil {
+		return nil, err
+	}
+
 	// Every publish path ends here, including background publishes that were
 	// queued before the organization was disabled.
 	disabled, err := s.repo.IsOrganizationDisabled(ctx, input.OrganizationID)
@@ -2865,7 +2886,7 @@ func (s *Service) publishProject(ctx context.Context, input publishProjectInput)
 			"cannot rotate the observability credential while the published MCP packages are out of date or unreadable: publish the marketplace first").LogWarn(ctx, s.logger)
 	}
 	if !carriedMCP {
-		mcpCandidate, err := s.buildPluginAPIKeyCandidate(auth.APIKeyScopeConsumer, "mcp")
+		mcpCandidate, err := s.buildPluginAPIKeyCandidate(ctx, auth.APIKeyScopeConsumer, "mcp")
 		if err != nil {
 			return nil, oops.E(oops.CodeUnexpected, err, "build plugin mcp api key").LogError(ctx, s.logger)
 		}
@@ -2892,7 +2913,7 @@ func (s *Service) publishProject(ctx context.Context, input publishProjectInput)
 	}
 	if observabilityEnabled && !carriedHooks {
 		if hooksCandidate == nil {
-			candidate, err := s.buildPluginAPIKeyCandidate(auth.APIKeyScopeHooks, "hooks")
+			candidate, err := s.buildPluginAPIKeyCandidate(ctx, auth.APIKeyScopeHooks, "hooks")
 			if err != nil {
 				return nil, oops.E(oops.CodeUnexpected, err, "build plugin hooks api key").LogError(ctx, s.logger)
 			}
@@ -3140,6 +3161,11 @@ func (s *Service) UpdateMarketplaceSettings(ctx context.Context, payload *gen.Up
 	}
 
 	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin()); err != nil {
+		return nil, err
+	}
+	// A settings change republishes the marketplace with fresh plugin keys, so
+	// the refusal runs before the settings are saved.
+	if err := authz.RefuseImpersonatedSession(ctx, "plugin publishing"); err != nil {
 		return nil, err
 	}
 
@@ -3471,11 +3497,23 @@ type pluginAPIKeyCandidate struct {
 	scope     auth.APIKeyScope
 }
 
+// pluginKeyMintingAction names plugin API key minting in the refusal a
+// support or impersonated session receives.
+const pluginKeyMintingAction = "plugin credential issuance"
+
 // buildPluginAPIKeyCandidate generates an API key in memory without writing
 // to the database. The caller must subsequently call persistPluginAPIKeys to
 // commit the key. `purpose` is embedded in the key name so admins can tell
 // distinct keys apart in the dashboard (e.g., "mcp" vs "hooks").
-func (s *Service) buildPluginAPIKeyCandidate(scope auth.APIKeyScope, purpose string) (pluginAPIKeyCandidate, error) {
+//
+// It refuses a support or impersonated session: a plugin key outlives the
+// session that minted it. Handlers that mint keys refuse such a session before
+// doing any work, so this check is the backstop for every minting path.
+func (s *Service) buildPluginAPIKeyCandidate(ctx context.Context, scope auth.APIKeyScope, purpose string) (pluginAPIKeyCandidate, error) {
+	if err := authz.RefuseImpersonatedSession(ctx, pluginKeyMintingAction); err != nil {
+		return pluginAPIKeyCandidate{}, err
+	}
+
 	fullKey, keyHash, displayPrefix, err := auth.GenerateAPIKeyMaterial(s.keyPrefix)
 	if err != nil {
 		return pluginAPIKeyCandidate{}, fmt.Errorf("generate api key: %w", err)

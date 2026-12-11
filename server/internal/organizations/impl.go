@@ -298,6 +298,14 @@ func (s *Service) SendInvite(ctx context.Context, payload *gen.SendInvitePayload
 	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin()); err != nil {
 		return nil, err
 	}
+	// An invitation grants membership with a role and stays redeemable after
+	// the session ends. A support session may send one, because staff invite
+	// the first member of an organization they set up, and the invitation
+	// names the staff member as the inviter. A legacy impersonated session
+	// would send it as the customer's user, so it cannot.
+	if contextvalues.IsLegacyImpersonatedSession(ctx) {
+		return nil, oops.E(oops.CodeForbidden, nil, "sending an invitation is not available while impersonating a user").LogWarn(ctx, logger)
+	}
 
 	normalizedEmail, validEmail := email.NormalizeMailbox(payload.Email)
 	span := trace.SpanFromContext(ctx)
@@ -640,6 +648,9 @@ func (s *Service) UpdateInviteRole(ctx context.Context, payload *gen.UpdateInvit
 		attr.SlogAccessRoleID(payload.RoleID),
 	)
 	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin()); err != nil {
+		return nil, err
+	}
+	if err := authz.RefuseImpersonatedSession(ctx, "changing an invitation's role"); err != nil {
 		return nil, err
 	}
 
@@ -996,6 +1007,9 @@ func (s *Service) EnableWebhooks(ctx context.Context, payload *gen.EnableWebhook
 	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin()); err != nil {
 		return err
 	}
+	if err := authz.RefuseImpersonatedSession(ctx, "enabling webhooks"); err != nil {
+		return err
+	}
 
 	logger := s.logger
 	orgID := ac.ActiveOrganizationID
@@ -1139,6 +1153,11 @@ func (s *Service) CreatePortalSession(ctx context.Context, payload *gen.CreatePo
 	ac, err := s.authContext(ctx)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnauthorized, err, "missing auth context").LogError(ctx, s.logger)
+	}
+	// A portal session outlasts the caller's session and is used outside
+	// Speakeasy, so an impersonated session cannot open one at any level.
+	if err := authz.RefuseImpersonatedSession(ctx, "the webhook portal"); err != nil {
+		return nil, err
 	}
 
 	// See note below on why we use this pointer to a slice. It's also partly

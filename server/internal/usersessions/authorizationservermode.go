@@ -105,7 +105,7 @@ func (s *Service) GetAuthorizationServerModeImpact(ctx context.Context, payload 
 // SetAuthorizationServerMode switches an issuer between per-endpoint and
 // shared authorization servers.
 func (s *Service) SetAuthorizationServerMode(ctx context.Context, payload *orggen.SetAuthorizationServerModePayload) (*types.UserSessionIssuer, error) {
-	authCtx, err := s.requireOrganizationIssuerScope(ctx, authz.OrgRef.Admin)
+	authCtx, err := s.requireOrganizationIssuerAdmin(ctx)
 	if err != nil {
 		return nil, err
 	}

@@ -23,7 +23,7 @@ import (
 
 // CreateCimdClient adds an issuer-specific CIMD URL to organization policy.
 func (s *Service) CreateCimdClient(ctx context.Context, payload *orggen.CreateCimdClientPayload) (*orggen.CreateUserSessionIssuerCimdClientResult, error) {
-	authCtx, err := s.requireOrganizationIssuerScope(ctx, authz.OrgRef.Admin)
+	authCtx, err := s.requireOrganizationIssuerAdmin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -169,7 +169,7 @@ func (s *Service) GetCimdClient(ctx context.Context, payload *orggen.GetCimdClie
 
 // DeleteCimdClient removes one custom CIMD URL from organization policy.
 func (s *Service) DeleteCimdClient(ctx context.Context, payload *orggen.DeleteCimdClientPayload) error {
-	authCtx, err := s.requireOrganizationIssuerScope(ctx, authz.OrgRef.Admin)
+	authCtx, err := s.requireOrganizationIssuerAdmin(ctx)
 	if err != nil {
 		return err
 	}

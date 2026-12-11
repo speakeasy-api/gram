@@ -156,12 +156,22 @@ func (s *Service) requireTemporaryGrantAdmin(ctx context.Context, organizationID
 	return s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(organizationID)).Admin())
 }
 
+// requireTemporaryGrantIssuer authorizes giving or extending a temporary grant.
+// The grant outlasts the caller's session, so an impersonated session cannot
+// give one even though it holds org:admin.
+func (s *Service) requireTemporaryGrantIssuer(ctx context.Context, organizationID string) error {
+	if err := s.requireTemporaryGrantAdmin(ctx, organizationID); err != nil {
+		return err
+	}
+	return authz.RefuseImpersonatedSession(ctx, "granting access")
+}
+
 func (s *Service) CreateTemporaryGrant(ctx context.Context, payload *gen.CreateTemporaryGrantPayload) (*gen.TemporaryGrant, error) {
 	ac, err := s.authContext(ctx)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnauthorized, err, "missing auth context").LogError(ctx, s.logger)
 	}
-	if err := s.requireTemporaryGrantAdmin(ctx, ac.ActiveOrganizationID); err != nil {
+	if err := s.requireTemporaryGrantIssuer(ctx, ac.ActiveOrganizationID); err != nil {
 		return nil, err
 	}
 	trace.SpanFromContext(ctx).SetAttributes(attr.OrganizationID(ac.ActiveOrganizationID), attr.UserID(ac.UserID))
@@ -381,7 +391,7 @@ func (s *Service) RenewTemporaryGrant(ctx context.Context, payload *gen.RenewTem
 	if err != nil {
 		return nil, oops.E(oops.CodeUnauthorized, err, "missing auth context").LogError(ctx, s.logger)
 	}
-	if err := s.requireTemporaryGrantAdmin(ctx, ac.ActiveOrganizationID); err != nil {
+	if err := s.requireTemporaryGrantIssuer(ctx, ac.ActiveOrganizationID); err != nil {
 		return nil, err
 	}
 	trace.SpanFromContext(ctx).SetAttributes(attr.OrganizationID(ac.ActiveOrganizationID), attr.UserID(ac.UserID))

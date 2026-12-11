@@ -34,15 +34,22 @@ var operatorAuthMethods = []string{oauthwire.AuthMethodClientSecretBasic, oauthw
 // org:admin for an organization-owned one. An organization-owned issuer is
 // shared by every project in the organization, so project:write on the
 // caller's project is not enough to change who can sign in through it.
+// Support and impersonated sessions are refused: a client outlives the
+// session that registers it.
 func (s *Service) requireIssuerOwnerWrite(ctx context.Context, authCtx *contextvalues.AuthContext, issuer repo.UserSessionIssuer) error {
 	if issuer.ProjectID.Valid {
-		return s.authz.Require(ctx, authz.Project(authz.ProjectIDOf(issuer.ProjectID.UUID)).Write())
+		if err := s.authz.Require(ctx, authz.Project(authz.ProjectIDOf(issuer.ProjectID.UUID)).Write()); err != nil {
+			return err
+		}
+	} else {
+		if authCtx.APIKeyID != "" {
+			return oops.E(oops.CodeForbidden, nil, "clients of an organization MCP sign-in can only be managed by a signed-in user, not an API key")
+		}
+		if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).Admin()); err != nil {
+			return err
+		}
 	}
-
-	if authCtx.APIKeyID != "" {
-		return oops.E(oops.CodeForbidden, nil, "clients of an organization MCP sign-in can only be managed by a signed-in user, not an API key")
-	}
-	return s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).Admin())
+	return authz.RefuseImpersonatedSession(ctx, "sign-in client changes")
 }
 
 // auditActor is the request's authenticated actor, so a mutation made with an

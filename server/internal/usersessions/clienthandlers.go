@@ -197,6 +197,10 @@ func (s *Service) RefreshUserSessionClientCIMD(ctx context.Context, payload *gen
 	if err := s.authz.Require(ctx, authz.Project(authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
 		return nil, err
 	}
+	// A refresh saves the client's fetched redirect URIs and keys.
+	if err := authz.RefuseImpersonatedSession(ctx, "sign-in client changes"); err != nil {
+		return nil, err
+	}
 
 	id, err := uuid.Parse(payload.ID)
 	if err != nil {

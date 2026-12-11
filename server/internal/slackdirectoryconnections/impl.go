@@ -92,7 +92,7 @@ func (s *Service) authorizePerson(ctx context.Context, userID string) (*contextv
 	if !ok || ac == nil || ac.SessionID == nil || *ac.SessionID == "" || ac.UserID == "" {
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
-	if _, byKey := contextvalues.APIKeyAuthorization(ctx); byKey || contextvalues.IsSupportSession(ctx) {
+	if _, byKey := contextvalues.APIKeyAuthorization(ctx); byKey || contextvalues.IsSupportSession(ctx) || contextvalues.IsLegacyImpersonatedSession(ctx) {
 		return nil, oops.C(oops.CodeForbidden)
 	}
 	org := authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID))

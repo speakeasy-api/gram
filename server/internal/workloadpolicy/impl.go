@@ -624,6 +624,11 @@ func (s *Service) RegisterIssuer(ctx context.Context, payload *gen.RegisterIssue
 	if err != nil {
 		return nil, err
 	}
+	// Issuer and subject trust lets an outside identity obtain agent
+	// sessions after the caller's session ends.
+	if err := authz.RefuseImpersonatedSession(ctx, "workload identity trust changes"); err != nil {
+		return nil, err
+	}
 
 	projectID, err := t.requestedTier(payload.ProjectScoped)
 	if err != nil {
@@ -733,6 +738,11 @@ func (s *Service) RegisterIssuer(ctx context.Context, payload *gen.RegisterIssue
 func (s *Service) UpdateIssuer(ctx context.Context, payload *gen.UpdateIssuerPayload) (*gen.WorkloadIdentityPolicy, error) {
 	t, err := s.resolve(ctx, authz.WorkloadCollection.Write, payload.ProjectSlugInput)
 	if err != nil {
+		return nil, err
+	}
+	// Issuer and subject trust lets an outside identity obtain agent
+	// sessions after the caller's session ends.
+	if err := authz.RefuseImpersonatedSession(ctx, "workload identity trust changes"); err != nil {
 		return nil, err
 	}
 
@@ -1147,6 +1157,11 @@ func (s *Service) admissionIssuerByID(ctx context.Context, q *repo.Queries, orga
 func (s *Service) AdmitSubject(ctx context.Context, payload *gen.AdmitSubjectPayload) (*gen.AdmittedWorkloadSubjectPolicy, error) {
 	t, err := s.resolve(ctx, authz.WorkloadCollection.Write, payload.ProjectSlugInput)
 	if err != nil {
+		return nil, err
+	}
+	// Issuer and subject trust lets an outside identity obtain agent
+	// sessions after the caller's session ends.
+	if err := authz.RefuseImpersonatedSession(ctx, "workload identity trust changes"); err != nil {
 		return nil, err
 	}
 

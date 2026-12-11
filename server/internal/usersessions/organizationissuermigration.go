@@ -147,7 +147,7 @@ func userSessionIssuerSlugConflict(err error) bool {
 // whose tenancy is owned by the issuer is normalized in the same transaction;
 // project-scoped consumers remain in their own projects.
 func (s *Service) MoveIssuer(ctx context.Context, payload *orggen.MoveIssuerPayload) (*types.UserSessionIssuer, error) {
-	authCtx, err := s.requireOrganizationIssuerScope(ctx, authz.OrgRef.Admin)
+	authCtx, err := s.requireOrganizationIssuerAdmin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -860,7 +860,7 @@ func (s *Service) runIssuerMigration(ctx context.Context, dbtx pgx.Tx, caller Or
 }
 
 func (s *Service) MigrateIssuer(ctx context.Context, payload *orggen.MigrateIssuerPayload) (*types.MigrateOrganizationUserSessionIssuerResult, error) {
-	authCtx, err := s.requireOrganizationIssuerScope(ctx, authz.OrgRef.Admin)
+	authCtx, err := s.requireOrganizationIssuerAdmin(ctx)
 	if err != nil {
 		return nil, err
 	}

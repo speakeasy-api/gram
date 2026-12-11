@@ -85,6 +85,11 @@ func (s *Service) CommitServerIdentityConfiguration(ctx context.Context, payload
 	if err != nil {
 		return nil, err
 	}
+	// The configuration creates or binds an issuer and client that keep
+	// deciding how members sign in after the session ends.
+	if err := authz.RefuseImpersonatedSession(ctx, "remote sign-in issuer changes"); err != nil {
+		return nil, err
+	}
 	if payload.TargetServerOnly != nil && *payload.TargetServerOnly {
 		if err := requireSingleServerIssuer(ctx, s.db, authCtx.ActiveOrganizationID, target); err != nil {
 			return nil, err

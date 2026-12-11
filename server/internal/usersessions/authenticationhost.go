@@ -67,7 +67,7 @@ func (s *Service) GetAuthenticationHostImpact(ctx context.Context, payload *orgg
 
 // SetAuthenticationHost moves an issuer onto or off the authentication host.
 func (s *Service) SetAuthenticationHost(ctx context.Context, payload *orggen.SetAuthenticationHostPayload) (*types.UserSessionIssuer, error) {
-	authCtx, err := s.requireOrganizationIssuerScope(ctx, authz.OrgRef.Admin)
+	authCtx, err := s.requireOrganizationIssuerAdmin(ctx)
 	if err != nil {
 		return nil, err
 	}

@@ -316,6 +316,11 @@ func (s *Service) handleProxyRegister(w http.ResponseWriter, r *http.Request) er
 	)); err != nil {
 		return err
 	}
+	// Registration creates a client at the upstream provider and returns its
+	// secret, which outlives a support or impersonated session.
+	if err := authz.RefuseImpersonatedSession(ctx, "remote sign-in client changes"); err != nil {
+		return err
+	}
 
 	if s.policy == nil {
 		return oops.E(oops.CodeUnexpected, nil, "proxy register handler is not configured").LogError(ctx, s.logger)

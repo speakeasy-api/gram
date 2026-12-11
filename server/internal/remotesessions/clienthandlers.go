@@ -234,6 +234,9 @@ func (s *Service) CreateRemoteSessionClient(ctx context.Context, payload *gen.Cr
 	if err := s.authz.Require(ctx, authz.Project(authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
 		return nil, err
 	}
+	if err := authz.RefuseImpersonatedSession(ctx, "remote sign-in client changes"); err != nil {
+		return nil, err
+	}
 
 	logger := s.logger.With(attr.SlogProjectID(authCtx.ProjectID.String()))
 
@@ -398,6 +401,9 @@ func (s *Service) CreateCimd(ctx context.Context, payload *gen.CreateCimdPayload
 	}
 
 	if err := s.authz.Require(ctx, authz.Project(authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
+		return nil, err
+	}
+	if err := authz.RefuseImpersonatedSession(ctx, "remote sign-in client changes"); err != nil {
 		return nil, err
 	}
 
@@ -615,6 +621,11 @@ func (s *Service) UpdateRemoteSessionClient(ctx context.Context, payload *gen.Up
 
 	if err := s.authz.Require(ctx, authz.Project(authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
 		return nil, err
+	}
+	if !isSupportLegacyCallbackMigration(ctx, payload) {
+		if err := authz.RefuseImpersonatedSession(ctx, "remote sign-in client changes"); err != nil {
+			return nil, err
+		}
 	}
 
 	logger := s.logger.With(attr.SlogProjectID(authCtx.ProjectID.String()))

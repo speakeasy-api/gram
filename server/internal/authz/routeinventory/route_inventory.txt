@@ -644,7 +644,7 @@ organizationRemoteSessionClients.listClientMcpServers | session, key(producer) |
 organizationRemoteSessionClients.listClients | session, key(producer) | org:read
 organizationRemoteSessionClients.removeClientFromMcpServer | session, key(producer) | RequireOrgAdminMutation
 organizationRemoteSessionClients.rotateClient | session, key(producer) | RequireOrgAdminMutation
-organizationRemoteSessionClients.updateClient | session, key(producer) | RequireOrgAdminMutation
+organizationRemoteSessionClients.updateClient | session, key(producer) | RequireOrgAdminMutation, org:admin
 organizationRemoteSessionIssuers.createIssuer | session, key(producer) | RequireOrgAdminMutation
 organizationRemoteSessionIssuers.deleteIssuer | session, key(producer) | RequireOrgAdminMutation
 organizationRemoteSessionIssuers.fetchIssuerMetadata | session, key(producer) | org:admin

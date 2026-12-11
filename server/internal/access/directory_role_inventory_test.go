@@ -47,8 +47,9 @@ func directoryInventoryFixture(t *testing.T, ctx context.Context, ti *testInstan
 
 func TestDirectoryRoleInventoryImportPreservesMappingsAndIsIdempotent(t *testing.T) {
 	t.Parallel()
-	ctx, ti := newTestAccessService(t)
-	ctx = directoryInventorySupportContext(t, ctx, ti)
+	adminCtx, ti := newTestAccessService(t)
+	seedMappingAdministrator(t, adminCtx, ti)
+	ctx := directoryInventorySupportContext(t, adminCtx, ti)
 	enableDirectoryRoleSetsForTest(t, ctx, ti)
 	orgID := testAccessAuthContext(t, ctx).ActiveOrganizationID
 	seedRole(t, ctx, ti.conn, orgID, mockRole("role_builder", "Builder", "builder", ""))
@@ -56,7 +57,7 @@ func TestDirectoryRoleInventoryImportPreservesMappingsAndIsIdempotent(t *testing
 	group, workosGroup := seedMappingDirectoryGroupWithWorkOSID(t, ctx, ti.conn, orgID, "Engineering")
 	_, otherGroup := seedMappingDirectoryGroupWithWorkOSID(t, ctx, ti.conn, orgID, "Support")
 	viewer := seededRolePrincipal(t, ctx, ti.conn, orgID, "viewer").String()
-	existing, err := ti.service.SetDirectoryRoleMappings(ctx, &gen.SetDirectoryRoleMappingsPayload{SourceKind: "group", DirectoryGroupID: new(group.String()), RoleUrns: []string{viewer}})
+	existing, err := ti.service.SetDirectoryRoleMappings(adminCtx, &gen.SetDirectoryRoleMappingsPayload{SourceKind: "group", DirectoryGroupID: new(group.String()), RoleUrns: []string{viewer}})
 	require.NoError(t, err)
 	baseline, err := audittest.AuditLogCountByAction(ctx, ti.conn, audit.ActionDirectoryRoleMappingSet)
 	require.NoError(t, err)
@@ -152,15 +153,16 @@ func TestDirectoryRoleInventoryInvalidTargetsWriteNothing(t *testing.T) {
 
 func TestDirectoryRoleInventoryReportsStalePreservedMappings(t *testing.T) {
 	t.Parallel()
-	ctx, ti := newTestAccessService(t)
-	ctx = directoryInventorySupportContext(t, ctx, ti)
+	adminCtx, ti := newTestAccessService(t)
+	seedMappingAdministrator(t, adminCtx, ti)
+	ctx := directoryInventorySupportContext(t, adminCtx, ti)
 	enableDirectoryRoleSetsForTest(t, ctx, ti)
 	orgID := testAccessAuthContext(t, ctx).ActiveOrganizationID
 	seedRole(t, ctx, ti.conn, orgID, mockRole("role_builder", "Builder", "builder", ""))
 	seedRole(t, ctx, ti.conn, orgID, mockRole("role_viewer", "Viewer", "viewer", ""))
 	groupID, group := seedMappingDirectoryGroupWithWorkOSID(t, ctx, ti.conn, orgID, "Engineering")
 	viewer := seededRolePrincipal(t, ctx, ti.conn, orgID, "viewer").String()
-	existing, err := ti.service.SetDirectoryRoleMappings(ctx, &gen.SetDirectoryRoleMappingsPayload{SourceKind: "group", DirectoryGroupID: new(groupID.String()), RoleUrns: []string{viewer}})
+	existing, err := ti.service.SetDirectoryRoleMappings(adminCtx, &gen.SetDirectoryRoleMappingsPayload{SourceKind: "group", DirectoryGroupID: new(groupID.String()), RoleUrns: []string{viewer}})
 	require.NoError(t, err)
 	_, err = repo.New(ti.conn).MarkOrganizationRoleDeletedLocally(ctx, repo.MarkOrganizationRoleDeletedLocallyParams{OrganizationID: orgID, WorkosSlug: "viewer"})
 	require.NoError(t, err)

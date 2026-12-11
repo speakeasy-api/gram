@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/speakeasy-api/gram/server/internal/auth"
+	"github.com/speakeasy-api/gram/server/internal/authz"
 	keysrepo "github.com/speakeasy-api/gram/server/internal/keys/repo"
 )
 
@@ -19,13 +20,20 @@ const claudeWebHooksKeyPurpose = "claude-web-hooks"
 // a member uploads to claude.ai. Its hooks key is owned by the member, so
 // ingest attributes their cloud sessions to them; minting it revokes the
 // member's earlier keys of this kind.
+//
+// It refuses a support or impersonated session with the unwrapped 403, so a
+// caller can return it as is.
 func (s *Service) ClaudeWebObservabilityPlugin(ctx context.Context, orgID, orgSlug string, projectID uuid.UUID, projectSlug, userID string) ([]byte, error) {
+	if err := authz.RefuseImpersonatedSession(ctx, pluginKeyMintingAction); err != nil {
+		return nil, err
+	}
+
 	publishedHooksConfig, err := s.publishedHooksConfig(ctx, projectID)
 	if err != nil {
 		return nil, fmt.Errorf("read published hooks config: %w", err)
 	}
 
-	candidate, err := s.buildPluginAPIKeyCandidate(auth.APIKeyScopeHooks, claudeWebHooksKeyPurpose)
+	candidate, err := s.buildPluginAPIKeyCandidate(ctx, auth.APIKeyScopeHooks, claudeWebHooksKeyPurpose)
 	if err != nil {
 		return nil, fmt.Errorf("build hooks api key: %w", err)
 	}

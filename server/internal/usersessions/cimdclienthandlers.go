@@ -151,6 +151,9 @@ func (s *Service) CreateUserSessionIssuerCimdClient(ctx context.Context, payload
 	if err := s.authz.Require(ctx, authz.Project(authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
 		return nil, err
 	}
+	if err := authz.RefuseImpersonatedSession(ctx, "sign-in client changes"); err != nil {
+		return nil, err
+	}
 
 	issuerID, err := uuid.Parse(payload.UserSessionIssuerID)
 	if err != nil {

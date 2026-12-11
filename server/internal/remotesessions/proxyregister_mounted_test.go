@@ -35,12 +35,7 @@ func TestProxyRegisterMountedHandlerResolvesProjectForTunneledRequest(t *testing
 		Admin:  true,
 		UserID: authCtx.UserID,
 	}))
-	session, err := ti.sessionManager.GetSession(ctx, *authCtx.SessionID)
-	require.NoError(t, err)
-	existingSession := session
-	session.SupportOrganizationID = authCtx.ActiveOrganizationID
-	session.SupportExpiresAt = time.Now().Add(time.Hour)
-	require.NoError(t, ti.sessionManager.UpdateSession(ctx, existingSession, session))
+	require.NoError(t, ti.sessionManager.InvalidateUserInfoCache(ctx, authCtx.UserID))
 
 	tunnelID := seedTunneledMcpServer(t, ctx, ti)
 	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

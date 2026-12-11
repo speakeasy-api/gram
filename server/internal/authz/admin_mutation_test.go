@@ -1,6 +1,7 @@
 package authz
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -93,4 +94,68 @@ func TestIsLegacyAPIKey_FalseForPrincipalAPIKey(t *testing.T) {
 	}, agent, contextvalues.PrincipalCredential{AuthorizerUserID: "user_authorizer"})
 
 	require.False(t, IsLegacyAPIKey(ctx))
+}
+
+func TestRequireOrgAdminMutation_RefusesImpersonatedSessions(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		buildCtx func(ctx context.Context, authCtx *contextvalues.AuthContext) context.Context
+	}{
+		{
+			name: "support session on the active organization",
+			buildCtx: func(ctx context.Context, authCtx *contextvalues.AuthContext) context.Context {
+				support := *authCtx
+				support.IsAdmin = true
+				support.SupportOrganizationID = authCtx.ActiveOrganizationID
+				return contextvalues.WithValidatedSupportSession(ctx, &support)
+			},
+		},
+		{
+			name: "impersonated user session",
+			buildCtx: func(ctx context.Context, authCtx *contextvalues.AuthContext) context.Context {
+				return contextvalues.WithValidatedGramSession(ctx, authCtx, true)
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := enterpriseTestCtx(t.Context())
+			authCtx, ok := contextvalues.GetAuthContext(ctx)
+			require.True(t, ok)
+			ctx = tt.buildCtx(ctx, authCtx)
+			// A support session holds every scope, so org:admin alone admits it.
+			ctx = GrantsToContext(ctx, allScopeGrants())
+			engine := NewEngine(testenv.NewLogger(t), nil, staticChallengeLogging(false), workos.NewStubClient())
+			require.NoError(t, engine.Require(ctx, Org(OrgIDFrom(authCtx.ActiveOrganizationID)).Admin()))
+
+			err := engine.RequireOrgAdminMutation(ctx, authCtx.ActiveOrganizationID)
+			var shareable *oops.ShareableError
+			require.ErrorAs(t, err, &shareable)
+			require.Equal(t, oops.CodeForbidden, shareable.Code)
+		})
+	}
+}
+
+// A platform administrator whose support session targets another organization
+// acts as an ordinary member in their own organization.
+func TestRequireOrgAdminMutation_AllowsAdminWithSupportSessionOnAnotherOrganization(t *testing.T) {
+	t.Parallel()
+
+	ctx := enterpriseTestCtx(t.Context())
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	own := *authCtx
+	own.IsAdmin = true
+	own.SupportOrganizationID = "org_other"
+	ctx = contextvalues.WithValidatedSupportSession(ctx, &own)
+	ctx = GrantsToContext(ctx, []Grant{NewGrant(ScopeOrgAdmin, authCtx.ActiveOrganizationID)})
+	engine := NewEngine(testenv.NewLogger(t), nil, staticChallengeLogging(false), workos.NewStubClient())
+
+	require.False(t, contextvalues.IsSupportSession(ctx))
+	require.NoError(t, engine.RequireOrgAdminMutation(ctx, authCtx.ActiveOrganizationID))
 }

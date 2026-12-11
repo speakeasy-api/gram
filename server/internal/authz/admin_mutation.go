@@ -22,15 +22,20 @@ func IsLegacyAPIKey(ctx context.Context) bool {
 // organization-wide settings, such as integrations, identity providers, risk
 // policies, budgets and data exports.
 //
-// It requires org:admin and then refuses a legacy API key. Require lets every
-// legacy key through, including one bound to a single project, so the
-// transport scope on the route would otherwise be the only gate on a change
-// that reaches the whole organization.
+// It requires org:admin, then refuses a legacy API key and an impersonated
+// session. Require lets every legacy key through, including one bound to a
+// single project, so the transport scope on the route would otherwise be the
+// only gate on a change that reaches the whole organization. A support session
+// holds every scope, so org:admin alone admits it; these changes outlast the
+// session, so the organization's own administrators make them.
 func (e *Engine) RequireOrgAdminMutation(ctx context.Context, organizationID string) error {
 	if err := e.Require(ctx, Org(OrgIDFrom(organizationID)).Admin()); err != nil {
 		return err
 	}
-	return e.RefuseLegacyAPIKey(ctx, organizationID)
+	if err := e.RefuseLegacyAPIKey(ctx, organizationID); err != nil {
+		return err
+	}
+	return RefuseImpersonatedSession(ctx, "organization administration")
 }
 
 // RefuseLegacyAPIKey returns the 403 RequireOrgAdminMutation gives a legacy

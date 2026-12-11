@@ -81,6 +81,12 @@ func (s *Service) MintUserSession(ctx context.Context, payload *gen.MintUserSess
 	if !ok || authCtx == nil || authCtx.UserID == "" || authCtx.ProjectID == nil {
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
+	// A legacy impersonated session acts as the customer's user, and the
+	// minted token would carry that user's identity with no impersonation
+	// marker. A support session mints for the staff member's own user.
+	if contextvalues.IsLegacyImpersonatedSession(ctx) {
+		return nil, oops.E(oops.CodeForbidden, nil, "user session minting is not available while impersonating a user").LogWarn(ctx, s.logger)
+	}
 
 	if s.signer == nil || s.serverURL == "" {
 		return nil, oops.E(oops.CodeUnexpected, nil, "user-session signer not configured").LogError(ctx, s.logger)

@@ -1395,7 +1395,7 @@ func (s *Service) List(ctx context.Context, payload *gen.ListPayload) (*gen.List
 	}
 
 	return &gen.ListSkillsResult{
-		Skills:     mv.BuildSkillListView(rows),
+		Skills:     withoutShareTokensForImpersonation(ctx, mv.BuildSkillListView(rows)...),
 		TotalCount: totalCount,
 		NextCursor: nextCursor,
 	}, nil
@@ -1673,7 +1673,7 @@ func (s *Service) Get(ctx context.Context, payload *gen.GetPayload) (*gen.GetSki
 	}
 
 	return &gen.GetSkillResult{
-		Skill:                   mv.BuildSkillView(details.Skill, details.LatestVersionID, details.VersionCount, details.HasValidVersion, details.ShareToken, details.LastLoadedOverMcpAt),
+		Skill:                   withoutShareTokensForImpersonation(ctx, mv.BuildSkillView(details.Skill, details.LatestVersionID, details.VersionCount, details.HasValidVersion, details.ShareToken, details.LastLoadedOverMcpAt))[0],
 		LatestVersion:           latestView,
 		AssistantCount:          details.AssistantCount,
 		PromptInjectionFindings: promptInjectionFindings,
@@ -2187,6 +2187,21 @@ func (s *Service) ListDistributions(ctx context.Context, payload *gen.ListDistri
 	}, nil
 }
 
+// withoutShareTokensForImpersonation omits share tokens from skills read by a
+// support or impersonated session. A share token is a bearer link with no
+// expiry, so it would keep serving the skill after the session ends.
+func withoutShareTokensForImpersonation(ctx context.Context, skills ...*types.Skill) []*types.Skill {
+	if authz.RefuseImpersonatedSession(ctx, "share link access") == nil {
+		return skills
+	}
+	for _, skill := range skills {
+		if skill != nil {
+			skill.ShareToken = nil
+		}
+	}
+	return skills
+}
+
 // newShareToken returns a 256-bit random token encoded with unpadded
 // URL-safe base64, which always yields 43 characters.
 func newShareToken() (string, error) {
@@ -2212,6 +2227,10 @@ func (s *Service) Share(ctx context.Context, payload *gen.SharePayload) (*types.
 	}
 	if authCtx.UserID == "" {
 		return nil, oops.E(oops.CodeUnauthorized, nil, "sharing a skill requires a user identity")
+	}
+	// A share link is a bearer link with no expiry.
+	if err := authz.RefuseImpersonatedSession(ctx, "skill sharing"); err != nil {
+		return nil, err
 	}
 
 	skillID, err := uuid.Parse(payload.SkillID)
