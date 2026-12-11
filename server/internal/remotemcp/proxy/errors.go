@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/oops"
@@ -31,6 +32,38 @@ var ErrUndecodableJSONRPCBody = errors.New("upstream response is not a json-rpc 
 // a clean envelope (JSON-RPC error code -32600, "batch requests are not
 // supported") rather than a generic decode failure.
 var ErrBatchRequest = errors.New("batch requests are not supported")
+
+// ErrNotMCPResponse marks an answer from the MCP server that is not a usable MCP response to the request.
+var ErrNotMCPResponse = errors.New("MCP server answered, but not with an MCP response")
+
+// ErrUpstreamStreamClosed marks a response stream the MCP server closed before it replied.
+var ErrUpstreamStreamClosed = errors.New("MCP server closed its response stream before responding")
+
+// NotMCPResponseError is an answer that was not a usable MCP response, with its HTTP status.
+type NotMCPResponseError struct {
+	// StatusCode is the server's HTTP status.
+	StatusCode int
+}
+
+func (e *NotMCPResponseError) Error() string {
+	return fmt.Sprintf("%s: HTTP %d", ErrNotMCPResponse.Error(), e.StatusCode)
+}
+
+func (e *NotMCPResponseError) Unwrap() error {
+	return ErrNotMCPResponse
+}
+
+// notMCPAnswerMessage is what the app is told when the server answered with something other than MCP.
+const notMCPAnswerMessage = "The MCP server answered, but not with an MCP response."
+
+// notMCPAnswerStatus is the HTTP status the app gets for such an answer: 200 for a
+// 2xx, as for any JSON-RPC error, and the server's own error status otherwise.
+func notMCPAnswerStatus(status int) int {
+	if status >= 200 && status < 300 {
+		return http.StatusOK
+	}
+	return status
+}
 
 // ErrUpstreamTimedOut marks a forwarded call the proxy's own phase timer gave up on. Its chain
 // otherwise reads as context.Canceled.

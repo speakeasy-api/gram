@@ -854,6 +854,23 @@ func TestFailingNow_AServiceSignInFailureOnADirectServerEndsOnItsSignIn(t *testi
 	require.Empty(t, f.failing())
 }
 
+// Signing in to the service does not show the server's address answers with MCP; only the server answering the person does.
+func TestFailingNow_ANotMCPAnswerEndsOnlyOnThePersonsOwnAnswer(t *testing.T) {
+	t.Parallel()
+	f := newFailingFixture(t)
+	p, other := person(), person()
+	f.attempt(f.direct(AppDCR), 40*time.Minute, StepMCPRequest, CodeNotMCPResponse, Subject(&p))
+	f.attempt(f.direct(AppFirstParty), 35*time.Minute, StepProviderSignIn, ResultSignedIn, Subject(&p), Member(f.server))
+	f.attempt(f.direct(AppDCR), 35*time.Minute, StepProviderRefresh, ResultRefreshed, Subject(&p))
+	f.answered(f.onServer(other, AppDCR), 30*time.Minute)
+	got := f.failing()
+	require.Len(t, got, 1, "a sign-in, a refresh, or another person's answer does not end it")
+	require.Equal(t, PartServiceSignIn, got[0].Part)
+
+	f.answered(f.onServer(p, AppDCR), 20*time.Minute)
+	require.Empty(t, f.failing())
+}
+
 // A scheduled refresh reaches no server, so only the service connection tells one service from another.
 func TestFailingNow_ARefreshWithNoServerEndsOnTheSameServiceConnection(t *testing.T) {
 	t.Parallel()

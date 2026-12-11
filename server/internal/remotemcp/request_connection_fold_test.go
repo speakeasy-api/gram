@@ -97,11 +97,49 @@ func TestRequestConnections_RepeatedRejectionsFold(t *testing.T) {
 	require.Equal(t, map[string]int{"initialize": attempts, "tools_list": attempts, "": attempts}, failures, "each method's rows count only its own failures")
 }
 
-// An app retrying against a server that never answers folds the same way, and the rows still count every failure.
-func TestRequestConnections_RepeatedUnansweredFold(t *testing.T) {
+// An app retrying against a server that never answers, answers with something other than MCP,
+// or answers 503 folds the same way, and the rows still count every failure.
+func TestRequestConnections_RepeatedFailedAnswersFold(t *testing.T) {
 	t.Parallel()
 
-	const attempts = 12
+	closed := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	closed.Close()
+	page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte("<html><body>Welcome</body></html>"))
+	}))
+	t.Cleanup(page.Close)
+	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(down.Close)
+
+	for _, tc := range []struct {
+		name     string
+		upstream string
+		want     mcpconnectionattempts.Code
+	}{
+		{name: "no answer", upstream: closed.URL, want: mcpconnectionattempts.CodeProviderUnreachable},
+		{name: "a web page", upstream: page.URL, want: mcpconnectionattempts.CodeNotMCPResponse},
+		{name: "503", upstream: down.URL, want: mcpconnectionattempts.CodeProviderServerError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			written, failures := repeatedFailures(t, tc.upstream, tc.want)
+			// The limiter's burst of five, then one row standing for the rest.
+			require.Equal(t, map[string]int{"initialize": 6, "tools_list": 6, "": 6}, written, "each method folds on its own key")
+			require.Equal(t, map[string]int{"initialize": repeatedAttempts, "tools_list": repeatedAttempts, "": repeatedAttempts}, failures, "each method's rows count only its own failures")
+		})
+	}
+}
+
+// repeatedAttempts is more than the limiter's per-key burst, so some rows must fold.
+const repeatedAttempts = 12
+
+// repeatedFailures sends initialize, tools/list and tools/call repeatedly to upstreamURL and
+// returns, per method label, the rows written and the failures they stand for.
+func repeatedFailures(t *testing.T, upstreamURL string, want mcpconnectionattempts.Code) (written, failures map[string]int) {
+	t.Helper()
 
 	conn, err := infra.NewClickhouseClient(t)
 	require.NoError(t, err)
@@ -111,9 +149,6 @@ func TestRequestConnections_RepeatedUnansweredFold(t *testing.T) {
 		defer cancel()
 		_ = recorder.Shutdown(cleanupCtx)
 	})
-
-	closed := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-	closed.Close()
 
 	serverID := uuid.New()
 	tracerProvider := testenv.NewTracerProvider(t)
@@ -126,7 +161,7 @@ func TestRequestConnections_RepeatedUnansweredFold(t *testing.T) {
 		NonStreamingTimeout:  5 * time.Second,
 		StreamingTimeout:     5 * time.Second,
 		MaxBufferedBodyBytes: proxy.DefaultMaxBufferedBodyBytes,
-		RemoteURL:            closed.URL,
+		RemoteURL:            upstreamURL,
 	}
 	remotemcp.InstallConnections(p, remotemcp.ConnectionAttribution{
 		Scope:            mcpconnectionattempts.ServerScope(uuid.NewString(), uuid.New(), serverID, mcpconnectionattempts.AppUnverified),
@@ -141,12 +176,12 @@ func TestRequestConnections_RepeatedUnansweredFold(t *testing.T) {
 		"tools_list": `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`,
 		"":           `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"protected","arguments":{}}}`,
 	}
-	for range attempts {
+	for range repeatedAttempts {
 		for _, body := range bodies {
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/mcp/server", strings.NewReader(body))
 			req.Header.Set("Content-Type", "application/json")
 			req.Header.Set("Accept", "application/json, text/event-stream")
-			require.Error(t, p.Post(httptest.NewRecorder(), req))
+			_ = p.Post(httptest.NewRecorder(), req)
 		}
 	}
 	require.NoError(t, recorder.Shutdown(t.Context()))
@@ -157,13 +192,11 @@ func TestRequestConnections_RepeatedUnansweredFold(t *testing.T) {
 		Repeats   uint32 `ch:"repeats"`
 	}
 	require.NoError(t, conn.Select(t.Context(), &rows, `SELECT reason, sub_reason, repeats FROM mcp_connection_events WHERE server_id = ?`, serverID.String()))
-	failures, written := map[string]int{}, map[string]int{}
+	failures, written = map[string]int{}, map[string]int{}
 	for _, row := range rows {
-		require.Equal(t, mcpconnectionattempts.CodeProviderUnreachable.String(), row.Reason)
+		require.Equal(t, want.String(), row.Reason)
 		failures[row.SubReason] += 1 + int(row.Repeats)
 		written[row.SubReason]++
 	}
-	// The limiter's burst of five, then one row standing for the rest.
-	require.Equal(t, map[string]int{"initialize": 6, "tools_list": 6, "": 6}, written, "each method folds on its own key")
-	require.Equal(t, map[string]int{"initialize": attempts, "tools_list": attempts, "": attempts}, failures, "each method's rows count only its own failures")
+	return written, failures
 }

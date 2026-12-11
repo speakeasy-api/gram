@@ -118,6 +118,7 @@ var connectionRequestEndings = []connectionEnding{
 	{mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeAddressNotAllowed},
 	{mcpconnectionattempts.StepProviderRefresh, mcpconnectionattempts.CodeAddressNotFound},
 	{mcpconnectionattempts.StepProviderRefresh, mcpconnectionattempts.CodeStoredSignInUnreadable},
+	{mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeNotMCPResponse},
 }
 
 // connectionRequestRows seeds single-row outcomes each day, each its own attempt.
@@ -142,6 +143,11 @@ func (s *seeder) connectionRequestRows() ([]mcpconnectionattempts.Row, error) {
 			}
 			started := s.now.AddDate(0, 0, -day-1).Add(time.Duration(hash64(s.name(key), "at")%connectionAttemptWindowSeconds) * time.Second)
 			opts := []mcpconnectionattempts.Option{mcpconnectionattempts.Subject(&subject)}
+			// A server answering with something other than MCP is recorded on the server, here on initialize.
+			if ending.what == mcpconnectionattempts.CodeNotMCPResponse {
+				scope = s.connectionServerScope()
+				opts = append(opts, mcpconnectionattempts.RequestMethod("initialize"), mcpconnectionattempts.Provider(demoConnectionProvider))
+			}
 			// On a gateway, these refusals come from a selected member, never the gateway itself.
 			if scope != s.connectionServerScope() && ending.step == mcpconnectionattempts.StepMCPRequest && (ending.what == mcpconnectionattempts.CodeProviderServerError || ending.what == mcpconnectionattempts.CodeToolPermissionDenied || ending.what == mcpconnectionattempts.CodeUsageLimitReached || ending.what == mcpconnectionattempts.CodeProviderRejected || ending.what == mcpconnectionattempts.CodeMCPToolCallsPaused || ending.what == mcpconnectionattempts.CodeStoredSignInUnreadable || ending.what == mcpconnectionattempts.CodeAddressNotAllowed) {
 				scope = mcpconnectionattempts.GatewayScope(s.orgID(), s.projectID(), s.det("metamcp-1"), mcpconnectionattempts.AppDCR)

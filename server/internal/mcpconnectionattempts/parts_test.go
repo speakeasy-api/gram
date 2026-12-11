@@ -108,7 +108,7 @@ var callerOwnOnRequest = []Code{
 	CodeRenewalMisconfigured, CodeInvalidIdentity, CodeRenewalRetryable, CodeRenewalAmbiguous, CodeCatalogTooLarge,
 	CodeApprovalNeedsAdmin, CodeRefreshTokenClientMismatch, CodeRefreshTokenUsedByOtherApp, CodeStoredSessionInvalid,
 	CodeStoredSignInUnreadable, CodeUpstreamCredentialNotChosen, CodeSignInMethodNotAccepted, CodeCredentialChoiceInvalid,
-	CodeAddressNotAllowed, CodeAddressNotFound, CodeKillswitchCheckUnavailable,
+	CodeAddressNotAllowed, CodeAddressNotFound, CodeKillswitchCheckUnavailable, CodeNotMCPResponse,
 }
 
 // A new failed reason must be placed: the server not answering anyone, or one caller's own.
@@ -138,6 +138,7 @@ func TestParts_GraceFollowsWhoFixesTheReason(t *testing.T) {
 	require.Equal(t, GraceOutage, GraceOf(CodeProviderUnavailable.String()))
 	require.Equal(t, GraceOutage, GraceOf(CodeAuthCheckUnavailable.String()))
 	require.Equal(t, GraceNone, GraceOf(CodeStaticKeyRejected.String()))
+	require.Equal(t, GraceNone, GraceOf(CodeNotMCPResponse.String()))
 	require.Equal(t, GraceRetry, GraceOf("a_reason_added_later"))
 }
 

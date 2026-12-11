@@ -140,6 +140,7 @@ var frozenCodes = []string{
 	"organization_gateway_people_only",
 	"organization_not_served",
 	"provider_forbidden",
+	"not_mcp_response",
 }
 
 // frozenResults pins each result's stored name, append-only like the codes.

@@ -41,7 +41,7 @@ type ConnectionAttribution struct {
 	Request *http.Request
 }
 
-// requestConnections records refused and failed tool calls, and rejected credentials and unanswered requests otherwise; nil adds no interceptor.
+// requestConnections records refused and failed tool calls, and failed requests otherwise; nil adds no interceptor.
 type requestConnections struct {
 	ConnectionAttribution
 
@@ -100,7 +100,7 @@ func (c *requestConnections) withFailures(interceptors []proxy.ToolsCallFailureI
 	return append(interceptors, c)
 }
 
-// requestFailures records rejected credentials and unanswered requests other than tools/call.
+// requestFailures records failed requests other than tools/call.
 func (c *requestConnections) requestFailures() []proxy.RequestFailureInterceptor {
 	if c == nil || !c.UpstreamOutcomes {
 		return nil
@@ -138,14 +138,23 @@ func (c *requestConnections) InterceptToolsCallFailure(ctx context.Context, fail
 	}
 }
 
-// InterceptRequestFailure implements [proxy.RequestFailureInterceptor]. Recorded
-// are a 401 or 403: a rejected credential, or through a tunnel, the tunnel
-// gateway's own refusal; and a server that never answered, read as on a tool
-// call. Other statuses on these requests say less about the connection than a
-// failed tool call does. The row names the method.
+// InterceptRequestFailure implements [proxy.RequestFailureInterceptor]. A
+// request owed a reply is read as a tool call is: no answer, a rejected
+// credential, an answer that is not MCP, or on initialize and tools/list a 429
+// or 5xx. On anything else, a notification, a reply from the app or a
+// server/discover probe the app falls back from, only no answer or a 401 or 403
+// is recorded. The row names the method.
 func (c *requestConnections) InterceptRequestFailure(ctx context.Context, failure *proxy.RequestFailure) {
-	if failure.StatusCode != 0 && failure.StatusCode != http.StatusUnauthorized && failure.StatusCode != http.StatusForbidden {
+	replyOwed := failure.Method != "" && !strings.HasPrefix(failure.Method, "notifications/") && failure.Method != mcpversions.MethodServerDiscover
+	switch {
+	case failure.StatusCode == 0, failure.StatusCode == http.StatusUnauthorized, failure.StatusCode == http.StatusForbidden:
+	case !replyOwed:
 		return
+	case failure.StatusCode == http.StatusTooManyRequests || failure.StatusCode >= http.StatusInternalServerError:
+		// Some servers send every JSON-RPC error as a 5xx, so only the connection's own requests count.
+		if failure.Method != mcpversions.MethodInitialize && failure.Method != mcpversions.MethodToolsList {
+			return
+		}
 	}
 	if errors.Is(failure.Err, shutdowndrain.ErrInterrupted) {
 		return
@@ -354,6 +363,10 @@ func UpstreamFailureHappened(status int, answer CredentialAnswer, credential Ups
 			return mcpconnectionattempts.CodeStaticKeyRejected, true
 		}
 		return none, false
+	case slices.ContainsFunc(causes, func(cause error) bool { return errors.Is(cause, proxy.ErrNotMCPResponse) }):
+		return mcpconnectionattempts.CodeNotMCPResponse, true
+	case slices.ContainsFunc(causes, func(cause error) bool { return errors.Is(cause, proxy.ErrUpstreamStreamClosed) }):
+		return mcpconnectionattempts.CodeProviderServerError, true
 	case status == http.StatusTooManyRequests:
 		return mcpconnectionattempts.CodeProviderRateLimited, true
 	case status >= http.StatusInternalServerError:

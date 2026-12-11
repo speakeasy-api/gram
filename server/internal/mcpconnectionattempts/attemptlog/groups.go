@@ -79,7 +79,7 @@ type Source string
 const (
 	SourceService Source = "service"
 
-	// SourceServer is the MCP server itself, rejecting a credential Speakeasy sent it.
+	// SourceServer is the MCP server itself, rejecting a credential Speakeasy sent it or answering with something other than MCP.
 	SourceServer           Source = "server"
 	SourceApp              Source = "app"
 	SourceIdentityProvider Source = "identity_provider"
@@ -108,6 +108,7 @@ var unattributedReasons = []string{
 var serverReasons = []string{
 	mcpconnectionattempts.CodeRejectedByMember.String(),
 	mcpconnectionattempts.CodeProviderForbidden.String(),
+	mcpconnectionattempts.CodeNotMCPResponse.String(),
 }
 
 // identityProviderReasons come back from the organization's sign-in service.

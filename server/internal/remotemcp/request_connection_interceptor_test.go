@@ -617,10 +617,17 @@ const (
 	connectionToolsList  = `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`
 	connectionRead       = `{"jsonrpc":"2.0","id":3,"method":"resources/read","params":{"uri":"file:///notes.txt"}}`
 	connectionNotice     = `{"jsonrpc":"2.0","method":"notifications/initialized"}`
+	connectionDiscover   = `{"jsonrpc":"2.0","id":4,"method":"server/discover","params":{}}`
 )
 
 // serveRequest posts body through a proxy carrying every connection interceptor and returns what the client got.
 func serveRequest(t *testing.T, connections connectionsUnderTest, upstreamURL, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	return serveRequestWith(t, connections, upstreamURL, body, nil)
+}
+
+// serveRequestWith is serveRequest with extra request headers.
+func serveRequestWith(t *testing.T, connections connectionsUnderTest, upstreamURL, body string, header http.Header) *httptest.ResponseRecorder {
 	t.Helper()
 
 	p := newKillswitchTestProxy(t, upstreamURL, NewToolsCallKillswitchInterceptor(continueCheckpoint(), "organization-id", "server-id", testenv.NewLogger(t)))
@@ -629,9 +636,22 @@ func serveRequest(t *testing.T, connections connectionsUnderTest, upstreamURL, b
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/mcp/server", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
+	for name, values := range header {
+		for _, value := range values {
+			req.Header.Add(name, value)
+		}
+	}
 	rr := httptest.NewRecorder()
 	require.NoError(t, p.Post(rr, req))
 	return rr
+}
+
+// nonEmpty is value as a header's values, none when empty.
+func nonEmpty(value string) []string {
+	if value == "" {
+		return nil
+	}
+	return []string{value}
 }
 
 func rejectingUpstream(t *testing.T, status int) string {
@@ -782,17 +802,22 @@ func TestRequestConnections_OtherStatusesRecordNothing(t *testing.T) {
 	t.Cleanup(ok.Close)
 
 	for _, tc := range []struct {
-		name, upstream, body string
+		name, upstream, body, session string
 	}{
 		{name: "initialize 200", upstream: ok.URL, body: connectionInitialize},
-		{name: "initialize 500", upstream: rejectingUpstream(t, http.StatusInternalServerError), body: connectionInitialize},
-		{name: "tools/list 404", upstream: rejectingUpstream(t, http.StatusNotFound), body: connectionToolsList},
+		{name: "initialize 400", upstream: rejectingUpstream(t, http.StatusBadRequest), body: connectionInitialize},
+		{name: "tools/list 404 to an ended session", upstream: rejectingUpstream(t, http.StatusNotFound), body: connectionToolsList, session: "ended-session"},
+		{name: "prompts/list 500", upstream: rejectingUpstream(t, http.StatusInternalServerError), body: `{"jsonrpc":"2.0","id":1,"method":"prompts/list"}`},
+		{name: "ping 429", upstream: rejectingUpstream(t, http.StatusTooManyRequests), body: `{"jsonrpc":"2.0","id":1,"method":"ping"}`},
+		{name: "notification 500", upstream: rejectingUpstream(t, http.StatusInternalServerError), body: connectionNotice},
+		{name: "server/discover 500", upstream: rejectingUpstream(t, http.StatusInternalServerError), body: connectionDiscover},
+		{name: "server/discover 405", upstream: rejectingUpstream(t, http.StatusMethodNotAllowed), body: connectionDiscover},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
 			rec := mcpconnectionattemptstest.New(t)
-			serveRequest(t, recordingConnections(rec, "token"), tc.upstream, tc.body)
+			serveRequestWith(t, recordingConnections(rec, "token"), tc.upstream, tc.body, http.Header{proxy.McpSessionIDHeader: nonEmpty(tc.session)})
 			rec.RequireNothing()
 		})
 	}

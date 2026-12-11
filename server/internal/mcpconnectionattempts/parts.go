@@ -37,6 +37,11 @@ var serverDidNotAnswer = []string{
 	CodeTunnelAtCapacity.name,
 }
 
+// endedOnlyByAnswer are service sign-in reasons only the server answering the person
+// ends: signing in to the service can work while the server's address answers with
+// something other than MCP.
+var endedOnlyByAnswer = []string{CodeNotMCPResponse.name}
+
 // serviceSignInNeedsRenewing are reasons a refresh is refused for because the person's
 // sign-in to the service needs renewing, whatever step records them.
 var serviceSignInNeedsRenewing = []string{CodeUpstreamReconnectRequired.name, CodeUpstreamEMARefused.name}

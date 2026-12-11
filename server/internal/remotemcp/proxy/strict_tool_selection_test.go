@@ -283,7 +283,7 @@ func TestProxy_Post_StrictFailsClosedOnEmptyToolsListBody(t *testing.T) {
 
 	rr, err := postJSON(t, p, strictToolsListRequest)
 	require.NoError(t, err)
-	require.Contains(t, rr.Body.String(), "unreadable tools/list response")
+	require.Contains(t, rr.Body.String(), "not with an MCP response", "an empty answer is not relayed")
 }
 
 func TestProxy_Post_StrictRelaysNon2xxToolsListVerbatim(t *testing.T) {

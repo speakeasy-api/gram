@@ -484,8 +484,9 @@ func (ev evidence) appSignedIn(f failure) time.Time {
 func (ev evidence) serviceSignedIn(f failure) time.Time {
 	a := f.a
 	var at time.Time
+	signInEnds := !slices.Contains(endedOnlyByAnswer, f.end.Reason)
 	for _, s := range ev.signIns[a.SubjectURN] {
-		if s.part == PartServiceSignIn && f.sameService(s) {
+		if signInEnds && s.part == PartServiceSignIn && f.sameService(s) {
 			at = later(at, s.at)
 		}
 	}

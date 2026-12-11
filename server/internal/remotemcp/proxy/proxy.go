@@ -27,6 +27,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
+	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcpversions"
@@ -917,11 +918,27 @@ func (p *Proxy) Post(w http.ResponseWriter, r *http.Request) (err error) {
 	if upstreamResp.Request != nil {
 		upstreamSent = upstreamResp.Request.Header
 	}
+	// A request owed a reply whose answer is not MCP is recorded before the app is
+	// answered, so the app gets the row's reference. The app falls back from a
+	// server/discover that fails, so that answer is not judged.
+	judgeAnswer := userReqID.IsValid() && !listen && jsonrpcMethod != mcpversions.MethodServerDiscover
+	answerRecorded := false
+	recordAnswer := func(cause error) {
+		answerRecorded = true
+		if toolsCallForwarded {
+			toolsCallForwarded = false
+			p.runToolsCallFailureInterceptors(ctx, &ToolsCallFailure{Request: toolsCallReq, StatusCode: upstreamStatus, Header: upstreamHeader, SentHeader: upstreamSent, Err: cause})
+			return
+		}
+		p.runRequestFailureInterceptors(ctx, &RequestFailure{Method: jsonrpcMethod, StatusCode: upstreamStatus, Header: upstreamHeader, SentHeader: upstreamSent, Err: cause})
+	}
 	if upstreamStatus < 200 || upstreamStatus >= 300 {
 		observation.finish("error")
 		if !toolsCallForwarded {
 			defer func() {
-				p.runRequestFailureInterceptors(ctx, &RequestFailure{Method: jsonrpcMethod, StatusCode: upstreamStatus, Header: upstreamHeader, SentHeader: upstreamSent, Err: err})
+				if !answerRecorded {
+					p.runRequestFailureInterceptors(ctx, &RequestFailure{Method: jsonrpcMethod, StatusCode: upstreamStatus, Header: upstreamHeader, SentHeader: upstreamSent, Err: err})
+				}
 			}()
 		}
 	}
@@ -1043,6 +1060,9 @@ func (p *Proxy) Post(w http.ResponseWriter, r *http.Request) (err error) {
 				observation.finish("incomplete")
 				failure = oops.E(oops.CodeGatewayError, nil, "remote MCP server closed its response stream before responding").
 					LogWarn(ctx, p.Logger)
+				if judgeAnswer && upstreamStatus >= 200 && upstreamStatus < 300 {
+					recordAnswer(ErrUpstreamStreamClosed)
+				}
 				responseBytes += p.writeStreamFailure(ctx, w, userReqID, "The MCP server closed its response stream before responding.")
 			}
 			return nil
@@ -1078,10 +1098,28 @@ func (p *Proxy) Post(w http.ResponseWriter, r *http.Request) (err error) {
 	if err != nil && shutdowndrain.Interrupted(forwardCtx) {
 		return answerInterrupted(upstreamResp)
 	}
+	if judgeAnswer && notMCPAnswer(upstreamStatus, upstreamSent, bodyBytes, msg, err) {
+		p.Logger.WarnContext(ctx, "remote mcp server answered a request with something other than an MCP response",
+			attr.SlogComponent("remotemcp.proxy"),
+			attr.SlogHTTPResponseStatusCode(upstreamStatus))
+		recordAnswer(&NotMCPResponseError{StatusCode: upstreamStatus})
+		w.Header().Set(constants.HeaderProxiedResponse, "1")
+		if allow := upstreamResp.Header.Get("Allow"); allow != "" && upstreamStatus == http.StatusMethodNotAllowed {
+			w.Header().Set("Allow", allow)
+		}
+		responseBytes = p.writeRejectionStatus(ctx, w, span, userReqID, &RejectError{
+			Code:    RejectCodeInternalError,
+			Message: notMCPAnswerMessage,
+			Data:    nonJSONRPCUpstreamData(upstreamResp, bodyBytes),
+		}, notMCPAnswerStatus(upstreamStatus))
+		return nil
+	}
 	switch {
 	case errors.Is(err, ErrUndecodableJSONRPCBody):
 		// The remote returned a non-SSE body that isn't a single JSON-RPC
-		// message. Two sub-cases, split by whether the client's request
+		// message. A request owed a reply was judged above, so only
+		// server/discover and a JSON-RPC error with no id, relayed under
+		// the app's id, reach the first sub-case. Two sub-cases, split by whether the client's request
 		// expects a reply:
 		//
 		//   - The client sent a request (valid id) and upstream answered 2xx
@@ -1102,13 +1140,17 @@ func (p *Proxy) Post(w http.ResponseWriter, r *http.Request) (err error) {
 		//     nil, so interceptors are skipped and bodyBytes is written through
 		//     below.
 		if userReqID.IsValid() && upstreamStatus >= 200 && upstreamStatus < 300 {
+			if upstreamErr, ok := uncorrelatedJSONRPCError(bodyBytes); ok {
+				responseBytes = p.writeRejection(ctx, w, span, userReqID, &RejectError{Code: int(upstreamErr.Code), Message: upstreamErr.Message, Data: upstreamErr.Data})
+				return nil
+			}
 			p.Logger.WarnContext(ctx, "remote mcp server returned non-json-rpc 2xx body; synthesizing json-rpc error for client",
 				attr.SlogError(err),
 				attr.SlogComponent("remotemcp.proxy"),
 				attr.SlogHTTPResponseStatusCode(upstreamStatus))
 			responseBytes = p.writeRejection(ctx, w, span, userReqID, &RejectError{
 				Code:    RejectCodeInternalError,
-				Message: "remote MCP server returned a non-JSON-RPC response",
+				Message: notMCPAnswerMessage,
 				Data:    nonJSONRPCUpstreamData(upstreamResp, bodyBytes),
 			})
 			return nil
@@ -1703,7 +1745,7 @@ func (p *Proxy) writeStreamFailure(ctx context.Context, w http.ResponseWriter, i
 	if !id.IsValid() {
 		return 0
 	}
-	payload, err := marshalErrorResponse(id, &RejectError{Code: RejectCodeInternalError, Message: message, Data: nil})
+	payload, err := marshalErrorResponse(id, withConnectionReference(ctx, &RejectError{Code: RejectCodeInternalError, Message: message, Data: nil}))
 	if err == nil {
 		var n int64
 		n, err = writeSSEBytes(w, formatSSEDataEvent(payload))
@@ -2149,6 +2191,16 @@ func (p *Proxy) runUserRequestInterceptors(ctx context.Context, req *UserRequest
 // cause [oops.ErrHandle] to attempt a second WriteHeader on top of the
 // one this helper already issued.
 func (p *Proxy) writeRejection(ctx context.Context, w http.ResponseWriter, span trace.Span, id jsonrpc.ID, cause error) int64 {
+	statusCode := http.StatusOK
+	if !id.IsValid() {
+		// Per MCP § Streamable HTTP: rejected notifications get HTTP 4xx.
+		statusCode = http.StatusBadRequest
+	}
+	return p.writeRejectionStatus(ctx, w, span, id, cause, statusCode)
+}
+
+// writeRejectionStatus is [Proxy.writeRejection] with the HTTP status given.
+func (p *Proxy) writeRejectionStatus(ctx context.Context, w http.ResponseWriter, span trace.Span, id jsonrpc.ID, cause error, statusCode int) int64 {
 	observeRejection(ctx)
 	if toolResult, ok := errors.AsType[*ToolResultError](cause); ok && id.IsValid() {
 		return p.writeToolResultError(ctx, w, id, toolResult)
@@ -2162,12 +2214,6 @@ func (p *Proxy) writeRejection(ctx context.Context, w http.ResponseWriter, span 
 		span.SetStatus(codes.Error, cause.Error())
 		span.RecordError(cause, trace.WithStackTrace(true))
 		return 0
-	}
-
-	statusCode := http.StatusOK
-	if !id.IsValid() {
-		// Per MCP § Streamable HTTP: rejected notifications get HTTP 4xx.
-		statusCode = http.StatusBadRequest
 	}
 
 	w.Header().Set("Content-Type", "application/json")

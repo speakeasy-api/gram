@@ -34,6 +34,7 @@ var touchedOnlyFixes = map[string]string{
 	CodeMemberToolsMissing.String():          "the gateway members",
 	CodeAddressNotAllowed.String():           "the server's or auth client's address",
 	CodeAddressNotFound.String():             "the server's or auth client's address, or its DNS outside Speakeasy",
+	CodeNotMCPResponse.String():              "the server's address, or the server itself outside Speakeasy",
 
 	// Fixed outside Speakeasy, where we see no change, so the fix stays unattributed.
 	CodeAccessDenied.String():        "an assignment in the company sign-in service",

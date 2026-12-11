@@ -347,4 +347,7 @@ var (
 
 	// A 403 to a sign-in the server did not reject.
 	CodeProviderForbidden = define("provider_forbidden", OutcomeBlocked, WhoAdmin, "The service refused this request.", "Ask your admin to check what this sign-in is allowed to do there.")
+
+	// A server that answered with something other than an MCP response.
+	CodeNotMCPResponse = define("not_mcp_response", OutcomeFailed, WhoAdmin, "The server answered, but not with an MCP response.", "Check the server's address. If it is right, the server needs fixing.")
 )

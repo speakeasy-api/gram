@@ -55,6 +55,10 @@ func TestProxy_Post_ToolsCallFailureInterceptor(t *testing.T) {
 		// stream itself, returning nil, so the failure carries the
 		// recorded cause rather than the returned error.
 		answered bool
+		// notMCP marks an answer that was not an MCP response.
+		notMCP bool
+		// streamClosed marks a stream the server closed before replying.
+		streamClosed bool
 	}{
 		{
 			name:         "result",
@@ -93,6 +97,8 @@ func TestProxy_Post_ToolsCallFailureInterceptor(t *testing.T) {
 			upstream:    jsonReply(http.StatusOK, `{"Output":"raw"}`),
 			wantFailure: true,
 			wantStatus:  http.StatusOK,
+			answered:    true,
+			notMCP:      true,
 		},
 		{
 			name: "stream that ends before the reply",
@@ -101,10 +107,10 @@ func TestProxy_Post_ToolsCallFailureInterceptor(t *testing.T) {
 				w.WriteHeader(http.StatusOK)
 				_, _ = io.WriteString(w, sseBody(`{"jsonrpc":"2.0","method":"notifications/progress","params":{"progressToken":"p","progress":0.5}}`))
 			},
-			wantFailure: true,
-			wantStatus:  http.StatusOK,
-			wantErrCode: oops.CodeGatewayError,
-			answered:    true,
+			wantFailure:  true,
+			wantStatus:   http.StatusOK,
+			answered:     true,
+			streamClosed: true,
 		},
 		{
 			name: "upstream response refused",
@@ -203,6 +209,12 @@ func TestProxy_Post_ToolsCallFailureInterceptor(t *testing.T) {
 				require.NoError(t, err, "the proxy answered the client itself")
 			} else {
 				require.Equal(t, err, failure.Err, "failure carries the error the proxy returned")
+			}
+			if tc.notMCP {
+				require.ErrorIs(t, failure.Err, proxy.ErrNotMCPResponse)
+			}
+			if tc.streamClosed {
+				require.ErrorIs(t, failure.Err, proxy.ErrUpstreamStreamClosed)
 			}
 			if tc.wantErrCode != "" {
 				var shareable *oops.ShareableError

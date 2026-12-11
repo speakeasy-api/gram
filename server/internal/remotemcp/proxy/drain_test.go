@@ -522,9 +522,7 @@ func TestProxy_Post_StreamClosedBeforeResponseAnswersWithError(t *testing.T) {
 	require.Equal(t, -32603, reply.Error.Code)
 
 	require.Len(t, failures.failures, 1)
-	var serr *oops.ShareableError
-	require.ErrorAs(t, failures.failures[0].Err, &serr)
-	require.Equal(t, oops.CodeGatewayError, serr.Code, "the upstream ended the stream, so the failure is the upstream's")
+	require.ErrorIs(t, failures.failures[0].Err, proxy.ErrUpstreamStreamClosed, "the upstream ended the stream, so the failure is the upstream's")
 }
 
 func TestProxy_Post_ResumableStreamClosedBeforeResponseIsLeftForResume(t *testing.T) {

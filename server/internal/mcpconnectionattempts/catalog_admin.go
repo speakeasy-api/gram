@@ -132,4 +132,5 @@ var adminMeanings = map[Code]adminMeaning{
 	CodeAddressNotFound:                  {"The address for this server or its sign-in does not exist.", ""},
 	CodeOrganizationNotServed:            {"Speakeasy was not serving this organization, so the connection could not be made or used.", "The organization was disabled, not allowed, or missing."},
 	CodeProviderForbidden:                {"The server refused the request without rejecting the credential it carried, so signing in again with the same account may not help.", "The server answered HTTP 403 without error=\"invalid_token\" or error=\"insufficient_scope\" to a request carrying a credential, the person's own or one saved for the server. The cause may be the account's permissions or a permission the credential lacks."},
+	CodeNotMCPResponse:                   {"The server's address answered, but not with an MCP response, so the address may point at something other than the MCP server, or the server is broken.", "The answer to a request was not a JSON-RPC message for it: for example a web page, an empty body or JSON that is not JSON-RPC, on HTTP 2xx, or on HTTP 405, or 404 without a session."},
 }
