@@ -10,6 +10,7 @@ import {
   registryEntryNameKey,
 } from "@/lib/registryEntryName";
 import { RegistryOktaCandidates } from "./RegistryOktaCandidates";
+import { RegistrySecretSlots } from "./RegistrySecretSlots";
 import { addOinName } from "./registryOktaNames";
 import { useBlocker } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -278,6 +279,13 @@ export function RegistryEntryEditor({
           )
         ) : (
           <>
+            {/* Slot status is read-only, so it follows the latest detail
+                rather than the snapshot kept for unsaved edits. */}
+            {base && (
+              <RegistrySecretSlots
+                slots={(detail.data ?? base).secretSlots ?? []}
+              />
+            )}
             {base && (
               <RegistryOktaCandidates
                 entryId={base.id}

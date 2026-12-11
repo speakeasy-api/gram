@@ -276,6 +276,27 @@ func TestListMatchesAssignedActiveApplications(t *testing.T) {
 	require.Len(t, list(t, ctx, si, false).Suggestions, 1)
 }
 
+func TestListHidesEntriesMissingARequiredSecret(t *testing.T) {
+	t.Parallel()
+	ctx, si := newTestService(t)
+	slots := map[string][]mcpregistry.SecretSlot{
+		"example.test/vendor": {{Key: "oauth_client", Description: "x", Required: true, Kind: mcpregistry.SecretKindOAuthClient, Issuer: "okta-suggestion-vendor"}},
+	}
+	si.svc.WithSecretSlots(func(name string) []mcpregistry.SecretSlot { return slots[name] })
+	createEntry(t, ctx, si, entryRecord("example.test/vendor", []string{"https://mcp.vendor.example/mcp"}, `{"oinNames":["vendor"]}`), true)
+	createApp(t, ctx, si, "0oa1", "Vendor", "vendor", "SAML_2_0", true)
+
+	require.Empty(t, list(t, ctx, si, true).Suggestions)
+
+	registry := registryrepo.New(si.conn)
+	issuer, err := registry.InsertGlobalIssuerFixture(ctx, registryrepo.InsertGlobalIssuerFixtureParams{Slug: "okta-suggestion-vendor", Issuer: "https://vendor.example.test"})
+	require.NoError(t, err)
+	require.NoError(t, registry.InsertGlobalIssuerClientFixture(ctx, registryrepo.InsertGlobalIssuerClientFixtureParams{RemoteSessionIssuerID: issuer, Deleted: false, TokenEndpointAuthMethod: pgtype.Text{String: "", Valid: false}, ClientSecretEncrypted: pgtype.Text{String: "", Valid: false}}))
+	suggestions := list(t, ctx, si, true).Suggestions
+	require.Len(t, suggestions, 1)
+	require.Equal(t, "example.test/vendor", suggestions[0].ServerName)
+}
+
 func TestListXAASignOnModesOmittedVersusEmpty(t *testing.T) {
 	t.Parallel()
 	ctx, si := newTestService(t)

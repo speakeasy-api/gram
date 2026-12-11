@@ -63,11 +63,18 @@ const (
 	// versionHexLength keeps 48 bits of the content hash: enough to tell seed
 	// versions apart, short enough to read in a workflow ID.
 	versionHexLength = 12
+
+	// maxSecretSlots bounds an entry's secrets. The Admin MCP returns at
+	// most this many.
+	maxSecretSlots = 20
 )
 
 var (
 	secretKeyPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
-	versionPattern   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$`)
+	// issuerSlugPattern accepts any slug the global issuer API stores (it
+	// only trims and rejects blanks), short of whitespace and overlong ones.
+	issuerSlugPattern = regexp.MustCompile(`^\S{1,128}$`)
+	versionPattern    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$`)
 )
 
 // Entry is one catalogue entry: an MCP server and all of its versions.
@@ -92,15 +99,7 @@ type Entry struct {
 }
 
 // SecretSlot declares one per-environment secret an entry needs.
-type SecretSlot struct {
-	// Key identifies the slot within the entry, e.g. "oauth_client_secret".
-	Key string `json:"key"`
-	// Description tells the person setting the value what it is and where
-	// to get it.
-	Description string `json:"description"`
-	// Required entries are hidden in an environment until the value is set.
-	Required bool `json:"required"`
-}
+type SecretSlot = mcpregistry.SecretSlot
 
 // Icons are an entry's curated SVG icons. Either may be nil.
 type Icons struct {
@@ -259,6 +258,9 @@ func readEntryFile(e *Entry, p string, data []byte) []error {
 		errs = append(errs, fmt.Errorf("%s: defaultVersion is required", p))
 	}
 	e.DefaultVersion = f.DefaultVersion
+	if len(f.Secrets) > maxSecretSlots {
+		errs = append(errs, fmt.Errorf("%s: an entry can declare at most %d secrets", p, maxSecretSlots))
+	}
 	seen := map[string]bool{}
 	for i, slot := range f.Secrets {
 		if !secretKeyPattern.MatchString(slot.Key) {
@@ -270,6 +272,16 @@ func readEntryFile(e *Entry, p string, data []byte) []error {
 		seen[slot.Key] = true
 		if strings.TrimSpace(slot.Description) == "" {
 			errs = append(errs, fmt.Errorf("%s: secrets[%d].description is required", p, i))
+		}
+		switch slot.Kind {
+		case mcpregistry.SecretKindOAuthClient:
+			if !issuerSlugPattern.MatchString(slot.Issuer) {
+				errs = append(errs, fmt.Errorf("%s: secrets[%d].issuer must be the slug of the global OAuth issuer that holds the client, matching %s", p, i, issuerSlugPattern))
+			}
+		case mcpregistry.SecretKindValue:
+			errs = append(errs, fmt.Errorf("%s: secrets[%d].kind %q is not supported yet; only %q slots can be set", p, i, slot.Kind, mcpregistry.SecretKindOAuthClient))
+		default:
+			errs = append(errs, fmt.Errorf("%s: secrets[%d].kind must be %q", p, i, mcpregistry.SecretKindOAuthClient))
 		}
 	}
 	e.Secrets = f.Secrets

@@ -12,7 +12,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/speakeasy-api/gram/server/internal/mcpregistry"
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry/catalogue"
+	mcpregistryrepo "github.com/speakeasy-api/gram/server/internal/mcpregistry/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/remotemcp/repo"
 )
@@ -36,7 +38,16 @@ func noCatalogueOrigin() CatalogueOrigin {
 // entry, or from a templated remote still succeed and record nothing. Every
 // path that creates a remote MCP server from a catalogue entry records its
 // origin through this.
-func ResolveCatalogueOrigin(specifier, version *string, installURL string) (CatalogueOrigin, error) {
+//
+// It refuses an install of a code catalogue entry that is missing a required
+// secret in this environment: discovery hides such entries, and an install
+// from a stale page would not work. Only installs that match the code entry
+// are refused; another registry's entry with the same name installs as before.
+func ResolveCatalogueOrigin(ctx context.Context, db mcpregistryrepo.DBTX, specifier, version *string, installURL string) (CatalogueOrigin, error) {
+	return resolveCatalogueOrigin(ctx, db, catalogue.EntrySecretSlots, specifier, version, installURL)
+}
+
+func resolveCatalogueOrigin(ctx context.Context, db mcpregistryrepo.DBTX, secretSlots func(name string) ([]mcpregistry.SecretSlot, error), specifier, version *string, installURL string) (CatalogueOrigin, error) {
 	if specifier == nil && version == nil {
 		return noCatalogueOrigin(), nil
 	}
@@ -49,6 +60,17 @@ func ResolveCatalogueOrigin(specifier, version *string, installURL string) (Cata
 	}
 	if !ok || !versionListsURL(v, installURL) {
 		return noCatalogueOrigin(), nil
+	}
+	slots, err := secretSlots(v.Name)
+	if err != nil {
+		return noCatalogueOrigin(), oops.E(oops.CodeUnexpected, err, "look up catalogue secret slots")
+	}
+	missing, err := mcpregistry.MissingRequiredSecrets(ctx, db, slots)
+	if err != nil {
+		return noCatalogueOrigin(), oops.E(oops.CodeUnexpected, err, "check catalogue secrets")
+	}
+	if len(missing) > 0 {
+		return noCatalogueOrigin(), oops.E(oops.CodeConflict, nil, "%s isn't available yet: Speakeasy hasn't finished setting it up in this environment", v.Name)
 	}
 	return CatalogueOrigin{
 		Specifier: pgtype.Text{String: v.Name, Valid: true},

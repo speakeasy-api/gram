@@ -14,7 +14,9 @@ import (
 
 	gen "github.com/speakeasy-api/gram/server/gen/remote_mcp"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
+	"github.com/speakeasy-api/gram/server/internal/mcpregistry"
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry/catalogue"
+	mcpregistryrepo "github.com/speakeasy-api/gram/server/internal/mcpregistry/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/remotemcp"
 	"github.com/speakeasy-api/gram/server/internal/remotemcp/repo"
@@ -100,6 +102,55 @@ func TestCreateServerRejectsHalfACatalogueOrigin(t *testing.T) {
 		require.ErrorAs(t, err, &oopsErr)
 		require.Equal(t, oops.CodeBadRequest, oopsErr.Code)
 	}
+}
+
+func TestResolveCatalogueOriginRefusesEntriesMissingASecret(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestService(t)
+	entries, err := catalogue.Load()
+	require.NoError(t, err)
+	var name, version, remoteURL string
+	for _, e := range entries {
+		v, ok, err := catalogue.FindVersion(entries, e.Name, e.DefaultVersion)
+		require.NoError(t, err)
+		if ok && len(v.Remotes) > 0 && !strings.Contains(v.Remotes[0].URL, "{") {
+			name, version, remoteURL = e.Name, e.DefaultVersion, v.Remotes[0].URL
+			break
+		}
+	}
+	require.NotEmpty(t, remoteURL)
+	slots := map[string][]mcpregistry.SecretSlot{
+		name: {{Key: "oauth_client", Description: "x", Required: true, Kind: mcpregistry.SecretKindOAuthClient, Issuer: "vendor-for-origin"}},
+	}
+
+	_, err = remotemcp.ResolveCatalogueOriginWithSlots(ctx, ti.conn, slots, &name, &version, remoteURL)
+	var oopsErr *oops.ShareableError
+	require.ErrorAs(t, err, &oopsErr)
+	require.Equal(t, oops.CodeConflict, oopsErr.Code)
+
+	// Another registry's entry with the same name but a different endpoint
+	// isn't the code entry, so it installs as before and records nothing.
+	origin, err := remotemcp.ResolveCatalogueOriginWithSlots(ctx, ti.conn, slots, &name, &version, "https://other.example.test/mcp")
+	require.NoError(t, err)
+	require.False(t, origin.Specifier.Valid)
+	origin, err = remotemcp.ResolveCatalogueOriginWithSlots(ctx, ti.conn, slots, &name, new("0.0.0-other"), remoteURL)
+	require.NoError(t, err)
+	require.False(t, origin.Specifier.Valid)
+
+	// Entries without slots, and installs naming no entry, are unaffected.
+	_, err = remotemcp.ResolveCatalogueOriginWithSlots(ctx, ti.conn, map[string][]mcpregistry.SecretSlot{}, &name, &version, remoteURL)
+	require.NoError(t, err)
+	_, err = remotemcp.ResolveCatalogueOriginWithSlots(ctx, ti.conn, slots, nil, nil, remoteURL)
+	require.NoError(t, err)
+
+	// Once the global issuer has a global client, the install goes ahead.
+	registry := mcpregistryrepo.New(ti.conn)
+	issuer, err := registry.InsertGlobalIssuerFixture(ctx, mcpregistryrepo.InsertGlobalIssuerFixtureParams{Slug: "vendor-for-origin", Issuer: "https://vendor.example.test"})
+	require.NoError(t, err)
+	require.NoError(t, registry.InsertGlobalIssuerClientFixture(ctx, mcpregistryrepo.InsertGlobalIssuerClientFixtureParams{RemoteSessionIssuerID: issuer, Deleted: false, TokenEndpointAuthMethod: pgtype.Text{String: "", Valid: false}, ClientSecretEncrypted: pgtype.Text{String: "", Valid: false}}))
+	origin, err = remotemcp.ResolveCatalogueOriginWithSlots(ctx, ti.conn, slots, &name, &version, remoteURL)
+	require.NoError(t, err)
+	require.Equal(t, pgtype.Text{String: name, Valid: true}, origin.Specifier)
 }
 
 func TestBackfillCatalogueOrigins(t *testing.T) {

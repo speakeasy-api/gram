@@ -3,9 +3,12 @@ package remotemcp_test
 import (
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/require"
 
 	gen "github.com/speakeasy-api/gram/server/gen/remote_mcp"
+	"github.com/speakeasy-api/gram/server/internal/mcpregistry"
+	mcpregistryrepo "github.com/speakeasy-api/gram/server/internal/mcpregistry/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 )
 
@@ -53,6 +56,40 @@ func TestServerViewOffersCatalogueUpgrade(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "1.0.0", *view.CatalogueVersion)
 	require.Nil(t, view.CatalogueEntry, "an edited URL no longer serves the recorded entry, so guided setup falls back to the URL")
+}
+
+func TestServerViewHidesReinstallWhileEntryIsUnavailable(t *testing.T) {
+	t.Parallel()
+	ctx, f := newMoveFixture(t)
+	entries := moveCatalogue(t)
+	for i := range entries {
+		if entries[i].Name == moveEntry {
+			entries[i].Secrets = []mcpregistry.SecretSlot{{Key: "oauth_client", Description: "x", Required: true, Kind: mcpregistry.SecretKindOAuthClient, Issuer: "move-vendor"}}
+		}
+	}
+	f.ti.service.SetCatalogue(entries)
+	inPlace := f.insert(t, ctx, "https://mcp.example.test/move/v1", "1.0.0")
+	reinstall := f.insertWith(t, ctx, "sse", "https://mcp.example.test/move/v1", "1.0.0")
+	get := func(id string) *gen.GetServerPayload { return &gen.GetServerPayload{ID: &id} }
+
+	// The entry is hidden and installs are refused, so reinstall guidance
+	// would point nowhere. An in-place upgrade keeps the existing install.
+	view, err := f.ti.service.GetServer(ctx, get(reinstall.String()))
+	require.NoError(t, err)
+	require.Nil(t, view.Upgrade)
+	view, err = f.ti.service.GetServer(ctx, get(inPlace.String()))
+	require.NoError(t, err)
+	require.NotNil(t, view.Upgrade)
+	require.True(t, view.Upgrade.SelfServe)
+
+	registry := mcpregistryrepo.New(f.ti.conn)
+	issuer, err := registry.InsertGlobalIssuerFixture(ctx, mcpregistryrepo.InsertGlobalIssuerFixtureParams{Slug: "move-vendor", Issuer: "https://move-vendor.example.test"})
+	require.NoError(t, err)
+	require.NoError(t, registry.InsertGlobalIssuerClientFixture(ctx, mcpregistryrepo.InsertGlobalIssuerClientFixtureParams{RemoteSessionIssuerID: issuer, Deleted: false, TokenEndpointAuthMethod: pgtype.Text{String: "", Valid: false}, ClientSecretEncrypted: pgtype.Text{String: "", Valid: false}}))
+	view, err = f.ti.service.GetServer(ctx, get(reinstall.String()))
+	require.NoError(t, err)
+	require.NotNil(t, view.Upgrade)
+	require.False(t, view.Upgrade.SelfServe)
 }
 
 func TestUpgradeServer(t *testing.T) {

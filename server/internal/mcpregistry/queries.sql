@@ -241,6 +241,40 @@ AND data #>> '{server,name}' = sqlc.arg(name)::text
 AND (sqlc.arg(include_deleted)::boolean OR COALESCE(data #>> '{_meta,io.modelcontextprotocol.registry/official,status}', '') <> 'deleted')
 AND (sqlc.arg(version)::text = 'latest' OR data #>> '{server,version}' = sqlc.arg(version)::text);
 
+-- name: ListGlobalIssuerSlugsWithClient :many
+-- The given global OAuth issuer slugs that have a live, usable global client.
+-- A code catalogue entry's oauth_client secret slot is set in this environment
+-- when its issuer is listed. A client that declares a confidential method
+-- without a stored secret doesn't count: sign-in refuses it, as
+-- remotesessions.ResolveTokenEndpointAuthMethod does.
+SELECT i.slug
+FROM remote_session_issuers i
+WHERE i.slug = ANY(sqlc.arg(slugs)::text[])
+  AND i.project_id IS NULL
+  AND i.organization_id IS NULL
+  AND i.deleted IS FALSE
+  AND EXISTS (
+    SELECT 1
+    FROM remote_session_clients c
+    WHERE c.remote_session_issuer_id = i.id
+      AND c.project_id IS NULL
+      AND c.organization_id IS NULL
+      AND c.deleted IS FALSE
+      AND (
+        c.client_secret_encrypted IS NOT NULL
+        OR COALESCE(c.token_endpoint_auth_method, '') NOT IN ('client_secret_basic', 'client_secret_post')
+      )
+  );
+
+-- name: InsertGlobalIssuerFixture :one
+INSERT INTO remote_session_issuers (slug, issuer)
+VALUES (@slug, @issuer)
+RETURNING id;
+
+-- name: InsertGlobalIssuerClientFixture :exec
+INSERT INTO remote_session_clients (remote_session_issuer_id, client_id, deleted_at, token_endpoint_auth_method, client_secret_encrypted)
+VALUES (@remote_session_issuer_id, 'client', CASE WHEN sqlc.arg(deleted)::boolean THEN now() END, sqlc.narg(token_endpoint_auth_method), sqlc.narg(client_secret_encrypted));
+
 -- name: SetRegistryEntryPublishedFixture :exec
 UPDATE mcp_registry_entries SET published = @published WHERE id = @id;
 

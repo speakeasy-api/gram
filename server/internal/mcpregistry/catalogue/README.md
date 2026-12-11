@@ -116,12 +116,18 @@ Declare values an entry needs per environment, never the values themselves:
   "defaultVersion": "1.0.0",
   "secrets": [
     {
-      "key": "oauth_client_secret",
-      "description": "Client secret of the Speakeasy OAuth app in the vendor's developer console.",
-      "required": true
+      "key": "oauth_client",
+      "description": "The Speakeasy OAuth app registered in the vendor's developer console.",
+      "required": true,
+      "kind": "oauth_client",
+      "issuer": "vendor"
     }
   ]
 }
 ```
 
-Keys are lowercase snake case and unique within the entry. Storing and enforcing values lands in AGE-3913. When you add or change a slot, a human needs to set the value in each environment: agents write the ticket for it under "Tickets to file" (see the `authoring-catalogue-entries` skill) instead of filing it, and a person files it.
+Keys are lowercase snake case and unique within the entry, and an entry declares at most 20 slots. The only supported `kind` is `oauth_client`: `issuer` is the slug of the global OAuth issuer whose global client holds the app's credentials. Staff create that issuer and client in each environment. `kind: "value"` is reserved and fails CI.
+
+A slot is set in an environment once its issuer has a live global client that can sign in (a confidential client needs its secret stored). Until every required slot is set, the entry is hidden from the catalogue and Okta suggestions, and installs of it are refused. Installs don't use the global client yet: that is deferred to AGE-3913 PR 2.
+
+When you add or change a slot, a human needs to set it up in each environment: agents write the ticket for it under "Tickets to file" (see the `authoring-catalogue-entries` skill) instead of filing it, and a person files it.

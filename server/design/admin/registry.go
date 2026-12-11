@@ -10,6 +10,16 @@ var AdminRegistryIssue = Type("AdminRegistryIssue", func() {
 	Attribute("message", String)
 	Required("path", "message")
 })
+var AdminRegistrySecretSlot = Type("AdminRegistrySecretSlot", func() {
+	Description("A per-environment secret the code catalogue declares for an entry, and whether it is set in this environment. Values are never returned.")
+	Attribute("key", String, "Slot key within the entry.")
+	Attribute("description", String, "What the value is and where to get it.")
+	Attribute("kind", String, "oauth_client: the credentials are the global OAuth client of the named global issuer.")
+	Attribute("issuer", String, "Slug of the global OAuth issuer that holds an oauth_client slot's client.")
+	Attribute("required", Boolean, "Whether the entry is hidden from the catalogue until the slot is set.")
+	Attribute("set", Boolean, "Whether the slot is set in this environment.")
+	Required("key", "description", "kind", "required", "set")
+})
 var AdminRegistryEntry = Type("AdminRegistryEntry", func() {
 	Attribute("id", String)
 	Attribute("data_json", String, "Complete lossless registry record JSON")
@@ -17,6 +27,7 @@ var AdminRegistryEntry = Type("AdminRegistryEntry", func() {
 	Attribute("created_at", String)
 	Attribute("updated_at", String, "Opaque write precondition; echo unchanged")
 	Attribute("issues", ArrayOf(AdminRegistryIssue))
+	Attribute("secret_slots", ArrayOf(AdminRegistrySecretSlot), "Secrets the code catalogue declares for this entry, with whether each is set here. Empty when it declares none.")
 	Required("id", "data_json", "published", "created_at", "updated_at", "issues")
 })
 var AdminRegistrySummary = Type("AdminRegistrySummary", func() {

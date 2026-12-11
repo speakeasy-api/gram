@@ -17961,6 +17961,11 @@ components:
             $ref: '#/components/schemas/AdminRegistryIssue'
         published:
           type: boolean
+        secret_slots:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminRegistrySecretSlot'
+          description: Secrets the code catalogue declares for this entry, with whether each is set here. Empty when it declares none.
         updated_at:
           type: string
           description: Opaque write precondition; echo unchanged
@@ -18257,6 +18262,34 @@ components:
         public_url:
           type: string
       description: Untrusted observed metadata suggestions. Staff must edit and explicitly confirm every value before publication.
+    AdminRegistrySecretSlot:
+      type: object
+      properties:
+        description:
+          type: string
+          description: What the value is and where to get it.
+        issuer:
+          type: string
+          description: Slug of the global OAuth issuer that holds an oauth_client slot's client.
+        key:
+          type: string
+          description: Slot key within the entry.
+        kind:
+          type: string
+          description: 'oauth_client: the credentials are the global OAuth client of the named global issuer.'
+        required:
+          type: boolean
+          description: Whether the entry is hidden from the catalogue until the slot is set.
+        set:
+          type: boolean
+          description: Whether the slot is set in this environment.
+      description: A per-environment secret the code catalogue declares for an entry, and whether it is set in this environment. Values are never returned.
+      required:
+        - key
+        - description
+        - kind
+        - required
+        - set
     AdminRegistrySummary:
       type: object
       properties:

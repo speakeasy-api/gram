@@ -148,7 +148,7 @@ func (s *Service) CreateServer(ctx context.Context, payload *gen.CreateServerPay
 	if _, err := proxy.ValidateRemoteMCPURL(ctx, s.policy, payload.URL); err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid url").LogError(ctx, logger)
 	}
-	origin, err := ResolveCatalogueOrigin(payload.RegistrySpecifier, payload.RegistryVersion, payload.URL)
+	origin, err := ResolveCatalogueOrigin(ctx, s.db, payload.RegistrySpecifier, payload.RegistryVersion, payload.URL)
 	if err != nil {
 		return nil, err
 	}

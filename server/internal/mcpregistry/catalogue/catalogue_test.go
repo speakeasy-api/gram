@@ -1,6 +1,8 @@
 package catalogue_test
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -28,10 +30,18 @@ func TestEmbeddedCatalogueIsValid(t *testing.T) {
 	require.Len(t, catalogue.Version(), 12)
 }
 
+func manySecrets(n int) string {
+	slots := make([]string, 0, n)
+	for i := range n {
+		slots = append(slots, fmt.Sprintf(`{"key":"s%d","description":"x","required":false,"kind":"oauth_client","issuer":"x"}`, i))
+	}
+	return strings.Join(slots, ",")
+}
+
 func TestLoadFSReadsAnEntry(t *testing.T) {
 	t.Parallel()
 	entries, err := catalogue.LoadFS(fstest.MapFS{
-		"example.test/mcp/entry.json":          {Data: []byte(`{"published":false,"defaultVersion":"2.0.0","secrets":[{"key":"oauth_client_secret","description":"Client secret from the vendor console.","required":true}]}`)},
+		"example.test/mcp/entry.json":          {Data: []byte(`{"published":false,"defaultVersion":"2.0.0","secrets":[{"key":"oauth_client","description":"OAuth app from the vendor console.","required":true,"kind":"oauth_client","issuer":"example_Vendor-prod"}]}`)},
 		"example.test/mcp/versions/1.0.0.json": {Data: []byte(plainVersion)},
 		"example.test/mcp/versions/2.0.0.json": {Data: []byte(`{"server":{"name":"example.test/mcp","description":"Example","version":"2.0.0","remotes":[{"type":"streamable-http","url":"https://mcp.example.test/v2"}]}}`)},
 		"example.test/mcp/icon.svg":            {Data: []byte(svgIcon)},
@@ -45,7 +55,7 @@ func TestLoadFSReadsAnEntry(t *testing.T) {
 	require.Equal(t, "2.0.0", e.DefaultVersion)
 	require.Len(t, e.Versions, 2)
 	require.Contains(t, string(e.Default()), "/v2")
-	require.Equal(t, []catalogue.SecretSlot{{Key: "oauth_client_secret", Description: "Client secret from the vendor console.", Required: true}}, e.Secrets)
+	require.Equal(t, []catalogue.SecretSlot{{Key: "oauth_client", Description: "OAuth app from the vendor console.", Required: true, Kind: "oauth_client", Issuer: "example_Vendor-prod"}}, e.Secrets)
 	require.NotNil(t, e.Icons.Light)
 	require.NotNil(t, e.Icons.Dark)
 }
@@ -122,17 +132,52 @@ func TestLoadFSRejectsMistakes(t *testing.T) {
 		},
 		"bad secret key": {
 			files: fstest.MapFS{
-				"example.test/mcp/entry.json":          {Data: []byte(`{"published":true,"defaultVersion":"1.0.0","secrets":[{"key":"Client-Secret","description":"x","required":true}]}`)},
+				"example.test/mcp/entry.json":          {Data: []byte(`{"published":true,"defaultVersion":"1.0.0","secrets":[{"key":"Client-Secret","description":"x","required":true,"kind":"oauth_client","issuer":"x"}]}`)},
 				"example.test/mcp/versions/1.0.0.json": {Data: []byte(plainVersion)},
 			},
 			want: "secrets[0].key must match",
 		},
+		"too many secrets": {
+			files: fstest.MapFS{
+				"example.test/mcp/entry.json":          {Data: []byte(`{"published":true,"defaultVersion":"1.0.0","secrets":[` + manySecrets(21) + `]}`)},
+				"example.test/mcp/versions/1.0.0.json": {Data: []byte(plainVersion)},
+			},
+			want: "at most 20 secrets",
+		},
 		"duplicate secret key": {
 			files: fstest.MapFS{
-				"example.test/mcp/entry.json":          {Data: []byte(`{"published":true,"defaultVersion":"1.0.0","secrets":[{"key":"a","description":"x","required":true},{"key":"a","description":"y","required":false}]}`)},
+				"example.test/mcp/entry.json":          {Data: []byte(`{"published":true,"defaultVersion":"1.0.0","secrets":[{"key":"a","description":"x","required":true,"kind":"oauth_client","issuer":"x"},{"key":"a","description":"y","required":false,"kind":"oauth_client","issuer":"x"}]}`)},
 				"example.test/mcp/versions/1.0.0.json": {Data: []byte(plainVersion)},
 			},
 			want: "declared twice",
+		},
+		"secret without kind": {
+			files: fstest.MapFS{
+				"example.test/mcp/entry.json":          {Data: []byte(`{"published":true,"defaultVersion":"1.0.0","secrets":[{"key":"a","description":"x","required":true}]}`)},
+				"example.test/mcp/versions/1.0.0.json": {Data: []byte(plainVersion)},
+			},
+			want: "secrets[0].kind",
+		},
+		"value secret not supported yet": {
+			files: fstest.MapFS{
+				"example.test/mcp/entry.json":          {Data: []byte(`{"published":true,"defaultVersion":"1.0.0","secrets":[{"key":"a","description":"x","required":true,"kind":"value"}]}`)},
+				"example.test/mcp/versions/1.0.0.json": {Data: []byte(plainVersion)},
+			},
+			want: "not supported yet",
+		},
+		"oauth client secret without issuer": {
+			files: fstest.MapFS{
+				"example.test/mcp/entry.json":          {Data: []byte(`{"published":true,"defaultVersion":"1.0.0","secrets":[{"key":"a","description":"x","required":true,"kind":"oauth_client"}]}`)},
+				"example.test/mcp/versions/1.0.0.json": {Data: []byte(plainVersion)},
+			},
+			want: "secrets[0].issuer",
+		},
+		"oauth client secret with a bad issuer slug": {
+			files: fstest.MapFS{
+				"example.test/mcp/entry.json":          {Data: []byte(`{"published":true,"defaultVersion":"1.0.0","secrets":[{"key":"a","description":"x","required":true,"kind":"oauth_client","issuer":"Not A Slug"}]}`)},
+				"example.test/mcp/versions/1.0.0.json": {Data: []byte(plainVersion)},
+			},
+			want: "secrets[0].issuer",
 		},
 		"icon is not svg": {
 			files: fstest.MapFS{

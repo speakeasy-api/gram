@@ -38149,6 +38149,25 @@ func marshalAdminAdminRegistryIssueToAdminRegistryIssueResponseBody(v *admin.Adm
 	return res
 }
 
+// marshalAdminAdminRegistrySecretSlotToAdminRegistrySecretSlotResponseBody
+// builds a value of type *AdminRegistrySecretSlotResponseBody from a value of
+// type *admin.AdminRegistrySecretSlot.
+func marshalAdminAdminRegistrySecretSlotToAdminRegistrySecretSlotResponseBody(v *admin.AdminRegistrySecretSlot) *AdminRegistrySecretSlotResponseBody {
+	if v == nil {
+		return nil
+	}
+	res := &AdminRegistrySecretSlotResponseBody{
+		Key:         v.Key,
+		Description: v.Description,
+		Kind:        v.Kind,
+		Issuer:      v.Issuer,
+		Required:    v.Required,
+		Set:         v.Set,
+	}
+
+	return res
+}
+
 // marshalAdminAdminAIProductSummaryToAdminAIProductSummaryResponseBody builds
 // a value of type *AdminAIProductSummaryResponseBody from a value of type
 // *admin.AdminAIProductSummary.

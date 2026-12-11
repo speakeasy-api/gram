@@ -11,6 +11,10 @@ import {
   AdminRegistryIssue,
   AdminRegistryIssue$inboundSchema,
 } from "./adminregistryissue.js";
+import {
+  AdminRegistrySecretSlot,
+  AdminRegistrySecretSlot$inboundSchema,
+} from "./adminregistrysecretslot.js";
 
 export type AdminRegistryEntry = {
   createdAt: string;
@@ -21,6 +25,10 @@ export type AdminRegistryEntry = {
   id: string;
   issues: Array<AdminRegistryIssue>;
   published: boolean;
+  /**
+   * Secrets the code catalogue declares for this entry, with whether each is set here. Empty when it declares none.
+   */
+  secretSlots?: Array<AdminRegistrySecretSlot> | undefined;
   /**
    * Opaque write precondition; echo unchanged
    */
@@ -38,12 +46,14 @@ export const AdminRegistryEntry$inboundSchema: z.ZodMiniType<
     id: z.string(),
     issues: z.array(AdminRegistryIssue$inboundSchema),
     published: z.boolean(),
+    secret_slots: z.optional(z.array(AdminRegistrySecretSlot$inboundSchema)),
     updated_at: z.string(),
   }),
   z.transform((v) => {
     return remap$(v, {
       "created_at": "createdAt",
       "data_json": "dataJson",
+      "secret_slots": "secretSlots",
       "updated_at": "updatedAt",
     });
   }),

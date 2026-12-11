@@ -82,6 +82,16 @@ func (s *Service) Discover(ctx context.Context, opts DiscoveryOptions) (Discover
 	if err != nil {
 		return DiscoveryPage{}, fmt.Errorf("query discovery records: %w", err)
 	}
+	names := make([]string, 0, len(rows))
+	for _, row := range rows {
+		names = append(names, row.DiscoveryName)
+	}
+	// Code catalogue entries missing a required secret here are hidden
+	// rather than served broken.
+	hidden, err := s.unavailable(ctx, names)
+	if err != nil {
+		return DiscoveryPage{}, fmt.Errorf("check catalogue secrets: %w", err)
+	}
 	page := DiscoveryPage{Records: make([]json.RawMessage, 0, len(rows)), NextCursor: ""}
 	for i, row := range rows {
 		if row.DataBytes > 16<<20 && i == 0 {
@@ -96,7 +106,7 @@ func (s *Service) Discover(ctx context.Context, opts DiscoveryOptions) (Discover
 			break
 		}
 		c.Name = row.DiscoveryName
-		if len(s.validator.ValidateStored(row.Data)) == 0 {
+		if !hidden[row.DiscoveryName] && len(s.validator.ValidateStored(row.Data)) == 0 {
 			page.Records = append(page.Records, json.RawMessage(row.Data))
 		}
 	}
@@ -113,6 +123,13 @@ func (s *Service) LookupDiscoveryVersion(ctx context.Context, name, version stri
 		return Entry{}, err
 	}
 	if len(s.validator.ValidateStored(row.Data)) != 0 {
+		return Entry{}, ErrNotFound
+	}
+	hidden, err := s.unavailable(ctx, []string{recordName(row.Data)})
+	if err != nil {
+		return Entry{}, fmt.Errorf("check catalogue secrets: %w", err)
+	}
+	if hidden[recordName(row.Data)] {
 		return Entry{}, ErrNotFound
 	}
 	return row, nil

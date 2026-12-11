@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -50,8 +51,23 @@ func registryIssues(issues []mcpregistry.Issue) []*gen.AdminRegistryIssue {
 	return result
 }
 
-func (s *Service) registryEntry(e mcpregistry.Entry) *gen.AdminRegistryEntry {
-	return &gen.AdminRegistryEntry{ID: e.ID.String(), DataJSON: string(e.Data), Published: e.Published, CreatedAt: e.CreatedAt.UTC().Format(time.RFC3339Nano), UpdatedAt: mcpregistry.Token(e), Issues: registryIssues(s.registry.Validate(e.Data))}
+func (s *Service) registryEntry(e mcpregistry.Entry, slots []*gen.AdminRegistrySecretSlot) *gen.AdminRegistryEntry {
+	return &gen.AdminRegistryEntry{ID: e.ID.String(), DataJSON: string(e.Data), Published: e.Published, CreatedAt: e.CreatedAt.UTC().Format(time.RFC3339Nano), UpdatedAt: mcpregistry.Token(e), Issues: registryIssues(s.registry.Validate(e.Data)), SecretSlots: slots}
+}
+
+// registrySecretSlots reports the secrets the code catalogue declares for
+// the entry and whether each is set in this environment. Values are never
+// read.
+func (s *Service) registrySecretSlots(ctx context.Context, e mcpregistry.Entry) ([]*gen.AdminRegistrySecretSlot, error) {
+	statuses, err := s.registry.SecretSlotStatuses(ctx, mcpregistry.RecordName(e.Data))
+	if err != nil {
+		return nil, fmt.Errorf("read catalogue secret slots: %w", err)
+	}
+	slots := make([]*gen.AdminRegistrySecretSlot, 0, len(statuses))
+	for _, status := range statuses {
+		slots = append(slots, &gen.AdminRegistrySecretSlot{Key: status.Key, Description: status.Description, Kind: status.Kind, Issuer: conv.PtrEmpty(status.Issuer), Required: status.Required, Set: status.Set})
+	}
+	return slots, nil
 }
 
 func (s *Service) ListRegistryEntries(ctx context.Context, p *gen.ListRegistryEntriesPayload) (*gen.AdminRegistryPage, error) {
@@ -77,7 +93,11 @@ func (s *Service) GetRegistryEntry(ctx context.Context, p *gen.GetRegistryEntryP
 	if err != nil {
 		return nil, s.registryError(ctx, err)
 	}
-	return s.registryEntry(e), nil
+	slots, err := s.registrySecretSlots(ctx, e)
+	if err != nil {
+		return nil, s.registryError(ctx, err)
+	}
+	return s.registryEntry(e, slots), nil
 }
 
 func (s *Service) registryMutationResult(ctx context.Context, action string, e mcpregistry.Entry, err error) (*gen.AdminRegistryEntry, error) {
@@ -95,7 +115,13 @@ func (s *Service) registryMutationResult(ctx context.Context, action string, e m
 	}
 
 	s.logger.InfoContext(ctx, "registry mutation succeeded", attr.SlogAuditAction(action), attr.SlogAuthorizationActorID(actor.String()), attr.SlogRegistryEntryID(e.ID.String()), attr.SlogRegistryUpdatedAt(mcpregistry.Token(e)))
-	return s.registryEntry(e), nil
+	// The write has committed, so a failed slot read must not report it as
+	// failed; the entry is returned without slots instead.
+	slots, err := s.registrySecretSlots(ctx, e)
+	if err != nil {
+		s.logger.WarnContext(ctx, "read catalogue secret slots after registry mutation", attr.SlogError(err))
+	}
+	return s.registryEntry(e, slots), nil
 }
 
 func (s *Service) CreateRegistryEntry(ctx context.Context, p *gen.CreateRegistryEntryPayload) (*gen.AdminRegistryEntry, error) {

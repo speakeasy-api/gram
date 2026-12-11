@@ -1,10 +1,13 @@
 package remotemcp
 
 import (
+	"context"
 	"time"
 
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
+	"github.com/speakeasy-api/gram/server/internal/mcpregistry"
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry/catalogue"
+	mcpregistryrepo "github.com/speakeasy-api/gram/server/internal/mcpregistry/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotemcp/proxy"
 )
 
@@ -16,6 +19,11 @@ func (s *Service) SetBeforeScopePinLock(f func()) { s.beforeScopePinLock = f }
 
 // SetCatalogue makes version moves read entries instead of the embedded catalogue.
 func (s *Service) SetCatalogue(entries []catalogue.Entry) { s.catalogueEntries = entries }
+
+// ResolveCatalogueOriginWithSlots is ResolveCatalogueOrigin reading secret slots from slots instead of the embedded catalogue.
+func ResolveCatalogueOriginWithSlots(ctx context.Context, db mcpregistryrepo.DBTX, slots map[string][]mcpregistry.SecretSlot, specifier, version *string, installURL string) (CatalogueOrigin, error) {
+	return resolveCatalogueOrigin(ctx, db, func(name string) ([]mcpregistry.SecretSlot, error) { return slots[name], nil }, specifier, version, installURL)
+}
 
 // SetAfterChallengeScopes runs fn after a challenge-scope observation is written or debounced.
 func (f *ProxyManager) SetAfterChallengeScopes(fn func()) { f.afterChallengeScopes = fn }

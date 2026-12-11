@@ -138,6 +138,29 @@ func TestRegistryDetailProjectsReviewedFieldsAndSafeIssues(t *testing.T) {
 	require.Equal(t, []RegistryTransportSummary{{Type: "stdio", Count: 1}, {Type: "streamable-http", Count: 1}}, detail.Transports)
 	require.Equal(t, "record", detail.Issues[0].Path)
 	require.Equal(t, "schema_constraint", detail.Issues[0].Category)
+	require.Empty(t, detail.SecretSlots)
+}
+
+func TestRegistryDetailReportsSecretSlots(t *testing.T) {
+	t.Parallel()
+	issuer := "vendor"
+	reader := &recordingRegistryReader{entry: &gen.AdminRegistryEntry{
+		ID: testRegistryID, Published: true, CreatedAt: "2026-01-01T00:00:00Z", UpdatedAt: "2026-01-03T00:00:00Z",
+		DataJSON: `{"server":{"name":"example/server","description":"synthetic record","version":"1"}}`,
+		Issues:   []*gen.AdminRegistryIssue{},
+		SecretSlots: []*gen.AdminRegistrySecretSlot{
+			{Key: "oauth_client", Description: "OAuth app.", Kind: "oauth_client", Issuer: &issuer, Required: true, Set: false},
+		},
+	}}
+	body, data := registryToolCall(t, reader, "get_registry_entry", `{"id":"`+testRegistryID+`"}`, true)
+	require.NotContains(t, body, `"isError":true`)
+	var detail RegistryEntryDetail
+	require.NoError(t, json.Unmarshal(data, &detail))
+	require.Equal(t, []RegistrySecretSlot{{Key: "oauth_client", Description: "OAuth app.", Kind: "oauth_client", Issuer: "vendor", Required: true, Set: false}}, detail.SecretSlots)
+
+	reader.entry.SecretSlots = append(reader.entry.SecretSlots, nil)
+	body, _ = registryToolCall(t, reader, "get_registry_entry", `{"id":"`+testRegistryID+`"}`, true)
+	require.Contains(t, body, `"isError":true`)
 }
 
 func TestRegistryDetailExactUUIDAndNotFoundSemantics(t *testing.T) {

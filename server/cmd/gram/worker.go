@@ -746,7 +746,11 @@ func newWorkerCommand() *cli.Command {
 			if err != nil {
 				return fmt.Errorf("catalog validator: %w", err)
 			}
-			mcpCatalog := externalmcp.NewCatalogService(db, externalmcp.NewNativeRegistryReader(mcpregistry.New(db, catalogValidator)))
+			catalogueSecrets, err := catalogue.CodeSecretSlots()
+			if err != nil {
+				return fmt.Errorf("load mcp catalogue secret slots: %w", err)
+			}
+			mcpCatalog := externalmcp.NewCatalogService(db, externalmcp.NewNativeRegistryReader(mcpregistry.New(db, catalogValidator).WithSecretSlots(catalogueSecrets)))
 
 			serverURL, err := url.Parse(c.String("server-url"))
 			if err != nil {

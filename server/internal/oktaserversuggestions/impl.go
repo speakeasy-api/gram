@@ -58,6 +58,9 @@ type Service struct {
 	authz     *authz.Engine
 	audit     *audit.Logger
 	validator *mcpregistry.Validator
+	// secretSlots reads the secret slots code catalogue entries declare;
+	// entries missing a required one in this environment aren't suggested.
+	secretSlots func(name string) []mcpregistry.SecretSlot
 }
 
 var (
@@ -76,14 +79,23 @@ func NewService(
 ) *Service {
 	logger = logger.With(attr.SlogComponent("oktaserversuggestions"))
 	return &Service{
-		tracer:    tracerProvider.Tracer("github.com/speakeasy-api/gram/server/internal/oktaserversuggestions"),
-		logger:    logger,
-		db:        db,
-		auth:      auth.New(logger, db, sessionManager, authzEngine),
-		authz:     authzEngine,
-		audit:     auditLogger,
-		validator: validator,
+		tracer:      tracerProvider.Tracer("github.com/speakeasy-api/gram/server/internal/oktaserversuggestions"),
+		logger:      logger,
+		db:          db,
+		auth:        auth.New(logger, db, sessionManager, authzEngine),
+		authz:       authzEngine,
+		audit:       auditLogger,
+		validator:   validator,
+		secretSlots: nil,
 	}
+}
+
+// WithSecretSlots tells the service which secret slots each code catalogue
+// entry declares, so entries missing a required one in this environment
+// aren't suggested, as discovery hides them. Call at startup only.
+func (s *Service) WithSecretSlots(slots func(name string) []mcpregistry.SecretSlot) *Service {
+	s.secretSlots = slots
+	return s
 }
 
 func Attach(mux goahttp.Muxer, service *Service) {
@@ -377,6 +389,19 @@ func (s *Service) load(ctx context.Context, logger *slog.Logger, organizationID 
 			rec, ok := s.decode(ctx, logger, e.ID, e.Data)
 			if ok {
 				records[e.ID] = rec
+			}
+		}
+		names := make([]string, 0, len(records))
+		for _, rec := range records {
+			names = append(names, rec.name)
+		}
+		hidden, err := mcpregistry.UnavailableEntries(ctx, s.db, s.secretSlots, names)
+		if err != nil {
+			return nil, oops.E(oops.CodeUnexpected, err, "check catalog secrets").LogError(ctx, logger)
+		}
+		for id, rec := range records {
+			if hidden[rec.name] {
+				delete(records, id)
 			}
 		}
 	}

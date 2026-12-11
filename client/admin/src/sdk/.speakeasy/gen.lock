@@ -368,6 +368,7 @@ trackedFiles:
   src/models/components/adminregistrypromotioncandidates.ts: {}
   src/models/components/adminregistrypromotionsetupguide.ts: {}
   src/models/components/adminregistrypromotionsuggestions.ts: {}
+  src/models/components/adminregistrysecretslot.ts: {}
   src/models/components/adminregistrysummary.ts: {}
   src/models/components/adminresolvedorganization.ts: {}
   src/models/components/adminresolveorganizationsresult.ts: {}

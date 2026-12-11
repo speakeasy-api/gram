@@ -91,7 +91,7 @@ func (s *RemoteMCPProvisioningService) ProvisionDashboardRemoteMCP(ctx context.C
 	if err != nil {
 		return RemoteMCPProvisioningResult{}, oops.E(oops.CodeBadRequest, err, "invalid user_session_issuer_id")
 	}
-	origin, err := ResolveCatalogueOrigin(input.RegistrySpecifier, input.RegistryVersion, input.URL)
+	origin, err := ResolveCatalogueOrigin(ctx, s.db, input.RegistrySpecifier, input.RegistryVersion, input.URL)
 	if err != nil {
 		return RemoteMCPProvisioningResult{}, err
 	}

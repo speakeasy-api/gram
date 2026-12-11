@@ -826,7 +826,7 @@ func (s *RegistrationStore) createPrivateRegistrationComponents(ctx context.Cont
 	}
 	var origin remotemcp.CatalogueOrigin
 	if configuration.catalogRef != "" && configuration.version != "" {
-		origin, err = remotemcp.ResolveCatalogueOrigin(&configuration.catalogRef, &configuration.version, configuration.remoteURL)
+		origin, err = remotemcp.ResolveCatalogueOrigin(ctx, tx, &configuration.catalogRef, &configuration.version, configuration.remoteURL)
 		if err != nil {
 			return platformrepo.PlatformMcpCatalogRegistration{}, fmt.Errorf("resolve platform mcp catalogue origin: %w", err)
 		}

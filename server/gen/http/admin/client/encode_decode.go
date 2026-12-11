@@ -42320,6 +42320,25 @@ func unmarshalAdminRegistryIssueResponseBodyToAdminAdminRegistryIssue(v *AdminRe
 	return res
 }
 
+// unmarshalAdminRegistrySecretSlotResponseBodyToAdminAdminRegistrySecretSlot
+// builds a value of type *admin.AdminRegistrySecretSlot from a value of type
+// *AdminRegistrySecretSlotResponseBody.
+func unmarshalAdminRegistrySecretSlotResponseBodyToAdminAdminRegistrySecretSlot(v *AdminRegistrySecretSlotResponseBody) *admin.AdminRegistrySecretSlot {
+	if v == nil {
+		return nil
+	}
+	res := &admin.AdminRegistrySecretSlot{
+		Key:         *v.Key,
+		Description: *v.Description,
+		Kind:        *v.Kind,
+		Issuer:      v.Issuer,
+		Required:    *v.Required,
+		Set:         *v.Set,
+	}
+
+	return res
+}
+
 // unmarshalAdminAIProductSummaryResponseBodyToAdminAdminAIProductSummary
 // builds a value of type *admin.AdminAIProductSummary from a value of type
 // *AdminAIProductSummaryResponseBody.

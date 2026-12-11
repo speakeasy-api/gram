@@ -35,7 +35,7 @@ Entries are embedded with `go:embed`, validated by a Go test in CI, and loaded a
 
 ### Secrets
 
-An entry declares the secrets it needs in `entry.json` (key, description, required or optional). Values are stored per environment in an encrypted table and set through a write-only admin UI and Admin MCP tool. An entry missing a required secret in an environment is hidden there rather than served broken.
+An entry declares the secrets it needs in `entry.json` (key, description, required or optional, and a kind). The first kind is `oauth_client`: the slot names a global OAuth issuer, and it is set in an environment when that issuer has a live global client, so the existing encrypted client storage holds the value. An entry missing a required secret in an environment is hidden from discovery there and installs of it are refused, rather than served broken. The admin catalogue view and Admin MCP `get_registry_entry` show each slot as set or missing. A generic `value` kind with its own encrypted table, write-only admin UI and Admin MCP tool is reserved until an entry needs one.
 
 The factory never handles secret values. When it adds or changes a slot, it files a Linear ticket for a human to set the value in each environment. A scoped write-only API for the factory can follow once that flow is proven.
 

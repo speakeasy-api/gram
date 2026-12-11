@@ -3110,6 +3110,9 @@ type GetRegistryEntryResponseBody struct {
 	// Opaque write precondition; echo unchanged
 	UpdatedAt string                            `form:"updated_at" json:"updated_at" xml:"updated_at"`
 	Issues    []*AdminRegistryIssueResponseBody `form:"issues" json:"issues" xml:"issues"`
+	// Secrets the code catalogue declares for this entry, with whether each is set
+	// here. Empty when it declares none.
+	SecretSlots []*AdminRegistrySecretSlotResponseBody `form:"secret_slots,omitempty" json:"secret_slots,omitempty" xml:"secret_slots,omitempty"`
 }
 
 // CreateRegistryEntryResponseBody is the type of the "admin" service
@@ -3123,6 +3126,9 @@ type CreateRegistryEntryResponseBody struct {
 	// Opaque write precondition; echo unchanged
 	UpdatedAt string                            `form:"updated_at" json:"updated_at" xml:"updated_at"`
 	Issues    []*AdminRegistryIssueResponseBody `form:"issues" json:"issues" xml:"issues"`
+	// Secrets the code catalogue declares for this entry, with whether each is set
+	// here. Empty when it declares none.
+	SecretSlots []*AdminRegistrySecretSlotResponseBody `form:"secret_slots,omitempty" json:"secret_slots,omitempty" xml:"secret_slots,omitempty"`
 }
 
 // SaveRegistryEntryResponseBody is the type of the "admin" service
@@ -3136,6 +3142,9 @@ type SaveRegistryEntryResponseBody struct {
 	// Opaque write precondition; echo unchanged
 	UpdatedAt string                            `form:"updated_at" json:"updated_at" xml:"updated_at"`
 	Issues    []*AdminRegistryIssueResponseBody `form:"issues" json:"issues" xml:"issues"`
+	// Secrets the code catalogue declares for this entry, with whether each is set
+	// here. Empty when it declares none.
+	SecretSlots []*AdminRegistrySecretSlotResponseBody `form:"secret_slots,omitempty" json:"secret_slots,omitempty" xml:"secret_slots,omitempty"`
 }
 
 // SetRegistryEntryPublishedResponseBody is the type of the "admin" service
@@ -3149,6 +3158,9 @@ type SetRegistryEntryPublishedResponseBody struct {
 	// Opaque write precondition; echo unchanged
 	UpdatedAt string                            `form:"updated_at" json:"updated_at" xml:"updated_at"`
 	Issues    []*AdminRegistryIssueResponseBody `form:"issues" json:"issues" xml:"issues"`
+	// Secrets the code catalogue declares for this entry, with whether each is set
+	// here. Empty when it declares none.
+	SecretSlots []*AdminRegistrySecretSlotResponseBody `form:"secret_slots,omitempty" json:"secret_slots,omitempty" xml:"secret_slots,omitempty"`
 }
 
 // ListAIProductsResponseBody is the type of the "admin" service
@@ -38928,6 +38940,24 @@ type AdminRegistryIssueResponseBody struct {
 	Message string `form:"message" json:"message" xml:"message"`
 }
 
+// AdminRegistrySecretSlotResponseBody is used to define fields on response
+// body types.
+type AdminRegistrySecretSlotResponseBody struct {
+	// Slot key within the entry.
+	Key string `form:"key" json:"key" xml:"key"`
+	// What the value is and where to get it.
+	Description string `form:"description" json:"description" xml:"description"`
+	// oauth_client: the credentials are the global OAuth client of the named
+	// global issuer.
+	Kind string `form:"kind" json:"kind" xml:"kind"`
+	// Slug of the global OAuth issuer that holds an oauth_client slot's client.
+	Issuer *string `form:"issuer,omitempty" json:"issuer,omitempty" xml:"issuer,omitempty"`
+	// Whether the entry is hidden from the catalogue until the slot is set.
+	Required bool `form:"required" json:"required" xml:"required"`
+	// Whether the slot is set in this environment.
+	Set bool `form:"set" json:"set" xml:"set"`
+}
+
 // AdminAIProductSummaryResponseBody is used to define fields on response body
 // types.
 type AdminAIProductSummaryResponseBody struct {
@@ -42468,6 +42498,16 @@ func NewGetRegistryEntryResponseBody(res *admin.AdminRegistryEntry) *GetRegistry
 	} else {
 		body.Issues = []*AdminRegistryIssueResponseBody{}
 	}
+	if res.SecretSlots != nil {
+		body.SecretSlots = make([]*AdminRegistrySecretSlotResponseBody, len(res.SecretSlots))
+		for i, val := range res.SecretSlots {
+			if val == nil {
+				body.SecretSlots[i] = nil
+				continue
+			}
+			body.SecretSlots[i] = marshalAdminAdminRegistrySecretSlotToAdminRegistrySecretSlotResponseBody(val)
+		}
+	}
 	return body
 }
 
@@ -42492,6 +42532,16 @@ func NewCreateRegistryEntryResponseBody(res *admin.AdminRegistryEntry) *CreateRe
 		}
 	} else {
 		body.Issues = []*AdminRegistryIssueResponseBody{}
+	}
+	if res.SecretSlots != nil {
+		body.SecretSlots = make([]*AdminRegistrySecretSlotResponseBody, len(res.SecretSlots))
+		for i, val := range res.SecretSlots {
+			if val == nil {
+				body.SecretSlots[i] = nil
+				continue
+			}
+			body.SecretSlots[i] = marshalAdminAdminRegistrySecretSlotToAdminRegistrySecretSlotResponseBody(val)
+		}
 	}
 	return body
 }
@@ -42518,6 +42568,16 @@ func NewSaveRegistryEntryResponseBody(res *admin.AdminRegistryEntry) *SaveRegist
 	} else {
 		body.Issues = []*AdminRegistryIssueResponseBody{}
 	}
+	if res.SecretSlots != nil {
+		body.SecretSlots = make([]*AdminRegistrySecretSlotResponseBody, len(res.SecretSlots))
+		for i, val := range res.SecretSlots {
+			if val == nil {
+				body.SecretSlots[i] = nil
+				continue
+			}
+			body.SecretSlots[i] = marshalAdminAdminRegistrySecretSlotToAdminRegistrySecretSlotResponseBody(val)
+		}
+	}
 	return body
 }
 
@@ -42543,6 +42603,16 @@ func NewSetRegistryEntryPublishedResponseBody(res *admin.AdminRegistryEntry) *Se
 		}
 	} else {
 		body.Issues = []*AdminRegistryIssueResponseBody{}
+	}
+	if res.SecretSlots != nil {
+		body.SecretSlots = make([]*AdminRegistrySecretSlotResponseBody, len(res.SecretSlots))
+		for i, val := range res.SecretSlots {
+			if val == nil {
+				body.SecretSlots[i] = nil
+				continue
+			}
+			body.SecretSlots[i] = marshalAdminAdminRegistrySecretSlotToAdminRegistrySecretSlotResponseBody(val)
+		}
 	}
 	return body
 }

@@ -23,7 +23,7 @@ Many existing entries hotlink `server.icons` and have no auth fields. They preda
 | `com.speakeasy.ai/okta`                                           | The OIN app `name` is proven (see Okta)                                                                                                                           | Leave out the whole block                                                                                                                                          |
 | `xaaIssuer`, `xaaSignOnModes`                                     | Verified against an Okta tenant                                                                                                                                   | Omit `xaaIssuer`. Omitted `xaaSignOnModes` means SAML **and** OIDC, so with an Okta block and no verified modes write `"xaaSignOnModes": []`. List as a follow-up. |
 | `entry.json` `secrets`                                            | Speakeasy itself holds a per-environment value (for example our OAuth app's client secret)                                                                        | No `secrets`. Customer-registered OAuth apps are not secrets.                                                                                                      |
-| `published`                                                       | `true` for a new public entry where every listed remote is installable as written (or through a supported per-account setup flow). Leave out remotes that aren't. | `false` when a required secret slot has no way to be set yet (until AGE-3913), or no remote is installable. Say why in the PR, and name who publishes it later.    |
+| `published`                                                       | `true` for a new public entry where every listed remote is installable as written (or through a supported per-account setup flow). Leave out remotes that aren't. | `false` when no remote is installable. Say why in the PR, and name who publishes it later. A missing required secret hides the entry by itself.                    |
 
 ## Workflow
 
@@ -67,7 +67,13 @@ Each name may belong to one entry across the whole catalogue, and a clash fails 
 
 ## Secrets
 
-Declare a slot only for a value Speakeasy holds per environment. Use lowercase snake case keys, set `"required": true` unless the entry works without the value, and write a description that says where a human gets the value. You never see or write values. Until AGE-3913 lands, the seed publishes an entry regardless of its secrets, so set `"published": false` on a new entry with a required slot. For every slot added or changed, add a Control Plane ticket to "Tickets to file" using this template:
+Declare a slot only for a value Speakeasy holds per environment. Use lowercase snake case keys, set `"required": true` unless the entry works without the value, and write a description that says where a human gets the value. You never see or write values.
+
+The only supported `kind` is `oauth_client`: an OAuth app Speakeasy registers with the vendor. Its `issuer` names the slug of the global OAuth issuer that holds the app's client, for example `{"key":"oauth_client","description":"...","required":true,"kind":"oauth_client","issuer":"<vendor>"}`. The slot is set in an environment once staff create that global issuer and its global client there. Until then, an entry with a required slot is hidden from the catalogue and installs of it are refused, so it can ship `"published": true`. `kind: "value"` is reserved and fails CI.
+
+Installs don't use the global client yet (AGE-3913 PR 2 is deferred until a vendor needs it). So don't add an entry that only works with a Speakeasy-registered app. Stop, and in your reply flag that the entry needs AGE-3913 PR 2 first.
+
+For every slot added or changed, add a Control Plane ticket to "Tickets to file" using this template:
 
 ```md
 Title: Set catalogue secret <entry name> / <key> in each environment
@@ -76,9 +82,8 @@ Title: Set catalogue secret <entry name> / <key> in each environment
 
 - What: <description from entry.json>
 - Where to get it: <vendor console page>
-- Set it in: dev, staging, production (the write-only admin UI lands with AGE-3913)
-- Once AGE-3913 lands, the entry is hidden in an environment until this is set (required slots only).
-- If the entry shipped with `"published": false`: publishing is a separate step for the publication owner, who confirms it is intended, every required slot is set in every environment, every listed remote installs, and nothing else is holding it, then sets `"published": true` in `entry.json` in a PR.
+- Set it in: dev, staging, production, by creating the global OAuth issuer `<issuer>` and its global client
+- The entry is hidden in an environment until this is set (required slots only). The admin catalogue view shows each slot as set or missing.
 ```
 
 ## Tickets to file

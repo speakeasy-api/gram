@@ -242,7 +242,7 @@ func TestExportFailsRecordsItCannotRepresent(t *testing.T) {
 func TestExportUpdatesExistingEntries(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	writeFile(t, dir, "example.test/mcp/entry.json", `{"published":true,"defaultVersion":"1.0.0","secrets":[{"key":"oauth_client_secret","description":"Client secret.","required":true}]}`)
+	writeFile(t, dir, "example.test/mcp/entry.json", `{"published":true,"defaultVersion":"1.0.0","secrets":[{"key":"oauth_client","description":"OAuth app.","required":true,"kind":"oauth_client","issuer":"example-vendor"}]}`)
 	writeFile(t, dir, "example.test/mcp/versions/1.0.0.json", plainVersion)
 	writeFile(t, dir, "example.test/mcp/icon.svg", svgIcon)
 

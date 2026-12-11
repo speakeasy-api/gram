@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -187,6 +188,40 @@ func CodeOwned() (func(name string) bool, error) {
 		_, ok := names[name]
 		return ok
 	}, nil
+}
+
+// CodeSecretSlots reports the secret slots each embedded entry declares. Its
+// result is fixed at build time, so wire it into registry services at
+// startup.
+func CodeSecretSlots() (func(name string) []SecretSlot, error) {
+	entries, err := Load()
+	if err != nil {
+		return nil, fmt.Errorf("load catalogue: %w", err)
+	}
+	slots := map[string][]SecretSlot{}
+	for _, e := range entries {
+		if len(e.Secrets) > 0 {
+			slots[e.Name] = e.Secrets
+		}
+	}
+	return func(name string) []SecretSlot {
+		return slices.Clone(slots[name])
+	}, nil
+}
+
+// EntrySecretSlots returns the secret slots the named embedded entry
+// declares, or none when the catalogue has no such entry.
+func EntrySecretSlots(name string) ([]SecretSlot, error) {
+	entries, err := Load()
+	if err != nil {
+		return nil, fmt.Errorf("load catalogue: %w", err)
+	}
+	for _, e := range entries {
+		if e.Name == name {
+			return slices.Clone(e.Secrets), nil
+		}
+	}
+	return nil, nil
 }
 
 // CodeIcons reports which catalog icon slots each embedded entry's

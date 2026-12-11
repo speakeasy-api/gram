@@ -2892,6 +2892,9 @@ type AdminRegistryEntry struct {
 	// Opaque write precondition; echo unchanged
 	UpdatedAt string
 	Issues    []*AdminRegistryIssue
+	// Secrets the code catalogue declares for this entry, with whether each is set
+	// here. Empty when it declares none.
+	SecretSlots []*AdminRegistrySecretSlot
 }
 
 type AdminRegistryIssue struct {
@@ -3032,6 +3035,24 @@ type AdminRegistryPromotionSuggestions struct {
 	DocumentationURL  *string
 	DocsSlug          *string
 	AuthMode          *string
+}
+
+// A per-environment secret the code catalogue declares for an entry, and
+// whether it is set in this environment. Values are never returned.
+type AdminRegistrySecretSlot struct {
+	// Slot key within the entry.
+	Key string
+	// What the value is and where to get it.
+	Description string
+	// oauth_client: the credentials are the global OAuth client of the named
+	// global issuer.
+	Kind string
+	// Slug of the global OAuth issuer that holds an oauth_client slot's client.
+	Issuer *string
+	// Whether the entry is hidden from the catalogue until the slot is set.
+	Required bool
+	// Whether the slot is set in this environment.
+	Set bool
 }
 
 type AdminRegistrySummary struct {

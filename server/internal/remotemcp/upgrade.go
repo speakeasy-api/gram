@@ -3,6 +3,7 @@ package remotemcp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 
@@ -15,7 +16,9 @@ import (
 	"github.com/speakeasy-api/gram/server/gen/types"
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
+	"github.com/speakeasy-api/gram/server/internal/mcpregistry"
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry/catalogue"
+	mcpregistryrepo "github.com/speakeasy-api/gram/server/internal/mcpregistry/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/serveraccess"
 	"github.com/speakeasy-api/gram/server/internal/mv"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
@@ -127,6 +130,9 @@ func (s *Service) serverViews(ctx context.Context, logger *slog.Logger, servers 
 		}
 		if recorded && err == nil {
 			upgrade, ok, upgradeErr := cat.upgradeFor(server)
+			if upgradeErr == nil && ok && upgrade.reason != "" {
+				ok, upgradeErr = cat.canReinstall(ctx, s.db, upgrade.to.Name)
+			}
 			if upgradeErr != nil {
 				logger.ErrorContext(ctx, "find server upgrade", attr.SlogError(upgradeErr))
 			} else if ok {
@@ -136,6 +142,21 @@ func (s *Service) serverViews(ctx context.Context, logger *slog.Logger, servers 
 		views = append(views, view)
 	}
 	return views
+}
+
+// canReinstall reports whether the catalogue currently offers the named entry
+// in this environment. An upgrade that needs a reinstall is only shown while
+// it does: an entry missing a required secret is hidden and refused.
+func (c versionCatalogue) canReinstall(ctx context.Context, db mcpregistryrepo.DBTX, name string) (bool, error) {
+	i := slices.IndexFunc(c.entries, func(e catalogue.Entry) bool { return e.Name == name })
+	if i < 0 {
+		return false, nil
+	}
+	missing, err := mcpregistry.MissingRequiredSecrets(ctx, db, c.entries[i].Secrets)
+	if err != nil {
+		return false, fmt.Errorf("check catalogue secrets: %w", err)
+	}
+	return len(missing) == 0, nil
 }
 
 // servesFromVersion reports whether the server's URL and transport are one of

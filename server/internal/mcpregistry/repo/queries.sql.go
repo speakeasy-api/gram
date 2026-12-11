@@ -330,6 +330,46 @@ func (q *Queries) GetEntryByName(ctx context.Context, name string) (McpRegistryE
 	return i, err
 }
 
+const insertGlobalIssuerClientFixture = `-- name: InsertGlobalIssuerClientFixture :exec
+INSERT INTO remote_session_clients (remote_session_issuer_id, client_id, deleted_at, token_endpoint_auth_method, client_secret_encrypted)
+VALUES ($1, 'client', CASE WHEN $2::boolean THEN now() END, $3, $4)
+`
+
+type InsertGlobalIssuerClientFixtureParams struct {
+	RemoteSessionIssuerID   uuid.UUID
+	Deleted                 bool
+	TokenEndpointAuthMethod pgtype.Text
+	ClientSecretEncrypted   pgtype.Text
+}
+
+func (q *Queries) InsertGlobalIssuerClientFixture(ctx context.Context, arg InsertGlobalIssuerClientFixtureParams) error {
+	_, err := q.db.Exec(ctx, insertGlobalIssuerClientFixture,
+		arg.RemoteSessionIssuerID,
+		arg.Deleted,
+		arg.TokenEndpointAuthMethod,
+		arg.ClientSecretEncrypted,
+	)
+	return err
+}
+
+const insertGlobalIssuerFixture = `-- name: InsertGlobalIssuerFixture :one
+INSERT INTO remote_session_issuers (slug, issuer)
+VALUES ($1, $2)
+RETURNING id
+`
+
+type InsertGlobalIssuerFixtureParams struct {
+	Slug   string
+	Issuer string
+}
+
+func (q *Queries) InsertGlobalIssuerFixture(ctx context.Context, arg InsertGlobalIssuerFixtureParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, insertGlobalIssuerFixture, arg.Slug, arg.Issuer)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const insertPromotionCandidateFixture = `-- name: InsertPromotionCandidateFixture :exec
 INSERT INTO registry_promotion_candidates (organization_id, source_revision, reason, registry_entry_id, promoted_at)
 VALUES ('fixture-org', 'fixture', 'eligible', $1, CASE WHEN $2::boolean THEN clock_timestamp() END)
@@ -510,6 +550,52 @@ func (q *Queries) ListEntries(ctx context.Context, arg ListEntriesParams) ([]Lis
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listGlobalIssuerSlugsWithClient = `-- name: ListGlobalIssuerSlugsWithClient :many
+SELECT i.slug
+FROM remote_session_issuers i
+WHERE i.slug = ANY($1::text[])
+  AND i.project_id IS NULL
+  AND i.organization_id IS NULL
+  AND i.deleted IS FALSE
+  AND EXISTS (
+    SELECT 1
+    FROM remote_session_clients c
+    WHERE c.remote_session_issuer_id = i.id
+      AND c.project_id IS NULL
+      AND c.organization_id IS NULL
+      AND c.deleted IS FALSE
+      AND (
+        c.client_secret_encrypted IS NOT NULL
+        OR COALESCE(c.token_endpoint_auth_method, '') NOT IN ('client_secret_basic', 'client_secret_post')
+      )
+  )
+`
+
+// The given global OAuth issuer slugs that have a live, usable global client.
+// A code catalogue entry's oauth_client secret slot is set in this environment
+// when its issuer is listed. A client that declares a confidential method
+// without a stored secret doesn't count: sign-in refuses it, as
+// remotesessions.ResolveTokenEndpointAuthMethod does.
+func (q *Queries) ListGlobalIssuerSlugsWithClient(ctx context.Context, slugs []string) ([]string, error) {
+	rows, err := q.db.Query(ctx, listGlobalIssuerSlugsWithClient, slugs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var slug string
+		if err := rows.Scan(&slug); err != nil {
+			return nil, err
+		}
+		items = append(items, slug)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
