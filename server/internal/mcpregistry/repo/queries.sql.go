@@ -276,6 +276,18 @@ func (q *Queries) GetCatalogSVGAssetLocation(ctx context.Context, id uuid.UUID) 
 	return i, err
 }
 
+const getCatalogueSyncGeneration = `-- name: GetCatalogueSyncGeneration :one
+SELECT applied_generation FROM mcp_catalogue_sync_state WHERE id
+`
+
+// The generation of the last catalogue sync. Read under LockCatalogueSync.
+func (q *Queries) GetCatalogueSyncGeneration(ctx context.Context) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, getCatalogueSyncGeneration)
+	var applied_generation pgtype.Timestamptz
+	err := row.Scan(&applied_generation)
+	return applied_generation, err
+}
+
 const getEntry = `-- name: GetEntry :one
 SELECT id, data, published, published_at, source, created_at, updated_at
 FROM mcp_registry_entries
@@ -691,6 +703,20 @@ type SetAssetProjectFixtureParams struct {
 // Test fixture: puts a catalog icon asset into an invalid association state.
 func (q *Queries) SetAssetProjectFixture(ctx context.Context, arg SetAssetProjectFixtureParams) error {
 	_, err := q.db.Exec(ctx, setAssetProjectFixture, arg.ProjectID, arg.ID)
+	return err
+}
+
+const setCatalogueSyncGeneration = `-- name: SetCatalogueSyncGeneration :exec
+INSERT INTO mcp_catalogue_sync_state (id, applied_generation)
+VALUES (TRUE, $1)
+ON CONFLICT (id) DO UPDATE
+SET applied_generation = EXCLUDED.applied_generation,
+    updated_at = clock_timestamp()
+`
+
+// Records the generation a sync applied. Run under LockCatalogueSync.
+func (q *Queries) SetCatalogueSyncGeneration(ctx context.Context, appliedGeneration pgtype.Timestamptz) error {
+	_, err := q.db.Exec(ctx, setCatalogueSyncGeneration, appliedGeneration)
 	return err
 }
 

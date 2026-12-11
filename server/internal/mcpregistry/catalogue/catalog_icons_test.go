@@ -4,6 +4,7 @@ import (
 	"net/url"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -44,7 +45,7 @@ func TestApplyPublishesCatalogIcons(t *testing.T) {
 	}
 
 	// Staff uploaded both icons before the repository had any.
-	_, err = catalogue.ApplyEntries(ctx, logger, svc, fixture(t, files), store)
+	_, err = catalogue.ApplyEntries(ctx, logger, svc, fixture(t, files), store, time.Now())
 	require.NoError(t, err)
 	stored, err := svc.GetByName(ctx, plainName)
 	require.NoError(t, err)
@@ -59,7 +60,7 @@ func TestApplyPublishesCatalogIcons(t *testing.T) {
 	repoLight := squareSVG("1.5")
 	files[plainName+"/icon.svg"] = &fstest.MapFile{Data: repoLight}
 	entries := fixture(t, files)
-	result, err := catalogue.ApplyEntries(ctx, logger, svc, entries, store)
+	result, err := catalogue.ApplyEntries(ctx, logger, svc, entries, store, time.Now())
 	require.NoError(t, err)
 	require.Equal(t, 1, result.Updated)
 	stored, err = svc.GetByName(ctx, plainName)
@@ -69,12 +70,12 @@ func TestApplyPublishesCatalogIcons(t *testing.T) {
 	require.Equal(t, icon(repoLight), got.Default)
 	require.Equal(t, staffDark, got.Dark)
 
-	result, err = catalogue.ApplyEntries(ctx, logger, svc, entries, store)
+	result, err = catalogue.ApplyEntries(ctx, logger, svc, entries, store, time.Now())
 	require.NoError(t, err)
 	require.Equal(t, 1, result.Unchanged, "rerunning stores the same bytes at the same URL")
 
 	// Without a store the seed keeps what is stored rather than dropping it.
-	result, err = catalogue.ApplyEntries(ctx, logger, svc, entries, nil)
+	result, err = catalogue.ApplyEntries(ctx, logger, svc, entries, nil, time.Now())
 	require.NoError(t, err)
 	require.Equal(t, 1, result.Unchanged)
 

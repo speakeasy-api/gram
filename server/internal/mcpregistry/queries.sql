@@ -109,6 +109,18 @@ AND source <> sqlc.arg(source)::text;
 -- Taken before any row lock.
 SELECT pg_advisory_xact_lock(hashtextextended('mcp_registry_entries:catalogue-sync', 0));
 
+-- name: GetCatalogueSyncGeneration :one
+-- The generation of the last catalogue sync. Read under LockCatalogueSync.
+SELECT applied_generation FROM mcp_catalogue_sync_state WHERE id;
+
+-- name: SetCatalogueSyncGeneration :exec
+-- Records the generation a sync applied. Run under LockCatalogueSync.
+INSERT INTO mcp_catalogue_sync_state (id, applied_generation)
+VALUES (TRUE, @applied_generation)
+ON CONFLICT (id) DO UPDATE
+SET applied_generation = EXCLUDED.applied_generation,
+    updated_at = clock_timestamp();
+
 -- name: ReleaseCodeEntries :many
 -- Unpublish every code-owned entry that is no longer in the code catalogue
 -- and hand it back to the database, so staff can edit it again. Existing

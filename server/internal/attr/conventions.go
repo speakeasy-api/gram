@@ -148,7 +148,9 @@ const (
 	RegistryInvalidPathsKey           = attribute.Key("gram.registry.entry.invalid_paths") // JSON Pointers to the record fields that failed validation
 	RegistryEntryNameKey              = attribute.Key("gram.registry.entry.name")
 	RegistrySeedOutcomeKey            = attribute.Key("gram.registry.seed.outcome")
-	RegistrySeedDriftKey              = attribute.Key("gram.registry.seed.drift") // stored parts the code catalogue replaced
+	RegistrySeedDriftKey              = attribute.Key("gram.registry.seed.drift")              // stored parts the code catalogue replaced
+	RegistrySeedGenerationKey         = attribute.Key("gram.registry.seed.generation")         // start time of the seed run
+	RegistrySeedAppliedGenerationKey  = attribute.Key("gram.registry.seed.applied_generation") // generation of the last synced catalogue
 	AICatalogSeedVersionKey           = attribute.Key("gram.ai_catalog.seed.version")
 	AICatalogProductsInsertedKey      = attribute.Key("gram.ai_catalog.products_inserted")
 	AICatalogDocumentsInsertedKey     = attribute.Key("gram.ai_catalog.documents_inserted")
@@ -5060,6 +5062,12 @@ func SlogRegistrySeedOutcome(v string) slog.Attr {
 }
 func SlogRegistrySeedDrift(v []string) slog.Attr {
 	return slog.Any(string(RegistrySeedDriftKey), v)
+}
+func SlogRegistrySeedGeneration(v time.Time) slog.Attr {
+	return slog.Time(string(RegistrySeedGenerationKey), v)
+}
+func SlogRegistrySeedAppliedGeneration(v time.Time) slog.Attr {
+	return slog.Time(string(RegistrySeedAppliedGenerationKey), v)
 }
 func SlogAICatalogSeedVersion(v string) slog.Attr {
 	return slog.String(string(AICatalogSeedVersionKey), v)

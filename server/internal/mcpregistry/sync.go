@@ -49,7 +49,13 @@ type SyncOutcome struct {
 // SourceCode, and any entry an earlier sync marked SourceCode that is not
 // in records is unpublished and goes back to SourceDatabase, so staff can
 // edit it again.
-func (s *Service) Sync(ctx context.Context, records []SyncRecord) ([]SyncOutcome, error) {
+//
+// generation orders catalogues: it is the commit time of the build that
+// carries records. When an earlier sync recorded a later generation,
+// records is an older catalogue, and Sync writes nothing and returns a
+// *StaleSyncError. An equal generation is the same build syncing again, and
+// syncs.
+func (s *Service) Sync(ctx context.Context, generation time.Time, records []SyncRecord) ([]SyncOutcome, error) {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("begin registry sync: %w", err)
@@ -68,6 +74,20 @@ func (s *Service) Sync(ctx context.Context, records []SyncRecord) ([]SyncOutcome
 	q := repo.New(tx)
 	if err := q.LockCatalogueSync(ctx); err != nil {
 		return nil, fmt.Errorf("lock catalogue sync: %w", err)
+	}
+	// Postgres keeps microseconds, so compare at that precision: the build
+	// that stored the generation must still sync.
+	generation = generation.Truncate(time.Microsecond)
+	applied, err := q.GetCatalogueSyncGeneration(ctx)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+	case err != nil:
+		return nil, fmt.Errorf("read catalogue sync generation: %w", err)
+	case generation.Before(applied.Time):
+		return nil, &StaleSyncError{Generation: generation, Applied: applied.Time}
+	}
+	if err := q.SetCatalogueSyncGeneration(ctx, pgtype.Timestamptz{Time: generation, InfinityModifier: pgtype.Finite, Valid: true}); err != nil {
+		return nil, fmt.Errorf("record catalogue sync generation: %w", err)
 	}
 	outcomes := make([]SyncOutcome, 0, len(sorted))
 	var written []Entry
@@ -101,6 +121,19 @@ func (s *Service) Sync(ctx context.Context, records []SyncRecord) ([]SyncOutcome
 		return nil, fmt.Errorf("commit registry sync: %w", err)
 	}
 	return outcomes, nil
+}
+
+// StaleSyncError is returned by Sync for a catalogue older than the last one
+// synced.
+type StaleSyncError struct {
+	// Generation is the refused sync's generation.
+	Generation time.Time
+	// Applied is the generation of the last catalogue synced.
+	Applied time.Time
+}
+
+func (e *StaleSyncError) Error() string {
+	return fmt.Sprintf("catalogue generation %s is older than the synced generation %s", e.Generation.Format(time.RFC3339Nano), e.Applied.Format(time.RFC3339Nano))
 }
 
 // syncTx writes one record without checking Okta claims; Sync checks them

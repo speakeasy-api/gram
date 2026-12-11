@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -60,6 +61,9 @@ type Result struct {
 	// Released counts entries removed from the catalogue that were
 	// unpublished and went back to staff ownership.
 	Released int
+	// Stale is true when a newer catalogue had already been synced, so
+	// nothing was written.
+	Stale bool
 }
 
 // Remote is one endpoint of an entry version.
@@ -208,13 +212,14 @@ func CodeIcons() (func(name string) (light, dark bool), error) {
 
 // Apply writes the embedded catalogue to the registry. icons stores server
 // and catalog icons; when nil, new entries are seeded without them and
-// existing entries keep the icons they have.
-func Apply(ctx context.Context, logger *slog.Logger, svc *mcpregistry.Service, icons IconStore) (Result, error) {
+// existing entries keep the icons they have. generation orders catalogues:
+// see ApplyEntries.
+func Apply(ctx context.Context, logger *slog.Logger, svc *mcpregistry.Service, icons IconStore, generation time.Time) (Result, error) {
 	entries, err := Load()
 	if err != nil {
 		return Result{}, fmt.Errorf("load catalogue: %w", err)
 	}
-	return ApplyEntries(ctx, logger, svc, entries, icons)
+	return ApplyEntries(ctx, logger, svc, entries, icons, generation)
 }
 
 // ApplyEntries makes the registry match the code catalogue. Each entry's
@@ -227,7 +232,12 @@ func Apply(ctx context.Context, logger *slog.Logger, svc *mcpregistry.Service, i
 // Every version of every entry is validated first, and all writes happen in
 // one transaction, so an invalid catalogue or a failed write changes
 // nothing. It is safe to run repeatedly.
-func ApplyEntries(ctx context.Context, logger *slog.Logger, svc *mcpregistry.Service, entries []Entry, icons IconStore) (Result, error) {
+//
+// generation is the commit time of the build carrying entries. A catalogue
+// with an earlier generation than the last one synced is older, and is
+// logged and skipped rather than written. To undo a catalogue change, land
+// a revert rather than deploying an older build.
+func ApplyEntries(ctx context.Context, logger *slog.Logger, svc *mcpregistry.Service, entries []Entry, icons IconStore, generation time.Time) (Result, error) {
 	if errs := Validate(entries, svc); len(errs) > 0 {
 		return Result{}, fmt.Errorf("invalid catalogue: %w", errors.Join(errs...))
 	}
@@ -239,8 +249,14 @@ func ApplyEntries(ctx context.Context, logger *slog.Logger, svc *mcpregistry.Ser
 		}
 		records = append(records, record)
 	}
-	outcomes, err := svc.Sync(ctx, records)
-	if err != nil {
+	outcomes, err := svc.Sync(ctx, generation, records)
+	var stale *mcpregistry.StaleSyncError
+	switch {
+	case errors.As(err, &stale):
+		logger.WarnContext(ctx, "mcp catalogue seed skipped: a newer catalogue is already synced",
+			attr.SlogRegistrySeedGeneration(stale.Generation), attr.SlogRegistrySeedAppliedGeneration(stale.Applied))
+		return Result{Created: 0, Updated: 0, Unchanged: 0, Released: 0, Stale: true}, nil
+	case err != nil:
 		return Result{}, fmt.Errorf("sync catalogue: %w", err)
 	}
 	var result Result

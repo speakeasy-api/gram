@@ -3,6 +3,7 @@ package gram
 import (
 	"flag"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"github.com/urfave/cli/v2"
@@ -61,6 +62,32 @@ func TestAppSeedReadsOutboundCallbackURLFromServerEnv(t *testing.T) {
 		require.NoError(t, set.Parse(nil))
 		require.Equal(t, "https://app.example.test", cli.NewContext(nil, set, nil).String(outboundCallbackURLFlag), command.Name)
 	}
+}
+
+func TestCatalogueGeneration(t *testing.T) {
+	t.Parallel()
+
+	stamped, ok := catalogueGeneration("2026-12-10T23:13:50+10:00")
+	require.True(t, ok)
+	require.True(t, stamped.Equal(time.Date(2026, 12, 10, 13, 13, 50, 0, time.UTC)))
+
+	for _, raw := range []string{"", "not-a-time"} {
+		unstamped, ok := catalogueGeneration(raw)
+		require.False(t, ok, raw)
+		require.True(t, unstamped.IsZero(), "an unstamped build gets the lowest generation")
+		require.True(t, unstamped.Before(stamped))
+	}
+}
+
+func TestCatalogueSeedVersionDiffersPerBuild(t *testing.T) {
+	t.Parallel()
+
+	a := time.Date(2026, 12, 10, 13, 13, 50, 0, time.UTC)
+	b := a.Add(time.Hour)
+	require.NotEqual(t, catalogueSeedVersion("v1", a), catalogueSeedVersion("v1", b),
+		"a build that restores older catalogue content still gets its own seed run")
+	require.Equal(t, "v1-20261210T131350Z", catalogueSeedVersion("v1", a),
+		"replicas of one build share a seed run")
 }
 
 func TestStartupSeedsHaveDistinctNames(t *testing.T) {

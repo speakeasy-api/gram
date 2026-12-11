@@ -33,6 +33,9 @@ import (
 // without them. outboundOrigin is the origin admission treats as first party
 // for assistant documents; nil when the caller does not configure one.
 func startupSeeds(logger *slog.Logger, db *pgxpool.Pool, assetBaseURL *url.URL, catalogueIcons catalogue.IconStore, outboundOrigin *url.URL) []activities.StartupSeed {
+	// The build's commit time orders catalogues, so a seed run from an
+	// older build that runs late can't revert a newer build's catalogue.
+	generation, stamped := catalogueGeneration(BuildCommitTime)
 	return []activities.StartupSeed{
 		{
 			Name:    "ai-client-catalog",
@@ -46,13 +49,16 @@ func startupSeeds(logger *slog.Logger, db *pgxpool.Pool, assetBaseURL *url.URL, 
 			// Replaces the "registry-okta" seed, whose entries moved into
 			// the catalogue files unchanged.
 			Name:    "mcp-catalogue",
-			Version: catalogue.Version(),
+			Version: catalogueSeedVersion(catalogue.Version(), generation),
 			Apply: func(ctx context.Context) error {
 				validator, err := mcpregistry.LoadValidator()
 				if err != nil {
 					return fmt.Errorf("load registry validator: %w", err)
 				}
-				if _, err := catalogue.Apply(ctx, logger, mcpregistry.New(db, validator).WithAssetBaseURL(assetBaseURL), catalogueIcons); err != nil {
+				if !stamped {
+					logger.WarnContext(ctx, "build has no commit time; its mcp catalogue syncs only over unstamped builds")
+				}
+				if _, err := catalogue.Apply(ctx, logger, mcpregistry.New(db, validator).WithAssetBaseURL(assetBaseURL), catalogueIcons, generation); err != nil {
 					return fmt.Errorf("apply mcp catalogue seed: %w", err)
 				}
 				return nil

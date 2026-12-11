@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -153,7 +154,7 @@ func TestApplyPublishesServerIcon(t *testing.T) {
 	})
 
 	// Without a store the entry is still created, just without the icon.
-	result, err := catalogue.ApplyEntries(ctx, logger, svc, entries, nil)
+	result, err := catalogue.ApplyEntries(ctx, logger, svc, entries, nil, time.Now())
 	require.NoError(t, err)
 	require.Equal(t, 1, result.Created)
 	stored, err := svc.GetByName(ctx, plainName)
@@ -162,7 +163,7 @@ func TestApplyPublishesServerIcon(t *testing.T) {
 
 	// A later run with a store fills the gap.
 	store := &fakeIconStore{}
-	result, err = catalogue.ApplyEntries(ctx, logger, svc, entries, store)
+	result, err = catalogue.ApplyEntries(ctx, logger, svc, entries, store, time.Now())
 	require.NoError(t, err)
 	require.Equal(t, 1, result.Updated)
 	require.Equal(t, icon, store.data)
@@ -172,13 +173,13 @@ func TestApplyPublishesServerIcon(t *testing.T) {
 
 	// A rerun stores the same bytes again, which the store deduplicates to
 	// the same URL, so the record is unchanged.
-	result, err = catalogue.ApplyEntries(ctx, logger, svc, entries, store)
+	result, err = catalogue.ApplyEntries(ctx, logger, svc, entries, store, time.Now())
 	require.NoError(t, err)
 	require.Equal(t, 1, result.Unchanged)
 	require.Equal(t, 2, store.calls)
 
 	// A run without a store keeps the stored icon rather than stripping it.
-	result, err = catalogue.ApplyEntries(ctx, logger, svc, entries, nil)
+	result, err = catalogue.ApplyEntries(ctx, logger, svc, entries, nil, time.Now())
 	require.NoError(t, err)
 	require.Equal(t, 1, result.Unchanged)
 	stored, err = svc.GetByName(ctx, plainName)
@@ -196,7 +197,7 @@ func TestApplyCreatesEntryWithServerIcon(t *testing.T) {
 		plainName + "/versions/1.0.0.json": {Data: []byte(plainRecord)},
 		plainName + "/server-icon.png":     {Data: testPNG(t, 32, 32)},
 	})
-	result, err := catalogue.ApplyEntries(ctx, testenv.NewLogger(t), svc, entries, store)
+	result, err := catalogue.ApplyEntries(ctx, testenv.NewLogger(t), svc, entries, store, time.Now())
 	require.NoError(t, err)
 	require.Equal(t, 1, result.Created)
 	stored, err := svc.GetByName(ctx, plainName)
