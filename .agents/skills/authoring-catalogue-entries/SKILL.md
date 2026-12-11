@@ -56,6 +56,7 @@ Pass one argument per remote; the second URL above is only an example of a secon
 - **Exit 2:** discovery was partial or unavailable, or the remotes disagree. Leave all four auth fields out and quote the output in the PR. If the remotes disagree, list only the vendor's recommended one, or keep them all without auth fields.
 - **Exit 1:** usage or build error. Fix it and re-run.
 - Only pass public vendor endpoints. Never put a tenant URL or credentials in the command or the PR.
+- Never register an OAuth client while probing: no test `POST` to a `registration_endpoint`, CIMD document, or token endpoint. A successful registration leaves a permanent client in the vendor's system that nobody owns. An advertised `registration_endpoint` is the evidence; read metadata only (`GET` well-known documents and an unauthenticated MCP request for the challenge).
 - Don't hand-edit the OAuth output, work it out from `curl`, or set it from vendor docs. Docs saying "DCR not supported" are context for the PR, not a replacement.
 - **No auth is the one exception to the command.** `catalogue:discover` only checks OAuth metadata. If the vendor's docs say the tools work without credentials on every listed remote, write `"authSetup": "none", "authDiscoveryStatus": "not_required"` with no capability flags, and link the docs in the PR. A successful unauthenticated `initialize` is not enough.
 
@@ -151,6 +152,7 @@ Build the wizard in its own draft PR stacked on the entry PR, following the `imp
 
 - Guessing `oinNames` from a URL slug.
 - Writing `"supportsDcr": false`, or setting `authSetup` from vendor docs without discovery.
+- Registering a test OAuth client to "prove" DCR works.
 - Hotlinking a transformed CDN icon. It can serve WebP while `mimeType` says PNG.
 - Keeping a shut-down `sse` remote because an old guide lists it.
 - Declaring secrets for OAuth apps that each customer registers themselves.
