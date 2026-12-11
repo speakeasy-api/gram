@@ -1,6 +1,7 @@
 package remotesessions_test
 
 import (
+	"fmt"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -331,4 +332,67 @@ func TestUpdateRemoteSessionClient_RetiresGrantThatExpiredWhileLocked(t *testing
 	require.Equal(t, pgtype.Text{String: string(remotesessions.EndedReasonSessionLimitReached), Valid: true}, got.EndedReason)
 	_, err = q.GetActiveRemoteSession(ctx, repo.GetActiveRemoteSessionParams{SubjectUrn: grant.SubjectUrn, RemoteSessionClientID: clientUUID})
 	require.ErrorIs(t, err, pgx.ErrNoRows)
+}
+
+// Liveness reads the grant's stored deadlines, not the client's limits: a
+// grant inside the client's limits but past a stored deadline is refused, and
+// the use stamp cannot reopen it.
+func TestGetActiveRemoteSessionReadsStoredDeadlines(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestService(t)
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	projectID := uuid.NullUUID{UUID: *authCtx.ProjectID, Valid: true}
+	q := repo.New(ti.conn)
+
+	userIssuerID := createUserSessionIssuer(t, ctx, ti.conn, "usi-read-deadlines")
+	clientID, _ := seedActiveClient(t, ctx, ti.conn, *authCtx.ProjectID, userIssuerID, authCtx.ActiveOrganizationID, "rsi-read-deadlines")
+	require.NoError(t, q.SetRemoteSessionClientLifetimeFixture(ctx, repo.SetRemoteSessionClientLifetimeFixtureParams{
+		SessionInactivityTimeoutSeconds: pgtype.Int4{Int32: int32(time.Hour / time.Second), Valid: true},
+		SessionMaximumDurationSeconds:   pgtype.Int4{Int32: int32((8 * time.Hour) / time.Second), Valid: true},
+		ID:                              clientID,
+		ProjectID:                       projectID,
+	}))
+	subject := urn.NewUserSubject("read-deadlines-subject")
+	session, err := q.UpsertRemoteSessionGrant(ctx, repo.UpsertRemoteSessionGrantParams{
+		SubjectUrn:            subject,
+		UserSessionIssuerID:   userIssuerID,
+		RemoteSessionClientID: clientID,
+		Scopes:                []string{},
+	})
+	require.NoError(t, err)
+	lookup := func() error {
+		if _, err := q.GetActiveRemoteSession(ctx, repo.GetActiveRemoteSessionParams{SubjectUrn: subject, RemoteSessionClientID: clientID}); err != nil {
+			return fmt.Errorf("get active remote session: %w", err)
+		}
+		return nil
+	}
+	require.NoError(t, lookup(), "a new grant is inside its deadlines")
+
+	past := pgtype.Timestamptz{Time: time.Now().Add(-time.Minute), Valid: true, InfinityModifier: pgtype.Finite}
+	require.NoError(t, q.SetRemoteSessionDeadlinesFixture(ctx, repo.SetRemoteSessionDeadlinesFixtureParams{
+		SessionExpiresAt:     session.SessionExpiresAt,
+		SessionIdleExpiresAt: past,
+		ID:                   session.ID,
+	}))
+	require.ErrorIs(t, lookup(), pgx.ErrNoRows, "a passed stored inactivity deadline ends the grant")
+
+	now := time.Now()
+	err = q.TouchRemoteSessionLastUsed(ctx, repo.TouchRemoteSessionLastUsedParams{
+		ID:                    session.ID,
+		NowTs:                 pgtype.Timestamptz{Time: now, Valid: true, InfinityModifier: pgtype.Finite},
+		RemoteSessionClientID: clientID,
+		GrantGeneration:       session.GrantGeneration,
+		UsedCutoff:            pgtype.Timestamptz{Time: now.Add(-5 * time.Minute), Valid: true, InfinityModifier: pgtype.Finite},
+	})
+	require.NoError(t, err)
+	require.ErrorIs(t, lookup(), pgx.ErrNoRows, "use cannot reopen it")
+
+	require.NoError(t, q.SetRemoteSessionDeadlinesFixture(ctx, repo.SetRemoteSessionDeadlinesFixtureParams{
+		SessionExpiresAt:     past,
+		SessionIdleExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true, InfinityModifier: pgtype.Finite},
+		ID:                   session.ID,
+	}))
+	require.ErrorIs(t, lookup(), pgx.ErrNoRows, "a passed stored maximum ends the grant")
 }

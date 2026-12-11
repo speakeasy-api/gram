@@ -829,9 +829,9 @@ type clientLimitChange struct {
 }
 
 // enforced are the deadlines the egress checks hold a grant to until the
-// change commits: the ones the old limits set.
+// change commits: the ones stored on it, as the old limits set them.
 func (c clientLimitChange) enforced(g sessiondeadlines.Grant) sessiondeadlines.Deadlines {
-	return sessiondeadlines.Compute(c.old, g)
+	return sessiondeadlines.Stored(g)
 }
 
 // grantRetirement is a grant a limit change retires and the deadline that

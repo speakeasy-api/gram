@@ -2122,20 +2122,18 @@ WHERE id = @id
 RETURNING *;
 
 -- name: GetActiveRemoteSession :one
--- Look up a remote_session that remains inside the client's independent
--- inactivity and maximum-duration windows. NULL settings do not expire a
--- session. Inactivity timeouts below one hour are enforced as one hour,
--- because activity writes are coalesced and may lag real use by up to five
--- minutes. Single-row exact lookup; uniqueness is enforced by the partial
--- unique index on (subject_urn, remote_session_client_id) WHERE deleted IS FALSE.
+-- Look up a remote_session that has passed neither of its stored deadlines,
+-- session_idle_expires_at and session_expires_at. A NULL deadline does not
+-- expire the session. Single-row exact lookup; uniqueness is enforced by the
+-- partial unique index on (subject_urn, remote_session_client_id) WHERE
+-- deleted IS FALSE.
 SELECT s.*
 FROM remote_sessions AS s
-JOIN remote_session_clients AS c ON c.id = s.remote_session_client_id
 WHERE s.subject_urn = @subject_urn
   AND s.remote_session_client_id = @remote_session_client_id
   AND s.deleted IS FALSE
-  AND (c.session_inactivity_timeout_seconds IS NULL OR COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' > clock_timestamp())
-  AND (c.session_maximum_duration_seconds IS NULL OR COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' > clock_timestamp());
+  AND (s.session_idle_expires_at IS NULL OR s.session_idle_expires_at > clock_timestamp())
+  AND (s.session_expires_at IS NULL OR s.session_expires_at > clock_timestamp());
 
 -- name: ClearRemoteSessionRefreshTokenAfterInvalidGrant :one
 -- A definitive upstream invalid_grant invalidates the refresh grant, not
@@ -2261,12 +2259,12 @@ SELECT
   ((s.refresh_token_encrypted IS NOT NULL OR s.refresh_token_org_encrypted IS NOT NULL)
     AND (s.authorization_expires_at IS NULL OR s.authorization_expires_at > now())
     AND (s.refresh_expires_at IS NULL OR s.refresh_expires_at > now())
-    AND (c.session_inactivity_timeout_seconds IS NULL OR COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' > now())
-    AND (c.session_maximum_duration_seconds IS NULL OR COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' > now()))::boolean AS can_refresh,
+    AND (s.session_idle_expires_at IS NULL OR s.session_idle_expires_at > now())
+    AND (s.session_expires_at IS NULL OR s.session_expires_at > now()))::boolean AS can_refresh,
   (CASE
     WHEN (s.authorization_expires_at IS NULL OR s.authorization_expires_at > now())
-      AND (c.session_inactivity_timeout_seconds IS NULL OR COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' > now())
-      AND (c.session_maximum_duration_seconds IS NULL OR COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' > now())
+      AND (s.session_idle_expires_at IS NULL OR s.session_idle_expires_at > now())
+      AND (s.session_expires_at IS NULL OR s.session_expires_at > now())
       AND (
         s.access_expires_at IS NULL
         OR s.access_expires_at > now()
@@ -2275,8 +2273,8 @@ SELECT
       ) THEN 'active'
     ELSE 'expired'
   END)::text AS status,
-  (c.session_inactivity_timeout_seconds IS NOT NULL AND COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' <= now())::boolean AS inactivity_limit_reached,
-  (c.session_maximum_duration_seconds IS NOT NULL AND COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' <= now())::boolean AS maximum_duration_reached,
+  (s.session_idle_expires_at IS NOT NULL AND s.session_idle_expires_at <= now())::boolean AS inactivity_limit_reached,
+  (s.session_expires_at IS NOT NULL AND s.session_expires_at <= now())::boolean AS maximum_duration_reached,
   c.upstream_rejected_at,
   upstream.registration_endpoint AS issuer_registration_endpoint,
   c.client_id_metadata_uri,
@@ -2422,6 +2420,13 @@ FROM remote_session_clients AS c
 WHERE s.id = @id
   AND c.id = s.remote_session_client_id
   AND c.project_id = @project_id;
+
+-- name: SetRemoteSessionDeadlinesFixture :exec
+-- Test fixture: sets a grant's stored deadlines directly.
+UPDATE remote_sessions
+SET session_expires_at = sqlc.narg('session_expires_at')::timestamptz,
+    session_idle_expires_at = sqlc.narg('session_idle_expires_at')::timestamptz
+WHERE id = @id;
 
 -- name: SetRemoteSessionUpdatedAt :exec
 -- Sets updated_at on a remote session. Scoped through the owning
@@ -3220,8 +3225,8 @@ WITH due AS (
     AND (s.refresh_token_encrypted IS NOT NULL OR s.refresh_token_org_encrypted IS NOT NULL)
     AND (s.authorization_expires_at IS NULL OR s.authorization_expires_at > @now_ts::timestamptz)
     AND (s.refresh_expires_at IS NULL OR s.refresh_expires_at > @now_ts::timestamptz)
-    AND (c.session_inactivity_timeout_seconds IS NULL OR COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' > @now_ts::timestamptz)
-    AND (c.session_maximum_duration_seconds IS NULL OR COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' > @now_ts::timestamptz)
+    AND (s.session_idle_expires_at IS NULL OR s.session_idle_expires_at > @now_ts::timestamptz)
+    AND (s.session_expires_at IS NULL OR s.session_expires_at > @now_ts::timestamptz)
     AND s.updated_at <= @keepalive_cutoff::timestamptz
     AND (
       s.last_refresh_attempt_at IS NULL
@@ -3249,14 +3254,9 @@ ORDER BY updated_at, id;
 -- since. No row means "no longer due" — the activity records a skip.
 -- The worker calls it again after blocking setup, just before the provider POST.
 SELECT sqlc.embed(s), c.project_id AS client_project_id, eligible.resources,
-  -- The earliest local deadline, past which the grant must not be presented;
-  -- NULL when the registration sets neither limit.
-  LEAST(
-    CASE WHEN c.session_inactivity_timeout_seconds IS NOT NULL
-      THEN COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second'
-    END,
-    COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second'
-  )::timestamptz AS lifetime_deadline
+  -- The earlier of the grant's stored deadlines, past which the grant must
+  -- not be presented; NULL when it has neither.
+  LEAST(s.session_idle_expires_at, s.session_expires_at)::timestamptz AS lifetime_deadline
 FROM remote_sessions AS s
 JOIN remote_session_clients AS c ON c.id = s.remote_session_client_id AND c.deleted IS FALSE
 JOIN remote_session_issuers AS i ON i.id = c.remote_session_issuer_id AND i.deleted IS FALSE
@@ -3399,8 +3399,8 @@ WHERE s.id = @id
   AND (s.refresh_token_encrypted IS NOT NULL OR s.refresh_token_org_encrypted IS NOT NULL)
   AND (s.authorization_expires_at IS NULL OR s.authorization_expires_at > @now_ts::timestamptz)
   AND (s.refresh_expires_at IS NULL OR s.refresh_expires_at > @now_ts::timestamptz)
-  AND (c.session_inactivity_timeout_seconds IS NULL OR COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' > @now_ts::timestamptz)
-  AND (c.session_maximum_duration_seconds IS NULL OR COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' > @now_ts::timestamptz)
+  AND (s.session_idle_expires_at IS NULL OR s.session_idle_expires_at > @now_ts::timestamptz)
+  AND (s.session_expires_at IS NULL OR s.session_expires_at > @now_ts::timestamptz)
   AND s.updated_at <= @keepalive_cutoff::timestamptz;
 
 -- Idle re-check (AIM-261): grants with no refresh token or expiry are presented to their upstream on a slow cadence, since the refresh sweep never touches them.
@@ -3523,8 +3523,8 @@ WITH due AS (
     AND s.refresh_expires_at IS NULL
     AND (s.access_expires_at IS NULL OR s.access_expires_at > @now_ts::timestamptz)
     AND (s.authorization_expires_at IS NULL OR s.authorization_expires_at > @now_ts::timestamptz)
-    AND (c.session_inactivity_timeout_seconds IS NULL OR COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' > @now_ts::timestamptz)
-    AND (c.session_maximum_duration_seconds IS NULL OR COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' > @now_ts::timestamptz)
+    AND (s.session_idle_expires_at IS NULL OR s.session_idle_expires_at > @now_ts::timestamptz)
+    AND (s.session_expires_at IS NULL OR s.session_expires_at > @now_ts::timestamptz)
     AND COALESCE(s.last_validated_at, s.created_at) <= @recheck_cutoff::timestamptz
     AND (s.last_refresh_attempt_at IS NULL OR s.last_refresh_attempt_at <= @attempt_cutoff::timestamptz)
     AND lower(split_part(i.issuer, '/', 3)) <> ALL(COALESCE(@excluded_hosts::text[], '{}'::text[]))
@@ -3667,8 +3667,8 @@ WHERE s.id = @id
   AND s.refresh_expires_at IS NULL
   AND (s.access_expires_at IS NULL OR s.access_expires_at > @now_ts::timestamptz)
   AND (s.authorization_expires_at IS NULL OR s.authorization_expires_at > @now_ts::timestamptz)
-  AND (c.session_inactivity_timeout_seconds IS NULL OR COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' > @now_ts::timestamptz)
-  AND (c.session_maximum_duration_seconds IS NULL OR COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' > @now_ts::timestamptz)
+  AND (s.session_idle_expires_at IS NULL OR s.session_idle_expires_at > @now_ts::timestamptz)
+  AND (s.session_expires_at IS NULL OR s.session_expires_at > @now_ts::timestamptz)
   AND COALESCE(s.last_validated_at, s.created_at) <= @recheck_cutoff::timestamptz
   AND EXISTS (
     SELECT 1
@@ -3876,8 +3876,8 @@ WITH bound AS (
     AND s.refresh_expires_at IS NULL
     AND (s.access_expires_at IS NULL OR s.access_expires_at > @now_ts::timestamptz)
     AND (s.authorization_expires_at IS NULL OR s.authorization_expires_at > @now_ts::timestamptz)
-    AND (c.session_inactivity_timeout_seconds IS NULL OR COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' > @now_ts::timestamptz)
-    AND (c.session_maximum_duration_seconds IS NULL OR COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' > @now_ts::timestamptz)
+    AND (s.session_idle_expires_at IS NULL OR s.session_idle_expires_at > @now_ts::timestamptz)
+    AND (s.session_expires_at IS NULL OR s.session_expires_at > @now_ts::timestamptz)
     AND c.deleted IS FALSE
     AND (usi.project_id IS NULL OR p.id IS NOT NULL)
     AND COALESCE(p.organization_id, usi.organization_id) = ANY(@organization_ids::text[])
@@ -5678,10 +5678,10 @@ LIMIT sqlc.arg('limit_value');
 -- rather than traffic. Coalesced by the cutoff for the same reason as the
 -- user_sessions stamp: most executions must match no rows.
 -- Only the exact grant the token came from, while it is still inside its
--- registration's inactivity and maximum-duration windows, is stamped, so a
--- send after either deadline, or after a reconnect replaced the grant, cannot
--- reopen it. Scoped by the exact row and its tenant-owned client; this table
--- carries no project_id. The client is read, never locked.
+-- stored inactivity and maximum deadlines, is stamped, so a send after
+-- either deadline, or after a reconnect replaced the grant, cannot reopen
+-- it. Scoped by the exact row and its tenant-owned client; this table carries
+-- no project_id. The client is read, never locked.
 -- A stamp also moves the stored inactivity deadline forward by the time since
 -- the last use, from the grant's own stored deadline, never past the stored
 -- maximum, and leaves it NULL when none is stored. The stored deadline is the
@@ -5690,8 +5690,7 @@ LIMIT sqlc.arg('limit_value');
 -- so moving it by the same distance as the base keeps it consistent with the
 -- client's limits. A stamp that waits for a limit change holding the grant
 -- re-reads the row when that change commits, so it moves the newly stored
--- deadline. Nothing reads the stored deadlines yet: the windows above are
--- still computed from the client's limits.
+-- deadline.
 UPDATE remote_sessions AS s
 SET last_used_at = @now_ts::timestamptz,
     session_idle_expires_at = CASE
@@ -5704,8 +5703,8 @@ WHERE c.id = s.remote_session_client_id
   AND s.remote_session_client_id = @remote_session_client_id
   AND s.grant_generation = @grant_generation
   AND s.deleted IS FALSE
-  AND (c.session_inactivity_timeout_seconds IS NULL OR COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' > @now_ts::timestamptz)
-  AND (c.session_maximum_duration_seconds IS NULL OR COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' > @now_ts::timestamptz)
+  AND (s.session_idle_expires_at IS NULL OR s.session_idle_expires_at > @now_ts::timestamptz)
+  AND (s.session_expires_at IS NULL OR s.session_expires_at > @now_ts::timestamptz)
   AND (s.last_used_at IS NULL OR s.last_used_at <= @used_cutoff::timestamptz);
 
 -- name: SetRemoteSessionLockTimeout :one
@@ -5903,8 +5902,8 @@ WHERE b.project_id = @project_id::uuid
   AND (provenance.project_id = @project_id::uuid OR (provenance.project_id IS NULL AND provenance.organization_id = @organization_id::text))
   AND (usi.project_id = @project_id::uuid OR (usi.project_id IS NULL AND usi.organization_id = @organization_id::text))
   AND (c.project_id = @project_id::uuid OR (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = @organization_id::text)))
-  AND (c.session_inactivity_timeout_seconds IS NULL OR COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' > clock_timestamp())
-  AND (c.session_maximum_duration_seconds IS NULL OR COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' > clock_timestamp());
+  AND (s.session_idle_expires_at IS NULL OR s.session_idle_expires_at > clock_timestamp())
+  AND (s.session_expires_at IS NULL OR s.session_expires_at > clock_timestamp());
 
 -- name: ListEligiblePrincipalRemoteSessionBindings :many
 -- Read current credentials from the attached row, never a replacement after deletion.
@@ -5941,8 +5940,8 @@ WHERE b.project_id = @project_id::uuid
   AND (provenance.project_id = @project_id::uuid OR (provenance.project_id IS NULL AND provenance.organization_id = @organization_id::text))
   AND (usi.project_id = @project_id::uuid OR (usi.project_id IS NULL AND usi.organization_id = @organization_id::text))
   AND (c.project_id = @project_id::uuid OR (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = @organization_id::text)))
-  AND (c.session_inactivity_timeout_seconds IS NULL OR COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' > clock_timestamp())
-  AND (c.session_maximum_duration_seconds IS NULL OR COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' > clock_timestamp());
+  AND (s.session_idle_expires_at IS NULL OR s.session_idle_expires_at > clock_timestamp())
+  AND (s.session_expires_at IS NULL OR s.session_expires_at > clock_timestamp());
 
 -- name: ListPrincipalRemoteSessionCandidates :many
 SELECT sqlc.embed(s), u.display_name AS subject_display_name, u.email AS subject_email
@@ -5962,8 +5961,8 @@ WHERE (c.project_id = p.id OR (c.project_id IS NULL AND (c.organization_id IS NU
   AND s.deleted IS FALSE AND s.subject_urn = @subject_urn
   -- Only a grant the runtime would still resolve is offered: past either
   -- registration lifetime limit it needs a reconnect, not an attachment.
-  AND (c.session_inactivity_timeout_seconds IS NULL OR COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' > clock_timestamp())
-  AND (c.session_maximum_duration_seconds IS NULL OR COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' > clock_timestamp())
+  AND (s.session_idle_expires_at IS NULL OR s.session_idle_expires_at > clock_timestamp())
+  AND (s.session_expires_at IS NULL OR s.session_expires_at > clock_timestamp())
   AND (sqlc.narg('cursor')::uuid IS NULL OR s.id < sqlc.narg('cursor')::uuid)
   AND (sqlc.narg('client_filter')::uuid IS NULL OR s.remote_session_client_id = sqlc.narg('client_filter')::uuid)
 ORDER BY s.id DESC
@@ -6000,8 +5999,8 @@ WHERE (c.project_id = p.id OR (c.project_id IS NULL AND (c.organization_id IS NU
   AND s.id = @remote_session_id
   -- Never attach a grant the runtime would refuse for its registration's
   -- lifetime limits; existing attachments are left to the runtime checks.
-  AND (c.session_inactivity_timeout_seconds IS NULL OR COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' > clock_timestamp())
-  AND (c.session_maximum_duration_seconds IS NULL OR COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' > clock_timestamp())
+  AND (s.session_idle_expires_at IS NULL OR s.session_idle_expires_at > clock_timestamp())
+  AND (s.session_expires_at IS NULL OR s.session_expires_at > clock_timestamp())
   AND EXISTS (SELECT 1 FROM agents AS a WHERE a.id = @principal_id AND a.organization_id = p.organization_id AND a.deleted IS FALSE AND a.revoked_at IS NULL AND a.suspended_at IS NULL AND a.owner_reassignment_required_at IS NULL)
 FOR UPDATE OF s
 ON CONFLICT (project_id, principal_id, user_session_issuer_id, remote_session_client_id) WHERE revoked_at IS NULL
@@ -7235,8 +7234,8 @@ WHERE s.subject_urn = @subject_urn AND s.remote_session_client_id = @remote_sess
  AND (c.project_id = p.id OR (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = p.organization_id)))
  AND (i.project_id = p.id OR (i.project_id IS NULL AND (i.organization_id IS NULL OR i.organization_id = p.organization_id)))
  AND (up.organization_id = p.organization_id OR (u.project_id IS NULL AND u.organization_id = p.organization_id))
- AND (c.session_inactivity_timeout_seconds IS NULL OR COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' > clock_timestamp())
- AND (c.session_maximum_duration_seconds IS NULL OR COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' > clock_timestamp());
+ AND (s.session_idle_expires_at IS NULL OR s.session_idle_expires_at > clock_timestamp())
+ AND (s.session_expires_at IS NULL OR s.session_expires_at > clock_timestamp());
 
 -- name: GetActiveRemoteSessionInTenant :one
 -- GetActiveRemoteSession for the auth client resolver, which takes no user
@@ -7255,8 +7254,8 @@ WHERE s.subject_urn = @subject_urn AND s.remote_session_client_id = @remote_sess
  AND (c.project_id = p.id OR (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = p.organization_id)))
  AND (i.project_id = p.id OR (i.project_id IS NULL AND (i.organization_id IS NULL OR i.organization_id = p.organization_id)))
  AND (up.organization_id = p.organization_id OR (u.project_id IS NULL AND u.organization_id = p.organization_id))
- AND (c.session_inactivity_timeout_seconds IS NULL OR COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' > clock_timestamp())
- AND (c.session_maximum_duration_seconds IS NULL OR COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' > clock_timestamp());
+ AND (s.session_idle_expires_at IS NULL OR s.session_idle_expires_at > clock_timestamp())
+ AND (s.session_expires_at IS NULL OR s.session_expires_at > clock_timestamp());
 
 -- name: ListRemoteSessionStatusesInTenant :many
 -- ListRemoteSessionStatusesForSubject for the auth client resolver, over the
@@ -7296,12 +7295,12 @@ SELECT
   ((s.refresh_token_encrypted IS NOT NULL OR s.refresh_token_org_encrypted IS NOT NULL)
     AND (s.authorization_expires_at IS NULL OR s.authorization_expires_at > now())
     AND (s.refresh_expires_at IS NULL OR s.refresh_expires_at > now())
-    AND (c.session_inactivity_timeout_seconds IS NULL OR COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' > now())
-    AND (c.session_maximum_duration_seconds IS NULL OR COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' > now()))::boolean AS can_refresh,
+    AND (s.session_idle_expires_at IS NULL OR s.session_idle_expires_at > now())
+    AND (s.session_expires_at IS NULL OR s.session_expires_at > now()))::boolean AS can_refresh,
   (CASE
     WHEN (s.authorization_expires_at IS NULL OR s.authorization_expires_at > now())
-      AND (c.session_inactivity_timeout_seconds IS NULL OR COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' > now())
-      AND (c.session_maximum_duration_seconds IS NULL OR COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' > now())
+      AND (s.session_idle_expires_at IS NULL OR s.session_idle_expires_at > now())
+      AND (s.session_expires_at IS NULL OR s.session_expires_at > now())
       AND (
         s.access_expires_at IS NULL
         OR s.access_expires_at > now()
@@ -7310,8 +7309,8 @@ SELECT
       ) THEN 'active'
     ELSE 'expired'
   END)::text AS status,
-  (c.session_inactivity_timeout_seconds IS NOT NULL AND COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' <= now())::boolean AS inactivity_limit_reached,
-  (c.session_maximum_duration_seconds IS NOT NULL AND COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' <= now())::boolean AS maximum_duration_reached,
+  (s.session_idle_expires_at IS NOT NULL AND s.session_idle_expires_at <= now())::boolean AS inactivity_limit_reached,
+  (s.session_expires_at IS NOT NULL AND s.session_expires_at <= now())::boolean AS maximum_duration_reached,
   c.upstream_rejected_at,
   i.registration_endpoint AS issuer_registration_endpoint,
   c.client_id_metadata_uri,
@@ -7396,8 +7395,8 @@ WHERE s.subject_urn = @subject_urn AND s.remote_session_client_id = @remote_sess
  AND (c.project_id = p.id OR (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = p.organization_id)))
  AND (i.project_id = p.id OR (i.project_id IS NULL AND (i.organization_id IS NULL OR i.organization_id = p.organization_id)))
  AND (u.project_id = p.id OR (u.project_id IS NULL AND u.organization_id = p.organization_id))
- AND (c.session_inactivity_timeout_seconds IS NULL OR COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' > clock_timestamp())
- AND (c.session_maximum_duration_seconds IS NULL OR COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' > clock_timestamp());
+ AND (s.session_idle_expires_at IS NULL OR s.session_idle_expires_at > clock_timestamp())
+ AND (s.session_expires_at IS NULL OR s.session_expires_at > clock_timestamp());
 
 -- name: ListOrganizationMCPServersForUserSessionIssuer :many
 -- Live MCP servers on one user session issuer in every project of the
@@ -7972,8 +7971,8 @@ WHERE s.id = @id AND s.remote_session_client_id = @remote_session_client_id
   AND (target.project_id = p.id OR (target.project_id IS NULL AND target.organization_id = p.organization_id))
   AND (s.authorization_expires_at IS NULL OR s.authorization_expires_at > now())
   AND (s.access_expires_at IS NULL OR s.access_expires_at > now() OR ((s.refresh_token_encrypted IS NOT NULL OR s.refresh_token_org_encrypted IS NOT NULL) AND (s.refresh_expires_at IS NULL OR s.refresh_expires_at > now())))
-  AND (c.session_inactivity_timeout_seconds IS NULL OR COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' > now())
-  AND (c.session_maximum_duration_seconds IS NULL OR COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' > now())
+  AND (s.session_idle_expires_at IS NULL OR s.session_idle_expires_at > now())
+  AND (s.session_expires_at IS NULL OR s.session_expires_at > now())
 FOR UPDATE OF s;
 
 -- name: GetHostedRemoteLoginPlacement :one

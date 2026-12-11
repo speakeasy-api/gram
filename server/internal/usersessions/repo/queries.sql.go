@@ -4170,14 +4170,12 @@ SELECT rs.id,
        -- while the provider's deadlines are live, so Connections shows the
        -- grant as needing reconnection. The maximum duration is absolute and
        -- always applies; the inactivity deadline moves with use, so it is
-       -- projected only once it has passed.
+       -- projected only once it has passed. Both are the grant's stored
+       -- deadlines.
        LEAST(
          rs.authorization_expires_at,
-         COALESCE(rs.authorized_at, rs.created_at) + rc.session_maximum_duration_seconds * interval '1 second',
-         CASE WHEN rc.session_inactivity_timeout_seconds IS NOT NULL
-           AND COALESCE(rs.last_used_at, rs.authorized_at, rs.created_at) + GREATEST(rc.session_inactivity_timeout_seconds, 3600) * interval '1 second' <= now()
-           THEN COALESCE(rs.last_used_at, rs.authorized_at, rs.created_at) + GREATEST(rc.session_inactivity_timeout_seconds, 3600) * interval '1 second'
-         END
+         rs.session_expires_at,
+         CASE WHEN rs.session_idle_expires_at <= now() THEN rs.session_idle_expires_at END
        )::timestamptz AS authorization_expires_at,
        -- Cast so sqlc types this as bool rather than interface{}; the token
        -- itself is never projected, only whether a refresh grant exists.
