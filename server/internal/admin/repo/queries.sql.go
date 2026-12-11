@@ -5504,6 +5504,27 @@ func (q *Queries) AdminUserSessionStats(ctx context.Context, arg AdminUserSessio
 	return i, err
 }
 
+const countOrganizationsWithoutOrganizationUserSessionIssuer = `-- name: CountOrganizationsWithoutOrganizationUserSessionIssuer :one
+SELECT count(*)::bigint
+FROM organization_metadata AS o
+WHERE o.disabled_at IS NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM user_session_issuers AS issuer
+    WHERE issuer.organization_id = o.id
+      AND issuer.project_id IS NULL
+      AND issuer.deleted IS FALSE
+  )
+`
+
+// How many active organizations have no live organization-level user session
+// issuer.
+func (q *Queries) CountOrganizationsWithoutOrganizationUserSessionIssuer(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countOrganizationsWithoutOrganizationUserSessionIssuer)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const createSignupOffer = `-- name: CreateSignupOffer :one
 INSERT INTO signup_offers (name, stripe_promotion_code_id, signup_flow)
 VALUES ($1, $2, $3)
@@ -5567,6 +5588,48 @@ func (q *Queries) GetProjectBySlug(ctx context.Context, slug string) (GetProject
 	var i GetProjectBySlugRow
 	err := row.Scan(&i.ID, &i.Slug)
 	return i, err
+}
+
+const listOrganizationsWithoutOrganizationUserSessionIssuer = `-- name: ListOrganizationsWithoutOrganizationUserSessionIssuer :many
+SELECT o.id
+FROM organization_metadata AS o
+WHERE o.disabled_at IS NULL
+  AND ($1::text IS NULL OR o.id > $1::text)
+  AND NOT EXISTS (
+    SELECT 1 FROM user_session_issuers AS issuer
+    WHERE issuer.organization_id = o.id
+      AND issuer.project_id IS NULL
+      AND issuer.deleted IS FALSE
+  )
+ORDER BY o.id
+LIMIT $2
+`
+
+type ListOrganizationsWithoutOrganizationUserSessionIssuerParams struct {
+	Cursor     pgtype.Text
+	LimitValue int32
+}
+
+// Consolidation Station's bulk create: active organizations with no live
+// organization-level user session issuer, in id order after the cursor.
+func (q *Queries) ListOrganizationsWithoutOrganizationUserSessionIssuer(ctx context.Context, arg ListOrganizationsWithoutOrganizationUserSessionIssuerParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listOrganizationsWithoutOrganizationUserSessionIssuer, arg.Cursor, arg.LimitValue)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listSignupOffers = `-- name: ListSignupOffers :many

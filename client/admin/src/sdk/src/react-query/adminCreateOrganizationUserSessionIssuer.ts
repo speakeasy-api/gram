@@ -51,7 +51,7 @@ export type AdminCreateOrganizationUserSessionIssuerMutationError =
  * createOrganizationUserSessionIssuer admin
  *
  * @remarks
- * Create the first organization-owned user_session_issuer in the named organization, with the default session limits new MCP sign-ins get. Refused with 409 when the organization already has a live organization-owned issuer, whatever its slug; project-specific issuers do not count. Recorded in the organization's audit log with the staff member as the actor. Requires platform admin.
+ * Create the first organization-owned user_session_issuer in the named organization, with the default session limits new MCP sign-ins get, as a shared authorization server on the server URL. Refused with 409 when the organization already has a live organization-owned issuer, whatever its slug; project-specific issuers do not count. Recorded in the organization's audit log with the staff member as the actor. Requires platform admin.
  */
 export function useAdminCreateOrganizationUserSessionIssuerMutation(
   options?: MutationHookOptions<

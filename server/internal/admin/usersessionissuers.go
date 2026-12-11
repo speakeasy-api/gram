@@ -22,6 +22,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/sessionlimits"
 	"github.com/speakeasy-api/gram/server/internal/usersessions"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/authserver"
 )
 
 // organizationIssuerAuthnChallengeMode is how a new organization MCP sign-in
@@ -36,8 +37,9 @@ const consolidationTargetSlug = "default"
 // SetOrganizationIssuerService supplies the MCP sign-in operations
 // Consolidation Station runs. unavailable, when set, is why it cannot run in
 // this deployment, and every method refuses with it.
-func (s *Service) SetOrganizationIssuerService(service *usersessions.Service, unavailable error) {
+func (s *Service) SetOrganizationIssuerService(service *usersessions.Service, hosts authserver.Hosts, unavailable error) {
 	s.organizationIssuers = service
+	s.organizationIssuerHosts = hosts
 	s.organizationIssuersUnavailable = unavailable
 }
 

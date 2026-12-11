@@ -29,6 +29,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/urls"
 	userrepo "github.com/speakeasy-api/gram/server/internal/users/repo"
 	"github.com/speakeasy-api/gram/server/internal/usersessions"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/authserver"
 	"github.com/urfave/cli/v2"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace"
@@ -104,7 +105,9 @@ func newServerIdentity(ctx context.Context, c *cli.Context, logger *slog.Logger,
 		SeedAuthClientDefaults: func(ctx context.Context, tx pgx.Tx, organizationID string) error {
 			return authz.SeedPersonalAuthClientDefaultTx(ctx, tx, organizationID)
 		},
-		ProvisionIssuer: usersessions.NewOrganizationIssuerProvisioner(newAuditLogger()),
+		// A new organization's MCP sign-in is served on the server URL, which
+		// every caller validates at startup.
+		ProvisionIssuer: usersessions.NewOrganizationIssuerProvisioner(newAuditLogger(), authserver.Hosts{ServerURL: c.String("server-url"), AuthenticationHostBaseURL: "", PlatformHosts: nil}),
 	})
 	manager := sessions.NewManager(logger, tracerProvider, db, redisClient, cache.SuffixNone, idpClient, billingRepo, resolver)
 	manager.SetFlags(featureFlags)

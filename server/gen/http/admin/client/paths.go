@@ -846,3 +846,13 @@ func GetOrganizationUserSessionIssuerMigratePreflightAdminPath() string {
 func MigrateOrganizationUserSessionIssuerAdminPath() string {
 	return "/admin/user-session-issuers.migrateOrganizationIssuer"
 }
+
+// CountOrganizationsWithoutUserSessionIssuerAdminPath returns the URL path to the admin service countOrganizationsWithoutUserSessionIssuer HTTP endpoint.
+func CountOrganizationsWithoutUserSessionIssuerAdminPath() string {
+	return "/admin/user-session-issuers.countOrganizationsWithoutIssuer"
+}
+
+// CreateDefaultUserSessionIssuersAdminPath returns the URL path to the admin service createDefaultUserSessionIssuers HTTP endpoint.
+func CreateDefaultUserSessionIssuersAdminPath() string {
+	return "/admin/user-session-issuers.createDefaultIssuers"
+}

@@ -44,8 +44,10 @@ trackedFiles:
   src/funcs/adminChangeTrialEndDate.ts: {}
   src/funcs/adminClearOrganizationHooksRollout.ts: {}
   src/funcs/adminCloneOnboardingPlaybook.ts: {}
+  src/funcs/adminCountOrganizationsWithoutUserSessionIssuer.ts: {}
   src/funcs/adminCreateAIProduct.ts: {}
   src/funcs/adminCreateAIProductDocument.ts: {}
+  src/funcs/adminCreateDefaultUserSessionIssuers.ts: {}
   src/funcs/adminCreateGcpIamPlatformCredential.ts: {}
   src/funcs/adminCreateGlobalIssuer.ts: {}
   src/funcs/adminCreateOnboardingPlaybook.ts: {}
@@ -399,8 +401,10 @@ trackedFiles:
   src/models/components/changetrialenddaterequestbody.ts: {}
   src/models/components/clearorganizationhooksrolloutrequestbody.ts: {}
   src/models/components/cloneonboardingplaybookrequestbody.ts: {}
+  src/models/components/countorganizationswithoutusersessionissuerresult.ts: {}
   src/models/components/createaiproductdocumentrequestbody.ts: {}
   src/models/components/createaiproductrequestbody.ts: {}
+  src/models/components/createdefaultusersessionissuersresult.ts: {}
   src/models/components/createonboardingplaybookrequestbody.ts: {}
   src/models/components/createonboardingusecaserequestbody.ts: {}
   src/models/components/createorganizationrequestbody.ts: {}
@@ -411,6 +415,7 @@ trackedFiles:
   src/models/components/createsignupofferrequestbody.ts: {}
   src/models/components/curateregistrypromotioncandidaterequestbody.ts: {}
   src/models/components/decidecimdclientcandidaterequestbody.ts: {}
+  src/models/components/defaultusersessionissuerfailure.ts: {}
   src/models/components/deleteonboardingplaybookrequestbody.ts: {}
   src/models/components/deleteonboardingusecaserequestbody.ts: {}
   src/models/components/disableorganizationrequestbody.ts: {}
@@ -431,6 +436,7 @@ trackedFiles:
   src/models/components/listadminorganizationusersessionissuersresult.ts: {}
   src/models/components/listaiproductsresponsebody.ts: {}
   src/models/components/listcimdclientcandidatesresponsebody.ts: {}
+  src/models/components/listdeploymentform.ts: {}
   src/models/components/listexternalcredentialsresult.ts: {}
   src/models/components/listglobalremotesessionissuersresult.ts: {}
   src/models/components/listissuerconvergencecandidatesresult.ts: {}
@@ -590,8 +596,11 @@ trackedFiles:
   src/react-query/adminCancelStripeSubscription.ts: {}
   src/react-query/adminChangeTrialEndDate.ts: {}
   src/react-query/adminClearOrganizationHooksRollout.ts: {}
+  src/react-query/adminCountOrganizationsWithoutUserSessionIssuer.core.ts: {}
+  src/react-query/adminCountOrganizationsWithoutUserSessionIssuer.ts: {}
   src/react-query/adminCreateAIProduct.ts: {}
   src/react-query/adminCreateAIProductDocument.ts: {}
+  src/react-query/adminCreateDefaultUserSessionIssuers.ts: {}
   src/react-query/adminCreateGcpIamPlatformCredential.ts: {}
   src/react-query/adminCreateGlobalIssuer.ts: {}
   src/react-query/adminCreateOrganization.ts: {}
@@ -980,6 +989,15 @@ examples:
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
         "500":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
+  adminCountOrganizationsWithoutUserSessionIssuer:
+    speakeasy-default-admin-count-organizations-without-user-session-issuer:
+      responses:
+        "200":
+          application/json: {"count": 734285}
+        "400":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+        "500":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
   adminCreateAIProduct:
     speakeasy-default-admin-create-AI-product:
       requestBody:
@@ -1002,6 +1020,17 @@ examples:
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
         "500":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
+  adminCreateDefaultUserSessionIssuers:
+    speakeasy-default-admin-create-default-user-session-issuers:
+      requestBody:
+        application/json: {}
+      responses:
+        "200":
+          application/json: {"created": 539138, "failures": [], "processed": 888307, "skipped": 906314}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
   adminCreateGcpIamPlatformCredential:
     speakeasy-default-admin-create-gcp-iam-platform-credential:
       requestBody:

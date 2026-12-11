@@ -14,8 +14,10 @@ import { adminCancelStripeSubscription } from "../funcs/adminCancelStripeSubscri
 import { adminChangeTrialEndDate } from "../funcs/adminChangeTrialEndDate.js";
 import { adminClearOrganizationHooksRollout } from "../funcs/adminClearOrganizationHooksRollout.js";
 import { adminCloneOnboardingPlaybook } from "../funcs/adminCloneOnboardingPlaybook.js";
+import { adminCountOrganizationsWithoutUserSessionIssuer } from "../funcs/adminCountOrganizationsWithoutUserSessionIssuer.js";
 import { adminCreateAIProduct } from "../funcs/adminCreateAIProduct.js";
 import { adminCreateAIProductDocument } from "../funcs/adminCreateAIProductDocument.js";
+import { adminCreateDefaultUserSessionIssuers } from "../funcs/adminCreateDefaultUserSessionIssuers.js";
 import { adminCreateGcpIamPlatformCredential } from "../funcs/adminCreateGcpIamPlatformCredential.js";
 import { adminCreateGlobalIssuer } from "../funcs/adminCreateGlobalIssuer.js";
 import { adminCreateOnboardingPlaybook } from "../funcs/adminCreateOnboardingPlaybook.js";
@@ -265,8 +267,10 @@ import { CancelStripeSubscriptionRequestBody } from "../models/components/cancel
 import { ChangeTrialEndDateRequestBody } from "../models/components/changetrialenddaterequestbody.js";
 import { ClearOrganizationHooksRolloutRequestBody } from "../models/components/clearorganizationhooksrolloutrequestbody.js";
 import { CloneOnboardingPlaybookRequestBody } from "../models/components/cloneonboardingplaybookrequestbody.js";
+import { CountOrganizationsWithoutUserSessionIssuerResult } from "../models/components/countorganizationswithoutusersessionissuerresult.js";
 import { CreateAIProductDocumentRequestBody } from "../models/components/createaiproductdocumentrequestbody.js";
 import { CreateAIProductRequestBody } from "../models/components/createaiproductrequestbody.js";
+import { CreateDefaultUserSessionIssuersResult } from "../models/components/createdefaultusersessionissuersresult.js";
 import { CreateOnboardingPlaybookRequestBody } from "../models/components/createonboardingplaybookrequestbody.js";
 import { CreateOnboardingUseCaseRequestBody } from "../models/components/createonboardingusecaserequestbody.js";
 import { CreateOrganizationRequestBody } from "../models/components/createorganizationrequestbody.js";
@@ -291,6 +295,7 @@ import { GlobalRemoteSessionIssuer } from "../models/components/globalremotesess
 import { IssuerMigratePreflight } from "../models/components/issuermigratepreflight.js";
 import { ListAIProductsResponseBody } from "../models/components/listaiproductsresponsebody.js";
 import { ListCIMDClientCandidatesResponseBody } from "../models/components/listcimdclientcandidatesresponsebody.js";
+import { ListDeploymentForm } from "../models/components/listdeploymentform.js";
 import { ListExternalCredentialsResult } from "../models/components/listexternalcredentialsresult.js";
 import { ListPlatformMcpFeedbackResponseBody } from "../models/components/listplatformmcpfeedbackresponsebody.js";
 import { ListSignupOffersResponseBody } from "../models/components/listsignupoffersresponsebody.js";
@@ -3078,10 +3083,42 @@ export class Admin extends ClientSDK {
   }
 
   /**
+   * countOrganizationsWithoutUserSessionIssuer admin
+   *
+   * @remarks
+   * Count the active organizations with no live organization-owned user_session_issuer. Requires platform admin.
+   */
+  async countOrganizationsWithoutUserSessionIssuer(
+    options?: RequestOptions,
+  ): Promise<CountOrganizationsWithoutUserSessionIssuerResult> {
+    return unwrapAsync(adminCountOrganizationsWithoutUserSessionIssuer(
+      this,
+      options,
+    ));
+  }
+
+  /**
+   * createDefaultUserSessionIssuers admin
+   *
+   * @remarks
+   * Give the next batch of active organizations with no live organization-owned user_session_issuer, in id order after the cursor, a default one, exactly as a new organization gets: slug default, the default session limits, a shared authorization server on the server URL. An organization that gained an organization-owned issuer meanwhile is skipped, so running it again is safe. Each creation is recorded in that organization's audit log with the staff member as the actor. Requires platform admin.
+   */
+  async createDefaultUserSessionIssuers(
+    request: ListDeploymentForm,
+    options?: RequestOptions,
+  ): Promise<CreateDefaultUserSessionIssuersResult> {
+    return unwrapAsync(adminCreateDefaultUserSessionIssuers(
+      this,
+      request,
+      options,
+    ));
+  }
+
+  /**
    * createOrganizationUserSessionIssuer admin
    *
    * @remarks
-   * Create the first organization-owned user_session_issuer in the named organization, with the default session limits new MCP sign-ins get. Refused with 409 when the organization already has a live organization-owned issuer, whatever its slug; project-specific issuers do not count. Recorded in the organization's audit log with the staff member as the actor. Requires platform admin.
+   * Create the first organization-owned user_session_issuer in the named organization, with the default session limits new MCP sign-ins get, as a shared authorization server on the server URL. Refused with 409 when the organization already has a live organization-owned issuer, whatever its slug; project-specific issuers do not count. Recorded in the organization's audit log with the staff member as the actor. Requires platform admin.
    */
   async createOrganizationUserSessionIssuer(
     request: CreateOrganizationUserSessionIssuerRequestBody,

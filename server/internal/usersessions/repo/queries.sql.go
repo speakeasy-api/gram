@@ -564,7 +564,9 @@ INSERT INTO user_session_issuers (
     trusted_remote_session_issuer_id,
     trusted_remote_session_client_id,
     allowed_redirect_hosts,
-    session_inactivity_timeout_seconds
+    session_inactivity_timeout_seconds,
+    authorization_server_mode,
+    use_authentication_host
 )
 VALUES (
     NULL,
@@ -576,7 +578,9 @@ VALUES (
     $5::uuid,
     $6::uuid,
     COALESCE($7::text[], '{}'::text[]),
-    $8::integer
+    $8::integer,
+    COALESCE($9::text, 'endpoint'),
+    COALESCE($10::boolean, false)
 )
 RETURNING id, project_id, organization_id, attachment_scope, slug, authn_challenge_mode, session_duration, session_inactivity_timeout_seconds, classification, client_id_metadata_admission_mode, dynamic_client_registration_admission_mode, trusted_remote_session_issuer_id, trusted_remote_session_client_id, use_authentication_host, authorization_server_mode, pinned_issuer_url, created_at, updated_at, deleted_at, deleted, allowed_redirect_hosts
 `
@@ -590,6 +594,8 @@ type CreateOrganizationUserSessionIssuerParams struct {
 	TrustedRemoteSessionClientID    uuid.NullUUID
 	AllowedRedirectHosts            []string
 	SessionInactivityTimeoutSeconds pgtype.Int4
+	AuthorizationServerMode         pgtype.Text
+	UseAuthenticationHost           pgtype.Bool
 }
 
 func (q *Queries) CreateOrganizationUserSessionIssuer(ctx context.Context, arg CreateOrganizationUserSessionIssuerParams) (UserSessionIssuer, error) {
@@ -602,6 +608,8 @@ func (q *Queries) CreateOrganizationUserSessionIssuer(ctx context.Context, arg C
 		arg.TrustedRemoteSessionClientID,
 		arg.AllowedRedirectHosts,
 		arg.SessionInactivityTimeoutSeconds,
+		arg.AuthorizationServerMode,
+		arg.UseAuthenticationHost,
 	)
 	var i UserSessionIssuer
 	err := row.Scan(

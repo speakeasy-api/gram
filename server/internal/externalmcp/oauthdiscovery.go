@@ -33,6 +33,11 @@ type OAuthDiscoveryResult struct {
 	RegistrationEndpoint  string
 	ScopesSupported       []string
 
+	// Resource is the protected resource identifier the MCP server advertises
+	// in its RFC 9728 metadata, empty when it publishes none. Authorization
+	// requests name it as the RFC 8707 resource indicator.
+	Resource string
+
 	// ClientIDMetadataDocumentSupported reports whether the authorization
 	// server advertises client_id_metadata_document_supported (OAuth CIMD
 	// draft). When true, a client may send a metadata-document URL as
@@ -213,9 +218,14 @@ func DiscoverOAuthMetadata(ctx context.Context, logger *slog.Logger, guardianPol
 		TokenEndpoint:                     "",
 		RegistrationEndpoint:              "",
 		ScopesSupported:                   nil,
+		Resource:                          "",
 		ClientIDMetadataDocumentSupported: false,
 		TokenEndpointAuthMethodsSupported: nil,
 		ProbeIncomplete:                   probeFailed,
+	}
+
+	if resourceMeta != nil {
+		result.Resource = resourceMeta.Resource
 	}
 
 	if authServerMeta != nil {

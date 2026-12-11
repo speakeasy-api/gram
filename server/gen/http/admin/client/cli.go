@@ -5899,3 +5899,44 @@ func BuildMigrateOrganizationUserSessionIssuerPayload(adminMigrateOrganizationUs
 
 	return v, nil
 }
+
+// BuildCountOrganizationsWithoutUserSessionIssuerPayload builds the payload
+// for the admin countOrganizationsWithoutUserSessionIssuer endpoint from CLI
+// flags.
+func BuildCountOrganizationsWithoutUserSessionIssuerPayload(adminCountOrganizationsWithoutUserSessionIssuerAdminSessionToken string) (*admin.CountOrganizationsWithoutUserSessionIssuerPayload, error) {
+	var adminSessionToken *string
+	{
+		if adminCountOrganizationsWithoutUserSessionIssuerAdminSessionToken != "" {
+			adminSessionToken = &adminCountOrganizationsWithoutUserSessionIssuerAdminSessionToken
+		}
+	}
+	v := &admin.CountOrganizationsWithoutUserSessionIssuerPayload{}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildCreateDefaultUserSessionIssuersPayload builds the payload for the admin
+// createDefaultUserSessionIssuers endpoint from CLI flags.
+func BuildCreateDefaultUserSessionIssuersPayload(adminCreateDefaultUserSessionIssuersBody string, adminCreateDefaultUserSessionIssuersAdminSessionToken string) (*admin.CreateDefaultUserSessionIssuersPayload, error) {
+	var err error
+	var body CreateDefaultUserSessionIssuersRequestBody
+	{
+		err = json.Unmarshal([]byte(adminCreateDefaultUserSessionIssuersBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"cursor\": \"abc123\"\n   }'")
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminCreateDefaultUserSessionIssuersAdminSessionToken != "" {
+			adminSessionToken = &adminCreateDefaultUserSessionIssuersAdminSessionToken
+		}
+	}
+	v := &admin.CreateDefaultUserSessionIssuersPayload{
+		Cursor: body.Cursor,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}

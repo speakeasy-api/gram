@@ -2,22 +2,26 @@
 // organization's MCP sign-ins onto a single organization MCP sign-in named
 // "default". Delete this folder, its route, and its nav entry to remove it.
 
-import { useState, type JSX } from "react";
+import { useDeferredValue, useRef, useState, type JSX } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2Icon } from "lucide-react";
 import { toast } from "sonner";
 
+import { adminCountOrganizationsWithoutUserSessionIssuer } from "@gram/admin-client/funcs/adminCountOrganizationsWithoutUserSessionIssuer";
+import { adminCreateDefaultUserSessionIssuers } from "@gram/admin-client/funcs/adminCreateDefaultUserSessionIssuers";
 import { adminCreateOrganizationUserSessionIssuer } from "@gram/admin-client/funcs/adminCreateOrganizationUserSessionIssuer";
 import { adminGetOrganizationUserSessionIssuerMigratePreflight } from "@gram/admin-client/funcs/adminGetOrganizationUserSessionIssuerMigratePreflight";
 import { adminListOrganizationUserSessionIssuers } from "@gram/admin-client/funcs/adminListOrganizationUserSessionIssuers";
 import { adminMigrateOrganizationUserSessionIssuer } from "@gram/admin-client/funcs/adminMigrateOrganizationUserSessionIssuer";
 import { adminRenameOrganizationUserSessionIssuer } from "@gram/admin-client/funcs/adminRenameOrganizationUserSessionIssuer";
+import type { DefaultUserSessionIssuerFailure } from "@gram/admin-client/models/components/defaultusersessionissuerfailure";
 import type { AdminOrganizationUserSessionIssuer } from "@gram/admin-client/models/components/adminorganizationusersessionissuer";
 import type { OrganizationUserSessionIssuerMigratePreflight } from "@gram/admin-client/models/components/organizationusersessionissuermigratepreflight";
 import type { UserSessionIssuer } from "@gram/admin-client/models/components/usersessionissuer";
 import { unwrapAsync } from "@gram/admin-client/types/fp";
 
 import { useConfirmDialog } from "@/components/ConfirmDialog";
+import { useOnUnmount } from "@/hooks/useOnUnmount";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -37,6 +41,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { organizationsListQuery } from "@/lib/adminQueries";
 import { redirecting, redirectingClient } from "@/lib/adminSdkClient";
 import { errorMessage } from "@/lib/gramAdminApi";
 
@@ -66,17 +71,24 @@ async function listAllIssuers(
   return items;
 }
 
+/** Every Station query key starts with this, so one invalidation refreshes all. */
+const stationQueryKey = ["consolidation-station"] as const;
+
 function issuersQueryKey(organizationId: string) {
-  return ["consolidation-station", organizationId] as const;
+  return [...stationQueryKey, organizationId] as const;
 }
 
 function isOrganizationLevel(issuer: UserSessionIssuer): boolean {
   return issuer.projectId === "";
 }
 
+/** The organization the issuer panel acts on. */
+type PickedOrganization = { id: string; name: string; slug: string };
+
 export function ConsolidationStationPage(): JSX.Element {
-  const [input, setInput] = useState("");
-  const [organizationId, setOrganizationId] = useState("");
+  const [organization, setOrganization] = useState<PickedOrganization | null>(
+    null,
+  );
 
   return (
     <div className="space-y-6 p-6">
@@ -84,45 +96,288 @@ export function ConsolidationStationPage(): JSX.Element {
         <h1 className="text-2xl font-semibold">Consolidation Station</h1>
         <p className="text-muted-foreground max-w-3xl">
           Move an organization's MCP sign-ins onto one organization MCP sign-in
-          named "default", one at a time. Each consolidation is previewed first
-          and recorded in the organization's audit log under your name. Only
-          available in prod.
+          named "default", one at a time, or give every organization without one
+          a "default". Each consolidation is previewed first and recorded in the
+          organization's audit log under your name. Only available in prod.
         </p>
       </div>
 
-      <form
-        className="flex max-w-xl items-center gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          setOrganizationId(input.trim());
-        }}
-      >
-        <Input
-          aria-label="Organization ID"
-          placeholder="Organization ID"
-          value={input}
-          onChange={(event) => setInput(event.target.value)}
-        />
-        <Button type="submit" disabled={input.trim() === ""}>
-          Load
-        </Button>
-      </form>
+      <BulkCreateDefaults />
 
-      {organizationId !== "" && (
-        <OrganizationIssuers
-          key={organizationId}
-          organizationId={organizationId}
-        />
+      <OrganizationPicker onPick={setOrganization} />
+
+      {organization && (
+        <div className="space-y-4">
+          <div className="rounded-md border p-4">
+            <p className="text-muted-foreground text-xs">Organization</p>
+            <p className="font-medium">
+              {organization.name}{" "}
+              <span className="text-muted-foreground text-sm">
+                {organization.slug}
+              </span>
+            </p>
+            <p className="text-muted-foreground font-mono text-xs">
+              {organization.id}
+            </p>
+          </div>
+          <OrganizationIssuers
+            key={organization.id}
+            organization={organization}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** How many organizations a search lists. */
+const PICKER_RESULT_LIMIT = 10;
+
+function OrganizationPicker({
+  onPick,
+}: {
+  onPick: (organization: PickedOrganization) => void;
+}): JSX.Element {
+  const [search, setSearch] = useState("");
+  const query = useDeferredValue(search.trim());
+  const results = useQuery({
+    ...organizationsListQuery({
+      q: query,
+      // Disabled organizations stay findable for inspection; the bulk create
+      // covers active ones only.
+      disabled_status: "all",
+      sort: "account_tier",
+      limit: PICKER_RESULT_LIMIT,
+    }),
+    enabled: query.length > 0,
+  });
+
+  return (
+    <div className="max-w-xl space-y-2">
+      <Input
+        aria-label="Find an organization"
+        placeholder="Find an organization by name, slug or ID"
+        value={search}
+        onChange={(event) => setSearch(event.target.value)}
+      />
+      {query.length > 0 && (
+        <div className="divide-y rounded-md border">
+          {results.isPending && (
+            <p className="text-muted-foreground flex items-center gap-2 p-3 text-sm">
+              <Loader2Icon className="size-4 animate-spin" /> Searching
+            </p>
+          )}
+          {results.isError && (
+            <p className="text-destructive p-3 text-sm">
+              {errorMessage(results.error)}
+            </p>
+          )}
+          {results.data?.organizations.length === 0 && (
+            <p className="text-muted-foreground p-3 text-sm">
+              No organization matches.
+            </p>
+          )}
+          {results.data?.organizations.map((organization) => (
+            <button
+              key={organization.id}
+              type="button"
+              className="hover:bg-muted block w-full p-3 text-left"
+              onClick={() => {
+                onPick({
+                  id: organization.id,
+                  name: organization.name,
+                  slug: organization.slug,
+                });
+                setSearch("");
+              }}
+            >
+              <span className="font-medium">{organization.name}</span>{" "}
+              <span className="text-muted-foreground text-sm">
+                {organization.slug}
+              </span>
+              {organization.disabled_at && (
+                <Badge variant="secondary" className="ml-2">
+                  Disabled
+                </Badge>
+              )}
+              <span className="text-muted-foreground block font-mono text-xs">
+                {organization.id}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const missingDefaultsQueryKey = [...stationQueryKey, "missing-defaults"];
+
+type BulkProgress = {
+  total: number;
+  processed: number;
+  created: number;
+  skipped: number;
+  failures: DefaultUserSessionIssuerFailure[];
+  running: boolean;
+};
+
+function BulkCreateDefaults(): JSX.Element {
+  const queryClient = useQueryClient();
+  const [confirm, confirmDialog] = useConfirmDialog();
+  const [progress, setProgress] = useState<BulkProgress | null>(null);
+  const stopRequested = useRef(false);
+  // Leaving the Station lets the batch in flight finish but starts no more.
+  useOnUnmount(() => {
+    stopRequested.current = true;
+  });
+  const missing = useQuery({
+    queryKey: missingDefaultsQueryKey,
+    queryFn: async () => {
+      const result = await redirecting(
+        unwrapAsync(
+          adminCountOrganizationsWithoutUserSessionIssuer(
+            redirectingClient(),
+            {},
+          ),
+        ),
+      );
+      return result;
+    },
+    retry: false,
+  });
+
+  async function run(total: number) {
+    const ok = await confirm({
+      title: `Create "${DEFAULT_SLUG}" for ${total.toLocaleString()} organizations?`,
+      description:
+        "Each active organization without an organization MCP sign-in gets one, exactly as a new organization does: a shared authorization server on the Speakeasy host with the default session limits. Each is recorded in that organization's audit log under your name. Organizations that already have one are skipped, so it is safe to run again.",
+      confirmLabel: "Create all",
+    });
+    if (!ok) return;
+
+    stopRequested.current = false;
+    let state: BulkProgress = {
+      total,
+      processed: 0,
+      created: 0,
+      skipped: 0,
+      failures: [],
+      running: true,
+    };
+    setProgress(state);
+    let cursor: string | undefined;
+    try {
+      do {
+        const batch = await redirecting(
+          unwrapAsync(
+            adminCreateDefaultUserSessionIssuers(
+              redirectingClient(),
+              { cursor },
+              noRetries,
+            ),
+          ),
+        );
+        state = {
+          ...state,
+          processed: state.processed + batch.processed,
+          created: state.created + batch.created,
+          skipped: state.skipped + batch.skipped,
+          failures: [...state.failures, ...batch.failures],
+        };
+        setProgress(state);
+        cursor = batch.nextCursor || undefined;
+      } while (cursor && !stopRequested.current);
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setProgress({ ...state, running: false });
+      await queryClient.invalidateQueries({ queryKey: stationQueryKey });
+    }
+  }
+
+  const running = progress?.running ?? false;
+  const percent =
+    progress && progress.total > 0
+      ? Math.min(100, Math.round((progress.processed / progress.total) * 100))
+      : 0;
+
+  return (
+    <div className="max-w-3xl space-y-3 rounded-md border p-4">
+      {confirmDialog}
+      <div className="flex flex-wrap items-center gap-3">
+        <p className="text-sm">
+          {missing.isPending && "Counting organizations without one…"}
+          {missing.isError && (
+            <span className="text-destructive">
+              {errorMessage(missing.error)}
+            </span>
+          )}
+          {missing.isSuccess &&
+            `${missing.data.count.toLocaleString()} active organizations have no organization MCP sign-in.`}
+        </p>
+        {missing.isSuccess && missing.data.count > 0 && !running && (
+          <Button size="sm" onClick={() => void run(missing.data.count)}>
+            Create "{DEFAULT_SLUG}" for all
+          </Button>
+        )}
+        {running && (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              stopRequested.current = true;
+            }}
+          >
+            Stop after this batch
+          </Button>
+        )}
+      </div>
+      {progress && (
+        <div className="space-y-2">
+          <div
+            className="bg-muted h-2 overflow-hidden rounded-full"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={percent}
+          >
+            <div
+              className="bg-primary h-full"
+              style={{ width: `${percent}%` }}
+            />
+          </div>
+          <p className="text-muted-foreground text-sm">
+            {progress.processed.toLocaleString()} of{" "}
+            {progress.total.toLocaleString()} processed:{" "}
+            {progress.created.toLocaleString()} created,{" "}
+            {progress.skipped.toLocaleString()} skipped,{" "}
+            {progress.failures.length.toLocaleString()} failed
+            {running && "…"}
+          </p>
+          {progress.failures.length > 0 && (
+            <ul className="max-h-48 space-y-1 overflow-auto text-xs">
+              {progress.failures.map((failure) => (
+                <li key={failure.organizationId}>
+                  <span className="font-mono">{failure.organizationId}</span>:{" "}
+                  <span className="text-destructive">{failure.error}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
     </div>
   );
 }
 
 function OrganizationIssuers({
-  organizationId,
+  organization,
 }: {
-  organizationId: string;
+  organization: PickedOrganization;
 }): JSX.Element {
+  const organizationId = organization.id;
+  const organizationLabel = `${organization.name} (${organization.id})`;
   const queryClient = useQueryClient();
   const [confirm, confirmDialog] = useConfirmDialog();
   const [busy, setBusy] = useState(false);
@@ -133,10 +388,9 @@ function OrganizationIssuers({
     retry: false,
   });
 
+  // Creating a default also changes the bulk count, so refresh the whole Station.
   const refresh = () =>
-    queryClient.invalidateQueries({
-      queryKey: issuersQueryKey(organizationId),
-    });
+    queryClient.invalidateQueries({ queryKey: stationQueryKey });
 
   if (issuers.isPending) {
     return (
@@ -162,8 +416,7 @@ function OrganizationIssuers({
   async function createDefault() {
     const ok = await confirm({
       title: `Create the "${DEFAULT_SLUG}" organization MCP sign-in?`,
-      description:
-        "It gets the default session limits: a 1-week inactivity timeout and a 45-day maximum.",
+      description: `For ${organizationLabel}. It is a shared authorization server on the Speakeasy host, with the default session limits: a 1-week inactivity timeout and a 45-day maximum.`,
       confirmLabel: "Create",
     });
     if (!ok) return;
@@ -190,7 +443,7 @@ function OrganizationIssuers({
   async function renameToDefault(issuer: UserSessionIssuer) {
     const ok = await confirm({
       title: `Rename "${issuer.slug}" to "${DEFAULT_SLUG}"?`,
-      description: `MCP sign-in ${issuer.id}. Only the name changes. Its issuer URL, clients and sessions stay the same.`,
+      description: `${organizationLabel}, MCP sign-in ${issuer.id}. Only the name changes. Its issuer URL, clients and sessions stay the same.`,
       confirmLabel: "Rename",
     });
     if (!ok) return;
@@ -320,6 +573,7 @@ function OrganizationIssuers({
       {source && target && (
         <ConsolidateDialog
           organizationId={organizationId}
+          organizationLabel={organizationLabel}
           source={source}
           target={target}
           onClose={() => setSource(null)}
@@ -373,12 +627,14 @@ function preflightBlockers(
 
 function ConsolidateDialog({
   organizationId,
+  organizationLabel,
   source,
   target,
   onClose,
   onConsolidated,
 }: {
   organizationId: string;
+  organizationLabel: string;
   source: UserSessionIssuer;
   target: UserSessionIssuer;
   onClose: () => void;
@@ -467,6 +723,7 @@ function ConsolidateDialog({
             Consolidate "{source.slug}" into "{target.slug}"
           </DialogTitle>
           <DialogDescription>
+            <span className="block text-xs">{organizationLabel}</span>
             <span className="block font-mono text-xs">
               {source.id} → {target.id}
             </span>

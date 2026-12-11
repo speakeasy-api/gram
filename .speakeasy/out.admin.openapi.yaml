@@ -13123,9 +13123,153 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
       x-speakeasy-name-override: startTrial
+  /admin/user-session-issuers.countOrganizationsWithoutIssuer:
+    get:
+      description: Count the active organizations with no live organization-owned user_session_issuer. Requires platform admin.
+      operationId: adminCountOrganizationsWithoutUserSessionIssuer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CountOrganizationsWithoutUserSessionIssuerResult'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      summary: countOrganizationsWithoutUserSessionIssuer admin
+      tags:
+        - admin
+      x-speakeasy-name-override: countOrganizationsWithoutUserSessionIssuer
+  /admin/user-session-issuers.createDefaultIssuers:
+    post:
+      description: 'Give the next batch of active organizations with no live organization-owned user_session_issuer, in id order after the cursor, a default one, exactly as a new organization gets: slug default, the default session limits, a shared authorization server on the server URL. An organization that gained an organization-owned issuer meanwhile is skipped, so running it again is safe. Each creation is recorded in that organization''s audit log with the staff member as the actor. Requires platform admin.'
+      operationId: adminCreateDefaultUserSessionIssuers
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ListDeploymentForm'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateDefaultUserSessionIssuersResult'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      summary: createDefaultUserSessionIssuers admin
+      tags:
+        - admin
+      x-speakeasy-name-override: createDefaultUserSessionIssuers
   /admin/user-session-issuers.createOrganizationIssuer:
     post:
-      description: Create the first organization-owned user_session_issuer in the named organization, with the default session limits new MCP sign-ins get. Refused with 409 when the organization already has a live organization-owned issuer, whatever its slug; project-specific issuers do not count. Recorded in the organization's audit log with the staff member as the actor. Requires platform admin.
+      description: Create the first organization-owned user_session_issuer in the named organization, with the default session limits new MCP sign-ins get, as a shared authorization server on the server URL. Refused with 409 when the organization already has a live organization-owned issuer, whatever its slug; project-specific issuers do not count. Recorded in the organization's audit log with the staff member as the actor. Requires platform admin.
       operationId: adminCreateOrganizationUserSessionIssuer
       requestBody:
         content:
@@ -18875,6 +19019,16 @@ components:
       required:
         - organization_id
         - playbook_id
+    CountOrganizationsWithoutUserSessionIssuerResult:
+      type: object
+      properties:
+        count:
+          type: integer
+          description: The number of such organizations.
+          format: int64
+      description: How many active organizations have no live organization-owned user_session_issuer.
+      required:
+        - count
     CreateAIProductDocumentRequestBody:
       type: object
       properties:
@@ -18961,6 +19115,35 @@ components:
         - client_info_names
         - id
         - vendor_key
+    CreateDefaultUserSessionIssuersResult:
+      type: object
+      properties:
+        created:
+          type: integer
+          description: Organizations given a default user_session_issuer.
+          format: int64
+        failures:
+          type: array
+          items:
+            $ref: '#/components/schemas/DefaultUserSessionIssuerFailure'
+          description: Organizations whose creation failed.
+        next_cursor:
+          type: string
+          description: Cursor for the next batch; empty when this batch reached the last organization.
+        processed:
+          type: integer
+          description: Organizations in the batch.
+          format: int64
+        skipped:
+          type: integer
+          description: Organizations skipped because they gained an organization-owned issuer meanwhile.
+          format: int64
+      description: What one batch of createDefaultUserSessionIssuers did.
+      required:
+        - processed
+        - created
+        - skipped
+        - failures
     CreateOnboardingPlaybookRequestBody:
       type: object
       properties:
@@ -19251,6 +19434,19 @@ components:
       required:
         - id
         - decision
+    DefaultUserSessionIssuerFailure:
+      type: object
+      properties:
+        error:
+          type: string
+          description: Why it failed.
+        organization_id:
+          type: string
+          description: The organization.
+      description: An organization whose default user_session_issuer could not be created.
+      required:
+        - organization_id
+        - error
     DeleteOnboardingPlaybookRequestBody:
       type: object
       properties:
@@ -19707,6 +19903,12 @@ components:
       required:
         - candidates
         - truncated
+    ListDeploymentForm:
+      type: object
+      properties:
+        cursor:
+          type: string
+          description: The cursor to fetch results from
     ListExternalCredentialsResult:
       type: object
       properties:

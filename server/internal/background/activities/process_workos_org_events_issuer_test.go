@@ -45,7 +45,7 @@ func TestProcessWorkOSOrganizationEvents_OrganizationCreateProvisionsOrganizatio
 		ID: "event_01HZCREATEISSUER", Event: "organization.created", CreatedAt: time.Now(), Data: newOrgEventPayload(t, workosOrgID),
 	}}})
 
-	_, err := activities.NewProcessWorkOSOrganizationEvents(testenv.NewLogger(t), conn, stub, cache.NoopCache, nil).
+	_, err := activities.NewProcessWorkOSOrganizationEvents(testenv.NewLogger(t), conn, stub, cache.NoopCache, nil, testOrganizationIssuerHosts).
 		Do(ctx, activities.ProcessWorkOSOrganizationEventsParams{WorkOSOrganizationID: workosOrgID})
 	require.NoError(t, err)
 
@@ -79,7 +79,7 @@ func TestProcessWorkOSOrganizationEvents_ExistingOrgUpdateProvisionsNoOrganizati
 		ID: "event_01HZUPDATENOISSUER", Event: "organization.created", CreatedAt: time.Now(),
 		Data: []byte(`{"id":"` + workosOrgID + `","object":"organization","name":"Already Here","external_id":"` + externalID + `","updated_at":"2026-05-06T12:00:00Z"}`),
 	}}})
-	_, err = activities.NewProcessWorkOSOrganizationEvents(testenv.NewLogger(t), conn, stub, cache.NoopCache, nil).
+	_, err = activities.NewProcessWorkOSOrganizationEvents(testenv.NewLogger(t), conn, stub, cache.NoopCache, nil, testOrganizationIssuerHosts).
 		Do(ctx, activities.ProcessWorkOSOrganizationEventsParams{WorkOSOrganizationID: workosOrgID})
 	require.NoError(t, err)
 

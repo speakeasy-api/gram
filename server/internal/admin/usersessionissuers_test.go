@@ -24,7 +24,7 @@ func TestCreateOrganizationUserSessionIssuerRefusesSecond(t *testing.T) {
 
 	ctx, svc, conn := newTestAdminService(t)
 	hosts := authserver.Hosts{ServerURL: "https://app.example.test", AuthenticationHostBaseURL: "https://id.example.test", PlatformHosts: nil}
-	svc.SetOrganizationIssuerService(usersessions.NewOrganizationIssuerService(testenv.NewLogger(t), testenv.NewTracerProvider(t), conn, audit.NewLogger(), hosts), nil)
+	svc.SetOrganizationIssuerService(usersessions.NewOrganizationIssuerService(testenv.NewLogger(t), testenv.NewTracerProvider(t), conn, audit.NewLogger(), hosts), hosts, nil)
 	ctx = contextvalues.SetAdminAuthContext(ctx, &contextvalues.AdminAuthContext{Email: "operator@example.test", OIDCSubject: "staff-subject"})
 
 	const orgID = "org_consolidation_station"
@@ -37,6 +37,8 @@ func TestCreateOrganizationUserSessionIssuerRefusesSecond(t *testing.T) {
 	created, err := svc.CreateOrganizationUserSessionIssuer(ctx, &gen.CreateOrganizationUserSessionIssuerPayload{OrganizationID: orgID, Slug: "default"})
 	require.NoError(t, err)
 	require.Equal(t, "default", created.Slug)
+	require.Equal(t, "shared", created.AuthorizationServerMode)
+	require.False(t, created.UseAuthenticationHost)
 
 	_, err = svc.CreateOrganizationUserSessionIssuer(ctx, &gen.CreateOrganizationUserSessionIssuerPayload{OrganizationID: orgID, Slug: "another"})
 	var oopsErr *oops.ShareableError

@@ -42,7 +42,9 @@ INSERT INTO user_session_issuers (
     trusted_remote_session_issuer_id,
     trusted_remote_session_client_id,
     allowed_redirect_hosts,
-    session_inactivity_timeout_seconds
+    session_inactivity_timeout_seconds,
+    authorization_server_mode,
+    use_authentication_host
 )
 VALUES (
     NULL,
@@ -54,7 +56,9 @@ VALUES (
     sqlc.narg('trusted_remote_session_issuer_id')::uuid,
     sqlc.narg('trusted_remote_session_client_id')::uuid,
     COALESCE(sqlc.narg('allowed_redirect_hosts')::text[], '{}'::text[]),
-    sqlc.narg('session_inactivity_timeout_seconds')::integer
+    sqlc.narg('session_inactivity_timeout_seconds')::integer,
+    COALESCE(sqlc.narg('authorization_server_mode')::text, 'endpoint'),
+    COALESCE(sqlc.narg('use_authentication_host')::boolean, false)
 )
 RETURNING *;
 

@@ -32,6 +32,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/workos"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	usersrepo "github.com/speakeasy-api/gram/server/internal/users/repo"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/authserver"
 )
 
 // recordingEmailSender captures transactional sends so tests can assert on
@@ -42,6 +43,10 @@ type recordingEmailSender struct {
 	sent      []loops.SendTransactionalInput
 	failSend  bool
 }
+
+// testOrganizationIssuerHosts are the hosts a new organization's MCP sign-in
+// is served on in these tests.
+var testOrganizationIssuerHosts = authserver.Hosts{ServerURL: "https://app.example.test", AuthenticationHostBaseURL: "https://id.example.test", PlatformHosts: nil}
 
 func (r *recordingEmailSender) SendTransactional(_ context.Context, input loops.SendTransactionalInput) error {
 	r.mu.Lock()

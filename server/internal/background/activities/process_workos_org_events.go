@@ -41,6 +41,7 @@ import (
 	workosrepo "github.com/speakeasy-api/gram/server/internal/thirdparty/workos/repo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/speakeasy-api/gram/server/internal/usersessions"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/authserver"
 )
 
 const workosOrgEventsPageSize = 100
@@ -89,10 +90,17 @@ type ProcessWorkOSOrganizationEvents struct {
 	// organizations created from WorkOS events.
 	newOrganizationDefaultHost pgtype.Text
 
+	// issuerHosts are the hosts the shared authorization server of an
+	// organization's first MCP sign-in is served on.
+	issuerHosts authserver.Hosts
+
 	orgCreations *orgprovision.CreationRecorder
 }
 
-func NewProcessWorkOSOrganizationEvents(logger *slog.Logger, db *pgxpool.Pool, workosClient WorkOSClient, cacheAdapter cache.Cache, identityMap IdentityMapRefreshSignaler) *ProcessWorkOSOrganizationEvents {
+// NewProcessWorkOSOrganizationEvents builds the activity. issuerHosts are the
+// hosts the shared authorization server of a created organization's first MCP
+// sign-in is served on.
+func NewProcessWorkOSOrganizationEvents(logger *slog.Logger, db *pgxpool.Pool, workosClient WorkOSClient, cacheAdapter cache.Cache, identityMap IdentityMapRefreshSignaler, issuerHosts authserver.Hosts) *ProcessWorkOSOrganizationEvents {
 	revokedTokens := revokedTokenCache{cache: cache.NewTypedObjectCache[chatsessions.RevokedToken](logger.With(attr.SlogCacheNamespace("chat_session_revoked")), cacheAdapter, cache.SuffixNone)}
 	return &ProcessWorkOSOrganizationEvents{
 		db:            db,
@@ -105,6 +113,7 @@ func NewProcessWorkOSOrganizationEvents(logger *slog.Logger, db *pgxpool.Pool, w
 		flags:         nil,
 
 		newOrganizationDefaultHost: pgtype.Text{String: "", Valid: false},
+		issuerHosts:                issuerHosts,
 		orgCreations:               nil,
 	}
 }
@@ -344,7 +353,7 @@ func (p *ProcessWorkOSOrganizationEvents) handleEvent(ctx context.Context, logge
 	if err := workosrepo.New(dbtx).LockOrganizationSync(ctx, workosOrgID); err != nil {
 		return "", fmt.Errorf("lock organization event sync: %w", err)
 	}
-	effects, err := handleOrganizationEvent(ctx, logger, dbtx, workosOrgID, event, p.newOrganizationDefaultHost)
+	effects, err := handleOrganizationEvent(ctx, logger, dbtx, workosOrgID, event, p.newOrganizationDefaultHost, p.issuerHosts)
 	if err != nil {
 		return "", err
 	}
@@ -375,13 +384,14 @@ func (p *ProcessWorkOSOrganizationEvents) handleEvent(ctx context.Context, logge
 // ShouldProcessEvent guard against duplicate apply. The returned effects are
 // run by the caller after the transaction commits. workosOrgID is the
 // organization whose event stream is being processed. newOrganizationDefaultHost
-// is recorded on an organization the event creates.
-func handleOrganizationEvent(ctx context.Context, logger *slog.Logger, dbtx pgx.Tx, workosOrgID string, event events.Event, newOrganizationDefaultHost pgtype.Text) (postCommitEffects, error) {
+// is recorded on an organization the event creates, whose first MCP sign-in is
+// served on issuerHosts.
+func handleOrganizationEvent(ctx context.Context, logger *slog.Logger, dbtx pgx.Tx, workosOrgID string, event events.Event, newOrganizationDefaultHost pgtype.Text, issuerHosts authserver.Hosts) (postCommitEffects, error) {
 	var none postCommitEffects
 
 	switch event.Event {
 	case string(workos.EventKindOrganizationCreated), string(workos.EventKindOrganizationUpdated):
-		return handleOrganizationUpsert(ctx, logger, dbtx, event, newOrganizationDefaultHost)
+		return handleOrganizationUpsert(ctx, logger, dbtx, event, newOrganizationDefaultHost, issuerHosts)
 	case string(workos.EventKindOrganizationDeleted):
 		return none, handleOrganizationDeleted(ctx, logger, dbtx, event)
 	case string(workos.EventKindOrganizationDomainVerified):
@@ -469,7 +479,7 @@ type resolvedWorkOSOrganization struct {
 //
 // WorkOS owns name/workos_id/cursor metadata, but never updates an existing
 // Speakeasy slug. New org slugs are chosen once and uniqued locally.
-func handleOrganizationUpsert(ctx context.Context, logger *slog.Logger, dbtx database.DBTX, event events.Event, newOrganizationDefaultHost pgtype.Text) (postCommitEffects, error) {
+func handleOrganizationUpsert(ctx context.Context, logger *slog.Logger, dbtx database.DBTX, event events.Event, newOrganizationDefaultHost pgtype.Text, issuerHosts authserver.Hosts) (postCommitEffects, error) {
 	var effects postCommitEffects
 
 	var payload workosOrganizationEventPayload
@@ -501,7 +511,7 @@ func handleOrganizationUpsert(ctx context.Context, logger *slog.Logger, dbtx dat
 		if err := authz.SeedPersonalAuthClientDefaultTx(ctx, tx, resolved.organizationID); err != nil {
 			return effects, fmt.Errorf("seed auth client defaults for organization %q from workos event: %w", payload.ID, err)
 		}
-		if err := usersessions.ProvisionNewOrganizationIssuerTx(ctx, tx, audit.NewLogger(), resolved.organizationID, workosOrganizationSyncActor, nil); err != nil {
+		if err := usersessions.ProvisionNewOrganizationIssuerTx(ctx, tx, audit.NewLogger(), issuerHosts, resolved.organizationID, workosOrganizationSyncActor, nil); err != nil {
 			return effects, fmt.Errorf("provision organization user session issuer for organization %q from workos event: %w", payload.ID, err)
 		}
 	default:

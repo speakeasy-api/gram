@@ -83,6 +83,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/trialemails"
 	userRepo "github.com/speakeasy-api/gram/server/internal/users/repo"
 	"github.com/speakeasy-api/gram/server/internal/usersessions"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/authserver"
 	"github.com/speakeasy-api/gram/tunnel/route"
 )
 
@@ -786,7 +787,7 @@ func newWorkerCommand() *cli.Command {
 				SeedAuthClientDefaults: func(ctx context.Context, tx pgx.Tx, organizationID string) error {
 					return authz.SeedPersonalAuthClientDefaultTx(ctx, tx, organizationID)
 				},
-				ProvisionIssuer: usersessions.NewOrganizationIssuerProvisioner(auditLogger),
+				ProvisionIssuer: usersessions.NewOrganizationIssuerProvisioner(auditLogger, authserver.Hosts{ServerURL: serverURL.String(), AuthenticationHostBaseURL: "", PlatformHosts: nil}),
 			})
 
 			sessionManager := sessions.NewManager(logger, tracerProvider, db, redisClient, cache.SuffixNone, idpClient, billingRepo, identityResolver)
@@ -970,6 +971,7 @@ func newWorkerCommand() *cli.Command {
 				SiteURL:                        siteURL,
 				ServerURL:                      serverURL,
 				OrgHosts:                       orgHosts,
+				OrganizationIssuerHosts:        authserver.Hosts{ServerURL: serverURL.String(), AuthenticationHostBaseURL: mcpAuthenticationHost.BaseURL(), PlatformHosts: platformHosts},
 				StaffOrganization:              staffOrg,
 				BillingTracker:                 billingTracker,
 				BillingRepository:              billingRepo,

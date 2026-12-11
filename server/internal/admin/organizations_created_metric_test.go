@@ -85,7 +85,7 @@ func TestCreateOrganization_UpdatingASyncedRowIsNotCounted(t *testing.T) {
 
 	stub := workos.NewStubClient()
 	stub.SetEventPages([][]events.Event{{organizationEvent("event_01HZCOUNT", "organization.created", workosOrgID, "Count Co", "")}})
-	activity := activities.NewProcessWorkOSOrganizationEvents(testenv.NewLogger(t), conn, stub, cache.NoopCache, nil)
+	activity := activities.NewProcessWorkOSOrganizationEvents(testenv.NewLogger(t), conn, stub, cache.NoopCache, nil, testOrganizationIssuerHosts)
 	activity.SetOrganizationCreationRecorder(recorder)
 	_, err := activity.Do(ctx, activities.ProcessWorkOSOrganizationEventsParams{WorkOSOrganizationID: workosOrgID, SinceEventID: nil})
 	require.NoError(t, err)

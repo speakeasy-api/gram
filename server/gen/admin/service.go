@@ -630,11 +630,11 @@ type Service interface {
 	// Requires platform admin.
 	ListOrganizationUserSessionIssuers(context.Context, *ListOrganizationUserSessionIssuersPayload) (res *ListAdminOrganizationUserSessionIssuersResult, err error)
 	// Create the first organization-owned user_session_issuer in the named
-	// organization, with the default session limits new MCP sign-ins get. Refused
-	// with 409 when the organization already has a live organization-owned issuer,
-	// whatever its slug; project-specific issuers do not count. Recorded in the
-	// organization's audit log with the staff member as the actor. Requires
-	// platform admin.
+	// organization, with the default session limits new MCP sign-ins get, as a
+	// shared authorization server on the server URL. Refused with 409 when the
+	// organization already has a live organization-owned issuer, whatever its
+	// slug; project-specific issuers do not count. Recorded in the organization's
+	// audit log with the staff member as the actor. Requires platform admin.
 	CreateOrganizationUserSessionIssuer(context.Context, *CreateOrganizationUserSessionIssuerPayload) (res *types.UserSessionIssuer, err error)
 	// Rename an organization-owned user_session_issuer in the named organization,
 	// exactly as organizationUserSessionIssuers.update does when given only a
@@ -656,6 +656,17 @@ type Service interface {
 	// organization's audit log with the staff member as the actor. Requires
 	// platform admin.
 	MigrateOrganizationUserSessionIssuer(context.Context, *MigrateOrganizationUserSessionIssuerPayload) (res *types.MigrateOrganizationUserSessionIssuerResult, err error)
+	// Count the active organizations with no live organization-owned
+	// user_session_issuer. Requires platform admin.
+	CountOrganizationsWithoutUserSessionIssuer(context.Context, *CountOrganizationsWithoutUserSessionIssuerPayload) (res *CountOrganizationsWithoutUserSessionIssuerResult, err error)
+	// Give the next batch of active organizations with no live organization-owned
+	// user_session_issuer, in id order after the cursor, a default one, exactly as
+	// a new organization gets: slug default, the default session limits, a shared
+	// authorization server on the server URL. An organization that gained an
+	// organization-owned issuer meanwhile is skipped, so running it again is safe.
+	// Each creation is recorded in that organization's audit log with the staff
+	// member as the actor. Requires platform admin.
+	CreateDefaultUserSessionIssuers(context.Context, *CreateDefaultUserSessionIssuersPayload) (res *CreateDefaultUserSessionIssuersResult, err error)
 }
 
 // Auther defines the authorization functions to be implemented by the service.
@@ -678,7 +689,7 @@ const ServiceName = "admin"
 // MethodNames lists the service method names as defined in the design. These
 // are the same values that are set in the endpoint request contexts under the
 // MethodKey key.
-var MethodNames = [168]string{"login", "callback", "logout", "getSession", "getOrganizationFeatures", "setOrganizationFeature", "getOrganizationChatAnalysisSettings", "setOrganizationChatAnalysisSettings", "triggerOrganizationChatAnalysis", "openOrganizationInDashboard", "getProject", "updateOrganization", "bulkUpdateAccountType", "disableOrganization", "enableOrganization", "resolveOrganizations", "bulkDisableOrganizations", "getOrganization", "listOrganizationMembers", "listOrganizationProjects", "listProjectMcpServers", "listOrganizationActivity", "listUsers", "listUserOrganizations", "listOrganizations", "extendTrial", "createOrganization", "rearmTrial", "getOrganizationStats", "repairInferenceKey", "getInferenceKeys", "setInferenceKeyMonthlyLimit", "getInferenceSpendHistory", "getPaygBillingSummary", "getStripeCustomer", "setStripeCustomer", "setAdoptionDashboardUrl", "getStripeSubscription", "cancelStripeSubscription", "resumeStripeSubscription", "markEnterpriseTrialConverted", "createGlobalIssuer", "getGlobalIssuerDuplicatePreflight", "listGlobalIssuers", "getGlobalIssuer", "updateGlobalIssuer", "deleteGlobalIssuer", "fetchGlobalIssuerMetadata", "refreshGlobalIssuerMetadata", "listGlobalIssuerConvergenceCandidates", "getGlobalIssuerMigratePreflight", "migrateToGlobalIssuer", "uploadPlatformImage", "serveImage", "startTrial", "changeTrialEndDate", "getMeterUsage", "getSpendBreakdown", "getSupportMatrix", "updateSupportMatrix", "getSupportCoverage", "describeMcpServerHealth", "setMcpServerScopePin", "getMcpServerToolCalls", "getHookClients", "getOrganizationHookFleet", "listRegistryPromotionCandidates", "getRegistryPromotionCandidate", "promoteRegistryCandidate", "curateRegistryPromotionCandidate", "retryRegistryPromotionDocs", "getRegistryOktaCandidates", "listRegistryOktaUnmapped", "listRegistryEntries", "getRegistryEntry", "createRegistryEntry", "saveRegistryEntry", "setRegistryEntryPublished", "listAIProducts", "getAIProduct", "createAIProduct", "updateAIProduct", "deleteAIProduct", "restoreAIProduct", "createAIProductDocument", "setAIProductDocumentEnabled", "deleteAIProductDocument", "reverifyAIProductDocument", "listCIMDClientCandidates", "getCIMDClientCandidate", "decideCIMDClientCandidate", "approveCIMDClientCandidate", "listOnboardingSteps", "getOnboardingStackOptions", "getOrganizationOnboardingStack", "setOrganizationOnboardingStack", "listOnboardingUseCases", "createOnboardingUseCase", "updateOnboardingUseCase", "deleteOnboardingUseCase", "listOnboardingPlaybooks", "createOnboardingPlaybook", "updateOnboardingPlaybook", "deleteOnboardingPlaybook", "cloneOnboardingPlaybook", "getOrganizationOnboardingPlaybook", "assignOrganizationOnboardingPlaybook", "listSignupOffers", "createSignupOffer", "updateSignupOffer", "getSelfServeStatus", "setSelfServeDisabled", "listPlatformMcpFeedback", "getStripeSubscriptionCandidate", "setStripeSubscription", "listCustomerUsage", "backfillMcpAuthGrants", "backfillMcpConnectGrants", "getSecretBackfills", "runMarketplaceTokenBackfill", "runRunnerKeyOrganizationBackfill", "getProjectRedeployPreview", "redeployProject", "searchAPIKeyRevocationTargets", "previewAPIKeyRevocation", "revokeAPIKeys", "previewIdleAPIKeyRevocation", "runIdleAPIKeyRevocation", "listCustomDomains", "listPlatformExternalCredentials", "getGcpIamPlatformCredential", "createGcpIamPlatformCredential", "updateGcpIamPlatformCredential", "verifyGcpIamPlatformCredential", "deleteGcpIamPlatformCredential", "getMemoryEvalOptions", "listMemoryEvalRuns", "getMemoryEvalRun", "startMemoryEvalRun", "listAssistantOrganizations", "repairOrganizationAssistantAgentNames", "backfillOrganizationAssistantBuiltinGrants", "migrateOrganizationAssistantSlack", "listOrganizationAssistants", "migrateOrganizationAssistantIdentities", "migrateOrganizationAssistantsToKit", "getHooksRollout", "getHooksReleaseProgress", "setHooksRolloutDefault", "getOrganizationHooksRollout", "setOrganizationHooksRollout", "clearOrganizationHooksRollout", "listTailscaleOAuthMigration", "runTailscaleOAuthMigrationStep", "getOrganizationEncryption", "listOrganizationEncryptionTransitions", "enrollOrganizationEncryption", "rollbackOrganizationEncryption", "runOrganizationEncryption", "finalizeOrganizationEncryption", "listPluginRepositoryMigrations", "applyPluginRepositoryMigrations", "reprovisionPluginRepository", "listOrganizationUserSessionIssuers", "createOrganizationUserSessionIssuer", "renameOrganizationUserSessionIssuer", "getOrganizationUserSessionIssuerMigratePreflight", "migrateOrganizationUserSessionIssuer"}
+var MethodNames = [170]string{"login", "callback", "logout", "getSession", "getOrganizationFeatures", "setOrganizationFeature", "getOrganizationChatAnalysisSettings", "setOrganizationChatAnalysisSettings", "triggerOrganizationChatAnalysis", "openOrganizationInDashboard", "getProject", "updateOrganization", "bulkUpdateAccountType", "disableOrganization", "enableOrganization", "resolveOrganizations", "bulkDisableOrganizations", "getOrganization", "listOrganizationMembers", "listOrganizationProjects", "listProjectMcpServers", "listOrganizationActivity", "listUsers", "listUserOrganizations", "listOrganizations", "extendTrial", "createOrganization", "rearmTrial", "getOrganizationStats", "repairInferenceKey", "getInferenceKeys", "setInferenceKeyMonthlyLimit", "getInferenceSpendHistory", "getPaygBillingSummary", "getStripeCustomer", "setStripeCustomer", "setAdoptionDashboardUrl", "getStripeSubscription", "cancelStripeSubscription", "resumeStripeSubscription", "markEnterpriseTrialConverted", "createGlobalIssuer", "getGlobalIssuerDuplicatePreflight", "listGlobalIssuers", "getGlobalIssuer", "updateGlobalIssuer", "deleteGlobalIssuer", "fetchGlobalIssuerMetadata", "refreshGlobalIssuerMetadata", "listGlobalIssuerConvergenceCandidates", "getGlobalIssuerMigratePreflight", "migrateToGlobalIssuer", "uploadPlatformImage", "serveImage", "startTrial", "changeTrialEndDate", "getMeterUsage", "getSpendBreakdown", "getSupportMatrix", "updateSupportMatrix", "getSupportCoverage", "describeMcpServerHealth", "setMcpServerScopePin", "getMcpServerToolCalls", "getHookClients", "getOrganizationHookFleet", "listRegistryPromotionCandidates", "getRegistryPromotionCandidate", "promoteRegistryCandidate", "curateRegistryPromotionCandidate", "retryRegistryPromotionDocs", "getRegistryOktaCandidates", "listRegistryOktaUnmapped", "listRegistryEntries", "getRegistryEntry", "createRegistryEntry", "saveRegistryEntry", "setRegistryEntryPublished", "listAIProducts", "getAIProduct", "createAIProduct", "updateAIProduct", "deleteAIProduct", "restoreAIProduct", "createAIProductDocument", "setAIProductDocumentEnabled", "deleteAIProductDocument", "reverifyAIProductDocument", "listCIMDClientCandidates", "getCIMDClientCandidate", "decideCIMDClientCandidate", "approveCIMDClientCandidate", "listOnboardingSteps", "getOnboardingStackOptions", "getOrganizationOnboardingStack", "setOrganizationOnboardingStack", "listOnboardingUseCases", "createOnboardingUseCase", "updateOnboardingUseCase", "deleteOnboardingUseCase", "listOnboardingPlaybooks", "createOnboardingPlaybook", "updateOnboardingPlaybook", "deleteOnboardingPlaybook", "cloneOnboardingPlaybook", "getOrganizationOnboardingPlaybook", "assignOrganizationOnboardingPlaybook", "listSignupOffers", "createSignupOffer", "updateSignupOffer", "getSelfServeStatus", "setSelfServeDisabled", "listPlatformMcpFeedback", "getStripeSubscriptionCandidate", "setStripeSubscription", "listCustomerUsage", "backfillMcpAuthGrants", "backfillMcpConnectGrants", "getSecretBackfills", "runMarketplaceTokenBackfill", "runRunnerKeyOrganizationBackfill", "getProjectRedeployPreview", "redeployProject", "searchAPIKeyRevocationTargets", "previewAPIKeyRevocation", "revokeAPIKeys", "previewIdleAPIKeyRevocation", "runIdleAPIKeyRevocation", "listCustomDomains", "listPlatformExternalCredentials", "getGcpIamPlatformCredential", "createGcpIamPlatformCredential", "updateGcpIamPlatformCredential", "verifyGcpIamPlatformCredential", "deleteGcpIamPlatformCredential", "getMemoryEvalOptions", "listMemoryEvalRuns", "getMemoryEvalRun", "startMemoryEvalRun", "listAssistantOrganizations", "repairOrganizationAssistantAgentNames", "backfillOrganizationAssistantBuiltinGrants", "migrateOrganizationAssistantSlack", "listOrganizationAssistants", "migrateOrganizationAssistantIdentities", "migrateOrganizationAssistantsToKit", "getHooksRollout", "getHooksReleaseProgress", "setHooksRolloutDefault", "getOrganizationHooksRollout", "setOrganizationHooksRollout", "clearOrganizationHooksRollout", "listTailscaleOAuthMigration", "runTailscaleOAuthMigrationStep", "getOrganizationEncryption", "listOrganizationEncryptionTransitions", "enrollOrganizationEncryption", "rollbackOrganizationEncryption", "runOrganizationEncryption", "finalizeOrganizationEncryption", "listPluginRepositoryMigrations", "applyPluginRepositoryMigrations", "reprovisionPluginRepository", "listOrganizationUserSessionIssuers", "createOrganizationUserSessionIssuer", "renameOrganizationUserSessionIssuer", "getOrganizationUserSessionIssuerMigratePreflight", "migrateOrganizationUserSessionIssuer", "countOrganizationsWithoutUserSessionIssuer", "createDefaultUserSessionIssuers"}
 
 // AdminAIProduct is the result type of the admin service getAIProduct method.
 type AdminAIProduct struct {
@@ -3488,6 +3499,19 @@ type CloneOnboardingPlaybookPayload struct {
 	Name *string
 }
 
+// CountOrganizationsWithoutUserSessionIssuerPayload is the payload type of the
+// admin service countOrganizationsWithoutUserSessionIssuer method.
+type CountOrganizationsWithoutUserSessionIssuerPayload struct {
+	AdminSessionToken *string
+}
+
+// CountOrganizationsWithoutUserSessionIssuerResult is the result type of the
+// admin service countOrganizationsWithoutUserSessionIssuer method.
+type CountOrganizationsWithoutUserSessionIssuerResult struct {
+	// The number of such organizations.
+	Count int64
+}
+
 // CreateAIProductDocumentPayload is the payload type of the admin service
 // createAIProductDocument method.
 type CreateAIProductDocumentPayload struct {
@@ -3530,6 +3554,32 @@ type CreateAIProductPayload struct {
 	VersionPlistKey *string
 	// Values the AI product sends as clientInfo.name at MCP initialize.
 	ClientInfoNames []string
+}
+
+// CreateDefaultUserSessionIssuersPayload is the payload type of the admin
+// service createDefaultUserSessionIssuers method.
+type CreateDefaultUserSessionIssuersPayload struct {
+	// Organization id the previous batch ended at; omit to start from the first
+	// organization.
+	Cursor            *string
+	AdminSessionToken *string
+}
+
+// CreateDefaultUserSessionIssuersResult is the result type of the admin
+// service createDefaultUserSessionIssuers method.
+type CreateDefaultUserSessionIssuersResult struct {
+	// Organizations in the batch.
+	Processed int
+	// Organizations given a default user_session_issuer.
+	Created int
+	// Organizations skipped because they gained an organization-owned issuer
+	// meanwhile.
+	Skipped int
+	// Organizations whose creation failed.
+	Failures []*DefaultUserSessionIssuerFailure
+	// Cursor for the next batch; empty when this batch reached the last
+	// organization.
+	NextCursor *string
 }
 
 // CreateGcpIamPlatformCredentialPayload is the payload type of the admin
@@ -3748,6 +3798,14 @@ type DecideCIMDClientCandidatePayload struct {
 	Decision          AdminCIMDClientCandidateDecision
 	// Why. Required to dismiss.
 	Reason *string
+}
+
+// An organization whose default user_session_issuer could not be created.
+type DefaultUserSessionIssuerFailure struct {
+	// The organization.
+	OrganizationID string
+	// Why it failed.
+	Error string
 }
 
 // DeleteAIProductDocumentPayload is the payload type of the admin service

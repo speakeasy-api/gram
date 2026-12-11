@@ -42,7 +42,7 @@ func membershipCreatedEvent(t *testing.T, workosOrgID, workosUserID, suffix stri
 
 func deliverEvent(ctx context.Context, logger *slog.Logger, conn *pgxpool.Pool, workosOrgID string, event events.Event) error {
 	stub := newWorkOSClientWithEvents([][]events.Event{{event}})
-	activity := activities.NewProcessWorkOSOrganizationEvents(logger, conn, stub, cache.NoopCache, nil)
+	activity := activities.NewProcessWorkOSOrganizationEvents(logger, conn, stub, cache.NoopCache, nil, testOrganizationIssuerHosts)
 	_, err := activity.Do(ctx, activities.ProcessWorkOSOrganizationEventsParams{WorkOSOrganizationID: workosOrgID})
 	if err != nil {
 		return fmt.Errorf("process organization events for %s: %w", workosOrgID, err)

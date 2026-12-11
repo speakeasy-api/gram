@@ -30,6 +30,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/sessionlimits"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/assertion/idjag"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/authserver"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/cimd/admission"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/dcr"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/repo"
@@ -166,18 +167,18 @@ var ErrOrganizationIssuerExists = errors.New("organization already has an organi
 // CreateOrganizationIssuer creates an organization-owned issuer in the
 // caller's organization. The caller must already be authorized for it.
 func (s *Service) CreateOrganizationIssuer(ctx context.Context, caller OrganizationIssuerCaller, payload *orggen.CreateIssuerPayload) (*types.UserSessionIssuer, error) {
-	return s.createOrganizationIssuer(ctx, caller, payload, false)
+	return s.createOrganizationIssuer(ctx, caller, payload, authserver.ModeEndpoint, false)
 }
 
 // CreateFirstOrganizationIssuer is CreateOrganizationIssuer for an
-// organization with no live organization-owned issuer. It returns
-// ErrOrganizationIssuerExists otherwise, checked under the organization writer
-// lock so concurrent creates cannot both succeed.
+// organization with no live organization-owned issuer, in shared mode on the
+// server URL, as a new organization's issuer is. It returns ErrOrganizationIssuerExists otherwise, checked under
+// the organization writer lock so concurrent creates cannot both succeed.
 func (s *Service) CreateFirstOrganizationIssuer(ctx context.Context, caller OrganizationIssuerCaller, payload *orggen.CreateIssuerPayload) (*types.UserSessionIssuer, error) {
-	return s.createOrganizationIssuer(ctx, caller, payload, true)
+	return s.createOrganizationIssuer(ctx, caller, payload, authserver.ModeShared, true)
 }
 
-func (s *Service) createOrganizationIssuer(ctx context.Context, caller OrganizationIssuerCaller, payload *orggen.CreateIssuerPayload, onlyFirst bool) (*types.UserSessionIssuer, error) {
+func (s *Service) createOrganizationIssuer(ctx context.Context, caller OrganizationIssuerCaller, payload *orggen.CreateIssuerPayload, mode authserver.Mode, onlyFirst bool) (*types.UserSessionIssuer, error) {
 	logger := s.logger.With(attr.SlogOrganizationID(caller.OrganizationID))
 	if payload.Slug == "" {
 		return nil, oops.E(oops.CodeBadRequest, nil, "slug is required").LogError(ctx, logger)
@@ -266,9 +267,16 @@ func (s *Service) createOrganizationIssuer(ctx context.Context, caller Organizat
 		AllowedRedirectHosts:            allowedRedirectHosts,
 		TrustedRemoteSessionIssuerID:    trustedIssuerID,
 		TrustedRemoteSessionClientID:    trustedClientID,
+		AuthorizationServerMode:         conv.ToPGText(string(mode)),
+		UseAuthenticationHost:           pgtype.Bool{Bool: false, Valid: true},
 	})
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "create organization MCP sign-in").LogError(ctx, logger)
+	}
+	if mode == authserver.ModeShared {
+		if _, err := s.sharedHosts.SharedAuthorizationServer(row); err != nil {
+			return nil, oops.E(oops.CodeUnexpected, err, "shared authorization server is unavailable").LogError(ctx, logger)
+		}
 	}
 
 	if err := s.audit.LogUserSessionIssuerCreate(ctx, dbtx, audit.LogUserSessionIssuerCreateEvent{

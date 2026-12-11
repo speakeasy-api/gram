@@ -2463,3 +2463,32 @@ WHERE p.deleted IS FALSE
   )
 ORDER BY (p.id::text = lower(coalesce(search.term, ''))) DESC, lower(om.name), lower(p.name), p.id
 LIMIT @row_limit;
+
+-- name: ListOrganizationsWithoutOrganizationUserSessionIssuer :many
+-- Consolidation Station's bulk create: active organizations with no live
+-- organization-level user session issuer, in id order after the cursor.
+SELECT o.id
+FROM organization_metadata AS o
+WHERE o.disabled_at IS NULL
+  AND (sqlc.narg('cursor')::text IS NULL OR o.id > sqlc.narg('cursor')::text)
+  AND NOT EXISTS (
+    SELECT 1 FROM user_session_issuers AS issuer
+    WHERE issuer.organization_id = o.id
+      AND issuer.project_id IS NULL
+      AND issuer.deleted IS FALSE
+  )
+ORDER BY o.id
+LIMIT sqlc.arg('limit_value');
+
+-- name: CountOrganizationsWithoutOrganizationUserSessionIssuer :one
+-- How many active organizations have no live organization-level user session
+-- issuer.
+SELECT count(*)::bigint
+FROM organization_metadata AS o
+WHERE o.disabled_at IS NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM user_session_issuers AS issuer
+    WHERE issuer.organization_id = o.id
+      AND issuer.project_id IS NULL
+      AND issuer.deleted IS FALSE
+  );

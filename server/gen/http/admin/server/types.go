@@ -1069,6 +1069,14 @@ type MigrateOrganizationUserSessionIssuerRequestBody struct {
 	ConfirmedWarningsFingerprint *string `form:"confirmed_warnings_fingerprint,omitempty" json:"confirmed_warnings_fingerprint,omitempty" xml:"confirmed_warnings_fingerprint,omitempty"`
 }
 
+// CreateDefaultUserSessionIssuersRequestBody is the type of the "admin"
+// service "createDefaultUserSessionIssuers" endpoint HTTP request body.
+type CreateDefaultUserSessionIssuersRequestBody struct {
+	// Organization id the previous batch ended at; omit to start from the first
+	// organization.
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty" xml:"cursor,omitempty"`
+}
+
 // GetSessionResponseBody is the type of the "admin" service "getSession"
 // endpoint HTTP response body.
 type GetSessionResponseBody struct {
@@ -4964,6 +4972,31 @@ type MigrateOrganizationUserSessionIssuerResponseBody struct {
 	ServerImpacts []*UserSessionIssuerMigrationServerImpactResponseBody `form:"server_impacts" json:"server_impacts" xml:"server_impacts"`
 	// Clients the source bound that consolidation did not carry to the target.
 	DroppedClientLinks []*UserSessionIssuerMigrationClientResponseBody `form:"dropped_client_links" json:"dropped_client_links" xml:"dropped_client_links"`
+}
+
+// CountOrganizationsWithoutUserSessionIssuerResponseBody is the type of the
+// "admin" service "countOrganizationsWithoutUserSessionIssuer" endpoint HTTP
+// response body.
+type CountOrganizationsWithoutUserSessionIssuerResponseBody struct {
+	// The number of such organizations.
+	Count int64 `form:"count" json:"count" xml:"count"`
+}
+
+// CreateDefaultUserSessionIssuersResponseBody is the type of the "admin"
+// service "createDefaultUserSessionIssuers" endpoint HTTP response body.
+type CreateDefaultUserSessionIssuersResponseBody struct {
+	// Organizations in the batch.
+	Processed int `form:"processed" json:"processed" xml:"processed"`
+	// Organizations given a default user_session_issuer.
+	Created int `form:"created" json:"created" xml:"created"`
+	// Organizations skipped because they gained an organization-owned issuer
+	// meanwhile.
+	Skipped int `form:"skipped" json:"skipped" xml:"skipped"`
+	// Organizations whose creation failed.
+	Failures []*DefaultUserSessionIssuerFailureResponseBody `form:"failures" json:"failures" xml:"failures"`
+	// Cursor for the next batch; empty when this batch reached the last
+	// organization.
+	NextCursor *string `form:"next_cursor,omitempty" json:"next_cursor,omitempty" xml:"next_cursor,omitempty"`
 }
 
 // LoginUnauthorizedResponseBody is the type of the "admin" service "login"
@@ -37333,6 +37366,386 @@ type MigrateOrganizationUserSessionIssuerGatewayErrorResponseBody struct {
 	Fault bool `form:"fault" json:"fault" xml:"fault"`
 }
 
+// CountOrganizationsWithoutUserSessionIssuerUnauthorizedResponseBody is the
+// type of the "admin" service "countOrganizationsWithoutUserSessionIssuer"
+// endpoint HTTP response body for the "unauthorized" error.
+type CountOrganizationsWithoutUserSessionIssuerUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CountOrganizationsWithoutUserSessionIssuerForbiddenResponseBody is the type
+// of the "admin" service "countOrganizationsWithoutUserSessionIssuer" endpoint
+// HTTP response body for the "forbidden" error.
+type CountOrganizationsWithoutUserSessionIssuerForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CountOrganizationsWithoutUserSessionIssuerBadRequestResponseBody is the type
+// of the "admin" service "countOrganizationsWithoutUserSessionIssuer" endpoint
+// HTTP response body for the "bad_request" error.
+type CountOrganizationsWithoutUserSessionIssuerBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CountOrganizationsWithoutUserSessionIssuerNotFoundResponseBody is the type
+// of the "admin" service "countOrganizationsWithoutUserSessionIssuer" endpoint
+// HTTP response body for the "not_found" error.
+type CountOrganizationsWithoutUserSessionIssuerNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CountOrganizationsWithoutUserSessionIssuerConflictResponseBody is the type
+// of the "admin" service "countOrganizationsWithoutUserSessionIssuer" endpoint
+// HTTP response body for the "conflict" error.
+type CountOrganizationsWithoutUserSessionIssuerConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CountOrganizationsWithoutUserSessionIssuerUnsupportedMediaResponseBody is
+// the type of the "admin" service "countOrganizationsWithoutUserSessionIssuer"
+// endpoint HTTP response body for the "unsupported_media" error.
+type CountOrganizationsWithoutUserSessionIssuerUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CountOrganizationsWithoutUserSessionIssuerInvalidResponseBody is the type of
+// the "admin" service "countOrganizationsWithoutUserSessionIssuer" endpoint
+// HTTP response body for the "invalid" error.
+type CountOrganizationsWithoutUserSessionIssuerInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CountOrganizationsWithoutUserSessionIssuerInvariantViolationResponseBody is
+// the type of the "admin" service "countOrganizationsWithoutUserSessionIssuer"
+// endpoint HTTP response body for the "invariant_violation" error.
+type CountOrganizationsWithoutUserSessionIssuerInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CountOrganizationsWithoutUserSessionIssuerUnexpectedResponseBody is the type
+// of the "admin" service "countOrganizationsWithoutUserSessionIssuer" endpoint
+// HTTP response body for the "unexpected" error.
+type CountOrganizationsWithoutUserSessionIssuerUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CountOrganizationsWithoutUserSessionIssuerGatewayErrorResponseBody is the
+// type of the "admin" service "countOrganizationsWithoutUserSessionIssuer"
+// endpoint HTTP response body for the "gateway_error" error.
+type CountOrganizationsWithoutUserSessionIssuerGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateDefaultUserSessionIssuersUnauthorizedResponseBody is the type of the
+// "admin" service "createDefaultUserSessionIssuers" endpoint HTTP response
+// body for the "unauthorized" error.
+type CreateDefaultUserSessionIssuersUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateDefaultUserSessionIssuersForbiddenResponseBody is the type of the
+// "admin" service "createDefaultUserSessionIssuers" endpoint HTTP response
+// body for the "forbidden" error.
+type CreateDefaultUserSessionIssuersForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateDefaultUserSessionIssuersBadRequestResponseBody is the type of the
+// "admin" service "createDefaultUserSessionIssuers" endpoint HTTP response
+// body for the "bad_request" error.
+type CreateDefaultUserSessionIssuersBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateDefaultUserSessionIssuersNotFoundResponseBody is the type of the
+// "admin" service "createDefaultUserSessionIssuers" endpoint HTTP response
+// body for the "not_found" error.
+type CreateDefaultUserSessionIssuersNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateDefaultUserSessionIssuersConflictResponseBody is the type of the
+// "admin" service "createDefaultUserSessionIssuers" endpoint HTTP response
+// body for the "conflict" error.
+type CreateDefaultUserSessionIssuersConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateDefaultUserSessionIssuersUnsupportedMediaResponseBody is the type of
+// the "admin" service "createDefaultUserSessionIssuers" endpoint HTTP response
+// body for the "unsupported_media" error.
+type CreateDefaultUserSessionIssuersUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateDefaultUserSessionIssuersInvalidResponseBody is the type of the
+// "admin" service "createDefaultUserSessionIssuers" endpoint HTTP response
+// body for the "invalid" error.
+type CreateDefaultUserSessionIssuersInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateDefaultUserSessionIssuersInvariantViolationResponseBody is the type of
+// the "admin" service "createDefaultUserSessionIssuers" endpoint HTTP response
+// body for the "invariant_violation" error.
+type CreateDefaultUserSessionIssuersInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateDefaultUserSessionIssuersUnexpectedResponseBody is the type of the
+// "admin" service "createDefaultUserSessionIssuers" endpoint HTTP response
+// body for the "unexpected" error.
+type CreateDefaultUserSessionIssuersUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateDefaultUserSessionIssuersGatewayErrorResponseBody is the type of the
+// "admin" service "createDefaultUserSessionIssuers" endpoint HTTP response
+// body for the "gateway_error" error.
+type CreateDefaultUserSessionIssuersGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
 // AdminTrialCardSharingOrganizationResponseBody is used to define fields on
 // response body types.
 type AdminTrialCardSharingOrganizationResponseBody struct {
@@ -39680,6 +40093,15 @@ type UserSessionIssuerMigrationClientResponseBody struct {
 	ClientID string `form:"client_id" json:"client_id" xml:"client_id"`
 	// The issuer URL of the client's provider. Empty when the provider is unknown.
 	ProviderIssuer string `form:"provider_issuer" json:"provider_issuer" xml:"provider_issuer"`
+}
+
+// DefaultUserSessionIssuerFailureResponseBody is used to define fields on
+// response body types.
+type DefaultUserSessionIssuerFailureResponseBody struct {
+	// The organization.
+	OrganizationID string `form:"organization_id" json:"organization_id" xml:"organization_id"`
+	// Why it failed.
+	Error string `form:"error" json:"error" xml:"error"`
 }
 
 // SupportDraftRequestBody is used to define fields on request body types.
@@ -44674,6 +45096,41 @@ func NewMigrateOrganizationUserSessionIssuerResponseBody(res *types.MigrateOrgan
 		}
 	} else {
 		body.DroppedClientLinks = []*UserSessionIssuerMigrationClientResponseBody{}
+	}
+	return body
+}
+
+// NewCountOrganizationsWithoutUserSessionIssuerResponseBody builds the HTTP
+// response body from the result of the
+// "countOrganizationsWithoutUserSessionIssuer" endpoint of the "admin" service.
+func NewCountOrganizationsWithoutUserSessionIssuerResponseBody(res *admin.CountOrganizationsWithoutUserSessionIssuerResult) *CountOrganizationsWithoutUserSessionIssuerResponseBody {
+	body := &CountOrganizationsWithoutUserSessionIssuerResponseBody{
+		Count: res.Count,
+	}
+	return body
+}
+
+// NewCreateDefaultUserSessionIssuersResponseBody builds the HTTP response body
+// from the result of the "createDefaultUserSessionIssuers" endpoint of the
+// "admin" service.
+func NewCreateDefaultUserSessionIssuersResponseBody(res *admin.CreateDefaultUserSessionIssuersResult) *CreateDefaultUserSessionIssuersResponseBody {
+	body := &CreateDefaultUserSessionIssuersResponseBody{
+		Processed:  res.Processed,
+		Created:    res.Created,
+		Skipped:    res.Skipped,
+		NextCursor: res.NextCursor,
+	}
+	if res.Failures != nil {
+		body.Failures = make([]*DefaultUserSessionIssuerFailureResponseBody, len(res.Failures))
+		for i, val := range res.Failures {
+			if val == nil {
+				body.Failures[i] = nil
+				continue
+			}
+			body.Failures[i] = marshalAdminDefaultUserSessionIssuerFailureToDefaultUserSessionIssuerFailureResponseBody(val)
+		}
+	} else {
+		body.Failures = []*DefaultUserSessionIssuerFailureResponseBody{}
 	}
 	return body
 }
@@ -70103,6 +70560,306 @@ func NewMigrateOrganizationUserSessionIssuerGatewayErrorResponseBody(res *goa.Se
 	return body
 }
 
+// NewCountOrganizationsWithoutUserSessionIssuerUnauthorizedResponseBody builds
+// the HTTP response body from the result of the
+// "countOrganizationsWithoutUserSessionIssuer" endpoint of the "admin" service.
+func NewCountOrganizationsWithoutUserSessionIssuerUnauthorizedResponseBody(res *goa.ServiceError) *CountOrganizationsWithoutUserSessionIssuerUnauthorizedResponseBody {
+	body := &CountOrganizationsWithoutUserSessionIssuerUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCountOrganizationsWithoutUserSessionIssuerForbiddenResponseBody builds
+// the HTTP response body from the result of the
+// "countOrganizationsWithoutUserSessionIssuer" endpoint of the "admin" service.
+func NewCountOrganizationsWithoutUserSessionIssuerForbiddenResponseBody(res *goa.ServiceError) *CountOrganizationsWithoutUserSessionIssuerForbiddenResponseBody {
+	body := &CountOrganizationsWithoutUserSessionIssuerForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCountOrganizationsWithoutUserSessionIssuerBadRequestResponseBody builds
+// the HTTP response body from the result of the
+// "countOrganizationsWithoutUserSessionIssuer" endpoint of the "admin" service.
+func NewCountOrganizationsWithoutUserSessionIssuerBadRequestResponseBody(res *goa.ServiceError) *CountOrganizationsWithoutUserSessionIssuerBadRequestResponseBody {
+	body := &CountOrganizationsWithoutUserSessionIssuerBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCountOrganizationsWithoutUserSessionIssuerNotFoundResponseBody builds the
+// HTTP response body from the result of the
+// "countOrganizationsWithoutUserSessionIssuer" endpoint of the "admin" service.
+func NewCountOrganizationsWithoutUserSessionIssuerNotFoundResponseBody(res *goa.ServiceError) *CountOrganizationsWithoutUserSessionIssuerNotFoundResponseBody {
+	body := &CountOrganizationsWithoutUserSessionIssuerNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCountOrganizationsWithoutUserSessionIssuerConflictResponseBody builds the
+// HTTP response body from the result of the
+// "countOrganizationsWithoutUserSessionIssuer" endpoint of the "admin" service.
+func NewCountOrganizationsWithoutUserSessionIssuerConflictResponseBody(res *goa.ServiceError) *CountOrganizationsWithoutUserSessionIssuerConflictResponseBody {
+	body := &CountOrganizationsWithoutUserSessionIssuerConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCountOrganizationsWithoutUserSessionIssuerUnsupportedMediaResponseBody
+// builds the HTTP response body from the result of the
+// "countOrganizationsWithoutUserSessionIssuer" endpoint of the "admin" service.
+func NewCountOrganizationsWithoutUserSessionIssuerUnsupportedMediaResponseBody(res *goa.ServiceError) *CountOrganizationsWithoutUserSessionIssuerUnsupportedMediaResponseBody {
+	body := &CountOrganizationsWithoutUserSessionIssuerUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCountOrganizationsWithoutUserSessionIssuerInvalidResponseBody builds the
+// HTTP response body from the result of the
+// "countOrganizationsWithoutUserSessionIssuer" endpoint of the "admin" service.
+func NewCountOrganizationsWithoutUserSessionIssuerInvalidResponseBody(res *goa.ServiceError) *CountOrganizationsWithoutUserSessionIssuerInvalidResponseBody {
+	body := &CountOrganizationsWithoutUserSessionIssuerInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCountOrganizationsWithoutUserSessionIssuerInvariantViolationResponseBody
+// builds the HTTP response body from the result of the
+// "countOrganizationsWithoutUserSessionIssuer" endpoint of the "admin" service.
+func NewCountOrganizationsWithoutUserSessionIssuerInvariantViolationResponseBody(res *goa.ServiceError) *CountOrganizationsWithoutUserSessionIssuerInvariantViolationResponseBody {
+	body := &CountOrganizationsWithoutUserSessionIssuerInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCountOrganizationsWithoutUserSessionIssuerUnexpectedResponseBody builds
+// the HTTP response body from the result of the
+// "countOrganizationsWithoutUserSessionIssuer" endpoint of the "admin" service.
+func NewCountOrganizationsWithoutUserSessionIssuerUnexpectedResponseBody(res *goa.ServiceError) *CountOrganizationsWithoutUserSessionIssuerUnexpectedResponseBody {
+	body := &CountOrganizationsWithoutUserSessionIssuerUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCountOrganizationsWithoutUserSessionIssuerGatewayErrorResponseBody builds
+// the HTTP response body from the result of the
+// "countOrganizationsWithoutUserSessionIssuer" endpoint of the "admin" service.
+func NewCountOrganizationsWithoutUserSessionIssuerGatewayErrorResponseBody(res *goa.ServiceError) *CountOrganizationsWithoutUserSessionIssuerGatewayErrorResponseBody {
+	body := &CountOrganizationsWithoutUserSessionIssuerGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateDefaultUserSessionIssuersUnauthorizedResponseBody builds the HTTP
+// response body from the result of the "createDefaultUserSessionIssuers"
+// endpoint of the "admin" service.
+func NewCreateDefaultUserSessionIssuersUnauthorizedResponseBody(res *goa.ServiceError) *CreateDefaultUserSessionIssuersUnauthorizedResponseBody {
+	body := &CreateDefaultUserSessionIssuersUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateDefaultUserSessionIssuersForbiddenResponseBody builds the HTTP
+// response body from the result of the "createDefaultUserSessionIssuers"
+// endpoint of the "admin" service.
+func NewCreateDefaultUserSessionIssuersForbiddenResponseBody(res *goa.ServiceError) *CreateDefaultUserSessionIssuersForbiddenResponseBody {
+	body := &CreateDefaultUserSessionIssuersForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateDefaultUserSessionIssuersBadRequestResponseBody builds the HTTP
+// response body from the result of the "createDefaultUserSessionIssuers"
+// endpoint of the "admin" service.
+func NewCreateDefaultUserSessionIssuersBadRequestResponseBody(res *goa.ServiceError) *CreateDefaultUserSessionIssuersBadRequestResponseBody {
+	body := &CreateDefaultUserSessionIssuersBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateDefaultUserSessionIssuersNotFoundResponseBody builds the HTTP
+// response body from the result of the "createDefaultUserSessionIssuers"
+// endpoint of the "admin" service.
+func NewCreateDefaultUserSessionIssuersNotFoundResponseBody(res *goa.ServiceError) *CreateDefaultUserSessionIssuersNotFoundResponseBody {
+	body := &CreateDefaultUserSessionIssuersNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateDefaultUserSessionIssuersConflictResponseBody builds the HTTP
+// response body from the result of the "createDefaultUserSessionIssuers"
+// endpoint of the "admin" service.
+func NewCreateDefaultUserSessionIssuersConflictResponseBody(res *goa.ServiceError) *CreateDefaultUserSessionIssuersConflictResponseBody {
+	body := &CreateDefaultUserSessionIssuersConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateDefaultUserSessionIssuersUnsupportedMediaResponseBody builds the
+// HTTP response body from the result of the "createDefaultUserSessionIssuers"
+// endpoint of the "admin" service.
+func NewCreateDefaultUserSessionIssuersUnsupportedMediaResponseBody(res *goa.ServiceError) *CreateDefaultUserSessionIssuersUnsupportedMediaResponseBody {
+	body := &CreateDefaultUserSessionIssuersUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateDefaultUserSessionIssuersInvalidResponseBody builds the HTTP
+// response body from the result of the "createDefaultUserSessionIssuers"
+// endpoint of the "admin" service.
+func NewCreateDefaultUserSessionIssuersInvalidResponseBody(res *goa.ServiceError) *CreateDefaultUserSessionIssuersInvalidResponseBody {
+	body := &CreateDefaultUserSessionIssuersInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateDefaultUserSessionIssuersInvariantViolationResponseBody builds the
+// HTTP response body from the result of the "createDefaultUserSessionIssuers"
+// endpoint of the "admin" service.
+func NewCreateDefaultUserSessionIssuersInvariantViolationResponseBody(res *goa.ServiceError) *CreateDefaultUserSessionIssuersInvariantViolationResponseBody {
+	body := &CreateDefaultUserSessionIssuersInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateDefaultUserSessionIssuersUnexpectedResponseBody builds the HTTP
+// response body from the result of the "createDefaultUserSessionIssuers"
+// endpoint of the "admin" service.
+func NewCreateDefaultUserSessionIssuersUnexpectedResponseBody(res *goa.ServiceError) *CreateDefaultUserSessionIssuersUnexpectedResponseBody {
+	body := &CreateDefaultUserSessionIssuersUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateDefaultUserSessionIssuersGatewayErrorResponseBody builds the HTTP
+// response body from the result of the "createDefaultUserSessionIssuers"
+// endpoint of the "admin" service.
+func NewCreateDefaultUserSessionIssuersGatewayErrorResponseBody(res *goa.ServiceError) *CreateDefaultUserSessionIssuersGatewayErrorResponseBody {
+	body := &CreateDefaultUserSessionIssuersGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
 // NewLoginPayload builds a admin service login endpoint payload.
 func NewLoginPayload(returnTo *string, prompt *string) *admin.LoginPayload {
 	v := &admin.LoginPayload{}
@@ -72305,6 +73062,26 @@ func NewMigrateOrganizationUserSessionIssuerPayload(body *MigrateOrganizationUse
 		SourceID:                     *body.SourceID,
 		TargetID:                     *body.TargetID,
 		ConfirmedWarningsFingerprint: body.ConfirmedWarningsFingerprint,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v
+}
+
+// NewCountOrganizationsWithoutUserSessionIssuerPayload builds a admin service
+// countOrganizationsWithoutUserSessionIssuer endpoint payload.
+func NewCountOrganizationsWithoutUserSessionIssuerPayload(adminSessionToken *string) *admin.CountOrganizationsWithoutUserSessionIssuerPayload {
+	v := &admin.CountOrganizationsWithoutUserSessionIssuerPayload{}
+	v.AdminSessionToken = adminSessionToken
+
+	return v
+}
+
+// NewCreateDefaultUserSessionIssuersPayload builds a admin service
+// createDefaultUserSessionIssuers endpoint payload.
+func NewCreateDefaultUserSessionIssuersPayload(body *CreateDefaultUserSessionIssuersRequestBody, adminSessionToken *string) *admin.CreateDefaultUserSessionIssuersPayload {
+	v := &admin.CreateDefaultUserSessionIssuersPayload{
+		Cursor: body.Cursor,
 	}
 	v.AdminSessionToken = adminSessionToken
 

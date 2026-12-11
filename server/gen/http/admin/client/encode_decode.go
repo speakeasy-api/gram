@@ -40342,6 +40342,477 @@ func DecodeMigrateOrganizationUserSessionIssuerResponse(decoder func(*http.Respo
 	}
 }
 
+// BuildCountOrganizationsWithoutUserSessionIssuerRequest instantiates a HTTP
+// request object with method and path set to call the "admin" service
+// "countOrganizationsWithoutUserSessionIssuer" endpoint
+func (c *Client) BuildCountOrganizationsWithoutUserSessionIssuerRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: CountOrganizationsWithoutUserSessionIssuerAdminPath()}
+	req, err := http.NewRequest("GET", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "countOrganizationsWithoutUserSessionIssuer", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeCountOrganizationsWithoutUserSessionIssuerRequest returns an encoder
+// for requests sent to the admin countOrganizationsWithoutUserSessionIssuer
+// server.
+func EncodeCountOrganizationsWithoutUserSessionIssuerRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.CountOrganizationsWithoutUserSessionIssuerPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "countOrganizationsWithoutUserSessionIssuer", "*admin.CountOrganizationsWithoutUserSessionIssuerPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		return nil
+	}
+}
+
+// DecodeCountOrganizationsWithoutUserSessionIssuerResponse returns a decoder
+// for responses returned by the admin
+// countOrganizationsWithoutUserSessionIssuer endpoint. restoreBody controls
+// whether the response body should be restored after having been read.
+// DecodeCountOrganizationsWithoutUserSessionIssuerResponse may return the
+// following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeCountOrganizationsWithoutUserSessionIssuerResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body CountOrganizationsWithoutUserSessionIssuerResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "countOrganizationsWithoutUserSessionIssuer", err)
+			}
+			err = ValidateCountOrganizationsWithoutUserSessionIssuerResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "countOrganizationsWithoutUserSessionIssuer", err)
+			}
+			res := NewCountOrganizationsWithoutUserSessionIssuerResultOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body CountOrganizationsWithoutUserSessionIssuerUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "countOrganizationsWithoutUserSessionIssuer", err)
+			}
+			err = ValidateCountOrganizationsWithoutUserSessionIssuerUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "countOrganizationsWithoutUserSessionIssuer", err)
+			}
+			return nil, NewCountOrganizationsWithoutUserSessionIssuerUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body CountOrganizationsWithoutUserSessionIssuerForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "countOrganizationsWithoutUserSessionIssuer", err)
+			}
+			err = ValidateCountOrganizationsWithoutUserSessionIssuerForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "countOrganizationsWithoutUserSessionIssuer", err)
+			}
+			return nil, NewCountOrganizationsWithoutUserSessionIssuerForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body CountOrganizationsWithoutUserSessionIssuerBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "countOrganizationsWithoutUserSessionIssuer", err)
+			}
+			err = ValidateCountOrganizationsWithoutUserSessionIssuerBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "countOrganizationsWithoutUserSessionIssuer", err)
+			}
+			return nil, NewCountOrganizationsWithoutUserSessionIssuerBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body CountOrganizationsWithoutUserSessionIssuerNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "countOrganizationsWithoutUserSessionIssuer", err)
+			}
+			err = ValidateCountOrganizationsWithoutUserSessionIssuerNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "countOrganizationsWithoutUserSessionIssuer", err)
+			}
+			return nil, NewCountOrganizationsWithoutUserSessionIssuerNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body CountOrganizationsWithoutUserSessionIssuerConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "countOrganizationsWithoutUserSessionIssuer", err)
+			}
+			err = ValidateCountOrganizationsWithoutUserSessionIssuerConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "countOrganizationsWithoutUserSessionIssuer", err)
+			}
+			return nil, NewCountOrganizationsWithoutUserSessionIssuerConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body CountOrganizationsWithoutUserSessionIssuerUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "countOrganizationsWithoutUserSessionIssuer", err)
+			}
+			err = ValidateCountOrganizationsWithoutUserSessionIssuerUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "countOrganizationsWithoutUserSessionIssuer", err)
+			}
+			return nil, NewCountOrganizationsWithoutUserSessionIssuerUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body CountOrganizationsWithoutUserSessionIssuerInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "countOrganizationsWithoutUserSessionIssuer", err)
+			}
+			err = ValidateCountOrganizationsWithoutUserSessionIssuerInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "countOrganizationsWithoutUserSessionIssuer", err)
+			}
+			return nil, NewCountOrganizationsWithoutUserSessionIssuerInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body CountOrganizationsWithoutUserSessionIssuerInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "countOrganizationsWithoutUserSessionIssuer", err)
+				}
+				err = ValidateCountOrganizationsWithoutUserSessionIssuerInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "countOrganizationsWithoutUserSessionIssuer", err)
+				}
+				return nil, NewCountOrganizationsWithoutUserSessionIssuerInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body CountOrganizationsWithoutUserSessionIssuerUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "countOrganizationsWithoutUserSessionIssuer", err)
+				}
+				err = ValidateCountOrganizationsWithoutUserSessionIssuerUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "countOrganizationsWithoutUserSessionIssuer", err)
+				}
+				return nil, NewCountOrganizationsWithoutUserSessionIssuerUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "countOrganizationsWithoutUserSessionIssuer", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body CountOrganizationsWithoutUserSessionIssuerGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "countOrganizationsWithoutUserSessionIssuer", err)
+			}
+			err = ValidateCountOrganizationsWithoutUserSessionIssuerGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "countOrganizationsWithoutUserSessionIssuer", err)
+			}
+			return nil, NewCountOrganizationsWithoutUserSessionIssuerGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "countOrganizationsWithoutUserSessionIssuer", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildCreateDefaultUserSessionIssuersRequest instantiates a HTTP request
+// object with method and path set to call the "admin" service
+// "createDefaultUserSessionIssuers" endpoint
+func (c *Client) BuildCreateDefaultUserSessionIssuersRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: CreateDefaultUserSessionIssuersAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "createDefaultUserSessionIssuers", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeCreateDefaultUserSessionIssuersRequest returns an encoder for requests
+// sent to the admin createDefaultUserSessionIssuers server.
+func EncodeCreateDefaultUserSessionIssuersRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.CreateDefaultUserSessionIssuersPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "createDefaultUserSessionIssuers", "*admin.CreateDefaultUserSessionIssuersPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewCreateDefaultUserSessionIssuersRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "createDefaultUserSessionIssuers", err)
+		}
+		return nil
+	}
+}
+
+// DecodeCreateDefaultUserSessionIssuersResponse returns a decoder for
+// responses returned by the admin createDefaultUserSessionIssuers endpoint.
+// restoreBody controls whether the response body should be restored after
+// having been read.
+// DecodeCreateDefaultUserSessionIssuersResponse may return the following
+// errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeCreateDefaultUserSessionIssuersResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body CreateDefaultUserSessionIssuersResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "createDefaultUserSessionIssuers", err)
+			}
+			err = ValidateCreateDefaultUserSessionIssuersResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "createDefaultUserSessionIssuers", err)
+			}
+			res := NewCreateDefaultUserSessionIssuersResultOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body CreateDefaultUserSessionIssuersUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "createDefaultUserSessionIssuers", err)
+			}
+			err = ValidateCreateDefaultUserSessionIssuersUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "createDefaultUserSessionIssuers", err)
+			}
+			return nil, NewCreateDefaultUserSessionIssuersUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body CreateDefaultUserSessionIssuersForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "createDefaultUserSessionIssuers", err)
+			}
+			err = ValidateCreateDefaultUserSessionIssuersForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "createDefaultUserSessionIssuers", err)
+			}
+			return nil, NewCreateDefaultUserSessionIssuersForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body CreateDefaultUserSessionIssuersBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "createDefaultUserSessionIssuers", err)
+			}
+			err = ValidateCreateDefaultUserSessionIssuersBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "createDefaultUserSessionIssuers", err)
+			}
+			return nil, NewCreateDefaultUserSessionIssuersBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body CreateDefaultUserSessionIssuersNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "createDefaultUserSessionIssuers", err)
+			}
+			err = ValidateCreateDefaultUserSessionIssuersNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "createDefaultUserSessionIssuers", err)
+			}
+			return nil, NewCreateDefaultUserSessionIssuersNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body CreateDefaultUserSessionIssuersConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "createDefaultUserSessionIssuers", err)
+			}
+			err = ValidateCreateDefaultUserSessionIssuersConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "createDefaultUserSessionIssuers", err)
+			}
+			return nil, NewCreateDefaultUserSessionIssuersConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body CreateDefaultUserSessionIssuersUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "createDefaultUserSessionIssuers", err)
+			}
+			err = ValidateCreateDefaultUserSessionIssuersUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "createDefaultUserSessionIssuers", err)
+			}
+			return nil, NewCreateDefaultUserSessionIssuersUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body CreateDefaultUserSessionIssuersInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "createDefaultUserSessionIssuers", err)
+			}
+			err = ValidateCreateDefaultUserSessionIssuersInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "createDefaultUserSessionIssuers", err)
+			}
+			return nil, NewCreateDefaultUserSessionIssuersInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body CreateDefaultUserSessionIssuersInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "createDefaultUserSessionIssuers", err)
+				}
+				err = ValidateCreateDefaultUserSessionIssuersInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "createDefaultUserSessionIssuers", err)
+				}
+				return nil, NewCreateDefaultUserSessionIssuersInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body CreateDefaultUserSessionIssuersUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "createDefaultUserSessionIssuers", err)
+				}
+				err = ValidateCreateDefaultUserSessionIssuersUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "createDefaultUserSessionIssuers", err)
+				}
+				return nil, NewCreateDefaultUserSessionIssuersUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "createDefaultUserSessionIssuers", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body CreateDefaultUserSessionIssuersGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "createDefaultUserSessionIssuers", err)
+			}
+			err = ValidateCreateDefaultUserSessionIssuersGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "createDefaultUserSessionIssuers", err)
+			}
+			return nil, NewCreateDefaultUserSessionIssuersGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "createDefaultUserSessionIssuers", resp.StatusCode, string(body))
+		}
+	}
+}
+
 // unmarshalAdminTrialCardSharingOrganizationResponseBodyToAdminAdminTrialCardSharingOrganization
 // builds a value of type *admin.AdminTrialCardSharingOrganization from a value
 // of type *AdminTrialCardSharingOrganizationResponseBody.
@@ -43098,6 +43569,18 @@ func unmarshalUserSessionIssuerMigrationClientResponseBodyToTypesUserSessionIssu
 		RemoteSessionClientID: *v.RemoteSessionClientID,
 		ClientID:              *v.ClientID,
 		ProviderIssuer:        *v.ProviderIssuer,
+	}
+
+	return res
+}
+
+// unmarshalDefaultUserSessionIssuerFailureResponseBodyToAdminDefaultUserSessionIssuerFailure
+// builds a value of type *admin.DefaultUserSessionIssuerFailure from a value
+// of type *DefaultUserSessionIssuerFailureResponseBody.
+func unmarshalDefaultUserSessionIssuerFailureResponseBodyToAdminDefaultUserSessionIssuerFailure(v *DefaultUserSessionIssuerFailureResponseBody) *admin.DefaultUserSessionIssuerFailure {
+	res := &admin.DefaultUserSessionIssuerFailure{
+		OrganizationID: *v.OrganizationID,
+		Error:          *v.Error,
 	}
 
 	return res

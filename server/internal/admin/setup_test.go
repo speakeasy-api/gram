@@ -28,6 +28,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/workos"
 	"github.com/speakeasy-api/gram/server/internal/trialemails"
 	"github.com/speakeasy-api/gram/server/internal/usage"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/authserver"
 )
 
 var infra *testenv.Environment
@@ -35,6 +36,10 @@ var infra *testenv.Environment
 // The compiled registry schema is immutable, so every fixture shares one
 // instead of paying for a compile per test.
 var loadRegistryValidator = sync.OnceValues(mcpregistry.LoadValidator)
+
+// testOrganizationIssuerHosts are the hosts a new organization's MCP sign-in
+// is served on in these tests.
+var testOrganizationIssuerHosts = authserver.Hosts{ServerURL: "https://app.example.test", AuthenticationHostBaseURL: "https://id.example.test", PlatformHosts: nil}
 
 func TestMain(m *testing.M) {
 	res, cleanup, err := testenv.Launch(context.Background(), testenv.LaunchOptions{Postgres: true, Redis: true, ClickHouse: true})
@@ -103,6 +108,8 @@ func newTestAdminServiceOnDB(t *testing.T, conn *pgxpool.Pool) (context.Context,
 		loginStates:      cache.NewTypedObjectCache[LoginState](logger, adminCache, cache.SuffixNone),
 		HookClientsCache: NewHookClientsCache(logger, adminCache, nil, nil),
 		productFeatures:  productfeatures.NewClient(logger, tracerProvider, conn, redisClient),
+
+		organizationIssuerHosts: testOrganizationIssuerHosts,
 	}
 	svc.oidc = newTestOIDCClient(t, userinfoOK("sub-admin", "operator@example.com"))
 	svc.verifier = NewVerifier(logger, sessions, svc.oidc, adminCache)

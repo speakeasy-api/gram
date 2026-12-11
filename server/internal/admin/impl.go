@@ -73,6 +73,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/speakeasy-api/gram/server/internal/usage"
 	"github.com/speakeasy-api/gram/server/internal/usersessions"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/authserver"
 )
 
 type Service struct {
@@ -89,6 +90,11 @@ type Service struct {
 	// organizationIssuersUnavailable set, outside prod/us.
 	organizationIssuers            *usersessions.Service
 	organizationIssuersUnavailable error
+
+	// organizationIssuerHosts are the hosts the shared authorization server of
+	// an organization's first MCP sign-in is served on, for organizations
+	// created here and Consolidation Station's creates.
+	organizationIssuerHosts authserver.Hosts
 
 	// tailscaleOAuthMigration serves the temporary Tailscale OAuth client
 	// migration to organization keys; nil without organization encryption.
@@ -342,7 +348,7 @@ func NewService(
 		encryptionClient,
 	)
 
-	return &Service{organizationGroups: nil, aiProductListLimit: 0, cimdCandidateListLimit: 0, cimdInspector: nil, pluginRepositoryGitHub: nil, orgEncryption: nil, applicationEncryption: nil, mcpSourceStorage: nil, catalogPromotion: nil, remoteMCPStaff: nil, providerHealth: nil, projectRedeployer: nil, idleKeyRevocation: nil, idleKeyRevocationRunning: sync.Mutex{}, assistantIdentities: nil, remoteSessions: nil, organizationIssuers: nil, organizationIssuersUnavailable: nil, tailscaleOAuthMigration: nil, secretBackfillPlatformKey: nil, assets: nil, gcpIdentity: nil, mcpServerURL: nil, workosEnvironmentID: "", stripeDashboardBase: "", registry: registry,
+	return &Service{organizationGroups: nil, aiProductListLimit: 0, cimdCandidateListLimit: 0, cimdInspector: nil, pluginRepositoryGitHub: nil, orgEncryption: nil, applicationEncryption: nil, mcpSourceStorage: nil, catalogPromotion: nil, remoteMCPStaff: nil, providerHealth: nil, projectRedeployer: nil, idleKeyRevocation: nil, idleKeyRevocationRunning: sync.Mutex{}, assistantIdentities: nil, remoteSessions: nil, organizationIssuers: nil, organizationIssuersUnavailable: nil, organizationIssuerHosts: authserver.Hosts{ServerURL: "", AuthenticationHostBaseURL: "", PlatformHosts: nil}, tailscaleOAuthMigration: nil, secretBackfillPlatformKey: nil, assets: nil, gcpIdentity: nil, mcpServerURL: nil, workosEnvironmentID: "", stripeDashboardBase: "", registry: registry,
 		pluginRepositoryGitHubLimit: newPluginRepositoryGitHubLimit(redisClient),
 
 		newOrganizationDefaultHost: pgtype.Text{String: "", Valid: false},
@@ -604,6 +610,8 @@ func Attach(mux goahttp.Muxer, service *Service) {
 	server.RenameOrganizationUserSessionIssuer = service.strictAdminJSON(server.RenameOrganizationUserSessionIssuer, func() any { return new(adminserver.RenameOrganizationUserSessionIssuerRequestBody) })
 	server.GetOrganizationUserSessionIssuerMigratePreflight = service.strictAdminJSON(server.GetOrganizationUserSessionIssuerMigratePreflight, func() any { return new(adminserver.GetOrganizationUserSessionIssuerMigratePreflightRequestBody) })
 	server.MigrateOrganizationUserSessionIssuer = service.strictAdminJSON(server.MigrateOrganizationUserSessionIssuer, func() any { return new(adminserver.MigrateOrganizationUserSessionIssuerRequestBody) })
+	server.CountOrganizationsWithoutUserSessionIssuer = service.preauthorizeAdmin(server.CountOrganizationsWithoutUserSessionIssuer)
+	server.CreateDefaultUserSessionIssuers = service.strictAdminJSON(server.CreateDefaultUserSessionIssuers, func() any { return new(adminserver.CreateDefaultUserSessionIssuersRequestBody) })
 	server.UploadPlatformImage = service.preauthorizeAdmin(server.UploadPlatformImage)
 	server.ListRegistryEntries = service.preauthorizeAdmin(server.ListRegistryEntries)
 	server.GetRegistryEntry = service.preauthorizeAdmin(server.GetRegistryEntry)
@@ -1898,7 +1906,7 @@ func (s *Service) CreateOrganization(ctx context.Context, payload *gen.CreateOrg
 	// The organization was just created in WorkOS, so it is new even when the
 	// WorkOS webhook inserted its row first.
 	actor, actorDisplayName, _ := adminActor(ctx)
-	if err := usersessions.ProvisionNewOrganizationIssuerTx(ctx, tx, s.audit, org.ID, actor, actorDisplayName); err != nil {
+	if err := usersessions.ProvisionNewOrganizationIssuerTx(ctx, tx, s.audit, s.organizationIssuerHosts, org.ID, actor, actorDisplayName); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, fmt.Errorf("provision organization user session issuer: %w", err), organizationCreationUncertain).LogError(ctx, logger)
 	}
 

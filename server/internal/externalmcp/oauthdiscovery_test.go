@@ -103,6 +103,7 @@ func TestDiscoverOAuthMetadata_PreservesProtectedResourceScopes(t *testing.T) {
 	require.Equal(t, OAuthVersion21, result.Version)
 	require.Equal(t, server.URL, result.Issuer)
 	require.Equal(t, []string{"resource.read", "resource.write"}, result.ScopesSupported)
+	require.Equal(t, server.URL+"/mcp", result.Resource)
 }
 
 func TestDiscoverOAuthMetadataCIMDWithoutRegistration(t *testing.T) {

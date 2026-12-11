@@ -31,6 +31,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oautherr"
 	"github.com/speakeasy-api/gram/server/internal/oauthui"
+	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 )
 
@@ -261,7 +262,7 @@ func (s *Service) handleCreateMCPAuthFlow(w http.ResponseWriter, r *http.Request
 		return oops.E(oops.CodeUnexpected, err, "sign mcp auth flow state").LogError(ctx, s.logger)
 	}
 
-	authURL, err := buildMCPAuthURL(metadata.AuthorizationEndpoint, credentials.ClientID, redirectURI, state, codeChallenge)
+	authURL, err := buildMCPAuthURL(metadata.AuthorizationEndpoint, credentials.ClientID, redirectURI, state, codeChallenge, metadata.Resource)
 	if err != nil {
 		return oops.E(oops.CodeUnexpected, err, "build mcp auth url").LogError(ctx, s.logger)
 	}
@@ -951,7 +952,10 @@ func mcpSlugFromURL(u *url.URL) (string, error) {
 	return slug, nil
 }
 
-func buildMCPAuthURL(endpoint, clientID, redirectURI, state, codeChallenge string) (string, error) {
+// buildMCPAuthURL builds the authorization request. resource, when the MCP
+// server advertises one, is sent as the RFC 8707 resource indicator, which a
+// shared authorization server requires to know which server the grant is for.
+func buildMCPAuthURL(endpoint, clientID, redirectURI, state, codeChallenge, resource string) (string, error) {
 	u, err := url.Parse(endpoint)
 	if err != nil {
 		return "", fmt.Errorf("parse authorize endpoint: %w", err)
@@ -964,6 +968,9 @@ func buildMCPAuthURL(endpoint, clientID, redirectURI, state, codeChallenge strin
 	q.Set("code_challenge", codeChallenge)
 	q.Set("code_challenge_method", "S256")
 	q.Set("requireUserIdentity", "1")
+	if resource != "" {
+		q.Set(oauthwire.ParamResource, resource)
+	}
 	u.RawQuery = q.Encode()
 	return u.String(), nil
 }

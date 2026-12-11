@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -360,4 +361,20 @@ func TestAssistantDeletionSerializesWithOAuthRegistrationClaim(t *testing.T) {
 	result := <-claimDone
 	require.NoError(t, result.err)
 	require.Zero(t, result.rows)
+}
+
+func TestBuildMCPAuthURLNamesTheAdvertisedResource(t *testing.T) {
+	t.Parallel()
+
+	withResource, err := buildMCPAuthURL("https://id.example.test/oauth/authorize", "client", "https://app.example.test/callback", "state", "challenge", "https://app.example.test/mcp/server")
+	require.NoError(t, err)
+	parsed, err := url.Parse(withResource)
+	require.NoError(t, err)
+	require.Equal(t, "https://app.example.test/mcp/server", parsed.Query().Get("resource"))
+
+	withoutResource, err := buildMCPAuthURL("https://id.example.test/oauth/authorize", "client", "https://app.example.test/callback", "state", "challenge", "")
+	require.NoError(t, err)
+	parsed, err = url.Parse(withoutResource)
+	require.NoError(t, err)
+	require.False(t, parsed.Query().Has("resource"))
 }

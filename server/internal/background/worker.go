@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/speakeasy-api/gram/server/internal/chat/transcriptstore"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/authserver"
 	"log/slog"
 	"net/netip"
 	"net/url"
@@ -173,6 +174,9 @@ type WorkerOptions struct {
 	ServerURL *url.URL
 	// OrgHosts resolves the host of links sent to an organization by email.
 	OrgHosts *orghost.Resolver
+	// OrganizationIssuerHosts are the hosts the shared authorization server of
+	// a new organization's first MCP sign-in is served on.
+	OrganizationIssuerHosts authserver.Hosts
 	// StaffOrganization is the deployment's Speakeasy staff organization. Its
 	// connection attempts do not count toward the daily outcomes label
 	// threshold.
@@ -319,6 +323,7 @@ func ForDeploymentProcessing(
 		SiteURL:                        nil,
 		ServerURL:                      nil,
 		OrgHosts:                       orghost.New(orghost.Config{ServerURL: nil, SiteURL: nil, PlatformHosts: nil, LegacyDefaultHost: nil, NewOrganizationDefaultHost: nil}),
+		OrganizationIssuerHosts:        authserver.Hosts{ServerURL: "", AuthenticationHostBaseURL: "", PlatformHosts: nil},
 		StaffOrganization:              staff.Organization{},
 		BillingTracker:                 nil,
 		BillingRepository:              nil,
@@ -428,6 +433,7 @@ func NewTemporalWorker(
 		SiteURL:                        nil,
 		ServerURL:                      nil,
 		OrgHosts:                       orghost.New(orghost.Config{ServerURL: nil, SiteURL: nil, PlatformHosts: nil, LegacyDefaultHost: nil, NewOrganizationDefaultHost: nil}),
+		OrganizationIssuerHosts:        authserver.Hosts{ServerURL: "", AuthenticationHostBaseURL: "", PlatformHosts: nil},
 		StaffOrganization:              staff.Organization{},
 		BillingTracker:                 nil,
 		BillingRepository:              nil,
@@ -500,6 +506,7 @@ func NewTemporalWorker(
 			SiteURL:                        conv.Default(o.SiteURL, opts.SiteURL),
 			ServerURL:                      conv.Default(o.ServerURL, opts.ServerURL),
 			OrgHosts:                       conv.Default(o.OrgHosts, opts.OrgHosts),
+			OrganizationIssuerHosts:        organizationIssuerHostsOr(o.OrganizationIssuerHosts, opts.OrganizationIssuerHosts),
 			StaffOrganization:              conv.Default(o.StaffOrganization, opts.StaffOrganization),
 			BillingTracker:                 conv.Default(o.BillingTracker, opts.BillingTracker),
 			BillingRepository:              conv.Default(o.BillingRepository, opts.BillingRepository),
@@ -631,6 +638,7 @@ func NewTemporalWorker(
 		opts.CustomDomainTargetSuffix,
 		opts.SiteURL,
 		opts.OrgHosts,
+		opts.OrganizationIssuerHosts,
 		opts.BillingTracker,
 		opts.BillingRepository,
 		opts.StripeClient,
@@ -1397,4 +1405,13 @@ func signInEpochs(redisClient *redis.Client) signins.EpochRaiser {
 		return nil
 	}
 	return sessions.NewEpochStore(redisClient)
+}
+
+// organizationIssuerHostsOr returns hosts, or def when hosts names no server.
+// Hosts carries a slice, so conv.Default cannot compare it.
+func organizationIssuerHostsOr(hosts, def authserver.Hosts) authserver.Hosts {
+	if hosts.ServerURL == "" {
+		return def
+	}
+	return hosts
 }

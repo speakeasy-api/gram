@@ -689,6 +689,14 @@ type Client struct {
 	// requests to the migrateOrganizationUserSessionIssuer endpoint.
 	MigrateOrganizationUserSessionIssuerDoer goahttp.Doer
 
+	// CountOrganizationsWithoutUserSessionIssuer Doer is the HTTP client used to
+	// make requests to the countOrganizationsWithoutUserSessionIssuer endpoint.
+	CountOrganizationsWithoutUserSessionIssuerDoer goahttp.Doer
+
+	// CreateDefaultUserSessionIssuers Doer is the HTTP client used to make
+	// requests to the createDefaultUserSessionIssuers endpoint.
+	CreateDefaultUserSessionIssuersDoer goahttp.Doer
+
 	// RestoreResponseBody controls whether the response bodies are reset after
 	// decoding so they can be read again.
 	RestoreResponseBody bool
@@ -877,6 +885,8 @@ func NewClient(
 		RenameOrganizationUserSessionIssuerDoer:              doer,
 		GetOrganizationUserSessionIssuerMigratePreflightDoer: doer,
 		MigrateOrganizationUserSessionIssuerDoer:             doer,
+		CountOrganizationsWithoutUserSessionIssuerDoer:       doer,
+		CreateDefaultUserSessionIssuersDoer:                  doer,
 		RestoreResponseBody:                                  restoreBody,
 		scheme:                                               scheme,
 		host:                                                 host,
@@ -4919,6 +4929,55 @@ func (c *Client) MigrateOrganizationUserSessionIssuer() goa.Endpoint {
 		resp, err := c.MigrateOrganizationUserSessionIssuerDoer.Do(req)
 		if err != nil {
 			return nil, goahttp.ErrRequestError("admin", "migrateOrganizationUserSessionIssuer", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// CountOrganizationsWithoutUserSessionIssuer returns an endpoint that makes
+// HTTP requests to the admin service
+// countOrganizationsWithoutUserSessionIssuer server.
+func (c *Client) CountOrganizationsWithoutUserSessionIssuer() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeCountOrganizationsWithoutUserSessionIssuerRequest(c.encoder)
+		decodeResponse = DecodeCountOrganizationsWithoutUserSessionIssuerResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildCountOrganizationsWithoutUserSessionIssuerRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.CountOrganizationsWithoutUserSessionIssuerDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "countOrganizationsWithoutUserSessionIssuer", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// CreateDefaultUserSessionIssuers returns an endpoint that makes HTTP requests
+// to the admin service createDefaultUserSessionIssuers server.
+func (c *Client) CreateDefaultUserSessionIssuers() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeCreateDefaultUserSessionIssuersRequest(c.encoder)
+		decodeResponse = DecodeCreateDefaultUserSessionIssuersResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildCreateDefaultUserSessionIssuersRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.CreateDefaultUserSessionIssuersDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "createDefaultUserSessionIssuers", err)
 		}
 		return decodeResponse(resp)
 	}

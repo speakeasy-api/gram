@@ -42,7 +42,7 @@ func organizationUserSessionIssuerMethods() {
 	})
 
 	Method("createOrganizationUserSessionIssuer", func() {
-		Description("Create the first organization-owned user_session_issuer in the named organization, with the default session limits new MCP sign-ins get. Refused with 409 when the organization already has a live organization-owned issuer, whatever its slug; project-specific issuers do not count. Recorded in the organization's audit log with the staff member as the actor. Requires platform admin.")
+		Description("Create the first organization-owned user_session_issuer in the named organization, with the default session limits new MCP sign-ins get, as a shared authorization server on the server URL. Refused with 409 when the organization already has a live organization-owned issuer, whatever its slug; project-specific issuers do not count. Recorded in the organization's audit log with the staff member as the actor. Requires platform admin.")
 
 		Payload(func() {
 			Attribute("organization_id", String, "The organization the issuer is created in.")
@@ -136,7 +136,69 @@ func organizationUserSessionIssuerMethods() {
 		Meta("openapi:operationId", "adminMigrateOrganizationUserSessionIssuer")
 		Meta("openapi:extension:x-speakeasy-name-override", "migrateOrganizationUserSessionIssuer")
 	})
+
+	Method("countOrganizationsWithoutUserSessionIssuer", func() {
+		Description("Count the active organizations with no live organization-owned user_session_issuer. Requires platform admin.")
+
+		Payload(func() {
+			security.AdminAuthPayload()
+		})
+
+		Result(CountOrganizationsWithoutUserSessionIssuerResult)
+
+		HTTP(func() {
+			GET("/admin/user-session-issuers.countOrganizationsWithoutIssuer")
+
+			Response(StatusOK)
+		})
+
+		Meta("openapi:operationId", "adminCountOrganizationsWithoutUserSessionIssuer")
+		Meta("openapi:extension:x-speakeasy-name-override", "countOrganizationsWithoutUserSessionIssuer")
+	})
+
+	Method("createDefaultUserSessionIssuers", func() {
+		Description("Give the next batch of active organizations with no live organization-owned user_session_issuer, in id order after the cursor, a default one, exactly as a new organization gets: slug default, the default session limits, a shared authorization server on the server URL. An organization that gained an organization-owned issuer meanwhile is skipped, so running it again is safe. Each creation is recorded in that organization's audit log with the staff member as the actor. Requires platform admin.")
+
+		Payload(func() {
+			Attribute("cursor", String, "Organization id the previous batch ended at; omit to start from the first organization.")
+			security.AdminAuthPayload()
+		})
+
+		Result(CreateDefaultUserSessionIssuersResult)
+
+		HTTP(func() {
+			POST("/admin/user-session-issuers.createDefaultIssuers")
+
+			Response(StatusOK)
+		})
+
+		Meta("openapi:operationId", "adminCreateDefaultUserSessionIssuers")
+		Meta("openapi:extension:x-speakeasy-name-override", "createDefaultUserSessionIssuers")
+	})
 }
+
+var CountOrganizationsWithoutUserSessionIssuerResult = Type("CountOrganizationsWithoutUserSessionIssuerResult", func() {
+	Description("How many active organizations have no live organization-owned user_session_issuer.")
+	Attribute("count", Int64, "The number of such organizations.")
+	Required("count")
+})
+
+var DefaultUserSessionIssuerFailure = Type("DefaultUserSessionIssuerFailure", func() {
+	Description("An organization whose default user_session_issuer could not be created.")
+	Attribute("organization_id", String, "The organization.")
+	Attribute("error", String, "Why it failed.")
+	Required("organization_id", "error")
+})
+
+var CreateDefaultUserSessionIssuersResult = Type("CreateDefaultUserSessionIssuersResult", func() {
+	Description("What one batch of createDefaultUserSessionIssuers did.")
+	Attribute("processed", Int, "Organizations in the batch.")
+	Attribute("created", Int, "Organizations given a default user_session_issuer.")
+	Attribute("skipped", Int, "Organizations skipped because they gained an organization-owned issuer meanwhile.")
+	Attribute("failures", ArrayOf(DefaultUserSessionIssuerFailure), "Organizations whose creation failed.")
+	Attribute("next_cursor", String, "Cursor for the next batch; empty when this batch reached the last organization.")
+	Required("processed", "created", "skipped", "failures")
+})
 
 var AdminOrganizationUserSessionIssuer = Type("AdminOrganizationUserSessionIssuer", func() {
 	Description("A user_session_issuer in an organization, with what staff need to decide whether to consolidate it.")

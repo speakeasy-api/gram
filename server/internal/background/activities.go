@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/speakeasy-api/gram/server/internal/chat/transcriptstore"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/authserver"
 	"log/slog"
 	"net/netip"
 	"net/url"
@@ -242,6 +243,7 @@ func NewActivities(
 	customDomainTargetSuffix string,
 	siteURL *url.URL,
 	orgHosts *orghost.Resolver,
+	organizationIssuerHosts authserver.Hosts,
 	billingTracker billing.Tracker,
 	billingRepo billing.Repository,
 	stripeClient stripeclient.Client,
@@ -428,7 +430,7 @@ func NewActivities(
 
 	conversionPolicyReconciler, _ := openrouterProvisioner.(activities.ConversionPolicyReconciler)
 
-	processWorkOSOrganizationEvents := activities.NewProcessWorkOSOrganizationEvents(logger, db, workosClient, cacheAdapter, identityMapRefresh)
+	processWorkOSOrganizationEvents := activities.NewProcessWorkOSOrganizationEvents(logger, db, workosClient, cacheAdapter, identityMapRefresh, organizationIssuerHosts)
 	processWorkOSOrganizationEvents.SetNewOrganizationDefaultHost(orgHosts.NewOrganizationDefaultHost())
 	processWorkOSOrganizationEvents.SetOrganizationCreationRecorder(orgprovision.NewCreationRecorder(meterProvider))
 	processWorkOSOrganizationEvents.SetSignInEnforcement(features, meterProvider, signInEpochs)

@@ -62,8 +62,10 @@ admin.cancelStripeSubscription | admin_auth | none
 admin.changeTrialEndDate | admin_auth | none
 admin.clearOrganizationHooksRollout | admin_auth | none
 admin.cloneOnboardingPlaybook | admin_auth | none
+admin.countOrganizationsWithoutUserSessionIssuer | admin_auth | none
 admin.createAIProduct | admin_auth | none
 admin.createAIProductDocument | admin_auth | none
+admin.createDefaultUserSessionIssuers | admin_auth | none
 admin.createGcpIamPlatformCredential | admin_auth | none
 admin.createGlobalIssuer | admin_auth | none
 admin.createOnboardingPlaybook | admin_auth | none

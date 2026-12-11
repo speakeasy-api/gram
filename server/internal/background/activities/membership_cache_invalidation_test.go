@@ -33,7 +33,7 @@ func TestProcessWorkOSOrganizationEvents_MembershipCreatedInvalidatesUserInfoCac
 		},
 	})
 	capturingCache := newCaptureCache()
-	activity := activities.NewProcessWorkOSOrganizationEvents(logger, conn, stub, capturingCache, nil)
+	activity := activities.NewProcessWorkOSOrganizationEvents(logger, conn, stub, capturingCache, nil, testOrganizationIssuerHosts)
 
 	_, err := activity.Do(ctx, activities.ProcessWorkOSOrganizationEventsParams{WorkOSOrganizationID: workosOrgID})
 	require.NoError(t, err)

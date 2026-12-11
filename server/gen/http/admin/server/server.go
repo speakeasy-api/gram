@@ -189,6 +189,8 @@ type Server struct {
 	RenameOrganizationUserSessionIssuer              http.Handler
 	GetOrganizationUserSessionIssuerMigratePreflight http.Handler
 	MigrateOrganizationUserSessionIssuer             http.Handler
+	CountOrganizationsWithoutUserSessionIssuer       http.Handler
+	CreateDefaultUserSessionIssuers                  http.Handler
 }
 
 // MountPoint holds information about the mounted endpoints.
@@ -386,6 +388,8 @@ func New(
 			{"RenameOrganizationUserSessionIssuer", "POST", "/admin/user-session-issuers.renameOrganizationIssuer"},
 			{"GetOrganizationUserSessionIssuerMigratePreflight", "POST", "/admin/user-session-issuers.getOrganizationIssuerMigratePreflight"},
 			{"MigrateOrganizationUserSessionIssuer", "POST", "/admin/user-session-issuers.migrateOrganizationIssuer"},
+			{"CountOrganizationsWithoutUserSessionIssuer", "GET", "/admin/user-session-issuers.countOrganizationsWithoutIssuer"},
+			{"CreateDefaultUserSessionIssuers", "POST", "/admin/user-session-issuers.createDefaultIssuers"},
 		},
 		Login:                                            NewLoginHandler(e.Login, mux, decoder, encoder, errhandler, formatter),
 		Callback:                                         NewCallbackHandler(e.Callback, mux, decoder, encoder, errhandler, formatter),
@@ -555,6 +559,8 @@ func New(
 		RenameOrganizationUserSessionIssuer:              NewRenameOrganizationUserSessionIssuerHandler(e.RenameOrganizationUserSessionIssuer, mux, decoder, encoder, errhandler, formatter),
 		GetOrganizationUserSessionIssuerMigratePreflight: NewGetOrganizationUserSessionIssuerMigratePreflightHandler(e.GetOrganizationUserSessionIssuerMigratePreflight, mux, decoder, encoder, errhandler, formatter),
 		MigrateOrganizationUserSessionIssuer:             NewMigrateOrganizationUserSessionIssuerHandler(e.MigrateOrganizationUserSessionIssuer, mux, decoder, encoder, errhandler, formatter),
+		CountOrganizationsWithoutUserSessionIssuer:       NewCountOrganizationsWithoutUserSessionIssuerHandler(e.CountOrganizationsWithoutUserSessionIssuer, mux, decoder, encoder, errhandler, formatter),
+		CreateDefaultUserSessionIssuers:                  NewCreateDefaultUserSessionIssuersHandler(e.CreateDefaultUserSessionIssuers, mux, decoder, encoder, errhandler, formatter),
 	}
 }
 
@@ -731,6 +737,8 @@ func (s *Server) Use(m func(http.Handler) http.Handler) {
 	s.RenameOrganizationUserSessionIssuer = m(s.RenameOrganizationUserSessionIssuer)
 	s.GetOrganizationUserSessionIssuerMigratePreflight = m(s.GetOrganizationUserSessionIssuerMigratePreflight)
 	s.MigrateOrganizationUserSessionIssuer = m(s.MigrateOrganizationUserSessionIssuer)
+	s.CountOrganizationsWithoutUserSessionIssuer = m(s.CountOrganizationsWithoutUserSessionIssuer)
+	s.CreateDefaultUserSessionIssuers = m(s.CreateDefaultUserSessionIssuers)
 }
 
 // MethodNames returns the methods served.
@@ -906,6 +914,8 @@ func Mount(mux goahttp.Muxer, h *Server) {
 	MountRenameOrganizationUserSessionIssuerHandler(mux, h.RenameOrganizationUserSessionIssuer)
 	MountGetOrganizationUserSessionIssuerMigratePreflightHandler(mux, h.GetOrganizationUserSessionIssuerMigratePreflight)
 	MountMigrateOrganizationUserSessionIssuerHandler(mux, h.MigrateOrganizationUserSessionIssuer)
+	MountCountOrganizationsWithoutUserSessionIssuerHandler(mux, h.CountOrganizationsWithoutUserSessionIssuer)
+	MountCreateDefaultUserSessionIssuersHandler(mux, h.CreateDefaultUserSessionIssuers)
 }
 
 // Mount configures the mux to serve the admin endpoints.
@@ -9925,6 +9935,115 @@ func NewMigrateOrganizationUserSessionIssuerHandler(
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
 		ctx = context.WithValue(ctx, goa.MethodKey, "migrateOrganizationUserSessionIssuer")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountCountOrganizationsWithoutUserSessionIssuerHandler configures the mux to
+// serve the "admin" service "countOrganizationsWithoutUserSessionIssuer"
+// endpoint.
+func MountCountOrganizationsWithoutUserSessionIssuerHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("GET", "/admin/user-session-issuers.countOrganizationsWithoutIssuer", f)
+}
+
+// NewCountOrganizationsWithoutUserSessionIssuerHandler creates a HTTP handler
+// which loads the HTTP request and calls the "admin" service
+// "countOrganizationsWithoutUserSessionIssuer" endpoint.
+func NewCountOrganizationsWithoutUserSessionIssuerHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeCountOrganizationsWithoutUserSessionIssuerRequest(mux, decoder)
+		encodeResponse = EncodeCountOrganizationsWithoutUserSessionIssuerResponse(encoder)
+		encodeError    = EncodeCountOrganizationsWithoutUserSessionIssuerError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "countOrganizationsWithoutUserSessionIssuer")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountCreateDefaultUserSessionIssuersHandler configures the mux to serve the
+// "admin" service "createDefaultUserSessionIssuers" endpoint.
+func MountCreateDefaultUserSessionIssuersHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/admin/user-session-issuers.createDefaultIssuers", f)
+}
+
+// NewCreateDefaultUserSessionIssuersHandler creates a HTTP handler which loads
+// the HTTP request and calls the "admin" service
+// "createDefaultUserSessionIssuers" endpoint.
+func NewCreateDefaultUserSessionIssuersHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeCreateDefaultUserSessionIssuersRequest(mux, decoder)
+		encodeResponse = EncodeCreateDefaultUserSessionIssuersResponse(encoder)
+		encodeError    = EncodeCreateDefaultUserSessionIssuersError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "createDefaultUserSessionIssuers")
 		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
 		payload, err := decodeRequest(r)
 		if err != nil {

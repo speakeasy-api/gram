@@ -185,6 +185,8 @@ type Endpoints struct {
 	RenameOrganizationUserSessionIssuer              goa.Endpoint
 	GetOrganizationUserSessionIssuerMigratePreflight goa.Endpoint
 	MigrateOrganizationUserSessionIssuer             goa.Endpoint
+	CountOrganizationsWithoutUserSessionIssuer       goa.Endpoint
+	CreateDefaultUserSessionIssuers                  goa.Endpoint
 }
 
 // UploadPlatformImageRequestData holds both the payload and the HTTP request
@@ -378,6 +380,8 @@ func NewEndpoints(s Service) *Endpoints {
 		RenameOrganizationUserSessionIssuer:              NewRenameOrganizationUserSessionIssuerEndpoint(s, a.APIKeyAuth),
 		GetOrganizationUserSessionIssuerMigratePreflight: NewGetOrganizationUserSessionIssuerMigratePreflightEndpoint(s, a.APIKeyAuth),
 		MigrateOrganizationUserSessionIssuer:             NewMigrateOrganizationUserSessionIssuerEndpoint(s, a.APIKeyAuth),
+		CountOrganizationsWithoutUserSessionIssuer:       NewCountOrganizationsWithoutUserSessionIssuerEndpoint(s, a.APIKeyAuth),
+		CreateDefaultUserSessionIssuers:                  NewCreateDefaultUserSessionIssuersEndpoint(s, a.APIKeyAuth),
 	}
 }
 
@@ -551,6 +555,8 @@ func (e *Endpoints) Use(m func(goa.Endpoint) goa.Endpoint) {
 	e.RenameOrganizationUserSessionIssuer = m(e.RenameOrganizationUserSessionIssuer)
 	e.GetOrganizationUserSessionIssuerMigratePreflight = m(e.GetOrganizationUserSessionIssuerMigratePreflight)
 	e.MigrateOrganizationUserSessionIssuer = m(e.MigrateOrganizationUserSessionIssuer)
+	e.CountOrganizationsWithoutUserSessionIssuer = m(e.CountOrganizationsWithoutUserSessionIssuer)
+	e.CreateDefaultUserSessionIssuers = m(e.CreateDefaultUserSessionIssuers)
 }
 
 // NewLoginEndpoint returns an endpoint function that calls the method "login"
@@ -4386,5 +4392,52 @@ func NewMigrateOrganizationUserSessionIssuerEndpoint(s Service, authAPIKeyFn sec
 			return nil, err
 		}
 		return s.MigrateOrganizationUserSessionIssuer(ctx, p)
+	}
+}
+
+// NewCountOrganizationsWithoutUserSessionIssuerEndpoint returns an endpoint
+// function that calls the method "countOrganizationsWithoutUserSessionIssuer"
+// of service "admin".
+func NewCountOrganizationsWithoutUserSessionIssuerEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*CountOrganizationsWithoutUserSessionIssuerPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.CountOrganizationsWithoutUserSessionIssuer(ctx, p)
+	}
+}
+
+// NewCreateDefaultUserSessionIssuersEndpoint returns an endpoint function that
+// calls the method "createDefaultUserSessionIssuers" of service "admin".
+func NewCreateDefaultUserSessionIssuersEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*CreateDefaultUserSessionIssuersPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.CreateDefaultUserSessionIssuers(ctx, p)
 	}
 }
