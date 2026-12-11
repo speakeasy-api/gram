@@ -254,7 +254,8 @@ type UpdateResponseBody struct {
 	Classification string `form:"classification" json:"classification" xml:"classification"`
 	// Registry tags for categorizing the skill.
 	Tags []string `form:"tags" json:"tags" xml:"tags"`
-	// The current version ID, selected by effective promotion time.
+	// The current version ID. Authored versions rank above captured ones, then by
+	// effective promotion time. Use it as expected_latest_version_id on writes.
 	LatestVersionID *string `form:"latest_version_id,omitempty" json:"latest_version_id,omitempty" xml:"latest_version_id,omitempty"`
 	// The number of immutable versions recorded for the skill.
 	VersionCount int64 `form:"version_count" json:"version_count" xml:"version_count"`
@@ -387,7 +388,8 @@ type ApproveAllSuggestionsResponseBody struct {
 type GetResponseBody struct {
 	// The skill.
 	Skill *SkillResponseBody `form:"skill" json:"skill" xml:"skill"`
-	// The current immutable version by effective promotion time.
+	// The current immutable version. Authored versions rank above captured ones,
+	// then by effective promotion time.
 	LatestVersion *SkillVersionResponseBody `form:"latest_version,omitempty" json:"latest_version,omitempty" xml:"latest_version,omitempty"`
 	// Activation adoption metrics.
 	Adoption *SkillAdoptionResponseBody `form:"adoption" json:"adoption" xml:"adoption"`
@@ -5471,7 +5473,8 @@ type SkillResponseBody struct {
 	Classification string `form:"classification" json:"classification" xml:"classification"`
 	// Registry tags for categorizing the skill.
 	Tags []string `form:"tags" json:"tags" xml:"tags"`
-	// The current version ID, selected by effective promotion time.
+	// The current version ID. Authored versions rank above captured ones, then by
+	// effective promotion time. Use it as expected_latest_version_id on writes.
 	LatestVersionID *string `form:"latest_version_id,omitempty" json:"latest_version_id,omitempty" xml:"latest_version_id,omitempty"`
 	// The number of immutable versions recorded for the skill.
 	VersionCount int64 `form:"version_count" json:"version_count" xml:"version_count"`

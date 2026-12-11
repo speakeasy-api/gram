@@ -282,7 +282,8 @@ type GetSharedPayload struct {
 type GetSkillResult struct {
 	// The skill.
 	Skill *types.Skill
-	// The current immutable version by effective promotion time.
+	// The current immutable version. Authored versions rank above captured ones,
+	// then by effective promotion time.
 	LatestVersion *types.SkillVersion
 	// Activation adoption metrics.
 	Adoption *SkillAdoption

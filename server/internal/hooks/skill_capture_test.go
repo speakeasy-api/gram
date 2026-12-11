@@ -10,10 +10,12 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"unicode/utf8"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -22,11 +24,20 @@ import (
 	goasecurity "goa.design/goa/v3/security"
 
 	gen "github.com/speakeasy-api/gram/server/gen/hooks"
+	genskills "github.com/speakeasy-api/gram/server/gen/skills"
+	"github.com/speakeasy-api/gram/server/internal/audit"
+	"github.com/speakeasy-api/gram/server/internal/authz"
+	"github.com/speakeasy-api/gram/server/internal/authztest"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
+	"github.com/speakeasy-api/gram/server/internal/customdomains"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/productfeatures"
+	featurerepo "github.com/speakeasy-api/gram/server/internal/productfeatures/repo"
 	projectrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
+	"github.com/speakeasy-api/gram/server/internal/skills"
 	skillsrepo "github.com/speakeasy-api/gram/server/internal/skills/repo"
+	"github.com/speakeasy-api/gram/server/internal/testenv"
+	"github.com/speakeasy-api/gram/server/internal/thirdparty/workos"
 )
 
 type captureFeatureStub struct {
@@ -588,4 +599,119 @@ func TestIngest_RejectsReservedMCPIdempotencyKey(t *testing.T) {
 	rows, err := ti.service.repo.ListSkillObservations(ctx, *authCtx.ProjectID)
 	require.NoError(t, err)
 	require.Empty(t, rows)
+}
+
+func TestUploadSkillContent_CapturedVersionDoesNotSupersedeAuthoredShare(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestHooksService(t)
+	ti.service.productFeatures = captureFeatureStub{skills: true, metadataOnly: false, fail: ""}
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+
+	logger := testenv.NewLogger(t)
+	tracerProvider := testenv.NewTracerProvider(t)
+	authzEngine := authz.NewEngine(logger, ti.conn, authztest.ChallengeLoggingAlwaysDisabled, workos.NewStubClient())
+	features := productfeatures.NewClient(logger, tracerProvider, ti.conn, ti.redisClient)
+	_, err := featurerepo.New(ti.conn).EnableFeature(ctx, featurerepo.EnableFeatureParams{
+		OrganizationID: authCtx.ActiveOrganizationID,
+		FeatureName:    string(productfeatures.FeatureSkills),
+	})
+	require.NoError(t, err)
+	features.UpdateFeatureCache(ctx, authCtx.ActiveOrganizationID, productfeatures.FeatureSkills, true)
+	siteURL, err := url.Parse("https://app.example.com")
+	require.NoError(t, err)
+	skillsSvc := skills.NewService(logger, tracerProvider, ti.conn, ti.sessionManager, authzEngine, features, audit.NewLogger(), nil, nil, siteURL)
+
+	skillCtx := authztest.WithExactGrants(t, ctx,
+		authz.NewGrant(authz.ScopeSkillWrite, authCtx.ProjectID.String()),
+	)
+	authoredManifest := "---\nname: shared-authored\ndescription: Authored summary.\n---\n\n# Authored body\n"
+	created, err := skillsSvc.Create(skillCtx, &genskills.CreatePayload{
+		Content: authoredManifest, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
+	})
+	require.NoError(t, err)
+	link, err := skillsSvc.Share(skillCtx, &genskills.SharePayload{
+		SkillID: created.Skill.ID, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
+	})
+	require.NoError(t, err)
+
+	capturedContent := "---\nname: shared-authored\ndescription: Captured summary.\n---\n\n# Captured body\n"
+	capturedHash := rawHash(capturedContent)
+	_, err = ti.service.Ingest(ctx, skillPayload("claude", eventTypeSkillActivated, "capture-session", "shared-authored", capturedHash))
+	require.NoError(t, err)
+
+	ti.service.auth = fixedHookAuthorizer{authCtx: authCtx}
+	mux := goahttp.NewMuxer()
+	Attach(mux, ti.service)
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+
+	encodedContent, err := json.Marshal(capturedContent)
+	require.NoError(t, err)
+	body := `{"schema_version":"hook.skill-content.v1","raw_sha256":"` + capturedHash + `","content":` + string(encodedContent) + `}`
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, server.URL+"/rpc/hooks.uploadSkillContent", bytes.NewBufferString(body))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Gram-Key", "hooks-only-key")
+	req.Header.Set("Gram-Project", "test-project")
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, resp.Body.Close()) }()
+	require.Equal(t, http.StatusNoContent, resp.StatusCode)
+
+	shared, err := skillsSvc.GetShared(ctx, &genskills.GetSharedPayload{Token: link.Token})
+	require.NoError(t, err)
+	require.Equal(t, authoredManifest, shared.Content)
+	require.NotNil(t, shared.Summary)
+	require.Equal(t, "Authored summary.", *shared.Summary)
+
+	domainCtx := &customdomains.Context{
+		OrganizationID: authCtx.ActiveOrganizationID,
+		Domain:         "mcp.example.com",
+		DomainID:       uuid.New(),
+	}
+	servePage := func(handler func(http.ResponseWriter, *http.Request) error) *httptest.ResponseRecorder {
+		t.Helper()
+		rctx := chi.NewRouteContext()
+		rctx.URLParams.Add("token", link.Token)
+		reqCtx := customdomains.WithContext(context.WithValue(ctx, chi.RouteCtxKey, rctx), domainCtx)
+		r := httptest.NewRequest(http.MethodGet, "/shared/skills/"+link.Token, nil).WithContext(reqCtx)
+		rr := httptest.NewRecorder()
+		require.NoError(t, handler(rr, r))
+		return rr
+	}
+
+	pageRR := servePage(skillsSvc.ServeSharedSkillPage)
+	require.Equal(t, http.StatusOK, pageRR.Code)
+	require.Contains(t, pageRR.Body.String(), "Authored summary.")
+	require.Contains(t, pageRR.Body.String(), "Authored body")
+	require.NotContains(t, pageRR.Body.String(), "Captured summary.")
+	require.NotContains(t, pageRR.Body.String(), "Captured body")
+
+	mdRR := servePage(skillsSvc.ServeSharedSkillMarkdown)
+	require.Equal(t, http.StatusOK, mdRR.Code)
+	require.Equal(t, authoredManifest, mdRR.Body.String())
+
+	got, err := skillsSvc.Get(skillCtx, &genskills.GetPayload{
+		ID: created.Skill.ID, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, got.LatestVersion)
+	require.Equal(t, created.Version.ID, got.LatestVersion.ID)
+	require.Equal(t, authoredManifest, got.LatestVersion.Content)
+	require.Equal(t, shared.Content, got.LatestVersion.Content)
+	require.NotNil(t, got.Skill.Summary)
+	require.Equal(t, "Authored summary.", *got.Skill.Summary)
+	require.Equal(t, int64(2), got.Skill.VersionCount)
+
+	listed, err := skillsSvc.List(skillCtx, &genskills.ListPayload{
+		Limit: 20, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
+	})
+	require.NoError(t, err)
+	require.Len(t, listed.Skills, 1)
+	require.NotNil(t, listed.Skills[0].LatestVersionID)
+	require.Equal(t, created.Version.ID, *listed.Skills[0].LatestVersionID)
+	require.NotNil(t, listed.Skills[0].Summary)
+	require.Equal(t, "Authored summary.", *listed.Skills[0].Summary)
 }

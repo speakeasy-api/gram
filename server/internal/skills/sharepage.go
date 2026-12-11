@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/customdomains"
@@ -92,9 +93,9 @@ func (s *Service) ServeSharedSkillPage(w http.ResponseWriter, r *http.Request) e
 		return nil
 	}
 
-	row, err := repo.New(s.db).GetSharedSkillByTokenForOrganization(ctx, repo.GetSharedSkillByTokenForOrganizationParams{
+	row, err := repo.New(s.db).GetSharedSkillByToken(ctx, repo.GetSharedSkillByTokenParams{
 		Token:          token,
-		OrganizationID: domainCtx.OrganizationID,
+		OrganizationID: pgtype.Text{String: domainCtx.OrganizationID, Valid: true},
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return renderSharedSkillPage(w, http.StatusNotFound, sharedSkillPageData{
@@ -156,9 +157,9 @@ func (s *Service) ServeSharedSkillMarkdown(w http.ResponseWriter, r *http.Reques
 		return nil
 	}
 
-	row, err := repo.New(s.db).GetSharedSkillByTokenForOrganization(ctx, repo.GetSharedSkillByTokenForOrganizationParams{
+	row, err := repo.New(s.db).GetSharedSkillByToken(ctx, repo.GetSharedSkillByTokenParams{
 		Token:          token,
-		OrganizationID: domainCtx.OrganizationID,
+		OrganizationID: pgtype.Text{String: domainCtx.OrganizationID, Valid: true},
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return oops.E(oops.CodeNotFound, nil, "link not found or no longer available")

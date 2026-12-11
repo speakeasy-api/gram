@@ -208,7 +208,7 @@ func TestRestoreSkillVersionPromotesCurrentCapturedTargetToManual(t *testing.T) 
 	require.NotEqual(t, manual.Version.ID, captured.SkillVersionID.String())
 	state, err := ti.repo.GetSkillState(ctx, repo.GetSkillStateParams{ProjectID: ti.projectID, SkillID: captured.SkillID})
 	require.NoError(t, err)
-	require.Equal(t, captured.SkillVersionID, state.LatestVersionID)
+	require.Equal(t, uuid.MustParse(manual.Version.ID), state.LatestVersionID)
 	runtimeVersionID, err := ti.repo.GetLatestValidSkillVersion(ctx, repo.GetLatestValidSkillVersionParams{ProjectID: ti.projectID, SkillID: captured.SkillID})
 	require.NoError(t, err)
 	require.Equal(t, uuid.MustParse(manual.Version.ID), runtimeVersionID)
@@ -254,6 +254,33 @@ func TestRestoreSkillVersionPromotesCurrentCapturedTargetToManual(t *testing.T) 
 	require.NoError(t, err)
 	require.Equal(t, open.ID, suggestion.ID)
 	require.Equal(t, "superseded", suggestion.Status)
+	auditAfter, err := audittest.AuditLogCountByAction(ctx, ti.conn, audit.ActionSkillRestoreVersion)
+	require.NoError(t, err)
+	require.Equal(t, auditBefore+1, auditAfter)
+}
+
+func TestRestoreSkillVersionPromotesSoleCapturedVersionToManual(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestService(t)
+	captured, err := skillservice.CaptureSkillContent(ctx, ti.conn, ti.projectID, capturedManifest("sole-captured", "Captured.", "captured"))
+	require.NoError(t, err)
+	state, err := ti.repo.GetSkillState(ctx, repo.GetSkillStateParams{ProjectID: ti.projectID, SkillID: captured.SkillID})
+	require.NoError(t, err)
+	require.Equal(t, captured.SkillVersionID, state.LatestVersionID)
+	auditBefore, err := audittest.AuditLogCountByAction(ctx, ti.conn, audit.ActionSkillRestoreVersion)
+	require.NoError(t, err)
+
+	restored, err := ti.service.RestoreVersion(ctx, &gen.RestoreVersionPayload{
+		ID: captured.SkillID.String(), VersionID: captured.SkillVersionID.String(),
+		SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
+	})
+	require.NoError(t, err)
+	require.Equal(t, captured.SkillVersionID.String(), *restored.Skill.LatestVersionID)
+	_, err = ti.repo.GetSkillVersionOrigin(ctx, repo.GetSkillVersionOriginParams{
+		ProjectID: ti.projectID, SkillID: captured.SkillID, SkillVersionID: captured.SkillVersionID,
+	})
+	require.ErrorIs(t, err, pgx.ErrNoRows)
 	auditAfter, err := audittest.AuditLogCountByAction(ctx, ti.conn, audit.ActionSkillRestoreVersion)
 	require.NoError(t, err)
 	require.Equal(t, auditBefore+1, auditAfter)

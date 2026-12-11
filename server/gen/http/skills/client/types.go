@@ -254,7 +254,8 @@ type UpdateResponseBody struct {
 	Classification *string `form:"classification,omitempty" json:"classification,omitempty" xml:"classification,omitempty"`
 	// Registry tags for categorizing the skill.
 	Tags []string `form:"tags,omitempty" json:"tags,omitempty" xml:"tags,omitempty"`
-	// The current version ID, selected by effective promotion time.
+	// The current version ID. Authored versions rank above captured ones, then by
+	// effective promotion time. Use it as expected_latest_version_id on writes.
 	LatestVersionID *string `form:"latest_version_id,omitempty" json:"latest_version_id,omitempty" xml:"latest_version_id,omitempty"`
 	// The number of immutable versions recorded for the skill.
 	VersionCount *int64 `form:"version_count,omitempty" json:"version_count,omitempty" xml:"version_count,omitempty"`
@@ -387,7 +388,8 @@ type ApproveAllSuggestionsResponseBody struct {
 type GetResponseBody struct {
 	// The skill.
 	Skill *SkillResponseBody `form:"skill,omitempty" json:"skill,omitempty" xml:"skill,omitempty"`
-	// The current immutable version by effective promotion time.
+	// The current immutable version. Authored versions rank above captured ones,
+	// then by effective promotion time.
 	LatestVersion *SkillVersionResponseBody `form:"latest_version,omitempty" json:"latest_version,omitempty" xml:"latest_version,omitempty"`
 	// Activation adoption metrics.
 	Adoption *SkillAdoptionResponseBody `form:"adoption,omitempty" json:"adoption,omitempty" xml:"adoption,omitempty"`
@@ -5486,7 +5488,8 @@ type SkillResponseBody struct {
 	Classification *string `form:"classification,omitempty" json:"classification,omitempty" xml:"classification,omitempty"`
 	// Registry tags for categorizing the skill.
 	Tags []string `form:"tags,omitempty" json:"tags,omitempty" xml:"tags,omitempty"`
-	// The current version ID, selected by effective promotion time.
+	// The current version ID. Authored versions rank above captured ones, then by
+	// effective promotion time. Use it as expected_latest_version_id on writes.
 	LatestVersionID *string `form:"latest_version_id,omitempty" json:"latest_version_id,omitempty" xml:"latest_version_id,omitempty"`
 	// The number of immutable versions recorded for the skill.
 	VersionCount *int64 `form:"version_count,omitempty" json:"version_count,omitempty" xml:"version_count,omitempty"`

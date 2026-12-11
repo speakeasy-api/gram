@@ -25,7 +25,8 @@ type Skill struct {
 	Classification string
 	// Registry tags for categorizing the skill.
 	Tags []string
-	// The current version ID, selected by effective promotion time.
+	// The current version ID. Authored versions rank above captured ones, then by
+	// effective promotion time. Use it as expected_latest_version_id on writes.
 	LatestVersionID *string
 	// The number of immutable versions recorded for the skill.
 	VersionCount int64

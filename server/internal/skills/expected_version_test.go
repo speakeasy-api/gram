@@ -9,6 +9,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/audit/audittest"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/skills"
 )
 
 // An expected-version token is what lets two authors edit the same skill
@@ -268,4 +269,22 @@ func TestUpdateSkillRejectsAMalformedExpectedVersionEvenWhenMetadataMatches(t *t
 	})
 
 	requireOopsCode(t, err, oops.CodeBadRequest)
+}
+
+func TestAddSkillVersionAcceptsExpectedVersionAfterCapturedVersion(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestService(t)
+	created := createSkill(t, ctx, ti, "captured-concurrent", "Authored summary.")
+	_, err := skills.CaptureSkillContent(ctx, ti.conn, ti.projectID, capturedManifest("captured-concurrent", "Captured summary.", "captured body"))
+	require.NoError(t, err)
+
+	next, err := ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+		ID: created.Skill.ID, Content: skillManifest("captured-concurrent", "Second authored summary.", "second authored"),
+		DerivedFromVersionID: nil, ExpectedLatestVersionID: &created.Version.ID,
+		SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
+	})
+	require.NoError(t, err)
+	require.True(t, next.CreatedVersion)
+	require.Equal(t, next.Version.ID, *next.Skill.LatestVersionID)
 }

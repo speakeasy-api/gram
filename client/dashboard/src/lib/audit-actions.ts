@@ -338,6 +338,7 @@ export const AUDIT_ACTIONS = [
   "skill:create",
   "skill:distribute",
   "skill:link",
+  "skill:promote_version",
   "skill:restore_version",
   "skill:share_link_create",
   "skill:share_link_revoke",
@@ -1113,6 +1114,8 @@ export function staticActionPhrase(action: AuditAction): string {
       return "archived skill";
     case "skill:add_version":
       return "added a version to skill";
+    case "skill:promote_version":
+      return "promoted a captured version of skill";
     case "skill:restore_version":
       return "restored a version of skill";
     case "skill:distribute":

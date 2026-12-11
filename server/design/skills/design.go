@@ -1089,7 +1089,7 @@ var Skill = Type("Skill", func() {
 	Attribute("source_kind", String, "How the skill entered the registry.")
 	Attribute("classification", String, "The skill classification.")
 	Attribute("tags", ArrayOf(String), "Registry tags for categorizing the skill.")
-	Attribute("latest_version_id", String, "The current version ID, selected by effective promotion time.", func() {
+	Attribute("latest_version_id", String, "The current version ID. Authored versions rank above captured ones, then by effective promotion time. Use it as expected_latest_version_id on writes.", func() {
 		Format(FormatUUID)
 	})
 	Attribute("version_count", Int64, "The number of immutable versions recorded for the skill.")
@@ -1478,7 +1478,7 @@ var GetSkillResult = Type("GetSkillResult", func() {
 	Description("An active skill and its current version.")
 
 	Attribute("skill", Skill, "The skill.")
-	Attribute("latest_version", SkillVersion, "The current immutable version by effective promotion time.")
+	Attribute("latest_version", SkillVersion, "The current immutable version. Authored versions rank above captured ones, then by effective promotion time.")
 	Attribute("adoption", SkillAdoption, "Activation adoption metrics.")
 	Attribute("sighting_timeline", ArrayOf(SkillSightingTimelinePoint), "Daily activations by attributed version in the adoption window.")
 	Attribute("drift", SkillDrift, "Active-machine version convergence.")

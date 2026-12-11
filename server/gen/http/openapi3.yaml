@@ -143074,7 +143074,7 @@ components:
                     format: date-time
                 latest_version_id:
                     type: string
-                    description: The current version ID, selected by effective promotion time.
+                    description: The current version ID. Authored versions rank above captured ones, then by effective promotion time. Use it as expected_latest_version_id on writes.
                     format: uuid
                 name:
                     type: string

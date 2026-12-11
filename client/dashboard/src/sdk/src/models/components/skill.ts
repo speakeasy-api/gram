@@ -45,7 +45,7 @@ export type Skill = {
    */
   lastSeenAt?: Date | undefined;
   /**
-   * The current version ID, selected by effective promotion time.
+   * The current version ID. Authored versions rank above captured ones, then by effective promotion time. Use it as expected_latest_version_id on writes.
    */
   latestVersionId?: string | undefined;
   /**

@@ -12,6 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	gen "github.com/speakeasy-api/gram/server/gen/skills"
+	"github.com/speakeasy-api/gram/server/internal/audit"
+	"github.com/speakeasy-api/gram/server/internal/audit/audittest"
 	"github.com/speakeasy-api/gram/server/internal/skills"
 	"github.com/speakeasy-api/gram/server/internal/skills/repo"
 )
@@ -107,13 +109,28 @@ func TestCaptureSkillContent_DedupesManualWithoutOriginAndPreservesPresentation(
 	require.ErrorIs(t, err, pgx.ErrNoRows)
 
 	different := capturedManifest("manual-skill", "Captured replacement.", "different")
-	_, err = skills.CaptureSkillContent(ctx, ti.conn, ti.projectID, different)
+	capturedDifferent, err := skills.CaptureSkillContent(ctx, ti.conn, ti.projectID, different)
 	require.NoError(t, err)
+	require.True(t, capturedDifferent.CreatedVersion)
 	skill, err := ti.repo.GetSkill(ctx, repo.GetSkillParams{ProjectID: ti.projectID, ID: result.SkillID})
 	require.NoError(t, err)
 	require.Equal(t, "manual-skill", skill.DisplayName)
-	// The newly captured version became current, so the summary follows it.
-	require.Equal(t, "Captured replacement.", skill.Summary.String)
+	require.Equal(t, "Manual summary.", skill.Summary.String)
+
+	got, err := ti.service.Get(ctx, &gen.GetPayload{ID: manual.Skill.ID, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
+	require.NoError(t, err)
+	require.NotNil(t, got.LatestVersion)
+	require.Equal(t, manual.Version.ID, got.LatestVersion.ID)
+
+	promoted, err := ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+		ID: manual.Skill.ID, Content: different, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
+	})
+	require.NoError(t, err)
+	require.False(t, promoted.CreatedVersion)
+	require.NotNil(t, promoted.Skill.LatestVersionID)
+	require.Equal(t, capturedDifferent.SkillVersionID.String(), *promoted.Skill.LatestVersionID)
+	require.NotNil(t, promoted.Skill.Summary)
+	require.Equal(t, "Captured replacement.", *promoted.Skill.Summary)
 }
 
 func TestCaptureSkillContent_ReusesRenamedSkillByRawHash(t *testing.T) {
@@ -293,4 +310,96 @@ func TestCaptureSkillContent_ConflictingAliasRollsBack(t *testing.T) {
 	require.ErrorIs(t, err, skills.ErrCaptureHashConflict)
 	_, err = ti.repo.GetSkillByNameForUpdate(ctx, repo.GetSkillByNameForUpdateParams{ProjectID: ti.projectID, Name: "second-alias"})
 	require.ErrorIs(t, err, pgx.ErrNoRows)
+}
+
+func TestAddVersion_RerecordingCurrentCapturedVersionKeepsEditedSummary(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestService(t)
+	content := capturedManifest("edited-capture", "Captured summary.", "body")
+	captured, err := skills.CaptureSkillContent(ctx, ti.conn, ti.projectID, content)
+	require.NoError(t, err)
+
+	edited := "Edited summary."
+	_, err = ti.service.Update(ctx, &gen.UpdatePayload{
+		ID: captured.SkillID.String(), Name: "edited-capture", DisplayName: "Edited capture",
+		Summary: &edited, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
+	})
+	require.NoError(t, err)
+
+	rerecorded, err := ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+		ID: captured.SkillID.String(), Content: content, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
+	})
+	require.NoError(t, err)
+	require.False(t, rerecorded.CreatedVersion)
+	require.NotNil(t, rerecorded.Skill.LatestVersionID)
+	require.Equal(t, captured.SkillVersionID.String(), *rerecorded.Skill.LatestVersionID)
+	require.NotNil(t, rerecorded.Skill.Summary)
+	require.Equal(t, edited, *rerecorded.Skill.Summary)
+	promotions, err := audittest.AuditLogCountByAction(ctx, ti.conn, audit.ActionSkillPromoteVersion)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), promotions)
+	_, err = ti.repo.GetSkillVersionOrigin(ctx, repo.GetSkillVersionOriginParams{
+		ProjectID: ti.projectID, SkillID: captured.SkillID, SkillVersionID: captured.SkillVersionID,
+	})
+	require.ErrorIs(t, err, pgx.ErrNoRows)
+}
+
+func TestAddVersion_PromotingCapturedVersionIsAudited(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestService(t)
+	manual := createSkill(t, ctx, ti, "audited-capture", "Manual summary.")
+	content := capturedManifest("audited-capture", "Captured summary.", "newer")
+	captured, err := skills.CaptureSkillContent(ctx, ti.conn, ti.projectID, content)
+	require.NoError(t, err)
+	before, err := audittest.AuditLogCountByAction(ctx, ti.conn, audit.ActionSkillPromoteVersion)
+	require.NoError(t, err)
+
+	payload := &gen.AddVersionPayload{
+		ID: manual.Skill.ID, Content: content, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
+	}
+	promoted, err := ti.service.AddVersion(ctx, payload)
+	require.NoError(t, err)
+	require.False(t, promoted.CreatedVersion)
+	require.Equal(t, captured.SkillVersionID.String(), *promoted.Skill.LatestVersionID)
+	require.Equal(t, "Captured summary.", *promoted.Skill.Summary)
+
+	record, err := audittest.LatestAuditLogByAction(ctx, ti.conn, audit.ActionSkillPromoteVersion)
+	require.NoError(t, err)
+	beforeSnapshot, err := audittest.DecodeAuditData(record.BeforeSnapshot)
+	require.NoError(t, err)
+	afterSnapshot, err := audittest.DecodeAuditData(record.AfterSnapshot)
+	require.NoError(t, err)
+	require.Equal(t, manual.Version.ID, beforeSnapshot["LatestVersionID"])
+	require.Equal(t, captured.SkillVersionID.String(), afterSnapshot["LatestVersionID"])
+
+	_, err = ti.service.AddVersion(ctx, payload)
+	require.NoError(t, err)
+	after, err := audittest.AuditLogCountByAction(ctx, ti.conn, audit.ActionSkillPromoteVersion)
+	require.NoError(t, err)
+	require.Equal(t, before+1, after)
+}
+
+func TestAddVersion_PromotingOlderCapturedVersionNamesItInAudit(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestService(t)
+	content := capturedManifest("older-capture", "Captured summary.", "older")
+	captured, err := skills.CaptureSkillContent(ctx, ti.conn, ti.projectID, content)
+	require.NoError(t, err)
+	authored, err := ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+		ID: captured.SkillID.String(), Content: skillManifest("older-capture", "Authored summary.", "newer"), SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
+	})
+	require.NoError(t, err)
+
+	promoted, err := ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+		ID: captured.SkillID.String(), Content: content, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
+	})
+	require.NoError(t, err)
+	require.Equal(t, authored.Version.ID, *promoted.Skill.LatestVersionID)
+	require.Equal(t, "Authored summary.", *promoted.Skill.Summary)
+
+	record, err := audittest.LatestAuditLogByAction(ctx, ti.conn, audit.ActionSkillPromoteVersion)
+	require.NoError(t, err)
+	metadata, err := audittest.DecodeAuditData(record.Metadata)
+	require.NoError(t, err)
+	require.Equal(t, captured.SkillVersionID.String(), metadata["promoted_version_id"])
 }

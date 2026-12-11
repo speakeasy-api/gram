@@ -1436,8 +1436,12 @@ LEFT JOIN LATERAL (
     sv.id AS latest_version_id,
     COUNT(*) OVER()::bigint AS version_count
   FROM skill_versions sv
+  LEFT JOIN skill_version_origins svo
+    ON svo.project_id = s.project_id
+    AND svo.skill_id = sv.skill_id
+    AND svo.skill_version_id = sv.id
   WHERE sv.skill_id = s.id
-  ORDER BY COALESCE(sv.promoted_at, sv.created_at) DESC, sv.id DESC
+  ORDER BY (svo.origin IS DISTINCT FROM 'captured') DESC, COALESCE(sv.promoted_at, sv.created_at) DESC, sv.id DESC
   LIMIT 1
 ) state ON TRUE
 LEFT JOIN skill_share_links l
@@ -1486,8 +1490,12 @@ LEFT JOIN LATERAL (
     sv.id AS latest_version_id,
     COUNT(*) OVER()::bigint AS version_count
   FROM skill_versions sv
+  LEFT JOIN skill_version_origins svo
+    ON svo.project_id = s.project_id
+    AND svo.skill_id = sv.skill_id
+    AND svo.skill_version_id = sv.id
   WHERE sv.skill_id = s.id
-  ORDER BY COALESCE(sv.promoted_at, sv.created_at) DESC, sv.id DESC
+  ORDER BY (svo.origin IS DISTINCT FROM 'captured') DESC, COALESCE(sv.promoted_at, sv.created_at) DESC, sv.id DESC
   LIMIT 1
 ) state ON TRUE
 WHERE s.project_id = @project_id
@@ -1590,8 +1598,12 @@ LEFT JOIN LATERAL (
     sv.id,
     COUNT(*) OVER()::bigint AS version_count
   FROM skill_versions sv
+  LEFT JOIN skill_version_origins svo
+    ON svo.project_id = s.project_id
+    AND svo.skill_id = sv.skill_id
+    AND svo.skill_version_id = sv.id
   WHERE sv.skill_id = s.id
-  ORDER BY COALESCE(sv.promoted_at, sv.created_at) DESC, sv.id DESC
+  ORDER BY (svo.origin IS DISTINCT FROM 'captured') DESC, COALESCE(sv.promoted_at, sv.created_at) DESC, sv.id DESC
   LIMIT 1
 ) latest ON TRUE
 LEFT JOIN skill_share_links l
@@ -2891,11 +2903,12 @@ WHERE project_id = @project_id
 RETURNING *;
 
 -- name: GetSharedSkillByToken :one
--- Public read for the unauthenticated share-link endpoint. The join pins the
--- share link to its owning project's skill and the lateral picks the latest
--- version by effective promotion time. Links in a deleted project or a
--- disabled organization do not resolve; the latter resolve again once the
--- organization is re-enabled.
+-- Public read for shared skill endpoints. The join pins the share link to its
+-- owning project's skill, optional @organization_id pins custom-domain reads
+-- to the serving domain's organization, and the lateral ranks authored
+-- versions above captured ones before effective promotion time. Links in a
+-- deleted project or a disabled organization do not resolve; re-enabling the
+-- organization restores resolution.
 SELECT
   s.name,
   s.display_name,
@@ -2905,6 +2918,7 @@ SELECT
 FROM skill_share_links l
 JOIN projects p
   ON p.id = l.project_id
+  AND (sqlc.narg(organization_id)::text IS NULL OR p.organization_id = sqlc.narg(organization_id)::text)
   AND NOT p.deleted
 JOIN organization_metadata om
   ON om.id = p.organization_id
@@ -2916,41 +2930,12 @@ JOIN skills s
 JOIN LATERAL (
   SELECT sv.content, COALESCE(sv.promoted_at, sv.created_at) AS created_at
   FROM skill_versions sv
+  LEFT JOIN skill_version_origins svo
+    ON svo.project_id = l.project_id
+    AND svo.skill_id = sv.skill_id
+    AND svo.skill_version_id = sv.id
   WHERE sv.skill_id = l.skill_id
-  ORDER BY COALESCE(sv.promoted_at, sv.created_at) DESC, sv.id DESC
-  LIMIT 1
-) latest ON TRUE
-WHERE l.token = @token
-  AND l.revoked_at IS NULL;
-
--- name: GetSharedSkillByTokenForOrganization :one
--- Custom-domain variant of GetSharedSkillByToken: the extra projects join pins
--- the share link to the organization that owns the serving domain, so one
--- tenant's skill can never be rendered under another tenant's custom domain.
--- Like GetSharedSkillByToken, it resolves nothing for a disabled organization.
-SELECT
-  s.name,
-  s.display_name,
-  s.summary,
-  latest.content,
-  latest.created_at AS version_created_at
-FROM skill_share_links l
-JOIN projects p
-  ON p.id = l.project_id
-  AND p.organization_id = @organization_id
-  AND NOT p.deleted
-JOIN organization_metadata om
-  ON om.id = p.organization_id
-  AND om.disabled_at IS NULL
-JOIN skills s
-  ON s.project_id = l.project_id
-  AND s.id = l.skill_id
-  AND s.archived_at IS NULL
-JOIN LATERAL (
-  SELECT sv.content, COALESCE(sv.promoted_at, sv.created_at) AS created_at
-  FROM skill_versions sv
-  WHERE sv.skill_id = l.skill_id
-  ORDER BY COALESCE(sv.promoted_at, sv.created_at) DESC, sv.id DESC
+  ORDER BY (svo.origin IS DISTINCT FROM 'captured') DESC, COALESCE(sv.promoted_at, sv.created_at) DESC, sv.id DESC
   LIMIT 1
 ) latest ON TRUE
 WHERE l.token = @token

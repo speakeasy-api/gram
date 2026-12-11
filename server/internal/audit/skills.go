@@ -15,6 +15,7 @@ import (
 const (
 	ActionSkillCreate             Action = "skill:create"
 	ActionSkillAddVersion         Action = "skill:add_version"
+	ActionSkillPromoteVersion     Action = "skill:promote_version"
 	ActionSkillRestoreVersion     Action = "skill:restore_version"
 	ActionSkillUpdate             Action = "skill:update"
 	ActionSkillArchive            Action = "skill:archive"
@@ -251,7 +252,7 @@ type LogSkillUpdateEvent struct {
 	SkillSnapshotAfter  *SkillSnapshot
 }
 
-func (l *Logger) logSkillUpdate(ctx context.Context, dbtx repo.DBTX, action Action, event LogSkillUpdateEvent) error {
+func (l *Logger) logSkillUpdate(ctx context.Context, dbtx repo.DBTX, action Action, event LogSkillUpdateEvent, metadata []byte) error {
 	beforeSnapshot, err := marshalAuditPayload(event.SkillSnapshotBefore)
 	if err != nil {
 		return fmt.Errorf("marshal %s before snapshot: %w", action, err)
@@ -276,14 +277,62 @@ func (l *Logger) logSkillUpdate(ctx context.Context, dbtx repo.DBTX, action Acti
 		SubjectSlug:        conv.ToPGTextEmpty(event.SkillName),
 		BeforeSnapshot:     beforeSnapshot,
 		AfterSnapshot:      afterSnapshot,
-		Metadata:           nil,
+		Metadata:           metadata,
 	}
 
 	return l.log(ctx, dbtx, auditEntry{Params: entry, OutboxEvent: events.SkillV1})
 }
 
 func (l *Logger) LogSkillUpdate(ctx context.Context, dbtx repo.DBTX, event LogSkillUpdateEvent) error {
-	return l.logSkillUpdate(ctx, dbtx, ActionSkillUpdate, event)
+	return l.logSkillUpdate(ctx, dbtx, ActionSkillUpdate, event, nil)
+}
+
+// LogSkillPromoteVersionEvent describes a captured version that became an
+// authored one.
+type LogSkillPromoteVersionEvent struct {
+	OrganizationID string
+	ProjectID      uuid.UUID
+
+	Actor            urn.Principal
+	ActorDisplayName *string
+	ActorSlug        *string
+
+	SkillURN            urn.Skill
+	SkillName           string
+	SkillDisplayName    string
+	SkillSnapshotBefore *SkillSnapshot
+	SkillSnapshotAfter  *SkillSnapshot
+
+	PromotionMetadata SkillPromotionMetadata
+}
+
+// SkillPromotionMetadata names the promoted version, which the snapshots do not
+// when another authored version stays current.
+type SkillPromotionMetadata struct {
+	PromotedVersionID uuid.UUID
+}
+
+func (l *Logger) LogSkillPromoteVersion(ctx context.Context, dbtx repo.DBTX, event LogSkillPromoteVersionEvent) error {
+	action := ActionSkillPromoteVersion
+	metadata, err := marshalAuditPayload(map[string]any{
+		"promoted_version_id": event.PromotionMetadata.PromotedVersionID.String(),
+	})
+	if err != nil {
+		return fmt.Errorf("marshal %s metadata: %w", action, err)
+	}
+
+	return l.logSkillUpdate(ctx, dbtx, action, LogSkillUpdateEvent{
+		OrganizationID:      event.OrganizationID,
+		ProjectID:           event.ProjectID,
+		Actor:               event.Actor,
+		ActorDisplayName:    event.ActorDisplayName,
+		ActorSlug:           event.ActorSlug,
+		SkillURN:            event.SkillURN,
+		SkillName:           event.SkillName,
+		SkillDisplayName:    event.SkillDisplayName,
+		SkillSnapshotBefore: event.SkillSnapshotBefore,
+		SkillSnapshotAfter:  event.SkillSnapshotAfter,
+	}, metadata)
 }
 
 type LogSkillRestoreVersionEvent struct {
@@ -302,7 +351,7 @@ type LogSkillRestoreVersionEvent struct {
 }
 
 func (l *Logger) LogSkillRestoreVersion(ctx context.Context, dbtx repo.DBTX, event LogSkillRestoreVersionEvent) error {
-	return l.logSkillUpdate(ctx, dbtx, ActionSkillRestoreVersion, LogSkillUpdateEvent(event))
+	return l.logSkillUpdate(ctx, dbtx, ActionSkillRestoreVersion, LogSkillUpdateEvent(event), nil)
 }
 
 type LogSkillArchiveEvent struct {

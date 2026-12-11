@@ -568,6 +568,37 @@ func (s *Service) recordVersion(
 		if stateErr != nil {
 			return nil, false, oops.E(oops.CodeUnexpected, stateErr, "load current skill state after version no-op").LogError(ctx, logger)
 		}
+		// The summary follows the promoted version only when the promotion makes
+		// it current, so an edited summary on an already-current version stays.
+		if promotedCaptured && beforeSnapshot != nil && beforeSnapshot.LatestVersionID != state.LatestVersionID.String() {
+			skill, err = queries.SyncSkillSummary(ctx, repo.SyncSkillSummaryParams{
+				ProjectID: *authCtx.ProjectID,
+				ID:        skill.ID,
+				Summary:   matched.Description,
+			})
+			if err != nil {
+				return nil, false, oops.E(oops.CodeUnexpected, err, "sync promoted captured skill summary").LogError(ctx, logger)
+			}
+		}
+		// Authored versions outrank captured ones, so a promotion changes which
+		// version the skill resolves to now or after a later capture.
+		if promotedCaptured {
+			if auditErr := s.audit.LogSkillPromoteVersion(ctx, dbtx, audit.LogSkillPromoteVersionEvent{
+				OrganizationID:      authCtx.ActiveOrganizationID,
+				ProjectID:           *authCtx.ProjectID,
+				Actor:               urn.NewPrincipal(urn.PrincipalTypeUser, authCtx.UserID),
+				ActorDisplayName:    authCtx.Email,
+				ActorSlug:           nil,
+				SkillURN:            urn.NewSkill(skill.ID),
+				SkillName:           skill.Name,
+				SkillDisplayName:    skill.DisplayName,
+				SkillSnapshotBefore: beforeSnapshot,
+				SkillSnapshotAfter:  buildSkillAuditSnapshot(skill, state.LatestVersionID, state.VersionCount),
+				PromotionMetadata:   audit.SkillPromotionMetadata{PromotedVersionID: matched.ID},
+			}); auditErr != nil {
+				return nil, false, oops.E(oops.CodeUnexpected, auditErr, "log captured skill version promotion").LogError(ctx, logger)
+			}
+		}
 		matchedDetails, getErr := queries.GetSkillVersionDetails(ctx, repo.GetSkillVersionDetailsParams{
 			ProjectID: *authCtx.ProjectID, SkillID: skill.ID, SkillVersionID: matched.ID,
 		})
@@ -2345,7 +2376,10 @@ func (s *Service) Unshare(ctx context.Context, payload *gen.UnsharePayload) erro
 }
 
 func (s *Service) GetShared(ctx context.Context, payload *gen.GetSharedPayload) (*gen.SharedSkill, error) {
-	row, err := repo.New(s.db).GetSharedSkillByToken(ctx, payload.Token)
+	row, err := repo.New(s.db).GetSharedSkillByToken(ctx, repo.GetSharedSkillByTokenParams{
+		Token:          payload.Token,
+		OrganizationID: pgtype.Text{String: "", Valid: false},
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, oops.E(oops.CodeNotFound, nil, "link not found or no longer available")
 	}
