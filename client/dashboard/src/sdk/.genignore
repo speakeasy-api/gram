@@ -17,7 +17,5 @@
 /*.md
 !/FUNCTIONS.md
 !/REACT_QUERY.md
-
-# Chunked base64 encoding, so skill supporting files of several MiB can be
-# uploaded. The generated encoder overflows the argument limit on large files.
+# Patched to encode large byte fields without exceeding argument limits.
 /src/lib/base64.ts

@@ -6,10 +6,15 @@ import { Text } from "@/components/ui/Text";
 import { useQueryState } from "nuqs";
 import type { ApproveSkillSuggestionResultOutcome } from "@gram/client/models/components/approveskillsuggestionresult.js";
 import type { RecordSkillResult } from "@gram/client/models/components/recordskillresult.js";
+import type { SkillFile } from "@gram/client/models/components/skillfile.js";
+import type { SkillFileInput } from "@gram/client/models/components/skillfileinput.js";
+import { useGramContext } from "@gram/client/react-query/_context.js";
+import { buildSkillVersionFileQuery } from "@gram/client/react-query/skillVersionFile.core.js";
 import { useAddSkillVersionMutation } from "@gram/client/react-query/addSkillVersion.js";
 import { useApproveSkillSuggestionMutation } from "@gram/client/react-query/approveSkillSuggestion.js";
 import { useCreateSkillMutation } from "@gram/client/react-query/createSkill.js";
 import { useQueryClient } from "@tanstack/react-query";
+import { X } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -20,6 +25,19 @@ import {
   validateManifestContent,
 } from "./skill-manifest";
 import { invalidateSkillQueries } from "./invalidate-skill-queries";
+import {
+  type DraftSkillFile,
+  formatFileSize,
+  type SkillUploadEntry,
+  isSkillScript,
+  loadUploadedFileContents,
+  parseSkillUpload,
+  readSkillFolder,
+  readSkillZipFile,
+  rootNameWarning,
+  SkillUploadError,
+  validateSkillFiles,
+} from "./skill-files";
 import { SkillValidationErrors } from "./SkillValidationErrors";
 
 export type SkillManifestDialogMode = "create" | "edit" | "approve-suggestion";
@@ -30,12 +48,14 @@ const MODE_COPY: Record<
 > = {
   create: {
     title: "Add skill",
-    description: "Paste a SKILL.md manifest or upload a Markdown file.",
+    description:
+      "Paste a SKILL.md manifest, or upload a skill folder or .zip to include its scripts, references, and assets.",
     submit: "Add skill",
   },
   edit: {
-    title: "Edit SKILL.md",
-    description: "Saving records your changes as a new immutable version.",
+    title: "Edit skill",
+    description:
+      "Edit SKILL.md or its supporting files. Saving records your changes as a new immutable version.",
     submit: "Save new version",
   },
   "approve-suggestion": {
@@ -55,6 +75,7 @@ export function SkillManifestDialog({
   suggestionId,
   onSuggestionApproved,
   initialContent = "",
+  existingFiles = [],
 }: {
   mode: SkillManifestDialogMode;
   open: boolean;
@@ -64,10 +85,22 @@ export function SkillManifestDialog({
   suggestionId?: string;
   onSuggestionApproved?: (outcome: ApproveSkillSuggestionResultOutcome) => void;
   initialContent?: string;
+  /** Supporting files of the version being edited, kept unless the user changes them. */
+  existingFiles?: SkillFile[];
 }): JSX.Element {
   const copy = MODE_COPY[mode];
   const [, setSelectedSkillId] = useQueryState("skill");
   const queryClient = useQueryClient();
+  const client = useGramContext();
+  // Suggestions only change SKILL.md, so approving one keeps the base files.
+  const managesFiles = mode !== "approve-suggestion";
+  const initialDraftFiles = (): DraftSkillFile[] =>
+    existingFiles.map((file) => ({
+      kind: "existing",
+      path: file.path,
+      sizeBytes: file.sizeBytes,
+      contentType: file.contentType,
+    }));
   const fieldId = useId();
   const helpId = `${fieldId}-help`;
   const errorId = `${fieldId}-error`;
@@ -82,9 +115,36 @@ export function SkillManifestDialog({
   const [continuing, setContinuing] = useState(false);
   const [persistedSkillId, setPersistedSkillId] = useState<string | null>(null);
   const [parentVersionId, setParentVersionId] = useState(derivedFromVersionId);
+  // The version the dialog believes is current, sent as the precondition for
+  // a file-set replacement. Kept apart from parentVersionId (lineage): a save
+  // that matches a historical version returns that version without making
+  // it current, so only a newly created version moves this forward.
+  const [expectedLatestId, setExpectedLatestId] =
+    useState(derivedFromVersionId);
+  // The version that seeded the draft's kept files. Pinned so their bytes are
+  // read from that version even if a newer one arrives while editing.
+  const [baseVersionId, setBaseVersionId] = useState(derivedFromVersionId);
+  // Covers reading file bytes before the save request starts, so the dialog
+  // cannot be cancelled or submitted twice while a save is being prepared.
+  const [preparingSave, setPreparingSave] = useState(false);
+  const submitting = useRef(false);
   const [noOpContent, setNoOpContent] = useState<string | null>(null);
   const [readingFile, setReadingFile] = useState(false);
   const fileReadSeq = useRef(0);
+  const [draftFiles, setDraftFiles] =
+    useState<DraftSkillFile[]>(initialDraftFiles);
+  // Files are sent only when the user changed the set; otherwise the new
+  // version keeps the base version's files on the server.
+  const [filesRevision, setFilesRevision] = useState(0);
+  const [uploadRootDir, setUploadRootDir] = useState<string | null>(null);
+  const [filesErrors, setFilesErrors] = useState<string[]>([]);
+  // A folder or zip that could not be read. Saving stays blocked until the
+  // user uploads again or dismisses it, so the previous draft is never saved
+  // by mistake in its place.
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [noOpFilesRevision, setNoOpFilesRevision] = useState<number | null>(
+    null,
+  );
   const createMutation = useCreateSkillMutation();
   const addVersionMutation = useAddSkillVersionMutation();
   const approveSuggestionMutation = useApproveSkillSuggestionMutation();
@@ -92,10 +152,17 @@ export function SkillManifestDialog({
     createMutation.isPending ||
     addVersionMutation.isPending ||
     approveSuggestionMutation.isPending;
-  const isBusy = isPending || reconcilingApproval;
+  const isBusy = isPending || reconcilingApproval || preparingSave;
+  // A folder, .zip or SKILL.md being read replaces the draft when it lands,
+  // so the draft cannot be edited until then. The upload pickers stay
+  // enabled: a newer pick replaces the read in flight.
+  const draftLocked = isBusy || readingFile;
   const savedInvalid = savedResult?.version.specValid === false;
   const noChanges = savedResult?.createdVersion === false;
-  const unchangedNoOp = noOpContent === content;
+  const unchangedNoOp =
+    noOpContent === content && noOpFilesRevision === filesRevision;
+  const filesChanged = filesRevision > 0;
+  const nameWarning = rootNameWarning(content, uploadRootDir);
   const submitLabel = persistedSkillId ? "Add version" : copy.submit;
 
   const reset = (): void => {
@@ -108,7 +175,15 @@ export function SkillManifestDialog({
     setContinuing(false);
     setPersistedSkillId(null);
     setParentVersionId(derivedFromVersionId);
+    setExpectedLatestId(derivedFromVersionId);
+    setBaseVersionId(derivedFromVersionId);
     setNoOpContent(null);
+    setNoOpFilesRevision(null);
+    setDraftFiles(initialDraftFiles());
+    setFilesRevision(0);
+    setUploadRootDir(null);
+    setFilesErrors([]);
+    setUploadError(null);
     fileReadSeq.current += 1;
     setReadingFile(false);
     createMutation.reset();
@@ -122,11 +197,66 @@ export function SkillManifestDialog({
     onOpenChange(nextOpen);
   };
 
+  const resolveFileInputs = async (): Promise<SkillFileInput[] | undefined> => {
+    if (!managesFiles || !filesChanged) return undefined;
+    // Add skill has no skillId prop; once a save lands on a skill, its kept
+    // files are read from the skill that save returned.
+    const fileSkillId = persistedSkillId ?? skillId;
+    // Uploaded files left unread (the upload was over the limits before
+    // files were removed) are read now, together, so the entries of a
+    // trimmed .zip share one pass over the archive.
+    const uploaded = await loadUploadedFileContents(draftFiles);
+    return Promise.all(
+      draftFiles.map(async (file): Promise<SkillFileInput> => {
+        if (file.kind === "new") {
+          const content = uploaded.get(file.path);
+          if (!content) throw new Error(`Unable to read ${file.path}.`);
+          return { path: file.path, content };
+        }
+        // A kept file's bytes live on the server; fetch them so the request
+        // can carry the complete new set.
+        if (!fileSkillId || !baseVersionId) {
+          throw new Error(`Unable to keep ${file.path}.`);
+        }
+        const stored = await queryClient.fetchQuery({
+          ...buildSkillVersionFileQuery(client, {
+            skillId: fileSkillId,
+            versionId: baseVersionId,
+            path: file.path,
+          }),
+          staleTime: Infinity,
+        });
+        return {
+          path: file.path,
+          content: stored.content,
+          contentType: file.contentType,
+        };
+      }),
+    );
+  };
+
   const submit = async (): Promise<void> => {
+    if (uploadError || submitting.current) return;
+    submitting.current = true;
+    setPreparingSave(true);
+    try {
+      await save();
+    } finally {
+      submitting.current = false;
+      setPreparingSave(false);
+    }
+  };
+
+  const save = async (): Promise<void> => {
     const validationError = validateManifestContent(content);
     setFieldError(validationError);
     setMutationError(null);
-    if (validationError) return;
+    // Files are validated only when this save replaces the set; a
+    // manifest-only save sends none, so the stored set cannot block it.
+    const fileErrors =
+      managesFiles && filesChanged ? validateSkillFiles(draftFiles) : [];
+    setFilesErrors(fileErrors);
+    if (validationError || fileErrors.length > 0) return;
 
     try {
       if (mode === "approve-suggestion") {
@@ -170,9 +300,10 @@ export function SkillManifestDialog({
 
       let result: RecordSkillResult;
       const versionSkillId = persistedSkillId ?? skillId;
+      const files = await resolveFileInputs();
       if (mode === "create" && !versionSkillId) {
         result = await createMutation.mutateAsync({
-          request: { createSkillRequestBody: { content } },
+          request: { createSkillRequestBody: { content, files } },
         });
       } else {
         if (!versionSkillId) {
@@ -185,6 +316,12 @@ export function SkillManifestDialog({
               id: versionSkillId,
               content,
               derivedFromVersionId: parentVersionId,
+              // A replacement file set is built from the draft's view of the
+              // files, so reject it if another edit landed in the meantime
+              // rather than silently drop that edit's files.
+              expectedLatestVersionId:
+                files === undefined ? undefined : expectedLatestId,
+              files,
             },
           },
         });
@@ -193,7 +330,15 @@ export function SkillManifestDialog({
       if (!result.createdVersion) {
         setPersistedSkillId(result.skill.id);
         setParentVersionId(result.version.id);
+        // Add skill starts without a precondition. A duplicate match may be
+        // a historical version, so guard later replacements with the
+        // skill's current version rather than the matched one. A token
+        // already pinned in edit mode is kept.
+        if (!expectedLatestId && result.skill.latestVersionId) {
+          setExpectedLatestId(result.skill.latestVersionId);
+        }
         setNoOpContent(content);
+        setNoOpFilesRevision(filesRevision);
         setSavedResult(result);
         return;
       }
@@ -202,6 +347,23 @@ export function SkillManifestDialog({
       if (!result.version.specValid) {
         setPersistedSkillId(result.skill.id);
         setParentVersionId(result.version.id);
+        // A newly created version is now the current one.
+        setExpectedLatestId(result.version.id);
+        // A manifest-only save inherited the current files, which may
+        // include ones another editor added while the draft was open. Seed
+        // the draft from what was saved, so a later replacement that passes
+        // the new precondition does not drop them.
+        if (files === undefined) {
+          setDraftFiles(
+            result.version.files.map((file) => ({
+              kind: "existing",
+              path: file.path,
+              sizeBytes: file.sizeBytes,
+              contentType: file.contentType,
+            })),
+          );
+          setBaseVersionId(result.version.id);
+        }
         setNoOpContent(null);
         setSavedResult(result);
         return;
@@ -216,29 +378,76 @@ export function SkillManifestDialog({
     }
   };
 
+  // A SKILL.md that cannot be read leaves the draft as it was, so the failure
+  // is reported as a dismissible upload error rather than a problem with the
+  // draft: dismissing it keeps the current draft savable.
   const handleFile = async (file: File | undefined): Promise<void> => {
     if (!file) return;
+    // Every pick replaces a read still in flight, even one refused for its
+    // size. Otherwise an older bundle could finish afterwards, clear this
+    // error, and replace the draft.
+    const seq = ++fileReadSeq.current;
     if (file.size > MAX_SKILL_MANIFEST_BYTES) {
-      setFieldError(
+      setReadingFile(false);
+      setUploadError(
         `SKILL.md must be 65,536 bytes or fewer (currently ${file.size.toLocaleString()} bytes).`,
       );
       return;
     }
-    const seq = ++fileReadSeq.current;
     setReadingFile(true);
     try {
       const nextContent = decodeManifestFile(await file.arrayBuffer());
       if (seq !== fileReadSeq.current) return;
+      setUploadError(null);
       setContent(nextContent);
       setSavedResult(null);
       setContinuing(false);
       setFieldError(validateManifestContent(nextContent));
     } catch {
       if (seq !== fileReadSeq.current) return;
-      setFieldError("The selected file is not valid UTF-8.");
+      setUploadError("The selected file is not valid UTF-8.");
     } finally {
       if (seq === fileReadSeq.current) setReadingFile(false);
     }
+  };
+
+  const handleSkillUpload = async (
+    read: () => Promise<SkillUploadEntry[]> | SkillUploadEntry[],
+  ): Promise<void> => {
+    const seq = ++fileReadSeq.current;
+    setReadingFile(true);
+    try {
+      const parsed = parseSkillUpload(await read());
+      if (seq !== fileReadSeq.current) return;
+      setUploadError(null);
+      setContent(parsed.manifest);
+      setDraftFiles(parsed.files);
+      setFilesRevision((revision) => revision + 1);
+      setUploadRootDir(parsed.rootDir);
+      setSavedResult(null);
+      setContinuing(false);
+      setFieldError(validateManifestContent(parsed.manifest));
+      setFilesErrors(validateSkillFiles(parsed.files));
+    } catch (error) {
+      if (seq !== fileReadSeq.current) return;
+      setUploadError(
+        error instanceof SkillUploadError
+          ? error.message
+          : "Unable to read the selected files.",
+      );
+    } finally {
+      if (seq === fileReadSeq.current) setReadingFile(false);
+    }
+  };
+
+  const removeFile = (path: string): void => {
+    const next = draftFiles.filter((file) => file.path !== path);
+    setDraftFiles(next);
+    setFilesRevision((revision) => revision + 1);
+    setSavedResult(null);
+    setFilesErrors((errors) =>
+      errors.length > 0 ? validateSkillFiles(next) : errors,
+    );
   };
 
   const insertTemplate = (): void => {
@@ -294,14 +503,14 @@ export function SkillManifestDialog({
                     variant="tertiary"
                     size="xs"
                     className="h-auto p-0"
-                    disabled={isBusy || savedInvalid}
+                    disabled={draftLocked || savedInvalid}
                     onClick={insertTemplate}
                   >
                     Insert template
                   </Button>
                 )}
                 <label className="text-primary cursor-pointer text-sm font-medium hover:underline">
-                  Upload .md file
+                  Upload SKILL.md
                   <input
                     type="file"
                     accept=".md,text/markdown,text/plain"
@@ -313,13 +522,56 @@ export function SkillManifestDialog({
                     }}
                   />
                 </label>
+                {managesFiles && (
+                  <>
+                    <label className="text-primary cursor-pointer text-sm font-medium hover:underline">
+                      Upload folder
+                      <input
+                        type="file"
+                        multiple
+                        className="sr-only"
+                        aria-label="Upload skill folder"
+                        disabled={isBusy || savedInvalid}
+                        {...{ webkitdirectory: "" }}
+                        onChange={(event) => {
+                          const picked = Array.from(
+                            event.currentTarget.files ?? [],
+                          );
+                          if (picked.length > 0) {
+                            void handleSkillUpload(() =>
+                              readSkillFolder(picked),
+                            );
+                          }
+                          event.currentTarget.value = "";
+                        }}
+                      />
+                    </label>
+                    <label className="text-primary cursor-pointer text-sm font-medium hover:underline">
+                      Upload .zip
+                      <input
+                        type="file"
+                        accept=".zip,application/zip"
+                        className="sr-only"
+                        aria-label="Upload skill .zip"
+                        disabled={isBusy || savedInvalid}
+                        onChange={(event) => {
+                          const zip = event.currentTarget.files?.[0];
+                          if (zip) {
+                            void handleSkillUpload(() => readSkillZipFile(zip));
+                          }
+                          event.currentTarget.value = "";
+                        }}
+                      />
+                    </label>
+                  </>
+                )}
               </div>
             </div>
             <Textarea
               id={fieldId}
               value={content}
               rows={18}
-              disabled={isBusy || savedInvalid}
+              disabled={draftLocked || savedInvalid}
               className="min-h-64 resize-y font-mono text-sm"
               aria-invalid={fieldError !== null}
               aria-describedby={`${helpId}${fieldError ? ` ${errorId}` : ""}`}
@@ -340,12 +592,44 @@ export function SkillManifestDialog({
             </div>
             <div id={errorId} aria-live="polite">
               {fieldError && (
-                <Text small className="text-destructive">
+                <Text small destructive>
                   {fieldError}
                 </Text>
               )}
             </div>
           </div>
+
+          {uploadError && (
+            <div
+              role="alert"
+              className="border-destructive/40 flex items-start justify-between gap-3 border px-3 py-2"
+            >
+              <Text small destructive>
+                {uploadError} Upload again, or dismiss this to keep the current
+                draft.
+              </Text>
+              <Button
+                type="button"
+                variant="tertiary"
+                size="xs"
+                className="h-auto shrink-0 p-0"
+                onClick={() => setUploadError(null)}
+              >
+                Dismiss
+              </Button>
+            </div>
+          )}
+
+          {managesFiles && (
+            <SupportingFilesField
+              files={draftFiles}
+              errors={filesErrors}
+              nameWarning={nameWarning}
+              replacesOnUpload={mode === "edit"}
+              disabled={draftLocked || savedInvalid}
+              onRemove={removeFile}
+            />
+          )}
 
           {mutationError && (
             <ErrorAlert
@@ -372,6 +656,11 @@ export function SkillManifestDialog({
             disabled={
               isBusy ||
               readingFile ||
+              uploadError !== null ||
+              // Fix the SKILL.md or supporting-file problems shown above
+              // before saving; the server would reject them anyway.
+              fieldError !== null ||
+              filesErrors.length > 0 ||
               savedInvalid ||
               unchangedNoOp ||
               approvalUncertain
@@ -382,6 +671,104 @@ export function SkillManifestDialog({
         </Dialog.Footer>
       </Dialog.Content>
     </Dialog>
+  );
+}
+
+function SupportingFilesField({
+  files,
+  errors,
+  nameWarning,
+  replacesOnUpload,
+  disabled,
+  onRemove,
+}: {
+  files: DraftSkillFile[];
+  errors: string[];
+  nameWarning: string | null;
+  replacesOnUpload: boolean;
+  disabled: boolean;
+  onRemove: (path: string) => void;
+}): JSX.Element {
+  const total = files.reduce((sum, file) => sum + file.sizeBytes, 0);
+  return (
+    <section aria-label="Supporting files" className="space-y-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <span className="text-sm font-medium">Supporting files</span>
+        {files.length > 0 && (
+          <Text small muted className="font-mono">
+            {files.length} {files.length === 1 ? "file" : "files"} ·{" "}
+            {formatFileSize(total)}
+          </Text>
+        )}
+      </div>
+      {files.length === 0 ? (
+        <Text small muted>
+          None. Upload a skill folder or .zip to add scripts, references, or
+          assets.
+        </Text>
+      ) : (
+        <ul className="divide-border max-h-56 divide-y overflow-y-auto border">
+          {files.map((file) => (
+            <li
+              key={file.path}
+              className="flex items-center gap-3 px-3 py-1.5 text-sm"
+            >
+              <span
+                className="min-w-0 flex-1 truncate font-mono"
+                title={file.path}
+              >
+                {file.path}
+              </span>
+              {isSkillScript(file.path) && (
+                <Text small muted>
+                  Script
+                </Text>
+              )}
+              <Text small muted className="shrink-0 font-mono">
+                {formatFileSize(file.sizeBytes)}
+              </Text>
+              <Button
+                type="button"
+                variant="tertiary"
+                size="xs"
+                className="h-6 w-6 shrink-0 p-0"
+                disabled={disabled}
+                aria-label={`Remove ${file.path}`}
+                onClick={() => onRemove(file.path)}
+              >
+                <X className="h-3.5 w-3.5" />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Text small muted>
+        {replacesOnUpload
+          ? "Uploading a folder or .zip replaces SKILL.md and every supporting file. "
+          : ""}
+        Up to 100 files, 5 MB each and 10 MB in total.
+      </Text>
+      {nameWarning && (
+        <Text small className="text-warning" role="status">
+          {nameWarning}
+        </Text>
+      )}
+      {errors.length > 0 && (
+        <ul
+          role="alert"
+          aria-label="Supporting file problems"
+          className="border-destructive/40 space-y-1 border px-3 py-2"
+        >
+          {errors.map((error) => (
+            <li key={error}>
+              <Text small destructive>
+                {error}
+              </Text>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
