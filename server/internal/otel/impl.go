@@ -2,8 +2,10 @@ package otel
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -11,6 +13,7 @@ import (
 	"github.com/speakeasy-api/gram/infra/pkg/gcp"
 	"go.opentelemetry.io/otel/trace"
 	goahttp "goa.design/goa/v3/http"
+	goa "goa.design/goa/v3/pkg"
 	"goa.design/goa/v3/security"
 
 	srv "github.com/speakeasy-api/gram/server/gen/http/otel/server"
@@ -25,10 +28,11 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/otel/chrepo"
 )
 
-// maxOTLPExportBytes bounds an OTLP export both as sent and after gzip
-// decompression. On the wire the listener's constants.MaxRequestBodyBytes is
-// the lower ceiling; this value is what a gzip export may expand to.
-const maxOTLPExportBytes = 20 * constants.MiB
+// MaxOTLPExportBytes bounds an OTLP export as sent, after gzip decompression,
+// and after flattening records with their parent resource and scope attached.
+// On the wire the listener's constants.MaxRequestBodyBytes is the lower ceiling;
+// this value bounds gzip expansion and resource fan-out.
+const MaxOTLPExportBytes = 20 * constants.MiB
 
 // ProvenanceSource is the provenance source stamped on every record entering
 // the OTel pipeline through a Speakeasy-operated ingest edge (/otel/v1/* and the
@@ -87,9 +91,27 @@ func Attach(mux goahttp.Muxer, service *Service) {
 	endpoints.Use(middleware.TraceMethods(service.tracer))
 	srv.Mount(
 		mux,
-		srv.New(endpoints, mux, goahttp.RequestDecoder, goahttp.ResponseEncoder, nil, nil),
+		srv.New(endpoints, mux, goahttp.RequestDecoder, goahttp.ResponseEncoder, nil, otelErrorFormatter),
 	)
 }
+
+// otelErrorFormatter preserves Goa's default error body while answering
+// request_too_large with 413 Request Entity Too Large.
+func otelErrorFormatter(ctx context.Context, err error) goahttp.Statuser {
+	resp := goahttp.NewErrorResponse(ctx, err)
+	if se, ok := errors.AsType[*goa.ServiceError](err); ok && se.Name == string(oops.CodeRequestTooLarge) {
+		if er, ok := resp.(*goahttp.ErrorResponse); ok {
+			return &otelRequestTooLargeResponse{ErrorResponse: er}
+		}
+	}
+	return resp
+}
+
+type otelRequestTooLargeResponse struct {
+	*goahttp.ErrorResponse
+}
+
+func (*otelRequestTooLargeResponse) StatusCode() int { return http.StatusRequestEntityTooLarge }
 
 func (s *Service) APIKeyAuth(ctx context.Context, key string, schema *security.APIKeyScheme) (context.Context, error) {
 	var err error

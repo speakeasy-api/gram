@@ -68,7 +68,8 @@ func TestInboundLogRecordsFromHooksExportMapsFields(t *testing.T) {
 		},
 	)
 
-	records := inboundLogRecordsFromHooksExport(payload, teeTestProvenance(), now)
+	records, err := inboundLogRecordsFromHooksExport(t.Context(), payload, teeTestProvenance(), now)
+	require.NoError(t, err)
 
 	require.Len(t, records, 1)
 	record := records[0]
@@ -104,7 +105,8 @@ func TestInboundLogRecordsFromHooksExportStampsObservedTime(t *testing.T) {
 		},
 	)
 
-	records := inboundLogRecordsFromHooksExport(payload, teeTestProvenance(), now)
+	records, err := inboundLogRecordsFromHooksExport(t.Context(), payload, teeTestProvenance(), now)
+	require.NoError(t, err)
 
 	require.Len(t, records, 1)
 	require.Zero(t, records[0].GetTimeUnixNano())
@@ -125,7 +127,8 @@ func TestInboundLogRecordsFromHooksExportDropsMalformedIDs(t *testing.T) {
 		},
 	)
 
-	records := inboundLogRecordsFromHooksExport(payload, teeTestProvenance(), time.Now())
+	records, err := inboundLogRecordsFromHooksExport(t.Context(), payload, teeTestProvenance(), time.Now())
+	require.NoError(t, err)
 
 	require.Len(t, records, 1)
 	require.Empty(t, records[0].GetTraceId())
@@ -160,7 +163,8 @@ func TestInboundLogRecordsFromHooksExportConvertsLooseValues(t *testing.T) {
 		},
 	)
 
-	records := inboundLogRecordsFromHooksExport(payload, teeTestProvenance(), time.Now())
+	records, err := inboundLogRecordsFromHooksExport(t.Context(), payload, teeTestProvenance(), time.Now())
+	require.NoError(t, err)
 
 	require.Len(t, records, 1)
 	attrs := records[0].GetAttributes()
@@ -206,7 +210,7 @@ func TestTeeOTELLogsToEventFeedPublishesRecords(t *testing.T) {
 		&gen.OTELLogRecord{Body: &gen.OTELLogBody{StringValue: new("second")}},
 	)
 
-	service.teeOTELLogsToEventFeed(t.Context(), payload, "org-tee-1", "proj-tee-1")
+	require.NoError(t, service.teeOTELLogsToEventFeed(t.Context(), payload, "org-tee-1", "proj-tee-1"))
 	service.otelTeeDrains.Wait()
 
 	publisher.AssertExpectations(t)
@@ -237,7 +241,7 @@ func TestTeeOTELLogsToEventFeedSwallowsPublishFailure(t *testing.T) {
 		&gen.OTELLogRecord{Body: &gen.OTELLogBody{StringValue: new("doomed")}},
 	)
 
-	service.teeOTELLogsToEventFeed(t.Context(), payload, "org-tee-1", "proj-tee-1")
+	require.NoError(t, service.teeOTELLogsToEventFeed(t.Context(), payload, "org-tee-1", "proj-tee-1"))
 	service.otelTeeDrains.Wait()
 
 	publisher.AssertExpectations(t)

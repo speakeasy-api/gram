@@ -216,7 +216,7 @@ func (s *productTelemetryTestSource) logRequest(ctx context.Context, destination
 		OrganizationId: &destination.OrganizationID,
 		ProjectId:      new(destination.ProjectID.String()),
 	}).Build()
-	inbound, err := inboundLogRecordsFromExport(export, provenance)
+	inbound, err := inboundLogRecordsFromExport(ctx, export, provenance)
 	if err != nil {
 		return nil, fmt.Errorf("convert product telemetry test log: %w", err)
 	}
@@ -274,14 +274,14 @@ func (s *productTelemetryTestSource) traceRequest(ctx context.Context, destinati
 		OrganizationId: &destination.OrganizationID,
 		ProjectId:      new(destination.ProjectID.String()),
 	}).Build()
-	inbound, err := decodeOTLPTraceExport(raw, provenance)
+	inbound, err := decodeOTLPTraceExport(ctx, raw, provenance)
 	if err != nil {
 		return nil, fmt.Errorf("convert product telemetry test span: %w", err)
 	}
 	if len(inbound) != 1 {
 		return nil, fmt.Errorf("product telemetry test span converted to %d spans", len(inbound))
 	}
-	if err := validateSpan(inbound[0]); err != nil {
+	if err := validateInboundSpan(inbound[0]); err != nil {
 		return nil, fmt.Errorf("validate product telemetry test span: %w", err)
 	}
 	span, err := transformInboundSpan(ctx, s.instruments, inbound[0], []enrich.SpanEnricher{enrich.NewSpanTenancy()})
@@ -323,7 +323,7 @@ func (s *productTelemetryTestSource) metricRequest(ctx context.Context, destinat
 		OrganizationId: &destination.OrganizationID,
 		ProjectId:      new(destination.ProjectID.String()),
 	}).Build()
-	inbound, err := inboundMetricsFromExport(export, provenance)
+	inbound, err := inboundMetricsFromExport(ctx, export, provenance)
 	if err != nil {
 		return nil, fmt.Errorf("convert product telemetry test metric: %w", err)
 	}

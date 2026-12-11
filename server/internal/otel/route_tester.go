@@ -32,7 +32,7 @@ type routeTestSignal struct {
 
 var routeTestSignals = map[dataexports.Signal]routeTestSignal{
 	dataexports.SignalLogs:    {path: "/v1/logs", maxBytes: maxLogRelayExportBytes},
-	dataexports.SignalTraces:  {path: "/v1/traces", maxBytes: 0},
+	dataexports.SignalTraces:  {path: "/v1/traces", maxBytes: maxSpanRelayExportBytes},
 	dataexports.SignalMetrics: {path: "/v1/metrics", maxBytes: maxMetricRelayExportBytes},
 }
 

@@ -59,7 +59,7 @@ func TestIngestOTLPExportHandlesGzipAndSettlesAfterEnqueue(t *testing.T) {
 		signal:          "test",
 		contentEncoding: &encoding,
 		body:            io.NopCloser(bytes.NewReader(compressed.Bytes())),
-		decode: func(encoded []byte, tenant otlpIngestTenant) ([]*wrapperspb.StringValue, error) {
+		decode: func(_ context.Context, encoded []byte, tenant otlpIngestTenant) ([]*wrapperspb.StringValue, error) {
 			decoded = true
 			require.Equal(t, raw, encoded)
 			require.Equal(t, testLogOrganizationID, tenant.organizationID)

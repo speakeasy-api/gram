@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -29,6 +30,7 @@ type capturedRelayRequest struct {
 	customer    string
 	path        string
 	contentType string
+	bodySize    int
 	request     *collectortracev1.ExportTraceServiceRequest
 	err         error
 }
@@ -50,6 +52,7 @@ func (c *relayRequestCapture) handler(w http.ResponseWriter, r *http.Request) {
 		customer:    r.Header.Get("X-Customer"),
 		path:        r.URL.Path,
 		contentType: r.Header.Get("Content-Type"),
+		bodySize:    len(body),
 		request:     request,
 		err:         err,
 	})
@@ -437,6 +440,81 @@ func relayTestSpan(name, organizationID, projectID string) *otelv1.Span {
 			ProjectId:      &projectID,
 		}).Build(),
 	}).Build()
+}
+
+func TestSpanRelayHandlerSplitsOversizedBatchesBySerializedSize(t *testing.T) {
+	t.Parallel()
+
+	capture := &relayRequestCapture{mu: sync.Mutex{}, requests: nil}
+	server := httptest.NewServer(http.HandlerFunc(capture.handler))
+	t.Cleanup(server.Close)
+	handler := newRelayTestHandler(t, testenv.NewMeterProvider(t))
+	cacheRelayTestDestination(t, handler, "org-a", testLogProjectID, server.URL, nil)
+
+	payloadBytes := maxOTLPSpanBytes / 2
+	spans := make([]*otelv1.Span, 3)
+	for i := range spans {
+		span := relayTestSpan("span-"+string(rune('a'+i)), "org-a", testLogProjectID)
+		span.SetAttributes([]*otelv1.Span_KeyValue{
+			relayTestSpanAttribute("payload", strings.Repeat("x", payloadBytes)),
+		})
+		require.LessOrEqual(t, proto.Size(span), maxOTLPSpanBytes)
+		spans[i] = span
+	}
+
+	messages, failures := relayTestMessages(spans...)
+	require.NoError(t, handler.handleBatch(t.Context(), messages))
+	for _, failure := range failures {
+		require.NoError(t, failure)
+	}
+
+	requests := capture.snapshot()
+	require.Greater(t, len(requests), 1)
+	var delivered []string
+	for _, captured := range requests {
+		require.NoError(t, captured.err)
+		require.LessOrEqual(t, captured.bodySize, maxSpanRelayExportBytes)
+		delivered = append(delivered, relayRequestSpanNames(captured.request)...)
+	}
+	slices.Sort(delivered)
+	require.Equal(t, []string{"span-a", "span-b", "span-c"}, delivered)
+}
+
+func TestSpanRelayHandlerKeepsNeighborsOfOversizedSpan(t *testing.T) {
+	t.Parallel()
+
+	capture := &relayRequestCapture{mu: sync.Mutex{}, requests: nil}
+	server := httptest.NewServer(http.HandlerFunc(capture.handler))
+	t.Cleanup(server.Close)
+	reader := sdkmetric.NewManualReader()
+	handler := newRelayTestHandler(t, sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)))
+	cacheRelayTestDestination(t, handler, "org-a", testLogProjectID, server.URL, nil)
+
+	oversized := relayTestSpan("oversized", "org-a", testLogProjectID)
+	oversized.SetAttributes([]*otelv1.Span_KeyValue{
+		relayTestSpanAttribute("payload", strings.Repeat("x", maxSpanRelayExportBytes)),
+	})
+	messages, failures := relayTestMessages(
+		relayTestSpan("before", "org-a", testLogProjectID),
+		oversized,
+		relayTestSpan("after", "org-a", testLogProjectID),
+	)
+
+	require.NoError(t, handler.handleBatch(t.Context(), messages))
+	for _, failure := range failures {
+		require.NoError(t, failure)
+	}
+
+	requests := capture.snapshot()
+	var delivered []string
+	for _, captured := range requests {
+		require.NoError(t, captured.err)
+		require.LessOrEqual(t, captured.bodySize, maxSpanRelayExportBytes)
+		delivered = append(delivered, relayRequestSpanNames(captured.request)...)
+	}
+	slices.Sort(delivered)
+	require.Equal(t, []string{"after", "before"}, delivered)
+	require.Equal(t, int64(1), relaySpanCount(t, reader, meterSpanRelaySpansDropped, relayReasonInvalid))
 }
 
 func relayRequestSpanNames(request *collectortracev1.ExportTraceServiceRequest) []string {

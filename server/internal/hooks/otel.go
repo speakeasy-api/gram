@@ -2,7 +2,9 @@ package hooks
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strconv"
 	"time"
@@ -16,6 +18,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/hooks/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	otelsvc "github.com/speakeasy-api/gram/server/internal/otel"
 	"github.com/speakeasy-api/gram/server/internal/telemetry"
 )
 
@@ -46,11 +49,191 @@ func (s *Service) Logs(ctx context.Context, payload *gen.LogsPayload) error {
 		attr.SlogProjectID(projectID),
 	)
 
+	if err := validateHooksLogsCount(ctx, payload); err != nil {
+		return hooksOTLPExportError(ctx, logger, "log", err)
+	}
+
 	// Tee the export into the OTel event feed pipeline before the per-client
 	// split below, so every client's records in the batch are mirrored.
 	sanitizeTeedLogsPayload(ctx, payload)
-	s.teeOTELLogsToEventFeed(ctx, payload, orgID, projectID)
+	if err := s.teeOTELLogsToEventFeed(ctx, payload, orgID, projectID); err != nil {
+		return hooksOTLPExportError(ctx, logger, "log", err)
+	}
 	s.ingestOTLPLogs(ctx, logger, payload, orgID, *authCtx.ProjectID)
+	return nil
+}
+
+func hooksOTLPExportError(ctx context.Context, logger *slog.Logger, signal string, err error) error {
+	if ctxErr := ctx.Err(); ctxErr != nil && errors.Is(err, ctxErr) {
+		return oops.E(oops.CodeUnexpected, err, "unable to accept OTLP %s export", signal).LogWarn(ctx, logger)
+	}
+	return oops.E(oops.CodeBadRequest, err, "invalid OTLP %s export", signal).LogWarn(ctx, logger)
+}
+
+func validateHooksLogsCount(ctx context.Context, payload *gen.LogsPayload) error {
+	if payload == nil {
+		return nil
+	}
+	if len(payload.ResourceLogs) > otelsvc.MaxOTLPLogRecordsPerExport {
+		return fmt.Errorf("log export exceeds maximum count of %d resource groups", otelsvc.MaxOTLPLogRecordsPerExport)
+	}
+
+	scopeGroups := 0
+	recordCount := 0
+	for _, resourceLog := range payload.ResourceLogs {
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("validate hooks OTLP log export: %w", err)
+		}
+		if resourceLog == nil {
+			continue
+		}
+		for _, scopeLog := range resourceLog.ScopeLogs {
+			if err := ctx.Err(); err != nil {
+				return fmt.Errorf("validate hooks OTLP log export: %w", err)
+			}
+			scopeGroups++
+			if scopeGroups > otelsvc.MaxOTLPLogRecordsPerExport {
+				return fmt.Errorf("log export exceeds maximum count of %d scope groups", otelsvc.MaxOTLPLogRecordsPerExport)
+			}
+			if scopeLog == nil {
+				continue
+			}
+			for _, logRecord := range scopeLog.LogRecords {
+				if err := ctx.Err(); err != nil {
+					return fmt.Errorf("validate hooks OTLP log export: %w", err)
+				}
+				if logRecord == nil {
+					continue
+				}
+				recordCount++
+				if recordCount > otelsvc.MaxOTLPLogRecordsPerExport {
+					return fmt.Errorf("log export exceeds maximum count of %d log records", otelsvc.MaxOTLPLogRecordsPerExport)
+				}
+			}
+		}
+	}
+
+	return nil
+}
+
+func validateHooksMetricsPayload(ctx context.Context, payload *gen.MetricsPayload) error {
+	if payload == nil {
+		return nil
+	}
+	if len(payload.ResourceMetrics) > otelsvc.MaxOTLPMetricsPerExport {
+		return fmt.Errorf("metric export exceeds maximum count of %d resource groups", otelsvc.MaxOTLPMetricsPerExport)
+	}
+
+	scopeGroups := 0
+	metricCount := 0
+	pointCount := 0
+	normalizedSize := 0
+	seenClaudeKeys := make(map[string]struct{})
+	for _, resourceMetric := range payload.ResourceMetrics {
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("validate hooks OTLP metric export: %w", err)
+		}
+		if resourceMetric == nil {
+			continue
+		}
+
+		isCodex := isCodexServiceName(extractResourceAttribute(resourceMetric.Resource, "service.name"))
+		resourceSize := 0
+		if isCodex && resourceMetric.Resource != nil {
+			resourceAttrs := resourceAttributesMap(resourceMetric.Resource)
+			sanitizeResourceAttrs(ctx, resourceAttrs)
+			encoded, err := json.Marshal(resourceAttrs)
+			if err != nil {
+				return fmt.Errorf("measure hooks OTLP metric resource: %w", err)
+			}
+			resourceSize = len(encoded)
+		}
+
+		for _, scopeMetric := range resourceMetric.ScopeMetrics {
+			if err := ctx.Err(); err != nil {
+				return fmt.Errorf("validate hooks OTLP metric export: %w", err)
+			}
+			scopeGroups++
+			if scopeGroups > otelsvc.MaxOTLPMetricsPerExport {
+				return fmt.Errorf("metric export exceeds maximum count of %d scope groups", otelsvc.MaxOTLPMetricsPerExport)
+			}
+			if scopeMetric == nil {
+				continue
+			}
+			for _, metric := range scopeMetric.Metrics {
+				if err := ctx.Err(); err != nil {
+					return fmt.Errorf("validate hooks OTLP metric export: %w", err)
+				}
+				if metric == nil {
+					continue
+				}
+				metricCount++
+				if metricCount > otelsvc.MaxOTLPMetricsPerExport {
+					return fmt.Errorf("metric export exceeds maximum count of %d metrics", otelsvc.MaxOTLPMetricsPerExport)
+				}
+				if metric.Sum == nil || len(metric.Sum.DataPoints) == 0 {
+					continue
+				}
+
+				metricMetadataSize := 2*len(conv.PtrValOr(metric.Name, "")) + len(conv.PtrValOr(metric.Unit, ""))
+				for _, dp := range metric.Sum.DataPoints {
+					if err := ctx.Err(); err != nil {
+						return fmt.Errorf("validate hooks OTLP metric export: %w", err)
+					}
+					if dp == nil {
+						continue
+					}
+					pointCount++
+					if pointCount > otelsvc.MaxOTLPMetricsPerExport {
+						return fmt.Errorf("metric export exceeds maximum count of %d data points", otelsvc.MaxOTLPMetricsPerExport)
+					}
+					if metric.Name == nil {
+						continue
+					}
+
+					rowSize := 0
+					if isCodex {
+						dpSize := 0
+						if len(dp.Attributes) > 0 {
+							dpAttrs := logAttributesMap(dp.Attributes)
+							normalizeCodexLogAttributes(dpAttrs)
+							scopeSessionAttrs(ctx, dpAttrs)
+							encoded, err := json.Marshal(dpAttrs)
+							if err != nil {
+								return fmt.Errorf("measure hooks OTLP metric data point attributes: %w", err)
+							}
+							// The conversation id and service version are stored
+							// in their own columns as well as in the JSON.
+							dpSize = len(encoded) +
+								len(stringAttr(dpAttrs, attr.GenAIConversationIDKey)) +
+								len(stringAttr(dpAttrs, attr.ServiceVersionKey))
+						}
+						rowSize = resourceSize + metricMetadataSize + dpSize
+					} else {
+						sessionID := extractAttributeString(dp.Attributes, "session.id")
+						model := extractAttributeString(dp.Attributes, "model")
+						key := sessionID + "|" + model
+						if _, seen := seenClaudeKeys[key]; !seen {
+							seenClaudeKeys[key] = struct{}{}
+							effectiveSessionID := agentSessionID(ctx, sessionID)
+							userEmail := extractAttributeString(dp.Attributes, "user.email")
+							encoded, err := json.Marshal([]string{effectiveSessionID, model, userEmail})
+							if err != nil {
+								return fmt.Errorf("measure hooks OTLP metric aggregate fields: %w", err)
+							}
+							rowSize = len(encoded) + len(effectiveSessionID)
+						}
+					}
+
+					if rowSize > otelsvc.MaxOTLPExportBytes-normalizedSize {
+						return fmt.Errorf("normalized metric export exceeds maximum size of %d bytes", otelsvc.MaxOTLPExportBytes)
+					}
+					normalizedSize += rowSize
+				}
+			}
+		}
+	}
+
 	return nil
 }
 
@@ -817,6 +1000,10 @@ func (s *Service) Metrics(ctx context.Context, payload *gen.MetricsPayload) erro
 
 	orgID := authCtx.ActiveOrganizationID
 	projectID := authCtx.ProjectID.String()
+
+	if err := validateHooksMetricsPayload(ctx, payload); err != nil {
+		return hooksOTLPExportError(ctx, logger, "metric", err)
+	}
 
 	s.ingestOTLPMetrics(ctx, logger, payload, orgID, projectID)
 	return nil

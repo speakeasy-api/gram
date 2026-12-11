@@ -132,7 +132,7 @@ func TestLogRelayHandlerDoesNotDeliverForgedMCPFeedback(t *testing.T) {
 		}},
 	}}}
 	organizationID, projectIDText := "org-test", projectID.String()
-	inbound, err := inboundLogRecordsFromExport(request, (&otelv1.InboundLogRecord_Provenance_builder{
+	inbound, err := inboundLogRecordsFromExport(t.Context(), request, (&otelv1.InboundLogRecord_Provenance_builder{
 		Source: new(ProvenanceSource), OrganizationId: &organizationID, ProjectId: &projectIDText,
 	}).Build())
 	require.NoError(t, err)

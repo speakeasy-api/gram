@@ -93,14 +93,14 @@ func TestMetricsRejectsTooManyFlattenedMetricsBeforePublishing(t *testing.T) {
 	request := metricRelayTestExport()
 	scopeMetrics := request.ResourceMetrics[0].ScopeMetrics[0]
 	metric := scopeMetrics.Metrics[0]
-	scopeMetrics.Metrics = make([]*metricsv1.Metric, maxOTLPMetricsPerExport+1)
+	scopeMetrics.Metrics = make([]*metricsv1.Metric, MaxOTLPMetricsPerExport+1)
 	for i := range scopeMetrics.Metrics {
 		scopeMetrics.Metrics[i] = metric
 	}
-	require.Less(t, proto.Size(request), maxOTLPExportBytes)
+	require.Less(t, proto.Size(request), MaxOTLPExportBytes)
 	raw, err := proto.Marshal(request)
 	require.NoError(t, err)
-	_, err = decodeOTLPMetricExport(raw, new(otelv1.InboundMetric_Provenance))
+	_, err = decodeOTLPMetricExport(t.Context(), raw, new(otelv1.InboundMetric_Provenance))
 	require.ErrorContains(t, err, "metric export exceeds maximum count of 10000 metrics")
 
 	publisher := gcp.NewMockPublisher[*otelv1.InboundMetric]()
@@ -116,7 +116,7 @@ func TestMetricsRejectsExpandedExportBeforePublishing(t *testing.T) {
 	request := metricRelayTestExport()
 	request.ResourceMetrics[0].Resource.Attributes[0].Value = &commonv1.AnyValue{
 		Value: &commonv1.AnyValue_StringValue{
-			StringValue: strings.Repeat("x", maxOTLPExportBytes/100),
+			StringValue: strings.Repeat("x", MaxOTLPExportBytes/100),
 		},
 	}
 	scopeMetrics := request.ResourceMetrics[0].ScopeMetrics[0]
@@ -125,10 +125,10 @@ func TestMetricsRejectsExpandedExportBeforePublishing(t *testing.T) {
 	for i := range scopeMetrics.Metrics {
 		scopeMetrics.Metrics[i] = metric
 	}
-	require.Less(t, proto.Size(request), maxOTLPExportBytes)
+	require.Less(t, proto.Size(request), MaxOTLPExportBytes)
 	raw, err := proto.Marshal(request)
 	require.NoError(t, err)
-	_, err = decodeOTLPMetricExport(raw, new(otelv1.InboundMetric_Provenance))
+	_, err = decodeOTLPMetricExport(t.Context(), raw, new(otelv1.InboundMetric_Provenance))
 	require.ErrorContains(t, err, "normalized metric export exceeds maximum size")
 
 	publisher := gcp.NewMockPublisher[*otelv1.InboundMetric]()
@@ -160,7 +160,7 @@ func TestDecodeOTLPMetricExportClearsProducerPrivateSchemaFields(t *testing.T) {
 		OrganizationId: new(testMetricOrganizationID),
 		ProjectId:      new(testMetricProjectID),
 	}).Build()
-	decoded, err := decodeOTLPMetricExport(raw, provenance)
+	decoded, err := decodeOTLPMetricExport(t.Context(), raw, provenance)
 
 	require.NoError(t, err)
 	require.Len(t, decoded, 1)

@@ -60,7 +60,7 @@ func TestTransformsStripProducerTestMarksBeforeTheRelay(t *testing.T) {
 			ScopeLogs: []*logsv1.ScopeLogs{{Scope: spoofedScope(), LogRecords: []*logsv1.LogRecord{{Body: otlpStringValue(TestEventMessage), Attributes: spoofedMarks()}}}},
 		}}}
 		provenance := (&otelv1.InboundLogRecord_Provenance_builder{Source: new(ProvenanceSource), OrganizationId: new("org"), ProjectId: &projectID}).Build()
-		inbound, err := inboundLogRecordsFromExport(export, provenance)
+		inbound, err := inboundLogRecordsFromExport(t.Context(), export, provenance)
 		require.NoError(t, err)
 		record, err := transformInboundLog(t.Context(), instruments, inbound[0], nil)
 		require.NoError(t, err)
@@ -90,7 +90,7 @@ func TestTransformsStripProducerTestMarksBeforeTheRelay(t *testing.T) {
 		raw, err := proto.Marshal(export)
 		require.NoError(t, err)
 		provenance := (&otelv1.InboundSpan_Provenance_builder{Source: new(ProvenanceSource), OrganizationId: new("org"), ProjectId: &projectID}).Build()
-		inbound, err := decodeOTLPTraceExport(raw, provenance)
+		inbound, err := decodeOTLPTraceExport(t.Context(), raw, provenance)
 		require.NoError(t, err)
 		span, err := transformInboundSpan(t.Context(), instruments, inbound[0], nil)
 		require.NoError(t, err)
@@ -123,7 +123,7 @@ func TestTransformsStripProducerTestMarksBeforeTheRelay(t *testing.T) {
 			}}},
 		}}}
 		provenance := (&otelv1.InboundMetric_Provenance_builder{Source: new(ProvenanceSource), OrganizationId: new("org"), ProjectId: &projectID}).Build()
-		inbound, err := inboundMetricsFromExport(export, provenance)
+		inbound, err := inboundMetricsFromExport(t.Context(), export, provenance)
 		require.NoError(t, err)
 		require.Len(t, inbound, 5)
 		items := make([]*otelv1.Metric, len(inbound))

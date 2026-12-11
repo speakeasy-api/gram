@@ -45,6 +45,17 @@ func (s *Service) IngestOTLPLogs(ctx context.Context, payload *gen.LogsPayload) 
 	s.ingestOTLPLogs(ctx, logger, payload, authCtx.ActiveOrganizationID, *authCtx.ProjectID)
 }
 
+// ValidateOTLPMetrics checks the hooks metrics caps against the resources in
+// payload that IngestOTLPMetrics selects, so native /otel/v1/metrics can
+// refuse an export before publishing rather than dropping it in the sink.
+func (s *Service) ValidateOTLPMetrics(ctx context.Context, payload *gen.MetricsPayload) error {
+	selected := hooksSinkMetricsPayload(payload)
+	if selected == nil {
+		return nil
+	}
+	return validateHooksMetricsPayload(ctx, selected)
+}
+
 // IngestOTLPMetrics is the metrics counterpart of IngestOTLPLogs.
 func (s *Service) IngestOTLPMetrics(ctx context.Context, payload *gen.MetricsPayload) {
 	logger := s.logger.With(
@@ -60,6 +71,10 @@ func (s *Service) IngestOTLPMetrics(ctx context.Context, payload *gen.MetricsPay
 	}
 	payload = hooksSinkMetricsPayload(payload)
 	if payload == nil {
+		return
+	}
+	if err := validateHooksMetricsPayload(ctx, payload); err != nil {
+		logger.WarnContext(ctx, "dropping oversized OTLP metrics export in hooks sink", attr.SlogError(err))
 		return
 	}
 	s.ingestOTLPMetrics(ctx, logger, payload, authCtx.ActiveOrganizationID, authCtx.ProjectID.String())

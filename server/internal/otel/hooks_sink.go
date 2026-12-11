@@ -33,6 +33,12 @@ type HooksSink interface {
 	IngestOTLPMetrics(ctx context.Context, payload *hooksgen.MetricsPayload)
 }
 
+// hooksMetricsValidator is an optional capability on HooksSink that validates
+// an OTLP metrics payload before native ingest publishes any records.
+type hooksMetricsValidator interface {
+	ValidateOTLPMetrics(ctx context.Context, payload *hooksgen.MetricsPayload) error
+}
+
 // SetHooksSink wires the hooks service in after construction.
 func (s *Service) SetHooksSink(sink HooksSink) {
 	s.hooksSink = sink

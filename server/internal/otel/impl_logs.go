@@ -15,24 +15,29 @@ import (
 	gen "github.com/speakeasy-api/gram/server/gen/otel"
 )
 
+// MaxOTLPLogRecordsPerExport bounds the number of log records accepted in a
+// single OTLP logs export. Standard OTel SDK batch defaults (512-2048) and
+// Speakeasy's hooks relay stay well below this ceiling.
+const MaxOTLPLogRecordsPerExport = 10_000
+
 func (s *Service) Logs(ctx context.Context, payload *gen.LogsPayload, body io.ReadCloser) error {
 	var export *collectorlogsv1.ExportLogsServiceRequest
 	err := ingestOTLPExport(ctx, s.logger, otlpIngestSpec[*otelv1.InboundLogRecord]{
 		signal:          "log",
 		contentEncoding: payload.ContentEncoding,
 		body:            body,
-		decode: func(raw []byte, tenant otlpIngestTenant) ([]*otelv1.InboundLogRecord, error) {
+		decode: func(ctx context.Context, raw []byte, tenant otlpIngestTenant) ([]*otelv1.InboundLogRecord, error) {
 			provenance := (&otelv1.InboundLogRecord_Provenance_builder{
 				Source:         new(ProvenanceSource),
 				OrganizationId: &tenant.organizationID,
 				ProjectId:      &tenant.projectID,
 			}).Build()
-			request, err := unmarshalOTLPLogExport(raw)
+			request, err := unmarshalOTLPLogExport(ctx, raw)
 			if err != nil {
 				return nil, err
 			}
 			export = request
-			return inboundLogRecordsFromExport(request, provenance)
+			return inboundLogRecordsFromExport(ctx, request, provenance)
 		},
 		validate:  ValidateInboundLogRecord,
 		publisher: s.logPublisher,
@@ -46,7 +51,10 @@ func (s *Service) Logs(ctx context.Context, payload *gen.LogsPayload, body io.Re
 	return nil
 }
 
-func unmarshalOTLPLogExport(raw []byte) (*collectorlogsv1.ExportLogsServiceRequest, error) {
+func unmarshalOTLPLogExport(ctx context.Context, raw []byte) (*collectorlogsv1.ExportLogsServiceRequest, error) {
+	if err := preflightOTLPProtobuf(ctx, raw, MaxOTLPLogRecordsPerExport, "log", "log records", false); err != nil {
+		return nil, err
+	}
 	request := &collectorlogsv1.ExportLogsServiceRequest{ResourceLogs: nil}
 	if err := proto.Unmarshal(raw, request); err != nil {
 		return nil, fmt.Errorf("decode OTLP log export: %w", err)
@@ -54,9 +62,18 @@ func unmarshalOTLPLogExport(raw []byte) (*collectorlogsv1.ExportLogsServiceReque
 	return request, nil
 }
 
-func inboundLogRecordsFromExport(request *collectorlogsv1.ExportLogsServiceRequest, provenance *otelv1.InboundLogRecord_Provenance) ([]*otelv1.InboundLogRecord, error) {
+func inboundLogRecordsFromExport(ctx context.Context, request *collectorlogsv1.ExportLogsServiceRequest, provenance *otelv1.InboundLogRecord_Provenance) ([]*otelv1.InboundLogRecord, error) {
+	if len(request.GetResourceLogs()) > MaxOTLPLogRecordsPerExport {
+		return nil, fmt.Errorf("log export exceeds maximum count of %d resource groups", MaxOTLPLogRecordsPerExport)
+	}
+
 	records := make([]*otelv1.InboundLogRecord, 0)
+	normalizedSize := 0
+	scopeGroups := 0
 	for _, resourceLogs := range request.GetResourceLogs() {
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("convert OTLP log export: %w", err)
+		}
 		if resourceLogs == nil {
 			continue
 		}
@@ -70,6 +87,13 @@ func inboundLogRecordsFromExport(request *collectorlogsv1.ExportLogsServiceReque
 		}
 
 		for _, scopeLogs := range resourceLogs.GetScopeLogs() {
+			if err := ctx.Err(); err != nil {
+				return nil, fmt.Errorf("convert OTLP log export: %w", err)
+			}
+			scopeGroups++
+			if scopeGroups > MaxOTLPLogRecordsPerExport {
+				return nil, fmt.Errorf("log export exceeds maximum count of %d scope groups", MaxOTLPLogRecordsPerExport)
+			}
 			if scopeLogs == nil {
 				continue
 			}
@@ -83,14 +107,27 @@ func inboundLogRecordsFromExport(request *collectorlogsv1.ExportLogsServiceReque
 			}
 
 			for _, record := range scopeLogs.GetLogRecords() {
+				if err := ctx.Err(); err != nil {
+					return nil, fmt.Errorf("convert OTLP log export: %w", err)
+				}
 				if record == nil {
 					continue
+				}
+				if len(records) >= MaxOTLPLogRecordsPerExport {
+					return nil, fmt.Errorf("log export exceeds maximum count of %d log records", MaxOTLPLogRecordsPerExport)
 				}
 
 				converted := &otelv1.InboundLogRecord{}
 				if err := transcodeOTLPMessage(record, converted); err != nil {
 					return nil, fmt.Errorf("convert OTLP log record: %w", err)
 				}
+
+				converted.ClearRecordId()
+				converted.ClearResource()
+				converted.ClearResourceSchemaUrl()
+				converted.ClearScope()
+				converted.ClearScopeSchemaUrl()
+				converted.ClearProvenance()
 
 				converted.SetRecordId(uuid.NewString())
 				// OTLP receivers stamp observed time when the producer did
@@ -111,6 +148,14 @@ func inboundLogRecordsFromExport(request *collectorlogsv1.ExportLogsServiceReque
 					converted.SetScopeSchemaUrl(schemaURL)
 				}
 
+				recordSize := proto.Size(converted)
+				if recordSize > maxOTLPLogRecordBytes {
+					return nil, fmt.Errorf("log record exceeds maximum size of %d bytes: got %d bytes", maxOTLPLogRecordBytes, recordSize)
+				}
+				if recordSize > MaxOTLPExportBytes-normalizedSize {
+					return nil, fmt.Errorf("normalized log export exceeds maximum size of %d bytes", MaxOTLPExportBytes)
+				}
+				normalizedSize += recordSize
 				records = append(records, converted)
 			}
 		}

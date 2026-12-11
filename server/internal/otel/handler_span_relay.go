@@ -132,8 +132,7 @@ func (h *SpanRelayHandler) handleBatch(ctx context.Context, messages []spanRelay
 	destinations := make(map[relayRouteKey]destinationResult)
 	type delivery struct {
 		destination *relayDestination
-		request     *collectortracev1.ExportTraceServiceRequest
-		messages    []spanRelayMessage
+		batch       rightSizedProtoBatch[spanRelayMessage, *collectortracev1.ExportTraceServiceRequest]
 	}
 	deliveries := make([]delivery, 0, len(groups))
 
@@ -167,27 +166,64 @@ func (h *SpanRelayHandler) handleBatch(ctx context.Context, messages []spanRelay
 			continue
 		}
 
-		spans := make([]*otelv1.Span, len(provenanceGroup.messages))
-		for i, message := range provenanceGroup.messages {
-			spans[i] = message.span
+		buildBatch := func(messages []spanRelayMessage) (*collectortracev1.ExportTraceServiceRequest, error) {
+			spans := make([]*otelv1.Span, len(messages))
+			for i, message := range messages {
+				spans[i] = message.span
+			}
+			return newRelayExportRequest(spans, result.destination.includeSensitiveData)
 		}
-		request, err := newRelayExportRequest(spans, result.destination.includeSensitiveData)
+		batches, err := rightSizeProtoBatches(provenanceGroup.messages, maxSpanRelayExportBytes, buildBatch)
+		if errors.Is(err, errProtoBatchItemTooLarge) {
+			eligible := make([]spanRelayMessage, 0, len(provenanceGroup.messages))
+			dropped := 0
+			for _, message := range provenanceGroup.messages {
+				single, singleErr := buildBatch([]spanRelayMessage{message})
+				if singleErr != nil || proto.Size(single) > maxSpanRelayExportBytes {
+					dropped++
+					continue
+				}
+				eligible = append(eligible, message)
+			}
+			if dropped > 0 {
+				h.recordDroppedSpans(ctx, dropped, relayReasonInvalid)
+				logger.ErrorContext(
+					ctx,
+					"drop oversized spans from relay batch",
+					attr.SlogError(err),
+					attr.SlogOrganizationID(provenanceGroup.key.organizationID),
+					attr.SlogProjectID(provenanceGroup.key.projectID.String()),
+				)
+			}
+			if len(eligible) == 0 {
+				continue
+			}
+			batches, err = rightSizeProtoBatches(eligible, maxSpanRelayExportBytes, buildBatch)
+		}
 		if err != nil {
 			h.recordDroppedSpans(ctx, len(provenanceGroup.messages), relayReasonInvalid)
+			logger.ErrorContext(
+				ctx,
+				"build span relay exports",
+				attr.SlogError(err),
+				attr.SlogOrganizationID(provenanceGroup.key.organizationID),
+				attr.SlogProjectID(provenanceGroup.key.projectID.String()),
+			)
 			continue
 		}
-		deliveries = append(deliveries, delivery{
-			destination: result.destination,
-			request:     request,
-			messages:    provenanceGroup.messages,
-		})
+		for _, batch := range batches {
+			deliveries = append(deliveries, delivery{
+				destination: result.destination,
+				batch:       batch,
+			})
+		}
 	}
 
 	var exportGroup errgroup.Group
 	exportGroup.SetLimit(spanRelayExportConcurrency)
 	for _, item := range deliveries {
 		exportGroup.Go(func() error {
-			if _, err := item.destination.export(ctx, item.request, 0); err != nil {
+			if _, err := item.destination.export(ctx, item.batch.message, maxSpanRelayExportBytes); err != nil {
 				reason := relayReasonNetworkError
 				retryable := true
 				if exportErr, ok := errors.AsType[*relayExportError](err); ok && exportErr != nil {
@@ -196,12 +232,12 @@ func (h *SpanRelayHandler) handleBatch(ctx context.Context, messages []spanRelay
 				}
 
 				if retryable {
-					h.recordFailedSpans(ctx, len(item.messages), reason)
-					for _, message := range item.messages {
+					h.recordFailedSpans(ctx, len(item.batch.items), reason)
+					for _, message := range item.batch.items {
 						message.fail(err)
 					}
 				} else {
-					h.recordDroppedSpans(ctx, len(item.messages), reason)
+					h.recordDroppedSpans(ctx, len(item.batch.items), reason)
 				}
 
 				logger.ErrorContext(

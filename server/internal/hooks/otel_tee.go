@@ -5,10 +5,12 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"math"
 	"time"
 
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/proto"
 
 	otelv1 "github.com/speakeasy-api/gram/infra/gen/gram/otel/v1"
 	"github.com/speakeasy-api/gram/infra/pkg/gcp"
@@ -34,16 +36,15 @@ const (
 	otelTeeSpanIDBytes  = 8
 )
 
-// teeOTELLogsToEventFeed republishes an OTLP logs export received on the
-// deprecated hooks endpoint into the OTel event feed pipeline (the
-// gram.otel.v1.InboundLogRecord topic), so hooks traffic is visible in the
-// Event Feed while producers migrate to /otel/v1/logs. Best-effort and
-// non-blocking: publish acks drain on a detached goroutine and a failure
-// never affects the hooks response — a record dropped here simply does not
-// appear in the feed.
-func (s *Service) teeOTELLogsToEventFeed(ctx context.Context, payload *gen.LogsPayload, orgID string, projectID string) {
-	if s.otelLogPublisher == nil || payload == nil {
-		return
+// teeOTELLogsToEventFeed validates an OTLP logs export received on the hooks
+// endpoint and republishes it into the OTel event feed pipeline (the
+// gram.otel.v1.InboundLogRecord topic). Validation enforces the same record
+// count, per-record size, and summed serialized size caps as /otel/v1/logs
+// before any record is published. Once validated, publish acks drain on a
+// detached goroutine so broker errors do not fail the hooks response.
+func (s *Service) teeOTELLogsToEventFeed(ctx context.Context, payload *gen.LogsPayload, orgID string, projectID string) error {
+	if payload == nil {
+		return nil
 	}
 
 	provenance := (&otelv1.InboundLogRecord_Provenance_builder{
@@ -52,34 +53,36 @@ func (s *Service) teeOTELLogsToEventFeed(ctx context.Context, payload *gen.LogsP
 		ProjectId:      &projectID,
 	}).Build()
 
-	records := inboundLogRecordsFromHooksExport(payload, provenance, s.now())
-	if len(records) == 0 {
-		return
+	records, err := inboundLogRecordsFromHooksExport(ctx, payload, provenance, s.now())
+	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("tee hooks OTLP log export: %w", err)
+	}
+	if s.otelLogPublisher == nil || len(records) == 0 {
+		return nil
 	}
 
 	// The hooks response never waits on the tee: detach cancellation so a
 	// client disconnect cannot abort the publish or the ack drain, and bound
 	// the drain with its own timeout instead.
-	ctx = context.WithoutCancel(ctx)
+	publishCtx := context.WithoutCancel(ctx)
 
 	results := make([]gcp.PublishResult, 0, len(records))
 	for _, record := range records {
-		if err := otelsvc.ValidateInboundLogRecord(record); err != nil {
-			s.logger.WarnContext(ctx, "skipping hooks OTEL log record in event feed tee", attr.SlogError(err))
-			continue
-		}
-		results = append(results, s.otelLogPublisher.Publish(ctx, record))
+		results = append(results, s.otelLogPublisher.Publish(publishCtx, record))
 	}
 
 	s.otelTeeDrains.Go(func() {
 
-		ctx, cancel := context.WithTimeout(ctx, otelTeeAckAwaitTimeout)
+		drainCtx, cancel := context.WithTimeout(publishCtx, otelTeeAckAwaitTimeout)
 		defer cancel()
 
 		var firstErr error
 		failed := 0
 		for _, result := range results {
-			if _, err := result.Get(ctx); err != nil {
+			if _, err := result.Get(drainCtx); err != nil {
 				failed++
 				if firstErr == nil {
 					firstErr = err
@@ -87,25 +90,42 @@ func (s *Service) teeOTELLogsToEventFeed(ctx context.Context, payload *gen.LogsP
 			}
 		}
 		if firstErr != nil {
-			s.logger.ErrorContext(ctx, "publish hooks OTEL logs to event feed pipeline",
+			s.logger.ErrorContext(drainCtx, "publish hooks OTEL logs to event feed pipeline",
 				attr.SlogError(firstErr),
 				attr.SlogTelemetryPublishFailedCount(failed),
 			)
 		}
 	})
+
+	return nil
 }
 
 // inboundLogRecordsFromHooksExport converts a decoded OTLP/JSON logs export
 // into inbound pipeline records, mirroring the contract the native ingest
-// edge applies in decodeOTLPLogExport: a fresh record id per record, observed
-// time stamped when the producer sent none, and resource, scope, and
-// provenance attached to every record. The hooks payload models no schema
-// URLs, severity, or flags, so those stay unset; the event name is promoted
-// from the event.name log attribute when present.
-func inboundLogRecordsFromHooksExport(payload *gen.LogsPayload, provenance *otelv1.InboundLogRecord_Provenance, now time.Time) []*otelv1.InboundLogRecord {
+// edge applies in inboundLogRecordsFromExport: a fresh record id per record,
+// observed time stamped when the producer sent none, resource, scope, and
+// provenance attached to every record, and the export capped by record count,
+// per-record size, and summed serialized size. The hooks payload models no
+// schema URLs, severity, or flags, so those stay unset; the event name is
+// promoted from the event.name log attribute when present.
+func inboundLogRecordsFromHooksExport(
+	ctx context.Context,
+	payload *gen.LogsPayload,
+	provenance *otelv1.InboundLogRecord_Provenance,
+	now time.Time,
+) ([]*otelv1.InboundLogRecord, error) {
+	if len(payload.ResourceLogs) > otelsvc.MaxOTLPLogRecordsPerExport {
+		return nil, fmt.Errorf("log export exceeds maximum count of %d resource groups", otelsvc.MaxOTLPLogRecordsPerExport)
+	}
+
 	records := make([]*otelv1.InboundLogRecord, 0)
+	normalizedSize := 0
+	scopeGroups := 0
 
 	for _, resourceLog := range payload.ResourceLogs {
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("convert hooks OTLP log export: %w", err)
+		}
 		if resourceLog == nil {
 			continue
 		}
@@ -119,6 +139,13 @@ func inboundLogRecordsFromHooksExport(payload *gen.LogsPayload, provenance *otel
 		}
 
 		for _, scopeLog := range resourceLog.ScopeLogs {
+			if err := ctx.Err(); err != nil {
+				return nil, fmt.Errorf("convert hooks OTLP log export: %w", err)
+			}
+			scopeGroups++
+			if scopeGroups > otelsvc.MaxOTLPLogRecordsPerExport {
+				return nil, fmt.Errorf("log export exceeds maximum count of %d scope groups", otelsvc.MaxOTLPLogRecordsPerExport)
+			}
 			if scopeLog == nil {
 				continue
 			}
@@ -134,15 +161,32 @@ func inboundLogRecordsFromHooksExport(payload *gen.LogsPayload, provenance *otel
 			}
 
 			for _, logRecord := range scopeLog.LogRecords {
+				if err := ctx.Err(); err != nil {
+					return nil, fmt.Errorf("convert hooks OTLP log export: %w", err)
+				}
 				if logRecord == nil {
 					continue
 				}
-				records = append(records, inboundLogRecordFromHooksRecord(logRecord, resource, scope, provenance, now))
+				if len(records) >= otelsvc.MaxOTLPLogRecordsPerExport {
+					return nil, fmt.Errorf("log export exceeds maximum count of %d log records", otelsvc.MaxOTLPLogRecordsPerExport)
+				}
+
+				converted := inboundLogRecordFromHooksRecord(logRecord, resource, scope, provenance, now)
+				if err := otelsvc.ValidateInboundLogRecord(converted); err != nil {
+					return nil, fmt.Errorf("validate hooks OTLP log record: %w", err)
+				}
+
+				recordSize := proto.Size(converted)
+				if recordSize > otelsvc.MaxOTLPExportBytes-normalizedSize {
+					return nil, fmt.Errorf("normalized log export exceeds maximum size of %d bytes", otelsvc.MaxOTLPExportBytes)
+				}
+				normalizedSize += recordSize
+				records = append(records, converted)
 			}
 		}
 	}
 
-	return records
+	return records, nil
 }
 
 func inboundLogRecordFromHooksRecord(

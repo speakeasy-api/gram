@@ -96,6 +96,7 @@ func newHooksRequestDecoder(logger *slog.Logger) func(r *http.Request) goahttp.D
 	return func(r *http.Request) goahttp.Decoder {
 		ctx := r.Context()
 		contentType := r.Header.Get("Content-Type")
+		contentEncodings := r.Header.Values("Content-Encoding")
 		contentEncoding := r.Header.Get("Content-Encoding")
 		skillUpload := r.URL.Path == "/rpc/hooks.uploadSkillContent"
 		limit := int64(maxHooksRequestBodyBytes)
@@ -113,6 +114,27 @@ func newHooksRequestDecoder(logger *slog.Logger) func(r *http.Request) goahttp.D
 			return decoderFunc(func(_ any) error {
 				logDecodeFailure(ctx, logger, err, nil, contentType, contentEncoding)
 				return err //nolint:wrapcheck // Goa keeps the 413 status only for an unwrapped service error.
+			})
+		}
+
+		if len(contentEncodings) > 1 {
+			_ = r.Body.Close()
+			err := oops.E(oops.CodeBadRequest, nil, "Content-Encoding must not be repeated").AsGoa(ctx)
+			return decoderFunc(func(_ any) error {
+				logDecodeFailure(ctx, logger, err, nil, contentType, contentEncoding)
+				return err //nolint:wrapcheck // Goa keeps the 400 status only for an unwrapped service error.
+			})
+		}
+
+		normalizedEncoding := strings.ToLower(strings.TrimSpace(contentEncoding))
+		switch normalizedEncoding {
+		case "", "identity", "gzip":
+		default:
+			_ = r.Body.Close()
+			err := oops.E(oops.CodeUnsupportedMedia, nil, "unsupported hooks content encoding %q", normalizedEncoding).AsGoa(ctx)
+			return decoderFunc(func(_ any) error {
+				logDecodeFailure(ctx, logger, err, nil, contentType, contentEncoding)
+				return err //nolint:wrapcheck // Goa keeps the 415 status only for an unwrapped service error.
 			})
 		}
 
@@ -134,7 +156,7 @@ func newHooksRequestDecoder(logger *slog.Logger) func(r *http.Request) goahttp.D
 		}
 
 		body := raw
-		if strings.EqualFold(contentEncoding, "gzip") {
+		if normalizedEncoding == "gzip" {
 			gz, gerr := gzip.NewReader(bytes.NewReader(raw))
 			if gerr != nil {
 				wrapped := fmt.Errorf("open gzip reader for hooks request: %w", gerr)
