@@ -24,6 +24,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcpskills"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcpversions"
 	"github.com/speakeasy-api/gram/server/internal/mcpidentity"
+	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	skillsrepo "github.com/speakeasy-api/gram/server/internal/skills/repo"
 	"github.com/speakeasy-api/gram/server/internal/telemetry"
@@ -741,4 +742,94 @@ func TestServePublic_Skills_ResourcesListExcludesSkills(t *testing.T) {
 	require.NoError(t, err)
 	result := requireRPCResult(t, w)
 	require.JSONEq(t, `[]`, string(result["resources"]))
+}
+
+// setSkillsAudience stores the fixture server's skills audience.
+func setSkillsAudience(t *testing.T, ctx context.Context, ti *testInstance, f *skillsFixture, audience mcpskills.Audience) {
+	t.Helper()
+
+	_, err := mcpserversrepo.New(ti.conn).SetMCPServerSkillsAudience(ctx, mcpserversrepo.SetMCPServerSkillsAudienceParams{
+		SkillsAudience: conv.ToPGTextEmpty(string(audience)),
+		ID:             f.serverID,
+		ProjectID:      f.projectID,
+	})
+	require.NoError(t, err)
+}
+
+// A public server whose owner chose to serve all users hands its linked
+// skills to callers who are not members, such as end users who signed in
+// through the organization's own OAuth provider and so reach the server as
+// anonymous Speakeasy sessions.
+func TestServePublic_Skills_AllUsersAudienceServesAnonymousCaller(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestMCPService(t)
+	f := newSkillsFixture(t, ctx, ti)
+	skillID, content := servedSkill(t, ctx, ti, f, "for-everyone")
+	uri := f.uri("for-everyone")
+	setSkillsAudience(t, ctx, ti, f, mcpskills.AudienceAllUsers)
+
+	anonymous := t.Context()
+	session := "skills-session-" + uuid.NewString()[:8]
+	headers := map[string]string{"Mcp-Session-Id": session}
+
+	w, err := servePublicHTTP(t, anonymous, ti, f.mcpSlug, makeMetaRPCBody(t, mcpversions.MethodSkillsList, map[string]any{}), "", headers)
+	require.NoError(t, err)
+	var skills []wireSkill
+	require.NoError(t, json.Unmarshal(requireRPCResult(t, w)["skills"], &skills))
+	require.Len(t, skills, 1)
+	requireWireSkill(t, f, skills[0], "for-everyone", content)
+
+	w, err = servePublicHTTP(t, anonymous, ti, f.mcpSlug, makeMetaRPCBody(t, mcpversions.MethodSkillsGet, map[string]any{"uri": uri}), "", headers)
+	require.NoError(t, err)
+	requireRPCResult(t, w)
+
+	w, err = servePublicHTTP(t, anonymous, ti, f.mcpSlug, makeMetaRPCBody(t, mcpversions.MethodResourcesRead, map[string]any{"uri": uri}), "", headers)
+	require.NoError(t, err)
+	var contents []struct {
+		Text string `json:"text"`
+	}
+	require.NoError(t, json.Unmarshal(requireRPCResult(t, w)["contents"], &contents))
+	require.Len(t, contents, 1)
+	require.Equal(t, content, contents[0].Text)
+
+	observations, err := testrepo.New(ti.conn).ListMCPSkillObservations(ctx, testrepo.ListMCPSkillObservationsParams{
+		ProjectID: f.projectID, Provider: mcpskills.ObservationProvider,
+	})
+	require.NoError(t, err)
+	require.Len(t, observations, 1, "the load is recorded by session")
+	require.Equal(t, skillID, observations[0].SkillID.UUID)
+	require.False(t, observations[0].UserID.Valid, "an anonymous load names no user")
+	require.Equal(t, session, observations[0].SessionID.String)
+}
+
+// Switching back to members only stops serving non-members at once.
+func TestServePublic_Skills_MembersAudienceAgainServesAnonymousNothing(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestMCPService(t)
+	f := newSkillsFixture(t, ctx, ti)
+	servedSkill(t, ctx, ti, f, "taken-back")
+	setSkillsAudience(t, ctx, ti, f, mcpskills.AudienceAllUsers)
+	setSkillsAudience(t, ctx, ti, f, mcpskills.AudienceMembers)
+
+	w, err := servePublicHTTP(t, t.Context(), ti, f.mcpSlug, makeMetaRPCBody(t, mcpversions.MethodSkillsList, map[string]any{}), "", nil)
+	require.NoError(t, err)
+	require.JSONEq(t, `[]`, string(requireRPCResult(t, w)["skills"]))
+}
+
+// The wider audience covers the server's own links only: another server's
+// skills stay with that server.
+func TestServePublic_Skills_AllUsersAudienceServesOnlyOwnLinks(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestMCPService(t)
+	f := newSkillsFixture(t, ctx, ti)
+	other := newSkillsFixture(t, ctx, ti)
+	servedSkillOn(t, ctx, ti, f, "elsewhere", other.serverID)
+	setSkillsAudience(t, ctx, ti, f, mcpskills.AudienceAllUsers)
+
+	w, err := servePublicHTTP(t, t.Context(), ti, f.mcpSlug, makeMetaRPCBody(t, mcpversions.MethodSkillsList, map[string]any{}), "", nil)
+	require.NoError(t, err)
+	require.JSONEq(t, `[]`, string(requireRPCResult(t, w)["skills"]))
 }

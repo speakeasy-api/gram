@@ -424,3 +424,14 @@ WHERE l.organization_id = @organization_id
   )
 ORDER BY l.created_at ASC, l.id ASC
 LIMIT @page_limit;
+
+-- name: GetMCPServerSkillsAudience :one
+-- Who the live MCP server @id in @project_id serves its directly linked skills
+-- to, with the visibility that decides whether a wider audience applies.
+SELECT
+    ms.skills_audience,
+    ms.visibility
+FROM mcp_servers ms
+WHERE ms.id = @id
+  AND ms.project_id = @project_id
+  AND ms.deleted IS FALSE;

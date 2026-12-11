@@ -46,6 +46,7 @@ type McpServer struct {
 	RequiresUpstreamAuth pgtype.Bool
 	// @access: confidential
 	SetupGuideCompletedAt pgtype.Timestamptz
+	SkillsAudience        pgtype.Text
 	// @access: confidential
 	CreatedAt pgtype.Timestamptz
 	// @access: confidential

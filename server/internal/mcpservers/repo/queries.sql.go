@@ -233,7 +233,7 @@ VALUES (
     CASE WHEN $9::uuid IS NOT NULL
               AND $6::uuid IS NULL THEN FALSE END
 )
-RETURNING id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, setup_guide_completed_at, created_at, updated_at, deleted_at, deleted
+RETURNING id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, setup_guide_completed_at, skills_audience, created_at, updated_at, deleted_at, deleted
 `
 
 type CreateMCPServerParams struct {
@@ -287,6 +287,7 @@ func (q *Queries) CreateMCPServer(ctx context.Context, arg CreateMCPServerParams
 		&i.NetworkAccessMode,
 		&i.RequiresUpstreamAuth,
 		&i.SetupGuideCompletedAt,
+		&i.SkillsAudience,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -314,7 +315,7 @@ const deleteMCPServer = `-- name: DeleteMCPServer :one
 UPDATE mcp_servers
 SET deleted_at = clock_timestamp()
 WHERE id = $1 AND project_id = $2 AND deleted IS FALSE
-RETURNING id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, setup_guide_completed_at, created_at, updated_at, deleted_at, deleted
+RETURNING id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, setup_guide_completed_at, skills_audience, created_at, updated_at, deleted_at, deleted
 `
 
 type DeleteMCPServerParams struct {
@@ -343,6 +344,7 @@ func (q *Queries) DeleteMCPServer(ctx context.Context, arg DeleteMCPServerParams
 		&i.NetworkAccessMode,
 		&i.RequiresUpstreamAuth,
 		&i.SetupGuideCompletedAt,
+		&i.SkillsAudience,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -389,7 +391,7 @@ func (q *Queries) DeleteMCPServerToolMetadata(ctx context.Context, arg DeleteMCP
 }
 
 const getMCPServerByIDAndOrganizationID = `-- name: GetMCPServerByIDAndOrganizationID :one
-SELECT m.id, m.project_id, m.name, m.slug, m.environment_id, m.user_session_issuer_id, m.remote_session_issuer_id, m.remote_mcp_server_id, m.tunneled_mcp_server_id, m.toolset_id, m.unproxied_mcp_server_id, m.builtin_backend, m.tool_variations_group_id, m.visibility, m.network_access_mode, m.requires_upstream_auth, m.setup_guide_completed_at, m.created_at, m.updated_at, m.deleted_at, m.deleted
+SELECT m.id, m.project_id, m.name, m.slug, m.environment_id, m.user_session_issuer_id, m.remote_session_issuer_id, m.remote_mcp_server_id, m.tunneled_mcp_server_id, m.toolset_id, m.unproxied_mcp_server_id, m.builtin_backend, m.tool_variations_group_id, m.visibility, m.network_access_mode, m.requires_upstream_auth, m.setup_guide_completed_at, m.skills_audience, m.created_at, m.updated_at, m.deleted_at, m.deleted
 FROM mcp_servers AS m
 JOIN projects AS p ON p.id = m.project_id
 WHERE m.id = $1
@@ -426,6 +428,7 @@ func (q *Queries) GetMCPServerByIDAndOrganizationID(ctx context.Context, arg Get
 		&i.NetworkAccessMode,
 		&i.RequiresUpstreamAuth,
 		&i.SetupGuideCompletedAt,
+		&i.SkillsAudience,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -435,7 +438,7 @@ func (q *Queries) GetMCPServerByIDAndOrganizationID(ctx context.Context, arg Get
 }
 
 const getMCPServerByIDAndProjectID = `-- name: GetMCPServerByIDAndProjectID :one
-SELECT id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, setup_guide_completed_at, created_at, updated_at, deleted_at, deleted
+SELECT id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, setup_guide_completed_at, skills_audience, created_at, updated_at, deleted_at, deleted
 FROM mcp_servers
 WHERE id = $1 AND project_id = $2 AND deleted IS FALSE
 `
@@ -466,6 +469,7 @@ func (q *Queries) GetMCPServerByIDAndProjectID(ctx context.Context, arg GetMCPSe
 		&i.NetworkAccessMode,
 		&i.RequiresUpstreamAuth,
 		&i.SetupGuideCompletedAt,
+		&i.SkillsAudience,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -475,7 +479,7 @@ func (q *Queries) GetMCPServerByIDAndProjectID(ctx context.Context, arg GetMCPSe
 }
 
 const getMCPServerByLiveProjectForOrganization = `-- name: GetMCPServerByLiveProjectForOrganization :one
-SELECT m.id, m.project_id, m.name, m.slug, m.environment_id, m.user_session_issuer_id, m.remote_session_issuer_id, m.remote_mcp_server_id, m.tunneled_mcp_server_id, m.toolset_id, m.unproxied_mcp_server_id, m.builtin_backend, m.tool_variations_group_id, m.visibility, m.network_access_mode, m.requires_upstream_auth, m.setup_guide_completed_at, m.created_at, m.updated_at, m.deleted_at, m.deleted
+SELECT m.id, m.project_id, m.name, m.slug, m.environment_id, m.user_session_issuer_id, m.remote_session_issuer_id, m.remote_mcp_server_id, m.tunneled_mcp_server_id, m.toolset_id, m.unproxied_mcp_server_id, m.builtin_backend, m.tool_variations_group_id, m.visibility, m.network_access_mode, m.requires_upstream_auth, m.setup_guide_completed_at, m.skills_audience, m.created_at, m.updated_at, m.deleted_at, m.deleted
 FROM mcp_servers AS m
 JOIN projects AS p
   ON p.id = m.project_id
@@ -513,6 +517,7 @@ func (q *Queries) GetMCPServerByLiveProjectForOrganization(ctx context.Context, 
 		&i.NetworkAccessMode,
 		&i.RequiresUpstreamAuth,
 		&i.SetupGuideCompletedAt,
+		&i.SkillsAudience,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -522,7 +527,7 @@ func (q *Queries) GetMCPServerByLiveProjectForOrganization(ctx context.Context, 
 }
 
 const getMCPServerBySlug = `-- name: GetMCPServerBySlug :one
-SELECT id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, setup_guide_completed_at, created_at, updated_at, deleted_at, deleted
+SELECT id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, setup_guide_completed_at, skills_audience, created_at, updated_at, deleted_at, deleted
 FROM mcp_servers
 WHERE slug = $1 AND project_id = $2 AND deleted IS FALSE
 `
@@ -553,6 +558,7 @@ func (q *Queries) GetMCPServerBySlug(ctx context.Context, arg GetMCPServerBySlug
 		&i.NetworkAccessMode,
 		&i.RequiresUpstreamAuth,
 		&i.SetupGuideCompletedAt,
+		&i.SkillsAudience,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -562,7 +568,7 @@ func (q *Queries) GetMCPServerBySlug(ctx context.Context, arg GetMCPServerBySlug
 }
 
 const getMCPServerByToolsetID = `-- name: GetMCPServerByToolsetID :one
-SELECT id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, setup_guide_completed_at, created_at, updated_at, deleted_at, deleted
+SELECT id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, setup_guide_completed_at, skills_audience, created_at, updated_at, deleted_at, deleted
 FROM mcp_servers
 WHERE toolset_id = $1::uuid AND project_id = $2 AND deleted IS FALSE
 ORDER BY (visibility = 'disabled'), (id = toolset_id) DESC, created_at, id
@@ -596,6 +602,7 @@ func (q *Queries) GetMCPServerByToolsetID(ctx context.Context, arg GetMCPServerB
 		&i.NetworkAccessMode,
 		&i.RequiresUpstreamAuth,
 		&i.SetupGuideCompletedAt,
+		&i.SkillsAudience,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -606,7 +613,7 @@ func (q *Queries) GetMCPServerByToolsetID(ctx context.Context, arg GetMCPServerB
 
 const getServableMCPServerByIDAndProjectID = `-- name: GetServableMCPServerByIDAndProjectID :one
 SELECT
-    s.id, s.project_id, s.name, s.slug, s.environment_id, s.user_session_issuer_id, s.remote_session_issuer_id, s.remote_mcp_server_id, s.tunneled_mcp_server_id, s.toolset_id, s.unproxied_mcp_server_id, s.builtin_backend, s.tool_variations_group_id, s.visibility, s.network_access_mode, s.requires_upstream_auth, s.setup_guide_completed_at, s.created_at, s.updated_at, s.deleted_at, s.deleted,
+    s.id, s.project_id, s.name, s.slug, s.environment_id, s.user_session_issuer_id, s.remote_session_issuer_id, s.remote_mcp_server_id, s.tunneled_mcp_server_id, s.toolset_id, s.unproxied_mcp_server_id, s.builtin_backend, s.tool_variations_group_id, s.visibility, s.network_access_mode, s.requires_upstream_auth, s.setup_guide_completed_at, s.skills_audience, s.created_at, s.updated_at, s.deleted_at, s.deleted,
     EXISTS (
         SELECT 1
         FROM mcp_server_feedback_configs AS feedback
@@ -652,6 +659,7 @@ func (q *Queries) GetServableMCPServerByIDAndProjectID(ctx context.Context, arg 
 		&i.McpServer.NetworkAccessMode,
 		&i.McpServer.RequiresUpstreamAuth,
 		&i.McpServer.SetupGuideCompletedAt,
+		&i.McpServer.SkillsAudience,
 		&i.McpServer.CreatedAt,
 		&i.McpServer.UpdatedAt,
 		&i.McpServer.DeletedAt,
@@ -861,7 +869,7 @@ func (q *Queries) ListEffectiveMCPServerToolAnnotations(ctx context.Context, arg
 }
 
 const listEnabledMCPServersByToolsetID = `-- name: ListEnabledMCPServersByToolsetID :many
-SELECT id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, setup_guide_completed_at, created_at, updated_at, deleted_at, deleted
+SELECT id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, setup_guide_completed_at, skills_audience, created_at, updated_at, deleted_at, deleted
 FROM mcp_servers ms
 WHERE ms.toolset_id = $1::uuid
   AND ms.project_id = $2
@@ -914,6 +922,7 @@ func (q *Queries) ListEnabledMCPServersByToolsetID(ctx context.Context, arg List
 			&i.NetworkAccessMode,
 			&i.RequiresUpstreamAuth,
 			&i.SetupGuideCompletedAt,
+			&i.SkillsAudience,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
@@ -1342,7 +1351,7 @@ func (q *Queries) ListMCPServerUsageSubjects(ctx context.Context, arg ListMCPSer
 }
 
 const listMCPServersByIDsAndProjectID = `-- name: ListMCPServersByIDsAndProjectID :many
-SELECT id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, setup_guide_completed_at, created_at, updated_at, deleted_at, deleted
+SELECT id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, setup_guide_completed_at, skills_audience, created_at, updated_at, deleted_at, deleted
 FROM mcp_servers
 WHERE id = ANY($1::uuid[]) AND project_id = $2 AND deleted IS FALSE
 `
@@ -1380,6 +1389,7 @@ func (q *Queries) ListMCPServersByIDsAndProjectID(ctx context.Context, arg ListM
 			&i.NetworkAccessMode,
 			&i.RequiresUpstreamAuth,
 			&i.SetupGuideCompletedAt,
+			&i.SkillsAudience,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
@@ -1396,7 +1406,7 @@ func (q *Queries) ListMCPServersByIDsAndProjectID(ctx context.Context, arg ListM
 }
 
 const listMCPServersByLiveProjectForOrganizationLimited = `-- name: ListMCPServersByLiveProjectForOrganizationLimited :many
-SELECT m.id, m.project_id, m.name, m.slug, m.environment_id, m.user_session_issuer_id, m.remote_session_issuer_id, m.remote_mcp_server_id, m.tunneled_mcp_server_id, m.toolset_id, m.unproxied_mcp_server_id, m.builtin_backend, m.tool_variations_group_id, m.visibility, m.network_access_mode, m.requires_upstream_auth, m.setup_guide_completed_at, m.created_at, m.updated_at, m.deleted_at, m.deleted
+SELECT m.id, m.project_id, m.name, m.slug, m.environment_id, m.user_session_issuer_id, m.remote_session_issuer_id, m.remote_mcp_server_id, m.tunneled_mcp_server_id, m.toolset_id, m.unproxied_mcp_server_id, m.builtin_backend, m.tool_variations_group_id, m.visibility, m.network_access_mode, m.requires_upstream_auth, m.setup_guide_completed_at, m.skills_audience, m.created_at, m.updated_at, m.deleted_at, m.deleted
 FROM mcp_servers AS m
 JOIN projects AS p
   ON p.id = m.project_id
@@ -1441,6 +1451,7 @@ func (q *Queries) ListMCPServersByLiveProjectForOrganizationLimited(ctx context.
 			&i.NetworkAccessMode,
 			&i.RequiresUpstreamAuth,
 			&i.SetupGuideCompletedAt,
+			&i.SkillsAudience,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
@@ -1457,7 +1468,7 @@ func (q *Queries) ListMCPServersByLiveProjectForOrganizationLimited(ctx context.
 }
 
 const listMCPServersByOrganizationID = `-- name: ListMCPServersByOrganizationID :many
-SELECT m.id, m.project_id, m.name, m.slug, m.environment_id, m.user_session_issuer_id, m.remote_session_issuer_id, m.remote_mcp_server_id, m.tunneled_mcp_server_id, m.toolset_id, m.unproxied_mcp_server_id, m.builtin_backend, m.tool_variations_group_id, m.visibility, m.network_access_mode, m.requires_upstream_auth, m.setup_guide_completed_at, m.created_at, m.updated_at, m.deleted_at, m.deleted
+SELECT m.id, m.project_id, m.name, m.slug, m.environment_id, m.user_session_issuer_id, m.remote_session_issuer_id, m.remote_mcp_server_id, m.tunneled_mcp_server_id, m.toolset_id, m.unproxied_mcp_server_id, m.builtin_backend, m.tool_variations_group_id, m.visibility, m.network_access_mode, m.requires_upstream_auth, m.setup_guide_completed_at, m.skills_audience, m.created_at, m.updated_at, m.deleted_at, m.deleted
 FROM mcp_servers AS m
 JOIN projects AS p ON p.id = m.project_id
 WHERE p.organization_id = $1
@@ -1506,6 +1517,7 @@ func (q *Queries) ListMCPServersByOrganizationID(ctx context.Context, organizati
 			&i.NetworkAccessMode,
 			&i.RequiresUpstreamAuth,
 			&i.SetupGuideCompletedAt,
+			&i.SkillsAudience,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
@@ -1522,7 +1534,7 @@ func (q *Queries) ListMCPServersByOrganizationID(ctx context.Context, organizati
 }
 
 const listMCPServersByProjectID = `-- name: ListMCPServersByProjectID :many
-SELECT ms.id, ms.project_id, ms.name, ms.slug, ms.environment_id, ms.user_session_issuer_id, ms.remote_session_issuer_id, ms.remote_mcp_server_id, ms.tunneled_mcp_server_id, ms.toolset_id, ms.unproxied_mcp_server_id, ms.builtin_backend, ms.tool_variations_group_id, ms.visibility, ms.network_access_mode, ms.requires_upstream_auth, ms.setup_guide_completed_at, ms.created_at, ms.updated_at, ms.deleted_at, ms.deleted
+SELECT ms.id, ms.project_id, ms.name, ms.slug, ms.environment_id, ms.user_session_issuer_id, ms.remote_session_issuer_id, ms.remote_mcp_server_id, ms.tunneled_mcp_server_id, ms.toolset_id, ms.unproxied_mcp_server_id, ms.builtin_backend, ms.tool_variations_group_id, ms.visibility, ms.network_access_mode, ms.requires_upstream_auth, ms.setup_guide_completed_at, ms.skills_audience, ms.created_at, ms.updated_at, ms.deleted_at, ms.deleted
 FROM mcp_servers ms
 WHERE ms.project_id = $1
   AND ms.deleted IS FALSE
@@ -1585,6 +1597,7 @@ func (q *Queries) ListMCPServersByProjectID(ctx context.Context, arg ListMCPServ
 			&i.NetworkAccessMode,
 			&i.RequiresUpstreamAuth,
 			&i.SetupGuideCompletedAt,
+			&i.SkillsAudience,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
@@ -2192,7 +2205,7 @@ func (q *Queries) LockLiveTunneledMCPSource(ctx context.Context, arg LockLiveTun
 }
 
 const lockMCPServerByIDAndProjectID = `-- name: LockMCPServerByIDAndProjectID :one
-SELECT id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, setup_guide_completed_at, created_at, updated_at, deleted_at, deleted
+SELECT id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, setup_guide_completed_at, skills_audience, created_at, updated_at, deleted_at, deleted
 FROM mcp_servers
 WHERE id = $1 AND project_id = $2 AND deleted IS FALSE
 FOR UPDATE
@@ -2224,6 +2237,7 @@ func (q *Queries) LockMCPServerByIDAndProjectID(ctx context.Context, arg LockMCP
 		&i.NetworkAccessMode,
 		&i.RequiresUpstreamAuth,
 		&i.SetupGuideCompletedAt,
+		&i.SkillsAudience,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -2251,7 +2265,7 @@ func (q *Queries) LockMCPServerToolMetadataWrite(ctx context.Context, mcpServerI
 }
 
 const lockMCPServersByIDs = `-- name: LockMCPServersByIDs :many
-SELECT id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, setup_guide_completed_at, created_at, updated_at, deleted_at, deleted
+SELECT id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, setup_guide_completed_at, skills_audience, created_at, updated_at, deleted_at, deleted
 FROM mcp_servers
 WHERE project_id = $1
   AND id = ANY($2::uuid[])
@@ -2292,6 +2306,7 @@ func (q *Queries) LockMCPServersByIDs(ctx context.Context, arg LockMCPServersByI
 			&i.NetworkAccessMode,
 			&i.RequiresUpstreamAuth,
 			&i.SetupGuideCompletedAt,
+			&i.SkillsAudience,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
@@ -2406,7 +2421,7 @@ SET setup_guide_completed_at = CASE
 WHERE id = $2
   AND project_id = $3
   AND deleted IS FALSE
-RETURNING id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, setup_guide_completed_at, created_at, updated_at, deleted_at, deleted
+RETURNING id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, setup_guide_completed_at, skills_audience, created_at, updated_at, deleted_at, deleted
 `
 
 type SetMCPServerSetupGuideCompletedParams struct {
@@ -2437,6 +2452,54 @@ func (q *Queries) SetMCPServerSetupGuideCompleted(ctx context.Context, arg SetMC
 		&i.NetworkAccessMode,
 		&i.RequiresUpstreamAuth,
 		&i.SetupGuideCompletedAt,
+		&i.SkillsAudience,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+		&i.Deleted,
+	)
+	return i, err
+}
+
+const setMCPServerSkillsAudience = `-- name: SetMCPServerSkillsAudience :one
+UPDATE mcp_servers
+SET skills_audience = $1,
+    updated_at = clock_timestamp()
+WHERE id = $2
+  AND project_id = $3
+  AND deleted IS FALSE
+RETURNING id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, setup_guide_completed_at, skills_audience, created_at, updated_at, deleted_at, deleted
+`
+
+type SetMCPServerSkillsAudienceParams struct {
+	SkillsAudience pgtype.Text
+	ID             uuid.UUID
+	ProjectID      uuid.UUID
+}
+
+// NULL stores the members-only default.
+func (q *Queries) SetMCPServerSkillsAudience(ctx context.Context, arg SetMCPServerSkillsAudienceParams) (McpServer, error) {
+	row := q.db.QueryRow(ctx, setMCPServerSkillsAudience, arg.SkillsAudience, arg.ID, arg.ProjectID)
+	var i McpServer
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.Name,
+		&i.Slug,
+		&i.EnvironmentID,
+		&i.UserSessionIssuerID,
+		&i.RemoteSessionIssuerID,
+		&i.RemoteMcpServerID,
+		&i.TunneledMcpServerID,
+		&i.ToolsetID,
+		&i.UnproxiedMcpServerID,
+		&i.BuiltinBackend,
+		&i.ToolVariationsGroupID,
+		&i.Visibility,
+		&i.NetworkAccessMode,
+		&i.RequiresUpstreamAuth,
+		&i.SetupGuideCompletedAt,
+		&i.SkillsAudience,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -2659,7 +2722,7 @@ WHERE id = $7
   AND project_id = $8
   AND toolset_id = $7
   AND deleted IS FALSE
-RETURNING id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, setup_guide_completed_at, created_at, updated_at, deleted_at, deleted
+RETURNING id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, setup_guide_completed_at, skills_audience, created_at, updated_at, deleted_at, deleted
 `
 
 type SyncHostedMCPServerParams struct {
@@ -2705,6 +2768,7 @@ func (q *Queries) SyncHostedMCPServer(ctx context.Context, arg SyncHostedMCPServ
 		&i.NetworkAccessMode,
 		&i.RequiresUpstreamAuth,
 		&i.SetupGuideCompletedAt,
+		&i.SkillsAudience,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -2740,7 +2804,7 @@ SET
     END,
     updated_at = clock_timestamp()
 WHERE id = $14 AND project_id = $15 AND deleted IS FALSE
-RETURNING id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, setup_guide_completed_at, created_at, updated_at, deleted_at, deleted
+RETURNING id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, setup_guide_completed_at, skills_audience, created_at, updated_at, deleted_at, deleted
 `
 
 type UpdateMCPServerParams struct {
@@ -2798,6 +2862,7 @@ func (q *Queries) UpdateMCPServer(ctx context.Context, arg UpdateMCPServerParams
 		&i.NetworkAccessMode,
 		&i.RequiresUpstreamAuth,
 		&i.SetupGuideCompletedAt,
+		&i.SkillsAudience,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,

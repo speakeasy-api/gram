@@ -1135,6 +1135,16 @@ LEFT JOIN agents AS agent
 ORDER BY g.last_used_at DESC NULLS LAST, g.subject_urn
 LIMIT @row_limit::int;
 
+-- name: SetMCPServerSkillsAudience :one
+-- NULL stores the members-only default.
+UPDATE mcp_servers
+SET skills_audience = sqlc.narg('skills_audience'),
+    updated_at = clock_timestamp()
+WHERE id = @id
+  AND project_id = @project_id
+  AND deleted IS FALSE
+RETURNING *;
+
 -- name: SetMCPServerSetupGuideCompleted :one
 -- Marking the guide done again keeps the first completion time.
 UPDATE mcp_servers

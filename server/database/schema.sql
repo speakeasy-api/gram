@@ -11230,6 +11230,11 @@ CREATE TABLE IF NOT EXISTS mcp_servers (
   -- When an admin marked the upstream provider's manual setup guide as done.
   -- NULL means not done yet.
   setup_guide_completed_at timestamptz,
+  -- Who receives the skills linked directly to this server over MCP. NULL means
+  -- members of the owning organization only; 'all_users' also serves every
+  -- caller the server admits, such as a public server's external end users.
+  -- Allowed values are validated in application code.
+  skills_audience TEXT,
 
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),

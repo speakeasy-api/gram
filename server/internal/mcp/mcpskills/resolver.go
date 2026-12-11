@@ -69,8 +69,14 @@ type Scope struct {
 	MemberMCPServerIDs []uuid.UUID
 
 	// UserID is the authenticated caller. An empty, unknown, deleted or
-	// removed caller resolves to no skills.
+	// removed caller resolves to no skills, unless AllAdmittedCallers is set.
 	UserID string
+
+	// AllAdmittedCallers serves the surface's skills to every caller it
+	// admitted, member or not: an MCP server whose owner chose
+	// [AudienceAllUsers]. It applies only to an MCP server target with no
+	// member servers; any other surface stays members only.
+	AllAdmittedCallers bool
 }
 
 // Read describes one resources/read of a served skill to record as an
@@ -155,9 +161,14 @@ func (r *Resolver) resolve(ctx context.Context, scope Scope, key skillKey) ([]En
 		return nil, fmt.Errorf("resolve served skills: %w", err)
 	}
 
-	recipient, err := r.isRecipient(ctx, scope.OrganizationID, scope.UserID)
-	if err != nil || !recipient {
-		return nil, err
+	if scope.AllAdmittedCallers && (scope.Target.Kind != TargetMCPServer || len(scope.MemberMCPServerIDs) > 0) {
+		return nil, fmt.Errorf("resolve served skills: only an MCP server's own links can be served to all admitted callers")
+	}
+	if !scope.AllAdmittedCallers || scope.OrganizationID == "" {
+		recipient, err := r.isRecipient(ctx, scope.OrganizationID, scope.UserID)
+		if err != nil || !recipient {
+			return nil, err
+		}
 	}
 
 	mcpServerIDs := slices.Clone(scope.MemberMCPServerIDs)

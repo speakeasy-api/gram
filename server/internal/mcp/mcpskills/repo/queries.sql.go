@@ -237,6 +237,35 @@ func (q *Queries) GetLiveMCPSkillLinkForTarget(ctx context.Context, arg GetLiveM
 	return i, err
 }
 
+const getMCPServerSkillsAudience = `-- name: GetMCPServerSkillsAudience :one
+SELECT
+    ms.skills_audience,
+    ms.visibility
+FROM mcp_servers ms
+WHERE ms.id = $1
+  AND ms.project_id = $2
+  AND ms.deleted IS FALSE
+`
+
+type GetMCPServerSkillsAudienceParams struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+}
+
+type GetMCPServerSkillsAudienceRow struct {
+	SkillsAudience pgtype.Text
+	Visibility     string
+}
+
+// Who the live MCP server @id in @project_id serves its directly linked skills
+// to, with the visibility that decides whether a wider audience applies.
+func (q *Queries) GetMCPServerSkillsAudience(ctx context.Context, arg GetMCPServerSkillsAudienceParams) (GetMCPServerSkillsAudienceRow, error) {
+	row := q.db.QueryRow(ctx, getMCPServerSkillsAudience, arg.ID, arg.ProjectID)
+	var i GetMCPServerSkillsAudienceRow
+	err := row.Scan(&i.SkillsAudience, &i.Visibility)
+	return i, err
+}
+
 const getMCPSkillLink = `-- name: GetMCPSkillLink :one
 SELECT
     l.id, l.organization_id, l.project_id, l.skill_id, l.pinned_version_id, l.target_kind, l.mcp_server_id, l.meta_mcp_server_id, l.created_by_user_id, l.created_at, l.updated_at, l.deleted_at, l.deleted,

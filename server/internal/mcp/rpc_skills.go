@@ -4,14 +4,20 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"log/slog"
 
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcpskills"
+	mcpskillsrepo "github.com/speakeasy-api/gram/server/internal/mcp/mcpskills/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcpidentity"
 	"github.com/speakeasy-api/gram/server/internal/mcpjsonrpc"
+	"github.com/speakeasy-api/gram/server/internal/mcpservers"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 )
 
@@ -212,7 +218,36 @@ func hostedSkillScope(ctx context.Context, logger *slog.Logger, db *pgxpool.Pool
 		Target:             mcpskills.MCPServerTarget(*serverID),
 		MemberMCPServerIDs: nil,
 		UserID:             userID,
+		AllAdmittedCallers: servesAllAdmittedCallers(ctx, logger, db, *serverID, payload.projectID),
 	}, true
+}
+
+// servesAllAdmittedCallers reports whether the server's owner chose to serve
+// its linked skills to every caller the server admits, not only members of
+// the owning organization. The choice applies only while the server is
+// public: a private server already admits members alone, and must not hand
+// skills to the API keys, agents or workloads it also admits. A lookup failure
+// is logged and treated as members only, so the wider audience fails closed.
+func servesAllAdmittedCallers(ctx context.Context, logger *slog.Logger, db *pgxpool.Pool, serverID, projectID uuid.UUID) bool {
+	row, err := mcpskillsrepo.New(db).GetMCPServerSkillsAudience(ctx, mcpskillsrepo.GetMCPServerSkillsAudienceParams{
+		ID:        serverID,
+		ProjectID: projectID,
+	})
+	if err != nil {
+		if !errors.Is(err, pgx.ErrNoRows) {
+			logger.WarnContext(ctx, "failed to resolve skills audience; serving members only", attr.SlogError(err), attr.SlogMcpServerID(serverID.String()))
+		}
+		return false
+	}
+	return audienceAdmitsAllCallers(conv.FromPGTextOrEmpty[string](row.SkillsAudience), row.Visibility)
+}
+
+// audienceAdmitsAllCallers reports whether a server with the stored skills
+// audience and visibility serves its skills beyond members. An unknown stored
+// audience serves members only.
+func audienceAdmitsAllCallers(storedAudience, visibility string) bool {
+	audience, ok := mcpskills.ParseAudience(storedAudience)
+	return ok && audience == mcpskills.AudienceAllUsers && visibility == mcpservers.VisibilityPublic
 }
 
 // skillRecipientUserID returns the user the request's MCP credential, if

@@ -811,3 +811,39 @@ func entryNames(entries []mcpskills.Entry) []string {
 	}
 	return names
 }
+
+func TestResolverListAllAdmittedCallersServesNonMember(t *testing.T) {
+	t.Parallel()
+
+	ctx, f := newFixture(t)
+	_, _, _ = servedSkill(t, ctx, f, "for-everyone")
+
+	scope := f.scope()
+	scope.UserID = ""
+	entries, err := f.resolver.List(ctx, scope)
+	require.NoError(t, err)
+	require.Empty(t, entries, "a caller with no user id is not a member")
+
+	scope.AllAdmittedCallers = true
+	entries, err = f.resolver.List(ctx, scope)
+	require.NoError(t, err)
+	require.Equal(t, []string{"for-everyone"}, entryNames(entries))
+}
+
+func TestResolverListAllAdmittedCallersRefusedBeyondServerLinks(t *testing.T) {
+	t.Parallel()
+
+	ctx, f := newFixture(t)
+	memberServerID := createServer(t, ctx, f, f.projectID, "member")
+
+	gateway := f.scopeFor(mcpskills.OrganizationGatewayTarget())
+	gateway.AllAdmittedCallers = true
+	_, err := f.resolver.List(ctx, gateway)
+	require.Error(t, err, "a gateway never serves non-members")
+
+	inherited := f.scope()
+	inherited.MemberMCPServerIDs = []uuid.UUID{memberServerID}
+	inherited.AllAdmittedCallers = true
+	_, err = f.resolver.List(ctx, inherited)
+	require.Error(t, err, "inherited member-server links stay members only")
+}
