@@ -9,6 +9,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { AgentFederatedAccess } from "./AgentFederatedAccess";
 
 const mocks = vi.hoisted(() => ({
+  update: vi.fn(),
   admissions: [] as WorkloadAdmission[],
   issuers: [] as WorkloadIssuer[],
   isPending: false,
@@ -36,7 +37,7 @@ vi.mock("@gram/client/react-query/withdrawWorkloadSubject.js", () => ({
 }));
 vi.mock("@gram/client/react-query/updateWorkloadIssuer.js", () => ({
   useUpdateWorkloadIssuerMutation: () => ({
-    mutate: vi.fn(),
+    mutate: mocks.update,
     isPending: false,
   }),
 }));
@@ -46,6 +47,10 @@ vi.mock("@/components/require-scope", () => ({
 vi.mock("@/contexts/Sdk", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useSlugs: () => ({ orgSlug: "acme", projectSlug: "default" }),
+}));
+vi.mock("@/contexts/Auth", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useProject: () => ({ id: "proj_team", slug: "team", name: "Team" }),
 }));
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
@@ -207,7 +212,11 @@ afterEach(() => {
   mocks.catalog = "loaded";
   mocks.withdraw.mockReset();
   mocks.refetch.mockReset();
+  mocks.update.mockReset();
 });
+
+/** The row-level ways back to token reuse, by any name it has had. */
+const reuseControlName = /token reuse|issuer policy|More actions/i;
 
 it("warns when a wildcard rule matches any GitHub repository", () => {
   mocks.admissions = [
@@ -524,12 +533,12 @@ it.each([
   },
 );
 
-it("renders one policy control per issuer while preserving every subject row", () => {
+it("keeps token reuse off the rows and flags only an issuer that reuses tokens", () => {
   const issuer: WorkloadIssuer = {
     id: "iss_1",
     name: "Example cluster",
-    issuer: "https://issuer.example",
-    jwksUri: "https://issuer.example/jwks",
+    issuer: "https://cluster.example",
+    jwksUri: "https://cluster.example/jwks",
     description: "",
     tags: [],
     allowAssertionReuse: false,
@@ -541,7 +550,12 @@ it("renders one policy control per issuer while preserving every subject row", (
   };
   mocks.issuers = [
     issuer,
-    { ...issuer, id: "iss_2", name: "Other cluster" },
+    {
+      ...issuer,
+      id: "iss_2",
+      name: "Other cluster",
+      allowAssertionReuse: true,
+    },
     { ...issuer, id: "iss_unused", name: "Unused cluster" },
   ];
   mocks.admissions = [
@@ -554,18 +568,18 @@ it("renders one policy control per issuer while preserving every subject row", (
     }),
   ];
   renderPanel();
+  // The setting waits behind each row's menu, not on the row itself.
   expect(
-    screen.getAllByRole("button", {
-      name: "Edit Example cluster issuer policy",
-    }),
-  ).toHaveLength(1);
-  expect(
-    screen.getAllByRole("button", { name: "Edit Other cluster issuer policy" }),
-  ).toHaveLength(1);
-  expect(
-    screen.queryByRole("button", { name: "Edit Unused cluster issuer policy" }),
+    screen.queryByRole("button", { name: /token reuse|issuer policy/i }),
   ).toBeNull();
-  expect(screen.getAllByText("Assertion reuse off (jti/uti)")).toHaveLength(2);
+  expect(screen.queryByText(/jti|uti|Assertion reuse/)).toBeNull();
+  // Single-use is the default and shows nothing; only the exception is marked.
+  expect(screen.getAllByText("Token reuse allowed")).toHaveLength(1);
+  expect(
+    screen.getByText(
+      "Each platform signs in with its own short-lived tokens, so there's no key to store or rotate.",
+    ),
+  ).toBeTruthy();
   expect(
     screen.getAllByRole("button", { name: /Remove .* access/ }),
   ).toHaveLength(3);
@@ -605,11 +619,8 @@ it("counts an assistant's running sandboxes on one row instead of listing each",
   expect(screen.getAllByText("Assistant runtime")).toHaveLength(1);
   expect(screen.getByText("3 running sandboxes")).toBeTruthy();
   expect(screen.queryByText(issuer.name)).toBeNull();
-  expect(
-    screen.getAllByRole("button", {
-      name: `Edit ${issuer.name} issuer policy`,
-    }),
-  ).toHaveLength(1);
+  // The runtime needs reuse to work, so its row offers no way to turn it off.
+  expect(screen.queryByRole("button", { name: reuseControlName })).toBeNull();
   // Removing one sandbox's sign-in only breaks that sandbox, so only the
   // platform's own row offers it.
   expect(
@@ -649,7 +660,7 @@ it("keeps a customer's own admission on its row when it only carries the runtime
   ).toBeTruthy();
 });
 
-it("shows the runtime issuer's policy control once when it also has an ordinary admission", () => {
+it("offers no token reuse control for the runtime issuer, even beside an ordinary admission", () => {
   const issuer: WorkloadIssuer = {
     id: "iss_kit",
     name: `kit-runtime-${"0".repeat(32)}`,
@@ -683,9 +694,106 @@ it("shows the runtime issuer's policy control once when it also has an ordinary 
   ];
   renderPanel();
   expect(screen.getByText("Assistant runtime")).toBeTruthy();
-  expect(
-    screen.getAllByRole("button", {
-      name: `Edit ${issuer.name} issuer policy`,
+  // Not even from the ordinary admission that shares the runtime's issuer.
+  expect(screen.queryByRole("button", { name: reuseControlName })).toBeNull();
+  expect(screen.getAllByText("Token reuse allowed")).toHaveLength(1);
+});
+
+function issuerRow(over: Partial<WorkloadIssuer>): WorkloadIssuer {
+  return {
+    id: "iss_x",
+    name: "Example",
+    issuer: "https://example.invalid",
+    jwksUri: "https://example.invalid/jwks",
+    description: "",
+    tags: [],
+    allowAssertionReuse: false,
+    allowWildcardAdmission: true,
+    organizationId: "org_example",
+    projectId: "",
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    ...over,
+  };
+}
+
+it("opens token reuse for the clicked row's issuer, without agent write", () => {
+  mocks.issuers = [
+    issuerRow({ id: "iss_gha", name: "GitHub Actions" }),
+    issuerRow({
+      id: "iss_gke",
+      name: "GKE cluster",
+      issuer: "https://gke.example",
     }),
-  ).toHaveLength(1);
+  ];
+  mocks.admissions = [
+    admission({
+      id: "adm_gha",
+      workloadIssuerId: "iss_gha",
+      issuerName: "GitHub Actions",
+      matchKind: "exact",
+    }),
+    admission({
+      id: "adm_gke",
+      workloadIssuerId: "iss_gke",
+      issuerName: "GKE cluster",
+      issuer: "https://gke.example",
+      matchKind: "exact",
+    }),
+  ];
+  // A workload operator who cannot edit the agent: Change is not offered,
+  // but each platform's own setting still is.
+  renderPanel({
+    ...agent,
+    permissions: { ...agent.permissions, write: false },
+  } as ManagedAgent);
+  expect(screen.queryByRole("link", { name: /^Change / })).toBeNull();
+  fireEvent.pointerDown(
+    screen.getByRole("button", { name: "More actions for GKE cluster" }),
+    { button: 0, ctrlKey: false },
+  );
+  fireEvent.click(screen.getByRole("menuitem", { name: "Token reuse…" }));
+  expect(
+    screen.getByRole("dialog", { name: "Token reuse for GKE cluster" }),
+  ).toBeTruthy();
+  fireEvent.click(
+    screen.getByRole("checkbox", {
+      name: "Let a sign-in token be reused until it expires",
+    }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(mocks.update).toHaveBeenCalledWith({
+    request: {
+      gramProject: "team",
+      updateWorkloadIssuerForm: { id: "iss_gke", allowAssertionReuse: true },
+    },
+  });
+});
+
+it("offers Claude Tag's token reuse only to clear an existing opt-in", () => {
+  // The catalog's Claude Tag entry reads this issuer URL.
+  const tag = issuerRow({
+    id: "iss_tag",
+    name: "Claude Tag",
+    issuer: "https://issuer.example",
+  });
+  mocks.admissions = [admission({ workloadIssuerId: "iss_tag" })];
+  mocks.issuers = [tag];
+  const { unmount } = renderPanel();
+  expect(screen.queryByRole("button", { name: reuseControlName })).toBeNull();
+  unmount();
+
+  mocks.issuers = [{ ...tag, allowAssertionReuse: true }];
+  renderPanel();
+  fireEvent.pointerDown(
+    screen.getByRole("button", { name: "More actions for Claude Tag" }),
+    { button: 0, ctrlKey: false },
+  );
+  fireEvent.click(screen.getByRole("menuitem", { name: "Token reuse…" }));
+  const checkbox = screen.getByRole("checkbox", {
+    name: "Let a sign-in token be reused until it expires",
+  }) as HTMLInputElement;
+  fireEvent.click(checkbox);
+  expect(checkbox.checked).toBe(false);
+  expect(checkbox.disabled).toBe(true);
 });

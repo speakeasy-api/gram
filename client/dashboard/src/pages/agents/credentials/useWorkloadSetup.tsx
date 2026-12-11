@@ -3,6 +3,13 @@ import { useSdkClient } from "@/contexts/Sdk";
 import { WorkloadIssuerSelector } from "./WorkloadIssuerSelector";
 import type { WorkloadIssuer } from "@gram/client/models/components/workloadissuer.js";
 import { AssertionReuseField } from "../WorkloadIssuerPolicy";
+import { CLAUDE_TAG_KEY } from "../tokenReuse";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/Collapsible";
+import { ChevronRight } from "lucide-react";
 import { ServiceError } from "@gram/client/models/errors/serviceerror.js";
 import type { WorkloadAdmission } from "@gram/client/models/components/workloadadmission.js";
 import { useAdmitWorkloadSubjectMutation } from "@gram/client/react-query/admitWorkloadSubject.js";
@@ -458,6 +465,14 @@ export function useWorkloadSetup({
       (customFlow
         ? connectedIssuer(connection.issuer, tierIssuers) !== undefined
         : targetIssuer !== undefined));
+  // Token reuse is chosen here only when this setup registers a new issuer.
+  // An issuer that is already trusted is changed from the agent's Federated
+  // access row, which knows exactly which issuer it is. Claude Tag's tokens
+  // are never sent twice, so registering it offers no reuse.
+  const offersReuse =
+    !isTrusted &&
+    platformKey !== CLAUDE_TAG_KEY &&
+    entry?.key !== CLAUDE_TAG_KEY;
   // Whether this setup overrides inherited trust, or must register at all,
   // is only known once the project's policy is read: registering on an
   // unread one could add a project issuer beside one the organization
@@ -652,7 +667,8 @@ export function useWorkloadSetup({
               description: connection.description,
               issuer: connection.issuer,
               jwksUri: connection.jwksUri,
-              allowAssertionReuse: reuseIssuer === connection.issuer,
+              allowAssertionReuse:
+                offersReuse && reuseIssuer === connection.issuer,
               tags: [],
             },
           },
@@ -937,16 +953,29 @@ export function useWorkloadSetup({
                 checked either.
               </p>
             )}
-            {step.phase === "create" && !isTrusted && (
-              <AssertionReuseField
-                checked={
-                  connection !== null && reuseIssuer === connection.issuer
-                }
-                disabled={connecting || connection === null}
-                onChange={(checked) =>
-                  setReuseIssuer(checked ? (connection?.issuer ?? null) : null)
-                }
-              />
+            {step.phase === "create" && offersReuse && (
+              <Collapsible>
+                <CollapsibleTrigger className="text-muted-foreground hover:text-foreground flex items-center gap-1 text-sm [&[data-state=open]>svg]:rotate-90">
+                  <ChevronRight
+                    aria-hidden="true"
+                    className="size-3.5 transition-transform"
+                  />
+                  Advanced
+                </CollapsibleTrigger>
+                <CollapsibleContent className="mt-3">
+                  <AssertionReuseField
+                    checked={
+                      connection !== null && reuseIssuer === connection.issuer
+                    }
+                    disabled={connecting || connection === null}
+                    onChange={(checked) =>
+                      setReuseIssuer(
+                        checked ? (connection?.issuer ?? null) : null,
+                      )
+                    }
+                  />
+                </CollapsibleContent>
+              </Collapsible>
             )}
           </div>
         )}

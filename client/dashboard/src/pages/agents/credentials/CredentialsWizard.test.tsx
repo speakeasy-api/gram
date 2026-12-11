@@ -1122,8 +1122,8 @@ const platform = {
   },
 };
 
-async function reachPlatformSetup() {
-  mocks.platforms.mockReturnValue([platform]);
+async function reachPlatformSetup(entry: typeof platform = platform) {
+  mocks.platforms.mockReturnValue([entry]);
   setup();
   fireEvent.change(screen.getByLabelText("Name"), {
     target: { value: "Release Bot" },
@@ -1403,7 +1403,7 @@ describe("Federating a platform's own tokens", () => {
     expect(mocks.createAgent).not.toHaveBeenCalled();
   });
 
-  it.each([false, true])(
+  it.each([false])(
     "creates the agent with issuer assertion reuse %s",
     async (allowAssertionReuse) => {
       await reachPlatformSetup();
@@ -1417,18 +1417,13 @@ describe("Federating a platform's own tokens", () => {
         screen.queryByRole("heading", { name: "Save the access rule" }),
       ).toBeNull();
       expect(screen.queryByLabelText("Agent")).toBeNull();
+      // Claude Tag never sends a token twice, so it offers no reuse setting.
+      expect(screen.queryByRole("button", { name: "Advanced" })).toBeNull();
       expect(
-        (
-          screen.getByRole("checkbox", {
-            name: "Allow assertion reuse",
-          }) as HTMLInputElement
-        ).checked,
-      ).toBe(false);
-      if (allowAssertionReuse) {
-        fireEvent.click(
-          screen.getByRole("checkbox", { name: "Allow assertion reuse" }),
-        );
-      }
+        screen.queryByRole("checkbox", {
+          name: "Let a sign-in token be reused until it expires",
+        }),
+      ).toBeNull();
       fireEvent.click(
         screen.getByRole("button", { name: "Connect Claude Tag" }),
       );
@@ -1579,6 +1574,7 @@ describe("Connecting a GKE cluster", () => {
   /** Connects a cluster for an agent that reaches these servers, then shows the pod step. */
   async function reachPodStep(
     servers: (typeof githubServer)[] = [githubServer],
+    beforeConnect?: () => void,
   ) {
     mocks.platforms.mockReturnValue([gke]);
     mocks.mcpServers.mockResolvedValue({ mcpServers: servers });
@@ -1613,6 +1609,7 @@ describe("Connecting a GKE cluster", () => {
     fireEvent.change(screen.getByLabelText("Service account"), {
       target: { value: "review-agent" },
     });
+    beforeConnect?.();
     fireEvent.click(screen.getByRole("button", { name: "Connect GKE" }));
     await screen.findByRole("heading", {
       name: "Give the pod a Speakeasy token",
@@ -1958,6 +1955,28 @@ describe("Connecting a GKE cluster", () => {
     expect(text).not.toContain("resource=");
     expect(text).not.toContain("SPEAKEASY_TOKEN_ENDPOINT");
   });
+
+  it.each([false, true])(
+    "registers the cluster with token reuse %s, set behind Advanced",
+    async (allowAssertionReuse) => {
+      const reuseName = "Let a sign-in token be reused until it expires";
+      await reachPodStep([githubServer], () => {
+        // The setting is rare, so it waits behind Advanced, off by default.
+        expect(screen.queryByRole("checkbox", { name: reuseName })).toBeNull();
+        fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
+        const checkbox = screen.getByRole("checkbox", {
+          name: reuseName,
+        }) as HTMLInputElement;
+        expect(checkbox.checked).toBe(false);
+        if (allowAssertionReuse) fireEvent.click(checkbox);
+      });
+      await waitFor(() => expect(mocks.registerIssuer).toHaveBeenCalled());
+      expect(
+        mocks.registerIssuer.mock.calls[0]?.[0]?.request
+          ?.registerWorkloadIssuerForm?.allowAssertionReuse,
+      ).toBe(allowAssertionReuse);
+    },
+  );
 
   it("says why the values are missing and which placeholders stand in", async () => {
     await reachPodStep();
@@ -4088,6 +4107,19 @@ describe("Editing an agent that already exists", () => {
     await screen.findByRole("heading", { name: "Your repository" });
     return view;
   }
+
+  // Token reuse belongs to the trusted platform, and Change edits one of the
+  // agent's rules, which may not be the platform the reader meant. So an
+  // issuer that is already trusted has its reuse changed from its own row.
+  it("offers no token reuse when changing a rule under a trusted platform", async () => {
+    await reachExistingGitHubRule();
+    expect(screen.queryByRole("button", { name: "Advanced" })).toBeNull();
+    expect(
+      screen.queryByRole("checkbox", {
+        name: "Let a sign-in token be reused until it expires",
+      }),
+    ).toBeNull();
+  });
 
   // An issuer that no longer allows wildcard rules leaves a saved wildcard
   // inert: it is still listed, and it admits nothing.

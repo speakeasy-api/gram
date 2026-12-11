@@ -1,4 +1,4 @@
-import { RequireScope } from "@/components/require-scope";
+import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import type { WorkloadIssuer } from "@gram/client/models/components/workloadissuer.js";
@@ -8,15 +8,19 @@ import { invalidateAllWorkloadIdentities } from "@gram/client/react-query/worklo
 import { useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { toast } from "sonner";
+import type { TokenReuseControl } from "./tokenReuse";
 
 export function AssertionReuseField({
   checked,
   onChange,
   disabled = false,
+  canEnable = true,
 }: {
   checked: boolean;
   onChange: (checked: boolean) => void;
   disabled?: boolean;
+  /** False when the setting may only be turned off. */
+  canEnable?: boolean;
 }): JSX.Element {
   const descriptionId = useId();
   return (
@@ -25,121 +29,135 @@ export function AssertionReuseField({
         <input
           type="checkbox"
           checked={checked}
-          disabled={disabled}
+          disabled={disabled || (!checked && !canEnable)}
           onChange={(event) => onChange(event.target.checked)}
           aria-describedby={descriptionId}
         />
-        Allow assertion reuse
+        Let a sign-in token be reused until it expires
       </label>
       <p id={descriptionId} className="text-muted-foreground">
-        Off by default: assertions with a jti or uti are single-use. Enable only
-        when this issuer needs to reuse still-valid assertions, such as
-        Kubernetes projected service account tokens. Signature, expiry,
-        audience, and admission checks still apply. Tokens without jti or uti
-        are unchanged. This setting affects every workload using this issuer,
-        not just this agent.
+        Off by default, so a token that carries a unique ID signs in once.
+        Tokens without one are unaffected. Turn this on only for platforms that
+        send the same token again, such as Kubernetes service account tokens.
+        Every other check still applies. This changes sign-in for every agent
+        this platform signs in as, not just this one.
       </p>
+      {!canEnable && (
+        <p className="text-muted-foreground">
+          This platform never sends a token twice, so reuse can only be turned
+          off.
+        </p>
+      )}
     </div>
   );
 }
 
-export function WorkloadIssuerPolicy({
+/**
+ * Edits one issuer's token reuse. The draft lives in this component, so its
+ * parent keys it by issuer id: a refreshed list can never carry a draft over
+ * to another issuer while the dialog is open.
+ */
+export function WorkloadIssuerPolicyDialog({
   issuer,
+  projectSlug,
+  control,
+  open,
+  onOpenChange,
 }: {
   issuer: WorkloadIssuer;
+  /** The project the issuer was read from, so the update finds it there. */
+  projectSlug: string;
+  control: Exclude<TokenReuseControl, "none">;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 }): JSX.Element {
   const queryClient = useQueryClient();
-  const [open, setOpen] = useState(false);
-  const [allowAssertionReuse, setAllowAssertionReuse] = useState(false);
+  const [allowAssertionReuse, setAllowAssertionReuse] = useState(
+    issuer.allowAssertionReuse ?? false,
+  );
   const update = useUpdateWorkloadIssuerMutation({
     onSuccess: async () => {
       await Promise.all([
         invalidateAllWorkloadIdentities(queryClient, { refetchType: "all" }),
         invalidateAllWorkloadAgentSignIn(queryClient, { refetchType: "all" }),
       ]);
-      setOpen(false);
-      toast.success("Issuer policy updated");
+      onOpenChange(false);
+      toast.success("Token reuse updated");
     },
     onError: (error) => {
       toast.error(
-        error instanceof Error
-          ? error.message
-          : "Could not update issuer policy",
+        error instanceof Error ? error.message : "Could not update token reuse",
       );
     },
   });
+  const name = issuer.name || issuer.issuer;
 
   return (
-    <>
-      <span className="text-muted-foreground text-xs">
-        {issuer.allowAssertionReuse
-          ? "Assertion reuse allowed"
-          : "Assertion reuse off (jti/uti)"}
-      </span>
-      <RequireScope scope="workload:write" level="component">
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={() => {
-            setAllowAssertionReuse(issuer.allowAssertionReuse ?? false);
-            setOpen(true);
-          }}
-          aria-label={`Edit ${issuer.name || issuer.issuer} issuer policy`}
-        >
-          <Button.Text>Issuer policy</Button.Text>
-        </Button>
-      </RequireScope>
-      <Dialog
-        open={open}
-        onOpenChange={(next) => {
-          if (!update.isPending) setOpen(next);
-        }}
-      >
-        <Dialog.Content>
-          <Dialog.Header>
-            <Dialog.Title>
-              Issuer policy: {issuer.name || issuer.issuer}
-            </Dialog.Title>
-            <Dialog.Description>
-              Change assertion handling for this trusted issuer across all its
-              workloads.
-            </Dialog.Description>
-          </Dialog.Header>
-          <AssertionReuseField
-            checked={allowAssertionReuse}
-            onChange={setAllowAssertionReuse}
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (update.isPending) return;
+        if (next) setAllowAssertionReuse(issuer.allowAssertionReuse ?? false);
+        onOpenChange(next);
+      }}
+    >
+      <Dialog.Content>
+        <Dialog.Header>
+          <Dialog.Title>Token reuse for {name}</Dialog.Title>
+          <Dialog.Description>
+            This applies to every agent {name} signs in as.
+          </Dialog.Description>
+        </Dialog.Header>
+        <AssertionReuseField
+          checked={allowAssertionReuse}
+          onChange={setAllowAssertionReuse}
+          disabled={update.isPending}
+          canEnable={control === "full"}
+        />
+        <Dialog.Footer>
+          <Button
+            variant="secondary"
             disabled={update.isPending}
-          />
-          <Dialog.Footer>
-            <Button
-              variant="secondary"
-              disabled={update.isPending}
-              onClick={() => setOpen(false)}
-            >
-              <Button.Text>Cancel</Button.Text>
-            </Button>
-            <RequireScope scope="workload:write" level="component">
-              <Button
-                disabled={update.isPending}
-                onClick={() =>
-                  update.mutate({
-                    request: {
-                      updateWorkloadIssuerForm: {
-                        id: issuer.id,
-                        allowAssertionReuse,
-                      },
-                    },
-                  })
-                }
-              >
-                <Button.Text>
-                  {update.isPending ? "Saving…" : "Save issuer policy"}
-                </Button.Text>
-              </Button>
-            </RequireScope>
-          </Dialog.Footer>
-        </Dialog.Content>
-      </Dialog>
-    </>
+            onClick={() => onOpenChange(false)}
+          >
+            <Button.Text>Cancel</Button.Text>
+          </Button>
+          <Button
+            disabled={update.isPending}
+            onClick={() =>
+              update.mutate({
+                request: {
+                  ...(projectSlug ? { gramProject: projectSlug } : {}),
+                  updateWorkloadIssuerForm: {
+                    id: issuer.id,
+                    allowAssertionReuse,
+                  },
+                },
+              })
+            }
+          >
+            <Button.Text>{update.isPending ? "Saving…" : "Save"}</Button.Text>
+          </Button>
+        </Dialog.Footer>
+      </Dialog.Content>
+    </Dialog>
+  );
+}
+
+/**
+ * Marks a platform allowed to reuse sign-in tokens. Single-use is the default
+ * and shows nothing, so only the exception draws the eye. The flag grants
+ * permission; it does not record that a token was reused.
+ */
+export function AssertionReuseBadge({
+  issuer,
+}: {
+  issuer: WorkloadIssuer | undefined;
+}): JSX.Element | null {
+  if (!issuer?.allowAssertionReuse) return null;
+  return (
+    <Badge size="sm" variant="neutral">
+      Token reuse allowed
+    </Badge>
   );
 }

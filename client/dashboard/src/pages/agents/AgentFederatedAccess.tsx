@@ -1,4 +1,10 @@
-import { WorkloadIssuerPolicy } from "./WorkloadIssuerPolicy";
+import {
+  AssertionReuseBadge,
+  WorkloadIssuerPolicyDialog,
+} from "./WorkloadIssuerPolicy";
+import { isManagedRuntimeIssuer, tokenReuseControl } from "./tokenReuse";
+import { MoreActions } from "@/components/ui/MoreActions";
+import { useProject } from "@/contexts/Auth";
 import { RequireScope } from "@/components/require-scope";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
@@ -104,6 +110,11 @@ export function AgentFederatedAccess({
   const routes = useRoutes();
   const identities = useAgentAdmissions(agent.id);
   const [removing, setRemoving] = useState<WorkloadAdmission | null>(null);
+  // The issuer whose token reuse is being edited, by id, so a refreshed list
+  // still opens the issuer that was clicked.
+  const [editingReuse, setEditingReuse] = useState<string | null>(null);
+  // The project the admissions were read from; an update is sent there too.
+  const project = useProject();
 
   const withdraw = useWithdrawWorkloadSubjectMutation({
     onSuccess: async () => {
@@ -125,6 +136,12 @@ export function AgentFederatedAccess({
   const rows = federatedAccessRows(mine, identities.issuers);
   // Only read when a rule needs it: the catalog says how to read a rule back.
   const catalog = useCatalogEntries(mine.length > 0);
+  const reuseIssuer = identities.issuers.find(
+    (issuer) => issuer.id === editingReuse,
+  );
+  const reuseControl = reuseIssuer
+    ? tokenReuseControl(reuseIssuer, catalog)
+    : "none";
   const githubWideRules = new Set(
     mine
       .filter(
@@ -147,11 +164,7 @@ export function AgentFederatedAccess({
         error={identities.isError}
         onRetry={identities.refetch}
         loadingRows={1}
-        footer={
-          mine.length === 0
-            ? undefined
-            : "Each platform signs its own short-lived tokens, so no key is minted. Speakeasy trades them for a session as this agent."
-        }
+        footer={mine.length === 0 ? undefined : federatedAccessFooter(rows)}
       >
         {githubWideRules.size > 0 && (
           <div className="px-4 py-3">
@@ -173,11 +186,6 @@ export function AgentFederatedAccess({
                 // Each running sandbox gets its own sign-in when it starts and
                 // loses it when it stops, so they are counted, not listed.
                 detail={`${row.count} running ${row.count === 1 ? "sandbox" : "sandboxes"}`}
-                trailing={
-                  row.showPolicy ? (
-                    <WorkloadIssuerPolicy issuer={row.issuer} />
-                  ) : undefined
-                }
               />
             ) : (
               <IdentityPanelRow
@@ -205,7 +213,9 @@ export function AgentFederatedAccess({
                 }
                 trailing={
                   <div className="flex items-center gap-2">
-                    {row.issuer && <WorkloadIssuerPolicy issuer={row.issuer} />}
+                    {/* Single-use is the default, so the row only flags the
+                        exception. */}
+                    <AssertionReuseBadge issuer={row.issuer} />
                     {/* The setup flow's Agent sign-in step, which reads the
                         rule back and replaces it when it changes. */}
                     {agent.permissions.write && (
@@ -229,6 +239,24 @@ export function AgentFederatedAccess({
                         <Button.Text>Remove</Button.Text>
                       </Button>
                     </RequireScope>
+                    {row.issuer &&
+                      tokenReuseControl(row.issuer, catalog) !== "none" && (
+                        // Keyed by this row's issuer and gated on workload
+                        // access alone: Change edits one of the agent's
+                        // rules and needs agent write, so it cannot stand in.
+                        <RequireScope scope="workload:write" level="component">
+                          <MoreActions
+                            triggerAriaLabel={`More actions for ${row.admission.issuerName || row.admission.issuer}`}
+                            actions={[
+                              {
+                                label: "Token reuse…",
+                                onClick: () =>
+                                  setEditingReuse(row.issuer?.id ?? null),
+                              },
+                            ]}
+                          />
+                        </RequireScope>
+                      )}
                   </div>
                 }
               />
@@ -236,6 +264,19 @@ export function AgentFederatedAccess({
           )
         )}
       </IdentityPanel>
+
+      {reuseIssuer && reuseControl !== "none" && (
+        <WorkloadIssuerPolicyDialog
+          key={reuseIssuer.id}
+          issuer={reuseIssuer}
+          projectSlug={project.slug}
+          control={reuseControl}
+          open
+          onOpenChange={(next) => {
+            if (!next) setEditingReuse(null);
+          }}
+        />
+      )}
 
       <Dialog
         open={removing !== null}
@@ -284,16 +325,29 @@ type FederatedAccessRow =
   | {
       kind: "runtime";
       issuer: WorkloadIssuer;
-      // The issuer's policy control shows once, on its first row.
-      showPolicy: boolean;
       count: number;
     }
   | {
       kind: "admission";
       admission: WorkloadAdmission;
-      // The issuer's policy control shows once, on its first row.
       issuer: WorkloadIssuer | undefined;
     };
+
+/**
+ * How federated sign-in works, naming the platform when there is only one.
+ */
+function federatedAccessFooter(rows: FederatedAccessRow[]): string {
+  const names = new Set(
+    rows.map((row) =>
+      row.kind === "runtime"
+        ? "The assistant runtime"
+        : row.admission.issuerName || row.admission.issuer,
+    ),
+  );
+  const [only] = names;
+  const subject = names.size === 1 && only ? only : "Each platform";
+  return `${subject} signs in with its own short-lived tokens, so there's no key to store or rotate.`;
+}
 
 /**
  * Whether Speakeasy created this admission for one of its own assistant
@@ -306,9 +360,7 @@ function isRuntimeAdmission(
   issuer: WorkloadIssuer,
 ): boolean {
   return (
-    /^kit-runtime-[0-9a-f]{32}$/.test(issuer.name) &&
-    issuer.tags.length === 1 &&
-    issuer.tags[0] === "kit-runtime" &&
+    isManagedRuntimeIssuer(issuer) &&
     issuer.allowAssertionReuse &&
     !issuer.allowWildcardAdmission &&
     admission.matchKind === "exact" &&
@@ -328,7 +380,6 @@ function federatedAccessRows(
   const issuerByID = new Map(issuers.map((issuer) => [issuer.id, issuer]));
   const rows: FederatedAccessRow[] = [];
   const runtimeRows = new Map<string, { count: number }>();
-  const issuersShown = new Set<string>();
   for (const admission of admissions) {
     const issuer = issuerByID.get(admission.workloadIssuerId);
     if (issuer && isRuntimeAdmission(admission, issuer)) {
@@ -336,25 +387,13 @@ function federatedAccessRows(
       if (existing) {
         existing.count += 1;
       } else {
-        const row = {
-          kind: "runtime" as const,
-          issuer,
-          showPolicy: !issuersShown.has(issuer.id),
-          count: 1,
-        };
-        issuersShown.add(issuer.id);
+        const row = { kind: "runtime" as const, issuer, count: 1 };
         runtimeRows.set(issuer.id, row);
         rows.push(row);
       }
       continue;
     }
-    const first = issuer !== undefined && !issuersShown.has(issuer.id);
-    if (issuer) issuersShown.add(issuer.id);
-    rows.push({
-      kind: "admission",
-      admission,
-      issuer: first ? issuer : undefined,
-    });
+    rows.push({ kind: "admission", admission, issuer });
   }
   return rows;
 }
