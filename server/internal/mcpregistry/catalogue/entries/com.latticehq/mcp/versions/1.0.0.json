@@ -1,0 +1,22 @@
+{
+  "server": {
+    "name": "com.latticehq/mcp",
+    "title": "Lattice",
+    "description": "Lattice's hosted MCP server for employee data, goals, feedback, and performance reviews.",
+    "version": "1.0.0",
+    "websiteUrl": "https://lattice.com",
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://api.latticehq.com/mcp"
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "documentationUrl": "https://www.speakeasy.com/docs/ai-control-plane/guides/lattice",
+      "authSetup": "manual",
+      "authDiscoveryStatus": "complete"
+    }
+  }
+}
