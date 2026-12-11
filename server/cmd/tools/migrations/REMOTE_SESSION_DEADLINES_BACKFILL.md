@@ -18,7 +18,7 @@ Run from `server/`. `GRAM_DATABASE_URL` must point directly at the intended Post
 
 1. The release that writes the stored deadlines is deployed (it still reads the limits the old way).
 2. No image built before that release is still a rollback target. An older image authorizes grants without deadlines. If one was rolled back to, run the backfill again.
-3. Run the backfill, then confirm `limited_pending=0` **and** `unlimited_with_deadlines=0`.
+3. Run the backfill, then confirm `limited_pending=0` **and** `unlimited_with_deadlines=0`. Run it again until both are. `busy_clients` is diagnostic only: a skipped client whose deadlines were already current needs nothing, and one that did need work is still counted in one of the two mismatch counts.
 4. Only then merge the change that reads the stored deadlines.
 
 ## Preview (default)
@@ -43,16 +43,20 @@ GRAM_DATABASE_URL=... go run ./cmd/tools/migrations remote-session-deadlines \
 
 `-confirm-target` must exactly match the host, port, and database parsed from `GRAM_DATABASE_URL`. The URL must name a database and a single host, and require TLS (`sslmode=require`, `verify-ca` or `verify-full`). The run lists clients with a limit in id order, `-batch-size` per page (default 200, at most 5000), and recomputes each client in its own transaction. An interrupted run continues correctly when run again.
 
-Each client's grants are locked and updated in one transaction while the client row is locked. That blocks limit changes and new authorizations on that client until it commits, as a limit change does. Use stamps on that client skip rather than wait, so outbound requests are not delayed; the uses stay due and are stamped on the next request.
+Each client's grants are locked and updated in one short transaction while the client row is locked. That blocks limit changes and new authorizations on that client until it commits, as a limit change does. Use stamps never lock the client row. A stamp on one of the client's grants waits for the commit, then moves the newly stored deadline; it gives up after 500 ms, counted in the `remote_session.use_stamp.skipped` metric, rather than hold up a request.
+
+The run takes a client's grants all at once or not at all, so it never waits for one grant while holding another. When another transaction holds one of them, it retries for up to 30 seconds; that budget covers only the grants, not the wait for the client row before them. A client still busy after that is skipped and listed as `busy client: <id>`. If its grants needed work they stay in `limited_pending` (or `unlimited_with_deadlines` for a client without limits) until a later run covers them.
 
 ## Output
 
 ```
-mode=… environment=… clients=N updated=N
+mode=… environment=… clients=N updated=N busy_clients=N
+busy client: <client id>   (one line per busy client)
 before: limited_clients=N limited_current=N limited_pending=N limited_pending_legacy=N unlimited=N unlimited_with_deadlines=N
 after: …   (apply only)
 ```
 
+- `busy_clients`: clients an apply skipped because another transaction held one of their grants for 30 seconds. Diagnostic: the two mismatch counts say whether another run is needed.
 - `clients`: clients an apply reconciled. `updated`: grants it changed. Both are 0 in a preview.
 - `limited_clients`: live clients with an inactivity timeout or a maximum.
 - `limited_current`: live grants on those clients whose stored deadlines already match their client's limits.
@@ -61,7 +65,7 @@ after: …   (apply only)
 - `unlimited`: live grants on clients without limits, correctly storing no deadlines.
 - `unlimited_with_deadlines`: live grants on clients without limits that still store a deadline. A writer from before this release can clear a client's last limit without recomputing, for example during a mixed-version rollout or a rollback. An apply clears them. A nonzero count after an apply means a limit was cleared during the run; run it again.
 
-Counts never name clients, organizations, or people. Do not record identifiers in tickets or pull requests.
+Counts never name organizations or people; busy clients are listed by internal id so the operator can re-run. Do not record identifiers in tickets or pull requests.
 
 On failure the command prints how many clients and grants it changed before the error and exits non-zero.
 

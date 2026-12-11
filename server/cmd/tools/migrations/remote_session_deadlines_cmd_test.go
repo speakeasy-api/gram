@@ -68,11 +68,11 @@ func TestFormatRemoteSessionDeadlinesReport(t *testing.T) {
 		After:   remotesessiondeadlines.Counts{LimitedClients: 2, LimitedCurrent: 6, LimitedPending: 0, LimitedPendingLegacy: 0, Unlimited: 7, UnlimitedWithDeadlines: 0},
 	}
 	require.Equal(t,
-		"mode=preview environment=staging clients=2 updated=5\n"+
+		"mode=preview environment=staging clients=2 updated=5 busy_clients=0\n"+
 			"before: limited_clients=2 limited_current=1 limited_pending=5 limited_pending_legacy=1 unlimited=7 unlimited_with_deadlines=0\n",
 		formatRemoteSessionDeadlinesReport(false, "staging", report))
 	require.Equal(t,
-		"mode=apply environment=staging clients=2 updated=5\n"+
+		"mode=apply environment=staging clients=2 updated=5 busy_clients=0\n"+
 			"before: limited_clients=2 limited_current=1 limited_pending=5 limited_pending_legacy=1 unlimited=7 unlimited_with_deadlines=0\n"+
 			"after: limited_clients=2 limited_current=6 limited_pending=0 limited_pending_legacy=0 unlimited=7 unlimited_with_deadlines=0\n",
 		formatRemoteSessionDeadlinesReport(true, "staging", report))

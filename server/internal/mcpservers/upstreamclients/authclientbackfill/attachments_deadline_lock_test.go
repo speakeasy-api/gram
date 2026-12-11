@@ -58,7 +58,7 @@ func TestLockAttachmentTakesTheClientBeforeTheConnection(t *testing.T) {
 	}, 10*time.Second, 10*time.Millisecond, "provisioning waits on the client before it holds the connection")
 
 	// The writer now locks the attached connection; nothing to change.
-	written, err := sessiondeadlines.Recompute(ctx, writer, registration)
+	written, err := sessiondeadlines.Recompute(ctx, writer, registration, sessiondeadlines.LockOptions{})
 	require.NoError(t, err, "the writer does not deadlock with provisioning")
 	require.Zero(t, written)
 	require.NoError(t, writer.Commit(ctx))

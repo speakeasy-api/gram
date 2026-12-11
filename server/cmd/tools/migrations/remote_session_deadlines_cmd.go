@@ -9,7 +9,9 @@ import (
 	"net"
 	"os/signal"
 	"strconv"
+	"strings"
 	"syscall"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -24,6 +26,10 @@ const (
 	remoteSessionDeadlinesDefaultBatch = 200
 
 	remoteSessionDeadlinesMaxBatch = 5000
+
+	// remoteSessionDeadlinesLockBudget is how long one client keeps retrying
+	// grants another transaction holds before the run skips it.
+	remoteSessionDeadlinesLockBudget = 30 * time.Second
 )
 
 type remoteSessionDeadlinesConfig struct {
@@ -105,12 +111,16 @@ func formatRemoteSessionDeadlinesReport(apply bool, environment string, report r
 	if apply {
 		mode = "apply"
 	}
-	out := fmt.Sprintf("mode=%s environment=%s clients=%d updated=%d\n", mode, environment, report.Clients, report.Updated)
-	out += formatRemoteSessionDeadlinesCounts("before", report.Before)
-	if apply {
-		out += formatRemoteSessionDeadlinesCounts("after", report.After)
+	var out strings.Builder
+	fmt.Fprintf(&out, "mode=%s environment=%s clients=%d updated=%d busy_clients=%d\n", mode, environment, report.Clients, report.Updated, len(report.BusyClients))
+	for _, id := range report.BusyClients {
+		fmt.Fprintf(&out, "busy client: %s\n", id)
 	}
-	return out
+	out.WriteString(formatRemoteSessionDeadlinesCounts("before", report.Before))
+	if apply {
+		out.WriteString(formatRemoteSessionDeadlinesCounts("after", report.After))
+	}
+	return out.String()
 }
 
 func runRemoteSessionDeadlines(args []string, stdout io.Writer, getenv func(string) string) int {
@@ -127,7 +137,7 @@ func runRemoteSessionDeadlines(args []string, stdout io.Writer, getenv func(stri
 		return 1
 	}
 	defer pool.Close()
-	report, err := remotesessiondeadlines.Run(ctx, pool, remotesessiondeadlines.Options{Apply: cfg.apply, BatchSize: cfg.batchSize})
+	report, err := remotesessiondeadlines.Run(ctx, pool, remotesessiondeadlines.Options{Apply: cfg.apply, BatchSize: cfg.batchSize, LockBudget: remoteSessionDeadlinesLockBudget})
 	if err != nil {
 		_, _ = fmt.Fprintf(stdout, "migration failed after %d clients and %d grants: %v\n", report.Clients, report.Updated, err)
 		return 1

@@ -66,5 +66,7 @@ func NewGlobalService(logger *slog.Logger, tp trace.TracerProvider, mp metric.Me
 		revoker:               NewUpstreamRevoker(logger, tp, mp, db, enc, secrets, nil, policy, nil),
 		createDiscoveryBudget: defaultCreateDiscoveryBudget,
 		afterLimitStore:       nil,
+		limitLockBudget:       defaultLimitLockBudget,
+		limitLockOnBusy:       nil,
 	}
 }

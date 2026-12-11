@@ -6831,6 +6831,17 @@ func (q *Queries) GetRemoteSessionIssuerForMetadataRefresh(ctx context.Context, 
 	return i, err
 }
 
+const getRemoteSessionLockTimeout = `-- name: GetRemoteSessionLockTimeout :one
+SELECT current_setting('lock_timeout')::text AS timeout
+`
+
+func (q *Queries) GetRemoteSessionLockTimeout(ctx context.Context) (string, error) {
+	row := q.db.QueryRow(ctx, getRemoteSessionLockTimeout)
+	var timeout string
+	err := row.Scan(&timeout)
+	return timeout, err
+}
+
 const getRemoteSessionRecheckEndpoints = `-- name: GetRemoteSessionRecheckEndpoints :many
 WITH bound AS (
   SELECT usi.id, reach.reach_project_id AS reach_project_id, reach.attached, reach.offered_server_id, c.id AS client_id, COALESCE(p.organization_id, usi.organization_id) AS organization_id
@@ -13751,7 +13762,7 @@ FROM remote_sessions
 WHERE remote_session_client_id = $1
   AND deleted IS FALSE
 ORDER BY id
-FOR UPDATE
+FOR UPDATE NOWAIT
 `
 
 type LockLiveRemoteSessionDeadlinesForClientRow struct {
@@ -13767,8 +13778,11 @@ type LockLiveRemoteSessionDeadlinesForClientRow struct {
 // deadlines are computed from. A limit change and the stored-deadlines
 // backfill run it with the client row already locked, then decide in
 // application code which grants to retire and what to store for the rest
-// (see sessiondeadlines). A grant held by another writer is waited for here,
-// so its expiry is evaluated only once this transaction owns it.
+// (see sessiondeadlines). NOWAIT: when another writer holds any of the
+// grants the statement fails at once, and sessiondeadlines.Lock rolls back to
+// a savepoint, releasing the grants it did take, and tries again. A deadline
+// writer therefore never waits for one grant while holding another, so it
+// cannot deadlock with a flow that locks the same grants in another order.
 func (q *Queries) LockLiveRemoteSessionDeadlinesForClient(ctx context.Context, remoteSessionClientID uuid.UUID) ([]LockLiveRemoteSessionDeadlinesForClientRow, error) {
 	rows, err := q.db.Query(ctx, lockLiveRemoteSessionDeadlinesForClient, remoteSessionClientID)
 	if err != nil {
@@ -17313,6 +17327,20 @@ func (q *Queries) SetRemoteSessionLifetimeFixture(ctx context.Context, arg SetRe
 	return err
 }
 
+const setRemoteSessionLockTimeout = `-- name: SetRemoteSessionLockTimeout :one
+SELECT set_config('lock_timeout', $1::text, true)
+`
+
+// Sets lock_timeout for the rest of the transaction (or until the enclosing
+// savepoint is rolled back). A use stamp uses it to bound its wait for a
+// grant row; sessiondeadlines.Lock to bound one attempt by its budget.
+func (q *Queries) SetRemoteSessionLockTimeout(ctx context.Context, timeout string) (string, error) {
+	row := q.db.QueryRow(ctx, setRemoteSessionLockTimeout, timeout)
+	var set_config string
+	err := row.Scan(&set_config)
+	return set_config, err
+}
+
 const setRemoteSessionRefreshExpiresAtIfUnknown = `-- name: SetRemoteSessionRefreshExpiresAtIfUnknown :execrows
 UPDATE remote_sessions AS s
 SET refresh_expires_at = $1
@@ -18001,50 +18029,30 @@ func (q *Queries) TouchEMACredentialLastUsed(ctx context.Context, arg TouchEMACr
 	return err
 }
 
-const touchRemoteSessionLastUsed = `-- name: TouchRemoteSessionLastUsed :one
-WITH due AS (
-    SELECT 1
-    FROM remote_sessions AS grant_row
-    WHERE grant_row.id = $1
-      AND grant_row.remote_session_client_id = $2
-      AND grant_row.grant_generation = $3
-      AND grant_row.deleted IS FALSE
-      AND (grant_row.last_used_at IS NULL OR grant_row.last_used_at <= $4::timestamptz)
-),
-client AS (
-    SELECT client_row.id, client_row.session_inactivity_timeout_seconds, client_row.session_maximum_duration_seconds
-    FROM remote_session_clients AS client_row
-    WHERE client_row.id = $2
-      AND EXISTS (SELECT 1 FROM due)
-    FOR SHARE OF client_row SKIP LOCKED
-),
-stamped AS (
-    UPDATE remote_sessions AS s
-    SET last_used_at = $5::timestamptz,
-        session_idle_expires_at = CASE
-            WHEN c.session_inactivity_timeout_seconds IS NULL THEN NULL
-            ELSE LEAST(GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' + $5::timestamptz, s.session_expires_at)
-        END
-    FROM client AS c
-    WHERE c.id = s.remote_session_client_id
-      AND s.id = $1
-      AND s.remote_session_client_id = $2
-      AND s.grant_generation = $3
-      AND s.deleted IS FALSE
-      AND (c.session_inactivity_timeout_seconds IS NULL OR COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' > $5::timestamptz)
-      AND (c.session_maximum_duration_seconds IS NULL OR COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' > $5::timestamptz)
-      AND (s.last_used_at IS NULL OR s.last_used_at <= $4::timestamptz)
-    RETURNING s.id
-)
-SELECT (EXISTS (SELECT 1 FROM due) AND NOT EXISTS (SELECT 1 FROM client))::boolean AS contended
+const touchRemoteSessionLastUsed = `-- name: TouchRemoteSessionLastUsed :exec
+UPDATE remote_sessions AS s
+SET last_used_at = $1::timestamptz,
+    session_idle_expires_at = CASE
+        WHEN s.session_idle_expires_at IS NULL THEN NULL
+        ELSE LEAST((s.session_idle_expires_at - COALESCE(s.last_used_at, s.authorized_at, s.created_at)) + $1::timestamptz, s.session_expires_at)
+    END
+FROM remote_session_clients AS c
+WHERE c.id = s.remote_session_client_id
+  AND s.id = $2
+  AND s.remote_session_client_id = $3
+  AND s.grant_generation = $4
+  AND s.deleted IS FALSE
+  AND (c.session_inactivity_timeout_seconds IS NULL OR COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' > $1::timestamptz)
+  AND (c.session_maximum_duration_seconds IS NULL OR COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' > $1::timestamptz)
+  AND (s.last_used_at IS NULL OR s.last_used_at <= $5::timestamptz)
 `
 
 type TouchRemoteSessionLastUsedParams struct {
+	NowTs                 pgtype.Timestamptz
 	ID                    uuid.UUID
 	RemoteSessionClientID uuid.UUID
 	GrantGeneration       int64
 	UsedCutoff            pgtype.Timestamptz
-	NowTs                 pgtype.Timestamptz
 }
 
 // Records that this grant's upstream token was attached to an outbound
@@ -18055,31 +18063,26 @@ type TouchRemoteSessionLastUsedParams struct {
 // registration's inactivity and maximum-duration windows, is stamped, so a
 // send after either deadline, or after a reconnect replaced the grant, cannot
 // reopen it. Scoped by the exact row and its tenant-owned client; this table
-// carries no project_id.
-// A stamp also moves the stored inactivity deadline to the stamp plus the
-// client's inactivity timeout (at least an hour, as the windows above
-// enforce), never past the stored maximum, and leaves it NULL when the client
-// has no timeout. Nothing reads the stored deadlines yet: the windows above
-// are still computed from the client's limits.
-// A stamp that is due share-locks the client row before it updates the
-// grant, in the client-then-grant order of grant authorization and client
-// limit changes, so it never writes the old timeout over a deadline a limit
-// change just stored. While a limit change or the backfill holds the client
-// row the stamp skips instead of waiting: it runs before an upstream request
-// is sent. It then reports contended, and the caller retries the same stamp,
-// with the same use time, off the request path. A stamp inside the cutoff
-// matches no grant, locks nothing and is not contended.
-func (q *Queries) TouchRemoteSessionLastUsed(ctx context.Context, arg TouchRemoteSessionLastUsedParams) (bool, error) {
-	row := q.db.QueryRow(ctx, touchRemoteSessionLastUsed,
+// carries no project_id. The client is read, never locked.
+// A stamp also moves the stored inactivity deadline forward by the time since
+// the last use, from the grant's own stored deadline, never past the stored
+// maximum, and leaves it NULL when none is stored. The stored deadline is the
+// last use plus the timeout as sessiondeadlines.Compute set it, with the same
+// base (last use, else start of the grant, else creation) and one-hour floor,
+// so moving it by the same distance as the base keeps it consistent with the
+// client's limits. A stamp that waits for a limit change holding the grant
+// re-reads the row when that change commits, so it moves the newly stored
+// deadline. Nothing reads the stored deadlines yet: the windows above are
+// still computed from the client's limits.
+func (q *Queries) TouchRemoteSessionLastUsed(ctx context.Context, arg TouchRemoteSessionLastUsedParams) error {
+	_, err := q.db.Exec(ctx, touchRemoteSessionLastUsed,
+		arg.NowTs,
 		arg.ID,
 		arg.RemoteSessionClientID,
 		arg.GrantGeneration,
 		arg.UsedCutoff,
-		arg.NowTs,
 	)
-	var contended bool
-	err := row.Scan(&contended)
-	return contended, err
+	return err
 }
 
 const unlockPreparationSubmission = `-- name: UnlockPreparationSubmission :exec

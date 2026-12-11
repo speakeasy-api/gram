@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -23,6 +24,11 @@ type Options struct {
 	// BatchSize is how many clients one listing returns. Each client is still
 	// recomputed in its own transaction.
 	BatchSize int32
+
+	// LockBudget bounds how long one client keeps retrying grants another
+	// transaction holds. A client still busy after it is skipped and listed
+	// in Report.BusyClients; run again to cover it.
+	LockBudget time.Duration
 }
 
 // Counts classifies the live grants of live clients without naming any.
@@ -49,6 +55,10 @@ type Counts struct {
 
 // Report summarizes one run.
 type Report struct {
+	// BusyClients are clients an apply skipped because another transaction
+	// held one of their grants for the whole lock budget. Their grants stay
+	// pending; run again.
+	BusyClients []uuid.UUID
 	// Clients is how many clients an apply reconciled. Always zero in a
 	// preview.
 	Clients int64
@@ -99,7 +109,11 @@ func Run(ctx context.Context, db Beginner, opts Options) (Report, error) {
 			break
 		}
 		for _, id := range ids {
-			updated, done, err := recomputeClient(ctx, db, id)
+			updated, done, err := recomputeClient(ctx, db, id, opts.LockBudget)
+			if errors.Is(err, sessiondeadlines.ErrGrantsBusy) {
+				report.BusyClients = append(report.BusyClients, id)
+				continue
+			}
 			if err != nil {
 				return report, err
 			}
@@ -125,7 +139,7 @@ func count(ctx context.Context, db DBTX) (Counts, error) {
 
 // recomputeClient locks one client and recomputes its grants. It reports
 // whether the client still existed.
-func recomputeClient(ctx context.Context, db Beginner, id uuid.UUID) (updated int64, done bool, err error) {
+func recomputeClient(ctx context.Context, db Beginner, id uuid.UUID, budget time.Duration) (updated int64, done bool, err error) {
 	tx, err := db.Begin(ctx)
 	if err != nil {
 		return 0, false, fmt.Errorf("begin: %w", err)
@@ -141,7 +155,7 @@ func recomputeClient(ctx context.Context, db Beginner, id uuid.UUID) (updated in
 	} else if err != nil {
 		return 0, false, fmt.Errorf("lock client %s: %w", id, err)
 	}
-	updated, err = sessiondeadlines.Recompute(ctx, tx, id)
+	updated, err = sessiondeadlines.Recompute(ctx, tx, id, sessiondeadlines.LockOptions{Budget: budget, OnBusy: nil})
 	if err != nil {
 		return 0, false, fmt.Errorf("recompute client %s: %w", id, err)
 	}

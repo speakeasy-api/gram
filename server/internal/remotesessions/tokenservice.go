@@ -32,12 +32,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jackc/pgerrcode"
+	"github.com/jackc/pgx/v5/pgconn"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/metric/noop"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -1829,63 +1836,69 @@ type resolvedUpstreamToken = UpstreamToken
 // limits, so a stamp cannot revive an expired or replaced grant. A token with
 // no grant row, such as a client's own credential, records nothing.
 //
-// The stamp never waits on the request path. While a client limit change or
-// the stored-deadlines backfill holds the client row, it is retried in the
-// background with the same use time until it lands, so the use still counts
-// toward the inactivity timeout. db must outlive the call (a pool, not a
-// transaction).
-func (t UpstreamToken) RecordUse(ctx context.Context, db remotesessions_repo.DBTX) error {
+// The stamp never locks the client row. It can wait for the grant row while
+// a limit change or the stored-deadlines backfill commits, but for at most
+// useStampLockTimeout: past that it gives up, counts the skip and returns
+// ErrUseStampSkipped, and the request goes ahead unstamped.
+func (t UpstreamToken) RecordUse(ctx context.Context, db UseStampDB) error {
 	if t.Token == "" || t.RemoteSessionID == uuid.Nil {
 		return nil
 	}
-	params := t.useStampParams(time.Now())
-	contended, err := remotesessions_repo.New(db).TouchRemoteSessionLastUsed(ctx, params)
+	now := time.Now()
+	err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		q := remotesessions_repo.New(tx)
+		if _, err := q.SetRemoteSessionLockTimeout(ctx, lockTimeoutSetting(useStampLockTimeout)); err != nil {
+			return fmt.Errorf("bound use stamp wait: %w", err)
+		}
+		if err := q.TouchRemoteSessionLastUsed(ctx, remotesessions_repo.TouchRemoteSessionLastUsedParams{
+			ID:                    t.RemoteSessionID,
+			RemoteSessionClientID: t.RemoteSessionClientID,
+			GrantGeneration:       t.RemoteSessionGrantGeneration,
+			NowTs:                 pgtype.Timestamptz{Time: now, Valid: true, InfinityModifier: pgtype.Finite},
+			UsedCutoff:            pgtype.Timestamptz{Time: now.Add(-remoteSessionLastUsedCutoff), Valid: true, InfinityModifier: pgtype.Finite},
+		}); err != nil {
+			return fmt.Errorf("stamp remote session use: %w", err)
+		}
+		return nil
+	})
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == pgerrcode.LockNotAvailable {
+		useStampSkips().Add(ctx, 1)
+		return fmt.Errorf("record remote session use: %w", ErrUseStampSkipped)
+	}
 	if err != nil {
 		return fmt.Errorf("record remote session use: %w", err)
-	}
-	if contended {
-		go retryUseStamp(context.WithoutCancel(ctx), db, params)
 	}
 	return nil
 }
 
-func (t UpstreamToken) useStampParams(now time.Time) remotesessions_repo.TouchRemoteSessionLastUsedParams {
-	return remotesessions_repo.TouchRemoteSessionLastUsedParams{
-		ID:                    t.RemoteSessionID,
-		RemoteSessionClientID: t.RemoteSessionClientID,
-		GrantGeneration:       t.RemoteSessionGrantGeneration,
-		NowTs:                 pgtype.Timestamptz{Time: now, Valid: true, InfinityModifier: pgtype.Finite},
-		UsedCutoff:            pgtype.Timestamptz{Time: now.Add(-remoteSessionLastUsedCutoff), Valid: true, InfinityModifier: pgtype.Finite},
-	}
+// UseStampDB starts the transaction a use stamp runs in.
+type UseStampDB interface {
+	Begin(ctx context.Context) (pgx.Tx, error)
 }
 
-const (
-	// useStampRetryInterval is how often a contended use stamp is retried.
-	useStampRetryInterval = 250 * time.Millisecond
-	// useStampRetryBudget bounds the retries: a limit change or one client's
-	// backfill holds the client row for far less.
-	useStampRetryBudget = 2 * time.Minute
-)
+// useStampLockTimeout bounds how long a use stamp waits for its grant row.
+const useStampLockTimeout = 500 * time.Millisecond
 
-// retryUseStamp retries a stamp that found the client row locked, with the
-// original use time, until it is no longer contended. The stamp's own guards
-// (exact grant generation, liveness at the use time, the coalescing cutoff)
-// still decide whether it writes, so a grant retired or replaced meanwhile is
-// never revived and a later stamp is never overwritten.
-func retryUseStamp(ctx context.Context, db remotesessions_repo.DBTX, params remotesessions_repo.TouchRemoteSessionLastUsedParams) {
-	ctx, cancel := context.WithTimeout(ctx, useStampRetryBudget)
-	defer cancel()
-	ticker := time.NewTicker(useStampRetryInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
-		contended, err := remotesessions_repo.New(db).TouchRemoteSessionLastUsed(ctx, params)
-		if err != nil || !contended {
-			return
-		}
+// ErrUseStampSkipped reports that a use stamp gave up waiting for its grant
+// row; the use was not recorded.
+var ErrUseStampSkipped = errors.New("use stamp skipped: grant row busy")
+
+var useStampSkips = sync.OnceValue(func() metric.Int64Counter {
+	const name = "remote_session.use_stamp.skipped"
+	options := []metric.Int64CounterOption{
+		metric.WithDescription("Use stamps that gave up waiting for a grant row held by deadline maintenance"),
+		metric.WithUnit("{stamp}"),
 	}
+	counter, err := otel.GetMeterProvider().Meter("github.com/speakeasy-api/gram/server/internal/remotesessions").Int64Counter(name, options...)
+	if err != nil {
+		counter, _ = noop.NewMeterProvider().Meter("").Int64Counter(name, options...)
+	}
+	return counter
+})
+
+// lockTimeoutSetting formats d for lock_timeout, in whole milliseconds and at
+// least one: zero would mean no timeout.
+func lockTimeoutSetting(d time.Duration) string {
+	return strconv.FormatInt(max(d.Milliseconds(), 1), 10) + "ms"
 }

@@ -49,7 +49,7 @@ func TestTouchRemoteSessionLastUsed(t *testing.T) {
 	require.False(t, session.LastUsedAt.Valid, "a freshly upserted session has never been used")
 
 	touchGeneration := func(now time.Time, client uuid.UUID, generation int64) error {
-		_, err := q.TouchRemoteSessionLastUsed(ctx, repo.TouchRemoteSessionLastUsedParams{
+		err := q.TouchRemoteSessionLastUsed(ctx, repo.TouchRemoteSessionLastUsedParams{
 			ID:                    session.ID,
 			NowTs:                 pgtype.Timestamptz{Time: now, Valid: true, InfinityModifier: pgtype.Finite},
 			RemoteSessionClientID: client,
@@ -155,7 +155,7 @@ func TestTouchRemoteSessionLastUsedDoesNotReviveExpiredGrant(t *testing.T) {
 			ID:           session.ID,
 			ProjectID:    projectID,
 		}))
-		_, err := q.TouchRemoteSessionLastUsed(ctx, repo.TouchRemoteSessionLastUsedParams{
+		err := q.TouchRemoteSessionLastUsed(ctx, repo.TouchRemoteSessionLastUsedParams{
 			ID:                    session.ID,
 			RemoteSessionClientID: clientID,
 			GrantGeneration:       session.GrantGeneration,

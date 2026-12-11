@@ -16,6 +16,8 @@ import (
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	remotesessionsrepo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/sessiondeadlines"
+	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	usersessionsrepo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
@@ -230,4 +232,37 @@ func seedClient(t *testing.T, ctx context.Context, pool *pgxpool.Pool, remoteIss
 	})
 	require.NoError(t, err)
 	return client.ID
+}
+
+// A client whose grant another transaction holds for the whole lock budget
+// is skipped and listed, and its grants stay pending until a later run.
+func TestRunListsBusyClientsAndLeavesThemPending(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	pool := newTestDB(t)
+	q := remotesessionsrepo.New(pool)
+	org := seedOrganization(t, ctx, pool)
+	project := seedProject(t, ctx, pool, org)
+	projectID := uuid.NullUUID{UUID: project, Valid: true}
+	userIssuer := seedUserSessionIssuer(t, ctx, pool, project)
+	client := seedClient(t, ctx, pool, seedGlobalRemoteIssuer(t, ctx, pool), projectID)
+	grant := seedGrant(t, ctx, pool, userIssuer, client)
+	setLimits(t, ctx, q, client, projectID, 3600, 0)
+
+	holder := testenv.BeginTx(t, ctx, pool)
+	_, err := sessiondeadlines.Lock(ctx, holder, client, sessiondeadlines.LockOptions{})
+	require.NoError(t, err)
+
+	report, err := remotesessiondeadlines.Run(ctx, pool, remotesessiondeadlines.Options{Apply: true, BatchSize: 10, LockBudget: 300 * time.Millisecond})
+	require.NoError(t, err)
+	require.Equal(t, []uuid.UUID{client}, report.BusyClients, "the busy client is listed")
+	require.EqualValues(t, 1, report.After.LimitedPending, "and its grant still counts against the cut-over gate")
+	requireDeadlines(t, ctx, q, grant, pgtype.Timestamptz{}, pgtype.Timestamptz{})
+
+	require.NoError(t, holder.Rollback(ctx))
+	report, err = remotesessiondeadlines.Run(ctx, pool, remotesessiondeadlines.Options{Apply: true, BatchSize: 10, LockBudget: 300 * time.Millisecond})
+	require.NoError(t, err)
+	require.Empty(t, report.BusyClients)
+	require.Zero(t, report.After.LimitedPending, "a later run covers it")
 }

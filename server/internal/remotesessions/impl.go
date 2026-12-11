@@ -103,9 +103,15 @@ type Service struct {
 	speakeasyReadiness        EMAProviderReadiness
 
 	createDiscoveryBudget time.Duration
-	// afterLimitStore, when set by tests, runs after a client limit change
-	// stores the new deadlines and before the rest of the update.
+	// afterLimitStore, when set by tests, runs after a client limit change stores
+	// the new deadlines, before its final check and the commit.
 	afterLimitStore func(context.Context)
+	// limitLockBudget bounds how long a client limit change keeps retrying
+	// grants another transaction holds before it reports them busy.
+	limitLockBudget time.Duration
+	// limitLockOnBusy, when set by tests, runs each time a limit change finds
+	// a grant held.
+	limitLockOnBusy func()
 }
 
 var (
@@ -164,6 +170,8 @@ func NewService(logger *slog.Logger, tracerProvider trace.TracerProvider, meterP
 		speakeasyReadiness:        nil,
 		createDiscoveryBudget:     defaultCreateDiscoveryBudget,
 		afterLimitStore:           nil,
+		limitLockBudget:           defaultLimitLockBudget,
+		limitLockOnBusy:           nil,
 	}
 }
 
@@ -264,3 +272,6 @@ func (s *Service) SetSpeakeasySigningAvailable(available bool) {
 func (s *Service) SetSpeakeasyReadiness(check EMAProviderReadiness) {
 	s.speakeasyReadiness = check
 }
+
+// defaultLimitLockBudget bounds how long a client limit change retries held grants.
+const defaultLimitLockBudget = 10 * time.Second
