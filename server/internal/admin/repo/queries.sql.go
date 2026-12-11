@@ -1588,7 +1588,6 @@ const adminGetUserSessionIssuer = `-- name: AdminGetUserSessionIssuer :one
 SELECT
     i.id,
     i.slug,
-    i.classification,
     i.authn_challenge_mode,
     (EXTRACT(EPOCH FROM i.session_duration) / 3600)::bigint AS session_duration_hours,
     i.session_inactivity_timeout_seconds,
@@ -1618,7 +1617,6 @@ type AdminGetUserSessionIssuerParams struct {
 type AdminGetUserSessionIssuerRow struct {
 	ID                                     uuid.UUID
 	Slug                                   string
-	Classification                         string
 	AuthnChallengeMode                     string
 	SessionDurationHours                   int64
 	SessionInactivityTimeoutSeconds        pgtype.Int4
@@ -1642,7 +1640,6 @@ func (q *Queries) AdminGetUserSessionIssuer(ctx context.Context, arg AdminGetUse
 	err := row.Scan(
 		&i.ID,
 		&i.Slug,
-		&i.Classification,
 		&i.AuthnChallengeMode,
 		&i.SessionDurationHours,
 		&i.SessionInactivityTimeoutSeconds,

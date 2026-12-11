@@ -98,11 +98,6 @@ func (s *Service) SetAuthenticationHost(ctx context.Context, payload *orggen.Set
 		}
 		return nil, oops.E(oops.CodeUnexpected, err, "lock MCP sign-in").LogError(ctx, logger)
 	}
-	// Speakeasy provisions and maintains these, so their servers' sign-in is
-	// not the organization's to move.
-	if existing.Classification != "custom" {
-		return nil, oops.E(oops.CodeConflict, nil, "project-default identity providers cannot be moved").LogWarn(ctx, logger)
-	}
 	moved := s.onAuthenticationHost(existing, payload.UseAuthenticationHost)
 	if moved.UseAuthenticationHost == existing.UseAuthenticationHost && moved.PinnedIssuerUrl == existing.PinnedIssuerUrl {
 		return s.organizationIssuerResponse(ctx, q, existing.ID, authCtx.ActiveOrganizationID)

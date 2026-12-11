@@ -370,7 +370,6 @@ func TestDescribeMcpServerHealth_IssuerIgnoresClientWithoutProvenance(t *testing
 	issuer := got.UserSessionIssuer
 	require.NotNil(t, issuer)
 	require.Equal(t, issuerID.String(), issuer.ID)
-	require.Equal(t, "custom", issuer.Classification)
 	require.Equal(t, "interactive", issuer.AuthnChallengeMode)
 	require.Equal(t, int64(720), issuer.SessionDurationHours)
 	require.Nil(t, issuer.SessionInactivityTimeoutSeconds, "a sign-in without an inactivity timeout reports none")

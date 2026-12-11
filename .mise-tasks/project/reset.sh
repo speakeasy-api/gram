@@ -53,37 +53,12 @@ CREATE TEMP TABLE journey_mcp_servers ON COMMIT DROP AS
 SELECT
   s.id,
   s.remote_mcp_server_id,
-  s.unproxied_mcp_server_id,
-  s.user_session_issuer_id
+  s.unproxied_mcp_server_id
 FROM mcp_servers AS s
 JOIN reset_project AS p ON p.id = s.project_id
 WHERE s.deleted IS FALSE
   AND right(s.name, 9) = '_Governed'
   AND (s.remote_mcp_server_id IS NOT NULL OR s.unproxied_mcp_server_id IS NOT NULL);
-
-CREATE TEMP TABLE journey_default_issuers ON COMMIT DROP AS
-SELECT DISTINCT s.user_session_issuer_id AS id
-FROM journey_mcp_servers AS s
-JOIN user_session_issuers AS issuer ON issuer.id = s.user_session_issuer_id
-WHERE s.user_session_issuer_id IS NOT NULL
-  AND issuer.classification = 'project_default_idp'
-  AND issuer.deleted IS FALSE
-  AND NOT EXISTS (
-    SELECT 1
-    FROM mcp_servers AS other
-    WHERE other.user_session_issuer_id = s.user_session_issuer_id
-      AND other.deleted IS FALSE
-      AND NOT EXISTS (
-        SELECT 1
-        FROM journey_mcp_servers AS selected
-        WHERE selected.id = other.id
-      )
-  )
-  AND NOT EXISTS (
-    SELECT 1 FROM meta_mcp_servers AS other
-    WHERE other.user_session_issuer_id = s.user_session_issuer_id
-      AND other.deleted IS FALSE
-  );
 
 CREATE TEMP TABLE journey_default_plugins ON COMMIT DROP AS
 SELECT DISTINCT ps.plugin_id AS id
@@ -158,7 +133,7 @@ SET deleted_at = clock_timestamp(), updated_at = clock_timestamp()
 WHERE id IN (SELECT id FROM journey_mcp_servers);
 
 \echo 'Removing MCP sources...'
--- Preserve a source or issuer if another active MCP server still references it.
+-- Preserve a source if another active MCP server still references it.
 UPDATE remote_mcp_server_headers
 SET deleted_at = clock_timestamp(), updated_at = clock_timestamp()
 WHERE remote_mcp_server_id IN (SELECT id FROM journey_remote_sources)
@@ -172,40 +147,6 @@ WHERE id IN (SELECT id FROM journey_remote_sources)
 UPDATE unproxied_mcp_servers
 SET deleted_at = clock_timestamp(), updated_at = clock_timestamp()
 WHERE id IN (SELECT id FROM journey_unproxied_sources)
-  AND deleted IS FALSE;
-
-\echo 'Removing orphaned journey session state...'
-UPDATE principal_remote_session_bindings
-SET revoked_at = clock_timestamp(), updated_at = clock_timestamp()
-WHERE user_session_issuer_id IN (SELECT id FROM journey_default_issuers)
-  AND revoked_at IS NULL;
-
-UPDATE user_session_consents
-SET deleted_at = clock_timestamp(), updated_at = clock_timestamp()
-WHERE user_session_client_id IN (
-  SELECT id FROM user_session_clients
-  WHERE user_session_issuer_id IN (SELECT id FROM journey_default_issuers)
-)
-  AND deleted IS FALSE;
-
-UPDATE user_sessions
-SET deleted_at = clock_timestamp(), updated_at = clock_timestamp()
-WHERE user_session_issuer_id IN (SELECT id FROM journey_default_issuers)
-  AND deleted IS FALSE;
-
-UPDATE user_session_clients
-SET deleted_at = clock_timestamp(), updated_at = clock_timestamp()
-WHERE user_session_issuer_id IN (SELECT id FROM journey_default_issuers)
-  AND deleted IS FALSE;
-
-UPDATE user_session_issuer_cimd_clients
-SET deleted_at = clock_timestamp(), updated_at = clock_timestamp()
-WHERE user_session_issuer_id IN (SELECT id FROM journey_default_issuers)
-  AND deleted IS FALSE;
-
-UPDATE user_session_issuers
-SET deleted_at = clock_timestamp(), updated_at = clock_timestamp()
-WHERE id IN (SELECT id FROM journey_default_issuers)
   AND deleted IS FALSE;
 
 \echo 'Removing empty journey default plugins...'

@@ -65,18 +65,6 @@ export type AuthorizationServerMode = ClosedEnum<
 >;
 
 /**
- * custom, or project_default_idp for the auto-provisioned issuer of private servers.
- */
-export const Classification = {
-  Custom: "custom",
-  ProjectDefaultIdp: "project_default_idp",
-} as const;
-/**
- * custom, or project_default_idp for the auto-provisioned issuer of private servers.
- */
-export type Classification = ClosedEnum<typeof Classification>;
-
-/**
  * The stored CIMD admission mode. Absent when unset, which admits as open.
  */
 export const ClientIdMetadataAdmissionMode = {
@@ -122,10 +110,6 @@ export type AdminMcpServerHealthUserSessionIssuer = {
    * Which OAuth authorization server the issuer's MCP servers point clients to: one per MCP server (endpoint), or one for the issuer at /oauth/usi/{id} (shared).
    */
   authorizationServerMode: AuthorizationServerMode;
-  /**
-   * custom, or project_default_idp for the auto-provisioned issuer of private servers.
-   */
-  classification: Classification;
   /**
    * The stored CIMD admission mode. Absent when unset, which admits as open.
    */
@@ -198,11 +182,6 @@ export const AuthorizationServerMode$inboundSchema: z.ZodMiniEnum<
 > = z.enum(AuthorizationServerMode);
 
 /** @internal */
-export const Classification$inboundSchema: z.ZodMiniEnum<
-  typeof Classification
-> = z.enum(Classification);
-
-/** @internal */
 export const ClientIdMetadataAdmissionMode$inboundSchema: z.ZodMiniEnum<
   typeof ClientIdMetadataAdmissionMode
 > = z.enum(ClientIdMetadataAdmissionMode);
@@ -222,7 +201,6 @@ export const AdminMcpServerHealthUserSessionIssuer$inboundSchema: z.ZodMiniType<
     attachment_scope: AttachmentScope$inboundSchema,
     authn_challenge_mode: AuthnChallengeMode$inboundSchema,
     authorization_server_mode: AuthorizationServerMode$inboundSchema,
-    classification: Classification$inboundSchema,
     client_id_metadata_admission_mode: z.optional(
       ClientIdMetadataAdmissionMode$inboundSchema,
     ),

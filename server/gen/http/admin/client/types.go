@@ -38458,9 +38458,6 @@ type AdminMcpServerHealthUserSessionIssuerResponseBody struct {
 	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
 	// The issuer slug.
 	Slug *string `form:"slug,omitempty" json:"slug,omitempty" xml:"slug,omitempty"`
-	// custom, or project_default_idp for the auto-provisioned issuer of private
-	// servers.
-	Classification *string `form:"classification,omitempty" json:"classification,omitempty" xml:"classification,omitempty"`
 	// How multi-remote authn challenges are presented.
 	AuthnChallengeMode *string `form:"authn_challenge_mode,omitempty" json:"authn_challenge_mode,omitempty" xml:"authn_challenge_mode,omitempty"`
 	// The configured maximum session length, in whole hours: an upper bound, not
@@ -121475,9 +121472,6 @@ func ValidateAdminMcpServerHealthUserSessionIssuerResponseBody(body *AdminMcpSer
 	if body.Slug == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("slug", "body"))
 	}
-	if body.Classification == nil {
-		err = goa.MergeErrors(err, goa.MissingFieldError("classification", "body"))
-	}
 	if body.AuthnChallengeMode == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("authn_challenge_mode", "body"))
 	}
@@ -121513,11 +121507,6 @@ func ValidateAdminMcpServerHealthUserSessionIssuerResponseBody(body *AdminMcpSer
 	}
 	if body.RemoteSessionClients == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("remote_session_clients", "body"))
-	}
-	if body.Classification != nil {
-		if !(*body.Classification == "custom" || *body.Classification == "project_default_idp") {
-			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.classification", *body.Classification, []any{"custom", "project_default_idp"}))
-		}
 	}
 	if body.AuthnChallengeMode != nil {
 		if !(*body.AuthnChallengeMode == "chain" || *body.AuthnChallengeMode == "interactive") {

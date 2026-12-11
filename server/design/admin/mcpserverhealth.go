@@ -118,13 +118,10 @@ var AdminMcpServerHealthRemoteSessionClient = Type("AdminMcpServerHealthRemoteSe
 
 var AdminMcpServerHealthUserSessionIssuer = Type("AdminMcpServerHealthUserSessionIssuer", func() {
 	Description("The MCP sign-in that authenticates the server's users.")
-	Required("id", "slug", "classification", "authn_challenge_mode", "session_duration_hours", "attachment_scope", "dynamic_client_registration_admission_mode", "dynamic_client_registration_admission_mode_unrecognized", "use_authentication_host", "authorization_server_mode", "issuer_url_pinned", "other_servers_using_issuer", "created_at", "sessions", "remote_session_clients")
+	Required("id", "slug", "authn_challenge_mode", "session_duration_hours", "attachment_scope", "dynamic_client_registration_admission_mode", "dynamic_client_registration_admission_mode_unrecognized", "use_authentication_host", "authorization_server_mode", "issuer_url_pinned", "other_servers_using_issuer", "created_at", "sessions", "remote_session_clients")
 
 	Attribute("id", String, "The MCP sign-in ID.")
 	Attribute("slug", String, "The issuer slug.")
-	Attribute("classification", String, "custom, or project_default_idp for the auto-provisioned issuer of private servers.", func() {
-		Enum("custom", "project_default_idp")
-	})
 	Attribute("authn_challenge_mode", String, "How multi-remote authn challenges are presented.", func() {
 		Enum("chain", "interactive")
 	})

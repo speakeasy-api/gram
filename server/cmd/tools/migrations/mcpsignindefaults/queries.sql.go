@@ -189,7 +189,7 @@ func (q *Queries) CountMigrationAuditEntriesFixture(ctx context.Context, arg Cou
 }
 
 const getIssuerFixture = `-- name: GetIssuerFixture :one
-SELECT id, project_id, organization_id, attachment_scope, slug, authn_challenge_mode, session_duration, session_inactivity_timeout_seconds, classification, client_id_metadata_admission_mode, dynamic_client_registration_admission_mode, trusted_remote_session_issuer_id, trusted_remote_session_client_id, use_authentication_host, authorization_server_mode, pinned_issuer_url, created_at, updated_at, deleted_at, deleted, allowed_redirect_hosts FROM user_session_issuers WHERE id = $1::uuid
+SELECT id, project_id, organization_id, attachment_scope, slug, authn_challenge_mode, session_duration, session_inactivity_timeout_seconds, client_id_metadata_admission_mode, dynamic_client_registration_admission_mode, trusted_remote_session_issuer_id, trusted_remote_session_client_id, use_authentication_host, authorization_server_mode, pinned_issuer_url, created_at, updated_at, deleted_at, deleted, allowed_redirect_hosts FROM user_session_issuers WHERE id = $1::uuid
 `
 
 // Test fixture: reads a sign-in by id, deleted or not.
@@ -205,7 +205,6 @@ func (q *Queries) GetIssuerFixture(ctx context.Context, id uuid.UUID) (UserSessi
 		&i.AuthnChallengeMode,
 		&i.SessionDuration,
 		&i.SessionInactivityTimeoutSeconds,
-		&i.Classification,
 		&i.ClientIDMetadataAdmissionMode,
 		&i.DynamicClientRegistrationAdmissionMode,
 		&i.TrustedRemoteSessionIssuerID,
@@ -370,7 +369,7 @@ func (q *Queries) ListRevertCandidates(ctx context.Context, arg ListRevertCandid
 }
 
 const lockIssuer = `-- name: LockIssuer :one
-SELECT id, project_id, organization_id, attachment_scope, slug, authn_challenge_mode, session_duration, session_inactivity_timeout_seconds, classification, client_id_metadata_admission_mode, dynamic_client_registration_admission_mode, trusted_remote_session_issuer_id, trusted_remote_session_client_id, use_authentication_host, authorization_server_mode, pinned_issuer_url, created_at, updated_at, deleted_at, deleted, allowed_redirect_hosts
+SELECT id, project_id, organization_id, attachment_scope, slug, authn_challenge_mode, session_duration, session_inactivity_timeout_seconds, client_id_metadata_admission_mode, dynamic_client_registration_admission_mode, trusted_remote_session_issuer_id, trusted_remote_session_client_id, use_authentication_host, authorization_server_mode, pinned_issuer_url, created_at, updated_at, deleted_at, deleted, allowed_redirect_hosts
 FROM user_session_issuers
 WHERE id = $1::uuid
 FOR UPDATE
@@ -390,7 +389,6 @@ func (q *Queries) LockIssuer(ctx context.Context, id uuid.UUID) (UserSessionIssu
 		&i.AuthnChallengeMode,
 		&i.SessionDuration,
 		&i.SessionInactivityTimeoutSeconds,
-		&i.Classification,
 		&i.ClientIDMetadataAdmissionMode,
 		&i.DynamicClientRegistrationAdmissionMode,
 		&i.TrustedRemoteSessionIssuerID,
@@ -513,7 +511,7 @@ SET
   session_inactivity_timeout_seconds = $2::integer,
   updated_at = clock_timestamp()
 WHERE id = $3::uuid
-RETURNING id, project_id, organization_id, attachment_scope, slug, authn_challenge_mode, session_duration, session_inactivity_timeout_seconds, classification, client_id_metadata_admission_mode, dynamic_client_registration_admission_mode, trusted_remote_session_issuer_id, trusted_remote_session_client_id, use_authentication_host, authorization_server_mode, pinned_issuer_url, created_at, updated_at, deleted_at, deleted, allowed_redirect_hosts
+RETURNING id, project_id, organization_id, attachment_scope, slug, authn_challenge_mode, session_duration, session_inactivity_timeout_seconds, client_id_metadata_admission_mode, dynamic_client_registration_admission_mode, trusted_remote_session_issuer_id, trusted_remote_session_client_id, use_authentication_host, authorization_server_mode, pinned_issuer_url, created_at, updated_at, deleted_at, deleted, allowed_redirect_hosts
 `
 
 type SetIssuerLimitsParams struct {
@@ -536,7 +534,6 @@ func (q *Queries) SetIssuerLimits(ctx context.Context, arg SetIssuerLimitsParams
 		&i.AuthnChallengeMode,
 		&i.SessionDuration,
 		&i.SessionInactivityTimeoutSeconds,
-		&i.Classification,
 		&i.ClientIDMetadataAdmissionMode,
 		&i.DynamicClientRegistrationAdmissionMode,
 		&i.TrustedRemoteSessionIssuerID,

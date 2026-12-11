@@ -37508,7 +37508,6 @@ func marshalAdminAdminMcpServerHealthUserSessionIssuerToAdminMcpServerHealthUser
 	res := &AdminMcpServerHealthUserSessionIssuerResponseBody{
 		ID:                                     v.ID,
 		Slug:                                   v.Slug,
-		Classification:                         v.Classification,
 		AuthnChallengeMode:                     v.AuthnChallengeMode,
 		SessionDurationHours:                   v.SessionDurationHours,
 		SessionInactivityTimeoutSeconds:        v.SessionInactivityTimeoutSeconds,

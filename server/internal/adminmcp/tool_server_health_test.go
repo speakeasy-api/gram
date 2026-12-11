@@ -57,7 +57,7 @@ func testServerHealth() *gen.AdminMcpServerHealth {
 		Server:      &gen.AdminMcpServerHealthServer{ID: testHealthServerID, Name: "Example", Source: "remote", Visibility: "public", CreatedAt: "2026-01-01T00:00:00Z"},
 		Correlation: &gen.AdminMcpServerHealthCorrelation{URLSlug: new("example"), McpServerID: new(testHealthServerID), ToolsetSlug: new("example-toolset")},
 		UserSessionIssuer: &gen.AdminMcpServerHealthUserSessionIssuer{
-			ID: testHealthIssuerID, Slug: "example-issuer", Classification: "custom", AuthnChallengeMode: "interactive",
+			ID: testHealthIssuerID, Slug: "example-issuer", AuthnChallengeMode: "interactive",
 			SessionDurationHours: 24, SessionInactivityTimeoutSeconds: new(int64(3600)),
 			AttachmentScope: "project", ClientIDMetadataAdmissionMode: new("presets"),
 			DynamicClientRegistrationAdmissionMode:             "enabled",

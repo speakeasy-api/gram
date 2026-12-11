@@ -664,7 +664,6 @@ SET project_id = sqlc.narg('project_id')::uuid,
     updated_at = clock_timestamp()
 WHERE issuer.id = @id
   AND issuer.deleted IS FALSE
-  AND issuer.classification = 'custom'
   AND (
     issuer.organization_id = @organization_id::text
     OR EXISTS (

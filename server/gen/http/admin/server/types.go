@@ -38446,9 +38446,6 @@ type AdminMcpServerHealthUserSessionIssuerResponseBody struct {
 	ID string `form:"id" json:"id" xml:"id"`
 	// The issuer slug.
 	Slug string `form:"slug" json:"slug" xml:"slug"`
-	// custom, or project_default_idp for the auto-provisioned issuer of private
-	// servers.
-	Classification string `form:"classification" json:"classification" xml:"classification"`
 	// How multi-remote authn challenges are presented.
 	AuthnChallengeMode string `form:"authn_challenge_mode" json:"authn_challenge_mode" xml:"authn_challenge_mode"`
 	// The configured maximum session length, in whole hours: an upper bound, not

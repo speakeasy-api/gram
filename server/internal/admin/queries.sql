@@ -1053,7 +1053,6 @@ WHERE m.id = @id
 SELECT
     i.id,
     i.slug,
-    i.classification,
     i.authn_challenge_mode,
     (EXTRACT(EPOCH FROM i.session_duration) / 3600)::bigint AS session_duration_hours,
     i.session_inactivity_timeout_seconds,

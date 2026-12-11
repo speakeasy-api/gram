@@ -28,8 +28,6 @@ type UserSessionIssuer struct {
 	// @access: confidential
 	SessionInactivityTimeoutSeconds pgtype.Int4
 	// @access: confidential
-	Classification string
-	// @access: confidential
 	ClientIDMetadataAdmissionMode pgtype.Text
 	// @access: confidential
 	DynamicClientRegistrationAdmissionMode pgtype.Text

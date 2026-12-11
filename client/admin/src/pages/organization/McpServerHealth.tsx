@@ -987,11 +987,6 @@ function IssuerPanel({
         <span className={cn(MONO, MUTED)}>{issuer.slug}</span>
       </div>
       <KeyValues className="px-5 py-4">
-        <KeyValue label="Classification">
-          {issuer.classification === "project_default_idp"
-            ? "Project default"
-            : "Custom"}
-        </KeyValue>
         <KeyValue label="Challenge mode">
           {CHALLENGE_MODE_LABELS[issuer.authnChallengeMode]}
         </KeyValue>

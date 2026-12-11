@@ -92,9 +92,6 @@ func loadUserSessionMigrationPair(ctx context.Context, q *repo.Queries, organiza
 	if err != nil {
 		return repo.UserSessionIssuer{}, repo.UserSessionIssuer{}, fmt.Errorf("load target inbound session issuer: %w", err)
 	}
-	if source.Classification != "custom" || target.Classification != "custom" {
-		return repo.UserSessionIssuer{}, repo.UserSessionIssuer{}, errors.New("project-default identity providers cannot be migrated")
-	}
 	if err := validateUserSessionMigrationScope(source, target); err != nil {
 		return repo.UserSessionIssuer{}, repo.UserSessionIssuer{}, err
 	}
@@ -199,9 +196,6 @@ func (s *Service) MoveIssuer(ctx context.Context, payload *orggen.MoveIssuerPayl
 			return nil, oops.E(oops.CodeConflict, err, "MCP sign-in changed while it was being locked; retry the move").LogError(ctx, logger)
 		}
 		return nil, oops.E(oops.CodeUnexpected, err, "lock MCP sign-in row").LogError(ctx, logger)
-	}
-	if existing.Classification != "custom" {
-		return nil, oops.E(oops.CodeConflict, nil, "project-default identity providers cannot be moved").LogError(ctx, logger)
 	}
 	if err := lockUserSessionIssuerTargetProject(ctx, projectsrepo.New(dbtx), targetProjectID, authCtx.ActiveOrganizationID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {

@@ -310,11 +310,6 @@ func (s *Service) readUserSessionIssuer(ctx context.Context, queries *repo.Queri
 		return nil, fmt.Errorf("read inbound session issuer: %w", err)
 	}
 
-	switch row.Classification {
-	case "custom", "project_default_idp":
-	default:
-		return nil, fmt.Errorf("%w: issuer classification %q", errHealthMalformed, row.Classification)
-	}
 	switch row.AuthnChallengeMode {
 	case "chain", "interactive":
 	default:
@@ -385,7 +380,6 @@ func (s *Service) readUserSessionIssuer(ctx context.Context, queries *repo.Queri
 	return &gen.AdminMcpServerHealthUserSessionIssuer{
 		ID:                                     row.ID.String(),
 		Slug:                                   row.Slug,
-		Classification:                         row.Classification,
 		AuthnChallengeMode:                     row.AuthnChallengeMode,
 		SessionDurationHours:                   row.SessionDurationHours,
 		SessionInactivityTimeoutSeconds:        inactivity,

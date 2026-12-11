@@ -1968,9 +1968,6 @@ type AdminMcpServerHealthUserSessionIssuer struct {
 	ID string
 	// The issuer slug.
 	Slug string
-	// custom, or project_default_idp for the auto-provisioned issuer of private
-	// servers.
-	Classification string
 	// How multi-remote authn challenges are presented.
 	AuthnChallengeMode string
 	// The configured maximum session length, in whole hours: an upper bound, not

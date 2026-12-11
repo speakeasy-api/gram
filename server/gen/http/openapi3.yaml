@@ -107572,12 +107572,6 @@ components:
                     enum:
                         - endpoint
                         - shared
-                classification:
-                    type: string
-                    description: custom, or project_default_idp for the auto-provisioned issuer of private servers.
-                    enum:
-                        - custom
-                        - project_default_idp
                 client_id_metadata_admission_mode:
                     type: string
                     description: The stored CIMD admission mode. Absent when unset, which admits as open.
@@ -107636,7 +107630,6 @@ components:
             required:
                 - id
                 - slug
-                - classification
                 - authn_challenge_mode
                 - session_duration_hours
                 - attachment_scope

@@ -68,7 +68,6 @@ const CLIENT = {
 const ISSUER = {
   id: "usi_1",
   slug: "crm-login",
-  classification: "custom",
   authn_challenge_mode: "interactive",
   session_duration_hours: 1080,
   session_inactivity_timeout_seconds: 604800,

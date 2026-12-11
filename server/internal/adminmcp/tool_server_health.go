@@ -53,7 +53,6 @@ var (
 	healthSources             = []string{"toolset", "remote", "tunneled", "unproxied", "toolset_only"}
 	healthVisibilities        = []string{"disabled", "private", "public"}
 	healthLegacyAuth          = []string{"external_oauth", "gram_private"}
-	healthClassifications     = []string{"custom", "project_default_idp"}
 	healthAuthnChallengeModes = []string{"chain", "interactive"}
 	healthAttachmentScopes    = []string{"project", "organization", "global"}
 	healthAdmissionModes      = []string{"disabled", "presets", "reporting", "open"}
@@ -164,7 +163,6 @@ type MCPServerHealthCorrelation struct {
 type MCPServerHealthUserIssuer struct {
 	ID                   string `json:"id"`
 	Slug                 string `json:"slug"`
-	Classification       string `json:"classification"`
 	AuthnChallengeMode   string `json:"authn_challenge_mode"`
 	SessionDurationHours int64  `json:"session_duration_hours"`
 
@@ -545,7 +543,7 @@ func projectHealthToolCalls(calls *gen.AdminMcpServerToolCalls, window int) (MCP
 }
 
 func projectHealthUserIssuer(i *gen.AdminMcpServerHealthUserSessionIssuer) (MCPServerHealthUserIssuer, error) {
-	if !validIssuerID(i.ID) || !validHealthText(i.Slug) || !slices.Contains(healthClassifications, i.Classification) ||
+	if !validIssuerID(i.ID) || !validHealthText(i.Slug) ||
 		!slices.Contains(healthAuthnChallengeModes, i.AuthnChallengeMode) || i.SessionDurationHours < 0 ||
 		!validHealthInactivity(i.SessionInactivityTimeoutSeconds) ||
 		!slices.Contains(healthAttachmentScopes, i.AttachmentScope) || !validHealthTime(i.CreatedAt) ||
@@ -560,7 +558,7 @@ func projectHealthUserIssuer(i *gen.AdminMcpServerHealthUserSessionIssuer) (MCPS
 		return MCPServerHealthUserIssuer{}, errors.New("session counts outside bounds")
 	}
 	output := MCPServerHealthUserIssuer{
-		ID: i.ID, Slug: i.Slug, Classification: i.Classification, AuthnChallengeMode: i.AuthnChallengeMode,
+		ID: i.ID, Slug: i.Slug, AuthnChallengeMode: i.AuthnChallengeMode,
 		SessionDurationHours: i.SessionDurationHours, SessionInactivityTimeoutSeconds: i.SessionInactivityTimeoutSeconds,
 		AttachmentScope:                                    i.AttachmentScope,
 		ClientIDMetadataAdmissionMode:                      i.ClientIDMetadataAdmissionMode,

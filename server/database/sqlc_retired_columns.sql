@@ -11,3 +11,7 @@ ALTER TABLE shadow_mcp_official_servers DROP COLUMN allow_direct_access;
 -- The plaintext upstream OpenRouter key (DNO-1571). Nothing reads or writes it
 -- any more.
 ALTER TABLE openrouter_api_keys DROP COLUMN key;
+
+-- Nothing reads or writes it: every issuer is 'custom' (AIM-1324). The drop
+-- migration also removes its CHECK and user_session_issuers_project_default_key.
+ALTER TABLE user_session_issuers DROP COLUMN classification;
