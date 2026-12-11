@@ -115550,6 +115550,8 @@ components:
                     $ref: '#/components/schemas/ConnectionServer'
                 service:
                     type: string
+                sign_in_provider:
+                    $ref: '#/components/schemas/ConnectionSignInProvider'
                 source:
                     description: The party that returned a failure.
                     enum:
@@ -116103,6 +116105,17 @@ components:
             required:
                 - succeeded
                 - did_not
+        ConnectionSignInProvider:
+            type: object
+            properties:
+                id:
+                    type: string
+                name:
+                    type: string
+                    description: Display name, else the issuer URL without its scheme.
+            required:
+                - id
+                - name
         ConnectionSignInSummaryResult:
             type: object
             properties:

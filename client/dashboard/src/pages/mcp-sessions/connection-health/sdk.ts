@@ -130,6 +130,10 @@ function detail(d: ConnectionAttemptDetail): AttemptDetail {
     ...row(d),
     startedAt: iso(d.startedAt),
     userSessionIssuerId: d.userSessionIssuerId,
+    signInProvider: d.signInProvider && {
+      id: d.signInProvider.id,
+      name: d.signInProvider.name,
+    },
     traceId: d.traceId,
     steps: d.steps.map(step),
     context: {

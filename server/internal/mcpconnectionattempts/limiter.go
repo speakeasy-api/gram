@@ -85,6 +85,9 @@ type onceShape struct {
 	// remoteSessionClientID keeps two service connections' repeats apart.
 	remoteSessionClientID string
 
+	// remoteSessionIssuerID keeps two sign-in providers on one host apart.
+	remoteSessionIssuerID string
+
 	appKey    string
 	appFamily string
 }
@@ -170,7 +173,7 @@ func onceShapeOf(row Row) onceShape {
 	if what == "" {
 		what = row.StepResult
 	}
-	return onceShape{organizationID: row.OrganizationID, serverID: row.ServerID, step: row.Step, what: what, subject: onceSubject(row), providerHost: row.ProviderHost, memberID: row.MemberID, method: row.foldMethod, cause: row.foldCause, fold: row.foldSubjects, remoteSessionClientID: row.RemoteSessionClientID, appKey: row.AppKey, appFamily: row.client.appFamily}
+	return onceShape{organizationID: row.OrganizationID, serverID: row.ServerID, step: row.Step, what: what, subject: onceSubject(row), providerHost: row.ProviderHost, memberID: row.MemberID, method: row.foldMethod, cause: row.foldCause, fold: row.foldSubjects, remoteSessionClientID: row.RemoteSessionClientID, remoteSessionIssuerID: row.RemoteSessionIssuerID, appKey: row.AppKey, appFamily: row.client.appFamily}
 }
 
 // onceKeyOf is a row's key before places are checked. It reads the User-Agent, so call it outside the lock.

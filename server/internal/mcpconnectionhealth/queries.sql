@@ -50,6 +50,15 @@ WHERE (issuer.project_id = @project_id OR (issuer.project_id IS NULL AND issuer.
   AND issuer.deleted IS FALSE
   AND issuer.id = ANY(@ids::uuid[]);
 
+-- name: ListSignInProviderNames :many
+-- The live sign-in providers among the ids the project can use: its own, its organization's and the platform's.
+SELECT provider.id, provider.name, provider.issuer
+FROM remote_session_issuers AS provider
+WHERE (provider.project_id = @project_id
+    OR (provider.project_id IS NULL AND (provider.organization_id = @organization_id::text OR provider.organization_id IS NULL)))
+  AND provider.deleted IS FALSE
+  AND provider.id = ANY(@ids::uuid[]);
+
 -- name: ListServerSignIns :many
 -- The live MCP sign-in of each server and gateway in the project, deleted servers
 -- included as Connection Logs attributes their attempts, and each live MCP sign-in

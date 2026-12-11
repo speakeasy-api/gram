@@ -110,9 +110,12 @@ type ConnectionAttemptCountsResult struct {
 type ConnectionAttemptDetail struct {
 	StartedAt           string
 	UserSessionIssuerID *string
-	TraceID             *string
-	Steps               []*ConnectionAttemptStep
-	Context             *ConnectionAttemptContext
+	// The sign-in provider on the step that ended the attempt. Absent when that
+	// step names none, or the provider was removed.
+	SignInProvider *ConnectionSignInProvider
+	TraceID        *string
+	Steps          []*ConnectionAttemptStep
+	Context        *ConnectionAttemptContext
 	// Reference of the newest attempt in the row.
 	ID string
 	// When the newest attempt ended or last moved.
@@ -302,6 +305,12 @@ type ConnectionSignInBucket struct {
 type ConnectionSignInCounts struct {
 	Succeeded int64
 	DidNot    int64
+}
+
+type ConnectionSignInProvider struct {
+	ID string
+	// Display name, else the issuer URL without its scheme.
+	Name string
 }
 
 // ConnectionSignInSummaryResult is the result type of the mcpConnectionHealth

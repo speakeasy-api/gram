@@ -24,15 +24,15 @@ func personReport(self, readsAll bool) *mcpconnectionhealth.PersonReport {
 			ServerKind: "mcp", ServerID: "s", MemberID: "", AppKey: "dcr", ClientFamily: "cursor", ClientVersion: "1.2",
 			Reference: uuid.New(), StartedAt: now.Add(-time.Hour),
 			Ending:    mcpconnectionattempts.Ending{Step: "mcp_request", Outcome: mcpconnectionattempts.OutcomeFailed, Reason: "provider_unreachable", At: now.Add(-time.Hour)},
-			SubReason: "", InProgress: false, ProviderHost: "api.example.com", EarlierReason: "static_key_rejected", LastConnectedAt: now.Add(-48 * time.Hour),
+			SubReason: "", InProgress: false, ProviderHost: "api.example.com", SignInProviderID: "provider-1", EarlierReason: "static_key_rejected", LastConnectedAt: now.Add(-48 * time.Hour),
 			Failing: []mcpconnectionattempts.PersonFailure{{Part: mcpconnectionattempts.PartServer, ServiceClientID: "", Reason: "provider_unreachable", OpeningReason: "static_key_rejected", Step: "mcp_request", OpenedAt: now.Add(-2 * time.Hour), Start: mcpconnectionattempts.StartEarliestSeen, LastFailureAt: now.Add(-time.Hour), Failures: 3, LastWorkedAt: now.Add(-48 * time.Hour)}},
 		}, {
 			ServerKind: "mcp", ServerID: "s", MemberID: "", AppKey: "dcr", ClientFamily: "claude-code", ClientVersion: "",
 			Reference: uuid.New(), StartedAt: now.Add(-time.Minute),
 			Ending:    mcpconnectionattempts.Ending{Step: "inbound_authorize", Outcome: mcpconnectionattempts.OutcomeAbandoned, Reason: "", At: now.Add(-time.Minute)},
-			SubReason: "", InProgress: false, ProviderHost: "", EarlierReason: "", LastConnectedAt: time.Time{}, Failing: nil,
+			SubReason: "", InProgress: false, ProviderHost: "", SignInProviderID: "", EarlierReason: "", LastConnectedAt: time.Time{}, Failing: nil,
 		}},
-		Names: map[string]string{}, ChangedAfterFailure: []mcpconnectionattempts.Change{{SubjectID: "s", Action: "mcp_server:update", ByAdmin: true, At: now.Add(-30 * time.Minute)}},
+		Names: map[string]string{}, SignInProviders: map[string]string{"provider-1": "Example Docs"}, ChangedAfterFailure: []mcpconnectionattempts.Change{{SubjectID: "s", Action: "mcp_server:update", ByAdmin: true, At: now.Add(-30 * time.Minute)}},
 		SignIns: mcpconnectionhealth.PersonSignIns{SignIns: []mcpconnectionhealth.PersonSignIn{
 			{AppClientID: uuid.New(), ResourceUnrecorded: false, Lifetime: sessionlifetime.SignInLifetime{Kind: sessionlifetime.SignInBy, At: now.Add(14 * 24 * time.Hour), Idle: 0, IdleUntil: time.Time{}, Legacy: true}},
 			{AppClientID: uuid.New(), ResourceUnrecorded: false, Lifetime: sessionlifetime.SignInLifetime{Kind: sessionlifetime.SignInIdle, At: now.Add(90 * 24 * time.Hour), Idle: 7 * 24 * time.Hour, IdleUntil: now.Add(7 * 24 * time.Hour), Legacy: false}},
@@ -57,6 +57,7 @@ func TestExplainMCPConnection_OwnConnection(t *testing.T) {
 	require.Equal(t, "Cursor", failed.App.Name)
 	require.Equal(t, "Speakeasy could not reach the service or the server, or it did not answer in time.", failed.Latest.WhatHappened, "a reason recorded for the service and the server names both")
 	require.Empty(t, failed.UpstreamHost, "the host is only for people who read every log")
+	require.Empty(t, failed.SignInProvider, "the sign-in provider is only for people who read every log")
 	require.Empty(t, failed.Latest.Technical)
 	require.Equal(t, "The server rejected the saved key.", failed.EarlierDifferentReason.WhatHappened, "your own connection reads in your words")
 	require.Len(t, failed.Failing, 1)
@@ -102,6 +103,8 @@ func TestExplainMCPConnection_SomeoneElse(t *testing.T) {
 	require.Equal(t, "Dana Lee", got.About)
 	require.Equal(t, "d***@a***", got.MaskedEmail)
 	require.Equal(t, "api.example.com", got.Connections[0].UpstreamHost)
+	require.Equal(t, "Example Docs", got.Connections[0].SignInProvider)
+	require.Empty(t, got.Connections[1].SignInProvider, "a connection whose ending names no provider names none")
 	require.Equal(t, "The server, or the API one of its tools calls, rejected the credential saved for it.", got.Connections[0].EarlierDifferentReason.WhatHappened, "someone else's connection reads in the administrator's words")
 	require.Contains(t, got.SignInsUnknown, "organization administrators")
 	encoded, err := json.Marshal(got)

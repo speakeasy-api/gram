@@ -72,6 +72,8 @@ type PersonMCPConnection struct {
 	Failing                []ConnectionFailing `json:"failing"`
 	// UpstreamHost is the provider's host, for people who read every connection log.
 	UpstreamHost string `json:"upstream_host,omitempty"`
+	// SignInProvider names the sign-in provider on the latest attempt's ending, for people who read every connection log.
+	SignInProvider string `json:"sign_in_provider,omitempty"`
 }
 
 // SetupChange is a recorded configuration change after the connection started failing.
@@ -352,7 +354,7 @@ func personOutput(projectSlug string, r *mcpconnectionhealth.PersonReport) Expla
 		conn := PersonMCPConnection{
 			App:    ConnectionApp{Name: plainText(attemptlog.AppName(c.ClientFamily)), Version: plainText(c.ClientVersion)},
 			Member: nil, ViaGateway: nil, Latest: eventOf(c.Ending, c.Reference, c.SubReason, c.InProgress, r.Self, r.ReadsAll),
-			EarlierDifferentReason: nil, LastWorkedAt: "", Failing: []ConnectionFailing{}, UpstreamHost: "",
+			EarlierDifferentReason: nil, LastWorkedAt: "", Failing: []ConnectionFailing{}, UpstreamHost: "", SignInProvider: "",
 		}
 		if c.MemberID != "" {
 			conn.Member = &ConnectionMember{Name: plainText(r.Names[c.MemberID]), MCPID: c.MemberID}
@@ -371,6 +373,7 @@ func personOutput(projectSlug string, r *mcpconnectionhealth.PersonReport) Expla
 		}
 		if r.ReadsAll {
 			conn.UpstreamHost = plainText(c.ProviderHost)
+			conn.SignInProvider = plainText(r.SignInProviders[c.SignInProviderID])
 		}
 		for _, f := range c.Failing {
 			what, _ := sentence(f.Reason, r.Self, r.ReadsAll)

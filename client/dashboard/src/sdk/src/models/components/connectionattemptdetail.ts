@@ -30,6 +30,10 @@ import {
   ConnectionServer,
   ConnectionServer$inboundSchema,
 } from "./connectionserver.js";
+import {
+  ConnectionSignInProvider,
+  ConnectionSignInProvider$inboundSchema,
+} from "./connectionsigninprovider.js";
 
 /**
  * How an attempt ended. didnt_finish has no final step past the live window; in_progress is still inside it.
@@ -110,6 +114,7 @@ export type ConnectionAttemptDetail = {
   reason?: string | undefined;
   server?: ConnectionServer | undefined;
   service?: string | undefined;
+  signInProvider?: ConnectionSignInProvider | undefined;
   /**
    * The party that returned a failure.
    */
@@ -172,6 +177,7 @@ export const ConnectionAttemptDetail$inboundSchema: z.ZodMiniType<
     reason: z.optional(z.string()),
     server: z.optional(ConnectionServer$inboundSchema),
     service: z.optional(z.string()),
+    sign_in_provider: z.optional(ConnectionSignInProvider$inboundSchema),
     source: z.optional(ConnectionFailureSource$inboundSchema),
     started_at: z.pipe(
       z.iso.datetime({ offset: true }),
@@ -191,6 +197,7 @@ export const ConnectionAttemptDetail$inboundSchema: z.ZodMiniType<
     return remap$(v, {
       "first_started_at": "firstStartedAt",
       "outcome": "connectionOutcome",
+      "sign_in_provider": "signInProvider",
       "source": "connectionFailureSource",
       "started_at": "startedAt",
       "step": "connectionStepGroup",

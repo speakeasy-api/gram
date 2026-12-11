@@ -944,6 +944,48 @@ func (q *Queries) ListServerSignIns(ctx context.Context, arg ListServerSignInsPa
 	return items, nil
 }
 
+const listSignInProviderNames = `-- name: ListSignInProviderNames :many
+SELECT provider.id, provider.name, provider.issuer
+FROM remote_session_issuers AS provider
+WHERE (provider.project_id = $1
+    OR (provider.project_id IS NULL AND (provider.organization_id = $2::text OR provider.organization_id IS NULL)))
+  AND provider.deleted IS FALSE
+  AND provider.id = ANY($3::uuid[])
+`
+
+type ListSignInProviderNamesParams struct {
+	ProjectID      uuid.NullUUID
+	OrganizationID string
+	Ids            []uuid.UUID
+}
+
+type ListSignInProviderNamesRow struct {
+	ID     uuid.UUID
+	Name   pgtype.Text
+	Issuer string
+}
+
+// The live sign-in providers among the ids the project can use: its own, its organization's and the platform's.
+func (q *Queries) ListSignInProviderNames(ctx context.Context, arg ListSignInProviderNamesParams) ([]ListSignInProviderNamesRow, error) {
+	rows, err := q.db.Query(ctx, listSignInProviderNames, arg.ProjectID, arg.OrganizationID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSignInProviderNamesRow
+	for rows.Next() {
+		var i ListSignInProviderNamesRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.Issuer); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const projectInOrganization = `-- name: ProjectInOrganization :one
 SELECT EXISTS (
   SELECT 1 FROM projects

@@ -484,6 +484,13 @@ export function ContextFacts({
       : `${attempt.app.name}. No version reported at this step.`,
   ]);
   if (providerName) facts.push(["MCP sign-in", providerName]);
+  if (attempt.signInProvider)
+    facts.push([
+      "Sign-in provider",
+      <span key="provider" className="break-all">
+        {attempt.signInProvider.name}
+      </span>,
+    ]);
   if (attempt.network) facts.push(["Network", attempt.network.label]);
   if (attempt.context.grantType)
     facts.push(["Grant", attempt.context.grantType]);

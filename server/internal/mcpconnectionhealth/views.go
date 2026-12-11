@@ -39,6 +39,8 @@ type names struct {
 	// servers holds every named row per id: a hosted server shares its id with its toolset.
 	servers map[string][]repo.ListServerNamesRow
 	people  map[string]person
+	// providers are sign-in provider names by id.
+	providers map[string]string
 	// hidden, set while people are hidden, numbers the people this response
 	// names. Every person and network view goes through it.
 	hidden *anonymous
@@ -82,12 +84,19 @@ func (a *anonymous) number(subjectURN string) int {
 
 // collector gathers the ids a response needs names for.
 type collector struct {
-	servers map[uuid.UUID]struct{}
-	users   map[string]struct{}
+	servers   map[uuid.UUID]struct{}
+	users     map[string]struct{}
+	providers map[uuid.UUID]struct{}
 }
 
 func newCollector() *collector {
-	return &collector{servers: map[uuid.UUID]struct{}{}, users: map[string]struct{}{}}
+	return &collector{servers: map[uuid.UUID]struct{}{}, users: map[string]struct{}{}, providers: map[uuid.UUID]struct{}{}}
+}
+
+func (c *collector) provider(id string) {
+	if parsed, err := uuid.Parse(id); err == nil && parsed != uuid.Nil {
+		c.providers[parsed] = struct{}{}
+	}
 }
 
 func (c *collector) server(id string) {
@@ -110,7 +119,7 @@ func (c *collector) row(r attemptlog.Row) {
 
 // resolve loads names from Postgres, scoped to the caller's organization and project.
 func (s *Service) resolve(ctx context.Context, c caller, ids *collector) (names, error) {
-	out := names{servers: map[string][]repo.ListServerNamesRow{}, people: map[string]person{}, hidden: nil}
+	out := names{servers: map[string][]repo.ListServerNamesRow{}, people: map[string]person{}, providers: map[string]string{}, hidden: nil}
 	if c.peopleHidden {
 		out.hidden = &anonymous{labels: map[string]int{}, problemKey: c.problemKey, unnumbered: false}
 	}
@@ -143,7 +152,35 @@ func (s *Service) resolve(ctx context.Context, c caller, ids *collector) (names,
 			out.people[row.ID] = person{name: row.DisplayName, email: row.Email}
 		}
 	}
+	if len(ids.providers) > 0 {
+		rows, err := queries.ListSignInProviderNames(ctx, repo.ListSignInProviderNamesParams{ProjectID: uuid.NullUUID{UUID: c.projectID, Valid: true}, OrganizationID: c.organizationID, Ids: slices.Collect(maps.Keys(ids.providers))})
+		if err != nil {
+			return out, s.unexpected(ctx, err, "load sign-in providers")
+		}
+		for _, row := range rows {
+			out.providers[row.ID.String()] = signInProviderName(row.Name.String, row.Issuer)
+		}
+	}
 	return out, nil
+}
+
+// signInProviderName is a provider's display name, else its issuer without the scheme, so
+// two unnamed providers on one host read apart.
+func signInProviderName(name, issuer string) string {
+	if name = strings.TrimSpace(name); name != "" {
+		return name
+	}
+	label := strings.TrimPrefix(strings.TrimPrefix(issuer, "https://"), "http://")
+	return strings.TrimSuffix(label, "/")
+}
+
+// signInProvider is the named provider of id, nil for none or one the project can't use.
+func (n names) signInProvider(id string) *gen.ConnectionSignInProvider {
+	name, ok := n.providers[id]
+	if id == "" || !ok || name == "" {
+		return nil
+	}
+	return &gen.ConnectionSignInProvider{ID: id, Name: name}
 }
 
 func (n names) server(id, storedKind string) *gen.ConnectionServer {

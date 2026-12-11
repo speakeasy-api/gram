@@ -388,10 +388,17 @@ var AttemptContext = Type("ConnectionAttemptContext", func() {
 	Required("retries")
 })
 
+var SignInProvider = Type("ConnectionSignInProvider", func() {
+	Attribute("id", String)
+	Attribute("name", String, "Display name, else the issuer URL without its scheme.")
+	Required("id", "name")
+})
+
 var AttemptDetail = Type("ConnectionAttemptDetail", func() {
 	Extend(AttemptRow)
 	Attribute("started_at", String, func() { Format(FormatDateTime) })
 	Attribute("user_session_issuer_id", String)
+	Attribute("sign_in_provider", SignInProvider, "The sign-in provider on the step that ended the attempt. Absent when that step names none, or the provider was removed.")
 	Attribute("trace_id", String)
 	Attribute("steps", ArrayOf(AttemptStep))
 	Attribute("context", AttemptContext)

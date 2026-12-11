@@ -1164,6 +1164,7 @@ trackedFiles:
   src/models/components/connectionsessionday.ts: {}
   src/models/components/connectionsigninbucket.ts: {}
   src/models/components/connectionsignincounts.ts: {}
+  src/models/components/connectionsigninprovider.ts: {}
   src/models/components/connectionsigninsummaryresult.ts: {}
   src/models/components/countchatsbyuserresult.ts: {}
   src/models/components/countremotesessionsresult.ts: {}

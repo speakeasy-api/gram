@@ -270,6 +270,7 @@ func (s *Service) GetAttempt(ctx context.Context, payload *gen.GetAttemptPayload
 	}
 	ids := newCollector()
 	ids.row(*row)
+	ids.provider(row.SignInProviderID)
 	for _, step := range steps {
 		ids.server(step.MemberID)
 	}
@@ -299,6 +300,7 @@ func (s *Service) GetAttempt(ctx context.Context, payload *gen.GetAttemptPayload
 		Service:             view.Service,
 		StartedAt:           view.FirstStartedAt,
 		UserSessionIssuerID: nil,
+		SignInProvider:      n.signInProvider(row.SignInProviderID),
 		TraceID:             conv.PtrEmpty(row.TraceID),
 		Steps:               make([]*gen.ConnectionAttemptStep, len(steps)),
 		Context:             &gen.ConnectionAttemptContext{GrantType: conv.PtrEmpty(row.GrantType), SubReason: nil, Retries: 0},

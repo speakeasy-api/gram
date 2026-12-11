@@ -167,6 +167,9 @@ type Row struct {
 
 	// FailedElsewhere is where the ending step failed when not at its provider host, empty when not marked.
 	FailedElsewhere string `ch:"r_elsewhere"`
+
+	// SignInProviderID is the sign-in provider (remote_session_issuers) on the ending step, empty for none. Get only.
+	SignInProviderID string `ch:"r_sign_in_provider"`
 }
 
 // Cursor is where the next page starts.
@@ -283,6 +286,7 @@ func attemptsSQL(s Scope, now time.Time) (string, []any, error) {
 		if(tupleElement(a_end, 7) != '', tupleElement(a_end, 7), a_first_service) AS d_service,
 		tupleElement(a_end, 8) AS d_at,
 		tupleElement(a_end, 9) AS d_elsewhere,
+		tupleElement(a_end, 10) AS d_sign_in_provider,
 		toString(multiIf(
 			a_has_final, tupleElement(a_end, 2),
 			a_started > fromUnixTimestamp64Nano(?), '` + string(OutcomeInProgress) + `',
@@ -312,9 +316,9 @@ func attemptsSQL(s Scope, now time.Time) (string, []any, error) {
 			argMinIf(` + mcpconnectionattempts.AttemptHostSQL + `, (event_time, ` + mcpconnectionattempts.AttemptHostSQL + `), ` + mcpconnectionattempts.AttemptHostSQL + ` != '') AS a_first_service,
 			countIf(is_final) > 0 AS a_has_final,
 			if(a_has_final,
-				argMinIf((toString(step), toString(outcome), toString(reason), toString(grant_type), member_id, trace_id, ` + mcpconnectionattempts.AttemptHostSQL + `, event_time, ` + failedElsewhereSQL + `),
+				argMinIf((toString(step), toString(outcome), toString(reason), toString(grant_type), member_id, trace_id, ` + mcpconnectionattempts.AttemptHostSQL + `, event_time, ` + failedElsewhereSQL + `, remote_session_issuer_id),
 					(event_time, step, outcome, reason, ` + mcpconnectionattempts.AttemptHostSQL + `), is_final),
-				argMax((toString(step), toString(outcome), toString(reason), toString(grant_type), member_id, trace_id, ` + mcpconnectionattempts.AttemptHostSQL + `, event_time, ` + failedElsewhereSQL + `),
+				argMax((toString(step), toString(outcome), toString(reason), toString(grant_type), member_id, trace_id, ` + mcpconnectionattempts.AttemptHostSQL + `, event_time, ` + failedElsewhereSQL + `, remote_session_issuer_id),
 					(event_time, step, reason, ` + mcpconnectionattempts.AttemptHostSQL + `))) AS a_end
 		FROM ` + mcpconnectionattempts.EventsTable + `
 		WHERE ` + strings.Join(conds, " AND ") + `
@@ -463,7 +467,7 @@ func Get(ctx context.Context, ch driver.Conn, s Scope, now time.Time) (*Row, []S
 		d_step AS r_step, d_reason AS r_reason, a_subject AS r_subject,
 		a_device AS r_network, a_server AS r_server, a_kind AS r_kind, d_app AS r_app, a_app_key AS r_app_key,
 		d_version AS r_version, d_member AS r_member, d_service AS r_service, d_trace AS r_trace,
-		d_grant AS r_grant, a_issuers AS r_issuers, d_elsewhere AS r_elsewhere
+		d_grant AS r_grant, a_issuers AS r_issuers, d_elsewhere AS r_elsewhere, d_sign_in_provider AS r_sign_in_provider
 	FROM (` + attempts + `)
 	LIMIT 1` + readSettings
 	rows, err := queryAll[Row](ctx, ch, "connection attempts", query, args...)

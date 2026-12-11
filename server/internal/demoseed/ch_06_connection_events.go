@@ -183,11 +183,12 @@ func (s *seeder) connectionRequestRows() ([]mcpconnectionattempts.Row, error) {
 	return append(rows, row), nil
 }
 
-// savedConnectionRefresh is what a refresh of the saved Linear connection records.
+// savedConnectionRefresh is what a refresh of the saved Linear connection records, its sign-in provider included.
 func (s *seeder) savedConnectionRefresh() []mcpconnectionattempts.Option {
 	return []mcpconnectionattempts.Option{
 		mcpconnectionattempts.Provider(demoConnectionProvider),
 		mcpconnectionattempts.RemoteSessionClient(s.det("remote-identity-client-linear")),
+		mcpconnectionattempts.RemoteSessionIssuer(s.det("remote-identity-provider-linear")),
 		mcpconnectionattempts.UserSessionIssuer(s.det("issuer-linear")),
 	}
 }

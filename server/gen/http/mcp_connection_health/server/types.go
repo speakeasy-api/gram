@@ -2107,11 +2107,14 @@ type ConnectionFacetValueResponseBody struct {
 // ConnectionAttemptDetailResponseBody is used to define fields on response
 // body types.
 type ConnectionAttemptDetailResponseBody struct {
-	StartedAt           string                                `form:"started_at" json:"started_at" xml:"started_at"`
-	UserSessionIssuerID *string                               `form:"user_session_issuer_id,omitempty" json:"user_session_issuer_id,omitempty" xml:"user_session_issuer_id,omitempty"`
-	TraceID             *string                               `form:"trace_id,omitempty" json:"trace_id,omitempty" xml:"trace_id,omitempty"`
-	Steps               []*ConnectionAttemptStepResponseBody  `form:"steps" json:"steps" xml:"steps"`
-	Context             *ConnectionAttemptContextResponseBody `form:"context" json:"context" xml:"context"`
+	StartedAt           string  `form:"started_at" json:"started_at" xml:"started_at"`
+	UserSessionIssuerID *string `form:"user_session_issuer_id,omitempty" json:"user_session_issuer_id,omitempty" xml:"user_session_issuer_id,omitempty"`
+	// The sign-in provider on the step that ended the attempt. Absent when that
+	// step names none, or the provider was removed.
+	SignInProvider *ConnectionSignInProviderResponseBody `form:"sign_in_provider,omitempty" json:"sign_in_provider,omitempty" xml:"sign_in_provider,omitempty"`
+	TraceID        *string                               `form:"trace_id,omitempty" json:"trace_id,omitempty" xml:"trace_id,omitempty"`
+	Steps          []*ConnectionAttemptStepResponseBody  `form:"steps" json:"steps" xml:"steps"`
+	Context        *ConnectionAttemptContextResponseBody `form:"context" json:"context" xml:"context"`
 	// Reference of the newest attempt in the row.
 	ID string `form:"id" json:"id" xml:"id"`
 	// When the newest attempt ended or last moved.
@@ -2134,6 +2137,14 @@ type ConnectionAttemptDetailResponseBody struct {
 	Server           *ConnectionServerResponseBody  `form:"server,omitempty" json:"server,omitempty" xml:"server,omitempty"`
 	Member           *ConnectionServerResponseBody  `form:"member,omitempty" json:"member,omitempty" xml:"member,omitempty"`
 	Service          *string                        `form:"service,omitempty" json:"service,omitempty" xml:"service,omitempty"`
+}
+
+// ConnectionSignInProviderResponseBody is used to define fields on response
+// body types.
+type ConnectionSignInProviderResponseBody struct {
+	ID string `form:"id" json:"id" xml:"id"`
+	// Display name, else the issuer URL without its scheme.
+	Name string `form:"name" json:"name" xml:"name"`
 }
 
 // ConnectionAttemptStepResponseBody is used to define fields on response body

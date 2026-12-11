@@ -2627,6 +2627,9 @@ func unmarshalConnectionAttemptDetailResponseBodyToMcpconnectionhealthConnection
 		source := mcpconnectionhealth.ConnectionFailureSource(*v.Source)
 		res.Source = &source
 	}
+	if v.SignInProvider != nil {
+		res.SignInProvider = unmarshalConnectionSignInProviderResponseBodyToMcpconnectionhealthConnectionSignInProvider(v.SignInProvider)
+	}
 	res.Steps = make([]*mcpconnectionhealth.ConnectionAttemptStep, len(v.Steps))
 	for i, val := range v.Steps {
 		if val == nil {
@@ -2648,6 +2651,21 @@ func unmarshalConnectionAttemptDetailResponseBodyToMcpconnectionhealthConnection
 	}
 	if v.Member != nil {
 		res.Member = unmarshalConnectionServerResponseBodyToMcpconnectionhealthConnectionServer(v.Member)
+	}
+
+	return res
+}
+
+// unmarshalConnectionSignInProviderResponseBodyToMcpconnectionhealthConnectionSignInProvider
+// builds a value of type *mcpconnectionhealth.ConnectionSignInProvider from a
+// value of type *ConnectionSignInProviderResponseBody.
+func unmarshalConnectionSignInProviderResponseBodyToMcpconnectionhealthConnectionSignInProvider(v *ConnectionSignInProviderResponseBody) *mcpconnectionhealth.ConnectionSignInProvider {
+	if v == nil {
+		return nil
+	}
+	res := &mcpconnectionhealth.ConnectionSignInProvider{
+		ID:   *v.ID,
+		Name: *v.Name,
 	}
 
 	return res

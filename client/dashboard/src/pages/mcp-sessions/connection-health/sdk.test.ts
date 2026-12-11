@@ -2,7 +2,7 @@
 import type { GramCore } from "@gram/client/core.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { suspectedProblemFromJSON } from "@gram/client/models/components/suspectedproblem.js";
-import { listAttempts } from "./sdk";
+import { getAttempt, listAttempts } from "./sdk";
 
 const call = vi.hoisted(() => ({ request: undefined as unknown }));
 
@@ -33,6 +33,41 @@ vi.mock("@gram/client/funcs/mcpConnectionHealthListAttempts.js", () => ({
     });
   },
 }));
+
+vi.mock("@gram/client/funcs/mcpConnectionHealthGetAttempt.js", () => ({
+  mcpConnectionHealthGetAttempt: () =>
+    Promise.resolve({
+      ok: true,
+      value: {
+        loggingEnabled: true,
+        connectionViewerScope: "all",
+        found: true,
+        attempt: {
+          id: "ref-2",
+          time: new Date("2026-11-17T11:04:12Z"),
+          firstStartedAt: new Date("2026-11-17T11:04:10Z"),
+          startedAt: new Date("2026-11-17T11:04:10Z"),
+          count: 1,
+          connectionOutcome: "failed",
+          connectionStepGroup: "request",
+          app: { family: "", name: "Unlisted app" },
+          signInProvider: { id: "provider-1", name: "Example Docs" },
+          steps: [],
+          context: { retries: 0 },
+        },
+      },
+    }),
+}));
+
+describe("getAttempt", () => {
+  it("keeps the sign-in provider", async () => {
+    const result = await getAttempt({} as GramCore, "proj", "ref-2");
+    expect(result.attempt?.signInProvider).toEqual({
+      id: "provider-1",
+      name: "Example Docs",
+    });
+  });
+});
 
 describe("listAttempts", () => {
   // Inside the 30-day log, so the range is sent as given.

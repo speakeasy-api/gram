@@ -705,6 +705,25 @@ func TestOnceLimiter_ServiceConnectionsFoldApart(t *testing.T) {
 	require.Equal(t, map[string]uint32{first.String(): 3, second.String(): 2}, repeats)
 }
 
+// Two sign-in providers on one host fold apart, so a held-back row keeps its own provider.
+func TestOnceLimiter_SignInProvidersFoldApart(t *testing.T) {
+	t.Parallel()
+
+	limiter := newOnceLimiter()
+	now := time.Now()
+	first, second := uuid.New(), uuid.New()
+	through := func(issuer uuid.UUID) Row {
+		row := limiterRow("org", "server", "provider_rejected", "user:a")
+		row.RemoteSessionIssuerID = issuer.String()
+		return row
+	}
+	for range onceKeyBurst {
+		require.True(t, limiterAllows(limiter, through(first), now))
+	}
+	require.False(t, limiterAllows(limiter, through(first), now))
+	require.True(t, limiterAllows(limiter, through(second), now), "another provider has its own burst")
+}
+
 func clientRow(appKey, userAgent, address string) Row {
 	row := limiterRow("org", "server", CodeCIMDAdmissionDenied.String(), "")
 	row.AppKey = appKey

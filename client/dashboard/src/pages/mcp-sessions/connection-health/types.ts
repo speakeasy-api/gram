@@ -205,6 +205,7 @@ export interface AttemptStep {
 export interface AttemptDetail extends AttemptRow {
   startedAt: string;
   userSessionIssuerId?: string;
+  signInProvider?: { id: string; name: string };
   traceId?: string;
   steps: AttemptStep[];
   context: { grantType?: string; subReason?: string; retries: number };

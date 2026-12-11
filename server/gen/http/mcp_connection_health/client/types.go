@@ -2130,11 +2130,14 @@ type ConnectionFacetValueResponseBody struct {
 // ConnectionAttemptDetailResponseBody is used to define fields on response
 // body types.
 type ConnectionAttemptDetailResponseBody struct {
-	StartedAt           *string                               `form:"started_at,omitempty" json:"started_at,omitempty" xml:"started_at,omitempty"`
-	UserSessionIssuerID *string                               `form:"user_session_issuer_id,omitempty" json:"user_session_issuer_id,omitempty" xml:"user_session_issuer_id,omitempty"`
-	TraceID             *string                               `form:"trace_id,omitempty" json:"trace_id,omitempty" xml:"trace_id,omitempty"`
-	Steps               []*ConnectionAttemptStepResponseBody  `form:"steps,omitempty" json:"steps,omitempty" xml:"steps,omitempty"`
-	Context             *ConnectionAttemptContextResponseBody `form:"context,omitempty" json:"context,omitempty" xml:"context,omitempty"`
+	StartedAt           *string `form:"started_at,omitempty" json:"started_at,omitempty" xml:"started_at,omitempty"`
+	UserSessionIssuerID *string `form:"user_session_issuer_id,omitempty" json:"user_session_issuer_id,omitempty" xml:"user_session_issuer_id,omitempty"`
+	// The sign-in provider on the step that ended the attempt. Absent when that
+	// step names none, or the provider was removed.
+	SignInProvider *ConnectionSignInProviderResponseBody `form:"sign_in_provider,omitempty" json:"sign_in_provider,omitempty" xml:"sign_in_provider,omitempty"`
+	TraceID        *string                               `form:"trace_id,omitempty" json:"trace_id,omitempty" xml:"trace_id,omitempty"`
+	Steps          []*ConnectionAttemptStepResponseBody  `form:"steps,omitempty" json:"steps,omitempty" xml:"steps,omitempty"`
+	Context        *ConnectionAttemptContextResponseBody `form:"context,omitempty" json:"context,omitempty" xml:"context,omitempty"`
 	// Reference of the newest attempt in the row.
 	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
 	// When the newest attempt ended or last moved.
@@ -2157,6 +2160,14 @@ type ConnectionAttemptDetailResponseBody struct {
 	Server           *ConnectionServerResponseBody  `form:"server,omitempty" json:"server,omitempty" xml:"server,omitempty"`
 	Member           *ConnectionServerResponseBody  `form:"member,omitempty" json:"member,omitempty" xml:"member,omitempty"`
 	Service          *string                        `form:"service,omitempty" json:"service,omitempty" xml:"service,omitempty"`
+}
+
+// ConnectionSignInProviderResponseBody is used to define fields on response
+// body types.
+type ConnectionSignInProviderResponseBody struct {
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Display name, else the issuer URL without its scheme.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
 }
 
 // ConnectionAttemptStepResponseBody is used to define fields on response body
@@ -6958,6 +6969,11 @@ func ValidateConnectionAttemptDetailResponseBody(body *ConnectionAttemptDetailRe
 	if body.StartedAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.started_at", *body.StartedAt, goa.FormatDateTime))
 	}
+	if body.SignInProvider != nil {
+		if err2 := ValidateConnectionSignInProviderResponseBody(body.SignInProvider); err2 != nil {
+			err = goa.MergeErrors(err, err2)
+		}
+	}
 	for _, e := range body.Steps {
 		if e != nil {
 			if err2 := ValidateConnectionAttemptStepResponseBody(e); err2 != nil {
@@ -7015,6 +7031,18 @@ func ValidateConnectionAttemptDetailResponseBody(body *ConnectionAttemptDetailRe
 		if err2 := ValidateConnectionServerResponseBody(body.Member); err2 != nil {
 			err = goa.MergeErrors(err, err2)
 		}
+	}
+	return
+}
+
+// ValidateConnectionSignInProviderResponseBody runs the validations defined on
+// ConnectionSignInProviderResponseBody
+func ValidateConnectionSignInProviderResponseBody(body *ConnectionSignInProviderResponseBody) (err error) {
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
 	}
 	return
 }

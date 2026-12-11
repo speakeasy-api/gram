@@ -418,3 +418,30 @@ func TestPersonConnections_AMemberServerKeepsItsListings(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, slices.ContainsFunc(got, func(c PersonConnection) bool { return c.MemberID == member.String() }), "the failed listing is the member's connection")
 }
+
+// A connection names the sign-in provider on its latest ending's row, a gateway member's from its latest listing row.
+func TestPersonConnections_NameTheSignInProviderOnTheEnding(t *testing.T) {
+	t.Parallel()
+	f := newFailingFixture(t)
+	p := person()
+	provider, memberProvider := uuid.New(), uuid.New()
+	f.attempt(f.direct(AppDCR), 40*time.Minute, StepMCPRequest, CodeProviderRejected, Subject(&p), RemoteSessionIssuer(provider), client(FamilyCursor))
+	f.attempt(f.direct(AppDCR), 30*time.Minute, StepMCPRequest, CodeInvalidBearerToken, Subject(&p), client(FamilyClaudeCode))
+
+	gateway, member := uuid.New(), uuid.New()
+	at := f.at(10 * time.Minute)
+	attempt := AttemptAt(uuid.New(), at, GatewayScope(f.org, f.project, gateway, AppDCR))
+	listed, err := RowAt(attempt, StepDiscoveryMember, CodeProviderRejected, false, at, Subject(&p), Member(member), RemoteSessionIssuer(memberProvider))
+	require.NoError(t, err)
+	done, err := RowAt(attempt, StepDiscoveryListing, ResultListed, true, at, Subject(&p))
+	require.NoError(t, err)
+	require.NoError(t, AppendRows(t.Context(), f.ch, []Row{listed, done}))
+
+	byKey := map[string]PersonConnection{}
+	for _, c := range f.person(p, "", 24*time.Hour) {
+		byKey[c.ClientFamily+"/"+c.MemberID] = c
+	}
+	require.Equal(t, provider.String(), byKey[FamilyCursor+"/"].SignInProviderID)
+	require.Empty(t, byKey[FamilyClaudeCode+"/"].SignInProviderID, "an ending that names no provider")
+	require.Equal(t, memberProvider.String(), byKey["/"+member.String()].SignInProviderID)
+}

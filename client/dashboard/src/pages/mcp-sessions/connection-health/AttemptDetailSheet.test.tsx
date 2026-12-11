@@ -85,6 +85,27 @@ it("names the MCP sign-in of an attempt that did not sign in", () => {
   expect(screen.queryByText("Signed in through")).toBeNull();
 });
 
+it("names the sign-in provider on the attempt's ending", () => {
+  render(
+    <ContextFacts
+      attempt={{
+        ...failedAttempt,
+        signInProvider: { id: "provider_a", name: "Example Docs" },
+      }}
+    />,
+  );
+
+  const label = screen.getByText("Sign-in provider");
+  expect(label.tagName).toBe("DT");
+  expect(label.nextElementSibling?.textContent).toBe("Example Docs");
+});
+
+it("shows no sign-in provider when the attempt names none", () => {
+  render(<ContextFacts attempt={failedAttempt} providerName="default" />);
+
+  expect(screen.queryByText("Sign-in provider")).toBeNull();
+});
+
 it.each(["server", "gateway"] as const)(
   "says an attempt is not on this %s",
   (serverNoun) => {

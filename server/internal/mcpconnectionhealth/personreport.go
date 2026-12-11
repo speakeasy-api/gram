@@ -75,6 +75,8 @@ type PersonReport struct {
 	ConnectionsHidden bool
 	// Names are the servers and members the connections name, by id.
 	Names map[string]string
+	// SignInProviders are the sign-in providers the connections name, by id, for a caller who reads all.
+	SignInProviders map[string]string
 
 	// ChangedAfterFailure are configuration changes on this server, its members, sign-in
 	// or services after the earliest open failure, newest first.
@@ -130,7 +132,7 @@ func (s *Service) GetPersonReport(ctx context.Context, q PersonQuery) (res *Pers
 	}
 	report := &PersonReport{
 		LoggingEnabled: false, RecordedSince: time.Time{}, ReadsAll: c.ownSubjects == nil, Self: true, Person: nil,
-		Server: nil, ServerDeleted: false, Connections: nil, ConnectionsTruncated: false, ConnectionsHidden: false, Names: map[string]string{}, ChangedAfterFailure: nil, ChangesTruncated: false,
+		Server: nil, ServerDeleted: false, Connections: nil, ConnectionsTruncated: false, ConnectionsHidden: false, Names: map[string]string{}, SignInProviders: map[string]string{}, ChangedAfterFailure: nil, ChangesTruncated: false,
 		SignIns: PersonSignIns{SignIns: nil, Truncated: false}, SignInsUnknown: "", Services: nil, ServicesUnknown: "", Registrations: nil,
 	}
 	callerID, err := callerUserID(ctx)
@@ -262,7 +264,7 @@ func (s *Service) attemptTarget(ctx context.Context, c caller, report *PersonRep
 		probe := *report
 		visible, err := s.visibleConnections(ctx, c, &probe, server, []mcpconnectionattempts.PersonConnection{{
 			ServerKind: "", ServerID: row.ServerID, MemberID: row.MemberID, AppKey: "", ClientFamily: "", ClientVersion: "", Reference: uuid.Nil, StartedAt: time.Time{},
-			Ending: mcpconnectionattempts.Ending{Step: "", Outcome: "", Reason: "", At: time.Time{}}, SubReason: "", InProgress: false, ProviderHost: "", EarlierReason: "", LastConnectedAt: time.Time{}, Failing: nil,
+			Ending: mcpconnectionattempts.Ending{Step: "", Outcome: "", Reason: "", At: time.Time{}}, SubReason: "", InProgress: false, ProviderHost: "", SignInProviderID: "", EarlierReason: "", LastConnectedAt: time.Time{}, Failing: nil,
 		}})
 		if err != nil {
 			return "", uuid.Nil, err
@@ -305,6 +307,9 @@ func (s *Service) readPersonConnections(ctx context.Context, c caller, report *P
 	for _, conn := range connections {
 		ids.server(conn.ServerID)
 		ids.server(conn.MemberID)
+		if report.ReadsAll {
+			ids.provider(conn.SignInProviderID)
+		}
 		if conn.MemberID != "" {
 			subjects = append(subjects, conn.MemberID)
 		}
@@ -326,6 +331,7 @@ func (s *Service) readPersonConnections(ctx context.Context, c caller, report *P
 			report.Names[id.String()] = *name
 		}
 	}
+	maps.Copy(report.SignInProviders, n.providers)
 	// Setup changes are audit entries, which only people who read every connection log see.
 	if !earliest.IsZero() && report.ReadsAll {
 		entries, err := repo.New(s.db).ListRecentChangesOnSubjects(ctx, repo.ListRecentChangesOnSubjectsParams{

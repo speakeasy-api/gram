@@ -70,6 +70,10 @@ type PersonConnection struct {
 	// who may read every connection log in the project may be shown it.
 	ProviderHost string
 
+	// SignInProviderID is the sign-in provider (remote_session_issuers) on the latest
+	// ending's row, empty for none. The same callers as ProviderHost may be shown it.
+	SignInProviderID string
+
 	// EarlierReason is a different reason an earlier failure gave since the connection
 	// last worked, empty when there was none.
 	EarlierReason string
@@ -103,6 +107,9 @@ type personAttempt struct {
 	attemptFacts
 
 	EndingSubReason string `ch:"ending_sub_reason"`
+
+	// EndingSignInProvider is the sign-in provider on the ending row, empty for none.
+	EndingSignInProvider string `ch:"ending_sign_in_provider"`
 }
 
 // memberConnection is one gateway member's listings for one app, reduced in ClickHouse
@@ -119,8 +126,10 @@ type memberConnection struct {
 	Reason       string    `ch:"m_reason"`
 	SubReason    string    `ch:"m_sub_reason"`
 	ProviderHost string    `ch:"m_host"`
-	LastOK       time.Time `ch:"m_last_ok"`
-	Earlier      string    `ch:"m_earlier"`
+	// SignInProviderID is the sign-in provider on the latest listing row, empty for none.
+	SignInProviderID string    `ch:"m_sign_in_provider"`
+	LastOK           time.Time `ch:"m_last_ok"`
+	Earlier          string    `ch:"m_earlier"`
 }
 
 type personKey struct {
@@ -214,7 +223,10 @@ func readPersonAttempts(ctx context.Context, ch driver.Conn, filter PersonFilter
 	rows, err := ch.Query(clickhouse.Context(ctx, clickhouse.WithSettings(settings)), `SELECT * EXCEPT (sign_ins) FROM (SELECT`+episodeColumns+`,
 		if(countIf(is_final) > 0,
 			argMinIf(toString(sub_reason), (event_time, step, outcome, reason, toString(sub_reason)), is_final),
-			argMax(toString(sub_reason), (event_time, step, reason, toString(sub_reason)))) AS ending_sub_reason
+			argMax(toString(sub_reason), (event_time, step, reason, toString(sub_reason)))) AS ending_sub_reason,
+		if(countIf(is_final) > 0,
+			argMinIf(remote_session_issuer_id, (event_time, step, outcome, reason, `+AttemptHostSQL+`), is_final),
+			argMax(remote_session_issuer_id, (event_time, step, reason, `+AttemptHostSQL+`))) AS ending_sign_in_provider
 		FROM `+EventsTable+`
 		WHERE organization_id = ? AND project_id = ?
 			AND attempt_started_at >= fromUnixTimestamp64Nano(?) AND attempt_started_at < fromUnixTimestamp64Nano(?)
@@ -263,12 +275,13 @@ SELECT m_kind, m_server, m_member, m_app,
 	argMax(row_reason, (event_time, attempt_id)) AS m_reason,
 	argMax(row_sub_reason, (event_time, attempt_id)) AS m_sub_reason,
 	argMax(row_host, (event_time, attempt_id)) AS m_host,
+	argMax(row_provider, (event_time, attempt_id)) AS m_sign_in_provider,
 	max(last_ok) AS m_last_ok,
 	argMaxIf(row_reason, event_time, row_reason != '' AND event_time > last_ok AND row_reason != latest_reason) AS m_earlier
 FROM (
 	SELECT attempt_id, attempt_started_at, event_time,
 		server_kind AS m_kind, server_id AS m_server, member_id AS m_member, app_key AS m_app,
-		toString(step_result) AS row_result, toString(reason) AS row_reason, toString(sub_reason) AS row_sub_reason, provider_host AS row_host,
+		toString(step_result) AS row_result, toString(reason) AS row_reason, toString(sub_reason) AS row_sub_reason, provider_host AS row_host, remote_session_issuer_id AS row_provider,
 		max(if(reason = '' AND step_result != '` + ResultAccepted.name + `', event_time, toDateTime64(0, 9, 'UTC'))) OVER w AS last_ok,
 		argMax(toString(reason), (event_time, attempt_id)) OVER w AS latest_reason
 	FROM ` + EventsTable + `
@@ -332,16 +345,17 @@ func readMemberConnections(ctx context.Context, ch driver.Conn, filter PersonFil
 
 // personEnding is one ending on one connection, from an attempt or a member's listings.
 type personEnding struct {
-	reference     uuid.UUID
-	startedAt     time.Time
-	ending        Ending
-	subReason     string
-	inProgress    bool
-	providerHost  string
-	family        string
-	version       string
-	earlierReason string
-	lastOK        time.Time
+	reference      uuid.UUID
+	startedAt      time.Time
+	ending         Ending
+	subReason      string
+	inProgress     bool
+	providerHost   string
+	signInProvider string
+	family         string
+	version        string
+	earlierReason  string
+	lastOK         time.Time
 }
 
 func latestConnections(subject string, attempts []personAttempt, members []memberConnection, now time.Time) []PersonConnection {
@@ -362,7 +376,7 @@ func latestConnections(subject string, attempts []personAttempt, members []membe
 		byKey[key] = append(byKey[key], personEnding{
 			reference: a.AttemptID, startedAt: a.StartedAt, ending: e, subReason: a.EndingSubReason,
 			inProgress:   e.Outcome == OutcomeAbandoned && now.Before(a.StartedAt.Add(AttemptLiveWindow)),
-			providerHost: a.ProviderHost, family: a.ClientFamily, version: a.ClientVersion, earlierReason: "", lastOK: time.Time{},
+			providerHost: a.ProviderHost, signInProvider: a.EndingSignInProvider, family: a.ClientFamily, version: a.ClientVersion, earlierReason: "", lastOK: time.Time{},
 		})
 	}
 	for _, m := range members {
@@ -381,7 +395,7 @@ func latestConnections(subject string, attempts []personAttempt, members []membe
 		family := families[m.AttemptID]
 		byKey[key] = append(byKey[key], personEnding{
 			reference: m.AttemptID, startedAt: m.StartedAt, ending: e, subReason: m.SubReason, inProgress: pending,
-			providerHost: m.ProviderHost, family: family[0], version: family[1], earlierReason: m.Earlier, lastOK: m.LastOK,
+			providerHost: m.ProviderHost, signInProvider: m.SignInProviderID, family: family[0], version: family[1], earlierReason: m.Earlier, lastOK: m.LastOK,
 		})
 	}
 
@@ -394,7 +408,7 @@ func latestConnections(subject string, attempts []personAttempt, members []membe
 		c := PersonConnection{
 			ServerKind: key.kind, ServerID: key.server, MemberID: key.member, AppKey: key.app, ClientFamily: latest.family,
 			ClientVersion: latest.version, Reference: latest.reference, StartedAt: latest.startedAt, Ending: latest.ending,
-			SubReason: latest.subReason, InProgress: latest.inProgress, ProviderHost: latest.providerHost,
+			SubReason: latest.subReason, InProgress: latest.inProgress, ProviderHost: latest.providerHost, SignInProviderID: latest.signInProvider,
 			EarlierReason: latest.earlierReason, LastConnectedAt: time.Time{}, Failing: nil,
 		}
 		for i, e := range endings {
@@ -435,7 +449,7 @@ func attachFailure(connections []PersonConnection, e Episode) []PersonConnection
 		ServerKind: e.ServerKind, ServerID: e.ServerID, MemberID: e.MemberID, AppKey: e.AppKey, ClientFamily: e.ClientFamily,
 		ClientVersion: e.ClientVersion, Reference: uuid.Nil, StartedAt: time.Time{},
 		Ending:    Ending{Step: e.Step, Outcome: OutcomeFailed, Reason: e.Reason, At: e.LastFailureAt},
-		SubReason: "", InProgress: false, ProviderHost: e.ProviderHost, EarlierReason: "", LastConnectedAt: time.Time{},
+		SubReason: "", InProgress: false, ProviderHost: e.ProviderHost, SignInProviderID: "", EarlierReason: "", LastConnectedAt: time.Time{},
 		Failing: []PersonFailure{failure},
 	})
 }
