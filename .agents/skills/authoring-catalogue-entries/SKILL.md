@@ -27,6 +27,8 @@ Many existing entries hotlink `server.icons` and have no auth fields. They preda
 
 ## Workflow
 
+Before step 1, read every link in the ticket (vendor docs, help-centre articles, announcements, earlier tickets). In the PR description, account for every source: say what it established or why you couldn't read or use it. Cite a URL only if it is safe to publish. For internal or sensitive sources, use a bare ticket ID when safe or a neutral label such as "internal intake note 1", plus a sanitised summary or reason. Never copy internal URLs, URL slugs or query strings containing customer identifiers, or other confidential details into the PR.
+
 1. **Check for an existing entry.** `git grep -n -i '<vendor domain>' server/internal/mcpregistry/catalogue/entries` for the name, endpoint host and OIN name. If an entry exists, follow "Updating" below (and run the wizard check in "Guided setup wizards" first if `remotes` change), and if it already matches the ticket, change nothing and report its path. If another entry already claims the endpoint, stop and report it. Staff-created entries (including unpublished ones) only exist in deployed registries, so for a new entry, ask staff in the PR to confirm the exact `server.name` is not in any live registry before merging.
 2. **Write `entry.json` and `versions/1.0.0.json`** from the README template, following the fields in the quick reference.
 3. **Discover auth** (next section) and set the four auth fields only if discovery is complete.
@@ -153,6 +155,7 @@ Build the wizard in its own draft PR stacked on the entry PR, following the `imp
 - Guessing `oinNames` from a URL slug.
 - Writing `"supportsDcr": false`, or setting `authSetup` from vendor docs without discovery.
 - Registering a test OAuth client to "prove" DCR works.
+- Researching from the vendor's main docs and skipping the links in the ticket.
 - Hotlinking a transformed CDN icon. It can serve WebP while `mimeType` says PNG.
 - Keeping a shut-down `sse` remote because an old guide lists it.
 - Declaring secrets for OAuth apps that each customer registers themselves.
