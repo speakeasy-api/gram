@@ -1,18 +1,24 @@
 package adminmcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	goa "goa.design/goa/v3/pkg"
 
 	gen "github.com/speakeasy-api/gram/server/gen/admin"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
+	"github.com/speakeasy-api/gram/server/internal/oops"
 )
 
 const (
@@ -31,7 +37,10 @@ type recordingServerHealthReader struct {
 	callsInput  *gen.GetMcpServerToolCallsPayload
 	calls       *gen.AdminMcpServerToolCalls
 	callsErr    error
+	logger      *slog.Logger
 }
+
+func (r *recordingServerHealthReader) Logger() *slog.Logger { return r.logger }
 
 func (r *recordingServerHealthReader) DescribeMcpServerHealth(_ context.Context, input *gen.DescribeMcpServerHealthPayload) (*gen.AdminMcpServerHealth, error) {
 	r.healthInput = input
@@ -181,12 +190,21 @@ func TestDescribeMCPServerHealthExactTargetAndProjection(t *testing.T) {
 	require.True(t, output.UserSessionIssuer.DynamicClientRegistrationAdmissionModeUnrecognized)
 	require.True(t, output.UserSessionIssuer.IssuerURLPinned)
 	require.Len(t, output.UserSessionIssuer.RemoteSessionClients, 2)
+	require.False(t, output.UserSessionIssuer.RemoteSessionClientsTruncated)
+	require.Equal(t, MCPServerHealthRemoteClientTotals{
+		Clients: 2, UpstreamRejected: 2, ValidationStatusCounts: MCPServerHealthValidationCounts{Valid: 4, RejectedByMember: 2},
+	}, output.UserSessionIssuer.RemoteSessionClientTotals)
+	require.Equal(t, 1, output.UserSessionIssuer.OtherServersUsingIssuerCount)
+	require.False(t, output.UserSessionIssuer.OtherServersUsingIssuerTruncated)
 	require.Equal(t, int64(24), output.UserSessionIssuer.SessionDurationHours)
 	require.Equal(t, new(int64(3600)), output.UserSessionIssuer.SessionInactivityTimeoutSeconds)
-	client := output.UserSessionIssuer.RemoteSessionClients[0]
+	// Equal clients fall back to ID order.
+	client := output.UserSessionIssuer.RemoteSessionClients[1]
+	require.Equal(t, testHealthClientID, client.ID)
 	require.Equal(t, new(int64(86400)), client.SessionInactivityTimeoutSeconds)
 	require.Equal(t, new(int64(2592000)), client.SessionMaximumDurationSeconds)
-	unlimited := output.UserSessionIssuer.RemoteSessionClients[1]
+	unlimited := output.UserSessionIssuer.RemoteSessionClients[0]
+	require.Equal(t, testHealthOtherID, unlimited.ID)
 	require.Nil(t, unlimited.SessionInactivityTimeoutSeconds)
 	require.Nil(t, unlimited.SessionMaximumDurationSeconds)
 	require.NotContains(t, string(data), `"session_maximum_duration_seconds":null`, "an unset limit is omitted")
@@ -201,12 +219,13 @@ func TestDescribeMCPServerHealthExactTargetAndProjection(t *testing.T) {
 			ClientID: testHealthClientID, ScopeSource: "resource_pin", RequestedScopes: []string{"read"},
 			UnadvertisedPinnedScopes: []string{}, PinWouldDecide: true,
 		}},
+		ClientCount: 1,
 	}, output.ResourceScopes)
 	require.NotNil(t, output.UpstreamAuth)
 	require.Equal(t, MCPServerHealthUpstream{Status: "configured", RequiresUpstreamAuth: true, AuthClients: []MCPServerHealthAuthClient{{
 		ID: testHealthOtherID, ClientType: "service_account", Source: "backfill", Enabled: true,
 		RemoteSessionClientID: new(testHealthClientID), ServerCount: 2, HeaderCount: 1,
-	}}}, *output.UpstreamAuth)
+	}}, AuthClientCount: 1}, *output.UpstreamAuth)
 
 	// The daily series and bucket width are service-only.
 	require.NotContains(t, string(data), "daily")
@@ -296,7 +315,7 @@ func TestDescribeMCPServerHealthRejectsInexactTargets(t *testing.T) {
 	reads.project.OrganizationID = "org-b"
 	body, _, isError := callServerHealthTool(t, reads, nil, healthArgs(""))
 	require.True(t, isError)
-	require.Contains(t, body, errServerHealthUnavailable.Error())
+	require.Contains(t, body, errHealthProjectNotFound.Error())
 	require.Nil(t, reads.healthInput)
 }
 
@@ -388,18 +407,8 @@ func TestDescribeMCPServerHealthFailsClosedOnMalformedResults(t *testing.T) {
 		"nil other server": func(h *gen.AdminMcpServerHealth) {
 			h.UserSessionIssuer.OtherServersUsingIssuer = append(h.UserSessionIssuer.OtherServersUsingIssuer, nil)
 		},
-		"too many other": func(h *gen.AdminMcpServerHealth) {
-			h.UserSessionIssuer.OtherServersUsingIssuer = make([]*gen.AdminMcpServerHealthServerRef, maxHealthOtherServers+1)
-		},
-		"too many clients": func(h *gen.AdminMcpServerHealth) {
-			h.UserSessionIssuer.RemoteSessionClients = make([]*gen.AdminMcpServerHealthRemoteSessionClient, maxHealthClients+1)
-		},
-		"too many auth clients": func(h *gen.AdminMcpServerHealth) {
-			clients := make([]*gen.AdminMcpServerHealthAuthClient, maxHealthClients+1)
-			for i := range clients {
-				clients[i] = &gen.AdminMcpServerHealthAuthClient{ID: testHealthOtherID, ClientType: "service_account", Source: "backfill", Enabled: true, ServerCount: 1}
-			}
-			h.UpstreamAuth.AuthClients = clients
+		"nil client past the cap": func(h *gen.AdminMcpServerHealth) {
+			h.UserSessionIssuer.RemoteSessionClients = append(testHealthClients(maxHealthClients), nil)
 		},
 		"nil client":           func(h *gen.AdminMcpServerHealth) { h.UserSessionIssuer.RemoteSessionClients[0] = nil },
 		"unknown registration": func(h *gen.AdminMcpServerHealth) { h.UserSessionIssuer.RemoteSessionClients[0].Registration = "manual" },
@@ -509,4 +518,307 @@ func TestDescribeMCPServerHealthOmitsResourceScopesOutsideBounds(t *testing.T) {
 			require.NotNil(t, output.UserSessionIssuer, "the rest of the report survives")
 		})
 	}
+}
+
+// testHealthClients builds n distinct clients. Every third was rejected by
+// the upstream, every fifth has failed sessions, and linked subjects vary.
+func testHealthClients(n int) []*gen.AdminMcpServerHealthRemoteSessionClient {
+	clients := make([]*gen.AdminMcpServerHealthRemoteSessionClient, 0, n)
+	for i := range n {
+		client := testHealthClient(fmt.Sprintf("00000000-0000-4000-8000-%012d", i), "dcr")
+		client.UpstreamRejectedAt = nil
+		if i%3 == 0 {
+			client.UpstreamRejectedAt = new("2026-09-20T00:00:00Z")
+		}
+		client.Sessions.LinkedSubjects = int64(i % 7)
+		client.Sessions.ValidationStatusCounts = map[string]int64{"valid": int64(i % 4), "unknown": 1}
+		if i%5 == 0 {
+			client.Sessions.ValidationStatusCounts["inactive"] = int64(i % 11)
+		}
+		clients = append(clients, client)
+	}
+	return clients
+}
+
+func TestDescribeMCPServerHealthCutsRemoteSessionClientsAtTheCap(t *testing.T) {
+	t.Parallel()
+	for _, n := range []int{0, 1, maxHealthClients, maxHealthClients + 1, 4 * maxHealthClients} {
+		t.Run(fmt.Sprint(n), func(t *testing.T) {
+			t.Parallel()
+			clients := testHealthClients(n)
+			var want MCPServerHealthRemoteClientTotals
+			want.Clients = n
+			for _, c := range clients {
+				if c.UpstreamRejectedAt != nil {
+					want.UpstreamRejected++
+				}
+				want.ValidationStatusCounts.Valid += c.Sessions.ValidationStatusCounts["valid"]
+				want.ValidationStatusCounts.Inactive += c.Sessions.ValidationStatusCounts["inactive"]
+				want.ValidationStatusCounts.Unknown += c.Sessions.ValidationStatusCounts["unknown"]
+			}
+
+			read := func(input []*gen.AdminMcpServerHealthRemoteSessionClient) MCPServerHealthUserIssuer {
+				reads := testServerHealthReads()
+				reads.health.UserSessionIssuer.RemoteSessionClients = input
+				body, data, isError := callServerHealthTool(t, reads, nil, healthArgs(""))
+				require.False(t, isError, body)
+				var output MCPServerHealth
+				require.NoError(t, json.Unmarshal(data, &output))
+				require.NotNil(t, output.UserSessionIssuer)
+				return *output.UserSessionIssuer
+			}
+			issuer := read(clients)
+			require.Len(t, issuer.RemoteSessionClients, min(n, maxHealthClients))
+			require.Equal(t, n > maxHealthClients, issuer.RemoteSessionClientsTruncated)
+			require.Equal(t, want, issuer.RemoteSessionClientTotals)
+			require.Equal(t, int64(12), issuer.Sessions.DistinctSubjectsEver, "sign-in totals are untouched")
+
+			ranks := map[string]healthClientRank{}
+			for _, c := range clients {
+				rank, ok := rankHealthClient(c)
+				require.True(t, ok)
+				ranks[c.ID] = rank
+			}
+			listed := make([]string, 0, len(issuer.RemoteSessionClients))
+			for i, c := range issuer.RemoteSessionClients {
+				listed = append(listed, c.ID)
+				if i > 0 {
+					require.Negative(t, compareHealthClients(ranks[listed[i-1]], ranks[c.ID]))
+				}
+			}
+			// No unlisted client ranks above a listed one.
+			if n > maxHealthClients {
+				last := ranks[listed[maxHealthClients-1]]
+				for _, c := range clients {
+					if !slices.Contains(listed, c.ID) {
+						require.Positive(t, compareHealthClients(ranks[c.ID], last))
+					}
+				}
+			}
+
+			// The same clients in another order give the same list.
+			reversed := slices.Clone(clients)
+			slices.Reverse(reversed)
+			again := read(reversed)
+			again2 := make([]string, 0, len(again.RemoteSessionClients))
+			for _, c := range again.RemoteSessionClients {
+				again2 = append(again2, c.ID)
+			}
+			require.Equal(t, listed, again2)
+		})
+	}
+}
+
+func TestDescribeMCPServerHealthCutsOtherListsAtTheCap(t *testing.T) {
+	t.Parallel()
+	reads := testServerHealthReads()
+	others := make([]*gen.AdminMcpServerHealthServerRef, 0, maxHealthOtherServers+5)
+	for i := range maxHealthOtherServers + 5 {
+		others = append(others, &gen.AdminMcpServerHealthServerRef{ID: fmt.Sprintf("00000000-0000-4000-8000-%012d", i), Name: "Other"})
+	}
+	reads.health.UserSessionIssuer.OtherServersUsingIssuer = others
+	authClients := make([]*gen.AdminMcpServerHealthAuthClient, 0, maxHealthClients+3)
+	for range maxHealthClients + 3 {
+		authClients = append(authClients, &gen.AdminMcpServerHealthAuthClient{ID: testHealthOtherID, ClientType: "service_account", Source: "backfill", Enabled: true, ServerCount: 1})
+	}
+	reads.health.UpstreamAuth.AuthClients = authClients
+	scopeClients := make([]*gen.AdminMcpServerResourceScopeClient, 0, maxHealthClients+2)
+	for range maxHealthClients + 2 {
+		scopeClients = append(scopeClients, &gen.AdminMcpServerResourceScopeClient{
+			ClientID: testHealthClientID, ScopeSource: "resource_pin", RequestedScopes: []string{"read"}, UnadvertisedPinnedScopes: []string{},
+		})
+	}
+	reads.health.ResourceScopes.Clients = scopeClients
+
+	body, data, isError := callServerHealthTool(t, reads, nil, healthArgs(""))
+	require.False(t, isError, body)
+	var output MCPServerHealth
+	require.NoError(t, json.Unmarshal(data, &output))
+
+	issuer := output.UserSessionIssuer
+	require.Len(t, issuer.OtherServersUsingIssuer, maxHealthOtherServers)
+	require.Equal(t, others[0].ID, issuer.OtherServersUsingIssuer[0].ID, "service order is kept")
+	require.Equal(t, maxHealthOtherServers+5, issuer.OtherServersUsingIssuerCount)
+	require.True(t, issuer.OtherServersUsingIssuerTruncated)
+
+	require.Len(t, output.UpstreamAuth.AuthClients, maxHealthClients)
+	require.Equal(t, maxHealthClients+3, output.UpstreamAuth.AuthClientCount)
+	require.True(t, output.UpstreamAuth.AuthClientsTruncated)
+
+	require.NotNil(t, output.ResourceScopes, "a long client list no longer drops the block")
+	require.Len(t, output.ResourceScopes.Clients, maxHealthClients)
+	require.Equal(t, maxHealthClients+2, output.ResourceScopes.ClientCount)
+	require.True(t, output.ResourceScopes.ClientsTruncated)
+
+	// One malformed entry past the cap still fails closed.
+	reads = testServerHealthReads()
+	reads.health.UpstreamAuth.AuthClients = append(slices.Clone(authClients), nil)
+	body, _, isError = callServerHealthTool(t, reads, nil, healthArgs(""))
+	require.True(t, isError)
+	require.Contains(t, body, errServerHealthOutsideBounds.Error())
+}
+
+func TestDescribeMCPServerHealthNamesEachRefusal(t *testing.T) {
+	t.Parallel()
+
+	// A project the organization does not have.
+	reads := testServerHealthReads()
+	reads.err = oops.C(oops.CodeNotFound)
+	body, _, isError := callServerHealthTool(t, reads, nil, healthArgs(""))
+	require.True(t, isError)
+	require.Contains(t, body, errHealthProjectNotFound.Error())
+	require.Nil(t, reads.healthInput)
+
+	// A server the project does not have, directly or over HTTP.
+	for name, err := range map[string]error{
+		"shareable": oops.C(oops.CodeNotFound),
+		"goa":       &goa.ServiceError{Name: "not_found", ID: "x", Message: "not found"},
+	} {
+		reads := testServerHealthReads()
+		reads.healthErr = err
+		body, _, isError := callServerHealthTool(t, reads, nil, healthArgs(""))
+		require.True(t, isError, name)
+		require.Contains(t, body, errHealthServerNotFound.Error(), name)
+	}
+
+	// A failed read says so without echoing the cause.
+	reads = testServerHealthReads()
+	reads.healthErr = errors.New("database: secret-bearing failure")
+	body, _, isError = callServerHealthTool(t, reads, nil, healthArgs(""))
+	require.True(t, isError)
+	require.Contains(t, body, errServerHealthReadFailed.Error())
+	require.NotContains(t, body, "secret-bearing")
+
+	// The failed read is logged.
+	var readLogs bytes.Buffer
+	reads = testServerHealthReads()
+	reads.logger = slog.New(slog.NewJSONHandler(&readLogs, nil))
+	reads.callsErr = errors.New("telemetry unavailable")
+	_, _, isError = callServerHealthTool(t, reads, nil, healthArgs(""))
+	require.True(t, isError)
+	require.Contains(t, readLogs.String(), "read admin MCP server health")
+
+	// A dropped report is logged with its section, and the caller is told.
+	var logs bytes.Buffer
+	reads = testServerHealthReads()
+	reads.logger = slog.New(slog.NewJSONHandler(&logs, nil))
+	reads.health.UserSessionIssuer.RemoteSessionClients[0].Issuer.Pkce = "maybe"
+	body, _, isError = callServerHealthTool(t, reads, nil, healthArgs(""))
+	require.True(t, isError)
+	require.Contains(t, body, errServerHealthOutsideBounds.Error())
+	require.Contains(t, logs.String(), "drop admin MCP server health report")
+	require.Contains(t, logs.String(), "MCP sign-in: listed client outside bounds")
+	require.Contains(t, logs.String(), testHealthServerID)
+	require.NotContains(t, logs.String(), "maybe", "values are never logged")
+
+	// Unverified staff still learn nothing.
+	reads = testServerHealthReads()
+	reads.healthErr = oops.C(oops.CodeNotFound)
+	body, _, isError = callServerHealthTool(t, reads, func(p *Principal) { p.staff = nil }, healthArgs(""))
+	require.True(t, isError)
+	require.Contains(t, body, errServerHealthUnavailable.Error())
+	require.NotContains(t, body, errHealthServerNotFound.Error())
+}
+
+func TestDescribeMCPServerHealthRanksRemoteSessionClients(t *testing.T) {
+	t.Parallel()
+	id := func(i int) string { return fmt.Sprintf("00000000-0000-4000-8000-%012d", i) }
+	plain := func(i int, linked int64, counts map[string]int64, rejected bool) *gen.AdminMcpServerHealthRemoteSessionClient {
+		c := testHealthClient(id(i), "dcr")
+		c.UpstreamRejectedAt = nil
+		if rejected {
+			c.UpstreamRejectedAt = new("2026-09-20T00:00:00Z")
+		}
+		c.Sessions.LinkedSubjects = linked
+		c.Sessions.ValidationStatusCounts = counts
+		return c
+	}
+	// 10 rejected, 30 with failed sessions, 60 busy but healthy; ids run
+	// against the expected order so input order cannot pass the test.
+	clients := []*gen.AdminMcpServerHealthRemoteSessionClient{}
+	for i := range 60 {
+		clients = append(clients, plain(i, int64(100+i), map[string]int64{"valid": 5, "unknown": 9}, false))
+	}
+	for i := range 30 {
+		// Half fail only by member rejection, half only as inactive.
+		status := "inactive"
+		if i%2 == 0 {
+			status = "rejected_by_member"
+		}
+		clients = append(clients, plain(60+i, 0, map[string]int64{status: int64(1 + i%4)}, false))
+	}
+	for i := range 10 {
+		clients = append(clients, plain(90+i, 0, map[string]int64{}, true))
+	}
+	reads := testServerHealthReads()
+	reads.health.UserSessionIssuer.RemoteSessionClients = clients
+	body, data, isError := callServerHealthTool(t, reads, nil, healthArgs(""))
+	require.False(t, isError, body)
+	var output MCPServerHealth
+	require.NoError(t, json.Unmarshal(data, &output))
+	listed := output.UserSessionIssuer.RemoteSessionClients
+	require.Len(t, listed, maxHealthClients)
+
+	for i := range 10 {
+		require.NotNil(t, listed[i].UpstreamRejectedAt, "rejected clients come first")
+		require.Equal(t, id(90+i), listed[i].ID, "ties break by ascending ID")
+	}
+	for i := 10; i < 40; i++ {
+		require.Nil(t, listed[i].UpstreamRejectedAt)
+		failed := listed[i].Sessions.ValidationStatusCounts
+		require.Positive(t, failed.Inactive+failed.RejectedByMember, "then clients with failed sessions")
+		if i > 10 {
+			prev := listed[i-1].Sessions.ValidationStatusCounts
+			cur := listed[i].Sessions.ValidationStatusCounts
+			require.GreaterOrEqual(t, prev.Inactive+prev.RejectedByMember, cur.Inactive+cur.RejectedByMember)
+		}
+	}
+	// Unknown sessions are not failures; the busiest healthy clients fill the rest.
+	for i := 40; i < maxHealthClients; i++ {
+		require.Equal(t, int64(100+59-(i-40)), listed[i].Sessions.LinkedSubjects)
+	}
+	require.Equal(t, 100, output.UserSessionIssuer.RemoteSessionClientTotals.Clients)
+	require.Equal(t, 10, output.UserSessionIssuer.RemoteSessionClientTotals.UpstreamRejected)
+}
+
+func TestDescribeMCPServerHealthChecksOnlyListedClientsForDisplayBounds(t *testing.T) {
+	t.Parallel()
+	wide := make([]string, maxHealthScopes+1)
+	for i := range wide {
+		wide[i] = fmt.Sprintf("scope-%d", i)
+	}
+
+	// A healthy, idle client ranks last and is cut, so its scope list is never shown.
+	clients := testHealthClients(maxHealthClients + 1)
+	idle := testHealthClient("ffffffff-ffff-4fff-bfff-ffffffffffff", "dcr")
+	idle.UpstreamRejectedAt = nil
+	idle.Sessions.LinkedSubjects = 0
+	idle.Sessions.ValidationStatusCounts = map[string]int64{}
+	idle.Scope = wide
+	reads := testServerHealthReads()
+	reads.health.UserSessionIssuer.RemoteSessionClients = append(slices.Clone(clients), idle)
+	body, data, isError := callServerHealthTool(t, reads, nil, healthArgs(""))
+	require.False(t, isError, body)
+	var output MCPServerHealth
+	require.NoError(t, json.Unmarshal(data, &output))
+	require.Len(t, output.UserSessionIssuer.RemoteSessionClients, maxHealthClients)
+	require.Equal(t, maxHealthClients+2, output.UserSessionIssuer.RemoteSessionClientTotals.Clients)
+	require.NotContains(t, string(data), idle.ID)
+
+	// The same client listed still fails closed.
+	idle.UpstreamRejectedAt = new("2026-09-20T00:00:00Z")
+	idle.Sessions.LinkedSubjects = 1000
+	reads = testServerHealthReads()
+	reads.health.UserSessionIssuer.RemoteSessionClients = append(slices.Clone(clients), idle)
+	body, _, isError = callServerHealthTool(t, reads, nil, healthArgs(""))
+	require.True(t, isError)
+	require.Contains(t, body, errServerHealthOutsideBounds.Error())
+}
+
+func TestHealthNotFoundHonorsTheOuterError(t *testing.T) {
+	t.Parallel()
+	wrapped := oops.E(oops.CodeUnexpected, &goa.ServiceError{Name: "not_found", ID: "x", Message: "not found"}, "read")
+	require.False(t, healthNotFound(wrapped))
+	require.True(t, healthNotFound(oops.C(oops.CodeNotFound)))
+	require.True(t, healthNotFound(&goa.ServiceError{Name: "not_found", ID: "x", Message: "not found"}))
 }

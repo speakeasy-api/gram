@@ -781,6 +781,9 @@ func (s *Service) strictAdminJSONLimit(next http.Handler, body func() any, maxBy
 // Verifier exposes the live staff session verifier to the admin-only MCP transport.
 func (s *Service) Verifier() *Verifier { return s.verifier }
 
+// Logger exposes the admin logger to the admin-only MCP transport.
+func (s *Service) Logger() *slog.Logger { return s.logger }
+
 func (s *Service) APIKeyAuth(ctx context.Context, key string, schema *security.APIKeyScheme) (context.Context, error) {
 	if preauthorized, _ := ctx.Value(adminPreauthorizedKey{}).(bool); preauthorized {
 		return ctx, nil

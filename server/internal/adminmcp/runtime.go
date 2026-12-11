@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -183,7 +184,11 @@ func NewRuntime(authenticator Authenticator, resourceURL string, reads ...Organi
 	}
 	registerCatalogPromotionTools(server, promotionReader)
 	registerCatalogueVersionTools(server, versions)
-	registerServerHealthTools(server, reader, projectReader, serverHealthReader)
+	logger := slog.New(slog.DiscardHandler)
+	if provider, ok := reader.(interface{ Logger() *slog.Logger }); ok && provider.Logger() != nil {
+		logger = provider.Logger()
+	}
+	registerServerHealthTools(server, reader, projectReader, serverHealthReader, logger)
 	registerProviderHealthTools(server, providerHealthReader)
 	registerHookFleetTools(server, reader, hookFleetReader)
 	registerCustomDomainTools(server, reader, customDomainReader)
