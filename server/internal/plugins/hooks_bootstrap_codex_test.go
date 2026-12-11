@@ -159,7 +159,7 @@ func TestCodexPowerShellCommandUsesRuntimePluginPaths(t *testing.T) {
 	}
 	script := string(utf16.Decode(units))
 	require.Contains(t, script, `$r=$env:PLUGIN_ROOT`)
-	require.Contains(t, script, `$d=Join-Path $env:PLUGIN_DATA`)
+	require.Contains(t, script, `$d=Join-Path $env:PLUGIN_DATA "speakeasy-hooks/runtime-v1"`)
 	require.Contains(t, script, `.windows-current`)
 	require.Contains(t, script, `--provider=codex --timeout=60s --async`)
 }

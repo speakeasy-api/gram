@@ -522,8 +522,12 @@ func TestGenerateCodexMCPConfigUsesEnvHTTPHeadersForPublicServers(t *testing.T) 
 	err = json.Unmarshal(files["test-codex/.mcp.json"], &mcpConfig)
 	require.NoError(t, err)
 
+	wantEnvVar, err := PluginEnvVarName(plugins[0].Servers[0], "OPENAI_API_KEY")
+	require.NoError(t, err)
 	server := mcpConfig.MCPServers["public-api"]
-	require.Equal(t, "OPENAI_API_KEY", server.EnvHTTPHeaders["X-OpenAI-Key"])
+	require.Equal(t, wantEnvVar, server.EnvHTTPHeaders["X-OpenAI-Key"])
+	require.True(t, strings.HasPrefix(wantEnvVar, "SPEAKEASY_MCP_PUBLIC_API_"))
+	require.True(t, strings.HasSuffix(wantEnvVar, "_OPENAI_API_KEY"))
 	require.Empty(t, server.BearerTokenEnvVar, "public servers should not set bearer_token_env_var")
 	require.Empty(t, server.HTTPHeaders, "public servers should not bake Authorization")
 }

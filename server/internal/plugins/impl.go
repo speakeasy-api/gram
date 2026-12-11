@@ -2772,16 +2772,23 @@ func (s *Service) publishProject(ctx context.Context, input publishProjectInput)
 	// first publish or a both-components change regenerates everything and
 	// needs no fetch.
 	var mcpPaths []string
+	var optionalMCPPaths []string
 	if !mcpChanged {
 		mcpPaths, err = mcpFilePaths(plan.Active, cfg)
 		if err != nil {
 			return nil, oops.E(oops.CodeUnexpected, err, "enumerate mcp files").LogError(ctx, s.logger)
 		}
+		for _, p := range plan.Active {
+			optionalMCPPaths = append(optionalMCPPaths, path.Join(p.Slug, pluginSkippedEnvVarsFilename))
+		}
 	}
 	var existingFiles map[string][]byte
 	if !firstPublish && (!mcpChanged || carryHooks) {
-		mcpPathSet := make(map[string]struct{}, len(mcpPaths))
+		mcpPathSet := make(map[string]struct{}, len(mcpPaths)+len(optionalMCPPaths))
 		for _, p := range mcpPaths {
+			mcpPathSet[p] = struct{}{}
+		}
+		for _, p := range optionalMCPPaths {
 			mcpPathSet[p] = struct{}{}
 		}
 		include := func(path string) bool {
@@ -2841,6 +2848,13 @@ func (s *Service) publishProject(ctx context.Context, input publishProjectInput)
 	carriedMCP := false
 	if !mcpChanged {
 		carriedMCP = carry(files, mcpPaths)
+		if carriedMCP {
+			for _, p := range optionalMCPPaths {
+				if content, ok := existingFiles[p]; ok {
+					files[p] = content
+				}
+			}
+		}
 	}
 	if rotateHooks && !carriedMCP {
 		// Regenerating MCP here would mint a replacement consumer key and rewrite
@@ -2934,7 +2948,11 @@ func (s *Service) publishProject(ctx context.Context, input publishProjectInput)
 	if carriedHooks {
 		sharedCfg.HooksOrgName = carryHooksOrgName
 	}
-	sharedFiles, err := generateSharedFilesFromEntries(sharedPublishEntries(plan.Active, plan.Held, sharedCfg), sharedCfg)
+	sharedEntries := sharedPublishEntries(plan.Active, plan.Held, sharedCfg)
+	if carriedMCP {
+		sharedEntries = carriedSharedPublishEntries(ctx, s.logger, input.ProjectID, plan.Active, plan.Held, files, sharedCfg)
+	}
+	sharedFiles, err := generateSharedFilesFromEntries(sharedEntries, sharedCfg)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "generate shared files").LogError(ctx, s.logger)
 	}
@@ -3852,16 +3870,34 @@ func (s *Service) resolvePluginInfosInTx(ctx context.Context, tx pgx.Tx, address
 				pb.info.AgentPluginsV1Issues = append(pb.info.AgentPluginsV1Issues, "environment header is unresolved")
 			}
 		}
+		mcpServerID := ""
+		if m.McpServerID.Valid {
+			mcpServerID = m.McpServerID.UUID.String()
+		}
+		serverInfo := PluginServerInfo{
+			ID:          mcpServerID,
+			Slug:        m.McpServerSlug.String,
+			DisplayName: m.ServerDisplayName,
+			Policy:      m.ServerPolicy,
+			MCPURL:      mcpURL,
+			IsPublic:    m.McpServerIsPublic,
+			IsOAuth:     m.McpServerIsOauth,
+			IsUnproxied: isUnproxied,
+			EnvConfigs:  serverEnv,
+		}
+		if !serverInfo.IsUnproxied && !serverInfo.IsOAuth && serverInfo.IsPublic {
+			for _, ec := range serverInfo.EnvConfigs {
+				if _, err := PluginEnvVarName(serverInfo, ec.VariableName); err != nil {
+					s.logger.WarnContext(ctx, "skipping plugin server environment variable outside identifier grammar",
+						attr.SlogProjectID(projectID.String()),
+						attr.SlogPluginSlug(pb.info.Slug),
+						attr.SlogError(err),
+					)
+				}
+			}
+		}
 		pb.servers = append(pb.servers, serverBuild{
-			info: PluginServerInfo{
-				DisplayName: m.ServerDisplayName,
-				Policy:      m.ServerPolicy,
-				MCPURL:      mcpURL,
-				IsPublic:    m.McpServerIsPublic,
-				IsOAuth:     m.McpServerIsOauth,
-				IsUnproxied: isUnproxied,
-				EnvConfigs:  serverEnv,
-			},
+			info:      serverInfo,
 			sortOrder: m.ServerSortOrder,
 		})
 	}
@@ -3887,6 +3923,8 @@ func (s *Service) resolvePluginInfosInTx(ctx context.Context, tx pgx.Tx, address
 		}
 		pb.servers = append(pb.servers, serverBuild{
 			info: PluginServerInfo{
+				ID:          gateway.GatewayID.String(),
+				Slug:        gateway.EndpointSlug,
 				DisplayName: gateway.ServerDisplayName,
 				Policy:      gateway.ServerPolicy,
 				MCPURL:      mcpURL,

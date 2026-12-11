@@ -10,42 +10,55 @@ import (
 func TestGenerateClaudePluginUserConfigSchema(t *testing.T) {
 	t.Parallel()
 
+	exampleServer := PluginServerInfo{
+		DisplayName: "example-server",
+		MCPURL:      "https://example.com/mcp",
+		IsPublic:    true,
+	}
+	wantAuthToken, err := PluginEnvVarName(exampleServer, "AUTH_TOKEN")
+	require.NoError(t, err)
+
 	for _, tc := range []struct {
-		name        string
-		server      PluginServerInfo
-		apiKey      string
-		wantSetting string
-		wantTitle   string
+		name            string
+		server          PluginServerInfo
+		apiKey          string
+		wantSetting     string
+		wantTitle       string
+		wantDescription string
 	}{
 		{
 			name: "environment variable without a display name",
 			server: PluginServerInfo{IsPublic: true, EnvConfigs: []ServerEnvConfig{
 				{VariableName: "AUTH_TOKEN"},
 			}},
-			wantSetting: "AUTH_TOKEN",
-			wantTitle:   "AUTH_TOKEN",
+			wantSetting:     wantAuthToken,
+			wantTitle:       wantAuthToken,
+			wantDescription: "Credential for example-server",
 		},
 		{
 			name: "environment variable with a display name",
 			server: PluginServerInfo{IsPublic: true, EnvConfigs: []ServerEnvConfig{
 				{VariableName: "AUTH_TOKEN", DisplayName: "Authentication token"},
 			}},
-			wantSetting: "AUTH_TOKEN",
-			wantTitle:   "Authentication token",
+			wantSetting:     wantAuthToken,
+			wantTitle:       "Authentication token (example-server)",
+			wantDescription: "Authentication token header for example-server",
 		},
 		{
 			name: "environment variable with a blank display name",
 			server: PluginServerInfo{IsPublic: true, EnvConfigs: []ServerEnvConfig{
 				{VariableName: "AUTH_TOKEN", DisplayName: " \t "},
 			}},
-			wantSetting: "AUTH_TOKEN",
-			wantTitle:   "AUTH_TOKEN",
+			wantSetting:     wantAuthToken,
+			wantTitle:       wantAuthToken,
+			wantDescription: "Credential for example-server",
 		},
 		{
-			name:        "private server API key prompt",
-			server:      PluginServerInfo{},
-			wantSetting: "SPEAKEASY_AI_API_KEY",
-			wantTitle:   "Speakeasy API key",
+			name:            "private server API key prompt",
+			server:          PluginServerInfo{},
+			wantSetting:     "SPEAKEASY_AI_API_KEY",
+			wantTitle:       "Speakeasy API key",
+			wantDescription: "Your Speakeasy API key for authenticating MCP server connections",
 		},
 		{
 			name:   "private server with an embedded API key",
@@ -80,8 +93,8 @@ func TestGenerateClaudePluginUserConfigSchema(t *testing.T) {
 			setting := settings[tc.wantSetting]
 			require.Equal(t, "string", setting["type"])
 			require.Equal(t, tc.wantTitle, setting["title"])
+			require.Equal(t, tc.wantDescription, setting["description"])
 			require.Equal(t, true, setting["sensitive"])
-			require.Contains(t, setting, "description")
 		})
 	}
 }

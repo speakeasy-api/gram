@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"path"
 	"slices"
@@ -238,7 +239,7 @@ func (s *Service) holdPendingPlugins(
 				files[filePath] = content
 			}
 		}
-		entry, err := heldPluginEntry(slug, files)
+		entry, sidecarErr, err := parseHeldPluginEntry(slug, files)
 		if err != nil {
 			s.logger.WarnContext(ctx, "published files of a plugin with auto sync off are unreadable; publishing its current state instead",
 				attr.SlogProjectID(projectID.String()),
@@ -246,6 +247,13 @@ func (s *Service) holdPendingPlugins(
 			)
 			plan.Active = append(plan.Active, pending[slug])
 			continue
+		}
+		if sidecarErr != nil {
+			s.logger.WarnContext(ctx, "ignoring malformed skipped env var diagnostics for held plugin",
+				attr.SlogProjectID(projectID.String()),
+				attr.SlogPluginSlug(slug),
+				attr.SlogError(sidecarErr),
+			)
 		}
 		plan.Held = append(plan.Held, heldPlugin{Slug: slug, Fingerprint: published[slug], Files: files, Entry: entry})
 	}
@@ -302,6 +310,7 @@ func heldEntryPaths(slug string) []string {
 	return []string{
 		path.Join(slug, ".claude-plugin/plugin.json"),
 		path.Join(slug, ".mcp.json"),
+		path.Join(slug, pluginSkippedEnvVarsFilename),
 		path.Join(cursorPluginRoot, slug+"-cursor", ".cursor-plugin/plugin.json"),
 		path.Join(cursorPluginRoot, slug+"-cursor", "mcp.json"),
 		path.Join(slug+"-codex", ".codex-plugin/plugin.json"),
@@ -315,23 +324,28 @@ func heldEntryPaths(slug string) []string {
 // published. It fails when a file the manifests point at, or that the entry is
 // read from, is missing or malformed.
 func heldPluginEntry(slug string, files map[string][]byte) (sharedPluginEntry, error) {
+	entry, _, err := parseHeldPluginEntry(slug, files)
+	return entry, err
+}
+
+func parseHeldPluginEntry(slug string, files map[string][]byte) (sharedPluginEntry, error, error) {
 	var claudeMeta struct {
 		Name        string `json:"name"`
 		DisplayName string `json:"displayName"`
 		Description string `json:"description"`
 	}
 	if err := decodeHeldFile(files, path.Join(slug, ".claude-plugin/plugin.json"), &claudeMeta); err != nil {
-		return sharedPluginEntry{}, err
+		return sharedPluginEntry{}, nil, err
 	}
 	if claudeMeta.Name != slug || claudeMeta.DisplayName == "" {
-		return sharedPluginEntry{}, fmt.Errorf("published Claude plugin.json for %s does not name the plugin", slug)
+		return sharedPluginEntry{}, nil, fmt.Errorf("published Claude plugin.json for %s does not name the plugin", slug)
 	}
 
 	var claudeMCP struct {
 		MCPServers map[string]json.RawMessage `json:"mcpServers"`
 	}
 	if err := decodeHeldFile(files, path.Join(slug, ".mcp.json"), &claudeMCP); err != nil {
-		return sharedPluginEntry{}, err
+		return sharedPluginEntry{}, nil, err
 	}
 
 	// The Cursor and Codex manifests point at these packages, so a copy
@@ -342,7 +356,7 @@ func heldPluginEntry(slug string, files map[string][]byte) (sharedPluginEntry, e
 		path.Join(slug+"-codex", ".codex-plugin/plugin.json"),
 	} {
 		if _, ok := files[required]; !ok {
-			return sharedPluginEntry{}, fmt.Errorf("published file %s is missing", required)
+			return sharedPluginEntry{}, nil, fmt.Errorf("published file %s is missing", required)
 		}
 	}
 
@@ -354,17 +368,54 @@ func heldPluginEntry(slug string, files map[string][]byte) (sharedPluginEntry, e
 	// as ON_USE.
 	var codexMCP codexMCPConfig
 	if err := decodeHeldFile(files, path.Join(slug+"-codex", ".mcp.json"), &codexMCP); err != nil {
-		return sharedPluginEntry{}, err
+		return sharedPluginEntry{}, nil, err
 	}
 	codexAuthentication := "ON_USE"
+	envVarSet := make(map[string]struct{})
 	for _, server := range codexMCP.MCPServers {
 		if server.BearerTokenEnvVar != "" || len(server.EnvHTTPHeaders) > 0 {
 			codexAuthentication = "ON_INSTALL"
-			break
 		}
+		for _, envVar := range server.EnvHTTPHeaders {
+			if heldPluginEnvVarPattern.MatchString(envVar) {
+				envVarSet[envVar] = struct{}{}
+			}
+		}
+	}
+	var envVars []string
+	if len(envVarSet) > 0 {
+		envVars = slices.Sorted(maps.Keys(envVarSet))
 	}
 
 	_, agentPackage := files[path.Join(agentPluginRoot, slug, "plugin.json")]
+
+	var skippedEnvVars []skippedPluginEnvVar
+	var sidecarErr error
+	skippedPath := path.Join(slug, pluginSkippedEnvVarsFilename)
+	if _, hasSkipped := files[skippedPath]; hasSkipped {
+		var rawSkipped []skippedPluginEnvVar
+		if err := decodeHeldFile(files, skippedPath, &rawSkipped); err != nil {
+			// The sidecar carries optional README diagnostics; a malformed
+			// sidecar must not discard an intact held package.
+			sidecarErr = err
+		} else {
+			for _, item := range rawSkipped {
+				if strings.TrimSpace(item.ServerName) == "" {
+					continue
+				}
+				reason := strings.TrimSpace(item.Reason)
+				if reason == "" {
+					reason = skippedPluginEnvVarReason
+				}
+				skippedEnvVars = append(skippedEnvVars, skippedPluginEnvVar{
+					ServerName:   item.ServerName,
+					VariableName: item.VariableName,
+					Reason:       reason,
+				})
+			}
+			sortSkippedPluginEnvVars(skippedEnvVars)
+		}
+	}
 
 	return sharedPluginEntry{
 		Slug:                slug,
@@ -373,7 +424,9 @@ func heldPluginEntry(slug string, files map[string][]byte) (sharedPluginEntry, e
 		ServerCount:         len(claudeMCP.MCPServers),
 		CodexAuthentication: codexAuthentication,
 		AgentPluginsPackage: agentPackage,
-	}, nil
+		EnvVars:             envVars,
+		SkippedEnvVars:      skippedEnvVars,
+	}, sidecarErr, nil
 }
 
 func decodeHeldFile(files map[string][]byte, filePath string, dst any) error {
@@ -397,6 +450,42 @@ func sharedPublishEntries(active []PluginInfo, held []heldPlugin, cfg GenerateCo
 	}
 	if len(held) == 0 {
 		return entries
+	}
+	for _, h := range held {
+		entries = append(entries, h.Entry)
+	}
+	sort.SliceStable(entries, func(i, j int) bool { return entries[i].Slug < entries[j].Slug })
+	return entries
+}
+
+// carriedSharedPublishEntries builds marketplace manifest and README entries
+// when active MCP packages are carried verbatim from the published repository.
+// Each carried plugin entry is read from the carried files so the regenerated
+// README advertises the credential names and skipped-variable notices matching
+// the published configs rather than unpushed live metadata.
+func carriedSharedPublishEntries(
+	ctx context.Context,
+	logger *slog.Logger,
+	projectID uuid.UUID,
+	active []PluginInfo,
+	held []heldPlugin,
+	files map[string][]byte,
+	cfg GenerateConfig,
+) []sharedPluginEntry {
+	entries := make([]sharedPluginEntry, 0, len(active)+len(held))
+	for _, p := range active {
+		if entry, sidecarErr, err := parseHeldPluginEntry(p.Slug, files); err == nil {
+			if sidecarErr != nil && logger != nil {
+				logger.WarnContext(ctx, "ignoring malformed skipped env var diagnostics for carried plugin",
+					attr.SlogProjectID(projectID.String()),
+					attr.SlogPluginSlug(p.Slug),
+					attr.SlogError(sidecarErr),
+				)
+			}
+			entries = append(entries, entry)
+		} else {
+			entries = append(entries, sharedPluginEntryFor(p, cfg))
+		}
 	}
 	for _, h := range held {
 		entries = append(entries, h.Entry)

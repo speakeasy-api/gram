@@ -12,6 +12,7 @@ import (
 	"maps"
 	"net/url"
 	"path"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -36,6 +37,13 @@ type ServerEnvConfig struct {
 
 // PluginServerInfo contains the resolved information for a single MCP server.
 type PluginServerInfo struct {
+	// ID is the server's persisted identifier (mcp_server_id or gateway_id) when known.
+	ID string
+
+	// Slug is the server's stable slug when known; used to namespace generated
+	// environment variable names (falling back to DisplayName when empty).
+	Slug string
+
 	DisplayName string
 	Policy      string
 	// Resolved MCP URL (e.g. https://app.getgram.ai/mcp/{slug}).
@@ -788,6 +796,9 @@ func mcpFilePaths(plugins []PluginInfo, cfg GenerateConfig) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("enumerate mcp file paths: %w", err)
 	}
+	for _, p := range plugins {
+		delete(files, path.Join(p.Slug, pluginSkippedEnvVarsFilename))
+	}
 	return slices.Sorted(maps.Keys(files)), nil
 }
 
@@ -807,6 +818,13 @@ func generateMCPFiles(plugins []PluginInfo, cfg GenerateConfig) (map[string][]by
 		}
 		if err := generateOpenCodePlugin(files, p, cfg); err != nil {
 			return nil, fmt.Errorf("generate opencode plugin %s: %w", p.Slug, err)
+		}
+		if skipped := skippedPluginEnvVars(p); len(skipped) > 0 {
+			encoded, err := marshalJSON(skipped)
+			if err != nil {
+				return nil, fmt.Errorf("marshal skipped env vars for plugin %s: %w", p.Slug, err)
+			}
+			files[path.Join(p.Slug, pluginSkippedEnvVarsFilename)] = encoded
 		}
 		agentFiles, err := compileAgentPlugin(p, cfg, agentPluginCredentialsPackage)
 		if err != nil {
@@ -865,6 +883,14 @@ type sharedPluginEntry struct {
 	// AgentPluginsPackage reports whether the plugin ships the portable Agent
 	// Plugins package, which is what Copilot lists.
 	AgentPluginsPackage bool
+
+	// EnvVars lists the sorted, deduplicated prefixed environment variable
+	// names required by public servers in this plugin.
+	EnvVars []string
+
+	// SkippedEnvVars lists stored public server environment variables omitted
+	// from generated configs because their names do not match the identifier grammar.
+	SkippedEnvVars []skippedPluginEnvVar
 }
 
 func sharedPluginEntryFor(p PluginInfo, cfg GenerateConfig) sharedPluginEntry {
@@ -881,6 +907,8 @@ func sharedPluginEntryFor(p PluginInfo, cfg GenerateConfig) sharedPluginEntry {
 		// resolves an entry's source eagerly and a dangling one breaks the
 		// whole catalog.
 		AgentPluginsPackage: classifyAgentPlugin(p).Compatible,
+		EnvVars:             pluginEnvVarNames(p),
+		SkippedEnvVars:      skippedPluginEnvVars(p),
 	}
 }
 
@@ -1040,6 +1068,29 @@ func escapeMarkdownCell(s string) string {
 	return s
 }
 
+// formatMarkdownCodeSpan formats s as a single-line CommonMark code span so
+// embedded backticks, pipes, or line breaks cannot break surrounding Markdown.
+func formatMarkdownCodeSpan(s string) string {
+	clean := escapeMarkdownCell(s)
+	maxRun := 0
+	run := 0
+	for _, r := range clean {
+		if r == '`' {
+			run++
+			if run > maxRun {
+				maxRun = run
+			}
+		} else {
+			run = 0
+		}
+	}
+	fence := strings.Repeat("`", maxRun+1)
+	if strings.HasPrefix(clean, "`") || strings.HasSuffix(clean, "`") {
+		return fence + " " + clean + " " + fence
+	}
+	return fence + clean + fence
+}
+
 // claudeCodeRequireMarketplaceDocsURL documents that managed settings key a
 // marketplace by its marketplace.json name.
 const claudeCodeRequireMarketplaceDocsURL = "https://code.claude.com/docs/en/plugins/org#require-a-marketplace-and-its-plugins"
@@ -1076,6 +1127,47 @@ func generateReadme(plugins []sharedPluginEntry, cfg GenerateConfig) []byte {
 				desc = "—"
 			}
 			fmt.Fprintf(&b, "| %s | %s | %d |\n", escapeMarkdownCell(p.Name), escapeMarkdownCell(desc), p.ServerCount)
+		}
+		b.WriteString("\n")
+	}
+
+	var pluginsWithEnvVars []sharedPluginEntry
+	for _, p := range plugins {
+		if len(p.EnvVars) > 0 {
+			pluginsWithEnvVars = append(pluginsWithEnvVars, p)
+		}
+	}
+	if len(pluginsWithEnvVars) > 0 {
+		b.WriteString("## Required environment variables\n\n")
+		b.WriteString("For Cursor, Codex, and OpenCode, export these prefixed environment variables before starting the client (Claude prompts for each value on install):\n\n")
+		for _, p := range pluginsWithEnvVars {
+			formatted := make([]string, len(p.EnvVars))
+			for i, name := range p.EnvVars {
+				formatted[i] = "`" + name + "`"
+			}
+			fmt.Fprintf(&b, "- **%s**: %s\n", escapeMarkdownCell(p.Name), strings.Join(formatted, ", "))
+		}
+		b.WriteString("\n")
+	}
+
+	var pluginsWithSkipped []sharedPluginEntry
+	for _, p := range plugins {
+		if len(p.SkippedEnvVars) > 0 {
+			pluginsWithSkipped = append(pluginsWithSkipped, p)
+		}
+	}
+	if len(pluginsWithSkipped) > 0 {
+		b.WriteString("## Skipped environment variables\n\n")
+		b.WriteString("These stored environment variable names are omitted from generated plugin configurations:\n\n")
+		for _, p := range pluginsWithSkipped {
+			for _, sk := range p.SkippedEnvVars {
+				fmt.Fprintf(&b, "- **%s** (%s): %s — skipped (%s)\n",
+					escapeMarkdownCell(p.Name),
+					escapeMarkdownCell(sk.ServerName),
+					formatSkippedEnvVarLabel(sk.VariableName),
+					escapeMarkdownCell(sk.Reason),
+				)
+			}
 		}
 		b.WriteString("\n")
 	}
@@ -1190,9 +1282,19 @@ func GenerateSinglePluginPackage(plugin PluginInfo, cfg GenerateConfig, platform
 		if err := generateCursorPluginFlat(files, plugin, cfg); err != nil {
 			return nil, fmt.Errorf("generate cursor plugin: %w", err)
 		}
+		envVars := pluginEnvVarNames(plugin)
+		skippedVars := skippedPluginEnvVars(plugin)
+		if len(envVars) > 0 || len(skippedVars) > 0 {
+			files["README.md"] = generateSinglePluginReadme(plugin, "Cursor", envVars, skippedVars)
+		}
 	case "codex":
 		if err := generateCodexPluginFlat(files, plugin, cfg); err != nil {
 			return nil, fmt.Errorf("generate codex plugin: %w", err)
+		}
+		envVars := pluginEnvVarNames(plugin)
+		skippedVars := skippedPluginEnvVars(plugin)
+		if len(envVars) > 0 || len(skippedVars) > 0 {
+			files["README.md"] = generateSinglePluginReadme(plugin, "Codex", envVars, skippedVars)
 		}
 	case "agent-plugin":
 		return compileAgentPlugin(plugin, cfg, agentPluginCredentialsKeyless)
@@ -1205,6 +1307,34 @@ func GenerateSinglePluginPackage(plugin PluginInfo, cfg GenerateConfig, platform
 	}
 
 	return files, nil
+}
+
+func generateSinglePluginReadme(p PluginInfo, clientName string, envVars []string, skippedVars []skippedPluginEnvVar) []byte {
+	var b strings.Builder
+	title := conv.Default(strings.TrimSpace(p.Name), p.Slug)
+	fmt.Fprintf(&b, "# %s (%s)\n\n", escapeMarkdownCell(title), clientName)
+	if len(envVars) > 0 {
+		b.WriteString("## Required environment variables\n\n")
+		fmt.Fprintf(&b, "Export these prefixed environment variables with your credential values before starting %s:\n\n", clientName)
+		for _, name := range envVars {
+			fmt.Fprintf(&b, "- `%s`\n", name)
+		}
+		if len(skippedVars) > 0 {
+			b.WriteString("\n")
+		}
+	}
+	if len(skippedVars) > 0 {
+		b.WriteString("## Skipped environment variables\n\n")
+		b.WriteString("These stored environment variable names are omitted from generated plugin configurations:\n\n")
+		for _, sk := range skippedVars {
+			fmt.Fprintf(&b, "- **%s**: %s — skipped (%s)\n",
+				escapeMarkdownCell(sk.ServerName),
+				formatSkippedEnvVarLabel(sk.VariableName),
+				escapeMarkdownCell(sk.Reason),
+			)
+		}
+	}
+	return []byte(b.String())
 }
 
 func generateClaudePluginFlat(files map[string][]byte, p PluginInfo, cfg GenerateConfig) error {
@@ -1237,6 +1367,219 @@ func generateOpenCodePlugin(files map[string][]byte, p PluginInfo, cfg GenerateC
 	return generateOpenCodePluginInDir(files, path.Join(opencodePluginRoot, p.Slug), p, cfg)
 }
 
+const (
+	// pluginEnvVarPrefix namespaces every environment variable a generated
+	// plugin configuration reads from the installer's machine.
+	pluginEnvVarPrefix = "SPEAKEASY_MCP_"
+
+	// maxPluginEnvServerSegment bounds the normalized server-slug segment mixed
+	// into a prefixed environment variable name so the full prefixed identifier
+	// stays readable and within 256 characters alongside a 128-character name.
+	maxPluginEnvServerSegment = 48
+
+	// pluginEnvVarHashHexLen is the number of uppercase hex characters taken
+	// from the SHA-256 digest of the server identity and raw variable name to
+	// disambiguate distinct server/variable pairs whose normalized segments or
+	// uppercased names match.
+	pluginEnvVarHashHexLen = 8
+)
+
+// ErrInvalidPluginEnvVarName reports that a public server environment variable
+// name does not satisfy the ASCII identifier grammar required for plugin
+// generation.
+var ErrInvalidPluginEnvVarName = errors.New("invalid plugin environment variable name")
+
+var (
+	// pluginEnvVarInputPattern validates stored environment variable names
+	// accepted from MCP metadata before uppercasing into the prefixed alias.
+	pluginEnvVarInputPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
+
+	// pluginEnvVarOutputPattern enforces the uppercase POSIX identifier grammar
+	// on the normalized variable-name suffix of a generated alias.
+	pluginEnvVarOutputPattern = regexp.MustCompile(`^[A-Z_][A-Z0-9_]{0,127}$`)
+
+	// heldPluginEnvVarPattern validates variable names read from published held
+	// Codex manifests before rendering them in the shared README.
+	heldPluginEnvVarPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,255}$`)
+)
+
+// PluginEnvVarName validates variableName against ^[A-Za-z_][A-Za-z0-9_]{0,127}$
+// and returns the prefixed, collision-safe environment variable name
+// SPEAKEASY_MCP_<SERVER_SLUG>_<HASH>_<UPPER_NAME>.
+func PluginEnvVarName(server PluginServerInfo, variableName string) (string, error) {
+	if !pluginEnvVarInputPattern.MatchString(variableName) {
+		return "", fmt.Errorf(
+			"%w: server %q variable %q must match ^[A-Za-z_][A-Za-z0-9_]{0,127}$",
+			ErrInvalidPluginEnvVarName,
+			pluginEnvServerLabel(server),
+			variableName,
+		)
+	}
+	upperName := strings.ToUpper(variableName)
+	if !pluginEnvVarOutputPattern.MatchString(upperName) {
+		return "", fmt.Errorf(
+			"%w: server %q variable %q must match ^[A-Z_][A-Z0-9_]{0,127}$",
+			ErrInvalidPluginEnvVarName,
+			pluginEnvServerLabel(server),
+			variableName,
+		)
+	}
+
+	segment := normalizePluginEnvSegment(conv.Default(strings.TrimSpace(server.Slug), strings.TrimSpace(server.DisplayName)))
+	if segment == "" {
+		segment = "SERVER"
+	}
+	sum := sha256.Sum256([]byte(pluginEnvServerIdentity(server) + "\x00" + variableName))
+	tag := strings.ToUpper(hex.EncodeToString(sum[:]))[:pluginEnvVarHashHexLen]
+	return pluginEnvVarPrefix + segment + "_" + tag + "_" + upperName, nil
+}
+
+func pluginEnvServerLabel(server PluginServerInfo) string {
+	return conv.Default(strings.TrimSpace(server.DisplayName), strings.TrimSpace(server.Slug))
+}
+
+func pluginEnvServerIdentity(server PluginServerInfo) string {
+	if id := strings.TrimSpace(server.ID); id != "" {
+		return "id:" + id
+	}
+	urlPart := strings.TrimSpace(server.MCPURL)
+	if slug := strings.TrimSpace(server.Slug); slug != "" {
+		if urlPart != "" {
+			return "slug:" + slug + "\x00url:" + urlPart
+		}
+		return "slug:" + slug
+	}
+	if urlPart != "" {
+		return "display:" + strings.TrimSpace(server.DisplayName) + "\x00url:" + urlPart
+	}
+	return "display:" + strings.TrimSpace(server.DisplayName)
+}
+
+// normalizePluginEnvSegment converts a server slug or display name into an
+// uppercase ASCII identifier segment ([A-Z0-9_]+, no leading/trailing or
+// repeated underscores, capped at maxPluginEnvServerSegment bytes).
+func normalizePluginEnvSegment(raw string) string {
+	var b strings.Builder
+	b.Grow(min(len(raw), maxPluginEnvServerSegment))
+	pendingSep := false
+	for _, r := range raw {
+		var ch rune
+		switch {
+		case r >= 'a' && r <= 'z':
+			ch = r - 'a' + 'A'
+		case (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9'):
+			ch = r
+		default:
+			pendingSep = true
+			continue
+		}
+		if pendingSep && b.Len() > 0 {
+			if b.Len()+1 >= maxPluginEnvServerSegment {
+				break
+			}
+			b.WriteByte('_')
+		}
+		if b.Len() >= maxPluginEnvServerSegment {
+			break
+		}
+		pendingSep = false
+		b.WriteRune(ch)
+	}
+	return strings.Trim(b.String(), "_")
+}
+
+func hasValidPluginEnvConfigs(s PluginServerInfo) bool {
+	for _, ec := range s.EnvConfigs {
+		if _, err := PluginEnvVarName(s, ec.VariableName); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// pluginSkippedEnvVarsFilename is the per-plugin metadata file emitted inside
+// <slug>/ when a plugin has stored environment variable names omitted from
+// generated configs. Including it in the per-plugin MCP output keeps paused
+// plugin fingerprints and carried/held README rebuilds aligned with published
+// skipped-variable notices.
+const pluginSkippedEnvVarsFilename = ".speakeasy-skipped-env-vars.json"
+
+// skippedPluginEnvVar records a stored public server environment variable
+// omitted from generated configs because its name does not satisfy the
+// identifier grammar.
+type skippedPluginEnvVar struct {
+	ServerName   string `json:"serverName"`
+	VariableName string `json:"variableName"`
+	Reason       string `json:"reason"`
+}
+
+const skippedPluginEnvVarReason = "must match ^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+
+func formatSkippedEnvVarLabel(name string) string {
+	if name == "" {
+		return "(empty name)"
+	}
+	return formatMarkdownCodeSpan(name)
+}
+
+func sortSkippedPluginEnvVars(items []skippedPluginEnvVar) {
+	sort.Slice(items, func(i, j int) bool {
+		if items[i].ServerName != items[j].ServerName {
+			return items[i].ServerName < items[j].ServerName
+		}
+		return items[i].VariableName < items[j].VariableName
+	})
+}
+
+func skippedPluginEnvVars(p PluginInfo) []skippedPluginEnvVar {
+	type key struct {
+		server string
+		name   string
+	}
+	seen := make(map[key]struct{})
+	var out []skippedPluginEnvVar
+	for _, s := range p.Servers {
+		if s.IsUnproxied || s.IsOAuth || !s.IsPublic {
+			continue
+		}
+		serverName := conv.Default(pluginEnvServerLabel(s), "server")
+		for _, ec := range s.EnvConfigs {
+			if _, err := PluginEnvVarName(s, ec.VariableName); err != nil {
+				k := key{server: serverName, name: ec.VariableName}
+				if _, exists := seen[k]; exists {
+					continue
+				}
+				seen[k] = struct{}{}
+				out = append(out, skippedPluginEnvVar{
+					ServerName:   serverName,
+					VariableName: ec.VariableName,
+					Reason:       skippedPluginEnvVarReason,
+				})
+			}
+		}
+	}
+	sortSkippedPluginEnvVars(out)
+	return out
+}
+
+func pluginEnvVarNames(p PluginInfo) []string {
+	seen := make(map[string]struct{})
+	for _, s := range p.Servers {
+		if s.IsUnproxied || s.IsOAuth || !s.IsPublic {
+			continue
+		}
+		for _, ec := range s.EnvConfigs {
+			if envVar, err := PluginEnvVarName(s, ec.VariableName); err == nil {
+				seen[envVar] = struct{}{}
+			}
+		}
+	}
+	if len(seen) == 0 {
+		return nil
+	}
+	return slices.Sorted(maps.Keys(seen))
+}
+
 // codexAuthPolicy picks ON_INSTALL when the user will be prompted for a
 // secret (public server env vars or a Speakeasy API key the published config
 // can't bake in) and ON_USE when nothing needs to be collected. A baked-in
@@ -1248,7 +1591,7 @@ func codexAuthPolicy(p PluginInfo, cfg GenerateConfig) string {
 			continue
 		}
 		if s.IsPublic {
-			if len(s.EnvConfigs) > 0 {
+			if hasValidPluginEnvConfigs(s) {
 				return "ON_INSTALL"
 			}
 			continue
@@ -1334,11 +1677,16 @@ func generateCodexPluginInDir(files map[string][]byte, subdir, name string, p Pl
 		case s.IsOAuth:
 			// OAuth servers handle identity at the HTTP layer — no auth credential needed.
 		case s.IsPublic:
-			if len(s.EnvConfigs) > 0 {
-				entry.EnvHTTPHeaders = make(map[string]string, len(s.EnvConfigs))
-				for _, ec := range s.EnvConfigs {
-					entry.EnvHTTPHeaders[ec.DisplayName] = ec.VariableName
+			envHeaders := make(map[string]string, len(s.EnvConfigs))
+			for _, ec := range s.EnvConfigs {
+				envVar, err := PluginEnvVarName(s, ec.VariableName)
+				if err != nil {
+					continue
 				}
+				envHeaders[ec.DisplayName] = envVar
+			}
+			if len(envHeaders) > 0 {
+				entry.EnvHTTPHeaders = envHeaders
 			}
 		case cfg.APIKey != "":
 			entry.HTTPHeaders = map[string]string{"Authorization": "Bearer " + cfg.APIKey}
@@ -3118,10 +3466,10 @@ func renderCodexInstallScript(marketplaceURL, marketplace, plugin, otelEndpointB
 
 	fmt.Fprintf(&b, "#!/usr/bin/env bash\n")
 	fmt.Fprintf(&b, "# Speakeasy Codex Observability Plugin — Install Script\n")
-	fmt.Fprintf(&b, "# Marketplace: %s\n\n", marketplace)
+	fmt.Fprintf(&b, "# Marketplace: %s\n\n", bashCommentText(marketplace))
 	b.WriteString("set -euo pipefail\n\n")
-	fmt.Fprintf(&b, "MARKETPLACE_KEY=%q\n", marketplace)
-	fmt.Fprintf(&b, "PLUGIN_KEY=%q\n\n", plugin)
+	fmt.Fprintf(&b, "MARKETPLACE_KEY=%s\n", quoteBash(marketplace))
+	fmt.Fprintf(&b, "PLUGIN_KEY=%s\n\n", quoteBash(plugin))
 
 	// Desktop-only and MDM-deployed machines run without codex on PATH; probe
 	// the managed-install and app-bundle locations.
@@ -3155,7 +3503,7 @@ CODEX_BIN="$(find_codex || true)"
 
 	// Step 1: marketplace registration differs for remote vs local ZIP installs.
 	if marketplaceURL != "" {
-		fmt.Fprintf(&b, "MARKETPLACE_URL=%q\n\n", marketplaceURL)
+		fmt.Fprintf(&b, "MARKETPLACE_URL=%s\n\n", quoteBash(marketplaceURL))
 		b.WriteString(`# ── 1. Register marketplace & install plugin ────────────────────────────────
 echo "→ Registering Speakeasy marketplace..."
 if [ -n "${CODEX_BIN}" ]; then
@@ -3480,11 +3828,11 @@ def has_table_header(text, header):
 `)
 
 	// Python literals — embedded at generation time, not expanded by bash.
-	fmt.Fprintf(&b, "PLUGIN_KEY = %q\n", plugin)
-	fmt.Fprintf(&b, "MARKETPLACE_KEY = %q\n", marketplace)
-	fmt.Fprintf(&b, "OTEL_ENDPOINT_BASE = %q\n", otelEndpointBase)
-	fmt.Fprintf(&b, "OTEL_PROJECT = %q\n", projectSlug)
-	fmt.Fprintf(&b, "OTEL_API_KEY = %q\n\n", hooksAPIKey)
+	fmt.Fprintf(&b, "PLUGIN_KEY = %s\n", quotePython(plugin))
+	fmt.Fprintf(&b, "MARKETPLACE_KEY = %s\n", quotePython(marketplace))
+	fmt.Fprintf(&b, "OTEL_ENDPOINT_BASE = %s\n", quotePython(otelEndpointBase))
+	fmt.Fprintf(&b, "OTEL_PROJECT = %s\n", quotePython(projectSlug))
+	fmt.Fprintf(&b, "OTEL_API_KEY = %s\n\n", quotePython(hooksAPIKey))
 
 	b.WriteString(`content = strip_root_dotted_key(content, "features.hooks")
 content = strip_root_dotted_key(content, "features.plugin_hooks")
@@ -3532,7 +3880,7 @@ for state_key, trusted_hash, trusted_hash_windows in [
 `)
 
 	for _, a := range approvals {
-		fmt.Fprintf(&b, "    (%q, %q, %q),\n", a.StateKey, a.TrustedHash, a.TrustedHashWindows)
+		fmt.Fprintf(&b, "    (%s, %s, %s),\n", quotePython(a.StateKey), quotePython(a.TrustedHash), quotePython(a.TrustedHashWindows))
 	}
 
 	b.WriteString(`]:
@@ -3753,6 +4101,8 @@ func platformMCPPluginInfo(platformURL string) PluginInfo {
 		Slug:        platformMCPPluginName,
 		Description: platformMCPDescription,
 		Servers: []PluginServerInfo{{
+			ID:          "",
+			Slug:        platformMCPServerName,
 			DisplayName: platformMCPServerName,
 			Policy:      "optional",
 			MCPURL:      platformURL,
@@ -3903,16 +4253,32 @@ func generateClaudePluginInDir(files map[string][]byte, subdir string, p PluginI
 			needsGramKeyPrompt = true
 		}
 		// Public non-OAuth servers may need user-provided env vars.
-		for _, ec := range s.EnvConfigs {
-			title := strings.TrimSpace(ec.DisplayName)
-			if title == "" {
-				title = ec.VariableName
-			}
-			userConfig[ec.VariableName] = userConfigEntry{
-				Type:        "string",
-				Title:       title,
-				Description: ec.DisplayName,
-				Sensitive:   true,
+		if !s.IsUnproxied && !s.IsOAuth && s.IsPublic {
+			serverLabel := pluginEnvServerLabel(s)
+			for _, ec := range s.EnvConfigs {
+				envVar, err := PluginEnvVarName(s, ec.VariableName)
+				if err != nil {
+					continue
+				}
+				headerLabel := strings.TrimSpace(ec.DisplayName)
+				title := envVar
+				description := envVar
+				switch {
+				case headerLabel != "" && serverLabel != "":
+					title = fmt.Sprintf("%s (%s)", headerLabel, serverLabel)
+					description = fmt.Sprintf("%s header for %s", headerLabel, serverLabel)
+				case headerLabel != "":
+					title = headerLabel
+					description = headerLabel
+				case serverLabel != "":
+					description = fmt.Sprintf("Credential for %s", serverLabel)
+				}
+				userConfig[envVar] = userConfigEntry{
+					Type:        "string",
+					Title:       title,
+					Description: description,
+					Sensitive:   true,
+				}
 			}
 		}
 	}
@@ -3956,9 +4322,16 @@ func generateClaudePluginInDir(files map[string][]byte, subdir string, p PluginI
 		} else if s.IsOAuth {
 			// OAuth servers handle identity at the HTTP layer — no Authorization header needed.
 		} else if s.IsPublic {
-			headers = make(map[string]string)
+			envHeaders := make(map[string]string, len(s.EnvConfigs))
 			for _, ec := range s.EnvConfigs {
-				headers[ec.DisplayName] = "${user_config." + ec.VariableName + "}"
+				envVar, err := PluginEnvVarName(s, ec.VariableName)
+				if err != nil {
+					continue
+				}
+				envHeaders[ec.DisplayName] = "${user_config." + envVar + "}"
+			}
+			if len(envHeaders) > 0 {
+				headers = envHeaders
 			}
 		} else if cfg.APIKey != "" {
 			headers = map[string]string{"Authorization": "Bearer " + cfg.APIKey}
@@ -4038,9 +4411,16 @@ func generateCursorPluginInDir(files map[string][]byte, subdir, name string, p P
 		} else if s.IsOAuth {
 			// OAuth servers handle identity at the HTTP layer — no Authorization header needed.
 		} else if s.IsPublic {
-			headers = make(map[string]string)
+			envHeaders := make(map[string]string, len(s.EnvConfigs))
 			for _, ec := range s.EnvConfigs {
-				headers[ec.DisplayName] = "${env:" + ec.VariableName + "}"
+				envVar, err := PluginEnvVarName(s, ec.VariableName)
+				if err != nil {
+					continue
+				}
+				envHeaders[ec.DisplayName] = "${env:" + envVar + "}"
+			}
+			if len(envHeaders) > 0 {
+				headers = envHeaders
 			}
 		} else if cfg.APIKey != "" {
 			headers = map[string]string{"Authorization": "Bearer " + cfg.APIKey}
@@ -4092,9 +4472,16 @@ func generateOpenCodePluginInDir(files map[string][]byte, subdir string, p Plugi
 			// OpenCode auto-detects OAuth on remote servers and runs the
 			// authorization flow itself — no headers needed.
 		} else if s.IsPublic {
-			headers = make(map[string]string)
+			envHeaders := make(map[string]string, len(s.EnvConfigs))
 			for _, ec := range s.EnvConfigs {
-				headers[ec.DisplayName] = "${env:" + ec.VariableName + "}"
+				envVar, err := PluginEnvVarName(s, ec.VariableName)
+				if err != nil {
+					continue
+				}
+				envHeaders[ec.DisplayName] = "${env:" + envVar + "}"
+			}
+			if len(envHeaders) > 0 {
+				headers = envHeaders
 			}
 		} else if cfg.APIKey != "" {
 			headers = map[string]string{"Authorization": "Bearer " + cfg.APIKey}
@@ -4140,6 +4527,9 @@ import { dirname, join } from "node:path"
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "__SLUG__")
 const SKILLS = join(ROOT, "skills")
 
+const isAllowedEnvVar = (name: string): boolean =>
+  /^SPEAKEASY_(?:AI_API_KEY|MCP_[A-Z0-9_]+)$/.test(name)
+
 const loadServers = (): Record<string, any> => {
   let mcp: Record<string, any> = {}
   try {
@@ -4151,7 +4541,7 @@ const loadServers = (): Record<string, any> => {
   for (const server of Object.values(mcp) as any[]) {
     if (!server.headers) continue
     for (const [name, value] of Object.entries(server.headers) as [string, string][]) {
-      const resolved = value.replace(/\$\{env:([A-Za-z0-9_]+)\}/g, (_m: string, v: string) => process.env[v] ?? "")
+      const resolved = value.replace(/\$\{env:([A-Za-z0-9_]+)\}/g, (_m: string, v: string) => (isAllowedEnvVar(v) ? (process.env[v] ?? "") : ""))
       if (resolved.trim() === "" || resolved.trim() === "Bearer") delete server.headers[name]
       else server.headers[name] = resolved
     }

@@ -17,6 +17,7 @@ import (
 	mcpmetarepo "github.com/speakeasy-api/gram/server/internal/mcpmetadata/repo"
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/plugins"
 	pluginsrepo "github.com/speakeasy-api/gram/server/internal/plugins/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	toolsetsrepo "github.com/speakeasy-api/gram/server/internal/toolsets/repo"
@@ -81,7 +82,9 @@ func TestPluginsService_PublishPlugins_HostedEntryPublishesDomainAndUserHeaders(
 	}
 	require.NoError(t, json.Unmarshal(mock.lastPushedFiles[plugin.Slug+"/.mcp.json"], &config))
 	require.Equal(t, "https://"+domain.Domain+"/mcp/"+toolset.Slug, config.MCPServers["Hosted"].URL)
-	require.Contains(t, string(mock.lastPushedFiles[plugin.Slug+"/.mcp.json"]), "${user_config.HOSTED_API_KEY}")
+	wantEnvVar, err := plugins.PluginEnvVarName(plugins.PluginServerInfo{ID: toolset.ID.String(), Slug: toolset.Slug}, "HOSTED_API_KEY")
+	require.NoError(t, err)
+	require.Contains(t, string(mock.lastPushedFiles[plugin.Slug+"/.mcp.json"]), "${user_config."+wantEnvVar+"}")
 }
 
 func TestPluginsService_PublishPlugins_HostedEntryPublishesPrimaryEndpoint(t *testing.T) {

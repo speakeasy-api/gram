@@ -131,7 +131,7 @@ func requireMarketplaceNameEverywhere(t *testing.T, ctx context.Context, ti *tes
 	script, err := io.ReadAll(body)
 	require.NoError(t, err)
 	require.NoError(t, body.Close())
-	require.Contains(t, string(script), fmt.Sprintf("MARKETPLACE_KEY=%q", want), "codex install script")
+	require.Contains(t, string(script), fmt.Sprintf("MARKETPLACE_KEY='%s'", strings.ReplaceAll(want, "'", `'\''`)), "codex install script")
 }
 
 // renameOrganization changes the org's display name through the WorkOS sync

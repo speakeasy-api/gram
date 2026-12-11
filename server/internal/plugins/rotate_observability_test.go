@@ -10,7 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
@@ -23,7 +25,10 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/feature"
 	keysrepo "github.com/speakeasy-api/gram/server/internal/keys/repo"
+	mcpmetarepo "github.com/speakeasy-api/gram/server/internal/mcpmetadata/repo"
+	"github.com/speakeasy-api/gram/server/internal/mcpservers"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/plugins"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 )
 
@@ -892,4 +897,82 @@ func TestRotateObservabilityCredential_DefersMarketplaceWhenRepositoryUnbound(t 
 	after := listHooksKeys(t, ctx, ti.conn)
 	require.Len(t, after, 1)
 	require.Equal(t, result.KeyPrefix, after[0].KeyPrefix)
+}
+
+func TestRotateObservabilityCredential_CarriedMCPReadmeMatchesPublishedCredential(t *testing.T) {
+	t.Parallel()
+
+	mock := &mockGitHubPublisher{}
+	features := &feature.InMemory{}
+	ctx, ti := newTestPluginsServiceWithGitHubAndFeatures(t, mock, features)
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	features.SetFlagPayload(feature.FlagHooksRollout, authCtx.ActiveOrganizationID, []byte(`{"version": 9999}`))
+
+	plugin, err := ti.service.CreatePlugin(ctx, &gen.CreatePluginPayload{Name: "Rotate Env"})
+	require.NoError(t, err)
+	toolset := createTestToolset(t, ctx, ti.conn, "rotate-env-toolset")
+	setTestToolsetVisibility(t, ctx, ti.conn, toolset, mcpservers.VisibilityPublic)
+
+	mcpRepo := mcpmetarepo.New(ti.conn)
+	metadata, err := mcpRepo.UpsertMetadataByMcpServerID(ctx, mcpmetarepo.UpsertMetadataByMcpServerIDParams{
+		McpServerID:               toolset.ID,
+		ProjectID:                 *authCtx.ProjectID,
+		ExternalDocumentationUrl:  pgtype.Text{Valid: false},
+		ExternalDocumentationText: pgtype.Text{Valid: false},
+		LogoID:                    uuid.NullUUID{Valid: false},
+		Instructions:              pgtype.Text{Valid: false},
+		DefaultEnvironmentID:      uuid.NullUUID{Valid: false},
+		InstallationOverrideUrl:   pgtype.Text{Valid: false},
+	})
+	require.NoError(t, err)
+	_, err = mcpRepo.UpsertEnvironmentConfig(ctx, mcpmetarepo.UpsertEnvironmentConfigParams{
+		ProjectID:         *authCtx.ProjectID,
+		McpMetadataID:     metadata.ID,
+		VariableName:      "PUBLISHED_API_KEY",
+		HeaderDisplayName: pgtype.Text{String: "Authorization", Valid: true},
+		ProvidedBy:        "user",
+	})
+	require.NoError(t, err)
+
+	_, err = ti.service.AddPluginServer(ctx, &gen.AddPluginServerPayload{
+		PluginID:    plugin.ID,
+		ToolsetID:   conv.PtrEmpty(toolset.ID.String()),
+		DisplayName: conv.PtrEmpty("Rotate Public"),
+		Policy:      "required",
+		SortOrder:   0,
+	})
+	require.NoError(t, err)
+
+	_, err = ti.service.PublishPlugins(ctx, &gen.PublishPluginsPayload{})
+	require.NoError(t, err)
+
+	serverInfo := plugins.PluginServerInfo{ID: toolset.ID.String(), Slug: toolset.Slug}
+	publishedAlias, err := plugins.PluginEnvVarName(serverInfo, "PUBLISHED_API_KEY")
+	require.NoError(t, err)
+	draftAlias, err := plugins.PluginEnvVarName(serverInfo, "DRAFT_API_KEY")
+	require.NoError(t, err)
+
+	// Change the live credential name without republishing.
+	require.NoError(t, mcpRepo.DeleteAllEnvironmentConfigs(ctx, metadata.ID))
+	_, err = mcpRepo.UpsertEnvironmentConfig(ctx, mcpmetarepo.UpsertEnvironmentConfigParams{
+		ProjectID:         *authCtx.ProjectID,
+		McpMetadataID:     metadata.ID,
+		VariableName:      "DRAFT_API_KEY",
+		HeaderDisplayName: pgtype.Text{String: "Authorization", Valid: true},
+		ProvidedBy:        "user",
+	})
+	require.NoError(t, err)
+
+	result, err := ti.service.RotateObservabilityCredential(ctx, rotateObservabilityPayload("grace"))
+	require.NoError(t, err)
+	require.True(t, result.MarketplaceRepublished)
+
+	codexMCP := string(mock.lastPushedFiles[plugin.Slug+"-codex/.mcp.json"])
+	require.Contains(t, codexMCP, publishedAlias)
+	require.NotContains(t, codexMCP, draftAlias)
+
+	readme := string(mock.lastPushedFiles["README.md"])
+	require.Contains(t, readme, publishedAlias)
+	require.NotContains(t, readme, draftAlias)
 }

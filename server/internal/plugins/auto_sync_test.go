@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/require"
 
 	gen "github.com/speakeasy-api/gram/server/gen/plugins"
@@ -17,6 +18,8 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/feature"
 	keysrepo "github.com/speakeasy-api/gram/server/internal/keys/repo"
+	mcpmetarepo "github.com/speakeasy-api/gram/server/internal/mcpmetadata/repo"
+	"github.com/speakeasy-api/gram/server/internal/mcpservers"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/plugins"
 	pluginsrepo "github.com/speakeasy-api/gram/server/internal/plugins/repo"
@@ -793,4 +796,188 @@ func TestAutoSync_EvidenceWithoutRecordedFingerprintsShowsPausedPluginWaiting(t 
 	require.False(t, bySlug[f.active.Slug].NotConfigured)
 	require.Equal(t, new(false), bySlug[paused.Slug].Fresh)
 	require.True(t, bySlug[paused.Slug].AwaitingManualSync)
+}
+
+func TestAutoSync_PausedPluginSkippedEnvVarNoticeHeld(t *testing.T) {
+	t.Parallel()
+
+	mock := &mockGitHubPublisher{}
+	ctx, ti := newTestPluginsServiceWithGitHub(t, mock)
+	f := newAutoSyncFixtureFor(t, ctx, ti, mock)
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+
+	paused, err := ti.service.CreatePlugin(ctx, &gen.CreatePluginPayload{Name: "Skipped Paused"})
+	require.NoError(t, err)
+	f.paused = paused
+
+	publicToolset := createTestToolset(t, ctx, ti.conn, "skipped-paused-public")
+	setTestToolsetVisibility(t, ctx, ti.conn, publicToolset, mcpservers.VisibilityPublic)
+
+	mcpRepo := mcpmetarepo.New(ti.conn)
+	metadata, err := mcpRepo.UpsertMetadataByMcpServerID(ctx, mcpmetarepo.UpsertMetadataByMcpServerIDParams{
+		McpServerID:               publicToolset.ID,
+		ProjectID:                 *authCtx.ProjectID,
+		ExternalDocumentationUrl:  pgtype.Text{Valid: false},
+		ExternalDocumentationText: pgtype.Text{Valid: false},
+		LogoID:                    uuid.NullUUID{Valid: false},
+		Instructions:              pgtype.Text{Valid: false},
+		DefaultEnvironmentID:      uuid.NullUUID{Valid: false},
+		InstallationOverrideUrl:   pgtype.Text{Valid: false},
+	})
+	require.NoError(t, err)
+	_, err = mcpRepo.UpsertEnvironmentConfig(ctx, mcpmetarepo.UpsertEnvironmentConfigParams{
+		ProjectID:         *authCtx.ProjectID,
+		McpMetadataID:     metadata.ID,
+		VariableName:      "BAD-ONE",
+		HeaderDisplayName: pgtype.Text{String: "X-Custom", Valid: true},
+		ProvidedBy:        "user",
+	})
+	require.NoError(t, err)
+
+	_, err = ti.service.AddPluginServer(ctx, &gen.AddPluginServerPayload{
+		PluginID:    paused.ID,
+		ToolsetID:   conv.PtrEmpty(publicToolset.ID.String()),
+		DisplayName: conv.PtrEmpty("Paused Public"),
+		Policy:      "required",
+		SortOrder:   0,
+	})
+	require.NoError(t, err)
+
+	active, err := ti.service.CreatePlugin(ctx, &gen.CreatePluginPayload{Name: "Skipped Active"})
+	require.NoError(t, err)
+	f.active = active
+	f.addServer(t, ctx, active, "skipped-active-one", "Active One", 0)
+
+	_, err = ti.service.PublishPlugins(ctx, &gen.PublishPluginsPayload{})
+	require.NoError(t, err)
+	require.Contains(t, string(mock.lastPushedFiles["README.md"]), "`BAD-ONE`")
+
+	_, err = f.setAutoSync(ctx, paused, false)
+	require.NoError(t, err)
+
+	// Rename one invalid variable to another on the paused plugin.
+	require.NoError(t, mcpRepo.DeleteAllEnvironmentConfigs(ctx, metadata.ID))
+	_, err = mcpRepo.UpsertEnvironmentConfig(ctx, mcpmetarepo.UpsertEnvironmentConfigParams{
+		ProjectID:         *authCtx.ProjectID,
+		McpMetadataID:     metadata.ID,
+		VariableName:      "BAD-TWO",
+		HeaderDisplayName: pgtype.Text{String: "X-Custom", Valid: true},
+		ProvidedBy:        "user",
+	})
+	require.NoError(t, err)
+
+	// Only the paused plugin's skipped-variable notice changed, so automatic
+	// publish skips without exposing the draft notice.
+	mock.pushFilesCalled = false
+	first := f.automaticPublish(t, ctx)
+	require.True(t, first.Skipped)
+	require.False(t, mock.pushFilesCalled)
+
+	// When an active sibling triggers an automatic publish, the held paused
+	// plugin retains its published skipped-variable notice in README.md.
+	f.addServer(t, ctx, active, "skipped-active-two", "Active Two", 1)
+	second := f.automaticPublish(t, ctx)
+	require.False(t, second.Skipped)
+	readme := string(mock.lastPushedFiles["README.md"])
+	require.Contains(t, readme, "`BAD-ONE`")
+	require.NotContains(t, readme, "`BAD-TWO`")
+}
+
+func TestAutoSync_PausedPluginEmptyEnvVarNameNoticeCarried(t *testing.T) {
+	t.Parallel()
+
+	mock := &mockGitHubPublisher{}
+	ctx, ti := newTestPluginsServiceWithGitHub(t, mock)
+	f := newAutoSyncFixtureFor(t, ctx, ti, mock)
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+
+	paused, err := ti.service.CreatePlugin(ctx, &gen.CreatePluginPayload{Name: "Empty Skipped Paused"})
+	require.NoError(t, err)
+	f.paused = paused
+
+	publicToolset := createTestToolset(t, ctx, ti.conn, "empty-skipped-public")
+	setTestToolsetVisibility(t, ctx, ti.conn, publicToolset, mcpservers.VisibilityPublic)
+
+	mcpRepo := mcpmetarepo.New(ti.conn)
+	metadata, err := mcpRepo.UpsertMetadataByMcpServerID(ctx, mcpmetarepo.UpsertMetadataByMcpServerIDParams{
+		McpServerID:               publicToolset.ID,
+		ProjectID:                 *authCtx.ProjectID,
+		ExternalDocumentationUrl:  pgtype.Text{Valid: false},
+		ExternalDocumentationText: pgtype.Text{Valid: false},
+		LogoID:                    uuid.NullUUID{Valid: false},
+		Instructions:              pgtype.Text{Valid: false},
+		DefaultEnvironmentID:      uuid.NullUUID{Valid: false},
+		InstallationOverrideUrl:   pgtype.Text{Valid: false},
+	})
+	require.NoError(t, err)
+	_, err = mcpRepo.UpsertEnvironmentConfig(ctx, mcpmetarepo.UpsertEnvironmentConfigParams{
+		ProjectID:         *authCtx.ProjectID,
+		McpMetadataID:     metadata.ID,
+		VariableName:      "",
+		HeaderDisplayName: pgtype.Text{String: "X-Custom", Valid: true},
+		ProvidedBy:        "user",
+	})
+	require.NoError(t, err)
+
+	_, err = ti.service.AddPluginServer(ctx, &gen.AddPluginServerPayload{
+		PluginID:    paused.ID,
+		ToolsetID:   conv.PtrEmpty(publicToolset.ID.String()),
+		DisplayName: conv.PtrEmpty("Empty Var Public"),
+		Policy:      "required",
+		SortOrder:   0,
+	})
+	require.NoError(t, err)
+
+	active, err := ti.service.CreatePlugin(ctx, &gen.CreatePluginPayload{Name: "Empty Skipped Active"})
+	require.NoError(t, err)
+	f.active = active
+	f.addServer(t, ctx, active, "empty-skipped-active-one", "Active One", 0)
+
+	_, err = ti.service.PublishPlugins(ctx, &gen.PublishPluginsPayload{})
+	require.NoError(t, err)
+	initialReadme := string(mock.lastPushedFiles["README.md"])
+	require.Contains(t, initialReadme, "(empty name)")
+	require.Contains(t, initialReadme, "Empty Var Public")
+
+	_, err = f.setAutoSync(ctx, paused, false)
+	require.NoError(t, err)
+
+	f.addServer(t, ctx, paused, "empty-skipped-paused-draft", "Paused Draft", 1)
+	f.addServer(t, ctx, active, "empty-skipped-active-two", "Active Two", 1)
+
+	result := f.automaticPublish(t, ctx)
+	require.False(t, result.Skipped)
+	carriedReadme := string(mock.lastPushedFiles["README.md"])
+	require.Contains(t, carriedReadme, "(empty name)")
+	require.Contains(t, carriedReadme, "Empty Var Public")
+	require.NotContains(t, string(mock.lastPushedFiles[paused.Slug+"/.mcp.json"]), "Paused Draft")
+}
+
+func TestAutoSync_PausedPluginStaysHeldWithMalformedSkippedSidecar(t *testing.T) {
+	t.Parallel()
+
+	ctx, f := newAutoSyncFixture(t, "malformed-sidecar")
+	publishedPausedMCP := string(f.mock.lastPushedFiles[f.paused.Slug+"/.mcp.json"])
+	storedBefore := f.storedFingerprints(t, ctx)
+
+	_, err := f.setAutoSync(ctx, f.paused, false)
+	require.NoError(t, err)
+
+	f.addServer(t, ctx, f.paused, "malformed-sidecar-paused-draft", "Paused Draft", 1)
+	f.addServer(t, ctx, f.active, "malformed-sidecar-active-two", "Active Two", 1)
+
+	repoFiles := maps.Clone(f.mock.lastPushedFiles)
+	repoFiles[f.paused.Slug+"/.speakeasy-skipped-env-vars.json"] = []byte("{not-json")
+	f.mock.repoFiles = repoFiles
+
+	result := f.automaticPublish(t, ctx)
+	require.False(t, result.Skipped)
+	require.Equal(t, publishedPausedMCP, string(f.mock.lastPushedFiles[f.paused.Slug+"/.mcp.json"]))
+	require.NotContains(t, string(f.mock.lastPushedFiles[f.paused.Slug+"/.mcp.json"]), "Paused Draft")
+	require.Contains(t, string(f.mock.lastPushedFiles[f.active.Slug+"/.mcp.json"]), "Active Two")
+
+	storedAfter := f.storedFingerprints(t, ctx)
+	require.Equal(t, storedBefore[f.paused.Slug], storedAfter[f.paused.Slug])
 }

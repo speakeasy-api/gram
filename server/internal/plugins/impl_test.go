@@ -2322,12 +2322,13 @@ func TestPluginsService_PublishPlugins_PublicToolsetEnvConfigs(t *testing.T) {
 	_, err = ti.service.PublishPlugins(ctx, &gen.PublishPluginsPayload{})
 	require.NoError(t, err)
 
-	// Verify the Cursor config uses ${env:ANALYTICS_API_KEY} for the public server.
+	// Verify the Cursor config uses the prefixed ${env:...} variable for the public server.
 	cursorMCP := mock.lastPushedFiles["cursor-plugins/public-test-cursor/mcp.json"]
 	require.NotNil(t, cursorMCP)
 
 	var cursorConfig struct {
 		MCPServers map[string]struct {
+			URL     string            `json:"url"`
 			Headers map[string]string `json:"headers"`
 		} `json:"mcpServers"`
 	}
@@ -2336,12 +2337,14 @@ func TestPluginsService_PublishPlugins_PublicToolsetEnvConfigs(t *testing.T) {
 
 	server, ok := cursorConfig.MCPServers["Public Server"]
 	require.True(t, ok)
-	require.Equal(t, "${env:ANALYTICS_API_KEY}", server.Headers["Authorization"])
+	wantEnvVar, err := plugins.PluginEnvVarName(plugins.PluginServerInfo{ID: toolset.ID.String(), Slug: toolset.Slug}, "ANALYTICS_API_KEY")
+	require.NoError(t, err)
+	require.Equal(t, "${env:"+wantEnvVar+"}", server.Headers["Authorization"])
 
-	// Verify the Claude config uses ${user_config.ANALYTICS_API_KEY}.
+	// Verify the Claude config uses the prefixed ${user_config....} setting.
 	claudeMCP := mock.lastPushedFiles["public-test/.mcp.json"]
 	require.NotNil(t, claudeMCP)
-	require.Contains(t, string(claudeMCP), "${user_config.ANALYTICS_API_KEY}")
+	require.Contains(t, string(claudeMCP), "${user_config."+wantEnvVar+"}")
 
 	// Verify NO Speakeasy API key is injected for public servers.
 	require.NotContains(t, string(cursorMCP), "gram_local_")
@@ -2412,6 +2415,7 @@ func TestPluginsService_PublishPlugins_SkipsUserEnvConfigsWithoutHeaderName(t *t
 
 	var cursorConfig struct {
 		MCPServers map[string]struct {
+			URL     string            `json:"url"`
 			Headers map[string]string `json:"headers"`
 		} `json:"mcpServers"`
 	}
@@ -2420,8 +2424,10 @@ func TestPluginsService_PublishPlugins_SkipsUserEnvConfigsWithoutHeaderName(t *t
 	server, ok := cursorConfig.MCPServers["Headerless Server"]
 	require.True(t, ok)
 
-	// HAS_HEADER survived with its proper header name.
-	require.Equal(t, "${env:HAS_HEADER}", server.Headers["X-Has-Header"])
+	// HAS_HEADER survived with its proper header name and prefixed variable name.
+	wantEnvVar, err := plugins.PluginEnvVarName(plugins.PluginServerInfo{ID: toolset.ID.String(), Slug: toolset.Slug}, "HAS_HEADER")
+	require.NoError(t, err)
+	require.Equal(t, "${env:"+wantEnvVar+"}", server.Headers["X-Has-Header"])
 
 	// NO_HEADER must not leak through as either a header key or a value.
 	require.NotContains(t, server.Headers, "NO_HEADER")
@@ -2833,10 +2839,11 @@ func TestPluginsService_PublishPlugins_CodexPublicToolsetEnvHeaders(t *testing.T
 
 	server, ok := mcpConfig.MCPServers["Public_Codex_Server"]
 	require.True(t, ok)
-	// Codex resolves env_http_headers["Authorization"] = "ANALYTICS_API_KEY"
-	// by reading the ANALYTICS_API_KEY env var at runtime and using its
-	// value as the Authorization header. No baked-in bearer token.
-	require.Equal(t, "ANALYTICS_API_KEY", server.EnvHTTPHeaders["Authorization"])
+	// Codex resolves env_http_headers["Authorization"] to the prefixed env var
+	// at runtime and uses its value as the Authorization header.
+	wantEnvVar, err := plugins.PluginEnvVarName(plugins.PluginServerInfo{ID: toolset.ID.String(), Slug: toolset.Slug}, "ANALYTICS_API_KEY")
+	require.NoError(t, err)
+	require.Equal(t, wantEnvVar, server.EnvHTTPHeaders["Authorization"])
 	require.Empty(t, server.HTTPHeaders, "public servers must not bake in static headers")
 }
 
