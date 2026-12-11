@@ -1,10 +1,13 @@
 package spendrules_test
 
 import (
+	"context"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/speakeasy-api/gram/server/internal/celeval"
 	"github.com/speakeasy-api/gram/server/internal/spendrules"
 	"github.com/speakeasy-api/gram/server/internal/spendrules/celenv"
 )
@@ -81,7 +84,7 @@ func newEngine(t *testing.T) *celenv.Engine {
 func TestMatchActorsByDepartment(t *testing.T) {
 	t.Parallel()
 
-	matched, err := spendrules.MatchActors(newEngine(t), `department_name == "Engineering"`, testActors())
+	matched, err := spendrules.MatchActors(t.Context(), newEngine(t), `department_name == "Engineering"`, testActors())
 	require.NoError(t, err)
 	require.Len(t, matched, 1, "members without a synced directory profile have no department")
 	require.Equal(t, "ada@acme.com", matched[0].Email)
@@ -90,7 +93,7 @@ func TestMatchActorsByDepartment(t *testing.T) {
 func TestMatchActorsByGroupMembership(t *testing.T) {
 	t.Parallel()
 
-	matched, err := spendrules.MatchActors(newEngine(t), `"leadership" in groups`, testActors())
+	matched, err := spendrules.MatchActors(t.Context(), newEngine(t), `"leadership" in groups`, testActors())
 	require.NoError(t, err)
 	require.Len(t, matched, 2)
 }
@@ -98,13 +101,13 @@ func TestMatchActorsByGroupMembership(t *testing.T) {
 func TestMatchActorsByRole(t *testing.T) {
 	t.Parallel()
 
-	matched, err := spendrules.MatchActors(newEngine(t), `"member" in roles`, testActors())
+	matched, err := spendrules.MatchActors(t.Context(), newEngine(t), `"member" in roles`, testActors())
 	require.NoError(t, err)
 	require.Len(t, matched, 2)
 	require.Equal(t, "Sam@Acme.com", matched[0].Email)
 	require.Equal(t, "bea@acme.com", matched[1].Email)
 
-	admins, err := spendrules.MatchActors(newEngine(t), `"admin" in roles`, testActors())
+	admins, err := spendrules.MatchActors(t.Context(), newEngine(t), `"admin" in roles`, testActors())
 	require.NoError(t, err)
 	require.Len(t, admins, 1)
 	require.Equal(t, "ada@acme.com", admins[0].Email)
@@ -113,19 +116,58 @@ func TestMatchActorsByRole(t *testing.T) {
 func TestMatchActorsByEmailSuffix(t *testing.T) {
 	t.Parallel()
 
-	matched, err := spendrules.MatchActors(newEngine(t), `email.endsWith("@acme.com")`, testActors())
+	matched, err := spendrules.MatchActors(t.Context(), newEngine(t), `email.endsWith("@acme.com")`, testActors())
 	require.NoError(t, err)
 	require.Len(t, matched, 2, "matching is case-sensitive on the raw email value")
 }
 
-func TestMatchActorsRejectsInvalidExpression(t *testing.T) {
+func TestMatchActorsFailsClosedOnInvalidExpression(t *testing.T) {
 	t.Parallel()
 
-	_, err := spendrules.MatchActors(newEngine(t), `nonexistent_attr == "x"`, testActors())
-	require.Error(t, err)
+	actors := testActors()
+	matched, err := spendrules.MatchActors(t.Context(), newEngine(t), `nonexistent_attr == "x"`, actors)
+	require.ErrorIs(t, err, celeval.ErrCompile)
+	require.Equal(t, actors, matched, "a target that fails to compile selects every actor")
 
-	_, err = spendrules.MatchActors(newEngine(t), `department_name`, testActors())
+	matched, err = spendrules.MatchActors(t.Context(), newEngine(t), `department_name`, actors)
 	require.Error(t, err, "non-boolean expressions must be rejected")
+	require.Equal(t, actors, matched)
+}
+
+func TestMatchActorsFailsClosedOnEvaluationLimit(t *testing.T) {
+	t.Parallel()
+
+	actors := testActors()
+	actors[1].Attrs.DepartmentName = strings.Repeat("b", 1000)
+	// 101 * 10,000 cost units for actors[1] only, over celenv.CostLimit.
+	expr := `department_name.matches("` + strings.Repeat("a", 40_000) + `")`
+
+	matched, err := spendrules.MatchActors(t.Context(), newEngine(t), expr, actors)
+	require.ErrorIs(t, err, celeval.ErrCostLimit)
+	require.Equal(t, []spendrules.Actor{actors[1]}, matched)
+}
+
+func TestMatchActorsReturnsParentCancellation(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	matched, err := spendrules.MatchActors(ctx, newEngine(t), `department_name == "Engineering"`, testActors())
+	require.ErrorIs(t, err, context.Canceled)
+	require.Empty(t, matched)
+}
+
+func TestEvalRuleUsagesFailsClosedOnInvalidExpression(t *testing.T) {
+	t.Parallel()
+
+	usages := spendrules.BuildActorUsages(testActors(), map[string]float64{}, 100)
+	evaluated, err := spendrules.EvalRuleUsages(t.Context(), newEngine(t), `nonexistent_attr >= 1.0`, 80, usages)
+	require.ErrorIs(t, err, celeval.ErrCompile)
+	require.Len(t, evaluated, 3)
+	for _, usage := range evaluated {
+		require.True(t, usage.Breached)
+	}
 }
 
 func TestBuildActorUsagesOrdersBySpendAndNormalizesEmail(t *testing.T) {
@@ -158,6 +200,7 @@ func TestEvalRuleUsagesMarksBreachesFromCEL(t *testing.T) {
 	}, 100)
 
 	evaluated, err := spendrules.EvalRuleUsages(
+		t.Context(),
 		newEngine(t),
 		`(spend_usd >= limit_usd) || (employee_type == "intern" && used_pct >= 90.0)`,
 		80,

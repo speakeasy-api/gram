@@ -1,7 +1,11 @@
 package risk_analysis
 
 import (
+	"bytes"
+	"fmt"
+	"log/slog"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -264,4 +268,41 @@ func TestPromptPolicyUsesPromptPolicyCategoryMask(t *testing.T) {
 	masks := masksFor(t, nil, messages)
 	require.True(t, masks.InScope(0, categories.CategoryPromptPolicy))
 	require.True(t, masks.AdmitsAny(0, sourceCategories[promptpolicy.Source]))
+}
+
+func TestCompileDetectionScopesForRuntime_FailsClosedAndLogs(t *testing.T) {
+	t.Parallel()
+
+	eng, err := celenv.New()
+	require.NoError(t, err)
+
+	parts := make([]string, 250)
+	for i := range parts {
+		parts[i] = fmt.Sprintf("%d", i)
+	}
+	list := "[" + strings.Join(parts, ",") + "]"
+	costlyExpr := fmt.Sprintf(`%s.exists(a, %s.exists(b, a + b == -1))`, list, list)
+	nestedExpr := `[1,2,3].exists(a, [1,2,3].exists(b, [1,2,3].exists(c, content.matchText("tenant-secret-literal") && a + b + c == -1)))`
+
+	var logBuf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logBuf, nil))
+
+	specified := CompileDetectionScopesForRuntime(t.Context(), logger, eng, []DetectionScopeConfig{
+		{Category: string(categories.CategorySecrets), ScopeInclude: nestedExpr, ScopeExempt: nestedExpr},
+		{Category: string(categories.CategoryPII), ScopeInclude: costlyExpr, ScopeExempt: costlyExpr},
+		{Category: string(categories.CategoryPromptInjection), ScopeInclude: `kind == "user_message"`, ScopeExempt: ""},
+	})
+
+	messages := []batchMessage{msg(message.ToolResponse), msg(message.User)}
+	masks := NewCategoryScopes(mustRecommendedSet(t), specified).Masks(t.Context(), messages)
+
+	// Stored scopes that fail compile or exceed runtime cost limits fail closed
+	// (messages stay in scope for scanning) without affecting healthy categories.
+	require.True(t, masks.InScope(0, categories.CategorySecrets))
+	require.True(t, masks.InScope(0, categories.CategoryPII))
+	require.False(t, masks.InScope(0, categories.CategoryPromptInjection))
+	require.True(t, masks.InScope(1, categories.CategoryPromptInjection))
+	require.Contains(t, logBuf.String(), "compile stored scope_include failed")
+	require.Contains(t, logBuf.String(), "evaluate scope_include failed")
+	require.NotContains(t, logBuf.String(), "tenant-secret-literal", "runtime logs must not expose tenant-authored CEL source")
 }

@@ -545,11 +545,11 @@ func TestGitHubFilterDefaultDeny(t *testing.T) {
 	config, err := definition.DecodeConfig(nil)
 	require.NoError(t, err)
 
-	match, err := config.Filter(githubTriggerEvent{EventType: "push"})
+	match, err := config.Filter(t.Context(), githubTriggerEvent{EventType: "push"})
 	require.NoError(t, err)
 	require.True(t, match)
 
-	match, err = config.Filter(githubTriggerEvent{EventType: "bogus"})
+	match, err = config.Filter(t.Context(), githubTriggerEvent{EventType: "bogus"})
 	require.NoError(t, err)
 	require.False(t, match)
 }
@@ -565,11 +565,11 @@ func TestGitHubFilterCEL(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	match, err := config.Filter(githubTriggerEvent{EventType: "pull_request", Action: "opened"})
+	match, err := config.Filter(t.Context(), githubTriggerEvent{EventType: "pull_request", Action: "opened"})
 	require.NoError(t, err)
 	require.True(t, match)
 
-	match, err = config.Filter(githubTriggerEvent{EventType: "pull_request", Action: "closed"})
+	match, err = config.Filter(t.Context(), githubTriggerEvent{EventType: "pull_request", Action: "closed"})
 	require.NoError(t, err)
 	require.False(t, match)
 }

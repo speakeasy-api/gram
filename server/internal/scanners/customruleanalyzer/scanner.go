@@ -2,10 +2,13 @@ package customruleanalyzer
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/google/uuid"
 
+	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/risk/celenv"
 	"github.com/speakeasy-api/gram/server/internal/risk/customrules"
 	"github.com/speakeasy-api/gram/server/internal/risk/repo"
@@ -49,18 +52,27 @@ type ScanMessage struct {
 }
 
 type Scanner struct {
+	logger      *slog.Logger
 	db          repo.DBTX
 	eval        *evaluator
 	stokenCodec *stokens.Codec
 }
 
-func NewScanner(db repo.DBTX) (*Scanner, error) {
+func NewScanner(logger *slog.Logger, db repo.DBTX) (*Scanner, error) {
 	eval, err := newEvaluator(evaluatorCacheSize)
 	if err != nil {
 		return nil, err
 	}
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
 
-	return &Scanner{db: db, eval: eval, stokenCodec: stokens.NewCodec()}, nil
+	return &Scanner{
+		logger:      logger.With(attr.SlogComponent("custom-rules-scanner")),
+		db:          db,
+		eval:        eval,
+		stokenCodec: stokens.NewCodec(),
+	}, nil
 }
 
 func (s *Scanner) Scan(ctx context.Context, req ScanRequest) (scanners.Result, error) {
@@ -90,9 +102,9 @@ func (s *Scanner) scan(ctx context.Context, req ScanRequest) (scanners.Result, b
 		ToolCalls: req.ToolCalls,
 	})
 	stokenCount, countErr := s.countMessageSTokens(ctx, msg)
-	findings, err := s.evaluate(rules, msg)
+	findings, err := s.evaluate(ctx, rules, msg)
 	if err != nil {
-		return scanners.Result{Findings: nil, STokens: 0, Completed: false}, true, err
+		return scanners.Result{Findings: findings, STokens: stokenCount, Completed: false}, true, err
 	}
 	return scanners.Result{Findings: findings, STokens: stokenCount, Completed: countErr == nil}, true, nil
 }
@@ -121,33 +133,42 @@ func (s *Scanner) ScanBatch(ctx context.Context, req ScanBatchRequest) ([]scanne
 		return out, nil
 	}
 
+	var batchErrs []error
 	for i, m := range req.Messages {
 		msg := celMessageFromMessage(m)
 		stokenCount, countErr := s.countMessageSTokens(ctx, msg)
-		findings, err := s.evaluate(rules, msg)
+		findings, err := s.evaluate(ctx, rules, msg)
 		if err != nil {
-			return out, err
+			batchErrs = append(batchErrs, err)
+			out[i] = scanners.Result{Findings: findings, STokens: stokenCount, Completed: false}
+			continue
 		}
 		out[i] = scanners.Result{Findings: findings, STokens: stokenCount, Completed: countErr == nil}
 	}
 
-	return out, nil
+	return out, errors.Join(batchErrs...)
 }
 
 // evaluate runs each rule's detection expression against a single CEL message
-// and collects the matched spans as findings. It is shared by Scan and
-// ScanBatch so both produce identical findings; only rule loading differs.
-func (s *Scanner) evaluate(rules []customrules.Rule, msg celenv.Message) ([]scanners.Finding, error) {
+// and collects the matched spans as findings. A failing rule is logged and
+// recorded without stopping the remaining rules.
+func (s *Scanner) evaluate(ctx context.Context, rules []customrules.Rule, msg celenv.Message) ([]scanners.Finding, error) {
 	findings := []scanners.Finding{}
+	var errs []error
 	for _, rule := range rules {
 		expr := rule.EffectiveDetectionExpr()
 		if expr == "" {
 			continue
 		}
 
-		spans, matched, err := s.eval.execute(expr, msg)
+		spans, matched, err := s.eval.execute(ctx, expr, msg)
 		if err != nil {
-			return nil, fmt.Errorf("evaluate custom rule %q: %w", rule.RuleID, err)
+			s.logger.WarnContext(ctx, "custom rule evaluation failed",
+				attr.SlogRiskRuleID(rule.RuleID),
+				attr.SlogError(err),
+			)
+			errs = append(errs, fmt.Errorf("evaluate custom rule %q: %w", rule.RuleID, err))
+			continue
 		}
 
 		if !matched {
@@ -177,7 +198,7 @@ func (s *Scanner) evaluate(rules []customrules.Rule, msg celenv.Message) ([]scan
 		}
 	}
 
-	return findings, nil
+	return findings, errors.Join(errs...)
 }
 
 // celMessageFromMessage builds the CEL input model from a single scan message.

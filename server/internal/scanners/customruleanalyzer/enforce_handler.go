@@ -125,8 +125,14 @@ func (h *EnforceHandler) Handle(ctx context.Context, m *riskv1.CustomRulesEnforc
 	status := riskv1.EnforcementStatus_ENFORCEMENT_STATUS_OK
 	reason := ""
 	if scanErr != nil {
-		status = riskv1.EnforcementStatus_ENFORCEMENT_STATUS_ERROR
-		reason = "custom rules scan failed"
+		var loadErr *loadError
+		// Preserve surviving findings from healthy rules as OK+Incomplete so
+		// Streams enforcement blocks on them; reserve ERROR for whole-scan
+		// failures or scans that produced no usable findings.
+		if errors.As(scanErr, &loadErr) || !evaluated || len(result.Findings) == 0 {
+			status = riskv1.EnforcementStatus_ENFORCEMENT_STATUS_ERROR
+			reason = "custom rules scan failed"
+		}
 	}
 	reply := riskv1.EnforcementReply_builder{
 		CorrelationId: new(correlationID),

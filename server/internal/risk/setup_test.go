@@ -98,7 +98,7 @@ func testPresetLibrary(t *testing.T) *presetlib.Library {
 
 func newTestCustomRuleAnalyzer(t *testing.T, conn riskrepo.DBTX) *customruleanalyzer.Scanner {
 	t.Helper()
-	scanner, err := customruleanalyzer.NewScanner(conn)
+	scanner, err := customruleanalyzer.NewScanner(testenv.NewLogger(t), conn)
 	require.NoError(t, err)
 
 	return scanner

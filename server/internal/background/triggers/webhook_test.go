@@ -7,14 +7,18 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"fmt"
 	"hash"
 	"net/http"
 	"reflect"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/speakeasy-api/gram/server/internal/celeval"
 )
 
 func TestWebhookRenderSignTemplateIsSinglePass(t *testing.T) {
@@ -222,4 +226,36 @@ func TestHMACSchemeRejectsMissingSignatureHeader(t *testing.T) {
 	err := scheme.Verify([]byte(`{}`), http.Header{}, "shh")
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "missing signature header")
+}
+
+func TestWebhookFilterEnforcesCostLimitAndContextDeadline(t *testing.T) {
+	t.Parallel()
+
+	def, ok := GetDefinition(DefinitionSlugGithub)
+	require.True(t, ok)
+
+	parts := make([]string, 250)
+	for i := range parts {
+		parts[i] = fmt.Sprintf("%d", i)
+	}
+	list := "[" + strings.Join(parts, ",") + "]"
+	expr := fmt.Sprintf(`%s.exists(a, %s.exists(b, a + b == -1))`, list, list)
+
+	cfg, err := def.DecodeConfig(map[string]any{"filter": expr})
+	require.NoError(t, err)
+
+	matched, err := cfg.Filter(t.Context(), githubTriggerEvent{EventType: "pull_request", Action: "opened"})
+	require.False(t, matched)
+	require.ErrorIs(t, err, celeval.ErrCostLimit)
+
+	expiredCtx, cancel := context.WithDeadline(t.Context(), time.Time{})
+	defer cancel()
+
+	normalCfg, err := def.DecodeConfig(map[string]any{"filter": `event.action == "opened"`})
+	require.NoError(t, err)
+
+	matched, err = normalCfg.Filter(expiredCtx, githubTriggerEvent{EventType: "pull_request", Action: "opened"})
+	require.False(t, matched)
+	require.ErrorIs(t, err, celeval.ErrCanceled)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
 }

@@ -232,22 +232,22 @@ func TestLinearFilterDefaultDeny(t *testing.T) {
 	require.NoError(t, err)
 
 	// Supported type passes.
-	match, err := config.Filter(linearTriggerEvent{EventType: "Issue.create"})
+	match, err := config.Filter(t.Context(), linearTriggerEvent{EventType: "Issue.create"})
 	require.NoError(t, err)
 	require.True(t, match)
 
 	// Unsupported type is denied by default.
-	match, err = config.Filter(linearTriggerEvent{EventType: "Issue.bogus"})
+	match, err = config.Filter(t.Context(), linearTriggerEvent{EventType: "Issue.bogus"})
 	require.NoError(t, err)
 	require.False(t, match)
 
 	// Linear sends "remove" (not "delete") for deletions; the allowlist must
 	// match what Linear actually delivers.
-	match, err = config.Filter(linearTriggerEvent{EventType: "Issue.remove"})
+	match, err = config.Filter(t.Context(), linearTriggerEvent{EventType: "Issue.remove"})
 	require.NoError(t, err)
 	require.True(t, match)
 
-	match, err = config.Filter(linearTriggerEvent{EventType: "Issue.delete"})
+	match, err = config.Filter(t.Context(), linearTriggerEvent{EventType: "Issue.delete"})
 	require.NoError(t, err)
 	require.False(t, match)
 }
@@ -263,11 +263,11 @@ func TestLinearFilterCEL(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	match, err := config.Filter(linearTriggerEvent{EventType: "Issue.create", Action: "create"})
+	match, err := config.Filter(t.Context(), linearTriggerEvent{EventType: "Issue.create", Action: "create"})
 	require.NoError(t, err)
 	require.True(t, match)
 
-	match, err = config.Filter(linearTriggerEvent{EventType: "Issue.update", Action: "update"})
+	match, err = config.Filter(t.Context(), linearTriggerEvent{EventType: "Issue.update", Action: "update"})
 	require.NoError(t, err)
 	require.False(t, match)
 }

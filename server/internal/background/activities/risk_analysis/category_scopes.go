@@ -3,6 +3,7 @@ package risk_analysis
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"maps"
 	"slices"
 
@@ -66,7 +67,7 @@ func CompileRecommended(eng *celenv.Engine) (RecommendedSet, error) {
 
 func (r RecommendedSet) scope(cat categories.Category) (CompiledScope, bool) {
 	if len(r.scopes) == 0 {
-		return CompiledScope{eng: nil, include: nil, exempt: nil, includeCEL: "", exemptCEL: ""}, false
+		return CompiledScope{eng: nil, logger: nil, include: nil, exempt: nil, includeCEL: "", exemptCEL: ""}, false
 	}
 	scope, ok := r.scopes[cat]
 	return scope, ok
@@ -89,6 +90,21 @@ func CompileDetectionScopes(eng *celenv.Engine, specs []DetectionScopeConfig) (m
 		out[categories.Category(spec.Category)] = scope
 	}
 	return out, nil
+}
+
+// CompileDetectionScopesForRuntime compiles stored per-category detection
+// scopes for runtime scanning. Predicates that fail compilation are logged and
+// omitted so scanning fails closed for that category while other categories
+// keep running.
+func CompileDetectionScopesForRuntime(ctx context.Context, logger *slog.Logger, eng *celenv.Engine, specs []DetectionScopeConfig) map[categories.Category]CompiledScope {
+	if len(specs) == 0 {
+		return nil
+	}
+	out := make(map[categories.Category]CompiledScope, len(specs))
+	for _, spec := range specs {
+		out[categories.Category(spec.Category)] = CompileScopeFailClosed(ctx, logger, eng, spec.ScopeInclude, spec.ScopeExempt)
+	}
+	return out
 }
 
 // effectiveScope resolves a category's detection scope: the policy-specified
@@ -139,24 +155,24 @@ func NewCategoryScope(rec RecommendedSet, specified map[categories.Category]Comp
 }
 
 // InScope reports whether view is in scope for cat.
-func (s CategoryScope) InScope(view MessageView, cat categories.Category) bool {
+func (s CategoryScope) InScope(ctx context.Context, view MessageView, cat categories.Category) bool {
 	scope, ok := effectiveScope(s.rec, s.specified, cat)
 	if !ok {
 		return true
 	}
-	return scope.Includes(view) && !scope.Exempts(view)
+	return scope.Includes(ctx, view) && !scope.Exempts(ctx, view)
 }
 
 // SourceInScope reports whether view is in scope for at least one category the
 // source can emit. Unknown sources are admitted so new scanner sources do not
 // fail closed before they are added to sourceCategories.
-func (s CategoryScope) SourceInScope(view MessageView, source string) bool {
+func (s CategoryScope) SourceInScope(ctx context.Context, view MessageView, source string) bool {
 	cats := SourceCategories(source)
 	if len(cats) == 0 {
 		return true
 	}
 	for _, cat := range cats {
-		if s.InScope(view, cat) {
+		if s.InScope(ctx, view, cat) {
 			return true
 		}
 	}
@@ -164,13 +180,13 @@ func (s CategoryScope) SourceInScope(view MessageView, source string) bool {
 }
 
 // FilterFindings drops findings whose classified category is out of scope.
-func (s CategoryScope) FilterFindings(view MessageView, findings []scanners.Finding) []scanners.Finding {
+func (s CategoryScope) FilterFindings(ctx context.Context, view MessageView, findings []scanners.Finding) []scanners.Finding {
 	if len(findings) == 0 {
 		return findings
 	}
 	out := make([]scanners.Finding, 0, len(findings))
 	for _, finding := range findings {
-		if s.InScope(view, categoryForFinding(finding)) {
+		if s.InScope(ctx, view, categoryForFinding(finding)) {
 			out = append(out, finding)
 		}
 	}
@@ -180,7 +196,7 @@ func (s CategoryScope) FilterFindings(view MessageView, findings []scanners.Find
 // Masks computes the policy-scope mask and per-category detection scope masks
 // for the batch. Identical CEL programs are evaluated once per message and
 // shared by every category using that program.
-func (s CategoryScopes) Masks(_ context.Context, messages []batchMessage) CategoryScopeMasks {
+func (s CategoryScopes) Masks(ctx context.Context, messages []batchMessage) CategoryScopeMasks {
 	masks := CategoryScopeMasks{categoryOut: make(map[categories.Category][]bool)}
 	if len(s.rec.scopes) == 0 && len(s.specified) == 0 {
 		return masks
@@ -205,7 +221,7 @@ func (s CategoryScopes) Masks(_ context.Context, messages []batchMessage) Catego
 			out = make([]bool, len(messages))
 			for i, msg := range messages {
 				view := batchMessageView(msg)
-				out[i] = !scope.Includes(view) || scope.Exempts(view)
+				out[i] = !scope.Includes(ctx, view) || scope.Exempts(ctx, view)
 			}
 			evaluated[key] = out
 		}

@@ -71,6 +71,11 @@ var (
 	ErrTargetUnavailable = errors.New("trigger target is not available on this deployment")
 )
 
+// errSavedTriggerConfigInvalid reports a webhook delivery whose saved trigger
+// config fails validation. It carries no decode diagnostic, which can contain
+// tenant-authored filter source.
+var errSavedTriggerConfigInvalid = errors.New("saved trigger config is invalid")
+
 type DeliveryStatus string
 
 const (
@@ -1011,11 +1016,6 @@ func (a *App) ProcessWebhook(ctx context.Context, instanceID uuid.UUID, body []b
 		return nil, fmt.Errorf("trigger definition %q does not implement webhook ingress", instance.DefinitionSlug)
 	}
 
-	rawConfig, err := configJSONToMap(instance.ConfigJson)
-	if err != nil {
-		return nil, fmt.Errorf("decode trigger config: %w", err)
-	}
-
 	var envMap map[string]string
 	switch {
 	case instance.AuthClientID.Valid:
@@ -1044,16 +1044,29 @@ func (a *App) ProcessWebhook(ctx context.Context, instanceID uuid.UUID, body []b
 		envMap = map[string]string{}
 	}
 
-	config, err := definition.DecodeConfig(rawConfig)
-	if err != nil {
-		return nil, fmt.Errorf("decode trigger config: %w", err)
-	}
-
-	if err := definition.AuthenticateWebhook(ctx, body, headers, envMap, config); err != nil {
+	if err := definition.AuthenticateWebhook(ctx, body, headers, envMap, nil); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrAuthFailed, err)
 	}
 
-	return a.ingestWebhook(ctx, instance, definition, config, envMap, body, headers)
+	return a.ingestWebhook(ctx, instance, definition, nil, envMap, body, headers)
+}
+
+// checkSavedConfig validates the config saved on instance for an authenticated
+// webhook delivery. A rejected config records a failed delivery with a fixed
+// reason and returns errSavedTriggerConfigInvalid: the decode error can carry
+// tenant-authored filter source, so it stays out of the delivery record and
+// the request log.
+func (a *App) checkSavedConfig(ctx context.Context, instance triggerrepo.TriggerInstance, definition Definition, event EventEnvelope) error {
+	rawConfig, err := configJSONToMap(instance.ConfigJson)
+	if err != nil {
+		a.deliveryLogger.LogTriggerDelivery(ctx, instance, event, DeliveryStatusFailed, "decode trigger config", nil)
+		return errSavedTriggerConfigInvalid
+	}
+	if _, err := definition.DecodeConfig(rawConfig); err != nil {
+		a.deliveryLogger.LogTriggerDelivery(ctx, instance, event, DeliveryStatusFailed, "invalid trigger config", nil)
+		return errSavedTriggerConfigInvalid
+	}
+	return nil
 }
 
 // ingestWebhook turns an authenticated webhook delivery into a dispatched task.
@@ -1074,7 +1087,6 @@ func (a *App) ingestWebhook(ctx context.Context, instance triggerrepo.TriggerIns
 		return result, nil
 	}
 
-	result.Event.Event = a.withSlackBotIdentity(ctx, instance, envMap, result.Event.Event)
 	result.Event.TriggerInstanceID = instance.ID.String()
 	result.Event.DefinitionSlug = instance.DefinitionSlug
 
@@ -1087,6 +1099,15 @@ func (a *App) ingestWebhook(ctx context.Context, instance triggerrepo.TriggerIns
 	if result.Event.CorrelationID == "" {
 		result.Event.CorrelationID = result.Event.EventID
 	}
+
+	// Runs before the Slack identity lookup, unfurls and Home publication.
+	if config == nil {
+		if err := a.checkSavedConfig(ctx, instance, definition, *result.Event); err != nil {
+			return nil, err
+		}
+	}
+
+	result.Event.Event = a.withSlackBotIdentity(ctx, instance, envMap, result.Event.Event)
 
 	// Unfurl before ProcessEvent: link previews should render even when no
 	// assistant subscribes to link_shared (ProcessEvent would filter the event
@@ -1334,7 +1355,7 @@ func (a *App) ProcessEvent(ctx context.Context, instance triggerrepo.TriggerInst
 		return nil, nil
 	}
 
-	match, err := config.Filter(envelope.Event)
+	match, err := config.Filter(ctx, envelope.Event)
 	if err != nil {
 		a.deliveryLogger.LogTriggerDelivery(ctx, instance, envelope, DeliveryStatusFailed, "evaluate filter", err)
 		return nil, fmt.Errorf("evaluate filter: %w", err)

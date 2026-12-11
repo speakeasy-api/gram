@@ -84,7 +84,7 @@ func EvalPromptGuardrail(
 		if len(messageTypes) > 0 && !slices.Contains(messageTypes, msg.Type) {
 			continue
 		}
-		ok, err := scope.InScope(batchMessageView(msg))
+		ok, err := scope.InScope(ctx, batchMessageView(msg))
 		if err != nil {
 			return EvalPromptGuardrailResult{}, fmt.Errorf("eval scope for message %s: %w", m.ID, err)
 		}

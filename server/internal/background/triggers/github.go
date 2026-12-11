@@ -2,6 +2,7 @@ package triggers
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -32,12 +33,12 @@ type githubTriggerConfig struct {
 	compiledFilter cel.Program
 }
 
-func (c githubTriggerConfig) Filter(event any) (bool, error) {
+func (c githubTriggerConfig) Filter(ctx context.Context, event any) (bool, error) {
 	githubEvent, ok := event.(githubTriggerEvent)
 	if !ok {
 		return false, fmt.Errorf("expected githubTriggerEvent, got %T", event)
 	}
-	return evalWebhookFilter(c.compiledFilter, c.EventTypes, event, githubEvent.EventType, supportedGitHubEventTypes)
+	return evalWebhookFilter(ctx, c.compiledFilter, c.EventTypes, event, githubEvent.EventType, supportedGitHubEventTypes)
 }
 
 // githubWebhookPayload is the shape GitHub delivers for every event. The

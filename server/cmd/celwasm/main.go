@@ -7,6 +7,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"regexp"
 	"syscall/js"
@@ -109,7 +110,7 @@ func (h *handle) eval(_ js.Value, args []js.Value) any {
 		h.put(expr, prg)
 	}
 
-	spans, matched, err := h.eng.EvalDetection(prg, msg)
+	spans, matched, err := h.eng.EvalDetection(context.Background(), prg, msg)
 	if err != nil {
 		return js.ValueOf(map[string]any{"ok": false, "error": err.Error()})
 	}

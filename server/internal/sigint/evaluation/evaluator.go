@@ -142,11 +142,13 @@ func (h *Evaluator) Evaluate(ctx context.Context, in Input) error {
 
 		matched, err := matching.Match(ctx, sensor.MatchExpression, matchMessage)
 		if err != nil {
-			if errors.Is(err, celeval.ErrCanceled) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
+			if ctx.Err() != nil {
 				return fmt.Errorf("match sensor: %w", err)
 			}
 			reason := "match_evaluation"
 			switch {
+			case errors.Is(err, celeval.ErrCanceled) || errors.Is(err, context.DeadlineExceeded):
+				reason = "match_timeout"
 			case errors.Is(err, celeval.ErrExpressionSize):
 				reason = "match_expression_size"
 			case errors.Is(err, celeval.ErrResultType):

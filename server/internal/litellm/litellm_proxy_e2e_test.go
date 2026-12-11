@@ -291,7 +291,7 @@ func TestLiteLLMProxyE2E(t *testing.T) { //nolint:paralleltest // Scenarios inte
 func newProxyHarness(t *testing.T) *proxyHarness {
 	t.Helper()
 	ctx, instance := newRealTestServiceWithScannerFactory(t, func(conn *pgxpool.Pool) risk.RiskScanner {
-		customRules, err := customruleanalyzer.NewScanner(conn)
+		customRules, err := customruleanalyzer.NewScanner(testenv.NewLogger(t), conn)
 		require.NoError(t, err)
 		celEngine, err := riskcelenv.New()
 		require.NoError(t, err)

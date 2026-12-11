@@ -30,8 +30,22 @@ func TestSeedCELCompiles(t *testing.T) {
 	}
 	require.Len(t, matches, 11, "CEL literal count changed; add the new expression here or fix seedCELExpr so it is discovered")
 
+	sampleMsgs := []celenv.Message{
+		{Type: "user_message", Content: "check /.ssh/id_rsa and printenv"},
+		{Type: "assistant_message", Content: "done"},
+		{Type: "tool_response", Content: "169.254.169.254"},
+		{Type: "tool_request", Tools: []celenv.Tool{
+			{Name: "Bash", Server: "", Function: "Bash", Args: `{"command":"printenv","file_path":"/.ssh/id_rsa","url":"http://169.254.169.254/latest"}`},
+			{Name: "Read", Server: "", Function: "Read", Args: `{"file_path":"/tmp/readme.md"}`},
+		}},
+	}
+
 	for _, m := range matches {
-		_, err := eng.Compile(m[1])
+		prg, err := eng.Compile(m[1])
 		require.NoErrorf(t, err, "seed CEL %q", m[1])
+		for _, msg := range sampleMsgs {
+			_, _, err = eng.EvalDetection(t.Context(), prg, msg)
+			require.NoErrorf(t, err, "evaluate seed CEL %q", m[1])
+		}
 	}
 }

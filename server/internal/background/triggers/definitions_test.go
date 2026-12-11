@@ -115,7 +115,7 @@ func TestCronFilterAlwaysReturnsTrue(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	match, err := config.Filter(cronTriggerEvent{
+	match, err := config.Filter(t.Context(), cronTriggerEvent{
 		Schedule: "0 * * * *",
 		FiredAt:  "2026-04-09T12:00:00Z",
 	})

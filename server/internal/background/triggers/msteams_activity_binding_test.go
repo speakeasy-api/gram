@@ -351,6 +351,29 @@ func newMSTeamsTestRig(t *testing.T, convLimit, instLimit int) *msteamsTestRig {
 	return rig
 }
 
+func TestMSTeamsIngestRejectsInvalidSavedConfig(t *testing.T) {
+	t.Parallel()
+
+	rig := newMSTeamsTestRig(t, 30, 120)
+	rig.instance.ConfigJson = []byte(`{"filter":"[1].exists(a, [1].exists(b, [1].exists(c, event.text == \"tenant-literal\")))"}`)
+	body := fmt.Appendf(nil, `{"type":"message","id":"act-1","timestamp":%q,"from":{"id":"29:user-1"},"conversation":{"id":"19:conv-1","tenantId":"tenant-1"},"text":"hello"}`, rig.now.Format(time.RFC3339Nano))
+
+	_, err := rig.app.ingestWebhook(t.Context(), rig.instance, rig.def, nil, map[string]string{msteamsAppIDEnv: "app-1"}, body, http.Header{})
+	require.ErrorIs(t, err, errSavedTriggerConfigInvalid)
+	require.NotContains(t, err.Error(), "tenant-literal")
+
+	require.Zero(t, rig.temporalClient.dispatches())
+	require.Equal(t, []DeliveryStatus{DeliveryStatusFailed}, rig.deliveryStatuses())
+	require.Equal(t, "invalid trigger config", rig.deliveries[0].Attributes[attr.ReasonKey])
+	require.NotContains(t, rig.deliveries[0].Attributes, attr.ErrorMessageKey)
+
+	rig.instance.ConfigJson = []byte(`{}`)
+	res, err := rig.app.ingestWebhook(t.Context(), rig.instance, rig.def, nil, map[string]string{msteamsAppIDEnv: "app-1"}, body, http.Header{})
+	require.NoError(t, err)
+	require.NotNil(t, res.Task)
+	require.Equal(t, 1, rig.temporalClient.dispatches())
+}
+
 func TestMSTeamsIngestDeduplicatesChangedActivityID(t *testing.T) {
 	t.Parallel()
 

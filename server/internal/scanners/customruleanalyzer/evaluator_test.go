@@ -21,11 +21,11 @@ func TestEvaluator_ReusesCompiledProgram(t *testing.T) {
 	second, err := e.compiler.Compile(expr)
 	require.NoError(t, err)
 	require.Same(t, first, second)
-	spans, matched, err := e.execute(expr, celenv.Message{Content: "a secret", Type: "user_message"})
+	spans, matched, err := e.execute(t.Context(), expr, celenv.Message{Content: "a secret", Type: "user_message"})
 	require.NoError(t, err)
 	require.True(t, matched)
 	require.Equal(t, []celenv.Span{{Target: "content", Start: 2, End: 8, Value: "secret"}}, spans)
-	_, matched, err = e.execute(`content.matchRegex("other")`, celenv.Message{Content: "a secret"})
+	_, matched, err = e.execute(t.Context(), `content.matchRegex("other")`, celenv.Message{Content: "a secret"})
 	require.NoError(t, err)
 	require.False(t, matched)
 }
@@ -41,7 +41,7 @@ func TestEvaluator_ConcurrentSpanIsolation(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range goroutines {
 		wg.Go(func() {
-			spans[i], matches[i], errs[i] = e.execute(`content.matchRegex("value[0-9]+")`,
+			spans[i], matches[i], errs[i] = e.execute(t.Context(), `content.matchRegex("value[0-9]+")`,
 				celenv.Message{Content: fmt.Sprintf("value%d", i), Type: "user_message"})
 		})
 	}
@@ -71,7 +71,7 @@ func TestEvaluator_FailureHandling(t *testing.T) {
 			t.Parallel()
 			e, err := newEvaluator(8)
 			require.NoError(t, err)
-			spans, matched, err := e.execute(tc.expr, celenv.Message{Content: "abc"})
+			spans, matched, err := e.execute(t.Context(), tc.expr, celenv.Message{Content: "abc"})
 			if tc.wantErr != nil {
 				require.ErrorIs(t, err, tc.wantErr)
 				require.NotContains(t, err.Error(), tc.expr)

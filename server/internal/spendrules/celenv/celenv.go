@@ -17,11 +17,16 @@
 package celenv
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"time"
+	"unicode/utf8"
 
 	"github.com/google/cel-go/cel"
-	"github.com/google/cel-go/common/types"
 	"github.com/google/cel-go/ext"
+
+	"github.com/speakeasy-api/gram/server/internal/celeval"
 )
 
 // Actor is the attribute view of one organization member a target expression
@@ -91,8 +96,49 @@ func TargetAttributeKind(name string) (AttributeKind, bool) {
 	return "", false
 }
 
+const (
+	// MaxTargetValueBytes bounds the comparison value of a spend rule target
+	// condition. Directory attribute values, emails, group names and regular
+	// expressions written against them fit in a few hundred bytes; 1 KiB
+	// leaves headroom. A target holds exactly one comparison value.
+	MaxTargetValueBytes = 1024
+
+	// storedTargetCodePointLimit is the cel-go parser's default expression
+	// size limit (parser.ExpressionSizeCodePointLimit). Every stored target
+	// compiled under that limit before it was saved, so it bounds every
+	// target_expr a spend rule row can hold.
+	storedTargetCodePointLimit = 100_000
+
+	// MaxExpressionBytes bounds spend rule CEL source before parsing. It is
+	// the stored target bound in UTF-8 bytes (100,000 code points of up to
+	// 4 bytes each, 400,000 bytes), so every stored target compiles. Targets
+	// composed from a value of at most MaxTargetValueBytes stay under 5 KiB.
+	MaxExpressionBytes = storedTargetCodePointLimit * utf8.UTFMax
+
+	// CostLimit bounds CEL interpreter operations per spend rule evaluation.
+	// Spend predicates are single comparisons without comprehensions, so the
+	// costliest is a matches() call: cel-go charges ceil((1+len(input))*0.1)
+	// * ceil(len(regex)*0.25). A stored regex at storedTargetCodePointLimit
+	// against a 256-character attribute costs 26 * 25,000 = 650,000 units;
+	// 1,000,000 covers it with headroom. A regex of MaxTargetValueBytes
+	// against the same attribute costs 6,656 units. EvalTimeout bounds the
+	// wall-clock time of either.
+	CostLimit uint64 = 1_000_000
+
+	// MaxComprehensionDepth caps nested comprehensions at compile time via
+	// cel.ValidateComprehensionNestingLimit.
+	MaxComprehensionDepth = 2
+
+	// EvalTimeout bounds wall-clock time per spend rule evaluation via
+	// ContextEval and cel.InterruptCheckFrequency.
+	EvalTimeout = 250 * time.Millisecond
+
+	// compilerCapacity bounds cached compiled spend rule programs.
+	compilerCapacity = 1024
+)
+
 type Engine struct {
-	env *cel.Env
+	compiler *celeval.Compiler
 }
 
 // New builds the CEL environment — the single source of truth for what a
@@ -121,35 +167,51 @@ func New() (*Engine, error) {
 	if err != nil {
 		return nil, fmt.Errorf("build spend rule cel env: %w", err)
 	}
-	return &Engine{env: env}, nil
+	compiler, err := celeval.New(env, celeval.Config{
+		Capacity:              compilerCapacity,
+		Predicate:             true,
+		MaxExpressionBytes:    MaxExpressionBytes,
+		CostLimit:             new(CostLimit),
+		MaxComprehensionDepth: MaxComprehensionDepth,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("build spend rule cel compiler: %w", err)
+	}
+	return &Engine{compiler: compiler}, nil
 }
 
-// Compile type-checks a target expression and asserts it is a boolean
-// predicate. Use at rule create/update time for validation and before
+// Compile type-checks a target expression and builds a bounded boolean
+// predicate program. Use at rule create/update time for validation and before
 // evaluation.
 func (e *Engine) Compile(expr string) (cel.Program, error) {
-	ast, iss := e.env.Compile(expr)
-	if iss != nil && iss.Err() != nil {
-		return nil, fmt.Errorf("compile %q: %w", expr, iss.Err())
-	}
-	if out := ast.OutputType(); !out.IsExactType(cel.BoolType) {
-		return nil, fmt.Errorf("expression must evaluate to bool, got %s", out)
-	}
-	prg, err := e.env.Program(ast)
+	prg, err := e.compiler.Compile(expr)
 	if err != nil {
-		return nil, fmt.Errorf("program %q: %w", expr, err)
+		if errors.Is(err, celeval.ErrExpressionSize) {
+			return nil, fmt.Errorf("expression exceeds %d byte limit: %w", MaxExpressionBytes, err)
+		}
+		if errors.Is(err, celeval.ErrResultType) {
+			return nil, fmt.Errorf("expression must evaluate to bool: %w", err)
+		}
+		if ce, ok := errors.AsType[*celeval.Error](err); ok && ce.Unwrap() != nil {
+			return nil, fmt.Errorf("compile %q: %s: %w", expr, ce.Unwrap().Error(), err)
+		}
+		return nil, fmt.Errorf("compile %q: %w", expr, err)
 	}
 	return prg, nil
 }
 
-// Eval evaluates a compiled expression against one actor/usage view.
-func (e *Engine) Eval(prg cel.Program, actor Actor) (bool, error) {
+// Eval evaluates a compiled expression against one actor/usage view under a
+// bounded deadline context.
+func (e *Engine) Eval(ctx context.Context, prg cel.Program, actor Actor) (bool, error) {
 	groups := make([]string, 0, len(actor.Groups))
 	groups = append(groups, actor.Groups...)
 	roles := make([]string, 0, len(actor.Roles))
 	roles = append(roles, actor.Roles...)
 
-	out, _, err := prg.Eval(map[string]any{
+	evalCtx, cancel := context.WithTimeout(ctx, EvalTimeout)
+	defer cancel()
+
+	matched, err := celeval.EvalPredicate(evalCtx, prg, map[string]any{
 		"email":            actor.Email,
 		"department_name":  actor.DepartmentName,
 		"job_title":        actor.JobTitle,
@@ -166,9 +228,5 @@ func (e *Engine) Eval(prg cel.Program, actor Actor) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("eval target expression: %w", err)
 	}
-	b, ok := out.(types.Bool)
-	if !ok {
-		return false, fmt.Errorf("target expression evaluated to %s, want bool", out.Type())
-	}
-	return bool(b), nil
+	return matched, nil
 }

@@ -28,6 +28,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/auth/sessions"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/cache"
+	"github.com/speakeasy-api/gram/server/internal/celeval"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/feature"
@@ -156,7 +157,7 @@ func (s *Service) CreateSpendRule(ctx context.Context, payload *gen.CreateSpendR
 	if payload.Target == nil {
 		return nil, oops.E(oops.CodeBadRequest, nil, "target is required")
 	}
-	targetExpr, err := targetConditionExpr(payload.Target.Attribute, payload.Target.Operator, payload.Target.Value)
+	targetExpr, err := buildTarget(payload.Target.Attribute, payload.Target.Operator, payload.Target.Value, celenv.MaxTargetValueBytes)
 	if err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid target")
 	}
@@ -333,14 +334,18 @@ func (s *Service) UpdateSpendRule(ctx context.Context, payload *gen.UpdateSpendR
 			return nil, oops.E(oops.CodeBadRequest, err, "invalid limit")
 		}
 	}
+	// A supplied target is only composed here, bounded by the saved-target
+	// limit. Once the stored rule shows it changed, it is held to the
+	// new-target checks and compiled: the dashboard resubmits the saved
+	// target on every edit.
 	var suppliedTargetExpr string
 	if payload.Target != nil {
+		if len(payload.Target.Value) > celenv.MaxExpressionBytes {
+			return nil, oops.E(oops.CodeBadRequest, nil, "invalid target: target value exceeds %d bytes", celenv.MaxExpressionBytes)
+		}
 		suppliedTargetExpr, err = targetConditionExpr(payload.Target.Attribute, payload.Target.Operator, payload.Target.Value)
 		if err != nil {
 			return nil, oops.E(oops.CodeBadRequest, err, "invalid target")
-		}
-		if _, err := s.celEng.Compile(suppliedTargetExpr); err != nil {
-			return nil, oops.E(oops.CodeBadRequest, err, "invalid target expression: %s", err.Error())
 		}
 	}
 
@@ -370,6 +375,14 @@ func (s *Service) UpdateSpendRule(ctx context.Context, payload *gen.UpdateSpendR
 	}
 	targetExpr := existing.TargetExpr
 	if payload.Target != nil {
+		if suppliedTargetExpr != existing.TargetExpr {
+			if _, err := buildTarget(payload.Target.Attribute, payload.Target.Operator, payload.Target.Value, celenv.MaxTargetValueBytes); err != nil {
+				return nil, oops.E(oops.CodeBadRequest, err, "invalid target")
+			}
+			if _, err := s.celEng.Compile(suppliedTargetExpr); err != nil {
+				return nil, oops.E(oops.CodeBadRequest, err, "invalid target expression: %s", err.Error())
+			}
+		}
 		targetExpr = suppliedTargetExpr
 	}
 	ruleExpr := existing.RuleExpr
@@ -582,12 +595,14 @@ func (s *Service) PreviewSpendRule(ctx context.Context, payload *gen.PreviewSpen
 		return nil, oops.E(oops.CodeUnexpected, err, "load org actors").LogError(ctx, s.logger)
 	}
 
-	targetExpr, err := targetConditionExpr(payload.Target.Attribute, payload.Target.Operator, payload.Target.Value)
+	// Preview persists nothing and the dashboard previews saved targets, so
+	// it uses the saved-target bound.
+	targetExpr, err := buildTarget(payload.Target.Attribute, payload.Target.Operator, payload.Target.Value, celenv.MaxExpressionBytes)
 	if err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid target")
 	}
 
-	matched, err := MatchActors(s.celEng, targetExpr, actors)
+	matched, err := MatchActors(ctx, s.celEng, targetExpr, actors)
 	if err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid target expression: %s", err.Error())
 	}
@@ -601,7 +616,7 @@ func (s *Service) PreviewSpendRule(ctx context.Context, payload *gen.PreviewSpen
 	}
 
 	usages := BuildActorUsages(matched, spendByEmail, payload.LimitUsd)
-	usages, err = EvalRuleUsages(s.celEng, ruleExpr, int32(payload.WarnAtPct), usages) //nolint:gosec // design constrains warn_at_pct to 1..100
+	usages, err = EvalRuleUsages(ctx, s.celEng, ruleExpr, int32(payload.WarnAtPct), usages) //nolint:gosec // design constrains warn_at_pct to 1..100
 	if err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid rule expression: %s", err.Error())
 	}
@@ -759,10 +774,14 @@ func (s *Service) GetSpendRulesOverview(ctx context.Context, payload *gen.GetSpe
 
 	for _, rule := range rules {
 		limitUSD := rule.LimitUsdCents.USD()
-		matched, err := MatchActors(s.celEng, rule.TargetExpr, actors)
+		// MatchActors and EvalRuleUsages fail closed, so the overview shows
+		// the audience and breaches the gate and evaluator enforce.
+		matched, err := MatchActors(ctx, s.celEng, rule.TargetExpr, actors)
 		if err != nil {
-			s.logger.ErrorContext(ctx, "match spend rule actors", attr.SlogError(err), attr.SlogOrganizationID(rule.OrganizationID))
-			continue
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return nil, oops.E(oops.CodeUnexpected, ctxErr, "match spend rule actors").LogError(ctx, s.logger)
+			}
+			s.logger.ErrorContext(ctx, "spend rule target failed; showing rule fail-closed", attr.SlogError(celeval.Classify(err)), attr.SlogOrganizationID(rule.OrganizationID), attr.SlogSpendRuleID(rule.ID.String()))
 		}
 
 		_, _, err = WindowBounds(rule.WindowKind, now)
@@ -778,10 +797,12 @@ func (s *Service) GetSpendRulesOverview(ctx context.Context, payload *gen.GetSpe
 			}
 		}
 
-		usages, err = EvalRuleUsages(s.celEng, rule.RuleExpr, rule.WarnAtPct, usages)
+		usages, err = EvalRuleUsages(ctx, s.celEng, rule.RuleExpr, rule.WarnAtPct, usages)
 		if err != nil {
-			s.logger.ErrorContext(ctx, "evaluate spend rule expression", attr.SlogError(err), attr.SlogOrganizationID(rule.OrganizationID))
-			continue
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return nil, oops.E(oops.CodeUnexpected, ctxErr, "evaluate spend rule expression").LogError(ctx, s.logger)
+			}
+			s.logger.ErrorContext(ctx, "spend rule expression failed; showing rule fail-closed", attr.SlogError(celeval.Classify(err)), attr.SlogOrganizationID(rule.OrganizationID), attr.SlogSpendRuleID(rule.ID.String()))
 		}
 
 		ruleSpend := 0.0
@@ -948,6 +969,34 @@ var (
 	targetCallExpr       = regexp.MustCompile(`^([A-Za-z_]\w*)\.(startsWith|endsWith|contains|matches)\(("(?:\\.|[^"])*")\)$`)
 	targetInExpr         = regexp.MustCompile(`^("(?:\\.|[^"])*")\s+in\s+([A-Za-z_]\w*)$`)
 )
+
+// buildTarget validates a structured target condition and composes its CEL
+// expression without compiling it. Checks run cheapest first: the raw value
+// length against maxValueBytes, then the composed expression against
+// celenv.MaxExpressionBytes, then the matches pattern with the RE2 engine CEL
+// uses (CEL reports a malformed pattern only at evaluation time).
+//
+// New and changed targets use celenv.MaxTargetValueBytes. Saved targets
+// (preview, or an update that resubmits the saved target) use
+// celenv.MaxExpressionBytes, which every stored target fits.
+func buildTarget(attribute, operator, value string, maxValueBytes int) (string, error) {
+	if len(value) > maxValueBytes {
+		return "", fmt.Errorf("target value exceeds %d bytes", maxValueBytes)
+	}
+	expr, err := targetConditionExpr(attribute, operator, value)
+	if err != nil {
+		return "", err
+	}
+	if len(expr) > celenv.MaxExpressionBytes {
+		return "", fmt.Errorf("target expression exceeds %d bytes", celenv.MaxExpressionBytes)
+	}
+	if operator == "matches" {
+		if _, err := regexp.Compile(value); err != nil {
+			return "", fmt.Errorf("invalid matches pattern: %w", err)
+		}
+	}
+	return expr, nil
+}
 
 func targetConditionExpr(attribute, operator, value string) (string, error) {
 	attrKind, ok := celenv.TargetAttributeKind(attribute)

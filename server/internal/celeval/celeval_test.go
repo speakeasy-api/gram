@@ -357,6 +357,7 @@ func TestInvalidConfiguration(t *testing.T) {
 		{name: "zero capacity", env: env},
 		{name: "negative capacity", env: env, config: Config{Capacity: -1}},
 		{name: "negative byte limit", env: env, config: Config{Capacity: 1, MaxExpressionBytes: -1}},
+		{name: "negative comprehension depth", env: env, config: Config{Capacity: 1, MaxComprehensionDepth: -1}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -364,4 +365,46 @@ func TestInvalidConfiguration(t *testing.T) {
 			require.Error(t, err)
 		})
 	}
+}
+
+func TestComprehensionDepthLimit(t *testing.T) {
+	t.Parallel()
+	env, err := cel.NewEnv()
+	require.NoError(t, err)
+	c, err := New(env, Config{Capacity: 4, Predicate: true, MaxComprehensionDepth: 2})
+	require.NoError(t, err)
+
+	prg, err := c.Compile(`[1, 2].exists(a, [1, 2].exists(b, a + b == 3))`)
+	require.NoError(t, err)
+	matched, err := EvalPredicate(t.Context(), prg, map[string]any{})
+	require.NoError(t, err)
+	require.True(t, matched)
+
+	_, err = c.Compile(`[1, 2].exists(a, [1, 2].exists(b, [1, 2].exists(c, a + b + c == 3)))`)
+	require.ErrorIs(t, err, ErrCompile)
+	var diagnostic *Error
+	require.ErrorAs(t, err, &diagnostic)
+	require.Contains(t, diagnostic.Unwrap().Error(), "comprehension exceeds nesting limit")
+	require.Equal(t, 1, c.cache.Len())
+}
+
+func TestClassifyDropsDiagnostics(t *testing.T) {
+	t.Parallel()
+
+	env, err := cel.NewEnv(cel.Variable("secret", cel.StringType))
+	require.NoError(t, err)
+	compiler, err := New(env, Config{Capacity: 1, Predicate: true, MaxExpressionBytes: 0, CostLimit: nil, MaxComprehensionDepth: 0})
+	require.NoError(t, err)
+
+	_, err = compiler.Compile(`secret == "tenant-literal" && unknown_var`)
+	require.Error(t, err)
+	require.Contains(t, errors.Unwrap(err).Error(), "unknown_var")
+
+	classified := Classify(err)
+	require.Equal(t, ErrCompile, classified)
+	require.NotContains(t, classified.Error(), "tenant-literal")
+
+	_, err = compiler.Compile(`secret`)
+	require.Equal(t, ErrResultType, Classify(err))
+	require.Equal(t, ErrCompile, Classify(errors.New("unrelated")))
 }

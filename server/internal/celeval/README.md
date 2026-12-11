@@ -33,9 +33,11 @@ captures or custom providers. Do not use mutable global evaluation bindings.
 
 - Capacity bounds retained program **count**, not bytes, in-flight compilations,
   or programs still referenced by callers. Evicted programs remain usable.
-- `MaxExpressionBytes` bounds source bytes before parsing. Zero adds no limit.
-  CEL's parser limits still apply. Compilation and singleflight waits are
-  synchronous, not bounded by evaluation context or cost.
+- `MaxExpressionBytes` bounds source bytes before parsing. Zero disables this
+  limit. CEL's parser limits apply regardless. Compilation and singleflight
+  waits are synchronous, not bounded by evaluation context or cost.
+- `MaxComprehensionDepth` caps nested comprehension depth at compile time via
+  `cel.ValidateComprehensionNestingLimit`. Zero disables this limit.
 - `CostLimit` enables CEL's runtime operation-cost accounting. Nil adds no limit;
   a pointer to zero is a zero budget. It is not a wall-clock, memory, compilation,
   or input-size budget. Custom functions may do arbitrary CPU work, allocation,
@@ -53,29 +55,21 @@ captures or custom providers. Do not use mutable global evaluation bindings.
   may contain sensitive data. Calling raw `cel.Program` evaluation methods also
   bypasses the shared error policy.
 - Failed compilations are never cached. Concurrent overlapping misses share the
-  failure; subsequent requests retry. This preserves custom-rule behavior.
+  failure; subsequent requests retry.
 
-## Consumers and migration
+## Consumers
 
-Custom rules use a risk-owned predicate compiler with the existing 8192-entry
-capacity and no new source or cost limits. Risk still owns matchers, JSON paths,
-message/tool scoping, and per-call span collection. Detection evaluation uses
-the shared boolean helper with a background context to preserve the existing
-non-cancelable domain API. Save-time validation retains its detailed diagnostics.
-Runtime failures still propagate to the scanner rather than becoming nonmatches.
-Invalid regex/glob matchers still return false. No expression syntax or persisted
-contract changes.
-
-Spend rules can use the same compiler: their typed scalar/list environment,
-strict boolean output, and successful-compilation-only caching fit directly.
-Actor normalization and fail-open logging belong in spendrules. The gate is left
-unchanged in this refactor: its approximate 1024-entry wholesale flush would
-become an exact LRU, and duplicate cold compilations would become singleflight.
-Neither changes predicate results, but both change cache behavior. A future
-migration should retain retry-on-compile-failure, empty-list normalization,
-fail-open handling, and current limits/cancellation policy. Save-time diagnostics
-should remain domain-owned rather than silently replacing them with redacted
-runtime errors.
-
-This internal refactor changes no API, dashboard data, permissions, or Platform
-MCP capability, so no MCP tool or demo-seed change is needed.
+- **Risk (`server/internal/risk/celenv`)**: uses `celeval.New` with a source
+  byte cap (`MaxExpressionBytes`), runtime cost budget (`CostLimit`), and
+  comprehension nesting limit (`MaxComprehensionDepth`). Both `EvalScope` and
+  `EvalDetection` evaluate under a bounded deadline context.
+- **Triggers (`server/internal/background/triggers`)**: compiles webhook CEL
+  filters through per-event-type `celeval.Compiler` instances with size, cost,
+  and comprehension nesting limits, and evaluates them under a bounded deadline
+  context after webhook authentication succeeds.
+- **Spend rules (`server/internal/spendrules/celenv`)**: uses `celeval.New` with
+  size, cost, and comprehension nesting limits and evaluates under a bounded
+  deadline context.
+- **Sigint (`server/internal/sigint/matching`)**: uses `celeval.New` with size,
+  cost, and comprehension nesting limits and evaluates under a bounded deadline
+  context.

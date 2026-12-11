@@ -45,6 +45,19 @@ func (e *Error) Error() string        { return e.kind.Error() }
 func (e *Error) Unwrap() error        { return e.cause }
 func (e *Error) Is(target error) bool { return target == e.kind }
 
+// Classify returns the celeval sentinel that classifies err, without the
+// underlying diagnostic. Use it to log failures of stored expressions at
+// runtime: the sentinel never carries tenant-authored source or inputs.
+// Errors that carry no celeval sentinel classify as ErrCompile.
+func Classify(err error) error {
+	for _, kind := range []error{ErrExpressionSize, ErrResultType, ErrCostLimit, ErrCanceled, ErrCompile, ErrEvaluation} {
+		if errors.Is(err, kind) {
+			return kind
+		}
+	}
+	return ErrCompile
+}
+
 // Config fixes the policy for the lifetime of a compiler.
 type Config struct {
 	// Capacity is the positive maximum number of cached programs.
@@ -60,6 +73,10 @@ type Config struct {
 	// CostLimit enables runtime cost accounting when non-nil, including a zero
 	// budget. The value is copied at construction, not retained by reference.
 	CostLimit *uint64
+
+	// MaxComprehensionDepth bounds nested comprehension depth at compile time
+	// via cel.ValidateComprehensionNestingLimit. Zero disables this limit.
+	MaxComprehensionDepth int
 }
 
 // Compiler owns a bounded, concurrency-safe LRU of successful programs. Failed
@@ -83,10 +100,14 @@ const interruptCheckFrequency = 100
 // providers, function bindings and option closures must remain immutable and
 // concurrency-safe; they must not capture request-specific state.
 func New(env *cel.Env, cfg Config, opts ...cel.ProgramOption) (*Compiler, error) {
-	if env == nil || cfg.Capacity <= 0 || cfg.MaxExpressionBytes < 0 {
+	if env == nil || cfg.Capacity <= 0 || cfg.MaxExpressionBytes < 0 || cfg.MaxComprehensionDepth < 0 {
 		return nil, errors.New("invalid CEL compiler configuration")
 	}
-	privateEnv, err := env.Extend()
+	var envOpts []cel.EnvOption
+	if cfg.MaxComprehensionDepth > 0 {
+		envOpts = append(envOpts, cel.ASTValidators(cel.ValidateComprehensionNestingLimit(cfg.MaxComprehensionDepth)))
+	}
+	privateEnv, err := env.Extend(envOpts...)
 	if err != nil {
 		return nil, &Error{kind: ErrCompile, cause: err}
 	}

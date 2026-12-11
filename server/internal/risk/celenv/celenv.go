@@ -16,10 +16,12 @@ package celenv
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/gobwas/glob"
 	"github.com/google/cel-go/cel"
@@ -74,10 +76,34 @@ type celTool struct {
 	Args     *fieldVal `cel:"args"`
 }
 
-const toolTypeName = "celenv.celTool"
+const (
+	toolTypeName = "celenv.celTool"
+
+	// MaxExpressionBytes bounds risk CEL source before parsing. Built-in scopes
+	// and seeded rules are under 300 bytes; 8 KiB leaves ample headroom for
+	// multi-clause customer rules while capping parser work.
+	MaxExpressionBytes = 8192
+
+	// CostLimit bounds CEL interpreter operations per risk predicate evaluation.
+	// Built-in scopes and seeded rules cost well under 100 units; 50,000 covers
+	// large tool-call batches while halting costly loops quickly.
+	CostLimit uint64 = 50_000
+
+	// MaxComprehensionDepth caps nested comprehensions at compile time via
+	// cel.ValidateComprehensionNestingLimit.
+	MaxComprehensionDepth = 2
+
+	// EvalTimeout bounds wall-clock time per predicate evaluation via
+	// ContextEval and cel.InterruptCheckFrequency.
+	EvalTimeout = 250 * time.Millisecond
+
+	// defaultCompilerCapacity bounds cached programs owned by Engine.Compile.
+	defaultCompilerCapacity = 1024
+)
 
 type Engine struct {
-	env *cel.Env
+	env      *cel.Env
+	compiler *celeval.Compiler
 }
 
 // New builds the CEL environment — the single source of truth for what an
@@ -126,7 +152,17 @@ func New() (*Engine, error) {
 	if err != nil {
 		return nil, fmt.Errorf("build cel env: %w", err)
 	}
-	return &Engine{env: env}, nil
+	compiler, err := celeval.New(env, celeval.Config{
+		Capacity:              defaultCompilerCapacity,
+		Predicate:             true,
+		MaxExpressionBytes:    MaxExpressionBytes,
+		CostLimit:             new(CostLimit),
+		MaxComprehensionDepth: MaxComprehensionDepth,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("build cel compiler: %w", err)
+	}
+	return &Engine{env: env, compiler: compiler}, nil
 }
 
 // matcher declares one field.matchX(string) -> bool overload bound to fn.
@@ -147,32 +183,35 @@ func matcher(name string, fn func(*fieldVal, string) bool) cel.EnvOption {
 		})))
 }
 
-// Compile type-checks an expression. Every expression — scope or detection — is
-// a boolean predicate, so save-time validation is the same for both.
+// Compile type-checks an expression and builds a bounded boolean predicate
+// program. Save-time validation and runtime evaluation share the same size,
+// comprehension nesting, and cost limits.
 func (e *Engine) Compile(expr string) (cel.Program, error) {
-	ast, iss := e.env.Compile(expr)
-	if iss != nil && iss.Err() != nil {
-		return nil, fmt.Errorf("compile %q: %w", expr, iss.Err())
-	}
-	if out := ast.OutputType(); !out.IsExactType(cel.BoolType) {
-		return nil, fmt.Errorf("expression must evaluate to bool, got %s", out)
-	}
-	prg, err := e.env.Program(ast)
+	prg, err := e.compiler.Compile(expr)
 	if err != nil {
-		return nil, fmt.Errorf("program %q: %w", expr, err)
+		if errors.Is(err, celeval.ErrExpressionSize) {
+			return nil, fmt.Errorf("expression exceeds %d byte limit: %w", MaxExpressionBytes, err)
+		}
+		if errors.Is(err, celeval.ErrResultType) {
+			return nil, fmt.Errorf("expression must evaluate to bool: %w", err)
+		}
+		if ce, ok := errors.AsType[*celeval.Error](err); ok && ce.Unwrap() != nil {
+			return nil, fmt.Errorf("compile %q: %s: %w", expr, ce.Unwrap().Error(), err)
+		}
+		return nil, fmt.Errorf("compile %q: %w", expr, err)
 	}
 	return prg, nil
 }
 
-// NewCompiler creates an independent bounded cache of risk predicates. Runtime
-// and source-size limits remain at the environment defaults to preserve the
-// accepted rule language. Save-time Compile retains its detailed diagnostics.
+// NewCompiler creates an independent bounded cache of risk predicates enforcing
+// MaxExpressionBytes, CostLimit, and MaxComprehensionDepth.
 func (e *Engine) NewCompiler(capacity int) (*celeval.Compiler, error) {
 	compiler, err := celeval.New(e.env, celeval.Config{
-		Capacity:           capacity,
-		Predicate:          true,
-		MaxExpressionBytes: 0,
-		CostLimit:          nil,
+		Capacity:              capacity,
+		Predicate:             true,
+		MaxExpressionBytes:    MaxExpressionBytes,
+		CostLimit:             new(CostLimit),
+		MaxComprehensionDepth: MaxComprehensionDepth,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("create risk predicate compiler: %w", err)
@@ -180,26 +219,26 @@ func (e *Engine) NewCompiler(capacity int) (*celeval.Compiler, error) {
 	return compiler, nil
 }
 
-// EvalScope evaluates the predicate and returns its boolean verdict. Spans are
-// not collected.
-func (e *Engine) EvalScope(prg cel.Program, msg Message) (bool, error) {
-	out, _, err := prg.Eval(activation(msg, nil))
+// EvalScope evaluates the predicate under a bounded deadline context and
+// returns its boolean verdict. Spans are not collected.
+func (e *Engine) EvalScope(ctx context.Context, prg cel.Program, msg Message) (bool, error) {
+	evalCtx, cancel := context.WithTimeout(ctx, EvalTimeout)
+	defer cancel()
+	matched, err := celeval.EvalPredicate(evalCtx, prg, activation(msg, nil))
 	if err != nil {
 		return false, fmt.Errorf("eval scope: %w", err)
 	}
-	b, ok := out.(types.Bool)
-	if !ok {
-		return false, fmt.Errorf("scope evaluated to %s, want bool", out.Type())
-	}
-	return bool(b), nil
+	return matched, nil
 }
 
-// EvalDetection evaluates the predicate and, when it matches, returns the spans
-// recorded by the matcher methods. When the predicate is false the rule did not
-// fire and no spans are returned.
-func (e *Engine) EvalDetection(prg cel.Program, msg Message) ([]Span, bool, error) {
+// EvalDetection evaluates the predicate under a bounded deadline context and,
+// when it matches, returns the spans recorded by the matcher methods. When the
+// predicate is false the rule did not fire and no spans are returned.
+func (e *Engine) EvalDetection(ctx context.Context, prg cel.Program, msg Message) ([]Span, bool, error) {
+	evalCtx, cancel := context.WithTimeout(ctx, EvalTimeout)
+	defer cancel()
 	coll := &collector{spans: nil}
-	matched, err := celeval.EvalPredicate(context.Background(), prg, activation(msg, coll))
+	matched, err := celeval.EvalPredicate(evalCtx, prg, activation(msg, coll))
 	if err != nil {
 		return nil, false, fmt.Errorf("eval detection: %w", err)
 	}

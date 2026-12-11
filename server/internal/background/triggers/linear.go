@@ -31,12 +31,12 @@ type linearTriggerConfig struct {
 	compiledFilter cel.Program
 }
 
-func (c linearTriggerConfig) Filter(event any) (bool, error) {
+func (c linearTriggerConfig) Filter(ctx context.Context, event any) (bool, error) {
 	linearEvent, ok := event.(linearTriggerEvent)
 	if !ok {
 		return false, fmt.Errorf("expected linearTriggerEvent, got %T", event)
 	}
-	return evalWebhookFilter(c.compiledFilter, c.EventTypes, event, linearEvent.EventType, supportedLinearEventTypes)
+	return evalWebhookFilter(ctx, c.compiledFilter, c.EventTypes, event, linearEvent.EventType, supportedLinearEventTypes)
 }
 
 // linearWebhookPayload is the envelope Linear delivers. `type` is the entity

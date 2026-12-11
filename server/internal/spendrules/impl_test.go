@@ -16,6 +16,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/spendrules"
+	"github.com/speakeasy-api/gram/server/internal/spendrules/celenv"
 	spendrepo "github.com/speakeasy-api/gram/server/internal/spendrules/repo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
@@ -292,6 +293,123 @@ func TestUpdateSpendRule_RejectsInvalidExpression(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestSpendRuleTargetValueLengthLimit(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestSpendRulesService(t)
+	ctx = withOrgAdmin(t, ctx, ti.conn)
+
+	payload := createTestRulePayload()
+	payload.Target.Operator = "matches"
+	payload.Target.Value = strings.Repeat("\x01", celenv.MaxTargetValueBytes)
+	created, err := ti.service.CreateSpendRule(ctx, payload)
+	require.NoError(t, err, "a value at the limit composes a target under the CEL size limit")
+
+	payload = createTestRulePayload()
+	payload.Target.Value = strings.Repeat("a", celenv.MaxTargetValueBytes+1)
+	_, err = ti.service.CreateSpendRule(ctx, payload)
+	var oopsErr *oops.ShareableError
+	require.ErrorAs(t, err, &oopsErr)
+	require.Equal(t, oops.CodeBadRequest, oopsErr.Code)
+
+	_, err = ti.service.UpdateSpendRule(ctx, &gen.UpdateSpendRulePayload{
+		ID: created.ID,
+		Target: &types.SpendRuleTargetCondition{
+			Attribute: "email",
+			Operator:  "contains",
+			Value:     strings.Repeat("a", celenv.MaxTargetValueBytes+1),
+		},
+	})
+	require.ErrorAs(t, err, &oopsErr)
+	require.Equal(t, oops.CodeBadRequest, oopsErr.Code)
+}
+
+func TestSpendRuleRejectsMalformedMatchesPattern(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestSpendRulesService(t)
+	ctx = withOrgAdmin(t, ctx, ti.conn)
+
+	payload := createTestRulePayload()
+	payload.Target.Operator = "matches"
+	payload.Target.Value = "(eng"
+	_, err := ti.service.CreateSpendRule(ctx, payload)
+	var oopsErr *oops.ShareableError
+	require.ErrorAs(t, err, &oopsErr)
+	require.Equal(t, oops.CodeBadRequest, oopsErr.Code)
+
+	created, err := ti.service.CreateSpendRule(ctx, createTestRulePayload())
+	require.NoError(t, err)
+	_, err = ti.service.UpdateSpendRule(ctx, &gen.UpdateSpendRulePayload{
+		ID: created.ID,
+		Target: &types.SpendRuleTargetCondition{
+			Attribute: "department_name",
+			Operator:  "matches",
+			Value:     "(eng",
+		},
+	})
+	require.ErrorAs(t, err, &oopsErr)
+	require.Equal(t, oops.CodeBadRequest, oopsErr.Code)
+
+	_, err = ti.service.PreviewSpendRule(ctx, &gen.PreviewSpendRulePayload{
+		Target:     &types.SpendRuleTargetCondition{Attribute: "department_name", Operator: "matches", Value: "(eng"},
+		LimitUsd:   500,
+		WarnAtPct:  80,
+		WindowKind: "monthly",
+	})
+	require.ErrorAs(t, err, &oopsErr)
+	require.Equal(t, oops.CodeBadRequest, oopsErr.Code)
+}
+
+func TestSpendRuleWithStoredLongTargetStaysEditableAndPreviewable(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestSpendRulesService(t)
+	ctx = withOrgAdmin(t, ctx, ti.conn)
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+
+	longValue := strings.Repeat("a", celenv.MaxTargetValueBytes+1)
+	stored, err := spendrepo.New(ti.conn).CreateSpendRule(ctx, spendrepo.CreateSpendRuleParams{
+		OrganizationID: authCtx.ActiveOrganizationID,
+		Name:           "Stored long target",
+		Slug:           "stored-long-target",
+		Description:    "",
+		TargetExpr:     `department_name == "` + longValue + `"`,
+		RuleExpr:       spendrules.DefaultRuleExpr,
+		LimitUsdCents:  50_000,
+		WindowKind:     "monthly",
+		WarnAtPct:      80,
+		Action:         "flag",
+		Enabled:        true,
+		Version:        1,
+	})
+	require.NoError(t, err)
+
+	savedTarget := &types.SpendRuleTargetCondition{Attribute: "department_name", Operator: "equals", Value: longValue}
+
+	_, err = ti.service.PreviewSpendRule(ctx, &gen.PreviewSpendRulePayload{
+		Target:     savedTarget,
+		LimitUsd:   500,
+		WarnAtPct:  80,
+		WindowKind: "monthly",
+	})
+	require.NoError(t, err, "a saved target stays previewable")
+
+	updated, err := ti.service.UpdateSpendRule(ctx, &gen.UpdateSpendRulePayload{
+		ID:       stored.ID.String(),
+		Target:   savedTarget,
+		LimitUsd: new(750.0),
+	})
+	require.NoError(t, err, "resubmitting the saved target with other edits succeeds")
+	require.InDelta(t, 750.0, updated.LimitUsd, 0.001)
+
+	_, err = ti.service.UpdateSpendRule(ctx, &gen.UpdateSpendRulePayload{
+		ID:     updated.ID,
+		Target: &types.SpendRuleTargetCondition{Attribute: "department_name", Operator: "equals", Value: longValue + "b"},
+	})
+	var oopsErr *oops.ShareableError
+	require.ErrorAs(t, err, &oopsErr)
+	require.Equal(t, oops.CodeBadRequest, oopsErr.Code, "a changed target is held to the value limit")
+}
+
 func TestArchiveSpendRule(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestSpendRulesService(t)
@@ -430,4 +548,20 @@ func TestGetSpendRulesOverviewWithNoRules(t *testing.T) {
 	require.Equal(t, 0, result.RulesTotal)
 	require.Empty(t, result.Rules)
 	require.InDelta(t, 0.0, result.TotalSpendUsd, 0.001)
+}
+
+func TestSpendRulePreviewRejectsValuesOverSavedTargetBound(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestSpendRulesService(t)
+	ctx = withOrgAdmin(t, ctx, ti.conn)
+
+	_, err := ti.service.PreviewSpendRule(ctx, &gen.PreviewSpendRulePayload{
+		Target:     &types.SpendRuleTargetCondition{Attribute: "department_name", Operator: "matches", Value: strings.Repeat("a", celenv.MaxExpressionBytes+1)},
+		LimitUsd:   500,
+		WarnAtPct:  80,
+		WindowKind: "monthly",
+	})
+	var oopsErr *oops.ShareableError
+	require.ErrorAs(t, err, &oopsErr)
+	require.Equal(t, oops.CodeBadRequest, oopsErr.Code)
 }

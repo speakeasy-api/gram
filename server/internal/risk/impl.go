@@ -41,6 +41,7 @@ import (
 	ra "github.com/speakeasy-api/gram/server/internal/background/activities/risk_analysis"
 	"github.com/speakeasy-api/gram/server/internal/billing"
 	"github.com/speakeasy-api/gram/server/internal/cache"
+	"github.com/speakeasy-api/gram/server/internal/celeval"
 	"github.com/speakeasy-api/gram/server/internal/chat"
 	chatrepo "github.com/speakeasy-api/gram/server/internal/chat/repo"
 	"github.com/speakeasy-api/gram/server/internal/constants"
@@ -3476,8 +3477,11 @@ func (s *Service) testCustomRule(ctx context.Context, ruleID, detectionExpr, tex
 	}
 
 	occurredAt := time.Now().UTC()
-	findings, err := ra.ScanCELRules(eng, ra.MessageView{Content: text, Type: message.User, Tools: []ra.ToolView{}}, compiled)
+	findings, err := ra.ScanCELRules(ctx, eng, ra.MessageView{Content: text, Type: message.User, Tools: []ra.ToolView{}}, compiled)
 	if err != nil {
+		if errors.Is(err, celeval.ErrCostLimit) || errors.Is(err, celeval.ErrCanceled) {
+			return nil, oops.E(oops.CodeInvalid, err, "detection_expr exceeded evaluation limits")
+		}
 		return nil, oops.E(oops.CodeUnexpected, err, "evaluate detection rule")
 	}
 	stokenCount, err := s.stokenCodec.Count(ctx, text)

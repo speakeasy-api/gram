@@ -73,14 +73,14 @@ func TestApplicableScopesExcludeAssistantMessages(t *testing.T) {
 			if rec.ScopeInclude != "" {
 				prg, err := eng.Compile(rec.ScopeInclude)
 				require.NoError(t, err)
-				in, err := eng.EvalScope(prg, assistant)
+				in, err := eng.EvalScope(t.Context(), prg, assistant)
 				require.NoError(t, err)
 				inScope = inScope && in
 			}
 			if rec.ScopeExempt != "" {
 				prg, err := eng.Compile(rec.ScopeExempt)
 				require.NoError(t, err)
-				exempt, err := eng.EvalScope(prg, assistant)
+				exempt, err := eng.EvalScope(t.Context(), prg, assistant)
 				require.NoError(t, err)
 				inScope = inScope && !exempt
 			}
@@ -181,9 +181,48 @@ func TestPromptInjectionScopeBehavior(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			exempt, err := eng.EvalScope(prg, tt.msg)
+			exempt, err := eng.EvalScope(t.Context(), prg, tt.msg)
 			require.NoError(t, err)
 			require.Equal(t, tt.exempt, exempt)
+		})
+	}
+}
+
+func TestAllRecommendedScopesCompileAndEvaluateUnderLimits(t *testing.T) {
+	t.Parallel()
+
+	eng, err := celenv.New()
+	require.NoError(t, err)
+
+	sampleMsgs := []celenv.Message{
+		{Type: "user_message", Content: "hello world"},
+		{Type: "assistant_message", Content: "response"},
+		{Type: "tool_response", Content: "output"},
+		{Type: "tool_request", Tools: []celenv.Tool{
+			{Name: "Read", Server: "", Function: "Read", Args: `{"path":"a.go"}`},
+			{Name: "Bash", Server: "", Function: "Bash", Args: `{"command":"ls"}`},
+		}},
+	}
+
+	for _, rec := range All() {
+		t.Run(string(rec.Category), func(t *testing.T) {
+			t.Parallel()
+			if rec.ScopeInclude != "" {
+				prg, err := eng.Compile(rec.ScopeInclude)
+				require.NoError(t, err)
+				for _, msg := range sampleMsgs {
+					_, err = eng.EvalScope(t.Context(), prg, msg)
+					require.NoError(t, err)
+				}
+			}
+			if rec.ScopeExempt != "" {
+				prg, err := eng.Compile(rec.ScopeExempt)
+				require.NoError(t, err)
+				for _, msg := range sampleMsgs {
+					_, err = eng.EvalScope(t.Context(), prg, msg)
+					require.NoError(t, err)
+				}
+			}
 		})
 	}
 }

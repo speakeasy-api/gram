@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"sync"
+	"time"
 
 	"github.com/google/cel-go/cel"
 	"github.com/google/cel-go/ext"
@@ -13,7 +14,7 @@ import (
 )
 
 // Version identifies the declarations and semantics used by sensor predicates.
-const Version = "sigint-message-v1"
+const Version = "sigint-message-v2"
 
 // DefaultExpression targets user messages when an author omits a predicate.
 const DefaultExpression = `message.role == "user"`
@@ -26,6 +27,14 @@ const programCapacity = 1024
 
 // evaluationCostLimit allows metadata predicates while bounding comprehensions.
 const evaluationCostLimit uint64 = 10000
+
+// maxComprehensionDepth caps nested comprehensions at compile time via
+// cel.ValidateComprehensionNestingLimit.
+const maxComprehensionDepth = 2
+
+// evalTimeout bounds wall-clock time per sensor predicate evaluation via
+// ContextEval and cel.InterruptCheckFrequency.
+const evalTimeout = 250 * time.Millisecond
 
 // Message contains current persisted metadata, never classifier content.
 type Message struct {
@@ -42,7 +51,13 @@ var compiler = sync.OnceValues(func() (*celeval.Compiler, error) {
 	}
 
 	// Bound retained programs to 1024 and each evaluation to 10,000 CEL operations.
-	c, err := celeval.New(env, celeval.Config{Capacity: programCapacity, Predicate: true, MaxExpressionBytes: MaxExpressionBytes, CostLimit: new(evaluationCostLimit)})
+	c, err := celeval.New(env, celeval.Config{
+		Capacity:              programCapacity,
+		Predicate:             true,
+		MaxExpressionBytes:    MaxExpressionBytes,
+		CostLimit:             new(evaluationCostLimit),
+		MaxComprehensionDepth: maxComprehensionDepth,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("create sensor matching compiler: %w", err)
 	}
@@ -88,7 +103,10 @@ func Match(ctx context.Context, expression string, message *Message) (bool, erro
 		activation["message"] = message
 	}
 
-	matched, err := celeval.EvalPredicate(ctx, program, activation)
+	evalCtx, cancel := context.WithTimeout(ctx, evalTimeout)
+	defer cancel()
+
+	matched, err := celeval.EvalPredicate(evalCtx, program, activation)
 	if err != nil {
 		return false, fmt.Errorf("evaluate sensor predicate: %w", err)
 	}

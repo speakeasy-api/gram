@@ -77,11 +77,14 @@ func (h *Handler) Handle(ctx context.Context, m *riskv1.CustomRulesAnalysis, _ g
 	case errors.As(err, &loadErr):
 		// Transient: nack so the message redelivers once the database recovers.
 		return fmt.Errorf("scan custom rules: %w", err)
+	case err != nil && ctx.Err() != nil:
+		// Subscriber context canceled mid-scan: nack so the delivery retries.
+		return fmt.Errorf("scan custom rules interrupted: %w", ctx.Err())
 	case err != nil:
-		// Permanent (e.g. a bad rule predicate): swallow so it cannot poison the
-		// subscription. The error names the offending rule id.
-		h.logger.WarnContext(ctx, "custom rule scan failed, skipping message", attr.SlogError(err), attr.SlogMessageID(m.GetChatMessageId()))
-		return nil
+		// Permanent per-rule error (for example a malformed or over-budget
+		// stored predicate): log it and continue publishing findings from any
+		// rules that succeeded so one bad rule cannot poison the subscription.
+		h.logger.WarnContext(ctx, "custom rule scan completed with rule errors", attr.SlogError(err), attr.SlogMessageID(m.GetChatMessageId()))
 	}
 
 	findings := result.Findings

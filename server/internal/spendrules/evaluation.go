@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 
 	"github.com/speakeasy-api/gram/server/internal/conv"
@@ -110,26 +111,36 @@ func LoadActors(ctx context.Context, queries *repo.Queries, organizationID strin
 	return actors, nil
 }
 
-// MatchActors compiles the target expression and returns the actors it
-// matches. Per-actor evaluation errors fail the match: an expression that
-// compiles against the env cannot error on plain string/list values, so any
-// error is a bug worth surfacing rather than skipping.
-func MatchActors(eng *celenv.Engine, targetExpr string, actors []Actor) ([]Actor, error) {
+// MatchActors returns the actors the target expression selects. It fails
+// closed so a stored rule that cannot be evaluated keeps enforcing: a target
+// that does not compile selects every actor, and an actor the target fails to
+// evaluate for (cost or deadline limit, runtime error) is selected. matched is
+// complete even when err is non-nil; err reports the first failure. When ctx
+// itself is done, MatchActors returns ctx's error and no actors so callers
+// retry instead of enforcing on an interrupted evaluation.
+func MatchActors(ctx context.Context, eng *celenv.Engine, targetExpr string, actors []Actor) ([]Actor, error) {
 	prg, err := eng.Compile(targetExpr)
 	if err != nil {
-		return nil, fmt.Errorf("compile target expression: %w", err)
+		return slices.Clone(actors), fmt.Errorf("compile target expression: %w", err)
 	}
 	matched := make([]Actor, 0, len(actors))
+	var evalErr error
 	for _, actor := range actors {
-		ok, err := eng.Eval(prg, actor.Attrs)
+		ok, err := eng.Eval(ctx, prg, actor.Attrs)
 		if err != nil {
-			return nil, fmt.Errorf("evaluate target expression for %s: %w", actor.Email, err)
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return nil, fmt.Errorf("evaluate target expression: %w", ctxErr)
+			}
+			if evalErr == nil {
+				evalErr = fmt.Errorf("evaluate target expression: %w", err)
+			}
+			ok = true
 		}
 		if ok {
 			matched = append(matched, actor)
 		}
 	}
-	return matched, nil
+	return matched, evalErr
 }
 
 // BuildActorUsages pairs matched actors with their spend (keyed by lowercase
@@ -179,28 +190,42 @@ func BuildActorWindowUsages(matched []Actor, windowSpendByEmail map[string]chrep
 	return usages, nil
 }
 
-// EvalRuleUsages compiles the rule expression and marks each matched actor
-// whose actor+usage view satisfies the rule. The expression is the budget
-// breach predicate (for example: `spend_usd >= limit_usd`), while target_expr
-// remains the audience predicate.
-func EvalRuleUsages(eng *celenv.Engine, ruleExpr string, warnAtPct int32, usages []ActorUsage) ([]ActorUsage, error) {
+// EvalRuleUsages marks each matched actor whose actor+usage view satisfies
+// the rule expression. The expression is the budget breach predicate (for
+// example: `spend_usd >= limit_usd`), while target_expr remains the audience
+// predicate. It fails closed like MatchActors: a rule expression that does not
+// compile marks every usage breached, and a usage the expression fails to
+// evaluate for is marked breached. usages is complete even when err is
+// non-nil; err reports the first failure. When ctx itself is done,
+// EvalRuleUsages returns ctx's error and no usages.
+func EvalRuleUsages(ctx context.Context, eng *celenv.Engine, ruleExpr string, warnAtPct int32, usages []ActorUsage) ([]ActorUsage, error) {
 	prg, err := eng.Compile(ruleExpr)
 	if err != nil {
-		return nil, fmt.Errorf("compile rule expression: %w", err)
+		for i := range usages {
+			usages[i].Breached = true
+		}
+		return usages, fmt.Errorf("compile rule expression: %w", err)
 	}
+	var evalErr error
 	for i := range usages {
 		attrs := usages[i].Actor.Attrs
 		attrs.SpendUSD = usages[i].SpendUSD
 		attrs.LimitUSD = usages[i].LimitUSD
 		attrs.UsedPct = usages[i].UsedPct
 		attrs.WarnAtPct = float64(warnAtPct)
-		ok, err := eng.Eval(prg, attrs)
+		ok, err := eng.Eval(ctx, prg, attrs)
 		if err != nil {
-			return nil, fmt.Errorf("evaluate rule expression for %s: %w", usages[i].Actor.Email, err)
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return nil, fmt.Errorf("evaluate rule expression: %w", ctxErr)
+			}
+			if evalErr == nil {
+				evalErr = fmt.Errorf("evaluate rule expression: %w", err)
+			}
+			ok = true
 		}
 		usages[i].Breached = ok
 	}
-	return usages, nil
+	return usages, evalErr
 }
 
 // RuleStatus derives the rule's display status from its action and the worst

@@ -107,7 +107,7 @@ func newMCPRiskEvaluator(
 	if err != nil {
 		return nil, nil, fmt.Errorf("create MCP risk CEL engine: %w", err)
 	}
-	customRulesScanner, err := customruleanalyzer.NewScanner(db)
+	customRulesScanner, err := customruleanalyzer.NewScanner(logger, db)
 	if err != nil {
 		return nil, nil, fmt.Errorf("create MCP custom rules scanner: %w", err)
 	}

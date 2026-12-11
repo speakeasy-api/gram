@@ -42,11 +42,11 @@ func TestScope_AutoScopedBodies(t *testing.T) {
 	require.NoError(t, err)
 
 	// prompt is non-empty only on user messages, so no explicit type check needed.
-	in, err := eng.EvalScope(prg, userMsg("my PASSWORD is hunter2"))
+	in, err := eng.EvalScope(t.Context(), prg, userMsg("my PASSWORD is hunter2"))
 	require.NoError(t, err)
 	require.True(t, in)
 
-	out, err := eng.EvalScope(prg, celenv.Message{Type: "assistant_message", Content: "password", Tools: nil})
+	out, err := eng.EvalScope(t.Context(), prg, celenv.Message{Type: "assistant_message", Content: "password", Tools: nil})
 	require.NoError(t, err)
 	require.False(t, out)
 }
@@ -59,7 +59,7 @@ func TestScope_ToolServer(t *testing.T) {
 	prg, err := eng.Compile(`tool_calls.exists(t, t.server.matchExact("shell"))`)
 	require.NoError(t, err)
 
-	in, err := eng.EvalScope(prg, toolReq(
+	in, err := eng.EvalScope(t.Context(), prg, toolReq(
 		celenv.Tool{Name: "shell:run", Server: "shell", Function: "run", Args: "{}"},
 	))
 	require.NoError(t, err)
@@ -99,7 +99,7 @@ func TestDetection_Glob(t *testing.T) {
 	prg, err := eng.Compile(`tool_calls.exists(t, t.function.matchGlob("*_exec"))`)
 	require.NoError(t, err)
 
-	spans, matched, err := eng.EvalDetection(prg, toolReq(
+	spans, matched, err := eng.EvalDetection(t.Context(), prg, toolReq(
 		celenv.Tool{Name: "win:ps", Server: "win", Function: "powershell_exec", Args: "{}"},
 	))
 	require.NoError(t, err)
@@ -120,7 +120,7 @@ func TestDetection_CorrelatedTwoSpans(t *testing.T) {
 	prg, err := eng.Compile(`tool_calls.exists(t, t.function.matchRegex("bash") && t.args.get("command").matchRegex("DROP TABLE"))`)
 	require.NoError(t, err)
 
-	spans, matched, err := eng.EvalDetection(prg, toolReq(
+	spans, matched, err := eng.EvalDetection(t.Context(), prg, toolReq(
 		celenv.Tool{Name: "shell:run", Server: "shell", Function: "run_bash_command", Args: `{"command":"DROP TABLE users"}`},
 	))
 	require.NoError(t, err)
@@ -146,7 +146,7 @@ func TestDetection_CorrelationDoesNotCrossTools(t *testing.T) {
 	prg, err := eng.Compile(`tool_calls.exists(t, t.function.matchRegex("bash") && t.args.get("command").matchRegex("DROP TABLE"))`)
 	require.NoError(t, err)
 
-	spans, matched, err := eng.EvalDetection(prg, toolReq(
+	spans, matched, err := eng.EvalDetection(t.Context(), prg, toolReq(
 		// bash tool, but harmless command
 		celenv.Tool{Name: "shell:run", Server: "shell", Function: "run_bash_command", Args: `{"command":"ls"}`},
 		// dangerous command, but not a bash tool
@@ -165,7 +165,7 @@ func TestDetection_JSONPathNested(t *testing.T) {
 	prg, err := eng.Compile(`tool_calls.exists(t, t.args.get("payload.sql").matchText("delete"))`)
 	require.NoError(t, err)
 
-	spans, matched, err := eng.EvalDetection(prg, toolReq(
+	spans, matched, err := eng.EvalDetection(t.Context(), prg, toolReq(
 		celenv.Tool{Name: "db:exec", Server: "db", Function: "exec", Args: `{"payload":{"sql":"DELETE FROM users"}}`},
 	))
 	require.NoError(t, err)
@@ -183,7 +183,7 @@ func TestDetection_JSONPathBracketSyntaxNormalized(t *testing.T) {
 	prg, err := eng.Compile(`tool_calls.exists(t, t.args.get("$.items[0].name").matchExact("danger"))`)
 	require.NoError(t, err)
 
-	_, matched, err := eng.EvalDetection(prg, toolReq(
+	_, matched, err := eng.EvalDetection(t.Context(), prg, toolReq(
 		celenv.Tool{Name: "x:y", Server: "x", Function: "y", Args: `{"items":[{"name":"danger"}]}`},
 	))
 	require.NoError(t, err)
@@ -198,7 +198,7 @@ func TestDetection_MissingPathNoMatch(t *testing.T) {
 	prg, err := eng.Compile(`tool_calls.exists(t, t.args.get("nope").present())`)
 	require.NoError(t, err)
 
-	_, matched, err := eng.EvalDetection(prg, toolReq(
+	_, matched, err := eng.EvalDetection(t.Context(), prg, toolReq(
 		celenv.Tool{Name: "x:y", Server: "x", Function: "y", Args: `{"command":"ls"}`},
 	))
 	require.NoError(t, err)
@@ -215,7 +215,7 @@ func TestDetection_OutputJSON(t *testing.T) {
 	prg, err := eng.Compile(`tool_result.get("error").present()`)
 	require.NoError(t, err)
 
-	spans, matched, err := eng.EvalDetection(prg, toolResp(`{"error":"permission denied"}`))
+	spans, matched, err := eng.EvalDetection(t.Context(), prg, toolResp(`{"error":"permission denied"}`))
 	require.NoError(t, err)
 	require.True(t, matched)
 	require.Len(t, spans, 1)
@@ -232,7 +232,7 @@ func TestDetection_OutputEmptyOnNonResponse(t *testing.T) {
 	prg, err := eng.Compile(`tool_result.present()`)
 	require.NoError(t, err)
 
-	_, matched, err := eng.EvalDetection(prg, userMsg(`{"error":"x"}`)) // user msg, not a response
+	_, matched, err := eng.EvalDetection(t.Context(), prg, userMsg(`{"error":"x"}`)) // user msg, not a response
 	require.NoError(t, err)
 	require.False(t, matched)
 }
@@ -247,7 +247,7 @@ func TestDetection_ContentMultipleOccurrences(t *testing.T) {
 	prg, err := eng.Compile(`content.matchRegex("secret")`)
 	require.NoError(t, err)
 
-	spans, matched, err := eng.EvalDetection(prg, userMsg("the secret is a secret"))
+	spans, matched, err := eng.EvalDetection(t.Context(), prg, userMsg("the secret is a secret"))
 	require.NoError(t, err)
 	require.True(t, matched)
 	require.Len(t, spans, 2)
@@ -265,7 +265,7 @@ func TestDetection_AcrossAllTools(t *testing.T) {
 	prg, err := eng.Compile(`tool_calls.filter(t, t.args.get("command").matchRegex("rm -rf")).size() > 0`)
 	require.NoError(t, err)
 
-	spans, matched, err := eng.EvalDetection(prg, toolReq(
+	spans, matched, err := eng.EvalDetection(t.Context(), prg, toolReq(
 		celenv.Tool{Name: "shell:a", Server: "shell", Function: "a", Args: `{"command":"rm -rf /tmp"}`},
 		celenv.Tool{Name: "shell:b", Server: "shell", Function: "b", Args: `{"command":"ls"}`},
 		celenv.Tool{Name: "shell:c", Server: "shell", Function: "c", Args: `{"command":"rm -rf /var"}`},
@@ -302,7 +302,7 @@ func TestConcurrentEval(t *testing.T) {
 			if i%2 == 0 {
 				content, want = "a secret and a secret", 2
 			}
-			spans, _, err := eng.EvalDetection(prg, userMsg(content))
+			spans, _, err := eng.EvalDetection(t.Context(), prg, userMsg(content))
 			results <- outcome{err: err, got: len(spans), want: want}
 		}(i)
 	}

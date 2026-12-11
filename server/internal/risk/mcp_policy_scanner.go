@@ -84,10 +84,7 @@ func (s *MCPPolicyScanner) ScanMCPPolicy(ctx context.Context, policy policycore.
 			ScopeExempt:  dereference(scope.ScopeExempt),
 		})
 	}
-	specified, err := risk_analysis.CompileDetectionScopes(s.scanner.celEng, specs)
-	if err != nil {
-		return nil, fmt.Errorf("compile MCP detection scopes: %w", err)
-	}
+	specified := risk_analysis.CompileDetectionScopesForRuntime(ctx, s.scanner.logger, s.scanner.celEng, specs)
 	categoryScope := risk_analysis.NewCategoryScope(s.scanner.recommended, specified)
 
 	if policy.PolicyType == risk_analysis.PolicyTypePromptBased {
@@ -104,16 +101,16 @@ func (s *MCPPolicyScanner) ScanMCPPolicy(ctx context.Context, policy policycore.
 	exclusions := risk_analysis.NewExclusionSet(exclusionRows)
 	disabled := risk_analysis.NewDisabledRuleSet(policy.DisabledRules)
 	filter := func(source string, findings []scanners.Finding) []scanners.Finding {
-		if !categoryScope.SourceInScope(view, source) {
+		if !categoryScope.SourceInScope(ctx, view, source) {
 			return nil
 		}
-		return categoryScope.FilterFindings(view, exclusions.FilterFindings(disabled.FilterFindings(findings)))
+		return categoryScope.FilterFindings(ctx, view, exclusions.FilterFindings(disabled.FilterFindings(findings)))
 	}
 
 	var findings []scanners.Finding
 	var scanErr error
 	for _, source := range policy.Sources {
-		if !categoryScope.SourceInScope(view, source) {
+		if !categoryScope.SourceInScope(ctx, view, source) {
 			continue
 		}
 		switch source {
@@ -181,7 +178,7 @@ func (s *MCPPolicyScanner) ScanMCPPolicy(ctx context.Context, policy policycore.
 		}
 	}
 
-	if len(policy.CustomRuleIDs) > 0 && categoryScope.SourceInScope(view, risk_analysis.SourceCustom) {
+	if len(policy.CustomRuleIDs) > 0 && categoryScope.SourceInScope(ctx, view, risk_analysis.SourceCustom) {
 		toolCalls := []customruleanalyzer.ScanToolCall{{Name: request.ToolName, Arguments: request.Text}}
 		result, err := s.scanner.customRuleScanner.Scan(ctx, customruleanalyzer.ScanRequest{
 			ProjectID:     policy.ProjectID,
@@ -200,7 +197,7 @@ func (s *MCPPolicyScanner) ScanMCPPolicy(ctx context.Context, policy policycore.
 }
 
 func (s *MCPPolicyScanner) scanPromptPolicy(ctx context.Context, policy policycore.Policy, request MCPScanRequest, view risk_analysis.MessageView, scope risk_analysis.CategoryScope) ([]scanners.Finding, error) {
-	if !scope.SourceInScope(view, promptpolicy.Source) {
+	if !scope.SourceInScope(ctx, view, promptpolicy.Source) {
 		return nil, nil
 	}
 	if s.scanner.promptPolicy == nil {
@@ -218,7 +215,7 @@ func (s *MCPPolicyScanner) scanPromptPolicy(ctx context.Context, policy policyco
 		prompt = *policy.Prompt
 	}
 	result, _ := s.scanner.promptPolicy.ScanWithVerdict(ctx, policy.OrganizationID, policy.ProjectID.String(), request.UserID, prompt, config, judgemessage.New(request.MessageType, request.ToolName, request.Text))
-	findings := scope.FilterFindings(view, risk_analysis.NewDisabledRuleSet(policy.DisabledRules).FilterFindings(result.Findings))
+	findings := scope.FilterFindings(ctx, view, risk_analysis.NewDisabledRuleSet(policy.DisabledRules).FilterFindings(result.Findings))
 	if !result.Completed {
 		return findings, completionError(promptpolicy.Source, nil)
 	}

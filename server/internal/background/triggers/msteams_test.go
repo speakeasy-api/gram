@@ -188,11 +188,11 @@ func TestMSTeamsFilterMatchesEventTypeAndCEL(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	match, err := config.Filter(msteamsTriggerEvent{EventType: "message", Text: "please deploy now"})
+	match, err := config.Filter(t.Context(), msteamsTriggerEvent{EventType: "message", Text: "please deploy now"})
 	require.NoError(t, err)
 	require.True(t, match)
 
-	match, err = config.Filter(msteamsTriggerEvent{EventType: "message", Text: "unrelated"})
+	match, err = config.Filter(t.Context(), msteamsTriggerEvent{EventType: "message", Text: "unrelated"})
 	require.NoError(t, err)
 	require.False(t, match)
 }
@@ -208,7 +208,7 @@ func TestMSTeamsFilterRejectsDisabledEventType(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	match, err := config.Filter(msteamsTriggerEvent{EventType: "messageReaction"})
+	match, err := config.Filter(t.Context(), msteamsTriggerEvent{EventType: "messageReaction"})
 	require.NoError(t, err)
 	require.False(t, match)
 }

@@ -215,7 +215,7 @@ func TestSlackFilterWithPreset(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := config.Filter(tc.event)
+			got, err := config.Filter(t.Context(), tc.event)
 			require.NoError(t, err)
 			require.Equal(t, tc.want, got)
 		})
@@ -226,11 +226,11 @@ func TestSlackFilterWithPresetAndNoExtras(t *testing.T) {
 	t.Parallel()
 
 	config := slackTriggerConfig{FilterExpr: "", EventTypes: nil, Routing: RoutingPolicyThreads, compiledFilter: nil}
-	got, err := config.Filter(slackTriggerEvent{EventType: "reaction_added"})
+	got, err := config.Filter(t.Context(), slackTriggerEvent{EventType: "reaction_added"})
 	require.NoError(t, err)
 	require.False(t, got)
 
-	got, err = config.Filter(slackTriggerEvent{EventType: "message"})
+	got, err = config.Filter(t.Context(), slackTriggerEvent{EventType: "message"})
 	require.NoError(t, err)
 	require.True(t, got)
 }

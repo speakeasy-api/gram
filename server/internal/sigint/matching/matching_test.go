@@ -36,7 +36,13 @@ func TestMissingMessageDoesNotMatchNegativeRolePredicate(t *testing.T) {
 
 func TestRejectsInvalidMatchingContract(t *testing.T) {
 	t.Parallel()
-	for _, expression := range []string{"", "message.role", "message.missing == true", "unknown == 1"} {
+	for _, expression := range []string{
+		"",
+		"message.role",
+		"message.missing == true",
+		"unknown == 1",
+		`[1,2,3].exists(a, [1,2,3].exists(b, [1,2,3].exists(c, a + b + c == -1)))`,
+	} {
 		require.Error(t, matching.Validate(expression))
 	}
 	ctx, cancel := context.WithCancel(t.Context())

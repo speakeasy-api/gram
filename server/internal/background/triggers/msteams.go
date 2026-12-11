@@ -51,12 +51,12 @@ type msteamsTriggerConfig struct {
 	compiledFilter cel.Program
 }
 
-func (c msteamsTriggerConfig) Filter(event any) (bool, error) {
+func (c msteamsTriggerConfig) Filter(ctx context.Context, event any) (bool, error) {
 	teamsEvent, ok := event.(msteamsTriggerEvent)
 	if !ok {
 		return false, fmt.Errorf("expected msteamsTriggerEvent, got %T", event)
 	}
-	return evalWebhookFilter(c.compiledFilter, c.EventTypes, event, teamsEvent.EventType, supportedMSTeamsEventTypes)
+	return evalWebhookFilter(ctx, c.compiledFilter, c.EventTypes, event, teamsEvent.EventType, supportedMSTeamsEventTypes)
 }
 
 // msteamsActivity is the subset of the Bot Framework Activity object posted to

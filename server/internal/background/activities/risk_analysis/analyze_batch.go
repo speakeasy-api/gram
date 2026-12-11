@@ -307,10 +307,7 @@ func (a *AnalyzeBatch) publishStandardPolicy(ctx context.Context, args AnalyzeBa
 
 // categoryScopeMasks compiles the policy's detection scopes against the batch.
 func (a *AnalyzeBatch) categoryScopeMasks(ctx context.Context, args AnalyzeBatchArgs, messages []batchMessage) (CategoryScopeMasks, error) {
-	specified, err := CompileDetectionScopes(a.celEng, args.DetectionScopes)
-	if err != nil {
-		return CategoryScopeMasks{}, fmt.Errorf("compile detection scopes: %w", err)
-	}
+	specified := CompileDetectionScopesForRuntime(ctx, a.logger, a.celEng, args.DetectionScopes)
 	return NewCategoryScopes(a.recommended, specified).Masks(ctx, messages), nil
 }
 

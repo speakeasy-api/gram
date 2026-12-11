@@ -981,14 +981,11 @@ func (s *Scanner) scanPolicyEnforce(ctx context.Context, policy repo.RiskPolicy,
 
 	// Per-category detection scopes are the only scoping surface.
 	eng := s.celEng
-	specified, err := ra.CompileDetectionScopes(eng, ra.DetectionScopesFromConfig(policy.AnalyzerConfig))
-	if err != nil {
-		return nil, fmt.Errorf("compile detection scopes: %w", err)
-	}
+	specified := ra.CompileDetectionScopesForRuntime(ctx, s.logger, eng, ra.DetectionScopesFromConfig(policy.AnalyzerConfig))
 	categoryScope = ra.NewCategoryScope(s.recommended, specified)
 
 	if policy.PolicyType == ra.PolicyTypePromptBased {
-		if !categoryScope.SourceInScope(view, promptpolicy.Source) {
+		if !categoryScope.SourceInScope(ctx, view, promptpolicy.Source) {
 			return nil, nil
 		}
 		if promptPolicyFindings == nil {
@@ -1043,7 +1040,7 @@ func (s *Scanner) scanPolicyEnforce(ctx context.Context, policy repo.RiskPolicy,
 		if nativeFindings != nil {
 			allFindings, ok := nativeFindings[ra.SourceCustom]
 			if !ok {
-				if categoryScope.SourceInScope(view, ra.SourceCustom) {
+				if categoryScope.SourceInScope(ctx, view, ra.SourceCustom) {
 					incomplete.Store(true)
 				}
 			} else {
@@ -1058,12 +1055,11 @@ func (s *Scanner) scanPolicyEnforce(ctx context.Context, policy repo.RiskPolicy,
 			customResult, scanErr := s.scanCustomRules(ctx, policy, view)
 			s.recordRealtimeResult(ctx, metering.RiskCustomRules(), provenance, customResult, scanStarted)
 			customFindings, err = customResult.Findings, scanErr
-			if categoryScope.SourceInScope(view, ra.SourceCustom) && (err != nil || !customResult.Completed) {
+			if categoryScope.SourceInScope(ctx, view, ra.SourceCustom) && (err != nil || !customResult.Completed) {
 				incomplete.Store(true)
 			}
 			if err != nil {
-				s.logger.ErrorContext(ctx, "custom detection rules failed; continuing with built-in sources", attr.SlogError(err))
-				customFindings = nil
+				s.logger.ErrorContext(ctx, "custom detection rules failed; continuing with remaining rules and built-in sources", attr.SlogError(err))
 			}
 		}
 	}
@@ -1090,7 +1086,7 @@ func (s *Scanner) scanPolicyEnforce(ctx context.Context, policy repo.RiskPolicy,
 	}
 
 	for _, source := range policy.Sources {
-		if !categoryScope.SourceInScope(view, source) {
+		if !categoryScope.SourceInScope(ctx, view, source) {
 			continue
 		}
 		if llmMode && llmanalyzer.Enforces(source) {
@@ -1115,7 +1111,7 @@ func (s *Scanner) scanPolicyEnforce(ctx context.Context, policy repo.RiskPolicy,
 				verdicts = append(verdicts, laneFindings[i])
 			}
 			verdicts = filter(verdicts)
-			if findings := categoryScope.FilterFindings(view, verdicts); len(findings) > 0 {
+			if findings := categoryScope.FilterFindings(ctx, view, verdicts); len(findings) > 0 {
 				return &ScanResult{
 					Action:      policy.Action,
 					PolicyID:    policy.ID.String(),
@@ -1188,7 +1184,7 @@ func (s *Scanner) scanPolicyEnforce(ctx context.Context, policy repo.RiskPolicy,
 					return failWithHeldSentinel(fmt.Errorf("gitleaks scan: %w", err))
 				}
 			}
-			findings := categoryScope.FilterFindings(view, filter(gitleaksFindings))
+			findings := categoryScope.FilterFindings(ctx, view, filter(gitleaksFindings))
 			if len(findings) > 0 {
 				return &ScanResult{
 					Action:           policy.Action,
@@ -1242,7 +1238,7 @@ func (s *Scanner) scanPolicyEnforce(ctx context.Context, policy repo.RiskPolicy,
 				}
 			}
 			if len(presidioFindings) > 0 {
-				filtered := categoryScope.FilterFindings(view, filter(presidioFindings))
+				filtered := categoryScope.FilterFindings(ctx, view, filter(presidioFindings))
 				if len(filtered) > 0 {
 					// A Presidio failure surfaces as a dead-letter sentinel finding
 					// (DeadLetterReason set) rather than an error. Prefer a real
@@ -1305,7 +1301,7 @@ func (s *Scanner) scanPolicyEnforce(ctx context.Context, policy repo.RiskPolicy,
 				}
 				promptInjectionFindings = scanResult.Findings
 			}
-			findings := categoryScope.FilterFindings(view, filter(promptInjectionFindings))
+			findings := categoryScope.FilterFindings(ctx, view, filter(promptInjectionFindings))
 			if len(findings) > 0 {
 				return &ScanResult{
 					Action:           policy.Action,
@@ -1332,7 +1328,7 @@ func (s *Scanner) scanPolicyEnforce(ctx context.Context, policy repo.RiskPolicy,
 	}
 	// Custom findings pass the category scope like every other source, so a
 	// specified `custom` scope narrows realtime enforcement too.
-	if denyFindings := categoryScope.FilterFindings(view, filter(customFindings)); len(denyFindings) > 0 {
+	if denyFindings := categoryScope.FilterFindings(ctx, view, filter(customFindings)); len(denyFindings) > 0 {
 		return &ScanResult{
 			Action:           policy.Action,
 			PolicyID:         policy.ID.String(),
@@ -1460,7 +1456,7 @@ type laneDispatch struct {
 func (s *Scanner) dispatchEnforcementLanes(ctx context.Context, request RealtimeScanRequest, orgSlug string, policies []repo.RiskPolicy, incomplete *atomic.Bool, plan laneDispatch) (native map[string][]scanners.Finding, promptPolicies map[string][]scanners.Finding, llm []scanners.Finding, truncated bool) {
 	text := request.Text
 	origins := make(map[enforcereply.Lane]metering.RiskProvenance, 6)
-	nativeLanes, customRuleIDs, promptConfigs := s.nativeEnforcementLanes(request, policies, origins, plan)
+	nativeLanes, customRuleIDs, promptConfigs := s.nativeEnforcementLanes(ctx, request, policies, origins, plan)
 	if len(nativeLanes) > 0 {
 		native = make(map[string][]scanners.Finding, len(nativeLanes))
 	}
@@ -1579,28 +1575,18 @@ func (s *Scanner) dispatchEnforcementLanes(ctx context.Context, request Realtime
 // nativeEnforcementLanes builds the unkeyed detector lanes and one keyed lane
 // per applicable prompt policy. Origins preserve the policy that caused each
 // lane to exist.
-func (s *Scanner) nativeEnforcementLanes(request RealtimeScanRequest, policies []repo.RiskPolicy, origins map[enforcereply.Lane]metering.RiskProvenance, plan laneDispatch) (lanes []enforcereply.Lane, customRuleIDs []string, promptConfigs map[string]enforcereply.PromptPolicyConfig) {
+func (s *Scanner) nativeEnforcementLanes(ctx context.Context, request RealtimeScanRequest, policies []repo.RiskPolicy, origins map[enforcereply.Lane]metering.RiskProvenance, plan laneDispatch) (lanes []enforcereply.Lane, customRuleIDs []string, promptConfigs map[string]enforcereply.PromptPolicyConfig) {
 	lanes = make([]enforcereply.Lane, 0, 6)
 	view := realtimeMessageView(request.Text, request.MessageType, request.ToolName)
 	scopes := make(map[uuid.UUID]ra.CategoryScope, len(policies))
-	invalidScopes := make(map[uuid.UUID]struct{})
 	sourceInScope := func(policy repo.RiskPolicy, source string) bool {
-		if _, invalid := invalidScopes[policy.ID]; invalid {
-			return false
-		}
 		categoryScope, ok := scopes[policy.ID]
 		if !ok {
-			specified, err := ra.CompileDetectionScopes(s.celEng, ra.DetectionScopesFromConfig(policy.AnalyzerConfig))
-			if err != nil {
-				// scanPolicy reports the invalid configuration. Do not run a
-				// remote engine before that policy can be evaluated.
-				invalidScopes[policy.ID] = struct{}{}
-				return false
-			}
+			specified := ra.CompileDetectionScopesForRuntime(ctx, s.logger, s.celEng, ra.DetectionScopesFromConfig(policy.AnalyzerConfig))
 			categoryScope = ra.NewCategoryScope(s.recommended, specified)
 			scopes[policy.ID] = categoryScope
 		}
-		return categoryScope.SourceInScope(view, source)
+		return categoryScope.SourceInScope(ctx, view, source)
 	}
 	addSourceLane := func(scanner riskv1.EnforcementScanner, source string) {
 		lane := enforcereply.Lane{Scanner: scanner, PolicyID: ""}
@@ -1943,7 +1929,7 @@ func (s *Scanner) recordShadowComparison(ctx context.Context, policy repo.RiskPo
 	compared := 0
 	llmMatched := false
 	for _, source := range policy.Sources {
-		if !slices.Contains(realtimeLegacySources, source) || !in.categoryScope.SourceInScope(in.view, source) {
+		if !slices.Contains(realtimeLegacySources, source) || !in.categoryScope.SourceInScope(ctx, in.view, source) {
 			continue
 		}
 		if in.sources != nil && !slices.Contains(in.sources, source) {
@@ -1957,7 +1943,7 @@ func (s *Scanner) recordShadowComparison(ctx context.Context, policy repo.RiskPo
 				verdicts = append(verdicts, finding)
 			}
 		}
-		if len(in.categoryScope.FilterFindings(in.view, in.filter(verdicts))) > 0 {
+		if len(in.categoryScope.FilterFindings(ctx, in.view, in.filter(verdicts))) > 0 {
 			llmMatched = true
 		}
 	}

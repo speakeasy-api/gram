@@ -5,15 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	redisCache "github.com/go-redis/cache/v9"
-	"github.com/google/cel-go/cel"
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/cache"
+	"github.com/speakeasy-api/gram/server/internal/celeval"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/spendrules/celenv"
 	"github.com/speakeasy-api/gram/server/internal/spendrules/chrepo"
@@ -28,13 +26,6 @@ const EvaluationInterval = 30 * time.Second
 // a slow-but-progressing reconciler does not let entries expire and enforcement
 // fail open between cycles.
 const spendGateTTL = 30 * time.Minute
-
-// maxGatePrograms bounds the compiled-CEL cache. Rule edits mint new target
-// and rule expressions over a long-lived gate process, so the cache is flushed
-// wholesale once it grows past this cap rather than retaining every historical
-// expression forever. Recompilation after a flush is cheap next to the
-// hot-path cache hit.
-const maxGatePrograms = 1024
 
 // Block describes why an actor is currently blocked by a spend rule.
 type Block struct {
@@ -90,14 +81,14 @@ func spendGateActorKey(organizationID, userID string) string {
 }
 
 // Gate is the hot-path spend check consulted by the Claude hooks handlers
-// before risk-policy scans. Reads stay Redis-only; every failure mode resolves
-// to "not blocked" (fail-open) so a cache outage never denies traffic.
+// before risk-policy scans. Reads stay Redis-only; cache failures resolve to
+// "not blocked" (fail-open) so a cache outage never denies traffic. A stored
+// rule expression that fails to compile or evaluate fails closed: the rule
+// applies to the actor and its block action takes effect.
 type Gate struct {
-	logger       *slog.Logger
-	cache        cache.Cache
-	celEng       *celenv.Engine
-	programs     sync.Map
-	programCount atomic.Int64
+	logger *slog.Logger
+	cache  cache.Cache
+	celEng *celenv.Engine
 }
 
 func NewGate(logger *slog.Logger, cacheImpl cache.Cache, celEng *celenv.Engine) (*Gate, error) {
@@ -112,18 +103,17 @@ func NewGate(logger *slog.Logger, cacheImpl cache.Cache, celEng *celenv.Engine) 
 	}
 
 	return &Gate{
-		logger:       logger.With(attr.SlogComponent("spendrules_gate")),
-		cache:        cacheImpl,
-		celEng:       celEng,
-		programs:     sync.Map{},
-		programCount: atomic.Int64{},
+		logger: logger.With(attr.SlogComponent("spendrules_gate")),
+		cache:  cacheImpl,
+		celEng: celEng,
 	}, nil
 }
 
 // CheckBlocked reports whether the given actor is currently blocked by a spend
 // rule. The actor is looked up only by stable Speakeasy user ID. A nil Block means
-// the actor is not blocked. Errors are cache infrastructure failures — callers
-// should treat them as "not blocked" (fail-open); they are returned for logging.
+// the actor is not blocked. Errors are cache infrastructure failures or
+// cancellation of ctx — callers should treat them as "not blocked"
+// (fail-open); they are returned for logging.
 func (g *Gate) CheckBlocked(ctx context.Context, organizationID, userID string) (*Block, error) {
 	actorKey := spendGateActorKey(organizationID, userID)
 	if actorKey == "" || g.celEng == nil {
@@ -188,14 +178,25 @@ func (g *Gate) CheckBlocked(ctx context.Context, organizationID, userID string) 
 		attrs.UsedPct = usedPct
 		attrs.WarnAtPct = float64(rule.WarnAtPct)
 
-		matched, err := g.eval(ctx, organizationID, rule.TargetExpr, attrs)
-		if err != nil || !matched {
+		// Expression failures fail closed: a target that cannot be
+		// evaluated selects the actor, and a rule expression that cannot be
+		// evaluated counts as breached, so the rule keeps enforcing.
+		// An evaluation interrupted by the request's own cancellation is not
+		// an expression failure and returns the context error instead.
+		matched, err := g.evalFailClosed(ctx, organizationID, rule.RuleURN, rule.TargetExpr, attrs)
+		if err != nil {
+			return nil, err
+		}
+		if !matched {
 			continue
 		}
 
 		ruleExpr := conv.Default(rule.RuleExpr, DefaultRuleExpr)
-		breached, err := g.eval(ctx, organizationID, ruleExpr, attrs)
-		if err != nil || !breached {
+		breached, err := g.evalFailClosed(ctx, organizationID, rule.RuleURN, ruleExpr, attrs)
+		if err != nil {
+			return nil, err
+		}
+		if !breached {
 			continue
 		}
 
@@ -209,53 +210,29 @@ func (g *Gate) CheckBlocked(ctx context.Context, organizationID, userID string) 
 	return nil, nil
 }
 
-func (g *Gate) eval(ctx context.Context, organizationID, expr string, actor celenv.Actor) (bool, error) {
-	prg, err := g.compile(expr)
-	if err != nil {
-		g.logger.WarnContext(ctx, "compile spend gate expression",
-			attr.SlogError(err),
-			attr.SlogOrganizationID(organizationID),
-		)
-		return false, err
-	}
-
-	ok, err := g.celEng.Eval(prg, actor)
-	if err != nil {
-		g.logger.WarnContext(ctx, "evaluate spend gate expression",
-			attr.SlogError(err),
-			attr.SlogOrganizationID(organizationID),
-		)
-		return false, fmt.Errorf("evaluate spend gate expression: %w", err)
-	}
-	return ok, nil
-}
-
-func (g *Gate) compile(expr string) (cel.Program, error) {
-	if prg, ok := g.programs.Load(expr); ok {
-		typed, ok := prg.(cel.Program)
-		if !ok {
-			return nil, fmt.Errorf("cached spend gate program has unexpected type %T", prg)
-		}
-		return typed, nil
-	}
+// evalFailClosed evaluates one stored rule expression and returns true when
+// it fails to compile or evaluate, including a per-evaluation deadline. When
+// ctx itself is done it returns ctx's error instead. The log records the
+// failure class and rule URN only, never the tenant-authored expression or
+// actor attributes.
+func (g *Gate) evalFailClosed(ctx context.Context, organizationID, ruleURN, expr string, actor celenv.Actor) (bool, error) {
 	prg, err := g.celEng.Compile(expr)
-	if err != nil {
-		return nil, fmt.Errorf("compile spend gate expression: %w", err)
+	if err == nil {
+		var ok bool
+		ok, err = g.celEng.Eval(ctx, prg, actor)
+		if err == nil {
+			return ok, nil
+		}
 	}
-	actual, loaded := g.programs.LoadOrStore(expr, prg)
-	if !loaded && g.programCount.Add(1) > maxGatePrograms {
-		// Soft bound: flush wholesale once the cache outgrows the cap so
-		// repeated rule edits cannot grow program memory without limit. The
-		// count can drift slightly under concurrency; that only affects when
-		// the next flush happens, not correctness.
-		g.programs.Clear()
-		g.programCount.Store(0)
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return false, fmt.Errorf("evaluate spend gate expression: %w", ctxErr)
 	}
-	typed, ok := actual.(cel.Program)
-	if !ok {
-		return nil, fmt.Errorf("cached spend gate program has unexpected type %T", actual)
-	}
-	return typed, nil
+	g.logger.ErrorContext(ctx, "spend gate expression failed; enforcing rule fail-closed",
+		attr.SlogError(celeval.Classify(err)),
+		attr.SlogOrganizationID(organizationID),
+		attr.SlogResourceURN(ruleURN),
+	)
+	return true, nil
 }
 
 func NewGateActor(actor Actor, spend chrepo.ActorWindowSpendRow, computedAt time.Time) GateActor {

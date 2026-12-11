@@ -284,6 +284,12 @@ func (a *App) ingestMSTeamsWebhook(
 		return &WebhookIngressResult{Response: nil, Event: nil, Task: nil}, nil
 	}
 
+	if config == nil {
+		if err := a.checkSavedConfig(ctx, instance, definition, *result.Event); err != nil {
+			return nil, err
+		}
+	}
+
 	task, err := a.ProcessEvent(withDeferMSTeamsSentLog(ctx), instance, *result.Event)
 	if err != nil {
 		return nil, fmt.Errorf("process event: %w", err)

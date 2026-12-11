@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 	jsonschema "github.com/santhosh-tekuri/jsonschema/v6"
 
+	"github.com/speakeasy-api/gram/server/internal/celeval"
 	"github.com/speakeasy-api/gram/server/internal/toolconfig"
 )
 
@@ -284,7 +285,7 @@ func scopeWebhookEventID(triggerInstanceID, vendorID string, body []byte) string
 // Filter method is a thin typed wrapper that extracts its event's event_type
 // field and delegates here, so the allowlist + CEL semantics stay uniform
 // across every webhook source.
-func evalWebhookFilter(compiled cel.Program, configuredEventTypes []string, event any, eventType string, supported []string) (bool, error) {
+func evalWebhookFilter(ctx context.Context, compiled cel.Program, configuredEventTypes []string, event any, eventType string, supported []string) (bool, error) {
 	allowed := configuredEventTypes
 	if len(allowed) == 0 {
 		allowed = supported
@@ -295,13 +296,11 @@ func evalWebhookFilter(compiled cel.Program, configuredEventTypes []string, even
 	if compiled == nil {
 		return true, nil
 	}
-	out, _, err := compiled.Eval(map[string]any{"event": event})
+	evalCtx, cancel := context.WithTimeout(ctx, filterEvalTimeout)
+	defer cancel()
+	matched, err := celeval.EvalPredicate(evalCtx, compiled, map[string]any{"event": event})
 	if err != nil {
 		return false, fmt.Errorf("evaluate filter: %w", err)
 	}
-	val, ok := out.Value().(bool)
-	if !ok {
-		return false, fmt.Errorf("filter result was %T, want bool", out.Value())
-	}
-	return val, nil
+	return matched, nil
 }

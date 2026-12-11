@@ -1,6 +1,7 @@
 package triggers
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/json"
@@ -52,18 +53,18 @@ func isSlackConversationEvent(evt slackTriggerEvent) bool {
 	}
 }
 
-func (c slackTriggerConfig) Filter(event any) (bool, error) {
+func (c slackTriggerConfig) Filter(ctx context.Context, event any) (bool, error) {
 	slackEvent, ok := event.(slackTriggerEvent)
 	if !ok {
 		return false, fmt.Errorf("expected slackTriggerEvent, got %T", event)
 	}
 	if c.Routing == "" {
-		return evalWebhookFilter(c.compiledFilter, c.EventTypes, event, slackEvent.EventType, supportedSlackEventTypes)
+		return evalWebhookFilter(ctx, c.compiledFilter, c.EventTypes, event, slackEvent.EventType, supportedSlackEventTypes)
 	}
 
 	switch {
 	case isSlackConversationEvent(slackEvent):
-		return evalWebhookFilter(c.compiledFilter, []string{slackEvent.EventType}, event, slackEvent.EventType, supportedSlackEventTypes)
+		return evalWebhookFilter(ctx, c.compiledFilter, []string{slackEvent.EventType}, event, slackEvent.EventType, supportedSlackEventTypes)
 	case slackEvent.EventType == "message":
 		// Edits, deletions, and channel notices are not posts to reply to.
 		return false, nil
@@ -72,7 +73,7 @@ func (c slackTriggerConfig) Filter(event any) (bool, error) {
 		// means none rather than every supported type.
 		return false, nil
 	default:
-		return evalWebhookFilter(c.compiledFilter, c.EventTypes, event, slackEvent.EventType, supportedSlackEventTypes)
+		return evalWebhookFilter(ctx, c.compiledFilter, c.EventTypes, event, slackEvent.EventType, supportedSlackEventTypes)
 	}
 }
 

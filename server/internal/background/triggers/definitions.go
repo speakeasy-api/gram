@@ -3,12 +3,14 @@ package triggers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"path"
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/cel-go/cel"
@@ -18,12 +20,13 @@ import (
 	"github.com/robfig/cron"
 	jsonschema "github.com/santhosh-tekuri/jsonschema/v6"
 
+	"github.com/speakeasy-api/gram/server/internal/celeval"
 	gramjsonschema "github.com/speakeasy-api/gram/server/internal/jsonschema"
 	triggerrepo "github.com/speakeasy-api/gram/server/internal/triggers/repo"
 )
 
 type Config interface {
-	Filter(event any) (bool, error)
+	Filter(ctx context.Context, event any) (bool, error)
 }
 
 type Kind string
@@ -100,7 +103,7 @@ type cronTriggerConfig struct {
 	Note     *string `json:"note,omitempty"`
 }
 
-func (c cronTriggerConfig) Filter(_ any) (bool, error) { return true, nil }
+func (c cronTriggerConfig) Filter(_ context.Context, _ any) (bool, error) { return true, nil }
 
 // MaxWakeHorizon caps how far in the future a wake trigger may be scheduled.
 const MaxWakeHorizon = 30 * 24 * time.Hour
@@ -144,11 +147,11 @@ type wakeTriggerConfig struct {
 	CorrelationID   string    `json:"correlation_id"`
 }
 
-func (c wakeTriggerConfig) Filter(_ any) (bool, error) { return true, nil }
+func (c wakeTriggerConfig) Filter(_ context.Context, _ any) (bool, error) { return true, nil }
 
 type dashboardTriggerConfig struct{}
 
-func (dashboardTriggerConfig) Filter(_ any) (bool, error) { return true, nil }
+func (dashboardTriggerConfig) Filter(_ context.Context, _ any) (bool, error) { return true, nil }
 
 type dashboardTriggerEvent struct {
 	Text           string          `json:"text" cel:"text"`
@@ -208,9 +211,45 @@ func GetDefinition(slug string) (Definition, bool) {
 	return definition, ok
 }
 
-func compileCELFilter(eventType reflect.Type, expression string) (cel.Program, error) {
-	if strings.TrimSpace(expression) == "" {
-		return nil, nil
+const (
+	// filterCacheCapacity bounds retained compiled CEL filter programs per
+	// webhook event type.
+	filterCacheCapacity = 512
+
+	// filterMaxExpressionBytes bounds webhook filter source before parsing.
+	// Typical filters are under 256 bytes; 4 KiB leaves headroom while capping
+	// parser work.
+	filterMaxExpressionBytes = 4096
+
+	// filterCostLimit bounds CEL interpreter operations per filter evaluation.
+	// Typical filters cost under 100 units; 50,000 covers string and regex
+	// checks over large webhook payloads while halting costly loops quickly.
+	filterCostLimit uint64 = 50_000
+
+	// filterMaxComprehensionDepth caps nested comprehensions at compile time via
+	// cel.ValidateComprehensionNestingLimit.
+	filterMaxComprehensionDepth = 2
+
+	// filterEvalTimeout bounds wall-clock time per filter evaluation via
+	// ContextEval and cel.InterruptCheckFrequency.
+	filterEvalTimeout = 250 * time.Millisecond
+)
+
+var (
+	filterCompilersMu sync.Mutex
+	filterCompilers   = map[reflect.Type]*celeval.Compiler{}
+)
+
+func getFilterCompiler(eventType reflect.Type) (*celeval.Compiler, error) {
+	if eventType.Kind() == reflect.Pointer {
+		eventType = eventType.Elem()
+	}
+
+	filterCompilersMu.Lock()
+	defer filterCompilersMu.Unlock()
+
+	if compiler, ok := filterCompilers[eventType]; ok {
+		return compiler, nil
 	}
 
 	env, err := newCELEnv(eventType)
@@ -218,17 +257,43 @@ func compileCELFilter(eventType reflect.Type, expression string) (cel.Program, e
 		return nil, fmt.Errorf("create CEL env: %w", err)
 	}
 
-	ast, issues := env.Compile(expression)
-	if issues != nil && issues.Err() != nil {
-		return nil, fmt.Errorf("compile filter: %w", issues.Err())
-	}
-	if ast.OutputType() != cel.BoolType {
-		return nil, fmt.Errorf("filter must evaluate to bool")
+	compiler, err := celeval.New(env, celeval.Config{
+		Capacity:              filterCacheCapacity,
+		Predicate:             true,
+		MaxExpressionBytes:    filterMaxExpressionBytes,
+		CostLimit:             new(filterCostLimit),
+		MaxComprehensionDepth: filterMaxComprehensionDepth,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("create CEL filter compiler: %w", err)
 	}
 
-	prog, err := env.Program(ast)
+	filterCompilers[eventType] = compiler
+	return compiler, nil
+}
+
+func compileCELFilter(eventType reflect.Type, expression string) (cel.Program, error) {
+	if strings.TrimSpace(expression) == "" {
+		return nil, nil
+	}
+
+	compiler, err := getFilterCompiler(eventType)
 	if err != nil {
-		return nil, fmt.Errorf("build filter program: %w", err)
+		return nil, err
+	}
+
+	prog, err := compiler.Compile(expression)
+	if err != nil {
+		if errors.Is(err, celeval.ErrExpressionSize) {
+			return nil, fmt.Errorf("filter exceeds %d byte limit: %w", filterMaxExpressionBytes, err)
+		}
+		if errors.Is(err, celeval.ErrResultType) {
+			return nil, fmt.Errorf("filter must evaluate to bool: %w", err)
+		}
+		if ce, ok := errors.AsType[*celeval.Error](err); ok && ce.Unwrap() != nil {
+			return nil, fmt.Errorf("compile filter: %s: %w", ce.Unwrap().Error(), err)
+		}
+		return nil, fmt.Errorf("compile filter: %w", err)
 	}
 
 	return prog, nil

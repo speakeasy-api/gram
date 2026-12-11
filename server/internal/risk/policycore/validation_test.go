@@ -205,6 +205,16 @@ func TestValidateDetectionScopes(t *testing.T) {
 	require.Equal(t, `detection scope for "secrets" does not compile`, validationErr.Message)
 	require.Error(t, validationErr.Cause)
 
+	nestedCEL := `[1,2,3].exists(a, [1,2,3].exists(b, [1,2,3].exists(c, a + b + c == -1)))`
+	_, err = ValidateDetectionScopes(eng, []*DetectionScopeInput{{
+		Category:    "secrets",
+		ScopeExempt: &nestedCEL,
+	}})
+	var nestedErr *ValidationError
+	require.ErrorAs(t, err, &nestedErr)
+	require.Equal(t, `detection scope for "secrets" does not compile`, nestedErr.Message)
+	require.ErrorContains(t, nestedErr.Cause, "comprehension exceeds nesting limit")
+
 	invalid := []struct {
 		name   string
 		scopes []*DetectionScopeInput

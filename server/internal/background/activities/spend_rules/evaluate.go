@@ -17,6 +17,7 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/cache"
+	"github.com/speakeasy-api/gram/server/internal/celeval"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/feature"
 	orgRepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
@@ -174,21 +175,35 @@ func (a *EvaluateOrg) Do(ctx context.Context, args EvaluateOrgArgs) (err error) 
 		}
 	}
 
-	// evaluateRule logs and skips per-rule logic errors (a bad expression must
-	// not stall the org's other rules or permanently fail the activity); the
-	// only errors it returns are transient event-write failures.
-	var eventWriteErrs []error
+	// evaluateRule enforces a rule whose stored expression fails to compile
+	// or evaluate fail-closed and reports the failure, so a bad expression
+	// neither stalls the org's other rules nor permanently fails the
+	// activity. The failures are recorded on the span and logged at error
+	// level. The errors it returns are transient event-write failures and
+	// interrupted evaluations, which Temporal retries.
+	var retryableErrs []error
+	var expressionErrs []error
 	for _, rule := range rules {
-		if err := a.evaluateRule(ctx, logger, queries, rule, actors, actorWindowSpend, now); err != nil {
-			eventWriteErrs = append(eventWriteErrs, err)
+		exprErr, err := a.evaluateRule(ctx, logger, queries, rule, actors, actorWindowSpend, now)
+		if exprErr != nil {
+			expressionErrs = append(expressionErrs, exprErr)
+		}
+		if err != nil {
+			retryableErrs = append(retryableErrs, err)
 		}
 	}
+	if len(expressionErrs) > 0 {
+		exprErr := errors.Join(expressionErrs...)
+		span.RecordError(exprErr)
+		span.SetStatus(codes.Error, "spend rule expressions failed; enforced fail-closed")
+	}
 
-	// A transient failure recording warning/breach events must fail the
-	// activity so Temporal retries it. Actor cache entries are already written
+	// A transient failure recording warning/breach events, or an evaluation
+	// interrupted by context cancellation, must fail the activity so Temporal
+	// retries it. Actor cache entries are already written
 	// and events dedupe on the unique index, so the retry is idempotent.
-	if len(eventWriteErrs) > 0 {
-		return fmt.Errorf("record spend rule events: %w", errors.Join(eventWriteErrs...))
+	if len(retryableErrs) > 0 {
+		return fmt.Errorf("evaluate spend rules: %w", errors.Join(retryableErrs...))
 	}
 
 	return nil
@@ -316,35 +331,44 @@ func (a *EvaluateOrg) evaluateRule(
 	actors []spendrules.Actor,
 	actorWindowSpend map[string]chrepo.ActorWindowSpendRow,
 	now time.Time,
-) error {
+) (exprErr error, err error) {
 	windowStart, windowEnd, err := spendrules.WindowBounds(rule.WindowKind, now)
 	if err != nil {
 		logger.ErrorContext(ctx, "window bounds for rule", attr.SlogError(err), attr.SlogSpendRuleID(rule.ID.String()))
-		return nil
+		return nil, nil
 	}
 	ruleURN := urn.NewSpendRule(rule.Slug, rule.Version)
 	limitUSD := rule.LimitUsdCents.USD()
 
-	matched, err := spendrules.MatchActors(a.celEng, rule.TargetExpr, actors)
+	// MatchActors and EvalRuleUsages fail closed. Their errors carry
+	// tenant-authored source, so only the failure class is logged and
+	// returned.
+	matched, err := spendrules.MatchActors(ctx, a.celEng, rule.TargetExpr, actors)
 	if err != nil {
-		logger.ErrorContext(ctx, "match actors for rule", attr.SlogError(err), attr.SlogSpendRuleID(rule.ID.String()))
-		return nil
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, fmt.Errorf("match actors for rule %s: %w", rule.ID, ctxErr)
+		}
+		exprErr = fmt.Errorf("spend rule %s target: %w", rule.ID, celeval.Classify(err))
+		logger.ErrorContext(ctx, "spend rule target failed; enforcing fail-closed", attr.SlogError(celeval.Classify(err)), attr.SlogSpendRuleID(rule.ID.String()))
 	}
 
 	if len(matched) == 0 {
-		return nil
+		return exprErr, nil
 	}
 
 	usages, err := spendrules.BuildActorWindowUsages(matched, actorWindowSpend, rule.WindowKind, limitUSD)
 	if err != nil {
 		logger.ErrorContext(ctx, "select actor spend for rule", attr.SlogError(err), attr.SlogSpendRuleID(rule.ID.String()))
-		return nil
+		return exprErr, nil
 	}
 
-	usages, err = spendrules.EvalRuleUsages(a.celEng, rule.RuleExpr, rule.WarnAtPct, usages)
+	usages, err = spendrules.EvalRuleUsages(ctx, a.celEng, rule.RuleExpr, rule.WarnAtPct, usages)
 	if err != nil {
-		logger.ErrorContext(ctx, "evaluate rule expression for rule", attr.SlogError(err), attr.SlogSpendRuleID(rule.ID.String()))
-		return nil
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return exprErr, fmt.Errorf("evaluate rule expression for rule %s: %w", rule.ID, ctxErr)
+		}
+		exprErr = errors.Join(exprErr, fmt.Errorf("spend rule %s rule expression: %w", rule.ID, celeval.Classify(err)))
+		logger.ErrorContext(ctx, "spend rule expression failed; enforcing fail-closed", attr.SlogError(celeval.Classify(err)), attr.SlogSpendRuleID(rule.ID.String()))
 	}
 
 	var writeErrs []error
@@ -388,5 +412,5 @@ func (a *EvaluateOrg) evaluateRule(
 		}
 	}
 
-	return errors.Join(writeErrs...)
+	return exprErr, errors.Join(writeErrs...)
 }

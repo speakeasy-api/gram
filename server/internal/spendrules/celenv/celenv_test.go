@@ -62,7 +62,7 @@ func TestCompileAndEvalExpressions(t *testing.T) {
 	for _, tc := range cases {
 		prg, err := eng.Compile(tc.expr)
 		require.NoError(t, err, "compile %q", tc.expr)
-		got, err := eng.Eval(prg, actor)
+		got, err := eng.Eval(t.Context(), prg, actor)
 		require.NoError(t, err, "eval %q", tc.expr)
 		require.Equal(t, tc.want, got, "eval %q", tc.expr)
 	}
@@ -75,19 +75,19 @@ func TestEvalWithEmptyAttributes(t *testing.T) {
 	prg, err := eng.Compile(`department_name == ""`)
 	require.NoError(t, err)
 
-	got, err := eng.Eval(prg, celenv.Actor{})
+	got, err := eng.Eval(t.Context(), prg, celenv.Actor{})
 	require.NoError(t, err)
 	require.True(t, got, "unset attributes evaluate as empty strings")
 
 	prg, err = eng.Compile(`"anything" in groups`)
 	require.NoError(t, err)
-	got, err = eng.Eval(prg, celenv.Actor{})
+	got, err = eng.Eval(t.Context(), prg, celenv.Actor{})
 	require.NoError(t, err)
 	require.False(t, got, "nil groups behave as an empty list")
 
 	prg, err = eng.Compile(`"admin" in roles`)
 	require.NoError(t, err)
-	got, err = eng.Eval(prg, celenv.Actor{})
+	got, err = eng.Eval(t.Context(), prg, celenv.Actor{})
 	require.NoError(t, err)
 	require.False(t, got, "nil roles behave as an empty list")
 }

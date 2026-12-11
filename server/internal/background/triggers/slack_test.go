@@ -294,7 +294,7 @@ func TestSlackFilterMatchesEventTypeAndCEL(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	match, err := config.Filter(slackTriggerEvent{
+	match, err := config.Filter(t.Context(), slackTriggerEvent{
 		EnvelopeType: "event_callback",
 		EventType:    "message",
 	})
@@ -313,7 +313,7 @@ func TestSlackFilterRejectsDisabledEventType(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	match, err := config.Filter(slackTriggerEvent{
+	match, err := config.Filter(t.Context(), slackTriggerEvent{
 		EnvelopeType: "event_callback",
 		EventType:    "message",
 	})
@@ -612,7 +612,7 @@ func TestSlackHandleWebhookMessageCarriesFileMetadata(t *testing.T) {
 		"filter": `size(event.files) > 0 && event.files[0].mimetype == "application/pdf"`,
 	})
 	require.NoError(t, err)
-	match, err := filtered.Filter(normalized)
+	match, err := filtered.Filter(t.Context(), normalized)
 	require.NoError(t, err)
 	require.True(t, match)
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -361,4 +362,145 @@ func TestWriteGateRulesFallbackSkipsOlderPayload(t *testing.T) {
 	var cached spendrules.GateRules
 	require.NoError(t, cacheImpl.Get(ctx, "spend_gate:rules:org_123", &cached))
 	require.Equal(t, "spend_rule:newer:v1", cached.Rules[0].RuleURN)
+}
+
+func TestGateBlocksWhenStoredTargetFailsToCompile(t *testing.T) {
+	t.Parallel()
+
+	failingTargets := map[string]string{
+		"over size limit":  `department_name == "` + strings.Repeat("a", celenv.MaxExpressionBytes) + `"`,
+		"unknown variable": `favorite_color == "blue"`,
+	}
+	for name, target := range failingTargets {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := t.Context()
+			cacheImpl := newGateCache()
+			actors := testActors()
+			writeGateRules(t, ctx, cacheImpl, "org_123", spendrules.GateRule{
+				RuleURN:     "spend_rule:engineering:v1",
+				RuleName:    "Engineering budget",
+				Action:      spendrules.ActionBlock,
+				TargetExpr:  target,
+				RuleExpr:    spendrules.DefaultRuleExpr,
+				LimitUSD:    100,
+				WarnAtPct:   80,
+				WindowKind:  spendrules.WindowMonthly,
+				WindowStart: time.Now().UTC().Add(-time.Hour),
+				WindowEnd:   time.Now().UTC().AddDate(0, 0, 7),
+			})
+			writeGateActor(t, ctx, cacheImpl, "org_123", actors[1], chrepo.ActorWindowSpendRow{
+				Email:       "sam@acme.com",
+				DailyCost:   0,
+				WeeklyCost:  0,
+				MonthlyCost: 150,
+			})
+			gate := newTestGate(t, cacheImpl)
+
+			block, err := gate.CheckBlocked(ctx, "org_123", "user_sam")
+			require.NoError(t, err)
+			require.NotNil(t, block, "a target that fails to compile must apply the rule")
+			require.Equal(t, "spend_rule:engineering:v1", block.RuleURN)
+		})
+	}
+}
+
+func TestGateAppliesBudgetWhenStoredTargetFailsToCompile(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	cacheImpl := newGateCache()
+	actors := testActors()
+	writeGateRules(t, ctx, cacheImpl, "org_123", spendrules.GateRule{
+		RuleURN:     "spend_rule:engineering:v1",
+		RuleName:    "Engineering budget",
+		Action:      spendrules.ActionBlock,
+		TargetExpr:  `favorite_color == "blue"`,
+		RuleExpr:    spendrules.DefaultRuleExpr,
+		LimitUSD:    100,
+		WarnAtPct:   80,
+		WindowKind:  spendrules.WindowMonthly,
+		WindowStart: time.Now().UTC().Add(-time.Hour),
+		WindowEnd:   time.Now().UTC().AddDate(0, 0, 7),
+	})
+	writeGateActor(t, ctx, cacheImpl, "org_123", actors[1], chrepo.ActorWindowSpendRow{
+		Email:       "sam@acme.com",
+		DailyCost:   0,
+		WeeklyCost:  0,
+		MonthlyCost: 50,
+	})
+	gate := newTestGate(t, cacheImpl)
+
+	block, err := gate.CheckBlocked(ctx, "org_123", "user_sam")
+	require.NoError(t, err)
+	require.Nil(t, block, "an actor under the limit stays unblocked")
+}
+
+func TestGateBlocksWhenStoredRuleExpressionFailsToEvaluate(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	cacheImpl := newGateCache()
+	actors := testActors()
+	writeGateRules(t, ctx, cacheImpl, "org_123", spendrules.GateRule{
+		RuleURN:    "spend_rule:engineering:v1",
+		RuleName:   "Engineering budget",
+		Action:     spendrules.ActionBlock,
+		TargetExpr: `email == "ada@acme.com"`,
+		// 101 * 10,000 cost units for a 1,000-character department name,
+		// over celenv.CostLimit.
+		RuleExpr:    `department_name.matches("` + strings.Repeat("a", 40_000) + `")`,
+		LimitUSD:    100,
+		WarnAtPct:   80,
+		WindowKind:  spendrules.WindowMonthly,
+		WindowStart: time.Now().UTC().Add(-time.Hour),
+		WindowEnd:   time.Now().UTC().AddDate(0, 0, 7),
+	})
+	actor := actors[0]
+	actor.Attrs.DepartmentName = strings.Repeat("b", 1000)
+	writeGateActor(t, ctx, cacheImpl, "org_123", actor, chrepo.ActorWindowSpendRow{
+		Email:       "ada@acme.com",
+		DailyCost:   0,
+		WeeklyCost:  0,
+		MonthlyCost: 0,
+	})
+	gate := newTestGate(t, cacheImpl)
+
+	block, err := gate.CheckBlocked(ctx, "org_123", "user_ada")
+	require.NoError(t, err)
+	require.NotNil(t, block, "a rule expression that fails to evaluate must count as breached")
+}
+
+func TestGateReturnsRequestCancellationInsteadOfBlocking(t *testing.T) {
+	t.Parallel()
+
+	cacheImpl := newGateCache()
+	actors := testActors()
+	writeGateRules(t, t.Context(), cacheImpl, "org_123", spendrules.GateRule{
+		RuleURN:     "spend_rule:engineering:v1",
+		RuleName:    "Engineering budget",
+		Action:      spendrules.ActionBlock,
+		TargetExpr:  `department_name == "Sales"`,
+		RuleExpr:    spendrules.DefaultRuleExpr,
+		LimitUSD:    100,
+		WarnAtPct:   80,
+		WindowKind:  spendrules.WindowMonthly,
+		WindowStart: time.Now().UTC().Add(-time.Hour),
+		WindowEnd:   time.Now().UTC().AddDate(0, 0, 7),
+	})
+	writeGateActor(t, t.Context(), cacheImpl, "org_123", actors[0], chrepo.ActorWindowSpendRow{
+		Email:       "ada@acme.com",
+		DailyCost:   0,
+		WeeklyCost:  0,
+		MonthlyCost: 0,
+	})
+	gate := newTestGate(t, cacheImpl)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	block, err := gate.CheckBlocked(ctx, "org_123", "user_ada")
+	require.ErrorIs(t, err, context.Canceled)
+	require.Nil(t, block)
 }

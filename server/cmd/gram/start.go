@@ -1271,7 +1271,7 @@ func newStartCommand() *cli.Command {
 			if err != nil {
 				return fmt.Errorf("load built-in exclusion library: %w", err)
 			}
-			customRulesScanner, err := customruleanalyzer.NewScanner(db)
+			customRulesScanner, err := customruleanalyzer.NewScanner(logger, db)
 			if err != nil {
 				return fmt.Errorf("create custom rules scanner: %w", err)
 			}

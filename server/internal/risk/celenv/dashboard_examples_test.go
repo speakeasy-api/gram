@@ -52,8 +52,25 @@ func TestDashboardExamplesCompile(t *testing.T) {
 		all = append(all, entry{"detection", e.Label, e.Expr})
 	}
 
+	sampleMsgs := []Message{
+		{Type: "user_message", Content: "production password sk-12345678901234567890123456789012"},
+		{Type: "tool_response", Content: `{"error":"denied"}`},
+		{Type: "tool_request", Tools: []Tool{
+			{Name: "github:delete_repo", Server: "github", Function: "delete_repo", Args: `{"command":"rm -rf /tmp"}`},
+			{Name: "internal-docs:get_page", Server: "internal-docs", Function: "get_page", Args: `{}`},
+		}},
+	}
+
 	for _, e := range all {
-		_, err := eng.Compile(e.expr)
+		prg, err := eng.Compile(e.expr)
 		require.NoErrorf(t, err, "%s example %q", e.group, e.label)
+		for _, msg := range sampleMsgs {
+			if e.group == "detection" {
+				_, _, err = eng.EvalDetection(t.Context(), prg, msg)
+			} else {
+				_, err = eng.EvalScope(t.Context(), prg, msg)
+			}
+			require.NoErrorf(t, err, "evaluate %s example %q", e.group, e.label)
+		}
 	}
 }

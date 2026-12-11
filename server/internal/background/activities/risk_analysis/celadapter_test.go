@@ -24,7 +24,7 @@ func scanCEL(t *testing.T, view MessageView, rules []CompiledCELRule) []scanners
 	t.Helper()
 	eng, err := celenv.New()
 	require.NoError(t, err)
-	findings, err := ScanCELRules(eng, view, rules)
+	findings, err := ScanCELRules(t.Context(), eng, view, rules)
 	require.NoError(t, err)
 	return findings
 }

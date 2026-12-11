@@ -1,6 +1,7 @@
 package customruleanalyzer
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/speakeasy-api/gram/server/internal/celeval"
@@ -30,14 +31,14 @@ func newEvaluator(size int) (*evaluator, error) {
 	return &evaluator{eng: eng, compiler: compiler}, nil
 }
 
-// execute evaluates expr against msg and returns the matched spans. Compilation
-// failures are not cached; callers retain their existing retry/error policy.
-func (e *evaluator) execute(expr string, msg celenv.Message) ([]celenv.Span, bool, error) {
+// execute evaluates expr against msg under a bounded deadline context and
+// returns the matched spans. Compilation failures are not cached.
+func (e *evaluator) execute(ctx context.Context, expr string, msg celenv.Message) ([]celenv.Span, bool, error) {
 	prg, err := e.compiler.Compile(expr)
 	if err != nil {
 		return nil, false, fmt.Errorf("compile detection expr: %w", err)
 	}
-	spans, matched, err := e.eng.EvalDetection(prg, msg)
+	spans, matched, err := e.eng.EvalDetection(ctx, prg, msg)
 	if err != nil {
 		return nil, false, fmt.Errorf("eval detection expr: %w", err)
 	}
