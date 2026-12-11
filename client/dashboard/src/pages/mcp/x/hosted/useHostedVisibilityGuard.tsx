@@ -155,6 +155,8 @@ export function useHostedVisibilityGuard({
           toolsetSlug={toolsetSlug}
           environmentSlug={attachedEnvironment?.slug ?? ""}
           variableNames={systemVarNames}
+          // The name the server's page shows in its header.
+          serverName={server.name || server.slug || toolsetSlug}
         />
       )}
       <ServerEnableDialog

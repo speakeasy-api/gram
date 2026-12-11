@@ -109,7 +109,7 @@ const PUBLIC_VISIBILITY_OPTION: VisibilityOption = {
 };
 
 export const HOSTED_PUBLIC_DESCRIPTION =
-  "Anyone with the URL can read the tools hosted by this server. Authentication is still required to use the tools.";
+  "Anyone with the URL can read and call the tools hosted by this server. Calls use any values stored for the server.";
 
 export const ALL_VISIBILITY_OPTIONS = [
   ...VISIBILITY_OPTIONS,

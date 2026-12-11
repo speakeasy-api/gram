@@ -71,7 +71,7 @@ export function ServerEnableDialog({
               {currentlyEnabled
                 ? "Disabling this server will stop all requests and may affect any applications using this MCP server."
                 : targetIsPublic
-                  ? "This will enable the server and make it publicly accessible. Anyone with the URL can read the tools hosted by this server. Authentication is still required to use the tools."
+                  ? "This will enable the server and make it publicly accessible. Anyone with the URL can read and call the tools hosted by this server. Calls use any values stored for the server."
                   : "Enabling this server will allow it to receive requests. Standard usage charges may apply based on your plan."}
             </Text>
           )}
