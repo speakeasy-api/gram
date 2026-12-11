@@ -156,11 +156,9 @@ type AttentionItem = {
   labelNode?: ReactNode;
   detail: string;
   tone: "destructive" | "warning";
-} & (
-  | { prompt: string }
-  | { href: string }
-  | { onOpen: (row: HTMLButtonElement) => void }
-);
+  /** The connection problem the row opens, so closing its panel can find the row. */
+  problemId?: string;
+} & ({ prompt: string } | { href: string } | { onOpen: () => void });
 
 function NeedsAttention({ className }: { className?: string }): JSX.Element {
   const { hasScope } = useRBAC();
@@ -235,6 +233,7 @@ function NeedsAttention({ className }: { className?: string }): JSX.Element {
       (p) =>
         ({
           key: `connection:${p.id}`,
+          problemId: p.id,
           label: problemHeadline(p, now),
           labelNode: (
             <>
@@ -248,7 +247,7 @@ function NeedsAttention({ className }: { className?: string }): JSX.Element {
           tone: "destructive",
           // Opens in place when the panel can read it here; otherwise the page that lists it.
           ...(connectionProblemScope(p)
-            ? { onOpen: (row) => panel.show(p.id, row) }
+            ? { onOpen: () => panel.show(p.id) }
             : { href: connectionProblemHref(routes, p, connections.asOf) }),
         }) satisfies AttentionItem,
     ),
@@ -301,7 +300,7 @@ function NeedsAttention({ className }: { className?: string }): JSX.Element {
             </li>
           )}
           {items.map((item) => (
-            <li key={item.key}>
+            <li key={item.key} data-problem-row={item.problemId}>
               <ActionRow
                 {...("prompt" in item
                   ? { prompt: item.prompt }

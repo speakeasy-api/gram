@@ -269,13 +269,16 @@ export function AttemptsTable({
         onRowClick={onOpen}
         cellPadding="condensed"
         renderRow={(row, element) => {
-          const rowElement =
-            row.id === selectedId
-              ? cloneElement(element as ReactElement<Record<string, unknown>>, {
-                  className: "bg-accent",
-                  "aria-current": true,
-                })
-              : element;
+          const rowElement = cloneElement(
+            element as ReactElement<Record<string, unknown>>,
+            {
+              "data-attempt-row": row.id,
+              ...(row.id === selectedId && {
+                className: "bg-accent",
+                "aria-current": true,
+              }),
+            },
+          );
           const heading = headings.get(row.id);
           if (!heading) return rowElement;
           return (

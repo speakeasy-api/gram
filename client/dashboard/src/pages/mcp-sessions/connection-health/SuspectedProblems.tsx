@@ -159,6 +159,7 @@ export function SuspectedProblems({
                 <button
                   type="button"
                   onClick={() => onOpen(problem)}
+                  data-problem-row={problem.id}
                   className="flex min-w-[min(100%,20rem)] flex-1 items-center gap-3 text-left after:absolute after:inset-0"
                 >
                   <span

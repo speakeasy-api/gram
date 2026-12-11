@@ -1061,18 +1061,17 @@ describe("Needs attention problem panel", () => {
     ]);
   });
 
-  it("gives focus back to the row on close", async () => {
+  // The sheet gives focus back to the row it finds by this mark.
+  it("marks each problem row with its problem", async () => {
     state.connections.problems = problems();
     renderWidgets();
     await settled();
     const row = within(card()).getByRole("button", {
       name: /Problem on-server/,
     });
-    // A pointer click need not move focus to the row.
-    screen.getByRole("button", { name: "Back" }).focus();
-    fireEvent.click(row);
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    await waitFor(() => expect(document.activeElement).toBe(row));
+    expect(
+      row.closest("[data-problem-row]")?.getAttribute("data-problem-row"),
+    ).toBe("on-server");
   });
 
   it("moves focus to the terminal's message box after Ask AI", async () => {

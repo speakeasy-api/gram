@@ -13,8 +13,9 @@ export const WIDGET_CLASS = "min-h-0 overflow-hidden";
 export const WIDGET_HEADER_CLASS = "py-3";
 export const WIDGET_BODY_CLASS = "min-h-0 flex-1 overflow-y-auto";
 
+// The focus outline sits inside the row, so the scrolling body does not clip it.
 const ACTION_ROW_CLASS =
-  "group hover:bg-muted/50 flex w-full items-start gap-3 px-6 py-3 text-left";
+  "group hover:bg-muted/50 flex w-full items-start gap-3 px-6 py-3 text-left focus-visible:-outline-offset-2";
 
 /**
  * One row that sends its question to the terminal beside every widget, or,
@@ -26,7 +27,7 @@ export function ActionRow({
 }: { children: ReactNode } & (
   | { prompt: string }
   | { href: string }
-  | { onOpen: (row: HTMLButtonElement) => void }
+  | { onOpen: () => void }
 )): JSX.Element {
   const sendPrompt = useAskTerminal();
   if ("onOpen" in target) {
@@ -34,7 +35,7 @@ export function ActionRow({
       <button
         type="button"
         className={ACTION_ROW_CLASS}
-        onClick={(event) => target.onOpen(event.currentTarget)}
+        onClick={target.onOpen}
       >
         {children}
       </button>

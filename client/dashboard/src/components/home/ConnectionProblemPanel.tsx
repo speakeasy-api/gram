@@ -15,9 +15,8 @@ import type { ProblemPanel, ProblemScope } from "./useProblemPanel";
 const NO_SCOPE: ProblemScope = { providerId: "" };
 
 /**
- * The problem's panel over the Overview. Its Ask AI asks the terminal, not the dock.
- * Opened from the address, the sheet has no trigger to hand focus back to, so on
- * closing focus goes back to the row, or to the terminal after asking it.
+ * The problem's panel over the Overview. Its Ask AI asks the terminal, not the dock,
+ * and focus then goes to the terminal; otherwise the sheet hands it back to the row.
  */
 export function ConnectionProblemSheet({
   panel,
@@ -25,7 +24,6 @@ export function ConnectionProblemSheet({
   panel: ProblemPanel;
 }): JSX.Element {
   const id = panel.open?.id ?? null;
-  const { opener } = panel;
   const [now] = useRangeClock(id ?? "");
   // Kept after closing, so the panel does not change while it slides out.
   const [scope, setScope] = useState<ProblemScope | null>(null);
@@ -51,31 +49,23 @@ export function ConnectionProblemSheet({
   }, [refused, id, queryClient, close]);
 
   const { sendPrompt } = useInsightsState();
-  const returnTo = useRef<HTMLElement | null>(null);
   const asked = useRef(false);
+  const toTerminal = useRef(false);
   useEffect(() => {
-    if (id) {
-      // Recorded at the click: a pointer click need not focus the row.
-      returnTo.current = opener.current;
-      opener.current = null;
-      asked.current = false;
-      return;
-    }
-    const toTerminal = asked.current;
-    const row = returnTo.current;
-    returnTo.current = null;
+    toTerminal.current = !id && asked.current;
     asked.current = false;
-    if (!toTerminal && !row) return;
-    return afterSheetCloses(() => {
-      if (!toTerminal) {
-        row?.focus();
-        return;
-      }
+    if (!toTerminal.current) return;
+    const cancel = afterSheetCloses(() => {
+      toTerminal.current = false;
       const terminal = document.getElementById(HOME_TERMINAL_ID);
       terminal?.scrollIntoView({ behavior: "smooth", block: "nearest" });
       if (terminal) composerIn(terminal)?.focus({ preventScroll: true });
     });
-  }, [id, opener]);
+    return () => {
+      toTerminal.current = false;
+      cancel();
+    };
+  }, [id]);
   // Continues the terminal's conversation, as the card's own rows do.
   const ask = useCallback(
     (prompt: string) => {
@@ -93,6 +83,9 @@ export function ConnectionProblemSheet({
         serverId={scope?.serverId}
         now={now}
         onClose={panel.close}
+        skipReturnFocus={() =>
+          toTerminal.current && !!document.getElementById(HOME_TERMINAL_ID)
+        }
       />
     </AskAiTargetContext.Provider>
   );

@@ -28,7 +28,7 @@ import { ActionCard } from "./ActionCard";
 import { AskAiButton } from "./AskAiButton";
 import { useCanAskAi } from "./askAi";
 import { PROBLEM_FIX_QUESTION, type Investigation } from "./investigation";
-import { logsSearch } from "./filters";
+import { logsSearch, PROBLEM_PARAM } from "./filters";
 import {
   appLabel,
   axisLabels,
@@ -43,6 +43,7 @@ import {
   SOURCE_LABELS,
   sourceSentence,
 } from "./format";
+import { useReturnFocus } from "./sheetFocus";
 import type { SuspectedProblemDetail } from "./types";
 
 /** One suspected problem, opened from the Overview's panel or a server's tab. */
@@ -52,6 +53,7 @@ export function ProblemDetailSheet({
   serverId,
   now,
   onClose,
+  skipReturnFocus,
 }: {
   id: string | null;
   providerId: string;
@@ -59,10 +61,18 @@ export function ProblemDetailSheet({
   serverId?: string;
   now: Date;
   onClose: () => void;
+  /** True when the closing hands focus somewhere else. */
+  skipReturnFocus?: () => boolean;
 }): JSX.Element {
   const query = useSuspectedProblem({ providerId, serverId }, id);
   const problem = query.data?.problem;
   const data = query.data;
+  const returnFocus = useReturnFocus(
+    id,
+    "data-problem-row",
+    PROBLEM_PARAM,
+    skipReturnFocus,
+  );
   return (
     <Sheet
       open={!!id}
@@ -70,7 +80,10 @@ export function ProblemDetailSheet({
         if (!open) onClose();
       }}
     >
-      <SheetContent className="bg-card w-full gap-0 overflow-y-auto p-0 sm:max-w-[600px]">
+      <SheetContent
+        className="bg-card w-full gap-0 overflow-y-auto p-0 sm:max-w-[600px]"
+        {...returnFocus}
+      >
         {problem ? (
           <ProblemBody
             problem={problem}

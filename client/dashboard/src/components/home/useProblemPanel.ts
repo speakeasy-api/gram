@@ -3,7 +3,7 @@ import {
   useSetSearchParam,
 } from "@/pages/mcp-sessions/connection-health/filters";
 import { connectionProblemScope } from "@/pages/mcp-sessions/connection-health/links";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 import { useConnectionProblems } from "./useConnectionProblems";
 
@@ -16,9 +16,7 @@ export type ProblemScope = { providerId: string; serverId?: string };
 export type ProblemPanel = {
   /** The open problem and where its panel reads it. */
   open: { id: string; scope: ProblemScope } | null;
-  /** The row that opened it, which gets focus back on closing. */
-  opener: { current: HTMLElement | null };
-  show: (id: string, opener: HTMLElement) => void;
+  show: (id: string) => void;
   close: () => void;
 };
 
@@ -68,15 +66,10 @@ export function useProblemPanel(
     if (unplaceable) setParam(PROBLEM_PARAM, null);
   }, [unplaceable, setParam]);
 
-  const opener = useRef<HTMLElement | null>(null);
   return {
     open,
-    opener,
     show: useCallback(
-      (next: string, from: HTMLElement) => {
-        opener.current = from;
-        setParam(PROBLEM_PARAM, next);
-      },
+      (next: string) => setParam(PROBLEM_PARAM, next),
       [setParam],
     ),
     close: useCallback(() => setParam(PROBLEM_PARAM, null), [setParam]),

@@ -43,6 +43,7 @@ import {
   stepResultLabel,
   type ServerNoun,
 } from "./format";
+import { useReturnFocus } from "./sheetFocus";
 import type { AttemptDetail } from "./types";
 
 /** One attempt, opened from a Connection Logs row or its menu. */
@@ -67,6 +68,11 @@ export function AttemptDetailSheet({
 }): JSX.Element {
   const { query, attempt, elsewhere, failed, isPending, retry } =
     useAttemptHere(reference, providerId, lockedServerId);
+  const returnFocus = useReturnFocus(
+    attempt?.id ?? reference,
+    "data-attempt-row",
+    ATTEMPT_PARAM,
+  );
   return (
     <Sheet
       open={!!reference}
@@ -74,7 +80,10 @@ export function AttemptDetailSheet({
         if (!open) onClose();
       }}
     >
-      <SheetContent className="bg-card w-full gap-0 overflow-y-auto p-0 sm:max-w-[600px]">
+      <SheetContent
+        className="bg-card w-full gap-0 overflow-y-auto p-0 sm:max-w-[600px]"
+        {...returnFocus}
+      >
         {attempt ? (
           <AttemptDetailBody
             attempt={attempt}
