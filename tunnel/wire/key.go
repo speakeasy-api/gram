@@ -38,7 +38,33 @@ const (
 	// mint time. Stripped by the gateway before agent forwarding and by
 	// gram-server before client relay.
 	HeaderTunnelAgentSession = "X-Gram-Tunnel-Agent-Session"
+	// HeaderAgentInstance carries a random ID an agent process keeps across
+	// all its sessions. Only the gateway sees it; it publishes AgentInstanceHash
+	// in the connection snapshot.
+	HeaderAgentInstance = "X-Gram-Tunnel-Agent-Instance"
 )
+
+// AgentInstanceHash returns the published form of an agent instance ID, or ""
+// when the ID is not 64 hex characters.
+func AgentInstanceHash(instanceID string) string {
+	if len(instanceID) != 64 {
+		return ""
+	}
+	if _, err := hex.DecodeString(instanceID); err != nil {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(instanceID))
+	return hex.EncodeToString(sum[:])
+}
+
+// IsAgentInstanceHash reports whether value is a well-formed AgentInstanceHash.
+func IsAgentInstanceHash(value string) bool {
+	if len(value) != sha256.Size*2 {
+		return false
+	}
+	_, err := hex.DecodeString(value)
+	return err == nil
+}
 
 // Tunnel forward error statuses reported in HeaderTunnelError. Callers switch on
 // these to decide retry/failover: *NoLiveSession, *TunnelBusy,

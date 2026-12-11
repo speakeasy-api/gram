@@ -167,6 +167,67 @@ func TestDeleteRemovesMappingAndSlot(t *testing.T) {
 	require.Zero(t, count)
 }
 
+func TestRepinKeepsExpiryAndNeverRevives(t *testing.T) {
+	t.Parallel()
+
+	store := newTestStore(t, time.Hour, 2)
+	tunnelID := testTunnelID(t)
+	sid, err := MintSessionID()
+	require.NoError(t, err)
+	original := Session{BackendSessionID: "b", GatewayAddr: "a", AgentSessionID: "s", AgentInstanceHash: "i"}
+	require.NoError(t, store.Reserve(t.Context(), tunnelID, "server-1", sid))
+	require.NoError(t, store.Commit(t.Context(), tunnelID, "server-1", sid, original))
+	ttlBefore, err := store.redis.PTTL(t.Context(), mappingKey(tunnelID, "server-1", sid)).Result()
+	require.NoError(t, err)
+
+	moved := Session{BackendSessionID: "b", GatewayAddr: "a2", AgentSessionID: "s2", AgentInstanceHash: "i"}
+	require.NoError(t, store.Repin(t.Context(), tunnelID, "server-1", sid, original, moved))
+	got, err := store.Resolve(t.Context(), tunnelID, "server-1", sid, false)
+	require.NoError(t, err)
+	require.Equal(t, moved, *got)
+	ttlAfter, err := store.redis.PTTL(t.Context(), mappingKey(tunnelID, "server-1", sid)).Result()
+	require.NoError(t, err)
+	require.Positive(t, ttlAfter)
+	require.LessOrEqual(t, ttlAfter, ttlBefore)
+
+	require.NoError(t, store.Delete(t.Context(), tunnelID, "server-1", sid))
+	require.ErrorIs(t, store.Repin(t.Context(), tunnelID, "server-1", sid, moved, moved), ErrNotFound)
+	_, err = store.Resolve(t.Context(), tunnelID, "server-1", sid, false)
+	require.ErrorIs(t, err, ErrNotFound)
+}
+
+// A request that resolved the session before another request moved it must
+// neither overwrite nor drop the newer pin.
+func TestStaleRequestsKeepANewerPin(t *testing.T) {
+	t.Parallel()
+
+	store := newTestStore(t, time.Hour, 2)
+	tunnelID := testTunnelID(t)
+	sid, err := MintSessionID()
+	require.NoError(t, err)
+	old := Session{BackendSessionID: "b", GatewayAddr: "a", AgentSessionID: "s", AgentInstanceHash: "i"}
+	require.NoError(t, store.Reserve(t.Context(), tunnelID, "server-1", sid))
+	require.NoError(t, store.Commit(t.Context(), tunnelID, "server-1", sid, old))
+
+	replacement := Session{BackendSessionID: "b", GatewayAddr: "a2", AgentSessionID: "s2", AgentInstanceHash: "i"}
+	require.NoError(t, store.Repin(t.Context(), tunnelID, "server-1", sid, old, replacement))
+
+	stale := Session{BackendSessionID: "b", GatewayAddr: "a3", AgentSessionID: "s3", AgentInstanceHash: "i"}
+	require.ErrorIs(t, store.Repin(t.Context(), tunnelID, "server-1", sid, old, stale), ErrPinChanged)
+	require.ErrorIs(t, store.DeleteIfPinned(t.Context(), tunnelID, "server-1", sid, old), ErrPinChanged)
+	got, err := store.Resolve(t.Context(), tunnelID, "server-1", sid, false)
+	require.NoError(t, err)
+	require.Equal(t, replacement, *got)
+
+	require.NoError(t, store.DeleteIfPinned(t.Context(), tunnelID, "server-1", sid, replacement))
+	_, err = store.Resolve(t.Context(), tunnelID, "server-1", sid, false)
+	require.ErrorIs(t, err, ErrNotFound)
+	count, err := store.ActiveCount(t.Context(), tunnelID)
+	require.NoError(t, err)
+	require.Zero(t, count)
+	require.ErrorIs(t, store.DeleteIfPinned(t.Context(), tunnelID, "server-1", sid, replacement), ErrNotFound)
+}
+
 func TestPurgeDropsAllTunnelSessions(t *testing.T) {
 	t.Parallel()
 

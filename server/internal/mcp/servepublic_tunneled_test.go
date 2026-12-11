@@ -28,6 +28,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/mcp"
 	"github.com/speakeasy-api/gram/server/internal/mcp/tunnelrouting"
+	"github.com/speakeasy-api/gram/server/internal/mcp/tunnelsessions"
 	mcpendpointsrepo "github.com/speakeasy-api/gram/server/internal/mcpendpoints/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers"
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
@@ -36,6 +37,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	tunneledmcprepo "github.com/speakeasy-api/gram/server/internal/tunneledmcp/repo"
 	"github.com/speakeasy-api/gram/tunnel/metrics"
+	"github.com/speakeasy-api/gram/tunnel/route"
 	"github.com/speakeasy-api/gram/tunnel/wire"
 )
 
@@ -84,6 +86,9 @@ type fakeTunnelGateway struct {
 	// challenge, when set, is emitted as WWW-Authenticate on every backend
 	// response to prove Speakeasy strips it for anonymous callers.
 	challenge string
+	// claimedInstance, when set, is a backend response header that claims an
+	// agent instance. The gateway snapshot is the only trusted source.
+	claimedInstance string
 
 	mu       sync.Mutex
 	forwards []http.Header
@@ -140,6 +145,9 @@ func (g *fakeTunnelGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if !g.legacy {
 		w.Header().Set(wire.HeaderTunnelAgentSession, g.agentSessionID)
+		if g.claimedInstance != "" {
+			w.Header().Set("X-Gram-Tunnel-Agent-Instance-Hash", g.claimedInstance)
+		}
 	}
 	if g.challenge != "" {
 		w.Header().Set("WWW-Authenticate", g.challenge)
@@ -561,6 +569,215 @@ func TestServePublic_Tunneled_DeadGatewayDialDropsSession(t *testing.T) {
 	require.ErrorAs(t, err, &oopsErr)
 	require.Equal(t, oops.CodeNotFound, oopsErr.Code)
 	require.Zero(t, replacementGateway.forwardCount(), "dropped session must not reach a replacement gateway")
+}
+
+// testAgentInstanceHash is the published instance of the agent behind the
+// fake gateways in session-move tests.
+var testAgentInstanceHash = wire.AgentInstanceHash(strings.Repeat("a1", 32))
+
+// publishAgentSnapshot publishes the connection snapshot a gateway at
+// gatewayURL keeps for agentSessionID.
+func publishAgentSnapshot(t *testing.T, ctx context.Context, ti *testInstance, tunnelID uuid.UUID, gatewayURL, agentSessionID, instanceHash string) {
+	t.Helper()
+	require.NoError(t, ti.tunnelRoutes.PublishConnections(ctx, tunnelID.String(), gatewayURL, []route.Connection{{
+		GatewaySessionID:  agentSessionID,
+		AgentInstanceHash: instanceHash,
+		ConnectedAt:       time.Now(),
+	}}, time.Hour))
+}
+
+// startReplacementGateway publishes a second gateway that serves the tunnel
+// through agentSessionID on behalf of the agent with instanceHash.
+func startReplacementGateway(t *testing.T, ctx context.Context, ti *testInstance, fixture publicTunnelFixture, agentSessionID, instanceHash string) (*fakeTunnelGateway, string) {
+	t.Helper()
+
+	gateway := &fakeTunnelGateway{t: t, agentSessionID: agentSessionID, backendSessionID: fixture.gateway.backendSessionID}
+	server := httptest.NewServer(gateway)
+	t.Cleanup(server.Close)
+	require.NoError(t, ti.tunnelRoutes.Publish(ctx, fixture.tunnelID.String(), server.URL, time.Hour))
+	publishAgentSnapshot(t, ctx, ti, fixture.tunnelID, server.URL, agentSessionID, instanceHash)
+	return gateway, server.URL
+}
+
+// newMovingSessionFixture initializes a session through an agent whose
+// gateway published its instance.
+func newMovingSessionFixture(t *testing.T, ctx context.Context, ti *testInstance) (publicTunnelFixture, string) {
+	t.Helper()
+	gateway := &fakeTunnelGateway{t: t, agentSessionID: "agent-1", backendSessionID: "backend-secret-session"}
+	fixture := newPublicTunnelFixture(t, ctx, ti, gateway, true)
+	publishAgentSnapshot(t, ctx, ti, fixture.tunnelID, fixture.gatewayServer.URL, "agent-1", testAgentInstanceHash)
+	return fixture, initializeTunneledPublicSession(t, ti, fixture)
+}
+
+func requireSessionMoving(t *testing.T, err error) {
+	t.Helper()
+	var oopsErr *oops.ShareableError
+	require.ErrorAs(t, err, &oopsErr)
+	require.Equal(t, oops.CodeUnavailable, oopsErr.Code, "a session waiting for its agent is retryable")
+}
+
+// A gateway restart moves the agent to another gateway; its backend session
+// lives in the customer's MCP server, so the pinned session follows it.
+func TestServePublic_Tunneled_SessionFollowsAgentToAnotherGateway(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestMCPService(t)
+	fixture, sid := newMovingSessionFixture(t, ctx, ti)
+
+	replacement, _ := startReplacementGateway(t, ctx, ti, fixture, "agent-2", testAgentInstanceHash)
+	require.NoError(t, ti.tunnelRoutes.Unpublish(ctx, fixture.tunnelID.String(), fixture.gatewayServer.URL))
+	before := fixture.gateway.forwardCount()
+
+	w, err := serveTunneledPublicRequest(t, ti, fixture.endpointSlug, http.MethodPost, makeToolsListBody(), sid)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, w.Code, "tools/list response: %s", w.Body.String())
+	forwarded := replacement.lastForward()
+	require.Equal(t, "agent-2", forwarded.Get(wire.HeaderTunnelAgentSession))
+	require.Equal(t, "backend-secret-session", forwarded.Get("Mcp-Session-Id"))
+	require.Equal(t, before, fixture.gateway.forwardCount())
+
+	// The move is stored: later requests go straight to the new session.
+	require.NoError(t, ti.tunnelRoutes.DeleteConnections(ctx, fixture.tunnelID.String()))
+	w, err = serveTunneledPublicRequest(t, ti, fixture.endpointSlug, http.MethodPost, makeToolsListBody(), sid)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, w.Code, "tools/list response: %s", w.Body.String())
+	require.Equal(t, 2, replacement.forwardCount())
+}
+
+// Agents of one tunnel reconnect at slightly different times, so a session
+// whose agent has not reappeared yet is kept and answered with a retry.
+func TestServePublic_Tunneled_SessionWaitsForItsAgentToReappear(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestMCPService(t)
+	fixture, sid := newMovingSessionFixture(t, ctx, ti)
+
+	// Another agent of the tunnel moved first and the old route is gone.
+	otherAgent, _ := startReplacementGateway(t, ctx, ti, fixture, "agent-other", wire.AgentInstanceHash(strings.Repeat("b2", 32)))
+	require.NoError(t, ti.tunnelRoutes.Unpublish(ctx, fixture.tunnelID.String(), fixture.gatewayServer.URL))
+
+	_, err := serveTunneledPublicRequest(t, ti, fixture.endpointSlug, http.MethodPost, makeToolsListBody(), sid)
+	requireSessionMoving(t, err)
+	_, err = serveTunneledPublicRequest(t, ti, fixture.endpointSlug, http.MethodPost, makeToolsListBody(), sid)
+	requireSessionMoving(t, err)
+	require.Zero(t, otherAgent.forwardCount(), "another agent's backend does not know the session")
+
+	replacement, _ := startReplacementGateway(t, ctx, ti, fixture, "agent-2", testAgentInstanceHash)
+	w, err := serveTunneledPublicRequest(t, ti, fixture.endpointSlug, http.MethodPost, makeToolsListBody(), sid)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, w.Code, "tools/list response: %s", w.Body.String())
+	require.Equal(t, "agent-2", replacement.lastForward().Get(wire.HeaderTunnelAgentSession))
+}
+
+// Once the wait runs out the session ends, as it did before sessions could move.
+func TestServePublic_Tunneled_SessionEndsWhenItsAgentDoesNotReappear(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestMCPService(t)
+	fixture, sid := newMovingSessionFixture(t, ctx, ti)
+	require.NoError(t, ti.tunnelRoutes.Unpublish(ctx, fixture.tunnelID.String(), fixture.gatewayServer.URL))
+	_, _ = startReplacementGateway(t, ctx, ti, fixture, "agent-other", wire.AgentInstanceHash(strings.Repeat("b2", 32)))
+
+	_, err := serveTunneledPublicRequest(t, ti, fixture.endpointSlug, http.MethodPost, makeToolsListBody(), sid)
+	requireSessionMoving(t, err)
+
+	// Backdate the start of the wait past the grace period.
+	client, err := infra.NewRedisClient(t, 0)
+	require.NoError(t, err)
+	store := tunnelsessions.NewStore(client, time.Hour, 100)
+	tunnelID, serverID := fixture.tunnelID.String(), fixture.server.ID.String()
+	waiting, err := store.Resolve(ctx, tunnelID, serverID, sid, false)
+	require.NoError(t, err)
+	require.NotZero(t, waiting.UnroutedSinceMs)
+	expired := *waiting
+	expired.UnroutedSinceMs = time.Now().Add(-time.Hour).UnixMilli()
+	require.NoError(t, store.Repin(ctx, tunnelID, serverID, sid, *waiting, expired))
+
+	_, err = serveTunneledPublicRequest(t, ti, fixture.endpointSlug, http.MethodPost, makeToolsListBody(), sid)
+	requireNotFoundOops(t, err)
+	_, err = store.Resolve(ctx, tunnelID, serverID, sid, false)
+	require.ErrorIs(t, err, tunnelsessions.ErrNotFound)
+}
+
+// The gateway can serve an initialize before it publishes the agent's
+// snapshot; the instance is filled in once it appears.
+func TestServePublic_Tunneled_SessionLearnsAgentInstancePublishedLate(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestMCPService(t)
+	gateway := &fakeTunnelGateway{t: t, agentSessionID: "agent-1", backendSessionID: "backend-secret-session"}
+	fixture := newPublicTunnelFixture(t, ctx, ti, gateway, true)
+	sid := initializeTunneledPublicSession(t, ti, fixture)
+
+	publishAgentSnapshot(t, ctx, ti, fixture.tunnelID, fixture.gatewayServer.URL, "agent-1", testAgentInstanceHash)
+	w, err := serveTunneledPublicRequest(t, ti, fixture.endpointSlug, http.MethodPost, makeToolsListBody(), sid)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, w.Code, "tools/list response: %s", w.Body.String())
+
+	// The old gateway's snapshot is gone by the time the session moves.
+	require.NoError(t, ti.tunnelRoutes.DeleteConnectionOwner(ctx, fixture.tunnelID.String(), fixture.gatewayServer.URL))
+	replacement, _ := startReplacementGateway(t, ctx, ti, fixture, "agent-2", testAgentInstanceHash)
+	require.NoError(t, ti.tunnelRoutes.Unpublish(ctx, fixture.tunnelID.String(), fixture.gatewayServer.URL))
+
+	w, err = serveTunneledPublicRequest(t, ti, fixture.endpointSlug, http.MethodPost, makeToolsListBody(), sid)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, w.Code, "tools/list response: %s", w.Body.String())
+	require.Equal(t, "agent-2", replacement.lastForward().Get(wire.HeaderTunnelAgentSession))
+}
+
+// A session whose instance is still pending reads it from the old gateway's
+// snapshot when it moves.
+func TestServePublic_Tunneled_SessionLearnsAgentInstanceWhileMoving(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestMCPService(t)
+	gateway := &fakeTunnelGateway{t: t, agentSessionID: "agent-1", backendSessionID: "backend-secret-session"}
+	fixture := newPublicTunnelFixture(t, ctx, ti, gateway, true)
+	sid := initializeTunneledPublicSession(t, ti, fixture)
+
+	publishAgentSnapshot(t, ctx, ti, fixture.tunnelID, fixture.gatewayServer.URL, "agent-1", testAgentInstanceHash)
+	replacement, _ := startReplacementGateway(t, ctx, ti, fixture, "agent-2", testAgentInstanceHash)
+	require.NoError(t, ti.tunnelRoutes.Unpublish(ctx, fixture.tunnelID.String(), fixture.gatewayServer.URL))
+
+	w, err := serveTunneledPublicRequest(t, ti, fixture.endpointSlug, http.MethodPost, makeToolsListBody(), sid)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, w.Code, "tools/list response: %s", w.Body.String())
+	require.Equal(t, "agent-2", replacement.lastForward().Get(wire.HeaderTunnelAgentSession))
+}
+
+// Agents that report no instance keep the old behavior.
+func TestServePublic_Tunneled_SessionWithoutAgentInstanceDoesNotMove(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestMCPService(t)
+	gateway := &fakeTunnelGateway{t: t, agentSessionID: "agent-1", backendSessionID: "backend-secret-session"}
+	fixture := newPublicTunnelFixture(t, ctx, ti, gateway, true)
+	sid := initializeTunneledPublicSession(t, ti, fixture)
+
+	replacement, _ := startReplacementGateway(t, ctx, ti, fixture, "agent-2", "")
+	require.NoError(t, ti.tunnelRoutes.Unpublish(ctx, fixture.tunnelID.String(), fixture.gatewayServer.URL))
+
+	_, err := serveTunneledPublicRequest(t, ti, fixture.endpointSlug, http.MethodPost, makeToolsListBody(), sid)
+	requireNotFoundOops(t, err)
+	require.Zero(t, replacement.forwardCount())
+}
+
+// The backend controls part of the response, so an instance it claims is
+// never recorded; only the gateway's snapshot counts.
+func TestServePublic_Tunneled_SessionIgnoresInstanceClaimedByBackend(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestMCPService(t)
+	gateway := &fakeTunnelGateway{t: t, agentSessionID: "agent-1", backendSessionID: "backend-secret-session", claimedInstance: testAgentInstanceHash}
+	fixture := newPublicTunnelFixture(t, ctx, ti, gateway, true)
+	sid := initializeTunneledPublicSession(t, ti, fixture)
+
+	replacement, _ := startReplacementGateway(t, ctx, ti, fixture, "agent-2", testAgentInstanceHash)
+	require.NoError(t, ti.tunnelRoutes.Unpublish(ctx, fixture.tunnelID.String(), fixture.gatewayServer.URL))
+
+	_, err := serveTunneledPublicRequest(t, ti, fixture.endpointSlug, http.MethodPost, makeToolsListBody(), sid)
+	requireNotFoundOops(t, err)
+	require.Zero(t, replacement.forwardCount())
 }
 
 func TestServePublic_Tunneled_DeleteTerminatesSession(t *testing.T) {

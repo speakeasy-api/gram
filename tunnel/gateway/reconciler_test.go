@@ -1008,6 +1008,31 @@ func TestRoutesElsewhereIgnoresSessionsOfUnroutedGateways(t *testing.T) {
 	require.Contains(t, seen, "new-session")
 }
 
+func TestGatewayPublishesAgentInstanceHash(t *testing.T) {
+	t.Parallel()
+
+	const (
+		tunnelID = "tunnel-agent-instance"
+		key      = "gram_tunnel_agent_instance_key"
+	)
+	store := newRecordingRouteStore(false, false)
+	harness := newGatewayHarness(t, map[string]string{tunnelID: key}, store)
+	instanceID := strings.Repeat("c3", 32)
+	headers := http.Header{}
+	headers.Set(wire.HeaderAgentInstance, instanceID)
+	agent, _, err := dialTestAgentWithHeaders(t.Context(), harness.public.URL, key, headers, http.NotFoundHandler())
+	require.NoError(t, err)
+	t.Cleanup(agent.Close)
+
+	require.Eventually(t, func() bool {
+		connections, _ := store.Connections(t.Context(), tunnelID)
+		return len(connections) == 1 && connections[0].AgentInstanceHash == wire.AgentInstanceHash(instanceID)
+	}, 5*time.Second, 10*time.Millisecond)
+	connections, err := store.Connections(t.Context(), tunnelID)
+	require.NoError(t, err)
+	require.NotContains(t, connections[0].AgentInstanceHash, instanceID, "the raw instance id stays with the gateway")
+}
+
 func TestGatewayDrainConvergesDuringConcurrentChurn(t *testing.T) {
 	t.Parallel()
 

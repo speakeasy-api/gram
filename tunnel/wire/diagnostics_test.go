@@ -80,3 +80,19 @@ func TestGatewayDisplayDoesNotLogSecrets(t *testing.T) {
 	require.Equal(t, "wss://gateway.example:443", GatewayDisplay("wss://user:secret@gateway.example:443/connect?token=secret#secret"))
 	require.Empty(t, GatewayDisplay("https://gateway.example"))
 }
+
+func TestAgentInstanceHash(t *testing.T) {
+	t.Parallel()
+
+	instanceID := strings.Repeat("ab", 32)
+	hash := AgentInstanceHash(instanceID)
+	require.True(t, IsAgentInstanceHash(hash))
+	require.NotEqual(t, instanceID, hash)
+	require.Equal(t, hash, AgentInstanceHash(instanceID))
+	require.NotEqual(t, hash, AgentInstanceHash(strings.Repeat("cd", 32)))
+
+	for _, invalid := range []string{"", "short", strings.Repeat("zz", 32), strings.Repeat("ab", 33)} {
+		require.Empty(t, AgentInstanceHash(invalid))
+		require.False(t, IsAgentInstanceHash(invalid))
+	}
+}

@@ -50,6 +50,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/remotemcp/proxy"
 	"github.com/speakeasy-api/gram/server/internal/tunneledmcp/publiclimits"
 	tunneledmcprepo "github.com/speakeasy-api/gram/server/internal/tunneledmcp/repo"
+	"github.com/speakeasy-api/gram/tunnel/route"
 	"github.com/speakeasy-api/gram/tunnel/wire"
 )
 
@@ -546,11 +547,15 @@ func (s *Service) commitAnonymousSession(
 		return false, err
 	}
 
+	agentInstance, agentKnown := s.agentInstanceHash(ctx, logger, tunnelID, p.RemoteURL, agentSession)
 	session := tunnelsessions.Session{
-		BackendSessionID: backendSid,
-		GatewayAddr:      p.RemoteURL,
-		AgentSessionID:   agentSession,
-		ClientFamily:     clientFamily,
+		BackendSessionID:     backendSid,
+		GatewayAddr:          p.RemoteURL,
+		AgentSessionID:       agentSession,
+		AgentInstanceHash:    agentInstance,
+		AgentInstancePending: !agentKnown,
+		ClientFamily:         clientFamily,
+		UnroutedSinceMs:      0,
 	}
 	err := s.tunnelPublic.sessions.Commit(ctx, tunnelID, mcpServerID, sid, session)
 	switch {
@@ -563,6 +568,166 @@ func (s *Service) commitAnonymousSession(
 	resp.Header.Set(proxy.McpSessionIDHeader, sid)
 	logger.InfoContext(ctx, "anonymous tunnel session established")
 	return true, nil
+}
+
+// agentInstanceHash reads the instance of the agent behind agentSession from
+// the snapshot its gateway published, never from the response, which the
+// backend partly controls. known is false while the snapshot does not list
+// the session yet; a known empty hash is an agent that predates instances.
+func (s *Service) agentInstanceHash(ctx context.Context, logger *slog.Logger, tunnelID, gatewayURL, agentSession string) (hash string, known bool) {
+	store, ok := s.tunnelManager.routes.(route.ConnectionOwnerStore)
+	if !ok {
+		return "", true
+	}
+	byOwner, err := store.ConnectionsByOwner(ctx, tunnelID)
+	if err != nil {
+		logger.WarnContext(ctx, "load tunnel connections to record agent instance", attr.SlogError(err))
+		return "", false
+	}
+	for owner, connections := range byOwner {
+		if ownerURL, err := tunnelrouting.GatewayURL(owner); err != nil || ownerURL != gatewayURL {
+			continue
+		}
+		for _, connection := range connections {
+			if connection.GatewaySessionID != agentSession {
+				continue
+			}
+			if wire.IsAgentInstanceHash(connection.AgentInstanceHash) {
+				return connection.AgentInstanceHash, true
+			}
+			return "", true
+		}
+	}
+	return "", false
+}
+
+// resolvePendingInstance fills in an agent instance that was not yet
+// published at initialize. It returns session unchanged while still unknown.
+func (s *Service) resolvePendingInstance(ctx context.Context, logger *slog.Logger, tunnelID, mcpServerID, sid string, session *tunnelsessions.Session) *tunnelsessions.Session {
+	if !session.AgentInstancePending {
+		return session
+	}
+	hash, known := s.agentInstanceHash(ctx, logger, tunnelID, session.GatewayAddr, session.AgentSessionID)
+	if !known {
+		return session
+	}
+	resolved := *session
+	resolved.AgentInstanceHash = hash
+	resolved.AgentInstancePending = false
+	if err := s.tunnelPublic.sessions.Repin(ctx, tunnelID, mcpServerID, sid, *session, resolved); err != nil &&
+		!errors.Is(err, tunnelsessions.ErrNotFound) && !errors.Is(err, tunnelsessions.ErrPinChanged) {
+		logger.WarnContext(ctx, "store anonymous tunnel session agent instance", attr.SlogError(err))
+	}
+	return &resolved
+}
+
+// findAgentSession returns the recorded agent's newest session on a gateway
+// that still routes the tunnel, as the session pinned there.
+func (s *Service) findAgentSession(ctx context.Context, tunnelID string, session *tunnelsessions.Session, candidates []string) (*tunnelsessions.Session, error) {
+	store, ok := s.tunnelManager.routes.(route.ConnectionOwnerStore)
+	if !ok {
+		return nil, nil
+	}
+	byOwner, err := store.ConnectionsByOwner(ctx, tunnelID)
+	if err != nil {
+		return nil, fmt.Errorf("load tunnel connections: %w", err)
+	}
+	var best *route.Connection
+	bestGateway := ""
+	for _, candidate := range candidates {
+		gatewayURL, err := tunnelrouting.GatewayURL(candidate)
+		if err != nil {
+			continue
+		}
+		for _, connection := range byOwner[candidate] {
+			if connection.AgentInstanceHash != session.AgentInstanceHash || connection.GatewaySessionID == "" {
+				continue
+			}
+			if best == nil || connection.ConnectedAt.After(best.ConnectedAt) {
+				best, bestGateway = &connection, gatewayURL
+			}
+		}
+	}
+	if best == nil {
+		return nil, nil
+	}
+	moved := *session
+	moved.GatewayAddr = bestGateway
+	moved.AgentSessionID = best.GatewaySessionID
+	moved.UnroutedSinceMs = 0
+	return &moved, nil
+}
+
+// tunnelSessionMoveGrace is how long a session whose gateway stopped routing
+// the tunnel waits for its agent to reappear elsewhere. It covers agents of
+// one tunnel reconnecting at slightly different times during a restart.
+const tunnelSessionMoveGrace = 30 * time.Second
+
+// errTunnelSessionMoving marks a session waiting for its agent to reappear
+// on another gateway, or one another request just moved.
+var errTunnelSessionMoving = errors.New("tunnel session is moving to another gateway")
+
+// sessionMoving answers a retryable 503, keeping the mapping.
+func sessionMoving(ctx context.Context, w http.ResponseWriter, logger *slog.Logger, cause error) error {
+	setOutageRetryAfter(w)
+	return oops.E(oops.CodeUnavailable, errors.Join(errTunnelSessionMoving, cause), "%s", tunnelUnavailableMessage).LogWarn(ctx, logger)
+}
+
+// followAgent handles a session whose gateway no longer routes the tunnel. It
+// returns the session moved to its agent's new gateway, or the error to answer
+// with. Sessions without an agent instance end at once, as before; others get
+// tunnelSessionMoveGrace for their agent to reappear.
+func (s *Service) followAgent(
+	ctx context.Context,
+	w http.ResponseWriter,
+	r *http.Request,
+	logger *slog.Logger,
+	tunnelID, mcpServerID, sid string,
+	session *tunnelsessions.Session,
+	candidates []string,
+) (*tunnelsessions.Session, error) {
+	sessions := s.tunnelPublic.sessions
+	if session.AgentInstanceHash != "" {
+		moved, err := s.findAgentSession(ctx, tunnelID, session, candidates)
+		if err != nil {
+			return nil, sessionMoving(ctx, w, logger, err)
+		}
+		if moved != nil {
+			switch err := sessions.Repin(ctx, tunnelID, mcpServerID, sid, *session, *moved); {
+			case errors.Is(err, tunnelsessions.ErrNotFound):
+				return nil, oops.E(oops.CodeNotFound, nil, "session not found").LogWarn(ctx, logger)
+			case errors.Is(err, tunnelsessions.ErrPinChanged):
+				return nil, sessionMoving(ctx, w, logger, err)
+			case err != nil:
+				// Serve this request anyway; the next one retries the move.
+				logger.WarnContext(ctx, "store moved anonymous tunnel session", attr.SlogError(err))
+			default:
+				logger.InfoContext(ctx, "anonymous tunnel session moved to another gateway")
+			}
+			return moved, nil
+		}
+
+		now := time.Now()
+		if session.UnroutedSinceMs == 0 {
+			waiting := *session
+			waiting.UnroutedSinceMs = now.UnixMilli()
+			if err := sessions.Repin(ctx, tunnelID, mcpServerID, sid, *session, waiting); errors.Is(err, tunnelsessions.ErrNotFound) {
+				return nil, oops.E(oops.CodeNotFound, nil, "session not found").LogWarn(ctx, logger)
+			}
+			return nil, sessionMoving(ctx, w, logger, nil)
+		}
+		if now.Sub(time.UnixMilli(session.UnroutedSinceMs)) < tunnelSessionMoveGrace {
+			return nil, sessionMoving(ctx, w, logger, nil)
+		}
+	}
+
+	s.tunnelManager.observeNoRoute(tunnelID, mcpServerID, r)
+	if err := sessions.DeleteIfPinned(ctx, tunnelID, mcpServerID, sid, *session); errors.Is(err, tunnelsessions.ErrPinChanged) {
+		return nil, sessionMoving(ctx, w, logger, err)
+	} else if err != nil && !errors.Is(err, tunnelsessions.ErrNotFound) {
+		logger.ErrorContext(ctx, "drop anonymous tunnel session for dead gateway", attr.SlogError(err))
+	}
+	return nil, oops.E(oops.CodeNotFound, nil, "session not found").LogWarn(ctx, logger.With(attr.SlogErrorMessage("recorded tunnel gateway is no longer live")))
 }
 
 // rollbackReservation releases an uncommitted capacity slot on a bounded,
@@ -683,12 +848,25 @@ func (s *Service) serveTunneledPublicSession(
 			break
 		}
 	}
+	session = s.resolvePendingInstance(ctx, logger, tunnelID, mcpServerID, sid, session)
 	if !live {
-		m.observeNoRoute(tunnelID, mcpServerID, r)
-		if delErr := rt.sessions.Delete(ctx, tunnelID, mcpServerID, sid); delErr != nil {
-			logger.ErrorContext(ctx, "drop anonymous tunnel session for dead gateway", attr.SlogError(delErr))
+		moved, err := s.followAgent(ctx, w, r, logger, tunnelID, mcpServerID, sid, session, candidates)
+		if err != nil {
+			return err
 		}
-		return oops.E(oops.CodeNotFound, nil, "session not found").LogWarn(ctx, logger.With(attr.SlogErrorMessage("recorded tunnel gateway is no longer live")))
+		session = moved
+	}
+	// Routing failures below drop the mapping only if no other request has
+	// moved it since this one resolved it.
+	observed := *session
+	dropForRoutingFailure := func(reason string) error {
+		switch err := rt.sessions.DeleteIfPinned(ctx, tunnelID, mcpServerID, sid, observed); {
+		case errors.Is(err, tunnelsessions.ErrPinChanged):
+			return sessionMoving(ctx, w, logger, err)
+		case err != nil && !errors.Is(err, tunnelsessions.ErrNotFound):
+			logger.ErrorContext(ctx, "drop anonymous tunnel session after routing failure", attr.SlogError(err))
+		}
+		return oops.E(oops.CodeNotFound, tunnelsessions.ErrNotFound, "session not found").LogWarn(ctx, logger.With(attr.SlogErrorMessage(reason)))
 	}
 
 	headers := tunnelrouting.Headers(tunnelID, m.forwardToken, tunnelrouting.HashedClientAffinityKey(anonymousAffinityPrefix, sid))
@@ -744,10 +922,7 @@ func (s *Service) serveTunneledPublicSession(
 		// Translate the gateway's 502 into the MCP-spec 404 so the client
 		// re-initializes, and drop the mapping.
 		if resp.StatusCode == http.StatusBadGateway && resp.Header.Get(tunnelrouting.ErrorHeader) == wire.TunnelErrorNoLiveSession {
-			if delErr := rt.sessions.Delete(ctx, tunnelID, mcpServerID, sid); delErr != nil {
-				logger.ErrorContext(ctx, "drop anonymous tunnel session for dead agent", attr.SlogError(delErr))
-			}
-			return oops.E(oops.CodeNotFound, nil, "session not found").LogWarn(ctx, logger.With(attr.SlogErrorMessage("tunnel agent session is gone")))
+			return dropForRoutingFailure("tunnel agent session is gone")
 		}
 
 		// The backend no longer knows the session (404), or the client
@@ -771,10 +946,7 @@ func (s *Service) serveTunneledPublicSession(
 
 	if err := serveProxyBackend(w, r, p); err != nil {
 		if guardian.IsDeadPeerDialError(err) {
-			if delErr := rt.sessions.Delete(ctx, tunnelID, mcpServerID, sid); delErr != nil {
-				logger.ErrorContext(ctx, "drop anonymous tunnel session for dead gateway", attr.SlogError(delErr))
-			}
-			return oops.E(oops.CodeNotFound, tunnelsessions.ErrNotFound, "session not found").LogWarn(ctx, logger.With(attr.SlogErrorMessage("recorded tunnel gateway is unreachable")))
+			return dropForRoutingFailure("recorded tunnel gateway is unreachable")
 		}
 		return fmt.Errorf("serve public tunneled session: %w", err)
 	}

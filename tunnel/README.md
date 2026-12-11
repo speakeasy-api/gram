@@ -101,8 +101,15 @@ still connected to that gateway is unreachable until the agent reconnects.
    tunnels whose replacement did not appear in time.
 4. It lets in-flight forwards finish, then closes the remaining sessions.
 
-Anonymous MCP sessions pinned to the restarting gateway get a 404 on their next
-request and must initialize again.
+Anonymous MCP sessions stay pinned to the agent that served their initialize.
+Each agent process sends a random instance ID on connect, and the gateway
+publishes only its SHA-256 hash in its connection snapshot. gram-server records
+the hash from that snapshot, never from the response, and fills it in on a later
+request if the snapshot was not published yet at initialize. When the pinned gateway
+stops routing the tunnel, gram-server moves the session to the same agent's
+newest session on a gateway that still routes it. While the agent is still
+reconnecting, requests get a retryable 503 for up to 30 seconds; after that the
+session ends. Sessions of agents that predate this end at once, as before.
 
 ## Diagnostics and activity
 

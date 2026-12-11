@@ -62,6 +62,18 @@ type Session struct {
 	// session. Forwarded as the exact-target header so the gateway never
 	// spills the request to a sibling agent.
 	AgentSessionID string `json:"agent_session_id"`
+	// AgentInstanceHash identifies the agent process behind AgentSessionID.
+	// When that session's gateway stops routing the tunnel, the mapping moves
+	// to the same agent's session on another gateway. Empty for older agents.
+	AgentInstanceHash string `json:"agent_instance_hash,omitempty"`
+	// AgentInstancePending is set when the serving gateway had not yet
+	// published the agent's snapshot at initialize; the hash is filled in on
+	// a later request.
+	AgentInstancePending bool `json:"agent_instance_pending,omitempty"`
+	// UnroutedSinceMs records, in Unix milliseconds, when an instance-bearing
+	// session first found its gateway gone with no replacement for its agent.
+	// The session is kept for a short window while the agent reconnects.
+	UnroutedSinceMs int64 `json:"unrouted_since_ms,omitempty"`
 	// ClientFamily is the tunnel metrics family classified from the
 	// clientInfo.name the session reported at initialize, never the name
 	// itself. Empty when it reported none, and in records written before it
@@ -295,6 +307,90 @@ func (s *Store) Resolve(ctx context.Context, tunnelID, mcpServerID, sid string, 
 		return nil, fmt.Errorf("decode tunnel session mapping: %w", err)
 	}
 	return &session, nil
+}
+
+// ErrPinChanged is returned when a mapping no longer points at the gateway
+// and agent session the caller observed: another request moved it.
+var ErrPinChanged = errors.New("tunnel session pin changed")
+
+// repinScript replaces the mapping, keeping its expiry, only while it still
+// points at the observed gateway and agent session. Returns -1 when the
+// mapping is gone and 0 when the pin changed.
+var repinScript = redis.NewScript(`
+local value = redis.call('GET', KEYS[1])
+if not value then
+  return -1
+end
+local current = cjson.decode(value)
+if current['gateway_addr'] ~= ARGV[1] or current['agent_session_id'] ~= ARGV[2] then
+  return 0
+end
+redis.call('SET', KEYS[1], ARGV[3], 'KEEPTTL')
+return 1
+`)
+
+// deleteIfPinnedScript drops the mapping and its capacity slot only while it
+// still points at the observed gateway and agent session.
+var deleteIfPinnedScript = redis.NewScript(`
+local value = redis.call('GET', KEYS[1])
+if not value then
+  redis.call('ZREM', KEYS[2], ARGV[3])
+  return -1
+end
+local current = cjson.decode(value)
+if current['gateway_addr'] ~= ARGV[1] or current['agent_session_id'] ~= ARGV[2] then
+  return 0
+end
+redis.call('DEL', KEYS[1])
+redis.call('ZREM', KEYS[2], ARGV[3])
+return 1
+`)
+
+// Repin replaces the mapping for sid without changing its expiry, but only
+// while it still points where observed does. It returns ErrNotFound when the
+// mapping was deleted or purged and ErrPinChanged when another request moved it.
+func (s *Store) Repin(ctx context.Context, tunnelID, mcpServerID, sid string, observed, next Session) error {
+	payload, err := json.Marshal(next)
+	if err != nil {
+		return fmt.Errorf("encode tunnel session mapping: %w", err)
+	}
+	res, err := repinScript.Run(ctx, s.redis,
+		[]string{mappingKey(tunnelID, mcpServerID, sid)},
+		observed.GatewayAddr,
+		observed.AgentSessionID,
+		payload,
+	).Int64()
+	if err != nil {
+		return fmt.Errorf("repin tunnel session mapping: %w", err)
+	}
+	return pinResult(res)
+}
+
+// DeleteIfPinned drops the mapping after a routing failure, but only while it
+// still points where observed does, so a request that raced a move cannot
+// drop the newer pin. Client termination uses Delete.
+func (s *Store) DeleteIfPinned(ctx context.Context, tunnelID, mcpServerID, sid string, observed Session) error {
+	res, err := deleteIfPinnedScript.Run(ctx, s.redis,
+		[]string{mappingKey(tunnelID, mcpServerID, sid), liveSetKey(tunnelID)},
+		observed.GatewayAddr,
+		observed.AgentSessionID,
+		liveMember(mcpServerID, sid),
+	).Int64()
+	if err != nil {
+		return fmt.Errorf("delete tunnel session mapping: %w", err)
+	}
+	return pinResult(res)
+}
+
+func pinResult(res int64) error {
+	switch res {
+	case 1:
+		return nil
+	case 0:
+		return ErrPinChanged
+	default:
+		return ErrNotFound
+	}
 }
 
 // Delete drops the mapping and its capacity slot — used when the client

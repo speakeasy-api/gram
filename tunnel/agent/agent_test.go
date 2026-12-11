@@ -344,3 +344,59 @@ func TestAgentHandsOffOnlyWithItsSessionToken(t *testing.T) {
 	_ = gw.session.Close()
 	handingOff.Wait()
 }
+
+func TestAgentKeepsItsInstanceAcrossConnects(t *testing.T) {
+	t.Parallel()
+
+	received := make(chan string, 2)
+	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		received <- r.Header.Get(wire.HeaderAgentInstance)
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	t.Cleanup(gateway.Close)
+	agent, err := New(Config{
+		APIKey:         "gram_tunnel_test",
+		LocalMCPURL:    "http://127.0.0.1:1/mcp",
+		GatewayURL:     "ws" + strings.TrimPrefix(gateway.URL, "http") + "/connect",
+		ServiceVersion: "1.0.0",
+	}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	require.NoError(t, err)
+
+	var handingOff sync.WaitGroup
+	require.Error(t, agent.connectSession(t.Context(), &handingOff))
+	require.Error(t, agent.connectSession(t.Context(), &handingOff))
+	first, second := <-received, <-received
+	require.NotEmpty(t, wire.AgentInstanceHash(first))
+	require.Equal(t, first, second)
+
+	other, err := New(agent.cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	require.NoError(t, err)
+	require.NotEqual(t, agent.instanceID, other.instanceID)
+}
+
+func TestAgentDoesNotFollowCrossOriginRedirects(t *testing.T) {
+	t.Parallel()
+
+	leaked := make(chan http.Header, 1)
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		leaked <- r.Header.Clone()
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	t.Cleanup(elsewhere.Close)
+	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, strings.Replace(elsewhere.URL, "127.0.0.1", "localhost", 1)+"/connect", http.StatusFound)
+	}))
+	t.Cleanup(gateway.Close)
+	agent, err := New(Config{
+		APIKey:         "gram_tunnel_test",
+		LocalMCPURL:    "http://127.0.0.1:1/mcp",
+		GatewayURL:     "ws" + strings.TrimPrefix(gateway.URL, "http") + "/connect",
+		ServiceVersion: "1.0.0",
+	}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	require.NoError(t, err)
+
+	var handingOff sync.WaitGroup
+	err = agent.connectSession(t.Context(), &handingOff)
+	require.ErrorIs(t, err, errCrossOriginRedirect)
+	require.Empty(t, leaked)
+}

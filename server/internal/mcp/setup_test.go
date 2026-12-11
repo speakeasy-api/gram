@@ -95,7 +95,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	usersrepo "github.com/speakeasy-api/gram/server/internal/users/repo"
 	"github.com/speakeasy-api/gram/server/internal/usersessions"
-	"github.com/speakeasy-api/gram/tunnel/route"
 )
 
 var infra *testenv.Environment
@@ -160,7 +159,7 @@ type testInstance struct {
 	enc                 *encryption.Client
 	authzEngine         *authz.Engine
 	audit               *audit.Logger
-	tunnelRoutes        route.Store
+	tunnelRoutes        *snapshotRouteTable
 	// features is the injectable flag provider wired into the service; tests
 	// enable flag-gated behavior (e.g. the Platform MCP assistant toolset
 	// variant) with SetFlagVariant.
@@ -859,7 +858,7 @@ func buildTestMCPService(
 		PlatformMCPReadActingContext: platformMCPReadActingContext,
 		AssistantSlackTools:          assistantSlackTools,
 	})
-	tunnelRoutes := route.NewRouteTable()
+	tunnelRoutes := newSnapshotRouteTable()
 	toolCallRecords := &toolCallRecorder{}
 	// Named as in production, so the pipeline derives the same source.
 	toolCallLogs := otelpub.NewLogger(toolCallRecords, resource.NewSchemaless(semconv.ServiceNameKey.String("gram-server")), dialect.GatewayLogScope)

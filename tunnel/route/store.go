@@ -35,7 +35,10 @@ type Store interface {
 
 // Connection mirrors the management cache shape without importing server packages.
 type Connection struct {
-	GatewaySessionID       string            `json:"gateway_session_id"`
+	GatewaySessionID string `json:"gateway_session_id"`
+	// AgentInstanceHash identifies the agent process across its sessions; empty
+	// for agents that predate it.
+	AgentInstanceHash      string            `json:"agent_instance_hash,omitempty"`
 	ServiceVersion         string            `json:"service_version"`
 	AgentVersion           string            `json:"agent_version"`
 	ConnectedAt            time.Time         `json:"connected_at"`

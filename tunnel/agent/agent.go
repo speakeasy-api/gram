@@ -66,6 +66,9 @@ type Agent struct {
 	handler     http.Handler
 	logger      *slog.Logger
 	diagnostics *diagnostics
+	// instanceID stays the same across this process's sessions, so a pinned
+	// MCP session can follow the agent to a new gateway.
+	instanceID string
 }
 
 func New(cfg Config, logger *slog.Logger) (*Agent, error) {
@@ -88,7 +91,11 @@ func New(cfg Config, logger *slog.Logger) (*Agent, error) {
 		cfg.MaxBackoff = defaultMaxBackoff
 	}
 
-	a := &Agent{cfg: cfg, target: target, logger: logger, diagnostics: newDiagnostics()}
+	instanceID, err := randomToken()
+	if err != nil {
+		return nil, fmt.Errorf("generate tunnel agent instance id: %w", err)
+	}
+	a := &Agent{cfg: cfg, target: target, logger: logger, diagnostics: newDiagnostics(), instanceID: instanceID}
 	a.handler = a.buildHandler(target)
 	return a, nil
 }
@@ -130,6 +137,22 @@ func (a *Agent) Run(ctx context.Context) error {
 	}
 }
 
+// errCrossOriginRedirect stops a connect that the gateway redirects elsewhere:
+// Go copies custom headers, including the agent's tokens, across redirects.
+var errCrossOriginRedirect = errors.New("tunnel gateway redirected to another origin")
+
+var gatewayHTTPClient = &http.Client{
+	CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if req.URL.Scheme != via[0].URL.Scheme || req.URL.Host != via[0].URL.Host {
+			return errCrossOriginRedirect
+		}
+		if len(via) >= 10 {
+			return errors.New("tunnel gateway redirected too many times")
+		}
+		return nil
+	},
+}
+
 func randomToken() (string, error) {
 	token := make([]byte, 32)
 	if _, err := crand.Read(token); err != nil {
@@ -148,6 +171,7 @@ func (a *Agent) connectSession(ctx context.Context, handingOff *sync.WaitGroup) 
 		return fmt.Errorf("generate tunnel handoff token: %w", err)
 	}
 	header.Set(wire.HeaderHandoffToken, handoffToken)
+	header.Set(wire.HeaderAgentInstance, a.instanceID)
 	controlToken := ""
 	if a.cfg.DisableDiagnostics {
 		// Announce the opt-out so the gateway reports diagnostics as disabled
@@ -178,6 +202,7 @@ func (a *Agent) connectSession(ctx context.Context, handingOff *sync.WaitGroup) 
 
 	dialCtx, cancelDial := context.WithTimeout(ctx, gatewayDialTimeout)
 	ws, resp, err := websocket.Dial(dialCtx, a.cfg.GatewayURL, &websocket.DialOptions{
+		HTTPClient: gatewayHTTPClient,
 		HTTPHeader: header,
 	})
 	cancelDial()

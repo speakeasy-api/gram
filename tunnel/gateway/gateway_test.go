@@ -360,7 +360,7 @@ func TestForwardHandlerReportsAgentSessionAndStripsExactHeader(t *testing.T) {
 	req.Header.Set(wire.HeaderTunnelForwardToken, "s3cret")
 	req.Header.Set(wire.HeaderTunnelRequireActive, "1")
 	req.Header.Set(wire.HeaderTunnelAgentSession, "session-a")
-	for _, header := range []string{wire.HeaderControlToken, wire.HeaderCapabilities, wire.HeaderTargetDisplay} {
+	for _, header := range []string{wire.HeaderControlToken, wire.HeaderCapabilities, wire.HeaderTargetDisplay, wire.HeaderAgentInstance} {
 		req.Header.Set(header, "private")
 	}
 
@@ -368,11 +368,12 @@ func TestForwardHandlerReportsAgentSessionAndStripsExactHeader(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Equal(t, "session-a", rec.Header().Get(wire.HeaderTunnelAgentSession))
+	require.Empty(t, rec.Header().Get(wire.HeaderAgentInstance))
 	require.Empty(t, forwarded.Get(wire.HeaderTunnelAgentSession))
 	require.Empty(t, forwarded.Get(wire.HeaderTunnelID))
 	require.Empty(t, forwarded.Get(wire.HeaderTunnelForwardToken))
 	require.Empty(t, forwarded.Get(wire.HeaderTunnelRequireActive))
-	for _, header := range []string{wire.HeaderControlToken, wire.HeaderCapabilities, wire.HeaderTargetDisplay} {
+	for _, header := range []string{wire.HeaderControlToken, wire.HeaderCapabilities, wire.HeaderTargetDisplay, wire.HeaderAgentInstance} {
 		require.Empty(t, forwarded.Get(header))
 	}
 }

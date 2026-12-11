@@ -495,6 +495,7 @@ func (g *Gateway) handleConnect(w http.ResponseWriter, r *http.Request) {
 	diagnostics, targetDisplay, poll := agentDiagnostics(r.Header)
 	remove := g.reg.addSession(tunnelID, sessionID, presentedKeyHash, session, g.newSessionProxy(tunnelID, session), route.Connection{
 		GatewaySessionID:       sessionID,
+		AgentInstanceHash:      wire.AgentInstanceHash(r.Header.Get(wire.HeaderAgentInstance)),
 		ServiceVersion:         serviceVersion,
 		AgentVersion:           agentVersion,
 		ConnectedAt:            now,
@@ -623,6 +624,7 @@ func (g *Gateway) handleForward(w http.ResponseWriter, r *http.Request) {
 	r.Header.Del(wire.HeaderCapabilities)
 	r.Header.Del(wire.HeaderTargetDisplay)
 	r.Header.Del(wire.HeaderHandoffToken)
+	r.Header.Del(wire.HeaderAgentInstance)
 	if strings.HasPrefix(r.URL.Path, wire.ControlPathPrefix) {
 		http.NotFound(w, r)
 		return
