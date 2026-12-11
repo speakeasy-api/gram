@@ -79,6 +79,9 @@ func deprovisionOrganizationAccess(ctx context.Context, dbtx pgx.Tx, p deprovisi
 	if err != nil {
 		return effects, fmt.Errorf("mark organization membership deleted for workos user %q: %w", p.workosUserID, err)
 	}
+	if p.workosMembershipID != "" && len(ownerUserIDs) == 0 {
+		return effects, nil
+	}
 	owners := make(map[string]struct{}, len(ownerUserIDs)+1)
 	if p.gramUserID != "" {
 		owners[p.gramUserID] = struct{}{}

@@ -655,6 +655,30 @@ func (q *Queries) DeleteOrganizationOnboardingVendors(ctx context.Context, organ
 	return err
 }
 
+const deleteOrganizationRoleAssignmentsForUser = `-- name: DeleteOrganizationRoleAssignmentsForUser :exec
+UPDATE organization_role_assignments
+SET deleted_at = COALESCE(deleted_at, clock_timestamp()),
+    updated_at = clock_timestamp()
+WHERE organization_id = $1
+  AND deleted_at IS NULL
+  AND (
+      user_id = $2
+      OR ($3::text IS NOT NULL AND workos_user_id = $3::text)
+  )
+`
+
+type DeleteOrganizationRoleAssignmentsForUserParams struct {
+	OrganizationID string
+	UserID         pgtype.Text
+	WorkosUserID   pgtype.Text
+}
+
+// Soft-delete active role assignments for a removed organization member.
+func (q *Queries) DeleteOrganizationRoleAssignmentsForUser(ctx context.Context, arg DeleteOrganizationRoleAssignmentsForUserParams) error {
+	_, err := q.db.Exec(ctx, deleteOrganizationRoleAssignmentsForUser, arg.OrganizationID, arg.UserID, arg.WorkosUserID)
+	return err
+}
+
 const deleteOrganizationUserRelationship = `-- name: DeleteOrganizationUserRelationship :exec
 UPDATE organization_user_relationships
 SET deleted_at = clock_timestamp()
@@ -1768,6 +1792,7 @@ relinked_tombstones AS (
     WHERE existing.organization_id = deleted_pending_for_tombstones.organization_id
       AND existing.user_id = $1
       AND existing.deleted_at IS NOT NULL
+      AND existing.admin_removed_at IS NULL
 )
 UPDATE organization_user_relationships pending
 SET user_id = $1,
@@ -1881,6 +1906,35 @@ func (q *Queries) ListActiveRoleAssignmentsByOrganization(ctx context.Context, o
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listActiveWorkOSMembershipIDs = `-- name: ListActiveWorkOSMembershipIDs :many
+SELECT workos_membership_id::text
+FROM organization_user_relationships
+WHERE user_id = $1
+  AND deleted IS FALSE
+  AND workos_membership_id IS NOT NULL
+`
+
+// Lists the WorkOS memberships a user's active relationships are bound to.
+func (q *Queries) ListActiveWorkOSMembershipIDs(ctx context.Context, userID pgtype.Text) ([]string, error) {
+	rows, err := q.db.Query(ctx, listActiveWorkOSMembershipIDs, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var workos_membership_id string
+		if err := rows.Scan(&workos_membership_id); err != nil {
+			return nil, err
+		}
+		items = append(items, workos_membership_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -2586,6 +2640,40 @@ func (q *Queries) ListSupportMatrixPlatformsForOnboarding(ctx context.Context) (
 	return items, nil
 }
 
+const listUserOrganizationRelationshipVersions = `-- name: ListUserOrganizationRelationshipVersions :many
+SELECT id, updated_at
+FROM organization_user_relationships
+WHERE user_id = $1
+`
+
+type ListUserOrganizationRelationshipVersionsRow struct {
+	ID        int64
+	UpdatedAt pgtype.Timestamptz
+}
+
+// Reads the version of every relationship a user holds, deleted ones included.
+// Read it before listing the user's WorkOS memberships and pass the result to
+// SetUserWorkOSMemberships.
+func (q *Queries) ListUserOrganizationRelationshipVersions(ctx context.Context, userID pgtype.Text) ([]ListUserOrganizationRelationshipVersionsRow, error) {
+	rows, err := q.db.Query(ctx, listUserOrganizationRelationshipVersions, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUserOrganizationRelationshipVersionsRow
+	for rows.Next() {
+		var i ListUserOrganizationRelationshipVersionsRow
+		if err := rows.Scan(&i.ID, &i.UpdatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockActiveOrganizationUser = `-- name: LockActiveOrganizationUser :one
 SELECT our.user_id
 FROM organization_user_relationships AS our
@@ -2749,6 +2837,75 @@ func (q *Queries) LockOrganizationSlug(ctx context.Context, slug string) error {
 	return err
 }
 
+const lockOrganizationUserMembership = `-- name: LockOrganizationUserMembership :exec
+SELECT pg_advisory_xact_lock(hashtextextended('org-membership:' || $1::text || ':' || $2::text, 0))
+`
+
+type LockOrganizationUserMembershipParams struct {
+	OrganizationID string
+	UserID         string
+}
+
+// Serialize membership changes for a single organization and user across
+// invitation acceptance, member removal, and WorkOS membership events.
+func (q *Queries) LockOrganizationUserMembership(ctx context.Context, arg LockOrganizationUserMembershipParams) error {
+	_, err := q.db.Exec(ctx, lockOrganizationUserMembership, arg.OrganizationID, arg.UserID)
+	return err
+}
+
+const lockOrganizationWorkOSUserMembership = `-- name: LockOrganizationWorkOSUserMembership :exec
+SELECT pg_advisory_xact_lock(hashtextextended('org-workos-membership:' || $1::text || ':' || $2::text, 0))
+`
+
+type LockOrganizationWorkOSUserMembershipParams struct {
+	OrganizationID string
+	WorkosUserID   string
+}
+
+// Serialize membership changes for a single organization and WorkOS user
+// before local user resolution completes.
+func (q *Queries) LockOrganizationWorkOSUserMembership(ctx context.Context, arg LockOrganizationWorkOSUserMembershipParams) error {
+	_, err := q.db.Exec(ctx, lockOrganizationWorkOSUserMembership, arg.OrganizationID, arg.WorkosUserID)
+	return err
+}
+
+const lockPendingInvitationForEmail = `-- name: LockPendingInvitationForEmail :one
+SELECT id, organization_id, email, token_hash, inviter_user_id, role_slug, state, expires_at, accepted_at, revoked_at, created_at, updated_at
+FROM organization_invitations
+WHERE organization_id = $1
+  AND email = $2
+  AND state = 'pending'
+  AND expires_at > clock_timestamp()
+FOR UPDATE
+`
+
+type LockPendingInvitationForEmailParams struct {
+	OrganizationID string
+	Email          string
+}
+
+// Reads the live invitation an organization has outstanding for an address and
+// locks it. At most one can be pending for each address.
+func (q *Queries) LockPendingInvitationForEmail(ctx context.Context, arg LockPendingInvitationForEmailParams) (OrganizationInvitation, error) {
+	row := q.db.QueryRow(ctx, lockPendingInvitationForEmail, arg.OrganizationID, arg.Email)
+	var i OrganizationInvitation
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Email,
+		&i.TokenHash,
+		&i.InviterUserID,
+		&i.RoleSlug,
+		&i.State,
+		&i.ExpiresAt,
+		&i.AcceptedAt,
+		&i.RevokedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const lockUserOrganizationCap = `-- name: LockUserOrganizationCap :exec
 SELECT pg_advisory_xact_lock(hashtextextended('organization-cap:' || $1::text, 0))
 `
@@ -2801,6 +2958,25 @@ WITH updated_existing_user_relationship AS (
           OR ($1::text IS NOT NULL AND organization_user_relationships.workos_user_id = $1)
           OR ($2::text IS NOT NULL AND organization_user_relationships.workos_membership_id = $2)
       )
+      AND (
+          $2::text IS NULL
+          OR organization_user_relationships.deleted IS TRUE
+          OR organization_user_relationships.workos_membership_id IS NULL
+          OR organization_user_relationships.workos_membership_id = $2
+      )
+      AND NOT EXISTS (
+          SELECT 1
+          FROM organization_user_relationships active_replacement
+          WHERE active_replacement.organization_id = $5
+            AND active_replacement.deleted IS FALSE
+            AND $2::text IS NOT NULL
+            AND active_replacement.workos_membership_id IS NOT NULL
+            AND active_replacement.workos_membership_id <> $2
+            AND (
+                ($6::text IS NOT NULL AND active_replacement.user_id = $6)
+                OR ($1::text IS NOT NULL AND active_replacement.workos_user_id = $1)
+            )
+      )
     RETURNING organization_user_relationships.user_id
 ),
 inserted AS (
@@ -2822,6 +2998,19 @@ SELECT
     $4,
     clock_timestamp()
 WHERE NOT EXISTS (SELECT 1 FROM updated_existing_user_relationship)
+  AND NOT EXISTS (
+      SELECT 1
+      FROM organization_user_relationships existing
+      WHERE existing.organization_id = $5
+        AND existing.deleted IS FALSE
+        AND $2::text IS NOT NULL
+        AND existing.workos_membership_id IS NOT NULL
+        AND existing.workos_membership_id <> $2
+        AND (
+            ($6::text IS NOT NULL AND existing.user_id = $6)
+            OR ($1::text IS NOT NULL AND existing.workos_user_id = $1)
+        )
+  )
 ON CONFLICT (workos_membership_id) WHERE deleted IS FALSE DO UPDATE SET
     user_id = COALESCE(EXCLUDED.user_id, organization_user_relationships.user_id),
     workos_user_id = COALESCE(EXCLUDED.workos_user_id, organization_user_relationships.workos_user_id),
@@ -2916,6 +3105,74 @@ type ReassignOrganizationUserWorkOSIDParams struct {
 func (q *Queries) ReassignOrganizationUserWorkOSID(ctx context.Context, arg ReassignOrganizationUserWorkOSIDParams) error {
 	_, err := q.db.Exec(ctx, reassignOrganizationUserWorkOSID, arg.NewWorkosUserID, arg.UserID)
 	return err
+}
+
+const recordWorkOSMembershipOnActiveRelationship = `-- name: RecordWorkOSMembershipOnActiveRelationship :exec
+UPDATE organization_user_relationships
+SET workos_user_id = COALESCE(workos_user_id, $1::text),
+    workos_membership_id = COALESCE(workos_membership_id, $2::text),
+    updated_at = clock_timestamp()
+WHERE organization_id = $3
+  AND user_id = $4
+  AND deleted_at IS NULL
+`
+
+type RecordWorkOSMembershipOnActiveRelationshipParams struct {
+	WorkosUserID       pgtype.Text
+	WorkosMembershipID pgtype.Text
+	OrganizationID     string
+	UserID             pgtype.Text
+}
+
+// Record WorkOS identifiers on an active organization-user relationship
+// without inserting or restoring a deleted row.
+func (q *Queries) RecordWorkOSMembershipOnActiveRelationship(ctx context.Context, arg RecordWorkOSMembershipOnActiveRelationshipParams) error {
+	_, err := q.db.Exec(ctx, recordWorkOSMembershipOnActiveRelationship,
+		arg.WorkosUserID,
+		arg.WorkosMembershipID,
+		arg.OrganizationID,
+		arg.UserID,
+	)
+	return err
+}
+
+const removeOrganizationUserRelationship = `-- name: RemoveOrganizationUserRelationship :one
+UPDATE organization_user_relationships
+SET deleted_at = COALESCE(deleted_at, clock_timestamp()),
+    admin_removed_at = COALESCE(admin_removed_at, clock_timestamp()),
+    workos_user_id = COALESCE(workos_user_id, $1::text),
+    workos_membership_id = COALESCE(workos_membership_id, $2::text),
+    updated_at = clock_timestamp()
+WHERE id = $3
+  AND organization_id = $4
+RETURNING workos_user_id, workos_membership_id
+`
+
+type RemoveOrganizationUserRelationshipParams struct {
+	WorkosUserID       pgtype.Text
+	WorkosMembershipID pgtype.Text
+	ID                 int64
+	OrganizationID     string
+}
+
+type RemoveOrganizationUserRelationshipRow struct {
+	WorkosUserID       pgtype.Text
+	WorkosMembershipID pgtype.Text
+}
+
+// Record an administrator removal of an organization member on the exact
+// relationship row selected by RemoveUser, including when sync soft-deletes it
+// concurrently. Returns the effective WorkOS identifiers stored on the row.
+func (q *Queries) RemoveOrganizationUserRelationship(ctx context.Context, arg RemoveOrganizationUserRelationshipParams) (RemoveOrganizationUserRelationshipRow, error) {
+	row := q.db.QueryRow(ctx, removeOrganizationUserRelationship,
+		arg.WorkosUserID,
+		arg.WorkosMembershipID,
+		arg.ID,
+		arg.OrganizationID,
+	)
+	var i RemoveOrganizationUserRelationshipRow
+	err := row.Scan(&i.WorkosUserID, &i.WorkosMembershipID)
+	return i, err
 }
 
 const removeVerifiedDomainByWorkosID = `-- name: RemoveVerifiedDomainByWorkosID :exec
@@ -3397,9 +3654,13 @@ func (q *Queries) SetSSOEnabled(ctx context.Context, arg SetSSOEnabledParams) er
 }
 
 const setUserWorkOSMemberships = `-- name: SetUserWorkOSMemberships :many
-WITH input_memberships AS (
-    SELECT unnest($3::text[]) AS workos_org_id,
-           unnest($4::text[]) AS workos_membership_id
+WITH observed AS (
+    SELECT unnest($3::bigint[]) AS id,
+           unnest($4::timestamptz[]) AS updated_at
+),
+input_memberships AS (
+    SELECT unnest($5::text[]) AS workos_org_id,
+           unnest($6::text[]) AS workos_membership_id
 ),
 resolved AS (
     SELECT organization_metadata.id AS organization_id,
@@ -3422,7 +3683,6 @@ claimed_placeholders AS (
           FROM organization_user_relationships existing
           WHERE existing.organization_id = pending.organization_id
             AND existing.user_id = $1
-            AND existing.deleted_at IS NULL
       )
     RETURNING pending.organization_id, pending.workos_membership_id
 ),
@@ -3435,12 +3695,28 @@ upserted AS (
         FROM claimed_placeholders
         WHERE claimed_placeholders.workos_membership_id = resolved.workos_membership_id
     )
+      AND NOT EXISTS (
+          SELECT 1
+          FROM organization_user_relationships admin_removed
+          WHERE admin_removed.organization_id = resolved.organization_id
+            AND admin_removed.user_id = $1
+            AND admin_removed.deleted IS TRUE
+            AND admin_removed.admin_removed_at IS NOT NULL
+      )
     ON CONFLICT (organization_id, user_id) DO UPDATE SET
         workos_membership_id = EXCLUDED.workos_membership_id,
         deleted_at = NULL,
         updated_at = clock_timestamp()
-    WHERE organization_user_relationships.deleted IS FALSE
-       OR organization_user_relationships.workos_membership_id IS DISTINCT FROM EXCLUDED.workos_membership_id
+    -- A membership WorkOS already reported is left untouched, so refreshing it
+    -- does not look like a newer grant to a concurrent sync.
+    WHERE organization_user_relationships.workos_membership_id IS DISTINCT FROM EXCLUDED.workos_membership_id
+      AND (organization_user_relationships.deleted IS FALSE OR organization_user_relationships.admin_removed_at IS NULL)
+      AND EXISTS (
+          SELECT 1
+          FROM observed
+          WHERE observed.id = organization_user_relationships.id
+            AND observed.updated_at = organization_user_relationships.updated_at
+      )
     RETURNING organization_id
 )
 UPDATE organization_user_relationships
@@ -3453,12 +3729,20 @@ WHERE organization_user_relationships.user_id = $1
   AND organization_user_relationships.organization_id IN (
       SELECT id FROM organization_metadata WHERE workos_id IS NOT NULL
   )
+  AND EXISTS (
+      SELECT 1
+      FROM observed
+      WHERE observed.id = organization_user_relationships.id
+        AND observed.updated_at = organization_user_relationships.updated_at
+  )
 RETURNING organization_id, user_id
 `
 
 type SetUserWorkOSMembershipsParams struct {
 	UserID              pgtype.Text
 	PreserveExisting    bool
+	ObservedIds         []int64
+	ObservedUpdatedAts  []pgtype.Timestamptz
 	WorkosOrgIds        []string
 	WorkosMembershipIds []string
 }
@@ -3473,10 +3757,15 @@ type SetUserWorkOSMembershipsRow struct {
 // the provided (workos_org_id, workos_membership_id) pairs and, unless
 // preserve_existing is true, soft-deletes any other relationships where the org
 // has a non-NULL workos_id. Other users' memberships are never modified.
+// The observed versions are the relationships as they stood before the WorkOS
+// read began. A relationship added or changed since is left alone, because the
+// WorkOS snapshot may predate it.
 func (q *Queries) SetUserWorkOSMemberships(ctx context.Context, arg SetUserWorkOSMembershipsParams) ([]SetUserWorkOSMembershipsRow, error) {
 	rows, err := q.db.Query(ctx, setUserWorkOSMemberships,
 		arg.UserID,
 		arg.PreserveExisting,
+		arg.ObservedIds,
+		arg.ObservedUpdatedAts,
 		arg.WorkosOrgIds,
 		arg.WorkosMembershipIds,
 	)
@@ -4185,25 +4474,50 @@ func (q *Queries) UpsertOrganizationSetupTask(ctx context.Context, arg UpsertOrg
 const upsertOrganizationUserRelationship = `-- name: UpsertOrganizationUserRelationship :one
 INSERT INTO organization_user_relationships (
     organization_id,
-    user_id
+    user_id,
+    workos_user_id,
+    workos_membership_id
 ) VALUES (
     $1,
-    $2
+    $2,
+    $3::text,
+    $4::text
 )
 ON CONFLICT (organization_id, user_id) DO UPDATE SET
     updated_at = clock_timestamp(),
     deleted_at = NULL,
+    admin_removed_at = NULL,
+    workos_user_id = COALESCE(organization_user_relationships.workos_user_id, EXCLUDED.workos_user_id),
+    workos_membership_id = CASE
+        WHEN organization_user_relationships.deleted_at IS NOT NULL THEN EXCLUDED.workos_membership_id
+        ELSE COALESCE(organization_user_relationships.workos_membership_id, EXCLUDED.workos_membership_id)
+    END,
+    workos_last_event_id = CASE WHEN organization_user_relationships.deleted_at IS NOT NULL THEN NULL ELSE organization_user_relationships.workos_last_event_id END,
+    workos_updated_at = CASE
+        WHEN organization_user_relationships.deleted_at IS NOT NULL THEN GREATEST(COALESCE(organization_user_relationships.workos_updated_at, '-infinity'::timestamptz), clock_timestamp())
+        ELSE organization_user_relationships.workos_updated_at
+    END,
     created_at = CASE WHEN organization_user_relationships.deleted_at IS NOT NULL THEN clock_timestamp() ELSE organization_user_relationships.created_at END
 RETURNING id, organization_id, user_id, workos_user_id, workos_membership_id, workos_updated_at, workos_last_event_id, created_at, updated_at, deleted_at, admin_removed_at, deleted
 `
 
 type UpsertOrganizationUserRelationshipParams struct {
-	OrganizationID string
-	UserID         pgtype.Text
+	OrganizationID     string
+	UserID             pgtype.Text
+	WorkosUserID       pgtype.Text
+	WorkosMembershipID pgtype.Text
 }
 
+// Grant a user explicit membership of an organization, clearing any
+// administrator-removal marker. The WorkOS identifiers are optional: a reopened
+// row takes the given membership ID, an active row keeps the one it has.
 func (q *Queries) UpsertOrganizationUserRelationship(ctx context.Context, arg UpsertOrganizationUserRelationshipParams) (OrganizationUserRelationship, error) {
-	row := q.db.QueryRow(ctx, upsertOrganizationUserRelationship, arg.OrganizationID, arg.UserID)
+	row := q.db.QueryRow(ctx, upsertOrganizationUserRelationship,
+		arg.OrganizationID,
+		arg.UserID,
+		arg.WorkosUserID,
+		arg.WorkosMembershipID,
+	)
 	var i OrganizationUserRelationship
 	err := row.Scan(
 		&i.ID,
@@ -4268,65 +4582,88 @@ func (q *Queries) UpsertSvixAppID(ctx context.Context, arg UpsertSvixAppIDParams
 	return i, err
 }
 
-const upsertWorkOSMembership = `-- name: UpsertWorkOSMembership :exec
+const upsertWorkOSMembership = `-- name: UpsertWorkOSMembership :one
 WITH updated_existing_user_relationship AS (
     UPDATE organization_user_relationships
-    SET workos_user_id = $3,
-        workos_membership_id = $4,
-        workos_updated_at = $5,
-        workos_last_event_id = $6,
+    SET workos_user_id = $1,
+        workos_membership_id = $2,
+        workos_updated_at = $3,
+        workos_last_event_id = $4,
         deleted_at = NULL,
         updated_at = clock_timestamp()
-    WHERE organization_id = $1
-      AND user_id = $2
-      AND $2::text IS NOT NULL
+    WHERE organization_user_relationships.organization_id = $5
+      AND organization_user_relationships.user_id = $6
+      AND $6::text IS NOT NULL
+      AND (organization_user_relationships.deleted IS FALSE OR organization_user_relationships.admin_removed_at IS NULL)
+    RETURNING organization_user_relationships.id
+),
+inserted AS (
+    INSERT INTO organization_user_relationships (
+        organization_id,
+        user_id,
+        workos_user_id,
+        workos_membership_id,
+        workos_updated_at,
+        workos_last_event_id
+    )
+    SELECT
+        $5,
+        $6,
+        $1,
+        $2,
+        $3,
+        $4
+    WHERE NOT EXISTS (SELECT 1 FROM updated_existing_user_relationship)
+      AND NOT EXISTS (
+          SELECT 1
+          FROM organization_user_relationships existing
+          WHERE existing.organization_id = $5
+            AND existing.deleted IS TRUE
+            AND existing.admin_removed_at IS NOT NULL
+            AND (
+                ($6::text IS NOT NULL AND existing.user_id = $6)
+                OR ($1::text IS NOT NULL AND existing.workos_user_id = $1)
+                OR ($2::text IS NOT NULL AND existing.workos_membership_id = $2)
+            )
+      )
+    ON CONFLICT (workos_membership_id) WHERE deleted IS FALSE DO UPDATE SET
+        user_id = COALESCE(EXCLUDED.user_id, organization_user_relationships.user_id),
+        workos_user_id = COALESCE(EXCLUDED.workos_user_id, organization_user_relationships.workos_user_id),
+        workos_membership_id = EXCLUDED.workos_membership_id,
+        workos_updated_at = EXCLUDED.workos_updated_at,
+        workos_last_event_id = EXCLUDED.workos_last_event_id,
+        deleted_at = NULL,
+        updated_at = clock_timestamp()
     RETURNING id
 )
-INSERT INTO organization_user_relationships (
-    organization_id,
-    user_id,
-    workos_user_id,
-    workos_membership_id,
-    workos_updated_at,
-    workos_last_event_id
-)
-SELECT
-    $1,
-    $2,
-    $3,
-    $4,
-    $5,
-    $6
-WHERE NOT EXISTS (SELECT 1 FROM updated_existing_user_relationship)
-ON CONFLICT (workos_membership_id) WHERE deleted IS FALSE DO UPDATE SET
-    user_id = COALESCE(EXCLUDED.user_id, organization_user_relationships.user_id),
-    workos_user_id = COALESCE(EXCLUDED.workos_user_id, organization_user_relationships.workos_user_id),
-    workos_membership_id = EXCLUDED.workos_membership_id,
-    workos_updated_at = EXCLUDED.workos_updated_at,
-    workos_last_event_id = EXCLUDED.workos_last_event_id,
-    deleted_at = NULL,
-    updated_at = clock_timestamp()
+SELECT (
+    EXISTS (SELECT 1 FROM updated_existing_user_relationship)
+    OR EXISTS (SELECT 1 FROM inserted)
+)::boolean AS applied
 `
 
 type UpsertWorkOSMembershipParams struct {
-	OrganizationID     string
-	UserID             pgtype.Text
 	WorkosUserID       pgtype.Text
 	WorkosMembershipID pgtype.Text
 	WorkosUpdatedAt    pgtype.Timestamptz
 	WorkosLastEventID  pgtype.Text
+	OrganizationID     string
+	UserID             pgtype.Text
 }
 
 // Upsert a membership row from a WorkOS organization_membership event. Caller
-// must have already passed the row through ShouldProcessEvent.
-func (q *Queries) UpsertWorkOSMembership(ctx context.Context, arg UpsertWorkOSMembershipParams) error {
-	_, err := q.db.Exec(ctx, upsertWorkOSMembership,
-		arg.OrganizationID,
-		arg.UserID,
+// must have already passed the row through ShouldProcessEvent. Rows deleted by
+// an administrator removal are refused; returns whether the row was applied.
+func (q *Queries) UpsertWorkOSMembership(ctx context.Context, arg UpsertWorkOSMembershipParams) (bool, error) {
+	row := q.db.QueryRow(ctx, upsertWorkOSMembership,
 		arg.WorkosUserID,
 		arg.WorkosMembershipID,
 		arg.WorkosUpdatedAt,
 		arg.WorkosLastEventID,
+		arg.OrganizationID,
+		arg.UserID,
 	)
-	return err
+	var applied bool
+	err := row.Scan(&applied)
+	return applied, err
 }

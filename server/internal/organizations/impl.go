@@ -572,17 +572,7 @@ func (s *Service) RevokeInvite(ctx context.Context, payload *gen.RevokeInvitePay
 		return oops.E(oops.CodeUnexpected, err, "revoke invitation").LogError(ctx, logger)
 	}
 
-	afterSnapshot := dbInvitationToGen(&row, conv.FromPGText[string](row.InviterUserID))
-	if err := s.audit.LogOrganizationInviteRevoke(ctx, tx, audit.LogOrganizationInviteRevokeEvent{
-		OrganizationID:           ac.ActiveOrganizationID,
-		Actor:                    urn.NewPrincipal(urn.PrincipalTypeUser, ac.UserID),
-		ActorDisplayName:         ac.Email,
-		ActorSlug:                nil,
-		InvitationURN:            urn.NewOrganizationInvitation(row.ID),
-		InviteeEmail:             row.Email,
-		InvitationSnapshotBefore: beforeSnapshot,
-		InvitationSnapshotAfter:  afterSnapshot,
-	}); err != nil {
+	if err := s.auditInvitationRevoked(ctx, tx, ac, beforeSnapshot, &row); err != nil {
 		return oops.E(oops.CodeUnexpected, err, "log organization invitation revocation").LogError(ctx, logger)
 	}
 
@@ -591,6 +581,49 @@ func (s *Service) RevokeInvite(ctx context.Context, payload *gen.RevokeInvitePay
 	}
 
 	span.AddEvent("invite.revoked")
+	return nil
+}
+
+// revokePendingInvitationTx revokes the active organization's live invitation
+// to inviteeEmail, if there is one, in the caller's transaction.
+func (s *Service) revokePendingInvitationTx(ctx context.Context, tx pgx.Tx, ac *contextvalues.AuthContext, inviteeEmail string) error {
+	repo := orgrepo.New(tx)
+	invite, err := repo.LockPendingInvitationForEmail(ctx, orgrepo.LockPendingInvitationForEmailParams{
+		OrganizationID: ac.ActiveOrganizationID,
+		Email:          conv.NormalizeEmail(inviteeEmail),
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("get pending invitation: %w", err)
+	}
+
+	row, err := repo.RevokeInvitationForOrganization(ctx, orgrepo.RevokeInvitationForOrganizationParams{
+		ID:             invite.ID,
+		OrganizationID: ac.ActiveOrganizationID,
+	})
+	if err != nil {
+		return fmt.Errorf("revoke invitation: %w", err)
+	}
+
+	return s.auditInvitationRevoked(ctx, tx, ac, dbInvitationToGen(&invite, conv.FromPGText[string](invite.InviterUserID)), &row)
+}
+
+// auditInvitationRevoked records that the caller revoked an invitation.
+func (s *Service) auditInvitationRevoked(ctx context.Context, tx pgx.Tx, ac *contextvalues.AuthContext, before *gen.OrganizationInvitation, revoked *orgrepo.OrganizationInvitation) error {
+	if err := s.audit.LogOrganizationInviteRevoke(ctx, tx, audit.LogOrganizationInviteRevokeEvent{
+		OrganizationID:           ac.ActiveOrganizationID,
+		Actor:                    urn.NewPrincipal(urn.PrincipalTypeUser, ac.UserID),
+		ActorDisplayName:         ac.Email,
+		ActorSlug:                nil,
+		InvitationURN:            urn.NewOrganizationInvitation(revoked.ID),
+		InviteeEmail:             revoked.Email,
+		InvitationSnapshotBefore: before,
+		InvitationSnapshotAfter:  dbInvitationToGen(revoked, conv.FromPGText[string](revoked.InviterUserID)),
+	}); err != nil {
+		return fmt.Errorf("audit invitation revocation: %w", err)
+	}
 	return nil
 }
 
@@ -780,6 +813,19 @@ func (s *Service) RemoveUser(ctx context.Context, payload *gen.RemoveUserPayload
 		removedEmail = s.memberEmail(ctx, payload.UserID)
 	}
 
+	var prelockWorkOSUserID string
+	if preRel, err := orgrepo.New(s.db).GetOrganizationUserRelationship(ctx, orgrepo.GetOrganizationUserRelationshipParams{
+		OrganizationID: ac.ActiveOrganizationID,
+		UserID:         conv.ToPGText(payload.UserID),
+	}); err == nil && preRel.WorkosUserID.Valid {
+		prelockWorkOSUserID = preRel.WorkosUserID.String
+	}
+	if prelockWorkOSUserID == "" {
+		if preUser, err := userrepo.New(s.db).GetUser(ctx, payload.UserID); err == nil && preUser.WorkosID.Valid {
+			prelockWorkOSUserID = preUser.WorkosID.String
+		}
+	}
+
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return oops.E(oops.CodeUnexpected, err, "begin transaction").LogError(ctx, logger)
@@ -787,6 +833,22 @@ func (s *Service) RemoveUser(ctx context.Context, payload *gen.RemoveUserPayload
 	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
 
 	qtx := orgrepo.New(tx)
+
+	if prelockWorkOSUserID != "" {
+		if err := qtx.LockOrganizationWorkOSUserMembership(ctx, orgrepo.LockOrganizationWorkOSUserMembershipParams{
+			OrganizationID: ac.ActiveOrganizationID,
+			WorkosUserID:   prelockWorkOSUserID,
+		}); err != nil {
+			return oops.E(oops.CodeUnexpected, err, "lock organization workos user membership").LogError(ctx, logger)
+		}
+	}
+
+	if err := qtx.LockOrganizationUserMembership(ctx, orgrepo.LockOrganizationUserMembershipParams{
+		OrganizationID: ac.ActiveOrganizationID,
+		UserID:         payload.UserID,
+	}); err != nil {
+		return oops.E(oops.CodeUnexpected, err, "lock organization user membership").LogError(ctx, logger)
+	}
 
 	rel, err := qtx.GetOrganizationUserRelationship(ctx, orgrepo.GetOrganizationUserRelationshipParams{
 		OrganizationID: ac.ActiveOrganizationID,
@@ -799,11 +861,61 @@ func (s *Service) RemoveUser(ctx context.Context, payload *gen.RemoveUserPayload
 		return oops.E(oops.CodeUnexpected, err, "get organization user relationship").LogError(ctx, logger)
 	}
 
-	if err := qtx.DeleteOrganizationUserRelationship(ctx, orgrepo.DeleteOrganizationUserRelationshipParams{
+	user, err := userrepo.New(tx).GetUser(ctx, payload.UserID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return oops.E(oops.CodeUnexpected, err, "get user").LogError(ctx, logger)
+	}
+
+	workosUserID := conv.FromPGTextOrEmpty[string](rel.WorkosUserID)
+	if workosUserID == "" {
+		workosUserID = conv.FromPGTextOrEmpty[string](user.WorkosID)
+	}
+
+	membershipID := conv.FromPGTextOrEmpty[string](rel.WorkosMembershipID)
+	if membershipID == "" {
+		if workosUserID != "" {
+			member, err := s.orgs.GetOrgMembership(ctx, workosUserID, workosOrgID)
+			if err != nil {
+				return oops.E(oops.CodeUnexpected, err, "remove user").LogError(ctx, logger)
+			}
+			if member != nil && member.ID != "" {
+				membershipID = member.ID
+			}
+		} else {
+			logger.WarnContext(ctx, "skipping WorkOS membership lookup: no workos_user_id on relationship or user",
+				attr.SlogUserID(payload.UserID),
+				attr.SlogWorkOSOrganizationID(workosOrgID),
+			)
+		}
+	}
+
+	removed, err := qtx.RemoveOrganizationUserRelationship(ctx, orgrepo.RemoveOrganizationUserRelationshipParams{
+		ID:                 rel.ID,
+		OrganizationID:     ac.ActiveOrganizationID,
+		WorkosUserID:       conv.ToPGTextEmpty(workosUserID),
+		WorkosMembershipID: conv.ToPGTextEmpty(membershipID),
+	})
+	if err != nil {
+		return oops.E(oops.CodeUnexpected, err, "delete organization user relationship").LogError(ctx, logger)
+	}
+	if removed.WorkosUserID.Valid && removed.WorkosUserID.String != "" {
+		workosUserID = removed.WorkosUserID.String
+	}
+	if removed.WorkosMembershipID.Valid && removed.WorkosMembershipID.String != "" {
+		membershipID = removed.WorkosMembershipID.String
+	}
+
+	if err := qtx.DeleteOrganizationRoleAssignmentsForUser(ctx, orgrepo.DeleteOrganizationRoleAssignmentsForUserParams{
 		OrganizationID: ac.ActiveOrganizationID,
 		UserID:         conv.ToPGText(payload.UserID),
+		WorkosUserID:   conv.ToPGTextEmpty(workosUserID),
 	}); err != nil {
-		return oops.E(oops.CodeUnexpected, err, "delete organization user relationship").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "delete organization role assignments").LogError(ctx, logger)
+	}
+
+	// Regaining access takes an invitation issued after the removal.
+	if err := s.revokePendingInvitationTx(ctx, tx, ac, user.Email); err != nil {
+		return oops.E(oops.CodeUnexpected, err, "revoke pending invitation").LogError(ctx, logger)
 	}
 
 	if err := agentownership.LatchOwnerLossByMembership(
@@ -823,25 +935,55 @@ func (s *Service) RemoveUser(ctx context.Context, payload *gen.RemoveUserPayload
 		}
 	}
 
-	if rel.WorkosMembershipID.Valid && rel.WorkosMembershipID.String != "" {
-		if err := s.orgs.DeleteOrganizationMembership(ctx, rel.WorkosMembershipID.String); err != nil {
+	if membershipID != "" {
+		if err := s.deleteRemoteOrganizationMembership(ctx, workosUserID, workosOrgID, membershipID); err != nil {
 			return oops.E(oops.CodeUnexpected, err, "remove user").LogError(ctx, logger)
 		}
-	} else {
-		s.logger.DebugContext(ctx, "skipping WorkOS membership delete: no workos_membership_id on relationship",
-			attr.SlogOrganizationID(ac.ActiveOrganizationID),
-			attr.SlogUserID(payload.UserID),
-			attr.SlogWorkOSOrganizationID(workosOrgID),
-		)
 	}
 
 	if err := tx.Commit(ctx); err != nil {
 		return oops.E(oops.CodeUnexpected, err, "commit transaction").LogError(ctx, logger)
 	}
+
+	if err := s.sessions.InvalidateUserInfoCache(ctx, payload.UserID); err != nil {
+		logger.WarnContext(ctx, "failed to invalidate user info cache after member removal",
+			attr.SlogError(err),
+			attr.SlogUserID(payload.UserID),
+		)
+	}
+
 	if removalRevokes {
 		s.afterMemberRevoked(ctx, ac.ActiveOrganizationID, revoked)
 	}
 
+	return nil
+}
+
+// deleteRemoteOrganizationMembership deletes membershipID in WorkOS. A 404 is
+// treated as idempotent after verifying via GetOrgMembership that no
+// replacement membership exists for the user and organization.
+func (s *Service) deleteRemoteOrganizationMembership(ctx context.Context, workosUserID, workosOrgID, membershipID string) error {
+	err := s.orgs.DeleteOrganizationMembership(ctx, membershipID)
+	if err == nil {
+		return nil
+	}
+	if !workos.IsNotFound(err) {
+		return fmt.Errorf("delete WorkOS organization membership %q: %w", membershipID, err)
+	}
+	if workosUserID == "" {
+		return nil
+	}
+
+	member, lookupErr := s.orgs.GetOrgMembership(ctx, workosUserID, workosOrgID)
+	if lookupErr != nil {
+		return fmt.Errorf("recheck WorkOS organization membership after not-found: %w", lookupErr)
+	}
+	if member == nil || member.ID == "" || member.ID == membershipID {
+		return nil
+	}
+	if delErr := s.orgs.DeleteOrganizationMembership(ctx, member.ID); delErr != nil && !workos.IsNotFound(delErr) {
+		return fmt.Errorf("delete replacement WorkOS organization membership %q: %w", member.ID, delErr)
+	}
 	return nil
 }
 
@@ -1827,33 +1969,64 @@ type invitationTrial struct {
 	armed   bool
 }
 
-func (s *Service) acceptInvitationTx(ctx context.Context, inviteID uuid.UUID, organizationID, gramUserID, workosUserID string, requireSSO func(orgrepo.OrganizationMetadatum) bool) (orgrepo.OrganizationMetadatum, orgrepo.OrganizationInvitation, invitationTrial, error) {
+func (s *Service) acceptInvitationTx(ctx context.Context, inviteID uuid.UUID, organizationID, gramUserID, workosUserID string, requireSSO func(orgrepo.OrganizationMetadatum) bool) (orgrepo.OrganizationMetadatum, orgrepo.OrganizationInvitation, pgtype.Timestamptz, invitationTrial, error) {
+	var emptyTS pgtype.Timestamptz
+
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
-		return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, invitationTrial{offered: false, armed: false}, fmt.Errorf("begin invite acceptance transaction: %w", err)
+		return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, emptyTS, invitationTrial{offered: false, armed: false}, fmt.Errorf("begin invite acceptance transaction: %w", err)
 	}
 	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
 
 	repo := orgrepo.New(tx)
+	if workosUserID != "" {
+		if err := repo.LockOrganizationWorkOSUserMembership(ctx, orgrepo.LockOrganizationWorkOSUserMembershipParams{
+			OrganizationID: organizationID,
+			WorkosUserID:   workosUserID,
+		}); err != nil {
+			return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, emptyTS, invitationTrial{offered: false, armed: false}, fmt.Errorf("lock organization workos user membership: %w", err)
+		}
+	}
+	if err := repo.LockOrganizationUserMembership(ctx, orgrepo.LockOrganizationUserMembershipParams{
+		OrganizationID: organizationID,
+		UserID:         gramUserID,
+	}); err != nil {
+		return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, emptyTS, invitationTrial{offered: false, armed: false}, fmt.Errorf("lock organization user membership: %w", err)
+	}
+
 	org, err := repo.LockOrganizationForInviteAcceptance(ctx, organizationID)
 	if err != nil {
-		return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, invitationTrial{offered: false, armed: false}, fmt.Errorf("lock invite organization: %w", err)
+		return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, emptyTS, invitationTrial{offered: false, armed: false}, fmt.Errorf("lock invite organization: %w", err)
 	}
 	// Checked under the lock, so an organization disabled after the
 	// invitation was listed gains no member.
 	if org.DisabledAt.Valid {
-		return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, invitationTrial{offered: false, armed: false}, errInvitationOrganizationDisabled
+		return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, emptyTS, invitationTrial{offered: false, armed: false}, errInvitationOrganizationDisabled
 	}
 	if requireSSO != nil && requireSSO(org) {
-		return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, invitationTrial{offered: false, armed: false}, ErrInvitationRequiresSSO
+		return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, emptyTS, invitationTrial{offered: false, armed: false}, ErrInvitationRequiresSSO
 	}
 
 	acceptedInvite, err := repo.AcceptInvitation(ctx, inviteID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, invitationTrial{offered: false, armed: false}, errInvitationAcceptanceRace
+		return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, emptyTS, invitationTrial{offered: false, armed: false}, errInvitationAcceptanceRace
 	}
 	if err != nil {
-		return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, invitationTrial{offered: false, armed: false}, fmt.Errorf("accept invitation: %w", err)
+		return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, emptyTS, invitationTrial{offered: false, armed: false}, fmt.Errorf("accept invitation: %w", err)
+	}
+
+	// An invitation issued before an administrator removed the user cannot
+	// restore them. Removal revokes the invitation to the account's email; this
+	// covers one sent to an address the account took on later.
+	previous, err := repo.GetOrganizationRelationshipForUser(ctx, orgrepo.GetOrganizationRelationshipForUserParams{
+		OrganizationID: acceptedInvite.OrganizationID,
+		UserID:         conv.ToPGText(gramUserID),
+	})
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, emptyTS, invitationTrial{offered: false, armed: false}, fmt.Errorf("get existing organization relationship: %w", err)
+	}
+	if previous.AdminRemovedAt.Valid && !acceptedInvite.CreatedAt.Time.After(previous.AdminRemovedAt.Time) {
+		return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, emptyTS, invitationTrial{offered: false, armed: false}, errInvitationAcceptanceRace
 	}
 
 	hasOtherActiveUsers, err := repo.HasOtherActiveOrganizationUsers(ctx, orgrepo.HasOtherActiveOrganizationUsersParams{
@@ -1861,7 +2034,7 @@ func (s *Service) acceptInvitationTx(ctx context.Context, inviteID uuid.UUID, or
 		UserID:         gramUserID,
 	})
 	if err != nil {
-		return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, invitationTrial{offered: false, armed: false}, fmt.Errorf("check for other active organization users: %w", err)
+		return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, emptyTS, invitationTrial{offered: false, armed: false}, fmt.Errorf("check for other active organization users: %w", err)
 	}
 
 	eligibleInviter := false
@@ -1872,7 +2045,7 @@ func (s *Service) acceptInvitationTx(ctx context.Context, inviteID uuid.UUID, or
 			eligibleInviter = inviter.Admin && !inviter.DeletedAt.Valid
 			inviterEmail = inviter.Email
 		} else if !errors.Is(inviterErr, pgx.ErrNoRows) {
-			return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, invitationTrial{offered: false, armed: false}, fmt.Errorf("get invitation creator: %w", inviterErr)
+			return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, emptyTS, invitationTrial{offered: false, armed: false}, fmt.Errorf("get invitation creator: %w", inviterErr)
 		}
 	}
 
@@ -1880,14 +2053,17 @@ func (s *Service) acceptInvitationTx(ctx context.Context, inviteID uuid.UUID, or
 	if _, err := trialsrepo.New(tx).GetTrial(ctx, acceptedInvite.OrganizationID); errors.Is(err, pgx.ErrNoRows) {
 		hasLifecycle = false
 	} else if err != nil {
-		return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, invitationTrial{offered: false, armed: false}, fmt.Errorf("get trial lifecycle: %w", err)
+		return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, emptyTS, invitationTrial{offered: false, armed: false}, fmt.Errorf("get trial lifecycle: %w", err)
 	}
 
-	if _, err := repo.UpsertOrganizationUserRelationship(ctx, orgrepo.UpsertOrganizationUserRelationshipParams{
-		OrganizationID: acceptedInvite.OrganizationID,
-		UserID:         conv.ToPGText(gramUserID),
-	}); err != nil {
-		return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, invitationTrial{offered: false, armed: false}, fmt.Errorf("create organization user relationship: %w", err)
+	rel, err := repo.UpsertOrganizationUserRelationship(ctx, orgrepo.UpsertOrganizationUserRelationshipParams{
+		OrganizationID:     acceptedInvite.OrganizationID,
+		UserID:             conv.ToPGText(gramUserID),
+		WorkosUserID:       conv.ToPGTextEmpty(workosUserID),
+		WorkosMembershipID: pgtype.Text{String: "", Valid: false},
+	})
+	if err != nil {
+		return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, emptyTS, invitationTrial{offered: false, armed: false}, fmt.Errorf("create organization user relationship: %w", err)
 	}
 
 	if acceptedInvite.RoleSlug.Valid {
@@ -1900,7 +2076,7 @@ func (s *Service) acceptInvitationTx(ctx context.Context, inviteID uuid.UUID, or
 			WorkosUpdatedAt:    pgtype.Timestamptz{Time: time.Now(), InfinityModifier: pgtype.Finite, Valid: true},
 			WorkosLastEventID:  pgtype.Text{String: "", Valid: false},
 		}); err != nil {
-			return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, invitationTrial{offered: false, armed: false}, fmt.Errorf("sync invitation role assignments: %w", err)
+			return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, emptyTS, invitationTrial{offered: false, armed: false}, fmt.Errorf("sync invitation role assignments: %w", err)
 		}
 	}
 
@@ -1912,18 +2088,18 @@ func (s *Service) acceptInvitationTx(ctx context.Context, inviteID uuid.UUID, or
 		(org.Whitelisted || !s.sessions.SelfServeTrialRequiresPaymentMethod(ctx, acceptedInvite.OrganizationID))
 	if trialArmed {
 		if s.trialBundleSeeder == nil {
-			return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, invitationTrial{offered: false, armed: false}, errors.New("enterprise trial bundle seeder is not configured")
+			return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, emptyTS, invitationTrial{offered: false, armed: false}, errors.New("enterprise trial bundle seeder is not configured")
 		}
 		if err := auth.ArmEnterpriseTrialTx(ctx, tx, org, acceptedInvite.InviterUserID.String, inviterEmail, s.trialBundleSeeder, s.audit); err != nil {
-			return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, invitationTrial{offered: false, armed: false}, fmt.Errorf("arm invitation enterprise trial: %w", err)
+			return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, emptyTS, invitationTrial{offered: false, armed: false}, fmt.Errorf("arm invitation enterprise trial: %w", err)
 		}
 	}
 
 	if err := tx.Commit(ctx); err != nil {
-		return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, invitationTrial{offered: false, armed: false}, fmt.Errorf("commit invite acceptance transaction: %w", err)
+		return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, emptyTS, invitationTrial{offered: false, armed: false}, fmt.Errorf("commit invite acceptance transaction: %w", err)
 	}
 
-	return org, acceptedInvite, invitationTrial{offered: trialOffered, armed: trialArmed}, nil
+	return org, acceptedInvite, rel.CreatedAt, invitationTrial{offered: trialOffered, armed: trialArmed}, nil
 }
 
 // acceptInvitation makes the user a member of the invitation's organization
@@ -1932,7 +2108,7 @@ func (s *Service) acceptInvitationTx(ctx context.Context, inviteID uuid.UUID, or
 // acceptance itself can fail. A non-nil requireSSO is checked under the
 // organization lock and refuses the acceptance with ErrInvitationRequiresSSO.
 func (s *Service) acceptInvitation(ctx context.Context, inviteID uuid.UUID, organizationID, gramUserID, workosUserID, inviteeEmail string, requireSSO func(orgrepo.OrganizationMetadatum) bool) error {
-	org, acceptedInvite, trial, err := s.acceptInvitationTx(ctx, inviteID, organizationID, gramUserID, workosUserID, requireSSO)
+	org, acceptedInvite, relCreatedAt, trial, err := s.acceptInvitationTx(ctx, inviteID, organizationID, gramUserID, workosUserID, requireSSO)
 	if err != nil {
 		return err
 	}
@@ -1944,7 +2120,7 @@ func (s *Service) acceptInvitation(ctx context.Context, inviteID uuid.UUID, orga
 		}
 	}
 
-	s.reconcileInvitationWorkOSMembership(ctx, acceptedInvite, org, gramUserID, workosUserID)
+	s.reconcileInvitationWorkOSMembership(ctx, acceptedInvite, org, gramUserID, workosUserID, relCreatedAt)
 
 	if trialArmed {
 		if err := s.trial.TrialStarted(ctx, acceptedInvite.OrganizationID); err != nil {
@@ -1990,8 +2166,47 @@ func (s *Service) capturePlatformAdminInviteTelemetry(ctx context.Context, email
 
 }
 
-func (s *Service) reconcileInvitationWorkOSMembership(ctx context.Context, invite orgrepo.OrganizationInvitation, org orgrepo.OrganizationMetadatum, gramUserID, workosUserID string) {
+func (s *Service) reconcileInvitationWorkOSMembership(ctx context.Context, invite orgrepo.OrganizationInvitation, org orgrepo.OrganizationMetadatum, gramUserID, workosUserID string, relCreatedAt pgtype.Timestamptz) {
 	if !invite.RoleSlug.Valid || !org.WorkosID.Valid || org.WorkosID.String == "" {
+		return
+	}
+
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		s.logger.WarnContext(ctx, "invite callback: failed to begin WorkOS membership reconciliation transaction", attr.SlogError(err))
+		return
+	}
+	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
+
+	qtx := orgrepo.New(tx)
+	if workosUserID != "" {
+		if err := qtx.LockOrganizationWorkOSUserMembership(ctx, orgrepo.LockOrganizationWorkOSUserMembershipParams{
+			OrganizationID: invite.OrganizationID,
+			WorkosUserID:   workosUserID,
+		}); err != nil {
+			s.logger.WarnContext(ctx, "invite callback: failed to lock WorkOS user membership", attr.SlogError(err))
+			return
+		}
+	}
+	if err := qtx.LockOrganizationUserMembership(ctx, orgrepo.LockOrganizationUserMembershipParams{
+		OrganizationID: invite.OrganizationID,
+		UserID:         gramUserID,
+	}); err != nil {
+		s.logger.WarnContext(ctx, "invite callback: failed to lock organization user membership", attr.SlogError(err))
+		return
+	}
+
+	// Verify the committed relationship matches this invitation generation under
+	// the membership lock before calling WorkOS or syncing local roles.
+	current, err := qtx.GetOrganizationRelationshipForUser(ctx, orgrepo.GetOrganizationRelationshipForUserParams{
+		OrganizationID: invite.OrganizationID,
+		UserID:         conv.ToPGText(gramUserID),
+	})
+	if err != nil {
+		s.logger.WarnContext(ctx, "invite callback: failed to read organization relationship before WorkOS sync", attr.SlogError(err))
+		return
+	}
+	if current.Deleted || !current.CreatedAt.Valid || !relCreatedAt.Valid || !current.CreatedAt.Time.Equal(relCreatedAt.Time) {
 		return
 	}
 
@@ -2021,7 +2236,23 @@ func (s *Service) reconcileInvitationWorkOSMembership(ctx context.Context, invit
 		member = updated
 	}
 
-	if err := orgrepo.New(s.db).SyncUserOrganizationRoleAssignments(ctx, orgrepo.SyncUserOrganizationRoleAssignmentsParams{
+	if member == nil {
+		return
+	}
+
+	if member.ID != "" {
+		if err := qtx.RecordWorkOSMembershipOnActiveRelationship(ctx, orgrepo.RecordWorkOSMembershipOnActiveRelationshipParams{
+			OrganizationID:     invite.OrganizationID,
+			UserID:             conv.ToPGText(gramUserID),
+			WorkosUserID:       conv.ToPGTextEmpty(workosUserID),
+			WorkosMembershipID: conv.ToPGText(member.ID),
+		}); err != nil {
+			s.logger.WarnContext(ctx, "invite callback: failed to record WorkOS membership on organization relationship", attr.SlogError(err))
+			return
+		}
+	}
+
+	if err := qtx.SyncUserOrganizationRoleAssignments(ctx, orgrepo.SyncUserOrganizationRoleAssignmentsParams{
 		OrganizationID:     invite.OrganizationID,
 		WorkosUserID:       workosUserID,
 		WorkosRoleSlugs:    member.RoleSlugs,
@@ -2031,6 +2262,11 @@ func (s *Service) reconcileInvitationWorkOSMembership(ctx context.Context, invit
 		WorkosLastEventID:  pgtype.Text{String: "", Valid: false},
 	}); err != nil {
 		s.logger.WarnContext(ctx, "invite callback: failed to attach WorkOS membership locally", attr.SlogError(err))
+		return
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		s.logger.WarnContext(ctx, "invite callback: failed to commit WorkOS membership reconciliation", attr.SlogError(err))
 	}
 }
 

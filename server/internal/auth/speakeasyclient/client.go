@@ -29,6 +29,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
@@ -317,6 +318,19 @@ func (c *Client) syncWorkOSMemberships(ctx context.Context, user userRepo.Upsert
 		}
 	}
 
+	// Read before WorkOS, so a relationship that changes while WorkOS answers
+	// is recognized as newer than the snapshot.
+	observed, err := orgRepo.New(c.db).ListUserOrganizationRelationshipVersions(ctx, conv.ToPGText(user.ID))
+	if err != nil {
+		return fmt.Errorf("list organization relationship versions: %w", err)
+	}
+	observedIDs := make([]int64, len(observed))
+	observedUpdatedAts := make([]pgtype.Timestamptz, len(observed))
+	for i, rel := range observed {
+		observedIDs[i] = rel.ID
+		observedUpdatedAts[i] = rel.UpdatedAt
+	}
+
 	memberships, err := c.workos.ListUserMemberships(ctx, workosUserID)
 	if err != nil {
 		c.logger.ErrorContext(ctx, "failed to list workos user memberships", attr.SlogError(err))
@@ -341,6 +355,8 @@ func (c *Client) syncWorkOSMemberships(ctx context.Context, user userRepo.Upsert
 		PreserveExisting:    false,
 		WorkosOrgIds:        workosOrgIDs,
 		WorkosMembershipIds: membershipIDs,
+		ObservedIds:         observedIDs,
+		ObservedUpdatedAts:  observedUpdatedAts,
 	})
 	if err != nil {
 		return fmt.Errorf("set user workos memberships: %w", err)

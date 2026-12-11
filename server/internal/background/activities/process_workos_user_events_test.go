@@ -161,7 +161,7 @@ func TestProcessWorkOSUserEvents_LinksDirectoryUsersOnlyInActiveOrganizations(t 
 	}
 
 	organizations := orgrepo.New(conn)
-	err := organizations.UpsertWorkOSMembership(ctx, orgrepo.UpsertWorkOSMembershipParams{
+	_, err := organizations.UpsertWorkOSMembership(ctx, orgrepo.UpsertWorkOSMembershipParams{
 		OrganizationID:     relatedOrganizationID,
 		UserID:             conv.ToPGTextEmpty(""),
 		WorkosUserID:       conv.ToPGText(workosUserID),
@@ -170,7 +170,7 @@ func TestProcessWorkOSUserEvents_LinksDirectoryUsersOnlyInActiveOrganizations(t 
 		WorkosLastEventID:  conv.ToPGText("event_membership_scope_directory_link_related"),
 	})
 	require.NoError(t, err)
-	err = organizations.UpsertWorkOSMembership(ctx, orgrepo.UpsertWorkOSMembershipParams{
+	_, err = organizations.UpsertWorkOSMembership(ctx, orgrepo.UpsertWorkOSMembershipParams{
 		OrganizationID:     unrelatedOrganizationID,
 		UserID:             conv.ToPGText("unrelated_directory_link_user"),
 		WorkosUserID:       conv.ToPGText(workosUserID),
@@ -558,7 +558,7 @@ func TestProcessWorkOSUserEvents_LinksPendingRelationshipOverTombstone(t *testin
 	require.NoError(t, err)
 	_, err = usersrepo.New(conn).UpsertSyncedUser(ctx, syncedUserParams(gramUserID, workosUserID, "old@example.com", "Existing User"))
 	require.NoError(t, err)
-	err = orgrepo.New(conn).UpsertWorkOSMembership(ctx, orgrepo.UpsertWorkOSMembershipParams{
+	_, err = orgrepo.New(conn).UpsertWorkOSMembership(ctx, orgrepo.UpsertWorkOSMembershipParams{
 		OrganizationID:     organizationID,
 		UserID:             conv.ToPGText(gramUserID),
 		WorkosUserID:       conv.ToPGText(workosUserID),
@@ -576,7 +576,7 @@ func TestProcessWorkOSUserEvents_LinksPendingRelationshipOverTombstone(t *testin
 		WorkosLastEventID:  conv.ToPGText("event_relationship_tombstone_2"),
 	})
 	require.NoError(t, err)
-	err = orgrepo.New(conn).UpsertWorkOSMembership(ctx, orgrepo.UpsertWorkOSMembershipParams{
+	_, err = orgrepo.New(conn).UpsertWorkOSMembership(ctx, orgrepo.UpsertWorkOSMembershipParams{
 		OrganizationID:     organizationID,
 		UserID:             conv.ToPGTextEmpty(""),
 		WorkosUserID:       conv.ToPGText(workosUserID),
@@ -635,7 +635,7 @@ func TestProcessWorkOSUserEvents_LinksPendingRelationshipToExistingExternalID(t 
 		WorkosLastEventID: conv.ToPGText("event_org_relationship_external"),
 	})
 	require.NoError(t, err)
-	err = orgrepo.New(conn).UpsertWorkOSMembership(ctx, orgrepo.UpsertWorkOSMembershipParams{
+	_, err = orgrepo.New(conn).UpsertWorkOSMembership(ctx, orgrepo.UpsertWorkOSMembershipParams{
 		OrganizationID:     organizationID,
 		UserID:             conv.ToPGTextEmpty(""),
 		WorkosUserID:       conv.ToPGText(workosUserID),

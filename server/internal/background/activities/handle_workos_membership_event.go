@@ -67,9 +67,49 @@ func handleOrganizationMembershipEvent(ctx context.Context, logger *slog.Logger,
 		return none, fmt.Errorf("get organization by workos id %q: %w", payload.OrganizationID, err)
 	}
 
+	if err := orgrepo.New(dbtx).LockOrganizationWorkOSUserMembership(ctx, orgrepo.LockOrganizationWorkOSUserMembershipParams{
+		OrganizationID: org.ID,
+		WorkosUserID:   payload.UserID,
+	}); err != nil {
+		return none, fmt.Errorf("lock organization workos user membership for %q: %w", payload.ID, err)
+	}
+
 	gramUserID, err := usersrepo.New(dbtx).GetUserIDByWorkosID(ctx, conv.ToPGText(payload.UserID))
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return none, fmt.Errorf("get user by workos id %q: %w", payload.UserID, err)
+	}
+
+	if gramUserID != "" {
+		if err := orgrepo.New(dbtx).LockOrganizationUserMembership(ctx, orgrepo.LockOrganizationUserMembershipParams{
+			OrganizationID: org.ID,
+			UserID:         gramUserID,
+		}); err != nil {
+			return none, fmt.Errorf("lock organization user membership for %q: %w", payload.ID, err)
+		}
+	}
+
+	var currentUserRel *orgrepo.OrganizationUserRelationship
+	if gramUserID != "" {
+		rel, err := orgrepo.New(dbtx).GetOrganizationRelationshipForUser(ctx, orgrepo.GetOrganizationRelationshipForUserParams{
+			OrganizationID: org.ID,
+			UserID:         conv.ToPGText(gramUserID),
+		})
+		switch {
+		case err == nil:
+			currentUserRel = &rel
+		case !errors.Is(err, pgx.ErrNoRows):
+			return none, fmt.Errorf("get organization relationship for user %q: %w", gramUserID, err)
+		}
+	}
+
+	if currentUserRel != nil {
+		var currentUpdatedAt *time.Time
+		if currentUserRel.WorkosUpdatedAt.Valid {
+			currentUpdatedAt = &currentUserRel.WorkosUpdatedAt.Time
+		}
+		if !ShouldProcessEvent(conv.FromPGText[string](currentUserRel.WorkosLastEventID), currentUpdatedAt, event.ID, payload.UpdatedAt) {
+			return none, nil
+		}
 	}
 
 	existing, err := getMembershipRelationshipCursor(ctx, orgrepo.New(dbtx), org.ID, gramUserID, payload.ID)
@@ -82,6 +122,9 @@ func handleOrganizationMembershipEvent(ctx context.Context, logger *slog.Logger,
 
 	deleted := workos.EventKind(event.Event) == workos.EventKindOrganizationMembershipDeleted
 	if deleted || payload.Status == string(usermanagement.Inactive) {
+		if hasDifferentActiveMembership(existing, currentUserRel, payload.ID) {
+			return none, nil
+		}
 		reason := agentownership.OwnerReassignmentReasonOwnerInactive
 		if deleted {
 			reason = agentownership.OwnerReassignmentReasonMembershipLost
@@ -97,6 +140,10 @@ func handleOrganizationMembershipEvent(ctx context.Context, logger *slog.Logger,
 		})
 	}
 
+	if hasNewerActiveMembership(existing, currentUserRel, payload.ID, payload.UpdatedAt) {
+		return none, nil
+	}
+
 	created := workos.EventKind(event.Event) == workos.EventKindOrganizationMembershipCreated
 	enforce := firstMembershipEvent(existing, created, time.Now())
 	if enforce {
@@ -104,8 +151,12 @@ func handleOrganizationMembershipEvent(ctx context.Context, logger *slog.Logger,
 			return none, fmt.Errorf("lock organization cap for membership %q: %w", payload.ID, err)
 		}
 	}
-	if err := upsertOrganizationMembership(ctx, dbtx, org.ID, gramUserID, event, payload); err != nil {
+	applied, err := upsertOrganizationMembership(ctx, dbtx, org.ID, gramUserID, event, payload)
+	if err != nil {
 		return none, err
+	}
+	if !applied {
+		return none, nil
 	}
 	if enforce {
 		capped, err := orgcap.Enforce(ctx, dbtx, audit.NewLogger(), orgcap.NewMembership{
@@ -131,17 +182,22 @@ func handleOrganizationMembershipEvent(ctx context.Context, logger *slog.Logger,
 
 // upsertOrganizationMembership records an active membership and declaratively
 // syncs the member's WorkOS role assignments. Caller owns the
-// ShouldProcessEvent guard.
-func upsertOrganizationMembership(ctx context.Context, dbtx pgx.Tx, organizationID string, gramUserID string, event events.Event, payload workosMembershipEventPayload) error {
-	if err := orgrepo.New(dbtx).UpsertWorkOSMembership(ctx, orgrepo.UpsertWorkOSMembershipParams{
+// ShouldProcessEvent guard. Returns false when the target row is marked
+// administrator-removed, skipping role assignment sync as well.
+func upsertOrganizationMembership(ctx context.Context, dbtx pgx.Tx, organizationID string, gramUserID string, event events.Event, payload workosMembershipEventPayload) (bool, error) {
+	applied, err := orgrepo.New(dbtx).UpsertWorkOSMembership(ctx, orgrepo.UpsertWorkOSMembershipParams{
 		OrganizationID:     organizationID,
 		UserID:             conv.ToPGTextEmpty(gramUserID),
 		WorkosUserID:       conv.ToPGText(payload.UserID),
 		WorkosMembershipID: conv.ToPGText(payload.ID),
 		WorkosUpdatedAt:    conv.ToPGTimestamptz(payload.UpdatedAt),
 		WorkosLastEventID:  conv.ToPGText(event.ID),
-	}); err != nil {
-		return fmt.Errorf("upsert organization membership %q: %w", payload.ID, err)
+	})
+	if err != nil {
+		return false, fmt.Errorf("upsert organization membership %q: %w", payload.ID, err)
+	}
+	if !applied {
+		return false, nil
 	}
 
 	if err := orgrepo.New(dbtx).SyncUserOrganizationRoleAssignments(ctx, orgrepo.SyncUserOrganizationRoleAssignmentsParams{
@@ -153,10 +209,10 @@ func upsertOrganizationMembership(ctx context.Context, dbtx pgx.Tx, organization
 		WorkosLastEventID:  conv.ToPGText(event.ID),
 		WorkosRoleSlugs:    membershipRoleSlugs(payload),
 	}); err != nil {
-		return fmt.Errorf("sync organization role assignments for membership %q: %w", payload.ID, err)
+		return false, fmt.Errorf("sync organization role assignments for membership %q: %w", payload.ID, err)
 	}
 
-	return nil
+	return true, nil
 }
 
 // recentMembershipWindow is how long after login writes a membership row,
@@ -165,10 +221,12 @@ func upsertOrganizationMembership(ctx context.Context, dbtx pgx.Tx, organization
 const recentMembershipWindow = 24 * time.Hour
 
 type membershipRelationship struct {
-	known       bool
-	lastEventID *string
-	updatedAt   *time.Time
-	createdAt   time.Time
+	known              bool
+	deleted            bool
+	workosMembershipID string
+	lastEventID        *string
+	updatedAt          *time.Time
+	createdAt          time.Time
 }
 
 // firstMembershipEvent reports whether this event is the first to record the
@@ -201,7 +259,14 @@ func getMembershipRelationshipCursor(ctx context.Context, repo *orgrepo.Queries,
 		return none, fmt.Errorf("get organization membership %q: %w", workosMembershipID, err)
 	}
 
-	found := membershipRelationship{known: true, lastEventID: nil, updatedAt: nil, createdAt: existing.CreatedAt.Time}
+	found := membershipRelationship{
+		known:              true,
+		deleted:            existing.Deleted,
+		workosMembershipID: conv.FromPGTextOrEmpty[string](existing.WorkosMembershipID),
+		lastEventID:        nil,
+		updatedAt:          nil,
+		createdAt:          existing.CreatedAt.Time,
+	}
 	if existing.WorkosLastEventID.Valid {
 		found.lastEventID = &existing.WorkosLastEventID.String
 	}
@@ -210,6 +275,26 @@ func getMembershipRelationshipCursor(ctx context.Context, repo *orgrepo.Queries,
 	}
 
 	return found, nil
+}
+
+func hasDifferentActiveMembership(existing membershipRelationship, currentUserRel *orgrepo.OrganizationUserRelationship, incomingMembershipID string) bool {
+	if existing.known && !existing.deleted && existing.workosMembershipID != "" && existing.workosMembershipID != incomingMembershipID {
+		return true
+	}
+	if currentUserRel != nil && !currentUserRel.Deleted && currentUserRel.WorkosMembershipID.Valid && currentUserRel.WorkosMembershipID.String != "" && currentUserRel.WorkosMembershipID.String != incomingMembershipID {
+		return true
+	}
+	return false
+}
+
+func hasNewerActiveMembership(existing membershipRelationship, currentUserRel *orgrepo.OrganizationUserRelationship, incomingMembershipID string, eventUpdatedAt time.Time) bool {
+	if existing.known && !existing.deleted && existing.workosMembershipID != "" && existing.workosMembershipID != incomingMembershipID && eventUpdatedAt.Before(existing.createdAt) {
+		return true
+	}
+	if currentUserRel != nil && !currentUserRel.Deleted && currentUserRel.WorkosMembershipID.Valid && currentUserRel.WorkosMembershipID.String != "" && currentUserRel.WorkosMembershipID.String != incomingMembershipID && currentUserRel.CreatedAt.Valid && eventUpdatedAt.Before(currentUserRel.CreatedAt.Time) {
+		return true
+	}
+	return false
 }
 
 func decodeWorkOSMembershipPayload(event events.Event) (workosMembershipEventPayload, error) {

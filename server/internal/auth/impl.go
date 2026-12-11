@@ -773,7 +773,38 @@ func (s *Service) organizationDestination(payload *gen.CallbackPayload, orgSlug 
 }
 
 func (s *Service) acceptPendingInvitationForMember(ctx context.Context, organizationID, inviteeEmail, gramUserID, workosUserID string) error {
-	invite, err := s.orgRepo.AcceptPendingInvitationForMember(ctx, orgRepo.AcceptPendingInvitationForMemberParams{
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin login invite acceptance transaction: %w", err)
+	}
+	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
+
+	qtx := orgRepo.New(tx)
+	if workosUserID != "" {
+		if err := qtx.LockOrganizationWorkOSUserMembership(ctx, orgRepo.LockOrganizationWorkOSUserMembershipParams{
+			OrganizationID: organizationID,
+			WorkosUserID:   workosUserID,
+		}); err != nil {
+			return fmt.Errorf("lock organization workos user membership: %w", err)
+		}
+	}
+	if err := qtx.LockOrganizationUserMembership(ctx, orgRepo.LockOrganizationUserMembershipParams{
+		OrganizationID: organizationID,
+		UserID:         gramUserID,
+	}); err != nil {
+		return fmt.Errorf("lock organization user membership: %w", err)
+	}
+
+	if _, err := qtx.GetOrganizationUserRelationship(ctx, orgRepo.GetOrganizationUserRelationshipParams{
+		OrganizationID: organizationID,
+		UserID:         conv.ToPGText(gramUserID),
+	}); errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	} else if err != nil {
+		return fmt.Errorf("get active organization relationship: %w", err)
+	}
+
+	invite, err := qtx.AcceptPendingInvitationForMember(ctx, orgRepo.AcceptPendingInvitationForMemberParams{
 		OrganizationID: organizationID,
 		Email:          inviteeEmail,
 	})
@@ -789,7 +820,7 @@ func (s *Service) acceptPendingInvitationForMember(ctx context.Context, organiza
 			return errors.New("cannot sync invite role without WorkOS user id")
 		}
 
-		orgMetadata, err := s.orgRepo.GetOrganizationMetadata(ctx, invite.OrganizationID)
+		orgMetadata, err := qtx.GetOrganizationMetadata(ctx, invite.OrganizationID)
 		if err != nil {
 			return fmt.Errorf("get invite organization metadata: %w", err)
 		}
@@ -802,7 +833,18 @@ func (s *Service) acceptPendingInvitationForMember(ctx context.Context, organiza
 			workosMembershipID = membershipID
 		}
 
-		if err := s.orgRepo.SyncUserOrganizationRoleAssignments(ctx, orgRepo.SyncUserOrganizationRoleAssignmentsParams{
+		if workosMembershipID != "" {
+			if err := qtx.RecordWorkOSMembershipOnActiveRelationship(ctx, orgRepo.RecordWorkOSMembershipOnActiveRelationshipParams{
+				OrganizationID:     invite.OrganizationID,
+				UserID:             conv.ToPGText(gramUserID),
+				WorkosUserID:       conv.ToPGText(workosUserID),
+				WorkosMembershipID: conv.ToPGText(workosMembershipID),
+			}); err != nil {
+				return fmt.Errorf("record invite workos membership: %w", err)
+			}
+		}
+
+		if err := qtx.SyncUserOrganizationRoleAssignments(ctx, orgRepo.SyncUserOrganizationRoleAssignmentsParams{
 			OrganizationID:     invite.OrganizationID,
 			WorkosUserID:       workosUserID,
 			WorkosRoleSlugs:    []string{invite.RoleSlug.String},
@@ -813,6 +855,10 @@ func (s *Service) acceptPendingInvitationForMember(ctx context.Context, organiza
 		}); err != nil {
 			return fmt.Errorf("sync invite role assignments: %w", err)
 		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit login invite acceptance transaction: %w", err)
 	}
 
 	if err := s.sessions.InvalidateUserInfoCache(ctx, gramUserID); err != nil {
@@ -1792,8 +1838,10 @@ func (s *Service) persistProvisionedOrganization(
 	created = created || upsertCreated
 
 	if _, err := queries.UpsertOrganizationUserRelationship(ctx, orgRepo.UpsertOrganizationUserRelationshipParams{
-		OrganizationID: org.ID,
-		UserID:         conv.ToPGText(userID),
+		OrganizationID:     org.ID,
+		UserID:             conv.ToPGText(userID),
+		WorkosUserID:       conv.ToPGTextEmpty(provisionedOrg.WorkOSUserID),
+		WorkosMembershipID: conv.ToPGTextEmpty(provisionedOrg.WorkOSMembershipID),
 	}); err != nil {
 		return orgRepo.OrganizationMetadatum{}, fmt.Errorf("create organization user relationship: %w", err)
 	}

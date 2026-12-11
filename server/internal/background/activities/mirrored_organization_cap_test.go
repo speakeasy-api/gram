@@ -322,7 +322,7 @@ func TestMirroredOrganizationCap_StaffUserIsNotCapped(t *testing.T) {
 }
 
 func joinInTransaction(ctx context.Context, tx pgx.Tx, organizationID, userID, workosUserID, membershipID string) (bool, error) {
-	if err := orgrepo.New(tx).UpsertWorkOSMembership(ctx, orgrepo.UpsertWorkOSMembershipParams{
+	if _, err := orgrepo.New(tx).UpsertWorkOSMembership(ctx, orgrepo.UpsertWorkOSMembershipParams{
 		OrganizationID:     organizationID,
 		UserID:             conv.ToPGText(userID),
 		WorkosUserID:       conv.ToPGText(workosUserID),

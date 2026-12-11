@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"net/http"
 	"sync"
 	"time"
 
@@ -21,6 +22,7 @@ type StubClient struct {
 	eventCalls            []events.ListEventsOpts
 	userExternalIDUpdates []UserExternalIDUpdate
 	orgExternalIDUpdates  []OrgExternalIDUpdate
+	deletedMemberships    []string
 	revokedSessions       []string
 	directories           map[string][]Directory
 	directoryUsers        map[string][]DirectoryUser
@@ -61,6 +63,7 @@ func NewStubClient() *StubClient {
 		eventCalls:            make([]events.ListEventsOpts, 0),
 		userExternalIDUpdates: make([]UserExternalIDUpdate, 0),
 		orgExternalIDUpdates:  make([]OrgExternalIDUpdate, 0),
+		deletedMemberships:    nil,
 		revokedSessions:       nil,
 		directories:           make(map[string][]Directory),
 		directoryUsers:        make(map[string][]DirectoryUser),
@@ -451,11 +454,51 @@ func (s *StubClient) DeleteOrganizationMembership(_ context.Context, membershipI
 	for _, state := range s.orgs {
 		if _, ok := state.memberships[membershipID]; ok {
 			delete(state.memberships, membershipID)
+			s.deletedMemberships = append(s.deletedMemberships, membershipID)
 			return nil
 		}
 	}
 
-	return fmt.Errorf("membership %q not found", membershipID)
+	return &APIError{
+		Method:     http.MethodDelete,
+		Path:       "/stub/organization_memberships/" + membershipID,
+		StatusCode: http.StatusNotFound,
+		Body:       fmt.Sprintf("membership %q not found", membershipID),
+	}
+}
+
+// DeletedMemberships returns the WorkOS membership IDs DeleteOrganizationMembership removed.
+func (s *StubClient) DeletedMemberships() []string {
+	s.mut.Lock()
+	defer s.mut.Unlock()
+
+	return append([]string(nil), s.deletedMemberships...)
+}
+
+// ListUserMemberships returns all active memberships for workOSUserID across organizations.
+func (s *StubClient) ListUserMemberships(_ context.Context, workOSUserID string) ([]Member, error) {
+	s.mut.Lock()
+	defer s.mut.Unlock()
+
+	var members []Member
+	for _, orgID := range s.orgOrder {
+		state := s.orgs[orgID]
+		for _, m := range state.memberships {
+			if m.UserID == workOSUserID && (m.Status == "" || m.Status == "active") {
+				members = append(members, m)
+			}
+		}
+	}
+	return members, nil
+}
+
+// EnsureUserExternalID records the user external ID update in the stub.
+func (s *StubClient) EnsureUserExternalID(_ context.Context, workosUserID, gramUserID string) error {
+	s.mut.Lock()
+	defer s.mut.Unlock()
+
+	s.userExternalIDUpdates = append(s.userExternalIDUpdates, UserExternalIDUpdate{WorkOSUserID: workosUserID, ExternalID: gramUserID})
+	return nil
 }
 
 func (s *StubClient) ListOrgMemberships(_ context.Context, orgID string) ([]Member, error) {

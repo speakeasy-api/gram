@@ -691,9 +691,25 @@ func (r *Resolver) SyncMembershipsFromWorkOSPreservingExisting(ctx context.Conte
 	return err
 }
 
+// syncMembershipsFromWorkOS mirrors the user's WorkOS memberships and returns
+// those an active local relationship is bound to.
 func (r *Resolver) syncMembershipsFromWorkOS(ctx context.Context, gramUserID, workosUserID string, preserveExisting bool) ([]workos.Member, error) {
 	if r.workosClient == nil || workosUserID == "" {
 		return nil, nil
+	}
+
+	// Read before WorkOS, so a relationship that changes while WorkOS answers
+	// is recognized as newer than the snapshot.
+	userID := conv.ToPGTextEmpty(gramUserID)
+	observed, err := r.orgRepo.ListUserOrganizationRelationshipVersions(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("list organization relationship versions: %w", err)
+	}
+	observedIDs := make([]int64, len(observed))
+	observedUpdatedAts := make([]pgtype.Timestamptz, len(observed))
+	for i, rel := range observed {
+		observedIDs[i] = rel.ID
+		observedUpdatedAts[i] = rel.UpdatedAt
 	}
 
 	members, err := r.workosClient.ListUserMemberships(ctx, workosUserID)
@@ -720,10 +736,12 @@ func (r *Resolver) syncMembershipsFromWorkOS(ctx context.Context, gramUserID, wo
 	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
 	qtx := orgRepo.New(tx)
 	lost, err := qtx.SetUserWorkOSMemberships(ctx, orgRepo.SetUserWorkOSMembershipsParams{
-		UserID:              pgtype.Text{String: gramUserID, Valid: gramUserID != ""},
+		UserID:              userID,
 		PreserveExisting:    preserveExisting,
 		WorkosOrgIds:        workosOrgIDs,
 		WorkosMembershipIds: membershipIDs,
+		ObservedIds:         observedIDs,
+		ObservedUpdatedAts:  observedUpdatedAts,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("set user workos memberships: %w", err)
@@ -733,9 +751,15 @@ func (r *Resolver) syncMembershipsFromWorkOS(ctx context.Context, gramUserID, wo
 			return nil, fmt.Errorf("latch agent owner membership loss: %w", err)
 		}
 	}
+	// The snapshot's roles speak only for memberships that are still current.
+	current, err := qtx.ListActiveWorkOSMembershipIDs(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("list current workos memberships: %w", err)
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("commit membership reconciliation: %w", err)
 	}
+	members = slices.DeleteFunc(slices.Clone(members), func(m workos.Member) bool { return !slices.Contains(current, m.ID) })
 
 	if err := r.InvalidateUserInfoCache(ctx, gramUserID); err != nil {
 		return nil, fmt.Errorf("invalidate user info cache: %w", err)

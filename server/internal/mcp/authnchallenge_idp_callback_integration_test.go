@@ -69,12 +69,13 @@ func TestHandleIDPCallback_RealResolverMembershipReconciliation(t *testing.T) {
 			_, err = orgs.SetOrgWorkosID(ctx, orgrepo.SetOrgWorkosIDParams{OrganizationID: ac.ActiveOrganizationID, WorkosID: conv.ToPGText(oid)})
 			require.NoError(t, err)
 			if scenario.localMember {
-				require.NoError(t, orgs.UpsertWorkOSMembership(ctx, orgrepo.UpsertWorkOSMembershipParams{
+				_, err = orgs.UpsertWorkOSMembership(ctx, orgrepo.UpsertWorkOSMembershipParams{
 					OrganizationID:     ac.ActiveOrganizationID,
 					UserID:             conv.ToPGText(uid),
 					WorkosUserID:       conv.ToPGText(wid),
 					WorkosMembershipID: conv.ToPGText(mid),
-				}))
+				})
+				require.NoError(t, err)
 			}
 			var exchangeCalls, listingCalls atomic.Int32
 			remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

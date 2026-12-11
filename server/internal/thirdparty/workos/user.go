@@ -256,7 +256,7 @@ func (wc *Client) DeleteOrganizationMembership(ctx context.Context, membershipID
 		OrganizationMembership: membershipID,
 	})
 	if err != nil {
-		return fmt.Errorf("delete organization membership: %w", err)
+		return wrapSDKError(err, "delete organization membership")
 	}
 
 	return nil

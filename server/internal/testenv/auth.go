@@ -116,8 +116,10 @@ func InitAuthContext(t *testing.T, ctx context.Context, conn *pgxpool.Pool, sess
 
 	// Create org-user relationship
 	_, err = orgQueries.UpsertOrganizationUserRelationship(ctx, orgRepo.UpsertOrganizationUserRelationshipParams{
-		OrganizationID: mockidp.MockOrgID,
-		UserID:         conv.ToPGText(userID),
+		OrganizationID:     mockidp.MockOrgID,
+		UserID:             conv.ToPGText(userID),
+		WorkosUserID:       pgtype.Text{String: "", Valid: false},
+		WorkosMembershipID: pgtype.Text{String: "", Valid: false},
 	})
 	require.NoError(t, err)
 

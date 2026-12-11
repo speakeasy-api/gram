@@ -388,10 +388,11 @@ func TestRoleManager_BulkAssignmentRevalidatesLockedMembership(t *testing.T) {
 				case "deleted user":
 					require.NoError(t, testrepo.New(ti.conn).ForceSoftDeleteUser(ctx, "local_user_1"))
 				case "new membership":
-					require.NoError(t, orgrepo.New(ti.conn).UpsertWorkOSMembership(ctx, orgrepo.UpsertWorkOSMembershipParams{
+					_, err := orgrepo.New(ti.conn).UpsertWorkOSMembership(ctx, orgrepo.UpsertWorkOSMembershipParams{
 						OrganizationID: orgID, UserID: conv.ToPGText("local_user_1"), WorkosUserID: conv.ToPGText("user_1"),
 						WorkosMembershipID: conv.ToPGText("membership_2"), WorkosUpdatedAt: conv.ToPGTimestamptz(time.Now()), WorkosLastEventID: conv.ToPGText("event_fixture"),
-					}))
+					})
+					require.NoError(t, err)
 				}
 			}}
 			assigned, syncs, err := ti.service.roleMgr.assignMembersToRoleTx(ctx, raceTx, orgID, "custom", []string{"local_user_1"})

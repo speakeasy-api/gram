@@ -129,16 +129,34 @@ WHERE workos_id = @workos_id
 LIMIT 1;
 
 -- name: UpsertOrganizationUserRelationship :one
+-- Grant a user explicit membership of an organization, clearing any
+-- administrator-removal marker. The WorkOS identifiers are optional: a reopened
+-- row takes the given membership ID, an active row keeps the one it has.
 INSERT INTO organization_user_relationships (
     organization_id,
-    user_id
+    user_id,
+    workos_user_id,
+    workos_membership_id
 ) VALUES (
     @organization_id,
-    @user_id
+    @user_id,
+    sqlc.narg('workos_user_id')::text,
+    sqlc.narg('workos_membership_id')::text
 )
 ON CONFLICT (organization_id, user_id) DO UPDATE SET
     updated_at = clock_timestamp(),
     deleted_at = NULL,
+    admin_removed_at = NULL,
+    workos_user_id = COALESCE(organization_user_relationships.workos_user_id, EXCLUDED.workos_user_id),
+    workos_membership_id = CASE
+        WHEN organization_user_relationships.deleted_at IS NOT NULL THEN EXCLUDED.workos_membership_id
+        ELSE COALESCE(organization_user_relationships.workos_membership_id, EXCLUDED.workos_membership_id)
+    END,
+    workos_last_event_id = CASE WHEN organization_user_relationships.deleted_at IS NOT NULL THEN NULL ELSE organization_user_relationships.workos_last_event_id END,
+    workos_updated_at = CASE
+        WHEN organization_user_relationships.deleted_at IS NOT NULL THEN GREATEST(COALESCE(organization_user_relationships.workos_updated_at, '-infinity'::timestamptz), clock_timestamp())
+        ELSE organization_user_relationships.workos_updated_at
+    END,
     created_at = CASE WHEN organization_user_relationships.deleted_at IS NOT NULL THEN clock_timestamp() ELSE organization_user_relationships.created_at END
 RETURNING *;
 
@@ -221,6 +239,53 @@ SET deleted_at = clock_timestamp()
 WHERE organization_id = @organization_id
   AND user_id = @user_id;
 
+-- name: LockOrganizationWorkOSUserMembership :exec
+-- Serialize membership changes for a single organization and WorkOS user
+-- before local user resolution completes.
+SELECT pg_advisory_xact_lock(hashtextextended('org-workos-membership:' || @organization_id::text || ':' || @workos_user_id::text, 0));
+
+-- name: LockOrganizationUserMembership :exec
+-- Serialize membership changes for a single organization and user across
+-- invitation acceptance, member removal, and WorkOS membership events.
+SELECT pg_advisory_xact_lock(hashtextextended('org-membership:' || @organization_id::text || ':' || @user_id::text, 0));
+
+-- name: RemoveOrganizationUserRelationship :one
+-- Record an administrator removal of an organization member on the exact
+-- relationship row selected by RemoveUser, including when sync soft-deletes it
+-- concurrently. Returns the effective WorkOS identifiers stored on the row.
+UPDATE organization_user_relationships
+SET deleted_at = COALESCE(deleted_at, clock_timestamp()),
+    admin_removed_at = COALESCE(admin_removed_at, clock_timestamp()),
+    workos_user_id = COALESCE(workos_user_id, sqlc.narg('workos_user_id')::text),
+    workos_membership_id = COALESCE(workos_membership_id, sqlc.narg('workos_membership_id')::text),
+    updated_at = clock_timestamp()
+WHERE id = @id
+  AND organization_id = @organization_id
+RETURNING workos_user_id, workos_membership_id;
+
+-- name: RecordWorkOSMembershipOnActiveRelationship :exec
+-- Record WorkOS identifiers on an active organization-user relationship
+-- without inserting or restoring a deleted row.
+UPDATE organization_user_relationships
+SET workos_user_id = COALESCE(workos_user_id, sqlc.narg('workos_user_id')::text),
+    workos_membership_id = COALESCE(workos_membership_id, sqlc.narg('workos_membership_id')::text),
+    updated_at = clock_timestamp()
+WHERE organization_id = @organization_id
+  AND user_id = @user_id
+  AND deleted_at IS NULL;
+
+-- name: DeleteOrganizationRoleAssignmentsForUser :exec
+-- Soft-delete active role assignments for a removed organization member.
+UPDATE organization_role_assignments
+SET deleted_at = COALESCE(deleted_at, clock_timestamp()),
+    updated_at = clock_timestamp()
+WHERE organization_id = @organization_id
+  AND deleted_at IS NULL
+  AND (
+      user_id = @user_id
+      OR (sqlc.narg('workos_user_id')::text IS NOT NULL AND workos_user_id = sqlc.narg('workos_user_id')::text)
+  );
+
 -- name: AttachWorkOSUserToOrg :exec
 -- Attach a WorkOS membership ID to an existing organization-user relationship. This is
 -- used to link a WorkOS user to an organization in our system. If the relationship
@@ -240,13 +305,28 @@ ON CONFLICT (organization_id, user_id) DO UPDATE SET
     updated_at = clock_timestamp()
 WHERE organization_user_relationships.deleted_at IS NULL;
 
+-- name: ListUserOrganizationRelationshipVersions :many
+-- Reads the version of every relationship a user holds, deleted ones included.
+-- Read it before listing the user's WorkOS memberships and pass the result to
+-- SetUserWorkOSMemberships.
+SELECT id, updated_at
+FROM organization_user_relationships
+WHERE user_id = @user_id;
+
 -- name: SetUserWorkOSMemberships :many
 -- Declaratively set all WorkOS memberships for a user. Takes WorkOS org IDs
 -- (not Speakeasy org IDs) and resolves them via organization_metadata. Upserts
 -- the provided (workos_org_id, workos_membership_id) pairs and, unless
 -- preserve_existing is true, soft-deletes any other relationships where the org
 -- has a non-NULL workos_id. Other users' memberships are never modified.
-WITH input_memberships AS (
+-- The observed versions are the relationships as they stood before the WorkOS
+-- read began. A relationship added or changed since is left alone, because the
+-- WorkOS snapshot may predate it.
+WITH observed AS (
+    SELECT unnest(@observed_ids::bigint[]) AS id,
+           unnest(@observed_updated_ats::timestamptz[]) AS updated_at
+),
+input_memberships AS (
     SELECT unnest(@workos_org_ids::text[]) AS workos_org_id,
            unnest(@workos_membership_ids::text[]) AS workos_membership_id
 ),
@@ -271,7 +351,6 @@ claimed_placeholders AS (
           FROM organization_user_relationships existing
           WHERE existing.organization_id = pending.organization_id
             AND existing.user_id = @user_id
-            AND existing.deleted_at IS NULL
       )
     RETURNING pending.organization_id, pending.workos_membership_id
 ),
@@ -284,12 +363,28 @@ upserted AS (
         FROM claimed_placeholders
         WHERE claimed_placeholders.workos_membership_id = resolved.workos_membership_id
     )
+      AND NOT EXISTS (
+          SELECT 1
+          FROM organization_user_relationships admin_removed
+          WHERE admin_removed.organization_id = resolved.organization_id
+            AND admin_removed.user_id = @user_id
+            AND admin_removed.deleted IS TRUE
+            AND admin_removed.admin_removed_at IS NOT NULL
+      )
     ON CONFLICT (organization_id, user_id) DO UPDATE SET
         workos_membership_id = EXCLUDED.workos_membership_id,
         deleted_at = NULL,
         updated_at = clock_timestamp()
-    WHERE organization_user_relationships.deleted IS FALSE
-       OR organization_user_relationships.workos_membership_id IS DISTINCT FROM EXCLUDED.workos_membership_id
+    -- A membership WorkOS already reported is left untouched, so refreshing it
+    -- does not look like a newer grant to a concurrent sync.
+    WHERE organization_user_relationships.workos_membership_id IS DISTINCT FROM EXCLUDED.workos_membership_id
+      AND (organization_user_relationships.deleted IS FALSE OR organization_user_relationships.admin_removed_at IS NULL)
+      AND EXISTS (
+          SELECT 1
+          FROM observed
+          WHERE observed.id = organization_user_relationships.id
+            AND observed.updated_at = organization_user_relationships.updated_at
+      )
     RETURNING organization_id
 )
 UPDATE organization_user_relationships
@@ -302,7 +397,21 @@ WHERE organization_user_relationships.user_id = @user_id
   AND organization_user_relationships.organization_id IN (
       SELECT id FROM organization_metadata WHERE workos_id IS NOT NULL
   )
+  AND EXISTS (
+      SELECT 1
+      FROM observed
+      WHERE observed.id = organization_user_relationships.id
+        AND observed.updated_at = organization_user_relationships.updated_at
+  )
 RETURNING organization_id, user_id;
+
+-- name: ListActiveWorkOSMembershipIDs :many
+-- Lists the WorkOS memberships a user's active relationships are bound to.
+SELECT workos_membership_id::text
+FROM organization_user_relationships
+WHERE user_id = @user_id
+  AND deleted IS FALSE
+  AND workos_membership_id IS NOT NULL;
 
 -- name: SetOrgWorkosID :one
 UPDATE organization_metadata
@@ -372,6 +481,17 @@ WHERE id = @id
   AND organization_id = @organization_id
   AND state = 'pending'
 RETURNING *;
+
+-- name: LockPendingInvitationForEmail :one
+-- Reads the live invitation an organization has outstanding for an address and
+-- locks it. At most one can be pending for each address.
+SELECT *
+FROM organization_invitations
+WHERE organization_id = @organization_id
+  AND email = @email
+  AND state = 'pending'
+  AND expires_at > clock_timestamp()
+FOR UPDATE;
 
 -- name: UpdateInvitationRole :one
 UPDATE organization_invitations
@@ -518,9 +638,10 @@ SET workos_updated_at = @workos_updated_at,
 WHERE organization_id = @organization_id
   AND user_id = @user_id;
 
--- name: UpsertWorkOSMembership :exec
+-- name: UpsertWorkOSMembership :one
 -- Upsert a membership row from a WorkOS organization_membership event. Caller
--- must have already passed the row through ShouldProcessEvent.
+-- must have already passed the row through ShouldProcessEvent. Rows deleted by
+-- an administrator removal are refused; returns whether the row was applied.
 WITH updated_existing_user_relationship AS (
     UPDATE organization_user_relationships
     SET workos_user_id = @workos_user_id,
@@ -529,35 +650,55 @@ WITH updated_existing_user_relationship AS (
         workos_last_event_id = @workos_last_event_id,
         deleted_at = NULL,
         updated_at = clock_timestamp()
-    WHERE organization_id = @organization_id
-      AND user_id = @user_id
+    WHERE organization_user_relationships.organization_id = @organization_id
+      AND organization_user_relationships.user_id = @user_id
       AND @user_id::text IS NOT NULL
+      AND (organization_user_relationships.deleted IS FALSE OR organization_user_relationships.admin_removed_at IS NULL)
+    RETURNING organization_user_relationships.id
+),
+inserted AS (
+    INSERT INTO organization_user_relationships (
+        organization_id,
+        user_id,
+        workos_user_id,
+        workos_membership_id,
+        workos_updated_at,
+        workos_last_event_id
+    )
+    SELECT
+        @organization_id,
+        @user_id,
+        @workos_user_id,
+        @workos_membership_id,
+        @workos_updated_at,
+        @workos_last_event_id
+    WHERE NOT EXISTS (SELECT 1 FROM updated_existing_user_relationship)
+      AND NOT EXISTS (
+          SELECT 1
+          FROM organization_user_relationships existing
+          WHERE existing.organization_id = @organization_id
+            AND existing.deleted IS TRUE
+            AND existing.admin_removed_at IS NOT NULL
+            AND (
+                (@user_id::text IS NOT NULL AND existing.user_id = @user_id)
+                OR (@workos_user_id::text IS NOT NULL AND existing.workos_user_id = @workos_user_id)
+                OR (@workos_membership_id::text IS NOT NULL AND existing.workos_membership_id = @workos_membership_id)
+            )
+      )
+    ON CONFLICT (workos_membership_id) WHERE deleted IS FALSE DO UPDATE SET
+        user_id = COALESCE(EXCLUDED.user_id, organization_user_relationships.user_id),
+        workos_user_id = COALESCE(EXCLUDED.workos_user_id, organization_user_relationships.workos_user_id),
+        workos_membership_id = EXCLUDED.workos_membership_id,
+        workos_updated_at = EXCLUDED.workos_updated_at,
+        workos_last_event_id = EXCLUDED.workos_last_event_id,
+        deleted_at = NULL,
+        updated_at = clock_timestamp()
     RETURNING id
 )
-INSERT INTO organization_user_relationships (
-    organization_id,
-    user_id,
-    workos_user_id,
-    workos_membership_id,
-    workos_updated_at,
-    workos_last_event_id
-)
-SELECT
-    @organization_id,
-    @user_id,
-    @workos_user_id,
-    @workos_membership_id,
-    @workos_updated_at,
-    @workos_last_event_id
-WHERE NOT EXISTS (SELECT 1 FROM updated_existing_user_relationship)
-ON CONFLICT (workos_membership_id) WHERE deleted IS FALSE DO UPDATE SET
-    user_id = COALESCE(EXCLUDED.user_id, organization_user_relationships.user_id),
-    workos_user_id = COALESCE(EXCLUDED.workos_user_id, organization_user_relationships.workos_user_id),
-    workos_membership_id = EXCLUDED.workos_membership_id,
-    workos_updated_at = EXCLUDED.workos_updated_at,
-    workos_last_event_id = EXCLUDED.workos_last_event_id,
-    deleted_at = NULL,
-    updated_at = clock_timestamp();
+SELECT (
+    EXISTS (SELECT 1 FROM updated_existing_user_relationship)
+    OR EXISTS (SELECT 1 FROM inserted)
+)::boolean AS applied;
 
 -- name: MarkWorkOSMembershipDeleted :many
 -- Record a WorkOS membership delete, inserting a tombstone when the local
@@ -575,6 +716,25 @@ WITH updated_existing_user_relationship AS (
           (sqlc.narg('user_id')::text IS NOT NULL AND organization_user_relationships.user_id = sqlc.narg('user_id'))
           OR (@workos_user_id::text IS NOT NULL AND organization_user_relationships.workos_user_id = @workos_user_id)
           OR (@workos_membership_id::text IS NOT NULL AND organization_user_relationships.workos_membership_id = @workos_membership_id)
+      )
+      AND (
+          @workos_membership_id::text IS NULL
+          OR organization_user_relationships.deleted IS TRUE
+          OR organization_user_relationships.workos_membership_id IS NULL
+          OR organization_user_relationships.workos_membership_id = @workos_membership_id
+      )
+      AND NOT EXISTS (
+          SELECT 1
+          FROM organization_user_relationships active_replacement
+          WHERE active_replacement.organization_id = @organization_id
+            AND active_replacement.deleted IS FALSE
+            AND @workos_membership_id::text IS NOT NULL
+            AND active_replacement.workos_membership_id IS NOT NULL
+            AND active_replacement.workos_membership_id <> @workos_membership_id
+            AND (
+                (sqlc.narg('user_id')::text IS NOT NULL AND active_replacement.user_id = sqlc.narg('user_id'))
+                OR (@workos_user_id::text IS NOT NULL AND active_replacement.workos_user_id = @workos_user_id)
+            )
       )
     RETURNING organization_user_relationships.user_id
 ),
@@ -597,6 +757,19 @@ SELECT
     @workos_last_event_id,
     clock_timestamp()
 WHERE NOT EXISTS (SELECT 1 FROM updated_existing_user_relationship)
+  AND NOT EXISTS (
+      SELECT 1
+      FROM organization_user_relationships existing
+      WHERE existing.organization_id = @organization_id
+        AND existing.deleted IS FALSE
+        AND @workos_membership_id::text IS NOT NULL
+        AND existing.workos_membership_id IS NOT NULL
+        AND existing.workos_membership_id <> @workos_membership_id
+        AND (
+            (sqlc.narg('user_id')::text IS NOT NULL AND existing.user_id = sqlc.narg('user_id'))
+            OR (@workos_user_id::text IS NOT NULL AND existing.workos_user_id = @workos_user_id)
+        )
+  )
 ON CONFLICT (workos_membership_id) WHERE deleted IS FALSE DO UPDATE SET
     user_id = COALESCE(EXCLUDED.user_id, organization_user_relationships.user_id),
     workos_user_id = COALESCE(EXCLUDED.workos_user_id, organization_user_relationships.workos_user_id),
@@ -732,6 +905,7 @@ relinked_tombstones AS (
     WHERE existing.organization_id = deleted_pending_for_tombstones.organization_id
       AND existing.user_id = @user_id
       AND existing.deleted_at IS NOT NULL
+      AND existing.admin_removed_at IS NULL
 )
 UPDATE organization_user_relationships pending
 SET user_id = @user_id,

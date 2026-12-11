@@ -438,6 +438,13 @@ func deactivateDirectoryUser(ctx context.Context, logger *slog.Logger, dbtx pgx.
 		return none, nil
 	}
 
+	if err := organizationsrepo.New(dbtx).LockOrganizationUserMembership(ctx, organizationsrepo.LockOrganizationUserMembershipParams{
+		OrganizationID: org.ID,
+		UserID:         gramUserID,
+	}); err != nil {
+		return none, oops.E(oops.CodeUnexpected, err, "lock organization user membership for directory user")
+	}
+
 	// Unlike membership delete events, a directory deactivation never inserts
 	// a relationship tombstone: without a live relationship row there is no
 	// workos_membership_id to key it on, so absence means nothing to revoke.

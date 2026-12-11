@@ -590,7 +590,7 @@ func TestE2E_Callback_ClaimsWorkOSMembershipPlaceholder(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	err = orgQueries.UpsertWorkOSMembership(ctx, orgRepo.UpsertWorkOSMembershipParams{
+	_, err = orgQueries.UpsertWorkOSMembership(ctx, orgRepo.UpsertWorkOSMembershipParams{
 		OrganizationID:     gramOrgID,
 		UserID:             pgtype.Text{},
 		WorkosUserID:       conv.ToPGText(workosUserID),
