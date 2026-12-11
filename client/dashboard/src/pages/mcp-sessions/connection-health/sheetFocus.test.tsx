@@ -12,6 +12,7 @@ import { TooltipProvider } from "@/components/ui/Tooltip";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AttemptDetailSheet } from "./AttemptDetailSheet";
 import { AttemptsTable } from "./AttemptsTable";
+import { PROBLEM_LINK_PARAMS } from "./filters";
 import { ProblemDetailSheet } from "./ProblemDetailSheet";
 import { SuspectedProblems } from "./SuspectedProblems";
 import type {
@@ -98,7 +99,14 @@ function Page() {
         id={params.get("problem")}
         providerId="provider_1"
         now={NOW}
-        onClose={() => set("problem", null)}
+        onClose={() =>
+          // As the Project Overview's panel does, closing drops where the link read it too.
+          setParams((prev) => {
+            const next = new URLSearchParams(prev);
+            for (const key of PROBLEM_LINK_PARAMS) next.delete(key);
+            return next;
+          })
+        }
       />
       <AttemptDetailSheet
         reference={params.get("attempt")}
@@ -183,6 +191,19 @@ describe("closing a connection health sheet", () => {
   it("focuses the row of the problem the link opened, not the first", async () => {
     const user = userEvent.setup();
     renderPage("/?problem=p2");
+    await screen.findByRole("dialog");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        document.querySelector('[data-problem-row="p2"]'),
+      ),
+    );
+  });
+
+  it("focuses the linked row when the link also says where to read it", async () => {
+    const user = userEvent.setup();
+    renderPage("/?problem=p2&problemSignIn=provider_1&problemServer=srv_1");
     await screen.findByRole("dialog");
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

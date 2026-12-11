@@ -10,7 +10,11 @@ import { AskAiTargetContext } from "@/pages/mcp-sessions/connection-health/askTa
 import { ProblemDetailSheet } from "@/pages/mcp-sessions/connection-health/ProblemDetailSheet";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { HOME_TERMINAL_ID } from "./home-widget-hooks";
-import type { ProblemPanel, ProblemScope } from "./useProblemPanel";
+import {
+  sameScope,
+  type ProblemPanel,
+  type ProblemScope,
+} from "./useProblemPanel";
 
 const NO_SCOPE: ProblemScope = { providerId: "" };
 
@@ -30,23 +34,35 @@ export function ConnectionProblemSheet({
   const current = panel.open?.scope ?? null;
   if (current && current !== scope) setScope(current);
 
-  // A refused read keeps the cached detail, so a refusal drops it from the cache and closes
-  // the panel; no later state can show it again.
+  // A refused read keeps the cached detail, so a refusal drops that read from the cache and
+  // closes the panel; no later state can show it again.
   const queryClient = useQueryClient();
   const detail = useSuspectedProblem(current ?? NO_SCOPE, id);
   const status = detail.isError ? getHttpStatusCode(detail.error) : undefined;
-  const refused = !!id && (status === 403 || status === 404);
-  const { close } = panel;
+  // 400: a link whose sign-in or server is not a valid id.
+  const refused = !!id && (status === 400 || status === 403 || status === 404);
+  const { refuse } = panel;
+  // A refusal of the link's place waits for the list, which may place it elsewhere.
+  const placing = panel.open?.placing ?? false;
+  const evict = useRef<{ id: string; scope: ProblemScope } | null>(null);
   useEffect(() => {
-    if (!refused) return;
+    if (!refused || placing || !id || !current) return;
+    evict.current = { id, scope: current };
+    refuse(id, current);
+  }, [refused, placing, id, current, refuse]);
+  // Dropped once closed, so the open panel does not read it again.
+  useEffect(() => {
+    const gone = evict.current;
+    if (!gone || gone.id === id) return;
+    evict.current = null;
     queryClient.removeQueries({
       predicate: ({ queryKey }) =>
         queryKey[0] === CONNECTION_HEALTH_QUERY_ROOT &&
         queryKey[2] === "getSuspectedProblem" &&
-        queryKey[4] === id,
+        queryKey[4] === gone.id &&
+        sameScope(queryKey[3] as ProblemScope, gone.scope),
     });
-    close();
-  }, [refused, id, queryClient, close]);
+  }, [id, queryClient]);
 
   const { sendPrompt } = useInsightsState();
   const asked = useRef(false);
@@ -78,7 +94,8 @@ export function ConnectionProblemSheet({
   return (
     <AskAiTargetContext.Provider value={ask}>
       <ProblemDetailSheet
-        id={refused ? null : id}
+        id={refused && !placing ? null : id}
+        locating={refused && placing}
         providerId={scope?.providerId ?? ""}
         serverId={scope?.serverId}
         now={now}

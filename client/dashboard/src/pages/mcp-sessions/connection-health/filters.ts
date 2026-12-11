@@ -141,6 +141,14 @@ export function withVersionOfApp(values: LogFilterValues): LogFilterValues {
 export const SEARCH_PARAM = "q";
 export const ATTEMPT_PARAM = "attempt";
 export const PROBLEM_PARAM = "problem";
+/** Where a problem link opened over the Project Overview reads it, so the read need not wait for the list. */
+export const PROBLEM_SIGN_IN_PARAM = "problemSignIn";
+export const PROBLEM_SERVER_PARAM = "problemServer";
+export const PROBLEM_LINK_PARAMS = [
+  PROBLEM_PARAM,
+  PROBLEM_SIGN_IN_PARAM,
+  PROBLEM_SERVER_PARAM,
+] as const;
 
 const isPreset = (value: string | null): value is TimeRangePreset =>
   (TIME_RANGE_PRESETS as readonly (string | null)[]).includes(value);

@@ -15,7 +15,7 @@ export type ReturnFocusHandlers = {
 export function useReturnFocus(
   key: string | null,
   attribute: `data-${string}`,
-  param: string,
+  params: readonly string[],
   skip?: () => boolean,
 ): ReturnFocusHandlers {
   const opener = useRef<HTMLElement | null>(null);
@@ -32,12 +32,12 @@ export function useReturnFocus(
         active instanceof HTMLElement && active !== document.body
           ? active
           : null;
-      openedAt.current = placeWithout(param);
+      openedAt.current = placeWithout(params);
     },
     onCloseAutoFocus: (event) => {
       event.preventDefault();
       const from = opener.current;
-      const samePlace = openedAt.current === placeWithout(param);
+      const samePlace = openedAt.current === placeWithout(params);
       opener.current = null;
       openedAt.current = null;
       const active = document.activeElement;
@@ -65,10 +65,10 @@ export function useReturnFocus(
   };
 }
 
-/** The page and its query, without the sheet's own parameter. */
-function placeWithout(param: string): string {
+/** The page and its query, without the sheet's own parameters. */
+function placeWithout(params: readonly string[]): string {
   const search = new URLSearchParams(window.location.search);
-  search.delete(param);
+  for (const param of params) search.delete(param);
   search.sort();
   return `${window.location.pathname}?${search}`;
 }

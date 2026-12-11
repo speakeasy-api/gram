@@ -75,7 +75,7 @@ export function AttemptDetailSheet({
   const returnFocus = useReturnFocus(
     attempt?.id ?? reference,
     "data-attempt-row",
-    ATTEMPT_PARAM,
+    [ATTEMPT_PARAM],
   );
   return (
     <Sheet

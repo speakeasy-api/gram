@@ -248,7 +248,7 @@ function NeedsAttention({ className }: { className?: string }): JSX.Element {
           tone: "destructive",
           // Opens in place when the panel can read it here; otherwise the page that lists it.
           ...(connectionProblemScope(p)
-            ? { onOpen: () => panel.show(p.id) }
+            ? { onOpen: () => panel.show(p) }
             : { href: connectionProblemHref(routes, p, connections.asOf) }),
         }) satisfies AttentionItem,
     ),

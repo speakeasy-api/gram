@@ -28,7 +28,7 @@ import { ActionCard } from "./ActionCard";
 import { AskAiButton } from "./AskAiButton";
 import { useCanAskAi } from "./askAi";
 import { PROBLEM_FIX_QUESTION, type Investigation } from "./investigation";
-import { logsSearch, PROBLEM_PARAM } from "./filters";
+import { logsSearch, PROBLEM_LINK_PARAMS } from "./filters";
 import { usePeopleHidden } from "./peopleHidden";
 import { PeopleHiddenNotice } from "./PeopleHiddenNotice";
 import {
@@ -58,6 +58,7 @@ export function ProblemDetailSheet({
   now,
   onClose,
   skipReturnFocus,
+  locating = false,
 }: {
   id: string | null;
   providerId: string;
@@ -67,15 +68,17 @@ export function ProblemDetailSheet({
   onClose: () => void;
   /** True when the closing hands focus somewhere else. */
   skipReturnFocus?: () => boolean;
+  /** Its read was refused where it is open while another place is still being found. */
+  locating?: boolean;
 }): JSX.Element {
   const query = useSuspectedProblem({ providerId, serverId }, id);
-  const problem = query.data?.problem;
+  const problem = locating ? undefined : query.data?.problem;
   const data = query.data;
   const peopleHidden = usePeopleHidden(data);
   const returnFocus = useReturnFocus(
     id,
     "data-problem-row",
-    PROBLEM_PARAM,
+    PROBLEM_LINK_PARAMS,
     skipReturnFocus,
   );
   return (
@@ -106,7 +109,12 @@ export function ProblemDetailSheet({
               </SheetDescription>
             </SheetHeader>
             <div className="p-6">
-              {query.isError ? (
+              {locating ? (
+                <div className="space-y-3">
+                  <Skeleton className="h-6 w-2/3" />
+                  <Skeleton className="h-32 w-full" />
+                </div>
+              ) : query.isError ? (
                 <InlineEmptyState
                   icon="triangle-alert"
                   heading="Couldn't load this problem"

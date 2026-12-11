@@ -43,11 +43,18 @@ const state = vi.hoisted(() => ({
     status: 503,
     // Listed only to a read of more than the card's five rows.
     more: [] as ProjectSuspectedProblem[],
+    // The viewer scope a read of more than five rows answers with.
+    moreViewerScope: "all",
   },
   connectionCalls: [] as unknown[],
   // The detail endpoint's answer: ok, or the status it refuses with.
   detailStatus: 200,
   detailCalls: 0,
+  detailRequests: [] as {
+    userSessionIssuerId: string;
+    serverId?: string;
+    id: string;
+  }[],
   detailHold: null as null | { release: () => void },
   prompts: [] as { prompt: string; options?: unknown }[],
   dockOpened: 0,
@@ -84,7 +91,8 @@ vi.mock(
               ok: true,
               value: {
                 loggingEnabled: c.loggingEnabled,
-                connectionViewerScope: c.viewerScope,
+                connectionViewerScope:
+                  limit > 5 ? c.moreViewerScope : c.viewerScope,
                 peopleHidden: c.peopleHidden,
                 problems: limit > 5 ? [...c.problems, ...c.more] : c.problems,
                 problemsTotal: c.total ?? c.problems.length,
@@ -99,8 +107,18 @@ vi.mock(
   }),
 );
 vi.mock("@gram/client/funcs/mcpConnectionHealthGetSuspectedProblem.js", () => ({
-  mcpConnectionHealthGetSuspectedProblem: () => {
+  mcpConnectionHealthGetSuspectedProblem: (
+    _client: unknown,
+    request: {
+      getSuspectedProblemRequestBody: {
+        userSessionIssuerId: string;
+        serverId?: string;
+        id: string;
+      };
+    },
+  ) => {
     state.detailCalls += 1;
+    state.detailRequests.push(request.getSuspectedProblemRequestBody);
     const answer = () =>
       state.detailStatus === 200
         ? {
@@ -223,11 +241,13 @@ vi.mock(
         providerId,
         serverId,
         onClose,
+        locating,
       }: {
         id: string | null;
         providerId: string;
         serverId?: string;
         onClose: () => void;
+        locating?: boolean;
       }) => {
         const ask = useAskAiTarget();
         // Reads the detail as the real sheet does, so a test can see a cached payload.
@@ -239,7 +259,8 @@ vi.mock(
             aria-label={`Problem ${id}`}
             data-provider={providerId}
             data-server={serverId ?? ""}
-            data-detail={detail.data ? "shown" : "none"}
+            data-detail={detail.data && !locating ? "shown" : "none"}
+            data-locating={locating ? "yes" : "no"}
           >
             <button type="button" onClick={onClose}>
               Close
@@ -340,7 +361,7 @@ function Address(): JSX.Element {
 }
 
 function renderWidgets(
-  at = "/org/projects/project",
+  at: string | string[] = "/org/projects/project",
   client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   }),
@@ -350,7 +371,7 @@ function renderWidgets(
 } {
   const tree = () => (
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[at]}>
+      <MemoryRouter initialEntries={typeof at === "string" ? [at] : at}>
         <HomeWidgets />
         <Address />
       </MemoryRouter>
@@ -421,10 +442,12 @@ afterEach(() => {
     total: undefined,
     status: 503,
     more: [],
+    moreViewerScope: "all",
   };
   state.connectionCalls = [];
   state.detailStatus = 200;
   state.detailCalls = 0;
+  state.detailRequests = [];
   state.detailHold = null;
   state.prompts = [];
   state.dockOpened = 0;
@@ -983,6 +1006,7 @@ describe("Needs attention problem panel", () => {
     }),
     problem("service", { userSessionIssuerId: "iss-2" }),
   ];
+  const onServerLink = `${base}?problem=on-server&problemSignIn=iss-1&problemServer=srv-1`;
   const open = (headline: string) =>
     fireEvent.click(
       within(card()).getByRole("button", { name: new RegExp(headline) }),
@@ -1003,7 +1027,9 @@ describe("Needs attention problem panel", () => {
       const sheet = screen.getByRole("dialog", { name: `Problem ${id}` });
       expect(sheet.dataset.provider).toBe(provider);
       expect(sheet.dataset.server).toBe(server);
-      expect(address()).toBe(`${base}?problem=${id}`);
+      expect(address()).toBe(
+        `${base}?problem=${id}&problemSignIn=${provider}${server ? `&problemServer=${server}` : ""}`,
+      );
     },
   );
 
@@ -1177,8 +1203,8 @@ describe("Needs attention problem panel", () => {
     state.detailStatus = 403;
     fireEvent.click(row());
     await waitFor(() => expect(state.detailCalls).toBe(2));
-    await waitFor(() => expect(panel()).toBeNull());
-    expect(address()).toBe(base);
+    await waitFor(() => expect(address()).toBe(base));
+    expect(panel()).toBeNull();
     // Dropping the refused detail starts no new read.
     await act(async () => {});
     expect(state.detailCalls).toBe(2);
@@ -1205,7 +1231,7 @@ describe("Needs attention problem panel", () => {
     fireEvent.click(row());
     await waitFor(() => expect(state.detailCalls).toBe(3));
     await act(async () => {});
-    expect(address()).toBe(`${base}?problem=on-server`);
+    expect(address()).toBe(onServerLink);
     expect(screen.getByRole("dialog").dataset.detail).toBe("none");
     await act(async () => state.detailHold!.release());
     await waitFor(() =>
@@ -1231,7 +1257,7 @@ describe("Needs attention problem panel", () => {
     fireEvent.click(row());
     await waitFor(() => expect(state.detailCalls).toBe(3));
     await act(async () => {});
-    expect(address()).toBe(`${base}?problem=on-server`);
+    expect(address()).toBe(onServerLink);
     expect(screen.getByRole("dialog").dataset.detail).toBe("none");
   });
 
@@ -1254,6 +1280,232 @@ describe("Needs attention problem panel", () => {
       expect(screen.getByRole("dialog").dataset.provider).toBe("iss-2"),
     );
   });
+
+  it("reads a linked problem alongside the list and opens at once", async () => {
+    state.connections.problems = problems();
+    state.hold = { release: () => undefined };
+    state.detailHold = { release: () => undefined };
+    renderWidgets(`${base}?problem=service&problemSignIn=iss-2`);
+    await waitFor(() => expect(state.detailCalls).toBe(1));
+    // The list has not answered yet.
+    expect(state.connectionCalls).toHaveLength(1);
+    expect(state.detailRequests).toEqual([
+      { userSessionIssuerId: "iss-2", serverId: undefined, id: "service" },
+    ]);
+    const sheet = screen.getByRole("dialog", { name: "Problem service" });
+    expect(sheet.dataset.detail).toBe("none");
+    await act(async () => state.hold!.release());
+    await act(async () => state.detailHold!.release());
+    await waitFor(() =>
+      expect(screen.getByRole("dialog").dataset.detail).toBe("shown"),
+    );
+    expect(state.detailCalls).toBe(1);
+    expect(address()).toBe(`${base}?problem=service&problemSignIn=iss-2`);
+  });
+
+  it("reads a linked problem on the server the link names", async () => {
+    state.hold = { release: () => undefined };
+    renderWidgets(onServerLink);
+    await waitFor(() => expect(state.detailCalls).toBe(1));
+    expect(state.detailRequests[0]).toEqual({
+      userSessionIssuerId: "iss-1",
+      serverId: "srv-1",
+      id: "on-server",
+    });
+  });
+
+  it("keeps a linked problem the list no longer has open, for its own read to answer", async () => {
+    state.connections.problems = problems();
+    renderWidgets(`${base}?problem=gone&problemSignIn=iss-1`);
+    await settled();
+    await act(async () => {});
+    expect(screen.getByRole("dialog", { name: "Problem gone" })).toBeTruthy();
+    expect(address()).toBe(`${base}?problem=gone&problemSignIn=iss-1`);
+    expect(state.detailCalls).toBe(1);
+  });
+
+  it("reads a linked problem where the list places it", async () => {
+    state.connections.problems = problems();
+    renderWidgets(`${base}?problem=service&problemSignIn=iss-9`);
+    await settled();
+    await waitFor(() =>
+      expect(screen.getByRole("dialog").dataset.provider).toBe("iss-2"),
+    );
+    expect(state.detailRequests.at(-1)?.userSessionIssuerId).toBe("iss-2");
+    // The address now says where the list placed it, so a copy reads it there.
+    await waitFor(() =>
+      expect(address()).toBe(`${base}?problem=service&problemSignIn=iss-2`),
+    );
+  });
+
+  it("looks a linked problem up below the card's rows and moves the link there", async () => {
+    state.connections.problems = problems();
+    state.connections.total = 7;
+    state.connections.more = [
+      problem("deep", { userSessionIssuerId: "iss-3" }),
+    ];
+    renderWidgets(
+      `${base}?problem=deep&problemSignIn=iss-9&problemServer=srv-9`,
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("dialog").dataset.provider).toBe("iss-3"),
+    );
+    expect(screen.getByRole("dialog").dataset.server).toBe("");
+    await waitFor(() =>
+      expect(address()).toBe(`${base}?problem=deep&problemSignIn=iss-3`),
+    );
+  });
+
+  it("closes a linked problem when the deeper read denies the viewer", async () => {
+    state.connections.problems = problems();
+    state.connections.total = 7;
+    state.connections.moreViewerScope = "own";
+    renderWidgets(`${base}?problem=deep&problemSignIn=iss-3`);
+    await waitFor(() => expect(address()).toBe(base));
+    expect(panel()).toBeNull();
+  });
+
+  it("waits for the list when the link's place is refused, and opens where the list places it", async () => {
+    state.connections.problems = problems();
+    state.hold = { release: () => undefined };
+    state.detailStatus = 404;
+    renderWidgets(`${base}?problem=service&problemSignIn=iss-9`);
+    await waitFor(() => expect(state.detailCalls).toBe(1));
+    await act(async () => {});
+    expect(address()).toBe(`${base}?problem=service&problemSignIn=iss-9`);
+    state.detailStatus = 200;
+    await act(async () => state.hold!.release());
+    await waitFor(() =>
+      expect(screen.getByRole("dialog").dataset.provider).toBe("iss-2"),
+    );
+    await waitFor(() =>
+      expect(address()).toBe(`${base}?problem=service&problemSignIn=iss-2`),
+    );
+  });
+
+  it("keeps a link's place while a cached row that disagrees refreshes", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    state.connections.problems = [
+      problem("service", { userSessionIssuerId: "iss-old" }),
+    ];
+    renderWidgets(base, client);
+    await settled();
+    cleanup();
+    await client.invalidateQueries({ refetchType: "none" });
+    state.connections.problems = problems();
+    state.hold = { release: () => undefined };
+    renderWidgets(`${base}?problem=service&problemSignIn=iss-2`, client);
+    await waitFor(() =>
+      expect(state.detailRequests.at(-1)?.userSessionIssuerId).toBe("iss-2"),
+    );
+    await act(async () => {});
+    expect(address()).toBe(`${base}?problem=service&problemSignIn=iss-2`);
+    expect(screen.getByRole("dialog").dataset.provider).toBe("iss-2");
+    await act(async () => state.hold!.release());
+    await act(async () => {});
+    expect(address()).toBe(`${base}?problem=service&problemSignIn=iss-2`);
+    expect(
+      state.detailRequests.some((r) => r.userSessionIssuerId === "iss-old"),
+    ).toBe(false);
+  });
+
+  it("keeps a refused link's panel open while the list answers, and closes it when the list fails", async () => {
+    state.connections.ok = false;
+    state.hold = { release: () => undefined };
+    state.detailStatus = 404;
+    renderWidgets(`${base}?problem=service&problemSignIn=iss-9`);
+    await waitFor(() => expect(state.detailCalls).toBe(1));
+    await waitFor(() =>
+      expect(screen.getByRole("dialog").dataset.locating).toBe("yes"),
+    );
+    expect(address()).toBe(`${base}?problem=service&problemSignIn=iss-9`);
+    await act(async () => state.hold!.release());
+    await waitFor(() => expect(address()).toBe(base));
+    expect(panel()).toBeNull();
+  });
+
+  it("closes when the link's place is refused and the list does not have it", async () => {
+    state.connections.problems = problems();
+    state.detailStatus = 404;
+    renderWidgets(`${base}?problem=gone&problemSignIn=iss-9`);
+    await settled();
+    await waitFor(() => expect(address()).toBe(base));
+    expect(panel()).toBeNull();
+  });
+
+  it("does not lend a link's place to an id-only entry in history", async () => {
+    state.hold = { release: () => undefined };
+    renderWidgets([
+      `${base}?problem=gone`,
+      `${base}?problem=gone&problemSignIn=iss-1`,
+    ]);
+    await waitFor(() => expect(panel()).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(address()).toBe(`${base}?problem=gone`);
+    expect(panel()).toBeNull();
+  });
+
+  it("replaces the history entry when it moves a link to the list's place", async () => {
+    state.connections.problems = problems();
+    renderWidgets([base, `${base}?problem=service&problemSignIn=iss-9`]);
+    await waitFor(() =>
+      expect(address()).toBe(`${base}?problem=service&problemSignIn=iss-2`),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(address()).toBe(base);
+  });
+
+  it("closes a linked problem the list has but the Overview cannot open", async () => {
+    state.connections.problems = [...problems(), problem("nowhere")];
+    renderWidgets(`${base}?problem=nowhere&problemSignIn=iss-1`);
+    await settled();
+    await waitFor(() => expect(address()).toBe(base));
+    expect(panel()).toBeNull();
+  });
+
+  it("closes a link whose place the API rejects", async () => {
+    state.connections.problems = problems();
+    state.detailStatus = 400;
+    renderWidgets(`${base}?problem=gone&problemSignIn=not-an-id`);
+    await waitFor(() => expect(address()).toBe(base));
+    expect(panel()).toBeNull();
+  });
+
+  it("drops a place left without a problem and keeps the rest", async () => {
+    renderWidgets(`${base}?problemSignIn=iss-1&problemServer=srv-1&tab=usage`);
+    await waitFor(() => expect(address()).toBe(`${base}?tab=usage`));
+  });
+
+  it.each([
+    ["while the flag loads", () => (state.flag = "loading")],
+    ["while permissions load", () => (state.rbacLoading = true)],
+  ])("reads no linked problem %s", async (_name, arrange) => {
+    arrange();
+    renderWidgets(`${base}?problem=service&problemSignIn=iss-2`);
+    await act(async () => {});
+    expect(state.detailCalls).toBe(0);
+    expect(state.connectionCalls).toHaveLength(0);
+    expect(panel()).toBeNull();
+    expect(address()).toBe(`${base}?problem=service&problemSignIn=iss-2`);
+  });
+
+  it.each([
+    ["with the flag off", () => (state.flag = "disabled")],
+    ["without connection activity access", () => (state.scopes = [])],
+    ["with logs off", () => (state.logsEnabled = false)],
+  ])(
+    "reads no linked problem %s and clears the link",
+    async (_name, arrange) => {
+      arrange();
+      renderWidgets(`${base}?problem=service&problemSignIn=iss-2&tab=usage`);
+      await waitFor(() => expect(address()).toBe(`${base}?tab=usage`));
+      expect(state.detailCalls).toBe(0);
+      expect(state.connectionCalls).toHaveLength(0);
+      expect(panel()).toBeNull();
+    },
+  );
 
   it("drops an empty problem parameter and keeps the rest", async () => {
     renderWidgets(`${base}?problem=&tab=usage`);
