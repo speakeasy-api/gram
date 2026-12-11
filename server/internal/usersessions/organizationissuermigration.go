@@ -369,7 +369,7 @@ func (s *Service) buildUserSessionMigrationPreflight(ctx context.Context, q *rep
 	if err != nil {
 		return userSessionMigrationPreflight{}, fmt.Errorf("list duplicate clients: %w", err)
 	}
-	mergeable, err := q.ListMergeableClientPairs(ctx, repo.ListMergeableClientPairsParams{TargetIssuerID: target.ID, SourceIssuerID: source.ID, OrganizationID: organizationID})
+	mergeable, err := q.ListMergeableClientPairs(ctx, repo.ListMergeableClientPairsParams{TargetIssuerID: target.ID, SourceIssuerID: source.ID, OrganizationID: organizationID, DashboardInspectClientID: DashboardInspectClientID})
 	if err != nil {
 		return userSessionMigrationPreflight{}, fmt.Errorf("list mergeable clients: %w", err)
 	}

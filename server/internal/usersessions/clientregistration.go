@@ -24,6 +24,13 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/usersessions/jwks"
 )
 
+// DashboardInspectClientID is the fixed client_id of the dashboard's built-in
+// Inspect client, which the mcp package registers on each issuer on first use.
+// Every other registration path mints its client_id (DCR and operator-created
+// clients) or takes it from an https metadata document URL (CIMD), so no one
+// else can register a client under this one.
+const DashboardInspectClientID = "speakeasy-dashboard-inspect"
+
 var (
 	// RegistrableGrantTypes is what a self-registering client may claim in a
 	// /register request. It is not what this authorization server advertises:

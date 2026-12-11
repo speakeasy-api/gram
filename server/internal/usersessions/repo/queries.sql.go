@@ -3554,6 +3554,17 @@ WHERE source.user_session_issuer_id = $2
   AND (
     (source.client_id_metadata_uri IS NOT NULL AND target.client_id_metadata_uri IS NOT NULL)
     OR (
+      source.client_id = $3::text
+      AND source.client_id_metadata_uri IS NULL
+      AND target.client_id_metadata_uri IS NULL
+      AND source.client_secret_hash IS NULL
+      AND target.client_secret_hash IS NULL
+      AND source.assistant_runtime_id IS NULL
+      AND source.assistant_trigger_workload_binding_id IS NULL
+      AND target.assistant_runtime_id IS NULL
+      AND target.assistant_trigger_workload_binding_id IS NULL
+    )
+    OR (
       source.client_id_metadata_uri IS NULL
       AND target.client_id_metadata_uri IS NULL
       AND source.assistant_runtime_id IS NULL
@@ -3588,17 +3599,18 @@ WHERE source.user_session_issuer_id = $2
     WHERE issuer.id IN ($2, $1)
       AND issuer.deleted IS FALSE
       AND (
-        (issuer.project_id IS NULL AND issuer.organization_id = $3::text)
-        OR (issuer.project_id IS NOT NULL AND project.organization_id = $3::text AND project.deleted IS FALSE)
+        (issuer.project_id IS NULL AND issuer.organization_id = $4::text)
+        OR (issuer.project_id IS NOT NULL AND project.organization_id = $4::text AND project.deleted IS FALSE)
       )
   )
 ORDER BY source.client_id
 `
 
 type ListMergeableClientPairsParams struct {
-	TargetIssuerID uuid.UUID
-	SourceIssuerID uuid.UUID
-	OrganizationID string
+	TargetIssuerID           uuid.UUID
+	SourceIssuerID           uuid.UUID
+	DashboardInspectClientID string
+	OrganizationID           string
 }
 
 type ListMergeableClientPairsRow struct {
@@ -3622,11 +3634,22 @@ type ListMergeableClientPairsRow struct {
 //     uses it: no live session, no live consent, and no assistant binding.
 //     Its secret hash differs from the target's only by its bcrypt salt, but
 //     that cannot be verified, so a copy something signs in through blocks.
+//   - Both are the dashboard's built-in Inspect client, which Speakeasy
+//     registers on each issuer under one fixed client_id. No registration
+//     path lets anyone else choose that client_id (DCR and operator-created
+//     clients get a minted one, and a CIMD client_id is its metadata URL), so
+//     both rows are the same first-party public client and the source copy
+//     always merges: its sessions and consents move onto the target's row.
 //
 // A source client an issuance selection profile pins to the source issuer is
 // left out: the profile's foreign key keeps it on that issuer.
 func (q *Queries) ListMergeableClientPairs(ctx context.Context, arg ListMergeableClientPairsParams) ([]ListMergeableClientPairsRow, error) {
-	rows, err := q.db.Query(ctx, listMergeableClientPairs, arg.TargetIssuerID, arg.SourceIssuerID, arg.OrganizationID)
+	rows, err := q.db.Query(ctx, listMergeableClientPairs,
+		arg.TargetIssuerID,
+		arg.SourceIssuerID,
+		arg.DashboardInspectClientID,
+		arg.OrganizationID,
+	)
 	if err != nil {
 		return nil, err
 	}

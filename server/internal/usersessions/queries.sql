@@ -906,6 +906,12 @@ ORDER BY source.client_id;
 --     uses it: no live session, no live consent, and no assistant binding.
 --     Its secret hash differs from the target's only by its bcrypt salt, but
 --     that cannot be verified, so a copy something signs in through blocks.
+--   - Both are the dashboard's built-in Inspect client, which Speakeasy
+--     registers on each issuer under one fixed client_id. No registration
+--     path lets anyone else choose that client_id (DCR and operator-created
+--     clients get a minted one, and a CIMD client_id is its metadata URL), so
+--     both rows are the same first-party public client and the source copy
+--     always merges: its sessions and consents move onto the target's row.
 --
 -- A source client an issuance selection profile pins to the source issuer is
 -- left out: the profile's foreign key keeps it on that issuer.
@@ -919,6 +925,17 @@ WHERE source.user_session_issuer_id = @source_issuer_id
   AND source.deleted IS FALSE
   AND (
     (source.client_id_metadata_uri IS NOT NULL AND target.client_id_metadata_uri IS NOT NULL)
+    OR (
+      source.client_id = @dashboard_inspect_client_id::text
+      AND source.client_id_metadata_uri IS NULL
+      AND target.client_id_metadata_uri IS NULL
+      AND source.client_secret_hash IS NULL
+      AND target.client_secret_hash IS NULL
+      AND source.assistant_runtime_id IS NULL
+      AND source.assistant_trigger_workload_binding_id IS NULL
+      AND target.assistant_runtime_id IS NULL
+      AND target.assistant_trigger_workload_binding_id IS NULL
+    )
     OR (
       source.client_id_metadata_uri IS NULL
       AND target.client_id_metadata_uri IS NULL

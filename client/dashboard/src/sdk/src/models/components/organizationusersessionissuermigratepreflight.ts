@@ -57,7 +57,7 @@ export type OrganizationUserSessionIssuerMigratePreflight = {
    */
   impactPreviewed: boolean;
   /**
-   * Active OAuth client ids present on both issuers whose source client would merge onto the target's client for the same id. A client resolved from the same Client ID Metadata Document on both issuers merges, keeping its sessions and consents. A client registered through dynamic client registration on both issuers merges only when nothing uses the source copy (it has no session that has not been revoked, even an expired one, and no consent) and neither copy has an assistant binding. The target copy survives, so its own sessions and consents do not block. Neither merges when an issuance selection profile pins the source client to the source issuer; it is listed in conflicting_client_ids instead.
+   * Active OAuth client ids present on both issuers whose source client would merge onto the target's client for the same id. A client resolved from the same Client ID Metadata Document on both issuers merges, keeping its sessions and consents. A client registered through dynamic client registration on both issuers merges only when nothing uses the source copy (it has no session that has not been revoked, even an expired one, and no consent) and neither copy has an assistant binding. The dashboard's built-in Inspect client merges whenever both issuers have it, keeping its sessions and consents, even while it is in use. The target copy survives, so its own sessions and consents do not block. No client merges, the Inspect client included, when an issuance selection profile pins the source client to the source issuer; it is listed in conflicting_client_ids instead.
    */
   mergedClientIds: Array<string>;
   /**

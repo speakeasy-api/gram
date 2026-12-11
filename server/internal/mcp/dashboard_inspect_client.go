@@ -15,11 +15,12 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/aivendors"
 	"github.com/speakeasy-api/gram/server/internal/oauthwire"
+	"github.com/speakeasy-api/gram/server/internal/usersessions"
 	usersessions_repo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
 
 const (
-	dashboardInspectClientID     = "speakeasy-dashboard-inspect"
+	dashboardInspectClientID     = usersessions.DashboardInspectClientID
 	dashboardInspectCallbackPath = "/inspect/oauth/callback"
 )
 
