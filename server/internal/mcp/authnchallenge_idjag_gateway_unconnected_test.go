@@ -45,7 +45,7 @@ import (
 	usersessionsrepo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
 
-// idJAGGatewayFixture is an enforcing organization whose project gateway
+// idJAGGatewayFixture is an organization whose project gateway
 // trusts an ID-JAG issuer, with members that each sign in through one
 // personal upstream connection.
 type idJAGGatewayFixture struct {

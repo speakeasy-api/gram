@@ -288,7 +288,7 @@ func TestCatalogConsentFailedLookupRecordsOurError(t *testing.T) {
 	require.Zero(t, f.service.staleChoiceConsent.Len(), "a retry must look again")
 }
 
-// Under enforcement, a changed member that needs no outbound sign-in is fixed by a new consent, not an administrator.
+// A changed member that needs no outbound sign-in is fixed by a new consent, not an administrator.
 func TestCatalogConsentNoSignInMemberReconnectsUnderEnforcement(t *testing.T) {
 	t.Parallel()
 	pool, err := TestInfra.CloneTestDatabase(t, "mcp_catalog_consent_no_auth")

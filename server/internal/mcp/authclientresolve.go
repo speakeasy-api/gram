@@ -611,38 +611,38 @@ func (s *Service) checkAuthClientPermission(ctx context.Context, permit authClie
 	return res, nil
 }
 
-// resolveEnforcedAuthClient resolves a server's client for an organization
-// that enforces. A choice that names no auth client (an unmapped or
+// resolveConnectionAuthClient resolves a server's client for a connection.
+// A choice that names no auth client (an unmapped or
 // ambiguous one) is a gap, never served by the outbound client choice. A
 // named client on a compatibility path the resolver does not serve itself
 // has already passed the mandatory check for that client in
 // checkAuthClientPermission, and is served from what the resolver read.
-func (s *Service) resolveEnforcedAuthClient(ctx context.Context, selector *upstreamSelector, serverID, projectID uuid.UUID, subject urn.SessionSubject) (authClientResolution, error) {
+func (s *Service) resolveConnectionAuthClient(ctx context.Context, selector *upstreamSelector, serverID, projectID uuid.UUID, subject urn.SessionSubject) (authClientResolution, error) {
 	res, err := s.resolveAuthClientForServing(ctx, selector, serverID, projectID, subject)
 	if err != nil || res.outcome != authClientLegacy {
 		return res, err
 	}
-	enforced := enforcedCompatibility(res)
-	if enforced.outcome != res.outcome {
-		annotateAuthClient(ctx, s.logger, enforced)
+	decided := decideCompatibility(res)
+	if decided.outcome != res.outcome {
+		annotateAuthClient(ctx, s.logger, decided)
 	}
-	return enforced, nil
+	return decided, nil
 }
 
-// enforcedCompatibility decides a choice on a compatibility path without
+// decideCompatibility decides a choice on a compatibility path without
 // reading the outbound client choice. One that
-// names no auth client is decided by withoutLegacyFallback. A named client is
+// names no auth client is decided by decideUnnamedClient. A named client is
 // served from the registration the resolver checked against the server, or,
 // for a headers-only client, by the server's own headers. An identity-provider
 // client whose registration is gone has neither and is a gap, and
 // so is a headers-only client on a tunneled server that needs outbound
 // authentication: a tunnel is sent no headers, so the call would go out
 // anonymous.
-func enforcedCompatibility(res authClientResolution) authClientResolution {
+func decideCompatibility(res authClientResolution) authClientResolution {
 	switch {
 	case res.outcome != authClientLegacy:
 	case res.clientID == uuid.Nil:
-		return withoutLegacyFallback(res)
+		return decideUnnamedClient(res)
 	case !res.choice.clientID.Valid && !isHeadersOnlyType(res.clientType):
 		res.outcome = authClientGap
 		res.reason = authClientReasonRegistration
@@ -672,15 +672,15 @@ func (s *Service) resolveUnchosenAuthClient(ctx context.Context, organizationID 
 			return gapResolution(authClientReasonMissingChoice), err
 		}
 	}
-	res = enforcedCompatibility(res)
+	res = decideCompatibility(res)
 	annotateAuthClient(ctx, s.logger, res)
 	return res, nil
 }
 
-// withoutLegacyFallback decides a choice that names no auth client where the
+// decideUnnamedClient decides a choice that names no auth client where the
 // outbound client choice does not serve it: no-auth on a server that declares
 // it needs none, otherwise a gap.
-func withoutLegacyFallback(res authClientResolution) authClientResolution {
+func decideUnnamedClient(res authClientResolution) authClientResolution {
 	if res.reason == authClientReasonNoAuthDeclared {
 		res.outcome = authClientNoAuth
 		res.reason = ""
@@ -814,7 +814,7 @@ func annotateAuthClient(ctx context.Context, logger *slog.Logger, res authClient
 func (s *Service) enforceAuthClient(ctx context.Context, w http.ResponseWriter, authentication *issuerGateAuthentication, selector *upstreamSelector) (upstreamChoice, error) {
 	var none upstreamChoice
 	endpoint := authentication.endpoint
-	res, err := s.resolveEnforcedAuthClient(ctx, selector, endpoint.McpServerID.UUID, endpoint.ProjectID, connectionSubject(ctx, authentication.subject))
+	res, err := s.resolveConnectionAuthClient(ctx, selector, endpoint.McpServerID.UUID, endpoint.ProjectID, connectionSubject(ctx, authentication.subject))
 	if err != nil {
 		return none, oops.E(oops.CodeUnexpected, err, "resolve auth client").LogError(ctx, s.logger)
 	}
@@ -941,7 +941,7 @@ func (s *Service) refreshNeedsAuthClientReconnect(ctx context.Context, endpoint 
 	if err != nil {
 		return false, none, true, err
 	}
-	res = enforcedCompatibility(res)
+	res = decideCompatibility(res)
 	switch {
 	case res.outcome == authClientGap:
 		return true, none, true, nil

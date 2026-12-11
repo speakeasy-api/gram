@@ -54,7 +54,7 @@ func TestHeadlessAuthClientPicks(t *testing.T) {
 	require.NoError(t, err)
 	user := urn.NewUserSubject("user_1")
 
-	// setup returns an enforcing organization whose server signs in through a
+	// setup returns an organization whose server signs in through a
 	// sign-in with one registered client, the headless caller.
 	setup := func(t *testing.T) (*authClientFixture, *ResolvedMcpEndpoint, headlessCaller) {
 		t.Helper()

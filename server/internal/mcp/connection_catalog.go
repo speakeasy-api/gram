@@ -801,7 +801,7 @@ func (s *Service) validateCatalogMemberAuth(ctx context.Context, endpoint *Resol
 		if err != nil {
 			return err
 		}
-		if enforcedCompatibility(resolved).outcome != authClientNoAuth || member.Auth.RegistrationID.Valid {
+		if decideCompatibility(resolved).outcome != authClientNoAuth || member.Auth.RegistrationID.Valid {
 			return errConsentConfigurationChanged
 		}
 		return nil
@@ -810,7 +810,7 @@ func (s *Service) validateCatalogMemberAuth(ctx context.Context, endpoint *Resol
 	if err != nil {
 		return err
 	}
-	resolved = enforcedCompatibility(resolved)
+	resolved = decideCompatibility(resolved)
 	if (resolved.outcome != authClientResolved && resolved.outcome != authClientLegacy) || resolved.clientID != member.Auth.ClientID || resolved.choice.clientID != member.Auth.RegistrationID {
 		return errConsentConfigurationChanged
 	}

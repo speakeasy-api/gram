@@ -259,7 +259,7 @@ func (s *Service) consentAuthChoices(ctx context.Context, organizationID string,
 			// Browser consent can only preview choices that exact serving accepts.
 			// Browserless callers apply their own serving policy.
 			if !deferPersonal {
-				res = enforcedCompatibility(res)
+				res = decideCompatibility(res)
 			}
 			if res.outcome == authClientNoAccess {
 				denied++
@@ -482,7 +482,7 @@ func (s *Service) consentDirectAuthClientPick(ctx context.Context, endpoint *Res
 		if err != nil {
 			return nil, err
 		}
-		if enforcedCompatibility(resolved).outcome != authClientNoAuth {
+		if decideCompatibility(resolved).outcome != authClientNoAuth {
 			return nil, errConsentNoUsableConnection
 		}
 		// No outbound authentication: no registration is recorded.
@@ -533,7 +533,7 @@ func (s *Service) resolveMemberAuthChoice(ctx context.Context, endpoint *Resolve
 		return gapResolution(authClientReasonMissingChoice), nil
 	case auth.Status == consentAuthNoAuth:
 		resolved, err := s.resolveNoAuthChoice(ctx, endpoint.OrganizationID, member.serverID)
-		return enforcedCompatibility(resolved), err
+		return decideCompatibility(resolved), err
 	case auth.Status == consentAuthNoAccess:
 		res := gapResolution(authClientReasonNotPermitted)
 		res.outcome = authClientNoAccess
@@ -542,7 +542,7 @@ func (s *Service) resolveMemberAuthChoice(ctx context.Context, endpoint *Resolve
 	}
 	if selected := auth.Selected(); selected != nil {
 		resolved, err := s.resolveAuthClientChoiceForConsent(ctx, endpoint.OrganizationID, member.serverID, member.projectID, selected.ID, subject)
-		return enforcedCompatibility(resolved), err
+		return decideCompatibility(resolved), err
 	}
 	return gapResolution(authClientReasonSetup), nil
 }

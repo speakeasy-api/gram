@@ -276,8 +276,8 @@ func TestGatewayOfferMetadataBatchesMembersAndClients(t *testing.T) {
 		require.True(t, gatewayOfferCapability(member, offers[member.serverID], metadata))
 		for _, client := range offers[member.serverID].clients {
 			single, err := upstreamclientsrepo.New(pool).GetAuthClientSelection(t.Context(), upstreamclientsrepo.GetAuthClientSelectionParams{
-				// Discovery only runs under enforcement, so the serving
-				// resolver it must agree with reads typed state.
+				// Discovery must agree with the serving resolver, which
+				// reads typed state.
 				Proposed: true, ProposedAuthClientID: client.AuthClientID, McpServerIds: []uuid.UUID{member.serverID}, OrganizationID: f.orgID, TypedOnly: true,
 			})
 			require.NoError(t, err)

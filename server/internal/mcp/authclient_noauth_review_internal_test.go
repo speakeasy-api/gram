@@ -44,7 +44,7 @@ func TestExplicitNoAuthDoesNotBorrowClientHeaderCoverage(t *testing.T) {
 			require.NoError(t, f.q.SetAuthClientEnabledFixture(t.Context(), authclientbackfill.SetAuthClientEnabledFixtureParams{ID: id, Enabled: tc.enabled}))
 			res, err := f.service.resolveNoAuthChoice(t.Context(), f.orgID, f.serverID)
 			require.NoError(t, err)
-			res = enforcedCompatibility(res)
+			res = decideCompatibility(res)
 			want := authClientNoAuth
 			if tc.sourceCredential || tc.enabled {
 				want = authClientGap

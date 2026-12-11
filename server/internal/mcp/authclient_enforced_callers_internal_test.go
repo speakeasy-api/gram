@@ -309,7 +309,7 @@ func TestEnforcedMemberCompatibilityPathNeedsNoSignInLink(t *testing.T) {
 	})
 }
 
-// A refresh of an enforcing organization's session is decided by the
+// A refresh of an organization's session is decided by the
 // resolver for every choice, including one on a compatibility path whose
 // registration the sign-in does not link.
 func TestEnforcedRefreshIsDecidedByTheResolver(t *testing.T) {

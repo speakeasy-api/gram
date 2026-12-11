@@ -366,7 +366,7 @@ func (g *staleChoiceGateway) postConnect(t *testing.T, ctx context.Context, regi
 	return w, g.ti.service.ServeConsentAction(w, req, endpoint)
 }
 
-// Under enforcement the reconnect text follows the registrations the server's
+// The reconnect text follows the registrations the server's
 // typed auth clients offer, whether or not the server is associated with one
 // or the gateway's sign-in is bound to it.
 func TestStaleNoAuthReconnectCopyFollowsTypedOffers(t *testing.T) {
@@ -664,7 +664,7 @@ func TestStaleNoAuthDirectServerKeepsReconnectChallenge(t *testing.T) {
 }
 
 // An administrator detached the only auth client a server offered, leaving the
-// association it was copied from. Under enforcement the server needs no outbound
+// association it was copied from. The server needs no outbound
 // authentication, so a session recorded from typed state reaches the upstream.
 // One recorded from the association, as a stale read of the enforcement state
 // would, names no auth client and fails closed until it reconnects.

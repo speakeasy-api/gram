@@ -642,7 +642,7 @@ func (s *Service) newMemberChoices(ctx context.Context, authentication *issuerGa
 	}, nil
 }
 
-// unchosenMemberChoices serves an enforcing organization's gateway to a
+// unchosenMemberChoices serves an organization's gateway to a
 // caller with no choice recorded through it, such as an assistant-runtime
 // token, an agent key on a stored gateway or Platform MCP: each proxied member
 // is decided by what it offers subject.
@@ -742,7 +742,7 @@ func (c *memberChoices) apply(ctx context.Context, logger *slog.Logger, members 
 			// by the outbound client choice; a profile and an agent key have
 			// none.
 			if res.clientID == uuid.Nil {
-				resolved[id] = withoutLegacyFallback(res)
+				resolved[id] = decideUnnamedClient(res)
 				continue
 			}
 			if c.profile || c.onlyChosen {
@@ -751,7 +751,7 @@ func (c *memberChoices) apply(ctx context.Context, logger *slog.Logger, members 
 				continue
 			}
 			// Named compatibility uses only material the resolver checked.
-			resolved[id] = enforcedCompatibility(res)
+			resolved[id] = decideCompatibility(res)
 		}
 	}
 	if err != nil {
@@ -838,7 +838,7 @@ func (c *memberChoices) resolveUnchosenMembers(ctx context.Context, ids []uuid.U
 		for id, res := range chosen {
 			switch {
 			case res.outcome == authClientLegacy && res.clientID == uuid.Nil:
-				res = withoutLegacyFallback(res)
+				res = decideUnnamedClient(res)
 			case res.outcome == authClientLegacy:
 				res.outcome = authClientGap
 			}

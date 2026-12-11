@@ -43,10 +43,10 @@ func TestStaleNoAuthClassification(t *testing.T) {
 	require.True(t, new(noAuth(func(r *upstreamclientsrepo.GetAuthClientSelectionRow) { r.CredentialHeadersUncovered = true })).staleNoAuth(), "the message decides who can fix it")
 	require.False(t, new(noAuth(func(*upstreamclientsrepo.GetAuthClientSelectionRow) {})).staleNoAuth(), "a server that still needs no auth is served")
 
-	enforcedHeaders := withoutLegacyFallback(noAuth(func(r *upstreamclientsrepo.GetAuthClientSelectionRow) {
+	unnamedHeaders := decideUnnamedClient(noAuth(func(r *upstreamclientsrepo.GetAuthClientSelectionRow) {
 		r.RequiresUpstreamAuth, r.ServerHasHeaderClients = true, true
 	}))
-	require.True(t, enforcedHeaders.staleNoAuth(), "under enforcement a new header client also needs a new choice")
+	require.True(t, unnamedHeaders.staleNoAuth(), "a new header client also needs a new choice")
 
 	require.False(t, new(decideAuthClient(upstreamclientsrepo.GetAuthClientSelectionRow{AuthClientID: uuid.NullUUID{UUID: uuid.New(), Valid: true}})).staleNoAuth(), "a named client that went away is a different gap")
 	require.False(t, new(gapResolution(authClientReasonMissingChoice)).staleNoAuth())

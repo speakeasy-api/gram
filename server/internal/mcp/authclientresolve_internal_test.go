@@ -471,7 +471,7 @@ func TestResolveAuthClientReadsTheRecordedChoice(t *testing.T) {
 		f := newAuthClientFixture(t, pool)
 		f.client(authClientTypePassThrough, uuid.NullUUID{}, true)
 		f.attach()
-		res := enforcedCompatibility(f.resolve(f.choose(uuid.NullUUID{})))
+		res := decideCompatibility(f.resolve(f.choose(uuid.NullUUID{})))
 		require.Equal(t, authClientGap, res.outcome)
 	})
 
@@ -612,13 +612,13 @@ func TestResolveAuthClientReadsTheRecordedChoice(t *testing.T) {
 		selector := f.choose(uuid.NullUUID{})
 		subject := urn.NewUserSubject("user_1")
 		for range 2 {
-			res, err := f.service.resolveEnforcedAuthClient(ctx, selector, f.serverID, f.projectID, subject)
+			res, err := f.service.resolveConnectionAuthClient(ctx, selector, f.serverID, f.projectID, subject)
 			require.NoError(t, err)
 			require.Equal(t, authClientNoAuth, res.outcome)
 		}
 
 		require.NoError(t, f.q.SetAuthClientEnabledFixture(ctx, authclientbackfill.SetAuthClientEnabledFixtureParams{Enabled: true, ID: id}))
-		res, err := f.service.resolveEnforcedAuthClient(ctx, selector, f.serverID, f.projectID, subject)
+		res, err := f.service.resolveConnectionAuthClient(ctx, selector, f.serverID, f.projectID, subject)
 		require.NoError(t, err)
 		require.Equal(t, authClientGap, res.outcome, "once the client is enabled the server refuses the old no-auth choice")
 	})
@@ -882,7 +882,7 @@ func TestAnnotateAuthClientLogsAtDebug(t *testing.T) {
 	require.Empty(t, buf.String(), "silent above debug")
 }
 
-// Under enforcement the resolver's registration serves the caller's own
+// The resolver's registration serves the caller's own
 // session whichever sign-in it was consented through; the outbound client
 // choice still needs the sign-in link.
 func TestResolveAccessTokensServesAnAuthClientWithoutTheSignInLink(t *testing.T) {
@@ -929,7 +929,7 @@ func TestResolveAccessTokensServesAnAuthClientWithoutTheSignInLink(t *testing.T)
 	require.ErrorIs(t, err, remotesessions.ErrChosenClientUnbound)
 }
 
-// Under enforcement the resolved registration's stored grant decides a
+// The resolved registration's stored grant decides a
 // refresh, whichever sign-in it was consented through; a failed check is
 // decided as no reconnect, so the refresh fails open.
 func TestRefreshNeedsAuthClientReconnectUnderEnforcement(t *testing.T) {
@@ -981,7 +981,7 @@ func TestRefreshNeedsAuthClientReconnectUnderEnforcement(t *testing.T) {
 	workload := urn.NewWorkloadSubject(uuid.New(), "run")
 	reconnect, _, decided, err = f.service.refreshNeedsAuthClientReconnect(ctx, endpoint, workload, "jti")
 	require.ErrorIs(t, err, remotesessions.ErrInvalidAuthorizationRequest)
-	require.True(t, decided, "the outbound client choice never decides for an enforcing organization")
+	require.True(t, decided, "the outbound client choice never decides")
 	require.False(t, reconnect)
 	require.False(t, f.service.refreshNeedsUpstreamReconnect(ctx, testenv.NewLogger(t), endpoint, workload, "jti").reconnect(), "a failed check fails open")
 }
@@ -1238,7 +1238,7 @@ func TestResolveAuthClientTrustsAdministratorConfiguration(t *testing.T) {
 	})
 }
 
-// Under enforcement the resolver reads an offered client as attached and only
+// The resolver reads an offered client as attached and only
 // auth clients as saying a server has OAuth clients. A server no auth client was
 // ever linked to stays fail-closed: its association may be a credential nobody
 // has recorded yet.
@@ -1270,7 +1270,7 @@ func TestResolveAuthClientReadsTypedStateUnderEnforcement(t *testing.T) {
 		f.attach()
 		selector := f.choose(uuid.NullUUID{})
 
-		res, err := f.service.resolveEnforcedAuthClient(t.Context(), selector, f.serverID, f.projectID, urn.NewUserSubject("user_1"))
+		res, err := f.service.resolveConnectionAuthClient(t.Context(), selector, f.serverID, f.projectID, urn.NewUserSubject("user_1"))
 		require.NoError(t, err)
 		require.Equal(t, authClientGap, res.outcome)
 		require.Equal(t, authClientReasonNoAuthStale, res.reason)
@@ -1284,7 +1284,7 @@ func TestResolveAuthClientReadsTypedStateUnderEnforcement(t *testing.T) {
 		require.NoError(t, f.q.SoftDeleteServerAuthClientLinksFixture(t.Context(), f.serverID))
 		selector := f.choose(uuid.NullUUID{})
 
-		res, err := f.service.resolveEnforcedAuthClient(t.Context(), selector, f.serverID, f.projectID, urn.NewUserSubject("user_1"))
+		res, err := f.service.resolveConnectionAuthClient(t.Context(), selector, f.serverID, f.projectID, urn.NewUserSubject("user_1"))
 		require.NoError(t, err)
 		require.Equal(t, authClientNoAuth, res.outcome)
 		require.True(t, res.noAuthAllowed)
