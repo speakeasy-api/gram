@@ -51,6 +51,7 @@ export function SummaryPanel({
   providerId,
   window,
   days,
+  rangeLabel,
   metric,
   onMetricChange,
   rangeControl,
@@ -63,6 +64,8 @@ export function SummaryPanel({
   steps: readonly StepGroup[];
   window: Window;
   days: number;
+  /** The selected range in words, such as "last 7 days". */
+  rangeLabel: string;
   metric: SummaryMetric;
   onMetricChange: (metric: SummaryMetric) => void;
   rangeControl: ReactNode;
@@ -118,7 +121,11 @@ export function SummaryPanel({
                 organization.
               </ChartMessage>
             ) : (
-              <SignInBars data={signIns.data} now={now} />
+              <SignInBars
+                data={signIns.data}
+                now={now}
+                rangeLabel={rangeLabel}
+              />
             )
           ) : sessions.isPending ? (
             <Skeleton className="h-full w-full" />
@@ -189,9 +196,11 @@ function barLabels(starts: number[], bucket: SummaryBucket): string[] {
 function SignInBars({
   data,
   now,
+  rangeLabel,
 }: {
   data: SignInSummaryResponse;
   now: Date;
+  rangeLabel: string;
 }): JSX.Element {
   const bars = useMemo(() => signInBars(data), [data]);
   const bucket = data.bucket ?? "hour";
@@ -216,7 +225,9 @@ function SignInBars({
     };
   }, [bars, bucket]);
   if (bars.every((bar) => bar.signedIn + bar.didNot === 0)) {
-    return <ChartNoData />;
+    return (
+      <ChartNoData message={`No sign-ins or renewals in the ${rangeLabel}`} />
+    );
   }
   return (
     <HealthBarChart

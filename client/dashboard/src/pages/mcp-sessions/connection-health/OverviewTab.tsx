@@ -46,6 +46,7 @@ import {
   formatSessionLength,
   plural,
 } from "./format";
+import { deniedClientsSearch } from "./links";
 import { usePeopleHidden } from "./peopleHidden";
 import { PeopleHiddenNotice } from "./PeopleHiddenNotice";
 import { ProblemDetailSheet } from "./ProblemDetailSheet";
@@ -72,13 +73,8 @@ const RANGE_PARAM = "range";
 const CHART_PARAM = "chart";
 const SHEET_PARAMS = [ATTEMPT_PARAM, PROBLEM_PARAM];
 
-/** The client-admission refusals the API lists as denied clients. */
-const DENIED_CLIENT_REASONS = [
-  "cimd_admission_denied",
-  "ai_tool_blocked",
-  "client_not_cimd",
-  "registration_disabled",
-] as const;
+/** The most denied clients the API lists. */
+const MAX_DENIED_CLIENTS = 50;
 
 const SIGN_IN_ACTIVITY_FILTERS: AttemptFilters = {
   steps: [...SIGN_IN_STEPS],
@@ -115,6 +111,7 @@ export function OverviewTab({
     () => presetWindow(range.value, now),
     [range.value, now],
   );
+  const rangeLabel = range.label.toLowerCase();
   const providerId = provider.id;
   const scope = useMemo(() => ({ providerId }), [providerId]);
 
@@ -125,14 +122,13 @@ export function OverviewTab({
   const denied = useDeniedClients(scope, window);
   const activity = useConnectionAttempts(
     scope,
-    presetWindow("30d", now),
+    window,
     SIGN_IN_ACTIVITY_FILTERS,
     { limit: 5 },
   );
 
   const logsHref = (search: string) =>
     `${routes.mcpSessions.provider.connectionLogs.href(providerId)}${search}`;
-  const deniedClients = denied.data?.clients ?? [];
   const activeKillswitches = killswitches.killswitches;
   const activityPage = activity.data?.pages[0];
   const activityRows = activityPage?.attempts ?? [];
@@ -165,6 +161,7 @@ export function OverviewTab({
         providerId={providerId}
         window={window}
         days={range.days}
+        rangeLabel={rangeLabel}
         metric={metric}
         onMetricChange={(next) =>
           setParam(CHART_PARAM, next === "sessions" ? "sessions" : null)
@@ -195,58 +192,45 @@ export function OverviewTab({
         steps={SIGN_IN_STEPS}
       />
 
-      {killswitches.isError || denied.isError ? (
+      {killswitches.isError ? (
         <p className="text-muted-foreground text-sm">
-          {killswitches.isError && denied.isError
-            ? "Couldn't load killswitches or denied clients."
-            : killswitches.isError
-              ? "Couldn't load killswitches."
-              : "Couldn't load denied clients."}
+          Couldn&apos;t load killswitches.
         </p>
       ) : null}
 
-      {activeKillswitches.length > 0 || deniedClients.length > 0 ? (
-        <div className="grid gap-6 lg:grid-cols-2 [&>*:only-child]:lg:col-span-2">
-          {activeKillswitches.length > 0 ? (
-            <KillswitchesInForce
-              killswitches={activeKillswitches}
-              hasMore={killswitches.hasMore}
-            />
-          ) : null}
-          {deniedClients.length > 0 ? (
-            <DeniedClients
-              clients={deniedClients}
-              now={now}
-              rangeLabel={range.label.toLowerCase()}
-              href={logsHref(
-                logsSearch(
-                  {
-                    range: range.value,
-                    outcomes: ["blocked"],
-                    reasons: [...DENIED_CLIENT_REASONS],
-                  },
-                  now,
-                ),
-              )}
-            />
-          ) : null}
-        </div>
-      ) : null}
+      <div className="grid gap-6 lg:grid-cols-2 [&>*:only-child]:lg:col-span-2">
+        {activeKillswitches.length > 0 ? (
+          <KillswitchesInForce
+            killswitches={activeKillswitches}
+            hasMore={killswitches.hasMore}
+          />
+        ) : null}
+        <DeniedClients
+          query={denied}
+          now={now}
+          rangeLabel={rangeLabel}
+          href={logsHref(deniedClientsSearch(range.value, now))}
+        />
+      </div>
 
       <OverviewSection
         title="Sign-in activity"
-        description="Latest first. Sign-ins and renewals."
+        description={`Latest first. Sign-ins and renewals in the ${rangeLabel}.`}
         action={
           <ArrowLink
             to={logsHref(
-              logsSearch({ steps: [...SIGN_IN_STEPS], range: "30d" }, now),
+              logsSearch(
+                { steps: [...SIGN_IN_STEPS], range: range.value },
+                now,
+              ),
             )}
           >
             Open in Connection Logs
           </ArrowLink>
         }
       >
-        {activity.isPending ? (
+        {/* A previous range's rows stay as placeholder data until the new range loads. */}
+        {activity.isPending || activity.isPlaceholderData ? (
           <Skeleton className="h-64 w-full" />
         ) : activityPage && !activityPage.loggingEnabled ? (
           <p className="text-muted-foreground border px-4 py-6 text-sm">
@@ -258,7 +242,7 @@ export function OverviewTab({
           </p>
         ) : activityRows.length === 0 ? (
           <p className="text-muted-foreground border px-4 py-6 text-sm">
-            No sign-ins or renewals in the last 30 days.
+            No sign-ins or renewals in the {rangeLabel}.
           </p>
         ) : (
           <AttemptsTable
@@ -414,16 +398,17 @@ function KillswitchesInForce({
 }
 
 function DeniedClients({
-  clients,
+  query,
   now,
   rangeLabel,
   href,
 }: {
-  clients: DeniedClient[];
+  query: ReturnType<typeof useDeniedClients>;
   now: Date;
   rangeLabel: string;
   href: string;
 }): JSX.Element {
+  const clients = query.data?.clients ?? [];
   const columns = useMemo<Column<DeniedClient>[]>(
     () => [
       {
@@ -475,17 +460,49 @@ function DeniedClients({
     ],
     [now],
   );
+  const attempts = clients.reduce((sum, c) => sum + c.attempts, 0);
+  const loaded = query.isSuccess && query.data.loggingEnabled;
+  const capped = clients.length >= MAX_DENIED_CLIENTS;
+  const own = query.data?.viewerScope === "own";
   return (
     <OverviewSection
-      title={`Denied clients · ${clients.length}`}
-      description={`Refused in the ${rangeLabel}.`}
+      title={
+        loaded && clients.length > 0
+          ? `Denied clients · ${clients.length}`
+          : "Denied clients"
+      }
+      description={
+        !loaded || clients.length === 0
+          ? `Apps refused in the ${rangeLabel}.`
+          : capped
+            ? `Showing the ${clients.length} most recent apps and reasons refused in the ${rangeLabel}.`
+            : `${plural(attempts, "attempt")} refused in the ${rangeLabel}.`
+      }
       action={<ArrowLink to={href}>Open in Connection Logs</ArrowLink>}
     >
-      <Table
-        columns={columns}
-        data={clients}
-        rowKey={(c) => `${c.app.family}|${c.app.appKey ?? ""}|${c.reason}`}
-      />
+      {query.isPending ? (
+        <Skeleton className="h-24 w-full" />
+      ) : query.isError ? (
+        <p className="text-muted-foreground border px-4 py-6 text-sm">
+          Couldn&apos;t load denied clients.
+        </p>
+      ) : !query.data.loggingEnabled ? (
+        <p className="text-muted-foreground border px-4 py-6 text-sm">
+          Denied clients need logging, which is off for this organization.
+        </p>
+      ) : clients.length === 0 ? (
+        <p className="text-muted-foreground border px-4 py-6 text-sm">
+          {own
+            ? `None of your apps were refused in the ${rangeLabel}.`
+            : `No apps refused in the ${rangeLabel}.`}
+        </p>
+      ) : (
+        <Table
+          columns={columns}
+          data={clients}
+          rowKey={(c) => `${c.app.family}|${c.app.appKey ?? ""}|${c.reason}`}
+        />
+      )}
     </OverviewSection>
   );
 }

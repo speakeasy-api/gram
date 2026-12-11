@@ -1,8 +1,8 @@
 import { mcpServerRouteParam } from "@/lib/sources";
 import { mcpServerTabHref } from "@/pages/mcp/x/MCPServerDetailsRouting";
 import type { useRoutes } from "@/routes";
-import { logsSearch, PROBLEM_PARAM } from "./filters";
-import type { ProjectSuspectedProblem } from "./types";
+import { logsSearch, PROBLEM_PARAM, type TimeRangePreset } from "./filters";
+import type { ProjectSuspectedProblem, StepGroup } from "./types";
 
 /** The page that lists the problem, opened on it where that page can. */
 export function connectionProblemHref(
@@ -36,4 +36,32 @@ export function connectionProblemScope(
   return problem.server
     ? { providerId, serverId: problem.server.id }
     : { providerId };
+}
+
+/** The client-admission refusals the API lists as denied clients. */
+const DENIED_CLIENT_REASONS = [
+  "cimd_admission_denied",
+  "ai_tool_blocked",
+  "client_not_cimd",
+  "registration_disabled",
+] as const;
+
+/** The steps the API counts a refusal of the app at. */
+const DENIED_CLIENT_STEPS: readonly StepGroup[] = [
+  "connect",
+  "sign_in",
+  "sign_in_renewal",
+];
+
+/** Opens Connection Logs on the refusals the Denied clients list counts. */
+export function deniedClientsSearch(range: TimeRangePreset, now: Date): string {
+  return logsSearch(
+    {
+      range,
+      outcomes: ["blocked"],
+      steps: [...DENIED_CLIENT_STEPS],
+      reasons: [...DENIED_CLIENT_REASONS],
+    },
+    now,
+  );
 }
