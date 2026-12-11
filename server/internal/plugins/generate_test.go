@@ -4230,6 +4230,54 @@ func TestGeneratePlatformMCPSkillsNameServersByMCPID(t *testing.T) {
 	}
 }
 
+// The get-started skill is the first-run entry point. It only routes: it
+// confirms the connection, keeps the project explicit, hands off to the
+// workflow that does the work, and ends with install instructions. Progress is
+// read live, so it must not refer to any stored onboarding state.
+func TestGeneratePlatformMCPGetStartedSkillRoutesToWorkflows(t *testing.T) {
+	t.Parallel()
+	files, err := PublicPlatformMCPFiles("https://app.example.com", "17")
+	require.NoError(t, err)
+	const path = "skills/get-started-with-platform-mcp/SKILL.md"
+	content := files["speakeasy/"+path]
+	require.NotEmpty(t, content)
+	require.Equal(t, content, files["agent-plugins/speakeasy/"+path])
+	workflow := string(content)
+	for _, required := range []string{
+		"name: get-started-with-platform-mcp",
+		"follow the `platform-sign-in` workflow",
+		"`list_projects`",
+		"`get_platform_context`",
+		"choose one exact project",
+		"follow `add-mcp-from-catalog`",
+		"follow `add-mcp-from-remote-url`",
+		"follow `add-existing-mcp-servers`",
+		"follow `review-shadow-mcp`",
+		"`get_my_install_instructions`",
+		"`get_my_organization_gateway`",
+		"`remove_plugin_server`",
+		"`confirmed: true`",
+	} {
+		require.Contains(t, workflow, required)
+	}
+	for _, other := range []string{"add-mcp-from-catalog", "add-mcp-from-remote-url", "add-existing-mcp-servers", "review-shadow-mcp", "platform-sign-in"} {
+		require.NotEmpty(t, files["speakeasy/skills/"+other+"/SKILL.md"], "routes to a skill that does not ship: %s", other)
+	}
+	signInAt := strings.Index(workflow, "`platform-sign-in`")
+	projectAt := strings.Index(workflow, "choose one exact project")
+	handoffAt := strings.Index(workflow, "follow `add-mcp-from-catalog`")
+	installAt := strings.Index(workflow, "Call `get_my_install_instructions`")
+	require.Less(t, signInAt, projectAt, "connect before choosing a project")
+	require.Less(t, projectAt, handoffAt, "choose the project before handing off")
+	require.Less(t, handoffAt, installAt, "install after the server is added")
+	for _, forbidden := range []string{
+		"Gram", "remove_mcp_from_plugin", "onboarding_workflow", "milestone",
+		"speakeasy-skill-feedback", "paste the token", "bearer_token",
+	} {
+		require.NotContains(t, workflow, forbidden)
+	}
+}
+
 // A first-run conversation has no project to choose from, so the onboarding
 // workflows must offer to create one through the Platform MCP instead of
 // stopping. The offer is gated on the tool being present, because a managed
