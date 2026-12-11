@@ -61,6 +61,9 @@ type McpServer struct {
 	// When an admin marked the provider's manual setup guide as done. Absent while
 	// it is not done.
 	SetupGuideCompletedAt *string
+	// Who the server serves its linked skills to over MCP. all_users takes effect
+	// only while the server is public.
+	SkillsAudience McpServerSkillsAudience
 	// When the MCP server was created
 	CreatedAt string
 	// When the MCP server was last updated

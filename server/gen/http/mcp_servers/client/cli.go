@@ -379,6 +379,53 @@ func BuildSetSetupGuideCompletedPayload(mcpServersSetSetupGuideCompletedBody str
 	return v, nil
 }
 
+// BuildSetSkillsAudiencePayload builds the payload for the mcpServers
+// setSkillsAudience endpoint from CLI flags.
+func BuildSetSkillsAudiencePayload(mcpServersSetSkillsAudienceBody string, mcpServersSetSkillsAudienceSessionToken string, mcpServersSetSkillsAudienceApikeyToken string, mcpServersSetSkillsAudienceProjectSlugInput string) (*mcpservers.SetSkillsAudiencePayload, error) {
+	var err error
+	var body SetSkillsAudienceRequestBody
+	{
+		err = json.Unmarshal([]byte(mcpServersSetSkillsAudienceBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"skills_audience\": \"all_users\"\n   }'")
+		}
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", body.ID, goa.FormatUUID))
+		if !(body.SkillsAudience == "members" || body.SkillsAudience == "all_users") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.skills_audience", body.SkillsAudience, []any{"members", "all_users"}))
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	var sessionToken *string
+	{
+		if mcpServersSetSkillsAudienceSessionToken != "" {
+			sessionToken = &mcpServersSetSkillsAudienceSessionToken
+		}
+	}
+	var apikeyToken *string
+	{
+		if mcpServersSetSkillsAudienceApikeyToken != "" {
+			apikeyToken = &mcpServersSetSkillsAudienceApikeyToken
+		}
+	}
+	var projectSlugInput *string
+	{
+		if mcpServersSetSkillsAudienceProjectSlugInput != "" {
+			projectSlugInput = &mcpServersSetSkillsAudienceProjectSlugInput
+		}
+	}
+	v := &mcpservers.SetSkillsAudiencePayload{
+		ID:             body.ID,
+		SkillsAudience: types.McpServerSkillsAudience(body.SkillsAudience),
+	}
+	v.SessionToken = sessionToken
+	v.ApikeyToken = apikeyToken
+	v.ProjectSlugInput = projectSlugInput
+
+	return v, nil
+}
+
 // BuildListToolFiltersPayload builds the payload for the mcpServers
 // listToolFilters endpoint from CLI flags.
 func BuildListToolFiltersPayload(mcpServersListToolFiltersID string, mcpServersListToolFiltersSlug string, mcpServersListToolFiltersSessionToken string, mcpServersListToolFiltersApikeyToken string, mcpServersListToolFiltersProjectSlugInput string) (*mcpservers.ListToolFiltersPayload, error) {

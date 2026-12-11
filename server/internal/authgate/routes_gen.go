@@ -791,6 +791,7 @@ var routes = map[string]route{
 	"POST /rpc/mcpServers.addToolMetadataBatch":                                {headers: []string{"Gram-Key", "Gram-Session"}, cookies: []string{"gram_session"}},
 	"POST /rpc/mcpServers.create":                                              {headers: []string{"Gram-Key", "Gram-Session"}, cookies: []string{"gram_session"}},
 	"POST /rpc/mcpServers.setSetupGuideCompleted":                              {headers: []string{"Gram-Key", "Gram-Session"}, cookies: []string{"gram_session"}},
+	"POST /rpc/mcpServers.setSkillsAudience":                                   {headers: []string{"Gram-Key", "Gram-Session"}, cookies: []string{"gram_session"}},
 	"POST /rpc/mcpServers.update":                                              {headers: []string{"Gram-Key", "Gram-Session"}, cookies: []string{"gram_session"}},
 	"POST /rpc/metaMcp.addMember":                                              {headers: []string{"Gram-Key", "Gram-Session"}, cookies: []string{"gram_session"}},
 	"POST /rpc/metaMcp.create":                                                 {headers: []string{"Gram-Key", "Gram-Session"}, cookies: []string{"gram_session"}},

@@ -3,6 +3,8 @@ package mv
 import (
 	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
+
 	"github.com/speakeasy-api/gram/server/gen/types"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
@@ -34,9 +36,19 @@ func BuildMcpServerView(server repo.McpServer) *types.McpServer {
 		PrimaryEndpointURL:    nil,
 		HasEndpoint:           nil,
 		SetupGuideCompletedAt: conv.PtrEmpty(conv.FromPGTimestamptz(server.SetupGuideCompletedAt)),
+		SkillsAudience:        mcpServerSkillsAudience(server.SkillsAudience),
 		CreatedAt:             server.CreatedAt.Time.Format(time.RFC3339),
 		UpdatedAt:             server.UpdatedAt.Time.Format(time.RFC3339),
 	}
+}
+
+// mcpServerSkillsAudience reports the stored skills audience, where NULL or a
+// value no audience has is the members-only default.
+func mcpServerSkillsAudience(stored pgtype.Text) types.McpServerSkillsAudience {
+	if stored.Valid && stored.String == "all_users" {
+		return types.McpServerSkillsAudience("all_users")
+	}
+	return types.McpServerSkillsAudience("members")
 }
 
 // BuildMcpServerListView converts a slice of repo rows into API types.

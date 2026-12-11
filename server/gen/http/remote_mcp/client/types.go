@@ -3756,6 +3756,9 @@ type McpServerResponseBody struct {
 	// When an admin marked the provider's manual setup guide as done. Absent while
 	// it is not done.
 	SetupGuideCompletedAt *string `form:"setup_guide_completed_at,omitempty" json:"setup_guide_completed_at,omitempty" xml:"setup_guide_completed_at,omitempty"`
+	// Who the server serves its linked skills to over MCP. all_users takes effect
+	// only while the server is public.
+	SkillsAudience *string `form:"skills_audience,omitempty" json:"skills_audience,omitempty" xml:"skills_audience,omitempty"`
 	// When the MCP server was created
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 	// When the MCP server was last updated
@@ -11477,6 +11480,9 @@ func ValidateMcpServerResponseBody(body *McpServerResponseBody) (err error) {
 	if body.NetworkAccessMode == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("network_access_mode", "body"))
 	}
+	if body.SkillsAudience == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("skills_audience", "body"))
+	}
 	if body.CreatedAt == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("created_at", "body"))
 	}
@@ -11530,6 +11536,11 @@ func ValidateMcpServerResponseBody(body *McpServerResponseBody) (err error) {
 	}
 	if body.SetupGuideCompletedAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.setup_guide_completed_at", *body.SetupGuideCompletedAt, goa.FormatDateTime))
+	}
+	if body.SkillsAudience != nil {
+		if !(*body.SkillsAudience == "members" || *body.SkillsAudience == "all_users") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.skills_audience", *body.SkillsAudience, []any{"members", "all_users"}))
+		}
 	}
 	if body.CreatedAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.created_at", *body.CreatedAt, goa.FormatDateTime))

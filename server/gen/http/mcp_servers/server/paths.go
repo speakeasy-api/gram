@@ -37,6 +37,11 @@ func SetSetupGuideCompletedMcpServersPath() string {
 	return "/rpc/mcpServers.setSetupGuideCompleted"
 }
 
+// SetSkillsAudienceMcpServersPath returns the URL path to the mcpServers service setSkillsAudience HTTP endpoint.
+func SetSkillsAudienceMcpServersPath() string {
+	return "/rpc/mcpServers.setSkillsAudience"
+}
+
 // ListToolFiltersMcpServersPath returns the URL path to the mcpServers service listToolFilters HTTP endpoint.
 func ListToolFiltersMcpServersPath() string {
 	return "/rpc/mcpServers.listToolFilters"

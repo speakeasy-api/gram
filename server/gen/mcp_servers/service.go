@@ -42,6 +42,11 @@ type Service interface {
 	// that mark. Marking it done again keeps the original completion time.
 	// Requires the same access as updateMcpServer.
 	SetSetupGuideCompleted(context.Context, *SetSetupGuideCompletedPayload) (res *types.McpServer, err error)
+	// Choose who an MCP server serves its linked skills to over MCP. all_users
+	// serves them to every caller the server admits, not only members of your
+	// organization, so linked skills become as public as the server. Only a public
+	// server can be set to all_users. Requires the same access as updateMcpServer.
+	SetSkillsAudience(context.Context, *SetSkillsAudiencePayload) (res *types.McpServer, err error)
 	// List the tool filter scopes (tags) available on an MCP server and the tools
 	// under each, including tools excluded from all filters. Exactly one of id or
 	// slug must be provided. Read-only; reflects the explicit tool variations
@@ -100,7 +105,7 @@ const ServiceName = "mcpServers"
 // MethodNames lists the service method names as defined in the design. These
 // are the same values that are set in the endpoint request contexts under the
 // MethodKey key.
-var MethodNames = [14]string{"createMcpServer", "getMcpServer", "listMcpServers", "listMcpServersForOrg", "updateMcpServer", "setSetupGuideCompleted", "listToolFilters", "setToolMetadataBatch", "addToolMetadataBatch", "listToolMetadata", "setToolMetadata", "deleteToolMetadata", "deleteMcpServer", "getMcpServerUsageImpact"}
+var MethodNames = [15]string{"createMcpServer", "getMcpServer", "listMcpServers", "listMcpServersForOrg", "updateMcpServer", "setSetupGuideCompleted", "setSkillsAudience", "listToolFilters", "setToolMetadataBatch", "addToolMetadataBatch", "listToolMetadata", "setToolMetadata", "deleteToolMetadata", "deleteMcpServer", "getMcpServerUsageImpact"}
 
 // AddToolMetadataBatchPayload is the payload type of the mcpServers service
 // addToolMetadataBatch method.
@@ -272,6 +277,18 @@ type SetSetupGuideCompletedPayload struct {
 	ID string
 	// true marks the setup guide as done; false clears the mark
 	Completed        bool
+	SessionToken     *string
+	ApikeyToken      *string
+	ProjectSlugInput *string
+}
+
+// SetSkillsAudiencePayload is the payload type of the mcpServers service
+// setSkillsAudience method.
+type SetSkillsAudiencePayload struct {
+	// The ID of the MCP server
+	ID string
+	// Who the server serves its linked skills to
+	SkillsAudience   types.McpServerSkillsAudience
 	SessionToken     *string
 	ApikeyToken      *string
 	ProjectSlugInput *string

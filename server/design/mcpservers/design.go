@@ -205,6 +205,35 @@ var _ = Service("mcpServers", func() {
 		Meta("openapi:extension:x-speakeasy-react-hook", `{"name": "SetMcpServerSetupGuideCompleted"}`)
 	})
 
+	Method("setSkillsAudience", func() {
+		Description("Choose who an MCP server serves its linked skills to over MCP. all_users serves them to every caller the server admits, not only members of your organization, so linked skills become as public as the server. Only a public server can be set to all_users. Requires the same access as updateMcpServer.")
+
+		Payload(func() {
+			Attribute("id", String, "The ID of the MCP server", func() {
+				Format(FormatUUID)
+			})
+			Attribute("skills_audience", McpServerSkillsAudience, "Who the server serves its linked skills to")
+			Required("id", "skills_audience")
+			security.SessionPayload()
+			security.ByKeyPayload()
+			security.ProjectPayload()
+		})
+
+		Result(McpServer)
+
+		HTTP(func() {
+			POST("/rpc/mcpServers.setSkillsAudience")
+			security.SessionHeader()
+			security.ByKeyHeader()
+			security.ProjectHeader()
+			Response(StatusOK)
+		})
+
+		Meta("openapi:operationId", "setMcpServerSkillsAudience")
+		Meta("openapi:extension:x-speakeasy-name-override", "setSkillsAudience")
+		Meta("openapi:extension:x-speakeasy-react-hook", `{"name": "SetMcpServerSkillsAudience"}`)
+	})
+
 	Method("listToolFilters", func() {
 		Description("List the tool filter scopes (tags) available on an MCP server and the tools under each, including tools excluded from all filters. Exactly one of id or slug must be provided. Read-only; reflects the explicit tool variations group resolved from the chain (mcp_servers then toolsets), deriving effective tags with the same logic as the runtime ?tags= filter. Returns filtering disabled when no explicit group is set.")
 
@@ -486,6 +515,12 @@ var McpServerVisibility = Type("McpServerVisibility", String, func() {
 	Meta("struct:pkg:path", "types")
 })
 
+var McpServerSkillsAudience = Type("McpServerSkillsAudience", String, func() {
+	Description("Who an MCP server serves its linked skills to over MCP. members: live members of the owning organization only. all_users: also every caller the server admits, such as end users who sign in through your own OAuth provider. all_users applies only while the server is public.")
+	Enum("members", "all_users")
+	Meta("struct:pkg:path", "types")
+})
+
 var CreateMcpServerForm = Type("CreateMcpServerForm", func() {
 	Description("Form for creating a new MCP server. Exactly one of remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, or unproxied_mcp_server_id must be provided.")
 
@@ -604,6 +639,7 @@ var McpServer = Type("McpServer", func() {
 		Description("When an admin marked the provider's manual setup guide as done. Absent while it is not done.")
 		Format(FormatDateTime)
 	})
+	Attribute("skills_audience", McpServerSkillsAudience, "Who the server serves its linked skills to over MCP. all_users takes effect only while the server is public.")
 	Attribute("created_at", String, func() {
 		Description("When the MCP server was created")
 		Format(FormatDateTime)
@@ -613,7 +649,7 @@ var McpServer = Type("McpServer", func() {
 		Format(FormatDateTime)
 	})
 
-	Required("id", "project_id", "visibility", "network_access_mode", "created_at", "updated_at")
+	Required("id", "project_id", "visibility", "network_access_mode", "skills_audience", "created_at", "updated_at")
 })
 
 var McpServerToolsetSummary = Type("McpServerToolsetSummary", func() {

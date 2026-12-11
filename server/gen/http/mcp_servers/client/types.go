@@ -89,6 +89,15 @@ type SetSetupGuideCompletedRequestBody struct {
 	Completed bool `form:"completed" json:"completed" xml:"completed"`
 }
 
+// SetSkillsAudienceRequestBody is the type of the "mcpServers" service
+// "setSkillsAudience" endpoint HTTP request body.
+type SetSkillsAudienceRequestBody struct {
+	// The ID of the MCP server
+	ID string `form:"id" json:"id" xml:"id"`
+	// Who the server serves its linked skills to
+	SkillsAudience string `form:"skills_audience" json:"skills_audience" xml:"skills_audience"`
+}
+
 // SetToolMetadataBatchRequestBody is the type of the "mcpServers" service
 // "setToolMetadataBatch" endpoint HTTP request body.
 type SetToolMetadataBatchRequestBody struct {
@@ -183,6 +192,9 @@ type CreateMcpServerResponseBody struct {
 	// When an admin marked the provider's manual setup guide as done. Absent while
 	// it is not done.
 	SetupGuideCompletedAt *string `form:"setup_guide_completed_at,omitempty" json:"setup_guide_completed_at,omitempty" xml:"setup_guide_completed_at,omitempty"`
+	// Who the server serves its linked skills to over MCP. all_users takes effect
+	// only while the server is public.
+	SkillsAudience *string `form:"skills_audience,omitempty" json:"skills_audience,omitempty" xml:"skills_audience,omitempty"`
 	// When the MCP server was created
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 	// When the MCP server was last updated
@@ -243,6 +255,9 @@ type GetMcpServerResponseBody struct {
 	// When an admin marked the provider's manual setup guide as done. Absent while
 	// it is not done.
 	SetupGuideCompletedAt *string `form:"setup_guide_completed_at,omitempty" json:"setup_guide_completed_at,omitempty" xml:"setup_guide_completed_at,omitempty"`
+	// Who the server serves its linked skills to over MCP. all_users takes effect
+	// only while the server is public.
+	SkillsAudience *string `form:"skills_audience,omitempty" json:"skills_audience,omitempty" xml:"skills_audience,omitempty"`
 	// When the MCP server was created
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 	// When the MCP server was last updated
@@ -315,6 +330,9 @@ type UpdateMcpServerResponseBody struct {
 	// When an admin marked the provider's manual setup guide as done. Absent while
 	// it is not done.
 	SetupGuideCompletedAt *string `form:"setup_guide_completed_at,omitempty" json:"setup_guide_completed_at,omitempty" xml:"setup_guide_completed_at,omitempty"`
+	// Who the server serves its linked skills to over MCP. all_users takes effect
+	// only while the server is public.
+	SkillsAudience *string `form:"skills_audience,omitempty" json:"skills_audience,omitempty" xml:"skills_audience,omitempty"`
 	// When the MCP server was created
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 	// When the MCP server was last updated
@@ -375,6 +393,72 @@ type SetSetupGuideCompletedResponseBody struct {
 	// When an admin marked the provider's manual setup guide as done. Absent while
 	// it is not done.
 	SetupGuideCompletedAt *string `form:"setup_guide_completed_at,omitempty" json:"setup_guide_completed_at,omitempty" xml:"setup_guide_completed_at,omitempty"`
+	// Who the server serves its linked skills to over MCP. all_users takes effect
+	// only while the server is public.
+	SkillsAudience *string `form:"skills_audience,omitempty" json:"skills_audience,omitempty" xml:"skills_audience,omitempty"`
+	// When the MCP server was created
+	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
+	// When the MCP server was last updated
+	UpdatedAt *string `form:"updated_at,omitempty" json:"updated_at,omitempty" xml:"updated_at,omitempty"`
+}
+
+// SetSkillsAudienceResponseBody is the type of the "mcpServers" service
+// "setSkillsAudience" endpoint HTTP response body.
+type SetSkillsAudienceResponseBody struct {
+	// The ID of the MCP server
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// The project ID this MCP server belongs to
+	ProjectID *string `form:"project_id,omitempty" json:"project_id,omitempty" xml:"project_id,omitempty"`
+	// A human-readable display name for the server
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// A URL-safe, project-unique slug derived server-side from the name and ID
+	Slug *string `form:"slug,omitempty" json:"slug,omitempty" xml:"slug,omitempty"`
+	// The slug of this server's primary platform endpoint, the oldest one. Absent
+	// when no platform endpoint exists; never a custom-domain slug.
+	PlatformEndpointSlug *string `form:"platform_endpoint_slug,omitempty" json:"platform_endpoint_slug,omitempty" xml:"platform_endpoint_slug,omitempty"`
+	// Deprecated: always absent.
+	LegacyPlatformSlug *string `form:"legacy_platform_slug,omitempty" json:"legacy_platform_slug,omitempty" xml:"legacy_platform_slug,omitempty"`
+	// The ID of the environment associated with the server
+	EnvironmentID *string `form:"environment_id,omitempty" json:"environment_id,omitempty" xml:"environment_id,omitempty"`
+	// The ID of the MCP sign-in that gates OAuth-based MCP client authentication
+	// for this server, if any.
+	UserSessionIssuerID *string `form:"user_session_issuer_id,omitempty" json:"user_session_issuer_id,omitempty" xml:"user_session_issuer_id,omitempty"`
+	// The ID of the remote MCP server used as the backend
+	RemoteMcpServerID *string `form:"remote_mcp_server_id,omitempty" json:"remote_mcp_server_id,omitempty" xml:"remote_mcp_server_id,omitempty"`
+	// The ID of the tunneled MCP server used as the backend
+	TunneledMcpServerID *string `form:"tunneled_mcp_server_id,omitempty" json:"tunneled_mcp_server_id,omitempty" xml:"tunneled_mcp_server_id,omitempty"`
+	// The ID of the toolset used as the backend
+	ToolsetID *string `form:"toolset_id,omitempty" json:"toolset_id,omitempty" xml:"toolset_id,omitempty"`
+	// The ID of the unproxied MCP server used as the backend, if any. A server
+	// backed by an unproxied MCP server is never proxied by Speakeasy.
+	UnproxiedMcpServerID *string `form:"unproxied_mcp_server_id,omitempty" json:"unproxied_mcp_server_id,omitempty" xml:"unproxied_mcp_server_id,omitempty"`
+	// The ID of the tool variations group enabling MCP tool filtering for this
+	// server, if any.
+	ToolVariationsGroupID *string `form:"tool_variations_group_id,omitempty" json:"tool_variations_group_id,omitempty" xml:"tool_variations_group_id,omitempty"`
+	// The visibility of the server
+	Visibility *string `form:"visibility,omitempty" json:"visibility,omitempty" xml:"visibility,omitempty"`
+	// The effective allowed network surfaces. Existing NULL rows are public_only.
+	NetworkAccessMode *string `form:"network_access_mode,omitempty" json:"network_access_mode,omitempty" xml:"network_access_mode,omitempty"`
+	// A summary of the backing toolset. Present only for toolset-backed (hosted)
+	// servers whose toolset is live.
+	Toolset *McpServerToolsetSummaryResponseBody `form:"toolset,omitempty" json:"toolset,omitempty" xml:"toolset,omitempty"`
+	// The ID of the endpoint that stands for this server when a single address
+	// must be chosen: domain-root custom-domain endpoints first, then other
+	// custom-domain endpoints, then platform endpoints. Absent when the server has
+	// no addressable endpoint.
+	PrimaryEndpointID *string `form:"primary_endpoint_id,omitempty" json:"primary_endpoint_id,omitempty" xml:"primary_endpoint_id,omitempty"`
+	// The public MCP URL of the primary endpoint. Absent when the server has no
+	// addressable endpoint.
+	PrimaryEndpointURL *string `form:"primary_endpoint_url,omitempty" json:"primary_endpoint_url,omitempty" xml:"primary_endpoint_url,omitempty"`
+	// Whether any endpoint routes to this server, including one on a custom domain
+	// that is not live yet. Absent when it could not be read.
+	HasEndpoint *bool `form:"has_endpoint,omitempty" json:"has_endpoint,omitempty" xml:"has_endpoint,omitempty"`
+	// When an admin marked the provider's manual setup guide as done. Absent while
+	// it is not done.
+	SetupGuideCompletedAt *string `form:"setup_guide_completed_at,omitempty" json:"setup_guide_completed_at,omitempty" xml:"setup_guide_completed_at,omitempty"`
+	// Who the server serves its linked skills to over MCP. all_users takes effect
+	// only while the server is public.
+	SkillsAudience *string `form:"skills_audience,omitempty" json:"skills_audience,omitempty" xml:"skills_audience,omitempty"`
 	// When the MCP server was created
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 	// When the MCP server was last updated
@@ -1697,6 +1781,214 @@ type SetSetupGuideCompletedGatewayErrorResponseBody struct {
 // "mcpServers" service "setSetupGuideCompleted" endpoint HTTP response body
 // for the "unavailable" error.
 type SetSetupGuideCompletedUnavailableResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetSkillsAudienceUnauthorizedResponseBody is the type of the "mcpServers"
+// service "setSkillsAudience" endpoint HTTP response body for the
+// "unauthorized" error.
+type SetSkillsAudienceUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetSkillsAudienceForbiddenResponseBody is the type of the "mcpServers"
+// service "setSkillsAudience" endpoint HTTP response body for the "forbidden"
+// error.
+type SetSkillsAudienceForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetSkillsAudienceBadRequestResponseBody is the type of the "mcpServers"
+// service "setSkillsAudience" endpoint HTTP response body for the
+// "bad_request" error.
+type SetSkillsAudienceBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetSkillsAudienceNotFoundResponseBody is the type of the "mcpServers"
+// service "setSkillsAudience" endpoint HTTP response body for the "not_found"
+// error.
+type SetSkillsAudienceNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetSkillsAudienceConflictResponseBody is the type of the "mcpServers"
+// service "setSkillsAudience" endpoint HTTP response body for the "conflict"
+// error.
+type SetSkillsAudienceConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetSkillsAudienceUnsupportedMediaResponseBody is the type of the
+// "mcpServers" service "setSkillsAudience" endpoint HTTP response body for the
+// "unsupported_media" error.
+type SetSkillsAudienceUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetSkillsAudienceInvalidResponseBody is the type of the "mcpServers" service
+// "setSkillsAudience" endpoint HTTP response body for the "invalid" error.
+type SetSkillsAudienceInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetSkillsAudienceInvariantViolationResponseBody is the type of the
+// "mcpServers" service "setSkillsAudience" endpoint HTTP response body for the
+// "invariant_violation" error.
+type SetSkillsAudienceInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetSkillsAudienceUnexpectedResponseBody is the type of the "mcpServers"
+// service "setSkillsAudience" endpoint HTTP response body for the "unexpected"
+// error.
+type SetSkillsAudienceUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetSkillsAudienceGatewayErrorResponseBody is the type of the "mcpServers"
+// service "setSkillsAudience" endpoint HTTP response body for the
+// "gateway_error" error.
+type SetSkillsAudienceGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetSkillsAudienceUnavailableResponseBody is the type of the "mcpServers"
+// service "setSkillsAudience" endpoint HTTP response body for the
+// "unavailable" error.
+type SetSkillsAudienceUnavailableResponseBody struct {
 	// Name is the name of this class of errors.
 	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
 	// ID is a unique identifier for this particular occurrence of the problem.
@@ -3449,6 +3741,9 @@ type McpServerResponseBody struct {
 	// When an admin marked the provider's manual setup guide as done. Absent while
 	// it is not done.
 	SetupGuideCompletedAt *string `form:"setup_guide_completed_at,omitempty" json:"setup_guide_completed_at,omitempty" xml:"setup_guide_completed_at,omitempty"`
+	// Who the server serves its linked skills to over MCP. all_users takes effect
+	// only while the server is public.
+	SkillsAudience *string `form:"skills_audience,omitempty" json:"skills_audience,omitempty" xml:"skills_audience,omitempty"`
 	// When the MCP server was created
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 	// When the MCP server was last updated
@@ -3599,6 +3894,16 @@ func NewSetSetupGuideCompletedRequestBody(p *mcpservers.SetSetupGuideCompletedPa
 	return body
 }
 
+// NewSetSkillsAudienceRequestBody builds the HTTP request body from the
+// payload of the "setSkillsAudience" endpoint of the "mcpServers" service.
+func NewSetSkillsAudienceRequestBody(p *mcpservers.SetSkillsAudiencePayload) *SetSkillsAudienceRequestBody {
+	body := &SetSkillsAudienceRequestBody{
+		ID:             p.ID,
+		SkillsAudience: string(p.SkillsAudience),
+	}
+	return body
+}
+
 // NewSetToolMetadataBatchRequestBody builds the HTTP request body from the
 // payload of the "setToolMetadataBatch" endpoint of the "mcpServers" service.
 func NewSetToolMetadataBatchRequestBody(p *mcpservers.SetToolMetadataBatchPayload) *SetToolMetadataBatchRequestBody {
@@ -3679,6 +3984,7 @@ func NewCreateMcpServerMcpServerOK(body *CreateMcpServerResponseBody) *types.Mcp
 		PrimaryEndpointURL:    body.PrimaryEndpointURL,
 		HasEndpoint:           body.HasEndpoint,
 		SetupGuideCompletedAt: body.SetupGuideCompletedAt,
+		SkillsAudience:        types.McpServerSkillsAudience(*body.SkillsAudience),
 		CreatedAt:             *body.CreatedAt,
 		UpdatedAt:             *body.UpdatedAt,
 	}
@@ -3877,6 +4183,7 @@ func NewGetMcpServerMcpServerOK(body *GetMcpServerResponseBody) *types.McpServer
 		PrimaryEndpointURL:    body.PrimaryEndpointURL,
 		HasEndpoint:           body.HasEndpoint,
 		SetupGuideCompletedAt: body.SetupGuideCompletedAt,
+		SkillsAudience:        types.McpServerSkillsAudience(*body.SkillsAudience),
 		CreatedAt:             *body.CreatedAt,
 		UpdatedAt:             *body.UpdatedAt,
 	}
@@ -4437,6 +4744,7 @@ func NewUpdateMcpServerMcpServerOK(body *UpdateMcpServerResponseBody) *types.Mcp
 		PrimaryEndpointURL:    body.PrimaryEndpointURL,
 		HasEndpoint:           body.HasEndpoint,
 		SetupGuideCompletedAt: body.SetupGuideCompletedAt,
+		SkillsAudience:        types.McpServerSkillsAudience(*body.SkillsAudience),
 		CreatedAt:             *body.CreatedAt,
 		UpdatedAt:             *body.UpdatedAt,
 	}
@@ -4635,6 +4943,7 @@ func NewSetSetupGuideCompletedMcpServerOK(body *SetSetupGuideCompletedResponseBo
 		PrimaryEndpointURL:    body.PrimaryEndpointURL,
 		HasEndpoint:           body.HasEndpoint,
 		SetupGuideCompletedAt: body.SetupGuideCompletedAt,
+		SkillsAudience:        types.McpServerSkillsAudience(*body.SkillsAudience),
 		CreatedAt:             *body.CreatedAt,
 		UpdatedAt:             *body.UpdatedAt,
 	}
@@ -4798,6 +5107,205 @@ func NewSetSetupGuideCompletedGatewayError(body *SetSetupGuideCompletedGatewayEr
 // NewSetSetupGuideCompletedUnavailable builds a mcpServers service
 // setSetupGuideCompleted endpoint unavailable error.
 func NewSetSetupGuideCompletedUnavailable(body *SetSetupGuideCompletedUnavailableResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetSkillsAudienceMcpServerOK builds a "mcpServers" service
+// "setSkillsAudience" endpoint result from a HTTP "OK" response.
+func NewSetSkillsAudienceMcpServerOK(body *SetSkillsAudienceResponseBody) *types.McpServer {
+	v := &types.McpServer{
+		ID:                    *body.ID,
+		ProjectID:             *body.ProjectID,
+		Name:                  body.Name,
+		Slug:                  body.Slug,
+		PlatformEndpointSlug:  body.PlatformEndpointSlug,
+		LegacyPlatformSlug:    body.LegacyPlatformSlug,
+		EnvironmentID:         body.EnvironmentID,
+		UserSessionIssuerID:   body.UserSessionIssuerID,
+		RemoteMcpServerID:     body.RemoteMcpServerID,
+		TunneledMcpServerID:   body.TunneledMcpServerID,
+		ToolsetID:             body.ToolsetID,
+		UnproxiedMcpServerID:  body.UnproxiedMcpServerID,
+		ToolVariationsGroupID: body.ToolVariationsGroupID,
+		Visibility:            types.McpServerVisibility(*body.Visibility),
+		NetworkAccessMode:     types.NetworkAccessMode(*body.NetworkAccessMode),
+		PrimaryEndpointID:     body.PrimaryEndpointID,
+		PrimaryEndpointURL:    body.PrimaryEndpointURL,
+		HasEndpoint:           body.HasEndpoint,
+		SetupGuideCompletedAt: body.SetupGuideCompletedAt,
+		SkillsAudience:        types.McpServerSkillsAudience(*body.SkillsAudience),
+		CreatedAt:             *body.CreatedAt,
+		UpdatedAt:             *body.UpdatedAt,
+	}
+	if body.Toolset != nil {
+		v.Toolset = unmarshalMcpServerToolsetSummaryResponseBodyToTypesMcpServerToolsetSummary(body.Toolset)
+	}
+
+	return v
+}
+
+// NewSetSkillsAudienceUnauthorized builds a mcpServers service
+// setSkillsAudience endpoint unauthorized error.
+func NewSetSkillsAudienceUnauthorized(body *SetSkillsAudienceUnauthorizedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetSkillsAudienceForbidden builds a mcpServers service setSkillsAudience
+// endpoint forbidden error.
+func NewSetSkillsAudienceForbidden(body *SetSkillsAudienceForbiddenResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetSkillsAudienceBadRequest builds a mcpServers service setSkillsAudience
+// endpoint bad_request error.
+func NewSetSkillsAudienceBadRequest(body *SetSkillsAudienceBadRequestResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetSkillsAudienceNotFound builds a mcpServers service setSkillsAudience
+// endpoint not_found error.
+func NewSetSkillsAudienceNotFound(body *SetSkillsAudienceNotFoundResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetSkillsAudienceConflict builds a mcpServers service setSkillsAudience
+// endpoint conflict error.
+func NewSetSkillsAudienceConflict(body *SetSkillsAudienceConflictResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetSkillsAudienceUnsupportedMedia builds a mcpServers service
+// setSkillsAudience endpoint unsupported_media error.
+func NewSetSkillsAudienceUnsupportedMedia(body *SetSkillsAudienceUnsupportedMediaResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetSkillsAudienceInvalid builds a mcpServers service setSkillsAudience
+// endpoint invalid error.
+func NewSetSkillsAudienceInvalid(body *SetSkillsAudienceInvalidResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetSkillsAudienceInvariantViolation builds a mcpServers service
+// setSkillsAudience endpoint invariant_violation error.
+func NewSetSkillsAudienceInvariantViolation(body *SetSkillsAudienceInvariantViolationResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetSkillsAudienceUnexpected builds a mcpServers service setSkillsAudience
+// endpoint unexpected error.
+func NewSetSkillsAudienceUnexpected(body *SetSkillsAudienceUnexpectedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetSkillsAudienceGatewayError builds a mcpServers service
+// setSkillsAudience endpoint gateway_error error.
+func NewSetSkillsAudienceGatewayError(body *SetSkillsAudienceGatewayErrorResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetSkillsAudienceUnavailable builds a mcpServers service
+// setSkillsAudience endpoint unavailable error.
+func NewSetSkillsAudienceUnavailable(body *SetSkillsAudienceUnavailableResponseBody) *goa.ServiceError {
 	v := &goa.ServiceError{
 		Name:      *body.Name,
 		ID:        *body.ID,
@@ -6267,6 +6775,9 @@ func ValidateCreateMcpServerResponseBody(body *CreateMcpServerResponseBody) (err
 	if body.NetworkAccessMode == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("network_access_mode", "body"))
 	}
+	if body.SkillsAudience == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("skills_audience", "body"))
+	}
 	if body.CreatedAt == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("created_at", "body"))
 	}
@@ -6320,6 +6831,11 @@ func ValidateCreateMcpServerResponseBody(body *CreateMcpServerResponseBody) (err
 	}
 	if body.SetupGuideCompletedAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.setup_guide_completed_at", *body.SetupGuideCompletedAt, goa.FormatDateTime))
+	}
+	if body.SkillsAudience != nil {
+		if !(*body.SkillsAudience == "members" || *body.SkillsAudience == "all_users") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.skills_audience", *body.SkillsAudience, []any{"members", "all_users"}))
+		}
 	}
 	if body.CreatedAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.created_at", *body.CreatedAt, goa.FormatDateTime))
@@ -6345,6 +6861,9 @@ func ValidateGetMcpServerResponseBody(body *GetMcpServerResponseBody) (err error
 	if body.NetworkAccessMode == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("network_access_mode", "body"))
 	}
+	if body.SkillsAudience == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("skills_audience", "body"))
+	}
 	if body.CreatedAt == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("created_at", "body"))
 	}
@@ -6398,6 +6917,11 @@ func ValidateGetMcpServerResponseBody(body *GetMcpServerResponseBody) (err error
 	}
 	if body.SetupGuideCompletedAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.setup_guide_completed_at", *body.SetupGuideCompletedAt, goa.FormatDateTime))
+	}
+	if body.SkillsAudience != nil {
+		if !(*body.SkillsAudience == "members" || *body.SkillsAudience == "all_users") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.skills_audience", *body.SkillsAudience, []any{"members", "all_users"}))
+		}
 	}
 	if body.CreatedAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.created_at", *body.CreatedAt, goa.FormatDateTime))
@@ -6455,6 +6979,9 @@ func ValidateUpdateMcpServerResponseBody(body *UpdateMcpServerResponseBody) (err
 	if body.NetworkAccessMode == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("network_access_mode", "body"))
 	}
+	if body.SkillsAudience == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("skills_audience", "body"))
+	}
 	if body.CreatedAt == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("created_at", "body"))
 	}
@@ -6508,6 +7035,11 @@ func ValidateUpdateMcpServerResponseBody(body *UpdateMcpServerResponseBody) (err
 	}
 	if body.SetupGuideCompletedAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.setup_guide_completed_at", *body.SetupGuideCompletedAt, goa.FormatDateTime))
+	}
+	if body.SkillsAudience != nil {
+		if !(*body.SkillsAudience == "members" || *body.SkillsAudience == "all_users") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.skills_audience", *body.SkillsAudience, []any{"members", "all_users"}))
+		}
 	}
 	if body.CreatedAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.created_at", *body.CreatedAt, goa.FormatDateTime))
@@ -6533,6 +7065,9 @@ func ValidateSetSetupGuideCompletedResponseBody(body *SetSetupGuideCompletedResp
 	if body.NetworkAccessMode == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("network_access_mode", "body"))
 	}
+	if body.SkillsAudience == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("skills_audience", "body"))
+	}
 	if body.CreatedAt == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("created_at", "body"))
 	}
@@ -6586,6 +7121,97 @@ func ValidateSetSetupGuideCompletedResponseBody(body *SetSetupGuideCompletedResp
 	}
 	if body.SetupGuideCompletedAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.setup_guide_completed_at", *body.SetupGuideCompletedAt, goa.FormatDateTime))
+	}
+	if body.SkillsAudience != nil {
+		if !(*body.SkillsAudience == "members" || *body.SkillsAudience == "all_users") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.skills_audience", *body.SkillsAudience, []any{"members", "all_users"}))
+		}
+	}
+	if body.CreatedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.created_at", *body.CreatedAt, goa.FormatDateTime))
+	}
+	if body.UpdatedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.updated_at", *body.UpdatedAt, goa.FormatDateTime))
+	}
+	return
+}
+
+// ValidateSetSkillsAudienceResponseBody runs the validations defined on
+// SetSkillsAudienceResponseBody
+func ValidateSetSkillsAudienceResponseBody(body *SetSkillsAudienceResponseBody) (err error) {
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.ProjectID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("project_id", "body"))
+	}
+	if body.Visibility == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("visibility", "body"))
+	}
+	if body.NetworkAccessMode == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("network_access_mode", "body"))
+	}
+	if body.SkillsAudience == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("skills_audience", "body"))
+	}
+	if body.CreatedAt == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("created_at", "body"))
+	}
+	if body.UpdatedAt == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("updated_at", "body"))
+	}
+	if body.ID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", *body.ID, goa.FormatUUID))
+	}
+	if body.ProjectID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.project_id", *body.ProjectID, goa.FormatUUID))
+	}
+	if body.EnvironmentID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.environment_id", *body.EnvironmentID, goa.FormatUUID))
+	}
+	if body.UserSessionIssuerID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.user_session_issuer_id", *body.UserSessionIssuerID, goa.FormatUUID))
+	}
+	if body.RemoteMcpServerID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.remote_mcp_server_id", *body.RemoteMcpServerID, goa.FormatUUID))
+	}
+	if body.TunneledMcpServerID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.tunneled_mcp_server_id", *body.TunneledMcpServerID, goa.FormatUUID))
+	}
+	if body.ToolsetID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.toolset_id", *body.ToolsetID, goa.FormatUUID))
+	}
+	if body.UnproxiedMcpServerID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.unproxied_mcp_server_id", *body.UnproxiedMcpServerID, goa.FormatUUID))
+	}
+	if body.ToolVariationsGroupID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.tool_variations_group_id", *body.ToolVariationsGroupID, goa.FormatUUID))
+	}
+	if body.Visibility != nil {
+		if !(*body.Visibility == "disabled" || *body.Visibility == "private" || *body.Visibility == "public") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.visibility", *body.Visibility, []any{"disabled", "private", "public"}))
+		}
+	}
+	if body.NetworkAccessMode != nil {
+		if !(*body.NetworkAccessMode == "public_only" || *body.NetworkAccessMode == "dual" || *body.NetworkAccessMode == "private_only") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.network_access_mode", *body.NetworkAccessMode, []any{"public_only", "dual", "private_only"}))
+		}
+	}
+	if body.Toolset != nil {
+		if err2 := ValidateMcpServerToolsetSummaryResponseBody(body.Toolset); err2 != nil {
+			err = goa.MergeErrors(err, err2)
+		}
+	}
+	if body.PrimaryEndpointID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.primary_endpoint_id", *body.PrimaryEndpointID, goa.FormatUUID))
+	}
+	if body.SetupGuideCompletedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.setup_guide_completed_at", *body.SetupGuideCompletedAt, goa.FormatDateTime))
+	}
+	if body.SkillsAudience != nil {
+		if !(*body.SkillsAudience == "members" || *body.SkillsAudience == "all_users") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.skills_audience", *body.SkillsAudience, []any{"members", "all_users"}))
+		}
 	}
 	if body.CreatedAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.created_at", *body.CreatedAt, goa.FormatDateTime))
@@ -8313,6 +8939,270 @@ func ValidateSetSetupGuideCompletedGatewayErrorResponseBody(body *SetSetupGuideC
 // ValidateSetSetupGuideCompletedUnavailableResponseBody runs the validations
 // defined on setSetupGuideCompleted_unavailable_response_body
 func ValidateSetSetupGuideCompletedUnavailableResponseBody(body *SetSetupGuideCompletedUnavailableResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetSkillsAudienceUnauthorizedResponseBody runs the validations
+// defined on setSkillsAudience_unauthorized_response_body
+func ValidateSetSkillsAudienceUnauthorizedResponseBody(body *SetSkillsAudienceUnauthorizedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetSkillsAudienceForbiddenResponseBody runs the validations defined
+// on setSkillsAudience_forbidden_response_body
+func ValidateSetSkillsAudienceForbiddenResponseBody(body *SetSkillsAudienceForbiddenResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetSkillsAudienceBadRequestResponseBody runs the validations defined
+// on setSkillsAudience_bad_request_response_body
+func ValidateSetSkillsAudienceBadRequestResponseBody(body *SetSkillsAudienceBadRequestResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetSkillsAudienceNotFoundResponseBody runs the validations defined
+// on setSkillsAudience_not_found_response_body
+func ValidateSetSkillsAudienceNotFoundResponseBody(body *SetSkillsAudienceNotFoundResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetSkillsAudienceConflictResponseBody runs the validations defined
+// on setSkillsAudience_conflict_response_body
+func ValidateSetSkillsAudienceConflictResponseBody(body *SetSkillsAudienceConflictResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetSkillsAudienceUnsupportedMediaResponseBody runs the validations
+// defined on setSkillsAudience_unsupported_media_response_body
+func ValidateSetSkillsAudienceUnsupportedMediaResponseBody(body *SetSkillsAudienceUnsupportedMediaResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetSkillsAudienceInvalidResponseBody runs the validations defined on
+// setSkillsAudience_invalid_response_body
+func ValidateSetSkillsAudienceInvalidResponseBody(body *SetSkillsAudienceInvalidResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetSkillsAudienceInvariantViolationResponseBody runs the validations
+// defined on setSkillsAudience_invariant_violation_response_body
+func ValidateSetSkillsAudienceInvariantViolationResponseBody(body *SetSkillsAudienceInvariantViolationResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetSkillsAudienceUnexpectedResponseBody runs the validations defined
+// on setSkillsAudience_unexpected_response_body
+func ValidateSetSkillsAudienceUnexpectedResponseBody(body *SetSkillsAudienceUnexpectedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetSkillsAudienceGatewayErrorResponseBody runs the validations
+// defined on setSkillsAudience_gateway_error_response_body
+func ValidateSetSkillsAudienceGatewayErrorResponseBody(body *SetSkillsAudienceGatewayErrorResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetSkillsAudienceUnavailableResponseBody runs the validations
+// defined on setSkillsAudience_unavailable_response_body
+func ValidateSetSkillsAudienceUnavailableResponseBody(body *SetSkillsAudienceUnavailableResponseBody) (err error) {
 	if body.Name == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
 	}
@@ -10493,6 +11383,9 @@ func ValidateMcpServerResponseBody(body *McpServerResponseBody) (err error) {
 	if body.NetworkAccessMode == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("network_access_mode", "body"))
 	}
+	if body.SkillsAudience == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("skills_audience", "body"))
+	}
 	if body.CreatedAt == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("created_at", "body"))
 	}
@@ -10546,6 +11439,11 @@ func ValidateMcpServerResponseBody(body *McpServerResponseBody) (err error) {
 	}
 	if body.SetupGuideCompletedAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.setup_guide_completed_at", *body.SetupGuideCompletedAt, goa.FormatDateTime))
+	}
+	if body.SkillsAudience != nil {
+		if !(*body.SkillsAudience == "members" || *body.SkillsAudience == "all_users") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.skills_audience", *body.SkillsAudience, []any{"members", "all_users"}))
+		}
 	}
 	if body.CreatedAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.created_at", *body.CreatedAt, goa.FormatDateTime))

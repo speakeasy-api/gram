@@ -24,6 +24,7 @@ const state = vi.hoisted(() => ({
   refetchLinks: vi.fn(),
   unlink: vi.fn(),
   picker: vi.fn(),
+  setAudience: vi.fn(),
 }));
 
 // The request button looks up the viewer's pending access requests when the
@@ -107,6 +108,12 @@ vi.mock("@gram/client/react-query/skillLinks.js", () => ({
 vi.mock("@gram/client/react-query/skills.js", () => ({
   useSkillsInfinite: state.skills,
 }));
+vi.mock("@gram/client/react-query/setMcpServerSkillsAudience.js", () => ({
+  useSetMcpServerSkillsAudienceMutation: () => ({
+    mutate: state.setAudience,
+    isPending: false,
+  }),
+}));
 vi.mock("@gram/client/react-query/unlinkSkill.js", () => ({
   useUnlinkSkillMutation: () => ({ mutate: state.unlink, isPending: false }),
 }));
@@ -131,11 +138,16 @@ import type { McpServer } from "@gram/client/models/components/mcpserver.js";
 import { MCPSkillsTab, MCPSkillsTabRoute } from "./MCPSkillsTab";
 
 // A hosted toolset's canonical wrapper shares the toolset's id.
-const mcpServer: Pick<McpServer, "id" | "name" | "toolsetId" | "visibility"> = {
+const mcpServer: Pick<
+  McpServer,
+  "id" | "projectId" | "name" | "toolsetId" | "visibility" | "skillsAudience"
+> = {
   id: "toolset-a",
+  projectId: "project-a",
   toolsetId: "toolset-a",
   name: "Billing",
   visibility: "private",
+  skillsAudience: "members",
 };
 
 function link(id: string, overrides: Record<string, unknown> = {}) {
@@ -191,6 +203,7 @@ beforeEach(() => {
   state.rbacLoading = false;
   state.grants = [readSkills];
   state.unlink.mockReset();
+  state.setAudience.mockReset();
   state.picker.mockReset();
   state.fetchNextPage.mockReset();
   state.refetchLinks.mockReset();
@@ -331,5 +344,68 @@ describe("MCPSkillsTabRoute", () => {
       <MCPSkillsTabRoute mcpServer={mcpServer} mcpServerSlug="toolset-a" />,
     );
     expect(screen.getByText("Skill 1")).toBeDefined();
+  });
+});
+
+describe("serving skills to everyone who connects", () => {
+  const audienceSwitch = () =>
+    screen.getByRole("switch", { name: "Serve to everyone who connects" });
+
+  it("lets a writer of a public server serve its skills to all users", () => {
+    state.grants = [readSkills, writeServer];
+    renderTab(
+      <MCPSkillsTab mcpServer={{ ...mcpServer, visibility: "public" }} />,
+    );
+
+    expect(audienceSwitch().getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(audienceSwitch());
+    expect(state.setAudience).toHaveBeenCalledWith({
+      request: {
+        setSkillsAudienceRequestBody: {
+          id: "toolset-a",
+          skillsAudience: "all_users",
+        },
+      },
+    });
+  });
+
+  it("switches a public server back to members only", () => {
+    state.grants = [readSkills, writeServer];
+    renderTab(
+      <MCPSkillsTab
+        mcpServer={{
+          ...mcpServer,
+          visibility: "public",
+          skillsAudience: "all_users",
+        }}
+      />,
+    );
+
+    expect(audienceSwitch().getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(audienceSwitch());
+    expect(state.setAudience).toHaveBeenCalledWith({
+      request: {
+        setSkillsAudienceRequestBody: {
+          id: "toolset-a",
+          skillsAudience: "members",
+        },
+      },
+    });
+  });
+
+  it("keeps a private server members only", () => {
+    state.grants = [readSkills, writeServer];
+    renderTab();
+
+    expect((audienceSwitch() as HTMLButtonElement).disabled).toBe(true);
+    screen.getByText(/Only a public server can serve skills beyond/);
+  });
+
+  it("is read-only without write access to the server", () => {
+    renderTab(
+      <MCPSkillsTab mcpServer={{ ...mcpServer, visibility: "public" }} />,
+    );
+
+    expect((audienceSwitch() as HTMLButtonElement).disabled).toBe(true);
   });
 });

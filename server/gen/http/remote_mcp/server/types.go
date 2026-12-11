@@ -3758,6 +3758,9 @@ type McpServerResponseBody struct {
 	// When an admin marked the provider's manual setup guide as done. Absent while
 	// it is not done.
 	SetupGuideCompletedAt *string `form:"setup_guide_completed_at,omitempty" json:"setup_guide_completed_at,omitempty" xml:"setup_guide_completed_at,omitempty"`
+	// Who the server serves its linked skills to over MCP. all_users takes effect
+	// only while the server is public.
+	SkillsAudience string `form:"skills_audience" json:"skills_audience" xml:"skills_audience"`
 	// When the MCP server was created
 	CreatedAt string `form:"created_at" json:"created_at" xml:"created_at"`
 	// When the MCP server was last updated

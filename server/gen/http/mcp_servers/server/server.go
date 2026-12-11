@@ -25,6 +25,7 @@ type Server struct {
 	ListMcpServersForOrg    http.Handler
 	UpdateMcpServer         http.Handler
 	SetSetupGuideCompleted  http.Handler
+	SetSkillsAudience       http.Handler
 	ListToolFilters         http.Handler
 	SetToolMetadataBatch    http.Handler
 	AddToolMetadataBatch    http.Handler
@@ -68,6 +69,7 @@ func New(
 			{"ListMcpServersForOrg", "GET", "/rpc/mcpServers.listForOrg"},
 			{"UpdateMcpServer", "POST", "/rpc/mcpServers.update"},
 			{"SetSetupGuideCompleted", "POST", "/rpc/mcpServers.setSetupGuideCompleted"},
+			{"SetSkillsAudience", "POST", "/rpc/mcpServers.setSkillsAudience"},
 			{"ListToolFilters", "GET", "/rpc/mcpServers.listToolFilters"},
 			{"SetToolMetadataBatch", "PUT", "/rpc/mcpServers.setToolMetadataBatch"},
 			{"AddToolMetadataBatch", "POST", "/rpc/mcpServers.addToolMetadataBatch"},
@@ -83,6 +85,7 @@ func New(
 		ListMcpServersForOrg:    NewListMcpServersForOrgHandler(e.ListMcpServersForOrg, mux, decoder, encoder, errhandler, formatter),
 		UpdateMcpServer:         NewUpdateMcpServerHandler(e.UpdateMcpServer, mux, decoder, encoder, errhandler, formatter),
 		SetSetupGuideCompleted:  NewSetSetupGuideCompletedHandler(e.SetSetupGuideCompleted, mux, decoder, encoder, errhandler, formatter),
+		SetSkillsAudience:       NewSetSkillsAudienceHandler(e.SetSkillsAudience, mux, decoder, encoder, errhandler, formatter),
 		ListToolFilters:         NewListToolFiltersHandler(e.ListToolFilters, mux, decoder, encoder, errhandler, formatter),
 		SetToolMetadataBatch:    NewSetToolMetadataBatchHandler(e.SetToolMetadataBatch, mux, decoder, encoder, errhandler, formatter),
 		AddToolMetadataBatch:    NewAddToolMetadataBatchHandler(e.AddToolMetadataBatch, mux, decoder, encoder, errhandler, formatter),
@@ -105,6 +108,7 @@ func (s *Server) Use(m func(http.Handler) http.Handler) {
 	s.ListMcpServersForOrg = m(s.ListMcpServersForOrg)
 	s.UpdateMcpServer = m(s.UpdateMcpServer)
 	s.SetSetupGuideCompleted = m(s.SetSetupGuideCompleted)
+	s.SetSkillsAudience = m(s.SetSkillsAudience)
 	s.ListToolFilters = m(s.ListToolFilters)
 	s.SetToolMetadataBatch = m(s.SetToolMetadataBatch)
 	s.AddToolMetadataBatch = m(s.AddToolMetadataBatch)
@@ -126,6 +130,7 @@ func Mount(mux goahttp.Muxer, h *Server) {
 	MountListMcpServersForOrgHandler(mux, h.ListMcpServersForOrg)
 	MountUpdateMcpServerHandler(mux, h.UpdateMcpServer)
 	MountSetSetupGuideCompletedHandler(mux, h.SetSetupGuideCompleted)
+	MountSetSkillsAudienceHandler(mux, h.SetSkillsAudience)
 	MountListToolFiltersHandler(mux, h.ListToolFilters)
 	MountSetToolMetadataBatchHandler(mux, h.SetToolMetadataBatch)
 	MountAddToolMetadataBatchHandler(mux, h.AddToolMetadataBatch)
@@ -436,6 +441,59 @@ func NewSetSetupGuideCompletedHandler(
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
 		ctx = context.WithValue(ctx, goa.MethodKey, "setSetupGuideCompleted")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "mcpServers")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountSetSkillsAudienceHandler configures the mux to serve the "mcpServers"
+// service "setSkillsAudience" endpoint.
+func MountSetSkillsAudienceHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/rpc/mcpServers.setSkillsAudience", f)
+}
+
+// NewSetSkillsAudienceHandler creates a HTTP handler which loads the HTTP
+// request and calls the "mcpServers" service "setSkillsAudience" endpoint.
+func NewSetSkillsAudienceHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeSetSkillsAudienceRequest(mux, decoder)
+		encodeResponse = EncodeSetSkillsAudienceResponse(encoder)
+		encodeError    = EncodeSetSkillsAudienceError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "setSkillsAudience")
 		ctx = context.WithValue(ctx, goa.ServiceKey, "mcpServers")
 		payload, err := decodeRequest(r)
 		if err != nil {

@@ -22,6 +22,7 @@ type Client struct {
 	ListMcpServersForOrgEndpoint    goa.Endpoint
 	UpdateMcpServerEndpoint         goa.Endpoint
 	SetSetupGuideCompletedEndpoint  goa.Endpoint
+	SetSkillsAudienceEndpoint       goa.Endpoint
 	ListToolFiltersEndpoint         goa.Endpoint
 	SetToolMetadataBatchEndpoint    goa.Endpoint
 	AddToolMetadataBatchEndpoint    goa.Endpoint
@@ -33,7 +34,7 @@ type Client struct {
 }
 
 // NewClient initializes a "mcpServers" service client given the endpoints.
-func NewClient(createMcpServer, getMcpServer, listMcpServers, listMcpServersForOrg, updateMcpServer, setSetupGuideCompleted, listToolFilters, setToolMetadataBatch, addToolMetadataBatch, listToolMetadata, setToolMetadata, deleteToolMetadata, deleteMcpServer, getMcpServerUsageImpact goa.Endpoint) *Client {
+func NewClient(createMcpServer, getMcpServer, listMcpServers, listMcpServersForOrg, updateMcpServer, setSetupGuideCompleted, setSkillsAudience, listToolFilters, setToolMetadataBatch, addToolMetadataBatch, listToolMetadata, setToolMetadata, deleteToolMetadata, deleteMcpServer, getMcpServerUsageImpact goa.Endpoint) *Client {
 	return &Client{
 		CreateMcpServerEndpoint:         createMcpServer,
 		GetMcpServerEndpoint:            getMcpServer,
@@ -41,6 +42,7 @@ func NewClient(createMcpServer, getMcpServer, listMcpServers, listMcpServersForO
 		ListMcpServersForOrgEndpoint:    listMcpServersForOrg,
 		UpdateMcpServerEndpoint:         updateMcpServer,
 		SetSetupGuideCompletedEndpoint:  setSetupGuideCompleted,
+		SetSkillsAudienceEndpoint:       setSkillsAudience,
 		ListToolFiltersEndpoint:         listToolFilters,
 		SetToolMetadataBatchEndpoint:    setToolMetadataBatch,
 		AddToolMetadataBatchEndpoint:    addToolMetadataBatch,
@@ -189,6 +191,30 @@ func (c *Client) UpdateMcpServer(ctx context.Context, p *UpdateMcpServerPayload)
 func (c *Client) SetSetupGuideCompleted(ctx context.Context, p *SetSetupGuideCompletedPayload) (res *types.McpServer, err error) {
 	var ires any
 	ires, err = c.SetSetupGuideCompletedEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*types.McpServer), nil
+}
+
+// SetSkillsAudience calls the "setSkillsAudience" endpoint of the "mcpServers"
+// service.
+// SetSkillsAudience may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - "unavailable" (type *goa.ServiceError): service temporarily unavailable
+//   - error: internal error
+func (c *Client) SetSkillsAudience(ctx context.Context, p *SetSkillsAudiencePayload) (res *types.McpServer, err error) {
+	var ires any
+	ires, err = c.SetSkillsAudienceEndpoint(ctx, p)
 	if err != nil {
 		return
 	}
