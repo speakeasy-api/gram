@@ -1,12 +1,14 @@
 package chat
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/chat/chattitle"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 )
@@ -108,6 +110,14 @@ func displayTitlePtr(title pgtype.Text, manuallySet bool) *string {
 	}
 	display := chattitle.Display(title.String, manuallySet)
 	return &display
+}
+
+// redactedTitlePtr applies authz.RedactSessionTitle to an optional title.
+func redactedTitlePtr(ctx context.Context, title *string, chatID *string) *string {
+	if title == nil {
+		return nil
+	}
+	return new(authz.RedactSessionTitle(ctx, *title, chatID))
 }
 
 // CronJobTitle is chattitle.CronJobTitle, for capture paths that already

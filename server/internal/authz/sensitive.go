@@ -2,6 +2,7 @@ package authz
 
 import (
 	"context"
+	"errors"
 
 	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
@@ -121,6 +122,60 @@ func CheckSensitiveContentAccess(ctx context.Context) error {
 		return nil
 	}
 	return oops.E(oops.CodeForbidden, nil, "sensitive content cannot be accessed while impersonating an organization")
+}
+
+// checkContentRead is the rule every read of sensitive customer content (tool
+// logs, chat transcripts and the titles derived from them) passes before the
+// caller's grants are evaluated. It refuses impersonated sessions outside the
+// demo organization, which hold every scope, and callers whose grants are not
+// enforced (ordinary API keys and session-less contexts), for whom every check
+// passes. An error that is not CodeForbidden means enforcement could not be
+// determined.
+func (e *Engine) checkContentRead(ctx context.Context) error {
+	if err := CheckSensitiveContentAccess(ctx); err != nil {
+		return err
+	}
+	return e.requireEnforcedGrants(ctx)
+}
+
+// requireEnforcedGrants refuses callers whose grants are not enforced, for
+// whom every check passes.
+func (e *Engine) requireEnforcedGrants(ctx context.Context) error {
+	enforced, err := e.ShouldEnforce(ctx)
+	if err != nil {
+		return err
+	}
+	if !enforced {
+		return oops.E(oops.CodeForbidden, nil, "reading sensitive content requires an enforced RBAC grant")
+	}
+	return nil
+}
+
+// RequireContentRead refuses a read of sensitive customer content unless the
+// caller passes the content rule and holds every check. Use it instead of
+// Require wherever a route returns transcripts, chat titles, tool-call
+// arguments or text derived from them.
+func (e *Engine) RequireContentRead(ctx context.Context, checks ...Check) error {
+	if err := e.checkContentRead(ctx); err != nil {
+		return err
+	}
+	return e.Require(ctx, checks...)
+}
+
+// CanReadContent reports whether the caller's grants decide reads of
+// sensitive customer content. It is false, with no error, for impersonated
+// sessions and callers whose grants are not enforced; a list that also serves
+// metadata omits its content for them instead of failing.
+func (e *Engine) CanReadContent(ctx context.Context) (bool, error) {
+	err := e.checkContentRead(ctx)
+	if err == nil {
+		return true, nil
+	}
+	var shareable *oops.ShareableError
+	if errors.As(err, &shareable) && shareable.Code == oops.CodeForbidden {
+		return false, nil
+	}
+	return false, err
 }
 
 // RedactSessionTitle keeps session metadata navigable without exposing prose

@@ -1150,7 +1150,22 @@ func (r *PostgresReader) ResolveProjectRead(ctx context.Context, principal Princ
 // organization and enforces log:read before callers list that project's
 // individual tool calls. project:read alone does not satisfy it.
 func (r *PostgresReader) ResolveProjectLogRead(ctx context.Context, principal Principal, input FindMCPInput) (ResolvedProject, error) {
-	return r.resolveProjectWithScope(ctx, principal, input, authz.ProjectRef.LogRead)
+	if r == nil || r.reader == nil || r.authz == nil {
+		return ResolvedProject{}, ErrUnavailable
+	}
+	project, err := r.resolveInventoryProject(ctx, principal.OrganizationID, input)
+	if err != nil {
+		return ResolvedProject{}, err
+	}
+	// Tool calls are customer content, so the shared content rule applies on
+	// top of the grant.
+	if err := r.authz.RequireContentRead(ctx, authz.Project(authz.ProjectIDOf(project.ID)).LogRead()); err != nil {
+		if isAuthorizationDenied(err) {
+			return ResolvedProject{}, ErrForbidden
+		}
+		return ResolvedProject{}, err
+	}
+	return project, nil
 }
 
 // ResolveProjectLogScope resolves one exact project and decides how much of its

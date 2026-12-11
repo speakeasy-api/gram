@@ -125,9 +125,9 @@ func (s *Service) APIKeyAuth(ctx context.Context, key string, schema *security.A
 	return s.auth.Authorize(ctx, key, schema)
 }
 
-// authorize admits a caller who is in the intent-policies rollout and passes
-// check for the active project.
-func (s *Service) authorize(ctx context.Context, check func(authz.ProjectID) authz.Check) (*contextvalues.AuthContext, *slog.Logger, error) {
+// admit resolves a caller in the intent-policies rollout. It makes no RBAC
+// check: the route that calls it does.
+func (s *Service) admit(ctx context.Context) (*contextvalues.AuthContext, *slog.Logger, error) {
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	if !ok || authCtx == nil || authCtx.ProjectID == nil {
 		return nil, s.logger, oops.C(oops.CodeUnauthorized)
@@ -151,6 +151,16 @@ func (s *Service) authorize(ctx context.Context, check func(authz.ProjectID) aut
 		return nil, logger, oops.C(oops.CodeNotFound)
 	}
 
+	return authCtx, logger, nil
+}
+
+// authorize admits a caller who is in the intent-policies rollout and passes
+// check for the active project.
+func (s *Service) authorize(ctx context.Context, check func(authz.ProjectID) authz.Check) (*contextvalues.AuthContext, *slog.Logger, error) {
+	authCtx, logger, err := s.admit(ctx)
+	if err != nil {
+		return nil, logger, err
+	}
 	if err := s.authz.Require(ctx, check(authz.ProjectIDOf(*authCtx.ProjectID))); err != nil {
 		return nil, logger, err
 	}
@@ -167,8 +177,11 @@ func (s *Service) GetGuardrail(ctx context.Context, _ *gen.GetGuardrailPayload) 
 
 // AnalyzeSession labels and decides every tool call of one session.
 func (s *Service) AnalyzeSession(ctx context.Context, payload *gen.AnalyzeSessionPayload) (*gen.IntentSessionAnalysis, error) {
-	authCtx, logger, err := s.authorize(ctx, func(p authz.ProjectID) authz.Check { return authz.Chats(p).Read() })
+	authCtx, logger, err := s.admit(ctx)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.authz.RequireContentRead(ctx, authz.Chats(authz.ProjectIDOf(*authCtx.ProjectID)).Read()); err != nil {
 		return nil, err
 	}
 	if err := authz.RequireWritable(ctx); err != nil {

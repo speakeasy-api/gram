@@ -262,3 +262,26 @@ func TestAnalyzeRefusesDemoOrganization(t *testing.T) {
 	requireOopsCode(t, err, oops.CodeForbidden)
 	require.Empty(t, results.published(), "a refused analysis publishes nothing")
 }
+
+func TestAnalyzeRefusesSupportSessionOnCustomerOrganization(t *testing.T) {
+	t.Parallel()
+	flags := new(feature.InMemory)
+	flags.SetFlag(feature.FlagIntentPolicies, feature.AnyDistinctID, true)
+	ctx, svc, results := newTestServiceWithResults(t, classifier.Noop{}, flags)
+
+	up, err := svc.UploadTranscript(ctx, &gen.UploadTranscriptPayload{SessionToken: nil, ProjectSlugInput: nil, Name: "upload.json", Content: transcript})
+	require.NoError(t, err)
+
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	support := *authCtx
+	support.SupportOrganizationID = support.ActiveOrganizationID
+	support.IsAdmin = true
+	supportCtx := contextvalues.WithValidatedSupportSession(ctx, &support)
+	require.True(t, contextvalues.IsSupportSession(supportCtx))
+
+	res, err := svc.AnalyzeSession(supportCtx, &gen.AnalyzeSessionPayload{SessionToken: nil, ProjectSlugInput: nil, ChatID: up.ChatID, Evaluator: "gemini", Generation: nil, Offset: 0, Limit: nil})
+	requireOopsCode(t, err, oops.CodeForbidden)
+	require.Nil(t, res)
+	require.Empty(t, results.published(), "a refused analysis publishes nothing")
+}

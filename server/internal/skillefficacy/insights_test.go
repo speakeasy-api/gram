@@ -348,3 +348,51 @@ func TestQueryInsightsCanSkipSessionCostAndRegression(t *testing.T) {
 	require.False(t, reader.queryParams.IncludeSessionUsage)
 	require.Nil(t, result.Insights[0].RegressionSignal)
 }
+
+func TestQueryInsightsRefusesScoredSessionsWithoutContentAccess(t *testing.T) {
+	cases := map[string]func(t *testing.T, ctx context.Context) context.Context{
+		"support session on a customer organization": func(t *testing.T, ctx context.Context) context.Context {
+			t.Helper()
+			authCtx, ok := contextvalues.GetAuthContext(ctx)
+			require.True(t, ok)
+			support := *authCtx
+			support.SupportOrganizationID = support.ActiveOrganizationID
+			support.IsAdmin = true
+			supportCtx := contextvalues.WithValidatedSupportSession(ctx, &support)
+			require.True(t, contextvalues.IsSupportSession(supportCtx))
+			return supportCtx
+		},
+		"caller without enforced grants": func(t *testing.T, ctx context.Context) context.Context {
+			t.Helper()
+			authCtx, ok := contextvalues.GetAuthContext(ctx)
+			require.True(t, ok)
+			sessionless := *authCtx
+			sessionless.SessionID = nil
+			return contextvalues.SetAuthContext(ctx, &sessionless)
+		},
+	}
+
+	for name, makeCtx := range cases {
+		t.Run(name, func(t *testing.T) {
+			canary := "canary-" + uuid.NewString()
+			skillID := uuid.NewString()
+			reader := &insightsReaderStub{sessions: []telemetryrepo.SkillEfficacyScoreSession{{
+				ID: uuid.NewString(), SkillID: skillID, SkillVersionID: uuid.NewString(), Surface: "assistant",
+				ActivatedAt: time.Now().UTC().Add(-time.Hour), ScoredAt: time.Now().UTC(), Score: 0.8, Rationale: canary,
+				EstimatedTurnsSaved: nil, EstimatedMinutesSaved: nil, ROIConfidence: nil, Flags: []string{}, GramChatID: uuid.NewString(),
+			}}}
+			ctx, ti := newTestServiceWithInsights(t, reader)
+			setSkillsFeature(t, ctx, ti, true)
+			ctx = makeCtx(t, withProjectGrants(t, ctx, authz.ScopeSkillRead, authz.ScopeChatRead))
+			include := true
+
+			result, err := ti.service.QueryInsights(ctx, &gen.QueryInsightsPayload{
+				SessionToken: nil, ProjectSlugInput: nil, SkillIds: []string{skillID},
+				From: nil, To: nil, IncludeVersions: nil, IncludeScoredSessions: &include, IncludeSessionCost: nil, IncludeRegressionSignal: nil, Cursor: nil, Limit: 20,
+			})
+			requireOopsCode(t, err, oops.CodeForbidden)
+			require.Nil(t, result)
+			require.Zero(t, reader.sessionCalls)
+		})
+	}
+}

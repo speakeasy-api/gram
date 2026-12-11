@@ -147,6 +147,7 @@ var engineChecks = []string{
 	"Decide",
 	"EvaluateLoadedGrants",
 	"Require",
+	"RequireContentRead",
 	"RequireOrgAdminMutation",
 	"RequirePluginWrite",
 	"RequireUserOrganizationScope",

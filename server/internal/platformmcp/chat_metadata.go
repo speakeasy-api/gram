@@ -103,13 +103,15 @@ func (v authzChatListVisibility) resolve(ctx context.Context, principal Principa
 		return chatListScope{userID: "", ownedAgentIDs: nil}, nil
 	}
 	// Decide, not Require: a member without chat:read is the expected case,
-	// not a denial to record. Where RBAC is not enforced Decide would allow
-	// everything, so that case stays constrained to the member's own sessions.
-	enforce, err := v.engine.ShouldEnforce(ctx)
+	// not a denial to record. A caller who fails the shared content rule
+	// (an impersonated session, or one whose grants are not enforced, for
+	// whom Decide would allow everything) stays constrained to the member's
+	// own sessions.
+	readable, err := v.engine.CanReadContent(ctx)
 	if err != nil {
 		return chatListScope{}, fmt.Errorf("resolve chat list visibility: %w", err)
 	}
-	if enforce {
+	if readable {
 		decision, err := v.engine.Decide(authz.WithoutChallenges(ctx), authz.Chats(authz.ProjectIDOf(projectID)).Read())
 		if err != nil {
 			return chatListScope{}, fmt.Errorf("evaluate chat list visibility: %w", err)

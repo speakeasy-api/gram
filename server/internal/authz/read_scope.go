@@ -44,16 +44,16 @@ func (s ReadScope) Unrestricted() bool { return s.Kind == ReadScopeUnrestricted 
 
 // isContentReadScope reports whether scope governs sensitive customer content
 // (tool logs or chat sessions) rather than aggregate metadata. Content read
-// scopes enforce CheckSensitiveContentAccess, require active RBAC enforcement,
-// and fall back to a human member's own share of the project when the caller
-// lacks the project-wide grant.
+// scopes pass checkContentRead (no impersonated session, active RBAC
+// enforcement) and fall back to a human member's own share of the project when
+// the caller lacks the project-wide grant.
 func isContentReadScope(scope Scope) bool {
 	return scope == ScopeLogRead || scope == ScopeChatRead
 }
 
 // ResolveReadScope decides how much of projectID the caller reads under scope.
 // Content read scopes (log:read and chat:read) require passing
-// CheckSensitiveContentAccess and active RBAC enforcement (ShouldEnforce).
+// checkContentRead: no impersonated session and active RBAC enforcement.
 // Holding the grant gives ReadScopeUnrestricted; a human member reading as
 // themselves without it gets ReadScopeOwn. API keys, the assistant runtime,
 // embedded chat-session callers, and non-content scopes never fall back and
@@ -185,12 +185,8 @@ func (e *Engine) resolveReadScope(ctx context.Context, content, hidePeople bool,
 			}
 			peopleHidden = true
 		}
-		enforced, err := e.ShouldEnforce(ctx)
-		if err != nil {
+		if err := e.requireEnforcedGrants(ctx); err != nil {
 			return ReadScope{}, err
-		}
-		if !enforced {
-			return ReadScope{}, oops.E(oops.CodeForbidden, nil, "reading sensitive content requires an enforced RBAC grant")
 		}
 	}
 	if delegatedAsMember && personal && isAssistantCall && isPersonDelegatedAssistantTurn(ctx) {

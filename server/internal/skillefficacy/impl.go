@@ -116,7 +116,7 @@ func (s *Service) QueryInsights(ctx context.Context, payload *gen.QueryInsightsP
 		if payload.Limit < 1 || payload.Limit > 100 {
 			return nil, oops.E(oops.CodeBadRequest, nil, "scored sessions limit must be between 1 and 100")
 		}
-		if err := s.authz.Require(ctx, authz.Chats(authz.ProjectIDOf(*authCtx.ProjectID)).Read()); err != nil {
+		if err := s.authz.RequireContentRead(ctx, authz.Chats(authz.ProjectIDOf(*authCtx.ProjectID)).Read()); err != nil {
 			return nil, err
 		}
 		cursorScoredAt, cursorID, err = decodeScoredSessionsCursor(payload.Cursor)

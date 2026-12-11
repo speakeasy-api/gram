@@ -104,8 +104,8 @@ func (s *TeamMemoryService) authorize(ctx context.Context, principal Principal, 
 	if (projectID == "") == (projectSlug == "") {
 		return zero, errTeamMemoryInvalid
 	}
-	enforce, err := s.engine.ShouldEnforce(ctx)
-	if err != nil || !enforce {
+	readable, err := s.engine.CanReadContent(ctx)
+	if err != nil || !readable {
 		return zero, ErrUnavailable
 	}
 	if _, ok := authz.GrantsFromContext(ctx); !ok {

@@ -594,9 +594,19 @@ func (s *Service) ListSessions(ctx context.Context, payload *telem_gen.ListSessi
 }
 
 // chatReadableProjects returns the projects whose session rows the caller may
-// see. Decide rather than Require: an org reader without chat:read is the
-// expected case, not a denial to record, and RBAC off keeps every project.
+// see. A session row names its user and title, so a caller who fails the
+// content rule (an impersonated session, or one whose grants are not enforced)
+// sees none. Decide rather than Require: an org reader without chat:read is
+// the expected case, not a denial to record.
 func (s *Service) chatReadableProjects(ctx context.Context, orgID string, projectIDs []string) ([]string, error) {
+	contentReadable, err := s.authz.CanReadContent(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !contentReadable {
+		return []string{}, nil
+	}
+
 	// An organization-wide grant reads every project at once.
 	orgDecision, err := s.authz.Decide(authz.WithoutChallenges(ctx), authz.OrgChats(authz.OrgIDFrom(orgID)).Read())
 	if err != nil {

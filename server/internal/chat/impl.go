@@ -327,6 +327,13 @@ func (s *Service) ListChats(ctx context.Context, payload *gen.ListChatsPayload) 
 	}
 
 	search := conv.PtrValOr(payload.Search, "")
+	// Search matches session titles, so a caller who may not read titles may
+	// not search them either.
+	if search != "" {
+		if err := authz.CheckSensitiveContentAccess(ctx); err != nil {
+			return nil, err
+		}
+	}
 	assistantID := conv.PtrValOr(payload.AssistantID, "")
 	sourceKind := conv.PtrValOr(payload.SourceKind, "")
 	excludeSourceKind := conv.PtrValOr(payload.ExcludeSourceKind, "")
@@ -509,7 +516,7 @@ func (s *Service) chatOverviews(ctx context.Context, authCtx *contextvalues.Auth
 			Source:               conv.FromPGText[string](row.Source),
 			OriginatingClient:    conv.PtrEmpty(row.OriginatingClient),
 			LitellmProxied:       conv.PtrEmpty(row.LitellmProxied),
-			Title:                chattitle.Display(row.Title.String, row.TitleManuallySet),
+			Title:                authz.RedactSessionTitle(ctx, chattitle.Display(row.Title.String, row.TitleManuallySet), new(row.ID.String())),
 			NumMessages:          int(row.NumMessages),
 			CreatedAt:            row.CreatedAt.Time.Format(time.RFC3339),
 			UpdatedAt:            row.UpdatedAt.Time.Format(time.RFC3339),
@@ -1038,8 +1045,8 @@ func (s *Service) ListSessionLinks(ctx context.Context, payload *gen.ListSession
 		link := &gen.ChatSessionLink{
 			ParentChatID:   nil,
 			ChildChatID:    nil,
-			ParentTitle:    displayTitlePtr(row.ParentTitle, row.ParentTitleManuallySet),
-			ChildTitle:     displayTitlePtr(row.ChildTitle, row.ChildTitleManuallySet),
+			ParentTitle:    nil,
+			ChildTitle:     nil,
 			ParentCaptured: row.ParentCaptured,
 			ChildCaptured:  row.ChildCaptured,
 			Kind:           row.Kind,
@@ -1055,6 +1062,9 @@ func (s *Service) ListSessionLinks(ctx context.Context, payload *gen.ListSession
 		if row.ChildChatID.Valid && (unrestricted || row.ChildCaptured) {
 			link.ChildChatID = conv.PtrEmpty(row.ChildChatID.UUID.String())
 		}
+		// A redacted title names only the id this caller is already shown.
+		link.ParentTitle = redactedTitlePtr(ctx, displayTitlePtr(row.ParentTitle, row.ParentTitleManuallySet), link.ParentChatID)
+		link.ChildTitle = redactedTitlePtr(ctx, displayTitlePtr(row.ChildTitle, row.ChildTitleManuallySet), link.ChildChatID)
 		links = append(links, link)
 	}
 

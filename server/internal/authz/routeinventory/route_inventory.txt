@@ -510,7 +510,7 @@ identityProviderConnections.setSetupMethod | session | org:admin
 identityProviderConnections.submitClientId | session | org:admin
 identityProviderConnections.syncApplications | session | org:admin
 identityProviderConnections.verify | session | org:admin
-intentPolicies.analyzeSession | session+project | project:read (project slug), chat:read
+intentPolicies.analyzeSession | session+project | project:read (project slug), RequireContentRead, chat:read
 intentPolicies.getGuardrail | session+project | project:read (project slug), project:read
 intentPolicies.uploadTranscript | session+project | project:read (project slug), chat:write
 internalSessionIssuers.get | session | org:read
@@ -873,7 +873,7 @@ sigint.listSignals | session+project, key(producer)+project | project:read (proj
 sigint.updateSensor | session+project, key(producer)+project | project:read (project slug), project:write
 sigint.updateSignal | session+project, key(producer)+project | project:read (project slug), project:write
 skillEfficacy.getSettings | key(consumer), session | org:read
-skillEfficacy.queryInsights | session+project | project:read (project slug), chat:read, skill:read
+skillEfficacy.queryInsights | session+project | project:read (project slug), RequireContentRead, chat:read, skill:read
 skillEfficacy.upsertSettings | key(producer), session | org:admin
 skills.addVersion | session+project, key(producer)+project | skill:write
 skills.approveAllSuggestions | session+project, key(producer)+project | skill:write
