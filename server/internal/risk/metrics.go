@@ -108,10 +108,12 @@ func (m *metrics) RecordFindingCHInserts(ctx context.Context, count int, outcome
 	m.chMessagesInserted.Add(ctx, int64(count), metric.WithAttributes(attr.Outcome(outcome)))
 }
 
-// RecordFindingCHSkipped records a risk finding message the writer rejected as
-// unpersistable (malformed id or timestamp) and nacked for individual
-// redelivery, tagged with the reason. A sustained non-zero rate flags a
-// producer bug to fix while the subscription still retains the messages.
+// RecordFindingCHSkipped records a risk finding message the writer nacked for
+// individual redelivery, tagged with the reason: either unpersistable
+// (malformed id or timestamp), where a sustained non-zero rate flags a
+// producer bug to fix while the subscription still retains the messages, or
+// chat_message_not_found, a young finding whose anchoring message was not yet
+// visible to the attribution read.
 func (m *metrics) RecordFindingCHSkipped(ctx context.Context, reason string) {
 	if m.chMessagesSkipped == nil {
 		return

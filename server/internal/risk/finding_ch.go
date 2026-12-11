@@ -26,6 +26,14 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/risk/repo"
 )
 
+// attributionRetryWindow bounds how long a finding whose chat message lookup
+// misses is nacked for redelivery instead of landing unattributed. The scanner
+// publishes a finding about a second or two after reading the message, so a
+// miss on a young finding is most likely the message not yet being visible to
+// this read; past the window the miss is treated as final (deleted message,
+// foreign anchor) so the finding still lands rather than redelivering forever.
+const attributionRetryWindow = 2 * time.Minute
+
 // RiskFindingInserter writes a batch of findings to ClickHouse. *chrepo.Queries
 // satisfies it; tests supply a fake.
 type RiskFindingInserter interface {
@@ -41,7 +49,10 @@ type RiskFindingInserter interface {
 // Delivery contract: at-least-once into ClickHouse. A failed insert or a
 // failed attribution read nacks the whole batch for redelivery; a message the
 // writer can never persist — malformed id or timestamp — nacks only itself so
-// it retries alone without dragging the rest of the batch along. There is no
+// it retries alone without dragging the rest of the batch along. A finding
+// younger than attributionRetryWindow whose chat message lookup misses also
+// nacks only itself, so it redelivers attributed instead of landing without
+// a user. There is no
 // dead-letter queue by design: transient failures self-heal under the
 // subscription's retry backoff, and a poison message (always an internal
 // producer bug — every publisher is ours) redelivers within the
@@ -61,8 +72,13 @@ type FindingCHWriter struct {
 	exclusions    *FindingExclusionResolver
 	policyFilters *findingPolicyFilterResolver
 
-	// db backs the per-batch chat-message attribution read.
+	// db backs the per-batch chat-message attribution read. It must be the
+	// primary: findings arrive within seconds of the message they anchor to,
+	// so a lagging replica would land them permanently unattributed.
 	db repo.DBTX
+
+	// now is the clock used to age findings against attributionRetryWindow.
+	now func() time.Time
 }
 
 func NewFindingCHWriter(logger *slog.Logger, db repo.DBTX, meterProvider metric.MeterProvider, inserter RiskFindingInserter, fingerprinter Fingerprinter, builtinPresets *presetlib.Library, webhooks RiskFindingCreatedEmitter) *FindingCHWriter {
@@ -77,6 +93,7 @@ func NewFindingCHWriter(logger *slog.Logger, db repo.DBTX, meterProvider metric.
 		exclusions:     NewFindingExclusionResolver(db),
 		policyFilters:  newFindingPolicyFilterResolver(db),
 		db:             db,
+		now:            time.Now,
 	}
 }
 
@@ -335,7 +352,18 @@ func (w *FindingCHWriter) ProcessBatch(ctx context.Context, messages []*riskv1.F
 				messageCreatedAt = t.UTC()
 			}
 		} else if msgID, err := uuid.Parse(chatMessageID); err == nil {
-			if a, ok := messageAttribution[msgID]; ok && findingProjectErr == nil && a.ProjectID.Valid && a.ProjectID.UUID == findingProjectID {
+			a, ok := messageAttribution[msgID]
+			// The anchor is well formed but its message is not visible yet.
+			// Attribution is stamped once at ingest, so a young finding is
+			// nacked to redeliver rather than land permanently unattributed.
+			// A row found in another project is a final answer, not a miss.
+			if !ok && w.db != nil && findingProjectErr == nil && w.now().Sub(createdAt) < attributionRetryWindow {
+				logger.WarnContext(ctx, "chat message for finding not found yet, redelivering", attr.SlogProjectID(message.GetProjectId()))
+				w.metrics.RecordFindingCHSkipped(ctx, "chat_message_not_found")
+				failed[msgIdx] = fmt.Errorf("chat message %s not found for finding attribution", msgID)
+				continue
+			}
+			if ok && findingProjectErr == nil && a.ProjectID.Valid && a.ProjectID.UUID == findingProjectID {
 				chatID = a.ChatID.String()
 				userID = a.UserID
 				externalUserID = a.ExternalUserID

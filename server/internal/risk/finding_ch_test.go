@@ -1322,3 +1322,83 @@ func TestFindingCHWriter_ProcessBatch_CarriedChatMustBelongToProject(t *testing.
 		require.Equal(t, "run", row.ToolName)
 	}
 }
+
+func TestFindingCHWriter_ProcessBatch_RedeliversYoungFindingWithUnresolvedMessage(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestRiskService(t)
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	require.NotNil(t, authCtx.ProjectID)
+
+	queries := riskrepo.New(ti.conn)
+	chatID, err := queries.CreateChatForTest(t.Context(), riskrepo.CreateChatForTestParams{
+		ProjectID:      *authCtx.ProjectID,
+		OrganizationID: authCtx.ActiveOrganizationID,
+		UserID:         conv.ToPGText("chat-user"),
+		ExternalUserID: conv.ToPGText("chat-user@example.com"),
+	})
+	require.NoError(t, err)
+	msgID, err := queries.CreateChatMessageForTest(t.Context(), riskrepo.CreateChatMessageForTestParams{
+		ChatID:         chatID,
+		ProjectID:      uuid.NullUUID{UUID: *authCtx.ProjectID, Valid: true},
+		Content:        "hello",
+		UserID:         conv.ToPGText("msg-user"),
+		ExternalUserID: conv.ToPGText("msg-user@example.com"),
+	})
+	require.NoError(t, err)
+
+	fp, err := risk.ParsePepperKeyRing(keyRingJSON(t, testPepperVersion, map[string][]byte{testPepperVersion: testPepperKey}))
+	require.NoError(t, err)
+
+	scannedAt := time.Date(2026, 6, 27, 12, 30, 0, 0, time.UTC)
+	newFinding := func(chatMessageID string) *riskv1.Finding {
+		f := chFinding()
+		f.SetCreatedAt(scannedAt.Format(time.RFC3339))
+		f.SetChatMessageId(chatMessageID)
+		f.SetProjectId(authCtx.ProjectID.String())
+		return f
+	}
+
+	// Within the window: the finding whose message is missing nacks on its
+	// own, the resolvable one in the same batch still lands attributed.
+	resolved := newFinding(msgID.String())
+	missing := newFinding(uuid.Must(uuid.NewV7()).String())
+
+	ins := &fakeCHInserter{}
+	w := risk.NewFindingCHWriter(testenv.NewLogger(t), ti.conn, testenv.NewMeterProvider(t), ins, fp, testPresetLibrary(t), nil)
+	w.SetClock(func() time.Time { return scannedAt.Add(30 * time.Second) })
+
+	failed := processBatch(t, w, ctx, []*riskv1.Finding{resolved, missing})
+	require.NoError(t, failed[0])
+	require.Error(t, failed[1])
+
+	rows := chRows(t, ins)
+	require.Len(t, rows, 1)
+	require.Equal(t, resolved.GetId(), rows[0].ID.String())
+	require.Equal(t, chatID.String(), rows[0].ChatID)
+	require.Equal(t, "msg-user", rows[0].UserID)
+
+	// Past the window: the miss is final and the finding lands unattributed
+	// rather than redelivering forever.
+	ins2 := &fakeCHInserter{}
+	w2 := risk.NewFindingCHWriter(testenv.NewLogger(t), ti.conn, testenv.NewMeterProvider(t), ins2, fp, testPresetLibrary(t), nil)
+	w2.SetClock(func() time.Time { return scannedAt.Add(5 * time.Minute) })
+
+	requireNoRejects(t, processBatch(t, w2, ctx, []*riskv1.Finding{missing}))
+	rows2 := chRows(t, ins2)
+	require.Len(t, rows2, 1)
+	require.Empty(t, rows2[0].ChatID)
+	require.Empty(t, rows2[0].UserID)
+
+	// A message found in another project is a final answer, not a miss: the
+	// young finding lands unattributed instead of redelivering.
+	foreign := newFinding(msgID.String())
+	foreign.SetProjectId(uuid.NewString())
+	ins3 := &fakeCHInserter{}
+	w3 := risk.NewFindingCHWriter(testenv.NewLogger(t), ti.conn, testenv.NewMeterProvider(t), ins3, fp, testPresetLibrary(t), nil)
+	w3.SetClock(func() time.Time { return scannedAt.Add(30 * time.Second) })
+
+	requireNoRejects(t, processBatch(t, w3, ctx, []*riskv1.Finding{resolved, foreign}))
+	require.Len(t, chRows(t, ins3), 2)
+}
