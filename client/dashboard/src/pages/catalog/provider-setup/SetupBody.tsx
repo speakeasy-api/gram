@@ -101,7 +101,7 @@ export function SetupBody({
             {taskTitle(s)}
           </Heading>
         </div>
-        {["snowflake", "okta"].includes(s.provider) ? (
+        {["lattice", "snowflake", "okta"].includes(s.provider) ? (
           <Button
             variant="secondary"
             size="xs"
@@ -112,7 +112,7 @@ export function SetupBody({
               href={
                 s.provider === "okta"
                   ? oktaGuide
-                  : "https://www.speakeasy.com/docs/ai-control-plane/guides/snowflake"
+                  : `https://www.speakeasy.com/docs/ai-control-plane/guides/${s.provider}`
               }
               target="_blank"
               rel="noopener noreferrer"

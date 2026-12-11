@@ -41,7 +41,10 @@ import { remoteSessionsTestServerConnection } from "@gram/client/funcs/remoteSes
 import { unwrapAsync } from "@gram/client/types/fp";
 import { isNotFoundError } from "@/lib/route-errors";
 import { DEFAULT_USER_SESSION_LIMITS } from "@/lib/externalMcpUserSessions";
-import { scopesFor } from "@/pages/catalog/provider-setup/provider-data";
+import {
+  latticeScopes,
+  scopesFor,
+} from "@/pages/catalog/provider-setup/provider-data";
 import {
   validate,
   ready,
@@ -97,6 +100,12 @@ const providers = {
     authorizationEndpoint: "https://slack.com/oauth/v2_user/authorize",
     tokenEndpoint: "https://slack.com/api/oauth.v2.user.access",
   },
+  lattice: {
+    name: "Lattice",
+    issuer: "https://api-auth.latticehq.com",
+    authorizationEndpoint: "https://api-auth.latticehq.com/oauth2/auth",
+    tokenEndpoint: "https://api-auth.latticehq.com/oauth2/token",
+  },
 };
 
 type SelectedProviderConnection =
@@ -116,6 +125,7 @@ function selectedProviderConnection(
       return salesforceConnection(values);
     case "github":
     case "slack":
+    case "lattice":
       return null;
   }
 }
@@ -148,6 +158,7 @@ function providerOAuthConfig(
       };
     case "github":
     case "slack":
+    case "lattice":
       return providers[s.provider];
   }
 }
@@ -164,6 +175,8 @@ function providerScopes(provider: State["provider"], access: string): string[] {
       return ["session:role:all"];
     case "github":
       return [];
+    case "lattice":
+      return latticeScopes;
   }
 }
 function providerTokenMethods(provider: State["provider"]): string[] {
@@ -172,6 +185,8 @@ function providerTokenMethods(provider: State["provider"]): string[] {
       return ["none", "client_secret_basic"];
     case "salesforce":
       return ["none", "client_secret_post"];
+    case "lattice":
+      return ["none"];
     case "github":
     case "slack":
     case "snowflake":
@@ -195,6 +210,7 @@ function sourceValues(
       };
     case "github":
     case "slack":
+    case "lattice":
       return {};
   }
 }
@@ -1048,11 +1064,14 @@ export function useProviderConnection(
               clientId: s.values.clientId.trim(),
               clientSecret:
                 providerKey === "salesforce" ||
+                providerKey === "lattice" ||
                 (providerKey === "okta" && s.values.oktaAppType === "native")
                   ? undefined
                   : s.values.clientSecret.trim(),
               tokenEndpointAuthMethod:
-                selectedConnection?.authMethod ?? "client_secret_post",
+                providerKey === "lattice"
+                  ? "none"
+                  : (selectedConnection?.authMethod ?? "client_secret_post"),
               scope: providerKey === "okta" ? undefined : requestedScopes,
             },
           },

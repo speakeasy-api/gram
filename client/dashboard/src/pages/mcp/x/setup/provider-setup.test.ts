@@ -769,6 +769,27 @@ describe("guided setup status", () => {
   });
 });
 
+describe("Lattice guided setup routing", () => {
+  it("matches the catalogue entry and only the exact official endpoint", () => {
+    expect(setupProviderForEntry("com.latticehq/mcp")).toBe("lattice");
+    expect(setupProviderForUrl("https://api.latticehq.com/mcp")).toBe(
+      "lattice",
+    );
+    expect(setupProviderForUrl("https://api.latticehq.com/mcp/")).toBeNull();
+    expect(setupProviderForUrl("https://api.latticehq.com/other")).toBeNull();
+    expect(setupProviderForUrl("https://api.latticehq.com/mcp?x=1")).toBeNull();
+    expect(
+      setupProviderForUrl("https://evil.example/api.latticehq.com/mcp"),
+    ).toBeNull();
+  });
+
+  it("keeps progress isolated from other providers", () => {
+    const lattice = providerProgressKey("lattice", "u", "o", "p", "s");
+    const slack = providerProgressKey("slack", "u", "o", "p", "s");
+    expect(lattice).not.toBe(slack);
+  });
+});
+
 describe("guided setup by catalogue entry", () => {
   it("matches a recorded entry even when the URL no longer does", () => {
     const moved = "https://api.githubcopilot.com/v2/mcp";

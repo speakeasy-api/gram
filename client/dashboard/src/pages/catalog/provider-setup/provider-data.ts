@@ -1,5 +1,11 @@
 import { steps, type State } from "./state";
 export const setupPlanCopy = {
+  lattice: {
+    introduction:
+      "We’ll walk you through adding an MCP server in Lattice, entering its Client ID here, and testing the connection.",
+    requirements:
+      "You’ll need a Lattice Integrations Admin to add the MCP server and register the exact callback URL. Each person signs in with their own Lattice credentials, and their existing permissions apply.",
+  },
   okta: {
     introduction:
       "We’ll walk you through enabling Okta MCP, setting up an app, granting access, and testing the connection.",
@@ -34,6 +40,22 @@ export const setupPlanCopy = {
   State["provider"],
   { introduction: string; requirements: string }
 >;
+
+export const latticeScopes = [
+  "offline_access",
+  "mcp:employees.read",
+  "mcp:feedback.read",
+  "mcp:feedback.write",
+  "mcp:goals.read",
+  "mcp:goals.write",
+  "mcp:grow.read",
+  "mcp:meetings.read",
+  "mcp:reviews.read",
+  "mcp:reviews.write",
+  "mcp:surveys.read",
+  "mcp:updates.read",
+  "mcp:updates.write",
+];
 
 const slackScopes = [
   "search:read.public",
@@ -73,7 +95,7 @@ export const scopesFor = (s: { values: { access: string } }): string[] =>
     : slackScopes;
 
 export function taskTitle(s: State): string {
-  if (["salesforce", "snowflake", "okta"].includes(s.provider))
+  if (["salesforce", "snowflake", "okta", "lattice"].includes(s.provider))
     return (
       steps(s).find((step) => step.id === s.step)?.title ?? "Salesforce setup"
     );

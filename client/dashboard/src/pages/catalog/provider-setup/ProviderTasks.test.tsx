@@ -223,6 +223,65 @@ it.each(["all", "read"])(
   },
 );
 
+function LatticeFixture({ step }: { step: string }) {
+  const [s, dispatch] = useReducer(reduce, {
+    ...initialState("lattice"),
+    step,
+  });
+  return (
+    <SetupContext value={{ s, dispatch, live: connectionFixture(dispatch) }}>
+      <ProviderTask serverName="Lattice" />
+    </SetupContext>
+  );
+}
+
+describe("Lattice setup tasks", () => {
+  it("makes the exact callback prominent and lists every scope", () => {
+    render(<LatticeFixture step="app" />);
+    expect(screen.getByLabelText("Redirect URL").getAttribute("value")).toBe(
+      "https://current.example/callback",
+    );
+    expect(
+      screen.getByText(/most common cause of sign-in failures/),
+    ).toBeDefined();
+    expect(screen.getByText("Done, I've copied my credentials")).toBeDefined();
+    expect(screen.getByText("Add", { exact: true })).toBeDefined();
+    expect(screen.getByText("Complete", { exact: true })).toBeDefined();
+    expect(
+      screen.getByText(/Lattice integrations are disabled by default/),
+    ).toBeDefined();
+    expect(
+      screen.getByText(/Admin → Platform → MCP Integrations/),
+    ).toBeDefined();
+    expect(screen.getByText("Allowed")).toBeDefined();
+    expect(screen.getByText("offline_access")).toBeDefined();
+    expect(screen.getByText("mcp:updates.write")).toBeDefined();
+  });
+
+  it.each([false, true])(
+    "shows callback %s state and retries errors",
+    async (failed) => {
+      callback.data.callbackUrl = "";
+      callback.isError = failed;
+      const user = userEvent.setup();
+      render(<LatticeFixture step="app" />);
+      if (failed) {
+        await user.click(screen.getByRole("button", { name: "Retry" }));
+        expect(callback.refetch).toHaveBeenCalledOnce();
+      } else {
+        expect(screen.getByText(/Loading redirect URL/)).toBeDefined();
+      }
+    },
+  );
+
+  it("collects a Client ID without rendering a secret field", () => {
+    render(<LatticeFixture step="credentials" />);
+    expect(screen.getByLabelText("Client ID")).toBeDefined();
+    expect(screen.queryByLabelText("Client Secret")).toBeNull();
+    expect(screen.getByText(/client secret is optional/i)).toBeDefined();
+  });
+});
+
 function SalesforceFixture({
   step,
   integration = "native",

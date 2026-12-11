@@ -79,6 +79,7 @@ vi.mock("@gram/client/react-query/getRemoteMcpServer", () => ({
   useGetRemoteMcpServer: () => {
     const urls: Record<string, string> = {
       okta: mocks.oktaUrl,
+      lattice: "https://api.latticehq.com/mcp",
       github: "https://api.githubcopilot.com/mcp",
       slack: "https://mcp.slack.com/mcp",
       salesforce:
@@ -475,8 +476,8 @@ it("allows Salesforce installation instructions but disables Continue at the sup
   expect(next().disabled).toBe(false);
 });
 
-it.each(["snowflake", "okta"] as const)(
-  "opens the installed %s Setup page before its account details exist",
+it.each(["lattice", "snowflake", "okta"] as const)(
+  "opens the installed %s Setup page with its setup guide",
   (provider) => {
     mocks.provider = provider;
     mocks.snowflakeUrl = accountSetupUrls.snowflake;
@@ -489,16 +490,17 @@ it.each(["snowflake", "okta"] as const)(
     ).toBe(
       provider === "okta"
         ? "https://help.okta.com/mcp/en-us/content/topics/mcpserver/oidc-pkce-browser-based.htm"
-        : "https://www.speakeasy.com/docs/ai-control-plane/guides/snowflake",
+        : `https://www.speakeasy.com/docs/ai-control-plane/guides/${provider}`,
     );
-    expect(mocks.loadProgress).toHaveBeenCalledWith(
-      provider,
-      expect.any(String),
-      undefined,
-      providerSourceFingerprint(server.remoteMcpServerId!, {
-        url: accountSetupUrls[provider],
-      }),
-    );
+    if (provider !== "lattice")
+      expect(mocks.loadProgress).toHaveBeenCalledWith(
+        provider,
+        expect.any(String),
+        undefined,
+        providerSourceFingerprint(server.remoteMcpServerId!, {
+          url: accountSetupUrls[provider],
+        }),
+      );
   },
 );
 

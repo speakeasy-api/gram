@@ -14,7 +14,10 @@ import {
   reduce,
   type State,
 } from "@/pages/catalog/provider-setup/state";
-import { scopesFor } from "@/pages/catalog/provider-setup/provider-data";
+import {
+  latticeScopes,
+  scopesFor,
+} from "@/pages/catalog/provider-setup/provider-data";
 import { useProviderConnection } from "./useProviderConnection";
 
 const mocks = vi.hoisted(() => ({
@@ -2646,3 +2649,36 @@ it.each(["web", "native"])(
     });
   },
 );
+
+describe("Lattice OAuth contract", () => {
+  it("saves a public PKCE client with exact endpoints, scopes, and no secret", async () => {
+    mocks.provider.mockRejectedValue({ statusCode: 404 });
+    const state = initialState("lattice");
+    const { result } = mount("lattice", {
+      step: "credentials",
+      values: { ...state.values, clientId: " lattice-client " },
+    });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    act(() => result.current.next());
+    await waitFor(() => expect(result.current.state.saved).toBe(true));
+
+    expect(mocks.commit).toHaveBeenCalledWith({
+      commitServerIdentityConfigurationForm: expect.objectContaining({
+        clientMode: "manual",
+        createProvider: expect.objectContaining({
+          issuer: "https://api-auth.latticehq.com",
+          authorizationEndpoint: "https://api-auth.latticehq.com/oauth2/auth",
+          tokenEndpoint: "https://api-auth.latticehq.com/oauth2/token",
+          tokenEndpointAuthMethodsSupported: ["none"],
+          codeChallengeMethodsSupported: ["S256"],
+        }),
+        clientConfiguration: {
+          clientId: "lattice-client",
+          clientSecret: undefined,
+          tokenEndpointAuthMethod: "none",
+          scope: latticeScopes,
+        },
+      }),
+    });
+  });
+});

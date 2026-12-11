@@ -7,7 +7,7 @@ import {
 import { useSetup } from "./setup-context";
 import { names, orgValid } from "./state";
 import type { ReactNode } from "react";
-import { scopesFor, setupPlanCopy } from "./provider-data";
+import { latticeScopes, scopesFor, setupPlanCopy } from "./provider-data";
 import { Eye, Link, Settings2 } from "lucide-react";
 import {
   AppChoice,
@@ -85,9 +85,19 @@ function Plan() {
   );
 }
 function credentialInstructions(
-  provider: "slack" | "github" | "salesforce",
+  provider: "slack" | "github" | "salesforce" | "lattice",
   existing: boolean,
 ): ReactNode[] {
+  if (provider === "lattice")
+    return [
+      <>
+        In Lattice, open the MCP server you added and copy its{" "}
+        <strong>Client ID</strong> below.
+      </>,
+      <>
+        A client secret is optional in Lattice and isn’t needed for this setup.
+      </>,
+    ];
   if (provider === "salesforce")
     return [
       <>
@@ -184,6 +194,7 @@ function Credentials() {
         }
       />
       {s.provider !== "salesforce" &&
+        s.provider !== "lattice" &&
         !(s.provider === "okta" && s.values.oktaAppType === "native") && (
           <SetupField
             field="clientSecret"
@@ -218,6 +229,89 @@ function Credentials() {
     </>
   );
 }
+function LatticeTask() {
+  const { s, live } = useSetup();
+  const callbackQuery = useNewRemoteSessionClientCallbackUrl(
+    undefined,
+    undefined,
+    { throwOnError: false },
+  );
+  const redirectUrl = s.saved
+    ? live.callbackUrl
+    : callbackQuery.data?.callbackUrl;
+
+  return (
+    <>
+      <InProvider
+        actions={[
+          <>
+            As an Integrations Admin, go to{" "}
+            <strong>Admin → Platform → MCP Server</strong>.
+          </>,
+          <>
+            Select <strong>Add MCP Server</strong>.
+          </>,
+          <>
+            Copy the generated <strong>Client ID</strong>. You won’t need the
+            optional client secret.
+          </>,
+          <>
+            Select <strong>Done, I&apos;ve copied my credentials</strong>.
+          </>,
+        ]}
+      />
+      <Section title="Register the callback URL">
+        <p className="mb-4">
+          Paste this exact URL into Lattice. An incorrect redirect URL is the
+          most common cause of sign-in failures.
+        </p>
+        {redirectUrl ? (
+          <CopyValue label="Redirect URL" value={redirectUrl} />
+        ) : (
+          <CallbackUrlStatus
+            label="redirect URL"
+            isError={callbackQuery.isError}
+            retry={() => callbackQuery.refetch()}
+          />
+        )}
+        <InProvider
+          actions={[
+            <>
+              Paste the exact <strong>Redirect URL</strong> shown above.
+            </>,
+            <>
+              Select <strong>Add</strong>.
+            </>,
+            <>
+              Select <strong>Complete</strong>.
+            </>,
+          ]}
+        />
+        <Note>
+          Lattice integrations are disabled by default. Check whether the custom
+          connection needs approval under{" "}
+          <strong>Admin → Platform → MCP Integrations</strong>. If the Speakeasy
+          custom connection appears in the AI-client list, open its dropdown and
+          select <strong>Allowed</strong>. Only a Lattice admin can change this
+          setting.
+        </Note>
+      </Section>
+      <details className="mt-6">
+        <summary>OAuth scopes requested during sign-in</summary>
+        <p className="mt-3">
+          Each person signs in with their own Lattice credentials, and their
+          existing permissions apply.
+        </p>
+        <ul className="mt-3 list-disc pl-5 font-mono text-sm">
+          {latticeScopes.map((scope) => (
+            <li key={scope}>{scope}</li>
+          ))}
+        </ul>
+      </details>
+    </>
+  );
+}
+
 function GitHubTask() {
   const { s, live } = useSetup(),
     existing = s.values.appChoice === "existing";
@@ -481,5 +575,6 @@ export function ProviderTask({
   if (s.provider === "snowflake") return <SnowflakeTask />;
   if (s.provider === "salesforce") return <SalesforceTask />;
   if (s.provider === "github") return <GitHubTask />;
+  if (s.provider === "lattice") return <LatticeTask />;
   return <SlackTask serverName={serverName} />;
 }

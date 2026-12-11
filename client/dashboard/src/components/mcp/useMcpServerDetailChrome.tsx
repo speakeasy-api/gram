@@ -608,6 +608,7 @@ const SETUP_PROVIDER_NAME: Record<SetupProvider, string> = {
   salesforce: "Salesforce",
   snowflake: "Snowflake",
   okta: "Okta",
+  lattice: "Lattice",
 };
 
 /** Summarize the credentials offered by this proxied server. */

@@ -287,6 +287,29 @@ it("completes Snowflake setup only for the verified current configuration", () =
   expect(complete.done).toEqual(steps(connected).map((step) => step.id));
 });
 
+describe("Lattice setup state", () => {
+  it("uses the concise app, Client ID, and connection sequence", () => {
+    const state = initialState("lattice");
+    expect(steps(state)).toEqual([
+      { id: "begin", title: "Setup plan" },
+      { id: "app", title: "Add MCP server" },
+      { id: "credentials", title: "Enter Client ID" },
+      { id: "test", title: "Connect and test" },
+    ]);
+  });
+
+  it("requires only a Client ID", () => {
+    const state = { ...initialState("lattice"), step: "credentials" };
+    expect(validate(state)).toEqual({ clientId: "Enter Client ID." });
+    expect(
+      validate({
+        ...state,
+        values: { ...state.values, clientId: "lattice-client" },
+      }),
+    ).toEqual({});
+  });
+});
+
 it.each(["warehouse", "users", "toolTitle", "creatorRole"] as const)(
   "keeps Snowflake credentials when SQL-only %s changes",
   (field) => {

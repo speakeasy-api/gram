@@ -31,6 +31,7 @@ const setupProviderEntries: Partial<Record<SetupProvider, readonly string[]>> =
     slack: ["com.slack/mcp"],
     github: ["com.github/mcp"],
     salesforce: ["com.salesforce/hosted-mcp"],
+    lattice: ["com.latticehq/mcp"],
   };
 
 /** The guided setup that serves a catalogue entry, if any. */
@@ -89,6 +90,8 @@ export function setupProviderForUrl(
       return "slack";
     if (url.origin === "https://api.githubcopilot.com" && path === "/mcp")
       return "github";
+    if (url.origin === "https://api.latticehq.com" && url.pathname === "/mcp")
+      return "lattice";
     if (salesforceSelectionForUrl(value)) return "salesforce";
     if (snowflakeSelectionForUrl(value)) return "snowflake";
     if (oktaSelectionForUrl(value)) return "okta";

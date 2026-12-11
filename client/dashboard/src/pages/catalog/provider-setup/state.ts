@@ -11,13 +11,20 @@ import {
   users,
 } from "./snowflake";
 /** Provider setup state only. Network actions live in the page integration. */
-export type Provider = "slack" | "github" | "salesforce" | "snowflake" | "okta";
+export type Provider =
+  | "slack"
+  | "github"
+  | "salesforce"
+  | "snowflake"
+  | "okta"
+  | "lattice";
 export const names = {
   slack: "Slack",
   github: "GitHub",
   salesforce: "Salesforce",
   snowflake: "Snowflake",
   okta: "Okta",
+  lattice: "Lattice",
 };
 const defaultValues = {
   org: "",
@@ -85,6 +92,13 @@ export function initialState(provider: Provider): State {
   };
 }
 export function steps(s: State): { id: string; title: string }[] {
+  if (s.provider === "lattice")
+    return [
+      { id: "begin", title: "Setup plan" },
+      { id: "app", title: "Add MCP server" },
+      { id: "credentials", title: "Enter Client ID" },
+      { id: "test", title: "Connect and test" },
+    ];
   if (s.provider === "okta")
     return [
       { id: "begin", title: "Setup plan" },
@@ -222,6 +236,7 @@ export function validate(s: State): State["errors"] {
           : "Enter Client ID.";
     if (
       s.provider !== "salesforce" &&
+      s.provider !== "lattice" &&
       !(s.provider === "okta" && s.values.oktaAppType === "native") &&
       !s.values.clientSecret.trim()
     )
