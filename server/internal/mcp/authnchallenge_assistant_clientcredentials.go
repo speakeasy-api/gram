@@ -110,7 +110,7 @@ func (s *Service) handleAssistantClientCredentialsGrant(ctx context.Context, w h
 		return reject("invalid_scope", mcpconnectionattempts.CodeInvalidRequest, mcpconnectionattempts.Detail("invalid_scope"))
 	}
 	scopes := strings.Split(rawScopes[0], " ")
-	if len(scopes) != 1 || scopes[0] != "mcp:connect" {
+	if len(scopes) != 1 || scopes[0] != issuerGateScope {
 		return reject("invalid_scope", mcpconnectionattempts.CodeInvalidRequest, mcpconnectionattempts.Detail("invalid_scope"))
 	}
 	result, err := s.assistantWorkloadTokens.IssueAssistantWorkloadToken(ctx, AssistantWorkloadTokenRequest{

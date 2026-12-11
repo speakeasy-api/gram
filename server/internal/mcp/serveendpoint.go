@@ -251,12 +251,14 @@ func (s *Service) serveResolvedMCPEndpoint(
 		// Issuer-gated clients authenticate with this server's AS, so an
 		// upstream 401/403 relayed by the proxy must challenge them with
 		// this endpoint's resource metadata — the upstream's own challenge
-		// would misdirect their re-auth at the upstream's AS.
+		// would misdirect their re-auth at the upstream's AS. It names no
+		// scope: the caller already holds an MCP Sign-In token, so asking for
+		// mcp:connect again cannot resolve an upstream denial.
 		protectedResourceURL, err := resolvedEndpoint.ProtectedResourceURL(s.BaseURLForRequest(r))
 		if err != nil {
 			return oops.E(oops.CodeUnexpected, err, "build protected-resource URL").LogError(ctx, logger)
 		}
-		wwwAuthenticate = AuthenticateChallengeHeader(protectedResourceURL)
+		wwwAuthenticate = resourceMetadataChallengeHeader(protectedResourceURL)
 	}
 
 	switch {

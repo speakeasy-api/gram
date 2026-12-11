@@ -83,7 +83,7 @@ func requireInvalidTokenChallenge(t *testing.T, ti *testInstance, slug string, w
 	t.Helper()
 	require.Equal(t, http.StatusUnauthorized, w.Code, "body=%s", w.Body.String())
 	require.Equal(t,
-		`Bearer resource_metadata="`+ti.serverURL.String()+`/.well-known/oauth-protected-resource/mcp/`+slug+`", error="invalid_token"`,
+		`Bearer resource_metadata="`+ti.serverURL.String()+`/.well-known/oauth-protected-resource/mcp/`+slug+`", scope="mcp:connect", error="invalid_token"`,
 		w.Header().Get("WWW-Authenticate"),
 	)
 }
@@ -219,7 +219,7 @@ func TestServePublic_ExpiredHumanSessionChallengeIsUnchanged(t *testing.T) {
 	w := serveMCPResponse(t, ti, slug, makeInitializeBody(), expired)
 	require.Equal(t, http.StatusUnauthorized, w.Code, "body=%s", w.Body.String())
 	require.Equal(t,
-		`Bearer resource_metadata="`+ti.serverURL.String()+`/.well-known/oauth-protected-resource/mcp/`+slug+`"`,
+		`Bearer resource_metadata="`+ti.serverURL.String()+`/.well-known/oauth-protected-resource/mcp/`+slug+`", scope="mcp:connect"`,
 		w.Header().Get("WWW-Authenticate"),
 	)
 }
@@ -230,7 +230,7 @@ func requireBareChallenge(t *testing.T, ti *testInstance, slug string, w *httpte
 	t.Helper()
 	require.Equal(t, http.StatusUnauthorized, w.Code, "body=%s", w.Body.String())
 	require.Equal(t,
-		`Bearer resource_metadata="`+ti.serverURL.String()+`/.well-known/oauth-protected-resource/mcp/`+slug+`"`,
+		`Bearer resource_metadata="`+ti.serverURL.String()+`/.well-known/oauth-protected-resource/mcp/`+slug+`", scope="mcp:connect"`,
 		w.Header().Get("WWW-Authenticate"),
 	)
 }

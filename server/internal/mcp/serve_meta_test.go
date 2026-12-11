@@ -606,7 +606,7 @@ func TestServePublic_MetaEndpoint_IssuerGated_NoAuth_EmitsChallenge(t *testing.T
 	w, err := servePublicHTTP(t, ctx, ti, slug, makeInitializeBody(), "", nil)
 	require.Error(t, err, "issuer-gated meta endpoint must reject unauthenticated requests")
 	wwwAuth := w.Header().Get("WWW-Authenticate")
-	expected := `Bearer resource_metadata="` + ti.serverURL.String() + `/.well-known/oauth-protected-resource/mcp/` + slug + `"`
+	expected := `Bearer resource_metadata="` + ti.serverURL.String() + `/.well-known/oauth-protected-resource/mcp/` + slug + `", scope="mcp:connect"`
 	require.Equal(t, expected, wwwAuth)
 	// MCP-Protocol-Version is a request header in every revision, so no
 	// response carries it, including one that bails before the body is read.

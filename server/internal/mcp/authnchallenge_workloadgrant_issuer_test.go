@@ -204,6 +204,7 @@ func TestSharedAuthorizationServer_WorkloadWithoutResourceIsForbiddenWhereAgentM
 	gate, err := f.applyIssuerGate(t, token, unreachable)
 	requireShareableCode(t, err, oops.CodeForbidden)
 	require.Contains(t, gate.Header().Get("WWW-Authenticate"), `error="insufficient_scope"`)
+	require.NotContains(t, gate.Header().Get("WWW-Authenticate"), ", scope=", "a fresh token for the challenged scope would be refused here too")
 
 	_, err = f.applyIssuerGate(t, token, workloadSessionEndpoint(f.fx))
 	require.NoError(t, err, "a refusal at one server leaves the token valid at the others")

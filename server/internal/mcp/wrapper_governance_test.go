@@ -140,7 +140,7 @@ func TestServePublic_WrapperGovernance_WrapperIssuerGatesToolsetBacked(t *testin
 	w, err := servePublicHTTP(t, context.Background(), ti, endpointSlug, makeInitializeBody(), "", nil)
 	require.Error(t, err, "issuer-gated wrapper must reject unauthenticated requests")
 
-	expected := `Bearer resource_metadata="` + ti.serverURL.String() + `/.well-known/oauth-protected-resource/mcp/` + endpointSlug + `"`
+	expected := `Bearer resource_metadata="` + ti.serverURL.String() + `/.well-known/oauth-protected-resource/mcp/` + endpointSlug + `", scope="mcp:connect"`
 	require.Equal(t, expected, w.Header().Get("WWW-Authenticate"))
 }
 

@@ -284,6 +284,45 @@ func TestTokenIDJAGExchangeMintsResourceBoundAccessOnlySession(t *testing.T) {
 	require.JSONEq(t, `{"error":"invalid_grant","error_description":"assertion is invalid"}`, replay.Body.String())
 }
 
+// The authorization server accepts and ignores a requested scope, as RFC 6749
+// §3.3 allows: clients send whatever their IdP granted (Claude's documented
+// exchange sends "read write"), and RBAC decides each request.
+func TestTokenIDJAGExchangeIgnoresRequestedScope(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti, assertionSigner, jwksURL := newIDJAGTestService(t)
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	require.NotNil(t, authCtx.ProjectID)
+
+	toolset, _, _ := seedPrivateToolsetWithIssuer(t, ctx, ti)
+	upstreamIssuer := "https://identity.example.test"
+	issuer := createTrustedIDJAGIssuer(t, ctx, ti, authCtx.ActiveOrganizationID, upstreamIssuer, jwksURL)
+	toolset = setToolsetIssuer(t, ctx, ti.conn, *authCtx.ProjectID, toolset, issuer.ID)
+	client := seedCIMDClient(t, ctx, ti, issuer.ID, codexCIMDClientID)
+	seedIDJAGDirectoryUser(t, ctx, ti, authCtx.ActiveOrganizationID)
+	seedPrincipalMCPConnectGrant(t, ctx, ti, authCtx.ActiveOrganizationID, urn.NewPrincipal(urn.PrincipalTypeUser, mockidp.MockUserID), toolset.ID)
+
+	resource, _ := fetchAdvertisedIssuer(t, ctx, ti, toolset.McpSlug.String)
+	assertion := assertionSigner.sign(t, upstreamIssuer, resource, resource, client.ClientID, mockidp.MockUserEmail, uuid.NewString())
+
+	form := url.Values{
+		"grant_type": {oauthwire.GrantTypeJWTBearer},
+		"client_id":  {client.ClientID},
+		"assertion":  {assertion},
+		"scope":      {"read write"},
+	}
+	req := httptest.NewRequest(http.MethodPost, "/mcp/"+toolset.McpSlug.String+"/token", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	routeCtx := chi.NewRouteContext()
+	routeCtx.URLParams.Add("mcpSlug", toolset.McpSlug.String)
+	req = req.WithContext(context.WithValue(ctx, chi.RouteCtxKey, routeCtx))
+
+	w := httptest.NewRecorder()
+	require.NoError(t, ti.service.HandleToken(w, req))
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+}
+
 func TestTokenIDJAGExchangeRejectsMismatchedResourceWithoutConsumingAssertion(t *testing.T) {
 	t.Parallel()
 

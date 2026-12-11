@@ -321,7 +321,34 @@ func TestServePublic_McpEndpoint_IssuerGatedRemote_CrossIssuerTokenRejected(t *t
 
 	w := serveAttached(t, context.Background(), attachedMCPMux(ti), http.MethodPost, "/mcp/"+slugB, token, makeInitializeBody(), nil)
 	require.Equal(t, http.StatusUnauthorized, w.Code, "issuer-A bearer must not authorise issuer-B endpoint; body=%s", w.Body.String())
-	require.Equal(t, fmt.Sprintf(`Bearer resource_metadata="%s/.well-known/oauth-protected-resource/mcp/%s"`, ti.serverURL.String(), slugB), w.Header().Get("WWW-Authenticate"))
+	require.Equal(t, fmt.Sprintf(`Bearer resource_metadata="%s/.well-known/oauth-protected-resource/mcp/%s", scope="mcp:connect"`, ti.serverURL.String(), slugB), w.Header().Get("WWW-Authenticate"))
+}
+
+// An upstream 403 relayed to a caller that already holds an MCP Sign-In token
+// points at this endpoint's metadata but names no scope: a new mcp:connect
+// token cannot resolve the upstream's denial.
+func TestServePublic_McpEndpoint_IssuerGatedRemote_RelayedForbiddenNamesNoScope(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestMCPService(t)
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	require.NotNil(t, authCtx.ProjectID)
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_scope", scope="upstream:admin"`)
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	t.Cleanup(upstream.Close)
+
+	issuerID := createUserSessionIssuer(t, ctx, ti.conn, *authCtx.ProjectID)
+	slug := "relayed-forbidden-" + uuid.NewString()
+	createRemoteMcpEndpoint(t, ctx, ti.conn, *authCtx.ProjectID, upstream.URL, slug, "public", issuerID)
+	token := mintEndpointUserSession(t, ti, issuerID, slug, urn.NewAnonymousSubject(uuid.NewString()))
+
+	w := serveAttached(t, context.Background(), attachedMCPMux(ti), http.MethodPost, "/mcp/"+slug, token, makeInitializeBody(), nil)
+	require.Equal(t, http.StatusForbidden, w.Code, "body=%s", w.Body.String())
+	require.Equal(t, fmt.Sprintf(`Bearer resource_metadata="%s/.well-known/oauth-protected-resource/mcp/%s"`, ti.serverURL.String(), slug), w.Header().Get("WWW-Authenticate"))
 }
 
 // RFC 9728: the challenge's resource_metadata URL must serve a document whose
@@ -342,7 +369,7 @@ func TestServePublic_McpEndpoint_IssuerGatedRFC9728Invariant(t *testing.T) {
 	w := serveAttached(t, context.Background(), mux, http.MethodPost, "/mcp/"+slug, "", makeInitializeBody(), nil)
 	require.Equal(t, http.StatusUnauthorized, w.Code)
 	metadataURL := ti.serverURL.String() + "/.well-known/oauth-protected-resource/mcp/" + slug
-	require.Equal(t, `Bearer resource_metadata="`+metadataURL+`"`, w.Header().Get("WWW-Authenticate"))
+	require.Equal(t, `Bearer resource_metadata="`+metadataURL+`", scope="mcp:connect"`, w.Header().Get("WWW-Authenticate"))
 
 	parsed, err := url.Parse(metadataURL)
 	require.NoError(t, err)
@@ -351,6 +378,16 @@ func TestServePublic_McpEndpoint_IssuerGatedRFC9728Invariant(t *testing.T) {
 	var metadata map[string]any
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &metadata))
 	require.Equal(t, ti.serverURL.String()+"/mcp/"+slug, metadata["resource"])
+	require.Equal(t, []any{"mcp:connect"}, metadata["scopes_supported"], "the challenged scope is the one the metadata advertises")
+
+	authorizationServer := ti.serverURL.String() + "/.well-known/oauth-authorization-server/mcp/" + slug
+	parsed, err = url.Parse(authorizationServer)
+	require.NoError(t, err)
+	w = serveAttached(t, ctx, mux, http.MethodGet, parsed.Path, "", nil, nil)
+	require.Equal(t, http.StatusOK, w.Code, "body=%s", w.Body.String())
+	var asMetadata map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &asMetadata))
+	require.Equal(t, []any{"mcp:connect"}, asMetadata["scopes_supported"])
 }
 
 // A cached challenge whose mcp_server no longer matches the live endpoint

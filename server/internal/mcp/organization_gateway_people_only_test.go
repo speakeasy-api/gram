@@ -171,7 +171,7 @@ func TestOrganizationGateway_MachineCredentialRefusedAsPeopleOnly(t *testing.T) 
 
 			requireOopsCode(t, err, oops.CodeUnauthorized)
 			require.Contains(t, err.Error(), peopleOnlyDescription)
-			require.Equal(t, `Bearer resource_metadata="`+ti.serverURL.String()+`/.well-known/oauth-protected-resource/mcp/gateway/`+gateway.organizationSlug+`"`+tc.error+`, error_description="`+peopleOnlyDescription+`"`, w.Header().Get("WWW-Authenticate"))
+			require.Equal(t, `Bearer resource_metadata="`+ti.serverURL.String()+`/.well-known/oauth-protected-resource/mcp/gateway/`+gateway.organizationSlug+`", scope="mcp:connect"`+tc.error+`, error_description="`+peopleOnlyDescription+`"`, w.Header().Get("WWW-Authenticate"))
 			if tc.otherOrg {
 				rec.RequireNothing()
 				return

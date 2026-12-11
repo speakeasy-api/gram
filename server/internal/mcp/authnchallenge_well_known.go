@@ -355,7 +355,7 @@ func (s *Service) ServeGetProtectedResource(w http.ResponseWriter, r *http.Reque
 	return writeJSONMetadata(ctx, w, r, s.logger, oauthProtectedResourceMetadata{
 		Resource:               resource,
 		AuthorizationServers:   []string{issuer},
-		ScopesSupported:        nil,
+		ScopesSupported:        issuerGateScopesSupported,
 		BearerMethodsSupported: supportedBearerMethods,
 	})
 }
@@ -531,7 +531,7 @@ func (s *Service) authorizationServerMetadata(ctx context.Context, logger *slog.
 		RegistrationEndpoint:                       registrationEndpoint,
 		ResponseTypesSupported:                     usersessions.SupportedResponseTypes,
 		RevocationEndpoint:                         urls.Revoke,
-		ScopesSupported:                            nil,
+		ScopesSupported:                            issuerGateScopesSupported,
 		TokenEndpoint:                              urls.Token,
 		TokenEndpointAuthMethodsSupported:          usersessions.SupportedAuthMethods,
 		TokenEndpointAuthSigningAlgValuesSupported: clientAssertionSigningAlgorithms(),

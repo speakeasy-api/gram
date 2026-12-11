@@ -61,7 +61,7 @@ func TestServePublic_RevokedUserSessionWithoutDenylistEntryIsRefused(t *testing.
 	refused := serveMCPResponse(t, ti, slug, makeInitializeBody(), token)
 	require.Equal(t, http.StatusUnauthorized, refused.Code, "body=%s", refused.Body.String())
 	require.Equal(t,
-		`Bearer resource_metadata="`+ti.serverURL.String()+`/.well-known/oauth-protected-resource/mcp/`+slug+`"`,
+		`Bearer resource_metadata="`+ti.serverURL.String()+`/.well-known/oauth-protected-resource/mcp/`+slug+`", scope="mcp:connect"`,
 		refused.Header().Get("WWW-Authenticate"),
 		"a user session is answered with the same challenge as any other rejected bearer",
 	)

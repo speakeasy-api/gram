@@ -1035,11 +1035,34 @@ func (s *Service) endpointNeedsCallerProfile(ctx context.Context, endpoint *Reso
 	return server.TunneledMcpServerID.Valid && server.Visibility == mcpservers.VisibilityPrivate, nil
 }
 
+// issuerGateScope is the one OAuth scope an MCP Sign-In issuer advertises and
+// grants: connecting to the MCP server. It carries the RBAC scope's name
+// because that is what the token lets its holder attempt; RBAC still decides
+// each request, and the token itself carries no scope.
+//
+// Advertising it gives clients a scope to request (MCP authorization "Scope
+// Selection Strategy") and an enterprise IdP a scope to write ID-JAG policy
+// against. The token endpoint accepts and ignores any requested scope, so
+// clients that ask for something else still sign in.
+const issuerGateScope = string(authz.ScopeMCPConnect)
+
+// issuerGateScopesSupported is the scopes_supported list of the RFC 9728 and
+// RFC 8414 documents an MCP Sign-In issuer serves.
+var issuerGateScopesSupported = []string{issuerGateScope}
+
 // AuthenticateChallengeHeader builds the WWW-Authenticate value (RFC 9728
-// §5.3): `Bearer resource_metadata="<protectedResourceURL>"`. The remote-MCP
-// proxy also uses it to replace upstream challenges on relayed 401/403
-// responses.
+// §5.3, RFC 6750 §3): `Bearer resource_metadata="<protectedResourceURL>",
+// scope="mcp:connect"`, for the 401s this server raises itself.
 func AuthenticateChallengeHeader(protectedResourceURL string) string {
+	return resourceMetadataChallengeHeader(protectedResourceURL) + fmt.Sprintf(`, scope="%s"`, issuerGateScope)
+}
+
+// resourceMetadataChallengeHeader is the challenge with only the RFC 9728
+// resource_metadata attribute. It names no scope, so it fits denials that a
+// new MCP Sign-In token cannot resolve: an insufficient_scope 403, and an
+// upstream 401/403 the remote-MCP proxy relays. Clients that do re-authorize
+// still find mcp:connect in scopes_supported.
+func resourceMetadataChallengeHeader(protectedResourceURL string) string {
 	return fmt.Sprintf(`Bearer resource_metadata="%s"`, protectedResourceURL)
 }
 
@@ -1075,8 +1098,16 @@ func writeInsufficientScopeChallenge(w http.ResponseWriter, protectedResourceURL
 // §3 error and error_description attributes, each omitted when empty. RFC 6750
 // limits both to printable ASCII without '"' or '\', so callers pass fixed
 // strings rather than anything derived from a request or an upstream.
+//
+// An insufficient_scope challenge carries no scope. MCP clients step up by
+// re-authorizing with the challenged scope, and a fresh token for
+// issuerGateScope is refused exactly as the current one was, so naming it
+// would send the client round a sign-in loop.
 func bearerErrorChallengeHeader(protectedResourceURL, errorCode, errorDescription string) string {
 	header := AuthenticateChallengeHeader(protectedResourceURL)
+	if errorCode == oautherr.CodeInsufficientScope {
+		header = resourceMetadataChallengeHeader(protectedResourceURL)
+	}
 	if errorCode != "" {
 		header += fmt.Sprintf(`, error="%s"`, errorCode)
 	}
