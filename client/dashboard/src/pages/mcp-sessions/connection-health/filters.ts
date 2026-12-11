@@ -99,6 +99,29 @@ export const LOG_FILTERS_WITHOUT_SERVER = LOG_FILTERS.filter(
 /** The URL value for unlisted apps, whose family is "". */
 export const UNLISTED_APP = "unlisted";
 
+/** Whether an app version (`family@version`) is one of this app's. */
+export function isVersionOfApp(version: string, app: string): boolean {
+  const at = version.indexOf("@");
+  const family = at < 0 ? version : version.slice(0, at);
+  return family === (app === UNLISTED_APP ? "" : app);
+}
+
+/** Only the chosen app's versions, so a pick never contradicts the app. */
+export function versionsOfApp<T extends { value: string }>(
+  versions: T[] | undefined,
+  app: string | null,
+): T[] | undefined {
+  return app ? versions?.filter((v) => isVersionOfApp(v.value, app)) : versions;
+}
+
+/** Drops a version that belongs to another app than the chosen one; a version alone stays. */
+export function withVersionOfApp(values: LogFilterValues): LogFilterValues {
+  const { app, appVersion } = values;
+  return app && appVersion && !isVersionOfApp(appVersion, app)
+    ? { ...values, appVersion: null }
+    : values;
+}
+
 export const SEARCH_PARAM = "q";
 export const ATTEMPT_PARAM = "attempt";
 export const PROBLEM_PARAM = "problem";

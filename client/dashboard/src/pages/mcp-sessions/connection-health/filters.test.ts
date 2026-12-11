@@ -2,12 +2,16 @@
 import { safeBase64Decode } from "@/components/observe/observeFilterUtils";
 import { describe, expect, it } from "vitest";
 import {
+  isVersionOfApp,
   logsSearch,
   presetWindow,
   resolveWindow,
   RETENTION_MS,
   startsBeforeRetention,
   toAttemptFilters,
+  UNLISTED_APP,
+  versionsOfApp,
+  withVersionOfApp,
   type LogFilterValues,
 } from "./filters";
 
@@ -134,5 +138,36 @@ describe("resolveWindow", () => {
       from: from.toISOString(),
       to: NOW.toISOString(),
     });
+  });
+});
+
+describe("app versions", () => {
+  it("belong to the app named before the @", () => {
+    expect(isVersionOfApp("cursor@1.2", "cursor")).toBe(true);
+    expect(isVersionOfApp("cursor@1.2", "claude-code")).toBe(false);
+    expect(isVersionOfApp("cursor-nightly@1.2", "cursor")).toBe(false);
+    expect(isVersionOfApp("@1.2", UNLISTED_APP)).toBe(true);
+    expect(isVersionOfApp("cursor@1.2", UNLISTED_APP)).toBe(false);
+  });
+
+  it("drops a version of another app, and keeps a version alone or of the chosen app", () => {
+    const foreign = values({ app: "claude-code", appVersion: "cursor@1.2" });
+    expect(withVersionOfApp(foreign).appVersion).toBeNull();
+    expect(withVersionOfApp(foreign).app).toBe("claude-code");
+    const alone = values({ appVersion: "cursor@1.2" });
+    expect(withVersionOfApp(alone)).toBe(alone);
+    const own = values({ app: "cursor", appVersion: "cursor@1.2" });
+    expect(withVersionOfApp(own)).toBe(own);
+  });
+
+  it("lists only the chosen app's versions", () => {
+    const all = [
+      { value: "cursor@1.2" },
+      { value: "claude-code@2.0" },
+      { value: "@0.1" },
+    ];
+    expect(versionsOfApp(all, "cursor")).toEqual([{ value: "cursor@1.2" }]);
+    expect(versionsOfApp(all, UNLISTED_APP)).toEqual([{ value: "@0.1" }]);
+    expect(versionsOfApp(all, null)).toBe(all);
   });
 });

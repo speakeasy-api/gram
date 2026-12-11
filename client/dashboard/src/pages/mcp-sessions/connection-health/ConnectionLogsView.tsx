@@ -51,6 +51,9 @@ import {
   startsBeforeRetention,
   toAttemptFilters,
   useSetSearchParam,
+  withVersionOfApp,
+  isVersionOfApp,
+  versionsOfApp,
   type LogFilterValues,
 } from "./filters";
 import {
@@ -84,6 +87,18 @@ const SHEET_PARAMS = [ATTEMPT_PARAM];
 
 const REFERENCE_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Only hex and dashes, such as a reference's first characters. */
+const PARTIAL_REFERENCE = /^[0-9a-f-]+$/i;
+
+/** The search as a reference: without the "Reference:" label, quotes or a final period, and with dashes. */
+function referenceText(search: string): string {
+  const unquoted = (t: string) =>
+    t.trim().replace(/^["'“‘`]+|["'”’`.,;]+$/g, "");
+  const text = unquoted(unquoted(search).replace(/^reference:/i, ""));
+  return /^[0-9a-f]{32}$/i.test(text)
+    ? text.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5")
+    : text;
+}
 
 const OUTCOME_SENTENCE: Partial<Record<string, string>> = {
   connected: "connected",
@@ -117,7 +132,10 @@ function withMissing(
   return merged;
 }
 
-function optionsFrom(facets: AttemptFacets | undefined): OptionsById {
+function optionsFrom(
+  facets: AttemptFacets | undefined,
+  app: string | null,
+): OptionsById {
   return {
     outcome: ATTEMPT_OUTCOMES.map((o) => ({
       value: o,
@@ -135,7 +153,7 @@ function optionsFrom(facets: AttemptFacets | undefined): OptionsById {
           : v,
       ),
     ),
-    appVersion: facetOptions(facets?.appVersions),
+    appVersion: facetOptions(versionsOfApp(facets?.appVersions, app)),
     message: facetOptions(facets?.reasons),
     network: facetOptions(facets?.networks),
   };
@@ -209,43 +227,52 @@ export function ConnectionLogsView({
   const routes = useRoutes();
   const { providers } = useProjectProviders();
   const filters = useFilterState(LOG_FILTERS);
+  // A version of another app matches nothing, so it is not sent and leaves the URL.
+  const values = useMemo(
+    () => withVersionOfApp(filters.values),
+    [filters.values],
+  );
+  const foreignVersion = values !== filters.values;
   const [searchParams, setSearchParams] = useSearchParams();
   const search = searchParams.get(SEARCH_PARAM) ?? "";
   const openReference = searchParams.get(ATTEMPT_PARAM);
-  const { preset, customRange } = filters.values.date;
+  const { preset, customRange } = values.date;
   // Presets resolve against a clock that moves on a new range or Refresh.
-  const picked = customDateRangeBounds(filters.values.date);
+  const picked = customDateRangeBounds(values.date);
   const [now, tick] = useRangeClock(
     preset ?? `${picked?.from.getTime()}-${picked?.to.getTime()}`,
   );
   const window = useMemo(
-    () => resolveWindow(filters.values.date, now),
-    [filters.values.date, now],
+    () => resolveWindow(values.date, now),
+    [values.date, now],
   );
   const beforeRetention = startsBeforeRetention(window, now);
   // The API takes at most 50 servers and 50 people; a longer link is not sent.
   // A server's own tab does not apply the server filter, so only people count there.
   const tooMany =
-    (!serverId && filters.values.server.length > MAX_FILTER_VALUES) ||
-    filters.values.person.length > MAX_FILTER_VALUES;
+    (!serverId && values.server.length > MAX_FILTER_VALUES) ||
+    values.person.length > MAX_FILTER_VALUES;
   // A preset these logs don't offer would label a range that is not queried.
   const unsupportedPreset =
     !customRange &&
     preset !== null &&
     !(TIME_RANGE_PRESETS as readonly string[]).includes(preset);
-  const { setValue } = filters;
+  const { setValue, clearValue } = filters;
   useEffect(() => {
     if (unsupportedPreset) setValue("date", presetValue(DEFAULT_LOG_RANGE));
   }, [unsupportedPreset, setValue]);
+  useEffect(() => {
+    if (foreignVersion) clearValue("appVersion");
+  }, [foreignVersion, clearValue]);
   const scope = useMemo(
     () => ({ providerId, serverId }),
     [providerId, serverId],
   );
 
   const baseFilters = useMemo(() => {
-    const parsed = toAttemptFilters(filters.values);
+    const parsed = toAttemptFilters(values);
     return serverId ? { ...parsed, serverIds: undefined } : parsed;
-  }, [filters.values, serverId]);
+  }, [values, serverId]);
   // One server filter also narrows the read itself, so someone who manages
   // only that server sees everyone's attempts on it, as on its own tab.
   const readScope = useMemo(() => {
@@ -254,7 +281,8 @@ export function ConnectionLogsView({
       ? { providerId, serverId: only[0] }
       : scope;
   }, [baseFilters.serverIds, providerId, scope, serverId]);
-  const isReference = REFERENCE_PATTERN.test(search.trim());
+  const searchedReference = referenceText(search);
+  const isReference = REFERENCE_PATTERN.test(searchedReference);
 
   const counts = useAttemptCounts(readScope, window, baseFilters, {
     enabled: !beforeRetention && !tooMany,
@@ -280,6 +308,9 @@ export function ConnectionLogsView({
     textFilters === "too-broad" ||
     textFilters === "pending";
   const searching = typeof textFilters === "object" && !!textFilters;
+  // Only whole references are looked up, so a partial one is not reported as no attempts.
+  const partialReference =
+    textFilters === "no-match" && PARTIAL_REFERENCE.test(searchedReference);
   const listFilters = useMemo<AttemptFilters>(
     () =>
       textFilters && typeof textFilters === "object"
@@ -300,11 +331,15 @@ export function ConnectionLogsView({
     failed: referenceFailed,
     isPending: referencePending,
     retry: retryReference,
-  } = useAttemptHere(isReference ? search.trim() : null, providerId, serverId);
+  } = useAttemptHere(
+    isReference ? searchedReference : null,
+    providerId,
+    serverId,
+  );
 
   const optionsById = useMemo(
-    () => optionsFrom(withMissing(optionFacets, filteredFacets)),
-    [optionFacets, filteredFacets],
+    () => optionsFrom(withMissing(optionFacets, filteredFacets), values.app),
+    [optionFacets, filteredFacets, values.app],
   );
 
   const setParam = useSetSearchParam(SHEET_PARAMS);
@@ -388,7 +423,9 @@ export function ConnectionLogsView({
     : beforeRetention
       ? undefined
       : textFilters === "no-match"
-        ? 0
+        ? partialReference
+          ? undefined
+          : 0
         : searchBlocked
           ? undefined
           : searching
@@ -412,8 +449,17 @@ export function ConnectionLogsView({
         : plural(total, "attempt");
 
   const schema = serverId ? LOG_FILTERS_WITHOUT_SERVER : LOG_FILTERS;
-  const setFilter = (id: string, value: FilterValue) =>
+  const setFilter = (id: string, value: FilterValue) => {
+    // Changing or clearing the app drops a version that is not the new app's, in one URL update.
+    if (id === "app" && values.appVersion) {
+      const app = value as string | null;
+      if (!app || !isVersionOfApp(values.appVersion, app)) {
+        filters.setValues({ app, appVersion: null });
+        return;
+      }
+    }
     filters.setValue(id as keyof LogFilterValues, value as never);
+  };
   const organization = useOrganization();
   const { fetchNextPage } = list;
   const loadMore = useCallback(async () => {
@@ -421,26 +467,26 @@ export function ConnectionLogsView({
   }, [fetchNextPage]);
   // A range picked on the calendar has no words of its own; its chip names the days.
   const chipValues = useMemo(() => {
-    const { customRange, customLabel } = filters.values.date;
-    if (!customRange || customLabel) return filters.values;
-    const bounds = customDateRangeBounds(filters.values.date) ?? customRange;
+    const { customRange, customLabel } = values.date;
+    if (!customRange || customLabel) return values;
+    const bounds = customDateRangeBounds(values.date) ?? customRange;
     const end = new Date(bounds.to.getTime() - 1);
     const from = formatDayMonth(customRange.from.toISOString());
     const to = formatDayMonth(end.toISOString());
     return {
-      ...filters.values,
+      ...values,
       date: {
-        ...filters.values.date,
+        ...values.date,
         customLabel: from === to ? from : `${from} – ${to}`,
       },
     };
-  }, [filters.values]);
+  }, [values]);
   const filtersActive = schema.some(
     (dim) =>
       dim.kind !== "daterange" &&
       !isDimensionAtDefault(
         dim,
-        filters.values[dim.id as keyof LogFilterValues] as FilterValue,
+        values[dim.id as keyof LogFilterValues] as FilterValue,
       ),
   );
 
@@ -448,7 +494,7 @@ export function ConnectionLogsView({
     tick();
     // A reference or a picked range keeps its key, so it refetches instead.
     if (isReference) void reference.refetch();
-    else if (filters.values.date.customRange && !beforeRetention) {
+    else if (values.date.customRange && !beforeRetention) {
       void optionCounts.refetch();
       // refetch ignores enabled, so an over-limit link is never sent.
       if (tooMany) return;
@@ -545,7 +591,7 @@ export function ConnectionLogsView({
       />
     );
   } else if (rows.length === 0) {
-    const widerRange = WIDER_RANGE[filters.values.date.preset ?? "custom"];
+    const widerRange = WIDER_RANGE[values.date.preset ?? "custom"];
     body = isReference ? (
       <InlineEmptyState
         icon="search"
@@ -557,13 +603,20 @@ export function ConnectionLogsView({
             : "Reference search covers the last 30 days of this MCP sign-in."
         }
       />
+    ) : partialReference ? (
+      <InlineEmptyState
+        icon="search"
+        orientation="horizontal"
+        heading="Search needs the whole reference"
+        description="Search finds an attempt by its full reference. Paste all of it from the app's error."
+      />
     ) : filtersActive || search ? (
       <InlineEmptyState
         icon="search"
         orientation="horizontal"
         heading="No attempts match these filters"
         description={noMatchSentence(
-          serverId ? { ...filters.values, server: [] } : filters.values,
+          serverId ? { ...values, server: [] } : values,
           optionsById,
           search,
         )}
@@ -577,8 +630,8 @@ export function ConnectionLogsView({
       <InlineEmptyState
         icon="scroll-text"
         orientation="horizontal"
-        heading={`No attempts in ${rangePhrase(filters.values, optionsById)}`}
-        description={`Nothing connected or failed in ${rangePhrase(filters.values, optionsById)}.`}
+        heading={`No attempts in ${rangePhrase(values, optionsById)}`}
+        description={`Nothing connected or failed in ${rangePhrase(values, optionsById)}.`}
         action={
           widerRange ? (
             <Button
@@ -669,13 +722,17 @@ export function ConnectionLogsView({
               values={chipValues}
               optionsById={optionsById}
               onChange={setFilter}
-              onClear={(id) => filters.clearValue(id as keyof LogFilterValues)}
+              onClear={(id) =>
+                id === "app"
+                  ? setFilter(id, null)
+                  : filters.clearValue(id as keyof LogFilterValues)
+              }
               onClearAll={filters.clearAll}
               renderSheet={(sheet) => (
                 <LogFilterSheet
                   {...sheet}
                   schema={schema}
-                  values={filters.values}
+                  values={values}
                   optionsById={optionsById}
                   facets={
                     beforeRetention

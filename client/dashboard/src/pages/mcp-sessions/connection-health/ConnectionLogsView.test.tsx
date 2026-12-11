@@ -1,7 +1,14 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
+import { MemoryRouter, useLocation, useNavigate } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ConnectionLogsView, OwnAttemptsNotice } from "./ConnectionLogsView";
+import type { AttemptFacets } from "./types";
 
 const enabled = vi.hoisted(() => ({
   calls: [] as (boolean | undefined)[],
@@ -9,6 +16,10 @@ const enabled = vi.hoisted(() => ({
   refetched: [] as number[],
   logging: true,
   listScopes: [] as { providerId?: string; serverId?: string }[],
+  appVersionsSent: [] as (string[] | undefined)[],
+  listSent: [] as { people?: string[]; appVersions?: string[] }[],
+  facets: undefined as unknown,
+  lookedUp: [] as (string | null)[],
 }));
 
 vi.mock("./api", async (original) => ({
@@ -17,10 +28,12 @@ vi.mock("./api", async (original) => ({
   useAttemptCounts: (
     _scope: unknown,
     _window: unknown,
-    filters: { people?: string[] },
+    filters: { people?: string[]; appVersions?: string[] },
     options?: { enabled?: boolean },
   ) => {
     const people = filters.people?.length ?? 0;
+    if (options?.enabled !== false)
+      enabled.appVersionsSent.push(filters.appVersions);
     enabled.calls.push(options?.enabled);
     enabled.sent.push({ people, enabled: options?.enabled });
     return {
@@ -31,6 +44,7 @@ vi.mock("./api", async (original) => ({
               totalAttempts: 0,
               loggingEnabled: enabled.logging,
               viewerScope: "all",
+              facets: enabled.facets,
             },
       isPlaceholderData: false,
       isFetching: false,
@@ -41,10 +55,16 @@ vi.mock("./api", async (original) => ({
   useConnectionAttempts: (
     scope: { providerId?: string; serverId?: string },
     _window: unknown,
-    filters: { people?: string[] },
+    filters: { people?: string[]; appVersions?: string[] },
     options?: { enabled?: boolean },
   ) => ({
     ___: enabled.listScopes.push(scope),
+    ____:
+      options?.enabled !== false &&
+      enabled.listSent.push({
+        people: filters.people,
+        appVersions: filters.appVersions,
+      }),
     _: enabled.calls.push(options?.enabled),
     __: enabled.sent.push({
       people: filters.people?.length ?? 0,
@@ -60,13 +80,16 @@ vi.mock("./api", async (original) => ({
     fetchNextPage: vi.fn(),
     refetch: () => enabled.refetched.push(filters.people?.length ?? 0),
   }),
-  useAttemptHere: () => ({
-    query: { data: undefined, isFetching: false, refetch: vi.fn() },
-    attempt: undefined,
-    failed: false,
-    isPending: false,
-    retry: vi.fn(),
-  }),
+  useAttemptHere: (reference: string | null) => {
+    enabled.lookedUp.push(reference);
+    return {
+      query: { data: undefined, isFetching: false, refetch: vi.fn() },
+      attempt: undefined,
+      failed: false,
+      isPending: false,
+      retry: vi.fn(),
+    };
+  },
 }));
 
 vi.mock("../providers", () => ({
@@ -103,20 +126,55 @@ vi.mock("@/routes", () => ({
   }),
 }));
 
+const router = vi.hoisted(() => ({
+  navigate: (_: number) => {},
+  search: "",
+}));
+
+/** Keeps the current query string and the router's navigate for the test. */
+function UrlProbe() {
+  router.search = useLocation().search;
+  router.navigate = useNavigate() as (delta: number) => void;
+  return null;
+}
+
 function renderLogs(
-  url: string,
+  url: string | string[],
   serverId?: string,
   serverNoun?: "server" | "gateway",
+  initialIndex?: number,
 ) {
   render(
-    <MemoryRouter initialEntries={[url]}>
+    <MemoryRouter
+      initialEntries={Array.isArray(url) ? url : [url]}
+      initialIndex={initialIndex}
+    >
       <ConnectionLogsView
         providerId="provider_1"
         serverId={serverId}
         serverNoun={serverNoun}
       />
+      <UrlProbe />
     </MemoryRouter>,
   );
+}
+
+const urlParams = () => new URLSearchParams(router.search);
+
+function facets(overrides: Partial<AttemptFacets> = {}): AttemptFacets {
+  return {
+    outcomes: [],
+    steps: [],
+    servers: [],
+    members: [],
+    people: [],
+    networks: [],
+    apps: [],
+    appVersions: [],
+    reasons: [],
+    services: [],
+    ...overrides,
+  };
 }
 
 describe("ConnectionLogsView on a server's tab", () => {
@@ -227,6 +285,124 @@ describe("ConnectionLogsView on a server's tab", () => {
     expect(
       screen.queryByText("Too many servers or people in this link"),
     ).toBeNull();
+  });
+});
+
+describe("ConnectionLogsView app version filter", () => {
+  afterEach(() => {
+    cleanup();
+    enabled.appVersionsSent = [];
+  });
+
+  it("drops a linked version of another app from the URL and never sends it", () => {
+    renderLogs("/?app=claude-code&appVersion=cursor%401.2&outcome=failed");
+    const params = urlParams();
+    expect(params.get("appVersion")).toBeNull();
+    expect(params.get("app")).toBe("claude-code");
+    expect(params.get("outcome")).toBe("failed");
+    expect(enabled.appVersionsSent.length).toBeGreaterThan(0);
+    expect(enabled.appVersionsSent.flat()).not.toContain("cursor@1.2");
+    expect(enabled.listSent.length).toBeGreaterThan(0);
+    expect(enabled.listSent.flatMap((c) => c.appVersions ?? [])).not.toContain(
+      "cursor@1.2",
+    );
+  });
+
+  it("keeps a linked version of the chosen app, or a version with no app", () => {
+    renderLogs("/?app=cursor&appVersion=cursor%401.2");
+    expect(urlParams().get("appVersion")).toBe("cursor@1.2");
+    expect(enabled.appVersionsSent).toContainEqual(["cursor@1.2"]);
+    cleanup();
+    renderLogs("/?appVersion=cursor%401.2");
+    expect(urlParams().get("appVersion")).toBe("cursor@1.2");
+  });
+
+  it("clears the version with the app when the app chip is removed", () => {
+    renderLogs("/?app=cursor&appVersion=cursor%401.2");
+    fireEvent.click(screen.getByRole("button", { name: /^Remove App:/ }));
+    const params = urlParams();
+    expect(params.get("app")).toBeNull();
+    expect(params.get("appVersion")).toBeNull();
+  });
+
+  it("checks each history entry on back and forward", () => {
+    renderLogs(
+      [
+        "/?app=cursor&appVersion=cursor%401.2",
+        "/?app=claude-code&appVersion=cursor%401.2",
+      ],
+      undefined,
+      undefined,
+      0,
+    );
+    expect(urlParams().get("appVersion")).toBe("cursor@1.2");
+    act(() => router.navigate(1));
+    expect(urlParams().get("app")).toBe("claude-code");
+    expect(urlParams().get("appVersion")).toBeNull();
+    act(() => router.navigate(-1));
+    expect(urlParams().get("app")).toBe("cursor");
+    expect(urlParams().get("appVersion")).toBe("cursor@1.2");
+  });
+});
+
+describe("ConnectionLogsView reference search", () => {
+  afterEach(() => {
+    cleanup();
+    enabled.facets = undefined;
+    enabled.lookedUp = [];
+  });
+
+  it("asks for the whole reference instead of saying no attempts match", () => {
+    enabled.facets = facets({
+      people: [{ value: "user:u1", label: "Alex Example", attempts: 2 }],
+    });
+    renderLogs("/?q=3f9a12bc");
+    expect(screen.getByText("Search needs the whole reference")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Search finds an attempt by its full reference. Paste all of it from the app's error.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText("No attempts match these filters")).toBeNull();
+    expect(screen.queryByText("0 attempts")).toBeNull();
+  });
+
+  it("still searches names that look like a reference", () => {
+    enabled.facets = facets({
+      people: [{ value: "user:u1", label: "Dade Example", attempts: 2 }],
+    });
+    enabled.listSent = [];
+    renderLogs("/?q=dade");
+    expect(screen.queryByText("Search needs the whole reference")).toBeNull();
+    expect(enabled.listSent.at(-1)?.people).toEqual(["user:u1"]);
+  });
+
+  it("says nothing matches for other text", () => {
+    enabled.facets = facets();
+    renderLogs("/?q=nobody");
+    expect(screen.getByText("No attempts match these filters")).toBeTruthy();
+  });
+
+  it("looks up a whole reference pasted with its label, quotes or a period, or without dashes", () => {
+    for (const pasted of [
+      "Reference: 00000000-0000-4000-8000-000000000001",
+      "“00000000-0000-4000-8000-000000000001”.",
+      "“Reference: 00000000-0000-4000-8000-000000000001”.",
+      "00000000000040008000000000000001",
+    ]) {
+      enabled.lookedUp = [];
+      renderLogs(`/?q=${encodeURIComponent(pasted)}`);
+      expect(enabled.lookedUp).toContain(
+        "00000000-0000-4000-8000-000000000001",
+      );
+      cleanup();
+    }
+  });
+
+  it("asks for the whole reference for a short hex start", () => {
+    enabled.facets = facets();
+    renderLogs("/?q=3f9");
+    expect(screen.getByText("Search needs the whole reference")).toBeTruthy();
   });
 });
 
