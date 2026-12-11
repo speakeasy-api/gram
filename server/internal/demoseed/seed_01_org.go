@@ -52,6 +52,9 @@ func (s *seeder) seedOrg(ctx context.Context) error {
 	if err := s.orgPurge(ctx); err != nil {
 		return err
 	}
+	if err := s.q.OrgPinOAuthUseCasesToPlatformKey(ctx, s.orgID()); err != nil {
+		return fmt.Errorf("keep seeded oauth values on the platform key: %w", err)
+	}
 	if err := s.orgProject(ctx); err != nil {
 		return err
 	}

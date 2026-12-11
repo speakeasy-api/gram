@@ -525,7 +525,7 @@ func newAdminCommand() *cli.Command {
 			// both, but the organization encryption transition methods need only
 			// organization encryption. Building it here stops admin at
 			// startup when it is misconfigured.
-			orgEncryption, err := newOrgEncryption(ctx, logger, c, db, gcpIdentity, audit.NewLogger())
+			orgEncryption, err := newOrgEncryption(ctx, logger, c, db, gcpIdentity, audit.NewLogger(), meterProvider)
 			if err != nil {
 				return err
 			}

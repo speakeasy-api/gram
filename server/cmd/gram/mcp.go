@@ -258,7 +258,7 @@ func runMCPServer(c *cli.Context, shutdown *mcpServerShutdown) error {
 	auditLogger := newAuditLogger()
 
 	gcpIdentity := newGCPIdentity(ctx, logger, c)
-	orgEncryption, err := newOrgEncryption(ctx, logger, c, db, gcpIdentity, auditLogger)
+	orgEncryption, err := newOrgEncryption(ctx, logger, c, db, gcpIdentity, auditLogger, meterProvider)
 	if err != nil {
 		return err
 	}

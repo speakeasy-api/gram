@@ -50,6 +50,20 @@ func (q *Queries) OrgCountCustomDomainDiagnostics(ctx context.Context, arg OrgCo
 	return count, err
 }
 
+const orgCountOAuthTransitionsInPlatformKey = `-- name: OrgCountOAuthTransitionsInPlatformKey :one
+SELECT count(*) FROM organization_encryption_transitions
+WHERE organization_id = $1::text
+  AND use_case IN ('oauth-client-secrets', 'oauth-session-tokens')
+  AND state = 'platform_key'
+`
+
+func (q *Queries) OrgCountOAuthTransitionsInPlatformKey(ctx context.Context, orgID string) (int64, error) {
+	row := q.db.QueryRow(ctx, orgCountOAuthTransitionsInPlatformKey, orgID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const orgCountSigintDefinitionSnapshots = `-- name: OrgCountSigintDefinitionSnapshots :one
 SELECT count(*) FROM sigint_definition_snapshots WHERE project_id = $1::uuid
 `
@@ -1091,6 +1105,35 @@ func (q *Queries) OrgInsertSigintSensorSignal(ctx context.Context, arg OrgInsert
 		arg.SignalID,
 		arg.SortOrder,
 	)
+	return err
+}
+
+const orgPinOAuthUseCasesToPlatformKey = `-- name: OrgPinOAuthUseCasesToPlatformKey :exec
+INSERT INTO organization_encryption_transitions (organization_id, use_case, state)
+SELECT $1::text, use_case, 'platform_key'
+FROM unnest(ARRAY['oauth-client-secrets', 'oauth-session-tokens']::text[]) AS use_case
+ON CONFLICT (organization_id, use_case) DO UPDATE
+SET state = 'platform_key',
+    generation = organization_encryption_transitions.generation + 1,
+    platform_copies_cleared_at = NULL,
+    state_changed_at = clock_timestamp(),
+    updated_at = clock_timestamp()
+WHERE organization_encryption_transitions.organization_id = $1::text
+  AND organization_encryption_transitions.state <> 'platform_key'
+`
+
+// The seed stores OAuth client secrets and session tokens under the platform
+// key, so the org keeps both OAuth use cases in platform_key. Without a
+// transition row, its first OAuth write in a server with organization
+// encryption would start them in org_kms, and the seeded values would stop
+// opening. A row another state reached, such as one started by an OAuth write
+// since the last run, is forced back: the purge has deleted the values written
+// under it. Bumping the generation fences out any writer that decided under
+// the old state; a fresh row would restart at generation 1 and could pass that
+// fence. The seed records no audit event for this, unlike the transitions the
+// server makes, because it only ever changes the demo tenant.
+func (q *Queries) OrgPinOAuthUseCasesToPlatformKey(ctx context.Context, orgID string) error {
+	_, err := q.db.Exec(ctx, orgPinOAuthUseCasesToPlatformKey, orgID)
 	return err
 }
 

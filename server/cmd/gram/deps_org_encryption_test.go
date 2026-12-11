@@ -32,11 +32,12 @@ func TestNewOrgEncryptionOffWithoutBuilding(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			deps, err := newOrgEncryption(t.Context(), testenv.NewLogger(t), newOrgEncryptionCLIContext(t, tc.values), nil, nil, nil)
+			deps, err := newOrgEncryption(t.Context(), testenv.NewLogger(t), newOrgEncryptionCLIContext(t, tc.values), nil, nil, nil, testenv.NewMeterProvider(t))
 			require.NoError(t, err)
 			require.Nil(t, deps.Service)
 			require.Nil(t, deps.Provisioner)
 			require.NotNil(t, deps.Transitions, "a process without organization encryption still reads transition state, to serve platform_key and fail closed otherwise")
+			require.Nil(t, deps.FirstWriteStarter, "a process without organization encryption keeps writing organizations without a transition under the platform key")
 
 			_, err = deps.Transitions.Enroll(t.Context(), "org_test", orgencryption.UseCaseOAuthClientSecrets, orgencryption.SystemActor())
 			require.Error(t, err, "a process without organization encryption cannot change transition state")
@@ -122,7 +123,7 @@ func TestNewOrgEncryptionRejectsConfiguration(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := newOrgEncryption(t.Context(), testenv.NewLogger(t), newOrgEncryptionCLIContext(t, tc.values), nil, nil, nil)
+			_, err := newOrgEncryption(t.Context(), testenv.NewLogger(t), newOrgEncryptionCLIContext(t, tc.values), nil, nil, nil, testenv.NewMeterProvider(t))
 			require.ErrorContains(t, err, tc.wantErr)
 		})
 	}
@@ -136,7 +137,7 @@ func TestNewOrgEncryptionBuildsServiceAndProvisioner(t *testing.T) {
 		orgEncryptionCredentialIDFlag:   testOrgEncryptionCredentialID,
 		orgEncryptionKMSKeyRingFlag:     testOrgEncryptionKeyRing,
 		orgEncryptionServiceAccountFlag: testOrgEncryptionServiceAccount,
-	}), nil, nil, nil)
+	}), nil, nil, nil, testenv.NewMeterProvider(t))
 	require.NoError(t, err)
 	require.NotNil(t, deps.Service)
 	require.NotNil(t, deps.Provisioner)

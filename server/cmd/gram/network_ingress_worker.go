@@ -167,7 +167,7 @@ func newNetworkIngressWorkerCommand() *cli.Command {
 			publicationRequester := plugins.PublicationRequests{Enabled: c.Bool(pluginPublicationEmitFlagName)}
 			// Gateway auth keys and node state are sealed under each
 			// organization's key, which the reconciler mints on first use.
-			orgEncryption, err := newOrgEncryption(ctx, logger, c, db, newGCPIdentity(ctx, logger, c), newAuditLogger())
+			orgEncryption, err := newOrgEncryption(ctx, logger, c, db, newGCPIdentity(ctx, logger, c), newAuditLogger(), meterProvider)
 			if err != nil {
 				return err
 			}

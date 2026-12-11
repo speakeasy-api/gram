@@ -188,7 +188,7 @@ func newPrivateIngressRuntime(ctx context.Context, c *cli.Context, logger *slog.
 	auditLogger := newAuditLogger()
 
 	gcpIdentity := newGCPIdentity(ctx, logger, c)
-	orgEncryption, err := newOrgEncryption(ctx, logger, c, db, gcpIdentity, auditLogger)
+	orgEncryption, err := newOrgEncryption(ctx, logger, c, db, gcpIdentity, auditLogger, meterProvider)
 	if err != nil {
 		return nil, err
 	}

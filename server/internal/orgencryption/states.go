@@ -155,8 +155,8 @@ var (
 // keyProblems are the errors that mean an organization key could not be used:
 // an unreachable, revoked, suspended, disabled or misconfigured key, a process
 // without organization encryption serving an enrolled organization, a
-// transaction whose key was not warmed first, or transition state that kept
-// moving under a write.
+// transaction whose key was not warmed first, transition state that kept
+// moving under a write, or a first write whose key could not be made ready.
 var keyProblems = []error{
 	ErrKeyUnavailable,
 	ErrSuspended,
@@ -169,6 +169,7 @@ var keyProblems = []error{
 	ErrFenced,
 	ErrDecisionExpired,
 	ErrKeyNotWarm,
+	ErrNotStarted,
 }
 
 // IsUnreadable reports whether err from opening a value means the stored

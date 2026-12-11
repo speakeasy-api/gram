@@ -2044,13 +2044,20 @@ type orgEncryptionDeps struct {
 	// key. It is set even when organization encryption is off: the process
 	// then serves organizations in platform_key and fails closed for the rest.
 	Transitions *orgencryption.Transitions
+
+	// FirstWriteStarter records the first transition of an organization
+	// without a transition row on its first OAuth write: org_kms, or
+	// dual_write when it already holds values. Nil when organization
+	// encryption is off: the process then writes such organizations under
+	// the platform key, as tests and previews do.
+	FirstWriteStarter *orgencryption.FirstWriteStarter
 }
 
 // newOrgEncryption builds the organization encryption service, provisioner
 // and transition state. Service and Provisioner are nil when organization
 // encryption is off, and it returns an error when organization encryption is
 // misconfigured or required but not configured.
-func newOrgEncryption(ctx context.Context, logger *slog.Logger, c *cli.Context, db *pgxpool.Pool, gcpIdentity *gcpauth.Identity, auditLogger *audit.Logger) (orgEncryptionDeps, error) {
+func newOrgEncryption(ctx context.Context, logger *slog.Logger, c *cli.Context, db *pgxpool.Pool, gcpIdentity *gcpauth.Identity, auditLogger *audit.Logger, meterProvider metric.MeterProvider) (orgEncryptionDeps, error) {
 	environment := c.String("environment")
 	rawCredentialID := strings.TrimSpace(c.String(orgEncryptionCredentialIDFlag))
 
@@ -2059,7 +2066,7 @@ func newOrgEncryption(ctx context.Context, logger *slog.Logger, c *cli.Context, 
 			return orgEncryptionDeps{}, errors.New("organization encryption is disabled but a platform credential is configured: unset GRAM_ORG_ENCRYPTION_DISABLED or GRAM_ORG_ENCRYPTION_CREDENTIAL_ID")
 		}
 		logger.WarnContext(ctx, "organization encryption is disabled by configuration")
-		return orgEncryptionDeps{Service: nil, Provisioner: nil, Transitions: newOrgEncryptionTransitions(logger, db, auditLogger, nil)}, nil
+		return orgEncryptionDeps{Service: nil, Provisioner: nil, Transitions: newOrgEncryptionTransitions(logger, db, auditLogger, nil), FirstWriteStarter: nil}, nil
 	}
 
 	if rawCredentialID == "" {
@@ -2067,7 +2074,7 @@ func newOrgEncryption(ctx context.Context, logger *slog.Logger, c *cli.Context, 
 			return orgEncryptionDeps{}, fmt.Errorf("organization encryption is required in the %q environment: set GRAM_ORG_ENCRYPTION_CREDENTIAL_ID, or set GRAM_ORG_ENCRYPTION_DISABLED to run without it", environment)
 		}
 		logger.WarnContext(ctx, "organization encryption is unavailable: no platform credential configured")
-		return orgEncryptionDeps{Service: nil, Provisioner: nil, Transitions: newOrgEncryptionTransitions(logger, db, auditLogger, nil)}, nil
+		return orgEncryptionDeps{Service: nil, Provisioner: nil, Transitions: newOrgEncryptionTransitions(logger, db, auditLogger, nil), FirstWriteStarter: nil}, nil
 	}
 
 	credentialID, err := uuid.Parse(rawCredentialID)
@@ -2110,7 +2117,18 @@ func newOrgEncryption(ctx context.Context, logger *slog.Logger, c *cli.Context, 
 
 	logger.InfoContext(ctx, "organization encryption is enabled")
 
-	return orgEncryptionDeps{Service: service, Provisioner: provisioner, Transitions: newOrgEncryptionTransitions(logger, db, auditLogger, provisioner)}, nil
+	transitions := newOrgEncryptionTransitions(logger, db, auditLogger, provisioner)
+	starter, err := orgencryption.NewFirstWriteStarter(logger, transitions, orgEncryptionUseCaseStores(db), meterProvider)
+	if err != nil {
+		return orgEncryptionDeps{}, fmt.Errorf("build organization encryption first write starter: %w", err)
+	}
+
+	return orgEncryptionDeps{
+		Service:           service,
+		Provisioner:       provisioner,
+		Transitions:       transitions,
+		FirstWriteStarter: starter,
+	}, nil
 }
 
 // newOrgEncryptionTransitions builds the process's transition state. A nil
@@ -2120,9 +2138,16 @@ func newOrgEncryptionTransitions(logger *slog.Logger, db *pgxpool.Pool, auditLog
 }
 
 // Cipher builds a cipher that seals and opens values moving from the platform
-// key to organization keys, sharing the process's transition state cache.
+// key to organization keys, sharing the process's transition state cache. With
+// organization encryption on, it starts organizations without a transition
+// row directly in org_kms on their first OAuth write.
 func (d orgEncryptionDeps) Cipher(logger *slog.Logger, platform *encryption.Client) *orgencryption.Cipher {
-	return orgencryption.NewCipher(logger, platform, d.Service, d.Transitions)
+	cipher := orgencryption.NewCipher(logger, platform, d.Service, d.Transitions)
+	if d.FirstWriteStarter == nil {
+		return cipher
+	}
+
+	return cipher.WithFirstWriteStarter(d.FirstWriteStarter)
 }
 
 // ClientSecrets builds the seal and storage seam for outbound session client

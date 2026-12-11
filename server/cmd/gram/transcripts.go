@@ -229,7 +229,7 @@ func newReaderTranscripts(ctx context.Context, c *cli.Context, db *pgxpool.Pool,
 	if projects.empty() && features == nil {
 		return nil, nil
 	}
-	orgEncryption, err := newOrgEncryption(ctx, logger, c, db, newGCPIdentity(ctx, logger, c), newAuditLogger())
+	orgEncryption, err := newOrgEncryption(ctx, logger, c, db, newGCPIdentity(ctx, logger, c), newAuditLogger(), meterProvider)
 	if err != nil {
 		return nil, err
 	}

@@ -25,7 +25,9 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcp/tunnelrouting"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oauth/registration"
+	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/urls"
 	"goa.design/goa/v3/security"
@@ -95,6 +97,21 @@ type DCRResponse struct {
 	ClientName              string   `json:"client_name,omitempty"`
 }
 
+// parseDynamicClientRegistrationEndpoint returns the registration endpoint,
+// or ErrInvalidDynamicClientRegistrationEndpoint unless it is an absolute
+// HTTPS URL with a host, or a loopback URL.
+func parseDynamicClientRegistrationEndpoint(raw string) (*url.URL, error) {
+	if !urls.IsAbsoluteHTTPSOrLoopback(raw) {
+		return nil, ErrInvalidDynamicClientRegistrationEndpoint
+	}
+	endpoint, err := url.Parse(raw)
+	if err != nil || endpoint.Host == "" {
+		return nil, ErrInvalidDynamicClientRegistrationEndpoint
+	}
+
+	return endpoint, nil
+}
+
 // RegisterDynamicClient performs Dynamic Client Registration against an
 // outbound provider. Trusted server-side callers use it when the provider and
 // registration endpoint were discovered from a persisted resource, never from
@@ -118,12 +135,9 @@ func RegisterDynamicClient(ctx context.Context, policy *guardian.Policy, tunnels
 	// This is the one choke point for both the dashboard's proxy registration
 	// and the rotator's re-registration, which posts under the system
 	// principal to whatever endpoint the issuer row carries.
-	if !urls.IsAbsoluteHTTPSOrLoopback(request.RegistrationEndpoint) {
-		return ProxyRegisterResponse{}, ErrInvalidDynamicClientRegistrationEndpoint
-	}
-	endpoint, err := url.Parse(request.RegistrationEndpoint)
-	if err != nil || endpoint.Host == "" {
-		return ProxyRegisterResponse{}, ErrInvalidDynamicClientRegistrationEndpoint
+	endpoint, err := parseDynamicClientRegistrationEndpoint(request.RegistrationEndpoint)
+	if err != nil {
+		return ProxyRegisterResponse{}, err
 	}
 	recordFailure := func(err error) {
 		// ctx is the caller's; upstreamCtx below carries our own 30s budget. A
@@ -338,6 +352,23 @@ func (s *Service) handleProxyRegister(w http.ResponseWriter, r *http.Request) er
 				return oops.E(oops.CodeNotFound, terr, "active tunneled MCP server not found in the current project and organization").LogError(ctx, s.logger)
 			}
 			return oops.E(oops.CodeUnexpected, terr, "get tunneled mcp server").LogError(ctx, s.logger)
+		}
+	}
+
+	// Reject an endpoint the registration would refuse before checking secret
+	// storage, which can record the organization's first transition.
+	if _, err := parseDynamicClientRegistrationEndpoint(req.RegistrationEndpoint); err != nil {
+		return proxyRegistrationError(err).LogWarn(ctx, s.logger)
+	}
+
+	// A registration cannot be undone and the dashboard stores its secret in a
+	// separate request, so confirm the secret can be stored first. For an
+	// organization's first client secret this records its transition and
+	// provisions its key before the provider registers anything. A public
+	// client registers without a secret, so it needs no storage.
+	if conv.PtrValOr(req.TokenEndpointAuthMethod, "") != oauthwire.AuthMethodNone {
+		if err := s.secrets.RequireUsable(ctx, nil, clientsecrets.OwnerOf(conv.ToPGText(authCtx.ActiveOrganizationID), conv.ToNullUUID(*authCtx.ProjectID))); err != nil {
+			return clientSecretWriteError(ctx, s.logger, err)
 		}
 	}
 

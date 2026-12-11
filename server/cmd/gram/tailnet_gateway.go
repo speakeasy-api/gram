@@ -208,7 +208,7 @@ func newTailnetGatewayCommand() *cli.Command {
 			// Auth keys and node state are sealed under each organization's
 			// key. The gateway only decrypts and encrypts; the reconciler mints
 			// the keys.
-			orgEncryption, err := newOrgEncryption(ctx, logger, c, db, newGCPIdentity(ctx, logger, c), newAuditLogger())
+			orgEncryption, err := newOrgEncryption(ctx, logger, c, db, newGCPIdentity(ctx, logger, c), newAuditLogger(), meterProvider)
 			if err != nil {
 				return err
 			}

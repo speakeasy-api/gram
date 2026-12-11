@@ -369,16 +369,69 @@ func (t *Transitions) StartInOrgKMS(ctx context.Context, organizationID string, 
 				return repo.OrganizationEncryptionTransition{}, nil, fmt.Errorf("%w: start in org_kms from %s", ErrTransitionNotAllowed, before.State)
 			}
 
-			now, err := q.GetEncryptionClock(ctx)
-			if err != nil {
-				return repo.OrganizationEncryptionTransition{}, nil, fmt.Errorf("read database clock: %w", err)
+			row, err := createOrgKMSTransition(ctx, q, organizationID, useCase)
+			return row, nil, err
+		})
+}
+
+// StartOnFirstWrite records the first transition of an organization's use
+// case when it first writes a value for it. An organization that holds no
+// values for the use case starts directly in org_kms, as StartInOrgKMS does.
+// One that already holds values, or values that may be its own but are stored
+// without an organization, is enrolled in dual_write instead, so those values
+// stay readable until they are backfilled and finalized.
+//
+// It reads the transition before anything else, so a writer whose cached
+// state predates another process recording a row provisions nothing. It then
+// counts values on the pool before taking the organization lock, so a start
+// holds one connection at a time besides its caller's. Every writer in a
+// process that starts organizations on first write starts the use case before
+// writing, so only a process that does not can add values between the count
+// and the lock. It provisions before recording anything and records nothing
+// if that fails. It returns ErrTransitionNotAllowed when the organization
+// already has a transition row.
+func (t *Transitions) StartOnFirstWrite(ctx context.Context, organizationID string, useCase UseCase, stores []CopyStore, actor Actor) (Transition, error) {
+	if err := t.requireWritable(useCase); err != nil {
+		return Transition{}, err
+	}
+	if err := requireStores(useCase, stores); err != nil {
+		return Transition{}, err
+	}
+
+	current, err := t.GetFresh(ctx, organizationID, useCase)
+	if err != nil {
+		return Transition{}, err
+	}
+	if current.Generation != 0 {
+		return Transition{}, fmt.Errorf("%w: start on first write from %s", ErrTransitionNotAllowed, current.State)
+	}
+
+	counts, err := CountStores(ctx, organizationID, stores)
+	if err != nil {
+		return Transition{}, err
+	}
+	holdsValues := counts.Values > 0 || counts.Unattributed > 0
+
+	if err := t.provisioner.EnsureUseCase(ctx, organizationID, useCase, actor); err != nil {
+		return Transition{}, fmt.Errorf("provision organization encryption: %w", err)
+	}
+
+	return t.change(ctx, organizationID, useCase, actor, t.logFirstWrite,
+		func(ctx context.Context, q *repo.Queries, before *repo.OrganizationEncryptionTransition) (repo.OrganizationEncryptionTransition, *audit.OrganizationEncryptionTransitionMetadata, error) {
+			if before != nil {
+				return repo.OrganizationEncryptionTransition{}, nil, fmt.Errorf("%w: start on first write from %s", ErrTransitionNotAllowed, before.State)
+			}
+
+			if !holdsValues {
+				row, err := createOrgKMSTransition(ctx, q, organizationID, useCase)
+				return row, nil, err
 			}
 
 			row, err := q.CreateEncryptionTransition(ctx, repo.CreateEncryptionTransitionParams{
 				OrganizationID:          organizationID,
 				UseCase:                 string(useCase),
-				State:                   string(TransitionStateOrgKMS),
-				PlatformCopiesClearedAt: now,
+				State:                   string(TransitionStateDualWrite),
+				PlatformCopiesClearedAt: pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
 			})
 			if err != nil {
 				return repo.OrganizationEncryptionTransition{}, nil, fmt.Errorf("create encryption transition: %w", err)
@@ -386,6 +439,43 @@ func (t *Transitions) StartInOrgKMS(ctx context.Context, organizationID string, 
 
 			return row, nil, nil
 		})
+}
+
+// logFirstWrite audits a first-write transition as the change it made: an
+// enroll for dual_write, a start in org_kms otherwise.
+func (t *Transitions) logFirstWrite(ctx context.Context, dbtx auditrepo.DBTX, event audit.LogOrganizationEncryptionTransitionEvent) error {
+	if event.TransitionSnapshotAfter != nil && event.TransitionSnapshotAfter.State == string(TransitionStateDualWrite) {
+		if err := t.audit.LogOrganizationEncryptionTransitionEnroll(ctx, dbtx, event); err != nil {
+			return fmt.Errorf("log enroll: %w", err)
+		}
+		return nil
+	}
+
+	if err := t.audit.LogOrganizationEncryptionTransitionStartOrgKMS(ctx, dbtx, event); err != nil {
+		return fmt.Errorf("log start in org_kms: %w", err)
+	}
+	return nil
+}
+
+// createOrgKMSTransition creates an org_kms transition row with its
+// platform-key copies marked cleared at the database clock's now.
+func createOrgKMSTransition(ctx context.Context, q *repo.Queries, organizationID string, useCase UseCase) (repo.OrganizationEncryptionTransition, error) {
+	now, err := q.GetEncryptionClock(ctx)
+	if err != nil {
+		return repo.OrganizationEncryptionTransition{}, fmt.Errorf("read database clock: %w", err)
+	}
+
+	row, err := q.CreateEncryptionTransition(ctx, repo.CreateEncryptionTransitionParams{
+		OrganizationID:          organizationID,
+		UseCase:                 string(useCase),
+		State:                   string(TransitionStateOrgKMS),
+		PlatformCopiesClearedAt: now,
+	})
+	if err != nil {
+		return repo.OrganizationEncryptionTransition{}, fmt.Errorf("create encryption transition: %w", err)
+	}
+
+	return row, nil
 }
 
 // FinalizeRequest is what finalize checks before moving to org_kms.

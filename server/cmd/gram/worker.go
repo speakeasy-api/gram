@@ -486,7 +486,7 @@ func newWorkerCommand() *cli.Command {
 			// without an error. A configuration error stops the worker: a silently
 			// disabled sweep would leave organizations whose key was revoked
 			// unsuspended.
-			orgEncryption, err := newOrgEncryption(ctx, logger, c, db, gcpIdentity, auditLogger)
+			orgEncryption, err := newOrgEncryption(ctx, logger, c, db, gcpIdentity, auditLogger, meterProvider)
 			if err != nil {
 				return err
 			}

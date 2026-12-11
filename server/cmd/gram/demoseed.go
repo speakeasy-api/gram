@@ -193,7 +193,7 @@ func newDemoSeedCommand() *cli.Command {
 				// reseed an organization enrolled in Slack workspace token
 				// encryption. Built before the tenant seed deletes the existing
 				// connection, so a failure here leaves that connection in place.
-				orgEncryption, err := newOrgEncryption(ctx, logger, c, db, newGCPIdentity(ctx, logger, c), newAuditLogger())
+				orgEncryption, err := newOrgEncryption(ctx, logger, c, db, newGCPIdentity(ctx, logger, c), newAuditLogger(), otel.GetMeterProvider())
 				if err != nil {
 					return fmt.Errorf("local seed organization encryption: %w", err)
 				}

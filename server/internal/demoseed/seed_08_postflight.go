@@ -22,6 +22,14 @@ func (s *seeder) postflight(ctx context.Context) error {
 		return fmt.Errorf("expected one illustrative custom domain, got %d", domains)
 	}
 
+	oauthTransitions, err := s.q.OrgCountOAuthTransitionsInPlatformKey(ctx, s.orgID())
+	if err != nil {
+		return fmt.Errorf("count oauth encryption transitions in platform_key: %w", err)
+	}
+	if oauthTransitions != 2 {
+		return fmt.Errorf("expected both oauth use cases in platform_key, got %d", oauthTransitions)
+	}
+
 	count, err := s.q.PostflightCountRegistryPromotionCandidates(ctx, repo.PostflightCountRegistryPromotionCandidatesParams{OrgID: s.orgID(), ProjectID: s.projectID()})
 	if err != nil {
 		return fmt.Errorf("count synthetic catalogue promotion candidates: %w", err)

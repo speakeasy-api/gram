@@ -18,6 +18,16 @@
 // organization that still belong to one as unattributed, which keeps that
 // organization from finalizing.
 //
+// An organization without a transition row for oauth-session-tokens records
+// its first transition on its first write in a process with organization
+// encryption (orgencryption.FirstWriteStarter): RequireUsable and every write
+// create the organization's key and an org_kms transition first (dual_write
+// when it already holds tokens), and fail when they cannot rather than
+// writing a platform-key copy. That start locks the organization row on its
+// own connection, so a caller holding a lock on that row, such as
+// LockOrganizationForRemoteSessionWrite's, must call RequireUsable before
+// taking it.
+//
 // Transition state is read through the database handle the caller holds. The
 // organization key's configuration and data key are still loaded from the
 // process's pool on a cache miss, so a writer holding a transaction can
@@ -188,17 +198,23 @@ func platformOnly(organizationID pgtype.Text) bool {
 
 // decide returns the decision for a row's organization, reading transition
 // state through db on a cache miss, or through the process's pool when db is
-// nil.
-func (t *Tokens) decide(ctx context.Context, db repo.DBTX, organizationID pgtype.Text) (decision, error) {
+// nil. A writer passes forWrite, which starts the organization in org_kms
+// first when this is its first write.
+func (t *Tokens) decide(ctx context.Context, db repo.DBTX, organizationID pgtype.Text, forWrite bool) (decision, error) {
 	if platformOnly(organizationID) {
 		return decision{platformOnly: true, d: orgencryption.Decision{OrganizationID: "", UseCase: "", State: "", Generation: 0}}, nil
 	}
 
 	var d orgencryption.Decision
 	var err error
-	if db == nil {
+	switch {
+	case forWrite && db == nil:
+		d, err = t.cipher.DecideToWrite(ctx, organizationID.String, orgencryption.UseCaseOAuthSessionTokens)
+	case forWrite:
+		d, err = t.cipher.DecideToWriteIn(ctx, db, organizationID.String, orgencryption.UseCaseOAuthSessionTokens)
+	case db == nil:
 		d, err = t.cipher.Decide(ctx, organizationID.String, orgencryption.UseCaseOAuthSessionTokens)
-	} else {
+	default:
 		d, err = t.cipher.DecideIn(ctx, db, organizationID.String, orgencryption.UseCaseOAuthSessionTokens)
 	}
 	if err != nil {
@@ -240,7 +256,7 @@ func (t *Tokens) Open(ctx context.Context, db repo.DBTX, organizationID pgtype.T
 		stored.Org = pgtype.Text{String: "", Valid: false}
 	}
 
-	dc, err := t.decide(ctx, db, organizationID)
+	dc, err := t.decide(ctx, db, organizationID, false)
 	if err != nil {
 		return "", err
 	}
@@ -266,8 +282,9 @@ func (t *Tokens) Open(ctx context.Context, db repo.DBTX, organizationID pgtype.T
 	return string(plaintext), nil
 }
 
-// RequireUsable checks that a value could be sealed for the organization now.
-// Callers run it before an irreversible call to a provider whose result must
+// RequireUsable checks that a value could be sealed for the organization now,
+// starting the organization in org_kms when this is its first write. Callers
+// run it before an irreversible call to a provider whose result must
 // then be stored, such as a refresh that may rotate the refresh token, and
 // skip the call when it fails. db is whatever the caller already holds, or
 // nil.
@@ -276,7 +293,7 @@ func (t *Tokens) Open(ctx context.Context, db repo.DBTX, organizationID pgtype.T
 // pass, and a write after the provider call can still fail. Then the
 // provider's result is lost, and a rotated refresh token with it.
 func (t *Tokens) RequireUsable(ctx context.Context, db repo.DBTX, organizationID pgtype.Text) error {
-	dc, err := t.decide(ctx, db, organizationID)
+	dc, err := t.decide(ctx, db, organizationID, true)
 	if err != nil {
 		return err
 	}
@@ -317,7 +334,7 @@ func (t *Tokens) seal(ctx context.Context, dc decision, columns orgencryption.Co
 // is missing and write returns notFound. It never asks the caller to repeat
 // whatever produced the plaintext.
 func (t *Tokens) write(ctx context.Context, dbtx repo.DBTX, organizationID pgtype.Text, notFound error, attempt func(decision) (bool, error)) error {
-	dc, err := t.decide(ctx, dbtx, organizationID)
+	dc, err := t.decide(ctx, dbtx, organizationID, true)
 	if err != nil {
 		return err
 	}

@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/sync/singleflight"
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/audit"
@@ -48,6 +49,11 @@ const (
 	// keyCleanupTimeout bounds best-effort cleanup of an abandoned KMS key,
 	// independently of the request that abandoned it.
 	keyCleanupTimeout = 30 * time.Second
+
+	// configCreateTimeout bounds creating an organization's configuration
+	// when concurrent callers share it, since it outlives any one caller's
+	// cancellation. Minting a managed KEK and its IAM policy takes seconds.
+	configCreateTimeout = time.Minute
 
 	// reasonMaxLen bounds provider error text stored on the configuration.
 	reasonMaxLen = 300
@@ -98,6 +104,11 @@ type Provisioner struct {
 	service      *Service
 	cfg          ProvisionerConfig
 	now          func() time.Time
+
+	// configCreates shares one configuration creation between concurrent
+	// callers for an organization, such as the first writes of two use
+	// cases, so a burst in one process mints one managed KEK.
+	configCreates *singleflight.Group
 }
 
 // NewProvisioner wires key management. service, when set, has its caches
@@ -114,15 +125,16 @@ func NewProvisioner(logger *slog.Logger, db *pgxpool.Pool, identity *gcpauth.Ide
 	}
 
 	return &Provisioner{
-		logger:       logger.With(attr.SlogComponent("orgencryption")),
-		db:           db,
-		identity:     identity,
-		keys:         &keyResolver{cfg: cfg.Keys, identity: identity, clients: clients},
-		provisioning: provisioning,
-		audit:        auditLogger,
-		service:      service,
-		cfg:          cfg,
-		now:          time.Now,
+		logger:        logger.With(attr.SlogComponent("orgencryption")),
+		db:            db,
+		identity:      identity,
+		keys:          &keyResolver{cfg: cfg.Keys, identity: identity, clients: clients},
+		provisioning:  provisioning,
+		audit:         auditLogger,
+		service:       service,
+		cfg:           cfg,
+		now:           time.Now,
+		configCreates: &singleflight.Group{},
 	}, nil
 }
 
@@ -158,7 +170,8 @@ func (p *Provisioner) EnsureUseCase(ctx context.Context, organizationID string, 
 }
 
 // ensureConfig returns the organization's configuration, creating it with a
-// freshly minted managed KEK when there is none.
+// freshly minted managed KEK when there is none. Concurrent callers in this
+// process share one creation.
 func (p *Provisioner) ensureConfig(ctx context.Context, logger *slog.Logger, organizationID string, actor Actor) (repo.OrganizationEncryptionConfig, error) {
 	config, err := repo.New(p.db).GetOrganizationEncryptionConfig(ctx, organizationID)
 	switch {
@@ -168,6 +181,44 @@ func (p *Provisioner) ensureConfig(ctx context.Context, logger *slog.Logger, org
 		return repo.OrganizationEncryptionConfig{}, fmt.Errorf("load organization encryption config: %w", err)
 	}
 
+	flight := p.configCreates.DoChan(organizationID, func() (any, error) {
+		// Callers still waiting on the flight get its result even when the
+		// one that started it gives up. configCreateTimeout bounds it.
+		flightCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), configCreateTimeout)
+		defer cancel()
+
+		// A caller that read no configuration can start a flight just after
+		// another one recorded it, so read it again before minting a key.
+		existing, err := repo.New(p.db).GetOrganizationEncryptionConfig(flightCtx, organizationID)
+		switch {
+		case err == nil:
+			return existing, nil
+		case !errors.Is(err, pgx.ErrNoRows):
+			return repo.OrganizationEncryptionConfig{}, fmt.Errorf("load organization encryption config: %w", err)
+		}
+
+		return p.createConfig(flightCtx, logger, organizationID, actor)
+	})
+
+	select {
+	case <-ctx.Done():
+		return repo.OrganizationEncryptionConfig{}, fmt.Errorf("wait for organization encryption config: %w", ctx.Err())
+	case result := <-flight:
+		if result.Err != nil {
+			return repo.OrganizationEncryptionConfig{}, result.Err
+		}
+		created, ok := result.Val.(repo.OrganizationEncryptionConfig)
+		if !ok {
+			return repo.OrganizationEncryptionConfig{}, errors.New("orgencryption: unexpected organization encryption config result")
+		}
+		return created, nil
+	}
+}
+
+// createConfig mints a managed KEK and records the organization's
+// configuration with it. When another request recorded a configuration first,
+// it abandons its own key and returns that one.
+func (p *Provisioner) createConfig(ctx context.Context, logger *slog.Logger, organizationID string, actor Actor) (repo.OrganizationEncryptionConfig, error) {
 	platform, err := p.resolvePlatformCredential(ctx, logger)
 	if err != nil {
 		return repo.OrganizationEncryptionConfig{}, err

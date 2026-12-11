@@ -31,6 +31,15 @@
 // clear removes: CopyStore writes change only the copy column they name, and
 // that secret never opened.
 //
+// An organization without a transition row for oauth-client-secrets records
+// its first transition on its first write in a process with organization
+// encryption (orgencryption.FirstWriteStarter): RequireUsable and Set create
+// the organization's key and an org_kms transition first (dual_write when it
+// already holds secrets), and fail when they cannot rather than writing a
+// platform-key copy. That start locks the organization row on its own
+// connection, so a caller must not hold a lock on that row when it calls
+// either one inside a transaction.
+//
 // Transition state is read through the database handle the caller holds. The
 // organization key's configuration and data key are still loaded from the
 // process's pool on a cache miss, so a writer holding a transaction can briefly
@@ -172,7 +181,8 @@ func (s *Secrets) Open(ctx context.Context, db repo.DBTX, owner Owner, stored or
 	return string(plaintext), nil
 }
 
-// RequireUsable checks that a secret could be sealed for the owner now.
+// RequireUsable checks that a secret could be sealed for the owner now,
+// starting the owner's organization in org_kms when this is its first write.
 // Callers run it before an irreversible call to a provider whose secret must
 // then be stored, such as a dynamic client registration, and skip the call
 // when it fails. db is whatever the caller already holds, or nil.
@@ -181,7 +191,7 @@ func (s *Secrets) RequireUsable(ctx context.Context, db repo.DBTX, owner Owner) 
 		return s.requireUnattributedWritable(ctx, db, owner)
 	}
 
-	decision, err := s.decide(ctx, db, owner)
+	decision, err := s.decideToWrite(ctx, db, owner)
 	if err != nil {
 		return err
 	}
@@ -238,6 +248,23 @@ func (s *Secrets) decide(ctx context.Context, db repo.DBTX, owner Owner) (orgenc
 	return decision, nil
 }
 
+// decideToWrite is decide for a writer: it starts the owner's organization in
+// org_kms first when this is its first write.
+func (s *Secrets) decideToWrite(ctx context.Context, db repo.DBTX, owner Owner) (orgencryption.Decision, error) {
+	var decision orgencryption.Decision
+	var err error
+	if db == nil {
+		decision, err = s.cipher.DecideToWrite(ctx, owner.OrganizationID.String, orgencryption.UseCaseOAuthClientSecrets)
+	} else {
+		decision, err = s.cipher.DecideToWriteIn(ctx, db, owner.OrganizationID.String, orgencryption.UseCaseOAuthClientSecrets)
+	}
+	if err != nil {
+		return orgencryption.Decision{}, fmt.Errorf("decide client secret state: %w", err)
+	}
+
+	return decision, nil
+}
+
 // Set stores plaintext as the client's new or replaced secret, with the
 // expiry the issuer reported for it, and returns the updated row. It counts a
 // new revision and clears the client's upstream rejection marker. Run it in
@@ -279,9 +306,9 @@ func (s *Secrets) Set(ctx context.Context, dbtx repo.DBTX, clientID uuid.UUID, o
 	}
 
 	organizationID := owner.OrganizationID.String
-	decision, err := s.cipher.DecideIn(ctx, dbtx, organizationID, orgencryption.UseCaseOAuthClientSecrets)
+	decision, err := s.decideToWrite(ctx, dbtx, owner)
 	if err != nil {
-		return repo.RemoteSessionClient{}, fmt.Errorf("decide client secret state: %w", err)
+		return repo.RemoteSessionClient{}, err
 	}
 
 	for range maxWriteAttempts {

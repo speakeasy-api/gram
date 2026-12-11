@@ -9,12 +9,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/require"
 	goahttp "goa.design/goa/v3/http"
 
 	authrepo "github.com/speakeasy-api/gram/server/internal/auth/repo"
 	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
+	"github.com/speakeasy-api/gram/server/internal/oauthwire"
+	"github.com/speakeasy-api/gram/server/internal/orgencryption"
+	orgencryptionrepo "github.com/speakeasy-api/gram/server/internal/orgencryption/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 )
 
@@ -86,6 +90,85 @@ func TestProxyRegisterMountedHandlerRequiresPlatformAdminForTunnel(t *testing.T)
 	})
 	require.Equal(t, http.StatusForbidden, recorder.Code, "body=%s", recorder.Body.String())
 	require.False(t, upstreamCalled)
+}
+
+// newTestServiceWithUnusableSecretStorage returns a service whose
+// organization's client secrets are past platform_key in a process without
+// organization encryption, so no client secret can be stored.
+func newTestServiceWithUnusableSecretStorage(t *testing.T) (context.Context, *testInstance) {
+	t.Helper()
+
+	ctx, ti := newTestService(t)
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	_, err := orgencryptionrepo.New(ti.conn).CreateEncryptionTransition(ctx, orgencryptionrepo.CreateEncryptionTransitionParams{
+		OrganizationID:          authCtx.ActiveOrganizationID,
+		UseCase:                 string(orgencryption.UseCaseOAuthClientSecrets),
+		State:                   string(orgencryption.TransitionStateDualWrite),
+		PlatformCopiesClearedAt: pgtype.Timestamptz{},
+	})
+	require.NoError(t, err)
+
+	return ctx, ti
+}
+
+func TestProxyRegisterMountedHandlerChecksSecretStorageBeforeRegistering(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestServiceWithUnusableSecretStorage(t)
+
+	upstreamCalled := false
+	upstream := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		upstreamCalled = true
+	}))
+	t.Cleanup(upstream.Close)
+
+	recorder := serveProxyRegister(t, ctx, ti, remotesessions.ProxyRegisterRequest{
+		RegistrationEndpoint:    upstream.URL,
+		Scope:                   nil,
+		TokenEndpointAuthMethod: nil,
+		TunneledMcpServerID:     nil,
+	})
+	require.Equal(t, http.StatusServiceUnavailable, recorder.Code, "body=%s", recorder.Body.String())
+	require.False(t, upstreamCalled, "nothing is registered when the returned secret could not be stored")
+}
+
+func TestProxyRegisterMountedHandlerRegistersAPublicClientWithoutSecretStorage(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestServiceWithUnusableSecretStorage(t)
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"client_id":"public-client","token_endpoint_auth_method":"none"}`))
+	}))
+	t.Cleanup(upstream.Close)
+
+	recorder := serveProxyRegister(t, ctx, ti, remotesessions.ProxyRegisterRequest{
+		RegistrationEndpoint:    upstream.URL,
+		Scope:                   nil,
+		TokenEndpointAuthMethod: new(oauthwire.AuthMethodNone),
+		TunneledMcpServerID:     nil,
+	})
+	require.Equal(t, http.StatusOK, recorder.Code, "body=%s", recorder.Body.String())
+	var response remotesessions.ProxyRegisterResponse
+	require.NoError(t, json.NewDecoder(recorder.Body).Decode(&response))
+	require.Equal(t, "public-client", response.ClientID)
+}
+
+func TestProxyRegisterMountedHandlerRejectsAnInvalidEndpointBeforeCheckingSecretStorage(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestServiceWithUnusableSecretStorage(t)
+
+	recorder := serveProxyRegister(t, ctx, ti, remotesessions.ProxyRegisterRequest{
+		RegistrationEndpoint:    "http://idp.example.com/register",
+		Scope:                   nil,
+		TokenEndpointAuthMethod: nil,
+		TunneledMcpServerID:     nil,
+	})
+	require.Equal(t, http.StatusBadRequest, recorder.Code, "body=%s", recorder.Body.String())
 }
 
 func serveProxyRegister(t *testing.T, ctx context.Context, ti *testInstance, payload remotesessions.ProxyRegisterRequest) *httptest.ResponseRecorder {
