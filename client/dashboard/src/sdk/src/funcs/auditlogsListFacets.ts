@@ -42,7 +42,7 @@ import { Result } from "../types/fp.js";
  * listFacets auditlogs
  *
  * @remarks
- * List available audit log facet values across organization and projects.
+ * List available audit log facet values across organization and projects. A credential bound to one project sees only values from that project's entries.
  */
 export function auditlogsListFacets(
   client: GramCore,

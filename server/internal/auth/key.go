@@ -610,6 +610,9 @@ func (k *ByKey) KeyBasedAuth(ctx context.Context, key string, requiredScopes []s
 	} else {
 		ctx = contextvalues.WithLegacyAPIKeyAuthorization(ctx, authCtx)
 	}
+	if projectID != nil {
+		ctx = contextvalues.WithCredentialProject(ctx, *projectID)
+	}
 
 	loadAPIKeyInstruments().recordAuthenticated(ctx, key)
 	return ctx, nil

@@ -95,7 +95,7 @@ export class Projects extends ClientSDK {
    * getProject projects
    *
    * @remarks
-   * Get project details by slug.
+   * Get project details by slug. A credential bound to one project can get only that project.
    */
   async read(
     request: GetProjectRequest,

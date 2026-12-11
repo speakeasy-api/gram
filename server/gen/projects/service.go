@@ -17,7 +17,8 @@ import (
 
 // Manages projects in Speakeasy.
 type Service interface {
-	// Get project details by slug.
+	// Get project details by slug. A credential bound to one project can get only
+	// that project.
 	GetProject(context.Context, *GetProjectPayload) (res *GetProjectResult, err error)
 	// Create a new project. Rate limited per user and per organization.
 	CreateProject(context.Context, *CreateProjectPayload) (res *CreateProjectResult, err error)

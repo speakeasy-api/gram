@@ -960,8 +960,8 @@ var _ = Service("access", func() {
 			Attribute("resource_kind", String, "The kind of resource to describe.", func() {
 				Enum("mcp")
 			})
-			Attribute("resource_id", String, "The resource to describe. Give this or project_id.")
-			Attribute("project_id", String, "Describe a server not created yet in this project. Give this or resource_id.")
+			Attribute("resource_id", String, "The resource to describe. Give this or project_id. A credential bound to one project can name only a resource in that project.")
+			Attribute("project_id", String, "Describe a server not created yet in this project. Give this or resource_id. A credential bound to one project can name only that project.")
 			Required("resource_kind")
 			security.ByKeyPayload()
 			security.SessionPayload()
@@ -1111,9 +1111,9 @@ var _ = Service("access", func() {
 			Attribute("exclude_scopes", ArrayOf(String), "Leave out checks of these scopes, from the rows and from the total.", func() {
 				MaxLength(20)
 			})
-			Attribute("project_id", String, "Filter to a specific project.")
+			Attribute("project_id", String, "Filter to a specific project. A credential bound to one project defaults to it and cannot name another.")
 			Attribute("resolved", Boolean, "Filter by resolution state. True = only resolved, false = only unresolved.")
-			Attribute("ids", ArrayOf(String), "Fetch specific challenges by ID. When set, other filters and pagination are ignored.")
+			Attribute("ids", ArrayOf(String), "Fetch specific challenges by ID. When set, other filters and pagination are ignored, except that a credential bound to one project gets only challenges from that project, and any project_id it sends must name that project.")
 			Attribute("from", String, "Inclusive start of the window to list challenges from. Omit for the whole history.", func() {
 				Format(FormatDateTime)
 			})
@@ -1174,7 +1174,7 @@ var _ = Service("access", func() {
 			})
 			Attribute("principal_urn", String, "Filter by principal URN.")
 			Attribute("scope", String, "Filter by scope.")
-			Attribute("project_id", String, "Filter to a specific project.")
+			Attribute("project_id", String, "Filter to a specific project. A credential bound to one project defaults to it and cannot name another.")
 			Attribute("resolved", Boolean, "Filter by resolution state. True = only resolved, false = only unresolved.")
 			Attribute("limit", Int, func() {
 				Description("Maximum number of buckets to return.")

@@ -72,11 +72,14 @@ type GatewaySessionsResult struct {
 // service listGatewaySessionFacets method.
 type ListGatewaySessionFacetsPayload struct {
 	// Project gateway id. Omit, along with project_id, for the Organization
-	// Gateway; organization access is then required.
+	// Gateway; organization access is then required. A credential bound to one
+	// project that omits both selectors receives that project's Project Gateway,
+	// and project access is then required.
 	GatewayID *string
 	// Lists the sessions of this project's Project Gateway, which is the
 	// Organization Gateway limited to the project's MCP servers. Cannot be
-	// combined with gateway_id. Requires project access.
+	// combined with gateway_id. Requires project access. A credential bound to one
+	// project may name only that project.
 	ProjectID    *string
 	SessionToken *string
 	ApikeyToken  *string
@@ -86,11 +89,14 @@ type ListGatewaySessionFacetsPayload struct {
 // service listGatewaySessions method.
 type ListGatewaySessionsPayload struct {
 	// Project gateway id. Omit, along with project_id, for the Organization
-	// Gateway; organization access is then required.
+	// Gateway; organization access is then required. A credential bound to one
+	// project that omits both selectors receives that project's Project Gateway,
+	// and project access is then required.
 	GatewayID *string
 	// Lists the sessions of this project's Project Gateway, which is the
 	// Organization Gateway limited to the project's MCP servers. Cannot be
-	// combined with gateway_id. Requires project access.
+	// combined with gateway_id. Requires project access. A credential bound to one
+	// project may name only that project.
 	ProjectID    *string
 	SessionToken *string
 	ApikeyToken  *string

@@ -107,6 +107,10 @@ func (s *Service) resourceProjectID(ctx context.Context, organizationID, resourc
 	case err != nil:
 		return "", oops.E(oops.CodeUnexpected, err, "resolve resource project").LogError(ctx, s.logger)
 	}
+	// A project-bound credential reaches resources in its own project only.
+	if boundProjectID, bound := contextvalues.CredentialProject(ctx); bound && projectID != boundProjectID {
+		return "", oops.E(oops.CodeNotFound, nil, "server not found")
+	}
 	return projectID.String(), nil
 }
 
@@ -183,6 +187,10 @@ func (s *Service) newServerAudience(ctx context.Context, ac *contextvalues.AuthC
 	projectUUID, err := uuid.Parse(rawProjectID)
 	if err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "project id is not a valid identifier")
+	}
+	// A project-bound credential reaches its own project only.
+	if boundProjectID, bound := contextvalues.CredentialProject(ctx); bound && projectUUID != boundProjectID {
+		return nil, oops.E(oops.CodeNotFound, nil, "project not found")
 	}
 	project := authz.ProjectIDOf(projectUUID)
 	servers := authz.MCPServers(project)

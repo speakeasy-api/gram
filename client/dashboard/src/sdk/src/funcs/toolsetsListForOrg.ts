@@ -42,7 +42,7 @@ import { Result } from "../types/fp.js";
  * listToolsetsForOrg toolsets
  *
  * @remarks
- * List all toolsets across the organization (summary view)
+ * List all toolsets across the organization (summary view). A credential bound to one project lists the toolsets of that project only.
  */
 export function toolsetsListForOrg(
   client: GramCore,

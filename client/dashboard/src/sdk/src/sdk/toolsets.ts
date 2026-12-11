@@ -194,7 +194,7 @@ export class Toolsets extends ClientSDK {
    * listToolsetsForOrg toolsets
    *
    * @remarks
-   * List all toolsets across the organization (summary view)
+   * List all toolsets across the organization (summary view). A credential bound to one project lists the toolsets of that project only.
    */
   async listForOrg(
     request?: ListToolsetsForOrgRequest | undefined,

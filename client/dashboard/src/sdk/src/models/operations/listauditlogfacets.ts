@@ -39,7 +39,7 @@ export type QueryParamOrigin = ClosedEnum<typeof QueryParamOrigin>;
 
 export type ListAuditLogFacetsRequest = {
   /**
-   * Project slug to filter facet values to a specific project.
+   * Project slug to filter facet values to a specific project. A credential bound to one project defaults to it and cannot name another.
    */
   projectSlug?: string | undefined;
   /**

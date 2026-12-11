@@ -159,3 +159,26 @@ func InitAuthContext(t *testing.T, ctx context.Context, conn *pgxpool.Pool, sess
 
 	return ctx
 }
+
+// WithLegacyAPIKey returns ctx authenticated as a legacy API key created by the
+// same user in the same organization. A non-nil project binds the key to that
+// project, as key authentication does for a key stored with one.
+func WithLegacyAPIKey(t *testing.T, ctx context.Context, project *uuid.UUID) context.Context {
+	t.Helper()
+
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok, "auth context not found")
+
+	keyCtx := *authCtx
+	keyCtx.SessionID = nil
+	keyCtx.APIKeyID = uuid.NewString()
+	keyCtx.APIKeyName = "test-key"
+	keyCtx.APIKeyScopes = []string{"consumer", "producer"}
+	keyCtx.ProjectID = project
+	keyCtx.ProjectSlug = nil
+	ctx = contextvalues.WithLegacyAPIKeyAuthorization(ctx, &keyCtx)
+	if project != nil {
+		ctx = contextvalues.WithCredentialProject(ctx, *project)
+	}
+	return ctx
+}

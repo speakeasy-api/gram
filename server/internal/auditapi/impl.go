@@ -375,8 +375,15 @@ func (s *Service) ListFacets(ctx context.Context, payload *gen.ListFacetsPayload
 	}, nil
 }
 
+// resolveProjectID returns the project that audit results are limited to. A
+// project-bound credential is limited to its own project, and a request from
+// one that names another project gets the same not found as for a missing one.
 func (s *Service) resolveProjectID(ctx context.Context, organizationID string, projectSlug string) (uuid.NullUUID, error) {
+	boundProjectID, bound := contextvalues.CredentialProject(ctx)
 	if projectSlug == "" {
+		if bound {
+			return uuid.NullUUID{UUID: boundProjectID, Valid: true}, nil
+		}
 		return uuid.NullUUID{UUID: uuid.Nil, Valid: false}, nil
 	}
 
@@ -389,6 +396,8 @@ func (s *Service) resolveProjectID(ctx context.Context, organizationID string, p
 		return uuid.NullUUID{}, oops.C(oops.CodeNotFound)
 	case err != nil:
 		return uuid.NullUUID{}, oops.E(oops.CodeUnexpected, err, "error getting project by slug").LogError(ctx, s.logger, attr.SlogProjectSlug(projectSlug), attr.SlogOrganizationID(organizationID))
+	case bound && project.ID != boundProjectID:
+		return uuid.NullUUID{}, oops.C(oops.CodeNotFound)
 	default:
 		return uuid.NullUUID{UUID: project.ID, Valid: true}, nil
 	}

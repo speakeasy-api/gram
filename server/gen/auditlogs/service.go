@@ -17,9 +17,11 @@ import (
 
 // Manages audit logs in Speakeasy.
 type Service interface {
-	// List audit logs across organization and projects.
+	// List audit logs across organization and projects. A credential bound to one
+	// project sees only that project's entries.
 	List(context.Context, *ListPayload) (res *ListAuditLogsResult, err error)
-	// List available audit log facet values across organization and projects.
+	// List available audit log facet values across organization and projects. A
+	// credential bound to one project sees only values from that project's entries.
 	ListFacets(context.Context, *ListFacetsPayload) (res *ListAuditLogFacetsResult, err error)
 }
 
@@ -111,7 +113,8 @@ type ListAuditLogsResult struct {
 type ListFacetsPayload struct {
 	ApikeyToken  *string
 	SessionToken *string
-	// Project slug to filter facet values to a specific project.
+	// Project slug to filter facet values to a specific project. A credential
+	// bound to one project defaults to it and cannot name another.
 	ProjectSlug *string
 	// Category of entries to compute facet values from, matching the list being
 	// filtered. Defaults to 'configuration'.
@@ -129,7 +132,8 @@ type ListPayload struct {
 	SessionToken *string
 	// The cursor for paginating through audit logs.
 	Cursor *string
-	// Project slug to filter audit logs to a specific project.
+	// Project slug to filter audit logs to a specific project. A credential bound
+	// to one project defaults to it and cannot name another.
 	ProjectSlug *string
 	// Actor ID to filter audit logs to a specific actor.
 	ActorID *string

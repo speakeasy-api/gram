@@ -65,6 +65,9 @@ func TestAuthenticateRechecksTheAuthorizer(t *testing.T) {
 	require.Equal(t, "user-1", credential.AuthorizerUserID)
 	require.True(t, credential.DerivesPolicyAtAdmission, "admission derives the credential's policy")
 	require.Empty(t, credential.DelegatedGrants)
+	bound, ok := contextvalues.CredentialProject(ctx)
+	require.True(t, ok)
+	require.Equal(t, project, bound, "a principal credential is bound to its project")
 
 	require.NoError(t, orgrepo.New(db).DeleteOrganizationUserRelationship(t.Context(), orgrepo.DeleteOrganizationUserRelationshipParams{OrganizationID: "org-test", UserID: pgtype.Text{String: "user-2", Valid: true}}))
 	_, err = issuer.Authenticate(t.Context(), mintFor(t, issuer, project, "user-2"))

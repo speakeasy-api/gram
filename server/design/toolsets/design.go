@@ -67,7 +67,7 @@ var _ = Service("toolsets", func() {
 	})
 
 	Method("listToolsetsForOrg", func() {
-		Description("List all toolsets across the organization (summary view)")
+		Description("List all toolsets across the organization (summary view). A credential bound to one project lists the toolsets of that project only.")
 
 		Security(security.Session)
 		Security(security.ByKey, func() {

@@ -12,11 +12,11 @@ export type ListGatewaySessionFacetsSecurity = {
 
 export type ListGatewaySessionFacetsRequest = {
   /**
-   * Project gateway id. Omit, along with project_id, for the Organization Gateway; organization access is then required.
+   * Project gateway id. Omit, along with project_id, for the Organization Gateway; organization access is then required. A credential bound to one project that omits both selectors receives that project's Project Gateway, and project access is then required.
    */
   gatewayId?: string | undefined;
   /**
-   * Lists the sessions of this project's Project Gateway, which is the Organization Gateway limited to the project's MCP servers. Cannot be combined with gateway_id. Requires project access.
+   * Lists the sessions of this project's Project Gateway, which is the Organization Gateway limited to the project's MCP servers. Cannot be combined with gateway_id. Requires project access. A credential bound to one project may name only that project.
    */
   projectId?: string | undefined;
   /**

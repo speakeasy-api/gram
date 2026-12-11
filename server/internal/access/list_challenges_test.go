@@ -561,12 +561,19 @@ func insertCHChallengeRow(t *testing.T, ti *testInstance, orgID, challengeID, ou
 
 func insertCHChallengeRowWithSelector(t *testing.T, ti *testInstance, orgID, challengeID, outcome, principalURN, scope, resourceKind, resourceID, selector string, userID, userEmail *string) {
 	t.Helper()
-	insertCHChallengeRowAs(t, ti, orgID, challengeID, outcome, principalURN, "user", scope, resourceKind, resourceID, selector, userID, userEmail)
+	insertCHChallengeRowInProject(t, ti, orgID, "", challengeID, outcome, principalURN, "user", scope, resourceKind, resourceID, selector, userID, userEmail)
 }
 
 // insertCHChallengeRowAs inserts a challenge row recorded against a principal
 // of the given type, such as an agent or a workload.
 func insertCHChallengeRowAs(t *testing.T, ti *testInstance, orgID, challengeID, outcome, principalURN, principalType, scope, resourceKind, resourceID, selector string, userID, userEmail *string) {
+	t.Helper()
+	insertCHChallengeRowInProject(t, ti, orgID, "", challengeID, outcome, principalURN, principalType, scope, resourceKind, resourceID, selector, userID, userEmail)
+}
+
+// insertCHChallengeRowInProject inserts a challenge row recorded against one
+// project. An empty projectID records an organization-level challenge.
+func insertCHChallengeRowInProject(t *testing.T, ti *testInstance, orgID, projectID, challengeID, outcome, principalURN, principalType, scope, resourceKind, resourceID, selector string, userID, userEmail *string) {
 	t.Helper()
 
 	err := ti.chConn.Exec(t.Context(), `
@@ -583,7 +590,7 @@ func insertCHChallengeRowAs(t *testing.T, ti *testInstance, orgID, challengeID, 
 			"matched_grants.principal_urn", "matched_grants.scope", "matched_grants.selector", "matched_grants.matched_via_check_scope",
 			evaluated_grant_count, filter_candidate_count, filter_allowed_count
 		) VALUES (
-			?, now64(9), ?, '',
+			?, now64(9), ?, ?,
 			'00000000000000000000000000000000', '0000000000000000',
 			?, ?,
 			?, ?,
@@ -595,7 +602,7 @@ func insertCHChallengeRowAs(t *testing.T, ti *testInstance, orgID, challengeID, 
 			array(), array(), array(), array(),
 			0, 0, 0
 		)`,
-		challengeID, orgID,
+		challengeID, orgID, projectID,
 		principalURN, principalType,
 		userID, userEmail,
 		outcome,

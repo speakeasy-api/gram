@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -928,6 +929,26 @@ func (s *Service) fetchChallengeUserInfo(ctx context.Context, userIDs []string) 
 	return userMap
 }
 
+// challengeProjectFilter returns the project that challenge results are
+// limited to. A project-bound credential is limited to its own project, and a
+// request from one that names another project is refused.
+func challengeProjectFilter(ctx context.Context, requested *string) (*string, error) {
+	boundProjectID, bound := contextvalues.CredentialProject(ctx)
+	if !bound {
+		return requested, nil
+	}
+	if requested != nil {
+		requestedID, err := uuid.Parse(*requested)
+		if err != nil {
+			return nil, oops.E(oops.CodeBadRequest, err, "invalid project id")
+		}
+		if requestedID != boundProjectID {
+			return nil, oops.C(oops.CodeForbidden)
+		}
+	}
+	return new(boundProjectID.String()), nil
+}
+
 func (s *Service) ListChallenges(ctx context.Context, payload *gen.ListChallengesPayload) (*gen.ListChallengesResult, error) {
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	if !ok || authCtx == nil {
@@ -941,6 +962,11 @@ func (s *Service) ListChallenges(ctx context.Context, payload *gen.ListChallenge
 		attr.UserID(authCtx.UserID),
 	)
 
+	projectFilter, err := challengeProjectFilter(ctx, payload.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+
 	chQueries := chrepo.New(s.chReadConn)
 
 	// Fast path: fetch specific challenges by ID (used for bucket expansion).
@@ -948,6 +974,11 @@ func (s *Service) ListChallenges(ctx context.Context, payload *gen.ListChallenge
 		challenges, err := chQueries.ListChallengesByIDs(ctx, authCtx.ActiveOrganizationID, payload.Ids)
 		if err != nil {
 			return nil, oops.E(oops.CodeUnexpected, err, "list challenges by ids from clickhouse").LogError(ctx, s.logger)
+		}
+		if boundProjectID, bound := contextvalues.CredentialProject(ctx); bound {
+			challenges = slices.DeleteFunc(challenges, func(c chrepo.ChallengeSummary) bool {
+				return c.ProjectID != boundProjectID.String()
+			})
 		}
 		return s.buildChallengeResult(ctx, authCtx, challenges, len(challenges))
 	}
@@ -979,7 +1010,7 @@ func (s *Service) ListChallenges(ctx context.Context, payload *gen.ListChallenge
 	filters := chrepo.ChallengeListFilters{
 		ChallengeFilters: chrepo.ChallengeFilters{
 			OrganizationID: authCtx.ActiveOrganizationID,
-			ProjectID:      payload.ProjectID,
+			ProjectID:      projectFilter,
 			Outcome:        payload.Outcome,
 			PrincipalURN:   payload.PrincipalUrn,
 			PrincipalURNs:  principalURNs,
@@ -1262,6 +1293,11 @@ func (s *Service) ListChallengeBuckets(ctx context.Context, payload *gen.ListCha
 		attr.UserID(authCtx.UserID),
 	)
 
+	projectFilter, err := challengeProjectFilter(ctx, payload.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+
 	pgQueries := repo.New(s.db)
 	var resolvedChallengeIDs []string
 	if payload.Resolved != nil {
@@ -1289,7 +1325,7 @@ func (s *Service) ListChallengeBuckets(ctx context.Context, payload *gen.ListCha
 	filters := chrepo.ChallengeBucketFilters{
 		ChallengeFilters: chrepo.ChallengeFilters{
 			OrganizationID: authCtx.ActiveOrganizationID,
-			ProjectID:      payload.ProjectID,
+			ProjectID:      projectFilter,
 			Outcome:        payload.Outcome,
 			PrincipalURN:   payload.PrincipalUrn,
 			PrincipalURNs:  principalURNs,

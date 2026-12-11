@@ -109,6 +109,10 @@ func (s *Service) GetProject(ctx context.Context, payload *gen.GetProjectPayload
 	case err != nil:
 		return nil, oops.E(oops.CodeUnexpected, err, "error getting project by slug").LogError(ctx, s.logger, attr.SlogProjectSlug(slug), attr.SlogOrganizationID(authCtx.ActiveOrganizationID))
 	}
+	// A project-bound credential reads its own project only.
+	if boundProjectID, bound := contextvalues.CredentialProject(ctx); bound && proj.ID != boundProjectID {
+		return nil, oops.C(oops.CodeNotFound)
+	}
 
 	if err := s.authz.Require(ctx, authz.Project(authz.ProjectIDOf(proj.ID)).Read()); err != nil {
 		var shareableErr *oops.ShareableError

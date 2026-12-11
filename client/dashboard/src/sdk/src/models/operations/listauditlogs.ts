@@ -48,7 +48,7 @@ export type ListAuditLogsRequest = {
    */
   cursor?: string | undefined;
   /**
-   * Project slug to filter audit logs to a specific project.
+   * Project slug to filter audit logs to a specific project. A credential bound to one project defaults to it and cannot name another.
    */
   projectSlug?: string | undefined;
   /**

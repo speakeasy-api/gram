@@ -42,7 +42,7 @@ import { Result } from "../types/fp.js";
  * getProject projects
  *
  * @remarks
- * Get project details by slug.
+ * Get project details by slug. A credential bound to one project can get only that project.
  */
 export function projectsRead(
   client: GramCore,

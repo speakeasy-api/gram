@@ -46,7 +46,7 @@ import {
  * list auditlogs
  *
  * @remarks
- * List audit logs across organization and projects.
+ * List audit logs across organization and projects. A credential bound to one project sees only that project's entries.
  */
 export function auditlogsList(
   client: GramCore,

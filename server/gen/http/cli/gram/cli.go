@@ -17143,8 +17143,8 @@ func auditlogsUsage() {
 	fmt.Fprintln(os.Stderr, `Manages audit logs in Speakeasy.`)
 	fmt.Fprintf(os.Stderr, "Usage:\n    %s [globalflags] auditlogs COMMAND [flags]\n\n", os.Args[0])
 	fmt.Fprintln(os.Stderr, "COMMAND:")
-	fmt.Fprintln(os.Stderr, `    list: List audit logs across organization and projects.`)
-	fmt.Fprintln(os.Stderr, `    list-facets: List available audit log facet values across organization and projects.`)
+	fmt.Fprintln(os.Stderr, `    list: List audit logs across organization and projects. A credential bound to one project sees only that project's entries.`)
+	fmt.Fprintln(os.Stderr, `    list-facets: List available audit log facet values across organization and projects. A credential bound to one project sees only values from that project's entries.`)
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, "Additional help:")
 	fmt.Fprintf(os.Stderr, "    %s auditlogs COMMAND --help\n", os.Args[0])
@@ -17170,7 +17170,7 @@ func auditlogsListUsage() {
 
 	// Description
 	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, `List audit logs across organization and projects.`)
+	fmt.Fprintln(os.Stderr, `List audit logs across organization and projects. A credential bound to one project sees only that project's entries.`)
 
 	// Flags list
 	fmt.Fprintln(os.Stderr, `    -cursor STRING: `)
@@ -17205,7 +17205,7 @@ func auditlogsListFacetsUsage() {
 
 	// Description
 	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, `List available audit log facet values across organization and projects.`)
+	fmt.Fprintln(os.Stderr, `List available audit log facet values across organization and projects. A credential bound to one project sees only values from that project's entries.`)
 
 	// Flags list
 	fmt.Fprintln(os.Stderr, `    -project-slug STRING: `)
@@ -21988,7 +21988,7 @@ func keysUsage() {
 	fmt.Fprintln(os.Stderr, `    list-keys: List an organization's api keys, newest first. Send limit to get one page at a time and follow next_cursor for the rest. Without limit, every matching key is returned in one response.`)
 	fmt.Fprintln(os.Stderr, `    revoke-key: Revoke a api key`)
 	fmt.Fprintln(os.Stderr, `    update-key-policy: Replace an ordinary key's own policy: the mcp:connect and mcp:auth grants, and their blocks, its server and auth client access is evaluated against. Agent keys keep their delegated grants. Requires org admin.`)
-	fmt.Fprintln(os.Stderr, `    verify-key: Verify an api key`)
+	fmt.Fprintln(os.Stderr, `    verify-key: Verify an api key. A key bound to one project lists only that project.`)
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, "Additional help:")
 	fmt.Fprintf(os.Stderr, "    %s keys COMMAND --help\n", os.Args[0])
@@ -22135,7 +22135,7 @@ func keysVerifyKeyUsage() {
 
 	// Description
 	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, `Verify an api key`)
+	fmt.Fprintln(os.Stderr, `Verify an api key. A key bound to one project lists only that project.`)
 
 	// Flags list
 	fmt.Fprintln(os.Stderr, `    -apikey-token STRING: `)
@@ -25931,7 +25931,7 @@ func projectsUsage() {
 	fmt.Fprintln(os.Stderr, `Manages projects in Speakeasy.`)
 	fmt.Fprintf(os.Stderr, "Usage:\n    %s [globalflags] projects COMMAND [flags]\n\n", os.Args[0])
 	fmt.Fprintln(os.Stderr, "COMMAND:")
-	fmt.Fprintln(os.Stderr, `    get-project: Get project details by slug.`)
+	fmt.Fprintln(os.Stderr, `    get-project: Get project details by slug. A credential bound to one project can get only that project.`)
 	fmt.Fprintln(os.Stderr, `    create-project: Create a new project. Rate limited per user and per organization.`)
 	fmt.Fprintln(os.Stderr, `    update-project: Update the display name of the current project.`)
 	fmt.Fprintln(os.Stderr, `    list-projects: List all projects for an organization.`)
@@ -25953,7 +25953,7 @@ func projectsGetProjectUsage() {
 
 	// Description
 	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, `Get project details by slug.`)
+	fmt.Fprintln(os.Stderr, `Get project details by slug. A credential bound to one project can get only that project.`)
 
 	// Flags list
 	fmt.Fprintln(os.Stderr, `    -slug STRING: `)
@@ -32942,7 +32942,7 @@ func toolsetsUsage() {
 	fmt.Fprintln(os.Stderr, "COMMAND:")
 	fmt.Fprintln(os.Stderr, `    create-toolset: Create a new toolset with associated tools`)
 	fmt.Fprintln(os.Stderr, `    list-toolsets: List all toolsets for a project`)
-	fmt.Fprintln(os.Stderr, `    list-toolsets-for-org: List all toolsets across the organization (summary view)`)
+	fmt.Fprintln(os.Stderr, `    list-toolsets-for-org: List all toolsets across the organization (summary view). A credential bound to one project lists the toolsets of that project only.`)
 	fmt.Fprintln(os.Stderr, `    update-toolset: Update a toolset's properties including name, description, and HTTP tools`)
 	fmt.Fprintln(os.Stderr, `    delete-toolset: Delete a toolset by its ID`)
 	fmt.Fprintln(os.Stderr, `    get-toolset: Get detailed information about a toolset including full HTTP tool definitions`)
@@ -33012,7 +33012,7 @@ func toolsetsListToolsetsForOrgUsage() {
 
 	// Description
 	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, `List all toolsets across the organization (summary view)`)
+	fmt.Fprintln(os.Stderr, `List all toolsets across the organization (summary view). A credential bound to one project lists the toolsets of that project only.`)
 
 	// Flags list
 	fmt.Fprintln(os.Stderr, `    -session-token STRING: `)

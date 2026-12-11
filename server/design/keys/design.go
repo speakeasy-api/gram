@@ -162,7 +162,7 @@ var _ = Service("keys", func() {
 	})
 
 	Method("verifyKey", func() {
-		Description("Verify an api key")
+		Description("Verify an api key. A key bound to one project lists only that project.")
 
 		Security(security.ByKey)
 

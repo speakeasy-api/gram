@@ -527,6 +527,12 @@ func (s *Service) VerifyKey(
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch projects: %w", err)
 	}
+	// A project-bound credential sees its own project and no other.
+	if boundProjectID, bound := contextvalues.CredentialProject(ctx); bound {
+		rawProjects = slices.DeleteFunc(rawProjects, func(p project_repo.Project) bool {
+			return p.ID != boundProjectID
+		})
+	}
 
 	result := &gen.ValidateKeyResult{
 		Organization: parseOrg(orgMeta),

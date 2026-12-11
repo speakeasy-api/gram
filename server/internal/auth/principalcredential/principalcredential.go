@@ -246,6 +246,7 @@ func (i *Issuer) Authenticate(ctx context.Context, raw string) (context.Context,
 	ctx = contextvalues.WithPrincipalCredentialAuthorization(ctx, ac, c.Principal, contextvalues.PrincipalCredential{
 		AuthorizerUserID: c.AuthorizerUserID, DelegatedGrants: nil, DelegatedGrantsVersion: 0, DerivesPolicyAtAdmission: true,
 	})
+	ctx = contextvalues.WithCredentialProject(ctx, project.ID)
 	return context.WithValue(ctx, authenticatedKey{}, authenticated), nil
 }
 

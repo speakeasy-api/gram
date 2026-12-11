@@ -59,7 +59,7 @@ export type ValidateAPIKeyQueryError =
  * verifyKey keys
  *
  * @remarks
- * Verify an api key
+ * Verify an api key. A key bound to one project lists only that project.
  */
 export function useValidateAPIKey(
   request?: ValidateAPIKeyRequest | undefined,
@@ -82,7 +82,7 @@ export function useValidateAPIKey(
  * verifyKey keys
  *
  * @remarks
- * Verify an api key
+ * Verify an api key. A key bound to one project lists only that project.
  */
 export function useValidateAPIKeySuspense(
   request?: ValidateAPIKeyRequest | undefined,

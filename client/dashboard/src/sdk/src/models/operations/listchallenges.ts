@@ -41,7 +41,7 @@ export type ListChallengesRequest = {
    */
   excludeScopes?: Array<string> | undefined;
   /**
-   * Filter to a specific project.
+   * Filter to a specific project. A credential bound to one project defaults to it and cannot name another.
    */
   projectId?: string | undefined;
   /**
@@ -49,7 +49,7 @@ export type ListChallengesRequest = {
    */
   resolved?: boolean | undefined;
   /**
-   * Fetch specific challenges by ID. When set, other filters and pagination are ignored.
+   * Fetch specific challenges by ID. When set, other filters and pagination are ignored, except that a credential bound to one project gets only challenges from that project, and any project_id it sends must name that project.
    */
   ids?: Array<string> | undefined;
   /**

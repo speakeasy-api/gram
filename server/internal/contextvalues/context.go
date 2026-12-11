@@ -70,6 +70,9 @@ type AuthContext struct {
 	consentBinding            *ConsentBindingAuthorization
 	supportSessionValidated   bool
 	legacySessionImpersonated bool
+	// credentialProject is the project the request credential itself is bound
+	// to. Unlike ProjectID it never names a project chosen per request.
+	credentialProject uuid.UUID
 }
 
 // WithAuthenticatedActor records the canonical actor established by a trusted

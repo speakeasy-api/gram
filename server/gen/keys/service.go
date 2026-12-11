@@ -38,7 +38,7 @@ type Service interface {
 	// and their blocks, its server and auth client access is evaluated against.
 	// Agent keys keep their delegated grants. Requires org admin.
 	UpdateKeyPolicy(context.Context, *UpdateKeyPolicyPayload) (res *Key, err error)
-	// Verify an api key
+	// Verify an api key. A key bound to one project lists only that project.
 	VerifyKey(context.Context, *VerifyKeyPayload) (res *ValidateKeyResult, err error)
 }
 

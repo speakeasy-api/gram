@@ -37,7 +37,7 @@ export type ListChallengeBucketsRequest = {
    */
   scope?: string | undefined;
   /**
-   * Filter to a specific project.
+   * Filter to a specific project. A credential bound to one project defaults to it and cannot name another.
    */
   projectId?: string | undefined;
   /**

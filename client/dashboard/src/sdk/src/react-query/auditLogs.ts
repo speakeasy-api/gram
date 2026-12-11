@@ -79,7 +79,7 @@ export type AuditLogsQueryError =
  * list auditlogs
  *
  * @remarks
- * List audit logs across organization and projects.
+ * List audit logs across organization and projects. A credential bound to one project sees only that project's entries.
  */
 export function useAuditLogs(
   request?: ListAuditLogsRequest | undefined,
@@ -102,7 +102,7 @@ export function useAuditLogs(
  * list auditlogs
  *
  * @remarks
- * List audit logs across organization and projects.
+ * List audit logs across organization and projects. A credential bound to one project sees only that project's entries.
  */
 export function useAuditLogsSuspense(
   request?: ListAuditLogsRequest | undefined,
@@ -125,7 +125,7 @@ export function useAuditLogsSuspense(
  * list auditlogs
  *
  * @remarks
- * List audit logs across organization and projects.
+ * List audit logs across organization and projects. A credential bound to one project sees only that project's entries.
  */
 export function useAuditLogsInfinite(
   request?: ListAuditLogsRequest | undefined,
@@ -162,7 +162,7 @@ export function useAuditLogsInfinite(
  * list auditlogs
  *
  * @remarks
- * List audit logs across organization and projects.
+ * List audit logs across organization and projects. A credential bound to one project sees only that project's entries.
  */
 export function useAuditLogsInfiniteSuspense(
   request?: ListAuditLogsRequest | undefined,

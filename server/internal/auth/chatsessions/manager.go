@@ -224,5 +224,7 @@ func (m *Manager) Authorize(ctx context.Context, token string) (context.Context,
 	if err != nil {
 		return ctx, fmt.Errorf("chat session in read-only organization: %w", err)
 	}
+	// A chat session token is bound to the project named in its claims.
+	ctx = contextvalues.WithCredentialProject(ctx, projectID)
 	return ctx, nil
 }

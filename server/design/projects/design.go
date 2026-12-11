@@ -18,7 +18,7 @@ var _ = Service("projects", func() {
 	shared.DeclareErrorResponses()
 
 	Method("getProject", func() {
-		Description("Get project details by slug.")
+		Description("Get project details by slug. A credential bound to one project can get only that project.")
 
 		Payload(func() {
 			Extend(GetProjectForm)

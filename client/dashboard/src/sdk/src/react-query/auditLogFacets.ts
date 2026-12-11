@@ -61,7 +61,7 @@ export type AuditLogFacetsQueryError =
  * listFacets auditlogs
  *
  * @remarks
- * List available audit log facet values across organization and projects.
+ * List available audit log facet values across organization and projects. A credential bound to one project sees only values from that project's entries.
  */
 export function useAuditLogFacets(
   request?: ListAuditLogFacetsRequest | undefined,
@@ -84,7 +84,7 @@ export function useAuditLogFacets(
  * listFacets auditlogs
  *
  * @remarks
- * List available audit log facet values across organization and projects.
+ * List available audit log facet values across organization and projects. A credential bound to one project sees only values from that project's entries.
  */
 export function useAuditLogFacetsSuspense(
   request?: ListAuditLogFacetsRequest | undefined,

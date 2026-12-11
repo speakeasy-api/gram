@@ -59,7 +59,7 @@ export type ProjectQueryError =
  * getProject projects
  *
  * @remarks
- * Get project details by slug.
+ * Get project details by slug. A credential bound to one project can get only that project.
  */
 export function useProject(
   request: GetProjectRequest,
@@ -82,7 +82,7 @@ export function useProject(
  * getProject projects
  *
  * @remarks
- * Get project details by slug.
+ * Get project details by slug. A credential bound to one project can get only that project.
  */
 export function useProjectSuspense(
   request: GetProjectRequest,

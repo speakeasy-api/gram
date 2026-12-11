@@ -162,7 +162,7 @@ export class Keys extends ClientSDK {
    * verifyKey keys
    *
    * @remarks
-   * Verify an api key
+   * Verify an api key. A key bound to one project lists only that project.
    */
   async validate(
     request?: ValidateAPIKeyRequest | undefined,

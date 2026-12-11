@@ -1178,7 +1178,8 @@ type ListChallengeBucketsPayload struct {
 	PrincipalUrn *string
 	// Filter by scope.
 	Scope *string
-	// Filter to a specific project.
+	// Filter to a specific project. A credential bound to one project defaults to
+	// it and cannot name another.
 	ProjectID *string
 	// Filter by resolution state. True = only resolved, false = only unresolved.
 	Resolved *bool
@@ -1210,12 +1211,14 @@ type ListChallengesPayload struct {
 	Scope *string
 	// Leave out checks of these scopes, from the rows and from the total.
 	ExcludeScopes []string
-	// Filter to a specific project.
+	// Filter to a specific project. A credential bound to one project defaults to
+	// it and cannot name another.
 	ProjectID *string
 	// Filter by resolution state. True = only resolved, false = only unresolved.
 	Resolved *bool
 	// Fetch specific challenges by ID. When set, other filters and pagination are
-	// ignored.
+	// ignored, except that a credential bound to one project gets only challenges
+	// from that project, and any project_id it sends must name that project.
 	Ids []string
 	// Inclusive start of the window to list challenges from. Omit for the whole
 	// history.
@@ -1345,9 +1348,11 @@ type ListMembersResult struct {
 type ListResourceAudiencePayload struct {
 	// The kind of resource to describe.
 	ResourceKind string
-	// The resource to describe. Give this or project_id.
+	// The resource to describe. Give this or project_id. A credential bound to one
+	// project can name only a resource in that project.
 	ResourceID *string
 	// Describe a server not created yet in this project. Give this or resource_id.
+	// A credential bound to one project can name only that project.
 	ProjectID    *string
 	ApikeyToken  *string
 	SessionToken *string

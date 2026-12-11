@@ -23,7 +23,7 @@ export class Auditlogs extends ClientSDK {
    * list auditlogs
    *
    * @remarks
-   * List audit logs across organization and projects.
+   * List audit logs across organization and projects. A credential bound to one project sees only that project's entries.
    */
   async list(
     request?: ListAuditLogsRequest | undefined,
@@ -42,7 +42,7 @@ export class Auditlogs extends ClientSDK {
    * listFacets auditlogs
    *
    * @remarks
-   * List available audit log facet values across organization and projects.
+   * List available audit log facet values across organization and projects. A credential bound to one project sees only values from that project's entries.
    */
   async listFacets(
     request?: ListAuditLogFacetsRequest | undefined,

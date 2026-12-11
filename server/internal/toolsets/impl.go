@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -412,6 +413,12 @@ func (s *Service) ListToolsetsForOrg(ctx context.Context, payload *gen.ListTools
 	toolsets, err := s.repo.ListToolsetsWithVersionsByOrganization(ctx, authCtx.ActiveOrganizationID)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "failed to list toolsets for organization").LogError(ctx, s.logger)
+	}
+	// A project-bound credential sees toolsets from its own project only.
+	if boundProjectID, bound := contextvalues.CredentialProject(ctx); bound {
+		toolsets = slices.DeleteFunc(toolsets, func(t repo.ListToolsetsWithVersionsByOrganizationRow) bool {
+			return t.ProjectID != boundProjectID
+		})
 	}
 
 	result, err := mv.GetToolsetsSummary(ctx, s.logger, s.db, toolsets)

@@ -35,6 +35,10 @@ type gatewaySessionScope struct {
 	projects       []uuid.UUID
 	issuers        []uuid.UUID
 	resources      []string
+	// credentialProject is set when no selector was sent and the results are
+	// limited to the project the credential is bound to. List cursors are
+	// bound to it, so a cursor from the organization feed is refused here.
+	credentialProject string
 }
 
 func (s *Service) gatewaySessionScope(ctx context.Context, gatewayID, projectID *string) (*gatewaySessionScope, error) {
@@ -46,13 +50,29 @@ func (s *Service) gatewaySessionScope(ctx context.Context, gatewayID, projectID 
 	if err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid gateway id")
 	}
-	scope := &gatewaySessionScope{organizationID: authCtx.ActiveOrganizationID, gatewayID: id, projects: []uuid.UUID{}, issuers: []uuid.UUID{}, resources: []string{}}
+	scope := &gatewaySessionScope{organizationID: authCtx.ActiveOrganizationID, gatewayID: id, projects: []uuid.UUID{}, issuers: []uuid.UUID{}, resources: []string{}, credentialProject: ""}
 	q := repo.New(s.db)
-	if projectID != nil {
-		if id.Valid {
-			return nil, oops.E(oops.CodeBadRequest, nil, "gateway_id and project_id cannot be combined")
+	selectedProject, err := conv.PtrToNullUUID(projectID)
+	if err != nil {
+		return nil, oops.E(oops.CodeBadRequest, err, "invalid project id")
+	}
+	if id.Valid && selectedProject.Valid {
+		return nil, oops.E(oops.CodeBadRequest, nil, "gateway_id and project_id cannot be combined")
+	}
+	// A project-bound credential is limited to its own project, and a request
+	// from one that names another project is refused.
+	boundProjectID, bound := contextvalues.CredentialProject(ctx)
+	if bound {
+		switch {
+		case selectedProject.Valid && selectedProject.UUID != boundProjectID:
+			return nil, oops.C(oops.CodeForbidden)
+		case !selectedProject.Valid && !id.Valid:
+			selectedProject = uuid.NullUUID{UUID: boundProjectID, Valid: true}
+			scope.credentialProject = boundProjectID.String()
 		}
-		return s.projectGatewaySessionScope(ctx, scope, *projectID)
+	}
+	if selectedProject.Valid {
+		return s.projectGatewaySessionScope(ctx, scope, selectedProject.UUID)
 	}
 	if id.Valid {
 		gateway, err := q.GetGatewaySessionScope(ctx, repo.GetGatewaySessionScopeParams{GatewayID: id.UUID, OrganizationID: scope.organizationID})
@@ -61,6 +81,9 @@ func (s *Service) gatewaySessionScope(ctx context.Context, gatewayID, projectID 
 		}
 		if err != nil {
 			return nil, oops.E(oops.CodeUnexpected, err, "load gateway session scope")
+		}
+		if bound && gateway.ProjectID != boundProjectID {
+			return nil, oops.C(oops.CodeNotFound)
 		}
 		if err := s.authz.Require(ctx, authz.Project(authz.ProjectIDOf(gateway.ProjectID)).Read()); err != nil {
 			return nil, err
@@ -120,11 +143,7 @@ func (s *Service) gatewaySessionScope(ctx context.Context, gatewayID, projectID 
 // projectGatewaySessionScope is the organization gateway restricted to one
 // project: the organization's issuers, the project's servers, and the
 // project gateway's own URLs.
-func (s *Service) projectGatewaySessionScope(ctx context.Context, scope *gatewaySessionScope, projectID string) (*gatewaySessionScope, error) {
-	id, err := uuid.Parse(projectID)
-	if err != nil {
-		return nil, oops.E(oops.CodeBadRequest, err, "invalid project id")
-	}
+func (s *Service) projectGatewaySessionScope(ctx context.Context, scope *gatewaySessionScope, id uuid.UUID) (*gatewaySessionScope, error) {
 	project, err := projectsrepo.New(s.db).GetProjectByIDAndOrganizationID(ctx, projectsrepo.GetProjectByIDAndOrganizationIDParams{ID: id, OrganizationID: scope.organizationID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, oops.C(oops.CodeNotFound)
@@ -206,7 +225,11 @@ func (s *Service) ListGatewaySessions(ctx context.Context, payload *gen.ListGate
 		return nil, oops.E(oops.CodeBadRequest, nil, "invalid session status")
 	}
 	search := strings.TrimSpace(conv.PtrValOr(payload.Search, ""))
-	fingerprint := sessionlist.Fingerprint(scope.organizationID, conv.PtrValOr(payload.GatewayID, ""), conv.PtrValOr(payload.ProjectID, ""), search, conv.PtrValOr(payload.ServerID, ""), conv.PtrValOr(payload.ProviderID, ""), status, sort, conv.PtrValOr(payload.CreatedAfter, ""), conv.PtrValOr(payload.CreatedBefore, ""))
+	fingerprintParts := []string{scope.organizationID, conv.PtrValOr(payload.GatewayID, ""), conv.PtrValOr(payload.ProjectID, ""), search, conv.PtrValOr(payload.ServerID, ""), conv.PtrValOr(payload.ProviderID, ""), status, sort, conv.PtrValOr(payload.CreatedAfter, ""), conv.PtrValOr(payload.CreatedBefore, "")}
+	if scope.credentialProject != "" {
+		fingerprintParts = append(fingerprintParts, "credential_project", scope.credentialProject)
+	}
+	fingerprint := sessionlist.Fingerprint(fingerprintParts...)
 	cursorTime, cursorID, err := sessionlist.Decode(payload.Cursor, fingerprint)
 	if err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid cursor")

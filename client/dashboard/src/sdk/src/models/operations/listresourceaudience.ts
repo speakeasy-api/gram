@@ -28,11 +28,11 @@ export type ListResourceAudienceRequest = {
    */
   resourceKind: QueryParamResourceKind;
   /**
-   * The resource to describe. Give this or project_id.
+   * The resource to describe. Give this or project_id. A credential bound to one project can name only a resource in that project.
    */
   resourceId?: string | undefined;
   /**
-   * Describe a server not created yet in this project. Give this or resource_id.
+   * Describe a server not created yet in this project. Give this or resource_id. A credential bound to one project can name only that project.
    */
   projectId?: string | undefined;
   /**

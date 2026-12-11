@@ -17,7 +17,7 @@ var _ = Service("auditlogs", func() {
 	shared.DeclareErrorResponses()
 
 	Method("list", func() {
-		Description("List audit logs across organization and projects.")
+		Description("List audit logs across organization and projects. A credential bound to one project sees only that project's entries.")
 
 		Payload(func() {
 			Extend(ListAuditLogsForm)
@@ -51,7 +51,7 @@ var _ = Service("auditlogs", func() {
 	})
 
 	Method("listFacets", func() {
-		Description("List available audit log facet values across organization and projects.")
+		Description("List available audit log facet values across organization and projects. A credential bound to one project sees only values from that project's entries.")
 
 		Payload(func() {
 			Extend(ListAuditLogFacetsForm)
@@ -125,7 +125,7 @@ var ListAuditLogsForm = Type("ListAuditLogsForm", func() {
 		Description("The cursor for paginating through audit logs.")
 	})
 	Attribute("project_slug", String, func() {
-		Description("Project slug to filter audit logs to a specific project.")
+		Description("Project slug to filter audit logs to a specific project. A credential bound to one project defaults to it and cannot name another.")
 	})
 	Attribute("actor_id", String, func() {
 		Description("Actor ID to filter audit logs to a specific actor.")
@@ -183,7 +183,7 @@ var AuditLogFacetOption = Type("AuditLogFacetOption", func() {
 
 var ListAuditLogFacetsForm = Type("ListAuditLogFacetsForm", func() {
 	Attribute("project_slug", String, func() {
-		Description("Project slug to filter facet values to a specific project.")
+		Description("Project slug to filter facet values to a specific project. A credential bound to one project defaults to it and cannot name another.")
 	})
 	Attribute("category", String, func() {
 		Description("Category of entries to compute facet values from, matching the list being filtered. Defaults to 'configuration'.")

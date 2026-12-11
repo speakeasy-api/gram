@@ -1832,11 +1832,11 @@ paths:
             description: Filter by scope.
             type: string
         - allowEmptyValue: true
-          description: Filter to a specific project.
+          description: Filter to a specific project. A credential bound to one project defaults to it and cannot name another.
           in: query
           name: project_id
           schema:
-            description: Filter to a specific project.
+            description: Filter to a specific project. A credential bound to one project defaults to it and cannot name another.
             type: string
         - allowEmptyValue: true
           description: Filter by resolution state. True = only resolved, false = only unresolved.
@@ -1991,11 +1991,11 @@ paths:
             maxItems: 20
             type: array
         - allowEmptyValue: true
-          description: Filter to a specific project.
+          description: Filter to a specific project. A credential bound to one project defaults to it and cannot name another.
           in: query
           name: project_id
           schema:
-            description: Filter to a specific project.
+            description: Filter to a specific project. A credential bound to one project defaults to it and cannot name another.
             type: string
         - allowEmptyValue: true
           description: Filter by resolution state. True = only resolved, false = only unresolved.
@@ -2005,11 +2005,11 @@ paths:
             description: Filter by resolution state. True = only resolved, false = only unresolved.
             type: boolean
         - allowEmptyValue: true
-          description: Fetch specific challenges by ID. When set, other filters and pagination are ignored.
+          description: Fetch specific challenges by ID. When set, other filters and pagination are ignored, except that a credential bound to one project gets only challenges from that project, and any project_id it sends must name that project.
           in: query
           name: ids
           schema:
-            description: Fetch specific challenges by ID. When set, other filters and pagination are ignored.
+            description: Fetch specific challenges by ID. When set, other filters and pagination are ignored, except that a credential bound to one project gets only challenges from that project, and any project_id it sends must name that project.
             items:
               type: string
             type: array
@@ -2801,18 +2801,18 @@ paths:
               - mcp
             type: string
         - allowEmptyValue: true
-          description: The resource to describe. Give this or project_id.
+          description: The resource to describe. Give this or project_id. A credential bound to one project can name only a resource in that project.
           in: query
           name: resource_id
           schema:
-            description: The resource to describe. Give this or project_id.
+            description: The resource to describe. Give this or project_id. A credential bound to one project can name only a resource in that project.
             type: string
         - allowEmptyValue: true
-          description: Describe a server not created yet in this project. Give this or resource_id.
+          description: Describe a server not created yet in this project. Give this or resource_id. A credential bound to one project can name only that project.
           in: query
           name: project_id
           schema:
-            description: Describe a server not created yet in this project. Give this or resource_id.
+            description: Describe a server not created yet in this project. Give this or resource_id. A credential bound to one project can name only that project.
             type: string
         - allowEmptyValue: true
           description: API Key header
@@ -15813,7 +15813,7 @@ paths:
       x-speakeasy-name-override: update
   /rpc/auditlogs.list:
     get:
-      description: List audit logs across organization and projects.
+      description: List audit logs across organization and projects. A credential bound to one project sees only that project's entries.
       operationId: listAuditLogs
       parameters:
         - allowEmptyValue: true
@@ -15824,11 +15824,11 @@ paths:
             description: The cursor for paginating through audit logs.
             type: string
         - allowEmptyValue: true
-          description: Project slug to filter audit logs to a specific project.
+          description: Project slug to filter audit logs to a specific project. A credential bound to one project defaults to it and cannot name another.
           in: query
           name: project_slug
           schema:
-            description: Project slug to filter audit logs to a specific project.
+            description: Project slug to filter audit logs to a specific project. A credential bound to one project defaults to it and cannot name another.
             type: string
         - allowEmptyValue: true
           description: Actor ID to filter audit logs to a specific actor.
@@ -16007,15 +16007,15 @@ paths:
         name: AuditLogs
   /rpc/auditlogs.listFacets:
     get:
-      description: List available audit log facet values across organization and projects.
+      description: List available audit log facet values across organization and projects. A credential bound to one project sees only values from that project's entries.
       operationId: listAuditLogFacets
       parameters:
         - allowEmptyValue: true
-          description: Project slug to filter facet values to a specific project.
+          description: Project slug to filter facet values to a specific project. A credential bound to one project defaults to it and cannot name another.
           in: query
           name: project_slug
           schema:
-            description: Project slug to filter facet values to a specific project.
+            description: Project slug to filter facet values to a specific project. A credential bound to one project defaults to it and cannot name another.
             type: string
         - allowEmptyValue: true
           description: Category of entries to compute facet values from, matching the list being filtered. Defaults to 'configuration'.
@@ -30733,19 +30733,19 @@ paths:
       operationId: listGatewaySessions
       parameters:
         - allowEmptyValue: true
-          description: Project gateway id. Omit, along with project_id, for the Organization Gateway; organization access is then required.
+          description: Project gateway id. Omit, along with project_id, for the Organization Gateway; organization access is then required. A credential bound to one project that omits both selectors receives that project's Project Gateway, and project access is then required.
           in: query
           name: gateway_id
           schema:
-            description: Project gateway id. Omit, along with project_id, for the Organization Gateway; organization access is then required.
+            description: Project gateway id. Omit, along with project_id, for the Organization Gateway; organization access is then required. A credential bound to one project that omits both selectors receives that project's Project Gateway, and project access is then required.
             format: uuid
             type: string
         - allowEmptyValue: true
-          description: Lists the sessions of this project's Project Gateway, which is the Organization Gateway limited to the project's MCP servers. Cannot be combined with gateway_id. Requires project access.
+          description: Lists the sessions of this project's Project Gateway, which is the Organization Gateway limited to the project's MCP servers. Cannot be combined with gateway_id. Requires project access. A credential bound to one project may name only that project.
           in: query
           name: project_id
           schema:
-            description: Lists the sessions of this project's Project Gateway, which is the Organization Gateway limited to the project's MCP servers. Cannot be combined with gateway_id. Requires project access.
+            description: Lists the sessions of this project's Project Gateway, which is the Organization Gateway limited to the project's MCP servers. Cannot be combined with gateway_id. Requires project access. A credential bound to one project may name only that project.
             format: uuid
             type: string
         - allowEmptyValue: true
@@ -30931,19 +30931,19 @@ paths:
       operationId: listGatewaySessionFacets
       parameters:
         - allowEmptyValue: true
-          description: Project gateway id. Omit, along with project_id, for the Organization Gateway; organization access is then required.
+          description: Project gateway id. Omit, along with project_id, for the Organization Gateway; organization access is then required. A credential bound to one project that omits both selectors receives that project's Project Gateway, and project access is then required.
           in: query
           name: gateway_id
           schema:
-            description: Project gateway id. Omit, along with project_id, for the Organization Gateway; organization access is then required.
+            description: Project gateway id. Omit, along with project_id, for the Organization Gateway; organization access is then required. A credential bound to one project that omits both selectors receives that project's Project Gateway, and project access is then required.
             format: uuid
             type: string
         - allowEmptyValue: true
-          description: Lists the sessions of this project's Project Gateway, which is the Organization Gateway limited to the project's MCP servers. Cannot be combined with gateway_id. Requires project access.
+          description: Lists the sessions of this project's Project Gateway, which is the Organization Gateway limited to the project's MCP servers. Cannot be combined with gateway_id. Requires project access. A credential bound to one project may name only that project.
           in: query
           name: project_id
           schema:
-            description: Lists the sessions of this project's Project Gateway, which is the Organization Gateway limited to the project's MCP servers. Cannot be combined with gateway_id. Requires project access.
+            description: Lists the sessions of this project's Project Gateway, which is the Organization Gateway limited to the project's MCP servers. Cannot be combined with gateway_id. Requires project access. A credential bound to one project may name only that project.
             format: uuid
             type: string
         - allowEmptyValue: true
@@ -35629,7 +35629,7 @@ paths:
         name: UpdateAPIKeyPolicy
   /rpc/keys.verify:
     get:
-      description: Verify an api key
+      description: Verify an api key. A key bound to one project lists only that project.
       operationId: validateAPIKey
       parameters:
         - allowEmptyValue: true
@@ -56270,7 +56270,7 @@ paths:
         name: DeleteProject
   /rpc/projects.get:
     get:
-      description: Get project details by slug.
+      description: Get project details by slug. A credential bound to one project can get only that project.
       operationId: getProject
       parameters:
         - allowEmptyValue: true
@@ -81021,7 +81021,7 @@ paths:
         name: ListToolsets
   /rpc/toolsets.listForOrg:
     get:
-      description: List all toolsets across the organization (summary view)
+      description: List all toolsets across the organization (summary view). A credential bound to one project lists the toolsets of that project only.
       operationId: listToolsetsForOrg
       parameters:
         - allowEmptyValue: true
