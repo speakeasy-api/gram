@@ -23,6 +23,7 @@ const state = vi.hoisted(() => ({
   attempt: undefined as unknown,
   asks: [] as { label?: string; question: string }[],
   canAsk: true,
+  answer: undefined as { peopleHidden?: boolean } | undefined,
 }));
 
 vi.mock("./askAi", () => ({
@@ -57,7 +58,7 @@ vi.mock("@/routes", () => ({
 vi.mock("./api", async (original) => ({
   ...(await original<object>()),
   useAttemptHere: () => ({
-    query: { data: undefined },
+    query: { data: state.answer },
     attempt: state.attempt,
     elsewhere: !state.attempt,
     failed: false,
@@ -71,6 +72,7 @@ afterEach(() => {
   state.attempt = undefined;
   state.asks = [];
   state.canAsk = true;
+  state.answer = undefined;
 });
 
 // A failed attempt never signed in, so the fact names where it tried.
@@ -203,4 +205,33 @@ it("leaves out the card's body when the attempt has no message", () => {
   expect(region.children).toHaveLength(1);
   expect(region.firstElementChild?.className).not.toContain("border-t");
   expect(region.textContent).toBe("Ask AI to help fix this");
+});
+
+const withPerson: AttemptDetail = {
+  ...failedAttempt,
+  person: { subjectUrn: "hidden", kind: "user", name: "A person" },
+  server: { id: "srv_1", kind: "mcp", name: "Linear" },
+};
+const PEOPLE_HIDDEN = "People are hidden during support access.";
+
+it("says people are hidden and drops person links while they are", () => {
+  state.answer = { peopleHidden: true };
+  renderAttempt(withPerson);
+  expect(screen.getAllByText(PEOPLE_HIDDEN)).toHaveLength(1);
+  expect(screen.getAllByText("A person").length).toBeGreaterThan(0);
+  expect(screen.queryByText("Related")).toBeNull();
+  const link = screen.getByRole("link", { name: "Open in Connection Logs" });
+  const url = new URL(link.getAttribute("href") ?? "", "http://x");
+  expect(url.searchParams.get("person")).toBeNull();
+  expect(url.searchParams.get("server")).toBe("srv_1");
+});
+
+it("keeps person links and no note for everyone else", () => {
+  state.answer = { peopleHidden: false };
+  renderAttempt(withPerson);
+  expect(screen.queryByText(PEOPLE_HIDDEN)).toBeNull();
+  expect(screen.getByText("Related")).toBeTruthy();
+  const link = screen.getByRole("link", { name: "Open in Connection Logs" });
+  const url = new URL(link.getAttribute("href") ?? "", "http://x");
+  expect(url.searchParams.get("person")).toBe("hidden");
 });

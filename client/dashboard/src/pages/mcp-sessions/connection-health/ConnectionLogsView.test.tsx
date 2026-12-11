@@ -6,16 +6,22 @@ import {
   screen,
 } from "@testing-library/react";
 import { MemoryRouter, useLocation, useNavigate } from "react-router";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConnectionLogsView, OwnAttemptsNotice } from "./ConnectionLogsView";
 import type { AttemptFacets } from "./types";
 
 const enabled = vi.hoisted(() => ({
   calls: [] as (boolean | undefined)[],
-  sent: [] as { people: number; enabled: boolean | undefined }[],
+  sent: [] as {
+    people: number;
+    networks?: number;
+    enabled: boolean | undefined;
+  }[],
   refetched: [] as number[],
   logging: true,
   listScopes: [] as { providerId?: string; serverId?: string }[],
+  peopleHidden: undefined as boolean | undefined,
+  rows: [] as unknown[],
   appVersionsSent: [] as (string[] | undefined)[],
   listSent: [] as { people?: string[]; appVersions?: string[] }[],
   facets: undefined as unknown,
@@ -28,22 +34,27 @@ vi.mock("./api", async (original) => ({
   useAttemptCounts: (
     _scope: unknown,
     _window: unknown,
-    filters: { people?: string[]; appVersions?: string[] },
+    filters: { people?: string[]; networks?: string[]; appVersions?: string[] },
     options?: { enabled?: boolean },
   ) => {
     const people = filters.people?.length ?? 0;
     if (options?.enabled !== false)
       enabled.appVersionsSent.push(filters.appVersions);
     enabled.calls.push(options?.enabled);
-    enabled.sent.push({ people, enabled: options?.enabled });
+    enabled.sent.push({
+      people,
+      networks: filters.networks?.length ?? 0,
+      enabled: options?.enabled,
+    });
     return {
       data:
         options?.enabled === false
           ? undefined
           : {
-              totalAttempts: 0,
+              totalAttempts: enabled.rows.length,
               loggingEnabled: enabled.logging,
               viewerScope: "all",
+              peopleHidden: enabled.peopleHidden,
               facets: enabled.facets,
             },
       isPlaceholderData: false,
@@ -55,7 +66,7 @@ vi.mock("./api", async (original) => ({
   useConnectionAttempts: (
     scope: { providerId?: string; serverId?: string },
     _window: unknown,
-    filters: { people?: string[]; appVersions?: string[] },
+    filters: { people?: string[]; networks?: string[]; appVersions?: string[] },
     options?: { enabled?: boolean },
   ) => ({
     ___: enabled.listScopes.push(scope),
@@ -68,10 +79,13 @@ vi.mock("./api", async (original) => ({
     _: enabled.calls.push(options?.enabled),
     __: enabled.sent.push({
       people: filters.people?.length ?? 0,
+      networks: filters.networks?.length ?? 0,
       enabled: options?.enabled,
     }),
     data:
-      options?.enabled === false ? undefined : { pages: [{ attempts: [] }] },
+      options?.enabled === false
+        ? undefined
+        : { pages: [{ attempts: enabled.rows }] },
     isPending: false,
     isError: false,
     isFetching: false,
@@ -285,6 +299,62 @@ describe("ConnectionLogsView on a server's tab", () => {
     expect(
       screen.queryByText("Too many servers or people in this link"),
     ).toBeNull();
+  });
+});
+
+describe("ConnectionLogsView while people are hidden", () => {
+  const NOTE = "People are hidden during support access.";
+  const LINK = "/?person=user:a&network=net_1&outcome=failed";
+
+  beforeEach(() => {
+    enabled.sent = [];
+  });
+  afterEach(() => {
+    cleanup();
+    enabled.peopleHidden = undefined;
+  });
+
+  it("ignores person and network in a pasted link and says once that people are hidden", () => {
+    enabled.peopleHidden = true;
+    renderLogs(LINK);
+    expect(enabled.sent.length).toBeGreaterThan(0);
+    expect(enabled.sent.every((c) => c.people === 0 && c.networks === 0)).toBe(
+      true,
+    );
+    expect(screen.getAllByText(NOTE)).toHaveLength(1);
+    expect(screen.queryByText(/user:a/)).toBeNull();
+    expect(screen.queryByText(/net_1/)).toBeNull();
+    expect(screen.queryByText("All people")).toBeNull();
+    expect(
+      screen.getByPlaceholderText("Search reference or server"),
+    ).toBeTruthy();
+  });
+
+  it("leaves the note to the page above it on a server's tab", () => {
+    enabled.peopleHidden = true;
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <ConnectionLogsView
+          providerId="provider_1"
+          serverId="srv_1"
+          peopleNoticeAbove
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByText(NOTE)).toBeNull();
+    expect(screen.getByPlaceholderText("Search reference")).toBeTruthy();
+  });
+
+  it("keeps person and network filters for everyone else", () => {
+    renderLogs(LINK);
+    expect(enabled.sent.some((c) => c.people === 1 && c.networks === 1)).toBe(
+      true,
+    );
+    expect(screen.queryByText(NOTE)).toBeNull();
+    expect(screen.getAllByText(/user:a/).length).toBeGreaterThan(0);
+    expect(
+      screen.getByPlaceholderText("Search reference, person or server"),
+    ).toBeTruthy();
   });
 });
 

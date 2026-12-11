@@ -25,6 +25,14 @@ const health = vi.hoisted(() => ({
 vi.mock("@/pages/mcp-sessions/connection-health/flag", () => ({
   useConnectionHealthFlag: () => health.flag,
 }));
+
+const connectionAccess = vi.hoisted(() => ({
+  value: "all" as "pending" | "none" | "own" | "all",
+}));
+vi.mock("@/pages/mcp-sessions/connection-health/access", async (original) => ({
+  ...(await original<object>()),
+  useConnectionHealthAccess: () => connectionAccess.value,
+}));
 vi.mock(
   "@/pages/mcp-sessions/connection-health/ServerConnectionHealth",
   () => ({
@@ -125,6 +133,7 @@ afterEach(() => {
   cleanup();
   health.flag = "off";
   health.props = [];
+  connectionAccess.value = "all";
   queryClients.forEach((client) => client.clear());
   queryClients.length = 0;
 });
@@ -457,6 +466,14 @@ it.each(["off", "pending"] as const)(
     expect(screen.queryByTestId("server-health")).toBeNull();
   },
 );
+
+it("lists a stored gateway's sessions without connection health for a member who reads none", async () => {
+  health.flag = "on";
+  connectionAccess.value = "none";
+  setup(() => json({ items: [session("first")] }), { gatewayId: "gateway" });
+  expect(await screen.findByText("Person first")).toBeTruthy();
+  expect(screen.queryByTestId("server-health")).toBeNull();
+});
 
 it("shows no connection health for a stored gateway with no issuer", () => {
   health.flag = "on";

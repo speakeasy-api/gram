@@ -29,6 +29,8 @@ import { AskAiButton } from "./AskAiButton";
 import { useCanAskAi } from "./askAi";
 import { PROBLEM_FIX_QUESTION, type Investigation } from "./investigation";
 import { logsSearch, PROBLEM_PARAM } from "./filters";
+import { usePeopleHidden } from "./peopleHidden";
+import { PeopleHiddenNotice } from "./PeopleHiddenNotice";
 import {
   appLabel,
   axisLabels,
@@ -69,6 +71,7 @@ export function ProblemDetailSheet({
   const query = useSuspectedProblem({ providerId, serverId }, id);
   const problem = query.data?.problem;
   const data = query.data;
+  const peopleHidden = usePeopleHidden(data);
   const returnFocus = useReturnFocus(
     id,
     "data-problem-row",
@@ -91,6 +94,7 @@ export function ProblemDetailSheet({
             problem={problem}
             providerId={providerId}
             now={now}
+            peopleHidden={peopleHidden}
             onClose={onClose}
           />
         ) : (
@@ -281,11 +285,13 @@ function ProblemBody({
   problem,
   providerId,
   now,
+  peopleHidden,
   onClose,
 }: {
   problem: SuspectedProblemDetail;
   providerId: string;
   now: Date;
+  peopleHidden: boolean;
   onClose: () => void;
 }): JSX.Element {
   const routes = useRoutes();
@@ -366,6 +372,7 @@ function ProblemBody({
       </SheetHeader>
 
       <div className="flex-1 space-y-6 px-6 py-5">
+        {peopleHidden ? <PeopleHiddenNotice /> : null}
         <Collapsible open={whyOpen} onOpenChange={setWhyOpen}>
           <ActionCard
             title="What's wrong"
@@ -399,8 +406,12 @@ function ProblemBody({
                 ) : null}
                 <p>
                   {chartIsCut
-                    ? "The messages and Connection Logs links"
-                    : "The chart, messages and Connection Logs links"}{" "}
+                    ? peopleHidden
+                      ? "The messages"
+                      : "The messages and Connection Logs links"
+                    : peopleHidden
+                      ? "The chart and messages"
+                      : "The chart, messages and Connection Logs links"}{" "}
                   count every failed attempt by{" "}
                   {peopleCount === 1 ? "this person" : "these people"} on these
                   servers with these messages since {countedFrom}, an hour
@@ -440,10 +451,14 @@ function ProblemBody({
             {problem.people.map((p) => (
               <PersonRow
                 key={p.person.subjectUrn}
-                to={`${routes.mcpSessions.provider.connectionLogs.href(providerId)}${logsSearch(
-                  { ...problem.filters, people: [p.person.subjectUrn] },
-                  asOf,
-                )}`}
+                to={
+                  peopleHidden
+                    ? undefined
+                    : `${routes.mcpSessions.provider.connectionLogs.href(providerId)}${logsSearch(
+                        { ...problem.filters, people: [p.person.subjectUrn] },
+                        asOf,
+                      )}`
+                }
               >
                 <div className="flex min-w-0 items-center gap-2">
                   <IdentityAvatar label={personLabel(p)} />
@@ -536,11 +551,14 @@ function ProblemBody({
         ) : null}
       </div>
 
-      <SheetFooter className="bg-card sticky bottom-0 flex-row justify-end border-t px-6 py-4">
-        <Button variant="secondary" asChild>
-          <Link to={logsHref}>Open in Connection Logs</Link>
-        </Button>
-      </SheetFooter>
+      {/* Without its people the link would list everyone's failures. */}
+      {peopleHidden ? null : (
+        <SheetFooter className="bg-card sticky bottom-0 flex-row justify-end border-t px-6 py-4">
+          <Button variant="secondary" asChild>
+            <Link to={logsHref}>Open in Connection Logs</Link>
+          </Button>
+        </SheetFooter>
+      )}
     </div>
   );
 }
@@ -569,14 +587,15 @@ function Folded({
 const PERSON_ROW =
   "grid grid-cols-[1fr_auto_40px_16px] items-center gap-3 px-4 py-2.5";
 
-/** Links to the person's rows. */
+/** Links to the person's rows, when there is a link. */
 function PersonRow({
   to,
   children,
 }: {
-  to: string;
+  to?: string;
   children: ReactNode;
 }): JSX.Element {
+  if (!to) return <div className={PERSON_ROW}>{children}</div>;
   return (
     <Link to={to} className={`hover:bg-muted/40 ${PERSON_ROW}`}>
       {children}

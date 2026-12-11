@@ -5,6 +5,8 @@ import { connectionHealthNow, useSuspectedProblems } from "./api";
 import { ConnectionLogsView } from "./ConnectionLogsView";
 import { LOG_PARAMS, PROBLEM_PARAM, useSetSearchParam } from "./filters";
 import { serviceDefinition, type ServerNoun } from "./format";
+import { usePeopleHidden } from "./peopleHidden";
+import { PeopleHiddenNotice } from "./PeopleHiddenNotice";
 import { ProblemDetailSheet } from "./ProblemDetailSheet";
 import { SuspectedProblems } from "./SuspectedProblems";
 
@@ -56,6 +58,7 @@ export function ServerConnectionHealth({
   const problems = useSuspectedProblems(scope);
   const shownProblems =
     problems.data?.viewerScope === "all" ? problems.data.problems : [];
+  const peopleHidden = usePeopleHidden(problems.data);
 
   const setParam = useSetSearchParam(SHEET_PARAMS);
   const switchView = (next: string) => {
@@ -75,6 +78,7 @@ export function ServerConnectionHealth({
 
   return (
     <div className="space-y-8">
+      {peopleHidden ? <PeopleHiddenNotice /> : null}
       <SuspectedProblems
         query={problems}
         now={now}
@@ -107,6 +111,7 @@ export function ServerConnectionHealth({
             providerId={providerId}
             serverId={serverId}
             serverNoun={serverNoun}
+            peopleNoticeAbove={peopleHidden}
           />
         ) : (
           sessions

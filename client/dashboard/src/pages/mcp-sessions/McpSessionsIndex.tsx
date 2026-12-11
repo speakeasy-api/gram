@@ -8,8 +8,8 @@ import { Navigate, useLocation, useParams } from "react-router";
 import {
   LANDING_VIEW_PARAM,
   SESSIONS_LANDING_VIEW,
-  useConnectionHealthFlag,
 } from "./connection-health/flag";
+import { useConnectionHealthVisible } from "./connection-health/visible";
 import {
   initialProvider,
   useLastProvider,
@@ -34,7 +34,7 @@ export default function McpSessionsIndex(): JSX.Element {
   const { search } = useLocation();
   const { providers, isLoading, isError } = useProjectProviders();
   const [last] = useLastProvider();
-  const health = useConnectionHealthFlag();
+  const health = useConnectionHealthVisible();
 
   if (isLoading || health === "pending") return <SplashScreen />;
 

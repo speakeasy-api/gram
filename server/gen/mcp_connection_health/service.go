@@ -97,8 +97,12 @@ type ConnectionAttemptCountsResult struct {
 	// False when the organization has logging off. Nothing else is returned then.
 	LoggingEnabled bool
 	ViewerScope    ConnectionViewerScope
-	TotalAttempts  *int64
-	Facets         *ConnectionAttemptFacets
+	// True during support access: people are shown as numbered labels without
+	// names, ids or emails, networks are left out, and people and network filters
+	// are refused.
+	PeopleHidden  *bool
+	TotalAttempts *int64
+	Facets        *ConnectionAttemptFacets
 	// True when counts were cut at the server's cap.
 	Truncated *bool
 }
@@ -227,7 +231,11 @@ type ConnectionDeniedClientsResult struct {
 	// False when the organization has logging off. Nothing else is returned then.
 	LoggingEnabled bool
 	ViewerScope    ConnectionViewerScope
-	Clients        []*ConnectionDeniedClient
+	// True during support access: people are shown as numbered labels without
+	// names, ids or emails, networks are left out, and people and network filters
+	// are refused.
+	PeopleHidden *bool
+	Clients      []*ConnectionDeniedClient
 }
 
 type ConnectionFacetValue struct {
@@ -302,8 +310,12 @@ type ConnectionSignInSummaryResult struct {
 	// False when the organization has logging off. Nothing else is returned then.
 	LoggingEnabled bool
 	ViewerScope    ConnectionViewerScope
-	Bucket         *string
-	Buckets        []*ConnectionSignInBucket
+	// True during support access: people are shown as numbered labels without
+	// names, ids or emails, networks are left out, and people and network filters
+	// are refused.
+	PeopleHidden *bool
+	Bucket       *string
+	Buckets      []*ConnectionSignInBucket
 }
 
 // The plain step an attempt ended or stopped at.
@@ -347,8 +359,12 @@ type GetConnectionAttemptResult struct {
 	// False when the organization has logging off. Nothing else is returned then.
 	LoggingEnabled bool
 	ViewerScope    ConnectionViewerScope
-	Found          *bool
-	Attempt        *ConnectionAttemptDetail
+	// True during support access: people are shown as numbered labels without
+	// names, ids or emails, networks are left out, and people and network filters
+	// are refused.
+	PeopleHidden *bool
+	Found        *bool
+	Attempt      *ConnectionAttemptDetail
 }
 
 // GetSessionActivityPayload is the payload type of the mcpConnectionHealth
@@ -408,8 +424,12 @@ type GetSuspectedProblemResult struct {
 	// False when the organization has logging off. Nothing else is returned then.
 	LoggingEnabled bool
 	ViewerScope    ConnectionViewerScope
-	Found          bool
-	Problem        *SuspectedProblemDetail
+	// True during support access: people are shown as numbered labels without
+	// names, ids or emails, networks are left out, and people and network filters
+	// are refused.
+	PeopleHidden *bool
+	Found        bool
+	Problem      *SuspectedProblemDetail
 }
 
 // ListAttemptsPayload is the payload type of the mcpConnectionHealth service
@@ -439,8 +459,12 @@ type ListConnectionAttemptsResult struct {
 	// False when the organization has logging off. Nothing else is returned then.
 	LoggingEnabled bool
 	ViewerScope    ConnectionViewerScope
-	Attempts       []*ConnectionAttemptRow
-	NextCursor     *string
+	// True during support access: people are shown as numbered labels without
+	// names, ids or emails, networks are left out, and people and network filters
+	// are refused.
+	PeopleHidden *bool
+	Attempts     []*ConnectionAttemptRow
+	NextCursor   *string
 }
 
 // ListDeniedClientsPayload is the payload type of the mcpConnectionHealth
@@ -475,6 +499,10 @@ type ListProjectSuspectedProblemsResult struct {
 	// False when the organization has logging off. Nothing else is returned then.
 	LoggingEnabled bool
 	ViewerScope    ConnectionViewerScope
+	// True during support access: people are shown as numbered labels without
+	// names, ids or emails, networks are left out, and people and network filters
+	// are refused.
+	PeopleHidden *bool
 	// Problems each person fixes themselves come last; most people first within
 	// each group.
 	Problems []*ProjectSuspectedProblem
@@ -502,6 +530,10 @@ type ListSuspectedProblemsResult struct {
 	// False when the organization has logging off. Nothing else is returned then.
 	LoggingEnabled bool
 	ViewerScope    ConnectionViewerScope
+	// True during support access: people are shown as numbered labels without
+	// names, ids or emails, networks are left out, and people and network filters
+	// are refused.
+	PeopleHidden *bool
 	// At most 100. Problems each person fixes themselves come last; most people
 	// first within each group.
 	Problems []*SuspectedProblem

@@ -35,6 +35,14 @@ const state = vi.hoisted(() => ({
 vi.mock("@/pages/mcp-sessions/connection-health/flag", () => ({
   useConnectionHealthFlag: () => state.health,
 }));
+
+const connectionAccess = vi.hoisted(() => ({
+  value: "all" as "pending" | "none" | "own" | "all",
+}));
+vi.mock("@/pages/mcp-sessions/connection-health/access", async (original) => ({
+  ...(await original<object>()),
+  useConnectionHealthAccess: () => connectionAccess.value,
+}));
 vi.mock("@/components/sessions/ClientsAndSessionsTab", () => ({
   ClientsAndSessionsTab: ({
     gateway,
@@ -222,6 +230,7 @@ beforeEach(() => {
   state.unavailableReason = "turned_off";
   state.on = false;
   state.health = "on";
+  connectionAccess.value = "all";
   vi.clearAllMocks();
 });
 
@@ -438,6 +447,17 @@ it.each([
 ])("opens Connections without waiting when %s", (_name, on, health) => {
   state.on = on;
   state.health = health;
+  state.gatewayLoading = true;
+  render(<ProjectGatewayPage />, "/?tab=connections");
+  expect(
+    screen.queryByRole("status", { name: "Loading connections" }),
+  ).toBeNull();
+  expect(screen.getByText("Shared gateway connections")).toBeTruthy();
+});
+
+it("opens Connections without waiting for a member who reads no connections", () => {
+  state.on = true;
+  connectionAccess.value = "none";
   state.gatewayLoading = true;
   render(<ProjectGatewayPage />, "/?tab=connections");
   expect(

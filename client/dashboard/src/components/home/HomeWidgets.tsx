@@ -60,6 +60,7 @@ import {
   useLogsEnabled,
   useWeekWindow,
 } from "./home-widget-hooks";
+import { PeopleHiddenNotice } from "@/pages/mcp-sessions/connection-health/PeopleHiddenNotice";
 import { useConnectionProblems } from "./useConnectionProblems";
 import { ConnectionProblemSheet } from "./ConnectionProblemPanel";
 import { useProblemPanel } from "./useProblemPanel";
@@ -293,6 +294,11 @@ function NeedsAttention({ className }: { className?: string }): JSX.Element {
         </p>
       ) : (
         <ul className="divide-y">
+          {connections.peopleHidden && shownProblems.length > 0 && (
+            <li>
+              <PeopleHiddenNotice className="px-6 py-3 text-xs" />
+            </li>
+          )}
           {connections.error && (
             <li className="text-muted-foreground px-6 py-3 text-xs">
               Couldn't check for MCP connection problems, so some may be

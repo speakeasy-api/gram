@@ -10,6 +10,14 @@ vi.mock("./connection-health/flag", async (original) => ({
   useConnectionHealthFlag: () => health(),
 }));
 
+const connectionAccess = vi.hoisted(() => ({
+  value: "all" as "pending" | "none" | "own" | "all",
+}));
+vi.mock("./connection-health/access", async (original) => ({
+  ...(await original<object>()),
+  useConnectionHealthAccess: () => connectionAccess.value,
+}));
+
 vi.mock("./providers", () => ({
   initialProvider: () => ({ id: "provider_1" }),
   useLastProvider: () => [null],
@@ -56,6 +64,7 @@ describe("McpSessionsIndex", () => {
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
+    connectionAccess.value = "all";
   });
 
   it("opens Overview for a bare visit with connection health on", () => {
@@ -80,5 +89,21 @@ describe("McpSessionsIndex", () => {
     expect(landing("/mcp-sessions?view=sessions")).toBe(
       "/p/provider_1/connections",
     );
+  });
+
+  it("opens Connections for a member who reads no connections, query kept", () => {
+    health.mockReturnValue("on");
+    connectionAccess.value = "none";
+    expect(landing("/mcp-sessions")).toBe("/p/provider_1/connections");
+    cleanup();
+    expect(landing("/mcp-sessions?status=failed")).toBe(
+      "/p/provider_1/connections?status=failed",
+    );
+  });
+
+  it("opens Overview for a member who reads only their own connections", () => {
+    health.mockReturnValue("on");
+    connectionAccess.value = "own";
+    expect(landing("/mcp-sessions")).toBe("/p/provider_1/overview");
   });
 });

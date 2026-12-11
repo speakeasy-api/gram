@@ -124,6 +124,10 @@ func (s *Service) GetPersonReport(ctx context.Context, q PersonQuery) (res *Pers
 	if err != nil {
 		return nil, err
 	}
+	// The report names one person.
+	if err := c.refuseHidden(); err != nil {
+		return nil, err
+	}
 	report := &PersonReport{
 		LoggingEnabled: false, RecordedSince: time.Time{}, ReadsAll: c.ownSubjects == nil, Self: true, Person: nil,
 		Server: nil, ServerDeleted: false, Connections: nil, ConnectionsTruncated: false, ConnectionsHidden: false, Names: map[string]string{}, ChangedAfterFailure: nil, ChangesTruncated: false,

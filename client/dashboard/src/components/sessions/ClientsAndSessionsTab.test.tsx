@@ -27,6 +27,14 @@ vi.mock("@/pages/mcp-sessions/connection-health/flag", () => ({
   useConnectionHealthFlag: () => healthFlag.value,
 }));
 
+const connectionAccess = vi.hoisted(() => ({
+  value: "all" as "pending" | "none" | "own" | "all",
+}));
+vi.mock("@/pages/mcp-sessions/connection-health/access", async (original) => ({
+  ...(await original<object>()),
+  useConnectionHealthAccess: () => connectionAccess.value,
+}));
+
 vi.mock(
   "@/pages/mcp-sessions/connection-health/ServerConnectionHealth",
   async (importOriginal) => ({
@@ -245,6 +253,7 @@ describe("ClientsAndSessionsTab", () => {
     cleanup();
     vi.clearAllMocks();
     healthFlag.value = "off";
+    connectionAccess.value = "all";
   });
 
   it("shows connection health for the server when the flag is on", () => {
@@ -277,6 +286,36 @@ describe("ClientsAndSessionsTab", () => {
       expect(useUserSessionsInfinite).toHaveBeenCalled();
     },
   );
+
+  it.each(["none", "pending"] as const)(
+    "lists sessions without connection health when the member's access is %s",
+    (value) => {
+      healthFlag.value = "on";
+      connectionAccess.value = value;
+      renderTab(
+        <ClientsAndSessionsTab
+          issuerId="issuer-1"
+          originatingMcpServerId="srv-1"
+        />,
+      );
+
+      expect(screen.queryByTestId("server-health")).toBeNull();
+      expect(useUserSessionsInfinite).toHaveBeenCalled();
+    },
+  );
+
+  it("shows connection health to a member who reads only their own connections", () => {
+    healthFlag.value = "on";
+    connectionAccess.value = "own";
+    renderTab(
+      <ClientsAndSessionsTab
+        issuerId="issuer-1"
+        originatingMcpServerId="srv-1"
+      />,
+    );
+
+    expect(screen.getByTestId("server-health")).toBeTruthy();
+  });
 
   it("explains why there is nothing to show when no issuer is attached", () => {
     renderTab(<ClientsAndSessionsTab issuerId={undefined} />);

@@ -17,6 +17,9 @@ func (s *Service) ViewerScope(ctx context.Context) (gen.ConnectionViewerScope, e
 	if err != nil {
 		return "", err
 	}
+	if err := c.refuseHidden(); err != nil {
+		return "", err
+	}
 	return c.viewerScope(), nil
 }
 
@@ -34,7 +37,10 @@ func (s *Service) GetProjectSuspectedProblem(ctx context.Context, problemID stri
 	if err != nil {
 		return nil, err
 	}
-	result := &gen.GetSuspectedProblemResult{LoggingEnabled: false, ViewerScope: c.viewerScope(), Found: false, Problem: nil}
+	if err := c.refuseHidden(); err != nil {
+		return nil, err
+	}
+	result := &gen.GetSuspectedProblemResult{LoggingEnabled: false, ViewerScope: c.viewerScope(), PeopleHidden: nil, Found: false, Problem: nil}
 	// A problem names other people; a caller who may not read them learns nothing more, logging included.
 	if c.ownSubjects != nil {
 		return result, nil

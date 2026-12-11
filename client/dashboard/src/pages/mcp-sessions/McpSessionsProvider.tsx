@@ -42,7 +42,7 @@ import {
 } from "react-router";
 import { ConnectionsTab } from "./ConnectionsTab";
 import { ConnectionsViews } from "./connection-health/ConnectionsViews";
-import { useConnectionHealthFlag } from "./connection-health/flag";
+import { useConnectionHealthVisible } from "./connection-health/visible";
 import { OverviewTab } from "./connection-health/OverviewTab";
 import { ProviderPicker, ProviderSwitcher } from "./ProviderPicker";
 import {
@@ -110,7 +110,7 @@ function ProviderPage(): JSX.Element {
   const { issuerId = "" } = useParams<{ issuerId: string }>();
   const { providers, isLoading } = useProjectProviders();
   const [, rememberProvider] = useLastProvider();
-  const health = useConnectionHealthFlag();
+  const health = useConnectionHealthVisible();
   const healthOn = health === "on";
   const segment = activeDetailTab(pathname, HEALTH_PROVIDER_SEGMENTS);
   const isHealthSegment =
@@ -375,7 +375,7 @@ function ProviderMcpServersTab({
 
 function ProviderMcpServers({ issuerId }: { issuerId: string }): JSX.Element {
   const { issuer, isPending, missing, error } = useProviderDetail(issuerId);
-  const health = useConnectionHealthFlag();
+  const health = useConnectionHealthVisible();
   if (isPending) return <SkeletonTable label="Loading MCP servers" />;
   if (missing || !issuer) return <ProviderUnavailable error={error} />;
   return (

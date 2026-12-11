@@ -401,6 +401,7 @@ var AttemptDetail = Type("ConnectionAttemptDetail", func() {
 var loggingEnabled = func() {
 	Attribute("logging_enabled", Boolean, "False when the organization has logging off. Nothing else is returned then.")
 	Attribute("viewer_scope", ViewerScope)
+	Attribute("people_hidden", Boolean, "True during support access: people are shown as numbered labels without names, ids or emails, networks are left out, and people and network filters are refused.")
 }
 
 var ListAttemptsResult = Type("ListConnectionAttemptsResult", func() {

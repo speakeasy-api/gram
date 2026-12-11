@@ -38,7 +38,7 @@ import { useRBAC } from "@/hooks/useRBAC";
 import { useIsCurrentOrganization } from "@/hooks/useIsCurrentOrganization";
 import { AgentPlatformPickerItem } from "@/pages/setup/components/agent-platform-picker-item";
 import { PlatformInstrumentationSheet } from "@/pages/setup/components/platform-instrumentation-sheet";
-import { useConnectionHealthFlag } from "@/pages/mcp-sessions/connection-health/flag";
+import { useConnectionHealthVisible } from "@/pages/mcp-sessions/connection-health/visible";
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 import { organizationGatewayInstallPlatforms } from "./organization-gateway-install";
@@ -170,7 +170,7 @@ function ProjectGatewayContent({
     isOn !== false && gateway.data?.available ? gateway.data : undefined;
 
   // The ids only matter when health can show; otherwise the list starts at once.
-  const health = useConnectionHealthFlag();
+  const health = useConnectionHealthVisible();
   const awaitsHealthIds =
     gateway.isLoading && isOn !== false && health !== "off";
 

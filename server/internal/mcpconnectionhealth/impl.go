@@ -5,8 +5,12 @@ package mcpconnectionhealth
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
@@ -26,7 +30,9 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/feature"
+	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts/attemptlog"
+	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts/problems"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionhealth/repo"
 	"github.com/speakeasy-api/gram/server/internal/middleware"
 	"github.com/speakeasy-api/gram/server/internal/oops"
@@ -54,6 +60,10 @@ type Service struct {
 	logsEnabled LogsEnabled
 	now         func() time.Time
 
+	// problemKeys derives the per-organization key that makes the id of a problem
+	// about one person opaque while people are hidden. Nil leaves those problems out.
+	problemKeys mcpconnectionattempts.DeriveKey
+
 	// problemsDeadline bounds one suspected problems request.
 	problemsDeadline time.Duration
 
@@ -78,6 +88,7 @@ func NewService(
 	authzEngine *authz.Engine,
 	features feature.Provider,
 	logsEnabled LogsEnabled,
+	problemKeys mcpconnectionattempts.DeriveKey,
 ) *Service {
 	logger = logger.With(attr.SlogComponent("mcpconnectionhealth"))
 	return &Service{
@@ -90,6 +101,7 @@ func NewService(
 		features:    features,
 		logsEnabled: logsEnabled,
 		now:         time.Now,
+		problemKeys: problemKeys,
 
 		problemsDeadline: defaultProblemsDeadline,
 		projectFlights:   singleflight.Group{},
@@ -117,6 +129,15 @@ type caller struct {
 
 	// ownSubjects is nil for a caller who reads the whole project.
 	ownSubjects []string
+
+	// peopleHidden marks a support or impersonated session: no person, user id,
+	// subject, email or network leaves the service, and people and network
+	// filters are refused.
+	peopleHidden bool
+
+	// problemKey makes the ids of problems about one person opaque while people
+	// are hidden; nil when no key could be derived.
+	problemKey []byte
 }
 
 func (c caller) viewerScope() gen.ConnectionViewerScope {
@@ -124,6 +145,62 @@ func (c caller) viewerScope() gen.ConnectionViewerScope {
 		return viewerScopeAll
 	}
 	return viewerScopeOwn
+}
+
+// peopleHiddenField is the results' people_hidden: true, or missing for every other caller.
+func (c caller) peopleHiddenField() *bool {
+	if c.peopleHidden {
+		return new(true)
+	}
+	return nil
+}
+
+// errPeopleHidden refuses a read that only exists to name people, as every
+// connection read refused support and impersonated sessions before.
+func errPeopleHidden() error {
+	return oops.E(oops.CodeForbidden, nil, "sensitive content cannot be accessed while impersonating an organization")
+}
+
+// refuseHidden refuses the Platform MCP's reads, which name people, while people are hidden.
+func (c caller) refuseHidden() error {
+	if c.peopleHidden {
+		return errPeopleHidden()
+	}
+	return nil
+}
+
+// problemKeyInfo keeps opaque problem ids cryptographically separate from other uses of the keyring.
+const problemKeyInfo = "gram/connection/hidden-problem"
+
+// problemID is the id a caller sees for p. While people are hidden, a problem
+// about one person gets an id keyed per organization, so a known user id cannot
+// be matched to it; "" when no key is available.
+func (c caller) problemID(p problems.Problem) string {
+	return problemIDFor(c.peopleHidden, c.problemKey, p)
+}
+
+func problemIDFor(peopleHidden bool, key []byte, p problems.Problem) string {
+	if !peopleHidden || p.Scope.Kind != problems.ScopePerson {
+		return p.ID
+	}
+	if key == nil {
+		return ""
+	}
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte(p.ID))
+	return hex.EncodeToString(mac.Sum(nil)[:problemIDBytes])
+}
+
+// problemIDBytes keeps an opaque id as long as a plain one, 32 hex characters.
+const problemIDBytes = 16
+
+// shownProblems leaves out, while people are hidden and no key is available,
+// the problems about one person, whose ids would name them.
+func (c caller) shownProblems(ps []problems.Problem) []problems.Problem {
+	if !c.peopleHidden || c.problemKey != nil {
+		return ps
+	}
+	return slices.DeleteFunc(slices.Clone(ps), func(p problems.Problem) bool { return p.Scope.Kind == problems.ScopePerson })
 }
 
 // ErrSwitchedOff and ErrRolloutUnknown mark a read refused by the rollout flag:
@@ -148,7 +225,7 @@ func (s *Service) begin(ctx context.Context) (caller, error) {
 	default:
 		return caller{}, oops.E(oops.CodeNotFound, ErrSwitchedOff, "%s", oops.CodeNotFound.UserMessage())
 	}
-	return caller{organizationID: authCtx.ActiveOrganizationID, projectID: *authCtx.ProjectID, ownSubjects: nil}, nil
+	return caller{organizationID: authCtx.ActiveOrganizationID, projectID: *authCtx.ProjectID, ownSubjects: nil, peopleHidden: false, problemKey: nil}, nil
 }
 
 // ConnectionReadPermission names, in the dashboard's words, what reads everyone's
@@ -184,6 +261,17 @@ func (s *Service) beginLogs(ctx context.Context, serverID *string) (caller, erro
 		c.ownSubjects = []string{urn.NewUserSubject(scope.UserID).String()}
 		for _, agentID := range scope.AgentIDs {
 			c.ownSubjects = append(c.ownSubjects, urn.NewAgentSubject(agentID).String())
+		}
+	}
+	if scope.PeopleHidden {
+		c.peopleHidden = true
+		if s.problemKeys != nil {
+			key, err := s.problemKeys(problemKeyInfo, c.organizationID)
+			if err != nil {
+				s.logger.WarnContext(ctx, "derive the hidden problem key; problems about one person are left out", attr.SlogError(err))
+			} else {
+				c.problemKey = key
+			}
 		}
 	}
 	return c, nil

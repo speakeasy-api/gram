@@ -108,7 +108,7 @@ func (s *Service) readProblems(ctx context.Context, c caller, issuerID string, s
 	case err != nil:
 		return out, err
 	}
-	for _, p := range all.Problems {
+	for _, p := range c.shownProblems(all.Problems) {
 		if out.serverID == "" || peopleOn(p, out.serverID) > 0 {
 			out.problems = append(out.problems, p)
 		}
@@ -197,7 +197,7 @@ func (s *Service) ListSuspectedProblems(ctx context.Context, payload *gen.ListSu
 	if err != nil {
 		return nil, err
 	}
-	result := &gen.ListSuspectedProblemsResult{LoggingEnabled: l.loggingEnabled, ViewerScope: c.viewerScope(), Problems: []*gen.SuspectedProblem{}, ProblemsTotal: 0}
+	result := &gen.ListSuspectedProblemsResult{LoggingEnabled: l.loggingEnabled, ViewerScope: c.viewerScope(), PeopleHidden: c.peopleHiddenField(), Problems: []*gen.SuspectedProblem{}, ProblemsTotal: 0}
 	if payload.Part != nil {
 		l.problems = slices.DeleteFunc(l.problems, func(p problems.Problem) bool { return partOf(p.Part) != *payload.Part })
 	}
@@ -238,13 +238,19 @@ func (s *Service) suspectedProblem(ctx context.Context, payload *gen.GetSuspecte
 	if err != nil {
 		return nil, err
 	}
+	if forPlatform {
+		if err := c.refuseHidden(); err != nil {
+			return nil, err
+		}
+	}
 	now := s.now()
 	l, err := s.readProblems(ctx, c, payload.UserSessionIssuerID, payload.ServerID, now)
 	if err != nil {
 		return nil, err
 	}
-	result := &gen.GetSuspectedProblemResult{LoggingEnabled: l.loggingEnabled, ViewerScope: c.viewerScope(), Found: false, Problem: nil}
-	i := slices.IndexFunc(l.problems, func(p problems.Problem) bool { return p.ID == payload.ID })
+	result := &gen.GetSuspectedProblemResult{LoggingEnabled: l.loggingEnabled, ViewerScope: c.viewerScope(), PeopleHidden: c.peopleHiddenField(), Found: false, Problem: nil}
+	// While people are hidden, a problem about one person is found only by its opaque id.
+	i := slices.IndexFunc(l.problems, func(p problems.Problem) bool { return c.problemID(p) == payload.ID })
 	if i < 0 {
 		return result, nil
 	}
@@ -275,7 +281,7 @@ func (s *Service) problemDetail(ctx context.Context, c caller, p problems.Proble
 	if forPlatform {
 		// The Platform MCP reports the reasons the grouped episodes recorded, not a recount.
 		reasons, widened = episodeReasons(p), false
-	} else if reasons, buckets, err = s.recount(ctx, c, p, view, issuerID, issuerServers, now); err != nil {
+	} else if reasons, buckets, err = s.recount(ctx, c, p, issuerID, issuerServers, now); err != nil {
 		return nil, err
 	}
 	detail := detailView(n, p, view, widened, rows, reasons, buckets, now)
@@ -291,17 +297,19 @@ func (s *Service) problemDetail(ctx context.Context, c caller, p problems.Proble
 }
 
 // recount is the dashboard's tally of the problem's attempts by reason and over time.
-func (s *Service) recount(ctx context.Context, c caller, p problems.Problem, view *gen.SuspectedProblem, issuerID uuid.UUID, issuerServers []string, now time.Time) ([]attemptlog.FacetValue, []attemptlog.TimeCount, error) {
+// It counts by the problem's own filters, people included, whatever the caller is shown.
+func (s *Service) recount(ctx context.Context, c caller, p problems.Problem, issuerID uuid.UUID, issuerServers []string, now time.Time) ([]attemptlog.FacetValue, []attemptlog.TimeCount, error) {
+	own, _ := problemFilters(p)
 	filters := filtersOf(&gen.ConnectionAttemptFilters{
-		Outcomes:    view.Filters.Outcomes,
+		Outcomes:    own.Outcomes,
 		Steps:       nil,
-		ServerIds:   view.Filters.ServerIds,
+		ServerIds:   own.ServerIds,
 		MemberIds:   nil,
-		People:      view.Filters.People,
+		People:      own.People,
 		Networks:    nil,
 		Apps:        nil,
-		AppVersions: view.Filters.AppVersions,
-		Reasons:     view.Filters.Reasons,
+		AppVersions: own.AppVersions,
+		Reasons:     own.Reasons,
 		Services:    nil,
 	})
 	from := problemFrom(p)
@@ -468,8 +476,17 @@ func listedIDs(ids *collector, p problems.Problem) {
 func problemView(n names, p problems.Problem, serverID string) (*gen.SuspectedProblem, bool) {
 	scope := &gen.SuspectedProblemScope{Kind: string(p.Scope.Kind), ID: p.Scope.Key, Name: scopeName(n, p)}
 	filters, widened := problemFilters(p)
+	if n.hidden != nil {
+		if p.Scope.Kind == problems.ScopePerson {
+			scope.ID = ""
+			if person := n.person(p.Scope.Key, false); person != nil {
+				scope.ID = person.SubjectUrn
+			}
+		}
+		filters.People, filters.Networks = nil, nil
+	}
 	view := &gen.SuspectedProblem{
-		ID:                  p.ID,
+		ID:                  n.problemID(p),
 		Rule:                gen.SuspectedProblemRule(p.Rule),
 		Part:                partOf(p.Part),
 		WhoFixes:            new(whoFixesOf(p.WhoFixes)),
@@ -504,6 +521,9 @@ func scopeName(n names, p problems.Problem) string {
 		family, version, _ := strings.Cut(key, "@")
 		return attemptlog.AppName(family) + " " + version
 	case problems.ScopePerson:
+		if n.hidden != nil {
+			return "One person"
+		}
 		if person := n.person(key, false); person != nil && person.Name != nil {
 			return *person.Name
 		}

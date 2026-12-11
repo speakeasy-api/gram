@@ -190,6 +190,17 @@ const DETAIL: SuspectedProblemDetail = {
   ],
 };
 
+const PEOPLE_HIDDEN = "People are hidden during support access.";
+const personLinks = () =>
+  screen
+    .queryAllByRole("link")
+    .filter((a) =>
+      new URL(a.getAttribute("href") ?? "", "http://x").searchParams.has(
+        "person",
+      ),
+    )
+    .filter((a) => a.textContent !== "Open in Connection Logs");
+
 function openWhy() {
   fireEvent.click(screen.getByRole("button", { name: /Why this is listed/ }));
 }
@@ -542,6 +553,50 @@ describe("ProblemDetailSheet", () => {
     expect(url.searchParams.get("server")).toBe("srv_1,gw_1");
     expect(url.searchParams.get("person")).toBe("user:a,user:b");
     expect(url.searchParams.get("message")).toBe("static_key_rejected");
+    expect(screen.queryByText(PEOPLE_HIDDEN)).toBeNull();
+    expect(personLinks().length).toBeGreaterThan(0);
+  });
+
+  it("says once that people are hidden and links neither a person nor Connection Logs while they are", () => {
+    state.query = {
+      data: {
+        loggingEnabled: true,
+        viewerScope: "all",
+        peopleHidden: true,
+        found: true,
+        problem: {
+          ...DETAIL,
+          filters: { ...DETAIL.filters, people: [], networks: [] },
+        },
+      },
+    };
+    renderSheet();
+    expect(screen.getAllByText(PEOPLE_HIDDEN)).toHaveLength(1);
+    expect(personLinks()).toHaveLength(0);
+    // Without its people the link would list failures outside the problem.
+    expect(
+      screen.queryByRole("link", { name: "Open in Connection Logs" }),
+    ).toBeNull();
+  });
+
+  it("offers no Connection Logs link for one person's problem while people are hidden", () => {
+    state.query = {
+      data: {
+        loggingEnabled: true,
+        viewerScope: "all",
+        peopleHidden: true,
+        found: true,
+        problem: {
+          ...DETAIL,
+          scope: { kind: "person", id: "hidden:1", name: "One person" },
+          filters: { ...DETAIL.filters, people: [], networks: [] },
+        },
+      },
+    };
+    renderSheet();
+    expect(
+      screen.queryByRole("link", { name: "Open in Connection Logs" }),
+    ).toBeNull();
   });
 
   it("names the chart's own window when it covers only the last 24 hours", () => {

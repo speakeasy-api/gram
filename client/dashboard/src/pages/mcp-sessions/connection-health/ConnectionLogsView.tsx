@@ -35,10 +35,14 @@ import {
   AttemptsTable,
 } from "./AttemptsTable";
 import { LogFilterSheet } from "./LogFilterSheet";
+import { usePeopleHidden } from "./peopleHidden";
+import { PeopleHiddenNotice } from "./PeopleHiddenNotice";
 import {
   ATTEMPT_PARAM,
   LOG_FILTERS,
+  LOG_FILTERS_WITHOUT_PEOPLE,
   LOG_FILTERS_WITHOUT_SERVER,
+  LOG_FILTERS_WITHOUT_SERVER_OR_PEOPLE,
   DEFAULT_LOG_RANGE,
   LOG_PARAMS,
   presetValue,
@@ -51,6 +55,7 @@ import {
   startsBeforeRetention,
   toAttemptFilters,
   useSetSearchParam,
+  withoutPeople,
   withVersionOfApp,
   isVersionOfApp,
   versionsOfApp,
@@ -170,6 +175,7 @@ function searchFilters(
   text: string,
   facets: AttemptFacets | undefined,
   base: AttemptFilters,
+  peopleHidden: boolean,
 ): SearchResult {
   const q = text.trim().toLowerCase();
   if (!q) return null;
@@ -179,6 +185,7 @@ function searchFilters(
     ["memberIds", facets?.members],
   ] as const;
   for (const [key, values] of fields) {
+    if (peopleHidden && key === "people") continue;
     const set = base[key];
     const hits = (values ?? [])
       .filter(
@@ -218,35 +225,52 @@ export function ConnectionLogsView({
   providerId,
   serverId,
   serverNoun = "server",
+  peopleNoticeAbove = false,
 }: {
   providerId: string;
   /** Scopes the view to one server or gateway (its own tab), with no chip for it. */
   serverId?: string;
   serverNoun?: ServerNoun;
+  /** The page already says people are hidden. */
+  peopleNoticeAbove?: boolean;
 }): JSX.Element {
   const routes = useRoutes();
   const { providers } = useProjectProviders();
   const filters = useFilterState(LOG_FILTERS);
   // A version of another app matches nothing, so it is not sent and leaves the URL.
-  const values = useMemo(
+  const appValues = useMemo(
     () => withVersionOfApp(filters.values),
     [filters.values],
   );
-  const foreignVersion = values !== filters.values;
+  const foreignVersion = appValues !== filters.values;
   const [searchParams, setSearchParams] = useSearchParams();
   const search = searchParams.get(SEARCH_PARAM) ?? "";
   const openReference = searchParams.get(ATTEMPT_PARAM);
-  const { preset, customRange } = values.date;
+  const { preset, customRange } = appValues.date;
   // Presets resolve against a clock that moves on a new range or Refresh.
-  const picked = customDateRangeBounds(values.date);
+  const picked = customDateRangeBounds(appValues.date);
   const [now, tick] = useRangeClock(
     preset ?? `${picked?.from.getTime()}-${picked?.to.getTime()}`,
   );
   const window = useMemo(
-    () => resolveWindow(values.date, now),
-    [values.date, now],
+    () => resolveWindow(appValues.date, now),
+    [appValues.date, now],
   );
   const beforeRetention = startsBeforeRetention(window, now);
+  const scope = useMemo(
+    () => ({ providerId, serverId }),
+    [providerId, serverId],
+  );
+  // Labels come from unfiltered counts so a chip keeps its name, also in a link over the limit.
+  const optionCounts = useAttemptCounts(scope, window, EMPTY_FILTERS, {
+    enabled: !beforeRetention,
+  });
+  // The unfiltered read is never refused, so it says whether people are hidden.
+  const peopleHidden = usePeopleHidden(optionCounts.data);
+  const values = useMemo(
+    () => (peopleHidden ? withoutPeople(appValues) : appValues),
+    [peopleHidden, appValues],
+  );
   // The API takes at most 50 servers and 50 people; a longer link is not sent.
   // A server's own tab does not apply the server filter, so only people count there.
   const tooMany =
@@ -264,10 +288,6 @@ export function ConnectionLogsView({
   useEffect(() => {
     if (foreignVersion) clearValue("appVersion");
   }, [foreignVersion, clearValue]);
-  const scope = useMemo(
-    () => ({ providerId, serverId }),
-    [providerId, serverId],
-  );
 
   const baseFilters = useMemo(() => {
     const parsed = toAttemptFilters(values);
@@ -287,10 +307,6 @@ export function ConnectionLogsView({
   const counts = useAttemptCounts(readScope, window, baseFilters, {
     enabled: !beforeRetention && !tooMany,
   });
-  // Labels come from unfiltered counts so a chip keeps its name, also in a link over the limit.
-  const optionCounts = useAttemptCounts(scope, window, EMPTY_FILTERS, {
-    enabled: !beforeRetention,
-  });
   const optionFacets = optionCounts.data?.facets;
   const filteredFacets = counts.data?.facets;
   // Search matches against the filtered counts, so a narrow filter finds rarer names.
@@ -301,7 +317,7 @@ export function ConnectionLogsView({
     isReference || !search.trim()
       ? null
       : searchFacets
-        ? searchFilters(search, searchFacets, baseFilters)
+        ? searchFilters(search, searchFacets, baseFilters, peopleHidden)
         : "pending";
   const searchBlocked =
     textFilters === "no-match" ||
@@ -383,8 +399,9 @@ export function ConnectionLogsView({
           },
           { replace: true },
         );
-      if (row.person) {
-        const urn = row.person.subjectUrn;
+      const person = peopleHidden ? undefined : row.person;
+      if (person) {
+        const urn = person.subjectUrn;
         actions.push({
           icon: "user",
           label: "Filter logs to this person",
@@ -397,13 +414,13 @@ export function ConnectionLogsView({
         actions.push({
           icon: "server",
           label: "Filter logs to this server",
-          separatorBefore: !row.person,
+          separatorBefore: !person,
           onClick: () => showOnly("server", id),
         });
       }
       return actions;
     },
-    [isReference, serverId, setParam, setSearchParams],
+    [isReference, peopleHidden, serverId, setParam, setSearchParams],
   );
 
   // Counts run whenever the list may be blocked by search, so they answer first.
@@ -448,7 +465,13 @@ export function ConnectionLogsView({
         ? null
         : plural(total, "attempt");
 
-  const schema = serverId ? LOG_FILTERS_WITHOUT_SERVER : LOG_FILTERS;
+  const schema = serverId
+    ? peopleHidden
+      ? LOG_FILTERS_WITHOUT_SERVER_OR_PEOPLE
+      : LOG_FILTERS_WITHOUT_SERVER
+    : peopleHidden
+      ? LOG_FILTERS_WITHOUT_PEOPLE
+      : LOG_FILTERS;
   const setFilter = (id: string, value: FilterValue) => {
     // Changing or clearing the app drops a version that is not the new app's, in one URL update.
     if (id === "app" && values.appVersion) {
@@ -677,8 +700,12 @@ export function ConnectionLogsView({
             debounceMs={250}
             placeholder={
               serverId
-                ? "Search reference or person"
-                : "Search reference, person or server"
+                ? peopleHidden
+                  ? "Search reference"
+                  : "Search reference or person"
+                : peopleHidden
+                  ? "Search reference or server"
+                  : "Search reference, person or server"
             }
             className="w-full max-w-md"
           />
@@ -760,6 +787,7 @@ export function ConnectionLogsView({
         </p>
       ) : null}
       {viewerScope === "own" ? <OwnAttemptsNotice /> : null}
+      {peopleHidden && !peopleNoticeAbove ? <PeopleHiddenNotice /> : null}
 
       {body}
 

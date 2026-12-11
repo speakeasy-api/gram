@@ -39,9 +39,21 @@ func filtersOf(f *gen.ConnectionAttemptFilters) attemptlog.Filters {
 	return out
 }
 
+// checkFilters refuses people and network filters while people are hidden: a
+// known subject or network key would otherwise pick out that person's attempts.
+func (s *Service) checkFilters(ctx context.Context, c caller, f *gen.ConnectionAttemptFilters) error {
+	if c.peopleHidden && f != nil && (len(f.People) > 0 || len(f.Networks) > 0) {
+		return oops.E(oops.CodeBadRequest, nil, "people and network filters are not available during support access").LogWarn(ctx, s.logger)
+	}
+	return nil
+}
+
 func (s *Service) ListAttempts(ctx context.Context, payload *gen.ListAttemptsPayload) (*gen.ListConnectionAttemptsResult, error) {
 	c, err := s.beginLogs(ctx, payload.ServerID)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.checkFilters(ctx, c, payload.Filters); err != nil {
 		return nil, err
 	}
 	now := s.now()
@@ -57,7 +69,7 @@ func (s *Service) ListAttempts(ctx context.Context, payload *gen.ListAttemptsPay
 		}
 		after = &cursor
 	}
-	result := &gen.ListConnectionAttemptsResult{LoggingEnabled: false, ViewerScope: c.viewerScope(), Attempts: nil, NextCursor: nil}
+	result := &gen.ListConnectionAttemptsResult{LoggingEnabled: false, ViewerScope: c.viewerScope(), PeopleHidden: c.peopleHiddenField(), Attempts: nil, NextCursor: nil}
 	on, err := s.loggingOn(ctx, c)
 	if err != nil || !on {
 		return result, err
@@ -76,6 +88,7 @@ func (s *Service) ListAttempts(ctx context.Context, payload *gen.ListAttemptsPay
 	if err != nil {
 		return nil, err
 	}
+	n = n.withoutNumbers()
 	result.LoggingEnabled = true
 	result.Attempts = make([]*gen.ConnectionAttemptRow, len(rows))
 	for i, row := range rows {
@@ -92,12 +105,15 @@ func (s *Service) GetAttemptCounts(ctx context.Context, payload *gen.GetAttemptC
 	if err != nil {
 		return nil, err
 	}
+	if err := s.checkFilters(ctx, c, payload.Filters); err != nil {
+		return nil, err
+	}
 	now := s.now()
 	scope, err := s.attemptScope(ctx, c, rangeQuery{issuerID: payload.UserSessionIssuerID, serverID: payload.ServerID, from: payload.From, to: payload.To}, now)
 	if err != nil {
 		return nil, err
 	}
-	result := &gen.ConnectionAttemptCountsResult{LoggingEnabled: false, ViewerScope: c.viewerScope(), TotalAttempts: nil, Facets: nil, Truncated: nil}
+	result := &gen.ConnectionAttemptCountsResult{LoggingEnabled: false, ViewerScope: c.viewerScope(), PeopleHidden: c.peopleHiddenField(), TotalAttempts: nil, Facets: nil, Truncated: nil}
 	on, err := s.loggingOn(ctx, c)
 	if err != nil || !on {
 		return result, err
@@ -123,6 +139,9 @@ func (s *Service) GetAttemptCounts(ctx context.Context, payload *gen.GetAttemptC
 	}
 	label := func(facet attemptlog.Facet) []*gen.ConnectionFacetValue {
 		values := counts.Facets[facet]
+		if n.hidden != nil && (facet == attemptlog.FacetPeople || facet == attemptlog.FacetNetworks) {
+			values = nil
+		}
 		out := make([]*gen.ConnectionFacetValue, len(values))
 		for i, v := range values {
 			out[i] = &gen.ConnectionFacetValue{Value: v.Value, Label: n.facetLabel(facet, v.Value), Attempts: count(v.Attempts)}
@@ -157,7 +176,10 @@ func (n names) facetLabel(facet attemptlog.Facet, value string) *string {
 		}
 		return nil
 	case attemptlog.FacetNetworks:
-		return new(attemptlog.NetworkLabel(value))
+		if network := n.network(value); network != nil {
+			return &network.Label
+		}
+		return nil
 	case attemptlog.FacetApps:
 		return new(attemptlog.AppName(value))
 	case attemptlog.FacetAppVersions:
@@ -184,7 +206,7 @@ func (s *Service) GetAttempt(ctx context.Context, payload *gen.GetAttemptPayload
 	if err != nil {
 		return nil, err
 	}
-	result := &gen.GetConnectionAttemptResult{LoggingEnabled: false, ViewerScope: c.viewerScope(), Found: nil, Attempt: nil}
+	result := &gen.GetConnectionAttemptResult{LoggingEnabled: false, ViewerScope: c.viewerScope(), PeopleHidden: c.peopleHiddenField(), Found: nil, Attempt: nil}
 	on, err := s.loggingOn(ctx, c)
 	if err != nil || !on {
 		return result, err
@@ -255,6 +277,7 @@ func (s *Service) GetAttempt(ctx context.Context, payload *gen.GetAttemptPayload
 	if err != nil {
 		return nil, err
 	}
+	n = n.withoutNumbers()
 
 	view := n.row(*row)
 	detail := &gen.ConnectionAttemptDetail{

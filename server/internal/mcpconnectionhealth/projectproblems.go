@@ -26,17 +26,17 @@ import (
 )
 
 func (s *Service) ListProjectSuspectedProblems(ctx context.Context, payload *gen.ListProjectSuspectedProblemsPayload) (res *gen.ListProjectSuspectedProblemsResult, err error) {
-	return s.listProjectProblems(ctx, conv.PtrValOr(payload.Limit, maxProblems), "")
+	return s.listProjectProblems(ctx, conv.PtrValOr(payload.Limit, maxProblems), "", false)
 }
 
 // ListProjectSuspectedProblemsOn is the project's problems with a failure on serverID,
 // directly or as a gateway member, for the Platform MCP. ProblemsTotal counts every
 // such problem, including ones past the first maxProblems that are not returned.
 func (s *Service) ListProjectSuspectedProblemsOn(ctx context.Context, serverID string) (*gen.ListProjectSuspectedProblemsResult, error) {
-	return s.listProjectProblems(ctx, maxProblems, serverID)
+	return s.listProjectProblems(ctx, maxProblems, serverID, true)
 }
 
-func (s *Service) listProjectProblems(ctx context.Context, limit int, serverID string) (res *gen.ListProjectSuspectedProblemsResult, err error) {
+func (s *Service) listProjectProblems(ctx context.Context, limit int, serverID string, forPlatform bool) (res *gen.ListProjectSuspectedProblemsResult, err error) {
 	ctx, cancel := s.problemsContext(ctx)
 	defer cancel()
 	defer func() { err = s.answerProblems(ctx, err) }()
@@ -44,7 +44,12 @@ func (s *Service) listProjectProblems(ctx context.Context, limit int, serverID s
 	if err != nil {
 		return nil, err
 	}
-	result := &gen.ListProjectSuspectedProblemsResult{LoggingEnabled: false, ViewerScope: c.viewerScope(), Problems: []*gen.ProjectSuspectedProblem{}, ProblemsTotal: 0}
+	if forPlatform {
+		if err := c.refuseHidden(); err != nil {
+			return nil, err
+		}
+	}
+	result := &gen.ListProjectSuspectedProblemsResult{LoggingEnabled: false, ViewerScope: c.viewerScope(), PeopleHidden: c.peopleHiddenField(), Problems: []*gen.ProjectSuspectedProblem{}, ProblemsTotal: 0}
 	if result.LoggingEnabled, err = s.loggingOn(ctx, c); err != nil || !result.LoggingEnabled {
 		return result, err
 	}
@@ -69,8 +74,8 @@ func (s *Service) listProjectProblems(ctx context.Context, limit int, serverID s
 	if serverID != "" {
 		on := map[string]bool{}
 		for _, p := range read.grouped {
-			if peopleOn(p, serverID) > 0 {
-				on[p.ID] = true
+			if id := c.problemID(p); id != "" && peopleOn(p, serverID) > 0 {
+				on[id] = true
 			}
 		}
 		shown = slices.DeleteFunc(slices.Clone(shown), func(p *gen.ProjectSuspectedProblem) bool { return !on[p.ID] })
@@ -100,7 +105,8 @@ type projectRead struct {
 
 // sharedProjectProblems runs one read per project and recording start for every concurrent caller, detached from the first caller's cancellation.
 func (s *Service) sharedProjectProblems(ctx context.Context, c caller, recordedSince time.Time) (projectRead, error) {
-	key := c.organizationID + "\x00" + c.projectID.String() + "\x00" + strconv.FormatInt(recordedSince.UnixNano(), 10)
+	// Callers with people hidden get views built for them, never another caller's.
+	key := c.organizationID + "\x00" + c.projectID.String() + "\x00" + strconv.FormatInt(recordedSince.UnixNano(), 10) + "\x00" + strconv.FormatBool(c.peopleHidden)
 	results := s.projectFlights.DoChan(key, func() (read any, err error) {
 		flightCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.problemsDeadline)
 		defer cancel()
@@ -155,7 +161,7 @@ func (s *Service) projectProblems(ctx context.Context, c caller, recordedSince t
 		return out, err
 	}
 	out.grouped = g.Problems
-	ps, total := capProblems(slices.Clone(g.Problems), maxProblems)
+	ps, total := capProblems(c.shownProblems(slices.Clone(g.Problems)), maxProblems)
 	out.total = total
 	if len(ps) == 0 {
 		return out, nil

@@ -56,6 +56,14 @@ vi.mock("./connection-health/flag", async (original) => ({
   useConnectionHealthFlag: () => state.health,
 }));
 
+const connectionAccess = vi.hoisted(() => ({
+  value: "all" as "pending" | "none" | "own" | "all",
+}));
+vi.mock("./connection-health/access", async (original) => ({
+  ...(await original<object>()),
+  useConnectionHealthAccess: () => connectionAccess.value,
+}));
+
 vi.mock("./providers", async (original) => ({
   ...(await original<object>()),
   useLastProvider: () => [null, vi.fn()],
@@ -90,7 +98,13 @@ vi.mock("@gram/client/react-query/organizationUserSessionIssuer.js", () => ({
 }));
 
 function Pathname() {
-  return <output data-testid="pathname">{useLocation().pathname}</output>;
+  const { pathname, search } = useLocation();
+  return (
+    <>
+      <output data-testid="pathname">{pathname}</output>
+      <output data-testid="search">{search}</output>
+    </>
+  );
 }
 
 function renderProvider(tab: string) {
@@ -119,6 +133,7 @@ describe("McpSessionsProvider", () => {
     cleanup();
     state.health = "on";
     state.linkRows = [];
+    connectionAccess.value = "all";
   });
 
   it("drops the header and shows no provider switch with one provider", () => {
@@ -183,5 +198,43 @@ describe("McpSessionsProvider", () => {
     renderProvider("overview");
     expect(screen.queryByText("MCP sign-in")).toBeNull();
     expect(screen.queryByText("acme-sso")).toBeNull();
+  });
+
+  it("sends a member who reads no connections from Connection Logs to Connections, query kept", () => {
+    connectionAccess.value = "none";
+    renderProvider("connection-logs?status=failed");
+    expect(screen.getByTestId("pathname").textContent).toBe(
+      "/org/projects/project/mcp-sessions/provider_1/connections",
+    );
+    expect(screen.getByTestId("search").textContent).toBe("?status=failed");
+  });
+
+  it("does not link the MCP servers rows for a member who reads no connections", () => {
+    connectionAccess.value = "none";
+    renderProvider("mcp-servers");
+    expect(screen.getByTestId("servers")).toBeTruthy();
+    expect(state.linkRows.at(-1)).toBe(false);
+  });
+
+  it("renders nothing on Overview while permissions load", () => {
+    connectionAccess.value = "pending";
+    renderProvider("overview");
+    expect(screen.queryByText("acme-sso")).toBeNull();
+    expect(
+      screen.queryAllByRole("status").filter((el) => el.tagName !== "OUTPUT"),
+    ).toHaveLength(0);
+    expect(screen.queryByTestId("skeleton")).toBeNull();
+    expect(screen.getByTestId("pathname").textContent).toBe(
+      "/mcp-sessions/provider_1/overview",
+    );
+  });
+
+  it("keeps Overview for a member who reads only their own connections", () => {
+    connectionAccess.value = "own";
+    renderProvider("overview");
+    expect(screen.getByText("acme-sso")).toBeTruthy();
+    expect(screen.getByTestId("pathname").textContent).toBe(
+      "/mcp-sessions/provider_1/overview",
+    );
   });
 });

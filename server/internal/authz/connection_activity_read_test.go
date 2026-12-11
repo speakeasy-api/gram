@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/workos"
@@ -145,17 +146,19 @@ func TestResolveConnectionReadScope_ContentReadRefusals(t *testing.T) {
 			t.Helper()
 			return GrantsToContext(readScopeMemberCtx(t, "org_123", func(a *contextvalues.AuthContext) { a.SessionID = nil }), everything)
 		},
-		"support session": func(t *testing.T) context.Context {
+		"support session in an assistant turn": func(t *testing.T) context.Context {
 			t.Helper()
-			base := readScopeMemberCtx(t, "org_123", func(a *contextvalues.AuthContext) {
-				a.IsAdmin = true
-				a.SupportOrganizationID = "org_123"
-			})
-			authCtx, ok := contextvalues.GetAuthContext(base)
+			ctx := connectionSupportCtx(t, engine, "org_123")
+			return contextvalues.SetAssistantPrincipal(ctx, contextvalues.AssistantPrincipal{AssistantID: uuid.New(), ThreadID: uuid.New()})
+		},
+		"support session as an embedded caller": func(t *testing.T) context.Context {
+			t.Helper()
+			ctx := connectionSupportCtx(t, engine, "org_123")
+			authCtx, ok := contextvalues.GetAuthContext(ctx)
 			require.True(t, ok)
-			supportCtx, err := engine.PrepareContext(contextvalues.WithValidatedSupportSession(t.Context(), authCtx))
-			require.NoError(t, err)
-			return supportCtx
+			embedded := *authCtx
+			embedded.ExternalUserID = "ext_1"
+			return contextvalues.SetAuthContext(ctx, &embedded)
 		},
 	}
 	for name, build := range cases {
@@ -214,4 +217,113 @@ func TestResolveConnectionReadScope_ServerWriteExceptionNarrowsProjectWideRead(t
 	got, err := engine.ResolveConnectionReadScope(ctx, project, nil)
 	require.NoError(t, err)
 	require.True(t, got.Unrestricted())
+}
+
+// connectionSupportCtx is a validated support session into orgID, with the grants it is given.
+func connectionSupportCtx(t *testing.T, engine *Engine, orgID string) context.Context {
+	t.Helper()
+	base := readScopeMemberCtx(t, orgID, func(a *contextvalues.AuthContext) {
+		a.IsAdmin = true
+		a.SupportOrganizationID = orgID
+	})
+	authCtx, ok := contextvalues.GetAuthContext(base)
+	require.True(t, ok)
+	supportCtx, err := engine.PrepareContext(contextvalues.WithValidatedSupportSession(t.Context(), authCtx))
+	require.NoError(t, err)
+	return supportCtx
+}
+
+// connectionImpersonatedCtx is a legacy impersonated session holding the impersonated member's grants.
+func connectionImpersonatedCtx(t *testing.T, orgID string, grants []Grant) context.Context {
+	t.Helper()
+	authCtx, ok := contextvalues.GetAuthContext(readScopeMemberCtx(t, orgID, nil))
+	require.True(t, ok)
+	return GrantsToContext(contextvalues.WithValidatedGramSession(t.Context(), authCtx, true), grants)
+}
+
+// Support and impersonated sessions read connection activity with people
+// hidden, never more than their grants give, while tool logs and chats stay
+// refused to them.
+func TestResolveConnectionReadScope_SupportAndImpersonatedSessionsHidePeople(t *testing.T) {
+	t.Parallel()
+	conn := newTestDB(t)
+	engine := NewEngine(testenv.NewLogger(t), conn, staticChallengeLogging(false), workos.NewStubClient())
+	p := uuid.NewString()
+	project := ProjectIDFrom(p)
+	server := MCPServerIDFrom(uuid.NewString())
+
+	for _, tc := range []struct {
+		name  string
+		ctx   func(t *testing.T) context.Context
+		all   bool
+		onOne bool
+	}{
+		{"support session", func(t *testing.T) context.Context {
+			t.Helper()
+			return connectionSupportCtx(t, engine, "org_conn_support")
+		}, true, true},
+		{"impersonating an admin", func(t *testing.T) context.Context {
+			t.Helper()
+			return connectionImpersonatedCtx(t, "org_conn_imp", []Grant{NewGrant(ScopeProjectRead, p), NewGrant(ScopeLogRead, p)})
+		}, true, true},
+		{"impersonating a manager of every server", func(t *testing.T) context.Context {
+			t.Helper()
+			return connectionImpersonatedCtx(t, "org_conn_imp", []Grant{NewGrant(ScopeProjectRead, p), serverWriteGrant(p, WildcardResource)})
+		}, true, true},
+		{"impersonating a manager of one server", func(t *testing.T) context.Context {
+			t.Helper()
+			return connectionImpersonatedCtx(t, "org_conn_imp", []Grant{NewGrant(ScopeProjectRead, p), serverWriteGrant(p, server.String())})
+		}, false, true},
+		{"impersonating a plain member", func(t *testing.T) context.Context {
+			t.Helper()
+			return connectionImpersonatedCtx(t, "org_conn_imp", []Grant{NewGrant(ScopeProjectRead, p)})
+		}, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := tc.ctx(t)
+			got, err := engine.ResolveConnectionReadScope(ctx, project, nil)
+			require.NoError(t, err)
+			require.True(t, got.PeopleHidden)
+			require.Equal(t, tc.all, got.Unrestricted())
+			if !tc.all {
+				authCtx, ok := contextvalues.GetAuthContext(ctx)
+				require.True(t, ok)
+				require.Equal(t, authCtx.UserID, got.UserID)
+			}
+
+			got, err = engine.ResolveConnectionReadScope(ctx, project, &server)
+			require.NoError(t, err)
+			require.True(t, got.PeopleHidden)
+			require.Equal(t, tc.onOne, got.Unrestricted())
+
+			for _, scope := range []Scope{ScopeLogRead, ScopeChatRead} {
+				_, err := engine.ResolveReadScope(ctx, scope, p)
+				requireForbidden(t, err)
+			}
+		})
+	}
+}
+
+// The demo organization keeps full access: nothing is hidden there.
+func TestResolveConnectionReadScope_DemoSupportSessionShowsPeople(t *testing.T) {
+	t.Parallel()
+	engine := NewEngine(testenv.NewLogger(t), nil, staticChallengeLogging(false), workos.NewStubClient())
+	got, err := engine.ResolveConnectionReadScope(connectionSupportCtx(t, engine, constants.DemoOrganizationID), ProjectIDFrom(uuid.NewString()), nil)
+	require.NoError(t, err)
+	require.True(t, got.Unrestricted())
+	require.False(t, got.PeopleHidden)
+}
+
+// Ordinary members never have people hidden.
+func TestResolveConnectionReadScope_MembersSeePeople(t *testing.T) {
+	t.Parallel()
+	conn := newTestDB(t)
+	engine := NewEngine(testenv.NewLogger(t), conn, staticChallengeLogging(false), workos.NewStubClient())
+	p := uuid.NewString()
+	for _, grants := range [][]Grant{{NewGrant(ScopeLogRead, p)}, nil} {
+		got, err := engine.ResolveConnectionReadScope(GrantsToContext(readScopeMemberCtx(t, "org_conn_members", nil), grants), ProjectIDFrom(p), nil)
+		require.NoError(t, err)
+		require.False(t, got.PeopleHidden)
+	}
 }

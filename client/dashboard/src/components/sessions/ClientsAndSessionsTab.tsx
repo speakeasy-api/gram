@@ -34,7 +34,7 @@ import {
   type ConnectionGrouping,
 } from "@/components/connections/groupConnections";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
-import { useConnectionHealthFlag } from "@/pages/mcp-sessions/connection-health/flag";
+import { useConnectionHealthVisible } from "@/pages/mcp-sessions/connection-health/visible";
 import { ServerConnectionHealth } from "@/pages/mcp-sessions/connection-health/ServerConnectionHealth";
 
 type ClientsAndSessionsTabProps = {
@@ -149,7 +149,7 @@ function NoIssuerEmptyState({
 function IssuerClientsAndSessions(
   props: Omit<ClientsAndSessionsTabProps, "gateway">,
 ): JSX.Element {
-  const health = useConnectionHealthFlag();
+  const health = useConnectionHealthVisible();
   const { issuerId, originatingMcpServerId } = props;
   // The sessions list mounts only when its view is shown, so its queries wait.
   return issuerId && health === "on" && originatingMcpServerId ? (
@@ -248,7 +248,7 @@ function GatewayClientsAndSessions({
   projectGatewayId,
   ...props
 }: GatewaySessionsListProps & { projectGatewayId?: string }): JSX.Element {
-  const health = useConnectionHealthFlag();
+  const health = useConnectionHealthVisible();
   const { issuerId } = props;
   const serverId = props.gatewayId ?? projectGatewayId;
   return issuerId && health === "on" && serverId ? (

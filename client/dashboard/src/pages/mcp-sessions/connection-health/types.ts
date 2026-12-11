@@ -154,6 +154,8 @@ export interface AttemptRow {
 export interface ListAttemptsResponse {
   loggingEnabled: boolean;
   viewerScope: ViewerScope;
+  /** Support access: people are numbered, networks absent, people and network filters refused. */
+  peopleHidden?: boolean;
   attempts?: AttemptRow[];
   nextCursor?: string;
 }
@@ -180,6 +182,7 @@ export interface AttemptFacets {
 export interface AttemptCountsResponse {
   loggingEnabled: boolean;
   viewerScope: ViewerScope;
+  peopleHidden?: boolean;
   totalAttempts?: number;
   facets?: AttemptFacets;
   truncated?: boolean;
@@ -210,6 +213,7 @@ export interface AttemptDetail extends AttemptRow {
 export interface GetAttemptResponse {
   loggingEnabled: boolean;
   viewerScope: ViewerScope;
+  peopleHidden?: boolean;
   found?: boolean;
   attempt?: AttemptDetail;
 }
@@ -219,6 +223,7 @@ export type SummaryBucket = "hour" | "six_hours" | "day";
 export interface SignInSummaryResponse {
   loggingEnabled: boolean;
   viewerScope: ViewerScope;
+  peopleHidden?: boolean;
   bucket?: SummaryBucket;
   buckets?: {
     start: string;
@@ -251,6 +256,7 @@ export interface DeniedClient {
 export interface DeniedClientsResponse {
   loggingEnabled: boolean;
   viewerScope: ViewerScope;
+  peopleHidden?: boolean;
   clients?: DeniedClient[];
 }
 
@@ -294,6 +300,7 @@ export interface SuspectedProblem {
 export interface ListSuspectedProblemsResponse {
   loggingEnabled: boolean;
   viewerScope: ViewerScope;
+  peopleHidden?: boolean;
   /** At most 100. Problems each person fixes themselves come last; most people first within each group. */
   problems: SuspectedProblem[];
   /** Problems before the cap. */
@@ -311,6 +318,7 @@ export type ProjectSuspectedProblem = SuspectedProblem & {
 export interface ListProjectSuspectedProblemsResponse {
   loggingEnabled: boolean;
   viewerScope: ViewerScope;
+  peopleHidden?: boolean;
   problems: ProjectSuspectedProblem[];
   problemsTotal: number;
 }
@@ -358,6 +366,7 @@ export interface SuspectedProblemDetail extends SuspectedProblem {
 export interface GetSuspectedProblemResponse {
   loggingEnabled: boolean;
   viewerScope: ViewerScope;
+  peopleHidden?: boolean;
   found: boolean;
   problem?: SuspectedProblemDetail;
 }

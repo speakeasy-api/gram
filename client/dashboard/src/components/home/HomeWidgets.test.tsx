@@ -21,6 +21,10 @@ const state = vi.hoisted(() => ({
   flag: "enabled" as "enabled" | "disabled" | "loading",
   scopes: ["log:read"] as string[],
   rbacLoading: false,
+  // Every member who opens the project can view it.
+  projectRead: true,
+  // A support or impersonated session.
+  restricted: false,
   logsEnabled: true,
   logsPending: false,
   logsError: false,
@@ -33,6 +37,7 @@ const state = vi.hoisted(() => ({
     ok: true,
     loggingEnabled: true,
     viewerScope: "all",
+    peopleHidden: undefined as boolean | undefined,
     problems: [] as ProjectSuspectedProblem[],
     total: undefined as number | undefined,
     status: 503,
@@ -80,6 +85,7 @@ vi.mock(
               value: {
                 loggingEnabled: c.loggingEnabled,
                 connectionViewerScope: c.viewerScope,
+                peopleHidden: c.peopleHidden,
                 problems: limit > 5 ? [...c.problems, ...c.more] : c.problems,
                 problemsTotal: c.total ?? c.problems.length,
               },
@@ -178,8 +184,10 @@ vi.mock("@/hooks/useRBAC", () => ({
     // Project scopes count only for the project asked about.
     hasScope: (scope: string, resourceId?: string) =>
       !state.rbacLoading &&
-      state.scopes.includes(scope) &&
-      (scope === "org:admin" || resourceId === state.logReadProject),
+      (scope === "project:read"
+        ? state.projectRead && resourceId === state.projectId
+        : state.scopes.includes(scope) &&
+          (scope === "org:admin" || resourceId === state.logReadProject)),
     isLoading: state.rbacLoading,
   }),
 }));
@@ -263,6 +271,9 @@ vi.mock("@/components/tool-usage-identity", () => ({
   ToolUsageIdentity: () => null,
 }));
 vi.mock("@/components/chart/stat-tile", () => ({ StatTile: () => null }));
+vi.mock("@/pages/security/use-risk-content-restricted", () => ({
+  useRiskContentRestricted: () => state.restricted,
+}));
 vi.mock("@/pages/costs/Sparkline", () => ({ Sparkline: () => null }));
 vi.mock("@/components/ui/Skeleton", () => ({
   Skeleton: () => <div data-testid="skeleton" />,
@@ -372,6 +383,7 @@ const items = () =>
 const PARTIAL =
   "Couldn't check for MCP connection problems, so some may be missing.";
 const EMPTY = "Nothing needs attention this week.";
+const PEOPLE_HIDDEN = "People are hidden during support access.";
 const LOAD_ERROR = "Couldn't load this data. Try reloading the page.";
 
 async function settled(): Promise<void> {
@@ -391,6 +403,8 @@ afterEach(() => {
   state.flag = "enabled";
   state.scopes = ["log:read"];
   state.rbacLoading = false;
+  state.projectRead = true;
+  state.restricted = false;
   state.logsEnabled = true;
   state.logsPending = false;
   state.logsError = false;
@@ -402,6 +416,7 @@ afterEach(() => {
     ok: true,
     loggingEnabled: true,
     viewerScope: "all",
+    peopleHidden: undefined,
     problems: [],
     total: undefined,
     status: 503,
@@ -457,6 +472,17 @@ describe("Needs attention connection rows", () => {
     expect(within(card()).getByText(EMPTY)).toBeTruthy();
   });
 
+  it("reads problems in a support session and says once that people are hidden", async () => {
+    state.restricted = true;
+    state.connections.peopleHidden = true;
+    state.connections.problems = [problem("a"), problem("b")];
+    renderWidgets();
+    await settled();
+    expect(state.connectionCalls.length).toBeGreaterThan(0);
+    expect(rows()).toHaveLength(2);
+    expect(within(card()).getAllByText(PEOPLE_HIDDEN)).toHaveLength(1);
+  });
+
   it("reads problems with Manage MCP servers on the project", async () => {
     state.scopes = ["mcp:write"];
     state.connections.problems = [problem("a")];
@@ -464,6 +490,7 @@ describe("Needs attention connection rows", () => {
     await settled();
     expect(state.connectionCalls.length).toBeGreaterThan(0);
     expect(rows()).toHaveLength(1);
+    expect(within(card()).queryByText(PEOPLE_HIDDEN)).toBeNull();
   });
 
   it("reads nothing with organization admin alone", async () => {

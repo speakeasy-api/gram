@@ -5,8 +5,8 @@ import { useRBAC } from "@/hooks/useRBAC";
 import {
   LANDING_VIEW_PARAM,
   SESSIONS_LANDING_VIEW,
-  useConnectionHealthFlag,
 } from "@/pages/mcp-sessions/connection-health/flag";
+import { useConnectionHealthVisible } from "@/pages/mcp-sessions/connection-health/visible";
 import { useRoutes } from "@/routes";
 
 /** Link to the active project’s session list on the MCP Sign-in page, matching the destination gates. */
@@ -14,7 +14,7 @@ export function ViewOrgSessionsButton(): JSX.Element | null {
   const routes = useRoutes();
   const { id: projectId } = useProject();
   const { hasScope } = useRBAC();
-  const health = useConnectionHealthFlag();
+  const health = useConnectionHealthVisible();
 
   if (!hasScope("project:read", projectId)) return null;
 

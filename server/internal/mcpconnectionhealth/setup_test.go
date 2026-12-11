@@ -2,6 +2,7 @@ package mcpconnectionhealth_test
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"log"
 	"os"
@@ -93,6 +94,10 @@ func newTestService(t *testing.T) (context.Context, *testInstance) {
 				return false, nil
 			}
 			return logsOn.Load(), nil
+		},
+		func(info, organizationID string) ([]byte, error) {
+			sum := sha256.Sum256([]byte(info + "\x00" + organizationID))
+			return sum[:], nil
 		})
 
 	issuer, err := usersessionsrepo.New(conn).CreateUserSessionIssuer(ctx, usersessionsrepo.CreateUserSessionIssuerParams{

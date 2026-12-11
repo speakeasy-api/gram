@@ -16,6 +16,14 @@ vi.mock("@/pages/mcp-sessions/connection-health/flag", async (original) => ({
   useConnectionHealthFlag: () => health(),
 }));
 
+const connectionAccess = vi.hoisted(() => ({
+  value: "all" as "pending" | "none" | "own" | "all",
+}));
+vi.mock("@/pages/mcp-sessions/connection-health/access", async (original) => ({
+  ...(await original<object>()),
+  useConnectionHealthAccess: () => connectionAccess.value,
+}));
+
 vi.mock("@/contexts/Auth", () => ({
   useProject: () => ({ id: "project_example" }),
 }));
@@ -45,6 +53,7 @@ describe("ViewOrgSessionsButton", () => {
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
+    connectionAccess.value = "all";
   });
 
   it("links to the project MCP Sign-in page with read access", () => {
@@ -82,5 +91,16 @@ describe("ViewOrgSessionsButton", () => {
     render(<ViewOrgSessionsButton />, { wrapper: MemoryRouter });
 
     expect(link()).toBeNull();
+  });
+
+  it("links to Connections, without the Overview hand-off, for a member who reads no connections", () => {
+    health.mockReturnValue("on");
+    connectionAccess.value = "none";
+
+    render(<ViewOrgSessionsButton />, { wrapper: MemoryRouter });
+
+    expect(link()?.getAttribute("href")).toBe(
+      "/org-slug/projects/project-slug/mcp-sessions",
+    );
   });
 });

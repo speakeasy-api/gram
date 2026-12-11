@@ -34,6 +34,10 @@ export type ConnectionAttemptCountsResult = {
    * False when the organization has logging off. Nothing else is returned then.
    */
   loggingEnabled: boolean;
+  /**
+   * True during support access: people are shown as numbered labels without names, ids or emails, networks are left out, and people and network filters are refused.
+   */
+  peopleHidden?: boolean | undefined;
   totalAttempts?: number | undefined;
   /**
    * True when counts were cut at the server's cap.
@@ -58,6 +62,7 @@ export const ConnectionAttemptCountsResult$inboundSchema: z.ZodMiniType<
   z.object({
     facets: z.optional(ConnectionAttemptFacets$inboundSchema),
     logging_enabled: z.boolean(),
+    people_hidden: z.optional(z.boolean()),
     total_attempts: z.optional(z.int()),
     truncated: z.optional(z.boolean()),
     viewer_scope:
@@ -66,6 +71,7 @@ export const ConnectionAttemptCountsResult$inboundSchema: z.ZodMiniType<
   z.transform((v) => {
     return remap$(v, {
       "logging_enabled": "loggingEnabled",
+      "people_hidden": "peopleHidden",
       "total_attempts": "totalAttempts",
       "viewer_scope": "connectionViewerScope",
     });

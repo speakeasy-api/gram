@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   problemsError: false,
   loggingEnabled: true,
   logsProps: [] as Record<string, unknown>[],
+  peopleHidden: undefined as boolean | undefined,
 }));
 
 vi.mock("./api", async (original) => ({
@@ -19,6 +20,7 @@ vi.mock("./api", async (original) => ({
       problemsTotal: state.problems.length,
       loggingEnabled: state.loggingEnabled,
       viewerScope: "all",
+      peopleHidden: state.peopleHidden,
     },
     isPending: false,
     isError: state.problemsError,
@@ -81,6 +83,7 @@ describe("ServerConnectionHealth", () => {
     state.problemsError = false;
     state.loggingEnabled = true;
     state.logsProps = [];
+    state.peopleHidden = undefined;
   });
 
   it("scopes the logs to the server with no link to the provider", () => {
@@ -90,6 +93,7 @@ describe("ServerConnectionHealth", () => {
       providerId: "provider_1",
       serverId: "srv_1",
       serverNoun: "server",
+      peopleNoticeAbove: false,
     });
     expect(screen.queryByRole("link")).toBeNull();
     expect(screen.queryByText(/Provider:/)).toBeNull();
@@ -138,6 +142,7 @@ describe("ServerConnectionHealth", () => {
       providerId: "provider_1",
       serverId: "gateway_1",
       serverNoun: "gateway",
+      peopleNoticeAbove: false,
     });
     expect(screen.getByText(/1 on this gateway/)).toBeTruthy();
     expect(screen.getByText(serviceDefinition("gateway"))).toBeTruthy();
@@ -211,5 +216,24 @@ describe("ServerConnectionHealth", () => {
     state.problemsError = true;
     renderTab();
     expect(screen.getByText(/Couldn't load suspected problems/)).toBeTruthy();
+  });
+
+  it("says once that people are hidden and tells the logs not to repeat it", () => {
+    state.peopleHidden = true;
+    state.logsProps = [];
+    renderTab();
+    expect(
+      screen.getAllByText("People are hidden during support access."),
+    ).toHaveLength(1);
+    expect(state.logsProps.at(-1)?.peopleNoticeAbove).toBe(true);
+  });
+
+  it("says nothing about people for everyone else", () => {
+    state.logsProps = [];
+    renderTab();
+    expect(
+      screen.queryByText("People are hidden during support access."),
+    ).toBeNull();
+    expect(state.logsProps.at(-1)?.peopleNoticeAbove).toBe(false);
   });
 });

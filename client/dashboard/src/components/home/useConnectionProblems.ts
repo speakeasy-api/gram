@@ -1,7 +1,5 @@
-import { useProject } from "@/contexts/Auth";
-import { useRBAC } from "@/hooks/useRBAC";
 import { getHttpStatusCode } from "@/lib/route-errors";
-import { canViewConnectionActivity } from "@/pages/mcp-sessions/connection-health/access";
+import { useConnectionHealthAccess } from "@/pages/mcp-sessions/connection-health/access";
 import { useProjectSuspectedProblems } from "@/pages/mcp-sessions/connection-health/api";
 import { useConnectionHealthFlag } from "@/pages/mcp-sessions/connection-health/flag";
 import type { ProjectSuspectedProblem } from "@/pages/mcp-sessions/connection-health/types";
@@ -10,15 +8,14 @@ import { useLogsEnabled } from "./home-widget-hooks";
 /** Whether this viewer may ask for connection problems: the flag, logs not off and connection activity access. */
 function useConnectionProblemsEligibility(): "pending" | "on" | "off" {
   const flag = useConnectionHealthFlag();
-  const project = useProject();
   const logs = useLogsEnabled();
-  const { hasScope, isLoading } = useRBAC();
+  const access = useConnectionHealthAccess();
   // Each gate: true, false, or undefined while unknown. Any known false wins.
   const gates = [
     flag === "pending" ? undefined : flag === "on",
     // An unreadable setting (no org:read) is not "off": the answer says.
     logs.pending ? undefined : !logs.off,
-    isLoading ? undefined : canViewConnectionActivity(hasScope, project.id),
+    access === "pending" ? undefined : access === "all",
   ];
   if (gates.includes(false)) return "off";
   return gates.includes(undefined) ? "pending" : "on";
@@ -42,6 +39,8 @@ export function useConnectionProblems(
   /** A read is in flight, including a refresh behind cached rows. */
   fetching: boolean;
   error: boolean;
+  /** The shown answer hides people (support access). */
+  peopleHidden: boolean;
 } {
   const eligibility = useConnectionProblemsEligibility();
   const on = enabled && eligibility === "on";
@@ -68,5 +67,6 @@ export function useConnectionProblems(
     pending: (enabled && eligibility === "pending") || (on && query.isPending),
     fetching: on && query.isFetching,
     error,
+    peopleHidden: shown?.peopleHidden === true,
   };
 }

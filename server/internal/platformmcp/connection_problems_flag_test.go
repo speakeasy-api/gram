@@ -154,7 +154,7 @@ func TestConnectionProblems_FlagAnswersForThePersonThroughTheRealContext(t *test
 				flags.SetFlag(feature.FlagMCPConnectionHealth, tc.flagFor, true)
 				flags.SetFlag(feature.FlagMCPConnectionHealth, feature.AnyDistinctID, false)
 			}
-			health := mcpconnectionhealth.NewService(logger, tracerProvider, conn, nil, sessionManager, engine, flags, func(context.Context, string) (bool, error) { return true, nil })
+			health := mcpconnectionhealth.NewService(logger, tracerProvider, conn, nil, sessionManager, engine, flags, func(context.Context, string) (bool, error) { return true, nil }, nil)
 			service := NewPostgresReader(logger, conn).WithAuthorization(engine).WithConnectionHealth(health, allowBudget(), "connection-problems-test-key").connectionHealth
 			require.NotNil(t, service)
 

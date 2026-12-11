@@ -130,20 +130,28 @@ type ListProjectSuspectedProblemsRequestBody struct {
 // "listAttempts" endpoint HTTP response body.
 type ListAttemptsResponseBody struct {
 	// False when the organization has logging off. Nothing else is returned then.
-	LoggingEnabled *bool                               `form:"logging_enabled,omitempty" json:"logging_enabled,omitempty" xml:"logging_enabled,omitempty"`
-	ViewerScope    *string                             `form:"viewer_scope,omitempty" json:"viewer_scope,omitempty" xml:"viewer_scope,omitempty"`
-	Attempts       []*ConnectionAttemptRowResponseBody `form:"attempts,omitempty" json:"attempts,omitempty" xml:"attempts,omitempty"`
-	NextCursor     *string                             `form:"next_cursor,omitempty" json:"next_cursor,omitempty" xml:"next_cursor,omitempty"`
+	LoggingEnabled *bool   `form:"logging_enabled,omitempty" json:"logging_enabled,omitempty" xml:"logging_enabled,omitempty"`
+	ViewerScope    *string `form:"viewer_scope,omitempty" json:"viewer_scope,omitempty" xml:"viewer_scope,omitempty"`
+	// True during support access: people are shown as numbered labels without
+	// names, ids or emails, networks are left out, and people and network filters
+	// are refused.
+	PeopleHidden *bool                               `form:"people_hidden,omitempty" json:"people_hidden,omitempty" xml:"people_hidden,omitempty"`
+	Attempts     []*ConnectionAttemptRowResponseBody `form:"attempts,omitempty" json:"attempts,omitempty" xml:"attempts,omitempty"`
+	NextCursor   *string                             `form:"next_cursor,omitempty" json:"next_cursor,omitempty" xml:"next_cursor,omitempty"`
 }
 
 // GetAttemptCountsResponseBody is the type of the "mcpConnectionHealth"
 // service "getAttemptCounts" endpoint HTTP response body.
 type GetAttemptCountsResponseBody struct {
 	// False when the organization has logging off. Nothing else is returned then.
-	LoggingEnabled *bool                                `form:"logging_enabled,omitempty" json:"logging_enabled,omitempty" xml:"logging_enabled,omitempty"`
-	ViewerScope    *string                              `form:"viewer_scope,omitempty" json:"viewer_scope,omitempty" xml:"viewer_scope,omitempty"`
-	TotalAttempts  *int64                               `form:"total_attempts,omitempty" json:"total_attempts,omitempty" xml:"total_attempts,omitempty"`
-	Facets         *ConnectionAttemptFacetsResponseBody `form:"facets,omitempty" json:"facets,omitempty" xml:"facets,omitempty"`
+	LoggingEnabled *bool   `form:"logging_enabled,omitempty" json:"logging_enabled,omitempty" xml:"logging_enabled,omitempty"`
+	ViewerScope    *string `form:"viewer_scope,omitempty" json:"viewer_scope,omitempty" xml:"viewer_scope,omitempty"`
+	// True during support access: people are shown as numbered labels without
+	// names, ids or emails, networks are left out, and people and network filters
+	// are refused.
+	PeopleHidden  *bool                                `form:"people_hidden,omitempty" json:"people_hidden,omitempty" xml:"people_hidden,omitempty"`
+	TotalAttempts *int64                               `form:"total_attempts,omitempty" json:"total_attempts,omitempty" xml:"total_attempts,omitempty"`
+	Facets        *ConnectionAttemptFacetsResponseBody `form:"facets,omitempty" json:"facets,omitempty" xml:"facets,omitempty"`
 	// True when counts were cut at the server's cap.
 	Truncated *bool `form:"truncated,omitempty" json:"truncated,omitempty" xml:"truncated,omitempty"`
 }
@@ -152,20 +160,28 @@ type GetAttemptCountsResponseBody struct {
 // "getAttempt" endpoint HTTP response body.
 type GetAttemptResponseBody struct {
 	// False when the organization has logging off. Nothing else is returned then.
-	LoggingEnabled *bool                                `form:"logging_enabled,omitempty" json:"logging_enabled,omitempty" xml:"logging_enabled,omitempty"`
-	ViewerScope    *string                              `form:"viewer_scope,omitempty" json:"viewer_scope,omitempty" xml:"viewer_scope,omitempty"`
-	Found          *bool                                `form:"found,omitempty" json:"found,omitempty" xml:"found,omitempty"`
-	Attempt        *ConnectionAttemptDetailResponseBody `form:"attempt,omitempty" json:"attempt,omitempty" xml:"attempt,omitempty"`
+	LoggingEnabled *bool   `form:"logging_enabled,omitempty" json:"logging_enabled,omitempty" xml:"logging_enabled,omitempty"`
+	ViewerScope    *string `form:"viewer_scope,omitempty" json:"viewer_scope,omitempty" xml:"viewer_scope,omitempty"`
+	// True during support access: people are shown as numbered labels without
+	// names, ids or emails, networks are left out, and people and network filters
+	// are refused.
+	PeopleHidden *bool                                `form:"people_hidden,omitempty" json:"people_hidden,omitempty" xml:"people_hidden,omitempty"`
+	Found        *bool                                `form:"found,omitempty" json:"found,omitempty" xml:"found,omitempty"`
+	Attempt      *ConnectionAttemptDetailResponseBody `form:"attempt,omitempty" json:"attempt,omitempty" xml:"attempt,omitempty"`
 }
 
 // GetSignInSummaryResponseBody is the type of the "mcpConnectionHealth"
 // service "getSignInSummary" endpoint HTTP response body.
 type GetSignInSummaryResponseBody struct {
 	// False when the organization has logging off. Nothing else is returned then.
-	LoggingEnabled *bool                                 `form:"logging_enabled,omitempty" json:"logging_enabled,omitempty" xml:"logging_enabled,omitempty"`
-	ViewerScope    *string                               `form:"viewer_scope,omitempty" json:"viewer_scope,omitempty" xml:"viewer_scope,omitempty"`
-	Bucket         *string                               `form:"bucket,omitempty" json:"bucket,omitempty" xml:"bucket,omitempty"`
-	Buckets        []*ConnectionSignInBucketResponseBody `form:"buckets,omitempty" json:"buckets,omitempty" xml:"buckets,omitempty"`
+	LoggingEnabled *bool   `form:"logging_enabled,omitempty" json:"logging_enabled,omitempty" xml:"logging_enabled,omitempty"`
+	ViewerScope    *string `form:"viewer_scope,omitempty" json:"viewer_scope,omitempty" xml:"viewer_scope,omitempty"`
+	// True during support access: people are shown as numbered labels without
+	// names, ids or emails, networks are left out, and people and network filters
+	// are refused.
+	PeopleHidden *bool                                 `form:"people_hidden,omitempty" json:"people_hidden,omitempty" xml:"people_hidden,omitempty"`
+	Bucket       *string                               `form:"bucket,omitempty" json:"bucket,omitempty" xml:"bucket,omitempty"`
+	Buckets      []*ConnectionSignInBucketResponseBody `form:"buckets,omitempty" json:"buckets,omitempty" xml:"buckets,omitempty"`
 }
 
 // GetSessionActivityResponseBody is the type of the "mcpConnectionHealth"
@@ -186,9 +202,13 @@ type GetSessionActivityResponseBody struct {
 // service "listDeniedClients" endpoint HTTP response body.
 type ListDeniedClientsResponseBody struct {
 	// False when the organization has logging off. Nothing else is returned then.
-	LoggingEnabled *bool                                 `form:"logging_enabled,omitempty" json:"logging_enabled,omitempty" xml:"logging_enabled,omitempty"`
-	ViewerScope    *string                               `form:"viewer_scope,omitempty" json:"viewer_scope,omitempty" xml:"viewer_scope,omitempty"`
-	Clients        []*ConnectionDeniedClientResponseBody `form:"clients,omitempty" json:"clients,omitempty" xml:"clients,omitempty"`
+	LoggingEnabled *bool   `form:"logging_enabled,omitempty" json:"logging_enabled,omitempty" xml:"logging_enabled,omitempty"`
+	ViewerScope    *string `form:"viewer_scope,omitempty" json:"viewer_scope,omitempty" xml:"viewer_scope,omitempty"`
+	// True during support access: people are shown as numbered labels without
+	// names, ids or emails, networks are left out, and people and network filters
+	// are refused.
+	PeopleHidden *bool                                 `form:"people_hidden,omitempty" json:"people_hidden,omitempty" xml:"people_hidden,omitempty"`
+	Clients      []*ConnectionDeniedClientResponseBody `form:"clients,omitempty" json:"clients,omitempty" xml:"clients,omitempty"`
 }
 
 // ListSuspectedProblemsResponseBody is the type of the "mcpConnectionHealth"
@@ -197,6 +217,10 @@ type ListSuspectedProblemsResponseBody struct {
 	// False when the organization has logging off. Nothing else is returned then.
 	LoggingEnabled *bool   `form:"logging_enabled,omitempty" json:"logging_enabled,omitempty" xml:"logging_enabled,omitempty"`
 	ViewerScope    *string `form:"viewer_scope,omitempty" json:"viewer_scope,omitempty" xml:"viewer_scope,omitempty"`
+	// True during support access: people are shown as numbered labels without
+	// names, ids or emails, networks are left out, and people and network filters
+	// are refused.
+	PeopleHidden *bool `form:"people_hidden,omitempty" json:"people_hidden,omitempty" xml:"people_hidden,omitempty"`
 	// At most 100. Problems each person fixes themselves come last; most people
 	// first within each group.
 	Problems []*SuspectedProblemResponseBody `form:"problems,omitempty" json:"problems,omitempty" xml:"problems,omitempty"`
@@ -208,10 +232,14 @@ type ListSuspectedProblemsResponseBody struct {
 // service "getSuspectedProblem" endpoint HTTP response body.
 type GetSuspectedProblemResponseBody struct {
 	// False when the organization has logging off. Nothing else is returned then.
-	LoggingEnabled *bool                               `form:"logging_enabled,omitempty" json:"logging_enabled,omitempty" xml:"logging_enabled,omitempty"`
-	ViewerScope    *string                             `form:"viewer_scope,omitempty" json:"viewer_scope,omitempty" xml:"viewer_scope,omitempty"`
-	Found          *bool                               `form:"found,omitempty" json:"found,omitempty" xml:"found,omitempty"`
-	Problem        *SuspectedProblemDetailResponseBody `form:"problem,omitempty" json:"problem,omitempty" xml:"problem,omitempty"`
+	LoggingEnabled *bool   `form:"logging_enabled,omitempty" json:"logging_enabled,omitempty" xml:"logging_enabled,omitempty"`
+	ViewerScope    *string `form:"viewer_scope,omitempty" json:"viewer_scope,omitempty" xml:"viewer_scope,omitempty"`
+	// True during support access: people are shown as numbered labels without
+	// names, ids or emails, networks are left out, and people and network filters
+	// are refused.
+	PeopleHidden *bool                               `form:"people_hidden,omitempty" json:"people_hidden,omitempty" xml:"people_hidden,omitempty"`
+	Found        *bool                               `form:"found,omitempty" json:"found,omitempty" xml:"found,omitempty"`
+	Problem      *SuspectedProblemDetailResponseBody `form:"problem,omitempty" json:"problem,omitempty" xml:"problem,omitempty"`
 }
 
 // ListProjectSuspectedProblemsResponseBody is the type of the
@@ -221,6 +249,10 @@ type ListProjectSuspectedProblemsResponseBody struct {
 	// False when the organization has logging off. Nothing else is returned then.
 	LoggingEnabled *bool   `form:"logging_enabled,omitempty" json:"logging_enabled,omitempty" xml:"logging_enabled,omitempty"`
 	ViewerScope    *string `form:"viewer_scope,omitempty" json:"viewer_scope,omitempty" xml:"viewer_scope,omitempty"`
+	// True during support access: people are shown as numbered labels without
+	// names, ids or emails, networks are left out, and people and network filters
+	// are refused.
+	PeopleHidden *bool `form:"people_hidden,omitempty" json:"people_hidden,omitempty" xml:"people_hidden,omitempty"`
 	// Problems each person fixes themselves come last; most people first within
 	// each group.
 	Problems []*ProjectSuspectedProblemResponseBody `form:"problems,omitempty" json:"problems,omitempty" xml:"problems,omitempty"`
@@ -2542,6 +2574,7 @@ func NewListAttemptsListConnectionAttemptsResultOK(body *ListAttemptsResponseBod
 	v := &mcpconnectionhealth.ListConnectionAttemptsResult{
 		LoggingEnabled: *body.LoggingEnabled,
 		ViewerScope:    mcpconnectionhealth.ConnectionViewerScope(*body.ViewerScope),
+		PeopleHidden:   body.PeopleHidden,
 		NextCursor:     body.NextCursor,
 	}
 	if body.Attempts != nil {
@@ -2715,6 +2748,7 @@ func NewGetAttemptCountsConnectionAttemptCountsResultOK(body *GetAttemptCountsRe
 	v := &mcpconnectionhealth.ConnectionAttemptCountsResult{
 		LoggingEnabled: *body.LoggingEnabled,
 		ViewerScope:    mcpconnectionhealth.ConnectionViewerScope(*body.ViewerScope),
+		PeopleHidden:   body.PeopleHidden,
 		TotalAttempts:  body.TotalAttempts,
 		Truncated:      body.Truncated,
 	}
@@ -2881,6 +2915,7 @@ func NewGetAttemptGetConnectionAttemptResultOK(body *GetAttemptResponseBody) *mc
 	v := &mcpconnectionhealth.GetConnectionAttemptResult{
 		LoggingEnabled: *body.LoggingEnabled,
 		ViewerScope:    mcpconnectionhealth.ConnectionViewerScope(*body.ViewerScope),
+		PeopleHidden:   body.PeopleHidden,
 		Found:          body.Found,
 	}
 	if body.Attempt != nil {
@@ -3047,6 +3082,7 @@ func NewGetSignInSummaryConnectionSignInSummaryResultOK(body *GetSignInSummaryRe
 	v := &mcpconnectionhealth.ConnectionSignInSummaryResult{
 		LoggingEnabled: *body.LoggingEnabled,
 		ViewerScope:    mcpconnectionhealth.ConnectionViewerScope(*body.ViewerScope),
+		PeopleHidden:   body.PeopleHidden,
 		Bucket:         body.Bucket,
 	}
 	if body.Buckets != nil {
@@ -3393,6 +3429,7 @@ func NewListDeniedClientsConnectionDeniedClientsResultOK(body *ListDeniedClients
 	v := &mcpconnectionhealth.ConnectionDeniedClientsResult{
 		LoggingEnabled: *body.LoggingEnabled,
 		ViewerScope:    mcpconnectionhealth.ConnectionViewerScope(*body.ViewerScope),
+		PeopleHidden:   body.PeopleHidden,
 	}
 	if body.Clients != nil {
 		v.Clients = make([]*mcpconnectionhealth.ConnectionDeniedClient, len(body.Clients))
@@ -3564,6 +3601,7 @@ func NewListSuspectedProblemsResultOK(body *ListSuspectedProblemsResponseBody) *
 	v := &mcpconnectionhealth.ListSuspectedProblemsResult{
 		LoggingEnabled: *body.LoggingEnabled,
 		ViewerScope:    mcpconnectionhealth.ConnectionViewerScope(*body.ViewerScope),
+		PeopleHidden:   body.PeopleHidden,
 		ProblemsTotal:  *body.ProblemsTotal,
 	}
 	v.Problems = make([]*mcpconnectionhealth.SuspectedProblem, len(body.Problems))
@@ -3749,6 +3787,7 @@ func NewGetSuspectedProblemResultOK(body *GetSuspectedProblemResponseBody) *mcpc
 	v := &mcpconnectionhealth.GetSuspectedProblemResult{
 		LoggingEnabled: *body.LoggingEnabled,
 		ViewerScope:    mcpconnectionhealth.ConnectionViewerScope(*body.ViewerScope),
+		PeopleHidden:   body.PeopleHidden,
 		Found:          *body.Found,
 	}
 	if body.Problem != nil {
@@ -3930,6 +3969,7 @@ func NewListProjectSuspectedProblemsResultOK(body *ListProjectSuspectedProblemsR
 	v := &mcpconnectionhealth.ListProjectSuspectedProblemsResult{
 		LoggingEnabled: *body.LoggingEnabled,
 		ViewerScope:    mcpconnectionhealth.ConnectionViewerScope(*body.ViewerScope),
+		PeopleHidden:   body.PeopleHidden,
 		ProblemsTotal:  *body.ProblemsTotal,
 	}
 	v.Problems = make([]*mcpconnectionhealth.ProjectSuspectedProblem, len(body.Problems))

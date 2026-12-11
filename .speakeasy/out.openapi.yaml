@@ -96825,6 +96825,9 @@ components:
         logging_enabled:
           type: boolean
           description: False when the organization has logging off. Nothing else is returned then.
+        people_hidden:
+          type: boolean
+          description: 'True during support access: people are shown as numbered labels without names, ids or emails, networks are left out, and people and network filters are refused.'
         total_attempts:
           type: integer
           format: int64
@@ -97266,6 +97269,9 @@ components:
         logging_enabled:
           type: boolean
           description: False when the organization has logging off. Nothing else is returned then.
+        people_hidden:
+          type: boolean
+          description: 'True during support access: people are shown as numbered labels without names, ids or emails, networks are left out, and people and network filters are refused.'
         viewer_scope:
           description: all when the caller reads every member's attempts within the request's scope (the project, or the server the request names), own when only their own.
           enum:
@@ -97451,6 +97457,9 @@ components:
         logging_enabled:
           type: boolean
           description: False when the organization has logging off. Nothing else is returned then.
+        people_hidden:
+          type: boolean
+          description: 'True during support access: people are shown as numbered labels without names, ids or emails, networks are left out, and people and network filters are refused.'
         viewer_scope:
           description: all when the caller reads every member's attempts within the request's scope (the project, or the server the request names), own when only their own.
           enum:
@@ -103490,6 +103499,9 @@ components:
         logging_enabled:
           type: boolean
           description: False when the organization has logging off. Nothing else is returned then.
+        people_hidden:
+          type: boolean
+          description: 'True during support access: people are shown as numbered labels without names, ids or emails, networks are left out, and people and network filters are refused.'
         viewer_scope:
           description: all when the caller reads every member's attempts within the request's scope (the project, or the server the request names), own when only their own.
           enum:
@@ -104391,6 +104403,9 @@ components:
         logging_enabled:
           type: boolean
           description: False when the organization has logging off. Nothing else is returned then.
+        people_hidden:
+          type: boolean
+          description: 'True during support access: people are shown as numbered labels without names, ids or emails, networks are left out, and people and network filters are refused.'
         problem:
           $ref: '#/components/schemas/SuspectedProblemDetail'
         viewer_scope:
@@ -107937,6 +107952,9 @@ components:
           description: False when the organization has logging off. Nothing else is returned then.
         next_cursor:
           type: string
+        people_hidden:
+          type: boolean
+          description: 'True during support access: people are shown as numbered labels without names, ids or emails, networks are left out, and people and network filters are refused.'
         viewer_scope:
           description: all when the caller reads every member's attempts within the request's scope (the project, or the server the request names), own when only their own.
           enum:
@@ -108799,6 +108817,9 @@ components:
         logging_enabled:
           type: boolean
           description: False when the organization has logging off. Nothing else is returned then.
+        people_hidden:
+          type: boolean
+          description: 'True during support access: people are shown as numbered labels without names, ids or emails, networks are left out, and people and network filters are refused.'
         problems:
           type: array
           items:
@@ -109581,6 +109602,9 @@ components:
         logging_enabled:
           type: boolean
           description: False when the organization has logging off. Nothing else is returned then.
+        people_hidden:
+          type: boolean
+          description: 'True during support access: people are shown as numbered labels without names, ids or emails, networks are left out, and people and network filters are refused.'
         problems:
           type: array
           items:

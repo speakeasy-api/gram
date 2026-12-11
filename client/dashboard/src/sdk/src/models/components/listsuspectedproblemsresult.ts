@@ -34,6 +34,10 @@ export type ListSuspectedProblemsResult = {
    */
   loggingEnabled: boolean;
   /**
+   * True during support access: people are shown as numbered labels without names, ids or emails, networks are left out, and people and network filters are refused.
+   */
+  peopleHidden?: boolean | undefined;
+  /**
    * At most 100. Problems each person fixes themselves come last; most people first within each group.
    */
   problems: Array<SuspectedProblem>;
@@ -59,6 +63,7 @@ export const ListSuspectedProblemsResult$inboundSchema: z.ZodMiniType<
 > = z.pipe(
   z.object({
     logging_enabled: z.boolean(),
+    people_hidden: z.optional(z.boolean()),
     problems: z.array(SuspectedProblem$inboundSchema),
     problems_total: z.int(),
     viewer_scope:
@@ -67,6 +72,7 @@ export const ListSuspectedProblemsResult$inboundSchema: z.ZodMiniType<
   z.transform((v) => {
     return remap$(v, {
       "logging_enabled": "loggingEnabled",
+      "people_hidden": "peopleHidden",
       "problems_total": "problemsTotal",
       "viewer_scope": "connectionViewerScope",
     });

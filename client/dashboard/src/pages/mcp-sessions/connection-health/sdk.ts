@@ -168,6 +168,7 @@ export async function listAttempts(
   return {
     loggingEnabled: result.loggingEnabled,
     viewerScope: result.connectionViewerScope as ViewerScope,
+    peopleHidden: result.peopleHidden,
     attempts: result.attempts?.map(row),
     nextCursor: result.nextCursor,
   };
@@ -187,6 +188,7 @@ export async function getAttemptCounts(
   return {
     loggingEnabled: result.loggingEnabled,
     viewerScope: result.connectionViewerScope as ViewerScope,
+    peopleHidden: result.peopleHidden,
     totalAttempts: result.totalAttempts,
     facets: result.facets,
     truncated: result.truncated,
@@ -207,6 +209,7 @@ export async function getAttempt(
   return {
     loggingEnabled: result.loggingEnabled,
     viewerScope: result.connectionViewerScope as ViewerScope,
+    peopleHidden: result.peopleHidden,
     found: result.found,
     attempt: result.attempt && detail(result.attempt),
   };
@@ -240,6 +243,7 @@ export async function getSignInSummary(
   return {
     loggingEnabled: result.loggingEnabled,
     viewerScope: result.connectionViewerScope as ViewerScope,
+    peopleHidden: result.peopleHidden,
     bucket: result.bucket as SummaryBucket | undefined,
     buckets: result.buckets?.map((b) => ({
       start: iso(b.start),
@@ -298,6 +302,7 @@ export async function listDeniedClients(
   return {
     loggingEnabled: result.loggingEnabled,
     viewerScope: result.connectionViewerScope as ViewerScope,
+    peopleHidden: result.peopleHidden,
     clients: result.clients?.map((c) => ({
       app: c.app,
       reason: c.reason,
@@ -410,6 +415,7 @@ export async function listSuspectedProblems(
   return {
     loggingEnabled: result.loggingEnabled,
     viewerScope: result.connectionViewerScope as ViewerScope,
+    peopleHidden: result.peopleHidden,
     problems: result.problems.map(problem),
     problemsTotal: result.problemsTotal,
   };
@@ -429,6 +435,7 @@ export async function listProjectSuspectedProblems(
   return {
     loggingEnabled: result.loggingEnabled,
     viewerScope: result.connectionViewerScope as ViewerScope,
+    peopleHidden: result.peopleHidden,
     problems: result.problems.map((p): ProjectSuspectedProblem => ({
       ...problem(p),
       server: p.server && {
@@ -456,6 +463,7 @@ export async function getSuspectedProblem(
   return {
     loggingEnabled: result.loggingEnabled,
     viewerScope: result.connectionViewerScope as ViewerScope,
+    peopleHidden: result.peopleHidden,
     found: result.found,
     problem: result.problem && problemDetail(result.problem),
   };

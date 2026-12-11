@@ -4,6 +4,7 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts/attemptlog"
+	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts/problems"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionhealth/repo"
 	"github.com/speakeasy-api/gram/server/internal/orggateway"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -37,6 +39,45 @@ type names struct {
 	// servers holds every named row per id: a hosted server shares its id with its toolset.
 	servers map[string][]repo.ListServerNamesRow
 	people  map[string]person
+	// hidden, set while people are hidden, numbers the people this response
+	// names. Every person and network view goes through it.
+	hidden *anonymous
+}
+
+// anonymous numbers the people of one response in the order it names them:
+// "Person 1", "Person 2", and so on. The numbers mean nothing across responses.
+type anonymous struct {
+	labels map[string]int
+	// problemKey is the caller's, for problem ids.
+	problemKey []byte
+	// unnumbered labels every person "A person": for attempts, which pages and
+	// detail sheets show side by side, where per-response numbers would clash.
+	unnumbered bool
+}
+
+// withoutNumbers is n naming every hidden person "A person".
+func (n names) withoutNumbers() names {
+	if n.hidden != nil {
+		n.hidden.unnumbered = true
+	}
+	return n
+}
+
+// problemID is the id the caller sees for p, as caller.problemID.
+func (n names) problemID(p problems.Problem) string {
+	if n.hidden == nil {
+		return p.ID
+	}
+	return problemIDFor(true, n.hidden.problemKey, p)
+}
+
+func (a *anonymous) number(subjectURN string) int {
+	if n, ok := a.labels[subjectURN]; ok {
+		return n
+	}
+	n := len(a.labels) + 1
+	a.labels[subjectURN] = n
+	return n
 }
 
 // collector gathers the ids a response needs names for.
@@ -69,7 +110,10 @@ func (c *collector) row(r attemptlog.Row) {
 
 // resolve loads names from Postgres, scoped to the caller's organization and project.
 func (s *Service) resolve(ctx context.Context, c caller, ids *collector) (names, error) {
-	out := names{servers: map[string][]repo.ListServerNamesRow{}, people: map[string]person{}}
+	out := names{servers: map[string][]repo.ListServerNamesRow{}, people: map[string]person{}, hidden: nil}
+	if c.peopleHidden {
+		out.hidden = &anonymous{labels: map[string]int{}, problemKey: c.problemKey, unnumbered: false}
+	}
 	queries := repo.New(s.db)
 	if len(ids.servers) > 0 {
 		rows, err := queries.ListServerNames(ctx, repo.ListServerNamesParams{ProjectID: c.projectID, Ids: slices.Collect(maps.Keys(ids.servers)), OrganizationID: c.organizationID})
@@ -89,7 +133,8 @@ func (s *Service) resolve(ctx context.Context, c caller, ids *collector) (names,
 			}
 		}
 	}
-	if len(ids.users) > 0 {
+	// Names and emails are not even read while people are hidden.
+	if len(ids.users) > 0 && out.hidden == nil {
 		rows, err := queries.ListMemberNames(ctx, repo.ListMemberNamesParams{OrganizationID: c.organizationID, Ids: slices.Collect(maps.Keys(ids.users))})
 		if err != nil {
 			return out, s.unexpected(ctx, err, "load people")
@@ -167,6 +212,13 @@ func (n names) person(subjectURN string, withEmail bool) *gen.ConnectionPerson {
 	if _, ok := personKinds[kind]; !ok {
 		kind = "other"
 	}
+	if n.hidden != nil && n.hidden.unnumbered {
+		return &gen.ConnectionPerson{SubjectUrn: hiddenSubjectKind, Kind: kind, UserID: nil, Name: new("A person"), Email: nil}
+	}
+	if n.hidden != nil {
+		number := strconv.Itoa(n.hidden.number(subjectURN))
+		return &gen.ConnectionPerson{SubjectUrn: hiddenSubjectKind + ":" + number, Kind: kind, UserID: nil, Name: new("Person " + number), Email: nil}
+	}
 	view := &gen.ConnectionPerson{SubjectUrn: subjectURN, Kind: kind, UserID: nil, Name: nil, Email: nil}
 	if kind == string(urn.SessionSubjectKindUser) {
 		view.UserID = &id
@@ -189,8 +241,11 @@ func appView(family, version, appKey string) *gen.ConnectionApp {
 	}
 }
 
-func networkView(key string) *gen.ConnectionNetwork {
-	if key == "" {
+// hiddenSubjectKind stands in for a subject's kind in its URN while people are hidden.
+const hiddenSubjectKind = "hidden"
+
+func (n names) network(key string) *gen.ConnectionNetwork {
+	if key == "" || n.hidden != nil {
 		return nil
 	}
 	return &gen.ConnectionNetwork{Key: key, Label: attemptlog.NetworkLabel(key)}
@@ -214,7 +269,7 @@ func (n names) row(r attemptlog.Row) *gen.ConnectionAttemptRow {
 		TechnicalMessage: conv.PtrEmpty(meaning.Technical),
 		Source:           conv.PtrEmpty(gen.ConnectionFailureSource(attemptlog.SourceOf(r.Reason, attemptlog.Outcome(r.Outcome), r.FailedElsewhere))),
 		Person:           n.person(r.Subject, false),
-		Network:          networkView(r.Network),
+		Network:          n.network(r.Network),
 		App:              appView(r.App, r.AppVersion, r.AppKey),
 		Server:           n.server(r.ServerID, r.ServerKind),
 		Member:           n.member(r.MemberID),

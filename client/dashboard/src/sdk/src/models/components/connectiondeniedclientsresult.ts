@@ -35,6 +35,10 @@ export type ConnectionDeniedClientsResult = {
    */
   loggingEnabled: boolean;
   /**
+   * True during support access: people are shown as numbered labels without names, ids or emails, networks are left out, and people and network filters are refused.
+   */
+  peopleHidden?: boolean | undefined;
+  /**
    * all when the caller reads every member's attempts within the request's scope (the project, or the server the request names), own when only their own.
    */
   connectionViewerScope: ConnectionDeniedClientsResultConnectionViewerScope;
@@ -53,12 +57,14 @@ export const ConnectionDeniedClientsResult$inboundSchema: z.ZodMiniType<
   z.object({
     clients: z.optional(z.array(ConnectionDeniedClient$inboundSchema)),
     logging_enabled: z.boolean(),
+    people_hidden: z.optional(z.boolean()),
     viewer_scope:
       ConnectionDeniedClientsResultConnectionViewerScope$inboundSchema,
   }),
   z.transform((v) => {
     return remap$(v, {
       "logging_enabled": "loggingEnabled",
+      "people_hidden": "peopleHidden",
       "viewer_scope": "connectionViewerScope",
     });
   }),

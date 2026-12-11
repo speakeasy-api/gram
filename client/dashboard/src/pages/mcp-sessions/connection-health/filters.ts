@@ -96,6 +96,22 @@ export const LOG_FILTERS_WITHOUT_SERVER = LOG_FILTERS.filter(
   (dim) => dim.id !== "server",
 );
 
+const PEOPLE_FILTER_IDS: readonly string[] = ["person", "network"];
+
+/** The filters shown while people are hidden: none by person or network. */
+export const LOG_FILTERS_WITHOUT_PEOPLE = LOG_FILTERS.filter(
+  (dim) => !PEOPLE_FILTER_IDS.includes(dim.id),
+);
+export const LOG_FILTERS_WITHOUT_SERVER_OR_PEOPLE =
+  LOG_FILTERS_WITHOUT_SERVER.filter(
+    (dim) => !PEOPLE_FILTER_IDS.includes(dim.id),
+  );
+
+/** The values with person and network cleared, so a pasted link is never refused. */
+export function withoutPeople(values: LogFilterValues): LogFilterValues {
+  return { ...values, person: [], network: null };
+}
+
 /** The URL value for unlisted apps, whose family is "". */
 export const UNLISTED_APP = "unlisted";
 

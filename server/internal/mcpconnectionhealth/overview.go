@@ -27,7 +27,7 @@ func (s *Service) GetSignInSummary(ctx context.Context, payload *gen.GetSignInSu
 	if err != nil {
 		return nil, err
 	}
-	result := &gen.ConnectionSignInSummaryResult{LoggingEnabled: false, ViewerScope: c.viewerScope(), Bucket: nil, Buckets: nil}
+	result := &gen.ConnectionSignInSummaryResult{LoggingEnabled: false, ViewerScope: c.viewerScope(), PeopleHidden: c.peopleHiddenField(), Bucket: nil, Buckets: nil}
 	on, err := s.loggingOn(ctx, c)
 	if err != nil || !on {
 		return result, err
@@ -64,7 +64,7 @@ func (s *Service) ListDeniedClients(ctx context.Context, payload *gen.ListDenied
 	if err != nil {
 		return nil, err
 	}
-	result := &gen.ConnectionDeniedClientsResult{LoggingEnabled: false, ViewerScope: c.viewerScope(), Clients: nil}
+	result := &gen.ConnectionDeniedClientsResult{LoggingEnabled: false, ViewerScope: c.viewerScope(), PeopleHidden: c.peopleHiddenField(), Clients: nil}
 	on, err := s.loggingOn(ctx, c)
 	if err != nil || !on {
 		return result, err

@@ -28,6 +28,8 @@ import { ActionCard } from "./ActionCard";
 import { AskAiButton } from "./AskAiButton";
 import type { Investigation } from "./investigation";
 import { OutcomeLabel } from "./AttemptsTable";
+import { usePeopleHidden } from "./peopleHidden";
+import { PeopleHiddenNotice } from "./PeopleHiddenNotice";
 import { ATTEMPT_PARAM, logsSearch, RETENTION_MS } from "./filters";
 import {
   appLabel,
@@ -68,6 +70,7 @@ export function AttemptDetailSheet({
 }): JSX.Element {
   const { query, attempt, elsewhere, failed, isPending, retry } =
     useAttemptHere(reference, providerId, lockedServerId);
+  const peopleHidden = usePeopleHidden(query.data);
   const returnFocus = useReturnFocus(
     attempt?.id ?? reference,
     "data-attempt-row",
@@ -90,6 +93,7 @@ export function AttemptDetailSheet({
             providerId={providerId}
             providerName={providerName}
             inConnectionLogs={inConnectionLogs}
+            peopleHidden={peopleHidden}
             onClose={onClose}
           />
         ) : (
@@ -213,12 +217,14 @@ function AttemptDetailBody({
   providerId,
   providerName,
   inConnectionLogs,
+  peopleHidden,
   onClose,
 }: {
   attempt: AttemptDetail;
   providerId: string;
   providerName?: string;
   inConnectionLogs: boolean;
+  peopleHidden: boolean;
   onClose: () => void;
 }): JSX.Element {
   const routes = useRoutes();
@@ -235,6 +241,8 @@ function AttemptDetailBody({
   // A connected attempt has nothing to fix; without the assistant there is no button.
   const ask = attempt.outcome !== "connected" && canAsk;
   const hasMessage = Boolean(attempt.message || attempt.technicalMessage);
+  // Hidden people have no filter: the server refuses one.
+  const person = peopleHidden ? undefined : attempt.person;
   // The same rows as the person's related link, with this attempt open.
   const logsQuery = new URLSearchParams(
     logsSearch(
@@ -242,7 +250,7 @@ function AttemptDetailBody({
         ...(dayStart
           ? { from: dayStart }
           : { range: inLastDay ? "1d" : "30d" }),
-        people: attempt.person ? [attempt.person.subjectUrn] : [],
+        people: person ? [person.subjectUrn] : [],
         serverIds: attempt.server ? [attempt.server.id] : [],
       },
       now,
@@ -290,6 +298,8 @@ function AttemptDetailBody({
           </div>
         </SheetDescription>
       </SheetHeader>
+
+      {peopleHidden ? <PeopleHiddenNotice className="px-6 pt-5" /> : null}
 
       {/* Above the tabs, as the problem panel's card is above its content, so it shows on both. */}
       {hasMessage || ask ? (
@@ -375,7 +385,7 @@ function AttemptDetailBody({
 
           <ContextFacts attempt={attempt} providerName={providerName} />
 
-          {attempt.person ? (
+          {person ? (
             <Section title="Related">
               <div className="divide-y border">
                 <RelatedLink
@@ -384,7 +394,7 @@ function AttemptDetailBody({
                       ...(dayStart
                         ? { from: dayStart }
                         : { range: inLastDay ? "1d" : "30d" }),
-                      people: [attempt.person.subjectUrn],
+                      people: [person.subjectUrn],
                       serverIds: attempt.server ? [attempt.server.id] : [],
                     },
                     now,
@@ -393,7 +403,7 @@ function AttemptDetailBody({
                   detail={`${dayStart ? `Since ${formatDayMonth(attempt.startedAt)}` : inLastDay ? "Last 24 hours" : "Last 30 days"} · Connection Logs`}
                 />
                 <RelatedLink
-                  to={`${routes.mcpSessions.provider.connections.href(providerId)}?subjectUrn=${encodeURIComponent(attempt.person.subjectUrn)}`}
+                  to={`${routes.mcpSessions.provider.connections.href(providerId)}?subjectUrn=${encodeURIComponent(person.subjectUrn)}`}
                   title={`${who}'s sessions`}
                   detail="In Active Sessions"
                 />

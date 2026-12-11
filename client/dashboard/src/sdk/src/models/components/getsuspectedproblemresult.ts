@@ -34,6 +34,10 @@ export type GetSuspectedProblemResult = {
    * False when the organization has logging off. Nothing else is returned then.
    */
   loggingEnabled: boolean;
+  /**
+   * True during support access: people are shown as numbered labels without names, ids or emails, networks are left out, and people and network filters are refused.
+   */
+  peopleHidden?: boolean | undefined;
   problem?: SuspectedProblemDetail | undefined;
   /**
    * all when the caller reads every member's attempts within the request's scope (the project, or the server the request names), own when only their own.
@@ -54,12 +58,14 @@ export const GetSuspectedProblemResult$inboundSchema: z.ZodMiniType<
   z.object({
     found: z.boolean(),
     logging_enabled: z.boolean(),
+    people_hidden: z.optional(z.boolean()),
     problem: z.optional(SuspectedProblemDetail$inboundSchema),
     viewer_scope: GetSuspectedProblemResultConnectionViewerScope$inboundSchema,
   }),
   z.transform((v) => {
     return remap$(v, {
       "logging_enabled": "loggingEnabled",
+      "people_hidden": "peopleHidden",
       "viewer_scope": "connectionViewerScope",
     });
   }),

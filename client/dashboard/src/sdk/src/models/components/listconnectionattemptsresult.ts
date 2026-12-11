@@ -36,6 +36,10 @@ export type ListConnectionAttemptsResult = {
   loggingEnabled: boolean;
   nextCursor?: string | undefined;
   /**
+   * True during support access: people are shown as numbered labels without names, ids or emails, networks are left out, and people and network filters are refused.
+   */
+  peopleHidden?: boolean | undefined;
+  /**
    * all when the caller reads every member's attempts within the request's scope (the project, or the server the request names), own when only their own.
    */
   connectionViewerScope: ListConnectionAttemptsResultConnectionViewerScope;
@@ -55,6 +59,7 @@ export const ListConnectionAttemptsResult$inboundSchema: z.ZodMiniType<
     attempts: z.optional(z.array(ConnectionAttemptRow$inboundSchema)),
     logging_enabled: z.boolean(),
     next_cursor: z.optional(z.string()),
+    people_hidden: z.optional(z.boolean()),
     viewer_scope:
       ListConnectionAttemptsResultConnectionViewerScope$inboundSchema,
   }),
@@ -62,6 +67,7 @@ export const ListConnectionAttemptsResult$inboundSchema: z.ZodMiniType<
     return remap$(v, {
       "logging_enabled": "loggingEnabled",
       "next_cursor": "nextCursor",
+      "people_hidden": "peopleHidden",
       "viewer_scope": "connectionViewerScope",
     });
   }),

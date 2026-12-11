@@ -46,6 +46,8 @@ import {
   formatSessionLength,
   plural,
 } from "./format";
+import { usePeopleHidden } from "./peopleHidden";
+import { PeopleHiddenNotice } from "./PeopleHiddenNotice";
 import { ProblemDetailSheet } from "./ProblemDetailSheet";
 import { SummaryPanel, type SummaryMetric } from "./SummaryPanel";
 import {
@@ -134,6 +136,11 @@ export function OverviewTab({
   const activeKillswitches = killswitches.killswitches;
   const activityPage = activity.data?.pages[0];
   const activityRows = activityPage?.attempts ?? [];
+  const peopleHidden = usePeopleHidden(
+    problems.data,
+    activityPage,
+    denied.data,
+  );
 
   return (
     <div className="space-y-10 pb-8">
@@ -152,6 +159,7 @@ export function OverviewTab({
       />
 
       {activityPage?.viewerScope === "own" ? <OwnAttemptsNotice /> : null}
+      {peopleHidden ? <PeopleHiddenNotice /> : null}
 
       <SummaryPanel
         providerId={providerId}

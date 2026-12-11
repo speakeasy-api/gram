@@ -14,7 +14,17 @@ import McpSessionsProvider from "./McpSessionsProvider";
 // The real flag hook, fed by a PostHog stand-in; McpSessionsProvider.test
 // covers the page with the hook mocked.
 
-const mounts = vi.hoisted(() => ({ overview: 0, logs: 0, readsServed: true }));
+const mounts = vi.hoisted(() => ({
+  overview: 0,
+  logs: 0,
+  readsServed: true,
+  access: "all" as "pending" | "none" | "own" | "all",
+}));
+
+vi.mock("./connection-health/access", async (original) => ({
+  ...(await original<object>()),
+  useConnectionHealthAccess: () => mounts.access,
+}));
 
 vi.mock("@/contexts/Sdk", () => ({
   useSlugs: () => ({ orgSlug: "org", projectSlug: "project" }),
@@ -116,6 +126,7 @@ describe("McpSessionsProvider with a changing flag", () => {
     mounts.overview = 0;
     mounts.logs = 0;
     mounts.readsServed = true;
+    mounts.access = "all";
   });
   afterEach(() => cleanup());
 
@@ -150,6 +161,17 @@ describe("McpSessionsProvider with a changing flag", () => {
     expect(page.location()).toBe(
       "/org/projects/project/mcp-sessions/provider_1/connections",
     );
+  });
+
+  it("never shows health to a viewer who reads none, even once latched", () => {
+    markConnectionHealthServed("user_1", "org_1");
+    mounts.access = "none";
+    const page = renderProvider("/mcp-sessions/provider_1/overview");
+    page.answer(true);
+    expect(page.location()).toBe(
+      "/org/projects/project/mcp-sessions/provider_1/connections",
+    );
+    expect(mounts.overview).toBe(0);
   });
 
   it("sends a health URL to Connections, query kept, when the first answer is off", () => {

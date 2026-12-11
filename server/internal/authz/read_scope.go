@@ -33,6 +33,10 @@ type ReadScope struct {
 	// AgentIDs are the agents the caller currently owns. Latched, deleted and
 	// transferred agents are not theirs and never appear here.
 	AgentIDs []uuid.UUID
+	// PeopleHidden is set only by ResolveConnectionReadScope, for a support or
+	// impersonated session outside the demo organization: the caller may read
+	// connection activity, but no person or network may be returned to it.
+	PeopleHidden bool
 }
 
 // Unrestricted reports whether the caller may read the whole project.
@@ -56,7 +60,7 @@ func isContentReadScope(scope Scope) bool {
 // go through Require.
 func (e *Engine) ResolveReadScope(ctx context.Context, scope Scope, projectID string) (ReadScope, error) {
 	check := Check{Scope: scope, ResourceKind: "", ResourceID: projectID, Dimensions: nil, exact: false, representedUser: "", probe: false, group: nil, operation: operationDefault}
-	return e.resolveReadScope(ctx, isContentReadScope(scope), check, check, false)
+	return e.resolveReadScope(ctx, isContentReadScope(scope), false, check, check, false)
 }
 
 // ConnectionActivityRead is the check for reading every member's MCP
@@ -74,7 +78,10 @@ func ConnectionActivityRead(project ProjectID) Check {
 // for a human member, who otherwise reads their own, and for a person-delegated
 // Project Assistant turn. Every other caller (API keys, agent policies,
 // embedded sessions) needs log:read, as before. It is a content read:
-// unenforced callers and support sessions are refused.
+// unenforced callers are refused. A support or impersonated session reading as
+// a member is not refused: it gets the scope its grants give, marked
+// PeopleHidden, and the caller must strip every person and network from what
+// it returns.
 //
 // Exceptions match a server exactly, so the project-wide check would not see
 // one. A caller holding an mcp:write exception on any server of the project
@@ -98,7 +105,7 @@ func (e *Engine) ResolveConnectionReadScope(ctx context.Context, project Project
 			check = logRead
 		}
 	}
-	return e.resolveReadScope(ctx, true, check, logRead, true)
+	return e.resolveReadScope(ctx, true, true, check, logRead, true)
 }
 
 // holdsServerWriteException reports whether the caller's loaded grants hold an
@@ -159,14 +166,24 @@ func IsPersonDelegatedAssistantTurn(ctx context.Context) bool {
 	return isPersonDelegatedAssistantTurn(ctx)
 }
 
-func (e *Engine) resolveReadScope(ctx context.Context, content bool, memberCheck, otherCheck Check, delegatedAsMember bool) (ReadScope, error) {
+// resolveReadScope decides the read. hidePeople lets a support or impersonated
+// session reading as a member through with PeopleHidden set, where every other
+// content read refuses it.
+func (e *Engine) resolveReadScope(ctx context.Context, content, hidePeople bool, memberCheck, otherCheck Check, delegatedAsMember bool) (ReadScope, error) {
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	if !ok || authCtx == nil {
 		return ReadScope{}, oops.C(oops.CodeUnauthorized)
 	}
+	_, isAssistantCall := contextvalues.GetAssistantPrincipal(ctx)
+	personal := authCtx.UserID != "" && authCtx.ExternalUserID == "" && authCtx.APIKeyID == ""
+	humanMember := personal && !isAssistantCall
+	peopleHidden := false
 	if content {
 		if err := CheckSensitiveContentAccess(ctx); err != nil {
-			return ReadScope{}, err
+			if !hidePeople || !humanMember {
+				return ReadScope{}, err
+			}
+			peopleHidden = true
 		}
 		enforced, err := e.ShouldEnforce(ctx)
 		if err != nil {
@@ -176,20 +193,17 @@ func (e *Engine) resolveReadScope(ctx context.Context, content bool, memberCheck
 			return ReadScope{}, oops.E(oops.CodeForbidden, nil, "reading sensitive content requires an enforced RBAC grant")
 		}
 	}
-	_, isAssistantCall := contextvalues.GetAssistantPrincipal(ctx)
-	personal := authCtx.UserID != "" && authCtx.ExternalUserID == "" && authCtx.APIKeyID == ""
-	humanMember := personal && !isAssistantCall
 	if delegatedAsMember && personal && isAssistantCall && isPersonDelegatedAssistantTurn(ctx) {
 		if err := e.Require(ctx, memberCheck); err != nil {
 			return ReadScope{}, err
 		}
-		return ReadScope{Kind: ReadScopeUnrestricted, UserID: "", UserEmail: "", AgentIDs: nil}, nil
+		return ReadScope{Kind: ReadScopeUnrestricted, UserID: "", UserEmail: "", AgentIDs: nil, PeopleHidden: peopleHidden}, nil
 	}
 	if !content || !humanMember {
 		if err := e.Require(ctx, otherCheck); err != nil {
 			return ReadScope{}, err
 		}
-		return ReadScope{Kind: ReadScopeUnrestricted, UserID: "", UserEmail: "", AgentIDs: nil}, nil
+		return ReadScope{Kind: ReadScopeUnrestricted, UserID: "", UserEmail: "", AgentIDs: nil, PeopleHidden: peopleHidden}, nil
 	}
 	check := memberCheck
 	// Decide, not Require: a member without the grant is expected, not a
@@ -199,7 +213,7 @@ func (e *Engine) resolveReadScope(ctx context.Context, content bool, memberCheck
 		return ReadScope{}, oops.E(oops.CodeUnexpected, err, "evaluate read scope")
 	}
 	if allowed.AllAllowed {
-		return ReadScope{Kind: ReadScopeUnrestricted, UserID: "", UserEmail: "", AgentIDs: nil}, nil
+		return ReadScope{Kind: ReadScopeUnrestricted, UserID: "", UserEmail: "", AgentIDs: nil, PeopleHidden: peopleHidden}, nil
 	}
 	if e.db == nil {
 		return ReadScope{}, oops.E(oops.CodeUnexpected, nil, "resolve owned agents: engine has no database")
@@ -222,9 +236,10 @@ func (e *Engine) resolveReadScope(ctx context.Context, content bool, memberCheck
 		email = user.Email
 	}
 	return ReadScope{
-		Kind:      ReadScopeOwn,
-		UserID:    authCtx.UserID,
-		UserEmail: email,
-		AgentIDs:  agentIDs,
+		Kind:         ReadScopeOwn,
+		UserID:       authCtx.UserID,
+		UserEmail:    email,
+		AgentIDs:     agentIDs,
+		PeopleHidden: peopleHidden,
 	}, nil
 }
