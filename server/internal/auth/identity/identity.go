@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"testing"
 	"time"
 
 	"github.com/google/uuid"
@@ -141,6 +142,21 @@ func (u *IDPUserInfo) ImpersonatorEmail() string {
 		return ""
 	}
 	return u.impersonatorEmail
+}
+
+// WithImpersonatorEmailForTest returns a copy of u carrying impersonatorEmail
+// for test fixtures. It panics outside tests so production code cannot forge
+// impersonation provenance.
+func (u *IDPUserInfo) WithImpersonatorEmailForTest(email string) *IDPUserInfo {
+	if !testing.Testing() {
+		panic("identity: WithImpersonatorEmailForTest called outside tests")
+	}
+	var cp IDPUserInfo
+	if u != nil {
+		cp = *u
+	}
+	cp.impersonatorEmail = email
+	return &cp
 }
 
 // Resolver handles identity concerns: IDP code exchange, user upsert, org

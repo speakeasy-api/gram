@@ -44,6 +44,10 @@ type SelfGrantAccessProps = {
   className?: string;
 };
 
+function isChallengeResolutionConflict(error: GramError): boolean {
+  return /challenge/i.test(error.message) || /challenge/i.test(error.body);
+}
+
 /**
  * Lets an organization admin give themselves a permission for a few hours,
  * where a page refused it. The grant applies at once and is recorded in the
@@ -148,11 +152,19 @@ function SelfGrantAccessForm({
         },
         onError: (error) => {
           if (error instanceof GramError && error.statusCode === 409) {
-            // Already held: the page is stale, so refresh what it reads.
-            setConflict(
-              "You already hold this access. Refreshing the page's permissions.",
-            );
+            if (isChallengeResolutionConflict(error)) {
+              setConflict(
+                "Pending access denials changed. Refreshing — please try again.",
+              );
+              invalidateTemporaryAccess(queryClient);
+              return;
+            }
+            // Already held: close the dialog, refresh permissions, and notify
+            // the caller so any restricted view can clear and reload.
+            setOpen(false);
+            setReason("");
             invalidateTemporaryAccess(queryClient);
+            onGranted?.();
             return;
           }
           handleError(error, { title: "Could not grant temporary access" });

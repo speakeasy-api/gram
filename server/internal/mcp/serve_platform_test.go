@@ -281,7 +281,7 @@ func TestServePlatformToolset_AssistantToolCallAudited(t *testing.T) {
 
 	grantProjectRead(t, ti, authCtx)
 	grantLiveOrgAdmin(t, ti, authCtx)
-	token, threadID := mintAgentTurnCredentialWithThread(t, ti, authCtx, managedID, managedAgentID)
+	token, threadID, chatID := mintAgentTurnCredentialWithThread(t, ti, authCtx, managedID, managedAgentID)
 
 	countBefore, err := audittest.AuditLogCountByAction(t.Context(), ti.conn, audit.ActionAssistantToolCall)
 	require.NoError(t, err)
@@ -317,14 +317,38 @@ func TestServePlatformToolset_AssistantToolCallAudited(t *testing.T) {
 
 	metadata, err := audittest.DecodeAuditData(record.Metadata)
 	require.NoError(t, err)
+	require.NotEqual(t, threadID, chatID)
 	require.Equal(t, platformMCPContextTool, metadata["tool_name"])
 	require.Equal(t, platformtools.PlatformMCPReadToolsetSlug, metadata["toolset_slug"])
 	require.Equal(t, threadID.String(), metadata["thread_id"])
+	require.Equal(t, chatID.String(), metadata["chat_id"])
+	require.NotContains(t, metadata, "params")
+	require.NotContains(t, metadata, "params_truncated")
 
-	params, ok := metadata["params"].(map[string]any)
-	require.True(t, ok, "metadata must carry the tool call params: %s", string(record.Metadata))
-	require.Equal(t, "errors", params["query"])
-	require.Equal(t, "[REDACTED]", params["api_token"], "secret-shaped params must be scrubbed")
+	// A conflicting Gram-Chat-ID header must not override the runtime-bound chat in audit metadata.
+	req := httptest.NewRequest(http.MethodPost, "/platform/mcp/"+platformtools.PlatformMCPReadToolsetSlug, bytes.NewReader(body))
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Gram-Chat-ID", uuid.NewString())
+	rctx := chi.NewRouteContext()
+	rctx.URLParams.Add("toolsetSlug", platformtools.PlatformMCPReadToolsetSlug)
+	req = req.WithContext(context.WithValue(t.Context(), chi.RouteCtxKey, rctx))
+	w2 := httptest.NewRecorder()
+	require.NoError(t, ti.service.ServePlatformToolset(w2, req))
+	require.Equal(t, http.StatusOK, w2.Code, w2.Body.String())
+
+	countAfterConflict, err := audittest.AuditLogCountByAction(t.Context(), ti.conn, audit.ActionAssistantToolCall)
+	require.NoError(t, err)
+	require.Equal(t, countAfter+1, countAfterConflict)
+
+	record2, err := audittest.LatestAuditLogByAction(t.Context(), ti.conn, audit.ActionAssistantToolCall)
+	require.NoError(t, err)
+	metadata2, err := audittest.DecodeAuditData(record2.Metadata)
+	require.NoError(t, err)
+	require.Equal(t, threadID.String(), metadata2["thread_id"])
+	require.Equal(t, chatID.String(), metadata2["chat_id"])
+	require.NotContains(t, metadata2, "params")
 }
 
 func TestServePlatformToolset_RiskScanUsesStableToolsetIdentityAndAnnotations(t *testing.T) {

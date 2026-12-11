@@ -21,6 +21,7 @@ import (
 
 	assistantrepo "github.com/speakeasy-api/gram/server/internal/assistants/repo"
 	"github.com/speakeasy-api/gram/server/internal/attr"
+	"github.com/speakeasy-api/gram/server/internal/auth/assistanttokens"
 	"github.com/speakeasy-api/gram/server/internal/auth/principalcredential"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/billing"
@@ -501,7 +502,11 @@ func (s *Service) callPlatformToolsetTool(
 	requestBytes := int64(len(requestBodyBytes))
 	var outputBytes int64
 	platformToolsetSlug := toolset.Slug
-	chatID := toolCallEnv.GramChatID
+	auditChatID := toolCallEnv.GramChatID
+	if boundChatID, ok := assistanttokens.RuntimeChatID(ctx); ok {
+		auditChatID = boundChatID.String()
+	}
+	chatID := auditChatID
 	if chatID == "" {
 		if principal, ok := contextvalues.GetAssistantToolTarget(ctx); ok {
 			chatID = principal.ThreadID.String()
@@ -515,11 +520,10 @@ func (s *Service) callPlatformToolsetTool(
 			organizationID: authCtx.ActiveOrganizationID,
 			projectID:      *authCtx.ProjectID,
 			principal:      principal,
-			chatID:         chatID,
+			chatID:         auditChatID,
 			toolsetSlug:    platformToolsetSlug,
 			toolName:       params.Name,
 			toolURN:        descriptor.URN,
-			params:         params.Arguments,
 		})
 	}
 

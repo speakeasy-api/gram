@@ -657,3 +657,39 @@ func TestInternalClassificationResponse(t *testing.T) {
 		require.Equal(t, internal, body.Logs[0]["is_internal"])
 	}
 }
+
+func TestAdminActivityLog_OmitsAssistantToolCallParams(t *testing.T) {
+	t.Parallel()
+
+	row := auditrepo.ListAuditLogsRow{
+		OrganizationID: "org_customer_1",
+		Action:         string(audit.ActionAssistantToolCall),
+		SubjectType:    "assistant",
+		Metadata:       []byte(`{"tool_name":"run_query","params":{"sql":"select 1"},"params_truncated":true}`),
+	}
+	entry, err := adminActivityLog(row, audit.CategoryConfiguration)
+	require.NoError(t, err)
+	require.Equal(t, "run_query", entry.Metadata["tool_name"])
+	require.NotContains(t, entry.Metadata, "params")
+	require.NotContains(t, entry.Metadata, "params_truncated")
+
+	demoRow := row
+	demoRow.OrganizationID = constants.DemoOrganizationID
+	demoEntry, err := adminActivityLog(demoRow, audit.CategoryConfiguration)
+	require.NoError(t, err)
+	require.Equal(t, "run_query", demoEntry.Metadata["tool_name"])
+	require.NotContains(t, demoEntry.Metadata, "params")
+	require.NotContains(t, demoEntry.Metadata, "params_truncated")
+
+	largeNumRow := auditrepo.ListAuditLogsRow{
+		OrganizationID: "org_customer_1",
+		Action:         string(audit.ActionAssistantToolCall),
+		SubjectType:    "assistant",
+		Metadata:       []byte(`{"tool_name":"run_query","params":{"value":1e400},"params_truncated":false}`),
+	}
+	largeNumEntry, err := adminActivityLog(largeNumRow, audit.CategoryConfiguration)
+	require.NoError(t, err)
+	require.Equal(t, "run_query", largeNumEntry.Metadata["tool_name"])
+	require.NotContains(t, largeNumEntry.Metadata, "params")
+	require.NotContains(t, largeNumEntry.Metadata, "params_truncated")
+}

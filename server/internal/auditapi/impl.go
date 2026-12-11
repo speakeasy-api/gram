@@ -153,8 +153,9 @@ func (s *Service) List(ctx context.Context, payload *gen.ListPayload) (*gen.List
 		return nil, oops.E(oops.CodeUnexpected, err, "error listing audit logs").LogError(ctx, s.logger)
 	}
 
-	logs := make([]*gen.AuditLog, 0, min(len(rows), listAuditLogsPageSize))
-	for _, row := range rows[:min(len(rows), listAuditLogsPageSize)] {
+	pageRows := rows[:min(len(rows), listAuditLogsPageSize)]
+	logs := make([]*gen.AuditLog, 0, len(pageRows))
+	for _, row := range pageRows {
 		log, err := toAuditLog(row, category)
 		if err != nil {
 			return nil, oops.E(oops.CodeUnexpected, err, "error building audit log response").LogError(ctx, s.logger)
@@ -404,10 +405,18 @@ var accessRequestActions = []audit.Action{
 }
 
 func toAuditLog(row repo.ListAuditLogsRow, category audit.Category) (*gen.AuditLog, error) {
+	rawMetadata := row.Metadata
+	if audit.HasAssistantToolCallParams(row.Action, row.SubjectType) && len(rawMetadata) > 0 {
+		var err error
+		rawMetadata, err = audit.StripAssistantToolCallParamsJSON(rawMetadata)
+		if err != nil {
+			return nil, fmt.Errorf("strip assistant audit log metadata: %w", err)
+		}
+	}
 	var metadata map[string]any
-	if len(row.Metadata) > 0 {
+	if len(rawMetadata) > 0 {
 		metadata = make(map[string]any)
-		if err := json.Unmarshal(row.Metadata, &metadata); err != nil {
+		if err := json.Unmarshal(rawMetadata, &metadata); err != nil {
 			return nil, fmt.Errorf("unmarshal metadata: %w", err)
 		}
 	}

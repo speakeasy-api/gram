@@ -551,6 +551,12 @@ func (s *OAuthHTTP) IDPCallbackHandler() http.Handler {
 			writeBrowserOAuthError(r.Context(), w, http.StatusBadRequest, oautherr.CodeAccessDenied, "login could not be completed", oauthui.ReasonDefault)
 			return
 		}
+		if impersonator := idpUser.ImpersonatorEmail(); impersonator != "" {
+			s.logger.With(attr.SlogAuthImpersonatorEmail(impersonator), attr.SlogWorkOSUserID(idpUser.Sub)).
+				WarnContext(r.Context(), "refusing impersonated Platform MCP sign-in")
+			writeBrowserOAuthError(r.Context(), w, http.StatusForbidden, oautherr.CodeAccessDenied, "impersonated sessions cannot authorize Platform MCP", oauthui.ReasonDefault)
+			return
+		}
 		login, err := s.identity.CompleteIDPLogin(r.Context(), idpUser, identity.IDPLoginOptions{SkipMembershipSync: false, Attribution: nil})
 		if errors.Is(err, identity.ErrUserBlocked) {
 			userblock.LogRefusal(r.Context(), s.logger, "platform_mcp_login", idpUser.Sub)
@@ -572,13 +578,6 @@ func (s *OAuthHTTP) IDPCallbackHandler() http.Handler {
 			challenge.OrganizationID = organization.ID
 			challenge.OrganizationSelection = selection
 			next = "connect"
-		}
-		if impersonator := idpUser.ImpersonatorEmail(); impersonator != "" {
-			logger := s.logger.With(attr.SlogAuthImpersonatorEmail(impersonator), attr.SlogUserID(login.UserID))
-			if challenge.OrganizationID != "" {
-				logger = logger.With(attr.SlogOrganizationID(challenge.OrganizationID))
-			}
-			logger.InfoContext(r.Context(), "impersonated Platform MCP sign-in")
 		}
 		if err := s.cache.Store(r.Context(), challenge); err != nil {
 			writeBrowserOAuthError(r.Context(), w, http.StatusServiceUnavailable, "temporarily_unavailable", "could not continue authorization", oauthui.ReasonDefault)

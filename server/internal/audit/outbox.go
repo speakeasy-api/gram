@@ -30,6 +30,15 @@ func PublishWebhook(ctx context.Context, dbtx repo.DBTX, input repo.InsertAuditL
 		actingClientID = ""
 	}
 
+	metadata := input.Metadata
+	if HasAssistantToolCallParams(input.Action, input.SubjectType) && len(metadata) > 0 {
+		stripped, err := StripAssistantToolCallParamsJSON(metadata)
+		if err != nil {
+			return fmt.Errorf("log %s: strip webhook metadata: %w", input.Action, err)
+		}
+		metadata = stripped
+	}
+
 	if _, err := outbox.PublishWebhookEvent(ctx, dbtx, result.OrganizationID, event, events.AuditLogCreatedPayloadV1{
 		ID:                 result.ID,
 		OrganizationID:     result.OrganizationID,
@@ -45,7 +54,7 @@ func PublishWebhook(ctx context.Context, dbtx repo.DBTX, input repo.InsertAuditL
 		SubjectSlug:        conv.FromPGTextOrEmpty[string](input.SubjectSlug),
 		BeforeSnapshot:     input.BeforeSnapshot,
 		AfterSnapshot:      input.AfterSnapshot,
-		Metadata:           input.Metadata,
+		Metadata:           metadata,
 		ActingSurface:      conv.FromPGTextOrEmpty[string](input.ActingSurface),
 		Category:           string(category),
 		ActingClientID:     actingClientID,

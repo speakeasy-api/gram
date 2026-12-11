@@ -52,11 +52,11 @@ func managedAssistantWithAgent(t *testing.T, ti *testInstance, authCtx *contextv
 // runs with: the agent acting for the context's user, bound to a new thread.
 func mintAgentTurnCredential(t *testing.T, ti *testInstance, authCtx *contextvalues.AuthContext, assistantID, agentID uuid.UUID) string {
 	t.Helper()
-	token, _ := mintAgentTurnCredentialWithThread(t, ti, authCtx, assistantID, agentID)
+	token, _, _ := mintAgentTurnCredentialWithThread(t, ti, authCtx, assistantID, agentID)
 	return token
 }
 
-func mintAgentTurnCredentialWithThread(t *testing.T, ti *testInstance, authCtx *contextvalues.AuthContext, assistantID, agentID uuid.UUID) (string, uuid.UUID) {
+func mintAgentTurnCredentialWithThread(t *testing.T, ti *testInstance, authCtx *contextvalues.AuthContext, assistantID, agentID uuid.UUID) (string, uuid.UUID, uuid.UUID) {
 	t.Helper()
 
 	queries := assistantsrepo.New(ti.conn)
@@ -92,7 +92,7 @@ func mintAgentTurnCredentialWithThread(t *testing.T, ti *testInstance, authCtx *
 		ChatID:         chatID,
 	})
 	require.NoError(t, err)
-	return token, threadID
+	return token, threadID, chatID
 }
 
 func grantProjectRead(t *testing.T, ti *testInstance, authCtx *contextvalues.AuthContext) {

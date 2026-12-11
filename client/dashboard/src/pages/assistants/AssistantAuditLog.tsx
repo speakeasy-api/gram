@@ -14,10 +14,13 @@ import { Heading } from "@/components/ui/Heading";
 import { Text } from "@/components/ui/Text";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useSlugs } from "@/contexts/Sdk";
+import { agentSessionHref } from "@/pages/chatLogs/agentSessionLink";
+import { useRoutes } from "@/routes";
 import type { AuditLog } from "@gram/client/models/components/auditlog.js";
 import { useAssistantsList } from "@gram/client/react-query/assistantsList.js";
 import { useAuditLogsInfinite } from "@gram/client/react-query/auditLogs.js";
-import React, { useMemo, useState } from "react";
+import React, { useMemo } from "react";
+import { Link } from "react-router";
 import { IdentityLink } from "@/components/identity-link";
 import { useMembers } from "@gram/client/react-query/members.js";
 import { useQueryState } from "nuqs";
@@ -29,28 +32,18 @@ function metadataString(log: AuditLog, key: string): string | undefined {
   return typeof value === "string" && value !== "" ? value : undefined;
 }
 
-function formatParams(params: unknown): string | undefined {
-  if (params == null) return undefined;
-  if (typeof params === "string") return params;
-  try {
-    return JSON.stringify(params, null, 2);
-  } catch {
-    return undefined;
-  }
-}
-
 function AssistantAuditLogRow({
   log,
   assistantName,
+  agentSessionsHref,
   authorizerName,
 }: {
   log: AuditLog;
   assistantName: string;
+  agentSessionsHref: string;
   /** Resolves a user id to a name; the row carries only the urn. */
   authorizerName?: (userId: string) => string | undefined;
 }) {
-  const [paramsExpanded, setParamsExpanded] = useState(false);
-
   const toolName = metadataString(log, "tool_name") ?? log.subjectDisplayName;
   // Written by LogAssistantToolCallEvent. A call with no authorizer ran
   // under the assistant's own identity, so it names nobody rather than
@@ -60,78 +53,65 @@ function AssistantAuditLogRow({
     ? authorizerName?.(authorizer.slice("user:".length))
     : undefined;
   const toolsetSlug = metadataString(log, "toolset_slug") ?? log.subjectSlug;
-  const params = formatParams(log.metadata?.["params"]);
-  const paramsTruncated = log.metadata?.["params_truncated"] === true;
+  const threadId = metadataString(log, "thread_id");
+  const chatId = metadataString(log, "chat_id");
+  // Historical platform tool-call rows recorded thread_id as chat_id when no
+  // chat header was sent; suppress links whose chat_id matches thread_id.
+  const conversationHref =
+    chatId && chatId !== threadId
+      ? agentSessionHref(agentSessionsHref, chatId)
+      : undefined;
 
-  const rowContent = (
-    <div className="flex items-center gap-3 px-4 py-2.5">
-      <ActionIconTile action={log.action} />
-      <div className="min-w-0 flex-1 text-sm leading-5">
-        <span>
-          <strong className="text-foreground font-semibold">
-            {assistantName}
-          </strong>
-          {/* The one audit family that records who approved the call:
-              `authorizer_urn` is stamped on assistant tool calls and was
-              being thrown away here. Everywhere else the audit log keeps
-              only the actor. */}
-          {authorizer && (
-            <>
-              <span className="text-muted-foreground"> on behalf of </span>
-              <IdentityLink identifier={{ urn: authorizer }}>
-                {authorizerLabel ?? authorizer}
-              </IdentityLink>
-            </>
-          )}{" "}
-          <span className="text-muted-foreground">called</span>{" "}
-          <span className="text-muted-foreground font-mono text-xs">
-            {toolName}
+  return (
+    <div className="bg-card transition-colors">
+      <div className="flex items-center gap-3 px-4 py-2.5">
+        <ActionIconTile action={log.action} />
+        <div className="min-w-0 flex-1 text-sm leading-5">
+          <span>
+            <strong className="text-foreground font-semibold">
+              {assistantName}
+            </strong>
+            {/* The one audit family that records who approved the call:
+                `authorizer_urn` is stamped on assistant tool calls and was
+                being thrown away here. Everywhere else the audit log keeps
+                only the actor. */}
+            {authorizer && (
+              <>
+                <span className="text-muted-foreground"> on behalf of </span>
+                <IdentityLink identifier={{ urn: authorizer }}>
+                  {authorizerLabel ?? authorizer}
+                </IdentityLink>
+              </>
+            )}{" "}
+            <span className="text-muted-foreground">called</span>{" "}
+            <span className="text-muted-foreground font-mono text-xs">
+              {toolName}
+            </span>
+            {toolsetSlug && (
+              <>
+                {" "}
+                <span className="text-muted-foreground">in</span>{" "}
+                <span className="text-muted-foreground font-mono text-xs">
+                  {toolsetSlug}
+                </span>
+              </>
+            )}
           </span>
-          {toolsetSlug && (
-            <>
-              {" "}
-              <span className="text-muted-foreground">in</span>{" "}
-              <span className="text-muted-foreground font-mono text-xs">
-                {toolsetSlug}
-              </span>
-            </>
-          )}
-        </span>
-        {params && (
-          <button
-            type="button"
-            onClick={() => setParamsExpanded((v) => !v)}
-            className="text-link-primary ml-2 text-xs hover:underline"
-          >
-            {paramsExpanded ? "Hide params ▴" : "Show params ▾"}
-          </button>
-        )}
-      </div>
-      <span className="text-muted-foreground shrink-0 font-mono text-xs">
-        {formatTimeOnly(log.createdAt, TIMESTAMP_MODE)}
-      </span>
-    </div>
-  );
-
-  if (params && paramsExpanded) {
-    return (
-      <div>
-        <div className="bg-card border border-b-0">{rowContent}</div>
-        <div className="bg-card border border-t-0 px-4 pt-2 pb-3">
-          <pre className="bg-muted/30 text-muted-foreground max-h-80 overflow-auto p-3 font-mono text-xs whitespace-pre-wrap">
-            {params}
-          </pre>
-          {paramsTruncated && (
-            <Text muted small className="mt-1.5">
-              Parameters were truncated for storage.
-            </Text>
+          {conversationHref && (
+            <Link
+              to={conversationHref}
+              className="text-link-primary ml-2 text-xs hover:underline"
+            >
+              View conversation
+            </Link>
           )}
         </div>
+        <span className="text-muted-foreground shrink-0 font-mono text-xs">
+          {formatTimeOnly(log.createdAt, TIMESTAMP_MODE)}
+        </span>
       </div>
-    );
-  }
-
-  return <div className="bg-card transition-colors">{rowContent}</div>;
+    </div>
+  );
 }
 
 /**
@@ -141,6 +121,8 @@ function AssistantAuditLogRow({
  */
 export function AssistantsAuditLog(): React.JSX.Element {
   const { projectSlug } = useSlugs();
+  const routes = useRoutes();
+  const agentSessionsHref = routes.agentSessions.href();
   const [selectedAssistant, setSelectedAssistant] = useQueryState("assistant", {
     defaultValue: "all",
   });
@@ -202,9 +184,9 @@ export function AssistantsAuditLog(): React.JSX.Element {
           Assistant activity
         </Heading>
         <Text muted small className="mt-1">
-          Every autonomous tool call your assistants make. The assistant, tool,
-          MCP and parameters. These events are kept out of the organization
-          audit log; filter by assistant below.
+          Every autonomous tool call your assistants make, with the assistant,
+          tool, MCP, and a link to the conversation. These events are kept out
+          of the organization audit log; filter by assistant below.
         </Text>
       </div>
 
@@ -264,6 +246,7 @@ export function AssistantsAuditLog(): React.JSX.Element {
                   <AssistantAuditLogRow
                     key={log.id}
                     log={log}
+                    agentSessionsHref={agentSessionsHref}
                     assistantName={
                       assistantNameById.get(log.subjectId) ??
                       "Deleted assistant"

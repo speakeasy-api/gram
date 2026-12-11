@@ -306,3 +306,71 @@ func TestLogger_InternalEvents(t *testing.T) {
 		})
 	}
 }
+
+func TestLogger_AssistantToolCallOmitsParamsInAuditAndWebhook(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	conn, err := infra.CloneTestDatabase(t, "testdb")
+	require.NoError(t, err)
+
+	orgID := uuid.NewString()
+	projectID := uuid.New()
+	threadID := uuid.New()
+	chatID := uuid.NewString()
+	authorizer := urn.NewPrincipal(urn.PrincipalTypeUser, "user-authorizer")
+	toolURN := urn.NewTool(urn.ToolKindExternalMCP, "analytics", "run_query")
+	err = audit.NewLogger().LogAssistantToolCall(ctx, conn, audit.LogAssistantToolCallEvent{
+		OrganizationID: orgID,
+		ProjectID:      projectID,
+		Actor:          urn.NewPrincipal(urn.PrincipalTypeUser, "user-1"),
+		AssistantURN:   urn.NewAssistant(uuid.New()),
+		Thread:         threadID,
+		Chat:           chatID,
+		ToolsetSlug:    "analytics",
+		ToolName:       "run_query",
+		ToolURN:        toolURN,
+		Authorizer:     &authorizer,
+	})
+	require.NoError(t, err)
+
+	rows, err := writerrepo.New(conn).ListAuditLogs(ctx, writerrepo.ListAuditLogsParams{
+		OrganizationID:         orgID,
+		IncludeAssistantEvents: true,
+	})
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+
+	var storedMeta map[string]any
+	require.NoError(t, json.Unmarshal(rows[0].Metadata, &storedMeta))
+	require.Equal(t, "run_query", storedMeta["tool_name"])
+	require.Equal(t, "analytics", storedMeta["toolset_slug"])
+	require.Equal(t, toolURN.String(), storedMeta["tool_urn"])
+	require.Equal(t, threadID.String(), storedMeta["thread_id"])
+	require.Equal(t, chatID, storedMeta["chat_id"])
+	require.Equal(t, authorizer.String(), storedMeta["authorizer_urn"])
+	require.NotContains(t, storedMeta, "params")
+	require.NotContains(t, storedMeta, "params_truncated")
+
+	envelope, err := auditrepo.New(conn).GetLatestOutboxPayloadByOrg(ctx, auditrepo.GetLatestOutboxPayloadByOrgParams{
+		OrganizationID: orgID,
+		EventType:      string(events.AssistantToolCallV1.EventType()),
+	})
+	require.NoError(t, err)
+
+	var event webhooksv1.Event
+	require.NoError(t, proto.Unmarshal(envelope, &event))
+
+	var webhookPayload map[string]any
+	require.NoError(t, json.Unmarshal(event.GetPayload(), &webhookPayload))
+	webhookMeta, ok := webhookPayload["metadata"].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, "run_query", webhookMeta["tool_name"])
+	require.Equal(t, "analytics", webhookMeta["toolset_slug"])
+	require.Equal(t, toolURN.String(), webhookMeta["tool_urn"])
+	require.Equal(t, threadID.String(), webhookMeta["thread_id"])
+	require.Equal(t, chatID, webhookMeta["chat_id"])
+	require.Equal(t, authorizer.String(), webhookMeta["authorizer_urn"])
+	require.NotContains(t, webhookMeta, "params")
+	require.NotContains(t, webhookMeta, "params_truncated")
+}

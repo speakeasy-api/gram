@@ -234,6 +234,46 @@ func TestOAuthHTTPSelectsOrganizationAfterIDPCallback(t *testing.T) {
 	require.NotContains(t, selection.Body.String(), "fonts.googleapis.com")
 }
 
+type impersonatedTestIdentity struct {
+	testIdentity
+	impersonatorEmail  string
+	completeLoginCalls int
+}
+
+func (i *impersonatedTestIdentity) ExchangeCodeForTokens(ctx context.Context, code string) (*identity.IDPUserInfo, error) {
+	user, err := i.testIdentity.ExchangeCodeForTokens(ctx, code)
+	if err != nil {
+		return nil, err
+	}
+	return user.WithImpersonatorEmailForTest(i.impersonatorEmail), nil
+}
+
+func (i *impersonatedTestIdentity) CompleteIDPLogin(ctx context.Context, user *identity.IDPUserInfo, opts identity.IDPLoginOptions) (identity.IDPLoginResult, error) {
+	i.completeLoginCalls++
+	return i.testIdentity.CompleteIDPLogin(ctx, user, opts)
+}
+
+func TestOAuthHTTPRejectsImpersonatedIDPCallback(t *testing.T) {
+	t.Parallel()
+
+	service := newTestOAuthHTTP(t)
+	ident := &impersonatedTestIdentity{impersonatorEmail: "staff@example.test"}
+	service.identity = ident
+	store := testStore(t, service)
+	require.NoError(t, store.RegisterClient(t.Context(), platformoauth.Client{ID: "client-1", Name: "test", RedirectURIs: []string{"http://127.0.0.1:3000/callback"}}))
+
+	authorize := httptest.NewRecorder()
+	service.AuthorizeHandler().ServeHTTP(authorize, httptest.NewRequest(http.MethodGet, "/platform-mcp/authorize?response_type=code&client_id=client-1&redirect_uri=http%3A%2F%2F127.0.0.1%3A3000%2Fcallback&code_challenge=challenge&code_challenge_method=S256", nil))
+	idpURL, err := url.Parse(authorize.Header().Get("Location"))
+	require.NoError(t, err)
+
+	callback := httptest.NewRecorder()
+	service.IDPCallbackHandler().ServeHTTP(callback, httptest.NewRequest(http.MethodGet, "/platform-mcp/idp_callback?state="+url.QueryEscape(idpURL.Query().Get("state"))+"&code=idp-code", nil))
+	require.Equal(t, http.StatusForbidden, callback.Code)
+	require.Empty(t, callback.Header().Get("Location"))
+	require.Zero(t, ident.completeLoginCalls)
+}
+
 func TestOAuthHTTPRejectsConsentBeforeOrganizationSelection(t *testing.T) {
 	t.Parallel()
 

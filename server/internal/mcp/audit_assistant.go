@@ -2,7 +2,6 @@ package mcp
 
 import (
 	"context"
-	"encoding/json"
 	"log/slog"
 
 	"github.com/google/uuid"
@@ -10,6 +9,7 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/audit"
+	"github.com/speakeasy-api/gram/server/internal/auth/assistanttokens"
 	"github.com/speakeasy-api/gram/server/internal/auth/principalcredential"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -25,7 +25,6 @@ type assistantToolCallAudit struct {
 	toolsetSlug    string
 	toolName       string
 	toolURN        urn.Tool
-	params         json.RawMessage
 }
 
 // recordAssistantToolCallAudit writes an audit log entry for a tool call made
@@ -69,6 +68,11 @@ func recordAssistantToolCallAudit(
 		actorDisplayName = authCtx.Email
 	}
 
+	chatID := in.chatID
+	if boundChatID, ok := assistanttokens.RuntimeChatID(ctx); ok {
+		chatID = boundChatID.String()
+	}
+
 	err := auditLogger.LogAssistantToolCall(ctx, db, audit.LogAssistantToolCallEvent{
 		OrganizationID:   in.organizationID,
 		ProjectID:        in.projectID,
@@ -77,11 +81,10 @@ func recordAssistantToolCallAudit(
 		ActorSlug:        nil,
 		AssistantURN:     urn.NewAssistant(in.principal.AssistantID),
 		Thread:           in.principal.ThreadID,
-		Chat:             in.chatID,
+		Chat:             chatID,
 		ToolsetSlug:      in.toolsetSlug,
 		ToolName:         in.toolName,
 		ToolURN:          in.toolURN,
-		Params:           in.params,
 		Authorizer:       authorizer,
 	})
 	if err != nil {

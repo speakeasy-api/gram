@@ -30,6 +30,8 @@ import (
 	webhooksv1 "github.com/speakeasy-api/gram/infra/gen/gram/webhooks/v1"
 	"github.com/speakeasy-api/gram/infra/pkg/gcp"
 	"github.com/speakeasy-api/gram/server/internal/attr"
+	"github.com/speakeasy-api/gram/server/internal/audit"
+	"github.com/speakeasy-api/gram/server/internal/outbox/events"
 )
 
 const (
@@ -140,6 +142,7 @@ func (h *Handler) Handle(ctx context.Context, ev *webhooksv1.Event, _ gcp.Messag
 		)
 		return nil
 	}
+	stripAssistantToolCallWebhookParams(ev.GetEventType(), payload)
 
 	out, err := h.svix.Message.Create(ctx, appID, models.MessageIn{
 		EventId:                &eventID,
@@ -270,6 +273,27 @@ func decodePayload(raw []byte) (map[string]any, error) {
 	}
 
 	return payload, nil
+}
+
+// stripAssistantToolCallWebhookParams removes tool-call argument fields from
+// assistant audit webhook payloads at delivery time so already-queued outbox
+// envelopes cannot disclose them to webhook subscribers.
+func stripAssistantToolCallWebhookParams(eventType string, payload map[string]any) {
+	action, _ := payload["action"].(string)
+	subjectType, _ := payload["subject_type"].(string)
+	if eventType != string(events.AssistantToolCallV1.EventType()) && !audit.HasAssistantToolCallParams(action, subjectType) {
+		return
+	}
+	metadata, ok := payload["metadata"].(map[string]any)
+	if !ok {
+		return
+	}
+	stripped := audit.StripAssistantToolCallParams(metadata)
+	if len(stripped) == 0 {
+		delete(payload, "metadata")
+		return
+	}
+	payload["metadata"] = stripped
 }
 
 func (h *Handler) drop(ctx context.Context, reason string) {

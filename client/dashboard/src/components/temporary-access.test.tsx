@@ -1,3 +1,4 @@
+import { GramError } from "@gram/client/models/errors/gramerror.js";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
@@ -229,5 +230,65 @@ describe("SelfGrantAccess", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(createGrant.mutate).not.toHaveBeenCalled();
+  });
+
+  it("treats an already-active 409 conflict as granted and runs onGranted", async () => {
+    const onGranted = vi.fn();
+    createGrant.mutate.mockImplementation(
+      (_req: unknown, opts: { onError: (error: unknown) => void }) =>
+        opts.onError(
+          new GramError("the principal already holds this grant temporarily", {
+            response: new Response(null, { status: 409 }),
+            request: new Request("https://example.test/rpc"),
+            body: `{"message":"the principal already holds this grant temporarily"}`,
+          }),
+        ),
+    );
+    renderWithClient(
+      <SelfGrantAccess
+        scope="chat:read"
+        resourceId="chat-1"
+        onGranted={() => {
+          onGranted();
+        }}
+      />,
+    );
+    openAndFill("Investigate");
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Grant access" }));
+    await waitFor(() => expect(onGranted).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("keeps the dialog open on a 409 challenge conflict without running onGranted", async () => {
+    const onGranted = vi.fn();
+    createGrant.mutate.mockImplementation(
+      (_req: unknown, opts: { onError: (error: unknown) => void }) =>
+        opts.onError(
+          new GramError("some challenges were already resolved", {
+            response: new Response(null, { status: 409 }),
+            request: new Request("https://example.test/rpc"),
+            body: `{"message":"some challenges were already resolved"}`,
+          }),
+        ),
+    );
+    renderWithClient(
+      <SelfGrantAccess
+        scope="chat:read"
+        resourceId="chat-1"
+        onGranted={() => {
+          onGranted();
+        }}
+      />,
+    );
+    openAndFill("Investigate");
+    fireEvent.click(screen.getByRole("button", { name: "Grant access" }));
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toContain(
+        "Pending access denials changed",
+      ),
+    );
+    expect(onGranted).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog")).toBeTruthy();
   });
 });

@@ -1358,10 +1358,18 @@ func (s *Service) ListOrganizationActivityFiltered(ctx context.Context, filter O
 }
 
 func adminActivityLog(row auditrepo.ListAuditLogsRow, category audit.Category) (*gen.AdminAuditLog, error) {
+	rawMetadata := row.Metadata
+	if audit.HasAssistantToolCallParams(row.Action, row.SubjectType) && len(rawMetadata) > 0 {
+		var err error
+		rawMetadata, err = audit.StripAssistantToolCallParamsJSON(rawMetadata)
+		if err != nil {
+			return nil, fmt.Errorf("strip assistant audit log metadata: %w", err)
+		}
+	}
 	var metadata map[string]any
-	if len(row.Metadata) > 0 {
+	if len(rawMetadata) > 0 {
 		var decoded any
-		if err := json.Unmarshal(row.Metadata, &decoded); err != nil {
+		if err := json.Unmarshal(rawMetadata, &decoded); err != nil {
 			return nil, fmt.Errorf("unmarshal metadata: %w", err)
 		}
 		metadata, _ = decoded.(map[string]any)

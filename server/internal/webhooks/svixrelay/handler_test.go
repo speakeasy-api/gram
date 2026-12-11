@@ -11,6 +11,7 @@ import (
 	"github.com/svix/svix-webhooks/go/models"
 
 	"github.com/speakeasy-api/gram/infra/pkg/gcp"
+	"github.com/speakeasy-api/gram/server/internal/outbox/events"
 	svixtest "github.com/speakeasy-api/gram/server/internal/thirdparty/svix/svixtest"
 )
 
@@ -92,6 +93,36 @@ func TestHandle_PreservesLargeNumbersInPayload(t *testing.T) {
 	require.Equal(t, "5", literal("ordinary"))
 	require.Equal(t, "1.5", literal("fractional"))
 	require.Equal(t, "a", calls[0].msg.Payload["id"])
+}
+
+func TestHandle_StripsQueuedAssistantToolCallParams(t *testing.T) {
+	t.Parallel()
+
+	inst := newHandlerTestInstance(t)
+	orgID := seedOrg(t, inst.conn, "app_123", true)
+
+	rec := &svixRecorder{}
+	inst.svixSrv.On("CreateMessage", mock.Anything, mock.Anything, mock.Anything).
+		Return(&models.MessageOut{Id: "msg_1"}, nil).
+		Run(rec.record)
+
+	ev := newEvent(
+		orgID,
+		uuid.NewString(),
+		[]byte(`{"action":"assistant:tool_call","subject_type":"assistant","metadata":{"params":{"input":"example"},"params_truncated":true,"tool_name":"example"}}`),
+	)
+	ev.SetEventType(string(events.AssistantToolCallV1.EventType()))
+
+	err := inst.handler.Handle(t.Context(), ev, gcp.MessageMetadata{})
+	require.NoError(t, err)
+
+	calls := rec.observed()
+	require.Len(t, calls, 1)
+	metadata, ok := calls[0].msg.Payload["metadata"].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, "example", metadata["tool_name"])
+	require.NotContains(t, metadata, "params")
+	require.NotContains(t, metadata, "params_truncated")
 }
 
 func TestHandle_DropsEventMissingIdentifiers(t *testing.T) {

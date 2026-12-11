@@ -427,7 +427,6 @@ func handleToolsCall(
 			toolsetSlug:    payload.toolset,
 			toolName:       params.Name,
 			toolURN:        toolURN,
-			params:         params.Arguments,
 		})
 	}
 
