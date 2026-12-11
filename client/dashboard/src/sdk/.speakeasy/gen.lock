@@ -11081,7 +11081,7 @@ examples:
         application/json: {}
       responses:
         "200":
-          application/json: {"logging_enabled": false, "problems": [{"fact": "<value>", "filters": {"from": "2026-11-10T18:53:41.010Z"}, "headline": "<value>", "id": "<id>", "last_failed_at": "2024-08-23T16:02:17.392Z", "part": "service", "people_count": 517770, "rule": "same_service", "scope": {"id": "<id>", "kind": "person", "name": "<value>"}, "since": "2024-02-06T17:33:47.311Z"}], "problems_total": 518770, "viewer_scope": "own"}
+          application/json: {"logging_enabled": false, "problems": [{"fact": "<value>", "filters": {"from": "2026-11-10T18:53:41.010Z"}, "headline": "<value>", "id": "<id>", "last_failed_at": "2024-08-23T16:02:17.392Z", "part": "service", "people_count": 517770, "rule": "same_service", "scope": {"id": "<id>", "kind": "person", "name": "<value>"}, "since": "2024-02-06T17:33:47.311Z", "since_start": "earliest_seen"}], "problems_total": 518770, "viewer_scope": "own"}
         "400":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
         "500":

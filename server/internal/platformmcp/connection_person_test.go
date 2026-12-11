@@ -25,7 +25,7 @@ func personReport(self, readsAll bool) *mcpconnectionhealth.PersonReport {
 			Reference: uuid.New(), StartedAt: now.Add(-time.Hour),
 			Ending:    mcpconnectionattempts.Ending{Step: "mcp_request", Outcome: mcpconnectionattempts.OutcomeFailed, Reason: "provider_unreachable", At: now.Add(-time.Hour)},
 			SubReason: "", InProgress: false, ProviderHost: "api.example.com", EarlierReason: "static_key_rejected", LastConnectedAt: now.Add(-48 * time.Hour),
-			Failing: []mcpconnectionattempts.PersonFailure{{Part: mcpconnectionattempts.PartServer, ServiceClientID: "", Reason: "provider_unreachable", OpeningReason: "static_key_rejected", Step: "mcp_request", OpenedAt: now.Add(-2 * time.Hour), LastFailureAt: now.Add(-time.Hour), Failures: 3, LastWorkedAt: now.Add(-48 * time.Hour)}},
+			Failing: []mcpconnectionattempts.PersonFailure{{Part: mcpconnectionattempts.PartServer, ServiceClientID: "", Reason: "provider_unreachable", OpeningReason: "static_key_rejected", Step: "mcp_request", OpenedAt: now.Add(-2 * time.Hour), Start: mcpconnectionattempts.StartEarliestSeen, LastFailureAt: now.Add(-time.Hour), Failures: 3, LastWorkedAt: now.Add(-48 * time.Hour)}},
 		}, {
 			ServerKind: "mcp", ServerID: "s", MemberID: "", AppKey: "dcr", ClientFamily: "claude-code", ClientVersion: "",
 			Reference: uuid.New(), StartedAt: now.Add(-time.Minute),
@@ -61,6 +61,7 @@ func TestExplainMCPConnection_OwnConnection(t *testing.T) {
 	require.Equal(t, "The server rejected the saved key.", failed.EarlierDifferentReason.WhatHappened, "your own connection reads in your words")
 	require.Len(t, failed.Failing, 1)
 	require.Equal(t, "the server answering", failed.Failing[0].Part)
+	require.Equal(t, "earliest_seen", failed.Failing[0].FailingSinceStart, "the tool passes the read's start kind through")
 	unfinished := got.Connections[1]
 	require.Equal(t, "didnt_finish", unfinished.Latest.Outcome)
 	require.Equal(t, "This attempt didn't finish, and the record doesn't say why.", unfinished.Latest.WhatHappened)

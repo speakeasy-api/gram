@@ -53,6 +53,20 @@ export type ProjectSuspectedProblemSuspectedProblemRule = OpenEnum<
 >;
 
 /**
+ * What a since time is. first_failure: when the failing started; the part was seen working just before it. earliest_seen: the earliest failure recorded; the failing may have started earlier, so it has lasted at least since then.
+ */
+export const ProjectSuspectedProblemSinceStart = {
+  FirstFailure: "first_failure",
+  EarliestSeen: "earliest_seen",
+} as const;
+/**
+ * What a since time is. first_failure: when the failing started; the part was seen working just before it. earliest_seen: the earliest failure recorded; the failing may have started earlier, so it has lasted at least since then.
+ */
+export type ProjectSuspectedProblemSinceStart = OpenEnum<
+  typeof ProjectSuspectedProblemSinceStart
+>;
+
+/**
  * Who has to fix it, unknown when that is not known.
  */
 export const ProjectSuspectedProblemSuspectedProblemWhoFixes = {
@@ -111,6 +125,10 @@ export type ProjectSuspectedProblem = {
    */
   since: Date;
   /**
+   * What a since time is. first_failure: when the failing started; the part was seen working just before it. earliest_seen: the earliest failure recorded; the failing may have started earlier, so it has lasted at least since then.
+   */
+  sinceStart?: ProjectSuspectedProblemSinceStart | undefined;
+  /**
    * The MCP sign-in whose list has this problem: set only when every failure in it belongs to that one MCP sign-in, so its Overview or Connection Logs show the same problem.
    */
   userSessionIssuerId?: string | undefined;
@@ -131,6 +149,12 @@ export const ProjectSuspectedProblemSuspectedProblemPart$inboundSchema:
 export const ProjectSuspectedProblemSuspectedProblemRule$inboundSchema:
   z.ZodMiniType<ProjectSuspectedProblemSuspectedProblemRule, unknown> =
     openEnums.inboundSchema(ProjectSuspectedProblemSuspectedProblemRule);
+
+/** @internal */
+export const ProjectSuspectedProblemSinceStart$inboundSchema: z.ZodMiniType<
+  ProjectSuspectedProblemSinceStart,
+  unknown
+> = openEnums.inboundSchema(ProjectSuspectedProblemSinceStart);
 
 /** @internal */
 export const ProjectSuspectedProblemSuspectedProblemWhoFixes$inboundSchema:
@@ -161,6 +185,7 @@ export const ProjectSuspectedProblem$inboundSchema: z.ZodMiniType<
       z.iso.datetime({ offset: true }),
       z.transform(v => new Date(v)),
     ),
+    since_start: z.optional(ProjectSuspectedProblemSinceStart$inboundSchema),
     user_session_issuer_id: z.optional(z.string()),
     who_fixes: z.optional(
       ProjectSuspectedProblemSuspectedProblemWhoFixes$inboundSchema,
@@ -173,6 +198,7 @@ export const ProjectSuspectedProblem$inboundSchema: z.ZodMiniType<
       "people_count": "peopleCount",
       "people_on_server_count": "peopleOnServerCount",
       "rule": "suspectedProblemRule",
+      "since_start": "sinceStart",
       "user_session_issuer_id": "userSessionIssuerId",
       "who_fixes": "suspectedProblemWhoFixes",
     });

@@ -544,3 +544,78 @@ func TestRead_ARecreatedGatewayIsListed(t *testing.T) {
 	require.Len(t, whole, 1, "a whole-organization read leaves the removed one out too")
 	require.Equal(t, got[0].Scope, whole[0].Scope)
 }
+
+// Since is a start only when the part was seen working in what was read; otherwise it is the earliest failure seen since logs were turned on.
+func TestRead_SaysWhetherSinceIsWhenTheFailingStarted(t *testing.T) {
+	t.Parallel()
+	revoked, issued := mcpconnectionattempts.CodeRefreshTokenRevoked, mcpconnectionattempts.ResultCodeIssued
+	day := 24 * time.Hour
+	for _, tc := range []struct {
+		name string
+		// worked is when each person's app last signed in, zero for never; served marks it a served request instead.
+		worked    time.Duration
+		served    bool
+		failures  []time.Duration
+		recorded  time.Duration
+		wantSince time.Duration
+		want      mcpconnectionattempts.Start
+	}{
+		{"the run started inside what was read", 3 * time.Hour, false, []time.Duration{2 * time.Hour, time.Hour}, 0, 2 * time.Hour, mcpconnectionattempts.StartFirstFailure},
+		{"a single failure after it worked", 3 * time.Hour, false, []time.Duration{time.Hour}, 0, time.Hour, mcpconnectionattempts.StartFirstFailure},
+		{"never seen working", 0, false, []time.Duration{2 * time.Hour, time.Hour}, 0, 2 * time.Hour, mcpconnectionattempts.StartEarliestSeen},
+		{"a single failure, never seen working", 0, false, []time.Duration{time.Hour}, 0, time.Hour, mcpconnectionattempts.StartEarliestSeen},
+		{"last worked inside the lookback", 6 * day, true, []time.Duration{2 * time.Hour, time.Hour}, 0, 2 * time.Hour, mcpconnectionattempts.StartFirstFailure},
+		{"last worked before the lookback", 8 * day, true, []time.Duration{2 * time.Hour, time.Hour}, 0, 2 * time.Hour, mcpconnectionattempts.StartEarliestSeen},
+		{"failing before logs were turned on and after", 5 * time.Hour, false, []time.Duration{4 * time.Hour, time.Hour}, 3 * time.Hour, time.Hour, mcpconnectionattempts.StartEarliestSeen},
+		{"worked before logs were turned on, failing after", 5 * time.Hour, false, []time.Duration{2 * time.Hour, time.Hour}, 3 * time.Hour, 2 * time.Hour, mcpconnectionattempts.StartEarliestSeen},
+		{"worked after logs were turned on", 2 * time.Hour, false, []time.Duration{90 * time.Minute, time.Hour}, 4 * time.Hour, 90 * time.Minute, mcpconnectionattempts.StartFirstFailure},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newReadFixture(t)
+			org, project, server := "org-"+uuid.NewString(), uuid.New(), uuid.New()
+			scope := mcpconnectionattempts.ServerScope(org, project, server, mcpconnectionattempts.AppDCR)
+			for range minPeople {
+				p := urn.NewUserSubject("user-" + uuid.NewString())
+				switch {
+				case tc.worked == 0:
+				case tc.served:
+					f.servedOn(org, project, server, p, "", tc.worked)
+				default:
+					f.tokenAs(p, scope, tc.worked, issued)
+				}
+				for _, ago := range tc.failures {
+					f.tokenAs(p, scope, ago, revoked)
+				}
+			}
+			var recorded time.Time
+			if tc.recorded > 0 {
+				recorded = f.now.Add(-tc.recorded)
+			}
+			got := f.read(org, uuid.Nil, recorded)
+			require.Len(t, got, 1)
+			require.Equal(t, f.now.Add(-tc.wantSince), got[0].Since.UTC())
+			require.Equal(t, tc.want, got[0].SinceStart)
+			for _, e := range got[0].Episodes {
+				require.Equal(t, tc.want, e.Start)
+			}
+		})
+	}
+}
+
+// A problem's since is a start only when every person's is.
+func TestRead_OnePersonWithAnUnknownStartMakesTheProblemsUnknown(t *testing.T) {
+	t.Parallel()
+	f := newReadFixture(t)
+	org, project, server := "org-"+uuid.NewString(), uuid.New(), uuid.New()
+	scope := mcpconnectionattempts.ServerScope(org, project, server, mcpconnectionattempts.AppDCR)
+	known, unknown := urn.NewUserSubject("user-"+uuid.NewString()), urn.NewUserSubject("user-"+uuid.NewString())
+	f.tokenAs(known, scope, 4*time.Hour, mcpconnectionattempts.ResultCodeIssued)
+	f.tokenAs(known, scope, 3*time.Hour, mcpconnectionattempts.CodeRefreshTokenRevoked)
+	f.tokenAs(unknown, scope, time.Hour, mcpconnectionattempts.CodeRefreshTokenRevoked)
+
+	got := f.read(org, uuid.Nil, time.Time{})
+	require.Len(t, got, 1)
+	require.Equal(t, f.now.Add(-3*time.Hour), got[0].Since.UTC(), "since is the known person's start")
+	require.Equal(t, mcpconnectionattempts.StartEarliestSeen, got[0].SinceStart, "the other person may have been failing earlier")
+}

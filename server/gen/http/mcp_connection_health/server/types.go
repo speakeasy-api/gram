@@ -2177,9 +2177,12 @@ type SuspectedProblemResponseBody struct {
 	WhoFixes *string                            `form:"who_fixes,omitempty" json:"who_fixes,omitempty" xml:"who_fixes,omitempty"`
 	Scope    *SuspectedProblemScopeResponseBody `form:"scope" json:"scope" xml:"scope"`
 	// When its earliest failure ended.
-	Since        string `form:"since" json:"since" xml:"since"`
-	LastFailedAt string `form:"last_failed_at" json:"last_failed_at" xml:"last_failed_at"`
-	PeopleCount  int64  `form:"people_count" json:"people_count" xml:"people_count"`
+	Since string `form:"since" json:"since" xml:"since"`
+	// Whether since is when it started, or only the earliest time it is known to
+	// have been failing.
+	SinceStart   *string `form:"since_start,omitempty" json:"since_start,omitempty" xml:"since_start,omitempty"`
+	LastFailedAt string  `form:"last_failed_at" json:"last_failed_at" xml:"last_failed_at"`
+	PeopleCount  int64   `form:"people_count" json:"people_count" xml:"people_count"`
 	// People failing on the server asked for. Only with server_id.
 	PeopleOnServerCount *int64 `form:"people_on_server_count,omitempty" json:"people_on_server_count,omitempty" xml:"people_on_server_count,omitempty"`
 	// Who cannot do what, in plain words.
@@ -2267,9 +2270,12 @@ type SuspectedProblemDetailResponseBody struct {
 	WhoFixes *string                            `form:"who_fixes,omitempty" json:"who_fixes,omitempty" xml:"who_fixes,omitempty"`
 	Scope    *SuspectedProblemScopeResponseBody `form:"scope" json:"scope" xml:"scope"`
 	// When its earliest failure ended.
-	Since        string `form:"since" json:"since" xml:"since"`
-	LastFailedAt string `form:"last_failed_at" json:"last_failed_at" xml:"last_failed_at"`
-	PeopleCount  int64  `form:"people_count" json:"people_count" xml:"people_count"`
+	Since string `form:"since" json:"since" xml:"since"`
+	// Whether since is when it started, or only the earliest time it is known to
+	// have been failing.
+	SinceStart   *string `form:"since_start,omitempty" json:"since_start,omitempty" xml:"since_start,omitempty"`
+	LastFailedAt string  `form:"last_failed_at" json:"last_failed_at" xml:"last_failed_at"`
+	PeopleCount  int64   `form:"people_count" json:"people_count" xml:"people_count"`
 	// People failing on the server asked for. Only with server_id.
 	PeopleOnServerCount *int64 `form:"people_on_server_count,omitempty" json:"people_on_server_count,omitempty" xml:"people_on_server_count,omitempty"`
 	// Who cannot do what, in plain words.
@@ -2311,6 +2317,9 @@ type SuspectedProblemPersonResponseBody struct {
 	ServersTotal  int64  `form:"servers_total" json:"servers_total" xml:"servers_total"`
 	Attempts      int64  `form:"attempts" json:"attempts" xml:"attempts"`
 	FirstFailedAt string `form:"first_failed_at" json:"first_failed_at" xml:"first_failed_at"`
+	// Whether first_failed_at is when the person started failing, or only the
+	// earliest time it is known.
+	FirstFailedStart *string `form:"first_failed_start,omitempty" json:"first_failed_start,omitempty" xml:"first_failed_start,omitempty"`
 }
 
 // SuspectedProblemPlaceResponseBody is used to define fields on response body
@@ -2357,9 +2366,12 @@ type ProjectSuspectedProblemResponseBody struct {
 	WhoFixes *string                            `form:"who_fixes,omitempty" json:"who_fixes,omitempty" xml:"who_fixes,omitempty"`
 	Scope    *SuspectedProblemScopeResponseBody `form:"scope" json:"scope" xml:"scope"`
 	// When its earliest failure ended.
-	Since        string `form:"since" json:"since" xml:"since"`
-	LastFailedAt string `form:"last_failed_at" json:"last_failed_at" xml:"last_failed_at"`
-	PeopleCount  int64  `form:"people_count" json:"people_count" xml:"people_count"`
+	Since string `form:"since" json:"since" xml:"since"`
+	// Whether since is when it started, or only the earliest time it is known to
+	// have been failing.
+	SinceStart   *string `form:"since_start,omitempty" json:"since_start,omitempty" xml:"since_start,omitempty"`
+	LastFailedAt string  `form:"last_failed_at" json:"last_failed_at" xml:"last_failed_at"`
+	PeopleCount  int64   `form:"people_count" json:"people_count" xml:"people_count"`
 	// People failing on the server asked for. Only with server_id.
 	PeopleOnServerCount *int64 `form:"people_on_server_count,omitempty" json:"people_on_server_count,omitempty" xml:"people_on_server_count,omitempty"`
 	// Who cannot do what, in plain words.

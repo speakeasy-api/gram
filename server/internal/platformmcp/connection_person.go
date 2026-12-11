@@ -1,6 +1,7 @@
 package platformmcp
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -50,9 +51,12 @@ type ConnectionFailing struct {
 	WhatHappened  string `json:"what_happened"`
 	OpeningReason string `json:"opening_reason,omitempty"`
 	FailingSince  string `json:"failing_since"`
-	LastFailureAt string `json:"last_failure_at"`
-	Failures      uint64 `json:"failures"`
-	LastWorkedAt  string `json:"last_worked_at,omitempty"`
+	// FailingSinceStart is failing_since's kind: first_failure when it is when the failing
+	// started, earliest_seen when it is only the earliest failure recorded.
+	FailingSinceStart string `json:"failing_since_start"`
+	LastFailureAt     string `json:"last_failure_at"`
+	Failures          uint64 `json:"failures"`
+	LastWorkedAt      string `json:"last_worked_at,omitempty"`
 }
 
 // PersonMCPConnection is one app's connection, or one gateway member's.
@@ -372,7 +376,7 @@ func personOutput(projectSlug string, r *mcpconnectionhealth.PersonReport) Expla
 			what, _ := sentence(f.Reason, r.Self, r.ReadsAll)
 			failing := ConnectionFailing{
 				Part: partLabels[f.Part], Service: registrationName(r, f.ServiceClientID), Reason: f.Reason, WhatHappened: what, OpeningReason: f.OpeningReason,
-				FailingSince: f.OpenedAt.UTC().Format(time.RFC3339), LastFailureAt: f.LastFailureAt.UTC().Format(time.RFC3339), Failures: f.Failures, LastWorkedAt: "",
+				FailingSince: f.OpenedAt.UTC().Format(time.RFC3339), FailingSinceStart: string(cmp.Or(f.Start, mcpconnectionattempts.StartFirstFailure)), LastFailureAt: f.LastFailureAt.UTC().Format(time.RFC3339), Failures: f.Failures, LastWorkedAt: "",
 			}
 			if !f.LastWorkedAt.IsZero() {
 				failing.LastWorkedAt = f.LastWorkedAt.UTC().Format(time.RFC3339)

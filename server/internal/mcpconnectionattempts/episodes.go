@@ -68,6 +68,9 @@ type Episode struct {
 	// OpenedAt is when the first failure ended.
 	OpenedAt time.Time
 
+	// Start says whether OpenedAt is when the run began or only the earliest failure read.
+	Start Start
+
 	// LastFailureAt is when the latest failure ended.
 	LastFailureAt time.Time
 
@@ -86,6 +89,25 @@ type Episode struct {
 
 	// ServiceClientID is the service connection a service sign-in run failed on, empty for other parts.
 	ServiceClientID string
+}
+
+// Start says what an episode's OpenedAt is.
+type Start string
+
+const (
+	// StartFirstFailure is the run's first failure: the part was seen working after the start of what was read, then failed.
+	StartFirstFailure Start = "first_failure"
+
+	// StartEarliestSeen is the earliest failure read: nothing read shows the part working before it, so the run may have begun earlier.
+	StartEarliestSeen Start = "earliest_seen"
+)
+
+// Weaker is the start of two runs read as one: when either start is not known, neither is.
+func (s Start) Weaker(o Start) Start {
+	if o == StartEarliestSeen {
+		return o
+	}
+	return s
 }
 
 // MaxEpisodeApps bounds the apps an episode keeps.
@@ -557,8 +579,9 @@ func serviceEndpoint(kind, server, member string) string {
 
 // openEpisodes returns the run of failures since the broken part last worked, for each
 // part of a connection whose latest failure is not over and became known since since.
-// Evidence at exactly the failure's time does not end it.
-func openEpisodes(failures []failure, ev evidence, since time.Time) []Episode {
+// Evidence at exactly the failure's time does not end it. from is the earliest attempt
+// start read: a run's start is known only when the part was seen working after it.
+func openEpisodes(failures []failure, ev evidence, since, from time.Time) []Episode {
 	byKey := map[string][]failure{}
 	for _, f := range failures {
 		byKey[f.connectionKey()] = append(byKey[f.connectionKey()], f)
@@ -580,7 +603,7 @@ func openEpisodes(failures []failure, ev evidence, since time.Time) []Episode {
 			SubjectURN: a.SubjectURN, ProjectID: a.ProjectID, ServerKind: a.ServerKind, ServerID: a.ServerID, MemberID: a.MemberID,
 			AppKey: a.AppKey, ClientFamily: a.ClientFamily, ClientVersion: a.ClientVersion, ProviderHost: a.ProviderHost,
 			Part: latest.part, OpeningReason: latest.end.Reason, Reason: latest.end.Reason, Step: latest.end.Step,
-			OpenedAt: latest.end.At, LastFailureAt: latest.end.At, Failures: 0, LastWorkedAt: worked,
+			OpenedAt: latest.end.At, Start: StartEarliestSeen, LastFailureAt: latest.end.At, Failures: 0, LastWorkedAt: worked,
 			Apps:      []EpisodeApp{{Key: a.AppKey, Family: a.ClientFamily, Version: a.ClientVersion}},
 			AppsTotal: 1,
 			Issuers:   nil, Unrecorded: false, ServiceClientID: "",
@@ -589,7 +612,7 @@ func openEpisodes(failures []failure, ev evidence, since time.Time) []Episode {
 			e.ServiceClientID = a.RemoteSessionClientID
 		}
 		apps := map[EpisodeApp]bool{e.Apps[0]: true}
-		opening := latest
+		opening, folded := latest, false
 		// Newest first, so the kept apps are the latest when there are more than MaxEpisodeApps.
 		slices.SortFunc(fs, func(x, y failure) int { return y.end.At.Compare(x.end.At) })
 		for _, f := range fs {
@@ -597,6 +620,7 @@ func openEpisodes(failures []failure, ev evidence, since time.Time) []Episode {
 				continue
 			}
 			e.Failures += f.a.Weight
+			folded = folded || f.a.Weight > 1
 			e.Unrecorded = e.Unrecorded || len(f.a.Issuers) == 0
 			for _, issuer := range f.a.Issuers {
 				if !slices.Contains(e.Issuers, issuer) {
@@ -615,6 +639,11 @@ func openEpisodes(failures []failure, ev evidence, since time.Time) []Episode {
 			}
 		}
 		e.OpenedAt, e.OpeningReason = opening.end.At, opening.end.Reason
+		// An attempt started before from is not read, so one ending after the part worked is read only once it worked a live window after from.
+		// A row the limiter folded repeats into stands for earlier failures whose times were not kept.
+		if !worked.Before(from.Add(AttemptLiveWindow)) && worked.Before(e.OpenedAt) && !folded {
+			e.Start = StartFirstFailure
+		}
 		slices.Sort(e.Issuers)
 		episodes = append(episodes, e)
 	}

@@ -40,6 +40,8 @@ import {
   problemPartLabel,
   problemRule,
   serverLabel,
+  sinceIsStart,
+  sinceNote,
   SOURCE_LABELS,
   sourceSentence,
 } from "./format";
@@ -181,6 +183,8 @@ function whoLine(
       ? `${personLabel(one)} has hit this problem since ${sinceLabel}.`
       : `${formatCount(problem.peopleCount)} people have hit this problem since ${sinceLabel}.`,
   ];
+  const note = sinceNote(problem.sinceStart);
+  if (note) sentences.push(note);
   if (problem.lastConnectedAt && problem.part === "speakeasy") {
     const at = formatSince(problem.lastConnectedAt, now);
     sentences.push(
@@ -256,7 +260,7 @@ function investigationFor(problem: SuspectedProblemDetail): Investigation {
       `People: ${problem.people.map((p) => personLabel(p)).join("; ")}`,
       target ? `Where: ${target}` : null,
       `Part: ${problemPartLabel(problem)}`,
-      `Since ${problem.since}`,
+      `Since ${sinceIsStart(problem.sinceStart) ? "" : "at least "}${problem.since}`,
       problem.fact,
       `Rule: ${problemRule(problem)}`,
       problem.source
@@ -294,6 +298,7 @@ function ProblemBody({
   // One snapshot: the chart, the messages and both links end when the problem was read.
   const asOf = new Date(problem.asOf);
   // Counting starts an hour before the first failure, so attempts already under way are included.
+  // Only the explanation shows that time: the header's since is the problem's.
   const countedFrom = formatSince(problem.filters.from, now);
   // The chart shows at most the last 24 hours; the messages and links cover the whole problem.
   const chartIsCut =
@@ -302,7 +307,8 @@ function ProblemBody({
   const peopleCount = problem.peopleCount;
   // Dates show against the day the sheet renders, not the day the page opened.
   const today = new Date();
-  const sinceLabel = formatSince(problem.since, today);
+  const atLeast = sinceIsStart(problem.sinceStart) ? "" : "at least ";
+  const sinceLabel = `${atLeast}${formatSince(problem.since, today)}`;
   const place = problemPlaceChip(problem, routes);
   return (
     <div className="flex min-h-full flex-col">
@@ -316,9 +322,16 @@ function ProblemBody({
         </SheetTitle>
         <SheetDescription>
           Since {sinceLabel} · latest failure{" "}
-          {formatAt(problem.lastFailedAt, today)} ·{" "}
+          {formatAt(problem.lastFailedAt, today)} · {atLeast}
           {formatDuration(
-            Date.parse(problem.lastFailedAt) - Date.parse(problem.since),
+            // A lower bound is not rounded up.
+            atLeast
+              ? Math.floor(
+                  (Date.parse(problem.lastFailedAt) -
+                    Date.parse(problem.since)) /
+                    60_000,
+                ) * 60_000
+              : Date.parse(problem.lastFailedAt) - Date.parse(problem.since),
           )}
         </SheetDescription>
         {place ? (
@@ -391,8 +404,11 @@ function ProblemBody({
                   count every failed attempt by{" "}
                   {peopleCount === 1 ? "this person" : "these people"} on these
                   servers with these messages since {countedFrom}, an hour
-                  before the first failure, including failures they later
-                  recovered from.
+                  before{" "}
+                  {atLeast
+                    ? formatSince(problem.since, today)
+                    : "the first failure"}
+                  , including failures they later recovered from.
                   {chartIsCut
                     ? " The chart shows the last 24 hours of them."
                     : ""}
@@ -411,7 +427,7 @@ function ProblemBody({
         </Collapsible>
 
         <Block
-          title={`Failed attempts ${chartIsCut ? "in the last 24 hours" : `since ${countedFrom}`} · ${formatCount(failed)}`}
+          title={`Failed attempts${chartIsCut ? " in the last 24 hours" : ""} · ${formatCount(failed)}`}
           aside="10-minute intervals"
         >
           <div className="border p-3">
@@ -451,7 +467,11 @@ function ProblemBody({
                   </div>
                 </div>
                 <span className="text-destructive text-xs">
-                  {p.attempts > 1 ? "started" : "at"}{" "}
+                  {!sinceIsStart(p.firstFailedStart)
+                    ? "since at least"
+                    : p.attempts > 1
+                      ? "started"
+                      : "at"}{" "}
                   {formatAt(p.firstFailedAt, today)}
                 </span>
                 <span className="text-right text-sm">{p.attempts}</span>
@@ -486,10 +506,7 @@ function ProblemBody({
           ) : null}
         </Block>
 
-        <Block
-          title={`Messages · ${problem.messages.length}`}
-          aside={`Attempts since ${countedFrom}`}
-        >
+        <Block title={`Messages · ${problem.messages.length}`} aside="Attempts">
           <div className="divide-y border">
             {problem.messages.map((m) => (
               <div

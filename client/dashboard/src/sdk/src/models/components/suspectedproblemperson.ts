@@ -5,6 +5,8 @@
 import * as z from "zod/v4-mini";
 import { remap as remap$ } from "../../lib/primitives.js";
 import { safeParse } from "../../lib/schemas.js";
+import * as openEnums from "../../types/enums.js";
+import { OpenEnum } from "../../types/enums.js";
 import { Result as SafeParseResult } from "../../types/fp.js";
 import { SDKValidationError } from "../errors/sdkvalidationerror.js";
 import { ConnectionApp, ConnectionApp$inboundSchema } from "./connectionapp.js";
@@ -16,6 +18,18 @@ import {
   SuspectedProblemPlace,
   SuspectedProblemPlace$inboundSchema,
 } from "./suspectedproblemplace.js";
+
+/**
+ * What a since time is. first_failure: when the failing started; the part was seen working just before it. earliest_seen: the earliest failure recorded; the failing may have started earlier, so it has lasted at least since then.
+ */
+export const FirstFailedStart = {
+  FirstFailure: "first_failure",
+  EarliestSeen: "earliest_seen",
+} as const;
+/**
+ * What a since time is. first_failure: when the failing started; the part was seen working just before it. earliest_seen: the earliest failure recorded; the failing may have started earlier, so it has lasted at least since then.
+ */
+export type FirstFailedStart = OpenEnum<typeof FirstFailedStart>;
 
 /**
  * One person in the problem, with up to 5 of the apps and servers they fail on.
@@ -31,6 +45,10 @@ export type SuspectedProblemPerson = {
   appsTotal: number;
   attempts: number;
   firstFailedAt: Date;
+  /**
+   * What a since time is. first_failure: when the failing started; the part was seen working just before it. earliest_seen: the earliest failure recorded; the failing may have started earlier, so it has lasted at least since then.
+   */
+  firstFailedStart?: FirstFailedStart | undefined;
   person: ConnectionPerson;
   /**
    * At most 5.
@@ -41,6 +59,12 @@ export type SuspectedProblemPerson = {
    */
   serversTotal: number;
 };
+
+/** @internal */
+export const FirstFailedStart$inboundSchema: z.ZodMiniType<
+  FirstFailedStart,
+  unknown
+> = openEnums.inboundSchema(FirstFailedStart);
 
 /** @internal */
 export const SuspectedProblemPerson$inboundSchema: z.ZodMiniType<
@@ -55,6 +79,7 @@ export const SuspectedProblemPerson$inboundSchema: z.ZodMiniType<
       z.iso.datetime({ offset: true }),
       z.transform(v => new Date(v)),
     ),
+    first_failed_start: z.optional(FirstFailedStart$inboundSchema),
     person: ConnectionPerson$inboundSchema,
     servers: z.array(SuspectedProblemPlace$inboundSchema),
     servers_total: z.int(),
@@ -63,6 +88,7 @@ export const SuspectedProblemPerson$inboundSchema: z.ZodMiniType<
     return remap$(v, {
       "apps_total": "appsTotal",
       "first_failed_at": "firstFailedAt",
+      "first_failed_start": "firstFailedStart",
       "servers_total": "serversTotal",
     });
   }),

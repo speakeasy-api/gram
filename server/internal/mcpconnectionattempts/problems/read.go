@@ -43,6 +43,7 @@ type Grouped struct {
 	episodes       []mcpconnectionattempts.FailingPerson
 	upstreams      map[string]Upstream
 	served         []mcpconnectionattempts.ServedByFamily
+	recordedSince  time.Time
 	now            time.Time
 }
 
@@ -68,7 +69,14 @@ func (g Grouped) Within(keep func(mcpconnectionattempts.FailingPerson) bool) []P
 	served := slices.DeleteFunc(slices.Clone(g.served), func(s mcpconnectionattempts.ServedByFamily) bool {
 		return !kinds[s.ServerKind] || !ids[s.ServerID]
 	})
-	return Group(g.organizationID, kept, g.upstreams, served, g.now)
+	return recordedFrom(Group(g.organizationID, kept, g.upstreams, served, g.now), g.recordedSince)
+}
+
+func recordedFrom(ps []Problem, since time.Time) []Problem {
+	for i := range ps {
+		ps[i].RecordedSince = since
+	}
+	return ps
 }
 
 // Read returns the suspected problems of the scope at now, or mcpconnectionattempts.ErrLogsOff.
@@ -99,12 +107,12 @@ func Read(ctx context.Context, ch driver.Conn, db repo.DBTX, logsEnabled func(co
 		TriedSince:      triedSince,
 		Subject:         "",
 		OwnEvidence:     false,
-		StartedFrom:     time.Time{},
+		StartedFrom:     recordedSince,
 	}, now)
 	if err != nil {
 		return none, fmt.Errorf("read failing now: %w", err)
 	}
-	episodes = sinceRecording(episodes, triedSince, recordedSince, now)
+	episodes = sinceRecording(episodes, triedSince)
 	episodes, err = withoutRemovedGateways(ctx, db, organizationID, scope.ProjectID, episodes)
 	if err != nil {
 		return none, err
@@ -133,27 +141,14 @@ func Read(ctx context.Context, ch driver.Conn, db repo.DBTX, logsEnabled func(co
 		return none, fmt.Errorf("read suspected problem inputs: %w", err)
 	}
 	return Grouped{
-		Problems:       Group(organizationID, episodes, upstreams, served, now),
-		organizationID: organizationID, episodes: episodes, upstreams: upstreams, served: served, now: now,
+		Problems:       recordedFrom(Group(organizationID, episodes, upstreams, served, now), recordedSince),
+		organizationID: organizationID, episodes: episodes, upstreams: upstreams, served: served, recordedSince: recordedSince, now: now,
 	}, nil
 }
 
-// sinceRecording drops episodes last failing before triedSince or still in grace, counting from recordedSince.
-func sinceRecording(episodes []mcpconnectionattempts.FailingPerson, triedSince, recordedSince, now time.Time) []mcpconnectionattempts.FailingPerson {
-	out := episodes[:0]
-	for _, e := range episodes {
-		if e.LastFailureAt.Before(triedSince) {
-			continue
-		}
-		if e.OpenedAt.Before(recordedSince) {
-			e.OpenedAt = recordedSince
-			if now.Sub(e.OpenedAt) < mcpconnectionattempts.GraceOf(e.Reason) {
-				continue
-			}
-		}
-		out = append(out, e)
-	}
-	return out
+// sinceRecording drops episodes last failing before triedSince.
+func sinceRecording(episodes []mcpconnectionattempts.FailingPerson, triedSince time.Time) []mcpconnectionattempts.FailingPerson {
+	return slices.DeleteFunc(episodes, func(e mcpconnectionattempts.FailingPerson) bool { return e.LastFailureAt.Before(triedSince) })
 }
 
 // withoutRemovedGateways drops the episodes on removed gateways: nobody can fix a gateway that is gone.

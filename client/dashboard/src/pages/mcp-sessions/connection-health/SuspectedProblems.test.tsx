@@ -221,6 +221,26 @@ describe("SuspectedProblems", () => {
     expect(screen.queryByText("Sample data")).toBeNull();
   });
 
+  it("says since at least when the start is not recorded", () => {
+    render(
+      <SuspectedProblems
+        query={listed([
+          PROBLEM,
+          { ...PROBLEM, id: "ghi", sinceStart: "earliest_seen" },
+        ])}
+        now={NOW}
+        onOpen={noop}
+      />,
+    );
+    const lines = screen
+      .getAllByText(/^2 people can't connect to Linear since/)
+      .map((el) => el.textContent);
+    expect(lines).toEqual([
+      "2 people can't connect to Linear since 10:00 today",
+      "2 people can't connect to Linear since at least 10:00 today",
+    ]);
+  });
+
   it("counts every problem and says when the list is cut", () => {
     render(
       <SuspectedProblems
@@ -489,7 +509,9 @@ describe("ProblemDetailSheet", () => {
       screen.getByText(/2 people have hit this problem since/),
     ).toBeTruthy();
     expect(screen.getByText(/by these people on/)).toBeTruthy();
-    expect(screen.getByText(/Attempts since/)).toBeTruthy();
+    // The header and the blocks below do not name two different start times.
+    expect(screen.queryByText(/Attempts since/)).toBeNull();
+    expect(screen.getByText(/^Since 20 Nov, 10:00 · /)).toBeTruthy();
     // Server rows are not links, so they are not styled as links.
     expect(
       screen
@@ -512,7 +534,10 @@ describe("ProblemDetailSheet", () => {
     expect(
       screen.getByText(/The chart, messages and Connection Logs links count/),
     ).toBeTruthy();
-    expect(screen.getByText(/Failed attempts since/)).toBeTruthy();
+    expect(screen.getByText("Failed attempts · 6")).toBeTruthy();
+    expect(
+      screen.getByText(/since 09:45 today, an hour before the first failure,/),
+    ).toBeTruthy();
     expect(url.searchParams.get("outcome")).toBe("failed");
     expect(url.searchParams.get("server")).toBe("srv_1,gw_1");
     expect(url.searchParams.get("person")).toBe("user:a,user:b");
@@ -542,6 +567,60 @@ describe("ProblemDetailSheet", () => {
     ).toBeTruthy();
     expect(
       screen.getByText(/Failed attempts in the last 24 hours/),
+    ).toBeTruthy();
+  });
+
+  it("says which people's start is not recorded", () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+    state.query = {
+      data: {
+        loggingEnabled: true,
+        viewerScope: "all",
+        found: true,
+        problem: {
+          ...DETAIL,
+          sinceStart: "earliest_seen",
+          people: [
+            { ...person("old"), firstFailedStart: "earliest_seen" as const },
+            { ...person("new"), firstFailedStart: "first_failure" as const },
+          ],
+        },
+      },
+    };
+    renderSheet();
+    openWhy();
+    expect(
+      screen.getByText(
+        /^Since at least 10:00 today · .* · at least 1 h 50 min$/,
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "2 people have hit this problem since at least 10:00 today. When it started is not recorded, so it may have started earlier.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText("since at least 10:00")).toBeTruthy();
+    expect(screen.getByText("started 10:00")).toBeTruthy();
+    expect(
+      screen.getByText(/since 09:45 today, an hour before 10:00 today,/),
+    ).toBeTruthy();
+  });
+
+  it("says a start may be earlier when nothing shows it working before", () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+    state.query = {
+      data: {
+        loggingEnabled: true,
+        viewerScope: "all",
+        found: true,
+        problem: { ...DETAIL, sinceStart: "earliest_seen" },
+      },
+    };
+    renderSheet();
+    expect(
+      screen.getByText(
+        /since at least 10:00 today\. When it started is not recorded, so it may have started earlier\./,
+      ),
     ).toBeTruthy();
   });
 

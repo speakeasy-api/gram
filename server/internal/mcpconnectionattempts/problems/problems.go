@@ -140,6 +140,9 @@ type Problem struct {
 	// Since is the earliest OpenedAt of its episodes.
 	Since time.Time
 
+	// SinceStart says whether Since is when it began: only when every episode's start is known.
+	SinceStart mcpconnectionattempts.Start
+
 	// LastFailedAt is the latest failure of its episodes.
 	LastFailedAt time.Time
 
@@ -157,6 +160,9 @@ type Problem struct {
 
 	// OthersOnScope counts the people failing on its scope who are not in it, zero for a person.
 	OthersOnScope int
+
+	// RecordedSince is when its organization's logs were last turned on; nothing earlier counts toward it.
+	RecordedSince time.Time
 }
 
 // way is how an episode failed: two episodes failed the same way when both are equal.
@@ -485,17 +491,20 @@ func (g grouper) problem(scope Scope, w way, idx []int, people int, otherApps bo
 		Part:            w.part,
 		WhoFixes:        w.who,
 		Since:           eps[0].OpenedAt,
+		SinceStart:      eps[0].Start,
 		LastFailedAt:    eps[0].LastFailureAt,
 		People:          people,
 		Episodes:        eps,
 		SharedApp:       sharedApp(eps),
 		OtherAppsWorked: otherApps,
 		OthersOnScope:   g.othersOn(scope, eps),
+		RecordedSince:   time.Time{},
 	}
 	for _, e := range eps[1:] {
 		if e.LastFailureAt.After(p.LastFailedAt) {
 			p.LastFailedAt = e.LastFailureAt
 		}
+		p.SinceStart = p.SinceStart.Weaker(e.Start)
 	}
 	return p
 }
@@ -616,6 +625,7 @@ func problemID(organizationID string, scope Scope, w way) string {
 func compareEpisodes(a, b mcpconnectionattempts.FailingPerson) int {
 	return cmp.Or(
 		a.OpenedAt.Compare(b.OpenedAt),
+		cmp.Compare(a.Start, b.Start),
 		cmp.Compare(a.SubjectURN, b.SubjectURN),
 		cmp.Compare(a.ServerKind, b.ServerKind),
 		cmp.Compare(a.ServerID, b.ServerID),

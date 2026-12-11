@@ -49,6 +49,20 @@ export type SuspectedProblemSuspectedProblemRule = OpenEnum<
 >;
 
 /**
+ * What a since time is. first_failure: when the failing started; the part was seen working just before it. earliest_seen: the earliest failure recorded; the failing may have started earlier, so it has lasted at least since then.
+ */
+export const SuspectedProblemSinceStart = {
+  FirstFailure: "first_failure",
+  EarliestSeen: "earliest_seen",
+} as const;
+/**
+ * What a since time is. first_failure: when the failing started; the part was seen working just before it. earliest_seen: the earliest failure recorded; the failing may have started earlier, so it has lasted at least since then.
+ */
+export type SuspectedProblemSinceStart = OpenEnum<
+  typeof SuspectedProblemSinceStart
+>;
+
+/**
  * Who has to fix it, unknown when that is not known.
  */
 export const SuspectedProblemSuspectedProblemWhoFixes = {
@@ -103,6 +117,10 @@ export type SuspectedProblem = {
    */
   since: Date;
   /**
+   * What a since time is. first_failure: when the failing started; the part was seen working just before it. earliest_seen: the earliest failure recorded; the failing may have started earlier, so it has lasted at least since then.
+   */
+  sinceStart?: SuspectedProblemSinceStart | undefined;
+  /**
    * Who has to fix it, unknown when that is not known.
    */
   suspectedProblemWhoFixes?:
@@ -121,6 +139,12 @@ export const SuspectedProblemSuspectedProblemRule$inboundSchema: z.ZodMiniType<
   SuspectedProblemSuspectedProblemRule,
   unknown
 > = openEnums.inboundSchema(SuspectedProblemSuspectedProblemRule);
+
+/** @internal */
+export const SuspectedProblemSinceStart$inboundSchema: z.ZodMiniType<
+  SuspectedProblemSinceStart,
+  unknown
+> = openEnums.inboundSchema(SuspectedProblemSinceStart);
 
 /** @internal */
 export const SuspectedProblemSuspectedProblemWhoFixes$inboundSchema:
@@ -150,6 +174,7 @@ export const SuspectedProblem$inboundSchema: z.ZodMiniType<
       z.iso.datetime({ offset: true }),
       z.transform(v => new Date(v)),
     ),
+    since_start: z.optional(SuspectedProblemSinceStart$inboundSchema),
     who_fixes: z.optional(
       SuspectedProblemSuspectedProblemWhoFixes$inboundSchema,
     ),
@@ -161,6 +186,7 @@ export const SuspectedProblem$inboundSchema: z.ZodMiniType<
       "people_count": "peopleCount",
       "people_on_server_count": "peopleOnServerCount",
       "rule": "suspectedProblemRule",
+      "since_start": "sinceStart",
       "who_fixes": "suspectedProblemWhoFixes",
     });
   }),

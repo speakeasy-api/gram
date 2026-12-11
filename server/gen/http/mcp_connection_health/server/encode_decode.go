@@ -2697,6 +2697,10 @@ func marshalMcpconnectionhealthSuspectedProblemToSuspectedProblemResponseBody(v 
 		whoFixes := string(*v.WhoFixes)
 		res.WhoFixes = &whoFixes
 	}
+	if v.SinceStart != nil {
+		sinceStart := string(*v.SinceStart)
+		res.SinceStart = &sinceStart
+	}
 	if v.Scope != nil {
 		res.Scope = marshalMcpconnectionhealthSuspectedProblemScopeToSuspectedProblemScopeResponseBody(v.Scope)
 	}
@@ -2824,6 +2828,10 @@ func marshalMcpconnectionhealthSuspectedProblemDetailToSuspectedProblemDetailRes
 		whoFixes := string(*v.WhoFixes)
 		res.WhoFixes = &whoFixes
 	}
+	if v.SinceStart != nil {
+		sinceStart := string(*v.SinceStart)
+		res.SinceStart = &sinceStart
+	}
 	if v.FailedPer10Minutes != nil {
 		res.FailedPer10Minutes = make([]*SuspectedProblemBucketResponseBody, len(v.FailedPer10Minutes))
 		for i, val := range v.FailedPer10Minutes {
@@ -2920,6 +2928,10 @@ func marshalMcpconnectionhealthSuspectedProblemPersonToSuspectedProblemPersonRes
 		ServersTotal:  v.ServersTotal,
 		Attempts:      v.Attempts,
 		FirstFailedAt: v.FirstFailedAt,
+	}
+	if v.FirstFailedStart != nil {
+		firstFailedStart := string(*v.FirstFailedStart)
+		res.FirstFailedStart = &firstFailedStart
 	}
 	if v.Person != nil {
 		res.Person = marshalMcpconnectionhealthConnectionPersonToConnectionPersonResponseBody(v.Person)
@@ -3019,6 +3031,10 @@ func marshalMcpconnectionhealthProjectSuspectedProblemToProjectSuspectedProblemR
 	if v.WhoFixes != nil {
 		whoFixes := string(*v.WhoFixes)
 		res.WhoFixes = &whoFixes
+	}
+	if v.SinceStart != nil {
+		sinceStart := string(*v.SinceStart)
+		res.SinceStart = &sinceStart
 	}
 	if v.Server != nil {
 		res.Server = marshalMcpconnectionhealthSuspectedProblemServerLinkToSuspectedProblemServerLinkResponseBody(v.Server)

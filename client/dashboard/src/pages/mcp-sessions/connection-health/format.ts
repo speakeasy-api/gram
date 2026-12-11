@@ -3,6 +3,7 @@ import type {
   AttemptRow,
   Outcome,
   ProblemRule,
+  SinceStart,
   Source,
   StepGroup,
   SuspectedProblem,
@@ -312,11 +313,24 @@ export function problemPartLabel(
     : "connecting to the service";
 }
 
-/** When the problem started: a date for one person, a time today or a date and time for a group. */
+/** Whether a since time is when the failing started. Older servers send nothing, which meant it was. */
+export function sinceIsStart(start: SinceStart | undefined): boolean {
+  return start === undefined || start === "first_failure";
+}
+
+/** Why a since time is not when the failing started, or undefined when it is. */
+export function sinceNote(start: SinceStart | undefined): string | undefined {
+  if (sinceIsStart(start)) return undefined;
+  return "When it started is not recorded, so it may have started earlier.";
+}
+
+/** When the problem started: a date for one person, a time today or a date and time for a group. "at least" when the start is not recorded. */
 export function problemSince(problem: SuspectedProblem, now: Date): string {
-  return problem.rule === "one_person"
-    ? formatDayMonth(problem.since)
-    : formatSince(problem.since, now);
+  const at =
+    problem.rule === "one_person"
+      ? formatDayMonth(problem.since)
+      : formatSince(problem.since, now);
+  return sinceIsStart(problem.sinceStart) ? at : `at least ${at}`;
 }
 
 /** The headline with when it started, as the panel lists it. */

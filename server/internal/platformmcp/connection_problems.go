@@ -15,6 +15,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionhealth"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	usersrepo "github.com/speakeasy-api/gram/server/internal/users/repo"
@@ -299,25 +300,28 @@ func appOf(app *gen.ConnectionApp) ConnectionApp {
 
 // ConnectionProblem is one suspected problem as the project's list shows it.
 type ConnectionProblem struct {
-	ProblemID    string `json:"problem_id"`
-	Headline     string `json:"headline"`
-	Fact         string `json:"fact"`
-	Rule         string `json:"rule"`
-	Part         string `json:"part"`
-	Since        string `json:"since"`
+	ProblemID string `json:"problem_id"`
+	Headline  string `json:"headline"`
+	Fact      string `json:"fact"`
+	Rule      string `json:"rule"`
+	Part      string `json:"part"`
+	Since     string `json:"since"`
+	// SinceStart says whether Since is when it started (first_failure), or only the earliest
+	// failure recorded (earliest_seen).
+	SinceStart   string `json:"since_start"`
 	LastFailedAt string `json:"last_failed_at"`
 	PeopleCount  int64  `json:"people_count"`
 	// Server is the MCP server or gateway whose page lists the problem, when there is one.
 	Server *ConnectionPlace `json:"server,omitempty"`
 }
 
-func problemOf(id string, rule gen.SuspectedProblemRule, part gen.SuspectedProblemPart, headline, fact, since, last string, people int64) ConnectionProblem {
+func problemOf(id string, rule gen.SuspectedProblemRule, part gen.SuspectedProblemPart, headline, fact, since string, sinceStart *gen.SuspectedProblemStart, last string, people int64) ConnectionProblem {
 	// The tools report facts only; the dashboard's fact can end with advice.
 	fact = strings.ReplaceAll(fact, mcpconnectionhealth.ConnectLinkAdvice, "")
 	return ConnectionProblem{
 		ProblemID: id, Headline: plainText(headline), Fact: plainText(fact),
 		Rule: problemRules[rule], Part: partLabel(part),
-		Since: since, LastFailedAt: last, PeopleCount: people, Server: nil,
+		Since: since, SinceStart: string(conv.PtrValOr(sinceStart, "first_failure")), LastFailedAt: last, PeopleCount: people, Server: nil,
 	}
 }
 
@@ -370,7 +374,7 @@ func (s *ConnectionHealthService) ListConnectionProblems(ctx context.Context, pr
 		return output, nil
 	}
 	for _, p := range listed.Problems {
-		problem := problemOf(p.ID, p.Rule, p.Part, p.Headline, p.Fact, p.Since, p.LastFailedAt, p.PeopleCount)
+		problem := problemOf(p.ID, p.Rule, p.Part, p.Headline, p.Fact, p.Since, p.SinceStart, p.LastFailedAt, p.PeopleCount)
 		if p.Server != nil {
 			problem.Server = &ConnectionPlace{Name: plainPtr(p.Server.Name), MCPID: p.Server.ID, GatewayID: "", Member: nil}
 		}
@@ -419,7 +423,9 @@ type ConnectionProblemPerson struct {
 	Servers       []ConnectionPlace `json:"servers"`
 	ServersTotal  int64             `json:"servers_total"`
 	FirstFailedAt string            `json:"first_failed_at"`
-	Attempts      int64             `json:"attempts"`
+	// FirstFailedStart is first_failed_at's kind, as SinceStart is since's.
+	FirstFailedStart string `json:"first_failed_start"`
+	Attempts         int64  `json:"attempts"`
 }
 
 // ConnectionProblemServer is one server a problem's failures were on.
@@ -498,7 +504,7 @@ func (s *ConnectionHealthService) ExplainConnectionProblem(ctx context.Context, 
 	}
 	p := got.Problem
 	detail := &ConnectionProblemDetail{
-		ConnectionProblem: problemOf(p.ID, p.Rule, p.Part, p.Headline, p.Fact, p.Since, p.LastFailedAt, p.PeopleCount),
+		ConnectionProblem: problemOf(p.ID, p.Rule, p.Part, p.Headline, p.Fact, p.Since, p.SinceStart, p.LastFailedAt, p.PeopleCount),
 		FailureCameFrom:   "",
 		LastConnectedAt:   "",
 		Reasons:           make([]ConnectionProblemReason, 0, len(p.Messages)),
@@ -531,7 +537,7 @@ func (s *ConnectionHealthService) ExplainConnectionProblem(ctx context.Context, 
 	}
 	now := s.now()
 	for _, person := range p.People[:min(len(p.People), maxConnectionProblemPeople)] {
-		view := ConnectionProblemPerson{Name: "", MaskedEmail: "", PersonReference: "", Kind: "", Apps: []ConnectionApp{}, MoreApps: person.AppsTotal > int64(len(person.Apps)), Servers: []ConnectionPlace{}, ServersTotal: person.ServersTotal, FirstFailedAt: person.FirstFailedAt, Attempts: person.Attempts}
+		view := ConnectionProblemPerson{Name: "", MaskedEmail: "", PersonReference: "", Kind: "", Apps: []ConnectionApp{}, MoreApps: person.AppsTotal > int64(len(person.Apps)), Servers: []ConnectionPlace{}, ServersTotal: person.ServersTotal, FirstFailedAt: person.FirstFailedAt, FirstFailedStart: string(conv.PtrValOr(person.FirstFailedStart, "first_failure")), Attempts: person.Attempts}
 		if person.Person != nil {
 			view.Kind = person.Person.Kind
 			view.Name = plainPtr(person.Person.Name)

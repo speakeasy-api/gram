@@ -518,6 +518,11 @@ var ProblemWhoFixes = Type("SuspectedProblemWhoFixes", String, func() {
 	Meta("openapi:extension:x-speakeasy-name-override", "SuspectedProblemWhoFixes")
 })
 
+var ProblemStart = Type("SuspectedProblemStart", String, func() {
+	Description("What a since time is. first_failure: when the failing started; the part was seen working just before it. earliest_seen: the earliest failure recorded; the failing may have started earlier, so it has lasted at least since then.")
+	Enum("first_failure", "earliest_seen")
+})
+
 var ProblemScope = Type("SuspectedProblemScope", func() {
 	Attribute("kind", String, func() { Enum("server", "service", "app_version", "person") })
 	Attribute("id", String, "The server id, service host, family@version or subject URN.")
@@ -539,6 +544,7 @@ var Problem = Type("SuspectedProblem", func() {
 	Attribute("who_fixes", ProblemWhoFixes)
 	Attribute("scope", ProblemScope)
 	Attribute("since", String, "When its earliest failure ended.", func() { Format(FormatDateTime) })
+	Attribute("since_start", ProblemStart, "Whether since is when it started, or only the earliest time it is known to have been failing.")
 	Attribute("last_failed_at", String, func() { Format(FormatDateTime) })
 	Attribute("people_count", Int64)
 	Attribute("people_on_server_count", Int64, "People failing on the server asked for. Only with server_id.")
@@ -577,6 +583,7 @@ var ProblemPerson = Type("SuspectedProblemPerson", func() {
 	Attribute("servers_total", Int64, "Servers before the cap.")
 	Attribute("attempts", Int64)
 	Attribute("first_failed_at", String, func() { Format(FormatDateTime) })
+	Attribute("first_failed_start", ProblemStart, "Whether first_failed_at is when the person started failing, or only the earliest time it is known.")
 	Required("person", "apps", "apps_total", "servers", "servers_total", "attempts", "first_failed_at")
 })
 

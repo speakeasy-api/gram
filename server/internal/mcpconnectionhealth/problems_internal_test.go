@@ -545,3 +545,42 @@ func TestUnexpected_MapsTimeoutsOnlyInAProblemsRequest(t *testing.T) {
 		})
 	}
 }
+
+// The list and detail say whether since is a start, and each person's first failure says it for that person.
+func TestProblemViews_SayWhetherSinceIsAStart(t *testing.T) {
+	t.Parallel()
+	server := uuid.New()
+	at := time.Date(2026, 12, 3, 23, 50, 0, 0, time.UTC)
+	ep := func(subject string, opened time.Time, start mcpconnectionattempts.Start) mcpconnectionattempts.FailingPerson {
+		return mcpconnectionattempts.FailingPerson{Episode: mcpconnectionattempts.Episode{
+			SubjectURN: subject, ServerKind: "mcp", ServerID: server.String(), Part: mcpconnectionattempts.PartAppSignIn,
+			Reason: mcpconnectionattempts.CodeInvalidBearerToken.String(), OpenedAt: opened, Start: start, LastFailureAt: opened.Add(time.Hour),
+		}}
+	}
+	p := problems.Problem{
+		Rule: problems.RuleSameServer, Scope: problems.Scope{Kind: problems.ScopeServer, Key: server.String()}, Part: mcpconnectionattempts.PartAppSignIn, People: 2,
+		Since: at, SinceStart: mcpconnectionattempts.StartEarliestSeen, LastFailedAt: at.Add(2 * time.Hour),
+		Episodes: []mcpconnectionattempts.FailingPerson{
+			ep("user:a", at, mcpconnectionattempts.StartFirstFailure),
+			ep("user:b", at.Add(time.Hour), mcpconnectionattempts.StartFirstFailure),
+			ep("user:b", at.Add(2*time.Hour), mcpconnectionattempts.StartEarliestSeen),
+		},
+	}
+	n := names{servers: map[string][]repo.ListServerNamesRow{server.String(): {{ID: server, Name: "Linear", Kind: "mcp"}}}, people: map[string]person{}}
+	view, widened := problemView(n, p, "")
+	require.Equal(t, gen.SuspectedProblemStart("earliest_seen"), *view.SinceStart)
+	require.Equal(t, at.Format(time.RFC3339), view.Since)
+
+	rows := detailRowsOf(p)
+	detail := detailView(n, p, view, widened, rows, nil, nil, at.Add(3*time.Hour))
+	require.Equal(t, view.SinceStart, detail.SinceStart)
+	starts := map[string]gen.SuspectedProblemStart{}
+	for i, row := range rows.people {
+		starts[row.subject] = *detail.People[i].FirstFailedStart
+	}
+	require.Equal(t, map[string]gen.SuspectedProblemStart{"user:a": "first_failure", "user:b": "earliest_seen"}, starts, "a person's first failure is a start only when each of their runs' is")
+
+	p.SinceStart = ""
+	view, _ = problemView(n, p, "")
+	require.Equal(t, gen.SuspectedProblemStart("first_failure"), *view.SinceStart)
+}

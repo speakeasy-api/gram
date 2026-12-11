@@ -65,6 +65,18 @@ export const SuspectedProblemRule = {
 export type SuspectedProblemRule = OpenEnum<typeof SuspectedProblemRule>;
 
 /**
+ * What a since time is. first_failure: when the failing started; the part was seen working just before it. earliest_seen: the earliest failure recorded; the failing may have started earlier, so it has lasted at least since then.
+ */
+export const SinceStart = {
+  FirstFailure: "first_failure",
+  EarliestSeen: "earliest_seen",
+} as const;
+/**
+ * What a since time is. first_failure: when the failing started; the part was seen working just before it. earliest_seen: the earliest failure recorded; the failing may have started earlier, so it has lasted at least since then.
+ */
+export type SinceStart = OpenEnum<typeof SinceStart>;
+
+/**
  * The party that returned a failure.
  */
 export const SuspectedProblemDetailConnectionFailureSource = {
@@ -182,6 +194,10 @@ export type SuspectedProblemDetail = {
    */
   since: Date;
   /**
+   * What a since time is. first_failure: when the failing started; the part was seen working just before it. earliest_seen: the earliest failure recorded; the failing may have started earlier, so it has lasted at least since then.
+   */
+  sinceStart?: SinceStart | undefined;
+  /**
    * The party that returned a failure.
    */
   connectionFailureSource?:
@@ -204,6 +220,10 @@ export const SuspectedProblemRule$inboundSchema: z.ZodMiniType<
   SuspectedProblemRule,
   unknown
 > = openEnums.inboundSchema(SuspectedProblemRule);
+
+/** @internal */
+export const SinceStart$inboundSchema: z.ZodMiniType<SinceStart, unknown> =
+  openEnums.inboundSchema(SinceStart);
 
 /** @internal */
 export const SuspectedProblemDetailConnectionFailureSource$inboundSchema:
@@ -256,6 +276,7 @@ export const SuspectedProblemDetail$inboundSchema: z.ZodMiniType<
       z.iso.datetime({ offset: true }),
       z.transform(v => new Date(v)),
     ),
+    since_start: z.optional(SinceStart$inboundSchema),
     source: z.optional(
       SuspectedProblemDetailConnectionFailureSource$inboundSchema,
     ),
@@ -277,6 +298,7 @@ export const SuspectedProblemDetail$inboundSchema: z.ZodMiniType<
       "server_count": "serverCount",
       "server_link": "serverLink",
       "servers_total": "serversTotal",
+      "since_start": "sinceStart",
       "source": "connectionFailureSource",
       "who_fixes": "suspectedProblemWhoFixes",
     });

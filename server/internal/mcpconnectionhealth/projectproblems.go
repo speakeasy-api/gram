@@ -184,6 +184,7 @@ func (s *Service) projectProblems(ctx context.Context, c caller, recordedSince t
 			WhoFixes:            view.WhoFixes,
 			Scope:               view.Scope,
 			Since:               view.Since,
+			SinceStart:          view.SinceStart,
 			LastFailedAt:        view.LastFailedAt,
 			PeopleCount:         view.PeopleCount,
 			PeopleOnServerCount: nil,

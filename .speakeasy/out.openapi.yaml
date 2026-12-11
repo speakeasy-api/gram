@@ -114987,6 +114987,12 @@ components:
           type: string
           description: When its earliest failure ended.
           format: date-time
+        since_start:
+          type: string
+          description: 'What a since time is. first_failure: when the failing started; the part was seen working just before it. earliest_seen: the earliest failure recorded; the failing may have started earlier, so it has lasted at least since then.'
+          enum:
+            - first_failure
+            - earliest_seen
         user_session_issuer_id:
           type: string
           description: 'The MCP sign-in whose list has this problem: set only when every failure in it belongs to that one MCP sign-in, so its Overview or Connection Logs show the same problem.'
@@ -124438,6 +124444,12 @@ components:
           type: string
           description: When its earliest failure ended.
           format: date-time
+        since_start:
+          type: string
+          description: 'What a since time is. first_failure: when the failing started; the part was seen working just before it. earliest_seen: the earliest failure recorded; the failing may have started earlier, so it has lasted at least since then.'
+          enum:
+            - first_failure
+            - earliest_seen
         who_fixes:
           description: Who has to fix it, unknown when that is not known.
           enum:
@@ -124566,6 +124578,12 @@ components:
           type: string
           description: When its earliest failure ended.
           format: date-time
+        since_start:
+          type: string
+          description: 'What a since time is. first_failure: when the failing started; the part was seen working just before it. earliest_seen: the earliest failure recorded; the failing may have started earlier, so it has lasted at least since then.'
+          enum:
+            - first_failure
+            - earliest_seen
         source:
           description: The party that returned a failure.
           enum:
@@ -124732,6 +124750,12 @@ components:
         first_failed_at:
           type: string
           format: date-time
+        first_failed_start:
+          type: string
+          description: 'What a since time is. first_failure: when the failing started; the part was seen working just before it. earliest_seen: the earliest failure recorded; the failing may have started earlier, so it has lasted at least since then.'
+          enum:
+            - first_failure
+            - earliest_seen
         person:
           $ref: '#/components/schemas/ConnectionPerson'
         servers:

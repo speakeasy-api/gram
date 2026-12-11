@@ -1234,6 +1234,7 @@ func TestFailingNow_EvidenceAtTheSameTimeAsTheFailureDoesNotEndIt(t *testing.T) 
 	require.Len(t, got, 2)
 	require.Equal(t, uint64(1), got[p.String()].Failures)
 	require.Equal(t, f.at(40*time.Minute), got[p.String()].LastWorkedAt.UTC())
+	require.Equal(t, StartEarliestSeen, got[p.String()].Start, "working at the failure's time is not working before it")
 	require.Equal(t, uint64(1), got[q.String()].Failures, "the failure at the answer's time counts in the run")
 	require.Equal(t, f.at(40*time.Minute), got[q.String()].OpenedAt.UTC())
 }
@@ -1586,4 +1587,53 @@ func TestFailingNow_APersonsReadCreditsTheEnding(t *testing.T) {
 		f.row(StepInboundAuthorize, ResultAccepted, false, Subject(&anonymous)),
 		f.row(StepMCPRequest, CodeTunnelUnavailable, true, Subject(&c)))
 	require.Len(t, f.read(FailingNowFilter{Subject: c.String()}), 1)
+}
+
+// A run's start is known only when the part was seen working after the start of what was read, StartedFrom included.
+func TestReadFailingNow_SaysWhetherTheRunsStartIsKnown(t *testing.T) {
+	t.Parallel()
+	f := newFailingFixture(t)
+	known, unknown, before := urn.NewUserSubject("user-"+uuid.NewString()), urn.NewUserSubject("user-"+uuid.NewString()), urn.NewUserSubject("user-"+uuid.NewString())
+	edge, folded := urn.NewUserSubject("user-"+uuid.NewString()), urn.NewUserSubject("user-"+uuid.NewString())
+	f.attempt(f.direct(AppDCR), 270*time.Minute, StepInboundToken, ResultCodeIssued, Subject(&edge))
+	f.attempt(f.direct(AppDCR), 2*time.Hour, StepInboundToken, CodeRefreshTokenRevoked, Subject(&edge))
+	f.attempt(f.direct(AppDCR), 3*time.Hour, StepInboundToken, ResultCodeIssued, Subject(&folded))
+	f.attempt(f.direct(AppDCR), 2*time.Hour, StepInboundToken, CodeRefreshTokenRevoked, Subject(&folded), Option{apply: func(r *Row) { r.Repeats = 2 }})
+	f.attempt(f.direct(AppDCR), 3*time.Hour, StepInboundToken, ResultCodeIssued, Subject(&known))
+	f.attempt(f.direct(AppDCR), 2*time.Hour, StepInboundToken, CodeRefreshTokenRevoked, Subject(&known))
+	f.attempt(f.direct(AppDCR), 2*time.Hour, StepInboundToken, CodeRefreshTokenRevoked, Subject(&unknown))
+	f.attempt(f.direct(AppDCR), 6*time.Hour, StepInboundToken, ResultCodeIssued, Subject(&before))
+	f.attempt(f.direct(AppDCR), 2*time.Hour, StepInboundToken, CodeRefreshTokenRevoked, Subject(&before))
+
+	starts := func(filter FailingNowFilter) map[string]Start {
+		out := map[string]Start{}
+		for _, e := range f.read(filter) {
+			out[e.SubjectURN] = e.Start
+			require.Equal(t, f.at(2*time.Hour), e.OpenedAt)
+		}
+		return out
+	}
+	require.Equal(t, map[string]Start{
+		known.String(): StartFirstFailure, unknown.String(): StartEarliestSeen, before.String(): StartFirstFailure, edge.String(): StartFirstFailure,
+		folded.String(): StartEarliestSeen,
+	}, starts(FailingNowFilter{}), "a folded opening row stands for earlier failures")
+	require.Equal(t, map[string]Start{
+		known.String(): StartFirstFailure, unknown.String(): StartEarliestSeen, before.String(): StartEarliestSeen, edge.String(): StartEarliestSeen,
+		folded.String(): StartEarliestSeen,
+	}, starts(FailingNowFilter{StartedFrom: f.at(5 * time.Hour)}), "a sign-in before what was read, or within its first hour, leaves the start unknown")
+}
+
+// A later row the limiter folded repeats into may hold failures from before the run's first row.
+func TestReadFailingNow_ALaterFoldedRowLeavesTheStartUnknown(t *testing.T) {
+	t.Parallel()
+	f := newFailingFixture(t)
+	p := urn.NewUserSubject("user-" + uuid.NewString())
+	f.attempt(f.direct(AppDCR), 3*time.Hour, StepInboundToken, ResultCodeIssued, Subject(&p))
+	f.attempt(f.direct(AppDCR), 2*time.Hour, StepInboundToken, CodeSignInRevoked, Subject(&p))
+	f.attempt(f.direct(AppDCR), time.Hour, StepInboundToken, CodeRefreshTokenRevoked, Subject(&p), Option{apply: func(r *Row) { r.Repeats = 2 }})
+
+	got := f.read(FailingNowFilter{})
+	require.Len(t, got, 1)
+	require.Equal(t, f.at(2*time.Hour), got[0].OpenedAt)
+	require.Equal(t, StartEarliestSeen, got[0].Start)
 }

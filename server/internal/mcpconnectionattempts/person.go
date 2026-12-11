@@ -92,6 +92,7 @@ type PersonFailure struct {
 	OpeningReason   string
 	Step            string
 	OpenedAt        time.Time
+	Start           Start
 	LastFailureAt   time.Time
 	Failures        uint64
 	LastWorkedAt    time.Time
@@ -415,7 +416,7 @@ func latestConnections(subject string, attempts []personAttempt, members []membe
 func attachFailure(connections []PersonConnection, e Episode) []PersonConnection {
 	failure := PersonFailure{
 		Part: e.Part, ServiceClientID: e.ServiceClientID, Reason: e.Reason, OpeningReason: e.OpeningReason, Step: e.Step,
-		OpenedAt: e.OpenedAt, LastFailureAt: e.LastFailureAt, Failures: e.Failures, LastWorkedAt: e.LastWorkedAt,
+		OpenedAt: e.OpenedAt, Start: e.Start, LastFailureAt: e.LastFailureAt, Failures: e.Failures, LastWorkedAt: e.LastWorkedAt,
 	}
 	match := -1
 	for i, c := range connections {

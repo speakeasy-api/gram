@@ -769,6 +769,36 @@ func TestSuspectedProblems_StartWhenLogsWereLastTurnedOn(t *testing.T) {
 	require.Empty(t, ti.listProblems(t, ctx, nil, nil).Problems, "the failures are from before logs were turned back on")
 }
 
+// A problem's recount and Connection Logs link start no earlier than when logs were last turned on.
+func TestGetSuspectedProblem_CountsFromWhenLogsWereLastTurnedOn(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestService(t)
+	ctx = withProjectGrants(t, ctx, authz.ScopeProjectRead, authz.ScopeLogRead)
+	p1, p2 := urn.NewUserSubject("user-"+uuid.NewString()), urn.NewUserSubject("user-"+uuid.NewString())
+	for _, p := range []urn.SessionSubject{p1, p2} {
+		ti.failOn(t, ti.org, ti.project, ti.server, p, 65*time.Minute, mcpconnectionattempts.CodeStaticKeyRejected)
+		ti.failOn(t, ti.org, ti.project, ti.server, p, 55*time.Minute, mcpconnectionattempts.CodeStaticKeyRejected)
+	}
+	on := ti.now.Add(-time.Hour)
+	require.NoError(t, repo.New(ti.conn).TurnLogsOnFixture(t.Context(), repo.TurnLogsOnFixtureParams{OrganizationID: ti.org, CreatedAt: pgtype.Timestamptz{Time: on, InfinityModifier: pgtype.Finite, Valid: true}}))
+
+	listed := ti.listProblems(t, ctx, nil, nil).Problems
+	require.Len(t, listed, 1)
+	got := ti.getProblem(t, ctx, listed[0].ID)
+	require.True(t, got.Found)
+	d := got.Problem
+	require.Len(t, d.Messages, 1)
+	require.Equal(t, int64(2), d.Messages[0].Attempts)
+	var failed int64
+	for _, b := range d.FailedPer10Minutes {
+		failed += b.Attempts
+	}
+	require.Equal(t, int64(2), failed)
+	from, err := time.Parse(time.RFC3339, d.Filters.From)
+	require.NoError(t, err)
+	require.False(t, from.Before(on.Truncate(time.Second)), "the link starts when logs were turned back on")
+}
+
 func problemsOf(g problems.Grouped, err error) ([]problems.Problem, error) { return g.Problems, err }
 
 // The Platform MCP's sign-in read carries each known person's email, for it to mask; the dashboard's does not.

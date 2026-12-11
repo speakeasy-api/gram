@@ -1,4 +1,4 @@
-import { problemPartLabel, problemRule } from "./format";
+import { problemPartLabel, problemRule, sinceIsStart } from "./format";
 import type { SuspectedProblem } from "./types";
 
 export interface Investigation {
@@ -47,7 +47,7 @@ export function listedProblemInvestigation(
       viewedOn && problem.peopleOnServerCount !== undefined
         ? `People: ${problem.peopleOnServerCount} on this ${viewedOn.noun === "gateway" ? "gateway" : "MCP server"}, ${problem.peopleCount} in all`
         : `People: ${problem.peopleCount}`,
-      `Since ${problem.since}`,
+      `Since ${sinceIsStart(problem.sinceStart) ? "" : "at least "}${problem.since}`,
       problem.fact,
       `Rule: ${problemRule(problem)}`,
     ]

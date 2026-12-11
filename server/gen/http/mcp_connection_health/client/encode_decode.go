@@ -2768,6 +2768,10 @@ func unmarshalSuspectedProblemResponseBodyToMcpconnectionhealthSuspectedProblem(
 		whoFixes := mcpconnectionhealth.SuspectedProblemWhoFixes(*v.WhoFixes)
 		res.WhoFixes = &whoFixes
 	}
+	if v.SinceStart != nil {
+		sinceStart := mcpconnectionhealth.SuspectedProblemStart(*v.SinceStart)
+		res.SinceStart = &sinceStart
+	}
 	res.Scope = unmarshalSuspectedProblemScopeResponseBodyToMcpconnectionhealthSuspectedProblemScope(v.Scope)
 	res.Filters = unmarshalSuspectedProblemFiltersResponseBodyToMcpconnectionhealthSuspectedProblemFilters(v.Filters)
 
@@ -2891,6 +2895,10 @@ func unmarshalSuspectedProblemDetailResponseBodyToMcpconnectionhealthSuspectedPr
 		whoFixes := mcpconnectionhealth.SuspectedProblemWhoFixes(*v.WhoFixes)
 		res.WhoFixes = &whoFixes
 	}
+	if v.SinceStart != nil {
+		sinceStart := mcpconnectionhealth.SuspectedProblemStart(*v.SinceStart)
+		res.SinceStart = &sinceStart
+	}
 	res.FailedPer10Minutes = make([]*mcpconnectionhealth.SuspectedProblemBucket, len(v.FailedPer10Minutes))
 	for i, val := range v.FailedPer10Minutes {
 		if val == nil {
@@ -2967,6 +2975,10 @@ func unmarshalSuspectedProblemPersonResponseBodyToMcpconnectionhealthSuspectedPr
 		ServersTotal:  *v.ServersTotal,
 		Attempts:      *v.Attempts,
 		FirstFailedAt: *v.FirstFailedAt,
+	}
+	if v.FirstFailedStart != nil {
+		firstFailedStart := mcpconnectionhealth.SuspectedProblemStart(*v.FirstFailedStart)
+		res.FirstFailedStart = &firstFailedStart
 	}
 	res.Person = unmarshalConnectionPersonResponseBodyToMcpconnectionhealthConnectionPerson(v.Person)
 	res.Apps = make([]*mcpconnectionhealth.ConnectionApp, len(v.Apps))
@@ -3052,6 +3064,10 @@ func unmarshalProjectSuspectedProblemResponseBodyToMcpconnectionhealthProjectSus
 	if v.WhoFixes != nil {
 		whoFixes := mcpconnectionhealth.SuspectedProblemWhoFixes(*v.WhoFixes)
 		res.WhoFixes = &whoFixes
+	}
+	if v.SinceStart != nil {
+		sinceStart := mcpconnectionhealth.SuspectedProblemStart(*v.SinceStart)
+		res.SinceStart = &sinceStart
 	}
 	if v.Server != nil {
 		res.Server = unmarshalSuspectedProblemServerLinkResponseBodyToMcpconnectionhealthSuspectedProblemServerLink(v.Server)

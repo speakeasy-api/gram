@@ -2200,7 +2200,10 @@ type SuspectedProblemResponseBody struct {
 	WhoFixes *string                            `form:"who_fixes,omitempty" json:"who_fixes,omitempty" xml:"who_fixes,omitempty"`
 	Scope    *SuspectedProblemScopeResponseBody `form:"scope,omitempty" json:"scope,omitempty" xml:"scope,omitempty"`
 	// When its earliest failure ended.
-	Since        *string `form:"since,omitempty" json:"since,omitempty" xml:"since,omitempty"`
+	Since *string `form:"since,omitempty" json:"since,omitempty" xml:"since,omitempty"`
+	// Whether since is when it started, or only the earliest time it is known to
+	// have been failing.
+	SinceStart   *string `form:"since_start,omitempty" json:"since_start,omitempty" xml:"since_start,omitempty"`
 	LastFailedAt *string `form:"last_failed_at,omitempty" json:"last_failed_at,omitempty" xml:"last_failed_at,omitempty"`
 	PeopleCount  *int64  `form:"people_count,omitempty" json:"people_count,omitempty" xml:"people_count,omitempty"`
 	// People failing on the server asked for. Only with server_id.
@@ -2290,7 +2293,10 @@ type SuspectedProblemDetailResponseBody struct {
 	WhoFixes *string                            `form:"who_fixes,omitempty" json:"who_fixes,omitempty" xml:"who_fixes,omitempty"`
 	Scope    *SuspectedProblemScopeResponseBody `form:"scope,omitempty" json:"scope,omitempty" xml:"scope,omitempty"`
 	// When its earliest failure ended.
-	Since        *string `form:"since,omitempty" json:"since,omitempty" xml:"since,omitempty"`
+	Since *string `form:"since,omitempty" json:"since,omitempty" xml:"since,omitempty"`
+	// Whether since is when it started, or only the earliest time it is known to
+	// have been failing.
+	SinceStart   *string `form:"since_start,omitempty" json:"since_start,omitempty" xml:"since_start,omitempty"`
 	LastFailedAt *string `form:"last_failed_at,omitempty" json:"last_failed_at,omitempty" xml:"last_failed_at,omitempty"`
 	PeopleCount  *int64  `form:"people_count,omitempty" json:"people_count,omitempty" xml:"people_count,omitempty"`
 	// People failing on the server asked for. Only with server_id.
@@ -2334,6 +2340,9 @@ type SuspectedProblemPersonResponseBody struct {
 	ServersTotal  *int64  `form:"servers_total,omitempty" json:"servers_total,omitempty" xml:"servers_total,omitempty"`
 	Attempts      *int64  `form:"attempts,omitempty" json:"attempts,omitempty" xml:"attempts,omitempty"`
 	FirstFailedAt *string `form:"first_failed_at,omitempty" json:"first_failed_at,omitempty" xml:"first_failed_at,omitempty"`
+	// Whether first_failed_at is when the person started failing, or only the
+	// earliest time it is known.
+	FirstFailedStart *string `form:"first_failed_start,omitempty" json:"first_failed_start,omitempty" xml:"first_failed_start,omitempty"`
 }
 
 // SuspectedProblemPlaceResponseBody is used to define fields on response body
@@ -2380,7 +2389,10 @@ type ProjectSuspectedProblemResponseBody struct {
 	WhoFixes *string                            `form:"who_fixes,omitempty" json:"who_fixes,omitempty" xml:"who_fixes,omitempty"`
 	Scope    *SuspectedProblemScopeResponseBody `form:"scope,omitempty" json:"scope,omitempty" xml:"scope,omitempty"`
 	// When its earliest failure ended.
-	Since        *string `form:"since,omitempty" json:"since,omitempty" xml:"since,omitempty"`
+	Since *string `form:"since,omitempty" json:"since,omitempty" xml:"since,omitempty"`
+	// Whether since is when it started, or only the earliest time it is known to
+	// have been failing.
+	SinceStart   *string `form:"since_start,omitempty" json:"since_start,omitempty" xml:"since_start,omitempty"`
 	LastFailedAt *string `form:"last_failed_at,omitempty" json:"last_failed_at,omitempty" xml:"last_failed_at,omitempty"`
 	PeopleCount  *int64  `form:"people_count,omitempty" json:"people_count,omitempty" xml:"people_count,omitempty"`
 	// People failing on the server asked for. Only with server_id.
@@ -7153,6 +7165,11 @@ func ValidateSuspectedProblemResponseBody(body *SuspectedProblemResponseBody) (e
 	if body.Since != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.since", *body.Since, goa.FormatDateTime))
 	}
+	if body.SinceStart != nil {
+		if !(*body.SinceStart == "first_failure" || *body.SinceStart == "earliest_seen") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.since_start", *body.SinceStart, []any{"first_failure", "earliest_seen"}))
+		}
+	}
 	if body.LastFailedAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.last_failed_at", *body.LastFailedAt, goa.FormatDateTime))
 	}
@@ -7363,6 +7380,11 @@ func ValidateSuspectedProblemDetailResponseBody(body *SuspectedProblemDetailResp
 	if body.Since != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.since", *body.Since, goa.FormatDateTime))
 	}
+	if body.SinceStart != nil {
+		if !(*body.SinceStart == "first_failure" || *body.SinceStart == "earliest_seen") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.since_start", *body.SinceStart, []any{"first_failure", "earliest_seen"}))
+		}
+	}
 	if body.LastFailedAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.last_failed_at", *body.LastFailedAt, goa.FormatDateTime))
 	}
@@ -7449,6 +7471,11 @@ func ValidateSuspectedProblemPersonResponseBody(body *SuspectedProblemPersonResp
 	}
 	if body.FirstFailedAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.first_failed_at", *body.FirstFailedAt, goa.FormatDateTime))
+	}
+	if body.FirstFailedStart != nil {
+		if !(*body.FirstFailedStart == "first_failure" || *body.FirstFailedStart == "earliest_seen") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.first_failed_start", *body.FirstFailedStart, []any{"first_failure", "earliest_seen"}))
+		}
 	}
 	return
 }
@@ -7569,6 +7596,11 @@ func ValidateProjectSuspectedProblemResponseBody(body *ProjectSuspectedProblemRe
 	}
 	if body.Since != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.since", *body.Since, goa.FormatDateTime))
+	}
+	if body.SinceStart != nil {
+		if !(*body.SinceStart == "first_failure" || *body.SinceStart == "earliest_seen") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.since_start", *body.SinceStart, []any{"first_failure", "earliest_seen"}))
+		}
 	}
 	if body.LastFailedAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.last_failed_at", *body.LastFailedAt, goa.FormatDateTime))

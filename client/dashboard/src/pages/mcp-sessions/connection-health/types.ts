@@ -260,6 +260,9 @@ export type ProblemRule =
   | "same_app_version"
   | "one_person";
 
+/** What a since time is: when the failing started, or the earliest failure recorded (it may have started earlier). */
+export type SinceStart = "first_failure" | "earliest_seen";
+
 export interface SuspectedProblem {
   id: string;
   /** "2 people can't connect to Linear". */
@@ -267,6 +270,8 @@ export interface SuspectedProblem {
   /** "Signing in to the service fails. Other apps worked there in this time." */
   fact: string;
   since: string;
+  /** Older servers do not send it. */
+  sinceStart?: SinceStart;
   lastFailedAt: string;
   peopleCount: number;
   /** Only when listed for one server. */
@@ -334,6 +339,7 @@ export interface SuspectedProblemDetail extends SuspectedProblem {
     serversTotal: number;
     attempts: number;
     firstFailedAt: string;
+    firstFailedStart?: SinceStart;
   }[];
   peopleTotal: number;
   /** At most 50, most attempts first. */

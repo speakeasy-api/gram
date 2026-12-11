@@ -526,7 +526,10 @@ type ProjectSuspectedProblem struct {
 	WhoFixes *SuspectedProblemWhoFixes
 	Scope    *SuspectedProblemScope
 	// When its earliest failure ended.
-	Since        string
+	Since string
+	// Whether since is when it started, or only the earliest time it is known to
+	// have been failing.
+	SinceStart   *SuspectedProblemStart
 	LastFailedAt string
 	PeopleCount  int64
 	// People failing on the server asked for. Only with server_id.
@@ -547,7 +550,10 @@ type SuspectedProblem struct {
 	WhoFixes *SuspectedProblemWhoFixes
 	Scope    *SuspectedProblemScope
 	// When its earliest failure ended.
-	Since        string
+	Since string
+	// Whether since is when it started, or only the earliest time it is known to
+	// have been failing.
+	SinceStart   *SuspectedProblemStart
 	LastFailedAt string
 	PeopleCount  int64
 	// People failing on the server asked for. Only with server_id.
@@ -604,7 +610,10 @@ type SuspectedProblemDetail struct {
 	WhoFixes *SuspectedProblemWhoFixes
 	Scope    *SuspectedProblemScope
 	// When its earliest failure ended.
-	Since        string
+	Since string
+	// Whether since is when it started, or only the earliest time it is known to
+	// have been failing.
+	SinceStart   *SuspectedProblemStart
 	LastFailedAt string
 	PeopleCount  int64
 	// People failing on the server asked for. Only with server_id.
@@ -666,6 +675,9 @@ type SuspectedProblemPerson struct {
 	ServersTotal  int64
 	Attempts      int64
 	FirstFailedAt string
+	// Whether first_failed_at is when the person started failing, or only the
+	// earliest time it is known.
+	FirstFailedStart *SuspectedProblemStart
 }
 
 type SuspectedProblemPlace struct {
@@ -708,6 +720,11 @@ type SuspectedProblemServerPage struct {
 	// Missing when the MCP server has no name or slug.
 	Name *string
 }
+
+// What a since time is. first_failure: when the failing started; the part was
+// seen working just before it. earliest_seen: the earliest failure recorded;
+// the failing may have started earlier, so it has lasted at least since then.
+type SuspectedProblemStart string
 
 // Who has to fix it, unknown when that is not known.
 type SuspectedProblemWhoFixes string

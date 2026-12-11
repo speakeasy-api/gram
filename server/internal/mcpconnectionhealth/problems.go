@@ -304,7 +304,7 @@ func (s *Service) recount(ctx context.Context, c caller, p problems.Problem, vie
 		Reasons:     view.Filters.Reasons,
 		Services:    nil,
 	})
-	from := p.Since.Add(-problemFromSlack)
+	from := problemFrom(p)
 	scope := attemptlog.Scope{
 		OrganizationID:  c.organizationID,
 		ProjectID:       c.projectID,
@@ -432,6 +432,11 @@ func whoFixesOf(w mcpconnectionattempts.WhoFixes) gen.SuspectedProblemWhoFixes {
 	return gen.SuspectedProblemWhoFixes(w)
 }
 
+// problemFrom is where the problem's attempts are counted from: the opening attempt's start, never before logs were last turned on.
+func problemFrom(p problems.Problem) time.Time {
+	return later(p.Since.Add(-problemFromSlack), p.RecordedSince)
+}
+
 func later(a, b time.Time) time.Time {
 	if a.After(b) {
 		return a
@@ -470,6 +475,7 @@ func problemView(n names, p problems.Problem, serverID string) (*gen.SuspectedPr
 		WhoFixes:            new(whoFixesOf(p.WhoFixes)),
 		Scope:               scope,
 		Since:               formatTime(p.Since),
+		SinceStart:          new(gen.SuspectedProblemStart(cmp.Or(p.SinceStart, mcpconnectionattempts.StartFirstFailure))),
 		LastFailedAt:        formatTime(p.LastFailedAt),
 		PeopleCount:         int64(p.People),
 		PeopleOnServerCount: nil,
@@ -577,7 +583,7 @@ func problemFilters(p problems.Problem) (*gen.SuspectedProblemFilters, bool) {
 		reasons.add(e.Reason)
 	}
 	out := &gen.SuspectedProblemFilters{
-		From:        formatTime(p.Since.Add(-problemFromSlack)),
+		From:        formatTime(problemFrom(p)),
 		Outcomes:    []gen.ConnectionOutcome{gen.ConnectionOutcome(attemptlog.OutcomeFailed)},
 		Steps:       nil,
 		ServerIds:   nil,
@@ -606,6 +612,7 @@ type appKey struct{ family, version, key string }
 type personRow struct {
 	subject      string
 	first        time.Time
+	firstStart   mcpconnectionattempts.Start
 	attempts     uint64
 	apps         []appKey
 	appsTotal    int
@@ -636,11 +643,12 @@ func detailRowsOf(p problems.Problem) detailRows {
 			if len(out.people) == maxProblemPeople {
 				continue
 			}
-			row = &personRow{subject: e.SubjectURN, first: e.OpenedAt, attempts: 0, apps: nil, appsTotal: 0, servers: nil, serversTotal: 0}
+			row = &personRow{subject: e.SubjectURN, first: e.OpenedAt, firstStart: e.Start, attempts: 0, apps: nil, appsTotal: 0, servers: nil, serversTotal: 0}
 			bySubject[e.SubjectURN] = row
 			out.people = append(out.people, row)
 		}
 		row.attempts += e.Failures
+		row.firstStart = row.firstStart.Weaker(e.Start)
 		// A server or service run keeps one key for every app, so fold each app it saw.
 		for _, a := range e.Apps {
 			if app := e.SubjectURN + "|" + a.Family + "|" + a.Version + "|" + a.Key; !seenApp[app] {
@@ -705,6 +713,7 @@ func detailView(n names, p problems.Problem, view *gen.SuspectedProblem, widened
 		WhoFixes:               view.WhoFixes,
 		Scope:                  view.Scope,
 		Since:                  view.Since,
+		SinceStart:             view.SinceStart,
 		LastFailedAt:           view.LastFailedAt,
 		PeopleCount:            view.PeopleCount,
 		PeopleOnServerCount:    view.PeopleOnServerCount,
@@ -745,6 +754,7 @@ func detailView(n names, p problems.Problem, view *gen.SuspectedProblem, widened
 			Person: n.person(row.subject, false), Apps: make([]*gen.ConnectionApp, len(row.apps)), AppsTotal: int64(row.appsTotal),
 			Servers: []*gen.SuspectedProblemPlace{}, ServersTotal: int64(row.serversTotal),
 			Attempts: count(row.attempts), FirstFailedAt: formatTime(row.first),
+			FirstFailedStart: new(gen.SuspectedProblemStart(cmp.Or(row.firstStart, mcpconnectionattempts.StartFirstFailure))),
 		}
 		for i, a := range row.apps {
 			person.Apps[i] = appView(a.family, a.version, a.key)
