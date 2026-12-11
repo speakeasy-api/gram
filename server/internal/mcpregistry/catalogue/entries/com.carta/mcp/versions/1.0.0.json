@@ -1,0 +1,24 @@
+{
+  "server": {
+    "name": "com.carta/mcp",
+    "title": "Carta",
+    "description": "Carta's hosted MCP server for cap tables, investor data, and CRM workflows.",
+    "version": "1.0.0",
+    "websiteUrl": "https://carta.com",
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://mcp.app.carta.com/mcp"
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "documentationUrl": "https://docs.carta.com/api-platform/guides/guides/claude-mcp-setup/",
+      "authDiscoveryStatus": "complete",
+      "authSetup": "dcr",
+      "supportsCimd": true,
+      "supportsDcr": true
+    }
+  }
+}
