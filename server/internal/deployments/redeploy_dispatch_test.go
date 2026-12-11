@@ -2,7 +2,6 @@ package deployments_test
 
 import (
 	"bytes"
-	"fmt"
 	"io"
 	"testing"
 
@@ -52,7 +51,11 @@ func TestDeploymentsService_DispatchRedeployCompletes(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "created", dispatched.Deployment.Status)
 
-	workflowID := fmt.Sprintf("v1:process-deployment:%s", *clone.IdempotencyKey)
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	require.NotNil(t, authCtx.ProjectID)
+
+	workflowID := background.ProcessDeploymentWorkflowID(*authCtx.ProjectID, uuid.MustParse(clone.ID))
 	var workflowResult background.ProcessDeploymentWorkflowResult
 	err = ti.temporalEnv.Client().GetWorkflow(ctx, workflowID, "").Get(ctx, &workflowResult)
 	require.NoError(t, err)
@@ -123,7 +126,7 @@ func TestDeploymentsService_DispatchRedeployRejectsStaleActiveDeployment(t *test
 	require.NoError(t, err)
 	require.Equal(t, "created", dispatched.Deployment.Status)
 
-	workflowID := fmt.Sprintf("v1:process-deployment:%s", *clone.IdempotencyKey)
+	workflowID := background.ProcessDeploymentWorkflowID(*authCtx.ProjectID, uuid.MustParse(clone.ID))
 	var workflowResult background.ProcessDeploymentWorkflowResult
 	err = ti.temporalEnv.Client().GetWorkflow(ctx, workflowID, "").Get(ctx, &workflowResult)
 	require.NoError(t, err)

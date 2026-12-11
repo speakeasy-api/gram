@@ -2,7 +2,6 @@ package deployments_test
 
 import (
 	"context"
-	"fmt"
 	"testing"
 
 	"github.com/google/uuid"
@@ -78,8 +77,7 @@ func TestStaffRedeployer_CloneBecomesActiveAfterProcessing(t *testing.T) {
 	cancel()
 	require.NoError(t, redeployer.Dispatch(cancelled, projectID, cloneID, source))
 
-	require.NotNil(t, clone.IdempotencyKey)
-	workflowID := fmt.Sprintf("v1:process-deployment:%s", *clone.IdempotencyKey)
+	workflowID := background.ProcessDeploymentWorkflowID(projectID, cloneID)
 	var result background.ProcessDeploymentWorkflowResult
 	require.NoError(t, ti.temporalEnv.Client().GetWorkflow(ctx, workflowID, "").Get(ctx, &result))
 	require.Equal(t, "completed", result.Status)

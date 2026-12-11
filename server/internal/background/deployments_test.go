@@ -3,17 +3,22 @@ package background
 import (
 	"context"
 	"fmt"
-	"github.com/speakeasy-api/gram/server/internal/externalmcp"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"go.temporal.io/api/enums/v1"
+	"go.temporal.io/api/serviceerror"
 	"go.temporal.io/sdk/activity"
+	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/testsuite"
 	"go.temporal.io/sdk/workflow"
 
 	backgroundactivities "github.com/speakeasy-api/gram/server/internal/background/activities"
+	"github.com/speakeasy-api/gram/server/internal/externalmcp"
+	tenv "github.com/speakeasy-api/gram/server/internal/temporal"
 )
 
 func TestProcessDeploymentWorkflowUnguardedUsesLegacyCompletionActivity(t *testing.T) {
@@ -152,4 +157,176 @@ func TestProcessDeploymentWorkflowUnsupportedSourceFailsWithoutRetry(t *testing.
 			require.Zero(t, activationCalls)
 		})
 	}
+}
+
+type fakeDeploymentWorkflowRun struct {
+	workflowID string
+	runID      string
+	result     ProcessDeploymentWorkflowResult
+	running    bool
+}
+
+func (r *fakeDeploymentWorkflowRun) GetID() string    { return r.workflowID }
+func (r *fakeDeploymentWorkflowRun) GetRunID() string { return r.runID }
+func (r *fakeDeploymentWorkflowRun) Get(_ context.Context, valuePtr any) error {
+	if out, ok := valuePtr.(*ProcessDeploymentWorkflowResult); ok && out != nil {
+		*out = r.result
+	}
+	return nil
+}
+
+func (r *fakeDeploymentWorkflowRun) GetWithOptions(_ context.Context, valuePtr any, _ client.WorkflowRunGetOptions) error {
+	return r.Get(context.Background(), valuePtr)
+}
+
+type fakeDeploymentTemporalClient struct {
+	client.Client
+
+	mu        sync.Mutex
+	keepOpen  bool
+	runs      map[string]*fakeDeploymentWorkflowRun
+	processed []ProcessDeploymentWorkflowParams
+}
+
+func newFakeDeploymentTemporalClient(keepOpen bool) *fakeDeploymentTemporalClient {
+	return &fakeDeploymentTemporalClient{
+		Client:    nil,
+		mu:        sync.Mutex{},
+		keepOpen:  keepOpen,
+		runs:      make(map[string]*fakeDeploymentWorkflowRun),
+		processed: nil,
+	}
+}
+
+func (c *fakeDeploymentTemporalClient) ExecuteWorkflow(
+	_ context.Context,
+	options client.StartWorkflowOptions,
+	_ any,
+	args ...any,
+) (client.WorkflowRun, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if existing, exists := c.runs[options.ID]; exists {
+		if existing.running && options.WorkflowIDConflictPolicy == enums.WORKFLOW_ID_CONFLICT_POLICY_USE_EXISTING {
+			return existing, nil
+		}
+		if !existing.running && options.WorkflowIDReusePolicy == enums.WORKFLOW_ID_REUSE_POLICY_ALLOW_DUPLICATE_FAILED_ONLY {
+			return nil, fmt.Errorf("execute workflow: %w", serviceerror.NewWorkflowExecutionAlreadyStarted("workflow execution already started", "", existing.runID))
+		}
+	}
+
+	params, _ := args[0].(ProcessDeploymentWorkflowParams)
+	c.processed = append(c.processed, params)
+
+	run := &fakeDeploymentWorkflowRun{
+		workflowID: options.ID,
+		runID:      uuid.NewString(),
+		result: ProcessDeploymentWorkflowResult{
+			ProjectID:    params.ProjectID,
+			DeploymentID: params.DeploymentID,
+			Status:       "completed",
+		},
+		running: c.keepOpen,
+	}
+	c.runs[options.ID] = run
+	return run, nil
+}
+
+func TestExecuteProcessDeploymentWorkflow_DistinctWorkflowIDsAcrossProjectsWithSharedKey(t *testing.T) {
+	t.Parallel()
+
+	for _, keepOpen := range []bool{false, true} {
+		t.Run(fmt.Sprintf("running=%t", keepOpen), func(t *testing.T) {
+			t.Parallel()
+
+			fakeClient := newFakeDeploymentTemporalClient(keepOpen)
+			env := tenv.NewEnvironment(fakeClient, "shared-namespace", "default")
+
+			projectA := uuid.New()
+			deploymentA := uuid.New()
+			projectB := uuid.New()
+			deploymentB := uuid.New()
+			sharedKey := "shared-deploy-key"
+
+			runA, err := ExecuteProcessDeploymentWorkflow(t.Context(), env, ProcessDeploymentWorkflowParams{
+				ProjectID:                  projectA,
+				DeploymentID:               deploymentA,
+				IdempotencyKey:             sharedKey,
+				ExpectedActiveDeploymentID: nil,
+			})
+			require.NoError(t, err)
+
+			runB, err := ExecuteProcessDeploymentWorkflow(t.Context(), env, ProcessDeploymentWorkflowParams{
+				ProjectID:                  projectB,
+				DeploymentID:               deploymentB,
+				IdempotencyKey:             sharedKey,
+				ExpectedActiveDeploymentID: nil,
+			})
+			require.NoError(t, err)
+
+			require.NotEqual(t, runA.GetID(), runB.GetID())
+			require.Contains(t, runA.GetID(), projectA.String())
+			require.Contains(t, runB.GetID(), projectB.String())
+			require.NotContains(t, runA.GetID(), sharedKey)
+			require.NotContains(t, runB.GetID(), sharedKey)
+
+			var resA, resB ProcessDeploymentWorkflowResult
+			require.NoError(t, runA.Get(t.Context(), &resA))
+			require.NoError(t, runB.Get(t.Context(), &resB))
+			require.Equal(t, deploymentA, resA.DeploymentID)
+			require.Equal(t, deploymentB, resB.DeploymentID)
+			require.Len(t, fakeClient.processed, 2)
+		})
+	}
+}
+
+func TestExecuteProcessDeploymentWorkflow_DeduplicatesSameProjectDeployment(t *testing.T) {
+	t.Parallel()
+
+	fakeClient := newFakeDeploymentTemporalClient(true)
+	env := tenv.NewEnvironment(fakeClient, "shared-namespace", "default")
+
+	projectID := uuid.New()
+	deploymentID := uuid.New()
+	params := ProcessDeploymentWorkflowParams{
+		ProjectID:                  projectID,
+		DeploymentID:               deploymentID,
+		IdempotencyKey:             "same-project-key",
+		ExpectedActiveDeploymentID: nil,
+	}
+
+	first, err := ExecuteProcessDeploymentWorkflow(t.Context(), env, params)
+	require.NoError(t, err)
+
+	second, err := ExecuteProcessDeploymentWorkflow(t.Context(), env, params)
+	require.NoError(t, err)
+
+	require.Equal(t, first.GetID(), second.GetID())
+	require.Equal(t, first.GetRunID(), second.GetRunID())
+	require.Len(t, fakeClient.processed, 1)
+}
+
+func TestExecuteProcessDeploymentWorkflow_RejectsMissingIdentifiers(t *testing.T) {
+	t.Parallel()
+
+	env := tenv.NewEnvironment(newFakeDeploymentTemporalClient(false), "shared-namespace", "default")
+
+	_, err := ExecuteProcessDeploymentWorkflow(t.Context(), nil, ProcessDeploymentWorkflowParams{
+		ProjectID:    uuid.New(),
+		DeploymentID: uuid.New(),
+	})
+	require.ErrorIs(t, err, tenv.ErrNotConfigured)
+
+	_, err = ExecuteProcessDeploymentWorkflow(t.Context(), env, ProcessDeploymentWorkflowParams{
+		ProjectID:    uuid.Nil,
+		DeploymentID: uuid.New(),
+	})
+	require.ErrorContains(t, err, "project id is required")
+
+	_, err = ExecuteProcessDeploymentWorkflow(t.Context(), env, ProcessDeploymentWorkflowParams{
+		ProjectID:    uuid.New(),
+		DeploymentID: uuid.Nil,
+	})
+	require.ErrorContains(t, err, "deployment id is required")
 }

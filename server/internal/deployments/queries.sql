@@ -182,6 +182,7 @@ WITH latest_status as (
     FROM deployment_statuses
     INNER JOIN deployments ON deployment_statuses.deployment_id = deployments.id
     WHERE deployments.idempotency_key = @idempotency_key
+      AND deployments.project_id = @project_id
     ORDER BY deployment_statuses.seq DESC
     LIMIT 1
 )

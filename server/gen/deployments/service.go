@@ -97,7 +97,8 @@ type CreateDeploymentPayload struct {
 	ApikeyToken      *string
 	SessionToken     *string
 	ProjectSlugInput *string
-	// A unique identifier that will mitigate against duplicate deployments.
+	// A unique identifier that will mitigate against duplicate deployments. Must
+	// be 1-255 bytes of valid UTF-8 with no control characters.
 	IdempotencyKey string
 	// If true, the deployment will be created in non-blocking mode where the
 	// request will return immediately and the deployment will proceed

@@ -28,6 +28,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/auth/sessions"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/background"
+	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/deployments/repo"
@@ -393,6 +394,10 @@ func (s *Service) CreateDeployment(ctx context.Context, form *gen.CreateDeployme
 
 	organizationID := authCtx.ActiveOrganizationID
 	projectID := *authCtx.ProjectID
+
+	if err := validateIdempotencyKey(form.IdempotencyKey); err != nil {
+		return nil, oops.E(oops.CodeInvalid, err, "invalid idempotency key: %s", constants.DeploymentIdempotencyKeyMessage).LogWarn(ctx, logger)
+	}
 
 	if !s.functionsAvailable && len(form.Functions) > 0 {
 		return nil, functionsDisabledError(ctx, logger)

@@ -882,6 +882,7 @@ WITH latest_status as (
     FROM deployment_statuses
     INNER JOIN deployments ON deployment_statuses.deployment_id = deployments.id
     WHERE deployments.idempotency_key = $1
+      AND deployments.project_id = $2
     ORDER BY deployment_statuses.seq DESC
     LIMIT 1
 )

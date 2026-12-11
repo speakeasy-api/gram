@@ -315,8 +315,10 @@ var CreateDeploymentForm = Type("CreateDeploymentForm", func() {
 	Required("idempotency_key")
 
 	Attribute("idempotency_key", String, func() {
-		Description("A unique identifier that will mitigate against duplicate deployments.")
+		Description("A unique identifier that will mitigate against duplicate deployments. Must be 1-255 bytes of valid UTF-8 with no control characters.")
 		Example("01jqq0ajmb4qh9eppz48dejr2m")
+		MinLength(1)
+		MaxLength(constants.DeploymentIdempotencyKeyMaxBytes)
 	})
 	Attribute("non_blocking", Boolean, func() {
 		Description("If true, the deployment will be created in non-blocking mode where the request will return immediately and the deployment will proceed asynchronously.")

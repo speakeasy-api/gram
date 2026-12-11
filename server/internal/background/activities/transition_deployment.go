@@ -17,14 +17,12 @@ import (
 
 type TransitionDeployment struct {
 	db     *pgxpool.Pool
-	repo   *repo.Queries
 	logger *slog.Logger
 }
 
 func NewTransitionDeployment(logger *slog.Logger, db *pgxpool.Pool) *TransitionDeployment {
 	return &TransitionDeployment{
 		db:     db,
-		repo:   repo.New(db),
 		logger: logger,
 	}
 }
@@ -38,8 +36,34 @@ func (t *TransitionDeployment) Do(ctx context.Context, projectID uuid.UUID, depl
 	if status == "completed" {
 		return t.complete(ctx, projectID, deploymentID, nil)
 	}
+	if status != "pending" {
+		return t.transition(ctx, repo.New(t.db), projectID, deploymentID, status, fmt.Sprintf("Deployment moved to %s state", status))
+	}
 
-	return t.transition(ctx, t.repo, projectID, deploymentID, status, fmt.Sprintf("Deployment moved to %s state", status))
+	tx, err := t.db.Begin(ctx)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "error starting deployment transition transaction").LogError(ctx, t.logger)
+	}
+	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
+
+	// TransitionDeployment inserts a deployment_log row whose project foreign
+	// key takes KEY SHARE on the project row, so FOR UPDATE serializes
+	// concurrent workers and allows at most one run to move a deployment from
+	// created to pending.
+	if _, err := projectsrepo.New(tx).GetProjectByIDForUpdate(ctx, projectID); err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "error locking project for deployment transition").LogError(ctx, t.logger)
+	}
+
+	result, err := t.transition(ctx, repo.New(tx), projectID, deploymentID, status, fmt.Sprintf("Deployment moved to %s state", status))
+	if err != nil {
+		return nil, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "error committing deployment transition").LogError(ctx, t.logger)
+	}
+
+	return result, nil
 }
 
 func (t *TransitionDeployment) CompleteWithExpectedActive(ctx context.Context, projectID uuid.UUID, deploymentID uuid.UUID, expectedActive uuid.UUID) (*TransitionDeploymentResult, error) {

@@ -2,6 +2,8 @@ package activities_test
 
 import (
 	"context"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -205,4 +207,80 @@ func TestGuardedCompletionSerializesWithLegacyWorkerStatement(t *testing.T) {
 	activeID, err = deploymentsrepo.New(db).GetActiveDeploymentID(t.Context(), projectID)
 	require.NoError(t, err)
 	require.Equal(t, legacyID, activeID)
+}
+
+func TestTransitionDeploymentPendingSerializesConcurrentClaims(t *testing.T) {
+	t.Parallel()
+
+	db, projectID, organizationID := setupTransitionDeploymentTest(t, "pending_lock")
+	queries := deploymentsrepo.New(db)
+	idempotencyKey := "test-" + uuid.NewString()
+	_, err := queries.CreateDeployment(t.Context(), deploymentsrepo.CreateDeploymentParams{
+		IdempotencyKey: idempotencyKey,
+		UserID:         "test-user",
+		OrganizationID: organizationID,
+		ProjectID:      projectID,
+	})
+	require.NoError(t, err)
+
+	deployment, err := queries.GetDeploymentByIdempotencyKey(t.Context(), deploymentsrepo.GetDeploymentByIdempotencyKeyParams{
+		IdempotencyKey: idempotencyKey,
+		ProjectID:      projectID,
+	})
+	require.NoError(t, err)
+
+	created, err := queries.TransitionDeployment(t.Context(), deploymentsrepo.TransitionDeploymentParams{
+		DeploymentID: deployment.Deployment.ID,
+		Status:       "created",
+		ProjectID:    projectID,
+		Event:        "test",
+		Message:      "test deployment created",
+	})
+	require.NoError(t, err)
+	require.True(t, created.Moved)
+
+	transitioner := activities.NewTransitionDeployment(testenv.NewLogger(t), db)
+	const workers = 6
+	start := make(chan struct{})
+	var movedCount atomic.Int32
+	var wg sync.WaitGroup
+	errs := make(chan error, workers)
+
+	for range workers {
+		wg.Go(func() {
+			<-start
+			res, err := transitioner.Do(t.Context(), projectID, deployment.Deployment.ID, "pending")
+			if err != nil {
+				errs <- err
+				return
+			}
+			if res.Moved {
+				movedCount.Add(1)
+			}
+		})
+	}
+
+	close(start)
+	wg.Wait()
+	close(errs)
+
+	for err := range errs {
+		require.NoError(t, err)
+	}
+	require.Equal(t, int32(1), movedCount.Load())
+}
+
+func TestTransitionDeploymentFailedAfterProjectSoftDelete(t *testing.T) {
+	t.Parallel()
+
+	db, projectID, organizationID := setupTransitionDeploymentTest(t, "deleted_project")
+	deploymentID := createPendingDeployment(t, db, organizationID, projectID)
+
+	_, err := projectsrepo.New(db).DeleteProject(t.Context(), projectID)
+	require.NoError(t, err)
+
+	result, err := activities.NewTransitionDeployment(testenv.NewLogger(t), db).Do(t.Context(), projectID, deploymentID, "failed")
+	require.NoError(t, err)
+	require.True(t, result.Moved)
+	require.Equal(t, "failed", result.Status)
 }

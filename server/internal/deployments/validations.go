@@ -3,6 +3,8 @@ package deployments
 import (
 	"errors"
 	"fmt"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/speakeasy-api/gram/server/internal/constants"
@@ -16,11 +18,30 @@ const (
 )
 
 var (
-	ErrRequired    = errors.New("field is required")
-	ErrSlug        = errors.New(constants.SlugMessage)
-	ErrTooLong     = errors.New("field is too long")
-	ErrUnsupported = errors.New("field value is unsupported")
+	ErrRequired       = errors.New("field is required")
+	ErrSlug           = errors.New(constants.SlugMessage)
+	ErrTooLong        = errors.New("field is too long")
+	ErrUnsupported    = errors.New("field value is unsupported")
+	ErrIdempotencyKey = errors.New(constants.DeploymentIdempotencyKeyMessage)
 )
+
+func validateIdempotencyKey(key string) error {
+	if key == "" {
+		return ErrRequired
+	}
+	if len(key) > constants.DeploymentIdempotencyKeyMaxBytes {
+		return newErrTooLong(constants.DeploymentIdempotencyKeyMaxBytes)
+	}
+	if !utf8.ValidString(key) {
+		return ErrIdempotencyKey
+	}
+	for _, r := range key {
+		if unicode.IsControl(r) {
+			return ErrIdempotencyKey
+		}
+	}
+	return nil
+}
 
 type maskingError struct {
 	wrapped error

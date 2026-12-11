@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	deployments "github.com/speakeasy-api/gram/server/gen/deployments"
 	types "github.com/speakeasy-api/gram/server/gen/types"
@@ -738,6 +739,12 @@ func DecodeCreateDeploymentRequest(mux goahttp.Muxer, decoder func(*http.Request
 		idempotencyKey = r.Header.Get("Idempotency-Key")
 		if idempotencyKey == "" {
 			err = goa.MergeErrors(err, goa.MissingFieldError("idempotency_key", "header"))
+		}
+		if utf8.RuneCountInString(idempotencyKey) < 1 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("idempotency_key", idempotencyKey, utf8.RuneCountInString(idempotencyKey), 1, true))
+		}
+		if utf8.RuneCountInString(idempotencyKey) > 255 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("idempotency_key", idempotencyKey, utf8.RuneCountInString(idempotencyKey), 255, false))
 		}
 		if err != nil {
 			return payload, err

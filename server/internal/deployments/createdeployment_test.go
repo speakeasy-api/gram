@@ -2,8 +2,12 @@ package deployments_test
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -11,13 +15,19 @@ import (
 	"github.com/google/uuid"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
+	goahttp "goa.design/goa/v3/http"
 	"golang.org/x/sync/errgroup"
 
 	agen "github.com/speakeasy-api/gram/server/gen/assets"
 	gen "github.com/speakeasy-api/gram/server/gen/deployments"
+	deploymentshttp "github.com/speakeasy-api/gram/server/gen/http/deployments/server"
 	"github.com/speakeasy-api/gram/server/internal/assets/assetstest"
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/audit/audittest"
+	"github.com/speakeasy-api/gram/server/internal/authztest"
+	"github.com/speakeasy-api/gram/server/internal/contextvalues"
+	deprepo "github.com/speakeasy-api/gram/server/internal/deployments/repo"
+	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 )
@@ -647,4 +657,227 @@ func TestCreateDeployment_CreateDeployment_Validation(t *testing.T) {
 		require.Contains(t, err.Error(), "error parsing openapi asset id")
 	})
 
+}
+
+func TestDeploymentsService_CreateDeployment_SharedKeyAcrossProjects(t *testing.T) {
+	t.Parallel()
+
+	assetStorage := assetstest.NewTestBlobStore(t)
+	ctxA, ti := newTestDeploymentService(t, assetStorage)
+	ctxB := authztest.InitAuthContext(t, t.Context(), ti.conn, ti.sessionManager)
+
+	authA, ok := contextvalues.GetAuthContext(ctxA)
+	require.True(t, ok)
+	authB, ok := contextvalues.GetAuthContext(ctxB)
+	require.True(t, ok)
+	require.NotEqual(t, *authA.ProjectID, *authB.ProjectID)
+
+	uploadTodo := func(ctx context.Context) string {
+		bs := bytes.NewBuffer(testenv.ReadFixture(t, "fixtures/todo-valid.yaml"))
+		ares, err := ti.assets.UploadOpenAPIv3(ctx, &agen.UploadOpenAPIv3Form{
+			ApikeyToken:      nil,
+			SessionToken:     nil,
+			ProjectSlugInput: nil,
+			ContentType:      "application/x-yaml",
+			ContentLength:    int64(bs.Len()),
+		}, io.NopCloser(bs))
+		require.NoError(t, err)
+		return ares.Asset.ID
+	}
+
+	assetA := uploadTodo(ctxA)
+	assetB := uploadTodo(ctxB)
+	sharedKey := "refs/heads/main:abc/def"
+
+	payloadFor := func(assetID string) *gen.CreateDeploymentPayload {
+		return &gen.CreateDeploymentPayload{
+			IdempotencyKey: sharedKey,
+			Openapiv3Assets: []*gen.AddOpenAPIv3DeploymentAssetForm{{
+				AssetID: assetID,
+				Name:    "test-doc",
+				Slug:    "test-doc",
+			}},
+			Functions:        []*gen.AddFunctionsForm{},
+			ApikeyToken:      nil,
+			SessionToken:     nil,
+			ProjectSlugInput: nil,
+			GithubRepo:       nil,
+			GithubPr:         nil,
+			GithubSha:        nil,
+			ExternalID:       nil,
+			ExternalURL:      nil,
+		}
+	}
+
+	depA, err := ti.service.CreateDeployment(ctxA, payloadFor(assetA))
+	require.NoError(t, err)
+	require.Equal(t, "completed", depA.Deployment.Status)
+
+	depB, err := ti.service.CreateDeployment(ctxB, payloadFor(assetB))
+	require.NoError(t, err)
+	require.Equal(t, "completed", depB.Deployment.Status)
+	require.NotEqual(t, depA.Deployment.ID, depB.Deployment.ID)
+
+	tRepo := testrepo.New(ti.conn)
+	toolsA, err := tRepo.ListDeploymentHTTPTools(ctxA, uuid.MustParse(depA.Deployment.ID))
+	require.NoError(t, err)
+	require.Len(t, toolsA, 5)
+
+	toolsB, err := tRepo.ListDeploymentHTTPTools(ctxB, uuid.MustParse(depB.Deployment.ID))
+	require.NoError(t, err)
+	require.Len(t, toolsB, 5)
+
+	// Querying project A by the shared key returns project A's own status even
+	// after project B wrote newer status rows for the same key.
+	rowA, err := deprepo.New(ti.conn).GetDeploymentByIdempotencyKey(ctxA, deprepo.GetDeploymentByIdempotencyKeyParams{
+		IdempotencyKey: sharedKey,
+		ProjectID:      *authA.ProjectID,
+	})
+	require.NoError(t, err)
+	require.Equal(t, depA.Deployment.ID, rowA.Deployment.ID.String())
+	require.Equal(t, "completed", rowA.Status)
+
+	// Re-sending the same key for project A deduplicates to deployment A.
+	replayA, err := ti.service.CreateDeployment(ctxA, payloadFor(assetA))
+	require.NoError(t, err)
+	require.Equal(t, depA.Deployment.ID, replayA.Deployment.ID)
+	require.Equal(t, "completed", replayA.Deployment.Status)
+}
+
+func TestDeploymentsService_CreateDeployment_IdempotencyKeyValidation(t *testing.T) {
+	t.Parallel()
+
+	assetStorage := assetstest.NewTestBlobStore(t)
+	ctx, ti := newTestDeploymentService(t, assetStorage)
+
+	bs := bytes.NewBuffer(testenv.ReadFixture(t, "fixtures/todo-valid.yaml"))
+	ares, err := ti.assets.UploadOpenAPIv3(ctx, &agen.UploadOpenAPIv3Form{
+		ApikeyToken:      nil,
+		SessionToken:     nil,
+		ProjectSlugInput: nil,
+		ContentType:      "application/x-yaml",
+		ContentLength:    int64(bs.Len()),
+	}, io.NopCloser(bs))
+	require.NoError(t, err)
+
+	invalidServiceCases := []struct {
+		name string
+		key  string
+	}{
+		{name: "empty", key: ""},
+		{name: "newline control character", key: "deploy\nkey"},
+		{name: "carriage return control character", key: "deploy\rkey"},
+		{name: "nul control character", key: "deploy\x00key"},
+		{name: "tab control character", key: "deploy\tkey"},
+		{name: "del control character", key: "deploy\x7fkey"},
+		{name: "invalid utf8", key: string([]byte{0xff, 0xfe})},
+		{name: "exceeds max bytes ascii", key: strings.Repeat("a", 256)},
+		{name: "exceeds max bytes multibyte utf8", key: strings.Repeat("é", 128)},
+	}
+
+	for _, tc := range invalidServiceCases {
+		t.Run("service rejects "+tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := ti.service.CreateDeployment(ctx, &gen.CreateDeploymentPayload{
+				IdempotencyKey: tc.key,
+				Openapiv3Assets: []*gen.AddOpenAPIv3DeploymentAssetForm{{
+					AssetID: ares.Asset.ID,
+					Name:    "test-doc",
+					Slug:    "test-doc",
+				}},
+				Functions:        []*gen.AddFunctionsForm{},
+				ApikeyToken:      nil,
+				SessionToken:     nil,
+				ProjectSlugInput: nil,
+				GithubRepo:       nil,
+				GithubPr:         nil,
+				GithubSha:        nil,
+				ExternalID:       nil,
+				ExternalURL:      nil,
+			})
+			require.Error(t, err)
+			var se *oops.ShareableError
+			require.ErrorAs(t, err, &se)
+			require.Equal(t, oops.CodeInvalid, se.Code)
+		})
+	}
+
+	invalidHTTPCases := []struct {
+		name string
+		key  string
+	}{
+		{name: "missing", key: ""},
+		{name: "exceeds max length", key: strings.Repeat("a", 256)},
+	}
+
+	for _, tc := range invalidHTTPCases {
+		t.Run("http decoder rejects "+tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			decode := deploymentshttp.DecodeCreateDeploymentRequest(goahttp.NewMuxer(), goahttp.RequestDecoder)
+			req := httptest.NewRequest(http.MethodPost, "/rpc/deployments.create", strings.NewReader(`{}`))
+			req.Header.Set("Content-Type", "application/json")
+			if tc.key != "" {
+				req.Header.Set("Idempotency-Key", tc.key)
+			}
+
+			_, err := decode(req)
+			require.Error(t, err)
+		})
+	}
+
+	validCases := []struct {
+		name string
+		key  string
+	}{
+		{name: "single char", key: "a"},
+		{name: "ulid", key: "01jqq0ajmb4qh9eppz48dejr2m"},
+		{name: "git ref with colon and slash", key: "refs/heads/main:abc/def"},
+		{name: "colon runtime key", key: "test-nodejs:22-runtime"},
+		{name: "git ref with at sign", key: "refs/heads/main@deadbeef"},
+		{name: "max bytes", key: strings.Repeat("b", 255)},
+	}
+
+	for _, tc := range validCases {
+		t.Run("accepts "+tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			decode := deploymentshttp.DecodeCreateDeploymentRequest(goahttp.NewMuxer(), goahttp.RequestDecoder)
+			req := httptest.NewRequest(http.MethodPost, "/rpc/deployments.create", strings.NewReader(`{}`))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Idempotency-Key", tc.key)
+
+			decoded, err := decode(req)
+			require.NoError(t, err)
+			require.Equal(t, tc.key, decoded.IdempotencyKey)
+
+			payload := &gen.CreateDeploymentPayload{
+				IdempotencyKey: tc.key,
+				Openapiv3Assets: []*gen.AddOpenAPIv3DeploymentAssetForm{{
+					AssetID: ares.Asset.ID,
+					Name:    "test-doc",
+					Slug:    "test-doc",
+				}},
+				Functions:        []*gen.AddFunctionsForm{},
+				ApikeyToken:      nil,
+				SessionToken:     nil,
+				ProjectSlugInput: nil,
+				GithubRepo:       nil,
+				GithubPr:         nil,
+				GithubSha:        nil,
+				ExternalID:       nil,
+				ExternalURL:      nil,
+			}
+
+			dep, err := ti.service.CreateDeployment(ctx, payload)
+			require.NoError(t, err)
+			require.Equal(t, "completed", dep.Deployment.Status)
+
+			replayed, err := ti.service.CreateDeployment(ctx, payload)
+			require.NoError(t, err)
+			require.Equal(t, dep.Deployment.ID, replayed.Deployment.ID)
+			require.Equal(t, "completed", replayed.Deployment.Status)
+		})
+	}
 }

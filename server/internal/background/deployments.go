@@ -2,13 +2,13 @@ package background
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/background/activities"
-	"github.com/speakeasy-api/gram/server/internal/conv"
 	tenv "github.com/speakeasy-api/gram/server/internal/temporal"
 	"go.temporal.io/api/enums/v1"
 	"go.temporal.io/sdk/client"
@@ -33,14 +33,29 @@ type ProcessDeploymentWorkflowResult struct {
 // still created or pending after this long is not being processed.
 const ProcessDeploymentRunTimeout = 15 * time.Minute
 
+// ProcessDeploymentWorkflowID returns the project-scoped Temporal workflow ID
+// for processing a deployment.
+func ProcessDeploymentWorkflowID(projectID, deploymentID uuid.UUID) string {
+	return fmt.Sprintf("v2:process-deployment:%s:%s", projectID, deploymentID)
+}
+
 func ExecuteProcessDeploymentWorkflow(ctx context.Context, env *tenv.Environment, params ProcessDeploymentWorkflowParams) (client.WorkflowRun, error) {
-	id := conv.Default(params.IdempotencyKey, params.DeploymentID.String())
+	if env == nil {
+		return nil, tenv.ErrNotConfigured
+	}
+	if params.ProjectID == uuid.Nil {
+		return nil, errors.New("project id is required")
+	}
+	if params.DeploymentID == uuid.Nil {
+		return nil, errors.New("deployment id is required")
+	}
+
 	implementation := ProcessDeploymentWorkflow
 	if params.ExpectedActiveDeploymentID != nil {
 		implementation = ProcessGuardedDeploymentWorkflow
 	}
 	return env.Client().ExecuteWorkflow(ctx, client.StartWorkflowOptions{
-		ID:                       fmt.Sprintf("v1:process-deployment:%s", id),
+		ID:                       ProcessDeploymentWorkflowID(params.ProjectID, params.DeploymentID),
 		TaskQueue:                string(env.Queue()),
 		WorkflowIDConflictPolicy: enums.WORKFLOW_ID_CONFLICT_POLICY_USE_EXISTING,
 		WorkflowIDReusePolicy:    enums.WORKFLOW_ID_REUSE_POLICY_ALLOW_DUPLICATE_FAILED_ONLY,

@@ -37403,14 +37403,16 @@ paths:
                     description: project header
                     type: string
                 - allowEmptyValue: true
-                  description: A unique identifier that will mitigate against duplicate deployments.
+                  description: A unique identifier that will mitigate against duplicate deployments. Must be 1-255 bytes of valid UTF-8 with no control characters.
                   example: 01jqq0ajmb4qh9eppz48dejr2m
                   in: header
                   name: Idempotency-Key
                   required: true
                   schema:
-                    description: A unique identifier that will mitigate against duplicate deployments.
+                    description: A unique identifier that will mitigate against duplicate deployments. Must be 1-255 bytes of valid UTF-8 with no control characters.
                     example: 01jqq0ajmb4qh9eppz48dejr2m
+                    maxLength: 255
+                    minLength: 1
                     type: string
             requestBody:
                 content:
@@ -116942,8 +116944,10 @@ components:
                     example: f33e693e9e12552043bc0ec5c37f1b8a9e076161
                 idempotency_key:
                     type: string
-                    description: A unique identifier that will mitigate against duplicate deployments.
+                    description: A unique identifier that will mitigate against duplicate deployments. Must be 1-255 bytes of valid UTF-8 with no control characters.
                     example: 01jqq0ajmb4qh9eppz48dejr2m
+                    minLength: 1
+                    maxLength: 255
                 non_blocking:
                     type: boolean
                     description: If true, the deployment will be created in non-blocking mode where the request will return immediately and the deployment will proceed asynchronously.

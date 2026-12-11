@@ -10,6 +10,7 @@ package client
 import (
 	"encoding/json"
 	"fmt"
+	"unicode/utf8"
 
 	deployments "github.com/speakeasy-api/gram/server/gen/deployments"
 	goa "goa.design/goa/v3/pkg"
@@ -156,6 +157,15 @@ func BuildCreateDeploymentPayload(deploymentsCreateDeploymentBody string, deploy
 	var idempotencyKey string
 	{
 		idempotencyKey = deploymentsCreateDeploymentIdempotencyKey
+		if utf8.RuneCountInString(idempotencyKey) < 1 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("idempotency_key", idempotencyKey, utf8.RuneCountInString(idempotencyKey), 1, true))
+		}
+		if utf8.RuneCountInString(idempotencyKey) > 255 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("idempotency_key", idempotencyKey, utf8.RuneCountInString(idempotencyKey), 255, false))
+		}
+		if err != nil {
+			return nil, err
+		}
 	}
 	v := &deployments.CreateDeploymentPayload{
 		NonBlocking: body.NonBlocking,

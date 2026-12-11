@@ -23449,14 +23449,16 @@ paths:
             description: project header
             type: string
         - allowEmptyValue: true
-          description: A unique identifier that will mitigate against duplicate deployments.
+          description: A unique identifier that will mitigate against duplicate deployments. Must be 1-255 bytes of valid UTF-8 with no control characters.
           example: 01jqq0ajmb4qh9eppz48dejr2m
           in: header
           name: Idempotency-Key
           required: true
           schema:
-            description: A unique identifier that will mitigate against duplicate deployments.
+            description: A unique identifier that will mitigate against duplicate deployments. Must be 1-255 bytes of valid UTF-8 with no control characters.
             example: 01jqq0ajmb4qh9eppz48dejr2m
+            maxLength: 255
+            minLength: 1
             type: string
       requestBody:
         content:

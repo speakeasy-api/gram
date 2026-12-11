@@ -39,7 +39,7 @@ export type CreateDeploymentRequest = {
    */
   gramProject?: string | undefined;
   /**
-   * A unique identifier that will mitigate against duplicate deployments.
+   * A unique identifier that will mitigate against duplicate deployments. Must be 1-255 bytes of valid UTF-8 with no control characters.
    */
   idempotencyKey: string;
   createDeploymentRequestBody: CreateDeploymentRequestBody;
