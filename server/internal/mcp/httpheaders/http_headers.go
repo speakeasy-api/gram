@@ -26,8 +26,13 @@ func IsStandardMCPRequestHeader(name string) bool {
 		return true
 	}
 
-	// The Mcp-Param-{Name} family requires a non-empty name; a bare
-	// "Mcp-Param-" is not a standard header.
+	return IsParamHeader(name)
+}
+
+// IsParamHeader reports whether name belongs to the MCP 2026-07-28
+// Mcp-Param-{Name} family, which mirrors tool arguments. The family requires
+// a non-empty name; a bare "Mcp-Param-" is not a standard header.
+func IsParamHeader(name string) bool {
 	return len(name) > len(ParamHeaderPrefix) && strings.EqualFold(name[:len(ParamHeaderPrefix)], ParamHeaderPrefix)
 }
 

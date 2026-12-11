@@ -129,6 +129,9 @@ func probeRemoteMcpURL(ctx context.Context, policy *guardian.Policy, rawURL stri
 			MaxRetries:           -1,
 			DisableStandaloneSSE: true,
 			OAuthHandler:         nil,
+			// The probe client already bounds each body at probeURLMaxBodyBytes,
+			// so a negative value disables the SDK's own SSE event cap.
+			MaxEventSize: -1,
 		},
 		conn: nil,
 	}

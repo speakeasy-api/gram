@@ -264,6 +264,46 @@ func TestProxy_Post_StripsCredentialsOnCrossOriginRedirect(t *testing.T) {
 	require.Empty(t, redirected.Get("X-Caller-Credential"), "the header a pass-through reads from leaks the same secret")
 }
 
+func TestProxy_Post_StripsMirroredArgumentsOnCrossOriginRedirect(t *testing.T) {
+	t.Parallel()
+
+	redirectedHeaders := make(chan http.Header, 1)
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		redirectedHeaders <- r.Header.Clone()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"content":[]}}`))
+	}))
+	t.Cleanup(target.Close)
+
+	originHeaders := make(chan http.Header, 1)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		originHeaders <- r.Header.Clone()
+		http.Redirect(w, r, target.URL, http.StatusFound)
+	}))
+	t.Cleanup(upstream.Close)
+
+	p := newProxyForTest(t, upstream.URL)
+	p.Identity.RemoteMCPServerID = "legacy-remote"
+
+	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_file_contents","arguments":{"owner":"octo"}}}`
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/mcp/id", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Mcp-Method", "tools/call")
+	req.Header.Set("Mcp-Name", "get_file_contents")
+	req.Header.Set("Mcp-Param-Owner", "octo")
+
+	rr := httptest.NewRecorder()
+	require.NoError(t, p.Post(rr, req))
+
+	configured := <-originHeaders
+	require.Equal(t, "get_file_contents", configured.Get("Mcp-Name"))
+	require.Equal(t, "octo", configured.Get("Mcp-Param-Owner"))
+
+	redirected := <-redirectedHeaders
+	require.Empty(t, redirected.Get("Mcp-Name"), "a hop off the configured origin must not carry the call's params")
+	require.Empty(t, redirected.Get("Mcp-Param-Owner"), "a hop off the configured origin must not carry the call's arguments")
+}
+
 func TestProxy_Post_StopsSameOriginRedirectLoop(t *testing.T) {
 	t.Parallel()
 

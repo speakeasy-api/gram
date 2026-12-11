@@ -253,7 +253,10 @@ func TestDirectRemoteSDKRejectsInvalidSSE(t *testing.T) {
 	}))
 	_, err := inspector.Inspect(t.Context(), "https://remote.example.test/mcp")
 	require.Equal(t, SetupCategoryInvalidMCPResponse, setupCategoryFromError(err))
-	require.Equal(t, int32(1), requests.Load())
+	// The invalid server/discover answer fails only that request, so the SDK
+	// falls back to initialize, which the specification requires after any
+	// discover failure, and gets the same invalid answer.
+	require.Equal(t, int32(2), requests.Load())
 }
 
 func TestDirectRemoteSDKRejectsUnsafeRedirectWithoutFallback(t *testing.T) {

@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,6 +23,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
+	"github.com/speakeasy-api/gram/server/internal/mcp/httpheaders"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcpversions"
 	"github.com/speakeasy-api/gram/server/internal/mcp/tunnelrouting"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
@@ -188,6 +190,9 @@ func (rt *memberRoundTripper) RoundTrip(req *http.Request) (*http.Response, erro
 		return nil, fmt.Errorf("build member request: %w", err)
 	}
 	out.Header = req.Header.Clone()
+	if rpc.Method == "tools/call" {
+		addApprovedParamHeaders(ctx, out.Header)
+	}
 	rec := newMemberResponseRecorder()
 	// Capture the session before the body is buffered: a member can mint one
 	// and then fail or hang the body, and the SDK never sees such an answer.
@@ -392,8 +397,15 @@ func (s *Service) connectMetaMember(ctx context.Context, logger *slog.Logger, bu
 	httpClient := s.guardianPolicy.Client()
 	httpClient.Transport = rt
 	transport := &memberClientTransport{
-		StreamableClientTransport: &mcp.StreamableClientTransport{Endpoint: "http://member.invalid/", HTTPClient: httpClient, MaxRetries: -1, DisableStandaloneSSE: true, OAuthHandler: nil},
-		connection:                nil,
+		StreamableClientTransport: &mcp.StreamableClientTransport{
+			Endpoint: "http://member.invalid/", HTTPClient: httpClient, MaxRetries: -1, DisableStandaloneSSE: true, OAuthHandler: nil,
+			// The round tripper already caps a member answer at
+			// metamcp.MaxMemberResponseBytes and reports errMemberResponseTooLarge,
+			// so a negative value keeps the SDK's own SSE event cap from
+			// answering first with a less specific error.
+			MaxEventSize: -1,
+		},
+		connection: nil,
 	}
 	session, err := client.Connect(ctx, transport, nil)
 	if err != nil {
@@ -642,6 +654,49 @@ func memberClientFailure(ctx context.Context, logger *slog.Logger, rt memberOutc
 	}
 	logger.WarnContext(ctx, "unclassified meta MCP member failure", attr.SlogError(err), attr.SlogMcpServerID(member.serverID.String()))
 	return upstreamFailure(fmt.Sprintf("server %q returned a response the meta MCP could not read", member.slug), false)
+}
+
+// approvedParamHeadersKey carries the Mcp-Param-* headers computed for one
+// member tools/call from the tool's approved input schema.
+type approvedParamHeadersKey struct{}
+
+// withApprovedParamHeaders computes the Mcp-Param-* headers for a member
+// tools/call from the input schema the connection's catalog approved. The MCP
+// Go SDK sends these headers only for a tool its session has listed, and the
+// gateway calls members on sessions that have not, so a member enforcing MCP
+// 2026-07-28 would refuse the first attempt. A schema whose annotations the
+// headers cannot be computed from adds none, and the SDK's recovery applies.
+func withApprovedParamHeaders(ctx context.Context, logger *slog.Logger, schema, arguments json.RawMessage) context.Context {
+	headers, err := httpheaders.ParamHeaders(schema, arguments)
+	if err != nil {
+		logger.WarnContext(ctx, "compute member tool param headers", attr.SlogError(err))
+		return ctx
+	}
+	if len(headers) == 0 {
+		return ctx
+	}
+	return context.WithValue(ctx, approvedParamHeadersKey{}, headers)
+}
+
+// addApprovedParamHeaders adds the approved schema's Mcp-Param-* headers to a
+// tools/call on MCP 2026-07-28 or later that carries none. Headers the SDK set
+// from a tool listing, including on its retry after a refusal, are kept.
+func addApprovedParamHeaders(ctx context.Context, header http.Header) {
+	approved, ok := ctx.Value(approvedParamHeadersKey{}).(http.Header)
+	if !ok {
+		return
+	}
+	if version := header.Get(mcpversions.HTTPHeader); version == "" || version < mcpversions.Version20260728 {
+		return
+	}
+	for name := range header {
+		if httpheaders.IsParamHeader(name) {
+			return
+		}
+	}
+	for name, values := range approved {
+		header[name] = slices.Clone(values)
+	}
 }
 
 // memberClientTransport retains the original connection so failed negotiation

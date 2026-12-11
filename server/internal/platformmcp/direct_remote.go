@@ -132,6 +132,9 @@ func (s *GuardianDirectRemoteInspector) inspect(ctx context.Context, rawURL stri
 	sdkTransport := &directRemoteTransport{inner: &mcp.StreamableClientTransport{
 		Endpoint: canonicalURL, HTTPClient: client, MaxRetries: -1,
 		DisableStandaloneSSE: true, OAuthHandler: nil,
+		// The round tripper's budget (directRemoteProbeMaxBytes) already bounds
+		// every response, so a negative value disables the SDK's own SSE cap.
+		MaxEventSize: -1,
 	}, conn: nil}
 	// Connect can fail without closing its connection. Close it even on those
 	// paths; the HTTP adapter bounds detached cleanup by the inspection deadline.

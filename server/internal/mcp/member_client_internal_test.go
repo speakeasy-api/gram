@@ -22,6 +22,7 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/aivendors/aivendorstest"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
+	"github.com/speakeasy-api/gram/server/internal/mcp/mcpversions"
 	"github.com/speakeasy-api/gram/server/internal/mcp/tunnelrouting"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/oops"
@@ -281,6 +282,52 @@ func TestMemberClientResultCaptureHonorsRejection(t *testing.T) {
 	require.True(t, invocation.dispatched)
 	require.False(t, invocation.rejected, "a response withheld after the tool ran is not the member's refusal")
 	require.NoError(t, session.Close())
+}
+
+// TestMemberClientSendsParamHeadersOnAnUnlistedSession covers a member tool
+// whose argument is mirrored into an Mcp-Param header (x-mcp-header), called
+// on a session that has not listed tools. The member refuses the bare call with
+// HeaderMismatch, and the call must still succeed with the header attached.
+func TestMemberClientSendsParamHeadersOnAnUnlistedSession(t *testing.T) {
+	t.Parallel()
+	server := sdk.NewServer(&sdk.Implementation{Name: "fixture", Version: "1"}, nil)
+	server.AddTool(&sdk.Tool{Name: "get_file_contents", InputSchema: map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"owner": map[string]any{"type": "string", "x-mcp-header": "Owner"},
+			"path":  map[string]any{"type": "string"},
+		},
+	}}, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "contents"}}}, nil
+	})
+	handler := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, &sdk.StreamableHTTPOptions{Stateless: true})
+	var mu sync.Mutex
+	var callOwners []string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Mcp-Method") == "tools/call" {
+			mu.Lock()
+			callOwners = append(callOwners, r.Header.Get("Mcp-Param-Owner"))
+			mu.Unlock()
+		}
+		handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(upstream.Close)
+	service, build := memberClientFixture(t, upstream.URL)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	session, _, err := service.connectMetaMember(ctx, testenv.NewLogger(t), build, false, time.Second)
+	require.NoError(t, err)
+
+	raw, isError, err := callMemberTool(ctx, session, &sdk.CallToolParams{Name: "get_file_contents", Arguments: map[string]any{"owner": "octo", "path": "README.md"}})
+	require.NoError(t, err)
+	require.False(t, isError)
+	require.Contains(t, string(raw), "contents")
+	require.NoError(t, session.Close())
+
+	mu.Lock()
+	defer mu.Unlock()
+	require.Equal(t, []string{"", "octo"}, callOwners, "the member refused the bare call and accepted the retry carrying the header")
 }
 
 func TestMemberClientMarksMembersOwnRefusal(t *testing.T) {
@@ -826,6 +873,39 @@ func TestMemberClientTunneledDeadlineNeedsAForward(t *testing.T) {
 			failure, ok := errors.AsType[memberConnectionError](memberClientFailure(ctx, testenv.NewLogger(t), attempt, memberDial{tunneled: true}, metaMember{slug: "fixture"}, err))
 			require.True(t, ok)
 			require.Equal(t, tc.want, failure.code)
+		})
+	}
+}
+
+func TestAddApprovedParamHeaders(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		approved bool
+		version  string
+		sent     http.Header
+		want     string
+	}{
+		{name: "adds the approved headers", approved: true, version: mcpversions.Version20260728, sent: http.Header{}, want: "octo"},
+		{name: "no approved headers", approved: false, version: mcpversions.Version20260728, sent: http.Header{}, want: ""},
+		{name: "a revision without mirrored headers", approved: true, version: "2025-11-25", sent: http.Header{}, want: ""},
+		{name: "no negotiated revision", approved: true, version: "", sent: http.Header{}, want: ""},
+		{name: "keeps the SDK's headers", approved: true, version: mcpversions.Version20260728, sent: http.Header{"Mcp-Param-Owner": {"listed"}}, want: "listed"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			header := tc.sent.Clone()
+			if tc.version != "" {
+				header.Set(mcpversions.HTTPHeader, tc.version)
+			}
+			ctx := t.Context()
+			if tc.approved {
+				ctx = context.WithValue(ctx, approvedParamHeadersKey{}, http.Header{"Mcp-Param-Owner": {"octo"}})
+			}
+			addApprovedParamHeaders(ctx, header)
+			require.Equal(t, tc.want, header.Get("Mcp-Param-Owner"))
 		})
 	}
 }

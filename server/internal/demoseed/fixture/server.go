@@ -933,6 +933,8 @@ func (s *Server) mcpHandler(auth authenticator) http.Handler {
 				CrossOriginProtection:        nil,
 				MaxRequestBodyBytes:          0,
 				PropagateRequestCancellation: false,
+				OnRequestSummary:             nil,
+				StreamKeepAlive:              0,
 			})
 		h.ServeHTTP(w, r)
 	})
@@ -970,7 +972,31 @@ func (s *Server) mcpServer(id identity) *mcp.Server {
 		Description: "",
 		WebsiteURL:  "",
 		Icons:       nil,
-	}, nil)
+	}, &mcp.ServerOptions{
+		Instructions:                "",
+		Logger:                      nil,
+		InitializedHandler:          nil,
+		PageSize:                    0,
+		RootsListChangedHandler:     nil,
+		ProgressNotificationHandler: nil,
+		CompletionHandler:           nil,
+		KeepAlive:                   0,
+		KeepAliveFailureThreshold:   0,
+		SubscribeHandler:            nil,
+		UnsubscribeHandler:          nil,
+		// Each request builds its own server with a fixed tool list, so a
+		// tools/list subscription has nothing to deliver: declaring that lets
+		// the SDK finish one instead of holding its stream open on
+		// keep-alives. Logging is the SDK's default.
+		Capabilities:              &mcp.ServerCapabilities{Experimental: nil, Extensions: nil, Completions: nil, Logging: &mcp.LoggingCapabilities{}, Prompts: nil, Resources: nil, Tools: &mcp.ToolCapabilities{ListChanged: false}},
+		HasPrompts:                false,
+		HasResources:              false,
+		HasTools:                  true,
+		SchemaCache:               nil,
+		GetSessionID:              nil,
+		SupportedProtocolVersions: nil,
+		SetCacheable:              nil,
+	})
 	mcp.AddTool(srv, tool("whoami", "Show who you are signed in as and how you authenticated.", readOnly()), func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, whoamiOut, error) {
 		if id.Name == "" {
 			return nil, whoamiOut{}, errNoIdentity

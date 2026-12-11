@@ -246,6 +246,9 @@ func NewClient(ctx context.Context, logger *slog.Logger, guardianPolicy *guardia
 		MaxRetries:           disabledTransportRetries,
 		DisableStandaloneSSE: true,
 		OAuthHandler:         nil,
+		// bodyLimitRoundTripper already bounds each upstream message, SSE
+		// events included, so a negative value disables the SDK's own cap.
+		MaxEventSize: -1,
 	}
 
 	session, err := client.Connect(ctx, transport, nil)

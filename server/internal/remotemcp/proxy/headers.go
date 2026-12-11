@@ -329,6 +329,18 @@ func (p *Proxy) stripConfiguredCredentials(header http.Header) {
 	}
 }
 
+// stripMirroredArguments removes the MCP 2026-07-28 headers that carry
+// request params: Mcp-Name and the Mcp-Param-{Name} family, whose values are
+// tool arguments. A redirect that leaves the configured origin drops the body
+// that holds those values, so the headers must not carry them there either.
+func stripMirroredArguments(header http.Header) {
+	for name := range header {
+		if strings.EqualFold(name, httpheaders.NameHeader) || httpheaders.IsParamHeader(name) {
+			header.Del(name)
+		}
+	}
+}
+
 // applyRequestHeaders populates the upstream request headers by copying forward-safe
 // headers from the user request and overlaying the configured static and
 // pass-through headers. Configured headers win on conflict.

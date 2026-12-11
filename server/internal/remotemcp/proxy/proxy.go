@@ -1360,9 +1360,11 @@ func (p *Proxy) forwardRequest(
 				return fmt.Errorf("remote MCP redirect to %s: %w: %w", req.URL.Host, ErrRemoteMCPRedirectRefused, ErrCrossOriginRemoteMCPRedirect)
 			}
 			// Other redirects are still followed, but a hop off the
-			// configured origin travels without the project's credentials.
+			// configured origin travels without the project's credentials
+			// or the call's arguments mirrored into headers.
 			if !sameRemoteMCPOrigin(configuredOrigin, req.URL) {
 				p.stripConfiguredCredentials(req.Header)
+				stripMirroredArguments(req.Header)
 			}
 			return nil
 		}

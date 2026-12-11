@@ -326,11 +326,14 @@ func (s *Service) dispatchMetaMemberTool(ctx context.Context, logger *slog.Logge
 	// A local tool's calls are not the member's tool calls, so a failed one
 	// is not written to the tool logs either.
 	attempt.localTool = namesLocalTool
+	// approved is the tool definition a cached catalog approved, if any.
+	var approved *toolListEntry
 	if gate.catalog != nil && gate.catalogRef.Mode == toolfilter.CatalogModeCached {
 		found := false
 		for _, tool := range gate.catalog.Tools {
 			if tool.Name == qualified {
 				found = true
+				approved = tool
 				break
 			}
 		}
@@ -380,6 +383,9 @@ func (s *Service) dispatchMetaMemberTool(ctx context.Context, logger *slog.Logge
 				attempt.fail(http.StatusForbidden, message)
 				return marshalMetaToolError(ctx, logger, req.ID, message)
 			}
+		}
+		if approved != nil {
+			ctx = withApprovedParamHeaders(ctx, logger, approved.InputSchema, arguments)
 		}
 		return s.executeProxiedMemberTool(ctx, logger, gate, member, req, toolName, arguments, meta)
 	}

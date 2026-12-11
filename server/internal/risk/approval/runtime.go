@@ -89,12 +89,17 @@ func NewRuntime(service *Service, authenticate Authenticator, store ratelimit.St
 		KeepAliveFailureThreshold:   0,
 		SubscribeHandler:            nil,
 		UnsubscribeHandler:          nil,
-		Capabilities:                nil,
-		HasPrompts:                  false,
-		HasResources:                false,
-		HasTools:                    true,
-		SchemaCache:                 nil,
-		GetSessionID:                nil,
+		// The tool list never changes, so a tools/list subscription has nothing
+		// to deliver: declaring that lets the SDK finish one instead of holding
+		// its stream open on keep-alives. Logging is the SDK's default.
+		Capabilities:              &mcp.ServerCapabilities{Experimental: nil, Extensions: nil, Completions: nil, Logging: &mcp.LoggingCapabilities{}, Prompts: nil, Resources: nil, Tools: &mcp.ToolCapabilities{ListChanged: false}},
+		HasPrompts:                false,
+		HasResources:              false,
+		HasTools:                  true,
+		SchemaCache:               nil,
+		GetSessionID:              nil,
+		SupportedProtocolVersions: nil,
+		SetCacheable:              nil,
 	})
 	tool := &mcp.Tool{
 		Name:         "request_approval",
@@ -243,6 +248,8 @@ func (r *Runtime) Handler() http.Handler {
 		CrossOriginProtection:        nil,
 		MaxRequestBodyBytes:          mcpMaxBodyBytes,
 		PropagateRequestCancellation: false,
+		OnRequestSummary:             nil,
+		StreamKeepAlive:              0,
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")

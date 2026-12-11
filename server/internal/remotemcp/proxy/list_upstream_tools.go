@@ -132,6 +132,9 @@ func (p *Proxy) ListUpstreamTools(ctx context.Context, userReq *http.Request) ([
 		MaxRetries:           -1,
 		DisableStandaloneSSE: true,
 		OAuthHandler:         nil,
+		// The listing transport already bounds the bytes it reads, so a
+		// negative value disables the SDK's own SSE event cap.
+		MaxEventSize: -1,
 	}
 
 	session, err := client.Connect(ctx, transport, nil)

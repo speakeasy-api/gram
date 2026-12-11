@@ -169,6 +169,25 @@ func TestRequestApprovalToolHasNoOutputSchema(t *testing.T) {
 	require.Nil(t, tools.Tools[0].OutputSchema)
 }
 
+// TestRequestApprovalRuntimeDeclaresAStaticToolList covers the tools
+// capability: the tool list never changes, so the server does not offer
+// tool list change notifications, and a subscription is not held open.
+func TestRequestApprovalRuntimeDeclaresAStaticToolList(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	runtime := NewRuntime(f.service, agentAuthenticator(f.organizationID, uuid.New()), nil)
+	server := httptest.NewServer(runtime.Handler())
+	t.Cleanup(server.Close)
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "agent", Version: "1"}, nil).Connect(t.Context(), &mcp.StreamableClientTransport{Endpoint: server.URL, HTTPClient: server.Client(), MaxRetries: -1, DisableStandaloneSSE: true}, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = session.Close() })
+
+	capabilities := session.InitializeResult().Capabilities
+	require.NotNil(t, capabilities.Tools)
+	require.False(t, capabilities.Tools.ListChanged)
+	require.NotNil(t, capabilities.Logging)
+}
+
 func TestMonitorTimeoutCoversTheWatcherUpToAnHour(t *testing.T) {
 	t.Parallel()
 	require.Equal(t, 2_540_000, monitorTimeoutMs(620))

@@ -592,7 +592,11 @@ func TestOwnTokenEndpoint(t *testing.T) {
 
 	pair, err := fixtureauth.IssueTokens(base, fixtureauth.Resource(base, fixtureauth.PathSharedMCP), "personal-token", "pat@fixture.test", nil, time.Hour, time.Now())
 	require.NoError(t, err)
-	res, err = connect(pair.AccessToken).CallTool(t.Context(), &mcp.CallToolParams{Name: "whoami", Arguments: map[string]any{}})
+	session := connect(pair.AccessToken)
+	// The fixture's tool list is fixed, so it offers no tool list change
+	// notifications for a subscription to wait on.
+	require.False(t, session.InitializeResult().Capabilities.Tools.ListChanged)
+	res, err = session.CallTool(t.Context(), &mcp.CallToolParams{Name: "whoami", Arguments: map[string]any{}})
 	require.NoError(t, err)
 	require.False(t, res.IsError, "%v", res.Content)
 	out, ok := res.StructuredContent.(map[string]any)

@@ -1,0 +1,5 @@
+---
+"server": patch
+---
+
+MCP gateways now send the `Mcp-Param-*` headers that MCP 2026-07-28 requires when they call a tool whose arguments are mirrored into headers, such as GitHub's `get_file_contents`. These calls no longer fail with `header mismatch: missing Mcp-Param-owner header`. A gateway connection that stores its approved tool list sends these headers on the first attempt. Other gateway connections retry once with the headers after the server refuses the call, which the specification asks clients to do. When an MCP server redirects a call to another site, the redirected request no longer carries the call's `Mcp-Name` and `Mcp-Param-*` headers. In tool lists that Speakeasy reads from MCP servers itself, such as a gateway's member tools, a tool whose header annotations break the specification's rules is no longer listed, as the specification requires. Hosted Remote MCP servers pass their tool lists through unchanged. MCP servers that Speakeasy runs on the MCP Go SDK now answer an internal error with JSON-RPC code `-32603` instead of `0`.
