@@ -57,7 +57,7 @@ export class Projects extends ClientSDK {
    * createProject projects
    *
    * @remarks
-   * Create a new project.
+   * Create a new project. Rate limited per user and per organization.
    */
   async create(
     request: CreateProjectRequest,

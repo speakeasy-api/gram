@@ -44,6 +44,9 @@ type Service struct {
 	auth     *auth.Auth
 	authz    *authz.Engine
 	audit    *audit.Logger
+
+	// createBudget meters CreateProject per user and per organization.
+	createBudget CreateBudget
 }
 
 var _ gen.Service = (*Service)(nil)
@@ -57,19 +60,21 @@ func NewService(
 	auditLogger *audit.Logger,
 	temporalEnv *tenv.Environment,
 	pluginsGitHubEnabled bool,
+	createBudget CreateBudget,
 ) *Service {
 	logger = logger.With(attr.SlogComponent("projects"))
 
 	return &Service{
-		tracer:   tracerProvider.Tracer("github.com/speakeasy-api/gram/server/internal/projects"),
-		logger:   logger,
-		db:       db,
-		repo:     repo.New(db),
-		core:     NewCore(logger, auditLogger, temporalEnv, pluginsGitHubEnabled),
-		sessions: sessions,
-		auth:     auth.New(logger, db, sessions, authzEngine),
-		authz:    authzEngine,
-		audit:    auditLogger,
+		tracer:       tracerProvider.Tracer("github.com/speakeasy-api/gram/server/internal/projects"),
+		logger:       logger,
+		db:           db,
+		repo:         repo.New(db),
+		core:         NewCore(logger, auditLogger, temporalEnv, pluginsGitHubEnabled),
+		sessions:     sessions,
+		auth:         auth.New(logger, db, sessions, authzEngine),
+		authz:        authzEngine,
+		audit:        auditLogger,
+		createBudget: createBudget,
 	}
 }
 
@@ -154,6 +159,13 @@ func (s *Service) CreateProject(ctx context.Context, payload *gen.CreateProjectP
 	actor := ProjectActor{UserID: authCtx.UserID, DisplayName: authCtx.Email}
 	if _, err := ProjectSlug(payload.Name); err != nil {
 		return nil, projectNameError(err)
+	}
+
+	if err := s.createBudget.charge(ctx, payload.OrganizationID, authCtx.UserID); err != nil {
+		if errors.Is(err, errCreateRateLimited) {
+			return nil, oops.E(oops.CodeRateLimitExceeded, err, "projects were created too often just now, try again shortly").LogWarn(ctx, s.logger)
+		}
+		return nil, oops.E(oops.CodeUnexpected, err, "project creation is temporarily unavailable").LogError(ctx, s.logger)
 	}
 
 	dbtx, err := s.db.Begin(ctx)

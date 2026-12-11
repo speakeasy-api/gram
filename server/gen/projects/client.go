@@ -63,6 +63,7 @@ func (c *Client) GetProject(ctx context.Context, p *GetProjectPayload) (res *Get
 
 // CreateProject calls the "createProject" endpoint of the "projects" service.
 // CreateProject may return the following errors:
+//   - "rate_limit_exceeded" (type *goa.ServiceError): rate limit exceeded
 //   - "unauthorized" (type *goa.ServiceError): unauthorized access
 //   - "forbidden" (type *goa.ServiceError): permission denied
 //   - "bad_request" (type *goa.ServiceError): request is invalid

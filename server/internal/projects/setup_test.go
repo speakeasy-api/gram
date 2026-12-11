@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 
 	accessrepo "github.com/speakeasy-api/gram/server/internal/access/repo"
@@ -20,6 +21,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/projects"
+	"github.com/speakeasy-api/gram/server/internal/ratelimit"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/workos"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -53,6 +55,23 @@ type testInstance struct {
 	conn           *pgxpool.Pool
 	sessionManager *sessions.Manager
 	assetStorage   assets.BlobStore
+	redisClient    *redis.Client
+}
+
+// testCreateBudgetRate is generous enough that tests not about the project
+// creation budget never reach it.
+const testCreateBudgetRate = 1000
+
+// newTestCreateBudget returns a project creation budget backed by the test
+// Redis, with buckets isolated to the calling test.
+func newTestCreateBudget(t *testing.T, redisClient *redis.Client, userRate, organizationRate int) projects.CreateBudget {
+	t.Helper()
+
+	store := ratelimit.NewRedisStore(redisClient)
+	return projects.CreateBudget{
+		User:         ratelimit.New(store, string(testenv.NewCacheSuffix(t, "project-create-user")), ratelimit.PerMinute(userRate)),
+		Organization: ratelimit.New(store, string(testenv.NewCacheSuffix(t, "project-create-organization")), ratelimit.PerMinute(organizationRate)),
+	}
 }
 
 func newTestProjectsService(t *testing.T) (context.Context, *testInstance) {
@@ -104,6 +123,7 @@ func newTestProjectsService(t *testing.T) (context.Context, *testInstance) {
 		auditLogger,
 		nil,
 		false,
+		newTestCreateBudget(t, redisClient, testCreateBudgetRate, testCreateBudgetRate),
 	)
 
 	return ctx, &testInstance{
@@ -111,6 +131,7 @@ func newTestProjectsService(t *testing.T) (context.Context, *testInstance) {
 		conn:           conn,
 		sessionManager: sessionManager,
 		assetStorage:   assetStorage,
+		redisClient:    redisClient,
 	}
 }
 

@@ -49,6 +49,25 @@ func (q *Queries) AdvanceTriggerThreadRouteCursor(ctx context.Context, arg Advan
 	return err
 }
 
+const countProjectTriggerInstances = `-- name: CountProjectTriggerInstances :one
+SELECT COUNT(*)
+FROM trigger_instances ti
+WHERE ti.project_id = $1
+  AND ti.deleted IS FALSE
+  AND ti.definition_slug NOT IN ('dashboard', 'speakeasy_slack')
+  AND (ti.definition_slug <> 'wake' OR ti.status = 'active')
+`
+
+// Counts the triggers held against the per-project trigger limit. Deleted
+// triggers, wakes that fired or were cancelled, and the system-managed
+// dashboard and Speakeasy Slack triggers are not counted.
+func (q *Queries) CountProjectTriggerInstances(ctx context.Context, projectID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countProjectTriggerInstances, projectID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createDashboardTriggerInstance = `-- name: CreateDashboardTriggerInstance :one
 INSERT INTO trigger_instances (
     organization_id,
@@ -751,6 +770,17 @@ func (q *Queries) ListTriggerInstances(ctx context.Context, projectID uuid.UUID)
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockProjectTriggerCreation = `-- name: LockProjectTriggerCreation :exec
+SELECT pg_advisory_xact_lock(hashtextextended('trigger_instances:create:' || $1::uuid::text, 0))
+`
+
+// Serializes trigger creation within a project until the transaction ends,
+// so the trigger count checked before an insert stays accurate.
+func (q *Queries) LockProjectTriggerCreation(ctx context.Context, projectID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockProjectTriggerCreation, projectID)
+	return err
 }
 
 const routeTriggerThread = `-- name: RouteTriggerThread :one

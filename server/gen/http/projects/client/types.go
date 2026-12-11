@@ -275,6 +275,25 @@ type GetProjectGatewayErrorResponseBody struct {
 	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
 }
 
+// CreateProjectRateLimitExceededResponseBody is the type of the "projects"
+// service "createProject" endpoint HTTP response body for the
+// "rate_limit_exceeded" error.
+type CreateProjectRateLimitExceededResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
 // CreateProjectUnauthorizedResponseBody is the type of the "projects" service
 // "createProject" endpoint HTTP response body for the "unauthorized" error.
 type CreateProjectUnauthorizedResponseBody struct {
@@ -1814,6 +1833,21 @@ func NewCreateProjectResultOK(body *CreateProjectResponseBody) *projects.CreateP
 	return v
 }
 
+// NewCreateProjectRateLimitExceeded builds a projects service createProject
+// endpoint rate_limit_exceeded error.
+func NewCreateProjectRateLimitExceeded(body *CreateProjectRateLimitExceededResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
 // NewCreateProjectUnauthorized builds a projects service createProject
 // endpoint unauthorized error.
 func NewCreateProjectUnauthorized(body *CreateProjectUnauthorizedResponseBody) *goa.ServiceError {
@@ -3242,6 +3276,30 @@ func ValidateGetProjectUnexpectedResponseBody(body *GetProjectUnexpectedResponse
 // ValidateGetProjectGatewayErrorResponseBody runs the validations defined on
 // getProject_gateway_error_response_body
 func ValidateGetProjectGatewayErrorResponseBody(body *GetProjectGatewayErrorResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateCreateProjectRateLimitExceededResponseBody runs the validations
+// defined on createProject_rate_limit_exceeded_response_body
+func ValidateCreateProjectRateLimitExceededResponseBody(body *CreateProjectRateLimitExceededResponseBody) (err error) {
 	if body.Name == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
 	}

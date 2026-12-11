@@ -299,6 +299,7 @@ func EncodeCreateProjectRequest(encoder func(*http.Request) goahttp.Encoder) fun
 // projects createProject endpoint. restoreBody controls whether the response
 // body should be restored after having been read.
 // DecodeCreateProjectResponse may return the following errors:
+//   - "rate_limit_exceeded" (type *goa.ServiceError): http.StatusTooManyRequests
 //   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
 //   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
 //   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
@@ -340,6 +341,20 @@ func DecodeCreateProjectResponse(decoder func(*http.Response) goahttp.Decoder, r
 			}
 			res := NewCreateProjectResultOK(&body)
 			return res, nil
+		case http.StatusTooManyRequests:
+			var (
+				body CreateProjectRateLimitExceededResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("projects", "createProject", err)
+			}
+			err = ValidateCreateProjectRateLimitExceededResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("projects", "createProject", err)
+			}
+			return nil, NewCreateProjectRateLimitExceeded(&body)
 		case http.StatusUnauthorized:
 			var (
 				body CreateProjectUnauthorizedResponseBody

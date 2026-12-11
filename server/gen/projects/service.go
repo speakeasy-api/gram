@@ -19,7 +19,7 @@ import (
 type Service interface {
 	// Get project details by slug.
 	GetProject(context.Context, *GetProjectPayload) (res *GetProjectResult, err error)
-	// Create a new project.
+	// Create a new project. Rate limited per user and per organization.
 	CreateProject(context.Context, *CreateProjectPayload) (res *CreateProjectResult, err error)
 	// Update the display name of the current project.
 	UpdateProject(context.Context, *UpdateProjectPayload) (res *UpdateProjectResult, err error)
@@ -269,4 +269,9 @@ func MakeUnexpected(err error) *goa.ServiceError {
 // MakeGatewayError builds a goa.ServiceError from an error.
 func MakeGatewayError(err error) *goa.ServiceError {
 	return goa.NewServiceError(err, "gateway_error", false, false, true)
+}
+
+// MakeRateLimitExceeded builds a goa.ServiceError from an error.
+func MakeRateLimitExceeded(err error) *goa.ServiceError {
+	return goa.NewServiceError(err, "rate_limit_exceeded", false, false, false)
 }

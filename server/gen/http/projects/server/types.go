@@ -276,6 +276,25 @@ type GetProjectGatewayErrorResponseBody struct {
 	Fault bool `form:"fault" json:"fault" xml:"fault"`
 }
 
+// CreateProjectRateLimitExceededResponseBody is the type of the "projects"
+// service "createProject" endpoint HTTP response body for the
+// "rate_limit_exceeded" error.
+type CreateProjectRateLimitExceededResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
 // CreateProjectUnauthorizedResponseBody is the type of the "projects" service
 // "createProject" endpoint HTTP response body for the "unauthorized" error.
 type CreateProjectUnauthorizedResponseBody struct {
@@ -1821,6 +1840,20 @@ func NewGetProjectUnexpectedResponseBody(res *goa.ServiceError) *GetProjectUnexp
 // result of the "getProject" endpoint of the "projects" service.
 func NewGetProjectGatewayErrorResponseBody(res *goa.ServiceError) *GetProjectGatewayErrorResponseBody {
 	body := &GetProjectGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateProjectRateLimitExceededResponseBody builds the HTTP response body
+// from the result of the "createProject" endpoint of the "projects" service.
+func NewCreateProjectRateLimitExceededResponseBody(res *goa.ServiceError) *CreateProjectRateLimitExceededResponseBody {
+	body := &CreateProjectRateLimitExceededResponseBody{
 		Name:      res.Name,
 		ID:        res.ID,
 		Message:   res.Message,

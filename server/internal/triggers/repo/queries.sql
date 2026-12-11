@@ -101,6 +101,22 @@ WHERE ti.project_id = @project_id
   AND ti.deleted IS FALSE
 ORDER BY ti.created_at DESC;
 
+-- name: LockProjectTriggerCreation :exec
+-- Serializes trigger creation within a project until the transaction ends,
+-- so the trigger count checked before an insert stays accurate.
+SELECT pg_advisory_xact_lock(hashtextextended('trigger_instances:create:' || sqlc.arg(project_id)::uuid::text, 0));
+
+-- name: CountProjectTriggerInstances :one
+-- Counts the triggers held against the per-project trigger limit. Deleted
+-- triggers, wakes that fired or were cancelled, and the system-managed
+-- dashboard and Speakeasy Slack triggers are not counted.
+SELECT COUNT(*)
+FROM trigger_instances ti
+WHERE ti.project_id = @project_id
+  AND ti.deleted IS FALSE
+  AND ti.definition_slug NOT IN ('dashboard', 'speakeasy_slack')
+  AND (ti.definition_slug <> 'wake' OR ti.status = 'active');
+
 -- name: GetTriggerInstanceByID :one
 SELECT *
 FROM trigger_instances ti

@@ -5,6 +5,7 @@ import (
 
 	"github.com/speakeasy-api/gram/server/design/security"
 	"github.com/speakeasy-api/gram/server/design/shared"
+	"github.com/speakeasy-api/gram/server/internal/oops"
 )
 
 var _ = Service("projects", func() {
@@ -39,7 +40,11 @@ var _ = Service("projects", func() {
 	})
 
 	Method("createProject", func() {
-		Description("Create a new project.")
+		Description("Create a new project. Rate limited per user and per organization.")
+
+		// Declared on this method because only it charges the project creation
+		// budget; the shared error set would type a 429 onto every method.
+		Error(string(oops.CodeRateLimitExceeded), func() { Description(oops.CodeRateLimitExceeded.UserMessage()) })
 
 		Payload(func() {
 			Extend(CreateProjectForm)
@@ -52,6 +57,10 @@ var _ = Service("projects", func() {
 			POST("/rpc/projects.create")
 			security.ByKeyHeader()
 			security.SessionHeader()
+			Response(StatusOK)
+			Response(string(oops.CodeRateLimitExceeded), StatusTooManyRequests, func() {
+				ContentType("application/json")
+			})
 		})
 
 		Meta("openapi:operationId", "createProject")

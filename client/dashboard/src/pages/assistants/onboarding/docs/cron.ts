@@ -17,6 +17,8 @@ Fires the assistant on a recurring UTC schedule. No credentials required; the tr
 
 5-field, UTC: \`minute hour day-of-month month day-of-week\`.
 
+Consecutive firings must be at least 5 minutes apart: \`* * * * *\`, \`*/2 * * * *\` and \`0,2 * * * *\` are refused. A project holds at most 100 triggers.
+
 | Schedule | Expression |
 |----------|------------|
 | Every 5 minutes | \`*/5 * * * *\` |

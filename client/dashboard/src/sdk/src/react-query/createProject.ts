@@ -54,7 +54,7 @@ export type CreateProjectMutationError =
  * createProject projects
  *
  * @remarks
- * Create a new project.
+ * Create a new project. Rate limited per user and per organization.
  */
 export function useCreateProjectMutation(
   options?: MutationHookOptions<

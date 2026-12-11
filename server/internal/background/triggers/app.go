@@ -364,6 +364,9 @@ func (a *App) Create(ctx context.Context, params CreateParams, hooks ...Instance
 	if definition.Kind == KindDirect {
 		return triggerrepo.TriggerInstance{}, fmt.Errorf("%w: %q triggers are system-managed and cannot be created directly", ErrBadRequest, params.DefinitionSlug)
 	}
+	if err := requireChangedCronInterval(definition, config, ""); err != nil {
+		return triggerrepo.TriggerInstance{}, err
+	}
 
 	targetRef, err := canonicalTargetRef(params.TargetKind, params.TargetRef)
 	if err != nil {
@@ -381,6 +384,10 @@ func (a *App) Create(ctx context.Context, params CreateParams, hooks ...Instance
 		return triggerrepo.TriggerInstance{}, fmt.Errorf("begin trigger create transaction: %w", err)
 	}
 	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
+
+	if err := requireTriggerCapacity(ctx, tx, params.ProjectID); err != nil {
+		return triggerrepo.TriggerInstance{}, err
+	}
 
 	// Share-lock the target before checking it, and hold the lock until
 	// commit, so a concurrent assistant delete either wins before the check
@@ -482,6 +489,9 @@ func (a *App) Update(ctx context.Context, params UpdateParams, hooks ...Instance
 	}
 	if existing.DefinitionSlug != params.DefinitionSlug {
 		return triggerrepo.TriggerInstance{}, fmt.Errorf("trigger %s is %q, expected %q", existing.ID.String(), existing.DefinitionSlug, params.DefinitionSlug)
+	}
+	if err := requireChangedCronInterval(definition, config, storedCronSchedule(existing.ConfigJson)); err != nil {
+		return triggerrepo.TriggerInstance{}, err
 	}
 	// Keep a legacy non-canonical spelling of the same assistant, because
 	// Slack thread routes are keyed by the exact stored target_ref.
@@ -604,6 +614,13 @@ func (a *App) SetStatus(ctx context.Context, projectID uuid.UUID, id uuid.UUID, 
 	if err != nil {
 		return triggerrepo.TriggerInstance{}, fmt.Errorf("set trigger status: %w", err)
 	}
+	// A wake is one-shot: it moves only from active to fired or cancelled,
+	// through its own workflow and CancelWakeInstance. Pausing or resuming one
+	// would leave a status its workflow does not track and would move it in or
+	// out of the project trigger count without a capacity check.
+	if item.DefinitionSlug == DefinitionSlugWake {
+		return triggerrepo.TriggerInstance{}, fmt.Errorf("%w: wake triggers cannot be paused or resumed; cancel the wake instead", ErrBadRequest)
+	}
 	// Resuming would recreate the trigger's schedule for a target that can
 	// never run; pausing stays allowed so it can be wound down.
 	if status == StatusActive {
@@ -677,6 +694,10 @@ func (a *App) CreateWakeInstance(ctx context.Context, params CreateWakeInstanceP
 		return triggerrepo.TriggerInstance{}, fmt.Errorf("begin wake create transaction: %w", err)
 	}
 	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
+
+	if err := requireTriggerCapacity(ctx, tx, params.ProjectID); err != nil {
+		return triggerrepo.TriggerInstance{}, err
+	}
 
 	assistants := assistantrepo.New(tx)
 	if err := assistants.AcquireAssistantAdvisoryLock(ctx, params.AssistantID.String()); err != nil {

@@ -1829,7 +1829,10 @@ func newStartCommand() *cli.Command {
 				logger.InfoContext(ctx, "marketplace proxy: using local fixture repository")
 			}
 
-			projects.Attach(mux, projects.NewService(logger, tracerProvider, db, sessionManager, authzEngine, auditLogger, temporalEnv, pluginsGitHub != nil))
+			projects.Attach(mux, projects.NewService(logger, tracerProvider, db, sessionManager, authzEngine, auditLogger, temporalEnv, pluginsGitHub != nil, projects.CreateBudget{
+				User:         ratelimit.New(ratelimit.NewRedisStore(redisClient), platformmcp.ProjectMutationConnectionLimitName, ratelimit.PerMinute(platformmcp.ProjectMutationsPerConnectionPerMinute), ratelimit.WithMetrics(meterProvider)),
+				Organization: ratelimit.New(ratelimit.NewRedisStore(redisClient), platformmcp.ProjectMutationOrganizationLimitName, ratelimit.PerMinute(platformmcp.ProjectMutationsPerOrganizationPerMinute), ratelimit.WithMetrics(meterProvider)),
+			}))
 
 			var pluginPublisher *plugins.Service
 			if pluginsGitHub != nil {
