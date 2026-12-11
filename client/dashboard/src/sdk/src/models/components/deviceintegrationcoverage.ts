@@ -83,7 +83,7 @@ export type DeviceIntegrationCoverage = {
    */
   policyUnreported: number;
   /**
-   * All synced devices, including missing ones.
+   * Synced devices the MDM still lists. Missing devices are counted apart in missing, not here.
    */
   totalDevices: number;
   /**

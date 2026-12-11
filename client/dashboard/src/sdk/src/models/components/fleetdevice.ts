@@ -110,6 +110,10 @@ export type FleetDevice = {
    */
   provider?: string | undefined;
   /**
+   * True when removeFleetDevice accepts this device: an MDM device the MDM no longer lists, or an agent-only machine whose agent went quiet. A device that still reports would come straight back, so it is never removable.
+   */
+  removable: boolean;
+  /**
    * Hardware serial number, from the MDM or the agent. Omitted when neither reported one.
    */
   serialNumber?: string | undefined;
@@ -164,6 +168,7 @@ export const FleetDevice$inboundSchema: z.ZodMiniType<FleetDevice, unknown> = z
       os_version: z.optional(z.string()),
       policy_state: z.optional(PolicyState$inboundSchema),
       provider: z.optional(z.string()),
+      removable: z.boolean(),
       serial_number: z.optional(z.string()),
       user_email: z.optional(z.string()),
       user_id: z.optional(z.string()),

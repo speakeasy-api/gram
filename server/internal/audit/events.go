@@ -36,6 +36,7 @@ const (
 	subjectTypeAiScanTarget                     subjectType = "device_agent_ai_scan_target"
 	subjectTypeAIToolDecision                   subjectType = "ai_tool_decision"
 	subjectTypeShadowMCPOfficialServer          subjectType = "shadow_mcp_official_server"
+	subjectTypeDevice                           subjectType = "device"
 	subjectTypeDeviceIntegration                subjectType = "device_integration_config"
 	subjectTypeDeviceProfile                    subjectType = "device_profile"
 	subjectTypeDeviceProfileRules               subjectType = "device_profile_rules"

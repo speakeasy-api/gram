@@ -221,7 +221,7 @@ var Coverage = Type("DeviceIntegrationCoverage", func() {
 	Attribute("no_email", Int64, "Devices the MDM reports with no assigned-user email.")
 	Attribute("unresolved_email", Int64, "Devices whose assigned email matches neither an agent user nor an org member.")
 	Attribute("missing", Int64, "Devices absent from the latest completed MDM snapshot.")
-	Attribute("total_devices", Int64, "All synced devices, including missing ones.")
+	Attribute("total_devices", Int64, "Synced devices the MDM still lists. Missing devices are counted apart in missing, not here.")
 	Attribute("unmanaged_agent_users", Int64, "Agent users with no matching device in any connected MDM inventory — shadow devices or fleets outside MDM.")
 	// The four policy counts partition agent_active, so they sum to it.
 	Attribute("policy_attested", Int64, "agent_active devices whose latest report applies the policy last served to the reporting user.")
@@ -232,7 +232,7 @@ var Coverage = Type("DeviceIntegrationCoverage", func() {
 
 var FleetDevice = Type("FleetDevice", func() {
 	Description("One device the organization can see: a device from a connected MDM's inventory, or a machine running the Speakeasy device agent that no connected inventory holds. MDM devices carry the same coverage bucket as listManagedDevices; agent-only devices are only ever agent_active or agent_stale, classified by their own heartbeat and state reports.")
-	Required("id", "in_inventory", "coverage_bucket", "first_seen_at", "last_seen_at")
+	Required("id", "in_inventory", "coverage_bucket", "removable", "first_seen_at", "last_seen_at")
 	Attribute("id", String, "Stable device ID: mdm:<uuid> for an MDM device, agent:<uuid> for an agent-only machine.")
 	Attribute("in_inventory", Boolean, "True when a connected MDM's inventory holds this device. False for a machine only its agent reports.")
 	Attribute("provider", String, "Provider the device was synced from. Omitted for an agent-only machine.")
@@ -265,6 +265,7 @@ var FleetDevice = Type("FleetDevice", func() {
 	Attribute("last_seen_at", String, "When the MDM or the agent last reported this device.", func() {
 		Format(FormatDateTime)
 	})
+	Attribute("removable", Boolean, "True when removeFleetDevice accepts this device: an MDM device the MDM no longer lists, or an agent-only machine whose agent went quiet. A device that still reports would come straight back, so it is never removable.")
 })
 
 var ListFleetDevicesResult = Type("ListFleetDevicesResult", func() {
@@ -291,7 +292,7 @@ var FleetCoverage = Type("FleetCoverage", func() {
 	Attribute("unresolved_email", Int64, "MDM devices whose assigned email matches neither an agent user nor an org member.")
 	Attribute("missing", Int64, "MDM devices absent from the latest completed inventory snapshot.")
 	Attribute("agent_only_devices", Int64, "Machines running the agent that no connected MDM inventory holds. Always 0 when provider is set.")
-	Attribute("total_devices", Int64, "Every device counted here, missing and agent-only ones included.")
+	Attribute("total_devices", Int64, "Every device counted here except missing ones, which are counted apart in missing. Agent-only machines are included.")
 	// The four policy counts partition agent_active, so they sum to it.
 	Attribute("policy_attested", Int64, "agent_active devices whose latest report applies the policy last served to the reporting user.")
 	Attribute("policy_outdated", Int64, "agent_active devices that report a different policy, or none.")
@@ -671,6 +672,36 @@ var _ = Service("deviceIntegrations", func() {
 		Meta("openapi:operationId", "listFleetDevices")
 		Meta("openapi:extension:x-speakeasy-name-override", "listFleetDevices")
 		Meta("openapi:extension:x-speakeasy-react-hook", `{"name": "FleetDevices"}`)
+	})
+
+	Method("removeFleetDevice", func() {
+		Description("Remove a device that stopped reporting from the org's fleet: an MDM device the MDM no longer lists, or an agent-only machine whose agent went quiet. A removed agent machine returns if its agent reports again. A daily sweep also removes devices that have not reported for 90 days.")
+
+		Security(security.ByKey, func() {
+			Scope("producer")
+		})
+		Security(security.Session)
+
+		Payload(func() {
+			security.ByKeyPayload()
+			security.SessionPayload()
+			Attribute("id", String, "Device ID from listFleetDevices.")
+			Required("id")
+			Meta("openapi:typename", "RemoveFleetDeviceRequestBody")
+		})
+
+		Result(Empty)
+
+		HTTP(func() {
+			POST("/rpc/deviceIntegrations.removeFleetDevice")
+			security.ByKeyHeader()
+			security.SessionHeader()
+			Response(StatusNoContent)
+		})
+
+		Meta("openapi:operationId", "removeFleetDevice")
+		Meta("openapi:extension:x-speakeasy-name-override", "removeFleetDevice")
+		Meta("openapi:extension:x-speakeasy-react-hook", `{"name": "RemoveFleetDevice"}`)
 	})
 
 	Method("getFleetCoverage", func() {

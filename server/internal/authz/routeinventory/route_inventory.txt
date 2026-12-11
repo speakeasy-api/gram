@@ -419,6 +419,7 @@ deviceIntegrations.listFleetDevices | key(consumer), session | org:read
 deviceIntegrations.listManagedDevices | key(consumer), session | org:read
 deviceIntegrations.listProviders | key(consumer), session | org:read
 deviceIntegrations.listSchedules | key(consumer), session | org:read
+deviceIntegrations.removeFleetDevice | key(producer), session | RequireOrgAdminMutation
 deviceIntegrations.retrySchedule | key(producer), session | RequireOrgAdminMutation
 deviceIntegrations.setScheduleEnabled | key(producer), session | RequireOrgAdminMutation
 deviceIntegrations.testConnection | key(producer), session | org:admin

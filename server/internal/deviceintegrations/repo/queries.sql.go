@@ -51,6 +51,93 @@ func (q *Queries) ClearAutoPauses(ctx context.Context, deviceIntegrationConfigID
 	return err
 }
 
+const countExposedAccountHeartbeats = `-- name: CountExposedAccountHeartbeats :one
+
+SELECT count(*)::bigint AS exposed
+FROM device_agent_syncs a
+WHERE a.organization_id = $1
+  AND LOWER(a.email) = ANY($2::text[])
+  AND NOT EXISTS (
+    SELECT 1
+    FROM device_agent_device_syncs s
+    WHERE s.organization_id = $1
+      AND LOWER(s.email) = LOWER(a.email)
+  )
+  AND NOT EXISTS (
+    SELECT 1
+    FROM device_agent_state_reports r
+    WHERE r.organization_id = $1
+      AND LOWER(r.email) = LOWER(a.email)
+  )
+  AND NOT EXISTS (
+    SELECT 1
+    FROM mdm_devices d
+    JOIN device_integration_configs c
+      ON c.id = d.device_integration_config_id
+     AND c.deleted IS FALSE
+    WHERE d.organization_id = $1
+      AND LOWER(d.user_email) = LOWER(a.email)
+      AND d.missing_since IS NULL
+  )
+`
+
+type CountExposedAccountHeartbeatsParams struct {
+	OrganizationID string
+	Emails         []string
+}
+
+// CountExposedAccountHeartbeats counts the account heartbeats
+// DeleteOrphanedAccountHeartbeats would take but for being fresh. Removing
+// the serial evidence exposes each as a serial-less device, so a fresh one
+// means the user is still polling, quite possibly from this machine.
+func (q *Queries) CountExposedAccountHeartbeats(ctx context.Context, arg CountExposedAccountHeartbeatsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countExposedAccountHeartbeats, arg.OrganizationID, arg.Emails)
+	var exposed int64
+	err := row.Scan(&exposed)
+	return exposed, err
+}
+
+const countSerialEvidence = `-- name: CountSerialEvidence :one
+
+SELECT
+    (
+      (SELECT count(*) FROM device_agent_device_syncs s
+       WHERE s.organization_id = $1
+         AND LOWER(s.serial_number) = LOWER($2::text))
+      + (SELECT count(*) FROM device_agent_state_reports r
+         WHERE r.organization_id = $1
+           AND LOWER(r.serial_number) = LOWER($2::text))
+    )::bigint AS agent_rows
+  , (
+      SELECT count(*)
+      FROM mdm_devices d
+      JOIN device_integration_configs c
+        ON c.id = d.device_integration_config_id
+       AND c.deleted IS FALSE
+      WHERE d.organization_id = $1
+        AND LOWER(d.serial_number) = LOWER($2::text)
+    )::bigint AS inventory_rows
+`
+
+type CountSerialEvidenceParams struct {
+	OrganizationID string
+	SerialNumber   string
+}
+
+type CountSerialEvidenceRow struct {
+	AgentRows     int64
+	InventoryRows int64
+}
+
+// CountSerialEvidence reads what still names a serial: agent rows, which
+// after DeleteQuietSerialEvidence are fresh ones, and MDM inventory rows.
+func (q *Queries) CountSerialEvidence(ctx context.Context, arg CountSerialEvidenceParams) (CountSerialEvidenceRow, error) {
+	row := q.db.QueryRow(ctx, countSerialEvidence, arg.OrganizationID, arg.SerialNumber)
+	var i CountSerialEvidenceRow
+	err := row.Scan(&i.AgentRows, &i.InventoryRows)
+	return i, err
+}
+
 const countUnmanagedAgentUsers = `-- name: CountUnmanagedAgentUsers :one
 
 SELECT count(*)
@@ -112,6 +199,47 @@ func (q *Queries) CountUnmanagedAgentUsers(ctx context.Context, arg CountUnmanag
 	return count, err
 }
 
+const countUserEvidence = `-- name: CountUserEvidence :one
+
+SELECT (
+    (SELECT count(*) FROM device_agent_state_reports r
+     WHERE r.organization_id = $1
+       AND r.serial_number IS NULL
+       AND LOWER(r.email) = LOWER($2::text))
+  + (SELECT count(*) FROM device_agent_syncs a
+     WHERE a.organization_id = $1
+       AND LOWER(a.email) = LOWER($2::text)
+       AND NOT EXISTS (
+         SELECT 1
+         FROM device_agent_device_syncs s
+         WHERE s.organization_id = $1
+           AND LOWER(s.email) = LOWER($2::text)
+       )
+       AND NOT EXISTS (
+         SELECT 1
+         FROM device_agent_state_reports r
+         WHERE r.organization_id = $1
+           AND r.serial_number IS NOT NULL
+           AND LOWER(r.email) = LOWER($2::text)
+       ))
+)::bigint AS remaining
+`
+
+type CountUserEvidenceParams struct {
+	OrganizationID string
+	Email          string
+}
+
+// CountUserEvidence reads what still makes up a serial-less device: its
+// state report, or its user's account heartbeat when the user has no serial
+// evidence. After DeleteQuietAgentUser both are fresh ones.
+func (q *Queries) CountUserEvidence(ctx context.Context, arg CountUserEvidenceParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countUserEvidence, arg.OrganizationID, arg.Email)
+	var remaining int64
+	err := row.Scan(&remaining)
+	return remaining, err
+}
+
 const dBNow = `-- name: DBNow :one
 
 
@@ -130,6 +258,206 @@ func (q *Queries) DBNow(ctx context.Context) (pgtype.Timestamptz, error) {
 	var now pgtype.Timestamptz
 	err := row.Scan(&now)
 	return now, err
+}
+
+const deleteMissingMdmDevice = `-- name: DeleteMissingMdmDevice :execrows
+
+
+DELETE FROM mdm_devices
+WHERE id = $1
+  AND organization_id = $2
+  AND missing_since IS NOT NULL
+  AND ($3::timestamptz IS NULL OR missing_since < $3::timestamptz)
+`
+
+type DeleteMissingMdmDeviceParams struct {
+	ID             uuid.UUID
+	OrganizationID string
+	MissingBefore  pgtype.Timestamptz
+}
+
+// Removal: an admin removing a device, and the sweep expiring one, both delete
+// a device that stopped reporting. Nothing here removes a device that still
+// reports: an MDM device the MDM still lists would be re-created by its next
+// sync, and an agent that still polls by its next heartbeat.
+// DeleteMissingMdmDevice removes an MDM device the MDM no longer lists. The
+// missing_since guard makes it a no-op when the device reappeared since it was
+// read; missing_before, when set, also requires it to have been missing since
+// before then.
+func (q *Queries) DeleteMissingMdmDevice(ctx context.Context, arg DeleteMissingMdmDeviceParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteMissingMdmDevice, arg.ID, arg.OrganizationID, arg.MissingBefore)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteOrphanedAccountHeartbeats = `-- name: DeleteOrphanedAccountHeartbeats :execrows
+
+DELETE FROM device_agent_syncs a
+WHERE a.organization_id = $1
+  AND LOWER(a.email) = ANY($2::text[])
+  AND a.last_seen_at < $3::timestamptz
+  AND NOT EXISTS (
+    SELECT 1
+    FROM device_agent_device_syncs s
+    WHERE s.organization_id = $1
+      AND LOWER(s.email) = LOWER(a.email)
+  )
+  AND NOT EXISTS (
+    SELECT 1
+    FROM device_agent_state_reports r
+    WHERE r.organization_id = $1
+      AND LOWER(r.email) = LOWER(a.email)
+  )
+  AND NOT EXISTS (
+    SELECT 1
+    FROM mdm_devices d
+    JOIN device_integration_configs c
+      ON c.id = d.device_integration_config_id
+     AND c.deleted IS FALSE
+    WHERE d.organization_id = $1
+      AND LOWER(d.user_email) = LOWER(a.email)
+      AND d.missing_since IS NULL
+  )
+`
+
+type DeleteOrphanedAccountHeartbeatsParams struct {
+	OrganizationID string
+	Emails         []string
+	QuietSince     pgtype.Timestamptz
+}
+
+// DeleteOrphanedAccountHeartbeats removes the quiet account heartbeats of
+// users left with no agent evidence of their own, which would otherwise
+// surface as a serial-less device the moment their last machine went. A
+// present MDM device assigned to the user keeps it: it reads the heartbeat
+// through the email fallback, and already counts the user.
+func (q *Queries) DeleteOrphanedAccountHeartbeats(ctx context.Context, arg DeleteOrphanedAccountHeartbeatsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOrphanedAccountHeartbeats, arg.OrganizationID, arg.Emails, arg.QuietSince)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteQuietAgentUser = `-- name: DeleteQuietAgentUser :one
+
+WITH heartbeats AS (
+  DELETE FROM device_agent_syncs a
+  WHERE a.organization_id = $1
+    AND LOWER(a.email) = LOWER($2::text)
+    AND a.last_seen_at < $3::timestamptz
+    AND NOT EXISTS (
+      SELECT 1
+      FROM device_agent_device_syncs s
+      WHERE s.organization_id = $1
+        AND LOWER(s.email) = LOWER($2::text)
+    )
+    AND NOT EXISTS (
+      SELECT 1
+      FROM device_agent_state_reports r
+      WHERE r.organization_id = $1
+        AND r.serial_number IS NOT NULL
+        AND LOWER(r.email) = LOWER($2::text)
+    )
+  RETURNING 1
+)
+, reports AS (
+  DELETE FROM device_agent_state_reports r
+  WHERE r.organization_id = $1
+    AND r.serial_number IS NULL
+    AND LOWER(r.email) = LOWER($2::text)
+    AND r.reported_at < $3::timestamptz
+  RETURNING 1
+)
+SELECT ((SELECT count(*) FROM heartbeats) + (SELECT count(*) FROM reports))::bigint AS deleted
+`
+
+type DeleteQuietAgentUserParams struct {
+	OrganizationID string
+	Email          string
+	QuietSince     pgtype.Timestamptz
+}
+
+// DeleteQuietAgentUser removes an agent that reports no serial: its quiet
+// serial-less state report, and its user's quiet account heartbeat when the
+// user has no serial evidence (otherwise the heartbeat is not this device's).
+func (q *Queries) DeleteQuietAgentUser(ctx context.Context, arg DeleteQuietAgentUserParams) (int64, error) {
+	row := q.db.QueryRow(ctx, deleteQuietAgentUser, arg.OrganizationID, arg.Email, arg.QuietSince)
+	var deleted int64
+	err := row.Scan(&deleted)
+	return deleted, err
+}
+
+const deleteQuietSerialEvidence = `-- name: DeleteQuietSerialEvidence :one
+
+
+WITH listed AS (
+  SELECT EXISTS (
+    SELECT 1
+    FROM mdm_devices d
+    JOIN device_integration_configs c
+      ON c.id = d.device_integration_config_id
+     AND c.deleted IS FALSE
+    WHERE d.organization_id = $1
+      AND LOWER(d.serial_number) = LOWER($2::text)
+  ) AS found
+)
+, heartbeats AS (
+  DELETE FROM device_agent_device_syncs s
+  WHERE s.organization_id = $1
+    AND LOWER(s.serial_number) = LOWER($2::text)
+    AND s.last_seen_at < $3::timestamptz
+    AND NOT (SELECT found FROM listed)
+  RETURNING LOWER(s.email) AS email
+)
+, reports AS (
+  DELETE FROM device_agent_state_reports r
+  WHERE r.organization_id = $1
+    AND LOWER(r.serial_number) = LOWER($2::text)
+    AND r.reported_at < $3::timestamptz
+    AND NOT (SELECT found FROM listed)
+  RETURNING LOWER(r.email) AS email
+)
+, removed AS (
+  SELECT email FROM heartbeats
+  UNION ALL
+  SELECT email FROM reports
+)
+SELECT
+    count(*)::bigint AS deleted
+  , coalesce(array_agg(DISTINCT email), '{}')::text[] AS emails
+FROM removed
+`
+
+type DeleteQuietSerialEvidenceParams struct {
+	OrganizationID string
+	SerialNumber   string
+	QuietSince     pgtype.Timestamptz
+}
+
+type DeleteQuietSerialEvidenceRow struct {
+	Deleted int64
+	Emails  []string
+}
+
+// Device removal deletes evidence row by row, each delete requiring its own
+// row to be quiet in its WHERE clause. Postgres re-checks that clause against
+// the committed version of a row an ingestion write updated while the delete
+// waited, so a heartbeat or report that refreshed is never erased. The
+// Count* queries then read what is left, and the remover rolls back when that
+// still puts the device in the fleet.
+// DeleteQuietSerialEvidence removes the quiet heartbeat and state reports of
+// a machine that reports its serial, unless an MDM inventory holds the serial:
+// that row answers for the machine, and its classification reads them. It
+// returns the emails it removed them for, so their account heartbeats can go
+// too.
+func (q *Queries) DeleteQuietSerialEvidence(ctx context.Context, arg DeleteQuietSerialEvidenceParams) (DeleteQuietSerialEvidenceRow, error) {
+	row := q.db.QueryRow(ctx, deleteQuietSerialEvidence, arg.OrganizationID, arg.SerialNumber, arg.QuietSince)
+	var i DeleteQuietSerialEvidenceRow
+	err := row.Scan(&i.Deleted, &i.Emails)
+	return i, err
 }
 
 const ensureSchedule = `-- name: EnsureSchedule :one
@@ -303,7 +631,10 @@ SELECT
   , count(*) FILTER (WHERE pol.policy_state = 'outdated') AS policy_outdated
   , count(*) FILTER (WHERE pol.policy_state = 'unreported') AS policy_unreported
   , count(*) FILTER (WHERE pol.policy_state = 'halted') AS enforcement_halted
-  , count(*) AS total
+    -- Present devices only. A device the MDM stopped reporting is no longer
+    -- one the organization can cover, so counting it would hold the coverage
+    -- percentage down until the device expires; missing reports it apart.
+  , count(*) FILTER (WHERE cov.coverage_bucket <> 'missing') AS total
 FROM mdm_devices d
 JOIN device_integration_configs c
   ON c.id = d.device_integration_config_id
@@ -543,6 +874,10 @@ mdm AS (
     , d.missing_since
     , d.first_seen_at
     , d.last_seen_at
+    -- A missing device whose own agent still reports is not gone: removing it
+    -- would only bring the machine back as agent-only.
+    , (d.missing_since IS NOT NULL AND NOT coalesce(GREATEST(dads.last_seen_at, serial_rpt.reported_at) >= $4::timestamptz, false))::boolean AS removable
+    , GREATEST(d.missing_since, dads.last_seen_at, serial_rpt.reported_at)::timestamptz AS stopped_at
     , rpt.id AS report_id
     , coalesce(rpt.by_serial, false)::boolean AS report_by_serial
     , rpt.reported_at AS report_reported_at
@@ -626,6 +961,13 @@ mdm AS (
   LEFT JOIN device_agent_syncs served
     ON served.organization_id = d.organization_id
    AND LOWER(served.email) = LOWER(rpt.email)
+  -- The latest report from this serial by anyone, in either matching mode.
+  LEFT JOIN LATERAL (
+    SELECT max(r.reported_at) AS reported_at
+    FROM device_agent_state_reports r
+    WHERE r.organization_id = d.organization_id
+      AND LOWER(r.serial_number) = LOWER(d.serial_number)
+  ) serial_rpt ON TRUE
   LEFT JOIN LATERAL (
     SELECT 1 AS found
     FROM device_agent_device_syncs o
@@ -694,14 +1036,16 @@ mdm AS (
     , coalesce(dads.email, rpt.email) AS user_email
     , mem.id AS user_id
     , NULL::timestamptz AS mdm_last_check_in_at
-    , GREATEST(dads.last_seen_at, rpt.reported_at)::timestamptz AS agent_last_seen_at
+    , GREATEST(dads.last_seen_at, latest.reported_at)::timestamptz AS agent_last_seen_at
     , cov.coverage_bucket::text AS coverage_bucket
     , pol.policy_state::text AS policy_state
     , (cov.coverage_bucket = 'agent_active')::boolean AS device_attested
     , false AS via_email
     , NULL::timestamptz AS missing_since
     , LEAST(dads.first_seen_at, fr.created_at)::timestamptz AS first_seen_at
-    , GREATEST(dads.last_seen_at, rpt.reported_at)::timestamptz AS last_seen_at
+    , GREATEST(dads.last_seen_at, latest.reported_at)::timestamptz AS last_seen_at
+    , (cov.coverage_bucket = 'agent_stale')::boolean AS removable
+    , GREATEST(dads.last_seen_at, latest.reported_at)::timestamptz AS stopped_at
     , rpt.id AS report_id
     , true AS report_by_serial
     , rpt.reported_at AS report_reported_at
@@ -743,6 +1087,14 @@ mdm AS (
     ORDER BY r.id
     LIMIT 1
   ) fr ON TRUE
+  -- Its latest report from anyone. The preferred report below answers for
+  -- policy, but the machine is quiet only once every user on it is.
+  LEFT JOIN LATERAL (
+    SELECT max(r.reported_at) AS reported_at
+    FROM device_agent_state_reports r
+    WHERE r.organization_id = $1
+      AND LOWER(r.serial_number) = m.serial
+  ) latest ON TRUE
   -- Prefers the heartbeat's user's daemon on a shared machine, then the latest.
   LEFT JOIN LATERAL (
     SELECT r.id, r.organization_id, r.email, r.serial_number, r.hostname, r.schema_version, r.generated_at, r.reported_at, r.applied_etag, r.applied_at, r.enforcement_halted, r.remote_config_etag, r.remote_config_failed, r.withheld_plugins, r.tools, r.degraded_tool_count, r.drift_counting_since, r.speakeasyd_version, r.speakeasy_version, r.speakeasy_ui_version, r.os, r.arch, r.auto_update, r.update_channel, r.pinned_target, r.current_blocked, r.last_rollback_at, r.last_rollback_from, r.last_rollback_to, r.created_at, r.updated_at
@@ -771,7 +1123,7 @@ mdm AS (
   ) mem ON TRUE
   CROSS JOIN LATERAL (
     SELECT CASE
-      WHEN GREATEST(dads.last_seen_at, rpt.reported_at) >= $4::timestamptz THEN 'agent_active'
+      WHEN GREATEST(dads.last_seen_at, latest.reported_at) >= $4::timestamptz THEN 'agent_active'
       ELSE 'agent_stale'
     END AS coverage_bucket
   ) cov
@@ -821,6 +1173,8 @@ mdm AS (
     , NULL::timestamptz AS missing_since
     , LEAST(das.first_seen_at, rpt.created_at)::timestamptz AS first_seen_at
     , GREATEST(das.last_seen_at, rpt.reported_at)::timestamptz AS last_seen_at
+    , (cov.coverage_bucket = 'agent_stale')::boolean AS removable
+    , GREATEST(das.last_seen_at, rpt.reported_at)::timestamptz AS stopped_at
     , rpt.id AS report_id
     , false AS report_by_serial
     , rpt.reported_at AS report_reported_at
@@ -914,11 +1268,11 @@ mdm AS (
   )
 )
 , fleet AS (
-  SELECT row_id, in_inventory, provider, external_id, serial_number, hostname, os_name, os_version, user_email, user_id, mdm_last_check_in_at, agent_last_seen_at, coverage_bucket, policy_state, device_attested, via_email, missing_since, first_seen_at, last_seen_at, report_id, report_by_serial, report_reported_at, report_applied_etag, report_applied_at, report_enforcement_halted, report_current_blocked, report_speakeasyd_version, report_speakeasy_version, report_speakeasy_ui_version, report_os, report_arch, report_tools, report_drift_counting_since, report_auto_update, report_update_channel, report_pinned_target, report_last_rollback_at, report_last_rollback_from, report_last_rollback_to FROM mdm
+  SELECT row_id, in_inventory, provider, external_id, serial_number, hostname, os_name, os_version, user_email, user_id, mdm_last_check_in_at, agent_last_seen_at, coverage_bucket, policy_state, device_attested, via_email, missing_since, first_seen_at, last_seen_at, removable, stopped_at, report_id, report_by_serial, report_reported_at, report_applied_etag, report_applied_at, report_enforcement_halted, report_current_blocked, report_speakeasyd_version, report_speakeasy_version, report_speakeasy_ui_version, report_os, report_arch, report_tools, report_drift_counting_since, report_auto_update, report_update_channel, report_pinned_target, report_last_rollback_at, report_last_rollback_from, report_last_rollback_to FROM mdm
   UNION ALL
-  SELECT row_id, in_inventory, provider, external_id, serial_number, hostname, os_name, os_version, user_email, user_id, mdm_last_check_in_at, agent_last_seen_at, coverage_bucket, policy_state, device_attested, via_email, missing_since, first_seen_at, last_seen_at, report_id, report_by_serial, report_reported_at, report_applied_etag, report_applied_at, report_enforcement_halted, report_current_blocked, report_speakeasyd_version, report_speakeasy_version, report_speakeasy_ui_version, report_os, report_arch, report_tools, report_drift_counting_since, report_auto_update, report_update_channel, report_pinned_target, report_last_rollback_at, report_last_rollback_from, report_last_rollback_to FROM agent_serial
+  SELECT row_id, in_inventory, provider, external_id, serial_number, hostname, os_name, os_version, user_email, user_id, mdm_last_check_in_at, agent_last_seen_at, coverage_bucket, policy_state, device_attested, via_email, missing_since, first_seen_at, last_seen_at, removable, stopped_at, report_id, report_by_serial, report_reported_at, report_applied_etag, report_applied_at, report_enforcement_halted, report_current_blocked, report_speakeasyd_version, report_speakeasy_version, report_speakeasy_ui_version, report_os, report_arch, report_tools, report_drift_counting_since, report_auto_update, report_update_channel, report_pinned_target, report_last_rollback_at, report_last_rollback_from, report_last_rollback_to FROM agent_serial
   UNION ALL
-  SELECT row_id, in_inventory, provider, external_id, serial_number, hostname, os_name, os_version, user_email, user_id, mdm_last_check_in_at, agent_last_seen_at, coverage_bucket, policy_state, device_attested, via_email, missing_since, first_seen_at, last_seen_at, report_id, report_by_serial, report_reported_at, report_applied_etag, report_applied_at, report_enforcement_halted, report_current_blocked, report_speakeasyd_version, report_speakeasy_version, report_speakeasy_ui_version, report_os, report_arch, report_tools, report_drift_counting_since, report_auto_update, report_update_channel, report_pinned_target, report_last_rollback_at, report_last_rollback_from, report_last_rollback_to FROM agent_user
+  SELECT row_id, in_inventory, provider, external_id, serial_number, hostname, os_name, os_version, user_email, user_id, mdm_last_check_in_at, agent_last_seen_at, coverage_bucket, policy_state, device_attested, via_email, missing_since, first_seen_at, last_seen_at, removable, stopped_at, report_id, report_by_serial, report_reported_at, report_applied_etag, report_applied_at, report_enforcement_halted, report_current_blocked, report_speakeasyd_version, report_speakeasy_version, report_speakeasy_ui_version, report_os, report_arch, report_tools, report_drift_counting_since, report_auto_update, report_update_channel, report_pinned_target, report_last_rollback_at, report_last_rollback_from, report_last_rollback_to FROM agent_user
 )
 SELECT
     count(*) FILTER (WHERE f.coverage_bucket = 'missing') AS missing
@@ -934,7 +1288,8 @@ SELECT
   , count(*) FILTER (WHERE f.policy_state = 'unreported') AS policy_unreported
   , count(*) FILTER (WHERE f.policy_state = 'halted') AS enforcement_halted
   , count(*) FILTER (WHERE NOT f.in_inventory) AS agent_only
-  , count(*) AS total
+    -- Present devices only, for the reason GetCoverageCounts gives.
+  , count(*) FILTER (WHERE f.coverage_bucket <> 'missing') AS total
   , EXISTS (
       SELECT 1
       FROM device_integration_configs c
@@ -1289,16 +1644,20 @@ mdm AS (
     , d.user_id
     , d.mdm_last_check_in_at
     , (CASE
-        WHEN $9::boolean AND (dads.id IS NOT NULL OR rpt.by_serial) THEN GREATEST(dads.last_seen_at, CASE WHEN rpt.by_serial THEN rpt.reported_at END)
+        WHEN $11::boolean AND (dads.id IS NOT NULL OR rpt.by_serial) THEN GREATEST(dads.last_seen_at, CASE WHEN rpt.by_serial THEN rpt.reported_at END)
         ELSE GREATEST(das.last_seen_at, rpt.reported_at)
       END)::timestamptz AS agent_last_seen_at
     , cov.coverage_bucket::text AS coverage_bucket
     , pol.policy_state::text AS policy_state
-    , (cov.coverage_bucket = 'agent_active' AND $9::boolean AND coalesce(GREATEST(dads.last_seen_at, CASE WHEN rpt.by_serial THEN rpt.reported_at END) >= $10::timestamptz, false))::boolean AS device_attested
-    , (cov.coverage_bucket IN ('agent_active', 'agent_stale') AND NOT ($9::boolean AND (dads.id IS NOT NULL OR coalesce(rpt.by_serial, false))))::boolean AS via_email
+    , (cov.coverage_bucket = 'agent_active' AND $11::boolean AND coalesce(GREATEST(dads.last_seen_at, CASE WHEN rpt.by_serial THEN rpt.reported_at END) >= $12::timestamptz, false))::boolean AS device_attested
+    , (cov.coverage_bucket IN ('agent_active', 'agent_stale') AND NOT ($11::boolean AND (dads.id IS NOT NULL OR coalesce(rpt.by_serial, false))))::boolean AS via_email
     , d.missing_since
     , d.first_seen_at
     , d.last_seen_at
+    -- A missing device whose own agent still reports is not gone: removing it
+    -- would only bring the machine back as agent-only.
+    , (d.missing_since IS NOT NULL AND NOT coalesce(GREATEST(dads.last_seen_at, serial_rpt.reported_at) >= $12::timestamptz, false))::boolean AS removable
+    , GREATEST(d.missing_since, dads.last_seen_at, serial_rpt.reported_at)::timestamptz AS stopped_at
     , rpt.id AS report_id
     , coalesce(rpt.by_serial, false)::boolean AS report_by_serial
     , rpt.reported_at AS report_reported_at
@@ -1352,13 +1711,13 @@ mdm AS (
       , r.last_rollback_at
       , r.last_rollback_from
       , r.last_rollback_to
-      , coalesce($9::boolean AND LOWER(r.serial_number) = LOWER(d.serial_number), false) AS by_serial
+      , coalesce($11::boolean AND LOWER(r.serial_number) = LOWER(d.serial_number), false) AS by_serial
     FROM device_agent_state_reports r
     WHERE r.organization_id = d.organization_id
       -- report-match:begin
       AND (
-        ($9::boolean AND LOWER(r.serial_number) = LOWER(d.serial_number))
-        OR (NOT ($9::boolean AND dads.id IS NOT NULL) AND LOWER(r.email) = LOWER(d.user_email)
+        ($11::boolean AND LOWER(r.serial_number) = LOWER(d.serial_number))
+        OR (NOT ($11::boolean AND dads.id IS NOT NULL) AND LOWER(r.email) = LOWER(d.user_email)
             -- The email fallback never takes a report that came from another machine:
             -- one naming a different serial, or a different OS family.
             AND (r.serial_number IS NULL OR LOWER(r.serial_number) = LOWER(d.serial_number))
@@ -1373,7 +1732,7 @@ mdm AS (
               END, LOWER(r.os)) = LOWER(r.os)))
       )
     ORDER BY
-        coalesce($9::boolean AND LOWER(r.serial_number) = LOWER(d.serial_number), false) DESC
+        coalesce($11::boolean AND LOWER(r.serial_number) = LOWER(d.serial_number), false) DESC
       , coalesce(LOWER(r.email) = LOWER(d.user_email), false) DESC
       , r.reported_at DESC
     LIMIT 1
@@ -1382,13 +1741,20 @@ mdm AS (
   LEFT JOIN device_agent_syncs served
     ON served.organization_id = d.organization_id
    AND LOWER(served.email) = LOWER(rpt.email)
+  -- The latest report from this serial by anyone, in either matching mode.
+  LEFT JOIN LATERAL (
+    SELECT max(r.reported_at) AS reported_at
+    FROM device_agent_state_reports r
+    WHERE r.organization_id = d.organization_id
+      AND LOWER(r.serial_number) = LOWER(d.serial_number)
+  ) serial_rpt ON TRUE
   LEFT JOIN LATERAL (
     SELECT 1 AS found
     FROM device_agent_device_syncs o
     WHERE o.organization_id = d.organization_id
       AND LOWER(o.email) = LOWER(d.user_email)
       AND LOWER(o.serial_number) IS DISTINCT FROM LOWER(d.serial_number)
-      AND o.last_seen_at >= $10::timestamptz
+      AND o.last_seen_at >= $12::timestamptz
     LIMIT 1
   ) other ON TRUE
   CROSS JOIN LATERAL (
@@ -1399,15 +1765,15 @@ mdm AS (
       -- outranks everything email-based including no_email — a device the MDM
       -- records with no assigned user is still legible when its own agent
       -- reports in. GREATEST ignores the NULL of whichever signal is absent.
-      WHEN $9::boolean AND GREATEST(dads.last_seen_at, CASE WHEN rpt.by_serial THEN rpt.reported_at END) >= $10::timestamptz THEN 'agent_active'
-      WHEN $9::boolean AND (dads.id IS NOT NULL OR rpt.by_serial) THEN 'agent_stale'
+      WHEN $11::boolean AND GREATEST(dads.last_seen_at, CASE WHEN rpt.by_serial THEN rpt.reported_at END) >= $12::timestamptz THEN 'agent_active'
+      WHEN $11::boolean AND (dads.id IS NOT NULL OR rpt.by_serial) THEN 'agent_stale'
       -- Device-level only, and it requires POSITIVE evidence: the assigned user
       -- has a fresh heartbeat from a different serial-identified machine, so
       -- this one is a real gap. Without that evidence we must NOT land here —
       -- an agent that reports no serial is indistinguishable from one running
       -- on another machine, and guessing "elsewhere" would tell an admin to
       -- reinstall on a device already running the agent.
-      WHEN $9::boolean AND dads.id IS NULL AND other.found IS NOT NULL THEN 'agent_other_device'
+      WHEN $11::boolean AND dads.id IS NULL AND other.found IS NOT NULL THEN 'agent_other_device'
       -- Shared fallback, identical in both modes. This is what keeps the two
       -- consistent: a device with only a user-level heartbeat stays
       -- agent_active (the evidence push says the same thing, at "user"
@@ -1415,7 +1781,7 @@ mdm AS (
       -- covered fleet to 0%. A serial-matched report returned above, so rpt
       -- here is the assigned user's.
       WHEN coalesce(d.user_email, '') = '' THEN 'no_email'
-      WHEN GREATEST(das.last_seen_at, rpt.reported_at) >= $10::timestamptz THEN 'agent_active'
+      WHEN GREATEST(das.last_seen_at, rpt.reported_at) >= $12::timestamptz THEN 'agent_active'
       WHEN das.id IS NOT NULL OR rpt.id IS NOT NULL THEN 'agent_stale'
       WHEN d.user_id IS NOT NULL THEN 'no_agent'
       ELSE 'unresolved_email'
@@ -1426,7 +1792,7 @@ mdm AS (
     -- policy:begin
     SELECT CASE
       WHEN cov.coverage_bucket <> 'agent_active' THEN NULL
-      WHEN rpt.id IS NULL OR rpt.reported_at < $10::timestamptz THEN 'unreported'
+      WHEN rpt.id IS NULL OR rpt.reported_at < $12::timestamptz THEN 'unreported'
       WHEN rpt.enforcement_halted THEN 'halted'
       WHEN rpt.applied_etag = served.served_etag THEN 'attested'
       -- Includes a user the server has not served since it began recording
@@ -1435,7 +1801,7 @@ mdm AS (
     END AS policy_state
     -- policy:end
   ) pol
-  WHERE d.organization_id = $11
+  WHERE d.organization_id = $13
 )
 , agent_serial AS (
   SELECT
@@ -1450,14 +1816,16 @@ mdm AS (
     , coalesce(dads.email, rpt.email) AS user_email
     , mem.id AS user_id
     , NULL::timestamptz AS mdm_last_check_in_at
-    , GREATEST(dads.last_seen_at, rpt.reported_at)::timestamptz AS agent_last_seen_at
+    , GREATEST(dads.last_seen_at, latest.reported_at)::timestamptz AS agent_last_seen_at
     , cov.coverage_bucket::text AS coverage_bucket
     , pol.policy_state::text AS policy_state
     , (cov.coverage_bucket = 'agent_active')::boolean AS device_attested
     , false AS via_email
     , NULL::timestamptz AS missing_since
     , LEAST(dads.first_seen_at, fr.created_at)::timestamptz AS first_seen_at
-    , GREATEST(dads.last_seen_at, rpt.reported_at)::timestamptz AS last_seen_at
+    , GREATEST(dads.last_seen_at, latest.reported_at)::timestamptz AS last_seen_at
+    , (cov.coverage_bucket = 'agent_stale')::boolean AS removable
+    , GREATEST(dads.last_seen_at, latest.reported_at)::timestamptz AS stopped_at
     , rpt.id AS report_id
     , true AS report_by_serial
     , rpt.reported_at AS report_reported_at
@@ -1481,29 +1849,37 @@ mdm AS (
   FROM (
     SELECT LOWER(s.serial_number) AS serial
     FROM device_agent_device_syncs s
-    WHERE s.organization_id = $11
+    WHERE s.organization_id = $13
     UNION
     SELECT LOWER(s.serial_number) AS serial
     FROM device_agent_state_reports s
-    WHERE s.organization_id = $11
+    WHERE s.organization_id = $13
       AND s.serial_number IS NOT NULL
   ) m
   LEFT JOIN device_agent_device_syncs dads
-    ON dads.organization_id = $11
+    ON dads.organization_id = $13
    AND LOWER(dads.serial_number) = m.serial
   LEFT JOIN LATERAL (
     SELECT r.id, r.created_at
     FROM device_agent_state_reports r
-    WHERE r.organization_id = $11
+    WHERE r.organization_id = $13
       AND LOWER(r.serial_number) = m.serial
     ORDER BY r.id
     LIMIT 1
   ) fr ON TRUE
+  -- Its latest report from anyone. The preferred report below answers for
+  -- policy, but the machine is quiet only once every user on it is.
+  LEFT JOIN LATERAL (
+    SELECT max(r.reported_at) AS reported_at
+    FROM device_agent_state_reports r
+    WHERE r.organization_id = $13
+      AND LOWER(r.serial_number) = m.serial
+  ) latest ON TRUE
   -- Prefers the heartbeat's user's daemon on a shared machine, then the latest.
   LEFT JOIN LATERAL (
     SELECT r.id, r.organization_id, r.email, r.serial_number, r.hostname, r.schema_version, r.generated_at, r.reported_at, r.applied_etag, r.applied_at, r.enforcement_halted, r.remote_config_etag, r.remote_config_failed, r.withheld_plugins, r.tools, r.degraded_tool_count, r.drift_counting_since, r.speakeasyd_version, r.speakeasy_version, r.speakeasy_ui_version, r.os, r.arch, r.auto_update, r.update_channel, r.pinned_target, r.current_blocked, r.last_rollback_at, r.last_rollback_from, r.last_rollback_to, r.created_at, r.updated_at
     FROM device_agent_state_reports r
-    WHERE r.organization_id = $11
+    WHERE r.organization_id = $13
       AND LOWER(r.serial_number) = m.serial
     ORDER BY
         coalesce(LOWER(r.email) = LOWER(dads.email), false) DESC
@@ -1511,14 +1887,14 @@ mdm AS (
     LIMIT 1
   ) rpt ON TRUE
   LEFT JOIN device_agent_syncs served
-    ON served.organization_id = $11
+    ON served.organization_id = $13
    AND LOWER(served.email) = LOWER(rpt.email)
   LEFT JOIN LATERAL (
     SELECT u.id
     FROM users u
     JOIN organization_user_relationships our
       ON our.user_id = u.id
-    WHERE our.organization_id = $11
+    WHERE our.organization_id = $13
       AND our.deleted IS FALSE
       AND LOWER(u.email) = LOWER(coalesce(dads.email, rpt.email))
       AND u.deleted_at IS NULL
@@ -1527,7 +1903,7 @@ mdm AS (
   ) mem ON TRUE
   CROSS JOIN LATERAL (
     SELECT CASE
-      WHEN GREATEST(dads.last_seen_at, rpt.reported_at) >= $10::timestamptz THEN 'agent_active'
+      WHEN GREATEST(dads.last_seen_at, latest.reported_at) >= $12::timestamptz THEN 'agent_active'
       ELSE 'agent_stale'
     END AS coverage_bucket
   ) cov
@@ -1535,7 +1911,7 @@ mdm AS (
     -- policy:begin
     SELECT CASE
       WHEN cov.coverage_bucket <> 'agent_active' THEN NULL
-      WHEN rpt.id IS NULL OR rpt.reported_at < $10::timestamptz THEN 'unreported'
+      WHEN rpt.id IS NULL OR rpt.reported_at < $12::timestamptz THEN 'unreported'
       WHEN rpt.enforcement_halted THEN 'halted'
       WHEN rpt.applied_etag = served.served_etag THEN 'attested'
       -- Includes a user the server has not served since it began recording
@@ -1552,7 +1928,7 @@ mdm AS (
     JOIN device_integration_configs c
       ON c.id = d.device_integration_config_id
      AND c.deleted IS FALSE
-    WHERE d.organization_id = $11
+    WHERE d.organization_id = $13
       AND LOWER(d.serial_number) = m.serial
   )
 )
@@ -1577,6 +1953,8 @@ mdm AS (
     , NULL::timestamptz AS missing_since
     , LEAST(das.first_seen_at, rpt.created_at)::timestamptz AS first_seen_at
     , GREATEST(das.last_seen_at, rpt.reported_at)::timestamptz AS last_seen_at
+    , (cov.coverage_bucket = 'agent_stale')::boolean AS removable
+    , GREATEST(das.last_seen_at, rpt.reported_at)::timestamptz AS stopped_at
     , rpt.id AS report_id
     , false AS report_by_serial
     , rpt.reported_at AS report_reported_at
@@ -1600,43 +1978,43 @@ mdm AS (
   FROM (
     SELECT LOWER(s.email) AS email
     FROM device_agent_state_reports s
-    WHERE s.organization_id = $11
+    WHERE s.organization_id = $13
       AND s.serial_number IS NULL
     UNION
     SELECT LOWER(a.email) AS email
     FROM device_agent_syncs a
-    WHERE a.organization_id = $11
+    WHERE a.organization_id = $13
       AND NOT EXISTS (
         SELECT 1
         FROM device_agent_device_syncs s
-        WHERE s.organization_id = $11
+        WHERE s.organization_id = $13
           AND LOWER(s.email) = LOWER(a.email)
       )
       AND NOT EXISTS (
         SELECT 1
         FROM device_agent_state_reports s
-        WHERE s.organization_id = $11
+        WHERE s.organization_id = $13
           AND s.serial_number IS NOT NULL
           AND LOWER(s.email) = LOWER(a.email)
       )
   ) m
   LEFT JOIN device_agent_syncs das
-    ON das.organization_id = $11
+    ON das.organization_id = $13
    AND LOWER(das.email) = m.email
   -- At most one: reports are unique per (serial, email), NULL serials alike.
   LEFT JOIN device_agent_state_reports rpt
-    ON rpt.organization_id = $11
+    ON rpt.organization_id = $13
    AND rpt.serial_number IS NULL
    AND LOWER(rpt.email) = m.email
   LEFT JOIN device_agent_syncs served
-    ON served.organization_id = $11
+    ON served.organization_id = $13
    AND LOWER(served.email) = m.email
   LEFT JOIN LATERAL (
     SELECT u.id
     FROM users u
     JOIN organization_user_relationships our
       ON our.user_id = u.id
-    WHERE our.organization_id = $11
+    WHERE our.organization_id = $13
       AND our.deleted IS FALSE
       AND LOWER(u.email) = m.email
       AND u.deleted_at IS NULL
@@ -1645,7 +2023,7 @@ mdm AS (
   ) mem ON TRUE
   CROSS JOIN LATERAL (
     SELECT CASE
-      WHEN GREATEST(das.last_seen_at, rpt.reported_at) >= $10::timestamptz THEN 'agent_active'
+      WHEN GREATEST(das.last_seen_at, rpt.reported_at) >= $12::timestamptz THEN 'agent_active'
       ELSE 'agent_stale'
     END AS coverage_bucket
   ) cov
@@ -1653,7 +2031,7 @@ mdm AS (
     -- policy:begin
     SELECT CASE
       WHEN cov.coverage_bucket <> 'agent_active' THEN NULL
-      WHEN rpt.id IS NULL OR rpt.reported_at < $10::timestamptz THEN 'unreported'
+      WHEN rpt.id IS NULL OR rpt.reported_at < $12::timestamptz THEN 'unreported'
       WHEN rpt.enforcement_halted THEN 'halted'
       WHEN rpt.applied_etag = served.served_etag THEN 'attested'
       -- Includes a user the server has not served since it began recording
@@ -1670,11 +2048,11 @@ mdm AS (
   )
 )
 , fleet AS (
-  SELECT row_id, in_inventory, provider, external_id, serial_number, hostname, os_name, os_version, user_email, user_id, mdm_last_check_in_at, agent_last_seen_at, coverage_bucket, policy_state, device_attested, via_email, missing_since, first_seen_at, last_seen_at, report_id, report_by_serial, report_reported_at, report_applied_etag, report_applied_at, report_enforcement_halted, report_current_blocked, report_speakeasyd_version, report_speakeasy_version, report_speakeasy_ui_version, report_os, report_arch, report_tools, report_drift_counting_since, report_auto_update, report_update_channel, report_pinned_target, report_last_rollback_at, report_last_rollback_from, report_last_rollback_to FROM mdm
+  SELECT row_id, in_inventory, provider, external_id, serial_number, hostname, os_name, os_version, user_email, user_id, mdm_last_check_in_at, agent_last_seen_at, coverage_bucket, policy_state, device_attested, via_email, missing_since, first_seen_at, last_seen_at, removable, stopped_at, report_id, report_by_serial, report_reported_at, report_applied_etag, report_applied_at, report_enforcement_halted, report_current_blocked, report_speakeasyd_version, report_speakeasy_version, report_speakeasy_ui_version, report_os, report_arch, report_tools, report_drift_counting_since, report_auto_update, report_update_channel, report_pinned_target, report_last_rollback_at, report_last_rollback_from, report_last_rollback_to FROM mdm
   UNION ALL
-  SELECT row_id, in_inventory, provider, external_id, serial_number, hostname, os_name, os_version, user_email, user_id, mdm_last_check_in_at, agent_last_seen_at, coverage_bucket, policy_state, device_attested, via_email, missing_since, first_seen_at, last_seen_at, report_id, report_by_serial, report_reported_at, report_applied_etag, report_applied_at, report_enforcement_halted, report_current_blocked, report_speakeasyd_version, report_speakeasy_version, report_speakeasy_ui_version, report_os, report_arch, report_tools, report_drift_counting_since, report_auto_update, report_update_channel, report_pinned_target, report_last_rollback_at, report_last_rollback_from, report_last_rollback_to FROM agent_serial
+  SELECT row_id, in_inventory, provider, external_id, serial_number, hostname, os_name, os_version, user_email, user_id, mdm_last_check_in_at, agent_last_seen_at, coverage_bucket, policy_state, device_attested, via_email, missing_since, first_seen_at, last_seen_at, removable, stopped_at, report_id, report_by_serial, report_reported_at, report_applied_etag, report_applied_at, report_enforcement_halted, report_current_blocked, report_speakeasyd_version, report_speakeasy_version, report_speakeasy_ui_version, report_os, report_arch, report_tools, report_drift_counting_since, report_auto_update, report_update_channel, report_pinned_target, report_last_rollback_at, report_last_rollback_from, report_last_rollback_to FROM agent_serial
   UNION ALL
-  SELECT row_id, in_inventory, provider, external_id, serial_number, hostname, os_name, os_version, user_email, user_id, mdm_last_check_in_at, agent_last_seen_at, coverage_bucket, policy_state, device_attested, via_email, missing_since, first_seen_at, last_seen_at, report_id, report_by_serial, report_reported_at, report_applied_etag, report_applied_at, report_enforcement_halted, report_current_blocked, report_speakeasyd_version, report_speakeasy_version, report_speakeasy_ui_version, report_os, report_arch, report_tools, report_drift_counting_since, report_auto_update, report_update_channel, report_pinned_target, report_last_rollback_at, report_last_rollback_from, report_last_rollback_to FROM agent_user
+  SELECT row_id, in_inventory, provider, external_id, serial_number, hostname, os_name, os_version, user_email, user_id, mdm_last_check_in_at, agent_last_seen_at, coverage_bucket, policy_state, device_attested, via_email, missing_since, first_seen_at, last_seen_at, removable, stopped_at, report_id, report_by_serial, report_reported_at, report_applied_etag, report_applied_at, report_enforcement_halted, report_current_blocked, report_speakeasyd_version, report_speakeasy_version, report_speakeasy_ui_version, report_os, report_arch, report_tools, report_drift_counting_since, report_auto_update, report_update_channel, report_pinned_target, report_last_rollback_at, report_last_rollback_from, report_last_rollback_to FROM agent_user
 )
 SELECT
     f.row_id
@@ -1694,6 +2072,8 @@ SELECT
   , f.missing_since
   , f.first_seen_at
   , f.last_seen_at
+  , f.removable
+  , f.stopped_at
   , (f.report_id IS NOT NULL)::boolean AS has_report
   , f.report_by_serial
   , f.report_reported_at
@@ -1720,15 +2100,24 @@ WHERE ($1::text IS NULL OR f.provider = $1::text)
   AND ($3::uuid IS NULL OR f.row_id < $3::uuid)
   AND ($4::text IS NULL OR $4::text = f.coverage_bucket)
   AND ($5::text IS NULL OR $5::text = f.policy_state)
+  -- One device, by the row_id its id carries.
+  AND ($6::uuid IS NULL OR f.row_id = $6::uuid)
+  -- Removable devices nothing has been heard from since this time: an MDM
+  -- device missing, and its agent quiet, since then, or an agent-only machine
+  -- last heard from before it. The device-expiry sweep reads this.
+  AND (
+    $7::timestamptz IS NULL
+    OR (f.removable AND f.stopped_at < $7::timestamptz)
+  )
   -- One person's devices, with both legs for the reason ListManagedDevices
   -- gives.
   AND (
-    (COALESCE(cardinality($6::text[]), 0) = 0 AND COALESCE(cardinality($7::text[]), 0) = 0)
-    OR f.user_id = ANY($6::text[])
-    OR LOWER(f.user_email) = ANY(ARRAY(SELECT LOWER(e) FROM unnest($7::text[]) AS e))
+    (COALESCE(cardinality($8::text[]), 0) = 0 AND COALESCE(cardinality($9::text[]), 0) = 0)
+    OR f.user_id = ANY($8::text[])
+    OR LOWER(f.user_email) = ANY(ARRAY(SELECT LOWER(e) FROM unnest($9::text[]) AS e))
   )
 ORDER BY f.row_id DESC
-LIMIT $8
+LIMIT $10
 `
 
 type ListFleetDevicesParams struct {
@@ -1737,6 +2126,8 @@ type ListFleetDevicesParams struct {
 	CursorID       uuid.NullUUID
 	Bucket         pgtype.Text
 	PolicyState    pgtype.Text
+	RowID          uuid.NullUUID
+	StaleBefore    pgtype.Timestamptz
 	UserIds        []string
 	UserEmails     []string
 	PageLimit      int32
@@ -1763,6 +2154,8 @@ type ListFleetDevicesRow struct {
 	MissingSince             pgtype.Timestamptz
 	FirstSeenAt              pgtype.Timestamptz
 	LastSeenAt               pgtype.Timestamptz
+	Removable                bool
+	StoppedAt                pgtype.Timestamptz
 	HasReport                bool
 	ReportBySerial           bool
 	ReportReportedAt         pgtype.Timestamptz
@@ -1829,6 +2222,8 @@ func (q *Queries) ListFleetDevices(ctx context.Context, arg ListFleetDevicesPara
 		arg.CursorID,
 		arg.Bucket,
 		arg.PolicyState,
+		arg.RowID,
+		arg.StaleBefore,
 		arg.UserIds,
 		arg.UserEmails,
 		arg.PageLimit,
@@ -1861,6 +2256,8 @@ func (q *Queries) ListFleetDevices(ctx context.Context, arg ListFleetDevicesPara
 			&i.MissingSince,
 			&i.FirstSeenAt,
 			&i.LastSeenAt,
+			&i.Removable,
+			&i.StoppedAt,
 			&i.HasReport,
 			&i.ReportBySerial,
 			&i.ReportReportedAt,
@@ -2201,6 +2598,42 @@ func (q *Queries) ListManagedDevices(ctx context.Context, arg ListManagedDevices
 	return items, nil
 }
 
+const listOrganizationsWithStaleDevices = `-- name: ListOrganizationsWithStaleDevices :many
+
+SELECT organization_id FROM mdm_devices WHERE missing_since < $1::timestamptz
+UNION
+SELECT organization_id FROM device_agent_device_syncs WHERE last_seen_at < $1::timestamptz
+UNION
+SELECT organization_id FROM device_agent_syncs WHERE last_seen_at < $1::timestamptz
+UNION
+SELECT organization_id FROM device_agent_state_reports WHERE reported_at < $1::timestamptz
+ORDER BY organization_id
+`
+
+// ListOrganizationsWithStaleDevices narrows the expiry sweep to organizations
+// holding a row older than the cutoff. It over-selects (a machine whose
+// heartbeat is old but whose report is fresh is not stale), and the sweep
+// settles each candidate against the fleet itself.
+func (q *Queries) ListOrganizationsWithStaleDevices(ctx context.Context, staleBefore pgtype.Timestamptz) ([]string, error) {
+	rows, err := q.db.Query(ctx, listOrganizationsWithStaleDevices, staleBefore)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var organization_id string
+		if err := rows.Scan(&organization_id); err != nil {
+			return nil, err
+		}
+		items = append(items, organization_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSchedulesWithSync = `-- name: ListSchedulesWithSync :many
 SELECT
     sch.id AS schedule_id
@@ -2369,6 +2802,27 @@ type MarkDevicesMissingParams struct {
 func (q *Queries) MarkDevicesMissing(ctx context.Context, arg MarkDevicesMissingParams) error {
 	_, err := q.db.Exec(ctx, markDevicesMissing, arg.DeviceIntegrationConfigID, arg.SyncStartedAt)
 	return err
+}
+
+const mdmDeviceExists = `-- name: MdmDeviceExists :one
+
+SELECT EXISTS (
+  SELECT 1 FROM mdm_devices WHERE id = $1 AND organization_id = $2
+)::boolean AS found
+`
+
+type MdmDeviceExistsParams struct {
+	ID             uuid.UUID
+	OrganizationID string
+}
+
+// MdmDeviceExists tells a missing device another removal already took from
+// one the MDM listed again, when DeleteMissingMdmDevice deletes nothing.
+func (q *Queries) MdmDeviceExists(ctx context.Context, arg MdmDeviceExistsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, mdmDeviceExists, arg.ID, arg.OrganizationID)
+	var found bool
+	err := row.Scan(&found)
+	return found, err
 }
 
 const recordSyncFailure = `-- name: RecordSyncFailure :one

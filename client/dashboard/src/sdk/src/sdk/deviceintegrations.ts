@@ -10,6 +10,7 @@ import { deviceIntegrationsListFleetDevices } from "../funcs/deviceIntegrationsL
 import { deviceIntegrationsListManagedDevices } from "../funcs/deviceIntegrationsListManagedDevices.js";
 import { deviceIntegrationsListProviders } from "../funcs/deviceIntegrationsListProviders.js";
 import { deviceIntegrationsListSchedules } from "../funcs/deviceIntegrationsListSchedules.js";
+import { deviceIntegrationsRemoveFleetDevice } from "../funcs/deviceIntegrationsRemoveFleetDevice.js";
 import { deviceIntegrationsRetrySchedule } from "../funcs/deviceIntegrationsRetrySchedule.js";
 import { deviceIntegrationsSetScheduleEnabled } from "../funcs/deviceIntegrationsSetScheduleEnabled.js";
 import { deviceIntegrationsTestConnection } from "../funcs/deviceIntegrationsTestConnection.js";
@@ -56,6 +57,10 @@ import {
   ListManagedDevicesResponse,
   ListManagedDevicesSecurity,
 } from "../models/operations/listmanageddevices.js";
+import {
+  RemoveFleetDeviceRequest,
+  RemoveFleetDeviceSecurity,
+} from "../models/operations/removefleetdevice.js";
 import {
   RetryDeviceIntegrationScheduleRequest,
   RetryDeviceIntegrationScheduleSecurity,
@@ -221,6 +226,25 @@ export class DeviceIntegrations extends ClientSDK {
     options?: RequestOptions,
   ): Promise<ListDeviceIntegrationSchedulesResult> {
     return unwrapAsync(deviceIntegrationsListSchedules(
+      this,
+      request,
+      security,
+      options,
+    ));
+  }
+
+  /**
+   * removeFleetDevice deviceIntegrations
+   *
+   * @remarks
+   * Remove a device that stopped reporting from the org's fleet: an MDM device the MDM no longer lists, or an agent-only machine whose agent went quiet. A removed agent machine returns if its agent reports again. A daily sweep also removes devices that have not reported for 90 days.
+   */
+  async removeFleetDevice(
+    request: RemoveFleetDeviceRequest,
+    security?: RemoveFleetDeviceSecurity | undefined,
+    options?: RequestOptions,
+  ): Promise<void> {
+    return unwrapAsync(deviceIntegrationsRemoveFleetDevice(
       this,
       request,
       security,

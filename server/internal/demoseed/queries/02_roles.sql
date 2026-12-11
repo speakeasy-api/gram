@@ -344,7 +344,10 @@ VALUES (@device_integration_config_id, @organization_id, @external_id,
         @serial_number::text, @hostname::text, @os_name::text, @os_version::text,
         @user_email::text, sqlc.narg(user_id)::text,
         now() - (@check_in_ago::text)::interval,
-        now() - interval '11 days', now() - (@check_in_ago::text)::interval, NULL);
+        LEAST(now() - interval '11 days', now() - (@check_in_ago::text)::interval),
+        now() - (@check_in_ago::text)::interval,
+        CASE WHEN @missing_ago::text = '' THEN NULL
+             ELSE now() - (@missing_ago::text)::interval END);
 
 -- name: RolesInsertDeviceAgentDeviceSync :exec
 INSERT INTO device_agent_device_syncs

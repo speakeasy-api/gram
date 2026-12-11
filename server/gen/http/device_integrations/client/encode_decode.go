@@ -2660,6 +2660,232 @@ func DecodeListFleetDevicesResponse(decoder func(*http.Response) goahttp.Decoder
 	}
 }
 
+// BuildRemoveFleetDeviceRequest instantiates a HTTP request object with method
+// and path set to call the "deviceIntegrations" service "removeFleetDevice"
+// endpoint
+func (c *Client) BuildRemoveFleetDeviceRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: RemoveFleetDeviceDeviceIntegrationsPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("deviceIntegrations", "removeFleetDevice", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeRemoveFleetDeviceRequest returns an encoder for requests sent to the
+// deviceIntegrations removeFleetDevice server.
+func EncodeRemoveFleetDeviceRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*deviceintegrations.RemoveFleetDevicePayload)
+		if !ok {
+			return goahttp.ErrInvalidType("deviceIntegrations", "removeFleetDevice", "*deviceintegrations.RemoveFleetDevicePayload", v)
+		}
+		if p.ApikeyToken != nil {
+			head := *p.ApikeyToken
+			req.Header.Set("Gram-Key", head)
+		}
+		if p.SessionToken != nil {
+			head := *p.SessionToken
+			req.Header.Set("Gram-Session", head)
+		}
+		body := NewRemoveFleetDeviceRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("deviceIntegrations", "removeFleetDevice", err)
+		}
+		return nil
+	}
+}
+
+// DecodeRemoveFleetDeviceResponse returns a decoder for responses returned by
+// the deviceIntegrations removeFleetDevice endpoint. restoreBody controls
+// whether the response body should be restored after having been read.
+// DecodeRemoveFleetDeviceResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeRemoveFleetDeviceResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusNoContent:
+			return nil, nil
+		case http.StatusUnauthorized:
+			var (
+				body RemoveFleetDeviceUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("deviceIntegrations", "removeFleetDevice", err)
+			}
+			err = ValidateRemoveFleetDeviceUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("deviceIntegrations", "removeFleetDevice", err)
+			}
+			return nil, NewRemoveFleetDeviceUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body RemoveFleetDeviceForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("deviceIntegrations", "removeFleetDevice", err)
+			}
+			err = ValidateRemoveFleetDeviceForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("deviceIntegrations", "removeFleetDevice", err)
+			}
+			return nil, NewRemoveFleetDeviceForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body RemoveFleetDeviceBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("deviceIntegrations", "removeFleetDevice", err)
+			}
+			err = ValidateRemoveFleetDeviceBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("deviceIntegrations", "removeFleetDevice", err)
+			}
+			return nil, NewRemoveFleetDeviceBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body RemoveFleetDeviceNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("deviceIntegrations", "removeFleetDevice", err)
+			}
+			err = ValidateRemoveFleetDeviceNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("deviceIntegrations", "removeFleetDevice", err)
+			}
+			return nil, NewRemoveFleetDeviceNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body RemoveFleetDeviceConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("deviceIntegrations", "removeFleetDevice", err)
+			}
+			err = ValidateRemoveFleetDeviceConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("deviceIntegrations", "removeFleetDevice", err)
+			}
+			return nil, NewRemoveFleetDeviceConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body RemoveFleetDeviceUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("deviceIntegrations", "removeFleetDevice", err)
+			}
+			err = ValidateRemoveFleetDeviceUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("deviceIntegrations", "removeFleetDevice", err)
+			}
+			return nil, NewRemoveFleetDeviceUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body RemoveFleetDeviceInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("deviceIntegrations", "removeFleetDevice", err)
+			}
+			err = ValidateRemoveFleetDeviceInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("deviceIntegrations", "removeFleetDevice", err)
+			}
+			return nil, NewRemoveFleetDeviceInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body RemoveFleetDeviceInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("deviceIntegrations", "removeFleetDevice", err)
+				}
+				err = ValidateRemoveFleetDeviceInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("deviceIntegrations", "removeFleetDevice", err)
+				}
+				return nil, NewRemoveFleetDeviceInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body RemoveFleetDeviceUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("deviceIntegrations", "removeFleetDevice", err)
+				}
+				err = ValidateRemoveFleetDeviceUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("deviceIntegrations", "removeFleetDevice", err)
+				}
+				return nil, NewRemoveFleetDeviceUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("deviceIntegrations", "removeFleetDevice", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body RemoveFleetDeviceGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("deviceIntegrations", "removeFleetDevice", err)
+			}
+			err = ValidateRemoveFleetDeviceGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("deviceIntegrations", "removeFleetDevice", err)
+			}
+			return nil, NewRemoveFleetDeviceGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("deviceIntegrations", "removeFleetDevice", resp.StatusCode, string(body))
+		}
+	}
+}
+
 // BuildGetFleetCoverageRequest instantiates a HTTP request object with method
 // and path set to call the "deviceIntegrations" service "getFleetCoverage"
 // endpoint
@@ -3102,6 +3328,7 @@ func unmarshalFleetDeviceResponseBodyToDeviceintegrationsFleetDevice(v *FleetDev
 		PolicyState:      v.PolicyState,
 		FirstSeenAt:      *v.FirstSeenAt,
 		LastSeenAt:       *v.LastSeenAt,
+		Removable:        *v.Removable,
 	}
 	if v.AgentState != nil {
 		res.AgentState = unmarshalManagedDeviceAgentStateResponseBodyToDeviceintegrationsManagedDeviceAgentState(v.AgentState)

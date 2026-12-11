@@ -54,6 +54,11 @@ type Service interface {
 	// inventories plus the machines running the agent that no inventory holds,
 	// each with its coverage bucket and policy state.
 	ListFleetDevices(context.Context, *ListFleetDevicesPayload) (res *ListFleetDevicesResult, err error)
+	// Remove a device that stopped reporting from the org's fleet: an MDM device
+	// the MDM no longer lists, or an agent-only machine whose agent went quiet. A
+	// removed agent machine returns if its agent reports again. A daily sweep also
+	// removes devices that have not reported for 90 days.
+	RemoveFleetDevice(context.Context, *RemoveFleetDevicePayload) (err error)
 	// Summarize agent coverage and policy enforcement across every device the org
 	// can see, with or without a connected MDM, optionally scoped to one
 	// provider's inventory.
@@ -80,7 +85,7 @@ const ServiceName = "deviceIntegrations"
 // MethodNames lists the service method names as defined in the design. These
 // are the same values that are set in the endpoint request contexts under the
 // MethodKey key.
-var MethodNames = [12]string{"listProviders", "getConfig", "upsertConfig", "deleteConfig", "testConnection", "listSchedules", "setScheduleEnabled", "retrySchedule", "listManagedDevices", "getCoverage", "listFleetDevices", "getFleetCoverage"}
+var MethodNames = [13]string{"listProviders", "getConfig", "upsertConfig", "deleteConfig", "testConnection", "listSchedules", "setScheduleEnabled", "retrySchedule", "listManagedDevices", "getCoverage", "listFleetDevices", "removeFleetDevice", "getFleetCoverage"}
 
 // DeleteConfigPayload is the payload type of the deviceIntegrations service
 // deleteConfig method.
@@ -152,7 +157,8 @@ type DeviceIntegrationCoverage struct {
 	UnresolvedEmail int64
 	// Devices absent from the latest completed MDM snapshot.
 	Missing int64
-	// All synced devices, including missing ones.
+	// Synced devices the MDM still lists. Missing devices are counted apart in
+	// missing, not here.
 	TotalDevices int64
 	// Agent users with no matching device in any connected MDM inventory — shadow
 	// devices or fleets outside MDM.
@@ -292,7 +298,8 @@ type FleetCoverage struct {
 	// Machines running the agent that no connected MDM inventory holds. Always 0
 	// when provider is set.
 	AgentOnlyDevices int64
-	// Every device counted here, missing and agent-only ones included.
+	// Every device counted here except missing ones, which are counted apart in
+	// missing. Agent-only machines are included.
 	TotalDevices int64
 	// agent_active devices whose latest report applies the policy last served to
 	// the reporting user.
@@ -366,6 +373,10 @@ type FleetDevice struct {
 	FirstSeenAt string
 	// When the MDM or the agent last reported this device.
 	LastSeenAt string
+	// True when removeFleetDevice accepts this device: an MDM device the MDM no
+	// longer lists, or an agent-only machine whose agent went quiet. A device that
+	// still reports would come straight back, so it is never removable.
+	Removable bool
 }
 
 // GetConfigPayload is the payload type of the deviceIntegrations service
@@ -625,6 +636,15 @@ type ManagedDeviceTool struct {
 	// Times the agent restored what it owns in this tool since
 	// drift_counting_since. Omitted when not measured.
 	DriftCorrections *int
+}
+
+// RemoveFleetDevicePayload is the payload type of the deviceIntegrations
+// service removeFleetDevice method.
+type RemoveFleetDevicePayload struct {
+	ApikeyToken  *string
+	SessionToken *string
+	// Device ID from listFleetDevices.
+	ID string
 }
 
 // RetrySchedulePayload is the payload type of the deviceIntegrations service

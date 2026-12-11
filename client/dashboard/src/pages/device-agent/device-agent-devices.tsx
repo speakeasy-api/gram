@@ -70,7 +70,7 @@ export function DeviceAgentDevicesTab(): React.JSX.Element {
         </Stack>
       ) : (
         <>
-          {coverage && coverage.totalDevices > 0 ? (
+          {coverage && (coverage.totalDevices > 0 || coverage.missing > 0) ? (
             <Stack gap={2}>
               <CoverageSummaryTiles coverage={coverage} />
               {mdmConnected ? null : (

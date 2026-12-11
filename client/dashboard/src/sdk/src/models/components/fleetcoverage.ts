@@ -93,7 +93,7 @@ export type FleetCoverage = {
    */
   policyUnreported: number;
   /**
-   * Every device counted here, missing and agent-only ones included.
+   * Every device counted here except missing ones, which are counted apart in missing. Agent-only machines are included.
    */
   totalDevices: number;
   /**

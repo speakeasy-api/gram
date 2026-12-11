@@ -812,6 +812,7 @@ func NewTemporalWorker(
 	temporalWorker.RegisterActivity(activities.ReapStalePluginAPIKeys)
 	temporalWorker.RegisterActivity(activities.RevokeIdleAPIKeys)
 	temporalWorker.RegisterActivity(activities.SweepDirectoryReviews)
+	temporalWorker.RegisterActivity(activities.ExpireStaleDevices)
 	temporalWorker.RegisterActivity(activities.SendDirectoryReviewEmails)
 	temporalWorker.RegisterActivity(activities.SendLeakedAPIKeyEmail)
 	// Publish outbox relay activities
@@ -988,6 +989,7 @@ func NewTemporalWorker(
 	temporalWorker.RegisterWorkflow(PluginAPIKeyReapWorkflow)
 	temporalWorker.RegisterWorkflow(IdleAPIKeyRevocationWorkflow)
 	temporalWorker.RegisterWorkflow(DirectoryReviewSweepWorkflow)
+	temporalWorker.RegisterWorkflow(DeviceExpirySweepWorkflow)
 	temporalWorker.RegisterWorkflow(DirectoryReviewEmailsWorkflow)
 	temporalWorker.RegisterWorkflow(LeakedAPIKeyEmailWorkflow)
 	// Publish outbox -> Pub/Sub workflow and dead letter GC
@@ -1223,6 +1225,10 @@ func (w *Workers) registerSchedules(ctx context.Context) {
 
 	if err := AddDirectoryReviewSweepSchedule(ctx, env); err != nil {
 		logger.ErrorContext(ctx, "failed to add directory review sweep schedule", attr.SlogError(err))
+	}
+
+	if err := AddDeviceExpirySweepSchedule(ctx, env); err != nil {
+		logger.ErrorContext(ctx, "failed to add device expiry sweep schedule", attr.SlogError(err))
 	}
 
 	if err := AddDirectoryReviewEmailsSchedule(ctx, env); err != nil {

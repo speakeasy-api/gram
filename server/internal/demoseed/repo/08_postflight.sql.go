@@ -834,7 +834,7 @@ const postflightCountMDMDevices = `-- name: PostflightCountMDMDevices :one
 SELECT count(*) FROM mdm_devices WHERE organization_id = $1::text
 `
 
-// The MDM fleet: seven devices under one integration. Counted because the
+// The MDM fleet: eight devices under one integration, one missing. Counted because the
 // coverage buckets are the point — a rerun that dropped the unresolved or
 // agentless rows would leave the widgets showing a uniformly healthy fleet.
 func (q *Queries) PostflightCountMDMDevices(ctx context.Context, orgID string) (int64, error) {

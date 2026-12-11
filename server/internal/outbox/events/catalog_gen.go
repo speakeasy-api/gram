@@ -40,6 +40,7 @@ var All = []outbox.EventRegistration{
 	DeploymentV1,
 	DeviceIntegrationV1,
 	DeviceProfileV1,
+	DeviceV1,
 	DirectoryReviewItemV1,
 	DirectoryReviewOpenedV1,
 	DirectoryReviewResolvedV1,

@@ -209,7 +209,7 @@ function MdmIntegrationDetailInner({
                 <CoverageHeadline coverage={coverage} />
               )
             ) : null}
-            {coverage && coverage.totalDevices > 0 ? (
+            {coverage && (coverage.totalDevices > 0 || coverage.missing > 0) ? (
               <CoverageSummaryTiles coverage={coverage} />
             ) : null}
             {sink ? <FleetSourceBreakdown /> : null}
@@ -287,8 +287,9 @@ function CoverageHeadline({
   if (coverage.totalDevices === 0) {
     return (
       <Text muted>
-        No devices synced yet. Devices appear after the first successful
-        inventory sync.
+        {coverage.missing > 0
+          ? "Every device synced from this MDM is missing from its inventory now."
+          : "No devices synced yet. Devices appear after the first successful inventory sync."}
       </Text>
     );
   }
@@ -322,8 +323,8 @@ function SinkEvidenceHeadline({
   enabled: boolean;
 }) {
   // No fleet: the dependency on an inventory source dominates, whatever the
-  // sink's own state.
-  if (coverage.totalDevices === 0) {
+  // sink's own state. Missing devices mean a source exists.
+  if (coverage.totalDevices === 0 && coverage.missing === 0) {
     return (
       <Text muted>
         Connect a device inventory source (Jamf, Iru, or Intune) first — there

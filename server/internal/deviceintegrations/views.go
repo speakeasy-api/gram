@@ -225,6 +225,7 @@ func fleetDeviceView(ctx context.Context, logger *slog.Logger, organizationID st
 		MissingSince:     conv.PtrEmpty(conv.FromPGTimestamptz(row.MissingSince)),
 		FirstSeenAt:      row.FirstSeenAt.Time.UTC().Format(time.RFC3339),
 		LastSeenAt:       row.LastSeenAt.Time.UTC().Format(time.RFC3339),
+		Removable:        fleetRowRemovable(row),
 	}
 }
 

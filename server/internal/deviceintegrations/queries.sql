@@ -301,7 +301,10 @@ SELECT
   , count(*) FILTER (WHERE pol.policy_state = 'outdated') AS policy_outdated
   , count(*) FILTER (WHERE pol.policy_state = 'unreported') AS policy_unreported
   , count(*) FILTER (WHERE pol.policy_state = 'halted') AS enforcement_halted
-  , count(*) AS total
+    -- Present devices only. A device the MDM stopped reporting is no longer
+    -- one the organization can cover, so counting it would hold the coverage
+    -- percentage down until the device expires; missing reports it apart.
+  , count(*) FILTER (WHERE cov.coverage_bucket <> 'missing') AS total
 FROM mdm_devices d
 JOIN device_integration_configs c
   ON c.id = d.device_integration_config_id
@@ -689,6 +692,10 @@ mdm AS (
     , d.missing_since
     , d.first_seen_at
     , d.last_seen_at
+    -- A missing device whose own agent still reports is not gone: removing it
+    -- would only bring the machine back as agent-only.
+    , (d.missing_since IS NOT NULL AND NOT coalesce(GREATEST(dads.last_seen_at, serial_rpt.reported_at) >= @active_cutoff::timestamptz, false))::boolean AS removable
+    , GREATEST(d.missing_since, dads.last_seen_at, serial_rpt.reported_at)::timestamptz AS stopped_at
     , rpt.id AS report_id
     , coalesce(rpt.by_serial, false)::boolean AS report_by_serial
     , rpt.reported_at AS report_reported_at
@@ -772,6 +779,13 @@ mdm AS (
   LEFT JOIN device_agent_syncs served
     ON served.organization_id = d.organization_id
    AND LOWER(served.email) = LOWER(rpt.email)
+  -- The latest report from this serial by anyone, in either matching mode.
+  LEFT JOIN LATERAL (
+    SELECT max(r.reported_at) AS reported_at
+    FROM device_agent_state_reports r
+    WHERE r.organization_id = d.organization_id
+      AND LOWER(r.serial_number) = LOWER(d.serial_number)
+  ) serial_rpt ON TRUE
   LEFT JOIN LATERAL (
     SELECT 1 AS found
     FROM device_agent_device_syncs o
@@ -845,14 +859,16 @@ mdm AS (
     , coalesce(dads.email, rpt.email) AS user_email
     , mem.id AS user_id
     , NULL::timestamptz AS mdm_last_check_in_at
-    , GREATEST(dads.last_seen_at, rpt.reported_at)::timestamptz AS agent_last_seen_at
+    , GREATEST(dads.last_seen_at, latest.reported_at)::timestamptz AS agent_last_seen_at
     , cov.coverage_bucket::text AS coverage_bucket
     , pol.policy_state::text AS policy_state
     , (cov.coverage_bucket = 'agent_active')::boolean AS device_attested
     , false AS via_email
     , NULL::timestamptz AS missing_since
     , LEAST(dads.first_seen_at, fr.created_at)::timestamptz AS first_seen_at
-    , GREATEST(dads.last_seen_at, rpt.reported_at)::timestamptz AS last_seen_at
+    , GREATEST(dads.last_seen_at, latest.reported_at)::timestamptz AS last_seen_at
+    , (cov.coverage_bucket = 'agent_stale')::boolean AS removable
+    , GREATEST(dads.last_seen_at, latest.reported_at)::timestamptz AS stopped_at
     , rpt.id AS report_id
     , true AS report_by_serial
     , rpt.reported_at AS report_reported_at
@@ -894,6 +910,14 @@ mdm AS (
     ORDER BY r.id
     LIMIT 1
   ) fr ON TRUE
+  -- Its latest report from anyone. The preferred report below answers for
+  -- policy, but the machine is quiet only once every user on it is.
+  LEFT JOIN LATERAL (
+    SELECT max(r.reported_at) AS reported_at
+    FROM device_agent_state_reports r
+    WHERE r.organization_id = @organization_id
+      AND LOWER(r.serial_number) = m.serial
+  ) latest ON TRUE
   -- Prefers the heartbeat's user's daemon on a shared machine, then the latest.
   LEFT JOIN LATERAL (
     SELECT r.*
@@ -922,7 +946,7 @@ mdm AS (
   ) mem ON TRUE
   CROSS JOIN LATERAL (
     SELECT CASE
-      WHEN GREATEST(dads.last_seen_at, rpt.reported_at) >= @active_cutoff::timestamptz THEN 'agent_active'
+      WHEN GREATEST(dads.last_seen_at, latest.reported_at) >= @active_cutoff::timestamptz THEN 'agent_active'
       ELSE 'agent_stale'
     END AS coverage_bucket
   ) cov
@@ -976,6 +1000,8 @@ mdm AS (
     , NULL::timestamptz AS missing_since
     , LEAST(das.first_seen_at, rpt.created_at)::timestamptz AS first_seen_at
     , GREATEST(das.last_seen_at, rpt.reported_at)::timestamptz AS last_seen_at
+    , (cov.coverage_bucket = 'agent_stale')::boolean AS removable
+    , GREATEST(das.last_seen_at, rpt.reported_at)::timestamptz AS stopped_at
     , rpt.id AS report_id
     , false AS report_by_serial
     , rpt.reported_at AS report_reported_at
@@ -1097,6 +1123,8 @@ SELECT
   , f.missing_since
   , f.first_seen_at
   , f.last_seen_at
+  , f.removable
+  , f.stopped_at
   , (f.report_id IS NOT NULL)::boolean AS has_report
   , f.report_by_serial
   , f.report_reported_at
@@ -1123,6 +1151,15 @@ WHERE (sqlc.narg('provider')::text IS NULL OR f.provider = sqlc.narg('provider')
   AND (sqlc.narg('cursor_id')::uuid IS NULL OR f.row_id < sqlc.narg('cursor_id')::uuid)
   AND (sqlc.narg('bucket')::text IS NULL OR sqlc.narg('bucket')::text = f.coverage_bucket)
   AND (sqlc.narg('policy_state')::text IS NULL OR sqlc.narg('policy_state')::text = f.policy_state)
+  -- One device, by the row_id its id carries.
+  AND (sqlc.narg('row_id')::uuid IS NULL OR f.row_id = sqlc.narg('row_id')::uuid)
+  -- Removable devices nothing has been heard from since this time: an MDM
+  -- device missing, and its agent quiet, since then, or an agent-only machine
+  -- last heard from before it. The device-expiry sweep reads this.
+  AND (
+    sqlc.narg('stale_before')::timestamptz IS NULL
+    OR (f.removable AND f.stopped_at < sqlc.narg('stale_before')::timestamptz)
+  )
   -- One person's devices, with both legs for the reason ListManagedDevices
   -- gives.
   AND (
@@ -1164,6 +1201,10 @@ mdm AS (
     , d.missing_since
     , d.first_seen_at
     , d.last_seen_at
+    -- A missing device whose own agent still reports is not gone: removing it
+    -- would only bring the machine back as agent-only.
+    , (d.missing_since IS NOT NULL AND NOT coalesce(GREATEST(dads.last_seen_at, serial_rpt.reported_at) >= @active_cutoff::timestamptz, false))::boolean AS removable
+    , GREATEST(d.missing_since, dads.last_seen_at, serial_rpt.reported_at)::timestamptz AS stopped_at
     , rpt.id AS report_id
     , coalesce(rpt.by_serial, false)::boolean AS report_by_serial
     , rpt.reported_at AS report_reported_at
@@ -1247,6 +1288,13 @@ mdm AS (
   LEFT JOIN device_agent_syncs served
     ON served.organization_id = d.organization_id
    AND LOWER(served.email) = LOWER(rpt.email)
+  -- The latest report from this serial by anyone, in either matching mode.
+  LEFT JOIN LATERAL (
+    SELECT max(r.reported_at) AS reported_at
+    FROM device_agent_state_reports r
+    WHERE r.organization_id = d.organization_id
+      AND LOWER(r.serial_number) = LOWER(d.serial_number)
+  ) serial_rpt ON TRUE
   LEFT JOIN LATERAL (
     SELECT 1 AS found
     FROM device_agent_device_syncs o
@@ -1320,14 +1368,16 @@ mdm AS (
     , coalesce(dads.email, rpt.email) AS user_email
     , mem.id AS user_id
     , NULL::timestamptz AS mdm_last_check_in_at
-    , GREATEST(dads.last_seen_at, rpt.reported_at)::timestamptz AS agent_last_seen_at
+    , GREATEST(dads.last_seen_at, latest.reported_at)::timestamptz AS agent_last_seen_at
     , cov.coverage_bucket::text AS coverage_bucket
     , pol.policy_state::text AS policy_state
     , (cov.coverage_bucket = 'agent_active')::boolean AS device_attested
     , false AS via_email
     , NULL::timestamptz AS missing_since
     , LEAST(dads.first_seen_at, fr.created_at)::timestamptz AS first_seen_at
-    , GREATEST(dads.last_seen_at, rpt.reported_at)::timestamptz AS last_seen_at
+    , GREATEST(dads.last_seen_at, latest.reported_at)::timestamptz AS last_seen_at
+    , (cov.coverage_bucket = 'agent_stale')::boolean AS removable
+    , GREATEST(dads.last_seen_at, latest.reported_at)::timestamptz AS stopped_at
     , rpt.id AS report_id
     , true AS report_by_serial
     , rpt.reported_at AS report_reported_at
@@ -1369,6 +1419,14 @@ mdm AS (
     ORDER BY r.id
     LIMIT 1
   ) fr ON TRUE
+  -- Its latest report from anyone. The preferred report below answers for
+  -- policy, but the machine is quiet only once every user on it is.
+  LEFT JOIN LATERAL (
+    SELECT max(r.reported_at) AS reported_at
+    FROM device_agent_state_reports r
+    WHERE r.organization_id = @organization_id
+      AND LOWER(r.serial_number) = m.serial
+  ) latest ON TRUE
   -- Prefers the heartbeat's user's daemon on a shared machine, then the latest.
   LEFT JOIN LATERAL (
     SELECT r.*
@@ -1397,7 +1455,7 @@ mdm AS (
   ) mem ON TRUE
   CROSS JOIN LATERAL (
     SELECT CASE
-      WHEN GREATEST(dads.last_seen_at, rpt.reported_at) >= @active_cutoff::timestamptz THEN 'agent_active'
+      WHEN GREATEST(dads.last_seen_at, latest.reported_at) >= @active_cutoff::timestamptz THEN 'agent_active'
       ELSE 'agent_stale'
     END AS coverage_bucket
   ) cov
@@ -1451,6 +1509,8 @@ mdm AS (
     , NULL::timestamptz AS missing_since
     , LEAST(das.first_seen_at, rpt.created_at)::timestamptz AS first_seen_at
     , GREATEST(das.last_seen_at, rpt.reported_at)::timestamptz AS last_seen_at
+    , (cov.coverage_bucket = 'agent_stale')::boolean AS removable
+    , GREATEST(das.last_seen_at, rpt.reported_at)::timestamptz AS stopped_at
     , rpt.id AS report_id
     , false AS report_by_serial
     , rpt.reported_at AS report_reported_at
@@ -1565,7 +1625,8 @@ SELECT
   , count(*) FILTER (WHERE f.policy_state = 'unreported') AS policy_unreported
   , count(*) FILTER (WHERE f.policy_state = 'halted') AS enforcement_halted
   , count(*) FILTER (WHERE NOT f.in_inventory) AS agent_only
-  , count(*) AS total
+    -- Present devices only, for the reason GetCoverageCounts gives.
+  , count(*) FILTER (WHERE f.coverage_bucket <> 'missing') AS total
   , EXISTS (
       SELECT 1
       FROM device_integration_configs c
@@ -1826,3 +1887,247 @@ LEFT JOIN device_agent_device_syncs dads
 WHERE d.organization_id = @organization_id
   AND d.missing_since IS NULL
 ORDER BY d.external_id ASC, d.id ASC;
+
+-- Removal: an admin removing a device, and the sweep expiring one, both delete
+-- a device that stopped reporting. Nothing here removes a device that still
+-- reports: an MDM device the MDM still lists would be re-created by its next
+-- sync, and an agent that still polls by its next heartbeat.
+
+-- DeleteMissingMdmDevice removes an MDM device the MDM no longer lists. The
+-- missing_since guard makes it a no-op when the device reappeared since it was
+-- read; missing_before, when set, also requires it to have been missing since
+-- before then.
+
+-- name: DeleteMissingMdmDevice :execrows
+DELETE FROM mdm_devices
+WHERE id = @id
+  AND organization_id = @organization_id
+  AND missing_since IS NOT NULL
+  AND (sqlc.narg('missing_before')::timestamptz IS NULL OR missing_since < sqlc.narg('missing_before')::timestamptz);
+
+-- MdmDeviceExists tells a missing device another removal already took from
+-- one the MDM listed again, when DeleteMissingMdmDevice deletes nothing.
+
+-- name: MdmDeviceExists :one
+SELECT EXISTS (
+  SELECT 1 FROM mdm_devices WHERE id = @id AND organization_id = @organization_id
+)::boolean AS found;
+
+-- Device removal deletes evidence row by row, each delete requiring its own
+-- row to be quiet in its WHERE clause. Postgres re-checks that clause against
+-- the committed version of a row an ingestion write updated while the delete
+-- waited, so a heartbeat or report that refreshed is never erased. The
+-- Count* queries then read what is left, and the remover rolls back when that
+-- still puts the device in the fleet.
+
+-- DeleteQuietSerialEvidence removes the quiet heartbeat and state reports of
+-- a machine that reports its serial, unless an MDM inventory holds the serial:
+-- that row answers for the machine, and its classification reads them. It
+-- returns the emails it removed them for, so their account heartbeats can go
+-- too.
+
+-- name: DeleteQuietSerialEvidence :one
+WITH listed AS (
+  SELECT EXISTS (
+    SELECT 1
+    FROM mdm_devices d
+    JOIN device_integration_configs c
+      ON c.id = d.device_integration_config_id
+     AND c.deleted IS FALSE
+    WHERE d.organization_id = @organization_id
+      AND LOWER(d.serial_number) = LOWER(@serial_number::text)
+  ) AS found
+)
+, heartbeats AS (
+  DELETE FROM device_agent_device_syncs s
+  WHERE s.organization_id = @organization_id
+    AND LOWER(s.serial_number) = LOWER(@serial_number::text)
+    AND s.last_seen_at < @quiet_since::timestamptz
+    AND NOT (SELECT found FROM listed)
+  RETURNING LOWER(s.email) AS email
+)
+, reports AS (
+  DELETE FROM device_agent_state_reports r
+  WHERE r.organization_id = @organization_id
+    AND LOWER(r.serial_number) = LOWER(@serial_number::text)
+    AND r.reported_at < @quiet_since::timestamptz
+    AND NOT (SELECT found FROM listed)
+  RETURNING LOWER(r.email) AS email
+)
+, removed AS (
+  SELECT email FROM heartbeats
+  UNION ALL
+  SELECT email FROM reports
+)
+SELECT
+    count(*)::bigint AS deleted
+  , coalesce(array_agg(DISTINCT email), '{}')::text[] AS emails
+FROM removed;
+
+-- DeleteOrphanedAccountHeartbeats removes the quiet account heartbeats of
+-- users left with no agent evidence of their own, which would otherwise
+-- surface as a serial-less device the moment their last machine went. A
+-- present MDM device assigned to the user keeps it: it reads the heartbeat
+-- through the email fallback, and already counts the user.
+
+-- name: DeleteOrphanedAccountHeartbeats :execrows
+DELETE FROM device_agent_syncs a
+WHERE a.organization_id = @organization_id
+  AND LOWER(a.email) = ANY(@emails::text[])
+  AND a.last_seen_at < @quiet_since::timestamptz
+  AND NOT EXISTS (
+    SELECT 1
+    FROM device_agent_device_syncs s
+    WHERE s.organization_id = @organization_id
+      AND LOWER(s.email) = LOWER(a.email)
+  )
+  AND NOT EXISTS (
+    SELECT 1
+    FROM device_agent_state_reports r
+    WHERE r.organization_id = @organization_id
+      AND LOWER(r.email) = LOWER(a.email)
+  )
+  AND NOT EXISTS (
+    SELECT 1
+    FROM mdm_devices d
+    JOIN device_integration_configs c
+      ON c.id = d.device_integration_config_id
+     AND c.deleted IS FALSE
+    WHERE d.organization_id = @organization_id
+      AND LOWER(d.user_email) = LOWER(a.email)
+      AND d.missing_since IS NULL
+  );
+
+-- CountExposedAccountHeartbeats counts the account heartbeats
+-- DeleteOrphanedAccountHeartbeats would take but for being fresh. Removing
+-- the serial evidence exposes each as a serial-less device, so a fresh one
+-- means the user is still polling, quite possibly from this machine.
+
+-- name: CountExposedAccountHeartbeats :one
+SELECT count(*)::bigint AS exposed
+FROM device_agent_syncs a
+WHERE a.organization_id = @organization_id
+  AND LOWER(a.email) = ANY(@emails::text[])
+  AND NOT EXISTS (
+    SELECT 1
+    FROM device_agent_device_syncs s
+    WHERE s.organization_id = @organization_id
+      AND LOWER(s.email) = LOWER(a.email)
+  )
+  AND NOT EXISTS (
+    SELECT 1
+    FROM device_agent_state_reports r
+    WHERE r.organization_id = @organization_id
+      AND LOWER(r.email) = LOWER(a.email)
+  )
+  AND NOT EXISTS (
+    SELECT 1
+    FROM mdm_devices d
+    JOIN device_integration_configs c
+      ON c.id = d.device_integration_config_id
+     AND c.deleted IS FALSE
+    WHERE d.organization_id = @organization_id
+      AND LOWER(d.user_email) = LOWER(a.email)
+      AND d.missing_since IS NULL
+  );
+
+-- CountSerialEvidence reads what still names a serial: agent rows, which
+-- after DeleteQuietSerialEvidence are fresh ones, and MDM inventory rows.
+
+-- name: CountSerialEvidence :one
+SELECT
+    (
+      (SELECT count(*) FROM device_agent_device_syncs s
+       WHERE s.organization_id = @organization_id
+         AND LOWER(s.serial_number) = LOWER(@serial_number::text))
+      + (SELECT count(*) FROM device_agent_state_reports r
+         WHERE r.organization_id = @organization_id
+           AND LOWER(r.serial_number) = LOWER(@serial_number::text))
+    )::bigint AS agent_rows
+  , (
+      SELECT count(*)
+      FROM mdm_devices d
+      JOIN device_integration_configs c
+        ON c.id = d.device_integration_config_id
+       AND c.deleted IS FALSE
+      WHERE d.organization_id = @organization_id
+        AND LOWER(d.serial_number) = LOWER(@serial_number::text)
+    )::bigint AS inventory_rows;
+
+-- DeleteQuietAgentUser removes an agent that reports no serial: its quiet
+-- serial-less state report, and its user's quiet account heartbeat when the
+-- user has no serial evidence (otherwise the heartbeat is not this device's).
+
+-- name: DeleteQuietAgentUser :one
+WITH heartbeats AS (
+  DELETE FROM device_agent_syncs a
+  WHERE a.organization_id = @organization_id
+    AND LOWER(a.email) = LOWER(@email::text)
+    AND a.last_seen_at < @quiet_since::timestamptz
+    AND NOT EXISTS (
+      SELECT 1
+      FROM device_agent_device_syncs s
+      WHERE s.organization_id = @organization_id
+        AND LOWER(s.email) = LOWER(@email::text)
+    )
+    AND NOT EXISTS (
+      SELECT 1
+      FROM device_agent_state_reports r
+      WHERE r.organization_id = @organization_id
+        AND r.serial_number IS NOT NULL
+        AND LOWER(r.email) = LOWER(@email::text)
+    )
+  RETURNING 1
+)
+, reports AS (
+  DELETE FROM device_agent_state_reports r
+  WHERE r.organization_id = @organization_id
+    AND r.serial_number IS NULL
+    AND LOWER(r.email) = LOWER(@email::text)
+    AND r.reported_at < @quiet_since::timestamptz
+  RETURNING 1
+)
+SELECT ((SELECT count(*) FROM heartbeats) + (SELECT count(*) FROM reports))::bigint AS deleted;
+
+-- CountUserEvidence reads what still makes up a serial-less device: its
+-- state report, or its user's account heartbeat when the user has no serial
+-- evidence. After DeleteQuietAgentUser both are fresh ones.
+
+-- name: CountUserEvidence :one
+SELECT (
+    (SELECT count(*) FROM device_agent_state_reports r
+     WHERE r.organization_id = @organization_id
+       AND r.serial_number IS NULL
+       AND LOWER(r.email) = LOWER(@email::text))
+  + (SELECT count(*) FROM device_agent_syncs a
+     WHERE a.organization_id = @organization_id
+       AND LOWER(a.email) = LOWER(@email::text)
+       AND NOT EXISTS (
+         SELECT 1
+         FROM device_agent_device_syncs s
+         WHERE s.organization_id = @organization_id
+           AND LOWER(s.email) = LOWER(@email::text)
+       )
+       AND NOT EXISTS (
+         SELECT 1
+         FROM device_agent_state_reports r
+         WHERE r.organization_id = @organization_id
+           AND r.serial_number IS NOT NULL
+           AND LOWER(r.email) = LOWER(@email::text)
+       ))
+)::bigint AS remaining;
+
+-- ListOrganizationsWithStaleDevices narrows the expiry sweep to organizations
+-- holding a row older than the cutoff. It over-selects (a machine whose
+-- heartbeat is old but whose report is fresh is not stale), and the sweep
+-- settles each candidate against the fleet itself.
+
+-- name: ListOrganizationsWithStaleDevices :many
+SELECT organization_id FROM mdm_devices WHERE missing_since < @stale_before::timestamptz
+UNION
+SELECT organization_id FROM device_agent_device_syncs WHERE last_seen_at < @stale_before::timestamptz
+UNION
+SELECT organization_id FROM device_agent_syncs WHERE last_seen_at < @stale_before::timestamptz
+UNION
+SELECT organization_id FROM device_agent_state_reports WHERE reported_at < @stale_before::timestamptz
+ORDER BY organization_id;

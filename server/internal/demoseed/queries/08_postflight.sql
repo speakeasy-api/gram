@@ -510,7 +510,7 @@ SELECT count(*) FROM (
     AND user_id NOT LIKE @user_like::text
 ) x;
 
--- The MDM fleet: seven devices under one integration. Counted because the
+-- The MDM fleet: eight devices under one integration, one missing. Counted because the
 -- coverage buckets are the point — a rerun that dropped the unresolved or
 -- agentless rows would leave the widgets showing a uniformly healthy fleet.
 

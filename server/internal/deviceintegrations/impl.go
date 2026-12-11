@@ -82,6 +82,7 @@ type Service struct {
 	syncTrigger SyncTrigger
 	features    feature.Provider
 	reader      *Reader
+	remover     *Remover
 
 	// serverURL is this deployment's server URL, handed to providers as
 	// Deps.ServerURL.
@@ -179,6 +180,7 @@ func NewService(
 		syncTrigger: syncTrigger,
 		features:    features,
 		reader:      NewReader(logger, db, features),
+		remover:     NewRemover(logger, db, features, auditLogger),
 		serverURL:   serverURL,
 	}
 }
@@ -786,6 +788,29 @@ func (s *Service) ListFleetDevices(ctx context.Context, payload *gen.ListFleetDe
 		return nil, oops.E(oops.CodeUnexpected, err, "list fleet devices")
 	}
 	return result, nil
+}
+
+func (s *Service) RemoveFleetDevice(ctx context.Context, payload *gen.RemoveFleetDevicePayload) error {
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	if !ok || authCtx == nil {
+		return oops.C(oops.CodeUnauthorized)
+	}
+	if err := s.authz.RequireOrgAdminMutation(ctx, authCtx.ActiveOrganizationID); err != nil {
+		return err
+	}
+
+	logger := s.logger.With(attr.SlogOrganizationID(authCtx.ActiveOrganizationID), attr.SlogUserID(authCtx.UserID))
+
+	err := s.remover.Remove(ctx, authCtx.ActiveOrganizationID, payload.ID, urn.NewPrincipal(urn.PrincipalTypeUser, authCtx.UserID), authCtx.Email)
+	switch {
+	case errors.Is(err, ErrDeviceNotFound):
+		return oops.E(oops.CodeNotFound, err, "device not found")
+	case errors.Is(err, ErrDeviceStillReporting):
+		return oops.E(oops.CodeConflict, err, "device is still reporting: only a device the MDM no longer lists, or whose agent went quiet, can be removed")
+	case err != nil:
+		return oops.E(oops.CodeUnexpected, err, "remove fleet device").LogError(ctx, logger)
+	}
+	return nil
 }
 
 func (s *Service) GetFleetCoverage(ctx context.Context, payload *gen.GetFleetCoveragePayload) (*gen.FleetCoverage, error) {

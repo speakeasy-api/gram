@@ -774,7 +774,10 @@ VALUES ($1, $2, $3,
         $4::text, $5::text, $6::text, $7::text,
         $8::text, $9::text,
         now() - ($10::text)::interval,
-        now() - interval '11 days', now() - ($10::text)::interval, NULL)
+        LEAST(now() - interval '11 days', now() - ($10::text)::interval),
+        now() - ($10::text)::interval,
+        CASE WHEN $11::text = '' THEN NULL
+             ELSE now() - ($11::text)::interval END)
 `
 
 type RolesInsertMDMDeviceParams struct {
@@ -788,6 +791,7 @@ type RolesInsertMDMDeviceParams struct {
 	UserEmail                 string
 	UserID                    pgtype.Text
 	CheckInAgo                string
+	MissingAgo                string
 }
 
 func (q *Queries) RolesInsertMDMDevice(ctx context.Context, arg RolesInsertMDMDeviceParams) error {
@@ -802,6 +806,7 @@ func (q *Queries) RolesInsertMDMDevice(ctx context.Context, arg RolesInsertMDMDe
 		arg.UserEmail,
 		arg.UserID,
 		arg.CheckInAgo,
+		arg.MissingAgo,
 	)
 	return err
 }

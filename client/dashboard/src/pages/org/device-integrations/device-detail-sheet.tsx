@@ -1,5 +1,8 @@
+import { RequireScope } from "@/components/require-scope";
 import { Alert } from "@/components/ui/Alert";
 import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import {
   Collapsible,
   CollapsibleContent,
@@ -14,14 +17,24 @@ import {
 } from "@/components/ui/Sheet";
 import { Text } from "@/components/ui/Text";
 import { formatRelativeTime } from "@/lib/dates";
+import { handleError } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { useOrgRoutes } from "@/routes";
 import type { FleetDevice } from "@gram/client/models/components/fleetdevice.js";
 import type { ManagedDeviceAgentState } from "@gram/client/models/components/manageddeviceagentstate.js";
 import type { ManagedDeviceTool } from "@gram/client/models/components/manageddevicetool.js";
+import { GramError } from "@gram/client/models/errors/gramerror.js";
+import { invalidateAllDeviceIntegrationCoverage } from "@gram/client/react-query/deviceIntegrationCoverage.js";
+import { invalidateAllFleetCoverage } from "@gram/client/react-query/fleetCoverage.js";
+import { invalidateAllFleetDevices } from "@gram/client/react-query/fleetDevices.js";
+import { invalidateAllManagedDevices } from "@gram/client/react-query/managedDevices.js";
+import { useRemoveFleetDeviceMutation } from "@gram/client/react-query/removeFleetDevice.js";
+import { useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns/format";
 import { ChevronDown } from "lucide-react";
+import { useState } from "react";
 import { Link } from "react-router";
+import { toast } from "sonner";
 import {
   coverageDisplay,
   deviceCoverageKey,
@@ -47,13 +60,24 @@ export function DeviceDetailSheet({
   return (
     <Sheet open={open && device !== null} onOpenChange={onOpenChange}>
       <SheetContent className="flex flex-col sm:max-w-xl">
-        {device ? <DeviceDetails device={device} /> : null}
+        {device ? (
+          <DeviceDetails
+            device={device}
+            onRemoved={() => onOpenChange(false)}
+          />
+        ) : null}
       </SheetContent>
     </Sheet>
   );
 }
 
-function DeviceDetails({ device }: { device: FleetDevice }): JSX.Element {
+function DeviceDetails({
+  device,
+  onRemoved,
+}: {
+  device: FleetDevice;
+  onRemoved: () => void;
+}): JSX.Element {
   const display = coverageDisplay(deviceCoverageKey(device));
   const Icon = display.icon;
   const state = device.agentState;
@@ -140,8 +164,99 @@ function DeviceDetails({ device }: { device: FleetDevice }): JSX.Element {
             ) : null}
           </CollapsibleContent>
         </Collapsible>
+
+        {device.removable ? (
+          <RequireScope scope="org:admin" level="section">
+            <RemoveDeviceSection device={device} onRemoved={onRemoved} />
+          </RequireScope>
+        ) : null}
       </div>
     </>
+  );
+}
+
+// Only a device that stopped reporting can be removed: one that still reports
+// would be back on its next sync or poll. The server enforces the same rule.
+function RemoveDeviceSection({
+  device,
+  onRemoved,
+}: {
+  device: FleetDevice;
+  onRemoved: () => void;
+}): JSX.Element {
+  const queryClient = useQueryClient();
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  // Removed here or by someone else first: either way it is off the list.
+  const finish = async (message: string) => {
+    await Promise.all([
+      invalidateAllFleetDevices(queryClient),
+      invalidateAllFleetCoverage(queryClient),
+      invalidateAllManagedDevices(queryClient),
+      invalidateAllDeviceIntegrationCoverage(queryClient),
+    ]);
+    setConfirmOpen(false);
+    toast.success(message);
+    onRemoved();
+  };
+  const remove = useRemoveFleetDeviceMutation({
+    onSuccess: () => finish(`Removed ${deviceName(device)}`),
+    onError: (error) => {
+      if (error instanceof GramError && error.statusCode === 404) {
+        void finish(`${deviceName(device)} was already removed`);
+        return;
+      }
+      // A 409 is the device still reporting, which the dialog explains.
+      if (!(error instanceof GramError && error.statusCode === 409)) {
+        handleError(error, { title: "Couldn't remove the device" });
+      }
+    },
+  });
+  const why = device.inInventory
+    ? "Your MDM no longer lists this device."
+    : "Its agent has stopped reporting.";
+  const comesBack = device.inInventory
+    ? "It comes back if your MDM lists it again."
+    : "It comes back if its agent reports again.";
+  return (
+    <section className="space-y-2">
+      <h3 className="text-eyebrow">Remove</h3>
+      <div className="border-border flex items-center justify-between gap-3 border p-3">
+        <Text small muted>
+          {why} Remove it to take it off this list. A daily sweep removes
+          devices that haven't reported for 90 days.
+        </Text>
+        <Button
+          variant="destructive-secondary"
+          size="sm"
+          className="shrink-0"
+          onClick={() => {
+            remove.reset();
+            setConfirmOpen(true);
+          }}
+        >
+          <Button.Text>Remove device</Button.Text>
+        </Button>
+      </div>
+      <ConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        title={`Remove ${deviceName(device)}?`}
+        description={`It is removed from your devices and from coverage, and the removal is recorded in the audit log. ${comesBack}`}
+        confirmLabel="Remove device"
+        pendingLabel="Removing…"
+        isPending={remove.isPending}
+        onConfirm={() =>
+          remove.mutate({
+            request: { removeFleetDeviceRequestBody: { id: device.id } },
+          })
+        }
+        error={
+          remove.error instanceof GramError && remove.error.statusCode === 409
+            ? "This device is still reporting, so it can't be removed."
+            : undefined
+        }
+      />
+    </section>
   );
 }
 

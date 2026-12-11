@@ -562,14 +562,14 @@ func (s *seeder) postflightCore(ctx context.Context) error {
 			},
 			fail: postflightMustBeZero("%d demo-org rows reference non-demo users"),
 		},
-		// The MDM fleet: seven devices under one integration. Counted because
-		// the coverage buckets are the point — a rerun that dropped the
-		// unresolved or agentless rows would leave the widgets showing a
-		// uniformly healthy fleet.
+		// The MDM fleet: eight devices under one integration, one missing.
+		// Counted because the coverage buckets are the point — a rerun that
+		// dropped the unresolved or agentless rows would leave the widgets
+		// showing a uniformly healthy fleet.
 		{
 			what:  "mdm devices",
 			count: byOrg(s.q.PostflightCountMDMDevices),
-			fail:  postflightMustEqual(7, "expected 7 mdm devices, found %d"),
+			fail:  postflightMustEqual(8, "expected 8 mdm devices, found %d"),
 		},
 		// The machines only their agents list, which the Devices tab marks
 		// "Not in an MDM": one enforcing, one gone quiet.

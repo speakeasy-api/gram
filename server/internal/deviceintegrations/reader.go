@@ -200,6 +200,8 @@ func (r *Reader) FleetDevices(ctx context.Context, query FleetDevicesQuery) (*ge
 		CursorID:       cursor,
 		Bucket:         conv.ToPGTextEmpty(query.CoverageBucket),
 		PolicyState:    conv.ToPGTextEmpty(query.PolicyState),
+		RowID:          uuid.NullUUID{UUID: uuid.Nil, Valid: false},
+		StaleBefore:    pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: 0, Valid: false},
 		UserIds:        nonBlank(query.UserIDs),
 		UserEmails:     nonBlank(query.UserEmails),
 		PageLimit:      int32(query.Limit), //nolint:gosec // callers bound limit to [1,200]

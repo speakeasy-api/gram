@@ -142,7 +142,7 @@ func UsageCommands() []string {
 		"dashboards (list-dashboards|get-dashboard|create-dashboard|update-dashboard|save-dashboard-layout|add-dashboard-widget|remove-dashboard-widget|save-dashboard-filters|duplicate-dashboard|duplicate-built-in-dashboard|delete-dashboard)",
 		"data-exports (list-destinations|list-for-org|create-destination|update-destination|delete-destination|list-routes|create-route|update-route|delete-route|test-route)",
 		"deployments (get-deployment|get-latest-deployment|get-active-deployment|create-deployment|evolve|redeploy|list-deployments|get-deployment-logs|evaluate-open-ap-iv3|get-deployment-evaluation)",
-		"device-integrations (list-providers|get-config|upsert-config|delete-config|test-connection|list-schedules|set-schedule-enabled|retry-schedule|list-managed-devices|get-coverage|list-fleet-devices|get-fleet-coverage)",
+		"device-integrations (list-providers|get-config|upsert-config|delete-config|test-connection|list-schedules|set-schedule-enabled|retry-schedule|list-managed-devices|get-coverage|list-fleet-devices|remove-fleet-device|get-fleet-coverage)",
 		"device-profiles (list-profiles|get-profile|create-profile|update-profile|delete-profile|list-rules|replace-rules|check-person)",
 		"domains (get-domain|list-domains|create-domain|update-domain|set-root-mcp-endpoint|list-root-mcp-servers|reconcile-domain|check-health|delete-domain|list-mcp-endpoints)",
 		"environments (create-environment|list-environments|update-environment|clone-environment|delete-environment|set-source-environment-link|delete-source-environment-link|get-source-environment|set-toolset-environment-link|delete-toolset-environment-link|get-toolset-environment)",
@@ -1320,6 +1320,11 @@ func ParseEndpoint(
 		deviceIntegrationsListFleetDevicesLimitFlag          = deviceIntegrationsListFleetDevicesFlags.String("limit", "50", "")
 		deviceIntegrationsListFleetDevicesApikeyTokenFlag    = deviceIntegrationsListFleetDevicesFlags.String("apikey-token", "", "")
 		deviceIntegrationsListFleetDevicesSessionTokenFlag   = deviceIntegrationsListFleetDevicesFlags.String("session-token", "", "")
+
+		deviceIntegrationsRemoveFleetDeviceFlags            = flag.NewFlagSet("remove-fleet-device", flag.ExitOnError)
+		deviceIntegrationsRemoveFleetDeviceBodyFlag         = deviceIntegrationsRemoveFleetDeviceFlags.String("body", "REQUIRED", "")
+		deviceIntegrationsRemoveFleetDeviceApikeyTokenFlag  = deviceIntegrationsRemoveFleetDeviceFlags.String("apikey-token", "", "")
+		deviceIntegrationsRemoveFleetDeviceSessionTokenFlag = deviceIntegrationsRemoveFleetDeviceFlags.String("session-token", "", "")
 
 		deviceIntegrationsGetFleetCoverageFlags            = flag.NewFlagSet("get-fleet-coverage", flag.ExitOnError)
 		deviceIntegrationsGetFleetCoverageProviderFlag     = deviceIntegrationsGetFleetCoverageFlags.String("provider", "", "")
@@ -6218,6 +6223,7 @@ func ParseEndpoint(
 	deviceIntegrationsListManagedDevicesFlags.Usage = deviceIntegrationsListManagedDevicesUsage
 	deviceIntegrationsGetCoverageFlags.Usage = deviceIntegrationsGetCoverageUsage
 	deviceIntegrationsListFleetDevicesFlags.Usage = deviceIntegrationsListFleetDevicesUsage
+	deviceIntegrationsRemoveFleetDeviceFlags.Usage = deviceIntegrationsRemoveFleetDeviceUsage
 	deviceIntegrationsGetFleetCoverageFlags.Usage = deviceIntegrationsGetFleetCoverageUsage
 
 	deviceProfilesFlags.Usage = deviceProfilesUsage
@@ -8135,6 +8141,9 @@ func ParseEndpoint(
 
 			case "list-fleet-devices":
 				epf = deviceIntegrationsListFleetDevicesFlags
+
+			case "remove-fleet-device":
+				epf = deviceIntegrationsRemoveFleetDeviceFlags
 
 			case "get-fleet-coverage":
 				epf = deviceIntegrationsGetFleetCoverageFlags
@@ -11776,6 +11785,9 @@ func ParseEndpoint(
 			case "list-fleet-devices":
 				endpoint = c.ListFleetDevices()
 				data, err = deviceintegrationsc.BuildListFleetDevicesPayload(*deviceIntegrationsListFleetDevicesProviderFlag, *deviceIntegrationsListFleetDevicesInInventoryFlag, *deviceIntegrationsListFleetDevicesCoverageBucketFlag, *deviceIntegrationsListFleetDevicesPolicyStateFlag, *deviceIntegrationsListFleetDevicesUserIdsFlag, *deviceIntegrationsListFleetDevicesUserEmailsFlag, *deviceIntegrationsListFleetDevicesCursorFlag, *deviceIntegrationsListFleetDevicesLimitFlag, *deviceIntegrationsListFleetDevicesApikeyTokenFlag, *deviceIntegrationsListFleetDevicesSessionTokenFlag)
+			case "remove-fleet-device":
+				endpoint = c.RemoveFleetDevice()
+				data, err = deviceintegrationsc.BuildRemoveFleetDevicePayload(*deviceIntegrationsRemoveFleetDeviceBodyFlag, *deviceIntegrationsRemoveFleetDeviceApikeyTokenFlag, *deviceIntegrationsRemoveFleetDeviceSessionTokenFlag)
 			case "get-fleet-coverage":
 				endpoint = c.GetFleetCoverage()
 				data, err = deviceintegrationsc.BuildGetFleetCoveragePayload(*deviceIntegrationsGetFleetCoverageProviderFlag, *deviceIntegrationsGetFleetCoverageApikeyTokenFlag, *deviceIntegrationsGetFleetCoverageSessionTokenFlag)
@@ -19241,6 +19253,7 @@ func deviceIntegrationsUsage() {
 	fmt.Fprintln(os.Stderr, `    list-managed-devices: Page through the org's synced MDM device inventory, newest first, with each device's coverage bucket.`)
 	fmt.Fprintln(os.Stderr, `    get-coverage: Summarize agent coverage across the org's connected MDM inventories, optionally scoped to one provider.`)
 	fmt.Fprintln(os.Stderr, `    list-fleet-devices: Page through every device the org can see, newest first: its connected MDM inventories plus the machines running the agent that no inventory holds, each with its coverage bucket and policy state.`)
+	fmt.Fprintln(os.Stderr, `    remove-fleet-device: Remove a device that stopped reporting from the org's fleet: an MDM device the MDM no longer lists, or an agent-only machine whose agent went quiet. A removed agent machine returns if its agent reports again. A daily sweep also removes devices that have not reported for 90 days.`)
 	fmt.Fprintln(os.Stderr, `    get-fleet-coverage: Summarize agent coverage and policy enforcement across every device the org can see, with or without a connected MDM, optionally scoped to one provider's inventory.`)
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, "Additional help:")
@@ -19510,6 +19523,28 @@ func deviceIntegrationsListFleetDevicesUsage() {
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, "Example:")
 	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "device-integrations list-fleet-devices --provider \"abc123\" --in-inventory false --coverage-bucket \"agent_stale\" --policy-state \"outdated\" --user-ids '[\n      \"abc123\"\n   ]' --user-emails '[\n      \"abc123\"\n   ]' --cursor \"abc123\" --limit 2 --apikey-token \"abc123\" --session-token \"abc123\"")
+}
+
+func deviceIntegrationsRemoveFleetDeviceUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] device-integrations remove-fleet-device", os.Args[0])
+	fmt.Fprint(os.Stderr, " -body JSON")
+	fmt.Fprint(os.Stderr, " -apikey-token STRING")
+	fmt.Fprint(os.Stderr, " -session-token STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `Remove a device that stopped reporting from the org's fleet: an MDM device the MDM no longer lists, or an agent-only machine whose agent went quiet. A removed agent machine returns if its agent reports again. A daily sweep also removes devices that have not reported for 90 days.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -body JSON: `)
+	fmt.Fprintln(os.Stderr, `    -apikey-token STRING: `)
+	fmt.Fprintln(os.Stderr, `    -session-token STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "device-integrations remove-fleet-device --body '{\n      \"id\": \"abc123\"\n   }' --apikey-token \"abc123\" --session-token \"abc123\"")
 }
 
 func deviceIntegrationsGetFleetCoverageUsage() {

@@ -552,7 +552,7 @@ function DevicesWidget({ className }: { className?: string }): JSX.Element {
         <ListSkeleton />
       ) : query.isError || !c ? (
         <LoadError />
-      ) : c.totalDevices === 0 ? (
+      ) : c.totalDevices === 0 && c.missing === 0 ? (
         <p className="text-muted-foreground px-6 py-5 text-sm">
           No devices yet. Connect a device management tool to see your fleet.
         </p>

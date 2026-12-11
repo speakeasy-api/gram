@@ -61,6 +61,10 @@ type Client struct {
 	// listFleetDevices endpoint.
 	ListFleetDevicesDoer goahttp.Doer
 
+	// RemoveFleetDevice Doer is the HTTP client used to make requests to the
+	// removeFleetDevice endpoint.
+	RemoveFleetDeviceDoer goahttp.Doer
+
 	// GetFleetCoverage Doer is the HTTP client used to make requests to the
 	// getFleetCoverage endpoint.
 	GetFleetCoverageDoer goahttp.Doer
@@ -97,6 +101,7 @@ func NewClient(
 		ListManagedDevicesDoer: doer,
 		GetCoverageDoer:        doer,
 		ListFleetDevicesDoer:   doer,
+		RemoveFleetDeviceDoer:  doer,
 		GetFleetCoverageDoer:   doer,
 		RestoreResponseBody:    restoreBody,
 		scheme:                 scheme,
@@ -365,6 +370,30 @@ func (c *Client) ListFleetDevices() goa.Endpoint {
 		resp, err := c.ListFleetDevicesDoer.Do(req)
 		if err != nil {
 			return nil, goahttp.ErrRequestError("deviceIntegrations", "listFleetDevices", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// RemoveFleetDevice returns an endpoint that makes HTTP requests to the
+// deviceIntegrations service removeFleetDevice server.
+func (c *Client) RemoveFleetDevice() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeRemoveFleetDeviceRequest(c.encoder)
+		decodeResponse = DecodeRemoveFleetDeviceResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildRemoveFleetDeviceRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.RemoveFleetDeviceDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("deviceIntegrations", "removeFleetDevice", err)
 		}
 		return decodeResponse(resp)
 	}

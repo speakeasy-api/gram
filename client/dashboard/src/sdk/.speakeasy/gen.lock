@@ -283,6 +283,7 @@ trackedFiles:
   src/funcs/deviceIntegrationsListManagedDevices.ts: {}
   src/funcs/deviceIntegrationsListProviders.ts: {}
   src/funcs/deviceIntegrationsListSchedules.ts: {}
+  src/funcs/deviceIntegrationsRemoveFleetDevice.ts: {}
   src/funcs/deviceIntegrationsRetrySchedule.ts: {}
   src/funcs/deviceIntegrationsSetScheduleEnabled.ts: {}
   src/funcs/deviceIntegrationsTestConnection.ts: {}
@@ -1911,6 +1912,7 @@ trackedFiles:
   src/models/components/remotesessionissuerrefresh.ts: {}
   src/models/components/removeclientfrommcpserverrequestbody.ts: {}
   src/models/components/removedashboardwidgetrequestbody.ts: {}
+  src/models/components/removefleetdevicerequestbody.ts: {}
   src/models/components/renameagentform.ts: {}
   src/models/components/rendertemplatebyidrequestbody.ts: {}
   src/models/components/rendertemplaterequestbody.ts: {}
@@ -3073,6 +3075,7 @@ trackedFiles:
   src/models/operations/releasesessionquarantine.ts: {}
   src/models/operations/removeagentconnectionblock.ts: {}
   src/models/operations/removedashboardwidget.ts: {}
+  src/models/operations/removefleetdevice.ts: {}
   src/models/operations/removemetamcpmember.ts: {}
   src/models/operations/removeoauthserver.ts: {}
   src/models/operations/removeorganizationremotesessionclientfrommcpserver.ts: {}
@@ -4150,6 +4153,7 @@ trackedFiles:
   src/react-query/remoteSessionsListBindings.ts: {}
   src/react-query/removeAgentConnectionBlock.ts: {}
   src/react-query/removeDashboardWidget.ts: {}
+  src/react-query/removeFleetDevice.ts: {}
   src/react-query/removeMetaMcpMember.ts: {}
   src/react-query/removeOAuthServer.ts: {}
   src/react-query/removeOrganizationRemoteSessionClientFromMcpServer.ts: {}
@@ -12918,6 +12922,15 @@ examples:
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
         "500":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
+  removeFleetDevice:
+    speakeasy-default-remove-fleet-device:
+      requestBody:
+        application/json: {"id": "<id>"}
+      responses:
+        "400":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
+        "500":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
   removeMetaMcpMember:
     speakeasy-default-remove-meta-mcp-member:
       parameters:

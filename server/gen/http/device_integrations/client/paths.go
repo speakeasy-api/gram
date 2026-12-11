@@ -62,6 +62,11 @@ func ListFleetDevicesDeviceIntegrationsPath() string {
 	return "/rpc/deviceIntegrations.listFleetDevices"
 }
 
+// RemoveFleetDeviceDeviceIntegrationsPath returns the URL path to the deviceIntegrations service removeFleetDevice HTTP endpoint.
+func RemoveFleetDeviceDeviceIntegrationsPath() string {
+	return "/rpc/deviceIntegrations.removeFleetDevice"
+}
+
 // GetFleetCoverageDeviceIntegrationsPath returns the URL path to the deviceIntegrations service getFleetCoverage HTTP endpoint.
 func GetFleetCoverageDeviceIntegrationsPath() string {
 	return "/rpc/deviceIntegrations.getFleetCoverage"

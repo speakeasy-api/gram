@@ -503,6 +503,21 @@ VALUES (@device_integration_config_id, @organization_id, @external_id, NULLIF(@u
 INSERT INTO device_agent_device_syncs (organization_id, serial_number, email, hostname, first_seen_at, last_seen_at)
 VALUES (@organization_id, @serial_number, @email, NULLIF(@hostname::text, ''), @seen_at, @seen_at);
 
+-- name: TouchDeviceAgentDeviceSyncFixture :exec
+UPDATE device_agent_device_syncs
+SET last_seen_at = clock_timestamp()
+WHERE organization_id = @organization_id
+  AND serial_number = @serial_number;
+
+-- CountLockWaitsFixture counts the backends of the current database waiting
+-- on a lock, so a test can hold one until the code under test is blocked.
+
+-- name: CountLockWaitsFixture :one
+SELECT count(*)::bigint AS waiting
+FROM pg_catalog.pg_stat_activity
+WHERE datname = current_database()
+  AND wait_event_type = 'Lock';
+
 -- name: PauseDeviceIntegrationSyncsFixture :exec
 UPDATE device_integration_syncs s
 SET auto_paused_at = clock_timestamp(),

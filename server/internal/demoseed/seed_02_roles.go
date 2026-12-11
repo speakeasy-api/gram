@@ -159,7 +159,7 @@ var rolesSlackMappings = [][2]int{{1, 1}, {3, 3}, {5, 4}, {6, 1}, {7, 5}, {10, 1
 
 // rolesMDMDevice is one device in the Jamf inventory. owner is the handle its
 // email is built from; hasUser is false for the device whose address resolves
-// to nobody.
+// to nobody. missingAgo is empty while Jamf still lists the device.
 type rolesMDMDevice struct {
 	n          int
 	serial     string
@@ -169,20 +169,25 @@ type rolesMDMDevice struct {
 	owner      string
 	hasUser    bool
 	checkInAgo string
+	missingAgo string
 }
 
 var rolesMDMDevices = []rolesMDMDevice{
-	{1, "C02DEMO0001", "amara-mbp", "macOS", "15.3", "amara", true, "2 hours"},
-	{2, "C02DEMO0002", "jonas-mbp", "macOS", "15.2", "jonas", true, "5 hours"},
-	{3, "C02DEMO0003", "priya-mbp", "macOS", "14.7", "priya", true, "1 day"},
+	{1, "C02DEMO0001", "amara-mbp", "macOS", "15.3", "amara", true, "2 hours", ""},
+	{2, "C02DEMO0002", "jonas-mbp", "macOS", "15.2", "jonas", true, "5 hours", ""},
+	{3, "C02DEMO0003", "priya-mbp", "macOS", "14.7", "priya", true, "1 day", ""},
 	// The contractor's machine: enrolled, but the agent stopped reporting.
-	{4, "C02DEMO0004", "mateo-mbp", "macOS", "14.6", "mateo", true, "6 days"},
+	{4, "C02DEMO0004", "mateo-mbp", "macOS", "14.6", "mateo", true, "6 days", ""},
 	// The one Windows machine Jamf enrolled, and the one with no agent at all.
-	{5, "WINDEMO0005", "HANA-WIN11", "Windows", "11 23H2", "hana", true, "8 hours"},
-	{6, "C02DEMO0006", "lucas-mbp", "macOS", "15.3", "lucas", true, "3 hours"},
+	{5, "WINDEMO0005", "HANA-WIN11", "Windows", "11 23H2", "hana", true, "8 hours", ""},
+	{6, "C02DEMO0006", "lucas-mbp", "macOS", "15.3", "lucas", true, "3 hours", ""},
 	// A spare laptop the MDM reports against an address no member holds: the
 	// unresolved-email bucket, which is a real state and not an error.
-	{7, "C02DEMO0007", "acme-spare-01", "macOS", "14.4", "contractor.pool", false, "4 days"},
+	{7, "C02DEMO0007", "acme-spare-01", "macOS", "14.4", "contractor.pool", false, "4 days", ""},
+	// Jonas's previous laptop, wiped and returned: Jamf stopped listing it, so
+	// it reads missing, sits outside the coverage total, and is the one device
+	// an admin can remove. Three weeks keeps it well short of expiry.
+	{8, "C02DEMO0008", "jonas-old-mbp", "macOS", "14.1", "jonas", true, "24 days", "21 days"},
 }
 
 // seedRoles: Custom roles, plugins, Slack and directory sync, devices, AI scan targets, billing contract.
@@ -775,6 +780,7 @@ func (s *seeder) seedRolesAccountsAndDevices(ctx context.Context) error {
 			UserEmail:                 s.email(d.owner),
 			UserID:                    userID,
 			CheckInAgo:                d.checkInAgo,
+			MissingAgo:                d.missingAgo,
 		}); err != nil {
 			return fmt.Errorf("insert demo mdm device %d: %w", d.n, err)
 		}

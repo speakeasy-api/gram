@@ -118,7 +118,7 @@ func TestCoverageBucketsAndUnmanagedAgents(t *testing.T) {
 	require.Equal(t, int64(1), counts.NoEmail)
 	require.Equal(t, int64(1), counts.UnresolvedEmail)
 	require.Equal(t, int64(1), counts.Missing)
-	require.Equal(t, int64(6), counts.Total)
+	require.Equal(t, int64(5), counts.Total, "the missing device is counted apart, not in the total")
 
 	unmanaged, err := store.repo.CountUnmanagedAgentUsers(ctx, repo.CountUnmanagedAgentUsersParams{
 		DeviceLevel:    false,
@@ -487,7 +487,7 @@ func TestCoverageBucketDefinitionsAgreeAcrossQueries(t *testing.T) {
 			require.Equal(t, want, listed[bucket],
 				"device_level=%v: GetCoverageCounts and ListManagedDevices disagree on %s", deviceLevel, bucket)
 		}
-		require.EqualValues(t, len(rows), counts.Total, "device_level=%v: every device lands in exactly one bucket", deviceLevel)
+		require.EqualValues(t, len(rows), counts.Total+counts.Missing, "device_level=%v: every device lands in exactly one bucket, and the total is the present ones", deviceLevel)
 	}
 }
 

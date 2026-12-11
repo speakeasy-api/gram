@@ -700,6 +700,7 @@ var routes = map[string]route{
 	"POST /rpc/deployments.evolve":                                            {headers: []string{"Gram-Key", "Gram-Session"}, cookies: []string{"gram_session"}},
 	"POST /rpc/deployments.redeploy":                                          {headers: []string{"Gram-Key", "Gram-Session"}, cookies: []string{"gram_session"}},
 	"POST /rpc/deviceIntegrations.deleteConfig":                               {headers: []string{"Gram-Key", "Gram-Session"}, cookies: []string{"gram_session"}},
+	"POST /rpc/deviceIntegrations.removeFleetDevice":                          {headers: []string{"Gram-Key", "Gram-Session"}, cookies: []string{"gram_session"}},
 	"POST /rpc/deviceIntegrations.retrySchedule":                              {headers: []string{"Gram-Key", "Gram-Session"}, cookies: []string{"gram_session"}},
 	"POST /rpc/deviceIntegrations.setScheduleEnabled":                         {headers: []string{"Gram-Key", "Gram-Session"}, cookies: []string{"gram_session"}},
 	"POST /rpc/deviceIntegrations.testConnection":                             {headers: []string{"Gram-Key", "Gram-Session"}, cookies: []string{"gram_session"}},

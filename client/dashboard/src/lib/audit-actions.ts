@@ -108,6 +108,8 @@ export const AUDIT_ACTIONS = [
   "deployments:create",
   "deployments:evolve",
   "deployments:redeploy",
+  "device:expire",
+  "device:remove",
   "device_agent_ai_scan_target:create",
   "device_agent_ai_scan_target:delete",
   "device_agent_ai_scan_target:update",
@@ -699,6 +701,10 @@ export function staticActionPhrase(action: AuditAction): string {
     case "deployments:redeploy":
       return "redeployed deployment";
 
+    case "device:remove":
+      return "removed device";
+    case "device:expire":
+      return "removed stale device";
     case "device_agent_ai_scan_target:create":
       return "added AI scan target";
     case "device_agent_ai_scan_target:update":

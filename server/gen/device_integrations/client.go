@@ -26,12 +26,13 @@ type Client struct {
 	ListManagedDevicesEndpoint goa.Endpoint
 	GetCoverageEndpoint        goa.Endpoint
 	ListFleetDevicesEndpoint   goa.Endpoint
+	RemoveFleetDeviceEndpoint  goa.Endpoint
 	GetFleetCoverageEndpoint   goa.Endpoint
 }
 
 // NewClient initializes a "deviceIntegrations" service client given the
 // endpoints.
-func NewClient(listProviders, getConfig, upsertConfig, deleteConfig, testConnection, listSchedules, setScheduleEnabled, retrySchedule, listManagedDevices, getCoverage, listFleetDevices, getFleetCoverage goa.Endpoint) *Client {
+func NewClient(listProviders, getConfig, upsertConfig, deleteConfig, testConnection, listSchedules, setScheduleEnabled, retrySchedule, listManagedDevices, getCoverage, listFleetDevices, removeFleetDevice, getFleetCoverage goa.Endpoint) *Client {
 	return &Client{
 		ListProvidersEndpoint:      listProviders,
 		GetConfigEndpoint:          getConfig,
@@ -44,6 +45,7 @@ func NewClient(listProviders, getConfig, upsertConfig, deleteConfig, testConnect
 		ListManagedDevicesEndpoint: listManagedDevices,
 		GetCoverageEndpoint:        getCoverage,
 		ListFleetDevicesEndpoint:   listFleetDevices,
+		RemoveFleetDeviceEndpoint:  removeFleetDevice,
 		GetFleetCoverageEndpoint:   getFleetCoverage,
 	}
 }
@@ -294,6 +296,25 @@ func (c *Client) ListFleetDevices(ctx context.Context, p *ListFleetDevicesPayloa
 		return
 	}
 	return ires.(*ListFleetDevicesResult), nil
+}
+
+// RemoveFleetDevice calls the "removeFleetDevice" endpoint of the
+// "deviceIntegrations" service.
+// RemoveFleetDevice may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - error: internal error
+func (c *Client) RemoveFleetDevice(ctx context.Context, p *RemoveFleetDevicePayload) (err error) {
+	_, err = c.RemoveFleetDeviceEndpoint(ctx, p)
+	return
 }
 
 // GetFleetCoverage calls the "getFleetCoverage" endpoint of the

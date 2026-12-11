@@ -80,7 +80,8 @@ type DeviceCoverageOutput struct {
 	// MDMConnected is false when no MDM integration is connected. The gap
 	// buckets are then always 0, because nothing lists the devices without
 	// the agent.
-	MDMConnected bool  `json:"mdm_connected"`
+	MDMConnected bool `json:"mdm_connected"`
+	// TotalDevices leaves out missing devices, which Missing counts apart.
 	TotalDevices int64 `json:"total_devices"`
 	// AgentOnlyDevices run the agent but are in no connected MDM inventory.
 	AgentOnlyDevices int64 `json:"agent_only_devices"`

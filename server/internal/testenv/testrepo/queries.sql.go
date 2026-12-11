@@ -499,6 +499,23 @@ func (q *Queries) CountLiveWorkloadDeviceKeysFixture(ctx context.Context, arg Co
 	return count, err
 }
 
+const countLockWaitsFixture = `-- name: CountLockWaitsFixture :one
+
+SELECT count(*)::bigint AS waiting
+FROM pg_catalog.pg_stat_activity
+WHERE datname = current_database()
+  AND wait_event_type = 'Lock'
+`
+
+// CountLockWaitsFixture counts the backends of the current database waiting
+// on a lock, so a test can hold one until the code under test is blocked.
+func (q *Queries) CountLockWaitsFixture(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countLockWaitsFixture)
+	var waiting int64
+	err := row.Scan(&waiting)
+	return waiting, err
+}
+
 const countMcpMetadataForBackendIDFixture = `-- name: CountMcpMetadataForBackendIDFixture :one
 SELECT count(*)
 FROM mcp_metadata
@@ -9561,6 +9578,23 @@ WHERE organization_id = $1::text
 // Test-only tombstone of an organization's internal session issuer.
 func (q *Queries) TombstoneInternalSessionIssuerFixture(ctx context.Context, organizationID string) error {
 	_, err := q.db.Exec(ctx, tombstoneInternalSessionIssuerFixture, organizationID)
+	return err
+}
+
+const touchDeviceAgentDeviceSyncFixture = `-- name: TouchDeviceAgentDeviceSyncFixture :exec
+UPDATE device_agent_device_syncs
+SET last_seen_at = clock_timestamp()
+WHERE organization_id = $1
+  AND serial_number = $2
+`
+
+type TouchDeviceAgentDeviceSyncFixtureParams struct {
+	OrganizationID string
+	SerialNumber   string
+}
+
+func (q *Queries) TouchDeviceAgentDeviceSyncFixture(ctx context.Context, arg TouchDeviceAgentDeviceSyncFixtureParams) error {
+	_, err := q.db.Exec(ctx, touchDeviceAgentDeviceSyncFixture, arg.OrganizationID, arg.SerialNumber)
 	return err
 }
 

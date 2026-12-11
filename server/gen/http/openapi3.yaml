@@ -39237,6 +39237,97 @@ paths:
             x-speakeasy-name-override: listSchedules
             x-speakeasy-react-hook:
                 name: DeviceIntegrationSchedules
+    /rpc/deviceIntegrations.removeFleetDevice:
+        post:
+            description: 'Remove a device that stopped reporting from the org''s fleet: an MDM device the MDM no longer lists, or an agent-only machine whose agent went quiet. A removed agent machine returns if its agent reports again. A daily sweep also removes devices that have not reported for 90 days.'
+            operationId: removeFleetDevice
+            parameters:
+                - allowEmptyValue: true
+                  description: API Key header
+                  in: header
+                  name: Gram-Key
+                  schema:
+                    description: API Key header
+                    type: string
+                - allowEmptyValue: true
+                  description: Session header
+                  in: header
+                  name: Gram-Session
+                  schema:
+                    description: Session header
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/RemoveFleetDeviceRequestBody'
+                required: true
+            responses:
+                "204":
+                    description: No Content response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+            security:
+                - apikey_header_Gram-Key: []
+                - session_header_Gram-Session: []
+            summary: removeFleetDevice deviceIntegrations
+            tags:
+                - deviceIntegrations
+            x-speakeasy-name-override: removeFleetDevice
+            x-speakeasy-react-hook:
+                name: RemoveFleetDevice
     /rpc/deviceIntegrations.retrySchedule:
         post:
             description: Make one sync schedule due immediately, lifting any automatic pause and resetting its failure streak.
@@ -119800,7 +119891,7 @@ components:
                     format: int64
                 total_devices:
                     type: integer
-                    description: All synced devices, including missing ones.
+                    description: Synced devices the MDM still lists. Missing devices are counted apart in missing, not here.
                     format: int64
                 unmanaged_agent_users:
                     type: integer
@@ -122260,7 +122351,7 @@ components:
                     format: int64
                 total_devices:
                     type: integer
-                    description: Every device counted here, missing and agent-only ones included.
+                    description: Every device counted here except missing ones, which are counted apart in missing. Agent-only machines are included.
                     format: int64
                 unresolved_email:
                     type: integer
@@ -122351,6 +122442,9 @@ components:
                 provider:
                     type: string
                     description: Provider the device was synced from. Omitted for an agent-only machine.
+                removable:
+                    type: boolean
+                    description: 'True when removeFleetDevice accepts this device: an MDM device the MDM no longer lists, or an agent-only machine whose agent went quiet. A device that still reports would come straight back, so it is never removable.'
                 serial_number:
                     type: string
                     description: Hardware serial number, from the MDM or the agent. Omitted when neither reported one.
@@ -122365,6 +122459,7 @@ components:
                 - id
                 - in_inventory
                 - coverage_bucket
+                - removable
                 - first_seen_at
                 - last_seen_at
         FunctionEnvironmentVariable:
@@ -136529,6 +136624,14 @@ components:
             required:
                 - id
                 - placement_id
+        RemoveFleetDeviceRequestBody:
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: Device ID from listFleetDevices.
+            required:
+                - id
         RenameAgentForm:
             type: object
             properties:

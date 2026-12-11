@@ -43,6 +43,8 @@ func listFleet(t *testing.T, ctx context.Context, store *Store, orgID string, de
 		CursorID:       filter.cursor,
 		Bucket:         conv.ToPGTextEmpty(""),
 		PolicyState:    conv.ToPGTextEmpty(""),
+		RowID:          uuid.NullUUID{UUID: uuid.Nil, Valid: false},
+		StaleBefore:    pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: 0, Valid: false},
 		UserIds:        nil,
 		UserEmails:     nil,
 		PageLimit:      limit,
@@ -209,7 +211,7 @@ func TestFleetMergesAgentMachinesIntoInventory(t *testing.T) {
 
 		counts := fleetCounts(t, ctx, store, orgID, deviceLevel, now, "")
 		require.True(t, counts.MdmConnected)
-		require.EqualValues(t, 5, counts.Total)
+		require.EqualValues(t, 4, counts.Total, "S-GONE is missing, so it is counted apart")
 		require.EqualValues(t, 2, counts.AgentOnly)
 		require.EqualValues(t, 1, counts.Missing)
 
@@ -217,7 +219,7 @@ func TestFleetMergesAgentMachinesIntoInventory(t *testing.T) {
 		scoped := listFleet(t, ctx, store, orgID, deviceLevel, now, fleetFilter{provider: cfg.Config.Provider})
 		require.Len(t, scoped, 3)
 		scopedCounts := fleetCounts(t, ctx, store, orgID, deviceLevel, now, cfg.Config.Provider)
-		require.EqualValues(t, 3, scopedCounts.Total)
+		require.EqualValues(t, 2, scopedCounts.Total, "S-GONE is listed but missing")
 		require.Zero(t, scopedCounts.AgentOnly)
 
 		agentOnly := false
@@ -310,7 +312,7 @@ func TestFleetCountsAgreeWithList(t *testing.T) {
 		for bucket, want := range aggregate {
 			require.Equal(t, want, listed[bucket], "device_level=%v: counts and list disagree on %s", deviceLevel, bucket)
 		}
-		require.EqualValues(t, len(rows), counts.Total)
+		require.EqualValues(t, len(rows), counts.Total+counts.Missing, "the total is every listed device except the missing ones")
 		require.EqualValues(t, 3, counts.AgentOnly, "A-ONE, mix-loose and mix-old")
 
 		// Both kinds page under one cursor, newest first, with no row twice.

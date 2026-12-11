@@ -30,6 +30,7 @@ type Server struct {
 	ListManagedDevices http.Handler
 	GetCoverage        http.Handler
 	ListFleetDevices   http.Handler
+	RemoveFleetDevice  http.Handler
 	GetFleetCoverage   http.Handler
 }
 
@@ -71,6 +72,7 @@ func New(
 			{"ListManagedDevices", "GET", "/rpc/deviceIntegrations.listManagedDevices"},
 			{"GetCoverage", "GET", "/rpc/deviceIntegrations.getCoverage"},
 			{"ListFleetDevices", "GET", "/rpc/deviceIntegrations.listFleetDevices"},
+			{"RemoveFleetDevice", "POST", "/rpc/deviceIntegrations.removeFleetDevice"},
 			{"GetFleetCoverage", "GET", "/rpc/deviceIntegrations.getFleetCoverage"},
 		},
 		ListProviders:      NewListProvidersHandler(e.ListProviders, mux, decoder, encoder, errhandler, formatter),
@@ -84,6 +86,7 @@ func New(
 		ListManagedDevices: NewListManagedDevicesHandler(e.ListManagedDevices, mux, decoder, encoder, errhandler, formatter),
 		GetCoverage:        NewGetCoverageHandler(e.GetCoverage, mux, decoder, encoder, errhandler, formatter),
 		ListFleetDevices:   NewListFleetDevicesHandler(e.ListFleetDevices, mux, decoder, encoder, errhandler, formatter),
+		RemoveFleetDevice:  NewRemoveFleetDeviceHandler(e.RemoveFleetDevice, mux, decoder, encoder, errhandler, formatter),
 		GetFleetCoverage:   NewGetFleetCoverageHandler(e.GetFleetCoverage, mux, decoder, encoder, errhandler, formatter),
 	}
 }
@@ -104,6 +107,7 @@ func (s *Server) Use(m func(http.Handler) http.Handler) {
 	s.ListManagedDevices = m(s.ListManagedDevices)
 	s.GetCoverage = m(s.GetCoverage)
 	s.ListFleetDevices = m(s.ListFleetDevices)
+	s.RemoveFleetDevice = m(s.RemoveFleetDevice)
 	s.GetFleetCoverage = m(s.GetFleetCoverage)
 }
 
@@ -123,6 +127,7 @@ func Mount(mux goahttp.Muxer, h *Server) {
 	MountListManagedDevicesHandler(mux, h.ListManagedDevices)
 	MountGetCoverageHandler(mux, h.GetCoverage)
 	MountListFleetDevicesHandler(mux, h.ListFleetDevices)
+	MountRemoveFleetDeviceHandler(mux, h.RemoveFleetDevice)
 	MountGetFleetCoverageHandler(mux, h.GetFleetCoverage)
 }
 
@@ -694,6 +699,60 @@ func NewListFleetDevicesHandler(
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
 		ctx = context.WithValue(ctx, goa.MethodKey, "listFleetDevices")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "deviceIntegrations")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountRemoveFleetDeviceHandler configures the mux to serve the
+// "deviceIntegrations" service "removeFleetDevice" endpoint.
+func MountRemoveFleetDeviceHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/rpc/deviceIntegrations.removeFleetDevice", f)
+}
+
+// NewRemoveFleetDeviceHandler creates a HTTP handler which loads the HTTP
+// request and calls the "deviceIntegrations" service "removeFleetDevice"
+// endpoint.
+func NewRemoveFleetDeviceHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeRemoveFleetDeviceRequest(mux, decoder)
+		encodeResponse = EncodeRemoveFleetDeviceResponse(encoder)
+		encodeError    = EncodeRemoveFleetDeviceError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "removeFleetDevice")
 		ctx = context.WithValue(ctx, goa.ServiceKey, "deviceIntegrations")
 		payload, err := decodeRequest(r)
 		if err != nil {

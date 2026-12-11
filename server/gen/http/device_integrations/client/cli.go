@@ -521,6 +521,38 @@ func BuildListFleetDevicesPayload(deviceIntegrationsListFleetDevicesProvider str
 	return v, nil
 }
 
+// BuildRemoveFleetDevicePayload builds the payload for the deviceIntegrations
+// removeFleetDevice endpoint from CLI flags.
+func BuildRemoveFleetDevicePayload(deviceIntegrationsRemoveFleetDeviceBody string, deviceIntegrationsRemoveFleetDeviceApikeyToken string, deviceIntegrationsRemoveFleetDeviceSessionToken string) (*deviceintegrations.RemoveFleetDevicePayload, error) {
+	var err error
+	var body RemoveFleetDeviceRequestBody
+	{
+		err = json.Unmarshal([]byte(deviceIntegrationsRemoveFleetDeviceBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"id\": \"abc123\"\n   }'")
+		}
+	}
+	var apikeyToken *string
+	{
+		if deviceIntegrationsRemoveFleetDeviceApikeyToken != "" {
+			apikeyToken = &deviceIntegrationsRemoveFleetDeviceApikeyToken
+		}
+	}
+	var sessionToken *string
+	{
+		if deviceIntegrationsRemoveFleetDeviceSessionToken != "" {
+			sessionToken = &deviceIntegrationsRemoveFleetDeviceSessionToken
+		}
+	}
+	v := &deviceintegrations.RemoveFleetDevicePayload{
+		ID: body.ID,
+	}
+	v.ApikeyToken = apikeyToken
+	v.SessionToken = sessionToken
+
+	return v, nil
+}
+
 // BuildGetFleetCoveragePayload builds the payload for the deviceIntegrations
 // getFleetCoverage endpoint from CLI flags.
 func BuildGetFleetCoveragePayload(deviceIntegrationsGetFleetCoverageProvider string, deviceIntegrationsGetFleetCoverageApikeyToken string, deviceIntegrationsGetFleetCoverageSessionToken string) (*deviceintegrations.GetFleetCoveragePayload, error) {

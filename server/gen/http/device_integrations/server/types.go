@@ -61,6 +61,13 @@ type RetryScheduleRequestBody struct {
 	Schedule *string `form:"schedule,omitempty" json:"schedule,omitempty" xml:"schedule,omitempty"`
 }
 
+// RemoveFleetDeviceRequestBody is the type of the "deviceIntegrations" service
+// "removeFleetDevice" endpoint HTTP request body.
+type RemoveFleetDeviceRequestBody struct {
+	// Device ID from listFleetDevices.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+}
+
 // ListProvidersResponseBody is the type of the "deviceIntegrations" service
 // "listProviders" endpoint HTTP response body.
 type ListProvidersResponseBody struct {
@@ -237,7 +244,8 @@ type GetCoverageResponseBody struct {
 	UnresolvedEmail int64 `form:"unresolved_email" json:"unresolved_email" xml:"unresolved_email"`
 	// Devices absent from the latest completed MDM snapshot.
 	Missing int64 `form:"missing" json:"missing" xml:"missing"`
-	// All synced devices, including missing ones.
+	// Synced devices the MDM still lists. Missing devices are counted apart in
+	// missing, not here.
 	TotalDevices int64 `form:"total_devices" json:"total_devices" xml:"total_devices"`
 	// Agent users with no matching device in any connected MDM inventory — shadow
 	// devices or fleets outside MDM.
@@ -308,7 +316,8 @@ type GetFleetCoverageResponseBody struct {
 	// Machines running the agent that no connected MDM inventory holds. Always 0
 	// when provider is set.
 	AgentOnlyDevices int64 `form:"agent_only_devices" json:"agent_only_devices" xml:"agent_only_devices"`
-	// Every device counted here, missing and agent-only ones included.
+	// Every device counted here except missing ones, which are counted apart in
+	// missing. Agent-only machines are included.
 	TotalDevices int64 `form:"total_devices" json:"total_devices" xml:"total_devices"`
 	// agent_active devices whose latest report applies the policy last served to
 	// the reporting user.
@@ -2385,6 +2394,196 @@ type ListFleetDevicesGatewayErrorResponseBody struct {
 	Fault bool `form:"fault" json:"fault" xml:"fault"`
 }
 
+// RemoveFleetDeviceUnauthorizedResponseBody is the type of the
+// "deviceIntegrations" service "removeFleetDevice" endpoint HTTP response body
+// for the "unauthorized" error.
+type RemoveFleetDeviceUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RemoveFleetDeviceForbiddenResponseBody is the type of the
+// "deviceIntegrations" service "removeFleetDevice" endpoint HTTP response body
+// for the "forbidden" error.
+type RemoveFleetDeviceForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RemoveFleetDeviceBadRequestResponseBody is the type of the
+// "deviceIntegrations" service "removeFleetDevice" endpoint HTTP response body
+// for the "bad_request" error.
+type RemoveFleetDeviceBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RemoveFleetDeviceNotFoundResponseBody is the type of the
+// "deviceIntegrations" service "removeFleetDevice" endpoint HTTP response body
+// for the "not_found" error.
+type RemoveFleetDeviceNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RemoveFleetDeviceConflictResponseBody is the type of the
+// "deviceIntegrations" service "removeFleetDevice" endpoint HTTP response body
+// for the "conflict" error.
+type RemoveFleetDeviceConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RemoveFleetDeviceUnsupportedMediaResponseBody is the type of the
+// "deviceIntegrations" service "removeFleetDevice" endpoint HTTP response body
+// for the "unsupported_media" error.
+type RemoveFleetDeviceUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RemoveFleetDeviceInvalidResponseBody is the type of the "deviceIntegrations"
+// service "removeFleetDevice" endpoint HTTP response body for the "invalid"
+// error.
+type RemoveFleetDeviceInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RemoveFleetDeviceInvariantViolationResponseBody is the type of the
+// "deviceIntegrations" service "removeFleetDevice" endpoint HTTP response body
+// for the "invariant_violation" error.
+type RemoveFleetDeviceInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RemoveFleetDeviceUnexpectedResponseBody is the type of the
+// "deviceIntegrations" service "removeFleetDevice" endpoint HTTP response body
+// for the "unexpected" error.
+type RemoveFleetDeviceUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RemoveFleetDeviceGatewayErrorResponseBody is the type of the
+// "deviceIntegrations" service "removeFleetDevice" endpoint HTTP response body
+// for the "gateway_error" error.
+type RemoveFleetDeviceGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
 // GetFleetCoverageUnauthorizedResponseBody is the type of the
 // "deviceIntegrations" service "getFleetCoverage" endpoint HTTP response body
 // for the "unauthorized" error.
@@ -2828,6 +3027,10 @@ type FleetDeviceResponseBody struct {
 	FirstSeenAt string `form:"first_seen_at" json:"first_seen_at" xml:"first_seen_at"`
 	// When the MDM or the agent last reported this device.
 	LastSeenAt string `form:"last_seen_at" json:"last_seen_at" xml:"last_seen_at"`
+	// True when removeFleetDevice accepts this device: an MDM device the MDM no
+	// longer lists, or an agent-only machine whose agent went quiet. A device that
+	// still reports would come straight back, so it is never removable.
+	Removable bool `form:"removable" json:"removable" xml:"removable"`
 }
 
 // NewListProvidersResponseBody builds the HTTP response body from the result
@@ -4664,6 +4867,156 @@ func NewListFleetDevicesGatewayErrorResponseBody(res *goa.ServiceError) *ListFle
 	return body
 }
 
+// NewRemoveFleetDeviceUnauthorizedResponseBody builds the HTTP response body
+// from the result of the "removeFleetDevice" endpoint of the
+// "deviceIntegrations" service.
+func NewRemoveFleetDeviceUnauthorizedResponseBody(res *goa.ServiceError) *RemoveFleetDeviceUnauthorizedResponseBody {
+	body := &RemoveFleetDeviceUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRemoveFleetDeviceForbiddenResponseBody builds the HTTP response body from
+// the result of the "removeFleetDevice" endpoint of the "deviceIntegrations"
+// service.
+func NewRemoveFleetDeviceForbiddenResponseBody(res *goa.ServiceError) *RemoveFleetDeviceForbiddenResponseBody {
+	body := &RemoveFleetDeviceForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRemoveFleetDeviceBadRequestResponseBody builds the HTTP response body
+// from the result of the "removeFleetDevice" endpoint of the
+// "deviceIntegrations" service.
+func NewRemoveFleetDeviceBadRequestResponseBody(res *goa.ServiceError) *RemoveFleetDeviceBadRequestResponseBody {
+	body := &RemoveFleetDeviceBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRemoveFleetDeviceNotFoundResponseBody builds the HTTP response body from
+// the result of the "removeFleetDevice" endpoint of the "deviceIntegrations"
+// service.
+func NewRemoveFleetDeviceNotFoundResponseBody(res *goa.ServiceError) *RemoveFleetDeviceNotFoundResponseBody {
+	body := &RemoveFleetDeviceNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRemoveFleetDeviceConflictResponseBody builds the HTTP response body from
+// the result of the "removeFleetDevice" endpoint of the "deviceIntegrations"
+// service.
+func NewRemoveFleetDeviceConflictResponseBody(res *goa.ServiceError) *RemoveFleetDeviceConflictResponseBody {
+	body := &RemoveFleetDeviceConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRemoveFleetDeviceUnsupportedMediaResponseBody builds the HTTP response
+// body from the result of the "removeFleetDevice" endpoint of the
+// "deviceIntegrations" service.
+func NewRemoveFleetDeviceUnsupportedMediaResponseBody(res *goa.ServiceError) *RemoveFleetDeviceUnsupportedMediaResponseBody {
+	body := &RemoveFleetDeviceUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRemoveFleetDeviceInvalidResponseBody builds the HTTP response body from
+// the result of the "removeFleetDevice" endpoint of the "deviceIntegrations"
+// service.
+func NewRemoveFleetDeviceInvalidResponseBody(res *goa.ServiceError) *RemoveFleetDeviceInvalidResponseBody {
+	body := &RemoveFleetDeviceInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRemoveFleetDeviceInvariantViolationResponseBody builds the HTTP response
+// body from the result of the "removeFleetDevice" endpoint of the
+// "deviceIntegrations" service.
+func NewRemoveFleetDeviceInvariantViolationResponseBody(res *goa.ServiceError) *RemoveFleetDeviceInvariantViolationResponseBody {
+	body := &RemoveFleetDeviceInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRemoveFleetDeviceUnexpectedResponseBody builds the HTTP response body
+// from the result of the "removeFleetDevice" endpoint of the
+// "deviceIntegrations" service.
+func NewRemoveFleetDeviceUnexpectedResponseBody(res *goa.ServiceError) *RemoveFleetDeviceUnexpectedResponseBody {
+	body := &RemoveFleetDeviceUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRemoveFleetDeviceGatewayErrorResponseBody builds the HTTP response body
+// from the result of the "removeFleetDevice" endpoint of the
+// "deviceIntegrations" service.
+func NewRemoveFleetDeviceGatewayErrorResponseBody(res *goa.ServiceError) *RemoveFleetDeviceGatewayErrorResponseBody {
+	body := &RemoveFleetDeviceGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
 // NewGetFleetCoverageUnauthorizedResponseBody builds the HTTP response body
 // from the result of the "getFleetCoverage" endpoint of the
 // "deviceIntegrations" service.
@@ -4972,6 +5325,18 @@ func NewListFleetDevicesPayload(provider *string, inInventory *bool, coverageBuc
 	return v
 }
 
+// NewRemoveFleetDevicePayload builds a deviceIntegrations service
+// removeFleetDevice endpoint payload.
+func NewRemoveFleetDevicePayload(body *RemoveFleetDeviceRequestBody, apikeyToken *string, sessionToken *string) *deviceintegrations.RemoveFleetDevicePayload {
+	v := &deviceintegrations.RemoveFleetDevicePayload{
+		ID: *body.ID,
+	}
+	v.ApikeyToken = apikeyToken
+	v.SessionToken = sessionToken
+
+	return v
+}
+
 // NewGetFleetCoveragePayload builds a deviceIntegrations service
 // getFleetCoverage endpoint payload.
 func NewGetFleetCoveragePayload(provider *string, apikeyToken *string, sessionToken *string) *deviceintegrations.GetFleetCoveragePayload {
@@ -5036,6 +5401,15 @@ func ValidateRetryScheduleRequestBody(body *RetryScheduleRequestBody) (err error
 	}
 	if body.Schedule == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("schedule", "body"))
+	}
+	return
+}
+
+// ValidateRemoveFleetDeviceRequestBody runs the validations defined on
+// RemoveFleetDeviceRequestBody
+func ValidateRemoveFleetDeviceRequestBody(body *RemoveFleetDeviceRequestBody) (err error) {
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
 	}
 	return
 }
