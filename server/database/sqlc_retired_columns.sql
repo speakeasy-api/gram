@@ -12,10 +12,6 @@ ALTER TABLE shadow_mcp_official_servers DROP COLUMN allow_direct_access;
 -- any more.
 ALTER TABLE openrouter_api_keys DROP COLUMN key;
 
--- Nothing reads or writes it: every issuer is 'custom' (AIM-1324). The drop
--- migration also removes its CHECK and user_session_issuers_project_default_key.
-ALTER TABLE user_session_issuers DROP COLUMN classification;
-
 -- Pending, not retired: grants_enforced is added by a migration that must reach
 -- every environment before any code names it. A backend-only promotion can ship
 -- a server image ahead of its migration, and generated `SELECT *` readers that

@@ -5066,7 +5066,6 @@ CREATE TABLE IF NOT EXISTS user_session_issuers (
   -- Sliding inactivity limit for sessions issued by this sign-in. NULL keeps
   -- the legacy fixed-duration behavior.
   session_inactivity_timeout_seconds INTEGER,
-  classification TEXT NOT NULL DEFAULT 'custom' CHECK (classification IN ('custom', 'project_default_idp')), -- 'project_default_idp' is the auto-provisioned implicit Gram issuer for private servers; 'custom' is user-configured
 
   -- Chooses which CIMD clients this issuer permits.
   client_id_metadata_admission_mode TEXT,
@@ -5118,7 +5117,6 @@ COMMENT ON COLUMN user_session_issuers.authn_challenge_mode IS '@access: confide
 COMMENT ON COLUMN user_session_issuers.session_duration IS '@access: confidential';
 COMMENT ON COLUMN user_session_issuers.session_inactivity_timeout_seconds IS 'Sliding inactivity limit for issued sessions, in seconds. NULL keeps the legacy fixed-duration behavior.
 @access: confidential';
-COMMENT ON COLUMN user_session_issuers.classification IS '@access: confidential';
 COMMENT ON COLUMN user_session_issuers.client_id_metadata_admission_mode IS '@access: confidential';
 COMMENT ON COLUMN user_session_issuers.dynamic_client_registration_admission_mode IS '@access: confidential';
 COMMENT ON COLUMN user_session_issuers.trusted_remote_session_issuer_id IS '@access: confidential';
@@ -5152,11 +5150,6 @@ WHERE deleted IS FALSE;
 
 CREATE UNIQUE INDEX IF NOT EXISTS user_session_issuers_project_id_id_key
 ON user_session_issuers (project_id, id);
-
--- At most one auto-provisioned project-default issuer per project.
-CREATE UNIQUE INDEX IF NOT EXISTS user_session_issuers_project_default_key
-ON user_session_issuers (project_id)
-WHERE classification = 'project_default_idp' AND deleted IS FALSE;
 
 CREATE TABLE IF NOT EXISTS assistants (
   id uuid NOT NULL DEFAULT generate_uuidv7(),
