@@ -26,6 +26,17 @@ Use current user instructions and approvals, then reviewed decisions to establis
 
 Use the merged React implementation located by the code map as the presentation baseline. Historical design files may exist only in reference worktrees; when supplied, follow their reviewed lineage and keep rejected research excluded unless explicitly authorized. Missing artifacts do not authorize substitute UI. Designs establish presentation, not provisioning or activation capabilities.
 
+### Factory-built wizards
+
+The software factory builds wizards for catalogue entries (see the `authoring-catalogue-entries` skill). For the factory, the approval gate works through review: the draft PR is the proposal, and a human reviewer approving it is the explicit approval. Keep it reviewable:
+
+- Design each wizard for its MCP. Start from what that vendor's setup actually involves and give it the best experience you can, not the shape of an existing wizard. Reuse shared code, components and concepts (step rail, connection steps, `useProviderConnection`) where they fit that experience, and extend them cleanly when a vendor needs more. Don't bend a vendor's setup into an existing structure when that makes it awkward: a new layout or control is fine when it's clearly better, and the PR should say why.
+- Keep the engineering sound: a vendor's specifics live in its own modules, shared behaviour stays shared, and the backend contract and recovery boundaries below still apply.
+- Write each vendor-side instruction from the vendor's current docs and link the page next to the step. Leave out any step you can't support with a vendor source.
+- Open the PR as a draft and keep it a draft until a human approves the design. While the catalogue entry PR is open, target the entry's branch. Once the entry PR merges, restack only the wizard commits onto `main` (a squash merge leaves the entry's old commits in the diff if you just retarget), then check the diff holds only wizard changes and CI passes. A change to an existing wizard with no entry PR targets `main` directly.
+- Attach screenshots of each step, including a narrow viewport (`pull-request-demo` skill). If you can't run the browser, say so in the PR.
+- The factory has no provider credentials, so report live sign-in and tool discovery as not verified, and list them for the reviewer.
+
 ## 2. Preserve the installed-server journey
 
 Trace actual Catalog Add through name, identity and optional guardrails to the installed server's Setup page. Provider configuration belongs there; preserve external app-registration and support handoffs. Guided setup applies to User Identity. Preserve other identity modes and bulk/headless callers; an unconfigured guided server may initially derive identity mode `none`.

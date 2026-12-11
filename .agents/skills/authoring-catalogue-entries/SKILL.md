@@ -34,6 +34,7 @@ Many existing entries hotlink `server.icons` and have no auth fields. They preda
 5. **Validate:** `mise run test:server ./internal/mcpregistry/catalogue/ -run TestEmbeddedCatalogueIsValid`, then `mise run test:server ./internal/mcpregistry/...`. Both start a PostgreSQL test container, so they need a working Docker runtime (the local stack doesn't need to be awake).
 6. **Changeset:** for a new entry, or a changed endpoint, auth fields or icon, add `.changeset/<slug>.md` with `"server": patch` and one sentence in the product's voice ("Asana's hosted MCP server is now in the MCP catalogue."). Title, description and docs-link edits need none.
 7. **PR:** follow the `pull-request` skill. Put the evidence for each auth and Okta decision in the description, along with any endpoints you left out and the follow-ups, and any tickets this skill asks for (see "Tickets to file").
+8. **Guided setup wizard:** build one wherever possible (see "Guided setup wizards"), in a second draft PR stacked on the entry PR.
 
 ## Auth discovery
 
@@ -117,23 +118,21 @@ Some entries have a bespoke setup wizard in the dashboard (Slack, GitHub, Salesf
 
 For new entries and updates alike, never list a concrete endpoint next to an account-template remote (Okta, Snowflake) in the same entry: account setup can replace the chosen URL with the template. Report it as blocked and add a ticket to "Tickets to file" instead.
 
-If the current URL is recognised and the new one isn't (or would get a different wizard):
+If the current URL is recognised and the new one isn't (or would get a different wizard), update the URL matching in the same PR, but only when the existing wizard loads, saves and connects with the new URL unchanged. Some wizards build the URL themselves (Okta builds `<org>/mcp`), so read the wizard's save path rather than trusting the matcher. Keep recognising the old URL as well as the new one, because installed servers store the URL they were installed with. Add both URLs to the matcher's tests, and change only the matching, not the wizard's steps or copy. If the wizard can't handle the new URL as it is, or the new endpoint needs different setup steps, treat it as a wizard change in a separate PR (below), and leave the matcher alone in the entry PR.
 
-- Treat it as a blocker. Add a Control Plane ticket to "Tickets to file" titled "Update the <vendor> guided setup wizard for <new endpoint>". Say in it that the wizard must keep recognising the old URL as well as the new one, because installed servers store the URL they were installed with, and that setup should be checked on an existing install and a new one.
-- Open the PR as a draft with "Blocked: guided setup wizard matches this endpoint (see Tickets to file)" at the top, and leave it as a draft until the wizard change merges.
-- Don't edit wizard code, even to unblock yourself. Wizard changes need design approval (see the `implementing-mcp-provider-setup` skill).
+Every entry should get a guided setup wizard wherever one is possible, even a simple one. Check first that the entry has no wizard (above). Each wizard is bespoke: design it around what setting up that vendor's MCP actually involves, and aim for the best setup experience rather than the shape of an existing wizard. As a starting point:
 
-Wizards are built by people, not by you. First check that the entry has no wizard (above). Then, when an entry meets **both** of these, add a Control Plane ticket to "Tickets to file" titled "Propose a guided setup wizard for <vendor>", and ask the person filing it to check for an open ticket with that title first:
+- **Vendor-side steps** (registering an OAuth app in the vendor's console, choosing scopes, finding an account-specific URL or domain, running SQL or admin commands; usually `authSetup` is `manual` or the endpoint is per-account): guide the user through each step, built from the vendor's docs and linked to them, then sign-in and a connection test.
+- **No vendor-side steps** (DCR or CIMD on a fixed endpoint): a short wizard around sign-in and the connection test, plus anything that helps the user for that vendor. DCR and CIMD only settle how a user signs in, so a per-account endpoint still needs a step to find its URL.
+- **No auth:** on a fixed endpoint there is nothing to set up, so build no wizard. On a per-account endpoint, build a wizard that finds the URL, keeps identity mode `none` and checks that tools load without sign-in. Never route it through upstream sign-in or the OAuth connection test. Today the Add flow doesn't reach a wizard for a no-auth install before the URL is known, so the wizard PR must show Add → Setup working for this entry. If it can't, keep the entry unpublished and add a ticket to "Tickets to file".
 
-- Setup needs steps outside Speakeasy that a user can get wrong and the installer doesn't cover: registering an OAuth app in the vendor's console, choosing scopes, finding an account-specific URL or domain, or running SQL or admin commands. Usually that means `authSetup` is `manual` or the endpoint is per-account.
-- The vendor documents those steps clearly enough to turn into numbered instructions. Link the vendor pages in the ticket.
+If setup needs vendor-side steps the vendor doesn't document well enough to turn into instructions, don't guess them. An optional step can be left out and listed as a follow-up in the PR. If a mandatory step has no vendor source, don't build the wizard yet: a wizard hides the written setup-guide callout, so users would reach a dead end. List it as a follow-up instead.
 
-Put the steps you found and the vendor links in the ticket, and point it at the `implementing-mcp-provider-setup` skill. DCR, CIMD and no-auth only settle how a user signs in, so they don't count against a per-account endpoint, which still needs a way to find the URL. Don't add one when automatic sign-in is the only step. If setup is manual but the vendor has no usable instructions, don't add a ticket. List it as a follow-up in the PR.
+Build the wizard in its own draft PR stacked on the entry PR, following the `implementing-mcp-provider-setup` skill (its "Factory-built wizards" section covers what the PR must show). Keep the entry PR mergeable on its own. Before publishing it, check the entry installs through the generic Add flow without the wizard. If it can't (for example, its only remote has an account placeholder, which the generic flow probes as written), set `published: false` in the entry PR and publish it in the wizard PR, but only if nothing else still blocks publishing (for example, a required Speakeasy-held secret that isn't set in every environment). Changing an existing wizard's steps or copy follows the same rule.
 
 ## Not yours to do
 
 - Converting promoted entries (`catalogue:export -convert`): staff only, after a customer-data review.
-- Building or changing guided setup wizards (see above).
 - Moving existing installs between versions. Staff do it with the Admin MCP (see above).
 - Setup guides in `mcp-setup-docs`. They also match entries by endpoint, so list them as follow-ups when `remotes` change.
 
