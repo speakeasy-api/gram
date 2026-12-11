@@ -65,8 +65,12 @@ type RequireScopeProps = (
   | {
       check?: never;
       scope: Scope | Scope[];
-      /** Optional resource ID to check scope against. */
-      resourceId?: string;
+      /**
+       * Optional resource ID to check scope against. Several IDs name one
+       * resource known by more than one ID: an allow on any of them passes,
+       * and a block on any of them refuses. Access requests name the first.
+       */
+      resourceId?: string | readonly string[];
       /** Optional project the resource belongs to, for project-wide grants. */
       projectId?: string;
     }
@@ -136,11 +140,15 @@ export function RequireScope(
     projectId = projects.size === 1 ? first?.dimensions.projectId : undefined;
   } else {
     scopes = Array.isArray(props.scope) ? props.scope : [props.scope];
-    resourceId = props.resourceId;
+    const resourceIds = props.resourceId;
+    resourceId =
+      typeof resourceIds === "string" || resourceIds === undefined
+        ? resourceIds
+        : resourceIds[0];
     projectId = props.projectId;
     allowed = all
-      ? hasAllScopes(scopes, resourceId, projectId)
-      : hasAnyScope(scopes, resourceId, projectId);
+      ? hasAllScopes(scopes, resourceIds, projectId)
+      : hasAnyScope(scopes, resourceIds, projectId);
   }
 
   const resolveChildren = (disabled: boolean): React.ReactNode =>

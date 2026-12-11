@@ -12,6 +12,7 @@ const {
   saveNoUpstream,
   useMcpServerAuthentication,
   deniedScopes,
+  requiredScopes,
   useServerClientAssociations,
   useRemoteSessionIssuersByIds,
   useUserSessionIssuer,
@@ -21,6 +22,10 @@ const {
   saveNoUpstream: vi.fn(),
   useMcpServerAuthentication: vi.fn(),
   deniedScopes: new Set<string>(),
+  requiredScopes: [] as Array<{
+    scope: string;
+    resourceId?: string | readonly string[];
+  }>,
   useServerClientAssociations: vi.fn(),
   useRemoteSessionIssuersByIds: vi.fn(),
   useUserSessionIssuer: vi.fn(),
@@ -167,18 +172,23 @@ vi.mock("@/components/require-scope", () => ({
     children,
     scope,
     level,
+    resourceId,
   }: {
     scope: string;
     level: string;
+    resourceId?: string | readonly string[];
     children: ReactNode | ((props: { disabled: boolean }) => ReactNode);
-  }) =>
-    level === "section" && deniedScopes.has(scope) ? null : (
+  }) => {
+    requiredScopes.push({ scope, resourceId });
+    if (level === "section" && deniedScopes.has(scope)) return null;
+    return (
       <>
         {typeof children === "function"
           ? children({ disabled: false })
           : children}
       </>
-    ),
+    );
+  },
 }));
 
 vi.mock("./CimdAdmissionModeField", () => ({
@@ -236,6 +246,7 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   deniedScopes.clear();
+  requiredScopes.length = 0;
 });
 
 describe("AuthenticationSectionBody", () => {
@@ -271,6 +282,12 @@ describe("AuthenticationSectionBody", () => {
       screen.getByRole("button", { name: "No Authorization Server" }),
     );
 
+    // The gate matches the server: write on the server or its backing
+    // toolset, with a block on either refusing.
+    expect(requiredScopes).toContainEqual({
+      scope: "mcp:write",
+      resourceId: ["toolset-id", "second-server"],
+    });
     expect(saveNoUpstream).toHaveBeenCalledTimes(1);
     expect(saveNoUpstream).toHaveBeenCalledWith({
       request: {

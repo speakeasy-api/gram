@@ -19,8 +19,16 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
-func (s *Service) setHostedNoUpstream(ctx context.Context, logger *slog.Logger, auth *contextvalues.AuthContext, projectID, serverID uuid.UUID) (*types.McpServerAuthentication, error) {
-	if err := s.authz.Require(ctx, authz.MCPServer(authz.MCPServerIDOf(serverID), authz.ProjectIDOf(projectID)).Write()); err != nil {
+// setHostedNoUpstream records that a hosted server needs no upstream
+// authentication. The caller needs mcp:write on the server, named by its own
+// id or by the toolset it serves, the id MCP management grants and approved
+// access requests use for a hosted server. A block on either id refuses.
+func (s *Service) setHostedNoUpstream(ctx context.Context, logger *slog.Logger, auth *contextvalues.AuthContext, projectID, serverID, toolsetID uuid.UUID) (*types.McpServerAuthentication, error) {
+	project := authz.ProjectIDOf(projectID)
+	if err := s.authz.Require(ctx, authz.Either(
+		authz.MCPServer(authz.MCPServerIDOf(serverID), project).Write(),
+		authz.MCPServer(authz.MCPServerIDOf(toolsetID), project).Write(),
+	)); err != nil {
 		return nil, err
 	}
 	tx, err := s.db.Begin(ctx)
@@ -30,11 +38,17 @@ func (s *Service) setHostedNoUpstream(ctx context.Context, logger *slog.Logger, 
 	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
 	// Attach and detach take the same server row lock before writing placement.
 	server, err := mcpserversrepo.New(tx).LockMCPServerByIDAndProjectID(ctx, mcpserversrepo.LockMCPServerByIDAndProjectIDParams{ID: serverID, ProjectID: projectID})
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !server.ToolsetID.Valid) {
+	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, oops.C(oops.CodeNotFound)
 	}
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "lock hosted server").LogError(ctx, logger)
+	}
+	// The permission was checked against the toolset read before the lock. A
+	// server that serves a different toolset, or none, at the lock is refused
+	// rather than written under that check.
+	if !server.ToolsetID.Valid || server.ToolsetID.UUID != toolsetID {
+		return nil, oops.E(oops.CodeConflict, nil, "This server's toolset changed. Reload settings and try again.").LogWarn(ctx, logger)
 	}
 	if err := setHostedNoUpstream(ctx, tx, auth.ActiveOrganizationID, projectID, serverID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {

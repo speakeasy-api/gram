@@ -153,7 +153,9 @@ func (s *Service) recordAccessRequest(ctx context.Context, ac *contextvalues.Aut
 			canReadTargets = userReadChecker(ac.ActiveOrganizationID, ac.UserID)
 		}
 	}
-	resourceID, resourceName, err := resolveAccessRequestResource(ctx, s.db, ac.ActiveOrganizationID, orgName, scope, conv.PtrValOr(payload.ResourceID, ""), canReadTargets)
+	// The stored label is the target's own name for every reader; views apply
+	// each reader's read check before showing it.
+	resourceID, resourceName, err := resolveAccessRequestResource(ctx, s.db, ac.ActiveOrganizationID, orgName, scope, conv.PtrValOr(payload.ResourceID, ""), allowAllReadChecker(), true)
 	if err != nil {
 		var shareable *oops.ShareableError
 		if !errors.As(err, &shareable) || shareable.Code == oops.CodeUnexpected {
@@ -472,7 +474,7 @@ func AccessRequestResourceLabel(ctx context.Context, db database.DBTX, organizat
 	if rowStatus != AccessRequestStatusPending {
 		return completedAccessRequestResourceLabel(ctx, db, organizationID, scope, resourceID, storedName, checker)
 	}
-	_, resolved, err := resolveAccessRequestResource(ctx, db, organizationID, "", scope, resourceID, checker)
+	_, resolved, err := resolveAccessRequestResource(ctx, db, organizationID, "", scope, resourceID, checker, false)
 	if err == nil {
 		return resolved, nil
 	}
@@ -481,6 +483,30 @@ func AccessRequestResourceLabel(ctx context.Context, db database.DBTX, organizat
 		return resourceID, nil
 	}
 	return "", fmt.Errorf("resolve access request resource label: %w", err)
+}
+
+// storedAccessRequestLabel is the label stored with a request when it is
+// decided or withdrawn: the target's own name resolved on the server, the same
+// for every reader, or the target's id when it does not resolve. Views show
+// it only to a reader whose read check on the target passes.
+func storedAccessRequestLabel(ctx context.Context, db database.DBTX, organizationID string, row repo.AccessRequest) (string, error) {
+	selector, err := authz.SelectorFromRow(row.Selector)
+	if err != nil {
+		return "", fmt.Errorf("read access request selector: %w", err)
+	}
+	resourceID := strings.TrimSpace(selector[authz.SelectorKeyResourceID])
+	if resourceID == "" || resourceID == authz.WildcardResource {
+		return AccessRequestWildcardLabel, nil
+	}
+	_, label, err := resolveAccessRequestResource(ctx, db, organizationID, "", authz.Scope(row.Scope), resourceID, allowAllReadChecker(), false)
+	if err == nil {
+		return label, nil
+	}
+	var shareable *oops.ShareableError
+	if errors.As(err, &shareable) && (shareable.Code == oops.CodeNotFound || shareable.Code == oops.CodeBadRequest) {
+		return resourceID, nil
+	}
+	return "", fmt.Errorf("resolve stored access request label: %w", err)
 }
 
 func completedAccessRequestResourceLabel(ctx context.Context, db database.DBTX, organizationID string, scope authz.Scope, resourceID string, storedName pgtype.Text, canReadTargets accessRequestReadChecker) (string, error) {
@@ -587,8 +613,11 @@ func canonicalUUIDString(resourceID string) string {
 // resolveAccessRequestResource validates rawResourceID inside organizationID
 // for scope and returns the canonical selector resource ID together with the
 // server-derived display label. An empty or wildcard ID covers every resource
-// of the scope's kind and receives AccessRequestWildcardLabel.
-func resolveAccessRequestResource(ctx context.Context, db database.DBTX, organizationID, orgName string, scope authz.Scope, rawResourceID string, canReadTargets accessRequestReadChecker) (string, string, error) {
+// of the scope's kind and receives AccessRequestWildcardLabel. filing applies
+// the rules a new request's target must meet (checkAccessRequestTarget);
+// labelling an existing request leaves them out, so a request filed under
+// other rules keeps its target's name.
+func resolveAccessRequestResource(ctx context.Context, db database.DBTX, organizationID, orgName string, scope authz.Scope, rawResourceID string, canReadTargets accessRequestReadChecker, filing bool) (string, string, error) {
 	resourceID := strings.TrimSpace(rawResourceID)
 	if resourceID == "" || resourceID == authz.WildcardResource {
 		return authz.WildcardResource, AccessRequestWildcardLabel, nil
@@ -631,6 +660,11 @@ func resolveAccessRequestResource(ctx context.Context, db database.DBTX, organiz
 	if !ok {
 		return "", "", oops.E(oops.CodeNotFound, nil, "resource not found")
 	}
+	if filing {
+		if err := checkAccessRequestTarget(scope, target); err != nil {
+			return "", "", err
+		}
+	}
 	if kind == accessRequestLookupMCPResource && target.canonicalID != "" {
 		canonicalID = target.canonicalID
 	}
@@ -648,6 +682,23 @@ func resolveAccessRequestResource(ctx context.Context, db database.DBTX, organiz
 		}
 	}
 	return canonicalID, label, nil
+}
+
+// skillWriteSkillTargetError refuses a skill:write request that names one
+// skill: skill writes check the permission on the project's skills, so a grant
+// on one skill would open nothing.
+func skillWriteSkillTargetError() error {
+	return oops.E(oops.CodeBadRequest, nil, "skill:write access requests must target a project or every resource")
+}
+
+// checkAccessRequestTarget refuses a concrete target whose grant the routes
+// that check scope would not accept: skill:write is requested on a project,
+// never on one skill.
+func checkAccessRequestTarget(scope authz.Scope, target resolvedAccessRequestTarget) error {
+	if scope == authz.ScopeSkillWrite && !target.isProject {
+		return skillWriteSkillTargetError()
+	}
+	return nil
 }
 
 func parseAccessRequestUUID(resourceID string) (uuid.UUID, error) {
@@ -886,19 +937,43 @@ func validateApprovedAccessRequestSelector(ctx context.Context, db database.DBTX
 		}
 	}
 	if scope == authz.ScopeMCPRead || scope == authz.ScopeMCPWrite {
-		if parsed, err := uuid.Parse(resourceID); err == nil && parsed != uuid.Nil {
-			rows, err := repo.New(db).FindAccessRequestMCPResourceNames(ctx, repo.FindAccessRequestMCPResourceNamesParams{
-				OrganizationID: organizationID,
-				ResourceIds:    []uuid.UUID{parsed},
-			})
-			if err != nil {
-				return fmt.Errorf("check mcp management selector target: %w", err)
+		// A concrete MCP management approval needs a live server, toolset,
+		// gateway or project in the organization: a grant on anything else
+		// opens no management route.
+		parsed, err := uuid.Parse(resourceID)
+		if err != nil || parsed == uuid.Nil {
+			return oops.E(oops.CodeBadRequest, nil, "MCP management access requests must target an MCP server, toolset, gateway, project, or every resource")
+		}
+		rows, err := repo.New(db).FindAccessRequestMCPResourceNames(ctx, repo.FindAccessRequestMCPResourceNamesParams{
+			OrganizationID: organizationID,
+			ResourceIds:    []uuid.UUID{parsed},
+		})
+		if err != nil {
+			return fmt.Errorf("check mcp management selector target: %w", err)
+		}
+		if len(rows) == 0 {
+			return oops.E(oops.CodeBadRequest, nil, "the MCP resource this request names does not exist; ask for access again")
+		}
+		for _, row := range rows {
+			if row.CanonicalID != parsed.String() {
+				return oops.E(oops.CodeBadRequest, nil, "MCP management access requests must target the backing toolset or project")
 			}
-			for _, row := range rows {
-				if row.CanonicalID != parsed.String() {
-					return oops.E(oops.CodeBadRequest, nil, "MCP management access requests must target the backing toolset or project")
-				}
-			}
+		}
+	}
+	if scope == authz.ScopeSkillWrite {
+		parsed, err := uuid.Parse(resourceID)
+		if err != nil || parsed == uuid.Nil {
+			return skillWriteSkillTargetError()
+		}
+		projects, err := repo.New(db).FindAccessRequestProjectNames(ctx, repo.FindAccessRequestProjectNamesParams{
+			OrganizationID: organizationID,
+			ResourceIds:    []uuid.UUID{parsed},
+		})
+		if err != nil {
+			return fmt.Errorf("check skill write selector project: %w", err)
+		}
+		if len(projects) == 0 {
+			return skillWriteSkillTargetError()
 		}
 	}
 	return nil
@@ -1170,9 +1245,13 @@ func (s *Service) decideAccessRequestAs(ctx context.Context, input DecideAccessR
 		grantID = uuid.NullUUID{UUID: parsed, Valid: true}
 	}
 
+	storedLabel, err := storedAccessRequestLabel(ctx, dbtx, input.OrganizationID, locked)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "resolve access request label").LogError(ctx, logger)
+	}
 	if _, err := queries.DecideAccessRequest(ctx, repo.DecideAccessRequestParams{
 		Status:           status,
-		ResourceName:     conv.PtrToPGTextEmpty(before.ResourceName),
+		ResourceName:     conv.ToPGTextEmpty(storedLabel),
 		DecidedByUserID:  pgtype.Text{String: input.DeciderUserID, Valid: true},
 		DecidedVia:       pgtype.Text{String: string(input.Via), Valid: true},
 		TemporaryGrantID: grantID,
@@ -1274,8 +1353,12 @@ func (s *Service) WithdrawAccessRequest(ctx context.Context, payload *gen.Withdr
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "render access request").LogError(ctx, logger)
 	}
+	storedLabel, err := storedAccessRequestLabel(ctx, dbtx, ac.ActiveOrganizationID, locked)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "resolve access request label").LogError(ctx, logger)
+	}
 	withdrawn, err := queries.WithdrawAccessRequest(ctx, repo.WithdrawAccessRequestParams{
-		ResourceName:    conv.PtrToPGTextEmpty(before.ResourceName),
+		ResourceName:    conv.ToPGTextEmpty(storedLabel),
 		OrganizationID:  ac.ActiveOrganizationID,
 		ID:              requestID,
 		RequesterUserID: ac.UserID,

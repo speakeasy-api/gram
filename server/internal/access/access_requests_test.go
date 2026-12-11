@@ -1322,7 +1322,7 @@ func TestAccessRequest_ConcreteEnvironmentSkillAssistantRespectReadPermissions(t
 	require.Equal(t, env.ID.String(), *envReq.Request.ResourceName)
 
 	skillReq, err := ti.service.RequestAccess(memberCtx, &gen.RequestAccessPayload{
-		Scope: string(authz.ScopeSkillWrite), ResourceID: new(skill.ID.String()), ResourceName: new("Client label"),
+		Scope: string(authz.ScopeSkillRead), ResourceID: new(skill.ID.String()), ResourceName: new("Client label"),
 		Message: nil, SessionToken: nil, ApikeyToken: nil,
 	})
 	require.NoError(t, err)
@@ -1419,7 +1419,7 @@ func TestAccessRequest_ConcreteSkillCanBeApprovedAndDenied(t *testing.T) {
 
 	// Denying a concrete skill request evaluates the grouped skill read check cleanly.
 	denyReq, err := ti.service.RequestAccess(memberCtx, &gen.RequestAccessPayload{
-		Scope: string(authz.ScopeSkillWrite), ResourceID: new(skill.ID.String()), ResourceName: new("Client label"),
+		Scope: string(authz.ScopeSkillRead), ResourceID: new(skill.ID.String()), ResourceName: new("Client label"),
 		Message: nil, SessionToken: nil, ApikeyToken: nil,
 	})
 	require.NoError(t, err)
@@ -1432,7 +1432,7 @@ func TestAccessRequest_ConcreteSkillCanBeApprovedAndDenied(t *testing.T) {
 
 	// Approving a concrete skill request also succeeds cleanly.
 	approveReq, err := ti.service.RequestAccess(memberCtx, &gen.RequestAccessPayload{
-		Scope: string(authz.ScopeSkillWrite), ResourceID: new(skill.ID.String()), ResourceName: new("Client label"),
+		Scope: string(authz.ScopeSkillRead), ResourceID: new(skill.ID.String()), ResourceName: new("Client label"),
 		Message: nil, SessionToken: nil, ApikeyToken: nil,
 	})
 	require.NoError(t, err)

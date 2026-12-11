@@ -422,7 +422,11 @@ function useRBACImpl() {
    * - A grant with `selectors: [...]` means the scope is constrained by selectors.
    */
   const hasScope = useCallback(
-    (scope: Scope, resourceId?: string, projectId?: string): boolean => {
+    (
+      scope: Scope,
+      resourceId?: string | readonly string[],
+      projectId?: string,
+    ): boolean => {
       if (!grants) return false;
 
       return hasScopeInGrants(grants, scope, resourceId, projectId);
@@ -434,7 +438,11 @@ function useRBACImpl() {
    * Check multiple scopes at once. Returns true if the user has ALL of them.
    */
   const hasAllScopes = useCallback(
-    (scopes: Scope[], resourceId?: string, projectId?: string): boolean => {
+    (
+      scopes: Scope[],
+      resourceId?: string | readonly string[],
+      projectId?: string,
+    ): boolean => {
       return scopes.every((scope) => hasScope(scope, resourceId, projectId));
     },
     [hasScope],
@@ -444,7 +452,11 @@ function useRBACImpl() {
    * Check multiple scopes at once. Returns true if the user has ANY of them.
    */
   const hasAnyScope = useCallback(
-    (scopes: Scope[], resourceId?: string, projectId?: string): boolean => {
+    (
+      scopes: Scope[],
+      resourceId?: string | readonly string[],
+      projectId?: string,
+    ): boolean => {
       return scopes.some((scope) => hasScope(scope, resourceId, projectId));
     },
     [hasScope],

@@ -347,7 +347,7 @@ func (s *Service) SetMcpServerUpstreamAuthRequirement(ctx context.Context, paylo
 		if payload.RequiresUpstreamAuth {
 			return nil, oops.E(oops.CodeBadRequest, nil, "Assign a Client to require authentication for this hosted server.").LogWarn(ctx, logger)
 		}
-		return s.setHostedNoUpstream(ctx, logger, authCtx, server.ProjectID, server.ID)
+		return s.setHostedNoUpstream(ctx, logger, authCtx, server.ProjectID, server.ID, server.ToolsetID.UUID)
 	}
 
 	// The requested requirement is ignored: whether the upstream needs

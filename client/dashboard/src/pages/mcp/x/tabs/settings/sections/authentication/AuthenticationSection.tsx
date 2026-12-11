@@ -188,7 +188,9 @@ export function AuthenticationSectionBody({
       <RequireScope scope="org:admin" level="section">
         <RequireScope
           scope="mcp:write"
-          resourceId={serverId}
+          // The server accepts write on the server or on the toolset it
+          // serves, and a block on either refuses.
+          resourceId={[target.permissionResourceId, serverId]}
           projectId={target.projectId}
           level="section"
         >
@@ -415,8 +417,8 @@ function HostedNoUpstreamAction({
       )}
       {mutation.isError && (
         <FieldError>
-          Could not save the Authorization Server setting. Check that no
-          registration is assigned to this server.
+          Could not save the Authorization Server setting. Reload this page,
+          check that no registration is assigned to this server, and try again.
         </FieldError>
       )}
     </AuthRow>

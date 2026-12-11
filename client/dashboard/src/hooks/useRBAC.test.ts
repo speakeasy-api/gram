@@ -374,6 +374,31 @@ describe("exclusionScopesForScope", () => {
 });
 
 describe("hasScopeInGrants", () => {
+  it("accepts write on either ID of a hosted server and refuses a block on either", () => {
+    const ids = ["toolset-1", "server-1"];
+    const write = (resourceId: string) => ({
+      scope: "mcp:write",
+      selectors: [{ resourceKind: "mcp", resourceId }],
+      directSelectors: [{ resourceKind: "mcp", resourceId }],
+    });
+    const block = (resourceId: string) => ({
+      scope: "mcp:blocked_write",
+      selectors: [{ resourceKind: "mcp", resourceId }],
+      directSelectors: [{ resourceKind: "mcp", resourceId }],
+    });
+
+    expect(hasScopeInGrants([write("toolset-1")], "mcp:write", ids)).toBe(true);
+    expect(hasScopeInGrants([write("server-1")], "mcp:write", ids)).toBe(true);
+    expect(
+      hasScopeInGrants(
+        [write("server-1"), block("toolset-1")],
+        "mcp:write",
+        ids,
+      ),
+    ).toBe(false);
+    expect(hasScopeInGrants([write("other")], "mcp:write", ids)).toBe(false);
+  });
+
   it("withdraws workload access for a workload block", () => {
     const workloadWriter = {
       scope: "workload:write",
