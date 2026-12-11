@@ -53,6 +53,32 @@ func (e *NotMCPResponseError) Unwrap() error {
 	return ErrNotMCPResponse
 }
 
+// UpstreamAnswerError is an answer that failed the request as the server's fault: one that is not MCP, or a 429 or 5xx.
+type UpstreamAnswerError struct {
+	// StatusCode is the server's HTTP status.
+	StatusCode int
+
+	// Header is the server's response header.
+	Header http.Header
+
+	// Data is the answer's excerpt, from [nonJSONRPCUpstreamData].
+	Data map[string]any
+
+	// Cause is a [NotMCPResponseError] for an answer that is not MCP, nil for a 429 or 5xx.
+	Cause error
+}
+
+func (e *UpstreamAnswerError) Error() string {
+	if e.Cause != nil {
+		return e.Cause.Error()
+	}
+	return fmt.Sprintf("MCP server answered with HTTP %d", e.StatusCode)
+}
+
+func (e *UpstreamAnswerError) Unwrap() error {
+	return e.Cause
+}
+
 // notMCPAnswerMessage is what the app is told when the server answered with something other than MCP.
 const notMCPAnswerMessage = "The MCP server answered, but not with an MCP response."
 

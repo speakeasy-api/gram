@@ -12,8 +12,10 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/speakeasy-api/gram/server/internal/mcp/mcpversions"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 )
 
@@ -346,5 +348,74 @@ func (t *upstreamListingTransport) RoundTrip(req *http.Request) (*http.Response,
 		refused.Header = resp.Header.Clone()
 		return nil, t.refuse(&UpstreamListingRefusalError{Cause: nil, Response: refused, Answered: true})
 	}
+
+	if t.proxy.JudgeListingAnswers {
+		method := listingRequestMethod(body)
+		sent := req.Header
+		if resp.Request != nil {
+			sent = resp.Request.Header
+		}
+		answer, err := judgeListingAnswer(method, sent, resp, t.maxResponseBytes)
+		if err != nil || answer != nil {
+			o11y.NoLogDefer(resp.Body.Close)
+		}
+		switch {
+		case err != nil:
+			return nil, err
+		case answer != nil && method == mcpversions.MethodServerDiscover:
+			// Not kept: the SDK falls back to initialize, whose answer decides.
+			return nil, answer
+		case answer != nil:
+			return nil, t.refuse(&UpstreamListingRefusalError{Cause: answer, Response: nil, Answered: true})
+		}
+	}
 	return resp, nil
+}
+
+// listingRequestMethod is the method of a listing request owed a reply, empty for anything else.
+func listingRequestMethod(body []byte) string {
+	msg, _ := jsonrpc.DecodeMessage(body)
+	if request, ok := msg.(*jsonrpc.Request); ok && request.ID.IsValid() {
+		return request.Method
+	}
+	return ""
+}
+
+// judgeListingAnswer reads a listing's answer as a forwarded request's; a body found fine is put back.
+func judgeListingAnswer(method string, sent http.Header, resp *http.Response, maxBytes int64) (*UpstreamAnswerError, error) {
+	status := resp.StatusCode
+	success := status >= 200 && status < 300
+	switch method {
+	case mcpversions.MethodInitialize, mcpversions.MethodToolsList:
+	case mcpversions.MethodServerDiscover:
+		// The SDK falls back to initialize from a discover refused with an error status.
+		if !success {
+			return nil, nil
+		}
+	default:
+		return nil, nil
+	}
+	if status == http.StatusTooManyRequests || status >= http.StatusInternalServerError {
+		// Decided by the status; the body may hold tools the caller may not see.
+		data := map[string]any{"upstream_status": status}
+		if ct := resp.Header.Get("Content-Type"); ct != "" {
+			data["upstream_content_type"] = ct
+		}
+		return &UpstreamAnswerError{StatusCode: status, Header: resp.Header.Clone(), Data: data, Cause: nil}, nil
+	}
+	if (success && isEventStream(resp.Header)) || (!success && status != http.StatusNotFound && status != http.StatusMethodNotAllowed) ||
+		(status == http.StatusNotFound && sent.Get(McpSessionIDHeader) != "") {
+		return nil, nil
+	}
+
+	body, answer, err := readJSONRPCBody(resp.Body, maxBytes)
+	if err != nil && !errors.Is(err, ErrUndecodableJSONRPCBody) {
+		return nil, fmt.Errorf("read upstream listing response: %w", err)
+	}
+	if notMCPAnswer(status, sent, body, answer, err) {
+		return newUpstreamAnswerError(resp, body, &NotMCPResponseError{StatusCode: status}), nil
+	}
+	o11y.NoLogDefer(resp.Body.Close)
+	resp.Body = io.NopCloser(bytes.NewReader(body))
+	return nil, nil
 }

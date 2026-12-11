@@ -100,6 +100,11 @@ func (c *requestConnections) withFailures(interceptors []proxy.ToolsCallFailureI
 	return append(interceptors, c)
 }
 
+// judgesListings reports that a cold tool catalog's listing is read as a forwarded request is.
+func (c *requestConnections) judgesListings() bool {
+	return c != nil && c.UpstreamOutcomes
+}
+
 // requestFailures records failed requests other than tools/call.
 func (c *requestConnections) requestFailures() []proxy.RequestFailureInterceptor {
 	if c == nil || !c.UpstreamOutcomes {
@@ -124,6 +129,11 @@ func (c *requestConnections) Name() string {
 // InterceptToolsCallRefusal implements [proxy.ToolsCallRefusalInterceptor].
 func (c *requestConnections) InterceptToolsCallRefusal(ctx context.Context, err error) {
 	if code, ok := refusalHappened(err, c.tunneled); ok {
+		// A listing the server answered was forwarded with the call's credential.
+		if _, answered := errors.AsType[*proxy.UpstreamAnswerError](err); answered {
+			c.record(ctx, code, c.Sent...)
+			return
+		}
 		c.record(ctx, code)
 	}
 }
@@ -403,7 +413,10 @@ func refusalHappened(err error, tunneled bool) (mcpconnectionattempts.Code, bool
 			return mcpconnectionattempts.CodePolicyBlocked, true
 		}
 	}
-	// A cold tool catalog lists the server first, so a server that never answered can stop the call here.
+	// A cold tool catalog lists the server first, so its answer or silence can stop the call.
+	if answer, ok := errors.AsType[*proxy.UpstreamAnswerError](err); ok {
+		return UpstreamFailureHappened(answer.StatusCode, AnswerUnknown, UpstreamCredentialSent{Attached: false, Self: false, Configured: false}, tunneled, answer.Header.Get(tunnelrouting.ErrorHeader), answer)
+	}
 	if listing, ok := errors.AsType[*proxy.UpstreamListingRefusalError](err); ok && !listing.Answered && listing.Cause != nil {
 		_, rejected := errors.AsType[*proxy.RejectError](listing.Cause)
 		// The proxy's own timeout also reads as canceled; only a caller that left is not the server's.

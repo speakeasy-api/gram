@@ -531,6 +531,7 @@ func (f *ProxyManager) BuildTarget(
 		// nothing to bill, scan, or record as a selected use.
 		ToolsCallFailureInterceptors:  connections.withFailures([]proxy.ToolsCallFailureInterceptor{clickHouseLogInterceptor}),
 		ToolsCallRefusalInterceptors:  connections.refusals(),
+		JudgeListingAnswers:           connections.judgesListings(),
 		RequestFailureInterceptors:    connections.requestFailures(),
 		RequestServedInterceptors:     connections.requestsServed(),
 		ToolsListRequestInterceptors:  nil,

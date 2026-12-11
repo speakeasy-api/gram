@@ -78,6 +78,7 @@ func (c connectionsUnderTest) install(p *proxy.Proxy) {
 	}
 	p.ToolsCallFailureInterceptors = c.withFailures(nil)
 	p.ToolsCallRefusalInterceptors = c.refusals()
+	p.JudgeListingAnswers = c.judgesListings()
 	p.RequestFailureInterceptors = c.requestFailures()
 	p.RequestServedInterceptors = c.requestsServed()
 }
@@ -458,6 +459,9 @@ func TestRefusalHappened(t *testing.T) {
 		{name: "a slow server whose timeout canceled the listing", err: &proxy.UpstreamListingRefusalError{Cause: fmt.Errorf("forward: %w: %w", proxy.ErrUpstreamTimedOut, context.Canceled), Response: nil, Answered: false}, want: mcpconnectionattempts.CodeProviderUnreachable},
 		{name: "a listing that could not be built is ours", err: &proxy.UpstreamListingRefusalError{Cause: &proxy.ForwardSetupError{Err: errors.New("build"), Kind: proxy.ForwardSetupInternal}, Response: nil, Answered: false}, want: mcpconnectionattempts.CodeInternalError},
 		{name: "a response check that refused an answered listing is ours", err: &proxy.UpstreamListingRefusalError{Cause: oops.E(oops.CodeUnauthorized, nil, "credential refused"), Response: nil, Answered: true}, want: mcpconnectionattempts.CodeInternalError},
+		{name: "a listing answered with a web page", err: &proxy.UpstreamListingRefusalError{Cause: &proxy.UpstreamAnswerError{StatusCode: http.StatusOK, Header: http.Header{}, Data: nil, Cause: &proxy.NotMCPResponseError{StatusCode: http.StatusOK}}, Response: nil, Answered: true}, want: mcpconnectionattempts.CodeNotMCPResponse},
+		{name: "a listing answered 503", err: &proxy.UpstreamListingRefusalError{Cause: &proxy.UpstreamAnswerError{StatusCode: http.StatusServiceUnavailable, Header: http.Header{}, Data: nil, Cause: nil}, Response: nil, Answered: true}, want: mcpconnectionattempts.CodeProviderServerError},
+		{name: "a listing answered 429", err: &proxy.UpstreamListingRefusalError{Cause: &proxy.UpstreamAnswerError{StatusCode: http.StatusTooManyRequests, Header: http.Header{}, Data: nil, Cause: nil}, Response: nil, Answered: true}, want: mcpconnectionattempts.CodeProviderRateLimited},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

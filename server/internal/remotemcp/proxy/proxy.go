@@ -396,6 +396,9 @@ type Proxy struct {
 	// response interceptor refused. See [ToolsCallRefusalInterceptor].
 	ToolsCallRefusalInterceptors []ToolsCallRefusalInterceptor
 
+	// JudgeListingAnswers refuses a tool listing's 429, 5xx or non-MCP answer with an [UpstreamAnswerError].
+	JudgeListingAnswers bool
+
 	// RequestFailureInterceptors run once for a forwarded request other than
 	// "tools/call" that the remote MCP server answered with a non-2xx status.
 	// See [RequestFailureInterceptor].
@@ -1102,16 +1105,9 @@ func (p *Proxy) Post(w http.ResponseWriter, r *http.Request) (err error) {
 		p.Logger.WarnContext(ctx, "remote mcp server answered a request with something other than an MCP response",
 			attr.SlogComponent("remotemcp.proxy"),
 			attr.SlogHTTPResponseStatusCode(upstreamStatus))
-		recordAnswer(&NotMCPResponseError{StatusCode: upstreamStatus})
-		w.Header().Set(constants.HeaderProxiedResponse, "1")
-		if allow := upstreamResp.Header.Get("Allow"); allow != "" && upstreamStatus == http.StatusMethodNotAllowed {
-			w.Header().Set("Allow", allow)
-		}
-		responseBytes = p.writeRejectionStatus(ctx, w, span, userReqID, &RejectError{
-			Code:    RejectCodeInternalError,
-			Message: notMCPAnswerMessage,
-			Data:    nonJSONRPCUpstreamData(upstreamResp, bodyBytes),
-		}, notMCPAnswerStatus(upstreamStatus))
+		answer := newUpstreamAnswerError(upstreamResp, bodyBytes, &NotMCPResponseError{StatusCode: upstreamStatus})
+		recordAnswer(answer.Cause)
+		responseBytes = p.writeUpstreamAnswer(ctx, w, span, userReqID, answer, notMCPAnswerStatus(upstreamStatus))
 		return nil
 	}
 	switch {
@@ -2296,6 +2292,10 @@ func (p *Proxy) answerUpstreamListingRefusal(
 	responseBytes *int64,
 ) error {
 	if refusal.Cause != nil {
+		if answer, ok := errors.AsType[*UpstreamAnswerError](refusal.Cause); ok {
+			*responseBytes = p.writeUpstreamAnswer(ctx, w, span, id, answer, listingAnswerStatus(answer.StatusCode, id))
+			return nil
+		}
 		if rejection, ok := errors.AsType[*RejectError](refusal.Cause); ok {
 			*responseBytes = p.writeRejection(ctx, w, span, id, rejection)
 			return nil
@@ -2347,6 +2347,36 @@ func nonJSONRPCUpstreamData(resp *http.Response, body []byte) map[string]any {
 		data["upstream_body_truncated"] = true
 	}
 	return data
+}
+
+// newUpstreamAnswerError is resp's answer that failed the request, with body's excerpt; cause is nil for a 429 or 5xx.
+func newUpstreamAnswerError(resp *http.Response, body []byte, cause error) *UpstreamAnswerError {
+	return &UpstreamAnswerError{StatusCode: resp.StatusCode, Header: resp.Header.Clone(), Data: nonJSONRPCUpstreamData(resp, body), Cause: cause}
+}
+
+// writeUpstreamAnswer answers the app with a JSON-RPC error carrying the row's reference, at status.
+func (p *Proxy) writeUpstreamAnswer(ctx context.Context, w http.ResponseWriter, span trace.Span, id jsonrpc.ID, answer *UpstreamAnswerError, status int) int64 {
+	w.Header().Set(constants.HeaderProxiedResponse, "1")
+	if allow := answer.Header.Get("Allow"); allow != "" && status == http.StatusMethodNotAllowed {
+		w.Header().Set("Allow", allow)
+	}
+	message := notMCPAnswerMessage
+	if !errors.Is(answer, ErrNotMCPResponse) {
+		message = fmt.Sprintf("The MCP server answered with HTTP %d.", answer.StatusCode)
+	}
+	return p.writeRejectionStatus(ctx, w, span, id, &RejectError{Code: RejectCodeInternalError, Message: message, Data: answer.Data}, status)
+}
+
+// listingAnswerStatus keeps a listing's 429 or 5xx; its 404 or 405 was about another request, so a call gets 200.
+func listingAnswerStatus(status int, id jsonrpc.ID) int {
+	switch {
+	case status == http.StatusTooManyRequests || status >= http.StatusInternalServerError:
+		return status
+	case !id.IsValid():
+		return http.StatusBadRequest
+	default:
+		return http.StatusOK
+	}
 }
 
 // writeResponse relays status, headers, and body from the upstream response

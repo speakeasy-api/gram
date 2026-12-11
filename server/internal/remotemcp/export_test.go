@@ -49,5 +49,6 @@ func InstallConnections(p *proxy.Proxy, attribution ConnectionAttribution, recor
 	p.AuthorizationOverride = upstreamAuth
 	p.ToolsCallFailureInterceptors = connections.withFailures(nil)
 	p.ToolsCallRefusalInterceptors = connections.refusals()
+	p.JudgeListingAnswers = connections.judgesListings()
 	p.RequestFailureInterceptors = connections.requestFailures()
 }
