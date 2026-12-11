@@ -24,6 +24,7 @@ import (
 	"golang.org/x/sync/singleflight"
 
 	"github.com/speakeasy-api/gram/server/internal/o11y"
+	"github.com/speakeasy-api/gram/server/internal/skills/skilltree"
 	"github.com/speakeasy-api/gram/server/internal/urls"
 )
 
@@ -610,6 +611,7 @@ func (c *Client) createTreeAttempt(ctx context.Context, installationID int64, ow
 	// Keep the usual one-tree request for text. On GitHub's inline-tree timeout,
 	// move all contents to blobs so tree creation only has to process SHAs.
 	// Bound upload concurrency; a fallback is attempted only once per call.
+	layout := skilltree.NewPackageLayout(files)
 	treeEntries := make([]map[string]string, len(paths))
 	group, blobCtx := errgroup.WithContext(ctx)
 	group.SetLimit(4)
@@ -619,7 +621,7 @@ func (c *Client) createTreeAttempt(ctx context.Context, installationID int64, ow
 				return fmt.Errorf("blob upload canceled: %w", err)
 			}
 			mode := "100644"
-			if strings.HasSuffix(path, ".sh") {
+			if layout.IsExecutable(path) {
 				mode = "100755"
 			}
 			entry := map[string]string{"path": path, "mode": mode, "type": "blob"}

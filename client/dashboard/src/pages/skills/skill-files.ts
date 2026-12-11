@@ -279,8 +279,16 @@ export function validateSkillFilePath(path: string): string | null {
     return `${path} is the skill manifest, not a supporting file.`;
   if (isManifestPath(segments[0] ?? ""))
     return `${path} is inside a folder named ${SKILL_MANIFEST_PATH}, which is reserved for the skill manifest.`;
+  // Plugin packages ship skills through Git and as extracted archives.
+  if (segments.some((s) => s.toLowerCase() === ".git"))
+    return `${path} uses the reserved Git name .git, which a plugin package cannot contain.`;
+  if (segments.some((s) => byteLength(s) > MAX_SKILL_FILE_PATH_COMPONENT_BYTES))
+    return `${path} has a folder or file name longer than ${MAX_SKILL_FILE_PATH_COMPONENT_BYTES} bytes.`;
   return null;
 }
+
+/** The longest file or folder name common filesystems such as ext4 hold. */
+const MAX_SKILL_FILE_PATH_COMPONENT_BYTES = 255;
 
 /**
  * Mirrors skilltree's path conflict check: a file cannot share a path, letter

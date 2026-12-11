@@ -46,6 +46,10 @@ const (
 	// skill_version_files path length CHECK in the database schema.
 	MaxPathBytes = 512
 
+	// MaxPathComponentBytes bounds one path component, the most a file name
+	// can hold on common filesystems such as ext4.
+	MaxPathComponentBytes = 255
+
 	// MaxContentTypeBytes bounds a declared media type. Real media types,
 	// parameters included, are far shorter; the bound keeps a tiny file from
 	// carrying megabytes of metadata into every later version that inherits
@@ -130,7 +134,9 @@ type Entry struct {
 // It may not name the skill root itself or the manifest, nor place a file
 // under a SKILL.md directory at the skill root, which would collide with the
 // manifest. Deeper names such as references/SKILL.md, or a file under
-// references/SKILL.md/, do not collide and are allowed.
+// references/SKILL.md/, do not collide and are allowed. No component may be
+// .git in any letter case or longer than MaxPathComponentBytes, so plugin
+// packages can carry every accepted path.
 func ValidatePath(p string) error {
 	switch {
 	case p == "":
@@ -157,6 +163,17 @@ func ValidatePath(p string) error {
 		return fmt.Errorf("%w: %q is the skill manifest, not a supporting file", ErrInvalidPath, p)
 	case strings.EqualFold(firstSegment(p), ManifestPath):
 		return fmt.Errorf("%w: %q places a file under the skill manifest %s", ErrInvalidPath, p, ManifestPath)
+	}
+	// Plugin packages ship skill directories through Git and as extracted
+	// archives, so every component must be one Git can check out and a
+	// common filesystem can hold.
+	for component := range strings.SplitSeq(p, "/") {
+		switch {
+		case strings.EqualFold(component, ".git"):
+			return fmt.Errorf("%w: %q uses the reserved Git name %q, which a plugin package cannot contain", ErrInvalidPath, p, component)
+		case len(component) > MaxPathComponentBytes:
+			return fmt.Errorf("%w: %q has a path component longer than %d bytes", ErrInvalidPath, p, MaxPathComponentBytes)
+		}
 	}
 	return nil
 }

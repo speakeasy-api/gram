@@ -8,6 +8,7 @@ import { useRBAC } from "@/hooks/useRBAC";
 import { cn } from "@/lib/utils";
 import type { Skill } from "@gram/client/models/components/skill.js";
 import { useShareSkillMutation } from "@gram/client/react-query/shareSkill.js";
+import { useSkillVersions } from "@gram/client/react-query/skillVersions.js";
 import { useUnshareSkillMutation } from "@gram/client/react-query/unshareSkill.js";
 import {
   DropdownMenu,
@@ -25,6 +26,27 @@ import { invalidateSkillQueries } from "./invalidate-skill-queries";
 import { skillShareDomain, skillShareUrl } from "./share-link";
 
 type SharingStatus = "private" | "public";
+
+/** Shown with the Public option when the shared version has supporting files. */
+export const PUBLIC_LINK_MANIFEST_ONLY_NOTE =
+  "Public links share SKILL.md only. Supporting files (scripts, references, assets) aren't included.";
+
+/**
+ * Whether the version a public link serves has supporting files. The link
+ * serves the latest version; when it isn't on the first page of versions the
+ * answer is unknown, so the note is shown rather than risk hiding it.
+ */
+function useLatestVersionHasSupportingFiles(skill: Skill): boolean {
+  const versions = useSkillVersions({ id: skill.id, limit: 50 }, undefined, {
+    enabled: !!skill.latestVersionId,
+    throwOnError: false,
+  });
+  if (!skill.latestVersionId || !versions.data) return false;
+  const latest = versions.data.result.versions.find(
+    (version) => version.id === skill.latestVersionId,
+  );
+  return latest ? latest.files.length > 0 : true;
+}
 
 type ConfirmAction = "disable" | "reset";
 
@@ -100,6 +122,7 @@ export function SkillVisibilityControl({
   );
 
   const pending = share.isPending || unshare.isPending;
+  const hasSupportingFiles = useLatestVersionHasSupportingFiles(skill);
   // Public pages are served on the org's custom domain when one is live, so
   // the copied link carries the customer's own branding.
   const { domain: customDomain } = useCustomDomain(!!skill.shareToken);
@@ -238,6 +261,11 @@ export function SkillVisibilityControl({
                 <span className="text-muted-foreground text-xs">
                   {option.description}
                 </span>
+                {option.value === "public" && hasSupportingFiles && (
+                  <span className="text-warning-foreground mt-1 block text-xs">
+                    {PUBLIC_LINK_MANIFEST_ONLY_NOTE}
+                  </span>
+                )}
               </div>
             </DropdownMenuItem>
           ))}

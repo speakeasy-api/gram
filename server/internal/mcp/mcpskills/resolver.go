@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
@@ -108,10 +109,17 @@ func NewResolver(logger *slog.Logger, db database.DBTX) *Resolver {
 // skill, sorted by project slug and then name. A caller who is not a live member of the
 // organization yields no entries.
 func (r *Resolver) List(ctx context.Context, scope Scope) ([]Entry, error) {
-	return r.resolve(ctx, scope, skillKey{
+	entries, err := r.resolve(ctx, scope, skillKey{
 		projectSlug: pgtype.Text{String: "", Valid: false},
 		name:        pgtype.Text{String: "", Valid: false},
 	})
+	if err != nil {
+		return nil, err
+	}
+	if err := r.attachFiles(ctx, entries); err != nil {
+		return nil, err
+	}
+	return entries, nil
 }
 
 // skillKey narrows a resolution to one skill by its URI segments; unset
@@ -134,6 +142,10 @@ func (r *Resolver) Get(ctx context.Context, scope Scope, uri string) (*Entry, er
 	}
 	if len(entries) == 0 {
 		return nil, fmt.Errorf("%w: %s", ErrSkillNotFound, uri)
+	}
+	entries = entries[:1]
+	if err := r.attachFiles(ctx, entries); err != nil {
+		return nil, err
 	}
 	return &entries[0], nil
 }
@@ -200,6 +212,7 @@ func (r *Resolver) resolve(ctx context.Context, scope Scope, key skillKey) ([]En
 			Content:     row.Content,
 			RawSHA256:   row.RawSha256,
 			Frontmatter: nil,
+			Files:       nil,
 		}
 		if row.PinnedVersions > 1 {
 			r.logger.WarnContext(ctx, "served skill pinned to different versions across links; serving the newest pin",
@@ -239,13 +252,102 @@ func (r *Resolver) resolve(ctx context.Context, scope Scope, key skillKey) ([]En
 	return entries, nil
 }
 
+// attachFiles loads the supporting-file metadata of every entry's served
+// version in one query and sets each entry's Files. resolve leaves Files
+// unset so that reading a SKILL.md, the activation path, never pays for it;
+// List, Get and supporting-file reads attach them.
+func (r *Resolver) attachFiles(ctx context.Context, entries []Entry) error {
+	if len(entries) == 0 {
+		return nil
+	}
+
+	projectIDs := make([]uuid.UUID, 0, len(entries))
+	versionIDs := make([]uuid.UUID, 0, len(entries))
+	for _, entry := range entries {
+		if !slices.Contains(projectIDs, entry.ProjectID) {
+			projectIDs = append(projectIDs, entry.ProjectID)
+		}
+		versionIDs = append(versionIDs, entry.VersionID)
+	}
+
+	rows, err := repo.New(r.db).ListServedSkillFileMetadata(ctx, repo.ListServedSkillFileMetadataParams{
+		ProjectIds:      projectIDs,
+		SkillVersionIds: versionIDs,
+	})
+	if err != nil {
+		return fmt.Errorf("list served skill files: %w", err)
+	}
+
+	byVersion := make(map[uuid.UUID][]File, len(entries))
+	for _, row := range rows {
+		byVersion[row.SkillVersionID] = append(byVersion[row.SkillVersionID], File{
+			Path:        row.Path,
+			SHA256:      row.Sha256,
+			Size:        row.SizeBytes,
+			ContentType: row.ContentType,
+			Content:     nil,
+		})
+	}
+	for i := range entries {
+		entries[i].Files = byVersion[entries[i].VersionID]
+	}
+	return nil
+}
+
+// Read returns the content of the file a skill URI names, SKILL.md or a
+// supporting file, with the served entry it belongs to, or
+// [ErrSkillNotFound]. A supporting file is served under exactly the same
+// rules as its skill's SKILL.md: the caller must be served the skill.
+func (r *Resolver) Read(ctx context.Context, scope Scope, uri string) (*Entry, Resource, error) {
+	var resource Resource
+	projectSlug, name, filePath, ok := ParseSkillResourceURI(uri)
+	if !ok {
+		return nil, resource, fmt.Errorf("%w: %s", ErrSkillNotFound, uri)
+	}
+
+	entries, err := r.resolve(ctx, scope, skillKey{projectSlug: conv.ToPGText(projectSlug), name: conv.ToPGText(name)})
+	if err != nil {
+		return nil, resource, err
+	}
+	if len(entries) == 0 {
+		return nil, resource, fmt.Errorf("%w: %s", ErrSkillNotFound, uri)
+	}
+	entries = entries[:1]
+	entry := &entries[0]
+	if filePath == "" {
+		return entry, entry.ManifestResource(), nil
+	}
+	if err := r.attachFiles(ctx, entries); err != nil {
+		return nil, resource, err
+	}
+
+	file, ok := entry.file(filePath)
+	if !ok {
+		return nil, resource, fmt.Errorf("%w: %s", ErrSkillNotFound, uri)
+	}
+	row, err := repo.New(r.db).GetServedSkillFile(ctx, repo.GetServedSkillFileParams{
+		ProjectID:      entry.ProjectID,
+		SkillID:        entry.SkillID,
+		SkillVersionID: entry.VersionID,
+		Path:           file.Path,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, resource, fmt.Errorf("%w: %s", ErrSkillNotFound, uri)
+	}
+	if err != nil {
+		return nil, resource, fmt.Errorf("get served skill file: %w", err)
+	}
+	return entry, entry.fileResource(file, row.Content), nil
+}
+
 // RecordRead records a resources/read of a served skill as an activation of
 // the version served. It reports whether a new activation was written; a
-// repeat of the same content in the same session is not.
+// repeat read of the same served version in the same session is not, while a
+// files-only version change is, even though its SKILL.md digest is the same.
 func (r *Resolver) RecordRead(ctx context.Context, read Read) (bool, error) {
 	written, err := repo.New(r.db).InsertMCPSkillObservation(ctx, repo.InsertMCPSkillObservationParams{
 		ProjectID:      read.Entry.ProjectID,
-		IdempotencyKey: conv.ToPGTextEmpty(ObservationIdempotencyKey(read.SessionID, read.Entry.RawSHA256)),
+		IdempotencyKey: conv.ToPGTextEmpty(ObservationIdempotencyKey(read.SessionID, read.Entry.VersionID)),
 		Provider:       ObservationProvider,
 		UserID:         conv.ToPGTextEmpty(read.UserID),
 		SessionID:      conv.ToPGTextEmpty(read.SessionID),
@@ -262,13 +364,16 @@ func (r *Resolver) RecordRead(ctx context.Context, read Read) (bool, error) {
 	return written > 0, nil
 }
 
-// ObservationIdempotencyKey returns the key that dedupes reads of one content
-// digest within one MCP session, or "" when there is no session to scope by.
-func ObservationIdempotencyKey(sessionID, rawSHA256 string) string {
+// ObservationIdempotencyKey returns the key that dedupes reads of one served
+// skill version within one MCP session, or "" when there is no session to
+// scope by. It is keyed by version, not by the SKILL.md digest: a version that
+// changes only supporting files keeps the manifest digest, and its first load
+// in a session is still a new activation.
+func ObservationIdempotencyKey(sessionID string, versionID uuid.UUID) string {
 	if sessionID == "" {
 		return ""
 	}
-	return IdempotencyKeyPrefix + sessionID + ":" + rawSHA256
+	return IdempotencyKeyPrefix + sessionID + ":" + versionID.String()
 }
 
 // isRecipient reports whether userID is a live user holding an active

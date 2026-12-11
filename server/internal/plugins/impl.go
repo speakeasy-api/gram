@@ -61,6 +61,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/productfeatures"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	"github.com/speakeasy-api/gram/server/internal/shadowmcp/admission"
+	"github.com/speakeasy-api/gram/server/internal/skills/skilltree"
 	"github.com/speakeasy-api/gram/server/internal/staff"
 	ghclient "github.com/speakeasy-api/gram/server/internal/thirdparty/github"
 	toolsetsrepo "github.com/speakeasy-api/gram/server/internal/toolsets/repo"
@@ -1707,7 +1708,7 @@ func (s *Service) DownloadCodexInstallScript(ctx context.Context, payload *gen.D
 }
 
 // writePluginZip serializes the file map as a deterministic ZIP, marking shell
-// scripts executable so the bootstrapper runs after extraction. The GitHub
+// scripts and skill scripts executable so they run after extraction. The GitHub
 // publish path applies the same rule via Tree mode 100755 in
 // thirdparty/github/repo.go; keep them in sync. Git has no owner-only mode, so
 // only the ZIP marks the key-bearing files (speakeasy.json, the root
@@ -1719,6 +1720,7 @@ func writePluginZip(w io.Writer, files map[string][]byte) error {
 		paths = append(paths, p)
 	}
 	sort.Strings(paths)
+	layout := skilltree.NewPackageLayout(files)
 	for _, p := range paths {
 		// Mirrors zip.Writer.Create's defaults: Method=Deflate, Modified=now.
 		// SetMode below populates ExternalAttrs + CreatorVersion to mark the
@@ -1750,10 +1752,12 @@ func writePluginZip(w io.Writer, files map[string][]byte) error {
 			// The root install script embeds the hooks API key, so it stays
 			// owner-only while still runnable.
 			mode = 0o700
-		case strings.HasSuffix(p, ".sh"):
+		case layout.IsExecutable(p):
 			mode = 0o755
-		case path.Base(p) == "speakeasy.json":
-			// Carries the hooks API key, so extraction must leave it owner-only.
+		case path.Base(p) == "speakeasy.json" && !layout.IsSkillFile(p):
+			// The generated config carries the hooks API key, so extraction
+			// must leave it owner-only. A skill asset of the same name is an
+			// ordinary file.
 			mode = 0o600
 		}
 		header.SetMode(mode)
@@ -2682,6 +2686,13 @@ func (s *Service) publishProject(ctx context.Context, input publishProjectInput)
 	// plugins would read every one of them as never published and drop it from
 	// the new marketplace, so this publish includes them as a manual sync does.
 	replacementPublish := hasConnection && firstPublish
+	// Fingerprints stored before the files-v2 encoding still describe an
+	// unchanged plugin; compare against their upgraded values so such a plugin
+	// is neither held for a manual sync nor read as changed.
+	publishedMCPFingerprints, err = upgradeLegacyFingerprints(publishedMCPFingerprints, pluginInfos, planCfg, observabilityEnabled)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "upgrade stored mcp fingerprints").LogError(ctx, s.logger)
+	}
 	if !input.IncludePausedPlugins && !replacementPublish {
 		plan, err = s.planPausedPlugins(ctx, input.ProjectID, repoOwner, repoName, pluginInfos, publishedMCPFingerprints, planCfg, observabilityEnabled)
 		if err != nil {
@@ -3669,6 +3680,14 @@ const (
 	reportUnresolvedAddresses
 )
 
+// loadsSkillFiles reports whether a resolution loads skill supporting-file
+// bodies. Only resolutions that build, fingerprint or publish packages
+// require addresses, and only those need the bytes; display reads never put
+// files in front of anyone.
+func (a addressResolution) loadsSkillFiles() bool {
+	return a == requireAddresses
+}
+
 // resolvePluginInfos also returns the base URL of the organization's server
 // routes, which generateConfig takes so server_url matches the MCP addresses.
 func (s *Service) resolvePluginInfos(ctx context.Context, addresses addressResolution, projectID uuid.UUID, pluginIDs ...uuid.UUID) ([]PluginInfo, string, error) {
@@ -3724,6 +3743,25 @@ func (s *Service) resolvePluginInfosInTx(ctx context.Context, tx pgx.Tx, address
 	skillRows, err := lockedRepo.ListPluginSkillsForProject(ctx, repo.ListPluginSkillsForProjectParams{ProjectID: projectID, PluginIds: pluginIDs})
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "list plugin skills").LogError(ctx, s.logger)
+	}
+	skillVersionIDs := make([]uuid.UUID, 0, len(skillRows))
+	for _, sk := range skillRows {
+		skillVersionIDs = append(skillVersionIDs, sk.SkillVersionID)
+	}
+	// Every package path fingerprints and publishes the whole skill
+	// directory, so the files are loaded with their content like SKILL.md.
+	// Display reads (compatibility checks, the live manifest lookup) need
+	// skill names only, so they skip the file bodies rather than pull up to
+	// 10 MiB per version while holding the project lock.
+	skillFiles := make(map[uuid.UUID][]PluginSkillFile)
+	if len(skillVersionIDs) > 0 && addresses.loadsSkillFiles() {
+		skillFileRows, err := lockedRepo.ListPluginSkillFilesForProject(ctx, repo.ListPluginSkillFilesForProjectParams{ProjectID: projectID, SkillVersionIds: skillVersionIDs})
+		if err != nil {
+			return nil, oops.E(oops.CodeUnexpected, err, "list plugin skill files").LogError(ctx, s.logger)
+		}
+		for _, file := range skillFileRows {
+			skillFiles[file.SkillVersionID] = append(skillFiles[file.SkillVersionID], PluginSkillFile{Path: file.Path, Content: file.Content})
+		}
 	}
 	envRows, err := lockedRepo.ListPluginEnvironmentConfigsForProject(ctx, repo.ListPluginEnvironmentConfigsForProjectParams{ProjectID: projectID, PluginIds: pluginIDs})
 	if err != nil {
@@ -3876,6 +3914,7 @@ func (s *Service) resolvePluginInfosInTx(ctx context.Context, tx pgx.Tx, address
 		pb.info.Skills = append(pb.info.Skills, PluginSkillInfo{
 			Name:    sk.SkillName,
 			Content: sk.SkillContent,
+			Files:   skillFiles[sk.SkillVersionID],
 		})
 	}
 	for _, issue := range compatibilityIssues {

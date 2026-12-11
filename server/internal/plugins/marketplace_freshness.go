@@ -81,7 +81,10 @@ func (s *Service) resolveMarketplaceFreshness(
 	if observabilityEnabled && hooksCurrent {
 		cfg.HooksOrgName, _ = hooksCarryPrefixes(conn.PublishedHooksConfig, cfg.OrgName)
 	}
-	published := decodeMCPFingerprints(conn.PublishedMcpFingerprints)
+	published, err := upgradeLegacyFingerprints(decodeMCPFingerprints(conn.PublishedMcpFingerprints), infos, cfg, observabilityEnabled)
+	if err != nil {
+		return marketplaceFreshness{}, fmt.Errorf("upgrade stored publish fingerprints: %w", err)
+	}
 	plan, pending, paused, err := s.classifyPausedPlugins(ctx, projectID, infos, published, cfg, observabilityEnabled)
 	if err != nil {
 		return marketplaceFreshness{}, err

@@ -503,11 +503,15 @@ func (s *Service) requirePluginSyncedForPause(ctx context.Context, tx pgx.Tx, pl
 	if idx < 0 {
 		return oops.C(oops.CodeNotFound)
 	}
+	upgraded, err := upgradeLegacyFingerprints(map[string]string{plugin.Slug: stored}, infos[idx:idx+1], cfg, observabilityEnabled)
+	if err != nil {
+		return oops.E(oops.CodeUnexpected, err, "upgrade stored plugin fingerprint").LogError(ctx, s.logger)
+	}
 	current, err := PluginMCPFingerprint(infos[idx], cfg, observabilityEnabled)
 	if err != nil {
 		return oops.E(oops.CodeUnexpected, err, "compute plugin fingerprint").LogError(ctx, s.logger)
 	}
-	if current != stored {
+	if current != upgraded[plugin.Slug] {
 		return oops.E(oops.CodeFailedPrecondition, ErrPluginHasUnsyncedChanges, "%s", pluginHasUnsyncedChangesMessage)
 	}
 	return nil

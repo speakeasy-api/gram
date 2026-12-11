@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -23,6 +24,7 @@ import (
 	"time"
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
+	"github.com/speakeasy-api/gram/server/internal/skills/skilltree"
 )
 
 // RepositoryFiles reads the current main-branch files for a locally published
@@ -370,7 +372,7 @@ func buildLocalGitSnapshot(files map[string][]byte) (localGitSnapshot, error) {
 	}
 
 	objects := make(map[string][]byte)
-	treeOID, err := writeLocalTree(root, objects)
+	treeOID, err := writeLocalTree(root, "", skilltree.NewPackageLayout(files), objects)
 	if err != nil {
 		return localGitSnapshot{}, err
 	}
@@ -392,17 +394,24 @@ type localTreeEntry struct {
 	dir  bool
 }
 
-func writeLocalTree(tree *localTree, objects map[string][]byte) (string, error) {
+// writeLocalTree stores tree, whose repository path is prefix ("" for the
+// root), and returns its object ID. File modes follow the package rule the
+// GitHub publisher uses, so a local install runs the same scripts.
+func writeLocalTree(tree *localTree, prefix string, layout skilltree.PackageLayout, objects map[string][]byte) (string, error) {
 	entries := make([]localTreeEntry, 0, len(tree.files)+len(tree.dirs))
 	for name, content := range tree.files {
 		oid, err := storeLocalGitObject("blob", content, objects)
 		if err != nil {
 			return "", err
 		}
-		entries = append(entries, localTreeEntry{name: name, mode: "100644", oid: oid, dir: false})
+		mode := "100644"
+		if layout.IsExecutable(path.Join(prefix, name)) {
+			mode = "100755"
+		}
+		entries = append(entries, localTreeEntry{name: name, mode: mode, oid: oid, dir: false})
 	}
 	for name, child := range tree.dirs {
-		oid, err := writeLocalTree(child, objects)
+		oid, err := writeLocalTree(child, path.Join(prefix, name), layout, objects)
 		if err != nil {
 			return "", err
 		}

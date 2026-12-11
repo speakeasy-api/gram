@@ -358,8 +358,21 @@ describe("validateSkillFilePath", () => {
   });
 
   it("counts path length in UTF-8 bytes", () => {
-    expect(validateSkillFilePath("é".repeat(256))).toBeNull();
-    expect(validateSkillFilePath("é".repeat(257))).toMatch(/512 bytes/);
+    const folder = "é".repeat(127);
+    expect(validateSkillFilePath(`${folder}/${folder}/é`)).toBeNull();
+    expect(validateSkillFilePath(`${folder}/${folder}/éa`)).toMatch(
+      /512 bytes/,
+    );
+  });
+
+  it("refuses names a plugin package cannot carry", () => {
+    expect(validateSkillFilePath(".git/config")).toMatch(/reserved Git name/);
+    expect(validateSkillFilePath("assets/.GIT")).toMatch(/reserved Git name/);
+    expect(validateSkillFilePath(".gitignore")).toBeNull();
+    expect(validateSkillFilePath(`a/${"x".repeat(255)}`)).toBeNull();
+    expect(validateSkillFilePath(`a/${"é".repeat(128)}`)).toMatch(
+      /longer than 255 bytes/,
+    );
   });
 });
 
