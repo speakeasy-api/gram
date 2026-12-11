@@ -10027,6 +10027,26 @@ COMMENT ON COLUMN mcp_registry_entries.updated_at IS '@access: confidential';
 CREATE UNIQUE INDEX IF NOT EXISTS mcp_registry_entries_name_key
   ON mcp_registry_entries ((data #>> '{server,name}'));
 
+-- One row: the generation of the last code catalogue synced into
+-- mcp_registry_entries, so a delayed seed from an older deploy can't
+-- overwrite a newer one.
+CREATE TABLE IF NOT EXISTS mcp_catalogue_sync_state (
+  id BOOLEAN NOT NULL DEFAULT TRUE,
+  applied_generation TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+
+  CONSTRAINT mcp_catalogue_sync_state_pkey PRIMARY KEY (id),
+  CONSTRAINT mcp_catalogue_sync_state_singleton CHECK (id)
+);
+
+COMMENT ON COLUMN mcp_catalogue_sync_state.id IS 'Always true: the table holds one row.
+@access: confidential';
+COMMENT ON COLUMN mcp_catalogue_sync_state.applied_generation IS 'Commit time of the build whose code catalogue was last synced. Syncs from builds with an earlier commit time are refused.
+@access: confidential';
+COMMENT ON COLUMN mcp_catalogue_sync_state.created_at IS '@access: confidential';
+COMMENT ON COLUMN mcp_catalogue_sync_state.updated_at IS '@access: confidential';
+
 -- Public/external MCP registries (e.g. PulseMCP) — seeded into the DB.
 CREATE TABLE IF NOT EXISTS mcp_registries (
   id uuid NOT NULL DEFAULT generate_uuidv7(),

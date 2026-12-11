@@ -3984,6 +3984,19 @@ type McpAuthClientHeader struct {
 	Deleted bool
 }
 
+type McpCatalogueSyncState struct {
+	// Always true: the table holds one row.
+	// @access: confidential
+	ID bool
+	// Commit time of the build whose code catalogue was last synced. Syncs from builds with an earlier commit time are refused.
+	// @access: confidential
+	AppliedGeneration pgtype.Timestamptz
+	// @access: confidential
+	CreatedAt pgtype.Timestamptz
+	// @access: confidential
+	UpdatedAt pgtype.Timestamptz
+}
+
 type McpConnectionLogRoute struct {
 	// @access: confidential
 	DataExportRouteID uuid.UUID
