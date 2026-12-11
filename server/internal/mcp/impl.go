@@ -318,6 +318,8 @@ type Service struct {
 	cimdFirstFetchLimiter *ratelimit.Limiter
 	// registrationLimiter paces Dynamic Client Registration per caller address; nil without Redis.
 	registrationLimiter *ratelimit.Limiter
+	// registrationIssuerLimiter paces all registration routes for one issuer.
+	registrationIssuerLimiter *ratelimit.Limiter
 
 	// localToolSources offer the tools Speakeasy answers itself on the
 	// servers it serves, such as the feedback tool; none offers no such tool.
@@ -815,7 +817,6 @@ func NewService(aiCatalog *aivendors.Store,
 		validationMetrics:      remotesessionmetrics.NewValidation(logger, meterProvider),
 		validationLimiter:      newValidationLimiter(redisClient, meterProvider),
 		cimdFirstFetchLimiter:  newCIMDFirstFetchLimiter(redisClient, meterProvider),
-		registrationLimiter:    newRegistrationLimiter(redisClient, meterProvider),
 		localToolSources:       nil,
 		autoVerifications:      newAutoVerifications(),
 		remoteSessionRecheck:   newRemoteSessionRecheck(metaRuntimeConfig.withDefaults().RecheckInterval, redisClient, meterProvider),
@@ -824,6 +825,9 @@ func NewService(aiCatalog *aivendors.Store,
 		tunnelManager:          newTunnelManager(tunnelRoutes, tunnelForwardToken, remoteProxyManager, tunnelGatewayCIDRs, callerAssertions),
 		tunnelPublic:           newTunnelPublicRuntime(redisClient, meterProvider, metrics, tunnelPublicConfig),
 		metaRuntime:            metaRuntimeConfig.withDefaults(),
+
+		registrationLimiter:       newRegistrationLimiter(redisClient, meterProvider),
+		registrationIssuerLimiter: newRegistrationIssuerLimiter(redisClient, meterProvider),
 	}
 	if remoteChallengeMgr != nil {
 		remoteChallengeMgr.SetTypedAuthorizationValidator(service.ValidateRemoteLoginTypedAuthorization)

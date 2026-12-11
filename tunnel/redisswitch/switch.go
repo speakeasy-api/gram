@@ -488,10 +488,22 @@ func (s *Switch) set(ctx context.Context, next state, readAt time.Time) {
 	}
 }
 
+type unreadableDeadlineKey struct{}
+
+// WithWaitBudget bounds a sequence of commands that use the same context. The
+// overall timeout applies to all commands. An unreadable switch may wait only
+// until the shorter deadline; a fresh, deliberate hold may wait longer, but
+// loses that allowance as soon as the hold can no longer be confirmed.
+func WithWaitBudget(ctx context.Context, unreadable, overall time.Duration) (context.Context, context.CancelFunc) {
+	ctx = context.WithValue(ctx, unreadableDeadlineKey{}, time.Now().Add(unreadable))
+	return context.WithTimeout(ctx, overall)
+}
+
 // wait blocks while the switch is holding, for at most maxWait.
 func (s *Switch) wait(ctx context.Context) error {
 	deadline := time.NewTimer(maxWait)
 	defer deadline.Stop()
+	unreadableDeadline, scoped := ctx.Value(unreadableDeadlineKey{}).(time.Time)
 
 	for {
 		// The state and the channel that signals its next change are read
@@ -499,14 +511,34 @@ func (s *Switch) wait(ctx context.Context) error {
 		// on a channel nothing closes again.
 		s.mu.Lock()
 		current, changed := s.loadLocked(), s.changed
+		var holdFreshFor time.Duration
+		if scoped && current == stateHold {
+			holdFreshFor = staleAfter - s.now().Sub(s.readAt)
+		}
 		s.mu.Unlock()
 
 		if current == stateCurrent || current == stateNext {
 			return nil
 		}
 
+		var recheck <-chan time.Time
+		if scoped {
+			if current == stateHold {
+				// Poll failures do not signal changed. Wake when the last
+				// positive reading goes stale, even if polling stalls.
+				recheck = time.After(holdFreshFor)
+			} else {
+				remaining := time.Until(unreadableDeadline)
+				if remaining <= 0 {
+					return fmt.Errorf("%w: unreadable switch: %w", ErrHolding, context.DeadlineExceeded)
+				}
+				recheck = time.After(remaining)
+			}
+		}
+
 		select {
 		case <-changed:
+		case <-recheck:
 		case <-deadline.C:
 			return ErrHolding
 		case <-ctx.Done():

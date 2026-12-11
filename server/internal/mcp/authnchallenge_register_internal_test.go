@@ -3,15 +3,21 @@ package mcp
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/requestip"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/dcr"
 )
@@ -87,4 +93,75 @@ func TestRecordRegistrationResolutionFailure(t *testing.T) {
 			require.Equal(t, map[attribute.Set]int64{attribute.NewSet(want...): 1}, points)
 		})
 	}
+}
+
+func TestRegister_RequiresIssuerBudget(t *testing.T) {
+	t.Parallel()
+
+	client := redis.NewClient(&redis.Options{})
+	require.NoError(t, client.Close())
+	for name, backend := range map[string]*redis.Client{"missing Redis": nil, "unavailable Redis": client} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			service := &Service{registrationIssuerLimiter: newRegistrationIssuerLimiter(backend, testenv.NewMeterProvider(t))}
+			target := registrationTarget{
+				issuerID:           uuid.New(),
+				issuerPolicyLoaded: true,
+				logger:             testenv.NewLogger(t),
+			}
+			handler := oops.AuthErrHandle(target.logger, func(w http.ResponseWriter, r *http.Request) error {
+				return service.serveRegister(w, r, target)
+			})
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/register", nil))
+			require.Equal(t, http.StatusServiceUnavailable, w.Code, w.Body.String())
+		})
+	}
+}
+
+func TestRegister_SharesDeadlineAcrossBudgetChecks(t *testing.T) {
+	t.Parallel()
+
+	client := redis.NewClient(&redis.Options{})
+	t.Cleanup(func() { require.NoError(t, client.Close()) })
+	var deadlines []time.Time
+	client.AddHook(registrationRedisHook{process: func(ctx context.Context, _ redis.Cmder) error {
+		deadline, ok := ctx.Deadline()
+		require.True(t, ok, "registration budget check needs a deadline")
+		deadlines = append(deadlines, deadline)
+		if len(deadlines) == 1 {
+			return errors.New("caller budget check failed")
+		}
+		<-ctx.Done()
+		return ctx.Err()
+	}})
+	service := &Service{}
+	service.SetRegistrationBudgetRedis(t, client)
+	target := registrationTarget{issuerID: uuid.New(), issuerPolicyLoaded: true, logger: testenv.NewLogger(t)}
+	ctx := requestip.WithContext(t.Context(), requestip.Result{Addr: netip.MustParseAddr("192.0.2.1"), Source: requestip.SourceHeader})
+	callerDeadline := time.Now().Add(250 * time.Millisecond)
+	ctx, cancel := context.WithDeadline(ctx, callerDeadline)
+	defer cancel()
+	w := httptest.NewRecorder()
+	handler := oops.AuthErrHandle(target.logger, func(w http.ResponseWriter, r *http.Request) error {
+		return service.serveRegister(w, r, target)
+	})
+	handler.ServeHTTP(w, httptest.NewRequestWithContext(ctx, http.MethodPost, "/register", nil))
+	require.Equal(t, http.StatusServiceUnavailable, w.Code, w.Body.String())
+	require.Len(t, deadlines, 2)
+	require.Equal(t, deadlines[0], deadlines[1])
+	require.Equal(t, callerDeadline, deadlines[0])
+}
+
+type registrationRedisHook struct {
+	process redis.ProcessHook
+}
+
+func (h registrationRedisHook) DialHook(next redis.DialHook) redis.DialHook { return next }
+
+func (h registrationRedisHook) ProcessHook(redis.ProcessHook) redis.ProcessHook { return h.process }
+
+func (h registrationRedisHook) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+	return next
 }

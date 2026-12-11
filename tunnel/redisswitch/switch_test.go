@@ -228,6 +228,49 @@ func TestHeldCommandResumesOnTheCurrentInstanceWhenTheHoldEnds(t *testing.T) {
 	require.False(t, f.next.Exists("during"))
 }
 
+func TestWaitBudgetAllowsAConfirmedHoldPastTheUnreadableDeadline(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	f.hold(t)
+	ctx, cancel := WithWaitBudget(t.Context(), 0, settle)
+	defer cancel()
+
+	done := make(chan error, 1)
+	go func() { done <- f.client.Set(ctx, "during", "v", 0).Err() }()
+	select {
+	case err := <-done:
+		t.Fatalf("command returned during a confirmed hold: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	f.current.Del(HoldKey)
+	require.NoError(t, <-done)
+	// The same request budget also permits a second command after the hold.
+	require.NoError(t, f.client.Set(ctx, "after", "v", 0).Err())
+	require.True(t, f.current.Exists("during"))
+	require.True(t, f.current.Exists("after"))
+}
+
+func TestWaitBudgetStopsWaitingWhenAHoldBecomesUnreadable(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	f.hold(t)
+	ctx, cancel := WithWaitBudget(t.Context(), 50*time.Millisecond, settle)
+	defer cancel()
+
+	// Stop the poller from learning a new state. The last hold reading must
+	// age out on its own; no state change will wake the waiting command.
+	f.current.Close()
+	for range 2 {
+		err := f.client.Set(ctx, "during", "v", 0).Err()
+		require.ErrorIs(t, err, ErrHolding)
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.NoError(t, ctx.Err(), "an unreadable switch must fail before the overall deadline")
+	}
+}
+
 func TestHeldCommandFailsWhenItsContextEnds(t *testing.T) {
 	t.Parallel()
 

@@ -33,6 +33,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/usersessions"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/dcr"
 	usersessions_repo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
+	"github.com/speakeasy-api/gram/tunnel/redisswitch"
 )
 
 // dcrMaxBodyBytes caps the RFC 7591 §3.1 client metadata document size on
@@ -71,8 +72,29 @@ type dcrRegistrationResponse struct {
 // a team that connects at the same moment.
 var registrationRate = ratelimit.Rate{Tokens: 60, Interval: time.Hour, Burst: 30}
 
-// newRegistrationLimiter returns nil without Redis, which leaves registration
-// unbounded, as the other optional limiters in this package do.
+// registrationIssuerRate bounds aggregate work and row creation for one
+// issuer, even when callers change addresses or use different route aliases.
+// It leaves headroom above the observed issuer p99 of under 20 per hour and
+// allows two full caller bursts for simultaneous rollouts.
+var registrationIssuerRate = ratelimit.Rate{Tokens: 120, Interval: time.Hour, Burst: 60}
+
+const (
+	// Return a retryable response promptly when the Redis switch is unreadable.
+	registrationUnreadableTimeout = 2 * time.Second
+	// Allow time for a confirmed cutover hold to clear within a 30-second
+	// client timeout, leaving time for registration after the budgets pass.
+	registrationBudgetTimeout = 25 * time.Second
+)
+
+func newRegistrationIssuerLimiter(redisClient *redis.Client, meterProvider metric.MeterProvider) *ratelimit.Limiter {
+	if redisClient == nil {
+		return nil
+	}
+	return ratelimit.New(ratelimit.NewRedisStore(redisClient), "dcr_registration_issuer", registrationIssuerRate, ratelimit.WithMetrics(meterProvider))
+}
+
+// newRegistrationLimiter returns nil without Redis. The issuer budget is
+// required independently of this caller-address budget.
 func newRegistrationLimiter(redisClient *redis.Client, meterProvider metric.MeterProvider) *ratelimit.Limiter {
 	if redisClient == nil {
 		return nil
@@ -273,17 +295,43 @@ func (s *Service) serveRegister(w http.ResponseWriter, r *http.Request, target r
 		return writeDCRError(ctx, w, recordOutcome(dcr.OutcomeMalformed, reason, ""), http.StatusBadRequest, "invalid_client_metadata", description)
 	}
 
-	// The limit is charged before the body is read, so a refused caller costs
-	// no parsing and no secret hashing. A limiter outage allows the request:
-	// registration is a step of every new client's sign-in.
+	budgetCtx, cancelBudget := redisswitch.WithWaitBudget(ctx, registrationUnreadableTimeout, registrationBudgetTimeout)
+	defer cancelBudget()
+	var callerRetryAfter time.Duration
+	// Check the caller budget first so an over-limit caller cannot spend an
+	// issuer's tokens. If this check fails quickly, the issuer budget still applies.
 	if key, ok := callerAddressLimitKey(ctx); ok && s.registrationLimiter != nil {
-		switch res, err := s.registrationLimiter.Allow(ctx, key); {
+		switch res, err := s.registrationLimiter.Allow(budgetCtx, key); {
 		case err != nil:
-			logger.WarnContext(ctx, "registration rate limiter unavailable, allowing", attr.SlogError(err))
+			logger.WarnContext(ctx, "caller registration rate limiter unavailable", attr.SlogError(err))
 		case !res.Allowed:
 			w.Header().Set("Retry-After", retryAfterSeconds(res.RetryAfter))
 			return oops.E(oops.CodeRateLimitExceeded, nil, "too many client registrations from this address").LogWarn(ctx, recordOutcome(dcr.OutcomeRateLimited, dcr.ReasonNone, ""))
+		case res.Remaining == 0:
+			// A successful charge does not report the time until the next
+			// token. One refill interval is a safe upper bound.
+			callerRetryAfter = registrationRate.Interval / time.Duration(registrationRate.Tokens)
 		}
+	}
+
+	// All aliases resolve to the same issuer ID before they get here. Charge
+	// the issuer even without a trusted caller address, and before reading
+	// metadata, hashing secrets, or persisting a client. If the budget can't
+	// be checked, return a retryable error rather than accepting unbounded work.
+	if s.registrationIssuerLimiter == nil {
+		return oops.E(oops.CodeUnavailable, nil, "client registration is temporarily unavailable").LogError(ctx, recordFailure())
+	}
+	if err := budgetCtx.Err(); err != nil {
+		return oops.E(oops.CodeUnavailable, err, "client registration is temporarily unavailable").LogError(ctx, recordFailure())
+	}
+	res, limitErr := s.registrationIssuerLimiter.Allow(budgetCtx, target.issuerID.String())
+	cancelBudget()
+	if limitErr != nil {
+		return oops.E(oops.CodeUnavailable, limitErr, "client registration is temporarily unavailable").LogError(ctx, recordFailure())
+	}
+	if !res.Allowed {
+		w.Header().Set("Retry-After", retryAfterSeconds(max(res.RetryAfter, callerRetryAfter)))
+		return oops.E(oops.CodeRateLimitExceeded, nil, "too many client registrations for this issuer").LogWarn(ctx, recordOutcome(dcr.OutcomeRateLimited, dcr.ReasonNone, ""))
 	}
 
 	if ct := r.Header.Get("Content-Type"); ct != "" {

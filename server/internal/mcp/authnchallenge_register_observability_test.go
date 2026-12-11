@@ -20,9 +20,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alicebob/miniredis/v2"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
@@ -787,6 +789,70 @@ func TestRegister_CountsARateLimitedRegistrationOnce(t *testing.T) {
 	require.Equal(t, "project", record["gram.inbound_session_issuer.attachment_scope"])
 	require.Equal(t, "rate_limited", record["gram.dcr.registration_outcome"])
 	require.NotContains(t, record, "gram.dcr.registration_reason")
+}
+
+func TestRegister_SharesIssuerBudgetAcrossAliases(t *testing.T) {
+	t.Parallel()
+
+	ctx, o := newObservedRegisterService(t, &mockIdentityResolver{hasAccessOK: true})
+	cache := miniredis.RunT(t)
+	now := time.Now().Truncate(time.Second)
+	cache.SetTime(now)
+	client := redis.NewClient(&redis.Options{Addr: cache.Addr()})
+	t.Cleanup(func() { require.NoError(t, client.Close()) })
+	o.ti.service.SetRegistrationBudgetRedis(t, client)
+
+	f := seedSharedIssuer(t, ctx, o.ti)
+	other := seedSharedIssuer(t, ctx, o.ti)
+	router := goahttp.NewMuxer()
+	mcp.Attach(router, o.ti.service.Service, nil)
+	register := func(ctx context.Context, path string, body io.Reader) *httptest.ResponseRecorder {
+		req := httptest.NewRequestWithContext(ctx, http.MethodPost, path, body)
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		return w
+	}
+
+	slugA := "/mcp/" + f.slugA + "/register"
+	slugB := "/mcp/" + f.slugB + "/register"
+	shared := "/oauth/usi/" + f.issuer.ID.String() + "/register"
+	// Spend the burst across two paths with no trusted caller address. Use
+	// malformed requests to spend tokens without creating dozens of rows.
+	const burst = 60
+	for range burst - 1 {
+		w := register(ctx, slugA, strings.NewReader("{"))
+		require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+	}
+	w := register(ctx, shared, strings.NewReader(validRegistrationBody))
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+
+	callerCtx := requestip.WithContext(ctx, requestip.Result{Addr: randomCallerAddr(t), Source: requestip.SourceHeader})
+	otherPath := "/mcp/" + other.slugA + "/register"
+	w = register(callerCtx, otherPath, strings.NewReader(validRegistrationBody))
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	// Leave one caller token. The issuer refusal will consume it, so the
+	// caller must wait 60 seconds rather than the issuer's 30 seconds.
+	const callerBurst = 30
+	for range callerBurst - 2 {
+		w = register(callerCtx, otherPath, strings.NewReader("{"))
+		require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+	}
+
+	unreadBody := func() io.Reader {
+		return &hookedBody{onRead: func() { t.Fatal("throttled registration read its body") }}
+	}
+	w = register(ctx, slugB, unreadBody())
+	require.Equal(t, http.StatusTooManyRequests, w.Code, w.Body.String())
+	require.Equal(t, "30", w.Header().Get("Retry-After"))
+	w = register(callerCtx, shared, unreadBody())
+	require.Equal(t, http.StatusTooManyRequests, w.Code, w.Body.String())
+	require.Equal(t, "60", w.Header().Get("Retry-After"))
+	require.Equal(t, int64(2), collectCounterPoints(t, o.reader, instrumentDCRRegistrations)[registrationPoint("rate_limited", "", "project", "")])
+
+	cache.SetTime(now.Add(time.Minute))
+	w = register(callerCtx, shared, strings.NewReader(validRegistrationBody))
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 }
 
 // postGatewayRoute posts to an organization gateway route on the public

@@ -47,6 +47,14 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/usersessions/replay"
 )
 
+// SetRegistrationBudgetRedis replaces both registration budgets' Redis client for a test.
+func (s *Service) SetRegistrationBudgetRedis(t *testing.T, client *redis.Client) {
+	t.Helper()
+	meter := testenv.NewMeterProvider(t)
+	s.registrationLimiter = newRegistrationLimiter(client, meter)
+	s.registrationIssuerLimiter = newRegistrationIssuerLimiter(client, meter)
+}
+
 // ConnectionCatalogKey exposes where an approved catalog is stored.
 func ConnectionCatalogKey(organizationID string, id uuid.UUID) string {
 	return connectionCatalogKey(organizationID, id)
