@@ -3070,6 +3070,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS custom_domains_domain_key
 ON custom_domains (domain)
 WHERE deleted IS FALSE;
 
+CREATE UNIQUE INDEX IF NOT EXISTS custom_domains_verified_domain_key
+ON custom_domains (domain)
+WHERE deleted IS FALSE AND verified IS TRUE;
+
 CREATE UNIQUE INDEX IF NOT EXISTS custom_domains_organization_id_key
 ON custom_domains (organization_id)
 WHERE deleted IS FALSE;
