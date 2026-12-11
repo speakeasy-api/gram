@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, it, vi } from "vitest";
 import {
   appKeyLabel,
+  attemptStepLabel,
   axisLabels,
   formatAt,
   formatSessionLength,
@@ -175,5 +176,33 @@ describe("axisLabels", () => {
     const withDay = labels.filter((l) => l.includes(" "));
     expect(withDay).toHaveLength(2);
     expect(labels[0]).toContain(" ");
+  });
+});
+
+describe("attemptStepLabel", () => {
+  it("gives each sign-in step its own label", () => {
+    expect(
+      ["inbound_sign_in", "inbound_consent", "inbound_token"].map(
+        (storedStep) => attemptStepLabel({ step: "sign_in", storedStep }),
+      ),
+    ).toEqual(["Sign-in", "Approval", "Token request"]);
+    expect(
+      attemptStepLabel({
+        step: "service_sign_in",
+        storedStep: "provider_token",
+      }),
+    ).toBe("Service token exchange");
+  });
+
+  it("falls back to the group label", () => {
+    expect(
+      attemptStepLabel({
+        step: "sign_in_renewal",
+        storedStep: "inbound_token",
+      }),
+    ).toBe("Sign-in renewal");
+    expect(attemptStepLabel({ step: "connect", storedStep: "unknown" })).toBe(
+      "Connect",
+    );
   });
 });

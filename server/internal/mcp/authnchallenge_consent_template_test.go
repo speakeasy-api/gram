@@ -988,3 +988,28 @@ func TestConsentTemplateOffersAttachmentReconnect(t *testing.T) {
 	require.Contains(t, html, "> Reconnect </button>")
 	require.NotContains(t, html, "data-auto-close")
 }
+
+// The page heads with the server's name; the slug stays in the form paths.
+func TestConsentTemplateHeadsWithServerName(t *testing.T) {
+	t.Parallel()
+
+	for _, firstParty := range []bool{false, true} {
+		var page bytes.Buffer
+		err := consentTemplate.Execute(&page, consentTemplateData{
+			ClientName:   "Example Client",
+			ServerName:   "Acme Notes",
+			MCPSlug:      "acme-notes-1a2b3c4d",
+			MCPRouteBase: mcproute.MCP,
+			State:        "state",
+			CSRFToken:    "csrf",
+			ScriptURL:    "/mcp/consent-page-test.js",
+			FirstParty:   firstParty,
+		})
+		require.NoError(t, err)
+
+		html := normalizeWhitespace(page.String())
+		require.Contains(t, html, `<h1 class="text-display-xs break-words">Acme Notes</h1>`)
+		require.Contains(t, html, "Acme Notes </title>")
+		require.NotContains(t, html, ">acme-notes-1a2b3c4d<")
+	}
+}

@@ -280,8 +280,10 @@ type consentTemplateData struct {
 	// connection; empty selects the gateway default.
 	PrefillDiscoveryMode metamcp.DiscoveryMode
 	ClientName           string
-	MCPSlug              string
-	MCPRouteBase         mcproute.Base
+	// ServerName is the server's or gateway's name, or its slug when it has none.
+	ServerName   string
+	MCPSlug      string
+	MCPRouteBase mcproute.Base
 	// SharedConsentPath is the consent page path on the issuer's shared
 	// authorization server when it is serving the request. Empty when the
 	// endpoint's own authorization server is, whose consent page lives under
@@ -1045,7 +1047,7 @@ func (s *Service) serveConsentGet(w http.ResponseWriter, r *http.Request, endpoi
 				if denied, ok := errors.AsType[*oops.ShareableError](err); ok && denied.Code == oops.CodeForbidden {
 					consentProblem = mcpconnectionattempts.CodeNoServerAccess
 					approvalError.Message = "You do not have access to this gateway. Request access before approving it."
-					approvalError.ActionURL = s.requestAccessURL(ctx, endpoint.connectResourceID().String(), endpoint.Slug)
+					approvalError.ActionURL = s.requestAccessURL(ctx, endpoint.connectResourceID().String(), consentServerName(endpoint))
 					approvalError.ActionLabel = "Request access"
 					if endpoint.IsOrganizationGateway() {
 						if auth, ok := contextvalues.GetAuthContext(ctx); ok && auth != nil {
@@ -1175,6 +1177,7 @@ func (s *Service) serveConsentGet(w http.ResponseWriter, r *http.Request, endpoi
 		CodeModeUnavailable:     codeModeUnavailable,
 		ClientName:              clientName,
 		DashboardInspectClient:  challengeState.ClientID == dashboardInspectClientID,
+		ServerName:              consentServerName(endpoint),
 		MCPSlug:                 endpoint.Slug,
 		MCPRouteBase:            endpoint.RouteBase,
 		SharedConsentPath:       sharedConsentPath(endpoint),

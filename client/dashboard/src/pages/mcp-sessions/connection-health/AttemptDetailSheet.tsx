@@ -33,6 +33,7 @@ import { PeopleHiddenNotice } from "./PeopleHiddenNotice";
 import { ATTEMPT_PARAM, logsSearch, RETENTION_MS } from "./filters";
 import {
   appLabel,
+  attemptStepLabel,
   formatClock,
   formatDayMonth,
   formatFull,
@@ -354,7 +355,7 @@ function AttemptDetailBody({
                   <span className="text-muted-foreground font-mono text-xs">
                     {formatClock(step.at)}
                   </span>
-                  <span>{STEP_LABELS[step.step]}</span>
+                  <span>{attemptStepLabel(step)}</span>
                   <span className="text-muted-foreground inline-flex items-center gap-1.5">
                     {step.result === "failed" ? (
                       <X className="size-3.5" aria-hidden />

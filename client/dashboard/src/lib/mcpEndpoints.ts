@@ -24,6 +24,33 @@ export const DEFAULT_ENDPOINT_FAILED_MESSAGE =
 // (see useMcpEndpointSlugValidation).
 const PLATFORM_SLUG_MAX_LENGTH = 40;
 
+/**
+ * A gateway's name as slugs that fit after the prefix, in the order to try them: cut at a
+ * word where that keeps most of it, then at the full width when that differs.
+ */
+export function gatewaySlugsFromName(
+  name: string,
+  prefixLength: number,
+): string[] {
+  const slug = name
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  // Math.max: a prefix past the cap would make this a negative-end slice.
+  const room = Math.max(0, PLATFORM_SLUG_MAX_LENGTH - prefixLength);
+  if (slug.length <= room) return slug ? [slug] : [];
+  const cut = slug.slice(0, room);
+  const full = cut.replace(/-+$/, "");
+  const wordEnd = /[-_]/.test(slug[room] ?? "")
+    ? room
+    : Math.max(cut.lastIndexOf("-"), cut.lastIndexOf("_"));
+  const word = wordEnd > 0 ? cut.slice(0, wordEnd).replace(/[-_]+$/, "") : "";
+  // A word cut that keeps less than half the room says less than a mid-word one.
+  const slugs = word.length * 2 >= room ? [word] : [];
+  if (full && slugs[0] !== full) slugs.push(full);
+  return slugs;
+}
+
 // Create the default endpoint for a freshly created gateway (meta MCP
 // server). The slug is derived from the gateway's name; on a conflict it
 // falls back to a random suffix. Same best-effort contract as
@@ -35,30 +62,25 @@ export async function createDefaultGatewayEndpoint(
   orgSlug: string,
 ): Promise<McpEndpoint | undefined> {
   const prefix = `${orgSlug}-`;
-  const derived = name
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    // Math.max: a prefix past the cap would make this a negative-end slice.
-    .slice(0, Math.max(0, PLATFORM_SLUG_MAX_LENGTH - prefix.length))
-    .replace(/-+$/, "");
-
   const create = (slug: string) =>
     client.mcpEndpoints.create({
       createMcpEndpointForm: { metaMcpServerId, slug },
     });
 
-  try {
-    return await create(`${prefix}${derived || randomSlugSuffix()}`);
-  } catch {
+  for (const derived of gatewaySlugsFromName(name, prefix.length)) {
     try {
-      return await create(`${prefix}${randomSlugSuffix()}`);
+      return await create(`${prefix}${derived}`);
     } catch {
-      toast.warning(
-        "Gateway created, but the default endpoint failed. Add one from the gateway page.",
-      );
-      return undefined;
+      // Taken: try the next candidate, then a random suffix.
     }
+  }
+  try {
+    return await create(`${prefix}${randomSlugSuffix()}`);
+  } catch {
+    toast.warning(
+      "Gateway created, but the default endpoint failed. Add one from the gateway page.",
+    );
+    return undefined;
   }
 }
 

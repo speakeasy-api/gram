@@ -1,6 +1,7 @@
 import type {
   App,
   AttemptRow,
+  AttemptStep,
   Outcome,
   ProblemRule,
   SinceStart,
@@ -39,6 +40,21 @@ export const STEP_LABELS: Record<StepGroup, string> = {
   request: "Request",
   other: "Other",
 };
+
+/** Stored steps whose group label another step in the same group also carries. */
+const STORED_STEP_LABELS: Partial<Record<StepGroup, Record<string, string>>> = {
+  sign_in: { inbound_consent: "Approval", inbound_token: "Token request" },
+  service_sign_in: { provider_token: "Service token exchange" },
+};
+
+/** One step of an attempt in words, told apart from the other steps in its group. */
+export function attemptStepLabel(
+  step: Pick<AttemptStep, "step" | "storedStep">,
+): string {
+  return (
+    STORED_STEP_LABELS[step.step]?.[step.storedStep] ?? STEP_LABELS[step.step]
+  );
+}
 
 const STEP_RESULT_LABELS: Record<string, string> = {
   accepted: "Accepted",

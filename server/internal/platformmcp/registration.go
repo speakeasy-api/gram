@@ -1084,24 +1084,31 @@ func claimReadableRegistrationSlug(ctx context.Context, tx pgx.Tx, projectID uui
 	// The database allows 128 characters, but the dashboard's endpoint editor
 	// holds a platform address to 40, so a longer one could not be edited
 	// there without being shortened first.
-	bare := gatewayAddressSlug(displayName, len(prefix))
-	// A suffixed candidate cuts the name shorter so it still fits the address limit.
-	base := gatewayAddressSlug(displayName, len(prefix)+len("-")+readableSlugSuffixLength)
-	for attempt := range readableSlugAttempts {
-		candidate := bare
-		if attempt > 0 {
-			if base == "" {
-				break
-			}
-			suffix, err := conv.GenerateRandomSlug(readableSlugSuffixLength)
-			if err != nil {
-				return "", false, fmt.Errorf("generate platform mcp slug suffix: %w", err)
-			}
-			candidate = base + "-" + suffix
-		} else if bare == "" || mcpservers.DashboardRouteParam(bare, uuid.Nil) != bare {
-			// The dashboard cannot route to an empty or reserved slug such as "catalog".
+	for _, bare := range gatewayAddressSlugs(displayName, len(prefix)) {
+		// The dashboard cannot route to a reserved slug such as "catalog".
+		if mcpservers.DashboardRouteParam(bare, uuid.Nil) != bare {
 			continue
 		}
+		free, err := readableRegistrationSlugFree(ctx, tx, projectID, organizationID, organizationSlug, bare, prefix+bare)
+		if err != nil {
+			return "", false, err
+		}
+		if free {
+			return bare, true, nil
+		}
+	}
+	// A suffixed candidate cuts the name shorter so it still fits the address limit.
+	bases := gatewayAddressSlugs(displayName, len(prefix)+len("-")+readableSlugSuffixLength)
+	if len(bases) == 0 {
+		return "", false, nil
+	}
+	// Each base gets a turn: another organization may own the shorter one as a prefix.
+	for attempt := range readableSlugAttempts - 1 {
+		suffix, err := conv.GenerateRandomSlug(readableSlugSuffixLength)
+		if err != nil {
+			return "", false, fmt.Errorf("generate platform mcp slug suffix: %w", err)
+		}
+		candidate := bases[attempt%len(bases)] + "-" + suffix
 		free, err := readableRegistrationSlugFree(ctx, tx, projectID, organizationID, organizationSlug, candidate, prefix+candidate)
 		if err != nil {
 			return "", false, err

@@ -421,7 +421,7 @@ func (s *GatewayService) charge(ctx context.Context, principal Principal) error 
 func (s *GatewayService) createDefaultAddress(ctx context.Context, tx pgx.Tx, principal Principal, projectID uuid.UUID, organizationSlug string, gateway metamcprepo.MetaMcpServer) error {
 	prefix := organizationSlug + "-"
 	slug := ""
-	if derived := gatewayAddressSlug(gateway.Name, len(prefix)); derived != "" {
+	for _, derived := range gatewayAddressSlugs(gateway.Name, len(prefix)) {
 		candidate := prefix + derived
 		if err := mcpendpoints.ValidateSlugOwnership(ctx, tx, candidate, uuid.NullUUID{}, principal.OrganizationID, organizationSlug); err == nil {
 			available, err := mcpendpoints.CheckSlugAvailable(ctx, tx, mcpendpoints.SlugAvailabilityCheck{Slug: candidate, OrganizationID: principal.OrganizationID})
@@ -430,6 +430,7 @@ func (s *GatewayService) createDefaultAddress(ctx context.Context, tx pgx.Tx, pr
 			}
 			if available {
 				slug = candidate
+				break
 			}
 		} else if !mcpendpoints.IsSlugOwnershipError(err) {
 			return fmt.Errorf("validate gateway address: %w", err)
@@ -453,14 +454,35 @@ func (s *GatewayService) createDefaultAddress(ctx context.Context, tx pgx.Tx, pr
 
 var nonSlugCharacters = regexp.MustCompile(`[^a-z0-9_-]+`)
 
-// gatewayAddressSlug is the dashboard's derivation of a gateway's default
-// address from its name, capped so the prefixed slug fits a platform address.
-func gatewayAddressSlug(name string, prefixLength int) string {
+// gatewayAddressSlugs are the dashboard's derivations of a gateway's default
+// address from its name, capped so the prefixed slug fits a platform address,
+// in the order to try them. A long name is cut at a word unless that keeps less
+// than half the room, then at the full width when that differs.
+func gatewayAddressSlugs(name string, prefixLength int) []string {
 	derived := strings.Trim(nonSlugCharacters.ReplaceAllString(strings.ToLower(name), "-"), "-")
-	if limit := max(0, maxPlatformEndpointSlugLength-prefixLength); len(derived) > limit {
-		derived = derived[:limit]
+	room := max(0, maxPlatformEndpointSlugLength-prefixLength)
+	if len(derived) <= room {
+		if derived == "" {
+			return nil
+		}
+		return []string{derived}
 	}
-	return strings.TrimRight(derived, "-")
+	full := strings.TrimRight(derived[:room], "-")
+	cut := derived[:room]
+	wordEnd := strings.LastIndexAny(cut, "-_")
+	if derived[room] == '-' || derived[room] == '_' {
+		wordEnd = room
+	}
+	var slugs []string
+	if wordEnd > 0 {
+		if word := strings.TrimRight(cut[:wordEnd], "-_"); len(word)*2 >= room {
+			slugs = append(slugs, word)
+		}
+	}
+	if full != "" && (len(slugs) == 0 || slugs[0] != full) {
+		slugs = append(slugs, full)
+	}
+	return slugs
 }
 
 // finish re-reads the committed gateway, so a caller reports what is stored

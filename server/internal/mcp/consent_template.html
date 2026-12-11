@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="robots" content="noindex, nofollow" />
     <title>
-      {{if and .Gateway .Gateway.Focus}}Connect {{.Gateway.Focus.Name}}{{else if .FirstParty}}Connect {{.MCPSlug}}{{else}}Authorize {{.MCPSlug}}{{end}}
+      {{if and .Gateway .Gateway.Focus}}Connect {{.Gateway.Focus.Name}}{{else if .FirstParty}}Connect {{.ServerName}}{{else}}Authorize {{.ServerName}}{{end}}
     </title>
     {{/* The stylesheet is compiled from the dashboard design system by
     `aube run -F dashboard build:consent-page` and inlined rather than linked:
@@ -31,13 +31,13 @@
           <p class="text-eyebrow">Connect a server</p>
           <h1 class="text-display-xs break-all">{{.Gateway.Focus.Name}}</h1>
           <p class="text-sm text-muted-foreground">
-            <span class="text-foreground font-mono">{{.Gateway.Focus.Slug}}</span>, a server on <span class="text-foreground">{{.MCPSlug}}</span>.
+            <span class="text-foreground font-mono">{{.Gateway.Focus.Slug}}</span>, a server on <span class="text-foreground">{{.ServerName}}</span>.
           </p>
           {{else}}
           <p class="text-eyebrow">
             {{if .FirstParty}}Connect{{else}}Authorize{{end}}
           </p>
-          <h1 class="text-display-xs break-all">{{.MCPSlug}}</h1>
+          <h1 class="text-display-xs break-words">{{.ServerName}}</h1>
           <p class="text-sm text-muted-foreground">
             {{if .FirstParty}}
             {{if .Gateway}}Connect the servers you want to use through this gateway.{{else if .RemoteSessionCards}}Link the services this MCP server needs to access on your behalf.{{else}}This MCP server needs no per-user service connections — you're all set.{{end}}
@@ -199,7 +199,7 @@
           >
             <p class="text-sm">
               <span class="font-medium" data-agent-policy-name></span> connects
-              to <span class="font-mono">{{.MCPSlug}}</span> with its own
+              to <span class="font-medium">{{.ServerName}}</span> with its own
               identity — you approve as the authorizer.
             </p>
             <p class="text-muted-foreground text-xs">
@@ -788,7 +788,7 @@
             data-consent-enabled="{{if .ConsentEnabled}}true{{else}}false{{end}}"
             data-inventory-deferred="{{if .ConsentToolsDeferred}}true{{else}}false{{end}}"
             data-no-card-can-connect="{{if .NoCardCanConnect}}true{{else}}false{{end}}"
-            data-server-name="{{.MCPSlug}}"
+            data-server-name="{{.ServerName}}"
             {{if
             .ConsentToolsPrefill}}data-prefill="{{.ConsentToolsPrefill}}"
             {{end}}

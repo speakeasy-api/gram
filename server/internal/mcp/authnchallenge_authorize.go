@@ -76,7 +76,7 @@ func (s *Service) ServeAuthorize(w http.ResponseWriter, r *http.Request, endpoin
 
 	req := usersessions.AuthorizationRequestFromQuery(r.URL.Query())
 	req.SetDefaults()
-	page := authorizationErrorPage(nil, req.ClientID, endpoint.Slug)
+	page := authorizationErrorPage(nil, req.ClientID, authorizeServerName(endpoint))
 
 	// Stamp the presented client_id before anything can reject the request.
 	// Without this it only reaches the logs on the post-resolution "oauth
@@ -201,7 +201,7 @@ func (s *Service) ServeAuthorize(w http.ResponseWriter, r *http.Request, endpoin
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 		return oops.E(oops.CodeUnexpected, err, "lookup MCP sign-in client").LogError(ctx, logger)
 	}
-	page = authorizationErrorPage(client, req.ClientID, endpoint.Slug)
+	page = authorizationErrorPage(client, req.ClientID, authorizeServerName(endpoint))
 	t.Scope(connectionScope(endpoint, mcpconnectionattempts.AppOf(clientCatalog, req.ClientID, mcpconnectionattempts.ClientIDAdmitted)))
 	t.With(mcpconnectionattempts.UserSessionClient(client.ID))
 	if !redirectURIMatches(client, req.RedirectURI) {
@@ -515,6 +515,15 @@ func writePreAuthenticationAuthorizeError(ctx context.Context, w http.ResponseWr
 	}
 	http.Redirect(w, r, redirect, http.StatusFound)
 	return nil
+}
+
+// authorizeServerName names the server on a page shown before sign-in: a private
+// server's name is not public, so it keeps the slug the caller already has.
+func authorizeServerName(endpoint *ResolvedMcpEndpoint) string {
+	if endpoint.IsPublic {
+		return consentServerName(endpoint)
+	}
+	return endpoint.Slug
 }
 
 // authorizationErrorPage names the client and server on the authorization

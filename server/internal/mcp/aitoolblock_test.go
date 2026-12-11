@@ -105,6 +105,7 @@ func TestHandleAuthorize_BlockedAITool_RefusedBeforeATokenExists(t *testing.T) {
 	require.Equal(t, "invalid_client", body.Code)
 	require.Contains(t, w.Body.String(), "Your organization doesn't allow")
 	require.Contains(t, w.Body.String(), toolset.McpSlug.String)
+	require.NotContains(t, w.Body.String(), "Private Authn MCP")
 	// The denial names the tool and says an administrator has to act. It is
 	// the end user's only clue: their client picked this credential at
 	// discovery and will not fall back to registration when authorize refuses

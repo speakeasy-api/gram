@@ -270,10 +270,11 @@ func (d consentAccessDecision) eligibleAgents(lookup func() ([]consentAgentOptio
 	return lookup()
 }
 
-// consentServerName is the server's name as the dashboard shows it, or the
-// endpoint's slug when it has none.
+// consentServerName is the server's or gateway's name as the dashboard shows it,
+// or the endpoint's slug when it has none. An organization or project gateway's
+// name is its organization's or project's, so it keeps its slug.
 func consentServerName(endpoint *ResolvedMcpEndpoint) string {
-	if name := endpoint.serverDisplayName; name != "" && name != endpoint.McpServerID.UUID.String() {
+	if name := endpoint.serverDisplayName; name != "" && !endpoint.IsOrganizationGateway() {
 		return name
 	}
 	return endpoint.Slug

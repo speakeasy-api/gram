@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -133,8 +134,9 @@ type ResolvedMcpEndpoint struct {
 	// serving it, and on every MCP request.
 	sharedResource *sharedResource
 
-	// serverDisplayName and serverSlug name the MCP server an endpoint resolved
-	// through an mcp_server serves; empty for every other resolution.
+	// serverDisplayName is the stored name of the MCP server or gateway the endpoint
+	// resolved to, empty when it has none; serverSlug is the mcp_server's slug.
+	// Both are empty for every other resolution.
 	serverDisplayName string
 	serverSlug        string
 
@@ -552,7 +554,7 @@ func NewResolvedMcpEndpointFromMcpServer(
 		OrganizationID:            organizationID,
 		ProjectID:                 mcpEndpoint.ProjectID,
 		RouteBase:                 routeBase,
-		serverDisplayName:         mcpservers.ServerDisplayName(*mcpServer),
+		serverDisplayName:         strings.TrimSpace(mcpServer.Name.String),
 		serverSlug:                mcpServer.Slug.String,
 		sharedAuthorizationServer: nil,
 		sharedResource:            nil,
@@ -618,7 +620,7 @@ func NewResolvedMcpEndpointFromMetaMcpServer(
 		OrganizationID:            organizationID,
 		ProjectID:                 mcpEndpoint.ProjectID,
 		RouteBase:                 routeBase,
-		serverDisplayName:         "",
+		serverDisplayName:         strings.TrimSpace(metaServer.Name),
 		serverSlug:                "",
 		sharedAuthorizationServer: nil,
 		sharedResource:            nil,
