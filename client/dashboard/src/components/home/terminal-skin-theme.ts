@@ -55,8 +55,7 @@ export const TERMINAL_SKIN_CSS = `
     display: none;
   }
 
-  /* Working state: a cycling glyph and verb in the accent color, in place
-     of the rainbow spinner ("✻ Pondering…"). */
+  /* Working state: the rainbow spinner, then the verb in the accent color. */
   ${host} .gram-term-working {
     display: flex;
     padding: 0.25rem 0 0 0.25rem;
@@ -65,15 +64,7 @@ export const TERMINAL_SKIN_CSS = `
     color: var(--term-accent);
     font-size: inherit;
     gap: 0.5rem;
-  }
-  ${host} .aui-thinking > :not(.aui-thinking-label):not(.sr-only) {
-    display: none;
-  }
-  ${host} .aui-thinking::before {
-    content: "✻";
-    display: inline-block;
-    width: 1ch;
-    animation: gram-term-glyph 1.2s steps(1) infinite;
+    align-items: center;
   }
   /* Streaming text ends in a blinking block cursor, not the rainbow ring. */
   ${host} .aui-md[data-status="running"] *::after {
@@ -206,8 +197,8 @@ export const TERMINAL_SKIN_CSS = `
     border: 1px solid var(--term-accent);
     padding: 0.75rem 1rem;
   }
-  ${host} .gram-term-accent {
-    color: var(--term-accent);
+  ${host} .gram-term-welcome-mark {
+    vertical-align: -0.15em;
   }
   ${host} .gram-term-dim {
     color: var(--muted-foreground);
@@ -264,17 +255,8 @@ export const TERMINAL_SKIN_CSS = `
   @keyframes gram-term-blink {
     to { opacity: 0.2; }
   }
-  @keyframes gram-term-glyph {
-    0% { content: "·"; }
-    17% { content: "✢"; }
-    33% { content: "✳"; }
-    50% { content: "✶"; }
-    67% { content: "✻"; }
-    83% { content: "✽"; }
-  }
   @media (prefers-reduced-motion: reduce) {
     ${host} .gram-term-tool[data-state="running"] .gram-term-bullet,
-    ${host} .aui-thinking::before,
     ${host} .aui-md[data-status="running"] *::after {
       animation: none;
     }

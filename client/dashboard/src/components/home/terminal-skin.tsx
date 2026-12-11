@@ -10,6 +10,7 @@ import {
 } from "@assistant-ui/react";
 import { THINKING_VERBS } from "@/elements/lib/thinkingVerbs";
 import { isPartialToolCallAnnotation } from "@/elements/lib/toolCallAnnotation";
+import { RainbowSpinner } from "@/components/ui/Spinner";
 import { DocsCitations } from "@/elements/components/assistant-ui/docs-citations";
 import { usePrefersReducedMotion } from "@/elements/hooks/usePrefersReducedMotion";
 import { ToolFallback } from "@/elements/components/assistant-ui/tool-fallback";
@@ -105,7 +106,7 @@ export const TerminalToolCall: ToolCallMessagePartComponent = (props) => {
 
 /**
  * Tool runs render flat, one line per call, like a terminal transcript. While
- * the turn is still working after the last call, a "✻ verb…" line follows —
+ * the turn is still working after the last call, a spinner and "verb…" line follows —
  * the stock group shows that state with a shimmering heading instead.
  */
 export const TerminalToolGroup: FC<
@@ -157,6 +158,7 @@ function TerminalWorking(): JSX.Element {
     <div className="aui-thinking gram-term-working" role="status">
       {/* A stable label for screen readers; the rotating verb is decoration. */}
       <span className="sr-only">Assistant is working…</span>
+      <RainbowSpinner className="size-3.5" />
       <span className="aui-thinking-label" aria-hidden="true">
         {THINKING_VERBS[index]}…
       </span>
@@ -171,7 +173,8 @@ export const TerminalWelcome: FC = () => {
     <div className="gram-term-welcome">
       <div className="gram-term-welcome-box">
         <p>
-          <span className="gram-term-accent">✻</span> {title}
+          <RainbowSpinner className="gram-term-welcome-mark size-3.5 animate-none" />{" "}
+          {title}
         </p>
         {subtitle && <p className="gram-term-dim">{subtitle}</p>}
         <p className="gram-term-dim">/ for saved prompts</p>
