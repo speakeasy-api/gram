@@ -3,17 +3,27 @@
  */
 
 import * as z from "zod/v4-mini";
+import {
+  SkillFileInput,
+  SkillFileInput$Outbound,
+  SkillFileInput$outboundSchema,
+} from "./skillfileinput.js";
 
 export type CreateSkillRequestBody = {
   /**
    * The complete uploaded SKILL.md content. Handlers enforce a maximum size of 65,536 UTF-8 bytes.
    */
   content: string;
+  /**
+   * Supporting files stored with SKILL.md, such as scripts/, references/ and assets/ entries. For a new skill, omit for a SKILL.md-only skill. When the manifest names an existing skill, omit to keep the supporting files of its current version, send an empty list to remove them all, or send the complete new set. A SKILL.md and file set identical to an existing version, including an older one, returns that version unchanged without making it current; call restoreVersion to make an older version current again. At most 100 files, 5 MiB per file and 10 MiB in total.
+   */
+  files?: Array<SkillFileInput> | undefined;
 };
 
 /** @internal */
 export type CreateSkillRequestBody$Outbound = {
   content: string;
+  files?: Array<SkillFileInput$Outbound> | undefined;
 };
 
 /** @internal */
@@ -22,6 +32,7 @@ export const CreateSkillRequestBody$outboundSchema: z.ZodMiniType<
   CreateSkillRequestBody
 > = z.object({
   content: z.string(),
+  files: z.optional(z.array(SkillFileInput$outboundSchema)),
 });
 
 export function createSkillRequestBodyToJSON(

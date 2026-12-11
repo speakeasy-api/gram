@@ -914,17 +914,38 @@ LIMIT @batch_size
 FOR UPDATE SKIP LOCKED;
 
 -- name: ResolveSkillObservationVersions :many
+-- Resolves raw SKILL.md hashes through their aliases. Up to two candidates are
+-- returned per hash; callers treat two as ambiguous. Besides the alias's own
+-- version, another version of the same skill with these exact SKILL.md bytes
+-- (one that differs only in supporting files) is a candidate too: the
+-- captured bytes cannot tell the two trees apart. Siblings are matched on the
+-- aliased version's own SKILL.md bytes as well as the observed ones, so an
+-- alias recorded for a CRLF capture of an LF tree still sees a later LF tree.
 SELECT srh.raw_sha256, candidate.skill_id, candidate.skill_version_id
 FROM skill_raw_hashes srh
 JOIN LATERAL (
-  SELECT sv.skill_id, sv.id AS skill_version_id
-  FROM skills s
-  JOIN skill_versions sv
-    ON sv.skill_id = s.id
-    AND sv.canonical_sha256 = srh.canonical_sha256
-  WHERE s.project_id = srh.project_id
-    AND s.archived_at IS NULL
-  ORDER BY sv.skill_id, sv.id
+  SELECT matched.skill_id, matched.skill_version_id
+  FROM (
+    SELECT sv.skill_id, sv.id AS skill_version_id
+    FROM skills s
+    JOIN skill_versions sv
+      ON sv.skill_id = s.id
+      AND sv.canonical_sha256 = srh.canonical_sha256
+    WHERE s.project_id = srh.project_id
+      AND s.archived_at IS NULL
+    UNION
+    SELECT other.skill_id, other.id AS skill_version_id
+    FROM skills s
+    JOIN skill_versions sv
+      ON sv.skill_id = s.id
+      AND sv.canonical_sha256 = srh.canonical_sha256
+    JOIN skill_versions other
+      ON other.skill_id = sv.skill_id
+      AND other.raw_sha256 IN (srh.raw_sha256, sv.raw_sha256)
+    WHERE s.project_id = srh.project_id
+      AND s.archived_at IS NULL
+  ) matched
+  ORDER BY matched.skill_id, matched.skill_version_id
   LIMIT 2
 ) candidate ON TRUE
 WHERE srh.project_id = @project_id
@@ -1147,6 +1168,75 @@ ON CONFLICT (skill_id, canonical_sha256)
 DO NOTHING
 RETURNING *;
 
+-- name: CreateSkillVersionFile :exec
+INSERT INTO skill_version_files (
+  skill_version_id,
+  skill_id,
+  project_id,
+  path,
+  content,
+  sha256,
+  size_bytes,
+  content_type
+)
+SELECT sv.id, sv.skill_id, s.project_id, @path, @content, @sha256, @size_bytes, @content_type
+FROM skill_versions sv
+JOIN skills s ON s.id = sv.skill_id
+WHERE s.project_id = @project_id
+  AND s.id = @skill_id
+  AND sv.id = @skill_version_id;
+
+-- name: ListSkillVersionFileMetadata :many
+-- Lists a version's supporting files without their content.
+SELECT path, sha256, size_bytes, content_type
+FROM skill_version_files
+WHERE project_id = @project_id
+  AND skill_id = @skill_id
+  AND skill_version_id = @skill_version_id
+ORDER BY path;
+
+-- name: ListSkillVersionFileMetadataForVersions :many
+-- Lists the supporting files of several versions of one skill without their
+-- content.
+SELECT skill_version_id, path, sha256, size_bytes, content_type
+FROM skill_version_files
+WHERE project_id = @project_id
+  AND skill_id = @skill_id
+  AND skill_version_id = ANY(@skill_version_ids::uuid[])
+ORDER BY skill_version_id, path;
+
+-- name: ListSkillVersionFiles :many
+-- Lists a version's supporting files with their content.
+SELECT path, content, sha256, size_bytes, content_type
+FROM skill_version_files
+WHERE project_id = @project_id
+  AND skill_id = @skill_id
+  AND skill_version_id = @skill_version_id
+ORDER BY path;
+
+-- name: GetSkillVersionFile :one
+SELECT path, content, sha256, size_bytes, content_type
+FROM skill_version_files
+WHERE project_id = @project_id
+  AND skill_id = @skill_id
+  AND skill_version_id = @skill_version_id
+  AND path = @path;
+
+-- name: GetSkillVersionFileUpTo :one
+-- Returns a supporting file's metadata, and its content only when the file is
+-- at most @max_content_bytes, so an oversized file is never read into memory.
+SELECT
+  path,
+  sha256,
+  size_bytes,
+  content_type,
+  (CASE WHEN size_bytes <= @max_content_bytes::bigint THEN content END)::bytea AS content
+FROM skill_version_files
+WHERE project_id = @project_id
+  AND skill_id = @skill_id
+  AND skill_version_id = @skill_version_id
+  AND path = @path;
+
 -- name: CreateSkillVersionLineage :exec
 INSERT INTO skill_version_lineages (
   skill_version_id,
@@ -1203,6 +1293,36 @@ WHERE s.project_id = @project_id
   AND sv.id = @skill_version_id
   AND sv.spec_valid IS TRUE
 RETURNING sv.*;
+
+-- name: ListSkillVersionsWithFiles :many
+-- Lists one skill's versions that store supporting files, with their
+-- SKILL.md, so a capture whose bytes match none of them exactly can still
+-- recognize a canonically equal manifest (CRLF line endings, say).
+SELECT sv.id, sv.content
+FROM skill_versions sv
+JOIN skills s ON s.id = sv.skill_id
+WHERE s.project_id = @project_id
+  AND s.id = @skill_id
+  AND s.archived_at IS NULL
+  AND EXISTS (
+    SELECT 1 FROM skill_version_files svf
+    WHERE svf.skill_version_id = sv.id
+  )
+ORDER BY sv.id;
+
+-- name: ListSkillVersionsByRawHash :many
+-- Returns up to two versions of one skill whose SKILL.md bytes match, with
+-- any supporting files, so a manifest-only capture can recognize a version
+-- whose tree digest covers more than its SKILL.md.
+SELECT sv.id, sv.canonical_sha256
+FROM skill_versions sv
+JOIN skills s ON s.id = sv.skill_id
+WHERE s.project_id = @project_id
+  AND s.id = @skill_id
+  AND s.archived_at IS NULL
+  AND sv.raw_sha256 = @raw_sha256
+ORDER BY sv.id
+LIMIT 2;
 
 -- name: StoreSkillRawHashAlias :one
 WITH inserted AS (

@@ -1325,6 +1325,50 @@ func (q *Queries) CreateSkillVersion(ctx context.Context, arg CreateSkillVersion
 	return i, err
 }
 
+const createSkillVersionFile = `-- name: CreateSkillVersionFile :exec
+INSERT INTO skill_version_files (
+  skill_version_id,
+  skill_id,
+  project_id,
+  path,
+  content,
+  sha256,
+  size_bytes,
+  content_type
+)
+SELECT sv.id, sv.skill_id, s.project_id, $1, $2, $3, $4, $5
+FROM skill_versions sv
+JOIN skills s ON s.id = sv.skill_id
+WHERE s.project_id = $6
+  AND s.id = $7
+  AND sv.id = $8
+`
+
+type CreateSkillVersionFileParams struct {
+	Path           string
+	Content        []byte
+	Sha256         string
+	SizeBytes      int64
+	ContentType    string
+	ProjectID      uuid.UUID
+	SkillID        uuid.UUID
+	SkillVersionID uuid.UUID
+}
+
+func (q *Queries) CreateSkillVersionFile(ctx context.Context, arg CreateSkillVersionFileParams) error {
+	_, err := q.db.Exec(ctx, createSkillVersionFile,
+		arg.Path,
+		arg.Content,
+		arg.Sha256,
+		arg.SizeBytes,
+		arg.ContentType,
+		arg.ProjectID,
+		arg.SkillID,
+		arg.SkillVersionID,
+	)
+	return err
+}
+
 const createSkillVersionLineage = `-- name: CreateSkillVersionLineage :exec
 INSERT INTO skill_version_lineages (
   skill_version_id,
@@ -2953,6 +2997,99 @@ func (q *Queries) GetSkillVersionDetails(ctx context.Context, arg GetSkillVersio
 		&i.FirstSeenAt,
 		&i.LastSeenAt,
 		&i.SeenCount,
+	)
+	return i, err
+}
+
+const getSkillVersionFile = `-- name: GetSkillVersionFile :one
+SELECT path, content, sha256, size_bytes, content_type
+FROM skill_version_files
+WHERE project_id = $1
+  AND skill_id = $2
+  AND skill_version_id = $3
+  AND path = $4
+`
+
+type GetSkillVersionFileParams struct {
+	ProjectID      uuid.UUID
+	SkillID        uuid.UUID
+	SkillVersionID uuid.UUID
+	Path           string
+}
+
+type GetSkillVersionFileRow struct {
+	Path        string
+	Content     []byte
+	Sha256      string
+	SizeBytes   int64
+	ContentType string
+}
+
+func (q *Queries) GetSkillVersionFile(ctx context.Context, arg GetSkillVersionFileParams) (GetSkillVersionFileRow, error) {
+	row := q.db.QueryRow(ctx, getSkillVersionFile,
+		arg.ProjectID,
+		arg.SkillID,
+		arg.SkillVersionID,
+		arg.Path,
+	)
+	var i GetSkillVersionFileRow
+	err := row.Scan(
+		&i.Path,
+		&i.Content,
+		&i.Sha256,
+		&i.SizeBytes,
+		&i.ContentType,
+	)
+	return i, err
+}
+
+const getSkillVersionFileUpTo = `-- name: GetSkillVersionFileUpTo :one
+SELECT
+  path,
+  sha256,
+  size_bytes,
+  content_type,
+  (CASE WHEN size_bytes <= $1::bigint THEN content END)::bytea AS content
+FROM skill_version_files
+WHERE project_id = $2
+  AND skill_id = $3
+  AND skill_version_id = $4
+  AND path = $5
+`
+
+type GetSkillVersionFileUpToParams struct {
+	MaxContentBytes int64
+	ProjectID       uuid.UUID
+	SkillID         uuid.UUID
+	SkillVersionID  uuid.UUID
+	Path            string
+}
+
+type GetSkillVersionFileUpToRow struct {
+	Path        string
+	Sha256      string
+	SizeBytes   int64
+	ContentType string
+	Content     []byte
+}
+
+// Returns a supporting file's metadata, and its content only when the file is
+// at most @max_content_bytes, so an oversized file is never read into memory.
+func (q *Queries) GetSkillVersionFileUpTo(ctx context.Context, arg GetSkillVersionFileUpToParams) (GetSkillVersionFileUpToRow, error) {
+	row := q.db.QueryRow(ctx, getSkillVersionFileUpTo,
+		arg.MaxContentBytes,
+		arg.ProjectID,
+		arg.SkillID,
+		arg.SkillVersionID,
+		arg.Path,
+	)
+	var i GetSkillVersionFileUpToRow
+	err := row.Scan(
+		&i.Path,
+		&i.Sha256,
+		&i.SizeBytes,
+		&i.ContentType,
+		&i.Content,
 	)
 	return i, err
 }
@@ -4840,6 +4977,155 @@ func (q *Queries) ListSkillSuggestionProjects(ctx context.Context, arg ListSkill
 	return items, nil
 }
 
+const listSkillVersionFileMetadata = `-- name: ListSkillVersionFileMetadata :many
+SELECT path, sha256, size_bytes, content_type
+FROM skill_version_files
+WHERE project_id = $1
+  AND skill_id = $2
+  AND skill_version_id = $3
+ORDER BY path
+`
+
+type ListSkillVersionFileMetadataParams struct {
+	ProjectID      uuid.UUID
+	SkillID        uuid.UUID
+	SkillVersionID uuid.UUID
+}
+
+type ListSkillVersionFileMetadataRow struct {
+	Path        string
+	Sha256      string
+	SizeBytes   int64
+	ContentType string
+}
+
+// Lists a version's supporting files without their content.
+func (q *Queries) ListSkillVersionFileMetadata(ctx context.Context, arg ListSkillVersionFileMetadataParams) ([]ListSkillVersionFileMetadataRow, error) {
+	rows, err := q.db.Query(ctx, listSkillVersionFileMetadata, arg.ProjectID, arg.SkillID, arg.SkillVersionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSkillVersionFileMetadataRow
+	for rows.Next() {
+		var i ListSkillVersionFileMetadataRow
+		if err := rows.Scan(
+			&i.Path,
+			&i.Sha256,
+			&i.SizeBytes,
+			&i.ContentType,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSkillVersionFileMetadataForVersions = `-- name: ListSkillVersionFileMetadataForVersions :many
+SELECT skill_version_id, path, sha256, size_bytes, content_type
+FROM skill_version_files
+WHERE project_id = $1
+  AND skill_id = $2
+  AND skill_version_id = ANY($3::uuid[])
+ORDER BY skill_version_id, path
+`
+
+type ListSkillVersionFileMetadataForVersionsParams struct {
+	ProjectID       uuid.UUID
+	SkillID         uuid.UUID
+	SkillVersionIds []uuid.UUID
+}
+
+type ListSkillVersionFileMetadataForVersionsRow struct {
+	SkillVersionID uuid.UUID
+	Path           string
+	Sha256         string
+	SizeBytes      int64
+	ContentType    string
+}
+
+// Lists the supporting files of several versions of one skill without their
+// content.
+func (q *Queries) ListSkillVersionFileMetadataForVersions(ctx context.Context, arg ListSkillVersionFileMetadataForVersionsParams) ([]ListSkillVersionFileMetadataForVersionsRow, error) {
+	rows, err := q.db.Query(ctx, listSkillVersionFileMetadataForVersions, arg.ProjectID, arg.SkillID, arg.SkillVersionIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSkillVersionFileMetadataForVersionsRow
+	for rows.Next() {
+		var i ListSkillVersionFileMetadataForVersionsRow
+		if err := rows.Scan(
+			&i.SkillVersionID,
+			&i.Path,
+			&i.Sha256,
+			&i.SizeBytes,
+			&i.ContentType,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSkillVersionFiles = `-- name: ListSkillVersionFiles :many
+SELECT path, content, sha256, size_bytes, content_type
+FROM skill_version_files
+WHERE project_id = $1
+  AND skill_id = $2
+  AND skill_version_id = $3
+ORDER BY path
+`
+
+type ListSkillVersionFilesParams struct {
+	ProjectID      uuid.UUID
+	SkillID        uuid.UUID
+	SkillVersionID uuid.UUID
+}
+
+type ListSkillVersionFilesRow struct {
+	Path        string
+	Content     []byte
+	Sha256      string
+	SizeBytes   int64
+	ContentType string
+}
+
+// Lists a version's supporting files with their content.
+func (q *Queries) ListSkillVersionFiles(ctx context.Context, arg ListSkillVersionFilesParams) ([]ListSkillVersionFilesRow, error) {
+	rows, err := q.db.Query(ctx, listSkillVersionFiles, arg.ProjectID, arg.SkillID, arg.SkillVersionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSkillVersionFilesRow
+	for rows.Next() {
+		var i ListSkillVersionFilesRow
+		if err := rows.Scan(
+			&i.Path,
+			&i.Content,
+			&i.Sha256,
+			&i.SizeBytes,
+			&i.ContentType,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSkillVersionPromptInjectionFindings = `-- name: ListSkillVersionPromptInjectionFindings :many
 SELECT DISTINCT
   COALESCE(rr.rule_id, 'prompt_injection')::text AS rule_id,
@@ -4985,6 +5271,99 @@ func (q *Queries) ListSkillVersions(ctx context.Context, arg ListSkillVersionsPa
 			&i.LastSeenAt,
 			&i.SeenCount,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSkillVersionsByRawHash = `-- name: ListSkillVersionsByRawHash :many
+SELECT sv.id, sv.canonical_sha256
+FROM skill_versions sv
+JOIN skills s ON s.id = sv.skill_id
+WHERE s.project_id = $1
+  AND s.id = $2
+  AND s.archived_at IS NULL
+  AND sv.raw_sha256 = $3
+ORDER BY sv.id
+LIMIT 2
+`
+
+type ListSkillVersionsByRawHashParams struct {
+	ProjectID uuid.UUID
+	SkillID   uuid.UUID
+	RawSha256 string
+}
+
+type ListSkillVersionsByRawHashRow struct {
+	ID              uuid.UUID
+	CanonicalSha256 string
+}
+
+// Returns up to two versions of one skill whose SKILL.md bytes match, with
+// any supporting files, so a manifest-only capture can recognize a version
+// whose tree digest covers more than its SKILL.md.
+func (q *Queries) ListSkillVersionsByRawHash(ctx context.Context, arg ListSkillVersionsByRawHashParams) ([]ListSkillVersionsByRawHashRow, error) {
+	rows, err := q.db.Query(ctx, listSkillVersionsByRawHash, arg.ProjectID, arg.SkillID, arg.RawSha256)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSkillVersionsByRawHashRow
+	for rows.Next() {
+		var i ListSkillVersionsByRawHashRow
+		if err := rows.Scan(&i.ID, &i.CanonicalSha256); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSkillVersionsWithFiles = `-- name: ListSkillVersionsWithFiles :many
+SELECT sv.id, sv.content
+FROM skill_versions sv
+JOIN skills s ON s.id = sv.skill_id
+WHERE s.project_id = $1
+  AND s.id = $2
+  AND s.archived_at IS NULL
+  AND EXISTS (
+    SELECT 1 FROM skill_version_files svf
+    WHERE svf.skill_version_id = sv.id
+  )
+ORDER BY sv.id
+`
+
+type ListSkillVersionsWithFilesParams struct {
+	ProjectID uuid.UUID
+	SkillID   uuid.UUID
+}
+
+type ListSkillVersionsWithFilesRow struct {
+	ID      uuid.UUID
+	Content string
+}
+
+// Lists one skill's versions that store supporting files, with their
+// SKILL.md, so a capture whose bytes match none of them exactly can still
+// recognize a canonically equal manifest (CRLF line endings, say).
+func (q *Queries) ListSkillVersionsWithFiles(ctx context.Context, arg ListSkillVersionsWithFilesParams) ([]ListSkillVersionsWithFilesRow, error) {
+	rows, err := q.db.Query(ctx, listSkillVersionsWithFiles, arg.ProjectID, arg.SkillID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSkillVersionsWithFilesRow
+	for rows.Next() {
+		var i ListSkillVersionsWithFilesRow
+		if err := rows.Scan(&i.ID, &i.Content); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -5853,14 +6232,28 @@ const resolveSkillObservationVersions = `-- name: ResolveSkillObservationVersion
 SELECT srh.raw_sha256, candidate.skill_id, candidate.skill_version_id
 FROM skill_raw_hashes srh
 JOIN LATERAL (
-  SELECT sv.skill_id, sv.id AS skill_version_id
-  FROM skills s
-  JOIN skill_versions sv
-    ON sv.skill_id = s.id
-    AND sv.canonical_sha256 = srh.canonical_sha256
-  WHERE s.project_id = srh.project_id
-    AND s.archived_at IS NULL
-  ORDER BY sv.skill_id, sv.id
+  SELECT matched.skill_id, matched.skill_version_id
+  FROM (
+    SELECT sv.skill_id, sv.id AS skill_version_id
+    FROM skills s
+    JOIN skill_versions sv
+      ON sv.skill_id = s.id
+      AND sv.canonical_sha256 = srh.canonical_sha256
+    WHERE s.project_id = srh.project_id
+      AND s.archived_at IS NULL
+    UNION
+    SELECT other.skill_id, other.id AS skill_version_id
+    FROM skills s
+    JOIN skill_versions sv
+      ON sv.skill_id = s.id
+      AND sv.canonical_sha256 = srh.canonical_sha256
+    JOIN skill_versions other
+      ON other.skill_id = sv.skill_id
+      AND other.raw_sha256 IN (srh.raw_sha256, sv.raw_sha256)
+    WHERE s.project_id = srh.project_id
+      AND s.archived_at IS NULL
+  ) matched
+  ORDER BY matched.skill_id, matched.skill_version_id
   LIMIT 2
 ) candidate ON TRUE
 WHERE srh.project_id = $1
@@ -5879,6 +6272,13 @@ type ResolveSkillObservationVersionsRow struct {
 	SkillVersionID uuid.UUID
 }
 
+// Resolves raw SKILL.md hashes through their aliases. Up to two candidates are
+// returned per hash; callers treat two as ambiguous. Besides the alias's own
+// version, another version of the same skill with these exact SKILL.md bytes
+// (one that differs only in supporting files) is a candidate too: the
+// captured bytes cannot tell the two trees apart. Siblings are matched on the
+// aliased version's own SKILL.md bytes as well as the observed ones, so an
+// alias recorded for a CRLF capture of an LF tree still sees a later LF tree.
 func (q *Queries) ResolveSkillObservationVersions(ctx context.Context, arg ResolveSkillObservationVersionsParams) ([]ResolveSkillObservationVersionsRow, error) {
 	rows, err := q.db.Query(ctx, resolveSkillObservationVersions, arg.ProjectID, arg.RawSha256s)
 	if err != nil {

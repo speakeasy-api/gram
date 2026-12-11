@@ -412,6 +412,7 @@ var routes = map[string]route{
 	"GET /rpc/skillEfficacy.getSettings":                                      {headers: []string{"Gram-Key", "Gram-Session"}, cookies: []string{"gram_session"}},
 	"GET /rpc/skillEfficacy.queryInsights":                                    {headers: []string{"Gram-Session"}, cookies: []string{"gram_session"}},
 	"GET /rpc/skills.get":                                                     {headers: []string{"Gram-Key", "Gram-Session"}, cookies: []string{"gram_session"}},
+	"GET /rpc/skills.getVersionFile":                                          {headers: []string{"Gram-Key", "Gram-Session"}, cookies: []string{"gram_session"}},
 	"GET /rpc/skills.list":                                                    {headers: []string{"Gram-Key", "Gram-Session"}, cookies: []string{"gram_session"}},
 	"GET /rpc/skills.listDistributions":                                       {headers: []string{"Gram-Key", "Gram-Session"}, cookies: []string{"gram_session"}},
 	"GET /rpc/skills.listFeedback":                                            {headers: []string{"Gram-Key", "Gram-Session"}, cookies: []string{"gram_session"}},

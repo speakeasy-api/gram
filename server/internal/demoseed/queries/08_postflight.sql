@@ -641,3 +641,8 @@ WHERE s.project_id = @project_id::uuid AND NOT s.deleted
               WHERE e.mcp_server_id = s.id AND e.project_id = s.project_id AND NOT e.deleted)
   AND NOT EXISTS (SELECT 1 FROM plugin_servers ps
                   WHERE ps.plugin_id = p.id AND ps.mcp_server_id = s.id AND NOT ps.deleted);
+
+-- name: PostflightCountSkillVersionFiles :one
+SELECT count(*)
+FROM skill_version_files
+WHERE project_id = @project_id::uuid;

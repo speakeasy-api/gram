@@ -15,7 +15,10 @@ type SkillVersion struct {
 	SkillID string
 	// The exact uploaded SKILL.md content.
 	Content string
-	// The SHA-256 manifest digest derived from canonicalized SKILL.md content.
+	// The SHA-256 digest that identifies the version: it covers the canonicalized
+	// SKILL.md plus the path and bytes of each supporting file. For a version
+	// without supporting files it equals the digest of the canonicalized SKILL.md
+	// alone.
 	CanonicalSha256 string
 	// The SHA-256 digest of the exact uploaded SKILL.md content.
 	RawSha256 string
@@ -41,4 +44,7 @@ type SkillVersion struct {
 	LastSeenAt *string
 	// The number of activations attributed to this exact version.
 	SeenCount int64
+	// The supporting files stored with this version besides SKILL.md, sorted by
+	// path. Fetch a file's bytes with getVersionFile.
+	Files []*SkillFile
 }

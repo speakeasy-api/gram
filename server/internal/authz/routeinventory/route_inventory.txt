@@ -879,6 +879,7 @@ skills.dismissSuggestion | session+project, key(producer)+project | skill:write
 skills.distribute | session+project, key(producer)+project | RequirePluginWrite, project:write, skill:read
 skills.get | session+project, key(producer)+project | skill:read
 skills.getShared | public | none
+skills.getVersionFile | session+project, key(producer)+project | skill:read
 skills.link | session+project, key(producer)+project | mcp:write, project:write, skill:read
 skills.list | session+project, key(producer)+project | skill:read
 skills.listDistributions | session+project, key(producer)+project | skill:read
