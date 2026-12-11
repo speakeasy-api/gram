@@ -41,17 +41,27 @@ var serverDidNotAnswer = []string{
 // sign-in to the service needs renewing, whatever step records them.
 var serviceSignInNeedsRenewing = []string{CodeUpstreamReconnectRequired.name, CodeUpstreamEMARefused.name}
 
+// serviceSignInSteps are the steps of the person's sign-in to the service.
+var serviceSignInSteps = []string{StepProviderSignIn.name, StepProviderToken.name, StepProviderRefresh.name, StepUpstreamEMA.name}
+
+// IsRequestStep reports whether a step is a request or listing made once signed in.
+func IsRequestStep(step string) bool {
+	return step == StepMCPRequest.name || step == StepDiscoveryListing.name || step == StepDiscoveryMember.name
+}
+
+// IsServiceSignIn reports whether a failure is the person's sign-in to the service: its step, or a renewal refused at any step.
+func IsServiceSignIn(step, reason string) bool {
+	return slices.Contains(serviceSignInSteps, step) || slices.Contains(serviceSignInNeedsRenewing, reason)
+}
+
 // PartOf returns the part a failure broke, from the step it was recorded on. A request
 // or listing can be refused for any part, so there the reason decides. An unknown
 // reason on those steps is the caller's own, which only their own success ends.
 func PartOf(step, reason string) Part {
-	if slices.Contains(serviceSignInNeedsRenewing, reason) {
+	switch {
+	case IsServiceSignIn(step, reason):
 		return PartServiceSignIn
-	}
-	switch step {
-	case StepProviderSignIn.name, StepProviderToken.name, StepProviderRefresh.name, StepUpstreamEMA.name:
-		return PartServiceSignIn
-	case StepMCPRequest.name, StepDiscoveryListing.name, StepDiscoveryMember.name:
+	case IsRequestStep(step):
 		switch {
 		case reason == CodeInvalidBearerToken.name, reason == CodeOrganizationGatewayPeopleOnly.name:
 			return PartAppSignIn

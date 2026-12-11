@@ -395,3 +395,17 @@ func TestListConnectionProblems_ServerMatchesPastTheRead(t *testing.T) {
 	require.True(t, got.Truncated)
 	require.NotContains(t, got.Message, "No suspected problems")
 }
+
+func TestConnectionProblemNamesNoStepItDidNotRecord(t *testing.T) {
+	t.Parallel()
+	for _, part := range []gen.SuspectedProblemPart{"speakeasy", "service"} {
+		for _, rule := range []gen.SuspectedProblemRule{"same_service", "same_server", "same_app_version", "one_person"} {
+			got := problemOf("id", rule, part, "2 people need to connect an account for Linear", "On Linear.", "", "", 2)
+			require.NotEmpty(t, got.Rule, "%s %s", part, rule)
+			require.NotContains(t, got.Rule, "signed in", "%s %s", part, rule)
+			require.NotContains(t, got.Rule, "not connected", "%s %s", part, rule)
+		}
+	}
+	require.Equal(t, "the app connecting to Speakeasy", problemOf("id", "same_server", "speakeasy", "", "", "", "", 2).Part)
+	require.Equal(t, "connecting to the service", problemOf("id", "same_server", "service", "", "", "", "", 2).Part)
+}

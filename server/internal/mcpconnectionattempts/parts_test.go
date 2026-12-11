@@ -140,3 +140,17 @@ func TestParts_GraceFollowsWhoFixesTheReason(t *testing.T) {
 	require.Equal(t, GraceNone, GraceOf(CodeStaticKeyRejected.String()))
 	require.Equal(t, GraceRetry, GraceOf("a_reason_added_later"))
 }
+
+// Every failure on a service sign-in step is that part, and no step is both a sign-in and a request.
+func TestParts_AServiceSignInStepIsThatPart(t *testing.T) {
+	t.Parallel()
+	for _, step := range allSteps {
+		require.False(t, IsServiceSignIn(step.String(), "") && IsRequestStep(step.String()), step.String())
+		if !IsServiceSignIn(step.String(), "") {
+			continue
+		}
+		for name := range catalog {
+			require.Equal(t, PartServiceSignIn, PartOf(step.String(), name), "%s %s", step, name)
+		}
+	}
+}

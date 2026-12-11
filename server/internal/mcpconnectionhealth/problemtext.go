@@ -31,8 +31,12 @@ const (
 	factOn            = "On {servers}."
 	factOnAndNoServer = "On {servers}, and before reaching an MCP server."
 	factAppSignIn     = "The app's sign-in to Speakeasy fails."
+	factAppOrConnect  = "The app's sign-in to Speakeasy fails, or there is no usable account connection for the server."
+	factNoConnection  = "There is no usable account connection for the server."
 	factServiceSignIn = "Signing in to {service} fails."
-	factSavedSignIn   = "Requests with the saved sign-in for {service} are failing."
+	factRefused       = "Requests to {server} are refused."
+	factServiceFails  = "Connecting to {service} fails."
+	factSavedSignIn   = "The saved credential for {service} is failing."
 	factRequestsFail  = "Requests to {server} are failing."
 	factAllUse        = "All use {app}."
 	factUses          = "Uses {app}."
@@ -56,6 +60,14 @@ var savedCredentialReasons = []string{
 	mcpconnectionattempts.CodeCredentialMisconfigured.String(),
 }
 
+// refusedReasons are a service or server refusing a request made once signed in.
+var refusedReasons = []string{
+	mcpconnectionattempts.CodeProviderRejected.String(),
+	mcpconnectionattempts.CodeProviderForbidden.String(),
+	mcpconnectionattempts.CodeInsufficientScope.String(),
+	mcpconnectionattempts.CodeProviderRateLimited.String(),
+}
+
 func fill(template string, values ...string) string {
 	return strings.NewReplacer(values...).Replace(template)
 }
@@ -66,13 +78,18 @@ const (
 	headlineToServers = " to {count} MCP servers"
 )
 
-// needsOwnConnection reports that every run ended on the token step with no usable connection for its server.
+// missingConnection reports a run with no usable account connection; consent also records it for an agent's.
+func missingConnection(e mcpconnectionattempts.FailingPerson) bool {
+	return e.Reason == mcpconnectionattempts.CodeInvalidRemoteSession.String() && e.Step != mcpconnectionattempts.StepInboundConsent.String()
+}
+
+// needsOwnConnection reports that every run ended on a server with no usable account connection for it.
 func needsOwnConnection(p problems.Problem) bool {
-	if p.Part != mcpconnectionattempts.PartAppSignIn || len(p.Episodes) == 0 {
+	if len(p.Episodes) == 0 {
 		return false
 	}
 	for _, e := range p.Episodes {
-		if e.Step != mcpconnectionattempts.StepInboundToken.String() || e.Reason != mcpconnectionattempts.CodeInvalidRemoteSession.String() || !e.OnMCPServer() {
+		if !missingConnection(e) || !e.OnMCPServer() {
 			return false
 		}
 	}
@@ -81,7 +98,7 @@ func needsOwnConnection(p problems.Problem) bool {
 
 func headline(n names, p problems.Problem, scope string) string {
 	part := 1
-	if p.Part == mcpconnectionattempts.PartAppSignIn {
+	if p.Part == mcpconnectionattempts.PartAppSignIn && !slices.ContainsFunc(p.Episodes, missingConnection) {
 		part = 0
 	}
 	if needsOwnConnection(p) {
@@ -151,6 +168,12 @@ func fact(n names, p problems.Problem) string {
 		adminSentence = meaning.WhatHappenedForAdmin
 	}
 	switch {
+	case p.Part == mcpconnectionattempts.PartAppSignIn && !slices.ContainsFunc(p.Episodes, func(e mcpconnectionattempts.FailingPerson) bool { return !missingConnection(e) }):
+		if adminSentence == "" {
+			out = append(out, factNoConnection)
+		}
+	case p.Part == mcpconnectionattempts.PartAppSignIn && slices.ContainsFunc(p.Episodes, missingConnection):
+		out = append(out, factAppOrConnect)
 	case p.Part == mcpconnectionattempts.PartAppSignIn:
 		out = append(out, factAppSignIn)
 	case allSavedCredential(p):
@@ -161,8 +184,8 @@ func fact(n names, p problems.Problem) string {
 		default:
 			out = append(out, fill(factSavedSignIn, "{service}", service))
 		}
-	case p.Part == mcpconnectionattempts.PartServiceSignIn:
-		out = append(out, fill(factServiceSignIn, "{service}", service))
+	case p.Part == mcpconnectionattempts.PartServiceSignIn && serviceFact(p) != "":
+		out = append(out, fill(serviceFact(p), "{service}", service, "{server}", server))
 	// What a server returned is not proof it is down: say what was recorded.
 	case adminSentence != "":
 		out = append(out, adminSentence)
@@ -188,6 +211,40 @@ func fact(n names, p problems.Problem) string {
 		}
 	}
 	return strings.Join(out, " ")
+}
+
+// serviceFact names the step the service failures were recorded on: signing in, a
+// request refused once signed in, or both. Empty when all are requests, so the
+// recorded reason speaks instead.
+func serviceFact(p problems.Problem) string {
+	signIn, requests, refused := 0, 0, 0
+	for _, e := range p.Episodes {
+		switch {
+		case memberVerdict(e):
+		case mcpconnectionattempts.IsRequestStep(e.Step):
+			requests++
+			if slices.Contains(refusedReasons, e.Reason) {
+				refused++
+			}
+		case mcpconnectionattempts.IsServiceSignIn(e.Step, e.Reason):
+			signIn++
+		}
+	}
+	switch {
+	case signIn == len(p.Episodes):
+		return factServiceSignIn
+	case refused == len(p.Episodes):
+		return factRefused
+	case requests == len(p.Episodes):
+		return ""
+	default:
+		return factServiceFails
+	}
+}
+
+// memberVerdict is a member's provider_rejected, which may be a sign-in check's verdict, not a request.
+func memberVerdict(e mcpconnectionattempts.FailingPerson) bool {
+	return e.Step == mcpconnectionattempts.StepDiscoveryMember.String() && e.Reason == mcpconnectionattempts.CodeProviderRejected.String()
 }
 
 // connectFact says whose connection is missing on which servers.

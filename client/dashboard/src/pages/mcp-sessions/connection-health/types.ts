@@ -278,7 +278,7 @@ export interface SuspectedProblem {
     name: string;
   };
   rule: ProblemRule;
-  /** Whether the failures are signing in to Speakeasy or connecting to the service. */
+  /** Whether the failures are the app connecting to Speakeasy or connecting to the service. */
   part: ProblemPart;
   /** Older servers do not send it. */
   whoFixes?: WhoFixes;

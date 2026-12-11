@@ -46,6 +46,12 @@ func TestProblemText_EachRule(t *testing.T) {
 		e.Step = mcpconnectionattempts.StepInboundToken.String()
 		return e
 	}
+	// rec takes its part from the step and reason, as recording does.
+	rec := func(subject string, server uuid.UUID, step mcpconnectionattempts.Step, reason mcpconnectionattempts.Code) mcpconnectionattempts.FailingPerson {
+		e := ep(subject, server, mcpconnectionattempts.PartOf(step.String(), reason.String()), reason)
+		e.Step = step.String()
+		return e
+	}
 	notConnected := mcpconnectionattempts.CodeInvalidRemoteSession
 	opened := func(e mcpconnectionattempts.FailingPerson, reason mcpconnectionattempts.Code) mcpconnectionattempts.FailingPerson {
 		e.OpeningReason = reason.String()
@@ -98,9 +104,93 @@ func TestProblemText_EachRule(t *testing.T) {
 		{
 			name: "a service sign-in",
 			problem: problems.Problem{Rule: problems.RuleSameServer, Scope: problems.Scope{Kind: problems.ScopeServer, Key: linear.String()}, Part: service, People: 2,
-				Episodes: []mcpconnectionattempts.FailingPerson{ep("user:a", linear, service, mcpconnectionattempts.CodeInvalidGrant), ep("user:b", linear, service, mcpconnectionattempts.CodeProviderOAuthInvalidGrant)}},
+				Episodes: []mcpconnectionattempts.FailingPerson{rec("user:a", linear, mcpconnectionattempts.StepProviderToken, mcpconnectionattempts.CodeInvalidGrant), rec("user:b", linear, mcpconnectionattempts.StepProviderToken, mcpconnectionattempts.CodeProviderOAuthInvalidGrant)}},
 			headline: "2 people can't connect to Linear",
 			fact:     "Signing in to the service fails.",
+		},
+		{
+			name: "requests refused once signed in",
+			problem: problems.Problem{Rule: problems.RuleSameServer, Scope: problems.Scope{Kind: problems.ScopeServer, Key: linear.String()}, Part: service, People: 2,
+				Episodes: []mcpconnectionattempts.FailingPerson{rec("user:a", linear, mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeProviderRejected), rec("user:b", linear, mcpconnectionattempts.StepDiscoveryListing, mcpconnectionattempts.CodeProviderRejected)}},
+			headline: "2 people can't connect to Linear",
+			fact:     "Requests to this server are refused. " + admin(mcpconnectionattempts.CodeProviderRejected),
+		},
+		{
+			name: "one person refused on two servers",
+			problem: problems.Problem{Rule: problems.RuleOnePerson, Scope: problems.Scope{Kind: problems.ScopePerson, Key: "user:dana"}, Part: service, People: 1,
+				Episodes: []mcpconnectionattempts.FailingPerson{rec("user:dana", linear, mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeProviderRejected), rec("user:dana", github, mcpconnectionattempts.StepDiscoveryListing, mcpconnectionattempts.CodeProviderRejected)}},
+			headline: "Dana Reyes can't connect to 2 MCP servers",
+			fact:     "On Linear and GitHub. Requests to these servers are refused.",
+		},
+		{
+			name: "a member's inactive credential is not a refused request",
+			problem: problems.Problem{Rule: problems.RuleSameServer, Scope: problems.Scope{Kind: problems.ScopeServer, Key: linear.String()}, Part: service, People: 2,
+				Episodes: []mcpconnectionattempts.FailingPerson{rec("user:a", linear, mcpconnectionattempts.StepDiscoveryMember, mcpconnectionattempts.CodeProviderRejected), rec("user:b", linear, mcpconnectionattempts.StepDiscoveryMember, mcpconnectionattempts.CodeProviderRejected)}},
+			headline: "2 people can't connect to Linear",
+			fact:     "Connecting to the service fails. " + admin(mcpconnectionattempts.CodeProviderRejected),
+		},
+		{
+			name: "one person's inactive member credential on two servers",
+			problem: problems.Problem{Rule: problems.RuleOnePerson, Scope: problems.Scope{Kind: problems.ScopePerson, Key: "user:dana"}, Part: service, People: 1,
+				Episodes: []mcpconnectionattempts.FailingPerson{rec("user:dana", linear, mcpconnectionattempts.StepDiscoveryMember, mcpconnectionattempts.CodeProviderRejected), rec("user:dana", github, mcpconnectionattempts.StepDiscoveryMember, mcpconnectionattempts.CodeProviderRejected)}},
+			headline: "Dana Reyes can't connect to 2 MCP servers",
+			fact:     "On Linear and GitHub. Connecting to the service fails.",
+		},
+		{
+			name: "one person's renewal refused on two servers is a sign-in",
+			problem: problems.Problem{Rule: problems.RuleOnePerson, Scope: problems.Scope{Kind: problems.ScopePerson, Key: "user:dana"}, Part: service, People: 1,
+				Episodes: []mcpconnectionattempts.FailingPerson{rec("user:dana", linear, mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.CodeUpstreamReconnectRequired), rec("user:dana", github, mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.CodeUpstreamEMARefused)}},
+			headline: "Dana Reyes can't connect to 2 MCP servers",
+			fact:     "On Linear and GitHub. Signing in to the service fails.",
+		},
+		{
+			name: "an agent's missing connection at consent is not the approver's to connect",
+			problem: problems.Problem{Rule: problems.RuleOnePerson, Scope: problems.Scope{Kind: problems.ScopePerson, Key: "user:dana"}, Part: signIn, People: 1,
+				Episodes: []mcpconnectionattempts.FailingPerson{rec("user:dana", linear, mcpconnectionattempts.StepInboundConsent, notConnected)}},
+			headline: "Dana Reyes can't sign in to Linear",
+			fact:     "On Linear. The app's sign-in to Speakeasy fails. " + admin(notConnected),
+		},
+		{
+			name: "a service failing at sign-in for one person and refusing another's requests",
+			problem: problems.Problem{Rule: problems.RuleSameServer, Scope: problems.Scope{Kind: problems.ScopeServer, Key: linear.String()}, Part: service, People: 2,
+				Episodes: []mcpconnectionattempts.FailingPerson{rec("user:a", linear, mcpconnectionattempts.StepProviderToken, mcpconnectionattempts.CodeProviderRejected), rec("user:b", linear, mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeProviderRejected)}},
+			headline: "2 people can't connect to Linear",
+			fact:     "Connecting to the service fails. " + admin(mcpconnectionattempts.CodeProviderRejected),
+		},
+		{
+			name: "a sign-in to renew, found on a request, says only what was recorded",
+			problem: problems.Problem{Rule: problems.RuleSameServer, Scope: problems.Scope{Kind: problems.ScopeServer, Key: linear.String()}, Part: service, People: 2,
+				Episodes: []mcpconnectionattempts.FailingPerson{rec("user:a", linear, mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeUpstreamReconnectRequired), rec("user:b", linear, mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeUpstreamReconnectRequired)}},
+			headline: "2 people can't connect to Linear",
+			fact:     admin(mcpconnectionattempts.CodeUpstreamReconnectRequired),
+		},
+		{
+			name: "requests that failed inside Speakeasy say only what was recorded",
+			problem: problems.Problem{Rule: problems.RuleSameServer, Scope: problems.Scope{Kind: problems.ScopeServer, Key: linear.String()}, Part: service, People: 2,
+				Episodes: []mcpconnectionattempts.FailingPerson{rec("user:a", linear, mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeInternalError), rec("user:b", linear, mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeInternalError)}},
+			headline: "2 people can't connect to Linear",
+			fact:     admin(mcpconnectionattempts.CodeInternalError),
+		},
+		{
+			name: "requests that failed different ways, none refused",
+			problem: problems.Problem{Rule: problems.RuleSameServer, Scope: problems.Scope{Kind: problems.ScopeServer, Key: linear.String()}, Part: service, People: 2,
+				Episodes: []mcpconnectionattempts.FailingPerson{rec("user:a", linear, mcpconnectionattempts.StepMCPRequest, notConnected), rec("user:b", linear, mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeCallerCredentialMissing)}},
+			headline: "2 people can't connect to Linear",
+			fact:     "Requests to this server are failing.",
+		},
+		{
+			name: "no account connected, found on a request",
+			problem: problems.Problem{Rule: problems.RuleSameServer, Scope: problems.Scope{Kind: problems.ScopeServer, Key: linear.String()}, Part: service, WhoFixes: mcpconnectionattempts.WhoPerson, People: 2,
+				Episodes: []mcpconnectionattempts.FailingPerson{rec("user:a", linear, mcpconnectionattempts.StepMCPRequest, notConnected), rec("user:b", linear, mcpconnectionattempts.StepMCPRequest, notConnected)}},
+			headline: "2 people need to connect an account for Linear",
+			fact:     "For each person, the connection their app asked for on Linear is missing, has expired, or can no longer be used. If their app shows a connection link, they can use it to connect or reconnect.",
+		},
+		{
+			name: "no account connected beside a sign-in to Speakeasy that fails",
+			problem: problems.Problem{Rule: problems.RuleSameServer, Scope: problems.Scope{Kind: problems.ScopeServer, Key: linear.String()}, Part: signIn, WhoFixes: mcpconnectionattempts.WhoPerson, People: 2,
+				Episodes: []mcpconnectionattempts.FailingPerson{rec("user:a", linear, mcpconnectionattempts.StepInboundToken, notConnected), rec("user:b", linear, mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.CodeRefreshTokenRevoked)}},
+			headline: "2 people can't connect to Linear",
+			fact:     "The app's sign-in to Speakeasy fails, or there is no usable account connection for the server.",
 		},
 		{
 			name: "same app version on two servers",
@@ -142,7 +232,7 @@ func TestProblemText_EachRule(t *testing.T) {
 			problem: problems.Problem{Rule: problems.RuleOnePerson, Scope: problems.Scope{Kind: problems.ScopePerson, Key: "user:dana"}, Part: service, People: 1,
 				Episodes: []mcpconnectionattempts.FailingPerson{ep("user:dana", linear, service, mcpconnectionattempts.CodeStaticKeyRejected), ep("user:dana", github, service, mcpconnectionattempts.CodeStaticKeyRejected)}},
 			headline: "Dana Reyes can't connect to 2 MCP servers",
-			fact:     "On Linear and GitHub. Requests with the saved sign-in for the service are failing.",
+			fact:     "On Linear and GitHub. The saved credential for the service is failing.",
 		},
 		{
 			name: "a sign-in check that failed on two servers",
@@ -163,7 +253,7 @@ func TestProblemText_EachRule(t *testing.T) {
 			problem: problems.Problem{Rule: problems.RuleOnePerson, Scope: problems.Scope{Kind: problems.ScopePerson, Key: "user:dana"}, Part: service, People: 1,
 				Episodes: []mcpconnectionattempts.FailingPerson{ep("user:dana", linear, service, mcpconnectionattempts.CodeStaticKeyRejected), ep("user:dana", linear, service, mcpconnectionattempts.CodeCredentialMisconfigured)}},
 			headline: "Dana Reyes can't connect to Linear",
-			fact:     "On Linear. Requests with the saved sign-in for the service are failing.",
+			fact:     "On Linear. The saved credential for the service is failing.",
 		},
 		{
 			name: "same server where nobody has connected their account",
@@ -263,27 +353,27 @@ func TestProblemText_EachRule(t *testing.T) {
 			fact:     "The app's sign-in to Speakeasy fails. " + admin(mcpconnectionattempts.CodeInvalidBearerToken),
 		},
 		{
-			name: "a connect run that reached no MCP server keeps today's wording",
+			name: "a connect run that reached no MCP server says only what was recorded",
 			problem: problems.Problem{Rule: problems.RuleOnePerson, Scope: problems.Scope{Kind: problems.ScopePerson, Key: "user:dana"}, Part: signIn, WhoFixes: mcpconnectionattempts.WhoPerson, People: 1,
 				Episodes: []mcpconnectionattempts.FailingPerson{func() mcpconnectionattempts.FailingPerson {
 					e := token("user:dana", linear, notConnected)
 					e.ServerKind, e.ServerID = "authorization_server", "https://auth.example.com"
 					return e
 				}()}},
-			headline: "Dana Reyes can't sign in",
-			fact:     "The app's sign-in to Speakeasy fails. " + admin(notConnected),
+			headline: "Dana Reyes can't connect",
+			fact:     admin(notConnected),
 		},
 		{
 			name: "some people have not connected their account and others must sign in again",
 			problem: problems.Problem{Rule: problems.RuleSameServer, Scope: problems.Scope{Kind: problems.ScopeServer, Key: linear.String()}, Part: signIn, WhoFixes: mcpconnectionattempts.WhoPerson, People: 2,
 				Episodes: []mcpconnectionattempts.FailingPerson{token("user:a", linear, notConnected), ep("user:b", linear, signIn, mcpconnectionattempts.CodeInvalidBearerToken)}},
-			headline: "2 people can't sign in to Linear",
-			fact:     "The app's sign-in to Speakeasy fails.",
+			headline: "2 people can't connect to Linear",
+			fact:     "The app's sign-in to Speakeasy fails, or there is no usable account connection for the server.",
 		},
 		{
-			name: "no usable connection recorded off the token step",
+			name: "no usable connection found when approving an agent is the agent's, not the approver's",
 			problem: problems.Problem{Rule: problems.RuleSameServer, Scope: problems.Scope{Kind: problems.ScopeServer, Key: linear.String()}, Part: signIn, WhoFixes: mcpconnectionattempts.WhoPerson, People: 2,
-				Episodes: []mcpconnectionattempts.FailingPerson{ep("user:a", linear, signIn, notConnected), ep("user:b", linear, signIn, notConnected)}},
+				Episodes: []mcpconnectionattempts.FailingPerson{rec("user:a", linear, mcpconnectionattempts.StepInboundConsent, notConnected), rec("user:b", linear, mcpconnectionattempts.StepInboundConsent, notConnected)}},
 			headline: "2 people can't sign in to Linear",
 			fact:     "The app's sign-in to Speakeasy fails. " + admin(notConnected),
 		},

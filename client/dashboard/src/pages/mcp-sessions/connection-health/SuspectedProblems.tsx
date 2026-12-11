@@ -14,16 +14,13 @@ import type { ListSuspectedProblemsResponse, SuspectedProblem } from "./types";
 
 const VISIBLE = 3;
 
+/** Names no step: a problem can fail at signing in, at connecting an account or at a request. */
 const SUSPECTED_PROBLEMS_RULE =
-  "Failed the same way and not connected since: 2 or more people on one MCP server, one service or one app version, or one person for 24 hours.";
-
-/** The rule where problems signing in to Speakeasy sit beside problems connecting to a service. */
-const MIXED_PROBLEMS_RULE =
   "Failed the same way with no success since: 2 or more people on one MCP server, one service or one app version, or one person for 24 hours.";
 
-/** The rule as the provider Overview states it, which lists only problems signing in to Speakeasy. */
+/** The rule as the provider Overview states it, which lists only problems connecting to Speakeasy, an account not yet connected among them. */
 export const SIGN_IN_PROBLEMS_RULE =
-  "Failed to sign in the same way on this provider's servers and not signed in since: 2 or more people on one MCP server or one app version, or one person for 24 hours.";
+  "Failed the same way on this provider's servers with no success since: 2 or more people on one MCP server or one app version, or one person for 24 hours.";
 
 /** Where problems with a service are listed; shown only under a panel that lists problems. */
 export function ServiceProblemsNote({
@@ -122,11 +119,7 @@ export function SuspectedProblems({
     data?.loggingEnabled && data.viewerScope === "all" ? data.problems : [];
   if (!data || problems.length === 0)
     return loadedHere ? <Checking done /> : null;
-  const hint =
-    rule ??
-    (problems.some((p) => p.part === "speakeasy")
-      ? MIXED_PROBLEMS_RULE
-      : SUSPECTED_PROBLEMS_RULE);
+  const hint = rule ?? SUSPECTED_PROBLEMS_RULE;
   const shown = expanded ? problems : problems.slice(0, VISIBLE);
   const hidden = problems.length - shown.length;
   return (

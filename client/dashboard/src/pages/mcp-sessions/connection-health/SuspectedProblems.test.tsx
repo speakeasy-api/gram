@@ -943,13 +943,17 @@ describe("ProblemDetailSheet: what's wrong", () => {
     [
       "speakeasy",
       false,
-      "The failing sign-in last worked for one of them at 19 Nov, 08:00.",
+      "The app's connection to Speakeasy last worked for one of them at 19 Nov, 08:00.",
     ],
-    ["speakeasy", true, "The failing sign-in last worked at 19 Nov, 08:00."],
+    [
+      "speakeasy",
+      true,
+      "The app's connection to Speakeasy last worked at 19 Nov, 08:00.",
+    ],
     ["service", false, null],
     ["service", true, null],
   ] as const)(
-    "says when the failing sign-in last worked: %s, one person %s",
+    "says when the app's connection to Speakeasy last worked: %s, one person %s",
     (part, onePerson, sentence) => {
       show({
         ...DETAIL,

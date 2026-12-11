@@ -37,6 +37,7 @@ import {
   formatDuration,
   formatSince,
   personLabel,
+  problemPartLabel,
   problemRule,
   serverLabel,
   SOURCE_LABELS,
@@ -151,8 +152,8 @@ function leadMessage(problem: SuspectedProblemDetail): string {
 }
 
 /**
- * Who has hit it and since when, then when the failing sign-in last worked. That time is the
- * latest any of them last signed in on the connection that now fails. It is not said for a
+ * Who has hit it and since when, then when the app's connection to Speakeasy last worked. That time is the
+ * latest any of them last had that part working. It is not said for a
  * connection to a service: for a server that stopped answering it is when the server last
  * answered anyone, not one of these people.
  */
@@ -171,8 +172,8 @@ function whoLine(
     const at = formatSince(problem.lastConnectedAt, now);
     sentences.push(
       one
-        ? `The failing sign-in last worked at ${at}.`
-        : `The failing sign-in last worked for one of them at ${at}.`,
+        ? `The app's connection to Speakeasy last worked at ${at}.`
+        : `The app's connection to Speakeasy last worked for one of them at ${at}.`,
     );
   }
   return sentences.join(" ");
@@ -241,7 +242,7 @@ function investigationFor(problem: SuspectedProblemDetail): Investigation {
       `Suspected problem · ${problem.headline}`,
       `People: ${problem.people.map((p) => personLabel(p)).join("; ")}`,
       target ? `Where: ${target}` : null,
-      `Part: ${problem.part === "speakeasy" ? "signing in to Speakeasy" : "connecting to the service"}`,
+      `Part: ${problemPartLabel(problem)}`,
       `Since ${problem.since}`,
       problem.fact,
       `Rule: ${problemRule(problem)}`,
@@ -251,7 +252,7 @@ function investigationFor(problem: SuspectedProblemDetail): Investigation {
       `Messages: ${problem.messages.map((m) => `${m.adminMessage ?? m.message} (${m.reason}, ${m.attempts})`).join("; ")}`,
       `Servers: ${problem.servers.map((s) => `${serverLabel(s)} (${s.attempts})`).join("; ")}`,
       problem.lastConnectedAt
-        ? `${problem.part === "speakeasy" ? "Last successful sign-in" : "Last successful connection"}: ${problem.lastConnectedAt}`
+        ? `${problem.part === "speakeasy" ? "Last success connecting to Speakeasy" : "Last successful connection"}: ${problem.lastConnectedAt}`
         : null,
     ]
       .filter(Boolean)

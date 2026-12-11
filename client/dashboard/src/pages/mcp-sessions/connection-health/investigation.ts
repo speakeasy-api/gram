@@ -1,4 +1,4 @@
-import { problemRule } from "./format";
+import { problemPartLabel, problemRule } from "./format";
 import type { SuspectedProblem } from "./types";
 
 export interface Investigation {
@@ -40,7 +40,7 @@ export function listedProblemInvestigation(
       problem.scope.kind === "person"
         ? `Person: ${problem.scope.name}`
         : `Where: ${problem.scope.name}`,
-      `Part: ${problem.part === "speakeasy" ? "signing in to Speakeasy" : "connecting to the service"}`,
+      `Part: ${problemPartLabel(problem)}`,
       viewedOn
         ? `Asked from the page of ${viewedOn.noun === "gateway" ? "gateway" : "MCP server"} ${viewedOn.name ? `${viewedOn.name} (${viewedOn.id})` : viewedOn.id}`
         : null,

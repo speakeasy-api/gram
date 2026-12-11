@@ -286,34 +286,30 @@ export function serviceDefinition(serverNoun: ServerNoun = "server"): string {
     : "An MCP server is what the AI app connects to in Speakeasy. A service is the outside system that server works with for the person, like Linear. Each has its own sign-in.";
 }
 
+/** Why a problem is listed. No step is named: one part can fail at signing in, at connecting an account or at a request. */
 const PROBLEM_RULES: Record<ProblemRule, string> = {
   same_service:
-    "2 or more people got the same kind of failure from one service and have not connected since.",
+    "2 or more people got the same kind of failure from one service and have had no success since.",
   same_server:
-    "2 or more people got the same kind of failure on one server and have not connected since.",
+    "2 or more people got the same kind of failure on one server and have had no success since.",
   same_app_version:
-    "2 or more people on one app version got the same kind of failure and have not connected since.",
+    "2 or more people on one app version got the same kind of failure and have had no success since.",
   one_person:
-    "One person got the same kind of failure for 24 hours and has not connected since.",
+    "One person got the same kind of failure for 24 hours and has had no success since.",
 };
 
-/** Rules for problems signing in to Speakeasy, where success is signing in. */
-const SIGN_IN_PROBLEM_RULES: Record<ProblemRule, string> = {
-  same_service:
-    "2 or more people got the same kind of failure from one service and have not signed in since.",
-  same_server:
-    "2 or more people got the same kind of failure on one server and have not signed in since.",
-  same_app_version:
-    "2 or more people on one app version got the same kind of failure and have not signed in since.",
-  one_person:
-    "One person got the same kind of failure for 24 hours and has not signed in since.",
-};
-
-/** The rule a problem was listed by, in the words of its part. */
+/** The rule a problem was listed by. */
 export function problemRule(problem: SuspectedProblem): string {
-  return (problem.part === "speakeasy" ? SIGN_IN_PROBLEM_RULES : PROBLEM_RULES)[
-    problem.rule
-  ];
+  return PROBLEM_RULES[problem.rule];
+}
+
+/** The part of the connection that failed, as an investigation names it. */
+export function problemPartLabel(
+  problem: Pick<SuspectedProblem, "part">,
+): string {
+  return problem.part === "speakeasy"
+    ? "the app connecting to Speakeasy"
+    : "connecting to the service";
 }
 
 /** When the problem started: a date for one person, a time today or a date and time for a group. */

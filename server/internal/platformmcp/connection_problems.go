@@ -222,20 +222,13 @@ func plainPtr(value *string) string {
 	return plainText(*value)
 }
 
-// problemRules are the dashboard's sentences for why a problem is listed.
-var problemRules = map[bool]map[gen.SuspectedProblemRule]string{
-	false: {
-		"same_service":     "2 or more people got the same kind of failure from one service and have not connected since.",
-		"same_server":      "2 or more people got the same kind of failure on one server and have not connected since.",
-		"same_app_version": "2 or more people on one app version got the same kind of failure and have not connected since.",
-		"one_person":       "One person got the same kind of failure for 24 hours and has not connected since.",
-	},
-	true: {
-		"same_service":     "2 or more people got the same kind of failure from one service and have not signed in since.",
-		"same_server":      "2 or more people got the same kind of failure on one server and have not signed in since.",
-		"same_app_version": "2 or more people on one app version got the same kind of failure and have not signed in since.",
-		"one_person":       "One person got the same kind of failure for 24 hours and has not signed in since.",
-	},
+// problemRules are the dashboard's sentences for why a problem is listed. They name no
+// step: one part can fail at signing in, at connecting an account or at a request.
+var problemRules = map[gen.SuspectedProblemRule]string{
+	"same_service":     "2 or more people got the same kind of failure from one service and have had no success since.",
+	"same_server":      "2 or more people got the same kind of failure on one server and have had no success since.",
+	"same_app_version": "2 or more people on one app version got the same kind of failure and have had no success since.",
+	"one_person":       "One person got the same kind of failure for 24 hours and has had no success since.",
 }
 
 // failureSources are the dashboard's "Came from" labels.
@@ -251,7 +244,7 @@ var failureSources = map[gen.ConnectionFailureSource]string{
 // partLabel says which part of the connection failed.
 func partLabel(part gen.SuspectedProblemPart) string {
 	if part == "speakeasy" {
-		return "signing in to Speakeasy"
+		return "the app connecting to Speakeasy"
 	}
 	return "connecting to the service"
 }
@@ -323,7 +316,7 @@ func problemOf(id string, rule gen.SuspectedProblemRule, part gen.SuspectedProbl
 	fact = strings.ReplaceAll(fact, mcpconnectionhealth.ConnectLinkAdvice, "")
 	return ConnectionProblem{
 		ProblemID: id, Headline: plainText(headline), Fact: plainText(fact),
-		Rule: problemRules[part == "speakeasy"][rule], Part: partLabel(part),
+		Rule: problemRules[rule], Part: partLabel(part),
 		Since: since, LastFailedAt: last, PeopleCount: people, Server: nil,
 	}
 }

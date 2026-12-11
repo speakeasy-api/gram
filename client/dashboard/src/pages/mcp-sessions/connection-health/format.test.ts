@@ -6,6 +6,7 @@ import {
   formatSessionLength,
   formatWeekdayDay,
   nowPosition,
+  problemPartLabel,
   problemRule,
   sourceSentence,
   stepResultLabel,
@@ -125,15 +126,31 @@ describe("formatWeekdayDay", () => {
 });
 
 describe("problemRule", () => {
-  it("says signed in for problems signing in to Speakeasy", () => {
-    expect(
-      problemRule({ rule: "one_person", part: "speakeasy" } as never),
-    ).toBe(
-      "One person got the same kind of failure for 24 hours and has not signed in since.",
+  it.each(["speakeasy", "service"] as const)(
+    "names no step the failures may not be at: %s",
+    (part) => {
+      for (const rule of [
+        "same_service",
+        "same_server",
+        "same_app_version",
+        "one_person",
+      ] as const) {
+        const sentence = problemRule({ rule, part } as never);
+        expect(sentence).toMatch(/no success since\.$/);
+        expect(sentence).not.toMatch(/signed in|(have|has) not connected/);
+      }
+    },
+  );
+});
+
+describe("problemPartLabel", () => {
+  it("names the leg of the connection, not a sign-in", () => {
+    expect(problemPartLabel({ part: "speakeasy" })).toBe(
+      "the app connecting to Speakeasy",
     );
-    expect(
-      problemRule({ rule: "one_person", part: "service" } as never),
-    ).toContain("has not connected since");
+    expect(problemPartLabel({ part: "service" })).toBe(
+      "connecting to the service",
+    );
   });
 });
 
