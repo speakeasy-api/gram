@@ -1,6 +1,7 @@
 package mcp_test
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -13,9 +14,11 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/auth/principalcredential"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
+	"github.com/speakeasy-api/gram/server/internal/mcp/metamcp"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts/mcpconnectionattemptstest"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers"
+	"github.com/speakeasy-api/gram/server/internal/oauth/wellknown"
 	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -301,4 +304,159 @@ func TestServePublic_StoredGatewayAgentListsOnlyAdmittedMembers(t *testing.T) {
 	require.NoError(t, err)
 	require.NotContains(t, revoked.Body.String(), grantedSlug)
 	require.Contains(t, revoked.Body.String(), publicSlug)
+}
+
+func TestServePublic_StoredGatewayWorkloadListsOnlyAdmittedMembers(t *testing.T) {
+	t.Parallel()
+	f := newWorkloadGrantFixture(t)
+	ctx := f.fixtureContext(t)
+	issuerURL := f.sharedIssuer(t)
+
+	gatewaySlug := "workload-filtered-" + uuid.NewString()
+	gateway := createMetaMcpEndpoint(t, ctx, f.ti.conn, f.fx.target.ProjectID, f.fx.orgID, gatewaySlug, f.fx.target.UserSessionIssuerID)
+	grantedSlug := "granted-" + uuid.NewString()[:8]
+	deniedSlug := "denied-" + uuid.NewString()[:8]
+	publicSlug := "public-" + uuid.NewString()[:8]
+	grantedUpstream := newRecordingUpstream(t, "ping")
+	deniedUpstream := newRecordingUpstream(t, "secret")
+	granted := createMetaMemberWithVisibility(t, ctx, f.ti.conn, f.fx.target.ProjectID, gateway.ID, grantedSlug, grantedUpstream.url, uuid.NullUUID{}, 0, mcpservers.VisibilityPrivate)
+	createMetaMemberWithVisibility(t, ctx, f.ti.conn, f.fx.target.ProjectID, gateway.ID, deniedSlug, deniedUpstream.url, uuid.NullUUID{}, 1, mcpservers.VisibilityPrivate)
+	seedMetaMember(t, ctx, f.ti.conn, f.fx.target.ProjectID, gateway.ID, "public member", publicSlug, 2, mcpservers.VisibilityPublic)
+	agentPrincipal := urn.NewPrincipal(urn.PrincipalTypeAgent, f.agentID.String())
+	agentGrantID := seedPrincipalMCPConnectGrant(t, ctx, f.ti, f.fx.orgID, agentPrincipal, granted.mcpServerID)
+
+	tokenResponse := sharedToken(t, t.Context(), f.ti, f.fx.target.UserSessionIssuerID.String(), issuerWorkloadForm(f.assertion(t, issuerURL)))
+	require.Equal(t, http.StatusOK, tokenResponse.Code, tokenResponse.Body.String())
+	bearer := decodeSharedTokenResponse(t, tokenResponse).AccessToken
+	require.NotEmpty(t, bearer)
+
+	// callTool runs one gateway tool on the workload's session and decodes the
+	// JSON-RPC response.
+	callTool := func(name string, arguments map[string]any) map[string]json.RawMessage {
+		w, err := servePublicHTTP(t, t.Context(), f.ti, gatewaySlug, makeMetaRPCBody(t, "tools/call", map[string]any{
+			"name":      name,
+			"arguments": arguments,
+		}), bearer, nil)
+		require.NoError(t, err)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+		return decodeRPCResponse(t, w)
+	}
+	// absentSlug names no server on the gateway, so its answers are the control
+	// a concealed member's answers must match.
+	absentSlug := "absent-" + uuid.NewString()[:8]
+	// requireUnknownServer asserts the gateway refuses a call naming slug with
+	// the JSON-RPC error it returns for a slug that names no server at all: the
+	// whole error object matches, apart from the slug it echoes.
+	requireUnknownServer := func(slug, name string, argumentsFor func(slug string) map[string]any) {
+		rpc := callTool(name, argumentsFor(slug))
+		require.Nil(t, rpc["result"], "%s must not return a result: %s", name, rpc["result"])
+
+		var rpcError struct {
+			Message string `json:"message"`
+		}
+		require.NoError(t, json.Unmarshal(rpc["error"], &rpcError), "%s: %s", name, rpc["error"])
+		require.Equal(t, `unknown server "`+slug+`"; call list_servers to see available servers`, rpcError.Message, name)
+
+		control := callTool(name, argumentsFor(absentSlug))
+		require.Nil(t, control["result"], "%s must not return a result for an absent server: %s", name, control["result"])
+		require.JSONEq(t, string(control["error"]), strings.ReplaceAll(string(rpc["error"]), slug, absentSlug), name)
+	}
+	describeServer := func(slug string) map[string]any { return map[string]any{"server": slug} }
+	describeTools := func(slug string) map[string]any { return map[string]any{"tools": []string{slug + "--secret"}} }
+	executeSecret := func(slug string) map[string]any {
+		return map[string]any{"name": slug + "--secret", "arguments": map[string]any{}}
+	}
+	executePing := func(slug string) map[string]any {
+		return map[string]any{"name": slug + "--ping", "arguments": map[string]any{}}
+	}
+	// requireListed asserts list_servers offers exactly the available slugs,
+	// and that no member appears as hidden or unapproved instead.
+	requireListed := func(available ...string) {
+		text, isError := metaToolResultText(t, callTool(metamcp.ToolListServers, map[string]any{}))
+		require.False(t, isError, text)
+
+		var listed metamcp.ListServersResult
+		require.NoError(t, json.Unmarshal([]byte(text), &listed), text)
+		slugs := make([]string, 0, len(listed.Servers))
+		for _, server := range listed.Servers {
+			slugs = append(slugs, server.Slug)
+		}
+		require.ElementsMatch(t, available, slugs, text)
+		require.Empty(t, listed.Hidden, text)
+		require.Empty(t, listed.Unapproved, text)
+	}
+
+	// The agent's one grant admits its private member. The other private member
+	// is in no bucket, and the public member is listed without any grant.
+	requireListed(grantedSlug, publicSlug)
+
+	executed, isError := metaToolResultText(t, callTool(metamcp.ToolExecuteTool, executePing(grantedSlug)))
+	require.False(t, isError, executed)
+	require.Contains(t, executed, "pong from ping")
+
+	// Naming the ungranted private member directly gets the answer a slug that
+	// names no server gets, without reaching its upstream: describe_server and
+	// execute_tool refuse it as an unknown server, and describe_tools reports
+	// its tool as not found without a schema.
+	requireUnknownServer(deniedSlug, metamcp.ToolDescribeServer, describeServer)
+	requireUnknownServer(deniedSlug, metamcp.ToolExecuteTool, executeSecret)
+	describedTools, isError := metaToolResultText(t, callTool(metamcp.ToolDescribeTools, describeTools(deniedSlug)))
+	require.False(t, isError, describedTools)
+	require.JSONEq(t, `{"tools":[],"not_found":["`+deniedSlug+`--secret"]}`, describedTools)
+	describedAbsent, isError := metaToolResultText(t, callTool(metamcp.ToolDescribeTools, describeTools(absentSlug)))
+	require.False(t, isError, describedAbsent)
+	require.JSONEq(t, describedAbsent, strings.ReplaceAll(describedTools, deniedSlug, absentSlug))
+	require.Zero(t, deniedUpstream.requestCount(), "an ungranted private member's upstream must never be contacted")
+
+	// Revoking the agent's grant removes the member on the same session, and
+	// its upstream receives nothing more.
+	access := accessrepo.New(f.ti.conn)
+	_, err := access.DeletePrincipalGrant(ctx, accessrepo.DeletePrincipalGrantParams{OrganizationID: f.fx.orgID, ID: agentGrantID})
+	require.NoError(t, err)
+
+	// The admitted call's success starts a detached protected-resource
+	// metadata probe that may reach the upstream at any time, so it is left
+	// out of the comparison. All other traffic, initialize and tools/list
+	// included, is counted.
+	grantedRequests := func() []recordedRequest {
+		var requests []recordedRequest
+		for _, request := range grantedUpstream.journal() {
+			if request.httpMethod != http.MethodGet || request.path != wellknown.OAuthProtectedResourcePath {
+				requests = append(requests, request)
+			}
+		}
+		return requests
+	}
+
+	upstreamRequests := grantedRequests()
+	require.NotEmpty(t, upstreamRequests, "the admitted call must have reached the upstream")
+	requireListed(publicSlug)
+	requireUnknownServer(grantedSlug, metamcp.ToolDescribeServer, describeServer)
+	requireUnknownServer(grantedSlug, metamcp.ToolExecuteTool, executePing)
+	require.Equal(t, upstreamRequests, grantedRequests(), "a member the agent lost must not be contacted")
+
+	// Granting again restores the member, so the owner's grant is the only
+	// thing the next revocation changes.
+	seedPrincipalMCPConnectGrant(t, ctx, f.ti, f.fx.orgID, agentPrincipal, granted.mcpServerID)
+	requireListed(grantedSlug, publicSlug)
+
+	// The owner's policy narrows the agent's: with the agent still granted,
+	// revoking the owner's connect grant removes the member too.
+	ownerSelectors, err := authz.NewSelector(authz.ScopeMCPConnect, authz.WildcardResource).MarshalJSON()
+	require.NoError(t, err)
+	removed, err := access.DeletePrincipalGrantByIdentity(ctx, accessrepo.DeletePrincipalGrantByIdentityParams{
+		OrganizationID: f.fx.orgID,
+		PrincipalUrn:   urn.NewPrincipal(urn.PrincipalTypeUser, f.fx.userID),
+		Scope:          string(authz.ScopeMCPConnect),
+		Selectors:      ownerSelectors,
+	})
+	require.NoError(t, err)
+	require.Equal(t, int64(1), removed)
+
+	upstreamRequests = grantedRequests()
+	requireListed(publicSlug)
+	requireUnknownServer(grantedSlug, metamcp.ToolDescribeServer, describeServer)
+	requireUnknownServer(grantedSlug, metamcp.ToolExecuteTool, executePing)
+	require.Equal(t, upstreamRequests, grantedRequests(), "a member the owner lost must not be contacted")
 }
