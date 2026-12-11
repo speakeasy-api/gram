@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -16,16 +17,20 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/speakeasy-api/gram/server/internal/aivendors/aivendorstest"
+	"github.com/speakeasy-api/gram/server/internal/billing"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcpversions"
 	"github.com/speakeasy-api/gram/server/internal/mcp/tunnelrouting"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/remotemcp"
 	"github.com/speakeasy-api/gram/server/internal/remotemcp/proxy"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
@@ -284,12 +289,13 @@ func TestMemberClientResultCaptureHonorsRejection(t *testing.T) {
 	require.NoError(t, session.Close())
 }
 
-// TestMemberClientSendsParamHeadersOnAnUnlistedSession covers a member tool
-// whose argument is mirrored into an Mcp-Param header (x-mcp-header), called
-// on a session that has not listed tools. The member refuses the bare call with
-// HeaderMismatch, and the call must still succeed with the header attached.
-func TestMemberClientSendsParamHeadersOnAnUnlistedSession(t *testing.T) {
-	t.Parallel()
+// paramHeaderMember serves a stateless MCP 2026-07-28 member whose tool mirrors
+// its "owner" argument into the Mcp-Param-Owner header (x-mcp-header), so the
+// member refuses a tools/call without that header with HeaderMismatch. A
+// non-zero listStatus answers every tools/list with that status instead. The
+// returned function reports the Mcp-Param-Owner value of each tools/call.
+func paramHeaderMember(t *testing.T, listStatus int) (string, func() []string) {
+	t.Helper()
 	server := sdk.NewServer(&sdk.Implementation{Name: "fixture", Version: "1"}, nil)
 	server.AddTool(&sdk.Tool{Name: "get_file_contents", InputSchema: map[string]any{
 		"type": "object",
@@ -304,18 +310,31 @@ func TestMemberClientSendsParamHeadersOnAnUnlistedSession(t *testing.T) {
 	var mu sync.Mutex
 	var callOwners []string
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Mcp-Method") == "tools/call" {
+		switch r.Header.Get("Mcp-Method") {
+		case "tools/call":
 			mu.Lock()
 			callOwners = append(callOwners, r.Header.Get("Mcp-Param-Owner"))
 			mu.Unlock()
+		case "tools/list":
+			if listStatus != 0 {
+				w.WriteHeader(listStatus)
+				return
+			}
 		}
 		handler.ServeHTTP(w, r)
 	}))
 	t.Cleanup(upstream.Close)
-	service, build := memberClientFixture(t, upstream.URL)
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
+	return upstream.URL, func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(callOwners)
+	}
+}
 
+// callParamHeaderTool calls the paramHeaderMember tool on a session that has
+// not listed tools, through the member proxy that build returns.
+func callParamHeaderTool(ctx context.Context, t *testing.T, service *Service, build memberProxyBuilder) {
+	t.Helper()
 	session, _, err := service.connectMetaMember(ctx, testenv.NewLogger(t), build, false, time.Second)
 	require.NoError(t, err)
 
@@ -324,10 +343,76 @@ func TestMemberClientSendsParamHeadersOnAnUnlistedSession(t *testing.T) {
 	require.False(t, isError)
 	require.Contains(t, string(raw), "contents")
 	require.NoError(t, session.Close())
+}
 
-	mu.Lock()
-	defer mu.Unlock()
-	require.Equal(t, []string{"", "octo"}, callOwners, "the member refused the bare call and accepted the retry carrying the header")
+// TestMemberClientSendsParamHeadersOnAnUnlistedSession covers a member tool
+// with a mirrored argument, called on a session that has not listed tools. The
+// member refuses the bare call, and the call must still succeed with the
+// header attached.
+func TestMemberClientSendsParamHeadersOnAnUnlistedSession(t *testing.T) {
+	t.Parallel()
+	endpoint, callOwners := paramHeaderMember(t, 0)
+	service, build := memberClientFixture(t, endpoint)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	callParamHeaderTool(ctx, t, service, build)
+
+	require.Equal(t, []string{"", "octo"}, callOwners(), "the member refused the bare call and accepted the retry carrying the header")
+}
+
+// recordingUsageTracker records the tool call usage events it receives.
+type recordingUsageTracker struct {
+	mu     sync.Mutex
+	events []billing.ToolCallUsageEvent
+}
+
+func (r *recordingUsageTracker) TrackToolCallUsage(_ context.Context, event billing.ToolCallUsageEvent) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.events = append(r.events, event)
+}
+
+func (r *recordingUsageTracker) TrackPromptCallUsage(context.Context, billing.PromptCallUsageEvent) {}
+
+func (r *recordingUsageTracker) TrackModelUsage(context.Context, billing.ModelUsageEvent) {}
+
+func (r *recordingUsageTracker) TrackPlatformUsage(context.Context, []billing.PlatformUsageEvent) {}
+
+func (r *recordingUsageTracker) recorded() []billing.ToolCallUsageEvent {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.events)
+}
+
+// TestMemberClientMetersARefusedAndRetriedCallOnce covers billing for the
+// refusal and retry above: the member answered twice, but the tool ran once,
+// so exactly one usage event, for the answered retry, is recorded.
+func TestMemberClientMetersARefusedAndRetriedCallOnce(t *testing.T) {
+	t.Parallel()
+	endpoint, callOwners := paramHeaderMember(t, 0)
+	service, build := memberClientFixture(t, endpoint)
+	tracker := &recordingUsageTracker{mu: sync.Mutex{}, events: nil}
+	metered := func(ctx context.Context) (*proxy.Proxy, error) {
+		p, err := build(ctx)
+		if err != nil {
+			return nil, err
+		}
+		p.ToolsCallResponseInterceptors = append(p.ToolsCallResponseInterceptors, remotemcp.NewToolsCallUsageTrackingInterceptor(tracker, testenv.NewLogger(t)))
+		return p, nil
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	ctx = remotemcp.WithServerContext(ctx, remotemcp.ServerContext{OrganizationID: "org-test", OrganizationSlug: "org-test", ProjectID: uuid.New(), ProjectSlug: "project-test", AccountType: ""})
+
+	callParamHeaderTool(ctx, t, service, metered)
+
+	require.Equal(t, []string{"", "octo"}, callOwners(), "the member refused the bare call before answering the retry")
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		assert.Len(c, tracker.recorded(), 1)
+	}, 5*time.Second, 10*time.Millisecond)
+	require.Never(t, func() bool { return len(tracker.recorded()) > 1 }, 200*time.Millisecond, 10*time.Millisecond, "the refusal must not be metered")
+	require.Equal(t, http.StatusOK, tracker.recorded()[0].ResponseStatusCode)
 }
 
 func TestMemberClientMarksMembersOwnRefusal(t *testing.T) {
@@ -908,4 +993,92 @@ func TestAddApprovedParamHeaders(t *testing.T) {
 			require.Equal(t, tc.want, header.Get("Mcp-Param-Owner"))
 		})
 	}
+}
+
+// TestMemberClientClassifiesARefusalByTheCallNotTheRelisting covers a member
+// that refuses the bare call with HeaderMismatch and then rejects the SDK's
+// re-listing of tools. The call failed because the member refused it before
+// running the tool, so its attempt keeps the refusal's 400 rather than the
+// listing's credential rejection, and Code Mode reports the call as rejected.
+func TestMemberClientClassifiesARefusalByTheCallNotTheRelisting(t *testing.T) {
+	t.Parallel()
+	endpoint, callOwners := paramHeaderMember(t, http.StatusUnauthorized)
+	service, build := memberClientFixture(t, endpoint)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	session, _, err := service.connectMetaMember(ctx, testenv.NewLogger(t), build, false, time.Second)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = session.Close() })
+
+	attempt := newMemberAttempt(build, false)
+	invocation := &metaCodeInvocation{}
+	callCtx := context.WithValue(context.WithValue(ctx, memberAttemptKey{}, attempt), metaCodeInvocationKey{}, invocation)
+	_, _, err = callMemberTool(callCtx, session, &sdk.CallToolParams{Name: "get_file_contents", Arguments: map[string]any{"owner": "octo", "path": "README.md"}})
+	require.Error(t, err)
+
+	require.Equal(t, []string{""}, callOwners(), "the failed listing left nothing to retry with")
+	require.Equal(t, http.StatusBadRequest, attempt.status())
+	_, rejected := attempt.rejection()
+	require.False(t, rejected, "the listing's 401 must not read as the call's credential rejection")
+	require.True(t, attempt.memberRefusedHeaders())
+	require.True(t, attempt.relistingFailed(), "a pooled session is retired after a re-listing the SDK could not use")
+	require.True(t, invocation.rejected, "a HeaderMismatch refusal did not run the tool")
+	require.True(t, (&memberSession{session: session}).failsCallsIndependently(), "the refusal leaves an MCP 2026-07-28 session usable")
+}
+
+// TestMemberClientDoesNotReportALostRetryAsRejected covers a member that
+// refuses the bare call with HeaderMismatch, then runs the tool on the SDK's
+// retry and loses the reply. The retry may have run the tool, so the earlier
+// refusal must not tell a Code Mode program that the call did not run.
+func TestMemberClientDoesNotReportALostRetryAsRejected(t *testing.T) {
+	t.Parallel()
+	var executions atomic.Int32
+	server := sdk.NewServer(&sdk.Implementation{Name: "fixture", Version: "1"}, nil)
+	server.AddTool(&sdk.Tool{Name: "get_file_contents", InputSchema: map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"owner": map[string]any{"type": "string", "x-mcp-header": "Owner"},
+		},
+	}}, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+		executions.Add(1)
+		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "contents"}}}, nil
+	})
+	handler := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, &sdk.StreamableHTTPOptions{Stateless: true})
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Mcp-Method") == "tools/call" && r.Header.Get("Mcp-Param-Owner") != "" {
+			// The tool runs, and then the connection drops before the reply.
+			handler.ServeHTTP(httptest.NewRecorder(), r)
+			hijacker, ok := w.(http.Hijacker)
+			if !ok {
+				http.Error(w, "connection cannot be hijacked", http.StatusInternalServerError)
+				return
+			}
+			conn, _, err := hijacker.Hijack()
+			if err != nil {
+				return
+			}
+			_ = conn.Close()
+			return
+		}
+		handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(upstream.Close)
+	service, build := memberClientFixture(t, upstream.URL)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	session, _, err := service.connectMetaMember(ctx, testenv.NewLogger(t), build, false, time.Second)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = session.Close() })
+
+	attempt := newMemberAttempt(build, false)
+	invocation := &metaCodeInvocation{}
+	callCtx := context.WithValue(context.WithValue(ctx, memberAttemptKey{}, attempt), metaCodeInvocationKey{}, invocation)
+	_, _, err = callMemberTool(callCtx, session, &sdk.CallToolParams{Name: "get_file_contents", Arguments: map[string]any{"owner": "octo"}})
+	require.Error(t, err)
+
+	require.EqualValues(t, 1, executions.Load(), "the retry ran the tool")
+	require.False(t, invocation.rejected, "a call whose retry may have run is not reported as rejected")
+	require.False(t, attempt.memberRefusedHeaders())
 }

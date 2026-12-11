@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"sync"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/codemode"
+	"github.com/speakeasy-api/gram/server/internal/mcp/mcpversions"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 )
 
@@ -647,15 +649,32 @@ func (m *memberSession) unsent() bool {
 
 // fail retires a pooled session unless the member itself refused the call
 // over a successful exchange, which leaves the session usable. A synthesized
-// error or a failed status may mean a broken connection.
+// error or a failed status may mean a broken connection, except a
+// HeaderMismatch refusal on an MCP 2026-07-28 session, where the SDK fails
+// only the refused call and keeps the connection and its refreshed tool list.
+// A re-listing the SDK could not use may have failed the connection, so the
+// session is retired after one.
 func (m *memberSession) fail(ctx context.Context) {
 	if m.lease == nil {
 		return
 	}
-	if attempt, ok := m.outcome.(*memberAttempt); ok && attempt.memberRefused() && upstreamStatusOK(attempt.status()) {
-		return
+	if attempt, ok := m.outcome.(*memberAttempt); ok && attempt.memberRefused() {
+		if upstreamStatusOK(attempt.status()) {
+			return
+		}
+		if attempt.memberRefusedHeaders() && attempt.status() == http.StatusBadRequest && !attempt.relistingFailed() && m.failsCallsIndependently() {
+			return
+		}
 	}
 	m.scope.pool.retire(ctx, m.entry, m.lease)
+}
+
+// failsCallsIndependently reports a session negotiated at MCP 2026-07-28 or
+// later, on which the SDK fails a refused request without failing the
+// connection.
+func (m *memberSession) failsCallsIndependently() bool {
+	result := m.session.InitializeResult()
+	return result != nil && result.ProtocolVersion >= mcpversions.Version20260728
 }
 
 func (m *memberSession) release(ctx context.Context, logger *slog.Logger) {

@@ -71,6 +71,12 @@ func (i *ToolsCallUsageTrackingInterceptor) Name() string {
 // Always returns nil: tracking is best-effort and must not block the response
 // from reaching the user.
 func (i *ToolsCallUsageTrackingInterceptor) InterceptToolsCallResponse(ctx context.Context, call *proxy.ToolsCallResponse) error {
+	// The tool did not run, and the client's retry is metered when answered,
+	// so metering the refusal would count one call twice.
+	if call.RefusedBeforeExecution() {
+		return nil
+	}
+
 	serverCtx, ok := GetServerContext(ctx)
 	if !ok || serverCtx.OrganizationID == "" || serverCtx.ProjectID == uuid.Nil {
 		i.logger.WarnContext(ctx, "skipping tool call usage tracking: missing server context",

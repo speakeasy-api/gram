@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/billing"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
+	"github.com/speakeasy-api/gram/server/internal/mcp/mcpversions"
 	"github.com/speakeasy-api/gram/server/internal/remotemcp"
 	"github.com/speakeasy-api/gram/server/internal/remotemcp/proxy"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
@@ -156,6 +158,46 @@ func TestToolsCallUsageTrackingInterceptor_EmitsEventForBaseTier(t *testing.T) {
 	require.Equal(t, "session-abc", *event.MCPSessionID)
 	require.Positive(t, event.RequestBytes)
 	require.Positive(t, event.OutputBytes)
+}
+
+func TestToolsCallUsageTrackingInterceptor_RefusalBeforeExecutionSkips(t *testing.T) {
+	t.Parallel()
+
+	tracker := newFakeBillingTracker()
+	interceptor := remotemcp.NewToolsCallUsageTrackingInterceptor(tracker, testenv.NewLogger(t))
+
+	projectID := uuid.New()
+	ctx := contextvalues.SetAuthContext(t.Context(), &contextvalues.AuthContext{
+		ActiveOrganizationID: "org-free",
+		AccountType:          string(billing.TierBase),
+		ProjectID:            &projectID,
+	})
+
+	// The member refused the call with HeaderMismatch before running the tool;
+	// the client's retry is metered when it is answered.
+	call := newToolsCallResponseForInterceptor(t, "")
+	refusal := &jsonrpc.Error{Code: proxy.RejectCodeHeaderMismatch, Message: "header mismatch: missing Mcp-Param-Owner header", Data: nil}
+	id, err := jsonrpc.MakeID(float64(1))
+	require.NoError(t, err)
+	remoteRequest, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://member.test/mcp", http.NoBody)
+	require.NoError(t, err)
+	remoteRequest.Header.Set(mcpversions.HTTPHeader, mcpversions.Version20260728)
+	call.Result = nil
+	call.Error = refusal
+	call.RemoteMessage.RemoteHTTPRequest = remoteRequest
+	call.RemoteMessage.RemoteHTTPResponse = &http.Response{StatusCode: http.StatusBadRequest}
+	call.RemoteMessage.Message = &jsonrpc.Response{ID: id, Result: nil, Error: refusal}
+	call.Request.UserRequest = &proxy.UserRequest{UserHTTPRequest: nil, JSONRPCMessages: []jsonrpc.Message{&jsonrpc.Request{ID: id, Method: "tools/call", Params: nil}}}
+	require.True(t, call.RefusedBeforeExecution())
+
+	require.NoError(t, interceptor.InterceptToolsCallResponse(ctx, call))
+
+	// Metering runs on its own goroutine, so wait long enough for one to land.
+	require.Never(t, func() bool {
+		tracker.mu.Lock()
+		defer tracker.mu.Unlock()
+		return len(tracker.events) > 0
+	}, 200*time.Millisecond, 10*time.Millisecond, "a refusal before execution must not be metered")
 }
 
 func TestToolsCallUsageTrackingInterceptor_EmitsEventForPaidTier(t *testing.T) {

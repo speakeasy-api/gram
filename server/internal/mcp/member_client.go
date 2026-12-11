@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"mime"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -65,6 +66,14 @@ type memberAttempt struct {
 	lastCut bool
 	// refused marks a tools/call the member itself answered with a JSON-RPC error.
 	refused bool
+	// refusedHeaders marks a refusal with HeaderMismatch: MCP 2026-07-28
+	// requires the member to check mirrored headers before it runs the tool.
+	refusedHeaders bool
+	// relistFailed marks a re-listing of tools after the attempt's tools/call
+	// that the SDK could not use: a transport failure, a status other than
+	// 2xx, or a body that is neither JSON nor an event stream. The SDK may
+	// have failed the connection over it while returning the call's refusal.
+	relistFailed bool
 	// sentCall marks a tools/call handed to the member's proxy. A call on a
 	// session that had already failed never gets that far.
 	sentCall bool
@@ -75,13 +84,29 @@ type memberAttempt struct {
 type memberAttemptKey struct{}
 
 func newMemberAttempt(build memberProxyBuilder, tunneled bool) *memberAttempt {
-	return &memberAttempt{build: build, tunneled: tunneled, mu: sync.Mutex{}, rejected: 0, rejectedAnswer: memberRejection{challenges: nil, authorizationSent: false, configuredSent: false}, lastStatus: 0, lastTunnelError: "", lastForwarded: false, lastRetryAfter: "", lastErr: nil, lastCut: false, refused: false, sentCall: false}
+	return &memberAttempt{build: build, tunneled: tunneled, mu: sync.Mutex{}, rejected: 0, rejectedAnswer: memberRejection{challenges: nil, authorizationSent: false, configuredSent: false}, lastStatus: 0, lastTunnelError: "", lastForwarded: false, lastRetryAfter: "", lastErr: nil, lastCut: false, refused: false, refusedHeaders: false, relistFailed: false, sentCall: false}
 }
 
 func (a *memberAttempt) memberRefused() bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.refused
+}
+
+// relistingFailed reports a re-listing after the attempt's tools/call that
+// the SDK could not use.
+func (a *memberAttempt) relistingFailed() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.relistFailed
+}
+
+// memberRefusedHeaders reports a tools/call the member refused with
+// HeaderMismatch, which it answers before running the tool.
+func (a *memberAttempt) memberRefusedHeaders() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.refusedHeaders
 }
 
 // memberRejection is the member's 401 or 403: its challenges, and which credential headers the
@@ -169,7 +194,13 @@ func (rt *memberRoundTripper) RoundTrip(req *http.Request) (*http.Response, erro
 	}
 	// The SDK falls back to initialize after any server/discover failure, and
 	// cleanup and a cancellation notice must not overwrite the outcome of the call, so none is recorded.
-	record := req.Method != http.MethodDelete && rpc.Method != "server/discover" && rpc.Method != mcpversions.MethodNotificationsCancelled
+	// Neither is a tools/list sent after the attempt's tools/call: the SDK
+	// re-lists tools after a HeaderMismatch refusal, and the call is classified
+	// by the member's answer to it, not by the listing's.
+	attempt.mu.Lock()
+	relisting := rpc.Method == "tools/list" && attempt.sentCall
+	attempt.mu.Unlock()
+	record := req.Method != http.MethodDelete && rpc.Method != "server/discover" && rpc.Method != mcpversions.MethodNotificationsCancelled && !relisting
 
 	p, err := attempt.build(ctx)
 	if err != nil {
@@ -184,6 +215,11 @@ func (rt *memberRoundTripper) RoundTrip(req *http.Request) (*http.Response, erro
 		attempt.mu.Lock()
 		attempt.sentCall = true
 		attempt.mu.Unlock()
+		// A retry is a new exchange: what the member answered an earlier one
+		// says nothing about whether this one ran.
+		if capture, ok := ctx.Value(memberToolResultKey{}).(*memberToolResult); ok {
+			capture.reset()
+		}
 	}
 	out, err := http.NewRequestWithContext(ctx, req.Method, "/", bytes.NewReader(requestBody))
 	if err != nil {
@@ -232,6 +268,11 @@ func (rt *memberRoundTripper) RoundTrip(req *http.Request) (*http.Response, erro
 	}
 	if rec.truncated {
 		exchangeErr = errMemberResponseTooLarge
+	}
+	if relisting && (exchangeErr != nil || rec.status/100 != 2 || !sdkReadableContentType(rec.header.Get("Content-Type"))) {
+		attempt.mu.Lock()
+		attempt.relistFailed = true
+		attempt.mu.Unlock()
 	}
 	if exchangeErr != nil {
 		attempt.recordFailure(record, forwarded, listingCutOff(ctx, answeredStatus != 0), answeredStatus, tunnelError, exchangeErr)
@@ -699,6 +740,14 @@ func addApprovedParamHeaders(ctx context.Context, header http.Header) {
 	}
 }
 
+// sdkReadableContentType reports a response body the MCP Go SDK's streamable
+// client reads: JSON or an event stream. It fails the connection over any
+// other type.
+func sdkReadableContentType(contentType string) bool {
+	mediaType, _, err := mime.ParseMediaType(contentType)
+	return err == nil && (mediaType == "application/json" || mediaType == "text/event-stream")
+}
+
 // memberClientTransport retains the original connection so failed negotiation
 // can close it. Returning it unchanged preserves the SDK's private session-state
 // notification interface, which a wrapper around Connection would hide.
@@ -736,9 +785,21 @@ type memberToolResult struct {
 	// proxy interceptor synthesized, including a withheld response after the
 	// tool ran, never reaches it.
 	refusal *jsonrpc.Error
+	// refusedBeforeExecution marks a refusal that proves the tool did not
+	// run ([proxy.ToolsCallResponse.RefusedBeforeExecution]).
+	refusedBeforeExecution bool
 }
 
 func (*memberToolResult) Name() string { return "meta_member_result" }
+
+// reset forgets the previous exchange's answer before another is sent.
+func (c *memberToolResult) reset() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.raw = nil
+	c.refusal = nil
+	c.refusedBeforeExecution = false
+}
 
 func (c *memberToolResult) InterceptToolsCallResponse(_ context.Context, call *proxy.ToolsCallResponse) error {
 	if call.RemoteMessage == nil || call.Request == nil || call.Request.UserRequest == nil || len(call.Request.UserRequest.JSONRPCMessages) != 1 {
@@ -756,10 +817,12 @@ func (c *memberToolResult) InterceptToolsCallResponse(_ context.Context, call *p
 	defer c.mu.Unlock()
 	if response.Error != nil {
 		c.refusal, _ = errors.AsType[*jsonrpc.Error](response.Error)
+		c.refusedBeforeExecution = call.RefusedBeforeExecution()
 		return nil
 	}
 	c.raw = bytes.Clone(response.Result)
 	c.refusal = nil
+	c.refusedBeforeExecution = false
 	return nil
 }
 
@@ -769,24 +832,26 @@ func callMemberTool(ctx context.Context, session *mcp.ClientSession, params *mcp
 	if invocation, ok := ctx.Value(metaCodeInvocationKey{}).(*metaCodeInvocation); ok {
 		invocation.dispatched = true
 	}
-	capture := &memberToolResult{mu: sync.Mutex{}, raw: nil, refusal: nil}
+	capture := &memberToolResult{mu: sync.Mutex{}, raw: nil, refusal: nil, refusedBeforeExecution: false}
 	called, err := session.CallTool(context.WithValue(ctx, memberToolResultKey{}, capture), params)
 	if err != nil {
 		capture.mu.Lock()
-		refusal := capture.refusal
+		refusal, refusedBeforeExecution := capture.refusal, capture.refusedBeforeExecution
 		capture.mu.Unlock()
 		if attempt, ok := ctx.Value(memberAttemptKey{}).(*memberAttempt); ok {
 			attempt.mu.Lock()
 			attempt.refused = refusal != nil
+			attempt.refusedHeaders = refusedBeforeExecution
 			sent := attempt.sentCall
 			attempt.mu.Unlock()
 			if invocation, ok := ctx.Value(metaCodeInvocationKey{}).(*metaCodeInvocation); ok && !sent {
 				invocation.dispatched = false
 			}
 		}
-		// A member reporting an unknown tool or invalid arguments did not run it.
+		// A member reporting an unknown tool, invalid arguments, or mismatched
+		// mirrored headers before running it did not run it.
 		if invocation, ok := ctx.Value(metaCodeInvocationKey{}).(*metaCodeInvocation); ok && refusal != nil &&
-			(refusal.Code == jsonrpc.CodeInvalidParams || refusal.Code == jsonrpc.CodeMethodNotFound) {
+			(refusal.Code == jsonrpc.CodeInvalidParams || refusal.Code == jsonrpc.CodeMethodNotFound || refusedBeforeExecution) {
 			invocation.rejected = true
 		}
 		return nil, false, fmt.Errorf("call member tool: %w", err)
