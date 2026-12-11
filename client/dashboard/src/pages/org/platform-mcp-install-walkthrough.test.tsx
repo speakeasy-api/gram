@@ -184,7 +184,7 @@ describe("PlatformMCPInstallWalkthrough", () => {
       );
 
       expect(document.body.textContent).toContain(
-        "With Cursor CLI, merge the platform entry into mcpServers in ~/.cursor/mcp.json instead.",
+        "With Cursor CLI, merge the speakeasy-platform entry into mcpServers in ~/.cursor/mcp.json instead.",
       );
     },
   );

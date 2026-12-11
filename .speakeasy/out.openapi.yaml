@@ -52985,7 +52985,7 @@ paths:
         name: DistributePlatformMCPOnboardingCandidate
   /rpc/platformMcp.getOnboarding:
     get:
-      description: Get the current user's safe Platform MCP onboarding projection for the active organization.
+      description: Get the current user's Platform MCP getting-started progress in the active organization, read from what exists now.
       operationId: getPlatformMCPOnboarding
       parameters:
         - allowEmptyValue: true
@@ -53000,7 +53000,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PlatformMCPOnboardingState'
+                $ref: '#/components/schemas/PlatformMCPOnboarding'
           description: OK response.
         "400":
           content:
@@ -114137,6 +114137,128 @@ components:
         - starts_at
         - internal_note
         - external_note
+    PlatformMCPOnboarding:
+      type: object
+      properties:
+        connection_auth_state:
+          type: string
+          description: Authorization state of the current user's latest Platform MCP connection.
+          enum:
+            - not_connected
+            - active
+            - reauthorization_required
+        enabled:
+          type: boolean
+          description: Whether the active organization has the Platform MCP product feature enabled.
+        mcp_url:
+          type: string
+          description: Canonical Platform MCP endpoint URL supplied by the server.
+        organization_setup_complete:
+          type: boolean
+          description: Whether any enabled MCP server in a project of the organization is in a plugin. Reported to organization administrators only; false for members.
+        plugin:
+          $ref: '#/components/schemas/PlatformMCPOnboardingPlugin'
+        readiness_freshness:
+          type: string
+          description: Whether that readiness check is still current. Empty when it has not been checked.
+          enum:
+            - ""
+            - fresh
+            - stale
+            - unavailable
+        readiness_state:
+          type: string
+          description: The current user's latest readiness check of that server. Empty when it has not been checked.
+          enum:
+            - ""
+            - ready
+            - needs_provider_setup
+            - needs_gram_authorization
+            - needs_configuration
+            - auth_failed
+            - unreachable
+            - unsupported
+            - unauthorized
+            - guide_unavailable
+            - degraded
+        reauthorization_reason:
+          type: string
+          description: Why interactive Platform MCP authorization is required again.
+          enum:
+            - ""
+            - idle_expired
+            - authorization_expired
+            - refresh_invalidated
+            - authorization_changed
+            - revoked
+            - security_reset
+        server:
+          $ref: '#/components/schemas/PlatformMCPOnboardingServer'
+        server_set_up:
+          type: boolean
+          description: 'Whether that server needs no more setup: the current user''s latest check of it, however old, did not fail. False when there is no server.'
+        stage:
+          type: string
+          description: The first getting-started step that is not done yet, or complete. A member's only step is connecting; adding, setting up and sharing a server are administrator steps.
+          enum:
+            - connect
+            - add_server
+            - check_server
+            - share
+            - complete
+      description: Platform MCP getting-started progress for the current user in the active organization, read from what exists now. Nothing about onboarding is stored. It contains no provider URLs, credentials or OAuth values.
+      required:
+        - enabled
+        - mcp_url
+        - stage
+        - connection_auth_state
+        - reauthorization_reason
+        - server_set_up
+        - readiness_state
+        - readiness_freshness
+        - organization_setup_complete
+    PlatformMCPOnboardingPlugin:
+      type: object
+      properties:
+        awaiting_manual_sync:
+          type: boolean
+          description: Whether the plugin's auto sync is off and its changes wait for a manual sync, as its publication evidence reports. False when unknown.
+        name:
+          type: string
+          description: The plugin's display name.
+        slug:
+          type: string
+          description: The plugin's slug.
+      description: A plugin that carries the MCP server shown in Platform MCP getting-started progress.
+      required:
+        - slug
+        - name
+        - awaiting_manual_sync
+    PlatformMCPOnboardingServer:
+      type: object
+      properties:
+        id:
+          type: string
+          description: The server's ID, for linking to it when it has no usable slug.
+        name:
+          type: string
+          description: The server's display name.
+        project_name:
+          type: string
+          description: Display name of the project that holds the server.
+        project_slug:
+          type: string
+          description: Slug of the project that holds the server.
+        slug:
+          type: string
+          description: The server's slug.
+      description: An MCP server shown in Platform MCP getting-started progress.
+      required:
+        - id
+        - project_slug
+        - project_name
+        - slug
+        - name
     PlatformMCPOnboardingSetupHandoff:
       type: object
       properties:

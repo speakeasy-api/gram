@@ -7,24 +7,27 @@ import {
 
 const mocks = vi.hoisted(() => ({
   organization: { id: "org-example" },
+  clientFamily: "claude_code" as string | null,
   query: vi.fn(),
   writeText: vi.fn(),
 }));
 vi.mock("@/contexts/Auth", () => ({
   useOrganization: () => mocks.organization,
 }));
+vi.mock("@/lib/platform-mcp-client-choice", () => ({
+  usePlatformMCPClientChoice: () => [mocks.clientFamily, vi.fn()],
+}));
 vi.mock("@/hooks/useOrganizationPlatformMCPOnboarding", () => ({
   useOrganizationPlatformMCPOnboarding: mocks.query,
 }));
 const connected = {
   enabled: true,
-  clientFamily: "claude_code",
-  connectionAuthorized: true,
-  connectionReady: true,
+  connectionAuthState: "active",
   reauthorizationReason: "",
 };
 beforeEach(() => {
   mocks.organization.id = "org-example";
+  mocks.clientFamily = "claude_code";
   mocks.query.mockReset().mockReturnValue({ data: connected, isError: false });
   mocks.writeText.mockReset().mockResolvedValue(undefined);
   Object.defineProperty(navigator, "clipboard", {
@@ -94,40 +97,31 @@ describe("AddExistingMCPServers", () => {
       data: connected,
       isError: true,
     },
-    ...[
-      { name: "disabled", overrides: { enabled: false } },
-      ...[
-        "claude_cowork",
-        "codex",
-        "cursor",
-        "opencode",
-        "other",
-        "unknown",
-      ].map((clientFamily) => ({
-        name: clientFamily,
-        overrides: { clientFamily },
-      })),
-    ].map(({ name, overrides }) => ({
-      name,
-      data: { ...connected, ...overrides },
+    {
+      name: "disabled",
+      data: { ...connected, enabled: false },
       isError: false,
-    })),
-  ])("hides actionable guidance when $name", ({ data, isError }) => {
-    mocks.query.mockReturnValue({ data, isError });
+    },
+    ...["claude_cowork", "codex", "cursor", "opencode", "other", null].map(
+      (clientFamily) => ({
+        name: String(clientFamily),
+        data: connected,
+        isError: false,
+        clientFamily,
+      }),
+    ),
+  ])("hides actionable guidance when $name", (row) => {
+    if ("clientFamily" in row) mocks.clientFamily = row.clientFamily;
+    mocks.query.mockReturnValue({ data: row.data, isError: row.isError });
     const { container } = render(<AddExistingMCPServers />);
     expect(container.innerHTML).toBe("");
   });
   it.each([
     {
-      connectionAuthorized: false,
-      connectionReady: false,
+      connectionAuthState: "reauthorization_required",
       reauthorizationReason: "revoked",
     },
-    {
-      connectionAuthorized: true,
-      connectionReady: true,
-      reauthorizationReason: "",
-    },
+    { connectionAuthState: "active", reauthorizationReason: "" },
   ])(
     "offers only a connection-check handoff regardless of generic auth: %j",
     (evidence) => {

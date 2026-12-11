@@ -16,9 +16,12 @@ const state = vi.hoisted(() => ({ clientFamily: "claude_code" }));
 vi.mock("@/contexts/Auth", () => ({
   useOrganization: () => ({ id: "org-example" }),
 }));
+vi.mock("@/lib/platform-mcp-client-choice", () => ({
+  usePlatformMCPClientChoice: () => [state.clientFamily, vi.fn()],
+}));
 vi.mock("@/hooks/useOrganizationPlatformMCPOnboarding", () => ({
   useOrganizationPlatformMCPOnboarding: () => ({
-    data: { enabled: true, clientFamily: state.clientFamily },
+    data: { enabled: true },
   }),
 }));
 vi.mock("@/components/require-scope", () => ({

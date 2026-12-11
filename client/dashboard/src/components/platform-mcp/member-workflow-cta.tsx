@@ -63,8 +63,7 @@ export function MemberWorkflowCTA({
 
   if (!visible) return null;
 
-  const connected =
-    state.connectionAuthorized && state.connectionAuthState === "active";
+  const connected = state.connectionAuthState === "active";
   const handleClick = () => {
     telemetry.capture("platform_mcp_member_cta", {
       action: "selected",

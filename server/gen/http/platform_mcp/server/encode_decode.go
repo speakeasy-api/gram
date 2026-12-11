@@ -23,7 +23,7 @@ import (
 // platformMcp getOnboarding endpoint.
 func EncodeGetOnboardingResponse(encoder func(context.Context, http.ResponseWriter) goahttp.Encoder) func(context.Context, http.ResponseWriter, any) error {
 	return func(ctx context.Context, w http.ResponseWriter, v any) error {
-		res, _ := v.(*platformmcp.PlatformMCPOnboardingState)
+		res, _ := v.(*platformmcp.PlatformMCPOnboarding)
 		enc := encoder(ctx, w)
 		body := NewGetOnboardingResponseBody(res)
 		w.WriteHeader(http.StatusOK)
@@ -2409,4 +2409,38 @@ func EncodeDismissOnboardingError(encoder func(context.Context, http.ResponseWri
 			return encodeError(ctx, w, v)
 		}
 	}
+}
+
+// marshalPlatformmcpPlatformMCPOnboardingServerToPlatformMCPOnboardingServerResponseBody
+// builds a value of type *PlatformMCPOnboardingServerResponseBody from a value
+// of type *platformmcp.PlatformMCPOnboardingServer.
+func marshalPlatformmcpPlatformMCPOnboardingServerToPlatformMCPOnboardingServerResponseBody(v *platformmcp.PlatformMCPOnboardingServer) *PlatformMCPOnboardingServerResponseBody {
+	if v == nil {
+		return nil
+	}
+	res := &PlatformMCPOnboardingServerResponseBody{
+		ID:          v.ID,
+		ProjectSlug: v.ProjectSlug,
+		ProjectName: v.ProjectName,
+		Slug:        v.Slug,
+		Name:        v.Name,
+	}
+
+	return res
+}
+
+// marshalPlatformmcpPlatformMCPOnboardingPluginToPlatformMCPOnboardingPluginResponseBody
+// builds a value of type *PlatformMCPOnboardingPluginResponseBody from a value
+// of type *platformmcp.PlatformMCPOnboardingPlugin.
+func marshalPlatformmcpPlatformMCPOnboardingPluginToPlatformMCPOnboardingPluginResponseBody(v *platformmcp.PlatformMCPOnboardingPlugin) *PlatformMCPOnboardingPluginResponseBody {
+	if v == nil {
+		return nil
+	}
+	res := &PlatformMCPOnboardingPluginResponseBody{
+		Slug:               v.Slug,
+		Name:               v.Name,
+		AwaitingManualSync: v.AwaitingManualSync,
+	}
+
+	return res
 }

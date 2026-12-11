@@ -43,11 +43,9 @@ const overview = vi.hoisted(() => ({
 }));
 const platformMcpEnabled = vi.hoisted(() => ({ current: true }));
 const featuresPending = vi.hoisted(() => ({ current: false }));
-const recordCta = vi.hoisted(() => ({ mutate: vi.fn() }));
 const member = vi.hoisted(() => ({
   enabled: false,
-  connectionAuthorized: false,
-  connectionAuthState: "unauthorized",
+  connectionAuthState: "not_connected",
   isError: false,
   grantLoading: false,
   grantError: false,
@@ -56,6 +54,13 @@ const member = vi.hoisted(() => ({
   pending: false,
   capture: vi.fn(),
 }));
+
+// Captured PostHog events, by name, so the admin and member cards are counted
+// apart.
+const captured = (event: string) =>
+  member.capture.mock.calls.filter(([name]) => name === event);
+const adminCta = () => captured("platform_mcp_admin_cta");
+const memberCta = () => captured("platform_mcp_member_cta");
 
 vi.mock("@/contexts/Auth", () => ({
   useIsPlatformAdmin: () => true,
@@ -81,7 +86,6 @@ vi.mock("@/hooks/useOrganizationPlatformMCPOnboarding", () => ({
         ? undefined
         : {
             enabled: member.enabled,
-            connectionAuthorized: member.connectionAuthorized,
             connectionAuthState: member.connectionAuthState,
           },
       isError: member.isError,
@@ -120,12 +124,6 @@ vi.mock("@gram/client/react-query/productFeatures.js", () => ({
 vi.mock("@gram/client/react-query/_context.js", () => ({
   useGramContext: () => ({}),
 }));
-vi.mock(
-  "@gram/client/react-query/recordPlatformMCPDashboardCtaEvent.js",
-  () => ({
-    useRecordPlatformMCPDashboardCtaEventMutation: () => recordCta,
-  }),
-);
 vi.mock("@tanstack/react-query", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-query")>()),
   useQuery: () => ({
@@ -218,11 +216,9 @@ afterEach(() => {
   overview.errorCount = 0;
   platformMcpEnabled.current = true;
   featuresPending.current = false;
-  recordCta.mutate.mockReset();
   member.capture.mockReset();
   member.enabled = false;
-  member.connectionAuthorized = false;
-  member.connectionAuthState = "unauthorized";
+  member.connectionAuthState = "not_connected";
   member.isError = false;
   member.grantLoading = false;
   member.grantError = false;
@@ -280,9 +276,7 @@ describe("OrgWelcomeBanner", () => {
     withData();
     renderBanner();
 
-    expect(hrefFor("Set up Platform MCP")).toBe(
-      "/acme/headless?entrySource=organization_home",
-    );
+    expect(hrefFor("Set up Platform MCP")).toBe("/acme/headless");
     expect(hrefFor("Begin rollout")).toBe("/acme/setup");
     expect(screen.queryByText("Announcement")).toBeNull();
     expect(
@@ -327,7 +321,7 @@ describe("OrgWelcomeBanner", () => {
     ).toBeTruthy();
     expect(screen.getByText("Set up Platform MCP")).toBeTruthy();
     // One impression per visit, counted as soon as the remembered card shows.
-    expect(recordCta.mutate).toHaveBeenCalledTimes(2);
+    expect(adminCta()).toHaveLength(2);
 
     overview.isPending = false;
     overview.data = {
@@ -382,13 +376,13 @@ describe("OrgWelcomeBanner", () => {
   it("drops remembered cards that loaded features or onboarding rule out", () => {
     withData();
     renderBanner().unmount();
-    recordCta.mutate.mockReset();
+    member.capture.mockReset();
     platformMcpEnabled.current = false;
     overview.isPending = true;
     const admin = renderBanner();
     expect(screen.queryByText("Set up Platform MCP")).toBeNull();
     expect(screen.getByText("Begin rollout")).toBeTruthy();
-    expect(recordCta.mutate).not.toHaveBeenCalled();
+    expect(adminCta()).toHaveLength(0);
 
     localStorage.setItem(
       "gram-org-welcome-banner-last:user1:org1",
@@ -404,12 +398,11 @@ describe("OrgWelcomeBanner", () => {
     isAdmin.current = false;
     setupEligible.current = false;
     member.enabled = true;
-    member.connectionAuthorized = true;
     member.connectionAuthState = "active";
     renderBanner();
     expect(screen.getByText("Open project")).toBeTruthy();
     expect(screen.queryByText("Connect your agent")).toBeNull();
-    expect(member.capture).not.toHaveBeenCalled();
+    expect(memberCta()).toHaveLength(0);
   });
 
   it("falls back to the guide when activity fails, and stays there on a refetch", () => {
@@ -442,16 +435,16 @@ describe("OrgWelcomeBanner", () => {
   it("waits for product features before a remembered setup impression", () => {
     withData();
     renderBanner().unmount();
-    recordCta.mutate.mockReset();
+    member.capture.mockReset();
 
     featuresPending.current = true;
     const { rerender } = renderBanner();
     expect(screen.getByText("Set up Platform MCP")).toBeTruthy();
-    expect(recordCta.mutate).not.toHaveBeenCalled();
+    expect(adminCta()).toHaveLength(0);
 
     featuresPending.current = false;
     rerender(<OrgWelcomeBanner />);
-    expect(recordCta.mutate).toHaveBeenCalledTimes(1);
+    expect(adminCta()).toHaveLength(1);
   });
 
   it("does not write back when another tab changes the remembered banner", () => {
@@ -508,7 +501,7 @@ describe("OrgWelcomeBanner", () => {
       container.querySelectorAll(".skeleton:not([role=status])"),
     ).toHaveLength(2);
     expect(screen.queryByText("Connect your agent")).toBeNull();
-    expect(member.capture).not.toHaveBeenCalled();
+    expect(memberCta()).toHaveLength(0);
 
     overview.isPending = false;
     rerender(<OrgWelcomeBanner />);
@@ -532,12 +525,12 @@ describe("OrgWelcomeBanner", () => {
     const { rerender } = renderBanner();
     expect(screen.getByRole("status")).toBeTruthy();
     expect(screen.queryByRole("link")).toBeNull();
-    expect(member.capture).not.toHaveBeenCalled();
+    expect(memberCta()).toHaveLength(0);
 
     member.pending = false;
     rerender(<OrgWelcomeBanner />);
     expect(screen.getByText("Connect your agent")).toBeTruthy();
-    expect(member.capture).toHaveBeenCalledTimes(1);
+    expect(memberCta()).toHaveLength(1);
   });
 
   it("holds the member impression while another input loads", () => {
@@ -547,12 +540,12 @@ describe("OrgWelcomeBanner", () => {
     featuresPending.current = true;
     const { rerender } = renderBanner();
     expect(screen.getByRole("status")).toBeTruthy();
-    expect(member.capture).not.toHaveBeenCalled();
+    expect(memberCta()).toHaveLength(0);
 
     featuresPending.current = false;
     rerender(<OrgWelcomeBanner />);
     expect(screen.getByText("Connect your agent")).toBeTruthy();
-    expect(member.capture).toHaveBeenCalledTimes(1);
+    expect(memberCta()).toHaveLength(1);
   });
 
   it("does not wait on onboarding once the member card is dismissed", () => {
@@ -591,9 +584,7 @@ describe("OrgWelcomeBanner", () => {
     member.enabled = true;
     const { rerender } = renderBanner();
 
-    expect(hrefFor("Connect your agent")).toBe(
-      "/acme/headless?entrySource=organization_home",
-    );
+    expect(hrefFor("Connect your agent")).toBe("/acme/headless");
     expect(screen.getByText("Use Speakeasy from your agent")).toBeTruthy();
     expect(member.queryEnabled).toBe(true);
     expect(member.capture).toHaveBeenCalledWith("platform_mcp_member_cta", {
@@ -601,7 +592,7 @@ describe("OrgWelcomeBanner", () => {
       workflow: "organization_home",
     });
     rerender(<OrgWelcomeBanner />);
-    expect(member.capture).toHaveBeenCalledTimes(1);
+    expect(memberCta()).toHaveLength(1);
 
     fireEvent.click(screen.getByText("Connect your agent"));
     expect(member.capture).toHaveBeenCalledWith("platform_mcp_member_cta", {
@@ -643,13 +634,11 @@ describe("OrgWelcomeBanner", () => {
     isAdmin.current = false;
     setupEligible.current = false;
     member.enabled = true;
-    member.connectionAuthorized = true;
     member.connectionAuthState = "active";
     const { rerender } = renderBanner();
     expect(member.queryEnabled).toBe(true);
     expect(screen.queryByText("Use Speakeasy from your agent")).toBeNull();
 
-    member.connectionAuthorized = false;
     member.isError = true;
     rerender(<OrgWelcomeBanner />);
     expect(member.queryEnabled).toBe(true);
@@ -711,24 +700,16 @@ describe("OrgWelcomeBanner", () => {
     withData();
     renderBanner();
 
-    expect(recordCta.mutate).toHaveBeenCalledWith({
-      request: {
-        recordDashboardCtaEventRequestBody: {
-          action: "impression",
-          surface: "organization_home",
-        },
-      },
+    expect(member.capture).toHaveBeenCalledWith("platform_mcp_admin_cta", {
+      action: "impression",
+      surface: "organization_home",
     });
 
     fireEvent.click(screen.getByText("Set up Platform MCP"));
 
-    expect(recordCta.mutate).toHaveBeenCalledWith({
-      request: {
-        recordDashboardCtaEventRequestBody: {
-          action: "selected",
-          surface: "organization_home",
-        },
-      },
+    expect(member.capture).toHaveBeenCalledWith("platform_mcp_admin_cta", {
+      action: "selected",
+      surface: "organization_home",
     });
   });
 

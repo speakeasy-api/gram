@@ -65,73 +65,36 @@ type RepairOnboardingPublicationRequestBody struct {
 // GetOnboardingResponseBody is the type of the "platformMcp" service
 // "getOnboarding" endpoint HTTP response body.
 type GetOnboardingResponseBody struct {
-	// Whether the active organization currently has the Platform MCP product
-	// feature enabled.
+	// Whether the active organization has the Platform MCP product feature enabled.
 	Enabled bool `form:"enabled" json:"enabled" xml:"enabled"`
-	// Current server-derived onboarding stage.
-	Stage string `form:"stage" json:"stage" xml:"stage"`
 	// Canonical Platform MCP endpoint URL supplied by the server.
 	McpURL string `form:"mcp_url" json:"mcp_url" xml:"mcp_url"`
-	// Whether the authenticated user has an active onboarding workflow in this
-	// organization.
-	WorkflowActive bool `form:"workflow_active" json:"workflow_active" xml:"workflow_active"`
-	// Whether the organization already has a durable Platform MCP value outcome or
-	// an attached distribution.
-	OrganizationSetupComplete bool `form:"organization_setup_complete" json:"organization_setup_complete" xml:"organization_setup_complete"`
-	// Selected manual-install client family when a workflow is active.
-	ClientFamily string `form:"client_family" json:"client_family" xml:"client_family"`
-	// Whether the user copied Platform MCP configuration or completed an
-	// equivalent supported agent-setup action in this workflow.
-	AgentConfigurationCopied bool `form:"agent_configuration_copied" json:"agent_configuration_copied" xml:"agent_configuration_copied"`
-	// Whether the authenticated user has a current authorized Platform MCP
-	// connection.
-	ConnectionAuthorized bool `form:"connection_authorized" json:"connection_authorized" xml:"connection_authorized"`
-	// Bounded authorization state for the authenticated user's latest Platform MCP
-	// connection.
+	// The first getting-started step that is not done yet, or complete. A member's
+	// only step is connecting; adding, setting up and sharing a server are
+	// administrator steps.
+	Stage string `form:"stage" json:"stage" xml:"stage"`
+	// Authorization state of the current user's latest Platform MCP connection.
 	ConnectionAuthState string `form:"connection_auth_state" json:"connection_auth_state" xml:"connection_auth_state"`
-	// Bounded reason why interactive Platform MCP authorization is required again.
+	// Why interactive Platform MCP authorization is required again.
 	ReauthorizationReason string `form:"reauthorization_reason" json:"reauthorization_reason" xml:"reauthorization_reason"`
-	// Whether the authenticated user's current connection has completed
-	// authenticated discovery.
-	ConnectionReady bool `form:"connection_ready" json:"connection_ready" xml:"connection_ready"`
-	// Whether the active workflow observed a successful reviewed MCP Catalog
-	// search through Platform MCP.
-	CatalogExplored bool `form:"catalog_explored" json:"catalog_explored" xml:"catalog_explored"`
-	// Display name of the workflow-bound project, when one has been selected.
-	SelectedProjectName string `form:"selected_project_name" json:"selected_project_name" xml:"selected_project_name"`
-	// Slug of the workflow-bound project, when one has been selected.
-	SelectedProjectSlug string `form:"selected_project_slug" json:"selected_project_slug" xml:"selected_project_slug"`
-	// Whether the server-owned local candidate is registered for the selected
-	// project.
-	RegistrationComplete bool `form:"registration_complete" json:"registration_complete" xml:"registration_complete"`
-	// Bounded current readiness state for the selected registration.
+	// The newest enabled remote MCP server the current user can read. Reported to
+	// organization administrators only; absent for members and when there is none.
+	Server *PlatformMCPOnboardingServerResponseBody `form:"server,omitempty" json:"server,omitempty" xml:"server,omitempty"`
+	// Whether that server needs no more setup: the current user's latest check of
+	// it, however old, did not fail. False when there is no server.
+	ServerSetUp bool `form:"server_set_up" json:"server_set_up" xml:"server_set_up"`
+	// The current user's latest readiness check of that server. Empty when it has
+	// not been checked.
 	ReadinessState string `form:"readiness_state" json:"readiness_state" xml:"readiness_state"`
-	// Whether selected-registration readiness is currently fresh.
+	// Whether that readiness check is still current. Empty when it has not been
+	// checked.
 	ReadinessFreshness string `form:"readiness_freshness" json:"readiness_freshness" xml:"readiness_freshness"`
-	// Bounded lifecycle state for the selected MCP's existing-Default-plugin
-	// distribution.
-	DistributionState string `form:"distribution_state" json:"distribution_state" xml:"distribution_state"`
-	// Whether the selected MCP is currently attached to the selected project's
-	// existing Default plugin.
-	DistributionAttached bool `form:"distribution_attached" json:"distribution_attached" xml:"distribution_attached"`
-	// Whether Platform MCP successfully added the workflow-bound MCP to the
-	// selected project's existing Default plugin.
-	DistributionToolSucceeded bool `form:"distribution_tool_succeeded" json:"distribution_tool_succeeded" xml:"distribution_tool_succeeded"`
-	// Whether Platform MCP observed a successful ready status check for the
-	// workflow-bound MCP.
-	ReadinessVerified bool `form:"readiness_verified" json:"readiness_verified" xml:"readiness_verified"`
-	// Bounded package-publication state for the selected project's Default plugin
-	// after a distribution change.
-	DistributionPublicationState string `form:"distribution_publication_state" json:"distribution_publication_state" xml:"distribution_publication_state"`
-	// Whether the server observed a successful normal Remote MCP tool call for the
-	// currently attached selected distribution version.
-	SelectedUseVerified bool `form:"selected_use_verified" json:"selected_use_verified" xml:"selected_use_verified"`
-	// Opaque server-issued version token required by distribute, remove, or
-	// publication-repair mutations. It binds the selected project and
-	// authenticated user without exposing internal IDs or counters.
-	DistributionExpectedVersion string `form:"distribution_expected_version" json:"distribution_expected_version" xml:"distribution_expected_version"`
-	// A bounded next action when the workflow cannot progress.
-	RepairAction string `form:"repair_action" json:"repair_action" xml:"repair_action"`
+	// A plugin that carries that server. Reported to organization administrators
+	// only; absent for members and when the server is in no plugin.
+	Plugin *PlatformMCPOnboardingPluginResponseBody `form:"plugin,omitempty" json:"plugin,omitempty" xml:"plugin,omitempty"`
+	// Whether any enabled MCP server in a project of the organization is in a
+	// plugin. Reported to organization administrators only; false for members.
+	OrganizationSetupComplete bool `form:"organization_setup_complete" json:"organization_setup_complete" xml:"organization_setup_complete"`
 }
 
 // StartOnboardingResponseBody is the type of the "platformMcp" service
@@ -2935,35 +2898,52 @@ type DismissOnboardingUnavailableResponseBody struct {
 	Fault bool `form:"fault" json:"fault" xml:"fault"`
 }
 
+// PlatformMCPOnboardingServerResponseBody is used to define fields on response
+// body types.
+type PlatformMCPOnboardingServerResponseBody struct {
+	// The server's ID, for linking to it when it has no usable slug.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Slug of the project that holds the server.
+	ProjectSlug string `form:"project_slug" json:"project_slug" xml:"project_slug"`
+	// Display name of the project that holds the server.
+	ProjectName string `form:"project_name" json:"project_name" xml:"project_name"`
+	// The server's slug.
+	Slug string `form:"slug" json:"slug" xml:"slug"`
+	// The server's display name.
+	Name string `form:"name" json:"name" xml:"name"`
+}
+
+// PlatformMCPOnboardingPluginResponseBody is used to define fields on response
+// body types.
+type PlatformMCPOnboardingPluginResponseBody struct {
+	// The plugin's slug.
+	Slug string `form:"slug" json:"slug" xml:"slug"`
+	// The plugin's display name.
+	Name string `form:"name" json:"name" xml:"name"`
+	// Whether the plugin's auto sync is off and its changes wait for a manual
+	// sync, as its publication evidence reports. False when unknown.
+	AwaitingManualSync bool `form:"awaiting_manual_sync" json:"awaiting_manual_sync" xml:"awaiting_manual_sync"`
+}
+
 // NewGetOnboardingResponseBody builds the HTTP response body from the result
 // of the "getOnboarding" endpoint of the "platformMcp" service.
-func NewGetOnboardingResponseBody(res *platformmcp.PlatformMCPOnboardingState) *GetOnboardingResponseBody {
+func NewGetOnboardingResponseBody(res *platformmcp.PlatformMCPOnboarding) *GetOnboardingResponseBody {
 	body := &GetOnboardingResponseBody{
-		Enabled:                      res.Enabled,
-		Stage:                        res.Stage,
-		McpURL:                       res.McpURL,
-		WorkflowActive:               res.WorkflowActive,
-		OrganizationSetupComplete:    res.OrganizationSetupComplete,
-		ClientFamily:                 res.ClientFamily,
-		AgentConfigurationCopied:     res.AgentConfigurationCopied,
-		ConnectionAuthorized:         res.ConnectionAuthorized,
-		ConnectionAuthState:          res.ConnectionAuthState,
-		ReauthorizationReason:        res.ReauthorizationReason,
-		ConnectionReady:              res.ConnectionReady,
-		CatalogExplored:              res.CatalogExplored,
-		SelectedProjectName:          res.SelectedProjectName,
-		SelectedProjectSlug:          res.SelectedProjectSlug,
-		RegistrationComplete:         res.RegistrationComplete,
-		ReadinessState:               res.ReadinessState,
-		ReadinessFreshness:           res.ReadinessFreshness,
-		DistributionState:            res.DistributionState,
-		DistributionAttached:         res.DistributionAttached,
-		DistributionToolSucceeded:    res.DistributionToolSucceeded,
-		ReadinessVerified:            res.ReadinessVerified,
-		DistributionPublicationState: res.DistributionPublicationState,
-		SelectedUseVerified:          res.SelectedUseVerified,
-		DistributionExpectedVersion:  res.DistributionExpectedVersion,
-		RepairAction:                 res.RepairAction,
+		Enabled:                   res.Enabled,
+		McpURL:                    res.McpURL,
+		Stage:                     res.Stage,
+		ConnectionAuthState:       res.ConnectionAuthState,
+		ReauthorizationReason:     res.ReauthorizationReason,
+		ServerSetUp:               res.ServerSetUp,
+		ReadinessState:            res.ReadinessState,
+		ReadinessFreshness:        res.ReadinessFreshness,
+		OrganizationSetupComplete: res.OrganizationSetupComplete,
+	}
+	if res.Server != nil {
+		body.Server = marshalPlatformmcpPlatformMCPOnboardingServerToPlatformMCPOnboardingServerResponseBody(res.Server)
+	}
+	if res.Plugin != nil {
+		body.Plugin = marshalPlatformmcpPlatformMCPOnboardingPluginToPlatformMCPOnboardingPluginResponseBody(res.Plugin)
 	}
 	return body
 }

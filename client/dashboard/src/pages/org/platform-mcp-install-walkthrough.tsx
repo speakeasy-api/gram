@@ -3,7 +3,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { InstallSteps, type InstallStep } from "@/components/install-steps";
 import { Text } from "@/components/ui/Text";
-import type { ClientFamily } from "@gram/client/models/components/recordinstallintentrequestbody.js";
+import type { PlatformMCPClientFamily as ClientFamily } from "@/lib/platform-mcp-client-choice";
 import { platformMCPMarketplaceRepoURL } from "./platform-mcp-marketplace";
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -54,7 +54,7 @@ export type PlatformMCPInstallMethod = "marketplace" | "manual";
 // server/internal/plugins/generate.go; the Cursor and Codex packages keep a
 // client suffix because all package roots share one repository.
 const PLATFORM_MCP_PLUGIN_NAME = "speakeasy";
-const PLATFORM_MCP_SERVER_NAME = "platform";
+const PLATFORM_MCP_SERVER_NAME = "speakeasy-platform";
 const PLATFORM_MCP_CURSOR_PLUGIN_NAME = "speakeasy-cursor";
 const PLATFORM_MCP_CODEX_PLUGIN_NAME = "speakeasy-codex";
 
@@ -165,8 +165,7 @@ function manualSteps(client: ClientFamily, mcpUrl: string): InstallStep[] {
       return [
         {
           title: "Add Platform MCP to your Cursor profile",
-          description:
-            "Open Cursor Settings → Tools & MCP and add the remote server using this configuration. This MCP-only route does not install the reviewed skill. With Cursor CLI, merge the platform entry into mcpServers in ~/.cursor/mcp.json instead. The client ID needs Cursor 3.26.13 or later (including the Grok Build app) or Cursor CLI 2026.10.22 or later. If sign-in fails on an older version, update Cursor.",
+          description: `Open Cursor Settings → Tools & MCP and add the remote server using this configuration. This MCP-only route does not install the reviewed skill. With Cursor CLI, merge the ${PLATFORM_MCP_SERVER_NAME} entry into mcpServers in ~/.cursor/mcp.json instead. The client ID needs Cursor 3.26.13 or later (including the Grok Build app) or Cursor CLI 2026.10.22 or later. If sign-in fails on an older version, update Cursor.`,
           code: manualConfig(client, mcpUrl),
           language: "json",
         },
@@ -288,8 +287,7 @@ function marketplaceSteps(
       // sign-in can fail until the generated package carries it.
       {
         title: "If sign-in fails, add Platform MCP with Cursor's client ID",
-        description:
-          "Turn off the plugin's Platform MCP server, then open Cursor Settings → Tools & MCP and add the remote server using this configuration. With Cursor CLI, merge the platform entry into mcpServers in ~/.cursor/mcp.json instead. The client ID needs Cursor 3.26.13 or later (including the Grok Build app) or Cursor CLI 2026.10.22 or later.",
+        description: `Turn off the plugin's Platform MCP server, then open Cursor Settings → Tools & MCP and add the remote server using this configuration. With Cursor CLI, merge the ${PLATFORM_MCP_SERVER_NAME} entry into mcpServers in ~/.cursor/mcp.json instead. The client ID needs Cursor 3.26.13 or later (including the Grok Build app) or Cursor CLI 2026.10.22 or later.`,
         code: manualConfig(client, mcpUrl),
         language: "json",
       },

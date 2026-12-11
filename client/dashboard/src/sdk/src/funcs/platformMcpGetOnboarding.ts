@@ -13,9 +13,9 @@ import { RequestOptions } from "../lib/sdks.js";
 import { resolveSecurity } from "../lib/security.js";
 import { pathToFunc } from "../lib/url.js";
 import {
-  PlatformMCPOnboardingState,
-  PlatformMCPOnboardingState$inboundSchema,
-} from "../models/components/platformmcponboardingstate.js";
+  PlatformMCPOnboarding,
+  PlatformMCPOnboarding$inboundSchema,
+} from "../models/components/platformmcponboarding.js";
 import { GramError } from "../models/errors/gramerror.js";
 import {
   ConnectionError,
@@ -42,7 +42,7 @@ import { Result } from "../types/fp.js";
  * getOnboarding platformMcp
  *
  * @remarks
- * Get the current user's safe Platform MCP onboarding projection for the active organization.
+ * Get the current user's Platform MCP getting-started progress in the active organization, read from what exists now.
  */
 export function platformMcpGetOnboarding(
   client: GramCore,
@@ -51,7 +51,7 @@ export function platformMcpGetOnboarding(
   options?: RequestOptions,
 ): APIPromise<
   Result<
-    PlatformMCPOnboardingState,
+    PlatformMCPOnboarding,
     | ServiceError
     | GramError
     | ResponseValidationError
@@ -79,7 +79,7 @@ async function $do(
 ): Promise<
   [
     Result<
-      PlatformMCPOnboardingState,
+      PlatformMCPOnboarding,
       | ServiceError
       | GramError
       | ResponseValidationError
@@ -175,7 +175,7 @@ async function $do(
   };
 
   const [result] = await M.match<
-    PlatformMCPOnboardingState,
+    PlatformMCPOnboarding,
     | ServiceError
     | GramError
     | ResponseValidationError
@@ -186,7 +186,7 @@ async function $do(
     | UnexpectedClientError
     | SDKValidationError
   >(
-    M.json(200, PlatformMCPOnboardingState$inboundSchema),
+    M.json(200, PlatformMCPOnboarding$inboundSchema),
     M.jsonErr([400, 401, 403, 404, 409, 415, 422], ServiceError$inboundSchema),
     M.jsonErr([500, 502, 503], ServiceError$inboundSchema),
     M.fail("4XX"),

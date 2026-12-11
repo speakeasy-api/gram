@@ -1838,6 +1838,9 @@ trackedFiles:
   src/models/components/platformkillswitchdefinition.ts: {}
   src/models/components/platformkillswitchmutationresult.ts: {}
   src/models/components/platformkillswitchprescription.ts: {}
+  src/models/components/platformmcponboarding.ts: {}
+  src/models/components/platformmcponboardingplugin.ts: {}
+  src/models/components/platformmcponboardingserver.ts: {}
   src/models/components/platformmcponboardingsetuphandoff.ts: {}
   src/models/components/platformmcponboardingstate.ts: {}
   src/models/components/platformtooldefinition.ts: {}
@@ -8829,7 +8832,7 @@ examples:
     speakeasy-default-get-platform-MCP-onboarding:
       responses:
         "200":
-          application/json: {"agent_configuration_copied": false, "catalog_explored": false, "client_family": "<value>", "connection_auth_state": "reauthorization_required", "connection_authorized": false, "connection_ready": true, "distribution_attached": false, "distribution_expected_version": "<value>", "distribution_publication_state": "current", "distribution_state": "attached", "distribution_tool_succeeded": false, "enabled": true, "mcp_url": "https://rowdy-kick.com", "organization_setup_complete": false, "readiness_freshness": "", "readiness_state": "ready", "readiness_verified": true, "reauthorization_reason": "revoked", "registration_complete": true, "repair_action": "distribute_to_default_plugin", "selected_project_name": "<value>", "selected_project_slug": "<value>", "selected_use_verified": false, "stage": "not_started", "workflow_active": false}
+          application/json: {"connection_auth_state": "reauthorization_required", "enabled": true, "mcp_url": "https://rowdy-kick.com", "organization_setup_complete": false, "readiness_freshness": "", "readiness_state": "ready", "reauthorization_reason": "revoked", "server_set_up": false, "stage": "complete"}
         "400":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
         "500":

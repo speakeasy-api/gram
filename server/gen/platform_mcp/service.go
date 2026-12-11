@@ -17,9 +17,9 @@ import (
 // Session-authenticated onboarding and lifecycle projection for the
 // organization-level Speakeasy Platform MCP.
 type Service interface {
-	// Get the current user's safe Platform MCP onboarding projection for the
-	// active organization.
-	GetOnboarding(context.Context, *GetOnboardingPayload) (res *PlatformMCPOnboardingState, err error)
+	// Get the current user's Platform MCP getting-started progress in the active
+	// organization, read from what exists now.
+	GetOnboarding(context.Context, *GetOnboardingPayload) (res *PlatformMCPOnboarding, err error)
 	// Create or resume the current user's durable Platform MCP onboarding workflow.
 	StartOnboarding(context.Context, *StartOnboardingPayload) (res *PlatformMCPOnboardingState, err error)
 	// Record a bounded Platform MCP dashboard CTA impression, selection, or
@@ -97,6 +97,67 @@ type GetOnboardingPayload struct {
 	SessionToken *string
 }
 
+// PlatformMCPOnboarding is the result type of the platformMcp service
+// getOnboarding method.
+type PlatformMCPOnboarding struct {
+	// Whether the active organization has the Platform MCP product feature enabled.
+	Enabled bool
+	// Canonical Platform MCP endpoint URL supplied by the server.
+	McpURL string
+	// The first getting-started step that is not done yet, or complete. A member's
+	// only step is connecting; adding, setting up and sharing a server are
+	// administrator steps.
+	Stage string
+	// Authorization state of the current user's latest Platform MCP connection.
+	ConnectionAuthState string
+	// Why interactive Platform MCP authorization is required again.
+	ReauthorizationReason string
+	// The newest enabled remote MCP server the current user can read. Reported to
+	// organization administrators only; absent for members and when there is none.
+	Server *PlatformMCPOnboardingServer
+	// Whether that server needs no more setup: the current user's latest check of
+	// it, however old, did not fail. False when there is no server.
+	ServerSetUp bool
+	// The current user's latest readiness check of that server. Empty when it has
+	// not been checked.
+	ReadinessState string
+	// Whether that readiness check is still current. Empty when it has not been
+	// checked.
+	ReadinessFreshness string
+	// A plugin that carries that server. Reported to organization administrators
+	// only; absent for members and when the server is in no plugin.
+	Plugin *PlatformMCPOnboardingPlugin
+	// Whether any enabled MCP server in a project of the organization is in a
+	// plugin. Reported to organization administrators only; false for members.
+	OrganizationSetupComplete bool
+}
+
+// A plugin that carries the MCP server shown in Platform MCP getting-started
+// progress.
+type PlatformMCPOnboardingPlugin struct {
+	// The plugin's slug.
+	Slug string
+	// The plugin's display name.
+	Name string
+	// Whether the plugin's auto sync is off and its changes wait for a manual
+	// sync, as its publication evidence reports. False when unknown.
+	AwaitingManualSync bool
+}
+
+// An MCP server shown in Platform MCP getting-started progress.
+type PlatformMCPOnboardingServer struct {
+	// The server's ID, for linking to it when it has no usable slug.
+	ID string
+	// Slug of the project that holds the server.
+	ProjectSlug string
+	// Display name of the project that holds the server.
+	ProjectName string
+	// The server's slug.
+	Slug string
+	// The server's display name.
+	Name string
+}
+
 // PlatformMCPOnboardingSetupHandoff is the result type of the platformMcp
 // service startOnboardingSetup method.
 type PlatformMCPOnboardingSetupHandoff struct {
@@ -105,7 +166,7 @@ type PlatformMCPOnboardingSetupHandoff struct {
 }
 
 // PlatformMCPOnboardingState is the result type of the platformMcp service
-// getOnboarding method.
+// startOnboarding method.
 type PlatformMCPOnboardingState struct {
 	// Whether the active organization currently has the Platform MCP product
 	// feature enabled.

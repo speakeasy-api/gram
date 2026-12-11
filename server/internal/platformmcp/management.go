@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -44,6 +45,8 @@ var platformMCPDashboardCtaNamespace = uuid.MustParse("d9b9e2d5-3107-5ec3-b32d-1
 // values, provider material, and internal resource identifiers stay private.
 type ManagementService struct {
 	auth          *auth.Auth
+	authz         *authz.Engine
+	publication   ManualSyncEvidence
 	db            *pgxpool.Pool
 	authorizer    Authorizer
 	gate          Gate
@@ -64,6 +67,8 @@ func NewManagementService(logger *slog.Logger, tracerProvider trace.TracerProvid
 	versionTokens, _ := newDistributionVersionTokenCodec(versionTokenKey)
 	return &ManagementService{
 		auth:          auth.New(logger, db, sessionManager, authzEngine),
+		authz:         authzEngine,
+		publication:   nil,
 		db:            db,
 		authorizer:    authorizer,
 		gate:          gate,
@@ -76,6 +81,15 @@ func NewManagementService(logger *slog.Logger, tracerProvider trace.TracerProvid
 		mcpURL:        mcpURL,
 		tracer:        tracerProvider.Tracer("github.com/speakeasy-api/gram/server/internal/platformmcp"),
 	}
+}
+
+// WithPluginPublication lets getting-started progress say whether the plugin
+// carrying the user's server waits for a manual sync.
+func (s *ManagementService) WithPluginPublication(plugins *PluginsService) *ManagementService {
+	if plugins != nil {
+		s.publication = plugins
+	}
+	return s
 }
 
 func AttachManagement(mux goahttp.Muxer, service *ManagementService) {
@@ -95,7 +109,10 @@ func (s *ManagementService) APIKeyAuth(ctx context.Context, key string, schema *
 	return s.auth.Authorize(ctx, key, schema)
 }
 
-func (s *ManagementService) GetOnboarding(ctx context.Context, _ *platformmcpgen.GetOnboardingPayload) (*platformmcpgen.PlatformMCPOnboardingState, error) {
+// GetOnboarding reads getting-started progress from what exists now: the
+// caller's connection, the newest server they can read, its readiness and the
+// plugin carrying it. Nothing about onboarding is stored.
+func (s *ManagementService) GetOnboarding(ctx context.Context, _ *platformmcpgen.GetOnboardingPayload) (*platformmcpgen.PlatformMCPOnboarding, error) {
 	authCtx, admin, err := s.memberContext(ctx)
 	if err != nil {
 		return nil, err
@@ -105,17 +122,13 @@ func (s *ManagementService) GetOnboarding(ctx context.Context, _ *platformmcpgen
 		return nil, err
 	}
 	if !enabled {
-		return s.disabledState(ctx), nil
+		return onboardingProgress(false, s.requestMCPURL(ctx), onboardingFacts{ConnectionAuthState: ConnectionAuthStateNotConnected}, admin), nil
 	}
-	projection, err := s.onboarding.Get(ctx, authCtx.ActiveOrganizationID, authCtx.UserID)
+	facts, err := s.readOnboardingFacts(ctx, authCtx.ActiveOrganizationID, authCtx.UserID, admin, time.Now())
 	if err != nil {
-		return nil, s.mapOnboardingError(err)
+		return nil, oops.E(oops.CodeUnexpected, err, "read platform mcp onboarding progress")
 	}
-	if !admin {
-		return s.memberState(ctx, projection, true), nil
-	}
-	readiness, found := s.currentReadiness(ctx, authCtx, projection)
-	return s.state(ctx, authCtx, projection, true, readiness, found), nil
+	return onboardingProgress(true, s.requestMCPURL(ctx), facts, admin), nil
 }
 
 func (s *ManagementService) StartOnboarding(ctx context.Context, payload *platformmcpgen.StartOnboardingPayload) (*platformmcpgen.PlatformMCPOnboardingState, error) {
@@ -439,10 +452,6 @@ func (s *ManagementService) requestMCPURL(ctx context.Context) string {
 		return platformResource(base)
 	}
 	return s.mcpURL
-}
-
-func (s *ManagementService) disabledState(ctx context.Context) *platformmcpgen.PlatformMCPOnboardingState {
-	return &platformmcpgen.PlatformMCPOnboardingState{Enabled: false, Stage: string(OnboardingStageNotStarted), McpURL: s.requestMCPURL(ctx), WorkflowActive: false, OrganizationSetupComplete: false, ClientFamily: "", AgentConfigurationCopied: false, ConnectionAuthorized: false, ConnectionAuthState: ConnectionAuthStateNotConnected, ReauthorizationReason: "", ConnectionReady: false, CatalogExplored: false, SelectedProjectName: "", SelectedProjectSlug: "", RegistrationComplete: false, ReadinessState: "", ReadinessFreshness: "", DistributionState: "", DistributionAttached: false, DistributionToolSucceeded: false, ReadinessVerified: false, DistributionPublicationState: "", SelectedUseVerified: false, DistributionExpectedVersion: "", RepairAction: repairActionEnablePlatformMCP}
 }
 
 func (s *ManagementService) state(ctx context.Context, authCtx *contextvalues.AuthContext, projection OnboardingProjection, enabled bool, readiness *Readiness, readinessFound bool) *platformmcpgen.PlatformMCPOnboardingState {

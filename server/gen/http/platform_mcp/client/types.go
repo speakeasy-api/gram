@@ -65,73 +65,36 @@ type RepairOnboardingPublicationRequestBody struct {
 // GetOnboardingResponseBody is the type of the "platformMcp" service
 // "getOnboarding" endpoint HTTP response body.
 type GetOnboardingResponseBody struct {
-	// Whether the active organization currently has the Platform MCP product
-	// feature enabled.
+	// Whether the active organization has the Platform MCP product feature enabled.
 	Enabled *bool `form:"enabled,omitempty" json:"enabled,omitempty" xml:"enabled,omitempty"`
-	// Current server-derived onboarding stage.
-	Stage *string `form:"stage,omitempty" json:"stage,omitempty" xml:"stage,omitempty"`
 	// Canonical Platform MCP endpoint URL supplied by the server.
 	McpURL *string `form:"mcp_url,omitempty" json:"mcp_url,omitempty" xml:"mcp_url,omitempty"`
-	// Whether the authenticated user has an active onboarding workflow in this
-	// organization.
-	WorkflowActive *bool `form:"workflow_active,omitempty" json:"workflow_active,omitempty" xml:"workflow_active,omitempty"`
-	// Whether the organization already has a durable Platform MCP value outcome or
-	// an attached distribution.
-	OrganizationSetupComplete *bool `form:"organization_setup_complete,omitempty" json:"organization_setup_complete,omitempty" xml:"organization_setup_complete,omitempty"`
-	// Selected manual-install client family when a workflow is active.
-	ClientFamily *string `form:"client_family,omitempty" json:"client_family,omitempty" xml:"client_family,omitempty"`
-	// Whether the user copied Platform MCP configuration or completed an
-	// equivalent supported agent-setup action in this workflow.
-	AgentConfigurationCopied *bool `form:"agent_configuration_copied,omitempty" json:"agent_configuration_copied,omitempty" xml:"agent_configuration_copied,omitempty"`
-	// Whether the authenticated user has a current authorized Platform MCP
-	// connection.
-	ConnectionAuthorized *bool `form:"connection_authorized,omitempty" json:"connection_authorized,omitempty" xml:"connection_authorized,omitempty"`
-	// Bounded authorization state for the authenticated user's latest Platform MCP
-	// connection.
+	// The first getting-started step that is not done yet, or complete. A member's
+	// only step is connecting; adding, setting up and sharing a server are
+	// administrator steps.
+	Stage *string `form:"stage,omitempty" json:"stage,omitempty" xml:"stage,omitempty"`
+	// Authorization state of the current user's latest Platform MCP connection.
 	ConnectionAuthState *string `form:"connection_auth_state,omitempty" json:"connection_auth_state,omitempty" xml:"connection_auth_state,omitempty"`
-	// Bounded reason why interactive Platform MCP authorization is required again.
+	// Why interactive Platform MCP authorization is required again.
 	ReauthorizationReason *string `form:"reauthorization_reason,omitempty" json:"reauthorization_reason,omitempty" xml:"reauthorization_reason,omitempty"`
-	// Whether the authenticated user's current connection has completed
-	// authenticated discovery.
-	ConnectionReady *bool `form:"connection_ready,omitempty" json:"connection_ready,omitempty" xml:"connection_ready,omitempty"`
-	// Whether the active workflow observed a successful reviewed MCP Catalog
-	// search through Platform MCP.
-	CatalogExplored *bool `form:"catalog_explored,omitempty" json:"catalog_explored,omitempty" xml:"catalog_explored,omitempty"`
-	// Display name of the workflow-bound project, when one has been selected.
-	SelectedProjectName *string `form:"selected_project_name,omitempty" json:"selected_project_name,omitempty" xml:"selected_project_name,omitempty"`
-	// Slug of the workflow-bound project, when one has been selected.
-	SelectedProjectSlug *string `form:"selected_project_slug,omitempty" json:"selected_project_slug,omitempty" xml:"selected_project_slug,omitempty"`
-	// Whether the server-owned local candidate is registered for the selected
-	// project.
-	RegistrationComplete *bool `form:"registration_complete,omitempty" json:"registration_complete,omitempty" xml:"registration_complete,omitempty"`
-	// Bounded current readiness state for the selected registration.
+	// The newest enabled remote MCP server the current user can read. Reported to
+	// organization administrators only; absent for members and when there is none.
+	Server *PlatformMCPOnboardingServerResponseBody `form:"server,omitempty" json:"server,omitempty" xml:"server,omitempty"`
+	// Whether that server needs no more setup: the current user's latest check of
+	// it, however old, did not fail. False when there is no server.
+	ServerSetUp *bool `form:"server_set_up,omitempty" json:"server_set_up,omitempty" xml:"server_set_up,omitempty"`
+	// The current user's latest readiness check of that server. Empty when it has
+	// not been checked.
 	ReadinessState *string `form:"readiness_state,omitempty" json:"readiness_state,omitempty" xml:"readiness_state,omitempty"`
-	// Whether selected-registration readiness is currently fresh.
+	// Whether that readiness check is still current. Empty when it has not been
+	// checked.
 	ReadinessFreshness *string `form:"readiness_freshness,omitempty" json:"readiness_freshness,omitempty" xml:"readiness_freshness,omitempty"`
-	// Bounded lifecycle state for the selected MCP's existing-Default-plugin
-	// distribution.
-	DistributionState *string `form:"distribution_state,omitempty" json:"distribution_state,omitempty" xml:"distribution_state,omitempty"`
-	// Whether the selected MCP is currently attached to the selected project's
-	// existing Default plugin.
-	DistributionAttached *bool `form:"distribution_attached,omitempty" json:"distribution_attached,omitempty" xml:"distribution_attached,omitempty"`
-	// Whether Platform MCP successfully added the workflow-bound MCP to the
-	// selected project's existing Default plugin.
-	DistributionToolSucceeded *bool `form:"distribution_tool_succeeded,omitempty" json:"distribution_tool_succeeded,omitempty" xml:"distribution_tool_succeeded,omitempty"`
-	// Whether Platform MCP observed a successful ready status check for the
-	// workflow-bound MCP.
-	ReadinessVerified *bool `form:"readiness_verified,omitempty" json:"readiness_verified,omitempty" xml:"readiness_verified,omitempty"`
-	// Bounded package-publication state for the selected project's Default plugin
-	// after a distribution change.
-	DistributionPublicationState *string `form:"distribution_publication_state,omitempty" json:"distribution_publication_state,omitempty" xml:"distribution_publication_state,omitempty"`
-	// Whether the server observed a successful normal Remote MCP tool call for the
-	// currently attached selected distribution version.
-	SelectedUseVerified *bool `form:"selected_use_verified,omitempty" json:"selected_use_verified,omitempty" xml:"selected_use_verified,omitempty"`
-	// Opaque server-issued version token required by distribute, remove, or
-	// publication-repair mutations. It binds the selected project and
-	// authenticated user without exposing internal IDs or counters.
-	DistributionExpectedVersion *string `form:"distribution_expected_version,omitempty" json:"distribution_expected_version,omitempty" xml:"distribution_expected_version,omitempty"`
-	// A bounded next action when the workflow cannot progress.
-	RepairAction *string `form:"repair_action,omitempty" json:"repair_action,omitempty" xml:"repair_action,omitempty"`
+	// A plugin that carries that server. Reported to organization administrators
+	// only; absent for members and when the server is in no plugin.
+	Plugin *PlatformMCPOnboardingPluginResponseBody `form:"plugin,omitempty" json:"plugin,omitempty" xml:"plugin,omitempty"`
+	// Whether any enabled MCP server in a project of the organization is in a
+	// plugin. Reported to organization administrators only; false for members.
+	OrganizationSetupComplete *bool `form:"organization_setup_complete,omitempty" json:"organization_setup_complete,omitempty" xml:"organization_setup_complete,omitempty"`
 }
 
 // StartOnboardingResponseBody is the type of the "platformMcp" service
@@ -2935,6 +2898,33 @@ type DismissOnboardingUnavailableResponseBody struct {
 	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
 }
 
+// PlatformMCPOnboardingServerResponseBody is used to define fields on response
+// body types.
+type PlatformMCPOnboardingServerResponseBody struct {
+	// The server's ID, for linking to it when it has no usable slug.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Slug of the project that holds the server.
+	ProjectSlug *string `form:"project_slug,omitempty" json:"project_slug,omitempty" xml:"project_slug,omitempty"`
+	// Display name of the project that holds the server.
+	ProjectName *string `form:"project_name,omitempty" json:"project_name,omitempty" xml:"project_name,omitempty"`
+	// The server's slug.
+	Slug *string `form:"slug,omitempty" json:"slug,omitempty" xml:"slug,omitempty"`
+	// The server's display name.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+}
+
+// PlatformMCPOnboardingPluginResponseBody is used to define fields on response
+// body types.
+type PlatformMCPOnboardingPluginResponseBody struct {
+	// The plugin's slug.
+	Slug *string `form:"slug,omitempty" json:"slug,omitempty" xml:"slug,omitempty"`
+	// The plugin's display name.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// Whether the plugin's auto sync is off and its changes wait for a manual
+	// sync, as its publication evidence reports. False when unknown.
+	AwaitingManualSync *bool `form:"awaiting_manual_sync,omitempty" json:"awaiting_manual_sync,omitempty" xml:"awaiting_manual_sync,omitempty"`
+}
+
 // NewStartOnboardingRequestBody builds the HTTP request body from the payload
 // of the "startOnboarding" endpoint of the "platformMcp" service.
 func NewStartOnboardingRequestBody(p *platformmcp.StartOnboardingPayload) *StartOnboardingRequestBody {
@@ -2997,35 +2987,25 @@ func NewRepairOnboardingPublicationRequestBody(p *platformmcp.RepairOnboardingPu
 	return body
 }
 
-// NewGetOnboardingPlatformMCPOnboardingStateOK builds a "platformMcp" service
+// NewGetOnboardingPlatformMCPOnboardingOK builds a "platformMcp" service
 // "getOnboarding" endpoint result from a HTTP "OK" response.
-func NewGetOnboardingPlatformMCPOnboardingStateOK(body *GetOnboardingResponseBody) *platformmcp.PlatformMCPOnboardingState {
-	v := &platformmcp.PlatformMCPOnboardingState{
-		Enabled:                      *body.Enabled,
-		Stage:                        *body.Stage,
-		McpURL:                       *body.McpURL,
-		WorkflowActive:               *body.WorkflowActive,
-		OrganizationSetupComplete:    *body.OrganizationSetupComplete,
-		ClientFamily:                 *body.ClientFamily,
-		AgentConfigurationCopied:     *body.AgentConfigurationCopied,
-		ConnectionAuthorized:         *body.ConnectionAuthorized,
-		ConnectionAuthState:          *body.ConnectionAuthState,
-		ReauthorizationReason:        *body.ReauthorizationReason,
-		ConnectionReady:              *body.ConnectionReady,
-		CatalogExplored:              *body.CatalogExplored,
-		SelectedProjectName:          *body.SelectedProjectName,
-		SelectedProjectSlug:          *body.SelectedProjectSlug,
-		RegistrationComplete:         *body.RegistrationComplete,
-		ReadinessState:               *body.ReadinessState,
-		ReadinessFreshness:           *body.ReadinessFreshness,
-		DistributionState:            *body.DistributionState,
-		DistributionAttached:         *body.DistributionAttached,
-		DistributionToolSucceeded:    *body.DistributionToolSucceeded,
-		ReadinessVerified:            *body.ReadinessVerified,
-		DistributionPublicationState: *body.DistributionPublicationState,
-		SelectedUseVerified:          *body.SelectedUseVerified,
-		DistributionExpectedVersion:  *body.DistributionExpectedVersion,
-		RepairAction:                 *body.RepairAction,
+func NewGetOnboardingPlatformMCPOnboardingOK(body *GetOnboardingResponseBody) *platformmcp.PlatformMCPOnboarding {
+	v := &platformmcp.PlatformMCPOnboarding{
+		Enabled:                   *body.Enabled,
+		McpURL:                    *body.McpURL,
+		Stage:                     *body.Stage,
+		ConnectionAuthState:       *body.ConnectionAuthState,
+		ReauthorizationReason:     *body.ReauthorizationReason,
+		ServerSetUp:               *body.ServerSetUp,
+		ReadinessState:            *body.ReadinessState,
+		ReadinessFreshness:        *body.ReadinessFreshness,
+		OrganizationSetupComplete: *body.OrganizationSetupComplete,
+	}
+	if body.Server != nil {
+		v.Server = unmarshalPlatformMCPOnboardingServerResponseBodyToPlatformmcpPlatformMCPOnboardingServer(body.Server)
+	}
+	if body.Plugin != nil {
+		v.Plugin = unmarshalPlatformMCPOnboardingPluginResponseBodyToPlatformmcpPlatformMCPOnboardingPlugin(body.Plugin)
 	}
 
 	return v
@@ -5106,26 +5086,11 @@ func ValidateGetOnboardingResponseBody(body *GetOnboardingResponseBody) (err err
 	if body.Enabled == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("enabled", "body"))
 	}
-	if body.Stage == nil {
-		err = goa.MergeErrors(err, goa.MissingFieldError("stage", "body"))
-	}
 	if body.McpURL == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("mcp_url", "body"))
 	}
-	if body.WorkflowActive == nil {
-		err = goa.MergeErrors(err, goa.MissingFieldError("workflow_active", "body"))
-	}
-	if body.OrganizationSetupComplete == nil {
-		err = goa.MergeErrors(err, goa.MissingFieldError("organization_setup_complete", "body"))
-	}
-	if body.ClientFamily == nil {
-		err = goa.MergeErrors(err, goa.MissingFieldError("client_family", "body"))
-	}
-	if body.AgentConfigurationCopied == nil {
-		err = goa.MergeErrors(err, goa.MissingFieldError("agent_configuration_copied", "body"))
-	}
-	if body.ConnectionAuthorized == nil {
-		err = goa.MergeErrors(err, goa.MissingFieldError("connection_authorized", "body"))
+	if body.Stage == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("stage", "body"))
 	}
 	if body.ConnectionAuthState == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("connection_auth_state", "body"))
@@ -5133,20 +5098,8 @@ func ValidateGetOnboardingResponseBody(body *GetOnboardingResponseBody) (err err
 	if body.ReauthorizationReason == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("reauthorization_reason", "body"))
 	}
-	if body.ConnectionReady == nil {
-		err = goa.MergeErrors(err, goa.MissingFieldError("connection_ready", "body"))
-	}
-	if body.CatalogExplored == nil {
-		err = goa.MergeErrors(err, goa.MissingFieldError("catalog_explored", "body"))
-	}
-	if body.SelectedProjectName == nil {
-		err = goa.MergeErrors(err, goa.MissingFieldError("selected_project_name", "body"))
-	}
-	if body.SelectedProjectSlug == nil {
-		err = goa.MergeErrors(err, goa.MissingFieldError("selected_project_slug", "body"))
-	}
-	if body.RegistrationComplete == nil {
-		err = goa.MergeErrors(err, goa.MissingFieldError("registration_complete", "body"))
+	if body.ServerSetUp == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("server_set_up", "body"))
 	}
 	if body.ReadinessState == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("readiness_state", "body"))
@@ -5154,33 +5107,12 @@ func ValidateGetOnboardingResponseBody(body *GetOnboardingResponseBody) (err err
 	if body.ReadinessFreshness == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("readiness_freshness", "body"))
 	}
-	if body.DistributionState == nil {
-		err = goa.MergeErrors(err, goa.MissingFieldError("distribution_state", "body"))
-	}
-	if body.DistributionAttached == nil {
-		err = goa.MergeErrors(err, goa.MissingFieldError("distribution_attached", "body"))
-	}
-	if body.DistributionToolSucceeded == nil {
-		err = goa.MergeErrors(err, goa.MissingFieldError("distribution_tool_succeeded", "body"))
-	}
-	if body.ReadinessVerified == nil {
-		err = goa.MergeErrors(err, goa.MissingFieldError("readiness_verified", "body"))
-	}
-	if body.DistributionPublicationState == nil {
-		err = goa.MergeErrors(err, goa.MissingFieldError("distribution_publication_state", "body"))
-	}
-	if body.SelectedUseVerified == nil {
-		err = goa.MergeErrors(err, goa.MissingFieldError("selected_use_verified", "body"))
-	}
-	if body.DistributionExpectedVersion == nil {
-		err = goa.MergeErrors(err, goa.MissingFieldError("distribution_expected_version", "body"))
-	}
-	if body.RepairAction == nil {
-		err = goa.MergeErrors(err, goa.MissingFieldError("repair_action", "body"))
+	if body.OrganizationSetupComplete == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("organization_setup_complete", "body"))
 	}
 	if body.Stage != nil {
-		if !(*body.Stage == "not_started" || *body.Stage == "install_instructions" || *body.Stage == "authorized" || *body.Stage == "connection_ready") {
-			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.stage", *body.Stage, []any{"not_started", "install_instructions", "authorized", "connection_ready"}))
+		if !(*body.Stage == "connect" || *body.Stage == "add_server" || *body.Stage == "check_server" || *body.Stage == "share" || *body.Stage == "complete") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.stage", *body.Stage, []any{"connect", "add_server", "check_server", "share", "complete"}))
 		}
 	}
 	if body.ConnectionAuthState != nil {
@@ -5193,6 +5125,11 @@ func ValidateGetOnboardingResponseBody(body *GetOnboardingResponseBody) (err err
 			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.reauthorization_reason", *body.ReauthorizationReason, []any{"", "idle_expired", "authorization_expired", "refresh_invalidated", "authorization_changed", "revoked", "security_reset"}))
 		}
 	}
+	if body.Server != nil {
+		if err2 := ValidatePlatformMCPOnboardingServerResponseBody(body.Server); err2 != nil {
+			err = goa.MergeErrors(err, err2)
+		}
+	}
 	if body.ReadinessState != nil {
 		if !(*body.ReadinessState == "" || *body.ReadinessState == "ready" || *body.ReadinessState == "needs_provider_setup" || *body.ReadinessState == "needs_gram_authorization" || *body.ReadinessState == "needs_configuration" || *body.ReadinessState == "auth_failed" || *body.ReadinessState == "unreachable" || *body.ReadinessState == "unsupported" || *body.ReadinessState == "unauthorized" || *body.ReadinessState == "guide_unavailable" || *body.ReadinessState == "degraded") {
 			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.readiness_state", *body.ReadinessState, []any{"", "ready", "needs_provider_setup", "needs_gram_authorization", "needs_configuration", "auth_failed", "unreachable", "unsupported", "unauthorized", "guide_unavailable", "degraded"}))
@@ -5203,19 +5140,9 @@ func ValidateGetOnboardingResponseBody(body *GetOnboardingResponseBody) (err err
 			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.readiness_freshness", *body.ReadinessFreshness, []any{"", "fresh", "stale", "unavailable"}))
 		}
 	}
-	if body.DistributionState != nil {
-		if !(*body.DistributionState == "" || *body.DistributionState == "attached" || *body.DistributionState == "removed") {
-			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.distribution_state", *body.DistributionState, []any{"", "attached", "removed"}))
-		}
-	}
-	if body.DistributionPublicationState != nil {
-		if !(*body.DistributionPublicationState == "" || *body.DistributionPublicationState == "pending" || *body.DistributionPublicationState == "current" || *body.DistributionPublicationState == "repair_required") {
-			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.distribution_publication_state", *body.DistributionPublicationState, []any{"", "pending", "current", "repair_required"}))
-		}
-	}
-	if body.RepairAction != nil {
-		if !(*body.RepairAction == "" || *body.RepairAction == "enable_platform_mcp" || *body.RepairAction == "authorize_platform_mcp" || *body.RepairAction == "select_project" || *body.RepairAction == "start_setup" || *body.RepairAction == "continue_dashboard_setup" || *body.RepairAction == "retry_readiness" || *body.RepairAction == "retry_registration" || *body.RepairAction == "contact_support" || *body.RepairAction == "distribute_to_default_plugin" || *body.RepairAction == "repair_publication") {
-			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.repair_action", *body.RepairAction, []any{"", "enable_platform_mcp", "authorize_platform_mcp", "select_project", "start_setup", "continue_dashboard_setup", "retry_readiness", "retry_registration", "contact_support", "distribute_to_default_plugin", "repair_publication"}))
+	if body.Plugin != nil {
+		if err2 := ValidatePlatformMCPOnboardingPluginResponseBody(body.Plugin); err2 != nil {
+			err = goa.MergeErrors(err, err2)
 		}
 	}
 	return
@@ -8992,6 +8919,42 @@ func ValidateDismissOnboardingUnavailableResponseBody(body *DismissOnboardingUna
 	}
 	if body.Fault == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidatePlatformMCPOnboardingServerResponseBody runs the validations defined
+// on PlatformMCPOnboardingServerResponseBody
+func ValidatePlatformMCPOnboardingServerResponseBody(body *PlatformMCPOnboardingServerResponseBody) (err error) {
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.ProjectSlug == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("project_slug", "body"))
+	}
+	if body.ProjectName == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("project_name", "body"))
+	}
+	if body.Slug == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("slug", "body"))
+	}
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	return
+}
+
+// ValidatePlatformMCPOnboardingPluginResponseBody runs the validations defined
+// on PlatformMCPOnboardingPluginResponseBody
+func ValidatePlatformMCPOnboardingPluginResponseBody(body *PlatformMCPOnboardingPluginResponseBody) (err error) {
+	if body.Slug == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("slug", "body"))
+	}
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.AwaitingManualSync == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("awaiting_manual_sync", "body"))
 	}
 	return
 }

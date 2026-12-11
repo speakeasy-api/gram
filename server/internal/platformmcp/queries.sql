@@ -4085,3 +4085,96 @@ WHERE issuer.id = @user_session_issuer_id::uuid
 ORDER BY client.id
 LIMIT @limit_value::int
 FOR SHARE OF client;
+
+-- name: ListPlatformMCPOnboardingServerCandidates :many
+-- One page of live, enabled remote MCP servers in live projects of the
+-- organization, newest first. The getting-started read checks read access to
+-- each server and keeps the first one the caller may read.
+SELECT
+    m.id,
+    m.project_id,
+    project.name AS project_name,
+    project.slug AS project_slug,
+    COALESCE(m.name, '') AS name,
+    COALESCE(m.slug, '') AS slug,
+    m.created_at
+FROM mcp_servers AS m
+JOIN projects AS project
+  ON project.id = m.project_id
+ AND project.organization_id = @organization_id
+ AND project.deleted IS FALSE
+WHERE m.deleted IS FALSE
+  AND m.remote_mcp_server_id IS NOT NULL
+  AND m.builtin_backend IS NULL
+  AND m.visibility <> 'disabled'
+  AND (
+      sqlc.narg(before_created_at)::timestamptz IS NULL
+      OR (m.created_at, m.id) < (sqlc.narg(before_created_at)::timestamptz, sqlc.narg(before_id)::uuid)
+  )
+ORDER BY m.created_at DESC, m.id DESC
+LIMIT @limit_value;
+
+-- name: GetPlatformMCPOnboardingReadiness :one
+-- The caller's latest current readiness check of one server: through one of
+-- their own connections at its active generation and not revoked, or under
+-- their own identity on a connectionless surface. Readiness is keyed on the
+-- registration that backs the server.
+SELECT readiness.*
+FROM platform_mcp_readiness AS readiness
+JOIN platform_mcp_catalog_registrations AS registration
+  ON registration.id = readiness.registration_id
+ AND registration.project_id = readiness.project_id
+ AND registration.organization_id = readiness.organization_id
+ AND registration.deleted IS FALSE
+WHERE readiness.organization_id = @organization_id
+  AND registration.mcp_server_id = @mcp_server_id
+  AND (
+      (readiness.connection_id IS NULL AND readiness.user_id = @user_id)
+      OR EXISTS (
+          SELECT 1
+          FROM platform_mcp_connections AS connection
+          WHERE connection.id = readiness.connection_id
+            AND connection.organization_id = @organization_id
+            AND connection.subject_urn = @subject_urn
+            AND connection.active_generation = readiness.connection_generation
+            AND connection.revoked_at IS NULL
+      )
+  )
+ORDER BY readiness.checked_at DESC, readiness.id DESC
+LIMIT 1;
+
+-- name: GetPlatformMCPOnboardingPlugin :one
+-- The newest live plugin in the server's project that carries the server.
+SELECT plugin.id, plugin.slug, plugin.name
+FROM plugin_servers AS membership
+JOIN plugins AS plugin
+  ON plugin.id = membership.plugin_id
+ AND plugin.organization_id = @organization_id
+ AND plugin.project_id = @project_id
+ AND plugin.deleted IS FALSE
+WHERE membership.mcp_server_id = @mcp_server_id
+  AND membership.deleted IS FALSE
+ORDER BY membership.created_at DESC, membership.id DESC
+LIMIT 1;
+
+-- name: HasPlatformMCPOnboardingSharedServer :one
+-- Whether any live, enabled MCP server in a live project of the organization
+-- is in a live plugin.
+SELECT EXISTS (
+    SELECT 1
+    FROM plugin_servers AS membership
+    JOIN plugins AS plugin
+      ON plugin.id = membership.plugin_id
+     AND plugin.organization_id = @organization_id
+     AND plugin.deleted IS FALSE
+    JOIN mcp_servers AS m
+      ON m.id = membership.mcp_server_id
+     AND m.project_id = plugin.project_id
+     AND m.deleted IS FALSE
+     AND m.visibility <> 'disabled'
+    JOIN projects AS project
+      ON project.id = plugin.project_id
+     AND project.organization_id = @organization_id
+     AND project.deleted IS FALSE
+    WHERE membership.deleted IS FALSE
+) AS shared;

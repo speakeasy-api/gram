@@ -25185,7 +25185,7 @@ func platformMcpUsage() {
 	fmt.Fprintln(os.Stderr, `Session-authenticated onboarding and lifecycle projection for the organization-level Speakeasy Platform MCP.`)
 	fmt.Fprintf(os.Stderr, "Usage:\n    %s [globalflags] platform-mcp COMMAND [flags]\n\n", os.Args[0])
 	fmt.Fprintln(os.Stderr, "COMMAND:")
-	fmt.Fprintln(os.Stderr, `    get-onboarding: Get the current user's safe Platform MCP onboarding projection for the active organization.`)
+	fmt.Fprintln(os.Stderr, `    get-onboarding: Get the current user's Platform MCP getting-started progress in the active organization, read from what exists now.`)
 	fmt.Fprintln(os.Stderr, `    start-onboarding: Create or resume the current user's durable Platform MCP onboarding workflow.`)
 	fmt.Fprintln(os.Stderr, `    record-dashboard-cta-event: Record a bounded Platform MCP dashboard CTA impression, selection, or dismissal.`)
 	fmt.Fprintln(os.Stderr, `    record-install-intent: Record a selected manual-install client family for the current user's Platform MCP workflow.`)
@@ -25208,7 +25208,7 @@ func platformMcpGetOnboardingUsage() {
 
 	// Description
 	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, `Get the current user's safe Platform MCP onboarding projection for the active organization.`)
+	fmt.Fprintln(os.Stderr, `Get the current user's Platform MCP getting-started progress in the active organization, read from what exists now.`)
 
 	// Flags list
 	fmt.Fprintln(os.Stderr, `    -session-token STRING: `)

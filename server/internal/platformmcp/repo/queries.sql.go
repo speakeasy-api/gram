@@ -2793,6 +2793,105 @@ func (q *Queries) GetPlatformMCPOnboardingDistributionTarget(ctx context.Context
 	return i, err
 }
 
+const getPlatformMCPOnboardingPlugin = `-- name: GetPlatformMCPOnboardingPlugin :one
+SELECT plugin.id, plugin.slug, plugin.name
+FROM plugin_servers AS membership
+JOIN plugins AS plugin
+  ON plugin.id = membership.plugin_id
+ AND plugin.organization_id = $1
+ AND plugin.project_id = $2
+ AND plugin.deleted IS FALSE
+WHERE membership.mcp_server_id = $3
+  AND membership.deleted IS FALSE
+ORDER BY membership.created_at DESC, membership.id DESC
+LIMIT 1
+`
+
+type GetPlatformMCPOnboardingPluginParams struct {
+	OrganizationID string
+	ProjectID      uuid.UUID
+	McpServerID    uuid.NullUUID
+}
+
+type GetPlatformMCPOnboardingPluginRow struct {
+	ID   uuid.UUID
+	Slug string
+	Name string
+}
+
+// The newest live plugin in the server's project that carries the server.
+func (q *Queries) GetPlatformMCPOnboardingPlugin(ctx context.Context, arg GetPlatformMCPOnboardingPluginParams) (GetPlatformMCPOnboardingPluginRow, error) {
+	row := q.db.QueryRow(ctx, getPlatformMCPOnboardingPlugin, arg.OrganizationID, arg.ProjectID, arg.McpServerID)
+	var i GetPlatformMCPOnboardingPluginRow
+	err := row.Scan(&i.ID, &i.Slug, &i.Name)
+	return i, err
+}
+
+const getPlatformMCPOnboardingReadiness = `-- name: GetPlatformMCPOnboardingReadiness :one
+SELECT readiness.id, readiness.organization_id, readiness.project_id, readiness.registration_id, readiness.connection_id, readiness.connection_generation, readiness.user_id, readiness.acting_surface, readiness.provider_authorization_fingerprint, readiness.state, readiness.evidence_code, readiness.checked_at, readiness.expires_at, readiness.created_at, readiness.updated_at
+FROM platform_mcp_readiness AS readiness
+JOIN platform_mcp_catalog_registrations AS registration
+  ON registration.id = readiness.registration_id
+ AND registration.project_id = readiness.project_id
+ AND registration.organization_id = readiness.organization_id
+ AND registration.deleted IS FALSE
+WHERE readiness.organization_id = $1
+  AND registration.mcp_server_id = $2
+  AND (
+      (readiness.connection_id IS NULL AND readiness.user_id = $3)
+      OR EXISTS (
+          SELECT 1
+          FROM platform_mcp_connections AS connection
+          WHERE connection.id = readiness.connection_id
+            AND connection.organization_id = $1
+            AND connection.subject_urn = $4
+            AND connection.active_generation = readiness.connection_generation
+            AND connection.revoked_at IS NULL
+      )
+  )
+ORDER BY readiness.checked_at DESC, readiness.id DESC
+LIMIT 1
+`
+
+type GetPlatformMCPOnboardingReadinessParams struct {
+	OrganizationID string
+	McpServerID    uuid.NullUUID
+	UserID         pgtype.Text
+	SubjectUrn     string
+}
+
+// The caller's latest current readiness check of one server: through one of
+// their own connections at its active generation and not revoked, or under
+// their own identity on a connectionless surface. Readiness is keyed on the
+// registration that backs the server.
+func (q *Queries) GetPlatformMCPOnboardingReadiness(ctx context.Context, arg GetPlatformMCPOnboardingReadinessParams) (PlatformMcpReadiness, error) {
+	row := q.db.QueryRow(ctx, getPlatformMCPOnboardingReadiness,
+		arg.OrganizationID,
+		arg.McpServerID,
+		arg.UserID,
+		arg.SubjectUrn,
+	)
+	var i PlatformMcpReadiness
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.ProjectID,
+		&i.RegistrationID,
+		&i.ConnectionID,
+		&i.ConnectionGeneration,
+		&i.UserID,
+		&i.ActingSurface,
+		&i.ProviderAuthorizationFingerprint,
+		&i.State,
+		&i.EvidenceCode,
+		&i.CheckedAt,
+		&i.ExpiresAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getPlatformMCPOnboardingSelectedProject = `-- name: GetPlatformMCPOnboardingSelectedProject :one
 SELECT project.id, project.name, project.slug
 FROM platform_mcp_onboarding_workflows AS workflow
@@ -4238,6 +4337,36 @@ func (q *Queries) HasPlatformMCPOnboardingRegistrationSucceeded(ctx context.Cont
 	return exists, err
 }
 
+const hasPlatformMCPOnboardingSharedServer = `-- name: HasPlatformMCPOnboardingSharedServer :one
+SELECT EXISTS (
+    SELECT 1
+    FROM plugin_servers AS membership
+    JOIN plugins AS plugin
+      ON plugin.id = membership.plugin_id
+     AND plugin.organization_id = $1
+     AND plugin.deleted IS FALSE
+    JOIN mcp_servers AS m
+      ON m.id = membership.mcp_server_id
+     AND m.project_id = plugin.project_id
+     AND m.deleted IS FALSE
+     AND m.visibility <> 'disabled'
+    JOIN projects AS project
+      ON project.id = plugin.project_id
+     AND project.organization_id = $1
+     AND project.deleted IS FALSE
+    WHERE membership.deleted IS FALSE
+) AS shared
+`
+
+// Whether any live, enabled MCP server in a live project of the organization
+// is in a live plugin.
+func (q *Queries) HasPlatformMCPOnboardingSharedServer(ctx context.Context, organizationID string) (bool, error) {
+	row := q.db.QueryRow(ctx, hasPlatformMCPOnboardingSharedServer, organizationID)
+	var shared bool
+	err := row.Scan(&shared)
+	return shared, err
+}
+
 const hasPlatformMCPOrganizationSetupComplete = `-- name: HasPlatformMCPOrganizationSetupComplete :one
 SELECT EXISTS (
     SELECT 1
@@ -5627,6 +5756,85 @@ func (q *Queries) ListPlatformMCPIssuerRedirectClients(ctx context.Context, arg 
 			&i.ClientName,
 			&i.RedirectUris,
 			&i.IsCimd,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPlatformMCPOnboardingServerCandidates = `-- name: ListPlatformMCPOnboardingServerCandidates :many
+SELECT
+    m.id,
+    m.project_id,
+    project.name AS project_name,
+    project.slug AS project_slug,
+    COALESCE(m.name, '') AS name,
+    COALESCE(m.slug, '') AS slug,
+    m.created_at
+FROM mcp_servers AS m
+JOIN projects AS project
+  ON project.id = m.project_id
+ AND project.organization_id = $1
+ AND project.deleted IS FALSE
+WHERE m.deleted IS FALSE
+  AND m.remote_mcp_server_id IS NOT NULL
+  AND m.builtin_backend IS NULL
+  AND m.visibility <> 'disabled'
+  AND (
+      $2::timestamptz IS NULL
+      OR (m.created_at, m.id) < ($2::timestamptz, $3::uuid)
+  )
+ORDER BY m.created_at DESC, m.id DESC
+LIMIT $4
+`
+
+type ListPlatformMCPOnboardingServerCandidatesParams struct {
+	OrganizationID  string
+	BeforeCreatedAt pgtype.Timestamptz
+	BeforeID        uuid.NullUUID
+	LimitValue      int32
+}
+
+type ListPlatformMCPOnboardingServerCandidatesRow struct {
+	ID          uuid.UUID
+	ProjectID   uuid.UUID
+	ProjectName string
+	ProjectSlug string
+	Name        string
+	Slug        string
+	CreatedAt   pgtype.Timestamptz
+}
+
+// One page of live, enabled remote MCP servers in live projects of the
+// organization, newest first. The getting-started read checks read access to
+// each server and keeps the first one the caller may read.
+func (q *Queries) ListPlatformMCPOnboardingServerCandidates(ctx context.Context, arg ListPlatformMCPOnboardingServerCandidatesParams) ([]ListPlatformMCPOnboardingServerCandidatesRow, error) {
+	rows, err := q.db.Query(ctx, listPlatformMCPOnboardingServerCandidates,
+		arg.OrganizationID,
+		arg.BeforeCreatedAt,
+		arg.BeforeID,
+		arg.LimitValue,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPlatformMCPOnboardingServerCandidatesRow
+	for rows.Next() {
+		var i ListPlatformMCPOnboardingServerCandidatesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.ProjectName,
+			&i.ProjectSlug,
+			&i.Name,
+			&i.Slug,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}

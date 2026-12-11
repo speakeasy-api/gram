@@ -59,7 +59,7 @@ export type PlatformMCPOnboardingQueryError =
  * getOnboarding platformMcp
  *
  * @remarks
- * Get the current user's safe Platform MCP onboarding projection for the active organization.
+ * Get the current user's Platform MCP getting-started progress in the active organization, read from what exists now.
  */
 export function usePlatformMCPOnboarding(
   request?: GetPlatformMCPOnboardingRequest | undefined,
@@ -88,7 +88,7 @@ export function usePlatformMCPOnboarding(
  * getOnboarding platformMcp
  *
  * @remarks
- * Get the current user's safe Platform MCP onboarding projection for the active organization.
+ * Get the current user's Platform MCP getting-started progress in the active organization, read from what exists now.
  */
 export function usePlatformMCPOnboardingSuspense(
   request?: GetPlatformMCPOnboardingRequest | undefined,

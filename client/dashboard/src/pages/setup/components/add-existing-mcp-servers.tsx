@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/Button";
 import { useOrganization } from "@/contexts/Auth";
 import { useOrganizationPlatformMCPOnboarding } from "@/hooks/useOrganizationPlatformMCPOnboarding";
+import { usePlatformMCPClientChoice } from "@/lib/platform-mcp-client-choice";
 import { useState } from "react";
 import { StepSection } from "./step-section";
 
@@ -32,14 +33,11 @@ export function AddExistingMCPServers({
     throwOnError: false,
     staleTime: 10_000,
   });
+  const [clientFamily] = usePlatformMCPClientChoice();
   const state = query.data;
-  // Client family is install intent, not client-specific authentication evidence.
-  // Offer a handoff; the Claude session must verify its own access.
-  if (
-    query.isError ||
-    !state?.enabled ||
-    state.clientFamily !== "claude_code"
-  ) {
+  // The agent picked in this browser is a preference, not evidence that Claude
+  // Code is signed in. Offer a handoff; the Claude session verifies its own access.
+  if (query.isError || !state?.enabled || clientFamily !== "claude_code") {
     return null;
   }
   const prompt = existingMCPServersPrompt(currentProjectSlug);

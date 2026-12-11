@@ -93,7 +93,7 @@ func DecodeGetOnboardingResponse(decoder func(*http.Response) goahttp.Decoder, r
 			if err != nil {
 				return nil, goahttp.ErrValidationError("platformMcp", "getOnboarding", err)
 			}
-			res := NewGetOnboardingPlatformMCPOnboardingStateOK(&body)
+			res := NewGetOnboardingPlatformMCPOnboardingOK(&body)
 			return res, nil
 		case http.StatusUnauthorized:
 			var (
@@ -2717,4 +2717,38 @@ func DecodeDismissOnboardingResponse(decoder func(*http.Response) goahttp.Decode
 			return nil, goahttp.ErrInvalidResponse("platformMcp", "dismissOnboarding", resp.StatusCode, string(body))
 		}
 	}
+}
+
+// unmarshalPlatformMCPOnboardingServerResponseBodyToPlatformmcpPlatformMCPOnboardingServer
+// builds a value of type *platformmcp.PlatformMCPOnboardingServer from a value
+// of type *PlatformMCPOnboardingServerResponseBody.
+func unmarshalPlatformMCPOnboardingServerResponseBodyToPlatformmcpPlatformMCPOnboardingServer(v *PlatformMCPOnboardingServerResponseBody) *platformmcp.PlatformMCPOnboardingServer {
+	if v == nil {
+		return nil
+	}
+	res := &platformmcp.PlatformMCPOnboardingServer{
+		ID:          *v.ID,
+		ProjectSlug: *v.ProjectSlug,
+		ProjectName: *v.ProjectName,
+		Slug:        *v.Slug,
+		Name:        *v.Name,
+	}
+
+	return res
+}
+
+// unmarshalPlatformMCPOnboardingPluginResponseBodyToPlatformmcpPlatformMCPOnboardingPlugin
+// builds a value of type *platformmcp.PlatformMCPOnboardingPlugin from a value
+// of type *PlatformMCPOnboardingPluginResponseBody.
+func unmarshalPlatformMCPOnboardingPluginResponseBodyToPlatformmcpPlatformMCPOnboardingPlugin(v *PlatformMCPOnboardingPluginResponseBody) *platformmcp.PlatformMCPOnboardingPlugin {
+	if v == nil {
+		return nil
+	}
+	res := &platformmcp.PlatformMCPOnboardingPlugin{
+		Slug:               *v.Slug,
+		Name:               *v.Name,
+		AwaitingManualSync: *v.AwaitingManualSync,
+	}
+
+	return res
 }

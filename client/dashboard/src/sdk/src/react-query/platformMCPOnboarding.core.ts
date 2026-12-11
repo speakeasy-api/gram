@@ -11,13 +11,13 @@ import { GramCore } from "../core.js";
 import { platformMcpGetOnboarding } from "../funcs/platformMcpGetOnboarding.js";
 import { combineSignals } from "../lib/primitives.js";
 import { RequestOptions } from "../lib/sdks.js";
-import { PlatformMCPOnboardingState } from "../models/components/platformmcponboardingstate.js";
+import { PlatformMCPOnboarding } from "../models/components/platformmcponboarding.js";
 import {
   GetPlatformMCPOnboardingRequest,
   GetPlatformMCPOnboardingSecurity,
 } from "../models/operations/getplatformmcponboarding.js";
 import { unwrapAsync } from "../types/fp.js";
-export type PlatformMCPOnboardingQueryData = PlatformMCPOnboardingState;
+export type PlatformMCPOnboardingQueryData = PlatformMCPOnboarding;
 
 export function prefetchPlatformMCPOnboarding(
   queryClient: QueryClient,

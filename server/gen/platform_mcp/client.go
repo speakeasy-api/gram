@@ -60,13 +60,13 @@ func NewClient(getOnboarding, startOnboarding, recordDashboardCtaEvent, recordIn
 //   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
 //   - "unavailable" (type *goa.ServiceError): service temporarily unavailable
 //   - error: internal error
-func (c *Client) GetOnboarding(ctx context.Context, p *GetOnboardingPayload) (res *PlatformMCPOnboardingState, err error) {
+func (c *Client) GetOnboarding(ctx context.Context, p *GetOnboardingPayload) (res *PlatformMCPOnboarding, err error) {
 	var ires any
 	ires, err = c.GetOnboardingEndpoint(ctx, p)
 	if err != nil {
 		return
 	}
-	return ires.(*PlatformMCPOnboardingState), nil
+	return ires.(*PlatformMCPOnboarding), nil
 }
 
 // StartOnboarding calls the "startOnboarding" endpoint of the "platformMcp"

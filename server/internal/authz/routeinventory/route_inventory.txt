@@ -712,7 +712,7 @@ platformKillswitches.listDefinitions | session | none
 platformKillswitches.listPrescriptions | session | none
 platformMcp.dismissOnboarding | session | none
 platformMcp.distributeOnboardingCandidate | session | none
-platformMcp.getOnboarding | session | none
+platformMcp.getOnboarding | session | mcp:read
 platformMcp.recheckOnboardingReadiness | session | none
 platformMcp.recordAgentConfigurationCopied | session | none
 platformMcp.recordDashboardCtaEvent | session | none

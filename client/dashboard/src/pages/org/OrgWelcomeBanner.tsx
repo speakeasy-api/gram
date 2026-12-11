@@ -37,13 +37,8 @@ import {
   type WelcomeBannerCardId,
 } from "@/pages/org/orgWelcomeBannerState";
 import { useOrgRoutes, useRoutes } from "@/routes";
-import {
-  Action,
-  Surface,
-} from "@gram/client/models/components/recorddashboardctaeventrequestbody.js";
 import { useGramContext } from "@gram/client/react-query/_context.js";
 import { useProductFeatures } from "@gram/client/react-query/productFeatures.js";
-import { useRecordPlatformMCPDashboardCtaEventMutation } from "@gram/client/react-query/recordPlatformMCPDashboardCtaEvent.js";
 import { useQuery } from "@tanstack/react-query";
 import { Fragment, useEffect, useMemo, useRef } from "react";
 import { Link } from "react-router";
@@ -98,7 +93,6 @@ export function OrgWelcomeBanner(): JSX.Element | null {
   );
   const logsEnabled = featuresData?.logsEnabled === true;
   const platformMcpEnabled = featuresData?.platformMcpEnabled === true;
-  const recordCta = useRecordPlatformMCPDashboardCtaEventMutation();
   const announcement = activeOrgHomeAnnouncement();
   const { dismissed: announcementDismissed, dismiss: dismissAnnouncement } =
     useOrgHomeAnnouncement(orgSlug, announcement?.id);
@@ -164,10 +158,7 @@ export function OrgWelcomeBanner(): JSX.Element | null {
     memberEligible &&
     !memberDismissed &&
     onboarding.data?.enabled &&
-    !(
-      onboarding.data.connectionAuthorized &&
-      onboarding.data.connectionAuthState === "active"
-    ) &&
+    onboarding.data.connectionAuthState !== "active" &&
     !onboarding.isError;
   const showMemberCard = memberCardQualifies && !loading;
   const isZeroData =
@@ -240,7 +231,7 @@ export function OrgWelcomeBanner(): JSX.Element | null {
   const recommendedId = recommendedWelcomeCardId(shownIds);
 
   const projectRoutes = useRoutes({ projectSlug: startProject?.slug });
-  const platformMcpHref = `${orgRoutes.headless.href()}?entrySource=organization_home`;
+  const platformMcpHref = orgRoutes.headless.href();
   const cards: RouteCard[] = shownIds.map((id, i) => {
     const recommended = id === recommendedId;
     const index = String(i + 1).padStart(2, "0");
@@ -292,13 +283,9 @@ export function OrgWelcomeBanner(): JSX.Element | null {
           to: platformMcpHref,
           recommended,
           onClick: () => {
-            recordCta.mutate({
-              request: {
-                recordDashboardCtaEventRequestBody: {
-                  action: Action.Selected,
-                  surface: Surface.OrganizationHome,
-                },
-              },
+            telemetry.capture("platform_mcp_admin_cta", {
+              action: "selected",
+              surface: "organization_home",
             });
           },
         };
@@ -334,22 +321,18 @@ export function OrgWelcomeBanner(): JSX.Element | null {
     announcement !== null && !isTrial && !announcementDismissed;
   const recordedImpression = useRef(false);
 
-  // The impression endpoint rejects the call unless the feature is on.
+  // Count impressions only where the card can lead to a working setup.
   const showsPlatformMcp =
     shownIds.includes("platformMcp") && platformMcpEnabled;
   useEffect(() => {
     if (!visible || recordedImpression.current) return;
     if (!showsPlatformMcp) return;
     recordedImpression.current = true;
-    recordCta.mutate({
-      request: {
-        recordDashboardCtaEventRequestBody: {
-          action: Action.Impression,
-          surface: Surface.OrganizationHome,
-        },
-      },
+    telemetry.capture("platform_mcp_admin_cta", {
+      action: "impression",
+      surface: "organization_home",
     });
-  }, [visible, showsPlatformMcp, recordCta]);
+  }, [visible, showsPlatformMcp, telemetry]);
 
   if (!visible) return null;
 

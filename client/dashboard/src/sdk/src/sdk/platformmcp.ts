@@ -14,6 +14,7 @@ import { platformMcpRepairOnboardingPublication } from "../funcs/platformMcpRepa
 import { platformMcpStartOnboarding } from "../funcs/platformMcpStartOnboarding.js";
 import { platformMcpStartOnboardingSetup } from "../funcs/platformMcpStartOnboardingSetup.js";
 import { ClientSDK, RequestOptions } from "../lib/sdks.js";
+import { PlatformMCPOnboarding } from "../models/components/platformmcponboarding.js";
 import { PlatformMCPOnboardingSetupHandoff } from "../models/components/platformmcponboardingsetuphandoff.js";
 import { PlatformMCPOnboardingState } from "../models/components/platformmcponboardingstate.js";
 import {
@@ -105,13 +106,13 @@ export class PlatformMcp extends ClientSDK {
    * getOnboarding platformMcp
    *
    * @remarks
-   * Get the current user's safe Platform MCP onboarding projection for the active organization.
+   * Get the current user's Platform MCP getting-started progress in the active organization, read from what exists now.
    */
   async getOnboarding(
     request?: GetPlatformMCPOnboardingRequest | undefined,
     security?: GetPlatformMCPOnboardingSecurity | undefined,
     options?: RequestOptions,
-  ): Promise<PlatformMCPOnboardingState> {
+  ): Promise<PlatformMCPOnboarding> {
     return unwrapAsync(platformMcpGetOnboarding(
       this,
       request,

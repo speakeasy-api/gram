@@ -23,7 +23,12 @@ import { useRBAC } from "@/hooks/useRBAC";
 import { AgentPlatformPickerItem } from "@/pages/setup/components/agent-platform-picker-item";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import type { ClientFamily } from "@gram/client/models/components/recordinstallintentrequestbody.js";
+import {
+  type PlatformMCPClientFamily as ClientFamily,
+  usePlatformMCPClientChoice,
+} from "@/lib/platform-mcp-client-choice";
+import { mcpServerRouteParam } from "@/lib/sources";
+import { Link } from "react-router";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { Dialog } from "@/components/ui/Dialog";
 import { FeatureName } from "@gram/client/models/components/setproductfeaturerequestbody.js";
@@ -33,24 +38,15 @@ import {
   PlatformMCPInstallWalkthrough,
   type PlatformMCPInstallMethod,
 } from "./platform-mcp-install-walkthrough";
-import type { PlatformMCPOnboardingState } from "@gram/client/models/components/platformmcponboardingstate.js";
+import type { PlatformMCPOnboarding } from "@gram/client/models/components/platformmcponboarding.js";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Spinner } from "@/components/ui/Spinner";
 import { Text } from "@/components/ui/Text";
 import { cn } from "@/lib/utils";
 import { invalidateAllProductFeatures } from "@gram/client/react-query/productFeatures.js";
-import { useDismissPlatformMCPOnboardingMutation } from "@gram/client/react-query/dismissPlatformMCPOnboarding.js";
 import { useFeaturesSetMutation } from "@gram/client/react-query/featuresSet.js";
-import { useFetcher } from "@/contexts/Fetcher";
 import { useOrganizationPlatformMCPOnboarding } from "@/hooks/useOrganizationPlatformMCPOnboarding";
 import { useQueryClient } from "@tanstack/react-query";
-import { useRecordPlatformMCPAgentConfigurationCopiedMutation } from "@gram/client/react-query/recordPlatformMCPAgentConfigurationCopied.js";
-import { useRecordPlatformMCPInstallIntentMutation } from "@gram/client/react-query/recordPlatformMCPInstallIntent.js";
-import { useStartPlatformMCPOnboardingMutation } from "@gram/client/react-query/startPlatformMCPOnboarding.js";
-import {
-  SourceSurface,
-  type SourceSurface as SourceSurfaceValue,
-} from "@gram/client/models/components/startonboardingrequestbody.js";
 
 const clients: Array<{
   id: ClientFamily;
@@ -91,15 +87,15 @@ function starterPrompt(
 ): string {
   if (usePackagedSkill) {
     return currentProjectSlug
-      ? `Using Speakeasy Platform MCP, help me add a reviewed MCP server from the catalogue to my Speakeasy project ${currentProjectSlug}. Show me the available options and guide me through setup.`
-      : "Using Speakeasy Platform MCP, help me add a reviewed MCP server from the catalogue to one of my Speakeasy projects. Show me the eligible projects and available options, then guide me through setup.";
+      ? `Use the get-started-with-platform-mcp skill to help me add my first MCP server to my Speakeasy project ${currentProjectSlug}.`
+      : "Use the get-started-with-platform-mcp skill to help me add my first MCP server to one of my Speakeasy projects.";
   }
 
   if (currentProjectSlug) {
-    return `Help me add a reviewed MCP server from the catalogue to the project currently being set up: ${currentProjectSlug}. Show the available catalogue options, then ask me to choose one. Inspect the chosen server and collect only its declared non-secret configuration, including declared URL values where applicable. Register it privately, send me to the secure dashboard setup when needed, verify it is ready, and add it to this project's existing Default plugin. Do not ask me to paste API keys, tokens, passwords, OAuth codes, client secrets, or secret headers into chat. Do not ask me for the MCP server endpoint itself; use the reviewed catalogue entry selected for this project.`;
+    return `Help me add a reviewed MCP server from the catalogue to the project currently being set up: ${currentProjectSlug}. Show the available catalogue options, then ask me to choose one. Inspect the chosen server and collect only its declared non-secret configuration, including declared URL values where applicable. Register it privately, send me to the secure dashboard setup when needed, verify it is ready, and then ask whether to share it through one of this project's plugins. Do not ask me to paste API keys, tokens, passwords, OAuth codes, client secrets, or secret headers into chat. Do not ask me for the MCP server endpoint itself; use the reviewed catalogue entry selected for this project.`;
   }
 
-  return "Help me add a reviewed MCP server to a project. Show the available catalogue options and eligible projects, then ask me to choose one of each. Inspect the chosen server and collect only its declared non-secret configuration, including declared URL values where applicable. Register it privately, send me to the secure dashboard setup when needed, verify it is ready, and add it to that project's existing Default plugin. Do not ask me to paste API keys, tokens, passwords, OAuth codes, client secrets, or secret headers into chat. Do not ask me for the MCP server endpoint itself; use the reviewed catalogue entry selected for this project.";
+  return "Help me add a reviewed MCP server to a project. Show the available catalogue options and eligible projects, then ask me to choose one of each. Inspect the chosen server and collect only its declared non-secret configuration, including declared URL values where applicable. Register it privately, send me to the secure dashboard setup when needed, verify it is ready, and then ask whether to share it through one of that project's plugins. Do not ask me to paste API keys, tokens, passwords, OAuth codes, client secrets, or secret headers into chat. Do not ask me for the MCP server endpoint itself; use the reviewed catalogue entry selected for this project.";
 }
 
 export function PlatformMCPOnboardingContent({
@@ -109,7 +105,6 @@ export function PlatformMCPOnboardingContent({
   sheetOnly = false,
   setupOpen = false,
   onSetupOpenChange,
-  initialSourceSurface,
   initialClient,
   autoOpen = false,
 }: {
@@ -119,7 +114,6 @@ export function PlatformMCPOnboardingContent({
   sheetOnly?: boolean;
   setupOpen?: boolean;
   onSetupOpenChange?: (open: boolean) => void;
-  initialSourceSurface?: SourceSurfaceValue;
   initialClient?: ClientFamily;
   autoOpen?: boolean;
 } = {}): JSX.Element {
@@ -136,7 +130,6 @@ export function PlatformMCPOnboardingContent({
       sheetOnly={sheetOnly}
       setupOpen={setupOpen}
       onSetupOpenChange={onSetupOpenChange}
-      initialSourceSurface={initialSourceSurface}
       initialClient={initialClient}
       autoOpen={autoOpen}
     />
@@ -152,7 +145,6 @@ function PlatformMCPOnboardingContentInner({
   sheetOnly = false,
   setupOpen = false,
   onSetupOpenChange,
-  initialSourceSurface,
   initialClient,
   autoOpen = false,
 }: {
@@ -164,7 +156,6 @@ function PlatformMCPOnboardingContentInner({
   sheetOnly?: boolean;
   setupOpen?: boolean;
   onSetupOpenChange?: (open: boolean) => void;
-  initialSourceSurface?: SourceSurfaceValue;
   initialClient?: ClientFamily;
   autoOpen?: boolean;
 }): JSX.Element {
@@ -174,8 +165,8 @@ function PlatformMCPOnboardingContentInner({
   const setupTotalStepCount =
     SETUP_PRIMER_STEP_COUNT +
     (canAdminister ? SETUP_ADMIN_LIFECYCLE_STEP_COUNT : 1);
-  const { fetch: authedFetch } = useFetcher();
-  const [setupError, setSetupError] = useState<string | null>(null);
+  const organization = useOrganization();
+  const [storedClientID, storeClientID] = usePlatformMCPClientChoice();
   const [accessError, setAccessError] = useState<string | null>(null);
   const [disableConfirmationOpen, setDisableConfirmationOpen] = useState(false);
   const [agentPickerOpen, setAgentPickerOpen] = useState(false);
@@ -188,9 +179,6 @@ function PlatformMCPOnboardingContentInner({
   const [setupSheetOpen, setSetupSheetOpen] = useState(false);
   const preselectedClientStartedRef = useRef(false);
   const lastSheetBodyRef = useRef<React.ReactNode>(null);
-  const [sourceSurface] = useState<SourceSurfaceValue>(
-    initialSourceSurface ?? SourceSurface.PlatformMcpSettings,
-  );
   const [searchParams, setSearchParams] = useSearchParams();
   const onboarding = useOrganizationPlatformMCPOnboarding(organizationId, {
     throwOnError: false,
@@ -237,7 +225,6 @@ function PlatformMCPOnboardingContentInner({
     onSetupOpenChange?.(true);
     const next = new URLSearchParams(searchParams);
     next.delete("setup");
-    next.delete("entrySource");
     setSearchParams(next, { replace: true });
   }, [autoOpen, onSetupOpenChange, searchParams, setSearchParams, sheetOnly]);
 
@@ -247,19 +234,6 @@ function PlatformMCPOnboardingContentInner({
     });
   }, [queryClient]);
 
-  const start = useStartPlatformMCPOnboardingMutation({
-    onSuccess: () => void invalidate(),
-  });
-  const selectClient = useRecordPlatformMCPInstallIntentMutation({
-    onSuccess: () => void invalidate(),
-  });
-  const recordConfigurationCopied =
-    useRecordPlatformMCPAgentConfigurationCopiedMutation({
-      onSuccess: () => void invalidate(),
-    });
-  const dismiss = useDismissPlatformMCPOnboardingMutation({
-    onSuccess: () => void invalidate(),
-  });
   const setOrganizationAccess = useFeaturesSetMutation({
     onSuccess: async () => {
       if (!isCurrentOrganization()) return;
@@ -290,91 +264,29 @@ function PlatformMCPOnboardingContentInner({
       },
     });
   };
+  // An administrator is done once any server in the organization is shared
+  // through a plugin; a member once their own agent is connected.
   const setupComplete = canAdminister
-    ? (onboarding.data?.distributionAttached ?? false)
-    : (onboarding.data?.connectionAuthorized ?? false);
-  const workflowActive = onboarding.data?.workflowActive ?? false;
+    ? (onboarding.data?.organizationSetupComplete ?? false)
+    : onboarding.data?.connectionAuthState === "active";
 
   const selectAgentForSetup = useCallback(
     (client: PlatformMCPClient) => {
       setSelectedClientID(client.id);
-
-      const continueAfterSelection = () => {
-        setAgentPickerOpen(false);
-        if (
-          client.id === "other" ||
-          (!canAdminister &&
-            (client.id === "claude_cowork" || client.id === "cursor"))
-        ) {
-          setSelectedInstallMethod("manual");
-          setSetupSheetOpen(true);
-          return;
-        }
-        setInstallMethodPickerOpen(true);
-      };
-
-      const showAgentPickerAfterFailure = () => setAgentPickerOpen(true);
-      const recordIntent = () =>
-        selectClient.mutate(
-          {
-            security: { sessionHeaderGramSession: "" },
-            request: {
-              recordInstallIntentRequestBody: { clientFamily: client.id },
-            },
-          },
-          {
-            onSuccess: () => {
-              // Wait for the selected client and any fresh-workflow reset to reach
-              // the shared query before the next sheet can be opened. Otherwise a
-              // fast click can briefly render the previous workflow's evidence.
-              void invalidate().then(continueAfterSelection);
-            },
-            onError: showAgentPickerAfterFailure,
-          },
-        );
-      const startWorkflow = () =>
-        start.mutate(
-          {
-            security: { sessionHeaderGramSession: "" },
-            request: {
-              startOnboardingRequestBody: { sourceSurface },
-            },
-          },
-          {
-            onSuccess: recordIntent,
-            onError: showAgentPickerAfterFailure,
-          },
-        );
-
-      if (workflowActive && setupComplete) {
-        // A completed workflow retains its evidence until explicitly closed. Close
-        // it before "set up another agent" so catalogue, registration, readiness,
-        // and distribution are tracked against a genuinely fresh workflow.
-        dismiss.mutate(
-          { security: { sessionHeaderGramSession: "" } },
-          {
-            onSuccess: startWorkflow,
-            onError: showAgentPickerAfterFailure,
-          },
-        );
+      storeClientID(client.id);
+      setAgentPickerOpen(false);
+      if (
+        client.id === "other" ||
+        (!canAdminister &&
+          (client.id === "claude_cowork" || client.id === "cursor"))
+      ) {
+        setSelectedInstallMethod("manual");
+        setSetupSheetOpen(true);
         return;
       }
-      if (workflowActive) {
-        recordIntent();
-        return;
-      }
-      startWorkflow();
+      setInstallMethodPickerOpen(true);
     },
-    [
-      canAdminister,
-      dismiss,
-      invalidate,
-      selectClient,
-      setupComplete,
-      sourceSurface,
-      start,
-      workflowActive,
-    ],
+    [canAdminister, storeClientID],
   );
 
   useEffect(() => {
@@ -504,7 +416,7 @@ function PlatformMCPOnboardingContentInner({
 
   const activeClient =
     clients.find(
-      (client) => client.id === (selectedClientID ?? state.clientFamily),
+      (client) => client.id === (selectedClientID ?? storedClientID),
     ) ?? clients.find((client) => client.id === "other")!;
   // The final checklist item is the durable existing-Default-plugin attachment.
   // Earlier evidence, including an authenticated connection, is setup progress
@@ -516,41 +428,15 @@ function PlatformMCPOnboardingContentInner({
   // the standalone organization route.
   const showManagement =
     canAdminister && !embeddedInProjectSetup && setupComplete;
-  const isMutating =
-    start.isPending ||
-    selectClient.isPending ||
-    recordConfigurationCopied.isPending ||
-    dismiss.isPending ||
-    setOrganizationAccess.isPending;
+  const isMutating = setOrganizationAccess.isPending;
+  const serverSettingsHref = state.server
+    ? `/${organization.slug}/projects/${state.server.projectSlug}/mcp/${mcpServerRouteParam(state.server)}/settings`
+    : null;
 
   const selectInstallMethod = (method: PlatformMCPInstallMethod) => {
     setSelectedInstallMethod(method);
     setInstallMethodPickerOpen(false);
     setSetupSheetOpen(true);
-  };
-
-  const continueSecureSetup = async () => {
-    setSetupError(null);
-    try {
-      // Uses the dashboard's authenticated request helper; no provider
-      // material is sent by this request.
-      const continuation = await authedFetch(
-        "/rpc/platformMcp.startOnboardingSetup",
-        { method: "POST" },
-      );
-      if (!continuation.ok) {
-        throw new Error("secure setup continuation failed");
-      }
-      const result = (await continuation.json()) as {
-        dashboard_setup_url?: string;
-      };
-      if (!result.dashboard_setup_url) {
-        throw new Error("secure setup continuation missing");
-      }
-      window.location.assign(result.dashboard_setup_url);
-    } catch {
-      setSetupError("Could not start secure setup. Try again.");
-    }
   };
 
   const preparingPreselectedClient =
@@ -564,7 +450,7 @@ function PlatformMCPOnboardingContentInner({
     <PlatformMCPStateBody
       eyebrow="Platform MCP"
       title={`Preparing ${activeClient.label}`}
-      description="Saving your agent choice and loading its setup steps."
+      description="Loading the setup steps for this agent."
     >
       <PlatformMCPLoading />
     </PlatformMCPStateBody>
@@ -594,7 +480,7 @@ function PlatformMCPOnboardingContentInner({
       activeClient={activeClient}
       installMethod={selectedInstallMethod}
       isMutating={isMutating}
-      setupError={setupError}
+      serverSettingsHref={serverSettingsHref}
       onBackToInstallMethod={() => {
         setSetupSheetOpen(false);
         if (activeClient.id === "other") {
@@ -603,19 +489,6 @@ function PlatformMCPOnboardingContentInner({
         }
         setInstallMethodPickerOpen(true);
       }}
-      onConfigurationCopied={() => {
-        setSetupSheetOpen(true);
-        recordConfigurationCopied.mutate({
-          security: { sessionHeaderGramSession: "" },
-        });
-      }}
-      onContinueSecureSetup={() => void continueSecureSetup()}
-      onDismiss={() =>
-        dismiss.mutate(
-          { security: { sessionHeaderGramSession: "" } },
-          { onSuccess: closeSetupFlow },
-        )
-      }
       onDone={() => {
         closeSetupFlow();
         onSetupComplete?.();
@@ -683,9 +556,9 @@ function PlatformMCPOnboardingContentInner({
             ) : null}
             <Text muted small className="mt-2 max-w-2xl">
               {setupComplete
-                ? "Start a separate resumable checklist for another agent in this organization."
+                ? "Connect another agent. The checklist shows what already exists in this organization."
                 : canAdminister
-                  ? "Connect an agent, then optionally choose a reviewed MCP server, complete any required setup, and add it to the selected project's existing Default plugin. Skip steps your organization has already handled."
+                  ? "Connect an agent, then add an MCP server, finish any setup it needs, and share it through a plugin. Steps your organization has already done show as complete."
                   : "Connect and authorize your agent. Your existing role will decide which projects, MCP servers, plugins, skills and operational data it can use."}
             </Text>
           </div>
@@ -839,7 +712,7 @@ function PlatformMCPUnavailable({
   accessError,
   onEnable,
 }: {
-  state: PlatformMCPOnboardingState;
+  state: PlatformMCPOnboarding;
   canAdminister: boolean;
   isMutating: boolean;
   accessError: string | null;
@@ -847,7 +720,7 @@ function PlatformMCPUnavailable({
 }): JSX.Element {
   return (
     <div className="space-y-4">
-      {state.repairAction === "enable_platform_mcp" && (
+      {!state.enabled && (
         <div className="border-border bg-card flex flex-col gap-3 border p-4">
           <Text muted small>
             {canAdminister
@@ -926,30 +799,25 @@ function PlatformMCPManagement({
   accessError,
   onDisable,
 }: {
-  state: PlatformMCPOnboardingState;
+  state: PlatformMCPOnboarding;
   isMutating: boolean;
   accessError: string | null;
   onDisable: () => void;
 }): JSX.Element {
   const reconnectRequired =
-    "connectionAuthState" in state &&
     state.connectionAuthState === "reauthorization_required";
+  const connected = state.connectionAuthState === "active";
   const connectionStatus = reconnectRequired
     ? "Reconnect required"
-    : state.connectionReady
-      ? "Ready"
-      : state.connectionAuthorized
-        ? "Authorized"
-        : "Not connected";
-  const connectionVariant = reconnectRequired
-    ? "warning"
-    : state.connectionReady
-      ? "success"
-      : state.connectionAuthorized
-        ? "information"
-        : "warning";
-  const selectedProject =
-    state.selectedProjectName || state.selectedProjectSlug;
+    : connected
+      ? "Connected"
+      : "Not connected";
+  const connectionVariant = connected ? "success" : "warning";
+  const serverStatus = state.server
+    ? state.plugin
+      ? `${state.server.name} is in ${state.plugin.name}`
+      : `${state.server.name} is in no plugin`
+    : "No MCP server yet";
 
   return (
     <div className="mb-6 grid gap-4 rounded-xl border bg-card p-5 lg:grid-cols-2">
@@ -986,9 +854,8 @@ function PlatformMCPManagement({
         <div>
           <Text variant="subheading">Current setup status</Text>
           <Text muted small className="mt-1">
-            This reflects your onboarding connection and selected project. An
-            organization-wide connection inventory is not available on this page
-            yet.
+            Your own connection, and the newest MCP server you can see in this
+            organization.
           </Text>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -996,14 +863,10 @@ function PlatformMCPManagement({
             {connectionStatus}
           </ManagementStatus>
           <ManagementStatus
-            label="Selected project"
-            variant={state.distributionAttached ? "success" : "neutral"}
+            label="Newest MCP server"
+            variant={state.plugin ? "success" : "neutral"}
           >
-            {selectedProject
-              ? state.distributionAttached
-                ? `${selectedProject} attached`
-                : `${selectedProject} not attached`
-              : "No project selected"}
+            {serverStatus}
           </ManagementStatus>
         </div>
         <div>
@@ -1108,8 +971,7 @@ function CopyValue({
 type PlatformMCPClient = (typeof clients)[number];
 
 const SETUP_PRIMER_STEP_COUNT = 2;
-const SETUP_ADMIN_LIFECYCLE_STEP_COUNT = 5;
-const SECURE_SETUP_RECOVERY_DELAY_MS = 3 * 60_000;
+const SETUP_ADMIN_LIFECYCLE_STEP_COUNT = 4;
 
 function PlatformMCPProgress({
   step,
@@ -1302,17 +1164,15 @@ type PlatformMCPStep = {
 
 type PlatformMCPSetupBodyProps = {
   open: boolean;
-  state: PlatformMCPOnboardingState;
+  state: PlatformMCPOnboarding;
   canAdminister: boolean;
   currentProjectSlug?: string;
   activeClient: PlatformMCPClient;
   installMethod: PlatformMCPInstallMethod;
   isMutating: boolean;
-  setupError: string | null;
+  /** The server's settings page, where its sign-in or credentials are set up. */
+  serverSettingsHref: string | null;
   onBackToInstallMethod: () => void;
-  onConfigurationCopied: () => void;
-  onContinueSecureSetup: () => void;
-  onDismiss: () => void;
   onDone: () => void;
 };
 
@@ -1342,39 +1202,22 @@ function PlatformMCPSetupBody({
   activeClient,
   installMethod,
   isMutating,
-  setupError,
+  serverSettingsHref,
   onBackToInstallMethod,
-  onConfigurationCopied,
-  onContinueSecureSetup,
-  onDismiss,
   onDone,
 }: PlatformMCPSetupBodyProps): JSX.Element {
+  const connected = state.connectionAuthState === "active";
+  // The server reports whether setup is finished: only a failed latest check
+  // holds the step open.
+  const serverWorking = !!state.server && state.serverSetUp;
   const steps: PlatformMCPStep[] = canAdminister
     ? [
-        {
-          title: "Install and authenticate",
-          complete: state.connectionAuthorized,
-        },
-        { title: "Explore the MCP Catalogue", complete: state.catalogExplored },
-        {
-          title: "Register the selected MCP",
-          complete: state.registrationComplete,
-        },
-        {
-          title: "Finish setting up the MCP",
-          complete: state.readinessVerified,
-        },
-        {
-          title: "Add it to the Default plugin",
-          complete: state.distributionAttached,
-        },
+        { title: "Install and authenticate", complete: connected },
+        { title: "Add an MCP server", complete: !!state.server },
+        { title: "Finish setting up the MCP", complete: serverWorking },
+        { title: "Share it through a plugin", complete: !!state.plugin },
       ]
-    : [
-        {
-          title: "Install and authenticate",
-          complete: state.connectionAuthorized,
-        },
-      ];
+    : [{ title: "Install and authenticate", complete: connected }];
   const firstIncompleteStepIndex = steps.findIndex((step) => !step.complete);
   const evidenceStepIndex =
     firstIncompleteStepIndex === -1
@@ -1392,8 +1235,6 @@ function PlatformMCPSetupBody({
   );
   const [completionAcknowledgementStep, setCompletionAcknowledgementStep] =
     useState<number | null>(null);
-  const [secureSetupRecoveryTimedOut, setSecureSetupRecoveryTimedOut] =
-    useState(false);
   const wasOpenRef = useRef(false);
   const completedStepCountRef = useRef(completedStepCount);
   const currentStep = steps[currentStepIndex]!;
@@ -1452,37 +1293,7 @@ function PlatformMCPSetupBody({
   }, [completionAcknowledgementStep, evidenceStepIndex]);
 
   const totalStepCount = SETUP_PRIMER_STEP_COUNT + steps.length;
-  const secureSetupRequired =
-    canAdminister && state.repairAction === "continue_dashboard_setup";
-
-  useEffect(() => {
-    const waitingForReadiness =
-      open &&
-      currentStepIndex === 3 &&
-      state.registrationComplete &&
-      !state.readinessVerified;
-    if (!waitingForReadiness || secureSetupRequired) {
-      setSecureSetupRecoveryTimedOut(false);
-      return;
-    }
-
-    const timer = window.setTimeout(
-      () => setSecureSetupRecoveryTimedOut(true),
-      SECURE_SETUP_RECOVERY_DELAY_MS,
-    );
-    return () => window.clearTimeout(timer);
-  }, [
-    currentStepIndex,
-    open,
-    secureSetupRequired,
-    state.readinessVerified,
-    state.registrationComplete,
-  ]);
-
-  const showSecureSetupRecovery =
-    state.registrationComplete &&
-    !state.readinessVerified &&
-    (secureSetupRequired || secureSetupRecoveryTimedOut);
+  const showServerSetup = !!state.server && !serverWorking;
 
   const stepCompleted = (message: string): JSX.Element => (
     <div className="border-success/40 bg-success/5 flex min-h-48 flex-col items-center justify-center gap-3 border px-6 text-center">
@@ -1534,7 +1345,6 @@ function PlatformMCPSetupBody({
               initialMethod={installMethod}
               mcpUrl={state.mcpUrl}
               allowMethodSelection={false}
-              onInstructionIntent={onConfigurationCopied}
             />
             {waitingFor(
               "Waiting for sign-in",
@@ -1546,8 +1356,8 @@ function PlatformMCPSetupBody({
         return (
           <>
             <Text muted small>
-              Your agent is authenticated. Send it this prompt to explore the
-              reviewed MCP Catalogue before choosing anything to set up.
+              Your agent is connected. Send it this prompt to add an MCP server
+              from the reviewed catalog or from a URL.
             </Text>
             <CopyValue
               label="Suggested prompt"
@@ -1557,26 +1367,12 @@ function PlatformMCPSetupBody({
               )}
             />
             {waitingFor(
-              "Waiting for catalogue exploration",
-              "Send the guided prompt in your agent. This step completes when the agent successfully searches the reviewed MCP Catalogue.",
+              "Waiting for an MCP server",
+              "This step completes when an MCP server is added to a project you can see, from your agent or from the dashboard.",
             )}
           </>
         );
       case 2:
-        return (
-          <>
-            <Text muted small>
-              Choose the reviewed MCP you want to distribute. Your agent will
-              register that exact MCP privately for the selected project before
-              you continue with secure setup.
-            </Text>
-            {waitingFor(
-              "Waiting for the selected MCP to be registered",
-              "After the agent presents the reviewed options, choose the MCP you want to distribute. This step completes when the agent privately registers that exact MCP for the selected project.",
-            )}
-          </>
-        );
-      case 3:
         return (
           <>
             <Text muted small>
@@ -1588,54 +1384,56 @@ function PlatformMCPSetupBody({
               "Waiting for the MCP to be ready",
               "If a browser page opens, finish the requested sign-in or setup there. Then return to your agent so it can check the connection.",
             )}
-            {showSecureSetupRecovery && (
+            {showServerSetup && serverSettingsHref && (
               <Alert className="p-5">
                 <div className="space-y-4">
                   <div>
-                    <AlertTitle>
-                      {secureSetupRequired
-                        ? "Browser setup is required"
-                        : "Still waiting for your agent?"}
-                    </AlertTitle>
+                    <AlertTitle>{state.server?.name} needs setup</AlertTitle>
                     <AlertDescription>
-                      Your agent should guide you through this step. If it has
-                      not provided a setup link, use this fallback to open the
-                      browser page. You may be asked to sign in to the
-                      MCP&apos;s service or enter an API key there—never enter
-                      those details in chat.
+                      Its last check did not pass. Finish its sign-in or
+                      credentials on the server's settings page, then ask your
+                      agent to check it again. Never enter those details in
+                      chat.
                     </AlertDescription>
                   </div>
-                  <Button disabled={isMutating} onClick={onContinueSecureSetup}>
-                    <Button.Text>Continue setup in browser</Button.Text>
+                  <Button asChild>
+                    <Link to={serverSettingsHref}>Open server settings</Link>
                   </Button>
                 </div>
               </Alert>
             )}
-            {setupError && (
-              <ErrorAlert title="Setup page unavailable" error={setupError} />
-            )}
           </>
         );
       default:
-        return state.distributionAttached ? (
+        return state.plugin ? (
           <Alert>
             <div>
               <AlertTitle>Setup complete</AlertTitle>
               <AlertDescription>
-                Your agent added the ready MCP to the selected project&apos;s
-                existing Default plugin.
+                {state.server?.name} is in the {state.plugin.name} plugin.
+                {state.plugin.awaitingManualSync
+                  ? " Its auto sync is off, so people get it after the project is synced."
+                  : ""}
               </AlertDescription>
             </div>
           </Alert>
         ) : (
           <>
             <Text muted small>
-              Your agent can now make the ready MCP available to the selected
-              project&apos;s users through its existing Default plugin.
+              {state.readinessState === "ready"
+                ? "The server works for you."
+                : "The server has not been checked yet. If it needs a sign-in or credentials, finish them on its settings page."}{" "}
+              To give it to other people, your agent can add it to one of the
+              project&apos;s plugins.
             </Text>
+            {state.readinessState !== "ready" && serverSettingsHref && (
+              <Button asChild variant="secondary" className="w-fit">
+                <Link to={serverSettingsHref}>Open server settings</Link>
+              </Button>
+            )}
             {waitingFor(
-              "Waiting for Default plugin distribution",
-              "Your agent needs to add the ready MCP to the selected project's existing Default plugin. This step completes when the live attachment is recorded.",
+              "Waiting for the server to be shared",
+              "This step completes when the server is in a plugin.",
             )}
           </>
         );
@@ -1705,9 +1503,7 @@ function PlatformMCPSetupBody({
           <div className="mt-5 space-y-5">
             {currentStepSkipped && !currentStep.complete && (
               <Text muted small>
-                Skipped for this guide. This does not record a connection, MCP
-                registration, or distribution. You can still complete this step
-                later.
+                Skipped for this guide. You can still complete this step later.
               </Text>
             )}
             {showStep()}
@@ -1732,9 +1528,6 @@ function PlatformMCPSetupBody({
           <Button.Text>Back</Button.Text>
         </Button>
         <div className="flex items-center gap-2">
-          <Button variant="tertiary" disabled={isMutating} onClick={onDismiss}>
-            <Button.Text>Dismiss</Button.Text>
-          </Button>
           {!currentStep.complete && !currentStepSkipped && (
             <Button
               variant="tertiary"
