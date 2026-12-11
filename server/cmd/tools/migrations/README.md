@@ -35,6 +35,15 @@ guide documents the flags, output, and recovery.
 | Catalogue entry of remote MCP servers installed before it was recorded      | [REMOTE_MCP_CATALOGUE_ORIGIN_BACKFILL.md](./REMOTE_MCP_CATALOGUE_ORIGIN_BACKFILL.md)     |
 | `remote_sessions` stored deadlines from each client's session limits        | [REMOTE_SESSION_DEADLINES_BACKFILL.md](./REMOTE_SESSION_DEADLINES_BACKFILL.md)           |
 
+## ClickHouse data repairs
+
+These rewrite existing ClickHouse rows from PostgreSQL in reviewed steps, without
+the pipeline. Each defaults to a dry run and documents its write mechanism.
+
+| Repair                                                       | Doc                                                                            |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------ |
+| `risk_findings` chat attribution missed at ingest, via a CSV | [RISK_FINDING_ATTRIBUTION_BACKFILL.md](./RISK_FINDING_ATTRIBUTION_BACKFILL.md) |
+
 The rest of this document covers the pipeline.
 
 ## Concepts

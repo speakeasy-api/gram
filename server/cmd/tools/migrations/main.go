@@ -24,6 +24,10 @@
 //     -revert write.
 //   - remote-session-deadlines: PostgreSQL application-data backfill; see
 //     REMOTE_SESSION_DEADLINES_BACKFILL.md. It defaults to a preview.
+//   - risk-finding-attribution: exports unattributed ClickHouse risk findings
+//     with their attribution resolved from PostgreSQL to a CSV, then applies
+//     it to ClickHouse; see RISK_FINDING_ATTRIBUTION_BACKFILL.md. The backfill
+//     step defaults to a dry run.
 //
 // Each guide documents its own connectivity, secret environment variables,
 // invocation modes, output, and recovery procedure. Flags are subcommand-local;
@@ -90,9 +94,11 @@ func run() int {
 		return runMCPSignInDefaults(args, os.Stdout, os.Getenv)
 	case remoteSessionDeadlinesName:
 		return runRemoteSessionDeadlines(args, os.Stdout, os.Getenv)
+	case riskFindingAttributionName:
+		return runRiskFindingAttribution(args, os.Stdout, os.Getenv)
 	default:
 		// The unrecognized name is deliberately not echoed (log injection).
-		log.Printf("unknown migration subcommand (available: riskfindingscols, openrouter-disable-causes, pro-entitlements, assistant-role-grants, audit-kit-runtime-security, remote-sessions-organization, marketplace-tokens, functions-access-organization, remote-mcp-catalogue-origin, mcp-sign-in-defaults, remote-session-deadlines)")
+		log.Printf("unknown migration subcommand (available: riskfindingscols, openrouter-disable-causes, pro-entitlements, assistant-role-grants, audit-kit-runtime-security, remote-sessions-organization, marketplace-tokens, functions-access-organization, remote-mcp-catalogue-origin, mcp-sign-in-defaults, remote-session-deadlines, risk-finding-attribution)")
 		return 2
 	}
 }
@@ -124,6 +130,18 @@ func openClickhouse(ctx context.Context, cfg clickhouseConfig) (clickhouse.Conn,
 // fs; the returned struct is populated (password included, from the
 // environment) once fs.Parse has run.
 func registerClickhouseFlags(fs *flag.FlagSet) *clickhouseConfig {
+	return registerClickhouseFlagsWithInsecureDefault(fs, os.Getenv("CLICKHOUSE_INSECURE") == "true")
+}
+
+// registerVerifiedClickhouseFlags is registerClickhouseFlags with TLS
+// verification on unless -ch-insecure is passed. mise.toml sets
+// CLICKHOUSE_INSECURE for the local stack, and a subcommand run through mise
+// against a remote host would otherwise inherit it and skip verification.
+func registerVerifiedClickhouseFlags(fs *flag.FlagSet) *clickhouseConfig {
+	return registerClickhouseFlagsWithInsecureDefault(fs, false)
+}
+
+func registerClickhouseFlagsWithInsecureDefault(fs *flag.FlagSet, insecure bool) *clickhouseConfig {
 	cfg := &clickhouseConfig{
 		host:       "",
 		database:   "",
@@ -136,7 +154,7 @@ func registerClickhouseFlags(fs *flag.FlagSet) *clickhouseConfig {
 	fs.StringVar(&cfg.database, "ch-database", envOr("CLICKHOUSE_DATABASE", "default"), "ClickHouse database")
 	fs.StringVar(&cfg.username, "ch-username", envOr("CLICKHOUSE_USERNAME", "gram"), "ClickHouse username")
 	fs.StringVar(&cfg.nativePort, "ch-native-port", envOr("CLICKHOUSE_NATIVE_PORT", "9440"), "ClickHouse native protocol port")
-	fs.BoolVar(&cfg.insecure, "ch-insecure", os.Getenv("CLICKHOUSE_INSECURE") == "true", "skip ClickHouse TLS verification")
+	fs.BoolVar(&cfg.insecure, "ch-insecure", insecure, "skip ClickHouse TLS verification")
 	return cfg
 }
 
