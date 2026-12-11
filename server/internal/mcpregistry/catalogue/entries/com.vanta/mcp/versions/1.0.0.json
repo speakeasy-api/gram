@@ -1,0 +1,28 @@
+{
+  "server": {
+    "name": "com.vanta/mcp",
+    "title": "Vanta",
+    "description": "Vanta's hosted MCP server for security, compliance, and trust management.",
+    "version": "1.0.0",
+    "websiteUrl": "https://www.vanta.com",
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://mcp.vanta.com/mcp"
+      },
+      {
+        "type": "streamable-http",
+        "url": "https://mcp.eu.vanta.com/mcp"
+      },
+      {
+        "type": "streamable-http",
+        "url": "https://mcp.aus.vanta.com/mcp"
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "documentationUrl": "https://developer.vanta.com/docs/vanta-mcp"
+    }
+  }
+}
