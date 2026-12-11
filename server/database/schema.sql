@@ -1689,6 +1689,9 @@ CREATE TABLE IF NOT EXISTS api_keys (
   key_prefix TEXT NOT NULL,
   key_hash TEXT NOT NULL,
   scopes TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
+  -- True for a key whose own grants decide what it reaches. Such a key holds
+  -- no transport scopes. False for legacy keys, which keep their scopes.
+  grants_enforced BOOLEAN NOT NULL DEFAULT FALSE,
 
   -- NULL on legacy API keys. Agent keys persist their canonical subject and
   -- immutable delegation policy; profile validation is application-owned.
@@ -1721,6 +1724,8 @@ COMMENT ON COLUMN api_keys.name IS 'Label the customer chose for the key.
 COMMENT ON COLUMN api_keys.key_prefix IS '@access: secret-restricted';
 COMMENT ON COLUMN api_keys.key_hash IS '@access: secret-restricted';
 COMMENT ON COLUMN api_keys.scopes IS '@access: confidential';
+COMMENT ON COLUMN api_keys.grants_enforced IS 'Whether the key is decided by its own RBAC grants rather than its transport scopes.
+@access: confidential';
 COMMENT ON COLUMN api_keys.subject_urn IS '@access: confidential';
 COMMENT ON COLUMN api_keys.delegated_grants IS '@access: opaque-restricted';
 COMMENT ON COLUMN api_keys.delegated_grants_version IS '@access: confidential';

@@ -15,3 +15,10 @@ ALTER TABLE openrouter_api_keys DROP COLUMN key;
 -- Nothing reads or writes it: every issuer is 'custom' (AIM-1324). The drop
 -- migration also removes its CHECK and user_session_issuers_project_default_key.
 ALTER TABLE user_session_issuers DROP COLUMN classification;
+
+-- Pending, not retired: grants_enforced is added by a migration that must reach
+-- every environment before any code names it. A backend-only promotion can ship
+-- a server image ahead of its migration, and generated `SELECT *` readers that
+-- name the column would then fail every API key lookup. Remove this statement in
+-- the change that first reads the column.
+ALTER TABLE api_keys DROP COLUMN grants_enforced;
