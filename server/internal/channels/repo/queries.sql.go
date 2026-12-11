@@ -1318,6 +1318,54 @@ func (q *Queries) ListChannelsOrganizationsNeedingRetention(ctx context.Context,
 	return items, nil
 }
 
+const listChannelsProjectsWithPlaintextMessages = `-- name: ListChannelsProjectsWithPlaintextMessages :many
+SELECT settings.organization_id, settings.project_id
+FROM channels_settings settings
+WHERE (settings.organization_id, settings.project_id) > ($1::text, $2::uuid)
+  AND EXISTS (
+    SELECT 1 FROM channels_messages m
+    WHERE m.organization_id = settings.organization_id AND m.project_id = settings.project_id
+      AND m.body IS NOT NULL
+  )
+ORDER BY settings.organization_id, settings.project_id
+LIMIT $3::int
+`
+
+type ListChannelsProjectsWithPlaintextMessagesParams struct {
+	AfterOrganizationID string
+	AfterProjectID      uuid.UUID
+	ResultLimit         int32
+}
+
+type ListChannelsProjectsWithPlaintextMessagesRow struct {
+	OrganizationID string
+	ProjectID      uuid.UUID
+}
+
+// Keyset page over the organization/project scopes that still keep a message
+// body in plaintext, written before bodies were sealed. The EXISTS clause
+// rides channels_messages_plaintext_body_idx, which holds only those messages,
+// so once they are all sealed a pass costs one empty index probe per project.
+func (q *Queries) ListChannelsProjectsWithPlaintextMessages(ctx context.Context, arg ListChannelsProjectsWithPlaintextMessagesParams) ([]ListChannelsProjectsWithPlaintextMessagesRow, error) {
+	rows, err := q.db.Query(ctx, listChannelsProjectsWithPlaintextMessages, arg.AfterOrganizationID, arg.AfterProjectID, arg.ResultLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListChannelsProjectsWithPlaintextMessagesRow
+	for rows.Next() {
+		var i ListChannelsProjectsWithPlaintextMessagesRow
+		if err := rows.Scan(&i.OrganizationID, &i.ProjectID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listEndpointsForConversations = `-- name: ListEndpointsForConversations :many
 SELECT conversation_id, instance_id
 FROM channels_conversation_endpoints
@@ -1922,6 +1970,78 @@ func (q *Queries) LockChannelsSettings(ctx context.Context, arg LockChannelsSett
 	return organization_id, err
 }
 
+const lockPlaintextMessages = `-- name: LockPlaintextMessages :many
+SELECT id, conversation_id, body::text AS body
+FROM channels_messages
+WHERE organization_id = $1 AND project_id = $2::uuid
+  AND body IS NOT NULL
+ORDER BY id
+LIMIT $3::int
+FOR UPDATE SKIP LOCKED
+`
+
+type LockPlaintextMessagesParams struct {
+	OrganizationID string
+	ProjectID      uuid.UUID
+	ResultLimit    int32
+}
+
+type LockPlaintextMessagesRow struct {
+	ID             uuid.UUID
+	ConversationID uuid.UUID
+	Body           string
+}
+
+// One batch of a project's plaintext messages, soft-deleted ones included,
+// locked until the sealing transaction ends. SKIP LOCKED leaves a message a
+// concurrent transaction holds to the next pass.
+func (q *Queries) LockPlaintextMessages(ctx context.Context, arg LockPlaintextMessagesParams) ([]LockPlaintextMessagesRow, error) {
+	rows, err := q.db.Query(ctx, lockPlaintextMessages, arg.OrganizationID, arg.ProjectID, arg.ResultLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LockPlaintextMessagesRow
+	for rows.Next() {
+		var i LockPlaintextMessagesRow
+		if err := rows.Scan(&i.ID, &i.ConversationID, &i.Body); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const pickChannelsSealingStart = `-- name: PickChannelsSealingStart :one
+SELECT settings.organization_id, settings.project_id
+FROM channels_settings settings
+WHERE EXISTS (
+    SELECT 1 FROM channels_messages m
+    WHERE m.organization_id = settings.organization_id AND m.project_id = settings.project_id
+      AND m.body IS NOT NULL
+  )
+ORDER BY random()
+LIMIT 1
+`
+
+type PickChannelsSealingStartRow struct {
+	OrganizationID string
+	ProjectID      uuid.UUID
+}
+
+// A project chosen at random among those that still keep a plaintext message
+// body. Sealing starts each attempt there, so projects that keep failing at
+// the front of the keyset cannot use up every attempt's budget.
+func (q *Queries) PickChannelsSealingStart(ctx context.Context) (PickChannelsSealingStartRow, error) {
+	row := q.db.QueryRow(ctx, pickChannelsSealingStart)
+	var i PickChannelsSealingStartRow
+	err := row.Scan(&i.OrganizationID, &i.ProjectID)
+	return i, err
+}
+
 const publishChannelsEvent = `-- name: PublishChannelsEvent :exec
 SELECT pg_notify('channels_events', $1::text)
 `
@@ -2006,6 +2126,34 @@ func (q *Queries) RenewInstance(ctx context.Context, arg RenewInstanceParams) (C
 		&i.Deleted,
 	)
 	return i, err
+}
+
+const sealPlaintextMessage = `-- name: SealPlaintextMessage :exec
+UPDATE channels_messages
+SET body = NULL,
+    body_org_encrypted = $1::text,
+    updated_at = clock_timestamp()
+WHERE organization_id = $2 AND project_id = $3::uuid
+  AND id = $4
+  AND body IS NOT NULL
+`
+
+type SealPlaintextMessageParams struct {
+	BodyOrgEncrypted string
+	OrganizationID   string
+	ProjectID        uuid.UUID
+	ID               uuid.UUID
+}
+
+// Replaces a message's plaintext body with its sealed copy.
+func (q *Queries) SealPlaintextMessage(ctx context.Context, arg SealPlaintextMessageParams) error {
+	_, err := q.db.Exec(ctx, sealPlaintextMessage,
+		arg.BodyOrgEncrypted,
+		arg.OrganizationID,
+		arg.ProjectID,
+		arg.ID,
+	)
+	return err
 }
 
 const setChannelsEnabled = `-- name: SetChannelsEnabled :one

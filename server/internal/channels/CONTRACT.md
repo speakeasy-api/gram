@@ -496,6 +496,24 @@ Operational checks after a deploy:
   allocator is the bottleneck for a project. It serializes only the tail
   of writing transactions, so contention means genuine write volume in one
   project, not a bug.
+- `SELECT count(*) FROM channels_messages WHERE body IS NOT NULL` — message
+  bodies still in plaintext. The hourly cleanup seals them; a count that stops
+  falling with "channels message sealing failed for a project" in the worker
+  logs means a project's batch failed and its plaintext waits for a later
+  tick. Each attempt starts at a random project with plaintext, and retention
+  gets at most half of the attempt's time, so neither failing projects nor a
+  slow retention sweep keep the rest from being sealed. The logged error names the failed step and the organization and
+  project: a suspended or unavailable key points at the organization's
+  encryption, while a failed transaction, query or commit points at the
+  database.
+- The sealing sweep finds plaintext through `channels_messages_plaintext_body_idx`,
+  which its migration builds `CONCURRENTLY`. A failed build can leave an
+  invalid index whose name blocks a retry. Check it with
+  `SELECT indisvalid FROM pg_index WHERE indexrelid = 'channels_messages_plaintext_body_idx'::regclass`.
+  When it is false, run `DROP INDEX CONCURRENTLY channels_messages_plaintext_body_idx`
+  and apply the migration again through Atlas. When it is true but Atlas still
+  lists that revision as pending, mark the revision applied in Atlas instead
+  of rebuilding the index.
 
 ## Platform MCP assessment
 

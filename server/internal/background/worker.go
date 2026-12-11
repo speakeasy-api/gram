@@ -42,6 +42,7 @@ import (
 	bgtriggers "github.com/speakeasy-api/gram/server/internal/background/triggers"
 	"github.com/speakeasy-api/gram/server/internal/billing"
 	"github.com/speakeasy-api/gram/server/internal/cache"
+	"github.com/speakeasy-api/gram/server/internal/channels/messagebodies"
 	"github.com/speakeasy-api/gram/server/internal/chat"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/deviceintegrations/devicecredentials"
@@ -99,6 +100,11 @@ type WorkerOptions struct {
 	// MemoryEvals executes staff-started team memory eval runs. Nil makes a
 	// scheduled run fail with a configuration error.
 	MemoryEvals MemoryEvalRunner
+
+	// ChannelsMessageBodies seals Channels message bodies stored in plaintext
+	// before bodies were sealed, during the hourly Channels cleanup. Nil skips
+	// sealing.
+	ChannelsMessageBodies *messagebodies.Bodies
 
 	// CatalogPromotionDeliveryPaused suspends external guide writes without dropping jobs.
 	CatalogPromotionDeliveryPaused bool
@@ -286,6 +292,7 @@ func ForDeploymentProcessing(
 		HookFleetMetrics:               nil,
 		CatalogPromotions:              nil,
 		MemoryEvals:                    nil,
+		ChannelsMessageBodies:          nil,
 		CatalogPromotionDeliveryPaused: false,
 		DB:                             db,
 		GuardianPolicy:                 guardianPolicy,
@@ -405,6 +412,7 @@ func NewTemporalWorker(
 		HookFleetMetrics:               nil,
 		CatalogPromotions:              nil,
 		MemoryEvals:                    nil,
+		ChannelsMessageBodies:          nil,
 		CatalogPromotionDeliveryPaused: false,
 		MCPCatalog:                     nil,
 		GuardianPolicy:                 nil,
@@ -479,6 +487,7 @@ func NewTemporalWorker(
 			HookFleetMetrics:               conv.Default(o.HookFleetMetrics, opts.HookFleetMetrics),
 			CatalogPromotions:              conv.Default(o.CatalogPromotions, opts.CatalogPromotions),
 			MemoryEvals:                    conv.Default(o.MemoryEvals, opts.MemoryEvals),
+			ChannelsMessageBodies:          conv.Default(o.ChannelsMessageBodies, opts.ChannelsMessageBodies),
 			CatalogPromotionDeliveryPaused: o.CatalogPromotionDeliveryPaused || opts.CatalogPromotionDeliveryPaused,
 			GuardianPolicy:                 conv.Default(o.GuardianPolicy, opts.GuardianPolicy),
 			TunnelHTTPClient:               conv.Default(o.TunnelHTTPClient, opts.TunnelHTTPClient),
@@ -683,6 +692,7 @@ func NewTemporalWorker(
 		opts.Transcripts,
 	)
 	activities.memoryEvalRunner = opts.MemoryEvals
+	activities.channelsMessageBodies = opts.ChannelsMessageBodies
 
 	if opts.FleetHealthCache != nil {
 		temporalWorker.RegisterActivityWithOptions(opts.FleetHealthCache.Refresh, activity.RegisterOptions{Name: fleetHealthCacheActivity})

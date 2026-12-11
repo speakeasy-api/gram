@@ -57,6 +57,22 @@ func sealStoredMessage(t *testing.T, f *fixture, seq int64, threadID any, text s
 	setStoredBodies(t, f, seq, pgtype.Text{}, pgtype.Text{String: sealed, Valid: true})
 }
 
+// insertPlaintextMessage posts text from alice and stores its body the way
+// messages were stored before bodies were sealed. It returns the message's
+// sequence.
+func insertPlaintextMessage(t *testing.T, f *fixture, alice, thread map[string]any, text string) int64 {
+	t.Helper()
+	posted := f.post(t, "alice", "channels_post", map[string]any{
+		"instanceId": alice["instanceId"], "threadId": thread["id"],
+		"text": text, "idempotencyKey": "plaintext-" + text,
+	})
+	id, ok := posted["id"].(float64)
+	require.True(t, ok, "expected a numeric message id, got %T", posted["id"])
+	seq := int64(id)
+	setStoredBodies(t, f, seq, pgtype.Text{String: text, Valid: true}, pgtype.Text{})
+	return seq
+}
+
 func onlyMessageText(t *testing.T, payload any) string {
 	t.Helper()
 	items, ok := payload.([]any)

@@ -83,6 +83,58 @@ WHERE (settings.organization_id, settings.project_id) > (@after_organization_id:
 ORDER BY settings.organization_id, settings.project_id
 LIMIT sqlc.arg('result_limit')::int;
 
+-- name: ListChannelsProjectsWithPlaintextMessages :many
+-- Keyset page over the organization/project scopes that still keep a message
+-- body in plaintext, written before bodies were sealed. The EXISTS clause
+-- rides channels_messages_plaintext_body_idx, which holds only those messages,
+-- so once they are all sealed a pass costs one empty index probe per project.
+SELECT settings.organization_id, settings.project_id
+FROM channels_settings settings
+WHERE (settings.organization_id, settings.project_id) > (@after_organization_id::text, @after_project_id::uuid)
+  AND EXISTS (
+    SELECT 1 FROM channels_messages m
+    WHERE m.organization_id = settings.organization_id AND m.project_id = settings.project_id
+      AND m.body IS NOT NULL
+  )
+ORDER BY settings.organization_id, settings.project_id
+LIMIT sqlc.arg('result_limit')::int;
+
+-- name: PickChannelsSealingStart :one
+-- A project chosen at random among those that still keep a plaintext message
+-- body. Sealing starts each attempt there, so projects that keep failing at
+-- the front of the keyset cannot use up every attempt's budget.
+SELECT settings.organization_id, settings.project_id
+FROM channels_settings settings
+WHERE EXISTS (
+    SELECT 1 FROM channels_messages m
+    WHERE m.organization_id = settings.organization_id AND m.project_id = settings.project_id
+      AND m.body IS NOT NULL
+  )
+ORDER BY random()
+LIMIT 1;
+
+-- name: LockPlaintextMessages :many
+-- One batch of a project's plaintext messages, soft-deleted ones included,
+-- locked until the sealing transaction ends. SKIP LOCKED leaves a message a
+-- concurrent transaction holds to the next pass.
+SELECT id, conversation_id, body::text AS body
+FROM channels_messages
+WHERE organization_id = @organization_id AND project_id = @project_id::uuid
+  AND body IS NOT NULL
+ORDER BY id
+LIMIT sqlc.arg('result_limit')::int
+FOR UPDATE SKIP LOCKED;
+
+-- name: SealPlaintextMessage :exec
+-- Replaces a message's plaintext body with its sealed copy.
+UPDATE channels_messages
+SET body = NULL,
+    body_org_encrypted = @body_org_encrypted::text,
+    updated_at = clock_timestamp()
+WHERE organization_id = @organization_id AND project_id = @project_id::uuid
+  AND id = @id
+  AND body IS NOT NULL;
+
 -- name: GetChannelsAccessException :one
 SELECT * FROM channels_access_exceptions
 WHERE organization_id = @organization_id AND project_id = @project_id::uuid

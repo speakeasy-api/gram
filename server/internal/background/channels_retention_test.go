@@ -3,6 +3,7 @@ package background
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -109,6 +110,115 @@ func TestDrainChannelsRetention(t *testing.T) {
 		require.ErrorIs(t, err, failure)
 		require.Equal(t, 1, passes)
 	})
+}
+
+// TestDrainChannelsSealing verifies the bounded pass behavior of one sealing
+// attempt.
+func TestDrainChannelsSealing(t *testing.T) {
+	t.Parallel()
+	t.Run("each pass resumes where the previous one stopped", func(t *testing.T) {
+		t.Parallel()
+		var starts []string
+		require.NoError(t, drainChannelsSealing(t.Context(), "", func(_ context.Context, after string) (channels.SealResult, error) {
+			starts = append(starts, after)
+			next := map[string]string{"": "org_b", "org_b": ""}[after]
+			return channels.SealResult{Projects: 1, Messages: 10, Pending: false, Deferred: 0, Next: next}, nil
+		}))
+		require.Equal(t, []string{"", "org_b"}, starts)
+	})
+
+	t.Run("a full batch on an earlier page is revisited", func(t *testing.T) {
+		t.Parallel()
+		var starts []string
+		require.NoError(t, drainChannelsSealing(t.Context(), "", func(_ context.Context, after string) (channels.SealResult, error) {
+			starts = append(starts, after)
+			next := map[string]string{"": "org_b", "org_b": ""}[after]
+			pending := len(starts) == 1
+			return channels.SealResult{Projects: 1, Messages: 500, Pending: pending, Deferred: 0, Next: next}, nil
+		}))
+		require.Equal(t, []string{"", "org_b", "", "org_b"}, starts)
+	})
+
+	t.Run("a deferred project waits for the next tick", func(t *testing.T) {
+		t.Parallel()
+		passes := 0
+		require.NoError(t, drainChannelsSealing(t.Context(), "", func(context.Context, string) (channels.SealResult, error) {
+			passes++
+			return channels.SealResult{Projects: 1, Messages: 0, Pending: false, Deferred: 1, Next: ""}, nil
+		}))
+		require.Equal(t, 1, passes)
+	})
+
+	t.Run("exhausting the budget is retryable, not silent", func(t *testing.T) {
+		t.Parallel()
+		passes := 0
+		err := drainChannelsSealing(t.Context(), "", func(context.Context, string) (channels.SealResult, error) {
+			passes++
+			return channels.SealResult{Projects: 1, Messages: 500, Pending: true, Deferred: 0, Next: ""}, nil
+		})
+		require.ErrorContains(t, err, "budget exhausted")
+		require.Equal(t, channelsSealingMaxPassesPerAttempt, passes, "the budget must bound one attempt")
+	})
+
+	t.Run("a traversal from a random start wraps once to the first project", func(t *testing.T) {
+		t.Parallel()
+		var starts []string
+		require.NoError(t, drainChannelsSealing(t.Context(), "org_b", func(_ context.Context, after string) (channels.SealResult, error) {
+			starts = append(starts, after)
+			next := map[string]string{"": "org_b", "org_b": ""}[after]
+			return channels.SealResult{Projects: 1, Messages: 10, Pending: false, Deferred: 0, Next: next}, nil
+		}))
+		require.Equal(t, []string{"org_b", "", "org_b"}, starts)
+	})
+
+	t.Run("projects after a prefix that keeps failing are reached from a later start", func(t *testing.T) {
+		t.Parallel()
+		// One project per pass, keyed p00 to p29. The first 25 always fail, more
+		// than one attempt's budget, and the rest are healthy.
+		const projects, failing = 30, 25
+		name := func(i int) string { return fmt.Sprintf("p%02d", i) }
+		sealAll := func(start string) []string {
+			var sealed []string
+			_ = drainChannelsSealing(t.Context(), start, func(_ context.Context, after string) (channels.SealResult, error) {
+				i := 0
+				if after != "" {
+					_, _ = fmt.Sscanf(after, "p%d", &i)
+					i++
+				}
+				next := ""
+				if i < projects-1 {
+					next = name(i)
+				}
+				if i < failing {
+					return channels.SealResult{Projects: 1, Messages: 0, Pending: false, Deferred: 1, Next: next}, nil
+				}
+				sealed = append(sealed, name(i))
+				return channels.SealResult{Projects: 1, Messages: 10, Pending: false, Deferred: 0, Next: next}, nil
+			})
+			return sealed
+		}
+		require.Empty(t, sealAll(""), "from the first project the failing prefix uses the whole budget")
+		require.Equal(t, []string{"p25", "p26", "p27", "p28", "p29"}, sealAll(name(failing-2)))
+	})
+
+	t.Run("a failing pass stops immediately", func(t *testing.T) {
+		t.Parallel()
+		failure := errors.New("database unavailable")
+		passes := 0
+		err := drainChannelsSealing(t.Context(), "", func(context.Context, string) (channels.SealResult, error) {
+			passes++
+			return channels.SealResult{Projects: 0, Messages: 0, Pending: false, Deferred: 0, Next: ""}, failure
+		})
+		require.ErrorIs(t, err, failure)
+		require.Equal(t, 1, passes)
+	})
+}
+
+// TestChannelsRetentionPhaseLeavesTimeForSealing pins the retention phase to
+// at most half of an attempt, so sealing always has the rest.
+func TestChannelsRetentionPhaseLeavesTimeForSealing(t *testing.T) {
+	t.Parallel()
+	require.LessOrEqual(t, 2*channelsRetentionPhaseTimeout, channelsRetention.activityTimeout)
 }
 
 // TestChannelsRetentionRunTimeout pins the run timeout against the retry

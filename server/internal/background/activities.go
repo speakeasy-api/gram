@@ -42,6 +42,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/billingnotifications"
 	"github.com/speakeasy-api/gram/server/internal/businessmemory"
 	"github.com/speakeasy-api/gram/server/internal/cache"
+	"github.com/speakeasy-api/gram/server/internal/channels/messagebodies"
 	"github.com/speakeasy-api/gram/server/internal/chat"
 	"github.com/speakeasy-api/gram/server/internal/chat/analysis"
 	"github.com/speakeasy-api/gram/server/internal/chat/summaryjudge"
@@ -214,6 +215,7 @@ type Activities struct {
 	trialEmails                      *trialemails.Service
 	mcpResearch                      *activities.McpResearch
 	memoryEvalRunner                 MemoryEvalRunner
+	channelsMessageBodies            *messagebodies.Bodies
 	mcpApprovalRecheck               *activities.McpApprovalRecheck
 	billingNotifications             *billingnotifications.Service
 }
@@ -555,6 +557,7 @@ func NewActivities(
 		trialFixtureHandler:     trialFixtureHandler,
 		mcpResearch:             mcpResearch,
 		memoryEvalRunner:        nil,
+		channelsMessageBodies:   nil,
 		mcpApprovalRecheck:      mcpApprovalRecheck,
 		billingNotifications:    billingnotifications.NewService(logger, db, emailService, orgHosts),
 		// The judges draw on the same per-(org, model) bucket and the same
