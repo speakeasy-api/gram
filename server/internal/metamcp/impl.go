@@ -154,6 +154,9 @@ var gatewayWriteRefusals = []struct {
 }
 
 func gatewayWriteError(ctx context.Context, logger *slog.Logger, err error, unexpected string) error {
+	if errors.Is(err, serverissuer.ErrMissingOrganizationIssuer) {
+		return oops.E(oops.CodeInvalid, err, "%s", err).LogWarn(ctx, logger)
+	}
 	for _, refusal := range gatewayWriteRefusals {
 		if errors.Is(err, refusal.err) {
 			return oops.E(refusal.code, err, "%s", refusal.err.Error()).LogError(ctx, logger)
@@ -425,17 +428,22 @@ func (s *Service) UpdateMetaMcpServer(ctx context.Context, payload *gen.UpdateMe
 
 	// Defensive issuer wiring, mirroring create: an omitted issuer preserves
 	// the existing one (matching UpdateMCPServer's COALESCE) and a gateway
-	// that would end up issuer-less gets one minted, so no update path can
-	// strand a gateway in the anonymous trap. It also keeps every Code Mode
+	// that would end up issuer-less gets the organization's MCP sign-in, or is
+	// refused when the organization has none or several, so no update path
+	// can strand a gateway in the anonymous trap. It also keeps every Code Mode
 	// gateway signed in: anonymous callers never get Code Mode.
 	if !issuerID.Valid {
 		issuerID = existing.UserSessionIssuerID
 	}
 	if !issuerID.Valid {
-		issuerID, err = serverissuer.Mint(ctx, dbtx, authCtx.ActiveOrganizationID, *authCtx.ProjectID, payload.Name)
-		if err != nil {
-			return nil, oops.E(oops.CodeUnexpected, err, "mint meta mcp issuer").LogError(ctx, logger)
+		defaultID, err := serverissuer.OrganizationDefault(ctx, dbtx, authCtx.ActiveOrganizationID)
+		if errors.Is(err, serverissuer.ErrMissingOrganizationIssuer) {
+			return nil, oops.E(oops.CodeInvalid, err, "%s", err).LogWarn(ctx, logger)
 		}
+		if err != nil {
+			return nil, oops.E(oops.CodeUnexpected, err, "resolve default meta mcp issuer").LogError(ctx, logger)
+		}
+		issuerID = uuid.NullUUID{UUID: defaultID, Valid: true}
 	}
 
 	if err := s.lockIssuerReference(ctx, txRepo, authCtx.ActiveOrganizationID, *authCtx.ProjectID, issuerID); err != nil {

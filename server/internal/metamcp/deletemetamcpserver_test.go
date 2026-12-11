@@ -350,6 +350,6 @@ func TestDeleteMetaMcpServer_PreservesMemberOffers(t *testing.T) {
 	requireMemberOffers(t, ctx, ti, server, offer)
 
 	require.NoError(t, ti.service.DeleteMetaMcpServer(ctx, &gen.DeleteMetaMcpServerPayload{ID: meta.ID}))
-	require.False(t, issuerLive(t, ctx, ti, issuer), "the gateway was its issuer's last user")
+	require.True(t, issuerLive(t, ctx, ti, issuer), "the organization's MCP sign-in outlives a gateway that signed in through it")
 	requireMemberOffers(t, ctx, ti, server, offer)
 }

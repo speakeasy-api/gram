@@ -116,8 +116,9 @@ type CreateServerAndMcpServerPayload struct {
 	TransportType string
 	// For createServerAndMcpServer, the ID of an existing project- or
 	// organization-owned MCP sign-in to attach to the linked MCP server. Omit to
-	// mint a project issuer. The source-only createServer method rejects this
-	// field.
+	// sign in through the organization's MCP sign-in. This is its one
+	// organization-owned MCP sign-in, and the request is refused when it has none
+	// or several. The source-only createServer method rejects this field.
 	UserSessionIssuerID *string
 	// For createServerAndMcpServer, also give the signed-in user creating the
 	// server Connect on the linked MCP server. Creating a server gives its creator
@@ -180,8 +181,9 @@ type CreateServerPayload struct {
 	TransportType string
 	// For createServerAndMcpServer, the ID of an existing project- or
 	// organization-owned MCP sign-in to attach to the linked MCP server. Omit to
-	// mint a project issuer. The source-only createServer method rejects this
-	// field.
+	// sign in through the organization's MCP sign-in. This is its one
+	// organization-owned MCP sign-in, and the request is refused when it has none
+	// or several. The source-only createServer method rejects this field.
 	UserSessionIssuerID *string
 	// For createServerAndMcpServer, also give the signed-in user creating the
 	// server Connect on the linked MCP server. Creating a server gives its creator

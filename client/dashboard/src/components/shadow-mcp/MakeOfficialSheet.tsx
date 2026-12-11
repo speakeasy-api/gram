@@ -18,13 +18,7 @@ import {
 import { Spinner } from "@/components/ui/Spinner";
 import { Stack } from "@/components/ui/Stack";
 import { Text } from "@/components/ui/Text";
-import { McpSignInSelect } from "@/components/mcp-sign-in-select";
-import {
-  PROJECT_SPECIFIC_ISSUER_VALUE,
-  defaultCreationUserSessionIssuerValue,
-} from "@/components/mcp-sign-in-select.utils";
 import { useProject } from "@/contexts/Auth";
-import { useEffectiveUserSessionIssuers } from "@/hooks/useEffectiveUserSessionIssuers";
 import { useRBAC } from "@/hooks/useRBAC";
 import { useAgentCredentialFields } from "@/lib/authorization-servers";
 import { mcpServerRouteParam } from "@/lib/sources";
@@ -58,7 +52,7 @@ export type Created = {
  * Makes a Shadow MCP server official without leaving its page: Speakeasy
  * serves the same URL, and the new server is linked as the official version
  * in the same step. Everything is filled in from the checks; the identity
- * and sign-in choices most admins never change sit under Details.
+ * choice most admins never change sits under Details.
  */
 export function MakeOfficialSheet({
   server,
@@ -81,7 +75,6 @@ export function MakeOfficialSheet({
     !rbacLoading && hasScope("project:write", project.id);
   const createRemote = useCreateRemoteMcpSource();
   const link = useSaveShadowMCPOfficialServer();
-  const issuerQuery = useEffectiveUserSessionIssuers();
   const agentCredential = useAgentCredentialFields();
 
   const advertisesOAuth =
@@ -91,7 +84,6 @@ export function MakeOfficialSheet({
   const [identityMode, setIdentityMode] = useState<RemoteMcpCreationIdentity>(
     advertisesOAuth ? "user" : "none",
   );
-  const [issuerSelection, setIssuerSelection] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<Created | null>(null);
@@ -101,17 +93,10 @@ export function MakeOfficialSheet({
     if (!open) return;
     setName(shadowName);
     setIdentityMode(advertisesOAuth ? "user" : "none");
-    setIssuerSelection(null);
     setError(null);
     setCreated(null);
   }, [open, shadowName, advertisesOAuth]);
 
-  const defaultIssuer = defaultCreationUserSessionIssuerValue(
-    issuerQuery.organizationIssuers,
-  );
-  const selectedIssuer = issuerSelection ?? defaultIssuer;
-  const issuerBlocked =
-    issuerQuery.isLoading || issuerQuery.isError || selectedIssuer === "";
   const credentialMissing =
     identityMode === "agent" &&
     agentCredential.authorizationValue.trim() === "";
@@ -125,7 +110,7 @@ export function MakeOfficialSheet({
         : "Speakeasy adds no sign-in.";
 
   const submit = async () => {
-    if (submitting || issuerBlocked) return;
+    if (submitting) return;
     setSubmitting(true);
     setError(null);
     try {
@@ -133,10 +118,6 @@ export function MakeOfficialSheet({
         await createRemote.mutateAsync({
           name: name.trim() === "" ? undefined : name.trim(),
           url: server.canonicalServerUrl,
-          userSessionIssuerId:
-            selectedIssuer === PROJECT_SPECIFIC_ISSUER_VALUE
-              ? undefined
-              : selectedIssuer,
           identityMode,
           agentAuthorization:
             identityMode === "agent"
@@ -255,23 +236,6 @@ export function MakeOfficialSheet({
                     canCreateIdentity={canCreateIdentity}
                     rbacLoading={rbacLoading}
                   />
-                  <Stack gap={1}>
-                    <label className="text-sm leading-none font-medium">
-                      MCP sign-in
-                    </label>
-                    <McpSignInSelect
-                      issuers={issuerQuery.organizationIssuers}
-                      value={selectedIssuer}
-                      onValueChange={setIssuerSelection}
-                      includeProjectSpecific
-                      disabled={issuerQuery.isLoading || issuerQuery.isError}
-                    />
-                    <Text muted small>
-                      Where people sign in to Speakeasy before they reach this
-                      server. The organization&apos;s MCP sign-in suits most
-                      setups.
-                    </Text>
-                  </Stack>
                 </CollapsibleContent>
               </Collapsible>
 
@@ -301,10 +265,7 @@ export function MakeOfficialSheet({
               <Button
                 variant="primary"
                 disabled={
-                  submitting ||
-                  issuerBlocked ||
-                  credentialMissing ||
-                  cannotCreateIdentity
+                  submitting || credentialMissing || cannotCreateIdentity
                 }
                 onClick={() => void submit()}
               >

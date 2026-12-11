@@ -27,12 +27,6 @@ import { useCreateUnproxiedMcpSource } from "../unproxied-mcp/hooks";
 import { useVerifyRemoteMcpUrl } from "./useVerifyRemoteMcpUrl";
 import { VerifyRemoteMcpUrlAlert } from "./VerifyRemoteMcpUrlButton";
 import type { McpServer } from "@gram/client/models/components/mcpserver.js";
-import { McpSignInSelect } from "@/components/mcp-sign-in-select";
-import {
-  PROJECT_SPECIFIC_ISSUER_VALUE,
-  defaultCreationUserSessionIssuerValue,
-} from "@/components/mcp-sign-in-select.utils";
-import { useEffectiveUserSessionIssuers } from "@/hooks/useEffectiveUserSessionIssuers";
 import type { RemoteMcpCreationIdentity } from "./configureCreatedIdentity";
 import { MCP_AUTHENTICATION_SECTION_ID } from "@/pages/mcp/x/tabs/settings/sections/authentication/AuthenticationSection";
 import { CreationIdentityChoice } from "@/pages/mcp/x/tabs/settings/sections/authentication/CreationIdentityChoice";
@@ -70,7 +64,6 @@ function CreateRemoteMcpForm() {
     !rbacLoading && hasScope("project:write", project.id);
   const createRemote = useCreateRemoteMcpSource();
   const createUnproxied = useCreateUnproxiedMcpSource();
-  const issuerQuery = useEffectiveUserSessionIssuers();
   const newGuardrail = useNewServerGuardrail();
   const newAccess = useNewServerAccess();
 
@@ -94,7 +87,6 @@ function CreateRemoteMcpForm() {
   // successful check fills it in; once it is, it is kept.
   const [nameEdited, setNameEdited] = useState(() => name !== "");
   const [mode, setMode] = useState<ProxyMode>("proxied");
-  const [issuerSelection, setIssuerSelection] = useState<string | null>(null);
   const [identityMode, setIdentityMode] =
     useState<RemoteMcpCreationIdentity>("none");
   const [identityChoiceTouched, setIdentityChoiceTouched] = useState(false);
@@ -136,13 +128,6 @@ function CreateRemoteMcpForm() {
   const proxyRequired = !!flow.gatewayId || !!shadowServerSlug;
   const requiresVerification = mode === "proxied" || proxyRequired;
   const readyToSave = isVerified || !requiresVerification;
-  const defaultIssuerSelection = defaultCreationUserSessionIssuerValue(
-    issuerQuery.organizationIssuers,
-  );
-  const selectedIssuer = issuerSelection ?? defaultIssuerSelection;
-  const issuerSelectionBlocked =
-    mode === "proxied" &&
-    (issuerQuery.isLoading || issuerQuery.isError || selectedIssuer === "");
 
   useEffect(() => {
     if (!verify.result) {
@@ -208,7 +193,6 @@ function CreateRemoteMcpForm() {
       void verify.trigger();
       return;
     }
-    if (issuerSelectionBlocked) return;
     if (mode === "proxied" && isVerified && !newGuardrail.validation.ok) return;
     if ((mode === "proxied" || proxyRequired) && !newAccess.validation.ok)
       return;
@@ -231,10 +215,6 @@ function CreateRemoteMcpForm() {
         await createRemote.mutateAsync({
           name: trimmedName === "" ? undefined : trimmedName,
           url: url.trim(),
-          userSessionIssuerId:
-            selectedIssuer === PROJECT_SPECIFIC_ISSUER_VALUE
-              ? undefined
-              : selectedIssuer,
           identityMode,
           agentAuthorization:
             identityMode === "agent"
@@ -417,31 +397,6 @@ function CreateRemoteMcpForm() {
                 )}
               </Stack>
             )}
-
-            {mode === "proxied" ? (
-              <Stack gap={1}>
-                <label className="text-sm leading-none font-medium">
-                  MCP sign-in
-                </label>
-                <McpSignInSelect
-                  issuers={issuerQuery.organizationIssuers}
-                  value={selectedIssuer}
-                  onValueChange={setIssuerSelection}
-                  includeProjectSpecific
-                  disabled={issuerQuery.isLoading || issuerQuery.isError}
-                />
-                <Text muted small>
-                  Use an organization-wide MCP sign-in if one is available, or
-                  create one for this project.
-                </Text>
-                {issuerQuery.isError ? (
-                  <Alert variant="error" dismissible={false}>
-                    Couldn&apos;t load your organization&apos;s MCP sign-ins.
-                    Refresh the page to try again.
-                  </Alert>
-                ) : null}
-              </Stack>
-            ) : null}
           </fieldset>
           <GatewayAttachmentStatus flow={flow} />
           {mode === "proxied" && isVerified ? (
@@ -517,8 +472,7 @@ function CreateRemoteMcpForm() {
                   !newGuardrail.validation.ok) ||
                 ((mode === "proxied" || proxyRequired) &&
                   readyToSave &&
-                  !newAccess.validation.ok) ||
-                issuerSelectionBlocked
+                  !newAccess.validation.ok)
               }
             >
               {verify.isPending || isPending ? (

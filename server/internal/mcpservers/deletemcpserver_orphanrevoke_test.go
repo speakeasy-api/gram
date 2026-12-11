@@ -36,15 +36,17 @@ func TestDeleteMcpServer_RevokesOrphanedClientSessions(t *testing.T) {
 	require.NotNil(t, authCtx.ProjectID)
 
 	backendID := seedRemoteMcpServer(t, ctx, ti.conn, *authCtx.ProjectID).String()
+	projectIssuerID := createProjectIssuer(t, ctx, ti, authCtx.ActiveOrganizationID, *authCtx.ProjectID)
 	created, err := ti.service.CreateMcpServer(ctx, &gen.CreateMcpServerPayload{
-		SessionToken:      nil,
-		ApikeyToken:       nil,
-		ProjectSlugInput:  nil,
-		Name:              "orphan revoke server",
-		EnvironmentID:     nil,
-		RemoteMcpServerID: &backendID,
-		ToolsetID:         nil,
-		Visibility:        types.McpServerVisibility("disabled"),
+		SessionToken:        nil,
+		ApikeyToken:         nil,
+		ProjectSlugInput:    nil,
+		Name:                "orphan revoke server",
+		EnvironmentID:       nil,
+		UserSessionIssuerID: &projectIssuerID,
+		RemoteMcpServerID:   &backendID,
+		ToolsetID:           nil,
+		Visibility:          types.McpServerVisibility("disabled"),
 	})
 	require.NoError(t, err)
 	require.NotNil(t, created.UserSessionIssuerID)

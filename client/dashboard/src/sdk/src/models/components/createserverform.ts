@@ -34,7 +34,7 @@ export type CreateServerForm = {
    */
   url: string;
   /**
-   * For createServerAndMcpServer, the ID of an existing project- or organization-owned MCP sign-in to attach to the linked MCP server. Omit to mint a project issuer. The source-only createServer method rejects this field.
+   * For createServerAndMcpServer, the ID of an existing project- or organization-owned MCP sign-in to attach to the linked MCP server. Omit to sign in through the organization's MCP sign-in. This is its one organization-owned MCP sign-in, and the request is refused when it has none or several. The source-only createServer method rejects this field.
    */
   userSessionIssuerId?: string | undefined;
 };

@@ -1278,6 +1278,15 @@ WHERE issuer.id = $1
       AND project.deleted IS FALSE
       AND project.organization_id = issuer.organization_id
 
+    UNION ALL
+
+    SELECT 1
+    FROM meta_mcp_servers AS gateway
+    JOIN projects AS project ON project.id = gateway.project_id
+    WHERE gateway.user_session_issuer_id = issuer.id
+      AND gateway.deleted IS FALSE
+      AND project.deleted IS FALSE
+      AND project.organization_id = issuer.organization_id
   )
 RETURNING issuer.id, issuer.project_id, issuer.organization_id, issuer.attachment_scope, issuer.slug, issuer.authn_challenge_mode, issuer.session_duration, issuer.session_inactivity_timeout_seconds, issuer.client_id_metadata_admission_mode, issuer.dynamic_client_registration_admission_mode, issuer.trusted_remote_session_issuer_id, issuer.trusted_remote_session_client_id, issuer.use_authentication_host, issuer.authorization_server_mode, issuer.pinned_issuer_url, issuer.created_at, issuer.updated_at, issuer.deleted_at, issuer.deleted, issuer.allowed_redirect_hosts
 ), tombstones AS (
@@ -3368,6 +3377,43 @@ func (q *Queries) ListIssuerRetierServers(ctx context.Context, arg ListIssuerRet
 	return items, nil
 }
 
+const listLiveOrganizationUserSessionIssuerIDs = `-- name: ListLiveOrganizationUserSessionIssuerIDs :many
+SELECT id
+FROM user_session_issuers
+WHERE project_id IS NULL
+  AND organization_id = $1::text
+  AND deleted IS FALSE
+ORDER BY id
+LIMIT $2
+`
+
+type ListLiveOrganizationUserSessionIssuerIDsParams struct {
+	OrganizationID string
+	LimitValue     int32
+}
+
+// Live organization-owned issuers, up to limit_value, for callers that only
+// need to know whether there is exactly one.
+func (q *Queries) ListLiveOrganizationUserSessionIssuerIDs(ctx context.Context, arg ListLiveOrganizationUserSessionIssuerIDsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listLiveOrganizationUserSessionIssuerIDs, arg.OrganizationID, arg.LimitValue)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMCPServersForUserSessionIssuerMigration = `-- name: ListMCPServersForUserSessionIssuerMigration :many
 WITH transferred_registrations AS MATERIALIZED (
     SELECT client.remote_session_client_id AS id
@@ -3749,21 +3795,41 @@ func (q *Queries) ListOrganizationUserSessionIssuerCimdClientsByIssuerID(ctx con
 }
 
 const listOrganizationUserSessionIssuerMCPServers = `-- name: ListOrganizationUserSessionIssuerMCPServers :many
-SELECT server.id,
-       COALESCE(server.name, server.slug, server.id::text)::text AS name,
-       project.id AS project_id,
-       project.name AS project_name
-FROM user_session_issuers AS issuer
-JOIN mcp_servers AS server ON server.user_session_issuer_id = issuer.id
-JOIN projects AS project ON project.id = server.project_id
-WHERE issuer.id = $1
-  AND issuer.project_id IS NULL
-  AND issuer.organization_id = $2::text
-  AND issuer.deleted IS FALSE
-  AND server.deleted IS FALSE
-  AND project.deleted IS FALSE
-  AND project.organization_id = issuer.organization_id
-ORDER BY project.name, COALESCE(server.name, server.slug, server.id::text), server.id
+SELECT listed.id, listed.name, listed.project_id, listed.project_name
+FROM (
+  SELECT server.id,
+         COALESCE(server.name, server.slug, server.id::text)::text AS name,
+         project.id AS project_id,
+         project.name AS project_name
+  FROM user_session_issuers AS issuer
+  JOIN mcp_servers AS server ON server.user_session_issuer_id = issuer.id
+  JOIN projects AS project ON project.id = server.project_id
+  WHERE issuer.id = $1
+    AND issuer.project_id IS NULL
+    AND issuer.organization_id = $2::text
+    AND issuer.deleted IS FALSE
+    AND server.deleted IS FALSE
+    AND project.deleted IS FALSE
+    AND project.organization_id = issuer.organization_id
+
+  UNION ALL
+
+  SELECT gateway.id,
+         gateway.name::text AS name,
+         project.id AS project_id,
+         project.name AS project_name
+  FROM user_session_issuers AS issuer
+  JOIN meta_mcp_servers AS gateway ON gateway.user_session_issuer_id = issuer.id
+  JOIN projects AS project ON project.id = gateway.project_id
+  WHERE issuer.id = $1
+    AND issuer.project_id IS NULL
+    AND issuer.organization_id = $2::text
+    AND issuer.deleted IS FALSE
+    AND gateway.deleted IS FALSE
+    AND project.deleted IS FALSE
+    AND project.organization_id = issuer.organization_id
+) AS listed
+ORDER BY listed.project_name, listed.name, listed.id
 `
 
 type ListOrganizationUserSessionIssuerMCPServersParams struct {
@@ -3778,6 +3844,7 @@ type ListOrganizationUserSessionIssuerMCPServersRow struct {
 	ProjectName string
 }
 
+// MCP servers and gateways that sign in through the issuer.
 func (q *Queries) ListOrganizationUserSessionIssuerMCPServers(ctx context.Context, arg ListOrganizationUserSessionIssuerMCPServersParams) ([]ListOrganizationUserSessionIssuerMCPServersRow, error) {
 	rows, err := q.db.Query(ctx, listOrganizationUserSessionIssuerMCPServers, arg.UserSessionIssuerID, arg.OrganizationID)
 	if err != nil {

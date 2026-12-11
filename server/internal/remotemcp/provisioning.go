@@ -28,6 +28,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/remotemcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	usersessionbindings "github.com/speakeasy-api/gram/server/internal/usersessions/bindings"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/serverissuer"
 )
 
 const dashboardRemoteMCPInitialVisibility = "disabled"
@@ -137,6 +138,9 @@ func (s *RemoteMCPProvisioningService) ProvisionDashboardRemoteMCP(ctx context.C
 	if err != nil {
 		if errors.Is(err, usersessionbindings.ErrNotFound) {
 			return RemoteMCPProvisioningResult{}, oops.E(oops.CodeNotFound, err, "MCP sign-in not found")
+		}
+		if errors.Is(err, serverissuer.ErrMissingOrganizationIssuer) {
+			return RemoteMCPProvisioningResult{}, oops.E(oops.CodeInvalid, err, "%s", err)
 		}
 		return RemoteMCPProvisioningResult{}, oops.E(oops.CodeUnexpected, err, "materialize remote-backed MCP server")
 	}

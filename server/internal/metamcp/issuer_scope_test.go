@@ -13,6 +13,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	usersessionsrepo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
@@ -34,7 +35,7 @@ func TestMetaMcpServer_OrganizationIssuer(t *testing.T) {
 	ctx, ti := newTestService(t)
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	require.True(t, ok)
-	issuerID := seedOrganizationIssuer(t, ctx, ti, authCtx.ActiveOrganizationID)
+	issuerID := testenv.OrganizationIssuerID(t, ctx, ti.conn, authCtx.ActiveOrganizationID)
 
 	created, err := ti.service.CreateMetaMcpServer(ctx, &gen.CreateMetaMcpServerPayload{
 		Name: "organization issuer gateway", UserSessionIssuerID: conv.PtrEmpty(issuerID.String()),

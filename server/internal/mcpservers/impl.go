@@ -256,6 +256,9 @@ func (s *Service) CreateMcpServer(ctx context.Context, payload *gen.CreateMcpSer
 		if errors.Is(err, errProviderSetupPending) {
 			return nil, oops.E(oops.CodeInvalid, err, "%s", err).LogError(ctx, logger)
 		}
+		if errors.Is(err, serverissuer.ErrMissingOrganizationIssuer) {
+			return nil, oops.E(oops.CodeInvalid, err, "%s", err).LogWarn(ctx, logger)
+		}
 		if errors.Is(err, ErrServerReferenceOutsideProject) {
 			return nil, oops.E(oops.CodeInvalid, err, "invalid mcp server").LogError(ctx, logger)
 		}
@@ -940,28 +943,28 @@ func (s *Service) UpdateMcpServer(ctx context.Context, payload *gen.UpdateMcpSer
 		return nil, err
 	}
 
-	// Resolve name: nil = leave existing; non-nil = trim and require non-empty.
-	name := existing.Name
-	if payload.Name != nil {
-		trimmed := strings.TrimSpace(*payload.Name)
-		if trimmed == "" {
-			return nil, oops.E(oops.CodeBadRequest, nil, "name must be non-empty").LogError(ctx, logger)
-		}
-		name = conv.ToPGText(trimmed)
-	}
-
-	// Always recompute slug from the post-update name so it tracks the name
-	// even when the name didn't change (idempotent).
-	slug, err := computeServerSlug(conv.FromPGTextOrEmpty[string](name), serverID)
-	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "compute server slug").LogError(ctx, logger)
+	// A nil name leaves the existing one; a given name must not be blank.
+	if payload.Name != nil && strings.TrimSpace(*payload.Name) == "" {
+		return nil, oops.E(oops.CodeBadRequest, nil, "name must be non-empty").LogError(ctx, logger)
 	}
 
 	// NULL leaves the stored issuer untouched (the update query COALESCEs).
 	// A backend switch onto remote/tunneled from a backend that never carried
-	// one (toolset, unproxied) needs a fresh mint here; a server whose issuer
-	// was detached keeps none.
+	// one (toolset, unproxied) takes the organization's MCP sign-in, and is
+	// refused when the organization has none or several. A server whose
+	// issuer was detached keeps none.
 	issuerID := ids.UserSessionIssuerID
+	switchesOntoSignIn := ((ids.RemoteMcpServerID.Valid && ids.RemoteMcpServerID != existing.RemoteMcpServerID) || (ids.TunneledMcpServerID.Valid && ids.TunneledMcpServerID != existing.TunneledMcpServerID)) && !existing.UserSessionIssuerID.Valid
+	if !clearIssuer && !issuerID.Valid && switchesOntoSignIn {
+		defaultID, err := serverissuer.OrganizationDefault(ctx, dbtx, authCtx.ActiveOrganizationID)
+		if errors.Is(err, serverissuer.ErrMissingOrganizationIssuer) {
+			return nil, oops.E(oops.CodeInvalid, err, "%s", err).LogWarn(ctx, logger)
+		}
+		if err != nil {
+			return nil, oops.E(oops.CodeUnexpected, err, "resolve default mcp server issuer").LogError(ctx, logger)
+		}
+		issuerID = uuid.NullUUID{UUID: defaultID, Valid: true}
+	}
 	if clearIssuer && existing.UserSessionIssuerID.Valid {
 		if err := lifecycle.GuardServerIssuerEMABindings(ctx, dbtx, authCtx.ActiveOrganizationID, *authCtx.ProjectID, existing.UserSessionIssuerID.UUID); err != nil {
 			return nil, err //nolint:wrapcheck // oops errors pass through.
@@ -975,11 +978,6 @@ func (s *Service) UpdateMcpServer(ctx context.Context, payload *gen.UpdateMcpSer
 				return nil, oops.E(oops.CodeNotFound, err, "MCP sign-in not found").LogError(ctx, logger)
 			}
 			return nil, oops.E(oops.CodeUnexpected, err, "validate inbound session issuer").LogError(ctx, logger)
-		}
-	case ((ids.RemoteMcpServerID.Valid && ids.RemoteMcpServerID != existing.RemoteMcpServerID) || (ids.TunneledMcpServerID.Valid && ids.TunneledMcpServerID != existing.TunneledMcpServerID)) && !existing.UserSessionIssuerID.Valid:
-		issuerID, err = serverissuer.Mint(ctx, dbtx, authCtx.ActiveOrganizationID, *authCtx.ProjectID, slug)
-		if err != nil {
-			return nil, oops.E(oops.CodeUnexpected, err, "mint mcp server issuer").LogError(ctx, logger)
 		}
 	}
 

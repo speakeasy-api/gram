@@ -52,7 +52,7 @@ export type CreateMetaMcpServerForm = {
    */
   networkAccessMode?: CreateMetaMcpServerFormNetworkAccessMode | undefined;
   /**
-   * The ID of the MCP sign-in used to authenticate callers. Omit for no issuer.
+   * The ID of the MCP sign-in used to authenticate callers. Omit to use the organization's MCP sign-in. This is its one organization-owned MCP sign-in, and the request is refused when it has none or several.
    */
   userSessionIssuerId?: string | undefined;
   /**

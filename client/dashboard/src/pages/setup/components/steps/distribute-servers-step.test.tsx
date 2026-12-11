@@ -15,7 +15,6 @@ const serverState = vi.hoisted(() => ({
   workflow: {
     phase: "configure",
     canInstall: false,
-    installBlockedReason: undefined as string | undefined,
     statuses: [] as Array<Record<string, unknown>>,
     startInstall: vi.fn(),
     reset: vi.fn(),
@@ -104,7 +103,6 @@ beforeEach(() => {
   serverState.catalog.data.servers = [];
   serverState.workflow.phase = "configure";
   serverState.workflow.canInstall = false;
-  serverState.workflow.installBlockedReason = undefined;
   serverState.workflow.statuses = [];
   serverState.workflow.startInstall.mockReset();
   serverState.workflow.reset.mockReset();
@@ -129,7 +127,7 @@ function renderStep(onComplete: () => void) {
 
 describe("DistributeServersStep", () => {
   it.each(["dcr", "cimd"])(
-    "offers %s servers and surfaces blocked installs",
+    "offers %s servers and starts their install",
     async (method) => {
       serverState.catalog.data.servers = [
         {
@@ -147,8 +145,7 @@ describe("DistributeServersStep", () => {
           ],
         },
       ];
-      serverState.workflow.installBlockedReason =
-        "Could not load the organization's issuers.";
+      serverState.workflow.canInstall = true;
       renderStep(() => {});
 
       fireEvent.click(screen.getByRole("button", { name: /Example Server/ }));
@@ -156,10 +153,9 @@ describe("DistributeServersStep", () => {
         screen.getByRole("button", { name: "Distribute 1 server" }),
       );
 
-      expect(
-        await screen.findByText("Could not load the organization's issuers."),
-      ).toBeTruthy();
-      expect(serverState.workflow.startInstall).not.toHaveBeenCalled();
+      await waitFor(() =>
+        expect(serverState.workflow.startInstall).toHaveBeenCalled(),
+      );
     },
   );
 

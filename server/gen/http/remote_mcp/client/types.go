@@ -25,8 +25,9 @@ type CreateServerRequestBody struct {
 	TransportType string `form:"transport_type" json:"transport_type" xml:"transport_type"`
 	// For createServerAndMcpServer, the ID of an existing project- or
 	// organization-owned MCP sign-in to attach to the linked MCP server. Omit to
-	// mint a project issuer. The source-only createServer method rejects this
-	// field.
+	// sign in through the organization's MCP sign-in. This is its one
+	// organization-owned MCP sign-in, and the request is refused when it has none
+	// or several. The source-only createServer method rejects this field.
 	UserSessionIssuerID *string `form:"user_session_issuer_id,omitempty" json:"user_session_issuer_id,omitempty" xml:"user_session_issuer_id,omitempty"`
 	// For createServerAndMcpServer, also give the signed-in user creating the
 	// server Connect on the linked MCP server. Creating a server gives its creator
@@ -55,8 +56,9 @@ type CreateServerAndMcpServerRequestBody struct {
 	TransportType string `form:"transport_type" json:"transport_type" xml:"transport_type"`
 	// For createServerAndMcpServer, the ID of an existing project- or
 	// organization-owned MCP sign-in to attach to the linked MCP server. Omit to
-	// mint a project issuer. The source-only createServer method rejects this
-	// field.
+	// sign in through the organization's MCP sign-in. This is its one
+	// organization-owned MCP sign-in, and the request is refused when it has none
+	// or several. The source-only createServer method rejects this field.
 	UserSessionIssuerID *string `form:"user_session_issuer_id,omitempty" json:"user_session_issuer_id,omitempty" xml:"user_session_issuer_id,omitempty"`
 	// For createServerAndMcpServer, also give the signed-in user creating the
 	// server Connect on the linked MCP server. Creating a server gives its creator

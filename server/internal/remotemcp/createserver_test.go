@@ -21,6 +21,7 @@ import (
 	organizationsrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	remotemcpproxy "github.com/speakeasy-api/gram/server/internal/remotemcp/proxy"
 	"github.com/speakeasy-api/gram/server/internal/remotemcp/repo"
+	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	usersessionsrepo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
@@ -74,14 +75,7 @@ func TestCreateServerAndMcpServer(t *testing.T) {
 	require.Equal(t, uuid.MustParse(remote.ID), storedMcpServer.RemoteMcpServerID.UUID)
 	require.True(t, storedMcpServer.RemoteMcpServerID.Valid)
 	require.Equal(t, "disabled", storedMcpServer.Visibility)
-	require.True(t, storedMcpServer.UserSessionIssuerID.Valid)
-
-	issuer, err := usersessionsrepo.New(ti.conn).GetUserSessionIssuerByID(ctx, usersessionsrepo.GetUserSessionIssuerByIDParams{
-		ID:        storedMcpServer.UserSessionIssuerID.UUID,
-		ProjectID: *authCtx.ProjectID,
-	})
-	require.NoError(t, err)
-	require.NotEmpty(t, issuer.Slug)
+	require.Equal(t, uuid.NullUUID{UUID: testenv.OrganizationIssuerID(t, ctx, ti.conn, authCtx.ActiveOrganizationID), Valid: true}, storedMcpServer.UserSessionIssuerID, "the server signs in through the organization's MCP sign-in")
 
 	afterRemoteAuditCount, err := audittest.AuditLogCountByAction(ctx, ti.conn, audit.ActionRemoteMcpServerCreate)
 	require.NoError(t, err)

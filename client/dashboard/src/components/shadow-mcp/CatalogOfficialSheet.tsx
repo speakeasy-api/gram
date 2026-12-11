@@ -482,12 +482,6 @@ export function CatalogOfficialSheet({
                 </CollapsibleContent>
               </Collapsible>
 
-              {workflow.phase === "configure" &&
-              workflow.installBlockedReason ? (
-                <Alert variant="error" dismissible={false}>
-                  {workflow.installBlockedReason}
-                </Alert>
-              ) : null}
               {error ? (
                 <Alert variant="error" dismissible={false}>
                   {error}

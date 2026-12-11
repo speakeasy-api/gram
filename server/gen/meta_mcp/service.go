@@ -29,11 +29,13 @@ type Service interface {
 	// organization admin.
 	ListMetaMcpServersForOrg(context.Context, *ListMetaMcpServersForOrgPayload) (res *ListMetaMcpServersForOrgResult, err error)
 	// Update a meta MCP server. Omitting user_session_issuer_id preserves the
-	// stored issuer, and a gateway that would end up without one gets a dedicated
-	// issuer minted — an update can never leave a gateway serving anonymously.
-	// Omitting visibility or network_access_mode preserves the respective stored
-	// value, so a caller that does not manage those policies cannot change them by
-	// saving an unrelated field.
+	// stored issuer, and a gateway that would end up without one signs in through
+	// the organization's MCP sign-in, so an update can never leave a gateway
+	// serving anonymously. This is its one organization-owned MCP sign-in, and the
+	// request is refused when it has none or several. Omitting visibility or
+	// network_access_mode preserves the respective stored value, so a caller that
+	// does not manage those policies cannot change them by saving an unrelated
+	// field.
 	UpdateMetaMcpServer(context.Context, *UpdateMetaMcpServerPayload) (res *types.MetaMcpServer, err error)
 	// Delete a meta MCP server. Its live memberships and MCP endpoints are deleted
 	// along with it.
@@ -92,7 +94,9 @@ type CreateMetaMcpServerPayload struct {
 	ProjectSlugInput *string
 	// The display name of the meta MCP server
 	Name string
-	// The ID of the MCP sign-in used to authenticate callers. Omit for no issuer.
+	// The ID of the MCP sign-in used to authenticate callers. Omit to use the
+	// organization's MCP sign-in. This is its one organization-owned MCP sign-in,
+	// and the request is refused when it has none or several.
 	UserSessionIssuerID *string
 	// The visibility of the gateway. Defaults to private, which requires callers
 	// to authenticate.
@@ -198,7 +202,8 @@ type UpdateMetaMcpServerPayload struct {
 	ID string
 	// The display name of the meta MCP server
 	Name string
-	// The ID of the MCP sign-in used to authenticate callers. Omit for no issuer.
+	// The ID of the MCP sign-in used to authenticate callers. Omit to keep the
+	// stored MCP sign-in.
 	UserSessionIssuerID *string
 	// The visibility of the gateway. Omit to leave it unchanged.
 	Visibility *types.MetaMcpServerVisibility

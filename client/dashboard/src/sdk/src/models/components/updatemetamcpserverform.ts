@@ -51,7 +51,7 @@ export type UpdateMetaMcpServerFormVisibility = ClosedEnum<
 >;
 
 /**
- * Form for updating a meta MCP server. Omitting user_session_issuer_id preserves the stored issuer (one is minted if the gateway has none); omitting visibility or network_access_mode preserves the respective stored value.
+ * Form for updating a meta MCP server. Omitting user_session_issuer_id preserves the stored issuer, and a gateway with none signs in through the organization's MCP sign-in on the same rule as create; omitting visibility or network_access_mode preserves the respective stored value.
  */
 export type UpdateMetaMcpServerForm = {
   /**
@@ -75,7 +75,7 @@ export type UpdateMetaMcpServerForm = {
    */
   networkAccessMode?: UpdateMetaMcpServerFormNetworkAccessMode | undefined;
   /**
-   * The ID of the MCP sign-in used to authenticate callers. Omit for no issuer.
+   * The ID of the MCP sign-in used to authenticate callers. Omit to keep the stored MCP sign-in.
    */
   userSessionIssuerId?: string | undefined;
   /**

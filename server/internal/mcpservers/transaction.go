@@ -126,15 +126,20 @@ func createMCPServerInLockedTransaction(ctx context.Context, tx pgx.Tx, auditLog
 		return repo.McpServer{}, fmt.Errorf("compute MCP server slug: %w", err)
 	}
 
+	// A remote or tunneled server always signs in. With no issuer named it
+	// takes the organization's MCP sign-in, and is refused when the
+	// organization has none or several.
 	issuerID := input.UserSessionIssuerID
+	if !issuerID.Valid && (input.RemoteMCPServerID.Valid || input.TunneledMCPServerID.Valid) {
+		defaultID, err := serverissuer.OrganizationDefault(ctx, tx, input.OrganizationID)
+		if err != nil {
+			return repo.McpServer{}, fmt.Errorf("resolve default MCP server issuer: %w", err)
+		}
+		issuerID = uuid.NullUUID{UUID: defaultID, Valid: true}
+	}
 	if issuerID.Valid {
 		if _, err := usersessionbindings.ValidateAndLock(ctx, tx, issuerID.UUID, input.ProjectID, input.OrganizationID); err != nil {
 			return repo.McpServer{}, fmt.Errorf("validate selected inbound session issuer: %w", err)
-		}
-	} else if input.RemoteMCPServerID.Valid || input.TunneledMCPServerID.Valid {
-		issuerID, err = serverissuer.Mint(ctx, tx, input.OrganizationID, input.ProjectID, slug)
-		if err != nil {
-			return repo.McpServer{}, fmt.Errorf("mint MCP server issuer: %w", err)
 		}
 	}
 

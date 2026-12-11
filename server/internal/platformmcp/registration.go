@@ -32,9 +32,9 @@ import (
 	platformrepo "github.com/speakeasy-api/gram/server/internal/platformmcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotemcp"
 	remotemcprepo "github.com/speakeasy-api/gram/server/internal/remotemcp/repo"
-	"github.com/speakeasy-api/gram/server/internal/sessionlimits"
 	"github.com/speakeasy-api/gram/server/internal/urn"
-	usersessionsrepo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
+	usersessionbindings "github.com/speakeasy-api/gram/server/internal/usersessions/bindings"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/serverissuer"
 )
 
 const (
@@ -870,21 +870,18 @@ func (s *RegistrationStore) createPrivateRegistrationComponents(ctx context.Cont
 			return platformrepo.PlatformMcpCatalogRegistration{}, fmt.Errorf("create platform mcp non-secret configuration header: %w", err)
 		}
 	}
-	issuer, err := usersessionsrepo.New(tx).CreateUserSessionIssuer(ctx, usersessionsrepo.CreateUserSessionIssuerParams{
-		ProjectID:          project.ID,
-		OrganizationID:     conv.ToPGText(registration.OrganizationID),
-		Slug:               "platform-mcp-issuer-" + suffix,
-		AuthnChallengeMode: "interactive",
-		SessionDuration: pgtype.Interval{
-			Microseconds: (sessionlimits.DefaultIssuerMaximumHours * time.Hour).Microseconds(),
-			Valid:        true,
-		},
-		SessionInactivityTimeoutSeconds: pgtype.Int4{Int32: sessionlimits.DefaultIssuerInactivitySeconds, Valid: true},
-		AllowedRedirectHosts:            nil,
-	})
+	// The server signs in through the organization's MCP sign-in, and
+	// registration is refused when the organization has none or several.
+	// The registration does not own that issuer: it serves other MCPs, so
+	// nothing here may change or remove it.
+	defaultID, err := serverissuer.OrganizationDefault(ctx, tx, registration.OrganizationID)
 	if err != nil {
-		return platformrepo.PlatformMcpCatalogRegistration{}, fmt.Errorf("create platform mcp session issuer: %w", err)
+		return platformrepo.PlatformMcpCatalogRegistration{}, fmt.Errorf("resolve platform mcp default session issuer: %w", err)
 	}
+	if _, err := usersessionbindings.ValidateAndLock(ctx, tx, defaultID, project.ID, registration.OrganizationID); err != nil {
+		return platformrepo.PlatformMcpCatalogRegistration{}, fmt.Errorf("lock platform mcp default session issuer: %w", err)
+	}
+	issuerID := uuid.NullUUID{UUID: defaultID, Valid: true}
 	serverID, err := uuid.NewV7()
 	if err != nil {
 		return platformrepo.PlatformMcpCatalogRegistration{}, fmt.Errorf("generate platform mcp server id: %w", err)
@@ -912,7 +909,7 @@ func (s *RegistrationStore) createPrivateRegistrationComponents(ctx context.Cont
 		ProjectID:           project.ID,
 		Name:                optionalText(displayName),
 		Slug:                optionalText(serverSlug),
-		UserSessionIssuerID: uuid.NullUUID{UUID: issuer.ID, Valid: true},
+		UserSessionIssuerID: issuerID,
 		RemoteMcpServerID:   uuid.NullUUID{UUID: remote.ID, Valid: true},
 		Visibility:          "private",
 	})
@@ -944,8 +941,8 @@ func (s *RegistrationStore) createPrivateRegistrationComponents(ctx context.Cont
 		Status:                 registrationStatusRegistered,
 		RemoteMcpServerID:      uuid.NullUUID{UUID: remote.ID, Valid: true},
 		RemoteMcpServerOwned:   true,
-		UserSessionIssuerID:    uuid.NullUUID{UUID: issuer.ID, Valid: true},
-		UserSessionIssuerOwned: true,
+		UserSessionIssuerID:    issuerID,
+		UserSessionIssuerOwned: false,
 		McpServerID:            uuid.NullUUID{UUID: server.ID, Valid: true},
 		McpServerOwned:         true,
 		McpEndpointID:          uuid.NullUUID{UUID: endpoint.ID, Valid: true},

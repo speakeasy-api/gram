@@ -22,7 +22,6 @@ const mockUnproxiedCreateServer = vi.fn();
 const mockUnproxiedDeleteServer = vi.fn();
 const mockFetchImageFromURL = vi.fn();
 const mockMcpMetadataSet = vi.fn();
-const mockUseEffectiveUserSessionIssuers = vi.fn();
 const mockSetShadowMCPOfficialServer = vi.fn();
 
 // Return a stable client reference to avoid re-render loops from useCallback deps
@@ -76,10 +75,6 @@ vi.mock("@/contexts/Fetcher", () => ({
   useFetcher: () => ({ fetch: mockAuthedFetch }),
 }));
 
-vi.mock("@/hooks/useEffectiveUserSessionIssuers", () => ({
-  useEffectiveUserSessionIssuers: (...args: unknown[]) =>
-    mockUseEffectiveUserSessionIssuers(...args),
-}));
 vi.mock("sonner", () => ({
   toast: { warning: vi.fn(), success: vi.fn(), error: vi.fn() },
 }));
@@ -143,7 +138,6 @@ import { useMcpServers } from "@gram/client/react-query/mcpServers.js";
 import { useRemoteMcpServers } from "@gram/client/react-query/remoteMcpServers.js";
 import type { CatalogServer } from "@/pages/catalog/hooks";
 import {
-  ISSUER_LOOKUP_FAILED_MESSAGE,
   headerValueKey,
   useRemoteMcpInstallWorkflow,
 } from "./useRemoteMcpInstallWorkflow";
@@ -204,12 +198,6 @@ const DUPLICATE_SHADOW_REPLACEMENTS = [
 describe("useRemoteMcpInstallWorkflow", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockUseEffectiveUserSessionIssuers.mockReturnValue({
-      issuers: [],
-      organizationIssuers: [],
-      isLoading: false,
-      isError: false,
-    });
     mockUseRemoteMcpServers.mockReturnValue({
       data: undefined,
     } as ReturnType<typeof useRemoteMcpServers>);
@@ -863,14 +851,8 @@ describe("useRemoteMcpInstallWorkflow", () => {
     });
   }
 
-  it("sets up User Identity on an organization issuer for noninteractive catalog installs", async () => {
+  it("names no MCP sign-in, so the server picks the organization's", async () => {
     stubUserIdentityDiscovery();
-    mockUseEffectiveUserSessionIssuers.mockReturnValue({
-      issuers: [{ id: "project-issuer" }, { id: "organization-issuer" }],
-      organizationIssuers: [{ id: "organization-issuer" }],
-      isLoading: false,
-      isError: false,
-    });
     const servers = [makeServer({ title: "My Server", supportsDcr: true })];
     const { result } = renderHook(() =>
       useRemoteMcpInstallWorkflow({ servers }),
@@ -881,8 +863,8 @@ describe("useRemoteMcpInstallWorkflow", () => {
     await waitFor(() => expect(result.current.phase).toBe("complete"));
     expect(mockMcpServersCreate).toHaveBeenCalledWith(
       {
-        createMcpServerForm: expect.objectContaining({
-          userSessionIssuerId: "organization-issuer",
+        createMcpServerForm: expect.not.objectContaining({
+          userSessionIssuerId: expect.anything(),
         }),
       },
       undefined,
@@ -900,72 +882,6 @@ describe("useRemoteMcpInstallWorkflow", () => {
       undefined,
       undefined,
     );
-  });
-
-  it("lets auto-config bind a client to the project-specific issuer", async () => {
-    stubUserIdentityDiscovery();
-    const servers = [makeServer({ title: "My Server", supportsDcr: true })];
-    const { result } = renderHook(() =>
-      useRemoteMcpInstallWorkflow({ servers }),
-    );
-
-    await startInstall(result);
-
-    await waitFor(() => expect(result.current.phase).toBe("complete"));
-    expect(mockMcpServersCreate).toHaveBeenCalledWith(
-      {
-        createMcpServerForm: expect.objectContaining({
-          userSessionIssuerId: undefined,
-        }),
-      },
-      undefined,
-      undefined,
-    );
-    // A project-specific issuer is this project's to configure, so setup is
-    // allowed to reach the identity commit.
-    expect(mockCommitIdentity).toHaveBeenCalled();
-  });
-
-  it("blocks install while the issuer lookup is loading", () => {
-    mockUseEffectiveUserSessionIssuers.mockReturnValue({
-      issuers: [],
-      organizationIssuers: [],
-      isLoading: true,
-      isError: false,
-    });
-    const servers = [makeServer({ title: "My Server" })];
-    const { result } = renderHook(() =>
-      useRemoteMcpInstallWorkflow({ servers }),
-    );
-    const state = result.current;
-    if (state.phase !== "configure") throw new Error("unexpected phase");
-    expect(state.canInstall).toBe(false);
-    expect(state.installBlockedReason).toBeUndefined();
-  });
-
-  it("blocks install with a reason when the issuer lookup fails", async () => {
-    mockUseEffectiveUserSessionIssuers.mockReturnValue({
-      issuers: [],
-      organizationIssuers: [],
-      isLoading: false,
-      isError: true,
-    });
-    const servers = [makeServer({ title: "My Server" })];
-    const { result } = renderHook(() =>
-      useRemoteMcpInstallWorkflow({ servers }),
-    );
-    const state = result.current;
-    if (state.phase !== "configure") throw new Error("unexpected phase");
-    expect(state.canInstall).toBe(false);
-    expect(state.installBlockedReason).toBe(ISSUER_LOOKUP_FAILED_MESSAGE);
-
-    // A failed lookup must not fall through to a project-specific issuer.
-    await act(async () => {
-      await state.startInstall();
-    });
-    expect(result.current.phase).toBe("configure");
-    expect(mockCreateServer).not.toHaveBeenCalled();
-    expect(mockMcpServersCreate).not.toHaveBeenCalled();
   });
 
   it.each(["dcr", "cimd"] as const)(

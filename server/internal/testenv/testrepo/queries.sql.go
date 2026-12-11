@@ -8346,6 +8346,32 @@ func (q *Queries) SetPendingDirectoryReviewItemsStateFixture(ctx context.Context
 	return err
 }
 
+const setPlatformMCPRegistrationOwnedIssuerFixture = `-- name: SetPlatformMCPRegistrationOwnedIssuerFixture :exec
+WITH registration AS (
+  UPDATE platform_mcp_catalog_registrations
+  SET user_session_issuer_id = $1,
+      user_session_issuer_owned = TRUE
+  WHERE platform_mcp_catalog_registrations.id = $2
+  RETURNING mcp_server_id
+)
+UPDATE mcp_servers
+SET user_session_issuer_id = $1
+WHERE mcp_servers.id = (SELECT mcp_server_id FROM registration)
+`
+
+type SetPlatformMCPRegistrationOwnedIssuerFixtureParams struct {
+	UserSessionIssuerID uuid.NullUUID
+	RegistrationID      uuid.UUID
+}
+
+// Test-only fixture: puts a registration and its MCP server on a project issuer
+// the registration owns, the state registrations made before new MCP servers
+// defaulted to the organization's MCP sign-in are still in.
+func (q *Queries) SetPlatformMCPRegistrationOwnedIssuerFixture(ctx context.Context, arg SetPlatformMCPRegistrationOwnedIssuerFixtureParams) error {
+	_, err := q.db.Exec(ctx, setPlatformMCPRegistrationOwnedIssuerFixture, arg.UserSessionIssuerID, arg.RegistrationID)
+	return err
+}
+
 const setPreparationFixtureCIMDURI = `-- name: SetPreparationFixtureCIMDURI :exec
 UPDATE remote_session_clients SET client_id_metadata_uri = 'https://gram.example.com/client.json', client_id = 'https://gram.example.com/client.json', client_secret_encrypted = NULL, client_secret_org_encrypted = NULL, client_secret_generation = client_secret_generation + 1, token_endpoint_auth_method = 'none' WHERE id = $1 AND project_id = $2
 `

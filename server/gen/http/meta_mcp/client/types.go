@@ -18,7 +18,9 @@ import (
 type CreateMetaMcpServerRequestBody struct {
 	// The display name of the meta MCP server
 	Name string `form:"name" json:"name" xml:"name"`
-	// The ID of the MCP sign-in used to authenticate callers. Omit for no issuer.
+	// The ID of the MCP sign-in used to authenticate callers. Omit to use the
+	// organization's MCP sign-in. This is its one organization-owned MCP sign-in,
+	// and the request is refused when it has none or several.
 	UserSessionIssuerID *string `form:"user_session_issuer_id,omitempty" json:"user_session_issuer_id,omitempty" xml:"user_session_issuer_id,omitempty"`
 	// The visibility of the gateway. Defaults to private, which requires callers
 	// to authenticate.
@@ -37,7 +39,8 @@ type UpdateMetaMcpServerRequestBody struct {
 	ID string `form:"id" json:"id" xml:"id"`
 	// The display name of the meta MCP server
 	Name string `form:"name" json:"name" xml:"name"`
-	// The ID of the MCP sign-in used to authenticate callers. Omit for no issuer.
+	// The ID of the MCP sign-in used to authenticate callers. Omit to keep the
+	// stored MCP sign-in.
 	UserSessionIssuerID *string `form:"user_session_issuer_id,omitempty" json:"user_session_issuer_id,omitempty" xml:"user_session_issuer_id,omitempty"`
 	// The visibility of the gateway. Omit to leave it unchanged.
 	Visibility *string `form:"visibility,omitempty" json:"visibility,omitempty" xml:"visibility,omitempty"`

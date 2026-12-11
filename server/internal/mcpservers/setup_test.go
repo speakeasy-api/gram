@@ -86,6 +86,11 @@ func newTestService(t *testing.T) (context.Context, *testInstance) {
 	sessionManager := testenv.NewTestManager(t, logger, tracerProvider, conn, redisClient, cache.Suffix("gram-local"), billingClient)
 
 	ctx = authztest.InitAuthContext(t, ctx, conn, sessionManager)
+	// New organizations get one organization MCP sign-in, which servers and
+	// gateways created without one sign in through.
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	testenv.EnsureOrganizationIssuer(t, ctx, conn, authCtx.ActiveOrganizationID)
 
 	auditLogger := audit.NewLogger()
 

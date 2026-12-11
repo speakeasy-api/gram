@@ -1,90 +1,63 @@
-// Package serverissuer mints the user_session_issuer an MCP server carries for
-// its lifetime. It depends only on the issuer table, so any package that
-// creates servers can use it.
+// Package serverissuer resolves the user_session_issuer a new MCP server or
+// gateway signs in through when its caller names none. It depends only on the
+// issuer table, so any package that creates servers can use it.
 package serverissuer
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"strings"
-	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 
-	"github.com/speakeasy-api/gram/server/internal/conv"
-	"github.com/speakeasy-api/gram/server/internal/sessionlimits"
 	usersessionsrepo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
 
-const (
-	mintedIssuerSessionDuration      = sessionlimits.DefaultIssuerMaximumHours * time.Hour
-	userSessionResourceSlugMaxLen    = 40
-	userSessionResourceSlugSuffixLen = 8
-)
+// organizationDefaultProbeLimit reads one row past a sole issuer, which is
+// enough to tell one organization issuer from several.
+const organizationDefaultProbeLimit = 2
 
-// Match buildUserSessionResourceSlug in the dashboard so server- and
-// client-created issuers use the same slug format.
-func buildUserSessionResourceSlug(baseSlug string) (string, error) {
-	suffix, err := conv.GenerateRandomSlug(userSessionResourceSlugSuffixLen)
-	if err != nil {
-		return "", fmt.Errorf("generate user session resource slug suffix: %w", err)
-	}
+// ErrNoOrganizationIssuer refuses a server that names no issuer in an
+// organization that has no organization-owned issuer for it to take.
+var ErrNoOrganizationIssuer = errors.New("this organization needs an organization MCP sign-in before it can add MCP servers or gateways: ask an organization admin to create one in the organization's MCP sign-in settings, then try again")
 
-	normalizedBase := conv.ToSlug(baseSlug)
-	if normalizedBase == "" {
-		normalizedBase = "mcp"
-	}
+// ErrSeveralOrganizationIssuers refuses a server that names no issuer in an
+// organization with several organization-owned issuers, since none of them is
+// the default.
+var ErrSeveralOrganizationIssuers = errors.New("this organization has several organization MCP sign-ins, so none is used by default: ask an organization admin to consolidate them into one")
 
-	maxBaseLen := userSessionResourceSlugMaxLen - len(suffix) - 1
-	if len(normalizedBase) > maxBaseLen {
-		normalizedBase = normalizedBase[:maxBaseLen]
-	}
-	normalizedBase = strings.TrimRight(normalizedBase, "-")
-	if normalizedBase == "" {
-		normalizedBase = "mcp"
-	}
+// ErrMissingOrganizationIssuer matches both refusals, for callers that map
+// them to one response.
+var ErrMissingOrganizationIssuer = errors.New("organization MCP sign-in required")
 
-	return normalizedBase + "-" + suffix, nil
+type missingOrganizationIssuerError struct{ reason error }
+
+func (e missingOrganizationIssuerError) Error() string { return e.reason.Error() }
+
+func (e missingOrganizationIssuerError) Is(target error) bool {
+	return target == ErrMissingOrganizationIssuer || target == e.reason
 }
 
-// Mint creates the user_session_issuer a remote-, tunneled- or first-party
-// backed server carries for its lifetime, inside the caller's create
-// transaction so a failed create can never leak an orphan issuer. The issuer
-// is slugged after the given resource, so it reads naturally in the issuer
-// list and stays unique per resource. Meta MCP creation mints its gateway
-// issuer through this too.
-func Mint(
-	ctx context.Context,
-	dbtx pgx.Tx,
-	organizationID string,
-	projectID uuid.UUID,
-	serverSlug string,
-) (uuid.NullUUID, error) {
-	issuerSlug, err := buildUserSessionResourceSlug(serverSlug)
-	if err != nil {
-		return uuid.NullUUID{UUID: uuid.Nil, Valid: false}, err
-	}
-
-	issuer, err := usersessionsrepo.New(dbtx).CreateUserSessionIssuer(ctx, usersessionsrepo.CreateUserSessionIssuerParams{
-		AllowedRedirectHosts:    nil,
-		AuthorizationServerMode: pgtype.Text{String: "", Valid: false},
-		UseAuthenticationHost:   pgtype.Bool{Bool: false, Valid: false},
-		ProjectID:               projectID,
-		OrganizationID:          conv.ToPGText(organizationID),
-		Slug:                    issuerSlug,
-		AuthnChallengeMode:      "interactive",
-		SessionDuration: pgtype.Interval{
-			Microseconds: mintedIssuerSessionDuration.Microseconds(),
-			Days:         0,
-			Months:       0,
-			Valid:        true,
-		},
-		SessionInactivityTimeoutSeconds: pgtype.Int4{Int32: sessionlimits.DefaultIssuerInactivitySeconds, Valid: true},
+// OrganizationDefault returns the issuer a server takes when its caller names
+// none: the organization's sole organization-owned issuer. With none or
+// several it refuses with ErrNoOrganizationIssuer or
+// ErrSeveralOrganizationIssuers, which match ErrMissingOrganizationIssuer, and
+// never mints. The caller must validate and lock the returned issuer as it
+// would one its caller named.
+func OrganizationDefault(ctx context.Context, dbtx usersessionsrepo.DBTX, organizationID string) (uuid.UUID, error) {
+	ids, err := usersessionsrepo.New(dbtx).ListLiveOrganizationUserSessionIssuerIDs(ctx, usersessionsrepo.ListLiveOrganizationUserSessionIssuerIDsParams{
+		OrganizationID: organizationID,
+		LimitValue:     organizationDefaultProbeLimit,
 	})
 	if err != nil {
-		return uuid.NullUUID{UUID: uuid.Nil, Valid: false}, fmt.Errorf("create inbound session issuer: %w", err)
+		return uuid.Nil, fmt.Errorf("list organization issuers: %w", err)
 	}
-	return uuid.NullUUID{UUID: issuer.ID, Valid: true}, nil
+	switch len(ids) {
+	case 0:
+		return uuid.Nil, missingOrganizationIssuerError{reason: ErrNoOrganizationIssuer}
+	case 1:
+		return ids[0], nil
+	default:
+		return uuid.Nil, missingOrganizationIssuerError{reason: ErrSeveralOrganizationIssuers}
+	}
 }

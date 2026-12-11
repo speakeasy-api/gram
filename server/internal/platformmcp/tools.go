@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/speakeasy-api/gram/server/internal/usersessions/serverissuer"
 )
 
 const unavailableCode = "feature_unavailable"
@@ -728,6 +730,17 @@ func registerUnavailableReadinessTools(reg *Registrar) {
 	}
 }
 
+// organizationSignInRefusal tells an agent why nothing was created when the
+// organization does not have exactly one organization MCP sign-in, and who can
+// fix it. No Platform MCP tool or dashboard create flow accepts a sign-in, so
+// the only remedy is an organization admin's.
+func organizationSignInRefusal(err error) string {
+	if errors.Is(err, serverissuer.ErrSeveralOrganizationIssuers) {
+		return "This organization has several organization MCP sign-ins, so none is used by default. Nothing was created. Ask an organization admin to consolidate them into one, then try again."
+	}
+	return "This organization needs an organization MCP sign-in before MCP servers or gateways can be added. Nothing was created. Ask an organization admin to create one in the organization's MCP sign-in settings, then try again."
+}
+
 func operationBudgetToolResult(err error) (*mcp.CallToolResult, bool) {
 	if errors.Is(err, ErrDistributionBlockedPendingApproval) || errors.Is(err, ErrDistributionAdmissionUnavailable) {
 		return distributionToolError(err, "")
@@ -737,6 +750,8 @@ func operationBudgetToolResult(err error) (*mcp.CallToolResult, bool) {
 	switch {
 	case errors.As(err, &target):
 		result = mcpTargetRefusal(target)
+	case errors.Is(err, serverissuer.ErrMissingOrganizationIssuer):
+		result = operationBudgetResult{Code: "organization_sign_in_required", Message: organizationSignInRefusal(err)}
 	case errors.Is(err, ErrReadinessRegistrationNotFound):
 		result = operationBudgetResult{Code: "registration_not_found", Message: "That MCP server is not one this project and caller can act on. Use the one returned when it was added to the project."}
 	case errors.Is(err, ErrRegistrationInvalid), errors.Is(err, ErrLifecycleMetadataInvalid), errors.Is(err, ErrLifecycleVisibilityInvalid), errors.Is(err, ErrReadinessInvalid), errors.Is(err, ErrCatalogConfigurationRejected), errors.Is(err, ErrCatalogRejected), errors.Is(err, ErrCatalogCursorInvalid):

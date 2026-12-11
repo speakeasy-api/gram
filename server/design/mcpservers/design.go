@@ -508,7 +508,7 @@ var CreateMcpServerForm = Type("CreateMcpServerForm", func() {
 	Attribute("tool_variations_group_id", String, "The ID of the tool variations group enabling MCP tool filtering for this server. Omit to leave filtering disabled.", func() {
 		Format(FormatUUID)
 	})
-	Attribute("user_session_issuer_id", String, "The ID of an existing project- or organization-owned MCP sign-in to attach. Omit to preserve the legacy create behavior, which mints an issuer for remote and tunneled backends.", func() {
+	Attribute("user_session_issuer_id", String, "The ID of an existing project- or organization-owned MCP sign-in to attach. Omit to have a remote or tunneled backend sign in through the organization's MCP sign-in. This is its one organization-owned MCP sign-in, and the request is refused when it has none or several. A toolset-backed or unproxied server gets none.", func() {
 		Format(FormatUUID)
 	})
 	Attribute("visibility", McpServerVisibility, "The visibility of the server")
@@ -520,7 +520,7 @@ var CreateMcpServerForm = Type("CreateMcpServerForm", func() {
 })
 
 var UpdateMcpServerForm = Type("UpdateMcpServerForm", func() {
-	Description("Form for updating an MCP server. This is a full-record replace for backend references: fields omitted from the request become null on the stored record. Exactly one of remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, or unproxied_mcp_server_id must be provided. Omit name or user_session_issuer_id to preserve the existing value, and set clear_user_session_issuer to detach the issuer; the slug is recomputed server-side from the resulting name.")
+	Description("Form for updating an MCP server. This is a full-record replace for backend references: fields omitted from the request become null on the stored record. Exactly one of remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, or unproxied_mcp_server_id must be provided. Omit name or user_session_issuer_id to preserve the existing value, and set clear_user_session_issuer to detach the issuer. A server with no issuer that switches onto a remote or tunneled backend without naming one signs in through the organization's one organization-owned MCP sign-in, and the request is refused when it has none or several; the slug is recomputed server-side from the resulting name.")
 
 	Attribute("id", String, "The ID of the MCP server to update", func() {
 		Format(FormatUUID)

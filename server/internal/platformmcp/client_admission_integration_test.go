@@ -58,6 +58,7 @@ func TestClientAdmissionRoundTripsWithoutAConnection(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, receipt.RegistrationID.Valid)
 	registrationID := receipt.RegistrationID.UUID
+	moveRegistrationToOwnedIssuer(t, ctx, conn, connected.OrganizationID, project, registrationID)
 
 	service := NewClientAdmissionService(conn, audit.NewLogger())
 
@@ -415,6 +416,7 @@ func TestClientAdmissionReportsCurrentDashboardInspectCallbacks(t *testing.T) {
 	receipt, err = store.CompleteRegistrationWithRemoteURL(ctx, connected, project, request, receipt, "https://reviewed.example.test/client-admission-inspect")
 	require.NoError(t, err)
 	registrationID := receipt.RegistrationID.UUID
+	moveRegistrationToOwnedIssuer(t, ctx, conn, connected.OrganizationID, project, registrationID)
 
 	service := NewClientAdmissionService(conn, audit.NewLogger()).
 		WithDashboardInspectClientRedirects("dashboard-inspect", []string{"https://dashboard.example.test/inspect/oauth/callback"})
@@ -518,6 +520,26 @@ func allowIssuer(context.Context, usersessionsrepo.UserSessionIssuer, bool) (boo
 
 // admissionTestRegistration reads a complete registration the way client
 // admission resolves it.
+// moveRegistrationToOwnedIssuer puts a registration and its MCP server on a
+// project MCP sign-in the registration owns, the state of registrations made
+// before new MCP servers defaulted to the organization's sign-in.
+func moveRegistrationToOwnedIssuer(t *testing.T, ctx context.Context, conn *pgxpool.Pool, organizationID string, project ResolvedProject, registrationID uuid.UUID) {
+	t.Helper()
+
+	issuer, err := usersessionsrepo.New(conn).CreateUserSessionIssuer(ctx, usersessionsrepo.CreateUserSessionIssuerParams{
+		ProjectID:          project.ID,
+		OrganizationID:     conv.ToPGText(organizationID),
+		Slug:               "platform-mcp-issuer-" + uuid.NewString()[:8],
+		AuthnChallengeMode: "interactive",
+		SessionDuration:    pgtype.Interval{Microseconds: int64(time.Hour / time.Microsecond), Valid: true},
+	})
+	require.NoError(t, err)
+	require.NoError(t, testrepo.New(conn).SetPlatformMCPRegistrationOwnedIssuerFixture(ctx, testrepo.SetPlatformMCPRegistrationOwnedIssuerFixtureParams{
+		UserSessionIssuerID: conv.ToNullUUID(issuer.ID),
+		RegistrationID:      registrationID,
+	}))
+}
+
 func admissionTestRegistration(ctx context.Context, conn *pgxpool.Pool, principal Principal, project ResolvedProject, registrationID uuid.UUID) (platformrepo.PlatformMcpCatalogRegistration, error) {
 	return lifecycleRegistration(ctx, platformrepo.New(conn), principal, project.ID, registrationID)
 }
@@ -543,6 +565,7 @@ func TestClientAdmissionFollowsOrganizationManagedIssuer(t *testing.T) {
 	receipt, err = store.CompleteRegistrationWithRemoteURL(ctx, connected, project, request, receipt, "https://reviewed.example.test/client-admission-org")
 	require.NoError(t, err)
 	registrationID := receipt.RegistrationID.UUID
+	moveRegistrationToOwnedIssuer(t, ctx, conn, connected.OrganizationID, project, registrationID)
 	registration, err := admissionTestRegistration(ctx, conn, connected, project, registrationID)
 	require.NoError(t, err)
 
@@ -564,11 +587,9 @@ func TestClientAdmissionFollowsOrganizationManagedIssuer(t *testing.T) {
 	require.NoError(t, err)
 
 	issuers := usersessionsrepo.New(conn)
-	orgIssuer, err := issuers.CreateOrganizationUserSessionIssuer(ctx, usersessionsrepo.CreateOrganizationUserSessionIssuerParams{
-		OrganizationID:     conv.ToPGText(connected.OrganizationID),
-		Slug:               "org-admission-" + uuid.NewString()[:8],
-		AuthnChallengeMode: "interactive",
-		SessionDuration:    pgtype.Interval{Microseconds: int64(time.Hour / time.Microsecond), Valid: true},
+	orgIssuer, err := issuers.GetOrganizationUserSessionIssuerByID(ctx, usersessionsrepo.GetOrganizationUserSessionIssuerByIDParams{
+		ID:             testenv.OrganizationIssuerID(t, ctx, conn, connected.OrganizationID),
+		OrganizationID: connected.OrganizationID,
 	})
 	require.NoError(t, err)
 	servers := mcpserversrepo.New(conn)

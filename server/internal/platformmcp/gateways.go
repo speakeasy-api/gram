@@ -29,6 +29,7 @@ import (
 	platformrepo "github.com/speakeasy-api/gram/server/internal/platformmcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/plugins"
 	"github.com/speakeasy-api/gram/server/internal/shadowmcp/admission"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/serverissuer"
 )
 
 const (
@@ -214,10 +215,15 @@ func (s *GatewayService) createGateway(ctx context.Context, principal Principal,
 
 	// Private and public-only, exactly as the dashboard creates a gateway;
 	// visibility and network access are changed afterwards with their own
-	// tools. With no issuer named, the core mints the gateway its own.
+	// tools. With no issuer named, the core uses the organization's MCP
+	// sign-in, refuses when an organization that enforces upstream auth has
+	// none or several, and otherwise mints the gateway its own.
 	created, err := s.writer.CreateGateway(ctx, tx, actor, metamcp.CreateGatewayInput{
 		Name: name, UserSessionIssuerID: uuid.NullUUID{}, Visibility: string(metamcp.VisibilityPrivate), NetworkAccessMode: networkaccess.ModePublicOnly,
 	})
+	if errors.Is(err, serverissuer.ErrMissingOrganizationIssuer) {
+		return GatewayOutput{}, &GatewayError{Code: "organization_sign_in_required", Message: organizationSignInRefusal(err), Cause: err}
+	}
 	if err != nil {
 		return GatewayOutput{}, fmt.Errorf("create gateway: %w", err)
 	}

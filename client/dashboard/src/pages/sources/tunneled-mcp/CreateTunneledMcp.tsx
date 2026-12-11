@@ -33,12 +33,6 @@ import {
 } from "./copy";
 import { useCreateTunneledMcpSource } from "./hooks";
 import { TunneledMcpSetupTabs } from "./TunneledMcpSetupTabs";
-import { McpSignInSelect } from "@/components/mcp-sign-in-select";
-import {
-  PROJECT_SPECIFIC_ISSUER_VALUE,
-  defaultCreationUserSessionIssuerValue,
-} from "@/components/mcp-sign-in-select.utils";
-import { useEffectiveUserSessionIssuers } from "@/hooks/useEffectiveUserSessionIssuers";
 
 function validateDisplayName(value: string): string | null {
   if (!value.trim()) return "Display name is required";
@@ -56,7 +50,6 @@ export default function CreateTunneledMcp(): JSX.Element {
   const creationLocked = flow.createdServerId !== null || flow.isAttaching;
   const routes = useRoutes();
   const createSource = useCreateTunneledMcpSource();
-  const issuerQuery = useEffectiveUserSessionIssuers();
   const newGuardrail = useNewServerGuardrail();
   const newAccess = useNewServerAccess();
   const [guardrailOutcome, setGuardrailOutcome] =
@@ -65,12 +58,6 @@ export default function CreateTunneledMcp(): JSX.Element {
   const [resourceIdentifier, setResourceIdentifier] = useState("");
   const [touched, setTouched] = useState(false);
   const [created, setCreated] = useState<CreatedState | null>(null);
-  const [issuerSelection, setIssuerSelection] = useState<string | null>(null);
-
-  const defaultIssuerSelection = defaultCreationUserSessionIssuerValue(
-    issuerQuery.organizationIssuers,
-  );
-  const selectedIssuer = issuerSelection ?? defaultIssuerSelection;
 
   const validationError = touched ? validateDisplayName(name) : null;
   const submitDisabled =
@@ -78,10 +65,7 @@ export default function CreateTunneledMcp(): JSX.Element {
     createSource.isPending ||
     validateDisplayName(name) !== null ||
     !newGuardrail.validation.ok ||
-    !newAccess.validation.ok ||
-    issuerQuery.isLoading ||
-    issuerQuery.isError ||
-    selectedIssuer === "";
+    !newAccess.validation.ok;
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -95,10 +79,6 @@ export default function CreateTunneledMcp(): JSX.Element {
       const result = await createSource.mutateAsync({
         name: name.trim(),
         resourceIdentifier: resourceIdentifier.trim() || undefined,
-        userSessionIssuerId:
-          selectedIssuer === PROJECT_SPECIFIC_ISSUER_VALUE
-            ? undefined
-            : selectedIssuer,
         creatorConnects: newAccess.creatorConnects,
       });
       setCreated(result);
@@ -310,29 +290,6 @@ export default function CreateTunneledMcp(): JSX.Element {
               <Text muted small>
                 Outbound tunnel to a normal MCP server
               </Text>
-            </Stack>
-
-            <Stack gap={1}>
-              <label className="text-sm leading-none font-medium">
-                MCP sign-in
-              </label>
-              <McpSignInSelect
-                issuers={issuerQuery.organizationIssuers}
-                value={selectedIssuer}
-                onValueChange={setIssuerSelection}
-                includeProjectSpecific
-                disabled={issuerQuery.isLoading || issuerQuery.isError}
-              />
-              <Text muted small>
-                Use an organization-wide MCP sign-in if one is available, or
-                create one for this project.
-              </Text>
-              {issuerQuery.isError ? (
-                <Alert variant="error" dismissible={false}>
-                  Couldn&apos;t load your organization&apos;s MCP sign-ins.
-                  Refresh the page to try again.
-                </Alert>
-              ) : null}
             </Stack>
           </fieldset>
           <NewServerGuardrailSection

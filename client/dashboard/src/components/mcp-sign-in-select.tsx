@@ -6,23 +6,18 @@ import {
   SelectValue,
 } from "@/components/ui/Select";
 import type { UserSessionIssuer } from "@gram/client/models/components/usersessionissuer.js";
-import {
-  PROJECT_SPECIFIC_ISSUER_VALUE,
-  userSessionIssuerLabel,
-} from "./mcp-sign-in-select.utils";
+import { userSessionIssuerLabel } from "./mcp-sign-in-select.utils";
 
 export function McpSignInSelect({
   issuers,
   value,
   onValueChange,
-  includeProjectSpecific = false,
   disabled = false,
   ariaLabel = "MCP sign-in",
 }: {
   issuers: UserSessionIssuer[];
   value: string;
   onValueChange: (value: string) => void;
-  includeProjectSpecific?: boolean;
   disabled?: boolean;
   ariaLabel?: string;
 }): JSX.Element {
@@ -38,11 +33,6 @@ export function McpSignInSelect({
         <SelectValue placeholder="Choose an MCP sign-in" />
       </SelectTrigger>
       <SelectContent>
-        {includeProjectSpecific ? (
-          <SelectItem value={PROJECT_SPECIFIC_ISSUER_VALUE}>
-            Create one for this project
-          </SelectItem>
-        ) : null}
         {issuers.map((issuer) => {
           const label = userSessionIssuerLabel(issuer);
           const disambiguator =

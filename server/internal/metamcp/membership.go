@@ -79,28 +79,28 @@ type CreateGatewayInput struct {
 // admitted its network access mode.
 func (w GatewayWriter) CreateGateway(ctx context.Context, tx pgx.Tx, actor Actor, input CreateGatewayInput) (repo.MetaMcpServer, error) {
 	txRepo := repo.New(tx)
+	// A gateway without sign-in serves everyone anonymously, which hides
+	// every private member and can hold no member credentials — a trap, not
+	// a use case. With no issuer named it takes the organization's MCP
+	// sign-in, and is refused when the organization has none or several.
 	issuerID := input.UserSessionIssuerID
-	if issuerID.Valid {
-		// Locked to commit so a concurrent issuer delete cannot race the attach.
-		if _, err := txRepo.LockUserSessionIssuerForMetaMCP(ctx, repo.LockUserSessionIssuerForMetaMCPParams{
-			UserSessionIssuerID: issuerID.UUID,
-			ProjectID:           actor.ProjectID,
-			OrganizationID:      actor.OrganizationID,
-		}); err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return repo.MetaMcpServer{}, ErrIssuerNotInProject
-			}
-			return repo.MetaMcpServer{}, fmt.Errorf("lock inbound session issuer: %w", err)
-		}
-	} else {
-		// A gateway without sign-in serves everyone anonymously, which hides
-		// every private member and can hold no member credentials — a trap,
-		// not a use case. Mint a dedicated issuer when the caller supplies none.
-		minted, err := serverissuer.Mint(ctx, tx, actor.OrganizationID, actor.ProjectID, input.Name)
+	if !issuerID.Valid {
+		defaultID, err := serverissuer.OrganizationDefault(ctx, tx, actor.OrganizationID)
 		if err != nil {
-			return repo.MetaMcpServer{}, fmt.Errorf("mint meta mcp issuer: %w", err)
+			return repo.MetaMcpServer{}, fmt.Errorf("resolve default meta mcp issuer: %w", err)
 		}
-		issuerID = minted
+		issuerID = uuid.NullUUID{UUID: defaultID, Valid: true}
+	}
+	// Locked to commit so a concurrent issuer delete cannot race the attach.
+	if _, err := txRepo.LockUserSessionIssuerForMetaMCP(ctx, repo.LockUserSessionIssuerForMetaMCPParams{
+		UserSessionIssuerID: issuerID.UUID,
+		ProjectID:           actor.ProjectID,
+		OrganizationID:      actor.OrganizationID,
+	}); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return repo.MetaMcpServer{}, ErrIssuerNotInProject
+		}
+		return repo.MetaMcpServer{}, fmt.Errorf("lock inbound session issuer: %w", err)
 	}
 
 	created, err := txRepo.CreateMetaMCPServer(ctx, repo.CreateMetaMCPServerParams{

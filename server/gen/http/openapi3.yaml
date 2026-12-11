@@ -56915,7 +56915,7 @@ paths:
                 name: RemoveMetaMcpMember
     /rpc/metaMcp.update:
         post:
-            description: Update a meta MCP server. Omitting user_session_issuer_id preserves the stored issuer, and a gateway that would end up without one gets a dedicated issuer minted — an update can never leave a gateway serving anonymously. Omitting visibility or network_access_mode preserves the respective stored value, so a caller that does not manage those policies cannot change them by saving an unrelated field.
+            description: Update a meta MCP server. Omitting user_session_issuer_id preserves the stored issuer, and a gateway that would end up without one signs in through the organization's MCP sign-in, so an update can never leave a gateway serving anonymously. This is its one organization-owned MCP sign-in, and the request is refused when it has none or several. Omitting visibility or network_access_mode preserves the respective stored value, so a caller that does not manage those policies cannot change them by saving an unrelated field.
             operationId: updateMetaMcpServer
             parameters:
                 - allowEmptyValue: true
@@ -117474,7 +117474,7 @@ components:
                     format: uuid
                 user_session_issuer_id:
                     type: string
-                    description: The ID of an existing project- or organization-owned MCP sign-in to attach. Omit to preserve the legacy create behavior, which mints an issuer for remote and tunneled backends.
+                    description: The ID of an existing project- or organization-owned MCP sign-in to attach. Omit to have a remote or tunneled backend sign in through the organization's MCP sign-in. This is its one organization-owned MCP sign-in, and the request is refused when it has none or several. A toolset-backed or unproxied server gets none.
                     format: uuid
                 visibility:
                     type: string
@@ -117507,7 +117507,7 @@ components:
                         - private_only
                 user_session_issuer_id:
                     type: string
-                    description: The ID of the MCP sign-in used to authenticate callers. Omit for no issuer.
+                    description: The ID of the MCP sign-in used to authenticate callers. Omit to use the organization's MCP sign-in. This is its one organization-owned MCP sign-in, and the request is refused when it has none or several.
                     format: uuid
                 visibility:
                     type: string
@@ -118415,7 +118415,7 @@ components:
                     format: uri
                 user_session_issuer_id:
                     type: string
-                    description: For createServerAndMcpServer, the ID of an existing project- or organization-owned MCP sign-in to attach to the linked MCP server. Omit to mint a project issuer. The source-only createServer method rejects this field.
+                    description: For createServerAndMcpServer, the ID of an existing project- or organization-owned MCP sign-in to attach to the linked MCP server. Omit to sign in through the organization's MCP sign-in. This is its one organization-owned MCP sign-in, and the request is refused when it has none or several. The source-only createServer method rejects this field.
                     format: uuid
             description: Form for creating a new remote MCP server
             required:
@@ -149906,7 +149906,7 @@ components:
                         - disabled
                         - private
                         - public
-            description: 'Form for updating an MCP server. This is a full-record replace for backend references: fields omitted from the request become null on the stored record. Exactly one of remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, or unproxied_mcp_server_id must be provided. Omit name or user_session_issuer_id to preserve the existing value, and set clear_user_session_issuer to detach the issuer; the slug is recomputed server-side from the resulting name.'
+            description: 'Form for updating an MCP server. This is a full-record replace for backend references: fields omitted from the request become null on the stored record. Exactly one of remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, or unproxied_mcp_server_id must be provided. Omit name or user_session_issuer_id to preserve the existing value, and set clear_user_session_issuer to detach the issuer. A server with no issuer that switches onto a remote or tunneled backend without naming one signs in through the organization''s one organization-owned MCP sign-in, and the request is refused when it has none or several; the slug is recomputed server-side from the resulting name.'
             required:
                 - id
                 - visibility
@@ -149970,7 +149970,7 @@ components:
                         - private_only
                 user_session_issuer_id:
                     type: string
-                    description: The ID of the MCP sign-in used to authenticate callers. Omit for no issuer.
+                    description: The ID of the MCP sign-in used to authenticate callers. Omit to keep the stored MCP sign-in.
                     format: uuid
                 visibility:
                     type: string
@@ -149978,7 +149978,7 @@ components:
                     enum:
                         - disabled
                         - private
-            description: Form for updating a meta MCP server. Omitting user_session_issuer_id preserves the stored issuer (one is minted if the gateway has none); omitting visibility or network_access_mode preserves the respective stored value.
+            description: Form for updating a meta MCP server. Omitting user_session_issuer_id preserves the stored issuer, and a gateway with none signs in through the organization's MCP sign-in on the same rule as create; omitting visibility or network_access_mode preserves the respective stored value.
             required:
                 - id
                 - name

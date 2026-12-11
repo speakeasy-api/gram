@@ -144,8 +144,10 @@ type CreateMcpServerPayload struct {
 	// server. Omit to leave filtering disabled.
 	ToolVariationsGroupID *string
 	// The ID of an existing project- or organization-owned MCP sign-in to attach.
-	// Omit to preserve the legacy create behavior, which mints an issuer for
-	// remote and tunneled backends.
+	// Omit to have a remote or tunneled backend sign in through the organization's
+	// MCP sign-in. This is its one organization-owned MCP sign-in, and the request
+	// is refused when it has none or several. A toolset-backed or unproxied server
+	// gets none.
 	UserSessionIssuerID *string
 	// The visibility of the server
 	Visibility types.McpServerVisibility

@@ -15,13 +15,6 @@ vi.mock("@/contexts/Auth", () => ({
 vi.mock("@/hooks/useRBAC", () => ({
   useRBAC: () => ({ hasScope: () => true, isLoading: false }),
 }));
-vi.mock("@/hooks/useEffectiveUserSessionIssuers", () => ({
-  useEffectiveUserSessionIssuers: () => ({
-    organizationIssuers: [{ id: "issuer-1", name: "Acme" }],
-    isLoading: false,
-    isError: false,
-  }),
-}));
 vi.mock("@/lib/authorization-servers", () => ({
   useAgentCredentialFields: () => ({ authorizationValue: "" }),
 }));
@@ -31,9 +24,6 @@ vi.mock(
     CreationIdentityChoice: () => <div>identity choice</div>,
   }),
 );
-vi.mock("@/components/mcp-sign-in-select", () => ({
-  McpSignInSelect: () => <div>issuer select</div>,
-}));
 vi.mock("@/pages/sources/remote-mcp/hooks", () => ({
   useCreateRemoteMcpSource: () => ({ mutateAsync: mocks.create }),
 }));
@@ -117,9 +107,10 @@ describe("MakeOfficialSheet", () => {
     expect(
       screen.getByText("Each person signs in as themselves."),
     ).toBeTruthy();
-    expect(screen.queryByText("issuer select")).toBeNull();
+    expect(screen.queryByText("identity choice")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Details" }));
-    expect(screen.getByText("issuer select")).toBeTruthy();
+    expect(screen.getByText("identity choice")).toBeTruthy();
+    expect(screen.queryByText("MCP sign-in")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Make official" }));
 
@@ -129,8 +120,10 @@ describe("MakeOfficialSheet", () => {
         url: "https://tracker.example.com/mcp",
         name: "Tracker",
         identityMode: "user",
-        userSessionIssuerId: "issuer-1",
       }),
+    );
+    expect(mocks.create.mock.calls[0]?.[0]).not.toHaveProperty(
+      "userSessionIssuerId",
     );
     expect(mocks.save).toHaveBeenCalledWith({
       serverUrl: "https://tracker.example.com/mcp",

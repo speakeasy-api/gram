@@ -49,16 +49,12 @@ import type { ShadowMCPReplacement } from "./useShadowMCPReplacement";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { useEffectiveUserSessionIssuers } from "@/hooks/useEffectiveUserSessionIssuers";
 import { useDetectorMode } from "@/pages/security/use-detector-mode";
 import {
   buildServerGuardrailRequest,
   catalogPresetState,
   type ServerGuardrailState,
 } from "@/pages/security/server-guardrails/server-guardrail-policy";
-
-export const ISSUER_LOOKUP_FAILED_MESSAGE =
-  "Couldn't load your organization's MCP sign-ins. Try again.";
 
 type InstallPhaseName =
   | "selectRemotes"
@@ -181,14 +177,6 @@ export interface ConfigurePhase extends WorkflowBase {
     value: string,
   ) => void;
   canInstall: boolean;
-  /**
-   * Why the install cannot start regardless of user input. Set when the
-   * inbound session issuer lookup failed: installing anyway would silently mint
-   * a project-specific issuer instead of honouring the organization's. The
-   * interactive dialog shows it; headless callers report it as a failure
-   * instead of waiting on canInstall forever.
-   */
-  installBlockedReason?: string;
   startInstall: () => Promise<void>;
   /** Go back to selectRemotes phase (only available if there were multi-remote servers) */
   goBack?: () => void;
@@ -440,8 +428,6 @@ export function useRemoteMcpInstallWorkflow({
   const detectorMode = useDetectorMode();
   const queryClient = useQueryClient();
   const { orgSlug } = useSlugs();
-  const issuerQuery = useEffectiveUserSessionIssuers({});
-  const defaultOrganizationIssuerId = issuerQuery.organizationIssuers[0]?.id;
 
   // Same check as the catalog card, including toolset-backed installs.
   // Use the workflow's project when the caller is installing somewhere other
@@ -631,22 +617,12 @@ export function useRemoteMcpInstallWorkflow({
     initialConfiguration,
   ]);
 
-  // The issuer lookup decides whether the install can honour an organization
-  // issuer at all. A failed or truncated listing is not "no organization
-  // issuers": falling through to the project-specific default would silently
-  // diverge from the organization's policy, so block instead.
-  const installBlockedReason = issuerQuery.isError
-    ? ISSUER_LOOKUP_FAILED_MESSAGE
-    : undefined;
-
   // A config with no HTTP remote cannot be installed as a remote MCP server —
   // startInstall reports it as failed. At least one config must be
   // installable for the install to be worth starting at all.
   const canInstall = useMemo(() => {
     return (
       serverConfigs.length > 0 &&
-      !issuerQuery.isLoading &&
-      installBlockedReason === undefined &&
       serverConfigs.every((c) => c.name.trim() !== "") &&
       serverConfigs.every(
         (c) =>
@@ -656,7 +632,7 @@ export function useRemoteMcpInstallWorkflow({
       ) &&
       serverConfigs.some((c) => c.remotes.length > 0)
     );
-  }, [installBlockedReason, issuerQuery.isLoading, serverConfigs]);
+  }, [serverConfigs]);
 
   // goBack returns to selectRemotes phase - only available if there were multi-remote servers
   const goBack = useCallback(() => {
@@ -744,10 +720,8 @@ export function useRemoteMcpInstallWorkflow({
             createMcpServerForm: {
               name: target.name,
               remoteMcpServerId: remoteMcpServer.id,
-              userSessionIssuerId: defaultOrganizationIssuerId,
-              // Catalog installs are noninteractive, so prefer the first
-              // organization issuer and retain the project-specific fallback
-              // when the organization has none.
+              // No MCP sign-in is named: the server picks the
+              // organization's, or refuses with a message the install reports.
               // Identity setup is completed before this is made available.
               visibility: "disabled",
             },
@@ -869,7 +843,7 @@ export function useRemoteMcpInstallWorkflow({
         identityConfiguration,
       };
     },
-    [client, defaultOrganizationIssuerId, orgSlug, accountSetupEnabled],
+    [client, orgSlug, accountSetupEnabled],
   );
 
   const admissionInFlight = useRef(false);
@@ -1218,7 +1192,6 @@ export function useRemoteMcpInstallWorkflow({
         updateServerConfig,
         setHeaderValue,
         canInstall,
-        installBlockedReason,
         startInstall: async () => {
           await startInstall();
         },

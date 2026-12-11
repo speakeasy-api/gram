@@ -118,7 +118,7 @@ var _ = Service("metaMcp", func() {
 	})
 
 	Method("updateMetaMcpServer", func() {
-		Description("Update a meta MCP server. Omitting user_session_issuer_id preserves the stored issuer, and a gateway that would end up without one gets a dedicated issuer minted — an update can never leave a gateway serving anonymously. Omitting visibility or network_access_mode preserves the respective stored value, so a caller that does not manage those policies cannot change them by saving an unrelated field.")
+		Description("Update a meta MCP server. Omitting user_session_issuer_id preserves the stored issuer, and a gateway that would end up without one signs in through the organization's MCP sign-in, so an update can never leave a gateway serving anonymously. This is its one organization-owned MCP sign-in, and the request is refused when it has none or several. Omitting visibility or network_access_mode preserves the respective stored value, so a caller that does not manage those policies cannot change them by saving an unrelated field.")
 
 		Payload(func() {
 			Extend(UpdateMetaMcpServerForm)
@@ -289,7 +289,7 @@ var CreateMetaMcpServerForm = Type("CreateMetaMcpServerForm", func() {
 		MinLength(1)
 		MaxLength(100)
 	})
-	Attribute("user_session_issuer_id", String, "The ID of the MCP sign-in used to authenticate callers. Omit for no issuer.", func() {
+	Attribute("user_session_issuer_id", String, "The ID of the MCP sign-in used to authenticate callers. Omit to use the organization's MCP sign-in. This is its one organization-owned MCP sign-in, and the request is refused when it has none or several.", func() {
 		Format(FormatUUID)
 	})
 	Attribute("visibility", MetaMcpServerVisibility, "The visibility of the gateway. Defaults to private, which requires callers to authenticate.")
@@ -300,7 +300,7 @@ var CreateMetaMcpServerForm = Type("CreateMetaMcpServerForm", func() {
 })
 
 var UpdateMetaMcpServerForm = Type("UpdateMetaMcpServerForm", func() {
-	Description("Form for updating a meta MCP server. Omitting user_session_issuer_id preserves the stored issuer (one is minted if the gateway has none); omitting visibility or network_access_mode preserves the respective stored value.")
+	Description("Form for updating a meta MCP server. Omitting user_session_issuer_id preserves the stored issuer, and a gateway with none signs in through the organization's MCP sign-in on the same rule as create; omitting visibility or network_access_mode preserves the respective stored value.")
 
 	Attribute("id", String, "The ID of the meta MCP server to update", func() {
 		Format(FormatUUID)
@@ -309,7 +309,7 @@ var UpdateMetaMcpServerForm = Type("UpdateMetaMcpServerForm", func() {
 		MinLength(1)
 		MaxLength(100)
 	})
-	Attribute("user_session_issuer_id", String, "The ID of the MCP sign-in used to authenticate callers. Omit for no issuer.", func() {
+	Attribute("user_session_issuer_id", String, "The ID of the MCP sign-in used to authenticate callers. Omit to keep the stored MCP sign-in.", func() {
 		Format(FormatUUID)
 	})
 	Attribute("visibility", MetaMcpServerVisibility, "The visibility of the gateway. Omit to leave it unchanged.")

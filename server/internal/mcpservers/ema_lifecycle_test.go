@@ -78,13 +78,13 @@ func TestEMA_NormalGatewayOptInAddsExistingServerReach(t *testing.T) {
 	_, issuer, client := seedPreparedEMA(t, ctx, ti, resource)
 	// Move the prepared binding to the organization's gateway issuer, leaving
 	// the member with a different direct issuer and no previous gateway choice.
-	gatewayIssuer := uuid.New()
-	require.NoError(t, q.SeedOrganizationUserSessionIssuerFixture(ctx, backfill.SeedOrganizationUserSessionIssuerFixtureParams{ID: gatewayIssuer, OrganizationID: pgtype.Text{String: auth.ActiveOrganizationID, Valid: true}, Slug: "gateway-" + gatewayIssuer.String()}))
+	gatewayIssuer := testenv.OrganizationIssuerID(t, ctx, ti.conn, auth.ActiveOrganizationID)
 	err := mcpserversrepo.New(ti.conn).SetEMABindingGatewayIssuerFixture(ctx, mcpserversrepo.SetEMABindingGatewayIssuerFixtureParams{UserSessionIssuerID: gatewayIssuer, RemoteSessionClientID: uuid.NullUUID{UUID: client, Valid: true}, ProjectID: *auth.ProjectID})
 	require.NoError(t, err)
 	source := uuid.New()
 	require.NoError(t, q.SeedRemoteMCPServerFixture(ctx, backfill.SeedRemoteMCPServerFixtureParams{ID: source, ProjectID: *auth.ProjectID, Url: resource}))
-	created, err := ti.service.CreateMcpServer(ctx, &gen.CreateMcpServerPayload{Name: "gateway member", RemoteMcpServerID: conv.PtrEmpty(source.String()), Visibility: types.McpServerVisibility("private")})
+	memberIssuer := createProjectIssuer(t, ctx, ti, auth.ActiveOrganizationID, *auth.ProjectID)
+	created, err := ti.service.CreateMcpServer(ctx, &gen.CreateMcpServerPayload{Name: "gateway member", RemoteMcpServerID: conv.PtrEmpty(source.String()), UserSessionIssuerID: &memberIssuer, Visibility: types.McpServerVisibility("private")})
 	require.NoError(t, err)
 	id := backfill.EMAClientID(auth.ActiveOrganizationID, issuer, client, resource)
 	links, err := q.ListBackfillLinkedServersFixture(ctx, id)

@@ -118,6 +118,17 @@ WHERE id = @id
   AND organization_id = @organization_id::text
   AND deleted IS FALSE;
 
+-- name: ListLiveOrganizationUserSessionIssuerIDs :many
+-- Live organization-owned issuers, up to limit_value, for callers that only
+-- need to know whether there is exactly one.
+SELECT id
+FROM user_session_issuers
+WHERE project_id IS NULL
+  AND organization_id = @organization_id::text
+  AND deleted IS FALSE
+ORDER BY id
+LIMIT sqlc.arg('limit_value');
+
 -- name: GetUserSessionIssuerBySlug :one
 -- Deliberately NOT widened to the organization tier. Slug uniqueness is
 -- indexed per project (user_session_issuers_project_slug_key) and there is no
@@ -1682,21 +1693,42 @@ SELECT EXISTS (
 );
 
 -- name: ListOrganizationUserSessionIssuerMCPServers :many
-SELECT server.id,
-       COALESCE(server.name, server.slug, server.id::text)::text AS name,
-       project.id AS project_id,
-       project.name AS project_name
-FROM user_session_issuers AS issuer
-JOIN mcp_servers AS server ON server.user_session_issuer_id = issuer.id
-JOIN projects AS project ON project.id = server.project_id
-WHERE issuer.id = @user_session_issuer_id
-  AND issuer.project_id IS NULL
-  AND issuer.organization_id = @organization_id::text
-  AND issuer.deleted IS FALSE
-  AND server.deleted IS FALSE
-  AND project.deleted IS FALSE
-  AND project.organization_id = issuer.organization_id
-ORDER BY project.name, COALESCE(server.name, server.slug, server.id::text), server.id;
+-- MCP servers and gateways that sign in through the issuer.
+SELECT listed.id, listed.name, listed.project_id, listed.project_name
+FROM (
+  SELECT server.id,
+         COALESCE(server.name, server.slug, server.id::text)::text AS name,
+         project.id AS project_id,
+         project.name AS project_name
+  FROM user_session_issuers AS issuer
+  JOIN mcp_servers AS server ON server.user_session_issuer_id = issuer.id
+  JOIN projects AS project ON project.id = server.project_id
+  WHERE issuer.id = @user_session_issuer_id
+    AND issuer.project_id IS NULL
+    AND issuer.organization_id = @organization_id::text
+    AND issuer.deleted IS FALSE
+    AND server.deleted IS FALSE
+    AND project.deleted IS FALSE
+    AND project.organization_id = issuer.organization_id
+
+  UNION ALL
+
+  SELECT gateway.id,
+         gateway.name::text AS name,
+         project.id AS project_id,
+         project.name AS project_name
+  FROM user_session_issuers AS issuer
+  JOIN meta_mcp_servers AS gateway ON gateway.user_session_issuer_id = issuer.id
+  JOIN projects AS project ON project.id = gateway.project_id
+  WHERE issuer.id = @user_session_issuer_id
+    AND issuer.project_id IS NULL
+    AND issuer.organization_id = @organization_id::text
+    AND issuer.deleted IS FALSE
+    AND gateway.deleted IS FALSE
+    AND project.deleted IS FALSE
+    AND project.organization_id = issuer.organization_id
+) AS listed
+ORDER BY listed.project_name, listed.name, listed.id;
 
 -- name: ListOrganizationUserSessionIssuerToolsets :many
 -- Toolsets on the issuer through their canonical wrapper's issuer.
@@ -1755,6 +1787,15 @@ WHERE issuer.id = @id
       AND project.deleted IS FALSE
       AND project.organization_id = issuer.organization_id
 
+    UNION ALL
+
+    SELECT 1
+    FROM meta_mcp_servers AS gateway
+    JOIN projects AS project ON project.id = gateway.project_id
+    WHERE gateway.user_session_issuer_id = issuer.id
+      AND gateway.deleted IS FALSE
+      AND project.deleted IS FALSE
+      AND project.organization_id = issuer.organization_id
   )
 RETURNING issuer.*
 ), tombstones AS (

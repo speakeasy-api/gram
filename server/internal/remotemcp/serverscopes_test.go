@@ -25,6 +25,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/remotemcp/repo"
 	remotesessionsrepo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	unproxiedrepo "github.com/speakeasy-api/gram/server/internal/unproxiedmcp/repo"
+	usersessionsrepo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
 
 type scopeServer struct {
@@ -34,8 +35,20 @@ type scopeServer struct {
 	url                 string
 }
 
+// seedScopeServer creates a remote MCP server with an MCP sign-in of its own,
+// so the clients a test offers on it reach no other server.
 func seedScopeServer(t *testing.T, ctx context.Context, ti *testInstance, url string) scopeServer {
 	t.Helper()
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	ownIssuer, err := usersessionsrepo.New(ti.conn).CreateUserSessionIssuer(ctx, usersessionsrepo.CreateUserSessionIssuerParams{
+		ProjectID:          *authCtx.ProjectID,
+		OrganizationID:     conv.ToPGText(authCtx.ActiveOrganizationID),
+		Slug:               "scoped-" + uuid.NewString()[:8],
+		AuthnChallengeMode: "interactive",
+		SessionDuration:    pgtype.Interval{Microseconds: (14 * 24 * time.Hour).Microseconds(), Valid: true},
+	})
+	require.NoError(t, err)
 	result, err := ti.service.CreateServerAndMcpServer(ctx, &gen.CreateServerAndMcpServerPayload{
 		SessionToken:        nil,
 		ApikeyToken:         nil,
@@ -43,7 +56,7 @@ func seedScopeServer(t *testing.T, ctx context.Context, ti *testInstance, url st
 		Name:                new("Scoped"),
 		URL:                 url,
 		TransportType:       "streamable-http",
-		UserSessionIssuerID: nil,
+		UserSessionIssuerID: new(ownIssuer.ID.String()),
 	})
 	require.NoError(t, err)
 	require.NotNil(t, result.McpServer.UserSessionIssuerID)

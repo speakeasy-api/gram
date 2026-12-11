@@ -727,8 +727,8 @@ func TestRegistrationStoreCompleteRegistrationConvergesPrivateComponents(t *test
 	require.Equal(t, registrationStatusRegistered, registration.Status)
 	require.True(t, registration.RemoteMcpServerID.Valid)
 	require.True(t, registration.RemoteMcpServerOwned)
-	require.True(t, registration.UserSessionIssuerID.Valid)
-	require.True(t, registration.UserSessionIssuerOwned)
+	require.Equal(t, uuid.NullUUID{UUID: testenv.OrganizationIssuerID(t, ctx, conn, principal.OrganizationID), Valid: true}, registration.UserSessionIssuerID)
+	require.False(t, registration.UserSessionIssuerOwned, "the organization's MCP sign-in serves other MCPs")
 	require.True(t, registration.McpServerID.Valid)
 	require.True(t, registration.McpServerOwned)
 	require.True(t, registration.McpEndpointID.Valid)
@@ -751,10 +751,6 @@ func TestRegistrationStoreCompleteRegistrationConvergesPrivateComponents(t *test
 	pending, err := store.ResolveRegistrationPendingSecretFields(ctx, principal, project, registration.ID, declaredSecret)
 	require.NoError(t, err)
 	require.Equal(t, declaredSecret, pending)
-
-	issuer, err := usersessionsrepo.New(conn).GetUserSessionIssuerByID(ctx, usersessionsrepo.GetUserSessionIssuerByIDParams{ID: registration.UserSessionIssuerID.UUID, ProjectID: project.ID})
-	require.NoError(t, err)
-	require.Equal(t, "interactive", issuer.AuthnChallengeMode)
 
 	server, err := mcpserversrepo.New(conn).GetMCPServerByIDAndProjectID(ctx, mcpserversrepo.GetMCPServerByIDAndProjectIDParams{ID: registration.McpServerID.UUID, ProjectID: project.ID})
 	require.NoError(t, err)
@@ -966,6 +962,7 @@ func seedRegistrationLifecycle(t *testing.T, ctx context.Context, conn *pgxpool.
 		Whitelisted: pgtype.Bool{},
 	})
 	require.NoError(t, err)
+	testenv.EnsureOrganizationIssuer(t, ctx, conn, organizationID)
 
 	projectRow, err := projectsrepo.New(conn).CreateProject(ctx, projectsrepo.CreateProjectParams{
 		Name:           "Platform MCP test project",

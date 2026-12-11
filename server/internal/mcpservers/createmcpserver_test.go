@@ -1,7 +1,6 @@
 package mcpservers_test
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -200,42 +199,6 @@ func TestCreateMcpServer_BothBackends(t *testing.T) {
 
 // Remote-backed create without an issuer mints one in the same transaction —
 // the server can never exist without its lifetime issuer.
-func TestCreateMcpServer_RemoteMintsUserSessionIssuerWhenOmitted(t *testing.T) {
-	t.Parallel()
-
-	ctx, ti := newTestService(t)
-
-	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	require.True(t, ok)
-
-	serverID := seedRemoteMcpServer(t, ctx, ti.conn, *authCtx.ProjectID).String()
-
-	result, err := ti.service.CreateMcpServer(ctx, &gen.CreateMcpServerPayload{
-		SessionToken:      nil,
-		ApikeyToken:       nil,
-		ProjectSlugInput:  nil,
-		Name:              "remote without issuer",
-		EnvironmentID:     nil,
-		RemoteMcpServerID: &serverID,
-		ToolsetID:         nil,
-		Visibility:        types.McpServerVisibility("disabled"),
-	})
-	require.NoError(t, err)
-	require.NotNil(t, result.UserSessionIssuerID)
-	require.NotEmpty(t, *result.UserSessionIssuerID)
-	require.NotNil(t, result.Slug)
-
-	issuerID, err := uuid.Parse(*result.UserSessionIssuerID)
-	require.NoError(t, err)
-	issuer, err := usersessionsrepo.New(ti.conn).GetUserSessionIssuerByID(ctx, usersessionsrepo.GetUserSessionIssuerByIDParams{
-		ID:        issuerID,
-		ProjectID: *authCtx.ProjectID,
-	})
-	require.NoError(t, err)
-	require.LessOrEqual(t, len(issuer.Slug), 40)
-	require.True(t, strings.HasPrefix(issuer.Slug, *result.Slug+"-"))
-}
-
 func TestCreateMcpServer_AttachesOrganizationUserSessionIssuer(t *testing.T) {
 	t.Parallel()
 
@@ -345,31 +308,6 @@ func TestCreateMcpServer_RejectsForeignOrganizationUserSessionIssuer(t *testing.
 		Visibility:          types.McpServerVisibility("disabled"),
 	})
 	requireOopsCode(t, err, oops.CodeNotFound)
-}
-
-func TestCreateMcpServer_TunneledMintsUserSessionIssuerWhenOmitted(t *testing.T) {
-	t.Parallel()
-
-	ctx, ti := newTestService(t)
-
-	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	require.True(t, ok)
-
-	tunneledServerID := seedTunneledMcpServer(t, ctx, ti.conn, *authCtx.ProjectID).String()
-
-	result, err := ti.service.CreateMcpServer(ctx, &gen.CreateMcpServerPayload{
-		SessionToken:        nil,
-		ApikeyToken:         nil,
-		ProjectSlugInput:    nil,
-		Name:                "tunneled without issuer",
-		EnvironmentID:       nil,
-		TunneledMcpServerID: &tunneledServerID,
-		ToolsetID:           nil,
-		Visibility:          types.McpServerVisibility("private"),
-	})
-	require.NoError(t, err)
-	require.NotNil(t, result.UserSessionIssuerID)
-	require.NotEmpty(t, *result.UserSessionIssuerID)
 }
 
 func TestCreateMcpServer_TunneledMcpRejectsPublicVisibility(t *testing.T) {

@@ -178,6 +178,22 @@ func usersessionsIssuerForTest(t *testing.T, ctx context.Context, f *hostedFixtu
 	return issuer.ID.String(), nil
 }
 
+// createProjectIssuer creates an MCP sign-in owned by the project, for a test
+// whose server needs a sign-in of its own rather than the organization's.
+func createProjectIssuer(t *testing.T, ctx context.Context, ti *testInstance, organizationID string, projectID uuid.UUID) string {
+	t.Helper()
+
+	issuer, err := usersessionsrepo.New(ti.conn).CreateUserSessionIssuer(ctx, usersessionsrepo.CreateUserSessionIssuerParams{
+		ProjectID:          projectID,
+		OrganizationID:     pgtype.Text{String: organizationID, Valid: true},
+		Slug:               "project-" + uuid.NewString()[:8],
+		AuthnChallengeMode: "interactive",
+		SessionDuration:    pgtype.Interval{Microseconds: 14 * 24 * 60 * 60 * 1_000_000, Valid: true},
+	})
+	require.NoError(t, err)
+	return issuer.ID.String()
+}
+
 func createOrganizationIssuer(t *testing.T, ctx context.Context, ti *testInstance, organizationID string) string {
 	t.Helper()
 

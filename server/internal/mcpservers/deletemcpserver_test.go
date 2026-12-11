@@ -43,16 +43,18 @@ func TestDeleteMcpServer(t *testing.T) {
 	require.True(t, ok)
 
 	serverID := seedRemoteMcpServer(t, ctx, ti.conn, *authCtx.ProjectID).String()
+	projectIssuerID := createProjectIssuer(t, ctx, ti, authCtx.ActiveOrganizationID, *authCtx.ProjectID)
 
 	created, err := ti.service.CreateMcpServer(ctx, &gen.CreateMcpServerPayload{
-		SessionToken:      nil,
-		ApikeyToken:       nil,
-		ProjectSlugInput:  nil,
-		Name:              "test mcp server",
-		EnvironmentID:     nil,
-		RemoteMcpServerID: &serverID,
-		ToolsetID:         nil,
-		Visibility:        types.McpServerVisibility("disabled"),
+		SessionToken:        nil,
+		ApikeyToken:         nil,
+		ProjectSlugInput:    nil,
+		Name:                "test mcp server",
+		EnvironmentID:       nil,
+		UserSessionIssuerID: &projectIssuerID,
+		RemoteMcpServerID:   &serverID,
+		ToolsetID:           nil,
+		Visibility:          types.McpServerVisibility("disabled"),
 	})
 	require.NoError(t, err)
 	require.NotNil(t, created.UserSessionIssuerID)
@@ -390,15 +392,17 @@ func TestDeleteMcpServer_PreservesIssuerWithAnotherActiveOwner(t *testing.T) {
 	require.True(t, ok)
 
 	firstBackendID := seedRemoteMcpServer(t, ctx, ti.conn, *authCtx.ProjectID).String()
+	projectIssuerID := createProjectIssuer(t, ctx, ti, authCtx.ActiveOrganizationID, *authCtx.ProjectID)
 	first, err := ti.service.CreateMcpServer(ctx, &gen.CreateMcpServerPayload{
-		SessionToken:      nil,
-		ApikeyToken:       nil,
-		ProjectSlugInput:  nil,
-		Name:              "first shared issuer server",
-		EnvironmentID:     nil,
-		RemoteMcpServerID: &firstBackendID,
-		ToolsetID:         nil,
-		Visibility:        types.McpServerVisibility("disabled"),
+		SessionToken:        nil,
+		ApikeyToken:         nil,
+		ProjectSlugInput:    nil,
+		Name:                "first shared issuer server",
+		EnvironmentID:       nil,
+		UserSessionIssuerID: &projectIssuerID,
+		RemoteMcpServerID:   &firstBackendID,
+		ToolsetID:           nil,
+		Visibility:          types.McpServerVisibility("disabled"),
 	})
 	require.NoError(t, err)
 	require.NotNil(t, first.UserSessionIssuerID)
