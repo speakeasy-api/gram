@@ -4204,6 +4204,39 @@ func (q *Queries) InsertUserSessionForClientFixture(ctx context.Context, arg Ins
 	return id, err
 }
 
+const insertUserSessionWithResourceFixture = `-- name: InsertUserSessionWithResourceFixture :one
+INSERT INTO user_sessions (project_id, organization_id, user_session_issuer_id, subject_urn, jti, refresh_expires_at, expires_at, resource, refresh_token_hash)
+SELECT
+  iss.project_id, iss.organization_id, iss.id, $1::text, gen_random_uuid()::text,
+  clock_timestamp() + interval '1 day', clock_timestamp() + interval '1 hour',
+  $2::text, $3::text
+FROM user_session_issuers AS iss
+WHERE iss.id = $4
+RETURNING id
+`
+
+type InsertUserSessionWithResourceFixtureParams struct {
+	SubjectUrn          string
+	Resource            pgtype.Text
+	RefreshTokenHash    pgtype.Text
+	UserSessionIssuerID uuid.UUID
+}
+
+// A live session of the issuer for subject_urn, bound to resource when it is
+// set, as a shared authorization server records it. refresh_token_hash is
+// NULL for a session issued without a refresh token.
+func (q *Queries) InsertUserSessionWithResourceFixture(ctx context.Context, arg InsertUserSessionWithResourceFixtureParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, insertUserSessionWithResourceFixture,
+		arg.SubjectUrn,
+		arg.Resource,
+		arg.RefreshTokenHash,
+		arg.UserSessionIssuerID,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const installLegacyPackageFixture = `-- name: InstallLegacyPackageFixture :exec
 WITH package AS (
   INSERT INTO packages (name, organization_id, project_id, deleted_at)

@@ -553,6 +553,29 @@ func (q *Queries) CountUserSessionIssuerSessionsForMigration(ctx context.Context
 	return column_1, err
 }
 
+const countUserSessionIssuerSharedAuthorizationServerRefreshableSessions = `-- name: CountUserSessionIssuerSharedAuthorizationServerRefreshableSessions :one
+SELECT COUNT(*)::int
+FROM user_sessions AS session
+WHERE session.user_session_issuer_id = $1
+  AND session.deleted IS FALSE
+  AND session.resource IS NOT NULL
+  AND session.subject_urn NOT LIKE 'workload:%'
+  AND session.refresh_token_hash IS NOT NULL
+  AND session.refresh_token_hash NOT LIKE 'id-jag:%'
+  AND session.refresh_token_hash NOT LIKE 'dashboard-mint%'
+  AND session.refresh_expires_at > now()
+`
+
+// Live interactive sessions a shared authorization server minted, which
+// always records the resource (per-endpoint sessions leave it NULL), that can
+// still refresh. Workload, ID-JAG and dashboard sessions never refresh.
+func (q *Queries) CountUserSessionIssuerSharedAuthorizationServerRefreshableSessions(ctx context.Context, userSessionIssuerID uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, countUserSessionIssuerSharedAuthorizationServerRefreshableSessions, userSessionIssuerID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const createOrganizationUserSessionIssuer = `-- name: CreateOrganizationUserSessionIssuer :one
 INSERT INTO user_session_issuers (
     project_id,
@@ -7780,6 +7803,60 @@ func (q *Queries) SetOrganizationManagedUserSessionIssuerAuthenticationHost(ctx 
 		arg.ID,
 		arg.OrganizationID,
 	)
+	var i UserSessionIssuer
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.OrganizationID,
+		&i.AttachmentScope,
+		&i.Slug,
+		&i.AuthnChallengeMode,
+		&i.SessionDuration,
+		&i.SessionInactivityTimeoutSeconds,
+		&i.ClientIDMetadataAdmissionMode,
+		&i.DynamicClientRegistrationAdmissionMode,
+		&i.TrustedRemoteSessionIssuerID,
+		&i.TrustedRemoteSessionClientID,
+		&i.UseAuthenticationHost,
+		&i.AuthorizationServerMode,
+		&i.PinnedIssuerUrl,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+		&i.Deleted,
+		&i.AllowedRedirectHosts,
+	)
+	return i, err
+}
+
+const setOrganizationManagedUserSessionIssuerAuthorizationServerMode = `-- name: SetOrganizationManagedUserSessionIssuerAuthorizationServerMode :one
+UPDATE user_session_issuers AS issuer
+SET authorization_server_mode = $1,
+    updated_at = clock_timestamp()
+WHERE issuer.id = $2
+  AND issuer.deleted IS FALSE
+  AND (
+    issuer.organization_id = $3::text
+    OR EXISTS (
+      SELECT 1 FROM projects AS project
+      WHERE project.id = issuer.project_id
+        AND project.organization_id = $3::text
+        AND project.deleted IS FALSE
+    )
+  )
+RETURNING issuer.id, issuer.project_id, issuer.organization_id, issuer.attachment_scope, issuer.slug, issuer.authn_challenge_mode, issuer.session_duration, issuer.session_inactivity_timeout_seconds, issuer.client_id_metadata_admission_mode, issuer.dynamic_client_registration_admission_mode, issuer.trusted_remote_session_issuer_id, issuer.trusted_remote_session_client_id, issuer.use_authentication_host, issuer.authorization_server_mode, issuer.pinned_issuer_url, issuer.created_at, issuer.updated_at, issuer.deleted_at, issuer.deleted, issuer.allowed_redirect_hosts
+`
+
+type SetOrganizationManagedUserSessionIssuerAuthorizationServerModeParams struct {
+	AuthorizationServerMode string
+	ID                      uuid.UUID
+	OrganizationID          string
+}
+
+// Switches an issuer between per-endpoint and shared authorization servers.
+// A pinned issuer URL is kept: it pins nothing outside shared mode.
+func (q *Queries) SetOrganizationManagedUserSessionIssuerAuthorizationServerMode(ctx context.Context, arg SetOrganizationManagedUserSessionIssuerAuthorizationServerModeParams) (UserSessionIssuer, error) {
+	row := q.db.QueryRow(ctx, setOrganizationManagedUserSessionIssuerAuthorizationServerMode, arg.AuthorizationServerMode, arg.ID, arg.OrganizationID)
 	var i UserSessionIssuer
 	err := row.Scan(
 		&i.ID,

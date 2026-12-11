@@ -350,6 +350,50 @@ var _ = Service("organizationUserSessionIssuers", func() {
 		Meta("openapi:extension:x-speakeasy-react-hook", `{"name": "SetOrganizationUserSessionIssuerAuthenticationHost"}`)
 	})
 
+	Method("getAuthorizationServerModeImpact", func() {
+		Description("Preview switching a user_session_issuer in the caller's organization between per-endpoint and shared authorization servers: where clients sign in before and after, and what stops working. Requires org:read.")
+		Payload(func() {
+			Attribute("id", String, "The user_session_issuer id.", func() { Format(FormatUUID) })
+			Attribute("authorization_server_mode", String, "The mode to preview switching to.", func() {
+				Enum("endpoint", "shared")
+			})
+			Required("id", "authorization_server_mode")
+			security.SessionPayload()
+		})
+		Result(UserSessionIssuerAuthorizationServerModeImpact)
+		HTTP(func() {
+			GET("/rpc/organizationUserSessionIssuers.getAuthorizationServerModeImpact")
+			Param("id")
+			Param("authorization_server_mode")
+			security.SessionHeader()
+			Response(StatusOK)
+		})
+		Meta("openapi:operationId", "getOrganizationUserSessionIssuerAuthorizationServerModeImpact")
+		Meta("openapi:extension:x-speakeasy-name-override", "getAuthorizationServerModeImpact")
+		Meta("openapi:extension:x-speakeasy-react-hook", `{"name": "OrganizationUserSessionIssuerAuthorizationServerModeImpact"}`)
+	})
+
+	Method("setAuthorizationServerMode", func() {
+		Description("Switch a user_session_issuer in the caller's organization between per-endpoint ('endpoint') and shared ('shared') authorization servers. Every attached MCP server then directs clients to the new authorization server, so anything configured with the previous one, such as an identity provider, must be updated. Leaving shared mode stops the shared authorization server: sessions it minted can no longer be refreshed, and workload sessions and token exchanges that need it are refused. Per-endpoint authorization servers keep serving in either mode, so entering shared mode keeps existing sessions. A pinned issuer URL is kept, so returning to shared mode restores it. Refused when the shared authorization server could not be served. Requires org:admin.")
+		Payload(func() {
+			Attribute("id", String, "The user_session_issuer id.", func() { Format(FormatUUID) })
+			Attribute("authorization_server_mode", String, "The mode to switch to.", func() {
+				Enum("endpoint", "shared")
+			})
+			Required("id", "authorization_server_mode")
+			security.SessionPayload()
+		})
+		Result(UserSessionIssuer)
+		HTTP(func() {
+			POST("/rpc/organizationUserSessionIssuers.setAuthorizationServerMode")
+			security.SessionHeader()
+			Response(StatusOK)
+		})
+		Meta("openapi:operationId", "setOrganizationUserSessionIssuerAuthorizationServerMode")
+		Meta("openapi:extension:x-speakeasy-name-override", "setAuthorizationServerMode")
+		Meta("openapi:extension:x-speakeasy-react-hook", `{"name": "SetOrganizationUserSessionIssuerAuthorizationServerMode"}`)
+	})
+
 	Method("getIssuerDeletePreflight", func() {
 		Description("Report the clients, live sessions, MCP servers, and toolsets affected by deleting an organization-owned user_session_issuer. Requires org:read.")
 		Payload(func() {
@@ -695,6 +739,22 @@ var UserSessionIssuerAuthenticationHostImpact = Type("UserSessionIssuerAuthentic
 	Attribute("changes", Boolean, "Whether the move changes where clients sign in. False when the issuer is already where it would move.")
 	Attribute("mcp_server_count", Int, "Live MCP servers, toolsets, and meta MCP servers attached to the issuer. Those on a custom domain keep announcing their own authorization servers there.")
 	Required("issuer", "authorization_server_before", "authorization_server_after", "changes", "mcp_server_count")
+})
+
+var UserSessionIssuerAuthorizationServerModeImpact = Type("UserSessionIssuerAuthorizationServerModeImpact", func() {
+	Description("What switching a user_session_issuer between per-endpoint and shared authorization servers changes for its clients.")
+	Attribute("issuer", UserSessionIssuer, "The issuer as it is now.")
+	Attribute("authorization_server_before", String, "Where clients sign in now: the shared authorization server's issuer URL, or the origin that announces each MCP server's own authorization server. Empty for a shared issuer this deployment does not serve.")
+	Attribute("authorization_server_after", String, "Where clients sign in after the switch, in the same terms. Empty when the shared authorization server could not be served, in which case the switch is refused.")
+	Attribute("changes", Boolean, "Whether the switch changes the issuer's mode. False when it is already in that mode.")
+	Attribute("unavailable_reason", String, "Why the switch would be refused, when it would be: shared_unavailable when this deployment cannot serve its shared authorization server. Absent when the switch can go ahead.", func() {
+		Enum("shared_unavailable")
+	})
+	Attribute("mcp_server_count", Int, "Live MCP servers, toolsets, and meta MCP servers attached to the issuer. Those reached over a private network ingress keep their per-endpoint authorization servers in either mode.")
+	Attribute("reauthorization_session_count", Int, "Live refreshable sessions minted by the shared authorization server, other than workload sessions. Leaving shared mode stops that server, so these must sign in again once their access expires. Zero when entering shared mode: per-endpoint sessions keep refreshing.")
+	Attribute("enterprise_managed_auth_configured", Boolean, "Whether the issuer trusts an identity provider for Enterprise Managed Auth. That identity provider must be updated with the new authorization server.")
+	Attribute("serves_organization_gateway", Boolean, "Whether the issuer is the one the organization's Project Gateway signs clients in with. The gateway's sign-in address changes with it, and Kit runtime assistants need it in shared mode.")
+	Required("issuer", "authorization_server_before", "authorization_server_after", "changes", "mcp_server_count", "reauthorization_session_count", "enterprise_managed_auth_configured", "serves_organization_gateway")
 })
 
 var UserSessionIssuerAttachImpact = Type("UserSessionIssuerAttachImpact", func() {

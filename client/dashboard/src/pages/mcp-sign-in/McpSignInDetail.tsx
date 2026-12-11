@@ -19,9 +19,12 @@ import {
 import { DotRow } from "@/components/ui/DotRow";
 import { DotTable } from "@/components/ui/DotTable";
 import { Heading } from "@/components/ui/Heading";
+import { Label } from "@/components/ui/Label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/RadioGroup";
 import { Stack } from "@/components/ui/Stack";
 import { Text } from "@/components/ui/Text";
 import { useOrganization } from "@/contexts/Auth";
+import { useRBAC } from "@/hooks/useRBAC";
 import { ScopeBadge } from "@/lib/authorization-servers";
 import { mcpServerRouteParam } from "@/lib/sources";
 import { cn } from "@/lib/utils";
@@ -36,6 +39,10 @@ import { useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { ProviderRedirectHostsSection } from "./AllowedRedirectHostsSection";
 import { AuthenticationHostDialog } from "./AuthenticationHostDialog";
+import {
+  AuthorizationServerModeDialog,
+  type AuthorizationServerMode,
+} from "./AuthorizationServerModeDialog";
 import { ConsolidateIssuerDialog } from "./ConsolidateIssuerDialog";
 import { EnterpriseManagedAuthSection } from "./EnterpriseManagedAuthSection";
 import { MakeOrganizationWideDialog } from "./MakeOrganizationWideDialog";
@@ -215,6 +222,10 @@ export function AdvancedSection({
   issuer: UserSessionIssuer;
 }): JSX.Element {
   const [open, setOpen] = useState(false);
+  const [switchingTo, setSwitchingTo] =
+    useState<AuthorizationServerMode | null>(null);
+  const { hasScope } = useRBAC();
+  const canChangeMode = hasScope("org:admin");
   const shared = issuer.authorizationServerMode === "shared";
   const broken = shared && !issuer.issuerUrl;
   return (
@@ -242,10 +253,15 @@ export function AdvancedSection({
         </CollapsibleTrigger>
         <CollapsibleContent className="pt-4">
           <InfoSection title="Sign-in">
+            {canChangeMode ? (
+              <ModeChoice issuer={issuer} onPick={setSwitchingTo} />
+            ) : null}
             <InfoFieldGrid>
-              <InfoField label="Mode">
-                <InfoText>{authorizationServerModeLabel(issuer)}</InfoText>
-              </InfoField>
+              {canChangeMode ? null : (
+                <InfoField label="Mode">
+                  <InfoText>{authorizationServerModeLabel(issuer)}</InfoText>
+                </InfoField>
+              )}
               <InfoField label="Authentication host">
                 <InfoText>
                   {issuer.useAuthenticationHost ? "Opted in" : "Not opted in"}
@@ -275,7 +291,7 @@ export function AdvancedSection({
                   />
                 </Stack>
               ) : null
-            ) : (
+            ) : canChangeMode ? null : (
               <Text small muted>
                 Each MCP server signs clients in at its own URL.
               </Text>
@@ -283,6 +299,79 @@ export function AdvancedSection({
           </InfoSection>
         </CollapsibleContent>
       </Collapsible>
+      {switchingTo ? (
+        <AuthorizationServerModeDialog
+          issuer={issuer}
+          mode={switchingTo}
+          onClose={() => setSwitchingTo(null)}
+        />
+      ) : null}
+    </Stack>
+  );
+}
+
+const MODE_OPTIONS: {
+  value: AuthorizationServerMode;
+  label: string;
+  description: string;
+}[] = [
+  {
+    value: "endpoint",
+    label: "One per MCP server",
+    description: "Each MCP server signs clients in at its own URL.",
+  },
+  {
+    value: "shared",
+    label: "Shared",
+    description: "All its MCP servers sign clients in at one address.",
+  },
+];
+
+/**
+ * Picking the other mode only asks: the choice stays on the current mode until
+ * the switch is confirmed.
+ */
+function ModeChoice({
+  issuer,
+  onPick,
+}: {
+  issuer: UserSessionIssuer;
+  onPick: (mode: AuthorizationServerMode) => void;
+}): JSX.Element {
+  const current: AuthorizationServerMode =
+    issuer.authorizationServerMode === "shared" ? "shared" : "endpoint";
+  return (
+    <Stack gap={2}>
+      <Text small muted id={`${issuer.id}-mode-label`}>
+        Mode
+      </Text>
+      <RadioGroup
+        value={current}
+        aria-labelledby={`${issuer.id}-mode-label`}
+        onValueChange={(next) => {
+          const picked = MODE_OPTIONS.find((option) => option.value === next);
+          if (picked && picked.value !== current) onPick(picked.value);
+        }}
+        className="gap-1"
+      >
+        {MODE_OPTIONS.map((option) => {
+          const id = `${issuer.id}-mode-${option.value}`;
+          return (
+            <div key={option.value} className="flex items-start gap-3 py-2">
+              <RadioGroupItem value={option.value} id={id} className="mt-0.5" />
+              <Label
+                htmlFor={id}
+                className="flex-1 cursor-pointer flex-col items-start gap-0.5"
+              >
+                <Text small>{option.label}</Text>
+                <Text small muted>
+                  {option.description}
+                </Text>
+              </Label>
+            </div>
+          );
+        })}
+      </RadioGroup>
     </Stack>
   );
 }

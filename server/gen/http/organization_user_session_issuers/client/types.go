@@ -97,6 +97,16 @@ type SetAuthenticationHostRequestBody struct {
 	UseAuthenticationHost bool `form:"use_authentication_host" json:"use_authentication_host" xml:"use_authentication_host"`
 }
 
+// SetAuthorizationServerModeRequestBody is the type of the
+// "organizationUserSessionIssuers" service "setAuthorizationServerMode"
+// endpoint HTTP request body.
+type SetAuthorizationServerModeRequestBody struct {
+	// The user_session_issuer id.
+	ID string `form:"id" json:"id" xml:"id"`
+	// The mode to switch to.
+	AuthorizationServerMode string `form:"authorization_server_mode" json:"authorization_server_mode" xml:"authorization_server_mode"`
+}
+
 // MoveIssuerRequestBody is the type of the "organizationUserSessionIssuers"
 // service "moveIssuer" endpoint HTTP request body.
 type MoveIssuerRequestBody struct {
@@ -456,6 +466,137 @@ type GetAuthenticationHostImpactResponseBody struct {
 // "organizationUserSessionIssuers" service "setAuthenticationHost" endpoint
 // HTTP response body.
 type SetAuthenticationHostResponseBody struct {
+	// The user_session_issuer id.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// The owning project id; empty for organization-owned issuers.
+	ProjectID *string `form:"project_id,omitempty" json:"project_id,omitempty" xml:"project_id,omitempty"`
+	// The owning organization id.
+	OrganizationID *string `form:"organization_id,omitempty" json:"organization_id,omitempty" xml:"organization_id,omitempty"`
+	// Issuer slug. Unique for project-owned issuers; organization-owned issuer
+	// slugs may repeat.
+	Slug *string `form:"slug,omitempty" json:"slug,omitempty" xml:"slug,omitempty"`
+	// chain | interactive.
+	AuthnChallengeMode *string `form:"authn_challenge_mode,omitempty" json:"authn_challenge_mode,omitempty" xml:"authn_challenge_mode,omitempty"`
+	// Maximum issued MCP session lifetime, in hours.
+	SessionDurationHours *int `form:"session_duration_hours,omitempty" json:"session_duration_hours,omitempty" xml:"session_duration_hours,omitempty"`
+	// Seconds without a token refresh after which a new MCP session signed in
+	// through this issuer ends. Absent when the issuer has no inactivity timeout,
+	// so new sessions last for session_duration_hours. A session already signed in
+	// keeps the timeout it started with, shortened to this value from its next
+	// refresh when this value is tighter.
+	SessionInactivityTimeoutSeconds *int `form:"session_inactivity_timeout_seconds,omitempty" json:"session_inactivity_timeout_seconds,omitempty" xml:"session_inactivity_timeout_seconds,omitempty"`
+	// Exact hostnames or IP addresses allowed for OAuth client redirects. An empty
+	// list adds no restriction.
+	AllowedRedirectHosts []string `form:"allowed_redirect_hosts,omitempty" json:"allowed_redirect_hosts,omitempty" xml:"allowed_redirect_hosts,omitempty"`
+	// Complete active client redirect inventory, included only when requested in
+	// organization issuer detail and the caller can read all registration
+	// projects. An empty array confirms there are no active registrations with
+	// redirect URIs.
+	RegisteredRedirectClients []*UserSessionIssuerRegisteredRedirectClientResponseBody `json:"registered_redirect_clients,omitzero"`
+	// The EFFECTIVE CIMD admission policy in force for this issuer: disabled |
+	// presets | reporting | open. Always populated, so clients never have to
+	// reason about an unset state. 'open' is the resting policy an issuer carries
+	// unless an operator chooses otherwise: it admits any spec-valid document, and
+	// 'presets' enforcement is opt-in because a denial under it is unrecoverable
+	// for the end user. Note 'reporting' can be READ but not written: it is a
+	// legacy value that admits exactly what 'open' admits, and no issuer is
+	// created with it.
+	ClientIDMetadataAdmissionMode *string `form:"client_id_metadata_admission_mode,omitempty" json:"client_id_metadata_admission_mode,omitempty" xml:"client_id_metadata_admission_mode,omitempty"`
+	// The EFFECTIVE Dynamic Client Registration admission policy in force for this
+	// issuer: enabled | disabled. Always populated: an issuer that never had one
+	// set reports 'enabled', as does a stored value Speakeasy does not recognize.
+	DynamicClientRegistrationAdmissionMode *string `form:"dynamic_client_registration_admission_mode,omitempty" json:"dynamic_client_registration_admission_mode,omitempty" xml:"dynamic_client_registration_admission_mode,omitempty"`
+	// The organization-level or global remote_session_issuer whose assertions this
+	// issuer trusts. Absent when enterprise-managed authorization is disabled.
+	TrustedRemoteSessionIssuerID *string `form:"trusted_remote_session_issuer_id,omitempty" json:"trusted_remote_session_issuer_id,omitempty" xml:"trusted_remote_session_issuer_id,omitempty"`
+	// The organization-level remote_session_client Speakeasy uses with the trusted
+	// issuer. Absent when enterprise-managed authorization is disabled.
+	TrustedRemoteSessionClientID *string `form:"trusted_remote_session_client_id,omitempty" json:"trusted_remote_session_client_id,omitempty" xml:"trusted_remote_session_client_id,omitempty"`
+	// Which OAuth authorization server the issuer's MCP servers point clients to.
+	// 'endpoint' gives every MCP server its own authorization server, rooted at
+	// the server's URL. 'shared' serves one authorization server for the issuer,
+	// used by all of its MCP servers; issuer_url and token_endpoint locate it. A
+	// shared issuer whose authorization server this deployment does not serve
+	// falls back to per-endpoint authorization servers, and
+	// authorization_server_unavailable_reason says why.
+	AuthorizationServerMode *string `form:"authorization_server_mode,omitempty" json:"authorization_server_mode,omitempty" xml:"authorization_server_mode,omitempty"`
+	// Whether the issuer opts in to announcing its authorization servers on the
+	// deployment's authentication host rather than the MCP host. This is the
+	// stored setting: on a deployment without an authentication host it has no
+	// effect, and issuer_url shows the host actually used.
+	UseAuthenticationHost *bool `form:"use_authentication_host,omitempty" json:"use_authentication_host,omitempty" xml:"use_authentication_host,omitempty"`
+	// Whether the shared authorization server's issuer URL was fixed when the
+	// issuer was set up, so it stays the same if the deployment's hosts change. An
+	// unpinned shared issuer derives its issuer URL from the deployment's current
+	// hosts, so a host change also changes the values configured on other
+	// platforms. Always false outside shared mode.
+	IssuerURLPinned *bool `form:"issuer_url_pinned,omitempty" json:"issuer_url_pinned,omitempty" xml:"issuer_url_pinned,omitempty"`
+	// The RFC 8414 issuer identifier of the issuer's shared authorization server.
+	// Present only for a shared issuer whose authorization server this deployment
+	// serves.
+	IssuerURL *string `form:"issuer_url,omitempty" json:"issuer_url,omitempty" xml:"issuer_url,omitempty"`
+	// The token endpoint of the issuer's shared authorization server. Present
+	// exactly when issuer_url is.
+	TokenEndpoint *string `form:"token_endpoint,omitempty" json:"token_endpoint,omitempty" xml:"token_endpoint,omitempty"`
+	// Why a shared issuer's authorization server is not served, so its MCP servers
+	// fall back to per-endpoint authorization servers: the pinned issuer URL is
+	// not this issuer's shared authorization server (pinned_issuer_url_invalid),
+	// or it is on a host this deployment does not serve (host_not_served). Absent
+	// otherwise.
+	AuthorizationServerUnavailableReason *string `form:"authorization_server_unavailable_reason,omitempty" json:"authorization_server_unavailable_reason,omitempty" xml:"authorization_server_unavailable_reason,omitempty"`
+	// The owning project's name. Present on organization-level reads of
+	// project-specific issuers.
+	ProjectName *string `form:"project_name,omitempty" json:"project_name,omitempty" xml:"project_name,omitempty"`
+	// Whether this deployment has an authentication host the issuer can be moved
+	// onto. Present on responses, not audit snapshots.
+	AuthenticationHostAvailable *bool   `form:"authentication_host_available,omitempty" json:"authentication_host_available,omitempty" xml:"authentication_host_available,omitempty"`
+	CreatedAt                   *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
+	UpdatedAt                   *string `form:"updated_at,omitempty" json:"updated_at,omitempty" xml:"updated_at,omitempty"`
+}
+
+// GetAuthorizationServerModeImpactResponseBody is the type of the
+// "organizationUserSessionIssuers" service "getAuthorizationServerModeImpact"
+// endpoint HTTP response body.
+type GetAuthorizationServerModeImpactResponseBody struct {
+	// The issuer as it is now.
+	Issuer *UserSessionIssuerResponseBody `form:"issuer,omitempty" json:"issuer,omitempty" xml:"issuer,omitempty"`
+	// Where clients sign in now: the shared authorization server's issuer URL, or
+	// the origin that announces each MCP server's own authorization server. Empty
+	// for a shared issuer this deployment does not serve.
+	AuthorizationServerBefore *string `form:"authorization_server_before,omitempty" json:"authorization_server_before,omitempty" xml:"authorization_server_before,omitempty"`
+	// Where clients sign in after the switch, in the same terms. Empty when the
+	// shared authorization server could not be served, in which case the switch is
+	// refused.
+	AuthorizationServerAfter *string `form:"authorization_server_after,omitempty" json:"authorization_server_after,omitempty" xml:"authorization_server_after,omitempty"`
+	// Whether the switch changes the issuer's mode. False when it is already in
+	// that mode.
+	Changes *bool `form:"changes,omitempty" json:"changes,omitempty" xml:"changes,omitempty"`
+	// Why the switch would be refused, when it would be: shared_unavailable when
+	// this deployment cannot serve its shared authorization server. Absent when
+	// the switch can go ahead.
+	UnavailableReason *string `form:"unavailable_reason,omitempty" json:"unavailable_reason,omitempty" xml:"unavailable_reason,omitempty"`
+	// Live MCP servers, toolsets, and meta MCP servers attached to the issuer.
+	// Those reached over a private network ingress keep their per-endpoint
+	// authorization servers in either mode.
+	McpServerCount *int `form:"mcp_server_count,omitempty" json:"mcp_server_count,omitempty" xml:"mcp_server_count,omitempty"`
+	// Live refreshable sessions minted by the shared authorization server, other
+	// than workload sessions. Leaving shared mode stops that server, so these must
+	// sign in again once their access expires. Zero when entering shared mode:
+	// per-endpoint sessions keep refreshing.
+	ReauthorizationSessionCount *int `form:"reauthorization_session_count,omitempty" json:"reauthorization_session_count,omitempty" xml:"reauthorization_session_count,omitempty"`
+	// Whether the issuer trusts an identity provider for Enterprise Managed Auth.
+	// That identity provider must be updated with the new authorization server.
+	EnterpriseManagedAuthConfigured *bool `form:"enterprise_managed_auth_configured,omitempty" json:"enterprise_managed_auth_configured,omitempty" xml:"enterprise_managed_auth_configured,omitempty"`
+	// Whether the issuer is the one the organization's Project Gateway signs
+	// clients in with. The gateway's sign-in address changes with it, and Kit
+	// runtime assistants need it in shared mode.
+	ServesOrganizationGateway *bool `form:"serves_organization_gateway,omitempty" json:"serves_organization_gateway,omitempty" xml:"serves_organization_gateway,omitempty"`
+}
+
+// SetAuthorizationServerModeResponseBody is the type of the
+// "organizationUserSessionIssuers" service "setAuthorizationServerMode"
+// endpoint HTTP response body.
+type SetAuthorizationServerModeResponseBody struct {
 	// The user_session_issuer id.
 	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
 	// The owning project id; empty for organization-owned issuers.
@@ -2108,6 +2249,388 @@ type SetAuthenticationHostUnexpectedResponseBody struct {
 // "organizationUserSessionIssuers" service "setAuthenticationHost" endpoint
 // HTTP response body for the "gateway_error" error.
 type SetAuthenticationHostGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetAuthorizationServerModeImpactUnauthorizedResponseBody is the type of the
+// "organizationUserSessionIssuers" service "getAuthorizationServerModeImpact"
+// endpoint HTTP response body for the "unauthorized" error.
+type GetAuthorizationServerModeImpactUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetAuthorizationServerModeImpactForbiddenResponseBody is the type of the
+// "organizationUserSessionIssuers" service "getAuthorizationServerModeImpact"
+// endpoint HTTP response body for the "forbidden" error.
+type GetAuthorizationServerModeImpactForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetAuthorizationServerModeImpactBadRequestResponseBody is the type of the
+// "organizationUserSessionIssuers" service "getAuthorizationServerModeImpact"
+// endpoint HTTP response body for the "bad_request" error.
+type GetAuthorizationServerModeImpactBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetAuthorizationServerModeImpactNotFoundResponseBody is the type of the
+// "organizationUserSessionIssuers" service "getAuthorizationServerModeImpact"
+// endpoint HTTP response body for the "not_found" error.
+type GetAuthorizationServerModeImpactNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetAuthorizationServerModeImpactConflictResponseBody is the type of the
+// "organizationUserSessionIssuers" service "getAuthorizationServerModeImpact"
+// endpoint HTTP response body for the "conflict" error.
+type GetAuthorizationServerModeImpactConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetAuthorizationServerModeImpactUnsupportedMediaResponseBody is the type of
+// the "organizationUserSessionIssuers" service
+// "getAuthorizationServerModeImpact" endpoint HTTP response body for the
+// "unsupported_media" error.
+type GetAuthorizationServerModeImpactUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetAuthorizationServerModeImpactInvalidResponseBody is the type of the
+// "organizationUserSessionIssuers" service "getAuthorizationServerModeImpact"
+// endpoint HTTP response body for the "invalid" error.
+type GetAuthorizationServerModeImpactInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetAuthorizationServerModeImpactInvariantViolationResponseBody is the type
+// of the "organizationUserSessionIssuers" service
+// "getAuthorizationServerModeImpact" endpoint HTTP response body for the
+// "invariant_violation" error.
+type GetAuthorizationServerModeImpactInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetAuthorizationServerModeImpactUnexpectedResponseBody is the type of the
+// "organizationUserSessionIssuers" service "getAuthorizationServerModeImpact"
+// endpoint HTTP response body for the "unexpected" error.
+type GetAuthorizationServerModeImpactUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetAuthorizationServerModeImpactGatewayErrorResponseBody is the type of the
+// "organizationUserSessionIssuers" service "getAuthorizationServerModeImpact"
+// endpoint HTTP response body for the "gateway_error" error.
+type GetAuthorizationServerModeImpactGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetAuthorizationServerModeUnauthorizedResponseBody is the type of the
+// "organizationUserSessionIssuers" service "setAuthorizationServerMode"
+// endpoint HTTP response body for the "unauthorized" error.
+type SetAuthorizationServerModeUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetAuthorizationServerModeForbiddenResponseBody is the type of the
+// "organizationUserSessionIssuers" service "setAuthorizationServerMode"
+// endpoint HTTP response body for the "forbidden" error.
+type SetAuthorizationServerModeForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetAuthorizationServerModeBadRequestResponseBody is the type of the
+// "organizationUserSessionIssuers" service "setAuthorizationServerMode"
+// endpoint HTTP response body for the "bad_request" error.
+type SetAuthorizationServerModeBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetAuthorizationServerModeNotFoundResponseBody is the type of the
+// "organizationUserSessionIssuers" service "setAuthorizationServerMode"
+// endpoint HTTP response body for the "not_found" error.
+type SetAuthorizationServerModeNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetAuthorizationServerModeConflictResponseBody is the type of the
+// "organizationUserSessionIssuers" service "setAuthorizationServerMode"
+// endpoint HTTP response body for the "conflict" error.
+type SetAuthorizationServerModeConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetAuthorizationServerModeUnsupportedMediaResponseBody is the type of the
+// "organizationUserSessionIssuers" service "setAuthorizationServerMode"
+// endpoint HTTP response body for the "unsupported_media" error.
+type SetAuthorizationServerModeUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetAuthorizationServerModeInvalidResponseBody is the type of the
+// "organizationUserSessionIssuers" service "setAuthorizationServerMode"
+// endpoint HTTP response body for the "invalid" error.
+type SetAuthorizationServerModeInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetAuthorizationServerModeInvariantViolationResponseBody is the type of the
+// "organizationUserSessionIssuers" service "setAuthorizationServerMode"
+// endpoint HTTP response body for the "invariant_violation" error.
+type SetAuthorizationServerModeInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetAuthorizationServerModeUnexpectedResponseBody is the type of the
+// "organizationUserSessionIssuers" service "setAuthorizationServerMode"
+// endpoint HTTP response body for the "unexpected" error.
+type SetAuthorizationServerModeUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetAuthorizationServerModeGatewayErrorResponseBody is the type of the
+// "organizationUserSessionIssuers" service "setAuthorizationServerMode"
+// endpoint HTTP response body for the "gateway_error" error.
+type SetAuthorizationServerModeGatewayErrorResponseBody struct {
 	// Name is the name of this class of errors.
 	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
 	// ID is a unique identifier for this particular occurrence of the problem.
@@ -4102,6 +4625,17 @@ func NewSetAuthenticationHostRequestBody(p *organizationusersessionissuers.SetAu
 	return body
 }
 
+// NewSetAuthorizationServerModeRequestBody builds the HTTP request body from
+// the payload of the "setAuthorizationServerMode" endpoint of the
+// "organizationUserSessionIssuers" service.
+func NewSetAuthorizationServerModeRequestBody(p *organizationusersessionissuers.SetAuthorizationServerModePayload) *SetAuthorizationServerModeRequestBody {
+	body := &SetAuthorizationServerModeRequestBody{
+		ID:                      p.ID,
+		AuthorizationServerMode: p.AuthorizationServerMode,
+	}
+	return body
+}
+
 // NewMoveIssuerRequestBody builds the HTTP request body from the payload of
 // the "moveIssuer" endpoint of the "organizationUserSessionIssuers" service.
 func NewMoveIssuerRequestBody(p *organizationusersessionissuers.MoveIssuerPayload) *MoveIssuerRequestBody {
@@ -5425,6 +5959,389 @@ func NewSetAuthenticationHostUnexpected(body *SetAuthenticationHostUnexpectedRes
 // NewSetAuthenticationHostGatewayError builds a organizationUserSessionIssuers
 // service setAuthenticationHost endpoint gateway_error error.
 func NewSetAuthenticationHostGatewayError(body *SetAuthenticationHostGatewayErrorResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetAuthorizationServerModeImpactUserSessionIssuerAuthorizationServerModeImpactOK
+// builds a "organizationUserSessionIssuers" service
+// "getAuthorizationServerModeImpact" endpoint result from a HTTP "OK" response.
+func NewGetAuthorizationServerModeImpactUserSessionIssuerAuthorizationServerModeImpactOK(body *GetAuthorizationServerModeImpactResponseBody) *organizationusersessionissuers.UserSessionIssuerAuthorizationServerModeImpact {
+	v := &organizationusersessionissuers.UserSessionIssuerAuthorizationServerModeImpact{
+		AuthorizationServerBefore:       *body.AuthorizationServerBefore,
+		AuthorizationServerAfter:        *body.AuthorizationServerAfter,
+		Changes:                         *body.Changes,
+		UnavailableReason:               body.UnavailableReason,
+		McpServerCount:                  *body.McpServerCount,
+		ReauthorizationSessionCount:     *body.ReauthorizationSessionCount,
+		EnterpriseManagedAuthConfigured: *body.EnterpriseManagedAuthConfigured,
+		ServesOrganizationGateway:       *body.ServesOrganizationGateway,
+	}
+	v.Issuer = unmarshalUserSessionIssuerResponseBodyToTypesUserSessionIssuer(body.Issuer)
+
+	return v
+}
+
+// NewGetAuthorizationServerModeImpactUnauthorized builds a
+// organizationUserSessionIssuers service getAuthorizationServerModeImpact
+// endpoint unauthorized error.
+func NewGetAuthorizationServerModeImpactUnauthorized(body *GetAuthorizationServerModeImpactUnauthorizedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetAuthorizationServerModeImpactForbidden builds a
+// organizationUserSessionIssuers service getAuthorizationServerModeImpact
+// endpoint forbidden error.
+func NewGetAuthorizationServerModeImpactForbidden(body *GetAuthorizationServerModeImpactForbiddenResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetAuthorizationServerModeImpactBadRequest builds a
+// organizationUserSessionIssuers service getAuthorizationServerModeImpact
+// endpoint bad_request error.
+func NewGetAuthorizationServerModeImpactBadRequest(body *GetAuthorizationServerModeImpactBadRequestResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetAuthorizationServerModeImpactNotFound builds a
+// organizationUserSessionIssuers service getAuthorizationServerModeImpact
+// endpoint not_found error.
+func NewGetAuthorizationServerModeImpactNotFound(body *GetAuthorizationServerModeImpactNotFoundResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetAuthorizationServerModeImpactConflict builds a
+// organizationUserSessionIssuers service getAuthorizationServerModeImpact
+// endpoint conflict error.
+func NewGetAuthorizationServerModeImpactConflict(body *GetAuthorizationServerModeImpactConflictResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetAuthorizationServerModeImpactUnsupportedMedia builds a
+// organizationUserSessionIssuers service getAuthorizationServerModeImpact
+// endpoint unsupported_media error.
+func NewGetAuthorizationServerModeImpactUnsupportedMedia(body *GetAuthorizationServerModeImpactUnsupportedMediaResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetAuthorizationServerModeImpactInvalid builds a
+// organizationUserSessionIssuers service getAuthorizationServerModeImpact
+// endpoint invalid error.
+func NewGetAuthorizationServerModeImpactInvalid(body *GetAuthorizationServerModeImpactInvalidResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetAuthorizationServerModeImpactInvariantViolation builds a
+// organizationUserSessionIssuers service getAuthorizationServerModeImpact
+// endpoint invariant_violation error.
+func NewGetAuthorizationServerModeImpactInvariantViolation(body *GetAuthorizationServerModeImpactInvariantViolationResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetAuthorizationServerModeImpactUnexpected builds a
+// organizationUserSessionIssuers service getAuthorizationServerModeImpact
+// endpoint unexpected error.
+func NewGetAuthorizationServerModeImpactUnexpected(body *GetAuthorizationServerModeImpactUnexpectedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetAuthorizationServerModeImpactGatewayError builds a
+// organizationUserSessionIssuers service getAuthorizationServerModeImpact
+// endpoint gateway_error error.
+func NewGetAuthorizationServerModeImpactGatewayError(body *GetAuthorizationServerModeImpactGatewayErrorResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetAuthorizationServerModeUserSessionIssuerOK builds a
+// "organizationUserSessionIssuers" service "setAuthorizationServerMode"
+// endpoint result from a HTTP "OK" response.
+func NewSetAuthorizationServerModeUserSessionIssuerOK(body *SetAuthorizationServerModeResponseBody) *types.UserSessionIssuer {
+	v := &types.UserSessionIssuer{
+		ID:                                     *body.ID,
+		ProjectID:                              *body.ProjectID,
+		OrganizationID:                         *body.OrganizationID,
+		Slug:                                   *body.Slug,
+		AuthnChallengeMode:                     *body.AuthnChallengeMode,
+		SessionDurationHours:                   *body.SessionDurationHours,
+		SessionInactivityTimeoutSeconds:        body.SessionInactivityTimeoutSeconds,
+		ClientIDMetadataAdmissionMode:          *body.ClientIDMetadataAdmissionMode,
+		DynamicClientRegistrationAdmissionMode: *body.DynamicClientRegistrationAdmissionMode,
+		TrustedRemoteSessionIssuerID:           body.TrustedRemoteSessionIssuerID,
+		TrustedRemoteSessionClientID:           body.TrustedRemoteSessionClientID,
+		AuthorizationServerMode:                *body.AuthorizationServerMode,
+		UseAuthenticationHost:                  *body.UseAuthenticationHost,
+		IssuerURLPinned:                        *body.IssuerURLPinned,
+		IssuerURL:                              body.IssuerURL,
+		TokenEndpoint:                          body.TokenEndpoint,
+		AuthorizationServerUnavailableReason:   body.AuthorizationServerUnavailableReason,
+		ProjectName:                            body.ProjectName,
+		AuthenticationHostAvailable:            body.AuthenticationHostAvailable,
+		CreatedAt:                              *body.CreatedAt,
+		UpdatedAt:                              *body.UpdatedAt,
+	}
+	v.AllowedRedirectHosts = make([]string, len(body.AllowedRedirectHosts))
+	for i, val := range body.AllowedRedirectHosts {
+		v.AllowedRedirectHosts[i] = val
+	}
+	if body.RegisteredRedirectClients != nil {
+		v.RegisteredRedirectClients = make([]*types.UserSessionIssuerRegisteredRedirectClient, len(body.RegisteredRedirectClients))
+		for i, val := range body.RegisteredRedirectClients {
+			if val == nil {
+				v.RegisteredRedirectClients[i] = nil
+				continue
+			}
+			v.RegisteredRedirectClients[i] = unmarshalUserSessionIssuerRegisteredRedirectClientResponseBodyToTypesUserSessionIssuerRegisteredRedirectClient(val)
+		}
+	}
+
+	return v
+}
+
+// NewSetAuthorizationServerModeUnauthorized builds a
+// organizationUserSessionIssuers service setAuthorizationServerMode endpoint
+// unauthorized error.
+func NewSetAuthorizationServerModeUnauthorized(body *SetAuthorizationServerModeUnauthorizedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetAuthorizationServerModeForbidden builds a
+// organizationUserSessionIssuers service setAuthorizationServerMode endpoint
+// forbidden error.
+func NewSetAuthorizationServerModeForbidden(body *SetAuthorizationServerModeForbiddenResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetAuthorizationServerModeBadRequest builds a
+// organizationUserSessionIssuers service setAuthorizationServerMode endpoint
+// bad_request error.
+func NewSetAuthorizationServerModeBadRequest(body *SetAuthorizationServerModeBadRequestResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetAuthorizationServerModeNotFound builds a
+// organizationUserSessionIssuers service setAuthorizationServerMode endpoint
+// not_found error.
+func NewSetAuthorizationServerModeNotFound(body *SetAuthorizationServerModeNotFoundResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetAuthorizationServerModeConflict builds a
+// organizationUserSessionIssuers service setAuthorizationServerMode endpoint
+// conflict error.
+func NewSetAuthorizationServerModeConflict(body *SetAuthorizationServerModeConflictResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetAuthorizationServerModeUnsupportedMedia builds a
+// organizationUserSessionIssuers service setAuthorizationServerMode endpoint
+// unsupported_media error.
+func NewSetAuthorizationServerModeUnsupportedMedia(body *SetAuthorizationServerModeUnsupportedMediaResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetAuthorizationServerModeInvalid builds a organizationUserSessionIssuers
+// service setAuthorizationServerMode endpoint invalid error.
+func NewSetAuthorizationServerModeInvalid(body *SetAuthorizationServerModeInvalidResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetAuthorizationServerModeInvariantViolation builds a
+// organizationUserSessionIssuers service setAuthorizationServerMode endpoint
+// invariant_violation error.
+func NewSetAuthorizationServerModeInvariantViolation(body *SetAuthorizationServerModeInvariantViolationResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetAuthorizationServerModeUnexpected builds a
+// organizationUserSessionIssuers service setAuthorizationServerMode endpoint
+// unexpected error.
+func NewSetAuthorizationServerModeUnexpected(body *SetAuthorizationServerModeUnexpectedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetAuthorizationServerModeGatewayError builds a
+// organizationUserSessionIssuers service setAuthorizationServerMode endpoint
+// gateway_error error.
+func NewSetAuthorizationServerModeGatewayError(body *SetAuthorizationServerModeGatewayErrorResponseBody) *goa.ServiceError {
 	v := &goa.ServiceError{
 		Name:      *body.Name,
 		ID:        *body.ID,
@@ -7341,6 +8258,136 @@ func ValidateGetAuthenticationHostImpactResponseBody(body *GetAuthenticationHost
 // ValidateSetAuthenticationHostResponseBody runs the validations defined on
 // SetAuthenticationHostResponseBody
 func ValidateSetAuthenticationHostResponseBody(body *SetAuthenticationHostResponseBody) (err error) {
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.ProjectID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("project_id", "body"))
+	}
+	if body.OrganizationID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("organization_id", "body"))
+	}
+	if body.Slug == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("slug", "body"))
+	}
+	if body.AuthnChallengeMode == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("authn_challenge_mode", "body"))
+	}
+	if body.SessionDurationHours == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("session_duration_hours", "body"))
+	}
+	if body.AllowedRedirectHosts == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("allowed_redirect_hosts", "body"))
+	}
+	if body.ClientIDMetadataAdmissionMode == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("client_id_metadata_admission_mode", "body"))
+	}
+	if body.DynamicClientRegistrationAdmissionMode == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("dynamic_client_registration_admission_mode", "body"))
+	}
+	if body.AuthorizationServerMode == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("authorization_server_mode", "body"))
+	}
+	if body.UseAuthenticationHost == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("use_authentication_host", "body"))
+	}
+	if body.IssuerURLPinned == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("issuer_url_pinned", "body"))
+	}
+	if body.CreatedAt == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("created_at", "body"))
+	}
+	if body.UpdatedAt == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("updated_at", "body"))
+	}
+	if body.ID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", *body.ID, goa.FormatUUID))
+	}
+	for _, e := range body.RegisteredRedirectClients {
+		if e != nil {
+			if err2 := ValidateUserSessionIssuerRegisteredRedirectClientResponseBody(e); err2 != nil {
+				err = goa.MergeErrors(err, err2)
+			}
+		}
+	}
+	if body.ClientIDMetadataAdmissionMode != nil {
+		if !(*body.ClientIDMetadataAdmissionMode == "disabled" || *body.ClientIDMetadataAdmissionMode == "presets" || *body.ClientIDMetadataAdmissionMode == "reporting" || *body.ClientIDMetadataAdmissionMode == "open") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.client_id_metadata_admission_mode", *body.ClientIDMetadataAdmissionMode, []any{"disabled", "presets", "reporting", "open"}))
+		}
+	}
+	if body.DynamicClientRegistrationAdmissionMode != nil {
+		if !(*body.DynamicClientRegistrationAdmissionMode == "enabled" || *body.DynamicClientRegistrationAdmissionMode == "disabled") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.dynamic_client_registration_admission_mode", *body.DynamicClientRegistrationAdmissionMode, []any{"enabled", "disabled"}))
+		}
+	}
+	if body.TrustedRemoteSessionIssuerID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.trusted_remote_session_issuer_id", *body.TrustedRemoteSessionIssuerID, goa.FormatUUID))
+	}
+	if body.TrustedRemoteSessionClientID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.trusted_remote_session_client_id", *body.TrustedRemoteSessionClientID, goa.FormatUUID))
+	}
+	if body.AuthorizationServerMode != nil {
+		if !(*body.AuthorizationServerMode == "endpoint" || *body.AuthorizationServerMode == "shared") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.authorization_server_mode", *body.AuthorizationServerMode, []any{"endpoint", "shared"}))
+		}
+	}
+	if body.AuthorizationServerUnavailableReason != nil {
+		if !(*body.AuthorizationServerUnavailableReason == "pinned_issuer_url_invalid" || *body.AuthorizationServerUnavailableReason == "host_not_served") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.authorization_server_unavailable_reason", *body.AuthorizationServerUnavailableReason, []any{"pinned_issuer_url_invalid", "host_not_served"}))
+		}
+	}
+	if body.CreatedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.created_at", *body.CreatedAt, goa.FormatDateTime))
+	}
+	if body.UpdatedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.updated_at", *body.UpdatedAt, goa.FormatDateTime))
+	}
+	return
+}
+
+// ValidateGetAuthorizationServerModeImpactResponseBody runs the validations
+// defined on GetAuthorizationServerModeImpactResponseBody
+func ValidateGetAuthorizationServerModeImpactResponseBody(body *GetAuthorizationServerModeImpactResponseBody) (err error) {
+	if body.Issuer == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("issuer", "body"))
+	}
+	if body.AuthorizationServerBefore == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("authorization_server_before", "body"))
+	}
+	if body.AuthorizationServerAfter == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("authorization_server_after", "body"))
+	}
+	if body.Changes == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("changes", "body"))
+	}
+	if body.McpServerCount == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("mcp_server_count", "body"))
+	}
+	if body.ReauthorizationSessionCount == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("reauthorization_session_count", "body"))
+	}
+	if body.EnterpriseManagedAuthConfigured == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("enterprise_managed_auth_configured", "body"))
+	}
+	if body.ServesOrganizationGateway == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("serves_organization_gateway", "body"))
+	}
+	if body.Issuer != nil {
+		if err2 := ValidateUserSessionIssuerResponseBody(body.Issuer); err2 != nil {
+			err = goa.MergeErrors(err, err2)
+		}
+	}
+	if body.UnavailableReason != nil {
+		if !(*body.UnavailableReason == "shared_unavailable") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.unavailable_reason", *body.UnavailableReason, []any{"shared_unavailable"}))
+		}
+	}
+	return
+}
+
+// ValidateSetAuthorizationServerModeResponseBody runs the validations defined
+// on SetAuthorizationServerModeResponseBody
+func ValidateSetAuthorizationServerModeResponseBody(body *SetAuthorizationServerModeResponseBody) (err error) {
 	if body.ID == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
 	}
@@ -9421,6 +10468,497 @@ func ValidateSetAuthenticationHostUnexpectedResponseBody(body *SetAuthentication
 // ValidateSetAuthenticationHostGatewayErrorResponseBody runs the validations
 // defined on setAuthenticationHost_gateway_error_response_body
 func ValidateSetAuthenticationHostGatewayErrorResponseBody(body *SetAuthenticationHostGatewayErrorResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetAuthorizationServerModeImpactUnauthorizedResponseBody runs the
+// validations defined on
+// getAuthorizationServerModeImpact_unauthorized_response_body
+func ValidateGetAuthorizationServerModeImpactUnauthorizedResponseBody(body *GetAuthorizationServerModeImpactUnauthorizedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetAuthorizationServerModeImpactForbiddenResponseBody runs the
+// validations defined on
+// getAuthorizationServerModeImpact_forbidden_response_body
+func ValidateGetAuthorizationServerModeImpactForbiddenResponseBody(body *GetAuthorizationServerModeImpactForbiddenResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetAuthorizationServerModeImpactBadRequestResponseBody runs the
+// validations defined on
+// getAuthorizationServerModeImpact_bad_request_response_body
+func ValidateGetAuthorizationServerModeImpactBadRequestResponseBody(body *GetAuthorizationServerModeImpactBadRequestResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetAuthorizationServerModeImpactNotFoundResponseBody runs the
+// validations defined on
+// getAuthorizationServerModeImpact_not_found_response_body
+func ValidateGetAuthorizationServerModeImpactNotFoundResponseBody(body *GetAuthorizationServerModeImpactNotFoundResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetAuthorizationServerModeImpactConflictResponseBody runs the
+// validations defined on
+// getAuthorizationServerModeImpact_conflict_response_body
+func ValidateGetAuthorizationServerModeImpactConflictResponseBody(body *GetAuthorizationServerModeImpactConflictResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetAuthorizationServerModeImpactUnsupportedMediaResponseBody runs
+// the validations defined on
+// getAuthorizationServerModeImpact_unsupported_media_response_body
+func ValidateGetAuthorizationServerModeImpactUnsupportedMediaResponseBody(body *GetAuthorizationServerModeImpactUnsupportedMediaResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetAuthorizationServerModeImpactInvalidResponseBody runs the
+// validations defined on getAuthorizationServerModeImpact_invalid_response_body
+func ValidateGetAuthorizationServerModeImpactInvalidResponseBody(body *GetAuthorizationServerModeImpactInvalidResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetAuthorizationServerModeImpactInvariantViolationResponseBody runs
+// the validations defined on
+// getAuthorizationServerModeImpact_invariant_violation_response_body
+func ValidateGetAuthorizationServerModeImpactInvariantViolationResponseBody(body *GetAuthorizationServerModeImpactInvariantViolationResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetAuthorizationServerModeImpactUnexpectedResponseBody runs the
+// validations defined on
+// getAuthorizationServerModeImpact_unexpected_response_body
+func ValidateGetAuthorizationServerModeImpactUnexpectedResponseBody(body *GetAuthorizationServerModeImpactUnexpectedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetAuthorizationServerModeImpactGatewayErrorResponseBody runs the
+// validations defined on
+// getAuthorizationServerModeImpact_gateway_error_response_body
+func ValidateGetAuthorizationServerModeImpactGatewayErrorResponseBody(body *GetAuthorizationServerModeImpactGatewayErrorResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetAuthorizationServerModeUnauthorizedResponseBody runs the
+// validations defined on setAuthorizationServerMode_unauthorized_response_body
+func ValidateSetAuthorizationServerModeUnauthorizedResponseBody(body *SetAuthorizationServerModeUnauthorizedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetAuthorizationServerModeForbiddenResponseBody runs the validations
+// defined on setAuthorizationServerMode_forbidden_response_body
+func ValidateSetAuthorizationServerModeForbiddenResponseBody(body *SetAuthorizationServerModeForbiddenResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetAuthorizationServerModeBadRequestResponseBody runs the
+// validations defined on setAuthorizationServerMode_bad_request_response_body
+func ValidateSetAuthorizationServerModeBadRequestResponseBody(body *SetAuthorizationServerModeBadRequestResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetAuthorizationServerModeNotFoundResponseBody runs the validations
+// defined on setAuthorizationServerMode_not_found_response_body
+func ValidateSetAuthorizationServerModeNotFoundResponseBody(body *SetAuthorizationServerModeNotFoundResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetAuthorizationServerModeConflictResponseBody runs the validations
+// defined on setAuthorizationServerMode_conflict_response_body
+func ValidateSetAuthorizationServerModeConflictResponseBody(body *SetAuthorizationServerModeConflictResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetAuthorizationServerModeUnsupportedMediaResponseBody runs the
+// validations defined on
+// setAuthorizationServerMode_unsupported_media_response_body
+func ValidateSetAuthorizationServerModeUnsupportedMediaResponseBody(body *SetAuthorizationServerModeUnsupportedMediaResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetAuthorizationServerModeInvalidResponseBody runs the validations
+// defined on setAuthorizationServerMode_invalid_response_body
+func ValidateSetAuthorizationServerModeInvalidResponseBody(body *SetAuthorizationServerModeInvalidResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetAuthorizationServerModeInvariantViolationResponseBody runs the
+// validations defined on
+// setAuthorizationServerMode_invariant_violation_response_body
+func ValidateSetAuthorizationServerModeInvariantViolationResponseBody(body *SetAuthorizationServerModeInvariantViolationResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetAuthorizationServerModeUnexpectedResponseBody runs the
+// validations defined on setAuthorizationServerMode_unexpected_response_body
+func ValidateSetAuthorizationServerModeUnexpectedResponseBody(body *SetAuthorizationServerModeUnexpectedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetAuthorizationServerModeGatewayErrorResponseBody runs the
+// validations defined on setAuthorizationServerMode_gateway_error_response_body
+func ValidateSetAuthorizationServerModeGatewayErrorResponseBody(body *SetAuthorizationServerModeGatewayErrorResponseBody) (err error) {
 	if body.Name == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
 	}

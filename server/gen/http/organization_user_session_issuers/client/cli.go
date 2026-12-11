@@ -361,6 +361,77 @@ func BuildSetAuthenticationHostPayload(organizationUserSessionIssuersSetAuthenti
 	return v, nil
 }
 
+// BuildGetAuthorizationServerModeImpactPayload builds the payload for the
+// organizationUserSessionIssuers getAuthorizationServerModeImpact endpoint
+// from CLI flags.
+func BuildGetAuthorizationServerModeImpactPayload(organizationUserSessionIssuersGetAuthorizationServerModeImpactID string, organizationUserSessionIssuersGetAuthorizationServerModeImpactAuthorizationServerMode string, organizationUserSessionIssuersGetAuthorizationServerModeImpactSessionToken string) (*organizationusersessionissuers.GetAuthorizationServerModeImpactPayload, error) {
+	var err error
+	var id string
+	{
+		id = organizationUserSessionIssuersGetAuthorizationServerModeImpactID
+		err = goa.MergeErrors(err, goa.ValidateFormat("id", id, goa.FormatUUID))
+		if err != nil {
+			return nil, err
+		}
+	}
+	var authorizationServerMode string
+	{
+		authorizationServerMode = organizationUserSessionIssuersGetAuthorizationServerModeImpactAuthorizationServerMode
+		if !(authorizationServerMode == "endpoint" || authorizationServerMode == "shared") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("authorization_server_mode", authorizationServerMode, []any{"endpoint", "shared"}))
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	var sessionToken *string
+	{
+		if organizationUserSessionIssuersGetAuthorizationServerModeImpactSessionToken != "" {
+			sessionToken = &organizationUserSessionIssuersGetAuthorizationServerModeImpactSessionToken
+		}
+	}
+	v := &organizationusersessionissuers.GetAuthorizationServerModeImpactPayload{}
+	v.ID = id
+	v.AuthorizationServerMode = authorizationServerMode
+	v.SessionToken = sessionToken
+
+	return v, nil
+}
+
+// BuildSetAuthorizationServerModePayload builds the payload for the
+// organizationUserSessionIssuers setAuthorizationServerMode endpoint from CLI
+// flags.
+func BuildSetAuthorizationServerModePayload(organizationUserSessionIssuersSetAuthorizationServerModeBody string, organizationUserSessionIssuersSetAuthorizationServerModeSessionToken string) (*organizationusersessionissuers.SetAuthorizationServerModePayload, error) {
+	var err error
+	var body SetAuthorizationServerModeRequestBody
+	{
+		err = json.Unmarshal([]byte(organizationUserSessionIssuersSetAuthorizationServerModeBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"authorization_server_mode\": \"shared\",\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\"\n   }'")
+		}
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", body.ID, goa.FormatUUID))
+		if !(body.AuthorizationServerMode == "endpoint" || body.AuthorizationServerMode == "shared") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.authorization_server_mode", body.AuthorizationServerMode, []any{"endpoint", "shared"}))
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	var sessionToken *string
+	{
+		if organizationUserSessionIssuersSetAuthorizationServerModeSessionToken != "" {
+			sessionToken = &organizationUserSessionIssuersSetAuthorizationServerModeSessionToken
+		}
+	}
+	v := &organizationusersessionissuers.SetAuthorizationServerModePayload{
+		ID:                      body.ID,
+		AuthorizationServerMode: body.AuthorizationServerMode,
+	}
+	v.SessionToken = sessionToken
+
+	return v, nil
+}
+
 // BuildGetIssuerDeletePreflightPayload builds the payload for the
 // organizationUserSessionIssuers getIssuerDeletePreflight endpoint from CLI
 // flags.

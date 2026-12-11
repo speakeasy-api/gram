@@ -668,6 +668,7 @@ organizationUserSessionIssuers.createIssuer | session | org:admin
 organizationUserSessionIssuers.deleteCimdClient | session | org:admin
 organizationUserSessionIssuers.deleteIssuer | session | org:admin
 organizationUserSessionIssuers.getAuthenticationHostImpact | session | org:read
+organizationUserSessionIssuers.getAuthorizationServerModeImpact | session | org:read
 organizationUserSessionIssuers.getCimdClient | session | org:read
 organizationUserSessionIssuers.getIssuer | session | org:read, project:read
 organizationUserSessionIssuers.getIssuerDeletePreflight | session | org:read
@@ -678,6 +679,7 @@ organizationUserSessionIssuers.listMcpServers | session | org:read
 organizationUserSessionIssuers.migrateIssuer | session | org:admin
 organizationUserSessionIssuers.moveIssuer | session | org:admin
 organizationUserSessionIssuers.setAuthenticationHost | session | org:admin
+organizationUserSessionIssuers.setAuthorizationServerMode | session | org:admin
 organizationUserSessionIssuers.updateIssuer | session | org:admin
 organizations.createPortalSession | session | org:admin, org:read
 organizations.disableWebhooks | session | org:admin

@@ -531,6 +531,7 @@ trackedFiles:
   src/funcs/organizationUserSessionIssuersDeleteCimdClient.ts: {}
   src/funcs/organizationUserSessionIssuersGet.ts: {}
   src/funcs/organizationUserSessionIssuersGetAuthenticationHostImpact.ts: {}
+  src/funcs/organizationUserSessionIssuersGetAuthorizationServerModeImpact.ts: {}
   src/funcs/organizationUserSessionIssuersGetCimdClient.ts: {}
   src/funcs/organizationUserSessionIssuersGetDeletePreflight.ts: {}
   src/funcs/organizationUserSessionIssuersGetMigratePreflight.ts: {}
@@ -540,6 +541,7 @@ trackedFiles:
   src/funcs/organizationUserSessionIssuersMigrate.ts: {}
   src/funcs/organizationUserSessionIssuersMove.ts: {}
   src/funcs/organizationUserSessionIssuersSetAuthenticationHost.ts: {}
+  src/funcs/organizationUserSessionIssuersSetAuthorizationServerMode.ts: {}
   src/funcs/organizationUserSessionIssuersUpdate.ts: {}
   src/funcs/organizationsCreatePortalSession.ts: {}
   src/funcs/organizationsDisableWebhooks.ts: {}
@@ -2055,6 +2057,7 @@ trackedFiles:
   src/models/components/setauthclientaudiencerequestbody.ts: {}
   src/models/components/setauthclientheadersrequestbody.ts: {}
   src/models/components/setauthenticationhostrequestbody.ts: {}
+  src/models/components/setauthorizationservermoderequestbody.ts: {}
   src/models/components/setbillingmetadatarequestbody.ts: {}
   src/models/components/setdirectoryrolemappingsform.ts: {}
   src/models/components/setemaprovidersrequestbody.ts: {}
@@ -2365,6 +2368,7 @@ trackedFiles:
   src/models/components/usersessionissuer.ts: {}
   src/models/components/usersessionissuerattachimpact.ts: {}
   src/models/components/usersessionissuerauthenticationhostimpact.ts: {}
+  src/models/components/usersessionissuerauthorizationservermodeimpact.ts: {}
   src/models/components/usersessionissuercimdclient.ts: {}
   src/models/components/usersessionissuerfieldmismatch.ts: {}
   src/models/components/usersessionissuermcpserver.ts: {}
@@ -2736,6 +2740,7 @@ trackedFiles:
   src/models/operations/getorganizationremotesessionissuermigratepreflight.ts: {}
   src/models/operations/getorganizationusersessionissuer.ts: {}
   src/models/operations/getorganizationusersessionissuerauthenticationhostimpact.ts: {}
+  src/models/operations/getorganizationusersessionissuerauthorizationservermodeimpact.ts: {}
   src/models/operations/getorganizationusersessionissuercimdclient.ts: {}
   src/models/operations/getorganizationusersessionissuerdeletepreflight.ts: {}
   src/models/operations/getorganizationusersessionissuermigratepreflight.ts: {}
@@ -3173,6 +3178,7 @@ trackedFiles:
   src/models/operations/setmcpserverupstreamauthrequirement.ts: {}
   src/models/operations/setorganizationremotesessionissueremaproviders.ts: {}
   src/models/operations/setorganizationusersessionissuerauthenticationhost.ts: {}
+  src/models/operations/setorganizationusersessionissuerauthorizationservermode.ts: {}
   src/models/operations/setpluginassignments.ts: {}
   src/models/operations/setproductfeature.ts: {}
   src/models/operations/setprojectlogo.ts: {}
@@ -4052,6 +4058,8 @@ trackedFiles:
   src/react-query/organizationUserSessionIssuer.ts: {}
   src/react-query/organizationUserSessionIssuerAuthenticationHostImpact.core.ts: {}
   src/react-query/organizationUserSessionIssuerAuthenticationHostImpact.ts: {}
+  src/react-query/organizationUserSessionIssuerAuthorizationServerModeImpact.core.ts: {}
+  src/react-query/organizationUserSessionIssuerAuthorizationServerModeImpact.ts: {}
   src/react-query/organizationUserSessionIssuerCimdClient.core.ts: {}
   src/react-query/organizationUserSessionIssuerCimdClient.ts: {}
   src/react-query/organizationUserSessionIssuerCimdClients.core.ts: {}
@@ -4347,6 +4355,7 @@ trackedFiles:
   src/react-query/setMcpServerUpstreamAuthRequirement.ts: {}
   src/react-query/setOrganizationRemoteSessionIssuerEMAProviders.ts: {}
   src/react-query/setOrganizationUserSessionIssuerAuthenticationHost.ts: {}
+  src/react-query/setOrganizationUserSessionIssuerAuthorizationServerMode.ts: {}
   src/react-query/setPluginAssignments.ts: {}
   src/react-query/setProjectLogo.ts: {}
   src/react-query/setRemoteMcpServerScopePin.ts: {}
@@ -8728,6 +8737,19 @@ examples:
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
         "500":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
+  getOrganizationUserSessionIssuerAuthorizationServerModeImpact:
+    speakeasy-default-get-organization-user-session-issuer-authorization-server-mode-impact:
+      parameters:
+        query:
+          id: "7fb6abe6-50f9-4480-a397-09c606c76360"
+          authorization_server_mode: "shared"
+      responses:
+        "200":
+          application/json: {"authorization_server_after": "<value>", "authorization_server_before": "<value>", "changes": false, "enterprise_managed_auth_configured": false, "issuer": {"allowed_redirect_hosts": ["<value 1>"], "authn_challenge_mode": "<value>", "authorization_server_mode": "endpoint", "client_id_metadata_admission_mode": "reporting", "created_at": "2026-01-11T16:26:09.311Z", "dynamic_client_registration_admission_mode": "disabled", "id": "befed545-2816-4162-a5b3-c6feb0a9279a", "issuer_url_pinned": false, "organization_id": "<id>", "project_id": "<id>", "session_duration_hours": 775325, "slug": "<value>", "updated_at": "2024-02-03T05:56:33.373Z", "use_authentication_host": true}, "mcp_server_count": 552920, "reauthorization_session_count": 109212, "serves_organization_gateway": false}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
   getOrganizationUserSessionIssuerCimdClient:
     speakeasy-default-get-organization-user-session-issuer-cimd-client:
       parameters:
@@ -14066,6 +14088,17 @@ examples:
       responses:
         "200":
           application/json: {"allowed_redirect_hosts": ["<value 1>", "<value 2>"], "authn_challenge_mode": "<value>", "authorization_server_mode": "endpoint", "client_id_metadata_admission_mode": "open", "created_at": "2024-06-10T05:10:49.420Z", "dynamic_client_registration_admission_mode": "disabled", "id": "35d5d61f-805a-4182-8018-c18cbb5ca583", "issuer_url_pinned": false, "organization_id": "<id>", "project_id": "<id>", "session_duration_hours": 420219, "slug": "<value>", "updated_at": "2026-03-22T00:34:48.449Z", "use_authentication_host": false}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
+  setOrganizationUserSessionIssuerAuthorizationServerMode:
+    speakeasy-default-set-organization-user-session-issuer-authorization-server-mode:
+      requestBody:
+        application/json: {"authorization_server_mode": "shared", "id": "4e4de65f-b785-4869-8548-5ea7e420a2d6"}
+      responses:
+        "200":
+          application/json: {"allowed_redirect_hosts": ["<value 1>", "<value 2>", "<value 3>"], "authn_challenge_mode": "<value>", "authorization_server_mode": "endpoint", "client_id_metadata_admission_mode": "open", "created_at": "2026-12-01T00:00:10.045Z", "dynamic_client_registration_admission_mode": "disabled", "id": "c1a98665-e124-459f-86da-6e2fee85d402", "issuer_url_pinned": true, "organization_id": "<id>", "project_id": "<id>", "session_duration_hours": 91177, "slug": "<value>", "updated_at": "2026-05-08T18:38:48.410Z", "use_authentication_host": false}
         "400":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
         "500":

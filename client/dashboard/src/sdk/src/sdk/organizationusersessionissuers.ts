@@ -8,6 +8,7 @@ import { organizationUserSessionIssuersDelete } from "../funcs/organizationUserS
 import { organizationUserSessionIssuersDeleteCimdClient } from "../funcs/organizationUserSessionIssuersDeleteCimdClient.js";
 import { organizationUserSessionIssuersGet } from "../funcs/organizationUserSessionIssuersGet.js";
 import { organizationUserSessionIssuersGetAuthenticationHostImpact } from "../funcs/organizationUserSessionIssuersGetAuthenticationHostImpact.js";
+import { organizationUserSessionIssuersGetAuthorizationServerModeImpact } from "../funcs/organizationUserSessionIssuersGetAuthorizationServerModeImpact.js";
 import { organizationUserSessionIssuersGetCimdClient } from "../funcs/organizationUserSessionIssuersGetCimdClient.js";
 import { organizationUserSessionIssuersGetDeletePreflight } from "../funcs/organizationUserSessionIssuersGetDeletePreflight.js";
 import { organizationUserSessionIssuersGetMigratePreflight } from "../funcs/organizationUserSessionIssuersGetMigratePreflight.js";
@@ -17,6 +18,7 @@ import { organizationUserSessionIssuersListMcpServers } from "../funcs/organizat
 import { organizationUserSessionIssuersMigrate } from "../funcs/organizationUserSessionIssuersMigrate.js";
 import { organizationUserSessionIssuersMove } from "../funcs/organizationUserSessionIssuersMove.js";
 import { organizationUserSessionIssuersSetAuthenticationHost } from "../funcs/organizationUserSessionIssuersSetAuthenticationHost.js";
+import { organizationUserSessionIssuersSetAuthorizationServerMode } from "../funcs/organizationUserSessionIssuersSetAuthorizationServerMode.js";
 import { organizationUserSessionIssuersUpdate } from "../funcs/organizationUserSessionIssuersUpdate.js";
 import { ClientSDK, RequestOptions } from "../lib/sdks.js";
 import { CreateUserSessionIssuerCimdClientResult } from "../models/components/createusersessionissuercimdclientresult.js";
@@ -25,6 +27,7 @@ import { OrganizationUserSessionIssuerDeletePreflight } from "../models/componen
 import { OrganizationUserSessionIssuerMigratePreflight } from "../models/components/organizationusersessionissuermigratepreflight.js";
 import { UserSessionIssuer } from "../models/components/usersessionissuer.js";
 import { UserSessionIssuerAuthenticationHostImpact } from "../models/components/usersessionissuerauthenticationhostimpact.js";
+import { UserSessionIssuerAuthorizationServerModeImpact } from "../models/components/usersessionissuerauthorizationservermodeimpact.js";
 import { UserSessionIssuerCimdClient } from "../models/components/usersessionissuercimdclient.js";
 import {
   CreateOrganizationUserSessionIssuerRequest,
@@ -50,6 +53,10 @@ import {
   GetOrganizationUserSessionIssuerAuthenticationHostImpactRequest,
   GetOrganizationUserSessionIssuerAuthenticationHostImpactSecurity,
 } from "../models/operations/getorganizationusersessionissuerauthenticationhostimpact.js";
+import {
+  GetOrganizationUserSessionIssuerAuthorizationServerModeImpactRequest,
+  GetOrganizationUserSessionIssuerAuthorizationServerModeImpactSecurity,
+} from "../models/operations/getorganizationusersessionissuerauthorizationservermodeimpact.js";
 import {
   GetOrganizationUserSessionIssuerCimdClientRequest,
   GetOrganizationUserSessionIssuerCimdClientSecurity,
@@ -89,6 +96,10 @@ import {
   SetOrganizationUserSessionIssuerAuthenticationHostRequest,
   SetOrganizationUserSessionIssuerAuthenticationHostSecurity,
 } from "../models/operations/setorganizationusersessionissuerauthenticationhost.js";
+import {
+  SetOrganizationUserSessionIssuerAuthorizationServerModeRequest,
+  SetOrganizationUserSessionIssuerAuthorizationServerModeSecurity,
+} from "../models/operations/setorganizationusersessionissuerauthorizationservermode.js";
 import {
   UpdateOrganizationUserSessionIssuerRequest,
   UpdateOrganizationUserSessionIssuerSecurity,
@@ -211,6 +222,30 @@ export class OrganizationUserSessionIssuers extends ClientSDK {
   ): Promise<UserSessionIssuerAuthenticationHostImpact> {
     return unwrapAsync(
       organizationUserSessionIssuersGetAuthenticationHostImpact(
+        this,
+        request,
+        security,
+        options,
+      ),
+    );
+  }
+
+  /**
+   * getAuthorizationServerModeImpact organizationUserSessionIssuers
+   *
+   * @remarks
+   * Preview switching a user_session_issuer in the caller's organization between per-endpoint and shared authorization servers: where clients sign in before and after, and what stops working. Requires org:read.
+   */
+  async getAuthorizationServerModeImpact(
+    request:
+      GetOrganizationUserSessionIssuerAuthorizationServerModeImpactRequest,
+    security?:
+      | GetOrganizationUserSessionIssuerAuthorizationServerModeImpactSecurity
+      | undefined,
+    options?: RequestOptions,
+  ): Promise<UserSessionIssuerAuthorizationServerModeImpact> {
+    return unwrapAsync(
+      organizationUserSessionIssuersGetAuthorizationServerModeImpact(
         this,
         request,
         security,
@@ -401,6 +436,27 @@ export class OrganizationUserSessionIssuers extends ClientSDK {
     options?: RequestOptions,
   ): Promise<UserSessionIssuer> {
     return unwrapAsync(organizationUserSessionIssuersSetAuthenticationHost(
+      this,
+      request,
+      security,
+      options,
+    ));
+  }
+
+  /**
+   * setAuthorizationServerMode organizationUserSessionIssuers
+   *
+   * @remarks
+   * Switch a user_session_issuer in the caller's organization between per-endpoint ('endpoint') and shared ('shared') authorization servers. Every attached MCP server then directs clients to the new authorization server, so anything configured with the previous one, such as an identity provider, must be updated. Leaving shared mode stops the shared authorization server: sessions it minted can no longer be refreshed, and workload sessions and token exchanges that need it are refused. Per-endpoint authorization servers keep serving in either mode, so entering shared mode keeps existing sessions. A pinned issuer URL is kept, so returning to shared mode restores it. Refused when the shared authorization server could not be served. Requires org:admin.
+   */
+  async setAuthorizationServerMode(
+    request: SetOrganizationUserSessionIssuerAuthorizationServerModeRequest,
+    security?:
+      | SetOrganizationUserSessionIssuerAuthorizationServerModeSecurity
+      | undefined,
+    options?: RequestOptions,
+  ): Promise<UserSessionIssuer> {
+    return unwrapAsync(organizationUserSessionIssuersSetAuthorizationServerMode(
       this,
       request,
       security,

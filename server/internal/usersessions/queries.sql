@@ -517,6 +517,40 @@ WHERE issuer.id = @id
   )
 RETURNING issuer.*;
 
+-- name: CountUserSessionIssuerSharedAuthorizationServerRefreshableSessions :one
+-- Live interactive sessions a shared authorization server minted, which
+-- always records the resource (per-endpoint sessions leave it NULL), that can
+-- still refresh. Workload, ID-JAG and dashboard sessions never refresh.
+SELECT COUNT(*)::int
+FROM user_sessions AS session
+WHERE session.user_session_issuer_id = @user_session_issuer_id
+  AND session.deleted IS FALSE
+  AND session.resource IS NOT NULL
+  AND session.subject_urn NOT LIKE 'workload:%'
+  AND session.refresh_token_hash IS NOT NULL
+  AND session.refresh_token_hash NOT LIKE 'id-jag:%'
+  AND session.refresh_token_hash NOT LIKE 'dashboard-mint%'
+  AND session.refresh_expires_at > now();
+
+-- name: SetOrganizationManagedUserSessionIssuerAuthorizationServerMode :one
+-- Switches an issuer between per-endpoint and shared authorization servers.
+-- A pinned issuer URL is kept: it pins nothing outside shared mode.
+UPDATE user_session_issuers AS issuer
+SET authorization_server_mode = @authorization_server_mode,
+    updated_at = clock_timestamp()
+WHERE issuer.id = @id
+  AND issuer.deleted IS FALSE
+  AND (
+    issuer.organization_id = @organization_id::text
+    OR EXISTS (
+      SELECT 1 FROM projects AS project
+      WHERE project.id = issuer.project_id
+        AND project.organization_id = @organization_id::text
+        AND project.deleted IS FALSE
+    )
+  )
+RETURNING issuer.*;
+
 -- name: GetOrganizationManagedUserSessionIssuerByIDForUpdate :one
 SELECT issuer.*
 FROM user_session_issuers AS issuer

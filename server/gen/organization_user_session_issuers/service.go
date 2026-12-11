@@ -47,6 +47,22 @@ type Service interface {
 	// updated. Refused when the deployment has no authentication host, and for
 	// issuers managed by Speakeasy. Requires org:admin.
 	SetAuthenticationHost(context.Context, *SetAuthenticationHostPayload) (res *types.UserSessionIssuer, err error)
+	// Preview switching a user_session_issuer in the caller's organization between
+	// per-endpoint and shared authorization servers: where clients sign in before
+	// and after, and what stops working. Requires org:read.
+	GetAuthorizationServerModeImpact(context.Context, *GetAuthorizationServerModeImpactPayload) (res *UserSessionIssuerAuthorizationServerModeImpact, err error)
+	// Switch a user_session_issuer in the caller's organization between
+	// per-endpoint ('endpoint') and shared ('shared') authorization servers. Every
+	// attached MCP server then directs clients to the new authorization server, so
+	// anything configured with the previous one, such as an identity provider,
+	// must be updated. Leaving shared mode stops the shared authorization server:
+	// sessions it minted can no longer be refreshed, and workload sessions and
+	// token exchanges that need it are refused. Per-endpoint authorization servers
+	// keep serving in either mode, so entering shared mode keeps existing
+	// sessions. A pinned issuer URL is kept, so returning to shared mode restores
+	// it. Refused when the shared authorization server could not be served.
+	// Requires org:admin.
+	SetAuthorizationServerMode(context.Context, *SetAuthorizationServerModePayload) (res *types.UserSessionIssuer, err error)
 	// Report the clients, live sessions, MCP servers, and toolsets affected by
 	// deleting an organization-owned user_session_issuer. Requires org:read.
 	GetIssuerDeletePreflight(context.Context, *GetIssuerDeletePreflightPayload) (res *OrganizationUserSessionIssuerDeletePreflight, err error)
@@ -111,7 +127,7 @@ const ServiceName = "organizationUserSessionIssuers"
 // MethodNames lists the service method names as defined in the design. These
 // are the same values that are set in the endpoint request contexts under the
 // MethodKey key.
-var MethodNames = [16]string{"createIssuer", "listIssuers", "getIssuer", "updateIssuer", "listMcpServers", "getAuthenticationHostImpact", "setAuthenticationHost", "getIssuerDeletePreflight", "deleteIssuer", "moveIssuer", "getIssuerMigratePreflight", "migrateIssuer", "createCimdClient", "listCimdClients", "getCimdClient", "deleteCimdClient"}
+var MethodNames = [18]string{"createIssuer", "listIssuers", "getIssuer", "updateIssuer", "listMcpServers", "getAuthenticationHostImpact", "setAuthenticationHost", "getAuthorizationServerModeImpact", "setAuthorizationServerMode", "getIssuerDeletePreflight", "deleteIssuer", "moveIssuer", "getIssuerMigratePreflight", "migrateIssuer", "createCimdClient", "listCimdClients", "getCimdClient", "deleteCimdClient"}
 
 // CreateCimdClientPayload is the payload type of the
 // organizationUserSessionIssuers service createCimdClient method.
@@ -185,6 +201,17 @@ type GetAuthenticationHostImpactPayload struct {
 	// off it.
 	UseAuthenticationHost bool
 	SessionToken          *string
+}
+
+// GetAuthorizationServerModeImpactPayload is the payload type of the
+// organizationUserSessionIssuers service getAuthorizationServerModeImpact
+// method.
+type GetAuthorizationServerModeImpactPayload struct {
+	// The user_session_issuer id.
+	ID string
+	// The mode to preview switching to.
+	AuthorizationServerMode string
+	SessionToken            *string
 }
 
 // GetCimdClientPayload is the payload type of the
@@ -356,6 +383,16 @@ type SetAuthenticationHostPayload struct {
 	SessionToken          *string
 }
 
+// SetAuthorizationServerModePayload is the payload type of the
+// organizationUserSessionIssuers service setAuthorizationServerMode method.
+type SetAuthorizationServerModePayload struct {
+	// The user_session_issuer id.
+	ID string
+	// The mode to switch to.
+	AuthorizationServerMode string
+	SessionToken            *string
+}
+
 // UpdateIssuerPayload is the payload type of the
 // organizationUserSessionIssuers service updateIssuer method.
 type UpdateIssuerPayload struct {
@@ -421,6 +458,45 @@ type UserSessionIssuerAuthenticationHostImpact struct {
 	// Those on a custom domain keep announcing their own authorization servers
 	// there.
 	McpServerCount int
+}
+
+// UserSessionIssuerAuthorizationServerModeImpact is the result type of the
+// organizationUserSessionIssuers service getAuthorizationServerModeImpact
+// method.
+type UserSessionIssuerAuthorizationServerModeImpact struct {
+	// The issuer as it is now.
+	Issuer *types.UserSessionIssuer
+	// Where clients sign in now: the shared authorization server's issuer URL, or
+	// the origin that announces each MCP server's own authorization server. Empty
+	// for a shared issuer this deployment does not serve.
+	AuthorizationServerBefore string
+	// Where clients sign in after the switch, in the same terms. Empty when the
+	// shared authorization server could not be served, in which case the switch is
+	// refused.
+	AuthorizationServerAfter string
+	// Whether the switch changes the issuer's mode. False when it is already in
+	// that mode.
+	Changes bool
+	// Why the switch would be refused, when it would be: shared_unavailable when
+	// this deployment cannot serve its shared authorization server. Absent when
+	// the switch can go ahead.
+	UnavailableReason *string
+	// Live MCP servers, toolsets, and meta MCP servers attached to the issuer.
+	// Those reached over a private network ingress keep their per-endpoint
+	// authorization servers in either mode.
+	McpServerCount int
+	// Live refreshable sessions minted by the shared authorization server, other
+	// than workload sessions. Leaving shared mode stops that server, so these must
+	// sign in again once their access expires. Zero when entering shared mode:
+	// per-endpoint sessions keep refreshing.
+	ReauthorizationSessionCount int
+	// Whether the issuer trusts an identity provider for Enterprise Managed Auth.
+	// That identity provider must be updated with the new authorization server.
+	EnterpriseManagedAuthConfigured bool
+	// Whether the issuer is the one the organization's Project Gateway signs
+	// clients in with. The gateway's sign-in address changes with it, and Kit
+	// runtime assistants need it in shared mode.
+	ServesOrganizationGateway bool
 }
 
 // A live MCP server, toolset, or meta MCP server attached to a

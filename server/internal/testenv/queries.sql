@@ -3048,3 +3048,17 @@ UPDATE remote_session_clients
 SET session_inactivity_timeout_seconds = sqlc.narg('session_inactivity_timeout_seconds'),
     session_maximum_duration_seconds = sqlc.narg('session_maximum_duration_seconds')
 WHERE id = @id AND deleted IS FALSE;
+
+-- name: InsertUserSessionWithResourceFixture :one
+-- A live session of the issuer for subject_urn, bound to resource when it is
+-- set, as a shared authorization server records it. refresh_token_hash is
+-- NULL for a session issued without a refresh token.
+INSERT INTO user_sessions (project_id, organization_id, user_session_issuer_id, subject_urn, jti, refresh_expires_at, expires_at, resource, refresh_token_hash)
+SELECT
+  iss.project_id, iss.organization_id, iss.id, @subject_urn::text, gen_random_uuid()::text,
+  clock_timestamp() + interval '1 day', clock_timestamp() + interval '1 hour',
+  sqlc.narg('resource')::text, sqlc.narg('refresh_token_hash')::text
+FROM user_session_issuers AS iss
+WHERE iss.id = @user_session_issuer_id
+RETURNING id;
+

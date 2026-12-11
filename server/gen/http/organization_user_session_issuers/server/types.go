@@ -97,6 +97,16 @@ type SetAuthenticationHostRequestBody struct {
 	UseAuthenticationHost *bool `form:"use_authentication_host,omitempty" json:"use_authentication_host,omitempty" xml:"use_authentication_host,omitempty"`
 }
 
+// SetAuthorizationServerModeRequestBody is the type of the
+// "organizationUserSessionIssuers" service "setAuthorizationServerMode"
+// endpoint HTTP request body.
+type SetAuthorizationServerModeRequestBody struct {
+	// The user_session_issuer id.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// The mode to switch to.
+	AuthorizationServerMode *string `form:"authorization_server_mode,omitempty" json:"authorization_server_mode,omitempty" xml:"authorization_server_mode,omitempty"`
+}
+
 // MoveIssuerRequestBody is the type of the "organizationUserSessionIssuers"
 // service "moveIssuer" endpoint HTTP request body.
 type MoveIssuerRequestBody struct {
@@ -456,6 +466,137 @@ type GetAuthenticationHostImpactResponseBody struct {
 // "organizationUserSessionIssuers" service "setAuthenticationHost" endpoint
 // HTTP response body.
 type SetAuthenticationHostResponseBody struct {
+	// The user_session_issuer id.
+	ID string `form:"id" json:"id" xml:"id"`
+	// The owning project id; empty for organization-owned issuers.
+	ProjectID string `form:"project_id" json:"project_id" xml:"project_id"`
+	// The owning organization id.
+	OrganizationID string `form:"organization_id" json:"organization_id" xml:"organization_id"`
+	// Issuer slug. Unique for project-owned issuers; organization-owned issuer
+	// slugs may repeat.
+	Slug string `form:"slug" json:"slug" xml:"slug"`
+	// chain | interactive.
+	AuthnChallengeMode string `form:"authn_challenge_mode" json:"authn_challenge_mode" xml:"authn_challenge_mode"`
+	// Maximum issued MCP session lifetime, in hours.
+	SessionDurationHours int `form:"session_duration_hours" json:"session_duration_hours" xml:"session_duration_hours"`
+	// Seconds without a token refresh after which a new MCP session signed in
+	// through this issuer ends. Absent when the issuer has no inactivity timeout,
+	// so new sessions last for session_duration_hours. A session already signed in
+	// keeps the timeout it started with, shortened to this value from its next
+	// refresh when this value is tighter.
+	SessionInactivityTimeoutSeconds *int `form:"session_inactivity_timeout_seconds,omitempty" json:"session_inactivity_timeout_seconds,omitempty" xml:"session_inactivity_timeout_seconds,omitempty"`
+	// Exact hostnames or IP addresses allowed for OAuth client redirects. An empty
+	// list adds no restriction.
+	AllowedRedirectHosts []string `form:"allowed_redirect_hosts" json:"allowed_redirect_hosts" xml:"allowed_redirect_hosts"`
+	// Complete active client redirect inventory, included only when requested in
+	// organization issuer detail and the caller can read all registration
+	// projects. An empty array confirms there are no active registrations with
+	// redirect URIs.
+	RegisteredRedirectClients []*UserSessionIssuerRegisteredRedirectClientResponseBody `json:"registered_redirect_clients,omitzero"`
+	// The EFFECTIVE CIMD admission policy in force for this issuer: disabled |
+	// presets | reporting | open. Always populated, so clients never have to
+	// reason about an unset state. 'open' is the resting policy an issuer carries
+	// unless an operator chooses otherwise: it admits any spec-valid document, and
+	// 'presets' enforcement is opt-in because a denial under it is unrecoverable
+	// for the end user. Note 'reporting' can be READ but not written: it is a
+	// legacy value that admits exactly what 'open' admits, and no issuer is
+	// created with it.
+	ClientIDMetadataAdmissionMode string `form:"client_id_metadata_admission_mode" json:"client_id_metadata_admission_mode" xml:"client_id_metadata_admission_mode"`
+	// The EFFECTIVE Dynamic Client Registration admission policy in force for this
+	// issuer: enabled | disabled. Always populated: an issuer that never had one
+	// set reports 'enabled', as does a stored value Speakeasy does not recognize.
+	DynamicClientRegistrationAdmissionMode string `form:"dynamic_client_registration_admission_mode" json:"dynamic_client_registration_admission_mode" xml:"dynamic_client_registration_admission_mode"`
+	// The organization-level or global remote_session_issuer whose assertions this
+	// issuer trusts. Absent when enterprise-managed authorization is disabled.
+	TrustedRemoteSessionIssuerID *string `form:"trusted_remote_session_issuer_id,omitempty" json:"trusted_remote_session_issuer_id,omitempty" xml:"trusted_remote_session_issuer_id,omitempty"`
+	// The organization-level remote_session_client Speakeasy uses with the trusted
+	// issuer. Absent when enterprise-managed authorization is disabled.
+	TrustedRemoteSessionClientID *string `form:"trusted_remote_session_client_id,omitempty" json:"trusted_remote_session_client_id,omitempty" xml:"trusted_remote_session_client_id,omitempty"`
+	// Which OAuth authorization server the issuer's MCP servers point clients to.
+	// 'endpoint' gives every MCP server its own authorization server, rooted at
+	// the server's URL. 'shared' serves one authorization server for the issuer,
+	// used by all of its MCP servers; issuer_url and token_endpoint locate it. A
+	// shared issuer whose authorization server this deployment does not serve
+	// falls back to per-endpoint authorization servers, and
+	// authorization_server_unavailable_reason says why.
+	AuthorizationServerMode string `form:"authorization_server_mode" json:"authorization_server_mode" xml:"authorization_server_mode"`
+	// Whether the issuer opts in to announcing its authorization servers on the
+	// deployment's authentication host rather than the MCP host. This is the
+	// stored setting: on a deployment without an authentication host it has no
+	// effect, and issuer_url shows the host actually used.
+	UseAuthenticationHost bool `form:"use_authentication_host" json:"use_authentication_host" xml:"use_authentication_host"`
+	// Whether the shared authorization server's issuer URL was fixed when the
+	// issuer was set up, so it stays the same if the deployment's hosts change. An
+	// unpinned shared issuer derives its issuer URL from the deployment's current
+	// hosts, so a host change also changes the values configured on other
+	// platforms. Always false outside shared mode.
+	IssuerURLPinned bool `form:"issuer_url_pinned" json:"issuer_url_pinned" xml:"issuer_url_pinned"`
+	// The RFC 8414 issuer identifier of the issuer's shared authorization server.
+	// Present only for a shared issuer whose authorization server this deployment
+	// serves.
+	IssuerURL *string `form:"issuer_url,omitempty" json:"issuer_url,omitempty" xml:"issuer_url,omitempty"`
+	// The token endpoint of the issuer's shared authorization server. Present
+	// exactly when issuer_url is.
+	TokenEndpoint *string `form:"token_endpoint,omitempty" json:"token_endpoint,omitempty" xml:"token_endpoint,omitempty"`
+	// Why a shared issuer's authorization server is not served, so its MCP servers
+	// fall back to per-endpoint authorization servers: the pinned issuer URL is
+	// not this issuer's shared authorization server (pinned_issuer_url_invalid),
+	// or it is on a host this deployment does not serve (host_not_served). Absent
+	// otherwise.
+	AuthorizationServerUnavailableReason *string `form:"authorization_server_unavailable_reason,omitempty" json:"authorization_server_unavailable_reason,omitempty" xml:"authorization_server_unavailable_reason,omitempty"`
+	// The owning project's name. Present on organization-level reads of
+	// project-specific issuers.
+	ProjectName *string `form:"project_name,omitempty" json:"project_name,omitempty" xml:"project_name,omitempty"`
+	// Whether this deployment has an authentication host the issuer can be moved
+	// onto. Present on responses, not audit snapshots.
+	AuthenticationHostAvailable *bool  `form:"authentication_host_available,omitempty" json:"authentication_host_available,omitempty" xml:"authentication_host_available,omitempty"`
+	CreatedAt                   string `form:"created_at" json:"created_at" xml:"created_at"`
+	UpdatedAt                   string `form:"updated_at" json:"updated_at" xml:"updated_at"`
+}
+
+// GetAuthorizationServerModeImpactResponseBody is the type of the
+// "organizationUserSessionIssuers" service "getAuthorizationServerModeImpact"
+// endpoint HTTP response body.
+type GetAuthorizationServerModeImpactResponseBody struct {
+	// The issuer as it is now.
+	Issuer *UserSessionIssuerResponseBody `form:"issuer" json:"issuer" xml:"issuer"`
+	// Where clients sign in now: the shared authorization server's issuer URL, or
+	// the origin that announces each MCP server's own authorization server. Empty
+	// for a shared issuer this deployment does not serve.
+	AuthorizationServerBefore string `form:"authorization_server_before" json:"authorization_server_before" xml:"authorization_server_before"`
+	// Where clients sign in after the switch, in the same terms. Empty when the
+	// shared authorization server could not be served, in which case the switch is
+	// refused.
+	AuthorizationServerAfter string `form:"authorization_server_after" json:"authorization_server_after" xml:"authorization_server_after"`
+	// Whether the switch changes the issuer's mode. False when it is already in
+	// that mode.
+	Changes bool `form:"changes" json:"changes" xml:"changes"`
+	// Why the switch would be refused, when it would be: shared_unavailable when
+	// this deployment cannot serve its shared authorization server. Absent when
+	// the switch can go ahead.
+	UnavailableReason *string `form:"unavailable_reason,omitempty" json:"unavailable_reason,omitempty" xml:"unavailable_reason,omitempty"`
+	// Live MCP servers, toolsets, and meta MCP servers attached to the issuer.
+	// Those reached over a private network ingress keep their per-endpoint
+	// authorization servers in either mode.
+	McpServerCount int `form:"mcp_server_count" json:"mcp_server_count" xml:"mcp_server_count"`
+	// Live refreshable sessions minted by the shared authorization server, other
+	// than workload sessions. Leaving shared mode stops that server, so these must
+	// sign in again once their access expires. Zero when entering shared mode:
+	// per-endpoint sessions keep refreshing.
+	ReauthorizationSessionCount int `form:"reauthorization_session_count" json:"reauthorization_session_count" xml:"reauthorization_session_count"`
+	// Whether the issuer trusts an identity provider for Enterprise Managed Auth.
+	// That identity provider must be updated with the new authorization server.
+	EnterpriseManagedAuthConfigured bool `form:"enterprise_managed_auth_configured" json:"enterprise_managed_auth_configured" xml:"enterprise_managed_auth_configured"`
+	// Whether the issuer is the one the organization's Project Gateway signs
+	// clients in with. The gateway's sign-in address changes with it, and Kit
+	// runtime assistants need it in shared mode.
+	ServesOrganizationGateway bool `form:"serves_organization_gateway" json:"serves_organization_gateway" xml:"serves_organization_gateway"`
+}
+
+// SetAuthorizationServerModeResponseBody is the type of the
+// "organizationUserSessionIssuers" service "setAuthorizationServerMode"
+// endpoint HTTP response body.
+type SetAuthorizationServerModeResponseBody struct {
 	// The user_session_issuer id.
 	ID string `form:"id" json:"id" xml:"id"`
 	// The owning project id; empty for organization-owned issuers.
@@ -2108,6 +2249,388 @@ type SetAuthenticationHostUnexpectedResponseBody struct {
 // "organizationUserSessionIssuers" service "setAuthenticationHost" endpoint
 // HTTP response body for the "gateway_error" error.
 type SetAuthenticationHostGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetAuthorizationServerModeImpactUnauthorizedResponseBody is the type of the
+// "organizationUserSessionIssuers" service "getAuthorizationServerModeImpact"
+// endpoint HTTP response body for the "unauthorized" error.
+type GetAuthorizationServerModeImpactUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetAuthorizationServerModeImpactForbiddenResponseBody is the type of the
+// "organizationUserSessionIssuers" service "getAuthorizationServerModeImpact"
+// endpoint HTTP response body for the "forbidden" error.
+type GetAuthorizationServerModeImpactForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetAuthorizationServerModeImpactBadRequestResponseBody is the type of the
+// "organizationUserSessionIssuers" service "getAuthorizationServerModeImpact"
+// endpoint HTTP response body for the "bad_request" error.
+type GetAuthorizationServerModeImpactBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetAuthorizationServerModeImpactNotFoundResponseBody is the type of the
+// "organizationUserSessionIssuers" service "getAuthorizationServerModeImpact"
+// endpoint HTTP response body for the "not_found" error.
+type GetAuthorizationServerModeImpactNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetAuthorizationServerModeImpactConflictResponseBody is the type of the
+// "organizationUserSessionIssuers" service "getAuthorizationServerModeImpact"
+// endpoint HTTP response body for the "conflict" error.
+type GetAuthorizationServerModeImpactConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetAuthorizationServerModeImpactUnsupportedMediaResponseBody is the type of
+// the "organizationUserSessionIssuers" service
+// "getAuthorizationServerModeImpact" endpoint HTTP response body for the
+// "unsupported_media" error.
+type GetAuthorizationServerModeImpactUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetAuthorizationServerModeImpactInvalidResponseBody is the type of the
+// "organizationUserSessionIssuers" service "getAuthorizationServerModeImpact"
+// endpoint HTTP response body for the "invalid" error.
+type GetAuthorizationServerModeImpactInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetAuthorizationServerModeImpactInvariantViolationResponseBody is the type
+// of the "organizationUserSessionIssuers" service
+// "getAuthorizationServerModeImpact" endpoint HTTP response body for the
+// "invariant_violation" error.
+type GetAuthorizationServerModeImpactInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetAuthorizationServerModeImpactUnexpectedResponseBody is the type of the
+// "organizationUserSessionIssuers" service "getAuthorizationServerModeImpact"
+// endpoint HTTP response body for the "unexpected" error.
+type GetAuthorizationServerModeImpactUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetAuthorizationServerModeImpactGatewayErrorResponseBody is the type of the
+// "organizationUserSessionIssuers" service "getAuthorizationServerModeImpact"
+// endpoint HTTP response body for the "gateway_error" error.
+type GetAuthorizationServerModeImpactGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SetAuthorizationServerModeUnauthorizedResponseBody is the type of the
+// "organizationUserSessionIssuers" service "setAuthorizationServerMode"
+// endpoint HTTP response body for the "unauthorized" error.
+type SetAuthorizationServerModeUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SetAuthorizationServerModeForbiddenResponseBody is the type of the
+// "organizationUserSessionIssuers" service "setAuthorizationServerMode"
+// endpoint HTTP response body for the "forbidden" error.
+type SetAuthorizationServerModeForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SetAuthorizationServerModeBadRequestResponseBody is the type of the
+// "organizationUserSessionIssuers" service "setAuthorizationServerMode"
+// endpoint HTTP response body for the "bad_request" error.
+type SetAuthorizationServerModeBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SetAuthorizationServerModeNotFoundResponseBody is the type of the
+// "organizationUserSessionIssuers" service "setAuthorizationServerMode"
+// endpoint HTTP response body for the "not_found" error.
+type SetAuthorizationServerModeNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SetAuthorizationServerModeConflictResponseBody is the type of the
+// "organizationUserSessionIssuers" service "setAuthorizationServerMode"
+// endpoint HTTP response body for the "conflict" error.
+type SetAuthorizationServerModeConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SetAuthorizationServerModeUnsupportedMediaResponseBody is the type of the
+// "organizationUserSessionIssuers" service "setAuthorizationServerMode"
+// endpoint HTTP response body for the "unsupported_media" error.
+type SetAuthorizationServerModeUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SetAuthorizationServerModeInvalidResponseBody is the type of the
+// "organizationUserSessionIssuers" service "setAuthorizationServerMode"
+// endpoint HTTP response body for the "invalid" error.
+type SetAuthorizationServerModeInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SetAuthorizationServerModeInvariantViolationResponseBody is the type of the
+// "organizationUserSessionIssuers" service "setAuthorizationServerMode"
+// endpoint HTTP response body for the "invariant_violation" error.
+type SetAuthorizationServerModeInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SetAuthorizationServerModeUnexpectedResponseBody is the type of the
+// "organizationUserSessionIssuers" service "setAuthorizationServerMode"
+// endpoint HTTP response body for the "unexpected" error.
+type SetAuthorizationServerModeUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SetAuthorizationServerModeGatewayErrorResponseBody is the type of the
+// "organizationUserSessionIssuers" service "setAuthorizationServerMode"
+// endpoint HTTP response body for the "gateway_error" error.
+type SetAuthorizationServerModeGatewayErrorResponseBody struct {
 	// Name is the name of this class of errors.
 	Name string `form:"name" json:"name" xml:"name"`
 	// ID is a unique identifier for this particular occurrence of the problem.
@@ -4296,6 +4819,74 @@ func NewSetAuthenticationHostResponseBody(res *types.UserSessionIssuer) *SetAuth
 	return body
 }
 
+// NewGetAuthorizationServerModeImpactResponseBody builds the HTTP response
+// body from the result of the "getAuthorizationServerModeImpact" endpoint of
+// the "organizationUserSessionIssuers" service.
+func NewGetAuthorizationServerModeImpactResponseBody(res *organizationusersessionissuers.UserSessionIssuerAuthorizationServerModeImpact) *GetAuthorizationServerModeImpactResponseBody {
+	body := &GetAuthorizationServerModeImpactResponseBody{
+		AuthorizationServerBefore:       res.AuthorizationServerBefore,
+		AuthorizationServerAfter:        res.AuthorizationServerAfter,
+		Changes:                         res.Changes,
+		UnavailableReason:               res.UnavailableReason,
+		McpServerCount:                  res.McpServerCount,
+		ReauthorizationSessionCount:     res.ReauthorizationSessionCount,
+		EnterpriseManagedAuthConfigured: res.EnterpriseManagedAuthConfigured,
+		ServesOrganizationGateway:       res.ServesOrganizationGateway,
+	}
+	if res.Issuer != nil {
+		body.Issuer = marshalTypesUserSessionIssuerToUserSessionIssuerResponseBody(res.Issuer)
+	}
+	return body
+}
+
+// NewSetAuthorizationServerModeResponseBody builds the HTTP response body from
+// the result of the "setAuthorizationServerMode" endpoint of the
+// "organizationUserSessionIssuers" service.
+func NewSetAuthorizationServerModeResponseBody(res *types.UserSessionIssuer) *SetAuthorizationServerModeResponseBody {
+	body := &SetAuthorizationServerModeResponseBody{
+		ID:                                     res.ID,
+		ProjectID:                              res.ProjectID,
+		OrganizationID:                         res.OrganizationID,
+		Slug:                                   res.Slug,
+		AuthnChallengeMode:                     res.AuthnChallengeMode,
+		SessionDurationHours:                   res.SessionDurationHours,
+		SessionInactivityTimeoutSeconds:        res.SessionInactivityTimeoutSeconds,
+		ClientIDMetadataAdmissionMode:          res.ClientIDMetadataAdmissionMode,
+		DynamicClientRegistrationAdmissionMode: res.DynamicClientRegistrationAdmissionMode,
+		TrustedRemoteSessionIssuerID:           res.TrustedRemoteSessionIssuerID,
+		TrustedRemoteSessionClientID:           res.TrustedRemoteSessionClientID,
+		AuthorizationServerMode:                res.AuthorizationServerMode,
+		UseAuthenticationHost:                  res.UseAuthenticationHost,
+		IssuerURLPinned:                        res.IssuerURLPinned,
+		IssuerURL:                              res.IssuerURL,
+		TokenEndpoint:                          res.TokenEndpoint,
+		AuthorizationServerUnavailableReason:   res.AuthorizationServerUnavailableReason,
+		ProjectName:                            res.ProjectName,
+		AuthenticationHostAvailable:            res.AuthenticationHostAvailable,
+		CreatedAt:                              res.CreatedAt,
+		UpdatedAt:                              res.UpdatedAt,
+	}
+	if res.AllowedRedirectHosts != nil {
+		body.AllowedRedirectHosts = make([]string, len(res.AllowedRedirectHosts))
+		for i, val := range res.AllowedRedirectHosts {
+			body.AllowedRedirectHosts[i] = val
+		}
+	} else {
+		body.AllowedRedirectHosts = []string{}
+	}
+	if res.RegisteredRedirectClients != nil {
+		body.RegisteredRedirectClients = make([]*UserSessionIssuerRegisteredRedirectClientResponseBody, len(res.RegisteredRedirectClients))
+		for i, val := range res.RegisteredRedirectClients {
+			if val == nil {
+				body.RegisteredRedirectClients[i] = nil
+				continue
+			}
+			body.RegisteredRedirectClients[i] = marshalTypesUserSessionIssuerRegisteredRedirectClientToUserSessionIssuerRegisteredRedirectClientResponseBody(val)
+		}
+	}
+	return body
+}
+
 // NewGetIssuerDeletePreflightResponseBody builds the HTTP response body from
 // the result of the "getIssuerDeletePreflight" endpoint of the
 // "organizationUserSessionIssuers" service.
@@ -5585,6 +6176,306 @@ func NewSetAuthenticationHostUnexpectedResponseBody(res *goa.ServiceError) *SetA
 // "organizationUserSessionIssuers" service.
 func NewSetAuthenticationHostGatewayErrorResponseBody(res *goa.ServiceError) *SetAuthenticationHostGatewayErrorResponseBody {
 	body := &SetAuthenticationHostGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetAuthorizationServerModeImpactUnauthorizedResponseBody builds the HTTP
+// response body from the result of the "getAuthorizationServerModeImpact"
+// endpoint of the "organizationUserSessionIssuers" service.
+func NewGetAuthorizationServerModeImpactUnauthorizedResponseBody(res *goa.ServiceError) *GetAuthorizationServerModeImpactUnauthorizedResponseBody {
+	body := &GetAuthorizationServerModeImpactUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetAuthorizationServerModeImpactForbiddenResponseBody builds the HTTP
+// response body from the result of the "getAuthorizationServerModeImpact"
+// endpoint of the "organizationUserSessionIssuers" service.
+func NewGetAuthorizationServerModeImpactForbiddenResponseBody(res *goa.ServiceError) *GetAuthorizationServerModeImpactForbiddenResponseBody {
+	body := &GetAuthorizationServerModeImpactForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetAuthorizationServerModeImpactBadRequestResponseBody builds the HTTP
+// response body from the result of the "getAuthorizationServerModeImpact"
+// endpoint of the "organizationUserSessionIssuers" service.
+func NewGetAuthorizationServerModeImpactBadRequestResponseBody(res *goa.ServiceError) *GetAuthorizationServerModeImpactBadRequestResponseBody {
+	body := &GetAuthorizationServerModeImpactBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetAuthorizationServerModeImpactNotFoundResponseBody builds the HTTP
+// response body from the result of the "getAuthorizationServerModeImpact"
+// endpoint of the "organizationUserSessionIssuers" service.
+func NewGetAuthorizationServerModeImpactNotFoundResponseBody(res *goa.ServiceError) *GetAuthorizationServerModeImpactNotFoundResponseBody {
+	body := &GetAuthorizationServerModeImpactNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetAuthorizationServerModeImpactConflictResponseBody builds the HTTP
+// response body from the result of the "getAuthorizationServerModeImpact"
+// endpoint of the "organizationUserSessionIssuers" service.
+func NewGetAuthorizationServerModeImpactConflictResponseBody(res *goa.ServiceError) *GetAuthorizationServerModeImpactConflictResponseBody {
+	body := &GetAuthorizationServerModeImpactConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetAuthorizationServerModeImpactUnsupportedMediaResponseBody builds the
+// HTTP response body from the result of the "getAuthorizationServerModeImpact"
+// endpoint of the "organizationUserSessionIssuers" service.
+func NewGetAuthorizationServerModeImpactUnsupportedMediaResponseBody(res *goa.ServiceError) *GetAuthorizationServerModeImpactUnsupportedMediaResponseBody {
+	body := &GetAuthorizationServerModeImpactUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetAuthorizationServerModeImpactInvalidResponseBody builds the HTTP
+// response body from the result of the "getAuthorizationServerModeImpact"
+// endpoint of the "organizationUserSessionIssuers" service.
+func NewGetAuthorizationServerModeImpactInvalidResponseBody(res *goa.ServiceError) *GetAuthorizationServerModeImpactInvalidResponseBody {
+	body := &GetAuthorizationServerModeImpactInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetAuthorizationServerModeImpactInvariantViolationResponseBody builds the
+// HTTP response body from the result of the "getAuthorizationServerModeImpact"
+// endpoint of the "organizationUserSessionIssuers" service.
+func NewGetAuthorizationServerModeImpactInvariantViolationResponseBody(res *goa.ServiceError) *GetAuthorizationServerModeImpactInvariantViolationResponseBody {
+	body := &GetAuthorizationServerModeImpactInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetAuthorizationServerModeImpactUnexpectedResponseBody builds the HTTP
+// response body from the result of the "getAuthorizationServerModeImpact"
+// endpoint of the "organizationUserSessionIssuers" service.
+func NewGetAuthorizationServerModeImpactUnexpectedResponseBody(res *goa.ServiceError) *GetAuthorizationServerModeImpactUnexpectedResponseBody {
+	body := &GetAuthorizationServerModeImpactUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetAuthorizationServerModeImpactGatewayErrorResponseBody builds the HTTP
+// response body from the result of the "getAuthorizationServerModeImpact"
+// endpoint of the "organizationUserSessionIssuers" service.
+func NewGetAuthorizationServerModeImpactGatewayErrorResponseBody(res *goa.ServiceError) *GetAuthorizationServerModeImpactGatewayErrorResponseBody {
+	body := &GetAuthorizationServerModeImpactGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSetAuthorizationServerModeUnauthorizedResponseBody builds the HTTP
+// response body from the result of the "setAuthorizationServerMode" endpoint
+// of the "organizationUserSessionIssuers" service.
+func NewSetAuthorizationServerModeUnauthorizedResponseBody(res *goa.ServiceError) *SetAuthorizationServerModeUnauthorizedResponseBody {
+	body := &SetAuthorizationServerModeUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSetAuthorizationServerModeForbiddenResponseBody builds the HTTP response
+// body from the result of the "setAuthorizationServerMode" endpoint of the
+// "organizationUserSessionIssuers" service.
+func NewSetAuthorizationServerModeForbiddenResponseBody(res *goa.ServiceError) *SetAuthorizationServerModeForbiddenResponseBody {
+	body := &SetAuthorizationServerModeForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSetAuthorizationServerModeBadRequestResponseBody builds the HTTP response
+// body from the result of the "setAuthorizationServerMode" endpoint of the
+// "organizationUserSessionIssuers" service.
+func NewSetAuthorizationServerModeBadRequestResponseBody(res *goa.ServiceError) *SetAuthorizationServerModeBadRequestResponseBody {
+	body := &SetAuthorizationServerModeBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSetAuthorizationServerModeNotFoundResponseBody builds the HTTP response
+// body from the result of the "setAuthorizationServerMode" endpoint of the
+// "organizationUserSessionIssuers" service.
+func NewSetAuthorizationServerModeNotFoundResponseBody(res *goa.ServiceError) *SetAuthorizationServerModeNotFoundResponseBody {
+	body := &SetAuthorizationServerModeNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSetAuthorizationServerModeConflictResponseBody builds the HTTP response
+// body from the result of the "setAuthorizationServerMode" endpoint of the
+// "organizationUserSessionIssuers" service.
+func NewSetAuthorizationServerModeConflictResponseBody(res *goa.ServiceError) *SetAuthorizationServerModeConflictResponseBody {
+	body := &SetAuthorizationServerModeConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSetAuthorizationServerModeUnsupportedMediaResponseBody builds the HTTP
+// response body from the result of the "setAuthorizationServerMode" endpoint
+// of the "organizationUserSessionIssuers" service.
+func NewSetAuthorizationServerModeUnsupportedMediaResponseBody(res *goa.ServiceError) *SetAuthorizationServerModeUnsupportedMediaResponseBody {
+	body := &SetAuthorizationServerModeUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSetAuthorizationServerModeInvalidResponseBody builds the HTTP response
+// body from the result of the "setAuthorizationServerMode" endpoint of the
+// "organizationUserSessionIssuers" service.
+func NewSetAuthorizationServerModeInvalidResponseBody(res *goa.ServiceError) *SetAuthorizationServerModeInvalidResponseBody {
+	body := &SetAuthorizationServerModeInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSetAuthorizationServerModeInvariantViolationResponseBody builds the HTTP
+// response body from the result of the "setAuthorizationServerMode" endpoint
+// of the "organizationUserSessionIssuers" service.
+func NewSetAuthorizationServerModeInvariantViolationResponseBody(res *goa.ServiceError) *SetAuthorizationServerModeInvariantViolationResponseBody {
+	body := &SetAuthorizationServerModeInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSetAuthorizationServerModeUnexpectedResponseBody builds the HTTP response
+// body from the result of the "setAuthorizationServerMode" endpoint of the
+// "organizationUserSessionIssuers" service.
+func NewSetAuthorizationServerModeUnexpectedResponseBody(res *goa.ServiceError) *SetAuthorizationServerModeUnexpectedResponseBody {
+	body := &SetAuthorizationServerModeUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSetAuthorizationServerModeGatewayErrorResponseBody builds the HTTP
+// response body from the result of the "setAuthorizationServerMode" endpoint
+// of the "organizationUserSessionIssuers" service.
+func NewSetAuthorizationServerModeGatewayErrorResponseBody(res *goa.ServiceError) *SetAuthorizationServerModeGatewayErrorResponseBody {
+	body := &SetAuthorizationServerModeGatewayErrorResponseBody{
 		Name:      res.Name,
 		ID:        res.ID,
 		Message:   res.Message,
@@ -7051,6 +7942,30 @@ func NewSetAuthenticationHostPayload(body *SetAuthenticationHostRequestBody, ses
 	return v
 }
 
+// NewGetAuthorizationServerModeImpactPayload builds a
+// organizationUserSessionIssuers service getAuthorizationServerModeImpact
+// endpoint payload.
+func NewGetAuthorizationServerModeImpactPayload(id string, authorizationServerMode string, sessionToken *string) *organizationusersessionissuers.GetAuthorizationServerModeImpactPayload {
+	v := &organizationusersessionissuers.GetAuthorizationServerModeImpactPayload{}
+	v.ID = id
+	v.AuthorizationServerMode = authorizationServerMode
+	v.SessionToken = sessionToken
+
+	return v
+}
+
+// NewSetAuthorizationServerModePayload builds a organizationUserSessionIssuers
+// service setAuthorizationServerMode endpoint payload.
+func NewSetAuthorizationServerModePayload(body *SetAuthorizationServerModeRequestBody, sessionToken *string) *organizationusersessionissuers.SetAuthorizationServerModePayload {
+	v := &organizationusersessionissuers.SetAuthorizationServerModePayload{
+		ID:                      *body.ID,
+		AuthorizationServerMode: *body.AuthorizationServerMode,
+	}
+	v.SessionToken = sessionToken
+
+	return v
+}
+
 // NewGetIssuerDeletePreflightPayload builds a organizationUserSessionIssuers
 // service getIssuerDeletePreflight endpoint payload.
 func NewGetIssuerDeletePreflightPayload(id string, sessionToken *string) *organizationusersessionissuers.GetIssuerDeletePreflightPayload {
@@ -7256,6 +8171,26 @@ func ValidateSetAuthenticationHostRequestBody(body *SetAuthenticationHostRequest
 	}
 	if body.ID != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", *body.ID, goa.FormatUUID))
+	}
+	return
+}
+
+// ValidateSetAuthorizationServerModeRequestBody runs the validations defined
+// on SetAuthorizationServerModeRequestBody
+func ValidateSetAuthorizationServerModeRequestBody(body *SetAuthorizationServerModeRequestBody) (err error) {
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.AuthorizationServerMode == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("authorization_server_mode", "body"))
+	}
+	if body.ID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", *body.ID, goa.FormatUUID))
+	}
+	if body.AuthorizationServerMode != nil {
+		if !(*body.AuthorizationServerMode == "endpoint" || *body.AuthorizationServerMode == "shared") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.authorization_server_mode", *body.AuthorizationServerMode, []any{"endpoint", "shared"}))
+		}
 	}
 	return
 }

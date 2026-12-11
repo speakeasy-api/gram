@@ -46,6 +46,14 @@ type Client struct {
 	// setAuthenticationHost endpoint.
 	SetAuthenticationHostDoer goahttp.Doer
 
+	// GetAuthorizationServerModeImpact Doer is the HTTP client used to make
+	// requests to the getAuthorizationServerModeImpact endpoint.
+	GetAuthorizationServerModeImpactDoer goahttp.Doer
+
+	// SetAuthorizationServerMode Doer is the HTTP client used to make requests to
+	// the setAuthorizationServerMode endpoint.
+	SetAuthorizationServerModeDoer goahttp.Doer
+
 	// GetIssuerDeletePreflight Doer is the HTTP client used to make requests to
 	// the getIssuerDeletePreflight endpoint.
 	GetIssuerDeletePreflightDoer goahttp.Doer
@@ -103,27 +111,29 @@ func NewClient(
 	restoreBody bool,
 ) *Client {
 	return &Client{
-		CreateIssuerDoer:                doer,
-		ListIssuersDoer:                 doer,
-		GetIssuerDoer:                   doer,
-		UpdateIssuerDoer:                doer,
-		ListMcpServersDoer:              doer,
-		GetAuthenticationHostImpactDoer: doer,
-		SetAuthenticationHostDoer:       doer,
-		GetIssuerDeletePreflightDoer:    doer,
-		DeleteIssuerDoer:                doer,
-		MoveIssuerDoer:                  doer,
-		GetIssuerMigratePreflightDoer:   doer,
-		MigrateIssuerDoer:               doer,
-		CreateCimdClientDoer:            doer,
-		ListCimdClientsDoer:             doer,
-		GetCimdClientDoer:               doer,
-		DeleteCimdClientDoer:            doer,
-		RestoreResponseBody:             restoreBody,
-		scheme:                          scheme,
-		host:                            host,
-		decoder:                         dec,
-		encoder:                         enc,
+		CreateIssuerDoer:                     doer,
+		ListIssuersDoer:                      doer,
+		GetIssuerDoer:                        doer,
+		UpdateIssuerDoer:                     doer,
+		ListMcpServersDoer:                   doer,
+		GetAuthenticationHostImpactDoer:      doer,
+		SetAuthenticationHostDoer:            doer,
+		GetAuthorizationServerModeImpactDoer: doer,
+		SetAuthorizationServerModeDoer:       doer,
+		GetIssuerDeletePreflightDoer:         doer,
+		DeleteIssuerDoer:                     doer,
+		MoveIssuerDoer:                       doer,
+		GetIssuerMigratePreflightDoer:        doer,
+		MigrateIssuerDoer:                    doer,
+		CreateCimdClientDoer:                 doer,
+		ListCimdClientsDoer:                  doer,
+		GetCimdClientDoer:                    doer,
+		DeleteCimdClientDoer:                 doer,
+		RestoreResponseBody:                  restoreBody,
+		scheme:                               scheme,
+		host:                                 host,
+		decoder:                              dec,
+		encoder:                              enc,
 	}
 }
 
@@ -291,6 +301,55 @@ func (c *Client) SetAuthenticationHost() goa.Endpoint {
 		resp, err := c.SetAuthenticationHostDoer.Do(req)
 		if err != nil {
 			return nil, goahttp.ErrRequestError("organizationUserSessionIssuers", "setAuthenticationHost", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// GetAuthorizationServerModeImpact returns an endpoint that makes HTTP
+// requests to the organizationUserSessionIssuers service
+// getAuthorizationServerModeImpact server.
+func (c *Client) GetAuthorizationServerModeImpact() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeGetAuthorizationServerModeImpactRequest(c.encoder)
+		decodeResponse = DecodeGetAuthorizationServerModeImpactResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildGetAuthorizationServerModeImpactRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.GetAuthorizationServerModeImpactDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("organizationUserSessionIssuers", "getAuthorizationServerModeImpact", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// SetAuthorizationServerMode returns an endpoint that makes HTTP requests to
+// the organizationUserSessionIssuers service setAuthorizationServerMode server.
+func (c *Client) SetAuthorizationServerMode() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeSetAuthorizationServerModeRequest(c.encoder)
+		decodeResponse = DecodeSetAuthorizationServerModeResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildSetAuthorizationServerModeRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.SetAuthorizationServerModeDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("organizationUserSessionIssuers", "setAuthorizationServerMode", err)
 		}
 		return decodeResponse(resp)
 	}

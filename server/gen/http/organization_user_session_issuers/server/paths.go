@@ -42,6 +42,16 @@ func SetAuthenticationHostOrganizationUserSessionIssuersPath() string {
 	return "/rpc/organizationUserSessionIssuers.setAuthenticationHost"
 }
 
+// GetAuthorizationServerModeImpactOrganizationUserSessionIssuersPath returns the URL path to the organizationUserSessionIssuers service getAuthorizationServerModeImpact HTTP endpoint.
+func GetAuthorizationServerModeImpactOrganizationUserSessionIssuersPath() string {
+	return "/rpc/organizationUserSessionIssuers.getAuthorizationServerModeImpact"
+}
+
+// SetAuthorizationServerModeOrganizationUserSessionIssuersPath returns the URL path to the organizationUserSessionIssuers service setAuthorizationServerMode HTTP endpoint.
+func SetAuthorizationServerModeOrganizationUserSessionIssuersPath() string {
+	return "/rpc/organizationUserSessionIssuers.setAuthorizationServerMode"
+}
+
 // GetIssuerDeletePreflightOrganizationUserSessionIssuersPath returns the URL path to the organizationUserSessionIssuers service getIssuerDeletePreflight HTTP endpoint.
 func GetIssuerDeletePreflightOrganizationUserSessionIssuersPath() string {
 	return "/rpc/organizationUserSessionIssuers.getDeletePreflight"

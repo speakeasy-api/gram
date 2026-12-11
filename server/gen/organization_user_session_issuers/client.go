@@ -16,44 +16,48 @@ import (
 
 // Client is the "organizationUserSessionIssuers" service client.
 type Client struct {
-	CreateIssuerEndpoint                goa.Endpoint
-	ListIssuersEndpoint                 goa.Endpoint
-	GetIssuerEndpoint                   goa.Endpoint
-	UpdateIssuerEndpoint                goa.Endpoint
-	ListMcpServersEndpoint              goa.Endpoint
-	GetAuthenticationHostImpactEndpoint goa.Endpoint
-	SetAuthenticationHostEndpoint       goa.Endpoint
-	GetIssuerDeletePreflightEndpoint    goa.Endpoint
-	DeleteIssuerEndpoint                goa.Endpoint
-	MoveIssuerEndpoint                  goa.Endpoint
-	GetIssuerMigratePreflightEndpoint   goa.Endpoint
-	MigrateIssuerEndpoint               goa.Endpoint
-	CreateCimdClientEndpoint            goa.Endpoint
-	ListCimdClientsEndpoint             goa.Endpoint
-	GetCimdClientEndpoint               goa.Endpoint
-	DeleteCimdClientEndpoint            goa.Endpoint
+	CreateIssuerEndpoint                     goa.Endpoint
+	ListIssuersEndpoint                      goa.Endpoint
+	GetIssuerEndpoint                        goa.Endpoint
+	UpdateIssuerEndpoint                     goa.Endpoint
+	ListMcpServersEndpoint                   goa.Endpoint
+	GetAuthenticationHostImpactEndpoint      goa.Endpoint
+	SetAuthenticationHostEndpoint            goa.Endpoint
+	GetAuthorizationServerModeImpactEndpoint goa.Endpoint
+	SetAuthorizationServerModeEndpoint       goa.Endpoint
+	GetIssuerDeletePreflightEndpoint         goa.Endpoint
+	DeleteIssuerEndpoint                     goa.Endpoint
+	MoveIssuerEndpoint                       goa.Endpoint
+	GetIssuerMigratePreflightEndpoint        goa.Endpoint
+	MigrateIssuerEndpoint                    goa.Endpoint
+	CreateCimdClientEndpoint                 goa.Endpoint
+	ListCimdClientsEndpoint                  goa.Endpoint
+	GetCimdClientEndpoint                    goa.Endpoint
+	DeleteCimdClientEndpoint                 goa.Endpoint
 }
 
 // NewClient initializes a "organizationUserSessionIssuers" service client
 // given the endpoints.
-func NewClient(createIssuer, listIssuers, getIssuer, updateIssuer, listMcpServers, getAuthenticationHostImpact, setAuthenticationHost, getIssuerDeletePreflight, deleteIssuer, moveIssuer, getIssuerMigratePreflight, migrateIssuer, createCimdClient, listCimdClients, getCimdClient, deleteCimdClient goa.Endpoint) *Client {
+func NewClient(createIssuer, listIssuers, getIssuer, updateIssuer, listMcpServers, getAuthenticationHostImpact, setAuthenticationHost, getAuthorizationServerModeImpact, setAuthorizationServerMode, getIssuerDeletePreflight, deleteIssuer, moveIssuer, getIssuerMigratePreflight, migrateIssuer, createCimdClient, listCimdClients, getCimdClient, deleteCimdClient goa.Endpoint) *Client {
 	return &Client{
-		CreateIssuerEndpoint:                createIssuer,
-		ListIssuersEndpoint:                 listIssuers,
-		GetIssuerEndpoint:                   getIssuer,
-		UpdateIssuerEndpoint:                updateIssuer,
-		ListMcpServersEndpoint:              listMcpServers,
-		GetAuthenticationHostImpactEndpoint: getAuthenticationHostImpact,
-		SetAuthenticationHostEndpoint:       setAuthenticationHost,
-		GetIssuerDeletePreflightEndpoint:    getIssuerDeletePreflight,
-		DeleteIssuerEndpoint:                deleteIssuer,
-		MoveIssuerEndpoint:                  moveIssuer,
-		GetIssuerMigratePreflightEndpoint:   getIssuerMigratePreflight,
-		MigrateIssuerEndpoint:               migrateIssuer,
-		CreateCimdClientEndpoint:            createCimdClient,
-		ListCimdClientsEndpoint:             listCimdClients,
-		GetCimdClientEndpoint:               getCimdClient,
-		DeleteCimdClientEndpoint:            deleteCimdClient,
+		CreateIssuerEndpoint:                     createIssuer,
+		ListIssuersEndpoint:                      listIssuers,
+		GetIssuerEndpoint:                        getIssuer,
+		UpdateIssuerEndpoint:                     updateIssuer,
+		ListMcpServersEndpoint:                   listMcpServers,
+		GetAuthenticationHostImpactEndpoint:      getAuthenticationHostImpact,
+		SetAuthenticationHostEndpoint:            setAuthenticationHost,
+		GetAuthorizationServerModeImpactEndpoint: getAuthorizationServerModeImpact,
+		SetAuthorizationServerModeEndpoint:       setAuthorizationServerMode,
+		GetIssuerDeletePreflightEndpoint:         getIssuerDeletePreflight,
+		DeleteIssuerEndpoint:                     deleteIssuer,
+		MoveIssuerEndpoint:                       moveIssuer,
+		GetIssuerMigratePreflightEndpoint:        getIssuerMigratePreflight,
+		MigrateIssuerEndpoint:                    migrateIssuer,
+		CreateCimdClientEndpoint:                 createCimdClient,
+		ListCimdClientsEndpoint:                  listCimdClients,
+		GetCimdClientEndpoint:                    getCimdClient,
+		DeleteCimdClientEndpoint:                 deleteCimdClient,
 	}
 }
 
@@ -212,6 +216,53 @@ func (c *Client) GetAuthenticationHostImpact(ctx context.Context, p *GetAuthenti
 func (c *Client) SetAuthenticationHost(ctx context.Context, p *SetAuthenticationHostPayload) (res *types.UserSessionIssuer, err error) {
 	var ires any
 	ires, err = c.SetAuthenticationHostEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*types.UserSessionIssuer), nil
+}
+
+// GetAuthorizationServerModeImpact calls the
+// "getAuthorizationServerModeImpact" endpoint of the
+// "organizationUserSessionIssuers" service.
+// GetAuthorizationServerModeImpact may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - error: internal error
+func (c *Client) GetAuthorizationServerModeImpact(ctx context.Context, p *GetAuthorizationServerModeImpactPayload) (res *UserSessionIssuerAuthorizationServerModeImpact, err error) {
+	var ires any
+	ires, err = c.GetAuthorizationServerModeImpactEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*UserSessionIssuerAuthorizationServerModeImpact), nil
+}
+
+// SetAuthorizationServerMode calls the "setAuthorizationServerMode" endpoint
+// of the "organizationUserSessionIssuers" service.
+// SetAuthorizationServerMode may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - error: internal error
+func (c *Client) SetAuthorizationServerMode(ctx context.Context, p *SetAuthorizationServerModePayload) (res *types.UserSessionIssuer, err error) {
+	var ires any
+	ires, err = c.SetAuthorizationServerModeEndpoint(ctx, p)
 	if err != nil {
 		return
 	}

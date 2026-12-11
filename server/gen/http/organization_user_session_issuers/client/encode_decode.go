@@ -1682,6 +1682,480 @@ func DecodeSetAuthenticationHostResponse(decoder func(*http.Response) goahttp.De
 	}
 }
 
+// BuildGetAuthorizationServerModeImpactRequest instantiates a HTTP request
+// object with method and path set to call the "organizationUserSessionIssuers"
+// service "getAuthorizationServerModeImpact" endpoint
+func (c *Client) BuildGetAuthorizationServerModeImpactRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: GetAuthorizationServerModeImpactOrganizationUserSessionIssuersPath()}
+	req, err := http.NewRequest("GET", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("organizationUserSessionIssuers", "getAuthorizationServerModeImpact", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeGetAuthorizationServerModeImpactRequest returns an encoder for
+// requests sent to the organizationUserSessionIssuers
+// getAuthorizationServerModeImpact server.
+func EncodeGetAuthorizationServerModeImpactRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*organizationusersessionissuers.GetAuthorizationServerModeImpactPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("organizationUserSessionIssuers", "getAuthorizationServerModeImpact", "*organizationusersessionissuers.GetAuthorizationServerModeImpactPayload", v)
+		}
+		if p.SessionToken != nil {
+			head := *p.SessionToken
+			req.Header.Set("Gram-Session", head)
+		}
+		values := req.URL.Query()
+		values.Add("id", p.ID)
+		values.Add("authorization_server_mode", p.AuthorizationServerMode)
+		req.URL.RawQuery = values.Encode()
+		return nil
+	}
+}
+
+// DecodeGetAuthorizationServerModeImpactResponse returns a decoder for
+// responses returned by the organizationUserSessionIssuers
+// getAuthorizationServerModeImpact endpoint. restoreBody controls whether the
+// response body should be restored after having been read.
+// DecodeGetAuthorizationServerModeImpactResponse may return the following
+// errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeGetAuthorizationServerModeImpactResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body GetAuthorizationServerModeImpactResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("organizationUserSessionIssuers", "getAuthorizationServerModeImpact", err)
+			}
+			err = ValidateGetAuthorizationServerModeImpactResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("organizationUserSessionIssuers", "getAuthorizationServerModeImpact", err)
+			}
+			res := NewGetAuthorizationServerModeImpactUserSessionIssuerAuthorizationServerModeImpactOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body GetAuthorizationServerModeImpactUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("organizationUserSessionIssuers", "getAuthorizationServerModeImpact", err)
+			}
+			err = ValidateGetAuthorizationServerModeImpactUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("organizationUserSessionIssuers", "getAuthorizationServerModeImpact", err)
+			}
+			return nil, NewGetAuthorizationServerModeImpactUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body GetAuthorizationServerModeImpactForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("organizationUserSessionIssuers", "getAuthorizationServerModeImpact", err)
+			}
+			err = ValidateGetAuthorizationServerModeImpactForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("organizationUserSessionIssuers", "getAuthorizationServerModeImpact", err)
+			}
+			return nil, NewGetAuthorizationServerModeImpactForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body GetAuthorizationServerModeImpactBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("organizationUserSessionIssuers", "getAuthorizationServerModeImpact", err)
+			}
+			err = ValidateGetAuthorizationServerModeImpactBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("organizationUserSessionIssuers", "getAuthorizationServerModeImpact", err)
+			}
+			return nil, NewGetAuthorizationServerModeImpactBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body GetAuthorizationServerModeImpactNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("organizationUserSessionIssuers", "getAuthorizationServerModeImpact", err)
+			}
+			err = ValidateGetAuthorizationServerModeImpactNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("organizationUserSessionIssuers", "getAuthorizationServerModeImpact", err)
+			}
+			return nil, NewGetAuthorizationServerModeImpactNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body GetAuthorizationServerModeImpactConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("organizationUserSessionIssuers", "getAuthorizationServerModeImpact", err)
+			}
+			err = ValidateGetAuthorizationServerModeImpactConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("organizationUserSessionIssuers", "getAuthorizationServerModeImpact", err)
+			}
+			return nil, NewGetAuthorizationServerModeImpactConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body GetAuthorizationServerModeImpactUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("organizationUserSessionIssuers", "getAuthorizationServerModeImpact", err)
+			}
+			err = ValidateGetAuthorizationServerModeImpactUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("organizationUserSessionIssuers", "getAuthorizationServerModeImpact", err)
+			}
+			return nil, NewGetAuthorizationServerModeImpactUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body GetAuthorizationServerModeImpactInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("organizationUserSessionIssuers", "getAuthorizationServerModeImpact", err)
+			}
+			err = ValidateGetAuthorizationServerModeImpactInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("organizationUserSessionIssuers", "getAuthorizationServerModeImpact", err)
+			}
+			return nil, NewGetAuthorizationServerModeImpactInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body GetAuthorizationServerModeImpactInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("organizationUserSessionIssuers", "getAuthorizationServerModeImpact", err)
+				}
+				err = ValidateGetAuthorizationServerModeImpactInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("organizationUserSessionIssuers", "getAuthorizationServerModeImpact", err)
+				}
+				return nil, NewGetAuthorizationServerModeImpactInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body GetAuthorizationServerModeImpactUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("organizationUserSessionIssuers", "getAuthorizationServerModeImpact", err)
+				}
+				err = ValidateGetAuthorizationServerModeImpactUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("organizationUserSessionIssuers", "getAuthorizationServerModeImpact", err)
+				}
+				return nil, NewGetAuthorizationServerModeImpactUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("organizationUserSessionIssuers", "getAuthorizationServerModeImpact", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body GetAuthorizationServerModeImpactGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("organizationUserSessionIssuers", "getAuthorizationServerModeImpact", err)
+			}
+			err = ValidateGetAuthorizationServerModeImpactGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("organizationUserSessionIssuers", "getAuthorizationServerModeImpact", err)
+			}
+			return nil, NewGetAuthorizationServerModeImpactGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("organizationUserSessionIssuers", "getAuthorizationServerModeImpact", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildSetAuthorizationServerModeRequest instantiates a HTTP request object
+// with method and path set to call the "organizationUserSessionIssuers"
+// service "setAuthorizationServerMode" endpoint
+func (c *Client) BuildSetAuthorizationServerModeRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: SetAuthorizationServerModeOrganizationUserSessionIssuersPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("organizationUserSessionIssuers", "setAuthorizationServerMode", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeSetAuthorizationServerModeRequest returns an encoder for requests sent
+// to the organizationUserSessionIssuers setAuthorizationServerMode server.
+func EncodeSetAuthorizationServerModeRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*organizationusersessionissuers.SetAuthorizationServerModePayload)
+		if !ok {
+			return goahttp.ErrInvalidType("organizationUserSessionIssuers", "setAuthorizationServerMode", "*organizationusersessionissuers.SetAuthorizationServerModePayload", v)
+		}
+		if p.SessionToken != nil {
+			head := *p.SessionToken
+			req.Header.Set("Gram-Session", head)
+		}
+		body := NewSetAuthorizationServerModeRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("organizationUserSessionIssuers", "setAuthorizationServerMode", err)
+		}
+		return nil
+	}
+}
+
+// DecodeSetAuthorizationServerModeResponse returns a decoder for responses
+// returned by the organizationUserSessionIssuers setAuthorizationServerMode
+// endpoint. restoreBody controls whether the response body should be restored
+// after having been read.
+// DecodeSetAuthorizationServerModeResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeSetAuthorizationServerModeResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body SetAuthorizationServerModeResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("organizationUserSessionIssuers", "setAuthorizationServerMode", err)
+			}
+			err = ValidateSetAuthorizationServerModeResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("organizationUserSessionIssuers", "setAuthorizationServerMode", err)
+			}
+			res := NewSetAuthorizationServerModeUserSessionIssuerOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body SetAuthorizationServerModeUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("organizationUserSessionIssuers", "setAuthorizationServerMode", err)
+			}
+			err = ValidateSetAuthorizationServerModeUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("organizationUserSessionIssuers", "setAuthorizationServerMode", err)
+			}
+			return nil, NewSetAuthorizationServerModeUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body SetAuthorizationServerModeForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("organizationUserSessionIssuers", "setAuthorizationServerMode", err)
+			}
+			err = ValidateSetAuthorizationServerModeForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("organizationUserSessionIssuers", "setAuthorizationServerMode", err)
+			}
+			return nil, NewSetAuthorizationServerModeForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body SetAuthorizationServerModeBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("organizationUserSessionIssuers", "setAuthorizationServerMode", err)
+			}
+			err = ValidateSetAuthorizationServerModeBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("organizationUserSessionIssuers", "setAuthorizationServerMode", err)
+			}
+			return nil, NewSetAuthorizationServerModeBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body SetAuthorizationServerModeNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("organizationUserSessionIssuers", "setAuthorizationServerMode", err)
+			}
+			err = ValidateSetAuthorizationServerModeNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("organizationUserSessionIssuers", "setAuthorizationServerMode", err)
+			}
+			return nil, NewSetAuthorizationServerModeNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body SetAuthorizationServerModeConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("organizationUserSessionIssuers", "setAuthorizationServerMode", err)
+			}
+			err = ValidateSetAuthorizationServerModeConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("organizationUserSessionIssuers", "setAuthorizationServerMode", err)
+			}
+			return nil, NewSetAuthorizationServerModeConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body SetAuthorizationServerModeUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("organizationUserSessionIssuers", "setAuthorizationServerMode", err)
+			}
+			err = ValidateSetAuthorizationServerModeUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("organizationUserSessionIssuers", "setAuthorizationServerMode", err)
+			}
+			return nil, NewSetAuthorizationServerModeUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body SetAuthorizationServerModeInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("organizationUserSessionIssuers", "setAuthorizationServerMode", err)
+			}
+			err = ValidateSetAuthorizationServerModeInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("organizationUserSessionIssuers", "setAuthorizationServerMode", err)
+			}
+			return nil, NewSetAuthorizationServerModeInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body SetAuthorizationServerModeInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("organizationUserSessionIssuers", "setAuthorizationServerMode", err)
+				}
+				err = ValidateSetAuthorizationServerModeInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("organizationUserSessionIssuers", "setAuthorizationServerMode", err)
+				}
+				return nil, NewSetAuthorizationServerModeInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body SetAuthorizationServerModeUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("organizationUserSessionIssuers", "setAuthorizationServerMode", err)
+				}
+				err = ValidateSetAuthorizationServerModeUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("organizationUserSessionIssuers", "setAuthorizationServerMode", err)
+				}
+				return nil, NewSetAuthorizationServerModeUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("organizationUserSessionIssuers", "setAuthorizationServerMode", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body SetAuthorizationServerModeGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("organizationUserSessionIssuers", "setAuthorizationServerMode", err)
+			}
+			err = ValidateSetAuthorizationServerModeGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("organizationUserSessionIssuers", "setAuthorizationServerMode", err)
+			}
+			return nil, NewSetAuthorizationServerModeGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("organizationUserSessionIssuers", "setAuthorizationServerMode", resp.StatusCode, string(body))
+		}
+	}
+}
+
 // BuildGetIssuerDeletePreflightRequest instantiates a HTTP request object with
 // method and path set to call the "organizationUserSessionIssuers" service
 // "getIssuerDeletePreflight" endpoint

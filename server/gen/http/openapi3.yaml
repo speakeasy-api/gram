@@ -63088,6 +63088,107 @@ paths:
             x-speakeasy-name-override: getAuthenticationHostImpact
             x-speakeasy-react-hook:
                 name: OrganizationUserSessionIssuerAuthenticationHostImpact
+    /rpc/organizationUserSessionIssuers.getAuthorizationServerModeImpact:
+        get:
+            description: 'Preview switching a user_session_issuer in the caller''s organization between per-endpoint and shared authorization servers: where clients sign in before and after, and what stops working. Requires org:read.'
+            operationId: getOrganizationUserSessionIssuerAuthorizationServerModeImpact
+            parameters:
+                - allowEmptyValue: true
+                  description: The user_session_issuer id.
+                  in: query
+                  name: id
+                  required: true
+                  schema:
+                    description: The user_session_issuer id.
+                    format: uuid
+                    type: string
+                - allowEmptyValue: true
+                  description: The mode to preview switching to.
+                  in: query
+                  name: authorization_server_mode
+                  required: true
+                  schema:
+                    description: The mode to preview switching to.
+                    enum:
+                        - endpoint
+                        - shared
+                    type: string
+                - allowEmptyValue: true
+                  description: Session header
+                  in: header
+                  name: Gram-Session
+                  schema:
+                    description: Session header
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/UserSessionIssuerAuthorizationServerModeImpact'
+                    description: OK response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+            security:
+                - session_header_Gram-Session: []
+            summary: getAuthorizationServerModeImpact organizationUserSessionIssuers
+            tags:
+                - organizationUserSessionIssuers
+            x-speakeasy-name-override: getAuthorizationServerModeImpact
+            x-speakeasy-react-hook:
+                name: OrganizationUserSessionIssuerAuthorizationServerModeImpact
     /rpc/organizationUserSessionIssuers.getCimdClient:
         get:
             description: Get a custom CIMD document URL on an organization-owned user_session_issuer. Requires org:read.
@@ -63960,6 +64061,93 @@ paths:
             x-speakeasy-name-override: setAuthenticationHost
             x-speakeasy-react-hook:
                 name: SetOrganizationUserSessionIssuerAuthenticationHost
+    /rpc/organizationUserSessionIssuers.setAuthorizationServerMode:
+        post:
+            description: 'Switch a user_session_issuer in the caller''s organization between per-endpoint (''endpoint'') and shared (''shared'') authorization servers. Every attached MCP server then directs clients to the new authorization server, so anything configured with the previous one, such as an identity provider, must be updated. Leaving shared mode stops the shared authorization server: sessions it minted can no longer be refreshed, and workload sessions and token exchanges that need it are refused. Per-endpoint authorization servers keep serving in either mode, so entering shared mode keeps existing sessions. A pinned issuer URL is kept, so returning to shared mode restores it. Refused when the shared authorization server could not be served. Requires org:admin.'
+            operationId: setOrganizationUserSessionIssuerAuthorizationServerMode
+            parameters:
+                - allowEmptyValue: true
+                  description: Session header
+                  in: header
+                  name: Gram-Session
+                  schema:
+                    description: Session header
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/SetAuthorizationServerModeRequestBody'
+                required: true
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/UserSessionIssuer'
+                    description: OK response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+            security:
+                - session_header_Gram-Session: []
+            summary: setAuthorizationServerMode organizationUserSessionIssuers
+            tags:
+                - organizationUserSessionIssuers
+            x-speakeasy-name-override: setAuthorizationServerMode
+            x-speakeasy-react-hook:
+                name: SetOrganizationUserSessionIssuerAuthorizationServerMode
     /rpc/organizationUserSessionIssuers.update:
         post:
             description: Update an organization-owned user_session_issuer. Requires org:admin.
@@ -141346,6 +141534,22 @@ components:
             required:
                 - id
                 - use_authentication_host
+        SetAuthorizationServerModeRequestBody:
+            type: object
+            properties:
+                authorization_server_mode:
+                    type: string
+                    description: The mode to switch to.
+                    enum:
+                        - endpoint
+                        - shared
+                id:
+                    type: string
+                    description: The user_session_issuer id.
+                    format: uuid
+            required:
+                - id
+                - authorization_server_mode
         SetBillingMetadataRequestBody:
             type: object
             properties:
@@ -151994,6 +152198,49 @@ components:
                 - authorization_server_after
                 - changes
                 - mcp_server_count
+        UserSessionIssuerAuthorizationServerModeImpact:
+            type: object
+            properties:
+                authorization_server_after:
+                    type: string
+                    description: Where clients sign in after the switch, in the same terms. Empty when the shared authorization server could not be served, in which case the switch is refused.
+                authorization_server_before:
+                    type: string
+                    description: 'Where clients sign in now: the shared authorization server''s issuer URL, or the origin that announces each MCP server''s own authorization server. Empty for a shared issuer this deployment does not serve.'
+                changes:
+                    type: boolean
+                    description: Whether the switch changes the issuer's mode. False when it is already in that mode.
+                enterprise_managed_auth_configured:
+                    type: boolean
+                    description: Whether the issuer trusts an identity provider for Enterprise Managed Auth. That identity provider must be updated with the new authorization server.
+                issuer:
+                    $ref: '#/components/schemas/UserSessionIssuer'
+                mcp_server_count:
+                    type: integer
+                    description: Live MCP servers, toolsets, and meta MCP servers attached to the issuer. Those reached over a private network ingress keep their per-endpoint authorization servers in either mode.
+                    format: int64
+                reauthorization_session_count:
+                    type: integer
+                    description: 'Live refreshable sessions minted by the shared authorization server, other than workload sessions. Leaving shared mode stops that server, so these must sign in again once their access expires. Zero when entering shared mode: per-endpoint sessions keep refreshing.'
+                    format: int64
+                serves_organization_gateway:
+                    type: boolean
+                    description: Whether the issuer is the one the organization's Project Gateway signs clients in with. The gateway's sign-in address changes with it, and Kit runtime assistants need it in shared mode.
+                unavailable_reason:
+                    type: string
+                    description: 'Why the switch would be refused, when it would be: shared_unavailable when this deployment cannot serve its shared authorization server. Absent when the switch can go ahead.'
+                    enum:
+                        - shared_unavailable
+            description: What switching a user_session_issuer between per-endpoint and shared authorization servers changes for its clients.
+            required:
+                - issuer
+                - authorization_server_before
+                - authorization_server_after
+                - changes
+                - mcp_server_count
+                - reauthorization_session_count
+                - enterprise_managed_auth_configured
+                - serves_organization_gateway
         UserSessionIssuerCimdClient:
             type: object
             properties:
