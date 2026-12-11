@@ -175,7 +175,7 @@ type Activities struct {
 	listToolsetsForIndexing          *activities.ListToolsetsForIndexing
 	dispatchTrigger                  *activities.DispatchTrigger
 	processScheduledTrigger          *activities.ProcessScheduledTrigger
-	markTriggerFired                 *activities.MarkTriggerFired
+	finalizeWake                     *activities.FinalizeWake
 	segmentChat                      *resolution_activities.SegmentChat
 	deleteChatResolutions            *resolution_activities.DeleteChatResolutions
 	analyzeSegment                   *resolution_activities.AnalyzeSegment
@@ -499,7 +499,7 @@ func NewActivities(
 		listToolsetsForIndexing:          activities.NewListToolsetsForIndexing(db),
 		dispatchTrigger:                  activities.NewDispatchTrigger(triggerApp),
 		processScheduledTrigger:          activities.NewProcessScheduledTrigger(triggerApp),
-		markTriggerFired:                 activities.NewMarkTriggerFired(triggerApp),
+		finalizeWake:                     activities.NewFinalizeWake(triggerApp),
 		segmentChat:                      resolution_activities.NewSegmentChat(logger, db, chatClient, transcripts),
 		deleteChatResolutions:            resolution_activities.NewDeleteChatResolutions(db),
 		analyzeSegment:                   resolution_activities.NewAnalyzeSegment(logger, db, chatClient, telemetryLogger, transcripts),
@@ -966,8 +966,15 @@ func (a *Activities) ProcessScheduledTrigger(ctx context.Context, input activiti
 	return a.processScheduledTrigger.Do(ctx, input)
 }
 
-func (a *Activities) MarkTriggerFired(ctx context.Context, input activities.MarkTriggerFiredInput) error {
-	return a.markTriggerFired.Do(ctx, input)
+func (a *Activities) MarkTriggerFired(ctx context.Context, input activities.FinalizeWakeInput) error {
+	if err := a.finalizeWake.MarkFired(ctx, input); err != nil {
+		return fmt.Errorf("finalize fired wake: %w", err)
+	}
+	return nil
+}
+
+func (a *Activities) FinalizeFailedWake(ctx context.Context, input activities.FinalizeWakeInput) error {
+	return a.finalizeWake.MarkFailed(ctx, input) //nolint:wrapcheck // Temporal requires the non-retryable application error to be returned directly.
 }
 
 func (a *Activities) FetchUnanalyzedMessages(ctx context.Context, input risk_analysis.FetchUnanalyzedArgs) (*risk_analysis.FetchUnanalyzedResult, error) {

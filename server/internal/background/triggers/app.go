@@ -798,12 +798,19 @@ func (a *App) CreateWakeInstance(ctx context.Context, params CreateWakeInstanceP
 // CancelWakeInstance flips an active wake to 'cancelled' and cancels its
 // pending workflow. Idempotent for already-cancelled or already-fired wakes.
 func (a *App) CancelWakeInstance(ctx context.Context, projectID uuid.UUID, instanceID uuid.UUID, hooks ...InstanceDBHook) (triggerrepo.TriggerInstance, error) {
-	existing, err := a.repo.GetTriggerInstanceByID(ctx, triggerrepo.GetTriggerInstanceByIDParams{
+	tx, err := a.db.Begin(ctx)
+	if err != nil {
+		return triggerrepo.TriggerInstance{}, fmt.Errorf("begin wake cancel transaction: %w", err)
+	}
+	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
+
+	triggers := triggerrepo.New(tx)
+	existing, err := triggers.GetTriggerInstanceByIDForUpdate(ctx, triggerrepo.GetTriggerInstanceByIDForUpdateParams{
 		ID:        instanceID,
 		ProjectID: projectID,
 	})
 	if err != nil {
-		return triggerrepo.TriggerInstance{}, fmt.Errorf("get wake instance: %w", err)
+		return triggerrepo.TriggerInstance{}, fmt.Errorf("lock wake for cancellation: %w", err)
 	}
 	if existing.DefinitionSlug != DefinitionSlugWake {
 		return triggerrepo.TriggerInstance{}, fmt.Errorf("%w: not a wake trigger", ErrBadRequest)
@@ -812,13 +819,7 @@ func (a *App) CancelWakeInstance(ctx context.Context, projectID uuid.UUID, insta
 		return existing, nil
 	}
 
-	tx, err := a.db.Begin(ctx)
-	if err != nil {
-		return triggerrepo.TriggerInstance{}, fmt.Errorf("begin wake cancel transaction: %w", err)
-	}
-	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
-
-	item, err := triggerrepo.New(tx).SetTriggerInstanceStatus(ctx, triggerrepo.SetTriggerInstanceStatusParams{
+	item, err := triggers.SetTriggerInstanceStatus(ctx, triggerrepo.SetTriggerInstanceStatusParams{
 		Status:    StatusCancelled,
 		ID:        instanceID,
 		ProjectID: projectID,
@@ -849,19 +850,51 @@ func (a *App) CancelWakeInstance(ctx context.Context, projectID uuid.UUID, insta
 // a cancel that won the race is preserved (the workflow returns nil; the
 // already-cancelled row keeps its terminal state).
 func (a *App) MarkInstanceFired(ctx context.Context, instanceID string) error {
+	return a.finalizeWake(ctx, instanceID, StatusFired)
+}
+
+// FinalizeFailedWake releases a permanently failed wake without changing a wake
+// that already fired or was cancelled. A durably enqueued wake still counts as fired.
+func (a *App) FinalizeFailedWake(ctx context.Context, instanceID string) error {
+	return a.finalizeWake(ctx, instanceID, StatusCancelled)
+}
+
+func (a *App) finalizeWake(ctx context.Context, instanceID string, status string) error {
 	id, err := uuid.Parse(instanceID)
 	if err != nil {
-		return fmt.Errorf("parse trigger instance id: %w", err)
+		return fmt.Errorf("%w: parse trigger instance id: %w", ErrBadRequest, err)
 	}
 
 	tx, err := a.db.Begin(ctx)
 	if err != nil {
-		return fmt.Errorf("begin mark fired transaction: %w", err)
+		return fmt.Errorf("begin finalize wake transaction: %w", err)
 	}
 	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
 
-	item, err := triggerrepo.New(tx).SetTriggerInstanceStatusByID(ctx, triggerrepo.SetTriggerInstanceStatusByIDParams{
-		Status:         StatusFired,
+	triggers := triggerrepo.New(tx)
+	if status == StatusCancelled {
+		// Serialize with assistant enqueue before checking for its event. If
+		// enqueue wins, this transaction can see its commit; if cleanup wins,
+		// the enqueue transaction can no longer lock an active wake.
+		if _, err := triggers.LockActiveWake(ctx, id); errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		} else if err != nil {
+			return fmt.Errorf("lock wake for finalization: %w", err)
+		}
+
+		// A dispatch can commit the assistant event and then fail to signal
+		// its coordinator. The event remains claimable without that signal.
+		enqueued, err := assistantrepo.New(tx).HasAssistantThreadEventForTrigger(ctx, id)
+		if err != nil {
+			return fmt.Errorf("check for enqueued wake: %w", err)
+		}
+		if enqueued {
+			status = StatusFired
+		}
+	}
+
+	item, err := triggers.SetTriggerInstanceStatusByID(ctx, triggerrepo.SetTriggerInstanceStatusByIDParams{
+		Status:         status,
 		ID:             id,
 		ExpectedStatus: StatusActive,
 	})
@@ -869,12 +902,20 @@ func (a *App) MarkInstanceFired(ctx context.Context, instanceID string) error {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("mark trigger fired: %w", err)
+		return fmt.Errorf("finalize wake: %w", err)
+	}
+
+	if item.DefinitionSlug != DefinitionSlugWake {
+		return fmt.Errorf("%w: not a wake trigger", ErrBadRequest)
 	}
 
 	if a.audit != nil {
+		logEvent := a.audit.LogWakeFired
+		if status == StatusCancelled {
+			logEvent = a.audit.LogWakeCancelled
+		}
 		correlationID, fireAt := WakeConfigFields(item.ConfigJson)
-		if err := a.audit.LogWakeFired(ctx, tx, audit.LogWakeEvent{
+		if err := logEvent(ctx, tx, audit.LogWakeEvent{
 			OrganizationID:     item.OrganizationID,
 			ProjectID:          item.ProjectID,
 			Actor:              urn.NewPrincipal(urn.PrincipalTypeUser, "system"),
@@ -885,12 +926,12 @@ func (a *App) MarkInstanceFired(ctx context.Context, instanceID string) error {
 			Correlation:        correlationID,
 			FireAt:             fireAt,
 		}); err != nil {
-			return fmt.Errorf("log wake fired: %w", err)
+			return fmt.Errorf("log wake finalization: %w", err)
 		}
 	}
 
 	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("commit mark fired transaction: %w", err)
+		return fmt.Errorf("commit finalize wake transaction: %w", err)
 	}
 	return nil
 }

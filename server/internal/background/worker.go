@@ -776,6 +776,7 @@ func NewTemporalWorker(
 	temporalWorker.RegisterActivity(activities.DispatchTrigger)
 	temporalWorker.RegisterActivity(activities.ProcessScheduledTrigger)
 	temporalWorker.RegisterActivity(activities.MarkTriggerFired)
+	temporalWorker.RegisterActivity(activities.FinalizeFailedWake)
 	// Risk analysis activities — AnalyzeBatch on the dedicated worker.
 	temporalWorker.RegisterActivity(activities.FetchUnanalyzedMessages)
 	temporalWorker.RegisterActivity(activities.MarkMessagesAnalyzed)

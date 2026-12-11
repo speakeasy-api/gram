@@ -132,6 +132,15 @@ WHERE ti.id = @id
   AND ti.deleted IS FALSE
 FOR UPDATE;
 
+-- name: LockActiveWake :one
+SELECT id
+FROM trigger_instances
+WHERE id = @id
+  AND definition_slug = 'wake'
+  AND status = 'active'
+  AND deleted IS FALSE
+FOR UPDATE;
+
 -- name: GetTriggerInstanceByIDPublic :one
 SELECT *
 FROM trigger_instances ti

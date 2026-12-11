@@ -48,9 +48,9 @@ func TestTriggerWakeWorkflowDispatchesAndMarksFired(t *testing.T) {
 		activity.RegisterOptions{Name: "DispatchTrigger"},
 	)
 
-	var marked activities.MarkTriggerFiredInput
+	var marked activities.FinalizeWakeInput
 	env.RegisterActivityWithOptions(
-		func(_ context.Context, in activities.MarkTriggerFiredInput) error {
+		func(_ context.Context, in activities.FinalizeWakeInput) error {
 			marked = in
 			return nil
 		},
@@ -88,9 +88,9 @@ func TestTriggerWakeWorkflowMarksFiredEvenWhenNoTask(t *testing.T) {
 		activity.RegisterOptions{Name: "DispatchTrigger"},
 	)
 
-	var marked activities.MarkTriggerFiredInput
+	var marked activities.FinalizeWakeInput
 	env.RegisterActivityWithOptions(
-		func(_ context.Context, in activities.MarkTriggerFiredInput) error {
+		func(_ context.Context, in activities.FinalizeWakeInput) error {
 			marked = in
 			return nil
 		},

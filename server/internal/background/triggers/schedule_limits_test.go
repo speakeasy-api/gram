@@ -2,14 +2,23 @@ package triggers_test
 
 import (
 	"context"
+	"errors"
 	"net/url"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/require"
+	"go.temporal.io/sdk/activity"
+	"go.temporal.io/sdk/testsuite"
 	"golang.org/x/sync/errgroup"
 
+	assistantrepo "github.com/speakeasy-api/gram/server/internal/assistants/repo"
+	"github.com/speakeasy-api/gram/server/internal/background"
+	"github.com/speakeasy-api/gram/server/internal/background/activities"
 	"github.com/speakeasy-api/gram/server/internal/background/triggers"
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	tenv "github.com/speakeasy-api/gram/server/internal/temporal"
@@ -62,6 +71,164 @@ func TestCreateRefusesTriggerPastProjectLimit(t *testing.T) {
 	require.ErrorIs(t, err, triggers.ErrTriggerLimitReached)
 	require.ErrorContains(t, err, "100 triggers")
 	require.Equal(t, triggers.MaxTriggersPerProject, f.triggerCount(t))
+}
+
+func TestFailedWakeFreesProjectTriggerSlot(t *testing.T) {
+	t.Parallel()
+	f := newIdentityFixture(t)
+	f.seedTriggers(t, triggers.MaxTriggersPerProject-1)
+	wake := f.seedTrigger(t, triggers.DefinitionSlugWake, triggers.StatusActive, `{}`)
+	_, err := f.app.Create(t.Context(), f.createParams())
+	require.ErrorIs(t, err, triggers.ErrTriggerLimitReached)
+
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment()
+	env.RegisterActivityWithOptions(
+		func(context.Context, activities.ProcessScheduledTriggerInput) (*activities.ProcessScheduledTriggerResult, error) {
+			return nil, errors.New("database unavailable while processing wake")
+		},
+		activity.RegisterOptions{Name: "ProcessScheduledTrigger"},
+	)
+	finalizer := activities.NewFinalizeWake(f.app)
+	env.RegisterActivityWithOptions(
+		func(ctx context.Context, in activities.FinalizeWakeInput) error {
+			if activity.GetInfo(ctx).Attempt == 1 {
+				return errors.New("database still unavailable during cleanup")
+			}
+			return finalizer.MarkFailed(ctx, in)
+		},
+		activity.RegisterOptions{Name: "FinalizeFailedWake"},
+	)
+	env.ExecuteWorkflow(background.TriggerWakeWorkflow, triggers.ScheduleWorkflowInput{TriggerInstanceID: wake.ID.String()})
+
+	require.ErrorContains(t, env.GetWorkflowError(), "database unavailable while processing wake")
+	require.Equal(t, triggers.StatusCancelled, f.storedTrigger(t, wake.ID).Status)
+	_, err = f.app.Create(t.Context(), f.createParams())
+	require.NoError(t, err)
+}
+
+func TestDispatchedWakeStaysFiredAfterStatusWriteRetriesExhausted(t *testing.T) {
+	t.Parallel()
+	f := newIdentityFixture(t)
+	wake := f.seedTrigger(t, triggers.DefinitionSlugWake, triggers.StatusActive, `{}`)
+
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment()
+	env.RegisterActivityWithOptions(
+		func(context.Context, activities.ProcessScheduledTriggerInput) (*activities.ProcessScheduledTriggerResult, error) {
+			return &activities.ProcessScheduledTriggerResult{Task: &triggers.Task{TriggerInstanceID: wake.ID.String()}}, nil
+		},
+		activity.RegisterOptions{Name: "ProcessScheduledTrigger"},
+	)
+	var dispatches atomic.Int32
+	env.RegisterActivityWithOptions(
+		func(context.Context, activities.DispatchTriggerInput) error {
+			dispatches.Add(1)
+			return nil
+		},
+		activity.RegisterOptions{Name: "DispatchTrigger"},
+	)
+	finalizer := activities.NewFinalizeWake(f.app)
+	var firedAttempts atomic.Int32
+	env.RegisterActivityWithOptions(
+		func(ctx context.Context, in activities.FinalizeWakeInput) error {
+			if firedAttempts.Add(1) <= 3 {
+				return errors.New("database unavailable while marking wake fired")
+			}
+			return finalizer.MarkFired(ctx, in)
+		},
+		activity.RegisterOptions{Name: "MarkTriggerFired"},
+	)
+	env.RegisterActivityWithOptions(finalizer.MarkFailed, activity.RegisterOptions{Name: "FinalizeFailedWake"})
+	env.ExecuteWorkflow(background.TriggerWakeWorkflow, triggers.ScheduleWorkflowInput{TriggerInstanceID: wake.ID.String()})
+
+	require.ErrorContains(t, env.GetWorkflowError(), "database unavailable while marking wake fired")
+	require.EqualValues(t, 1, dispatches.Load())
+	require.Equal(t, triggers.StatusFired, f.storedTrigger(t, wake.ID).Status)
+}
+
+func TestQueuedWakeIsFiredWhenCoordinatorSignalFails(t *testing.T) {
+	t.Parallel()
+	f := newIdentityFixture(t)
+	wake := f.seedTrigger(t, triggers.DefinitionSlugWake, triggers.StatusActive, `{}`)
+	queries := assistantrepo.New(f.db)
+	chatID := uuid.New()
+	require.NoError(t, queries.UpsertAssistantChat(t.Context(), assistantrepo.UpsertAssistantChatParams{
+		ChatID: chatID, ProjectID: f.projectID, OrganizationID: wake.OrganizationID,
+		UserID: pgtype.Text{}, Title: pgtype.Text{}, SessionSurface: pgtype.Text{},
+	}))
+	threadID, err := queries.UpsertAssistantThread(t.Context(), assistantrepo.UpsertAssistantThreadParams{
+		AssistantID: f.assistantID, ProjectID: f.projectID, CorrelationID: "queued-wake", ChatID: chatID,
+		SourceKind: triggers.DefinitionSlugWake, SourceRefJson: []byte(`{}`),
+	})
+	require.NoError(t, err)
+	_, err = queries.InsertAssistantThreadEvent(t.Context(), assistantrepo.InsertAssistantThreadEventParams{
+		AssistantThreadID: threadID, AssistantID: f.assistantID, ProjectID: f.projectID,
+		TriggerInstanceID: uuid.NullUUID{UUID: wake.ID, Valid: true}, EventID: "queued-wake", CorrelationID: "queued-wake",
+		Status: "pending", NormalizedPayloadJson: []byte(`{}`), SourcePayloadJson: []byte(`{}`),
+	})
+	require.NoError(t, err)
+
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment()
+	env.RegisterActivityWithOptions(
+		func(context.Context, activities.ProcessScheduledTriggerInput) (*activities.ProcessScheduledTriggerResult, error) {
+			return &activities.ProcessScheduledTriggerResult{Task: &triggers.Task{TriggerInstanceID: wake.ID.String()}}, nil
+		},
+		activity.RegisterOptions{Name: "ProcessScheduledTrigger"},
+	)
+	env.RegisterActivityWithOptions(
+		func(context.Context, activities.DispatchTriggerInput) error {
+			return errors.New("coordinator signal unavailable after enqueue")
+		},
+		activity.RegisterOptions{Name: "DispatchTrigger"},
+	)
+	env.RegisterActivityWithOptions(activities.NewFinalizeWake(f.app).MarkFailed, activity.RegisterOptions{Name: "FinalizeFailedWake"})
+	env.ExecuteWorkflow(background.TriggerWakeWorkflow, triggers.ScheduleWorkflowInput{TriggerInstanceID: wake.ID.String()})
+
+	require.ErrorContains(t, env.GetWorkflowError(), "coordinator signal unavailable after enqueue")
+	require.Equal(t, triggers.StatusFired, f.storedTrigger(t, wake.ID).Status)
+}
+
+func TestCancelWakePreservesConcurrentFiredStatus(t *testing.T) {
+	t.Parallel()
+	f := newIdentityFixture(t)
+	wake := f.seedTrigger(t, triggers.DefinitionSlugWake, triggers.StatusActive, `{}`)
+	ctx := t.Context()
+	holder := testenv.BeginTx(t, ctx, f.db)
+	_, err := triggerrepo.New(holder).SetTriggerInstanceStatus(ctx, triggerrepo.SetTriggerInstanceStatusParams{
+		ID: wake.ID, ProjectID: f.projectID, Status: triggers.StatusFired,
+	})
+	require.NoError(t, err)
+
+	type cancelOutcome struct {
+		item triggerrepo.TriggerInstance
+		err  error
+	}
+	done := make(chan cancelOutcome, 1)
+	go func() {
+		item, err := f.app.CancelWakeInstance(ctx, f.projectID, wake.ID, func(context.Context, pgx.Tx, triggerrepo.TriggerInstance) error {
+			return errors.New("cancellation hook must not run for a fired wake")
+		})
+		done <- cancelOutcome{item: item, err: err}
+	}()
+	testenv.WaitForQueryBlockedBy(t, ctx, f.db, testenv.BackendPID(holder), "%GetTriggerInstanceByIDForUpdate :one%")
+	require.NoError(t, holder.Commit(ctx))
+	outcome := <-done
+	require.NoError(t, outcome.err)
+	require.Equal(t, triggers.StatusFired, outcome.item.Status)
+	require.Equal(t, triggers.StatusFired, f.storedTrigger(t, wake.ID).Status)
+}
+
+func TestFinalizeFailedWakePreservesExistingCancellation(t *testing.T) {
+	t.Parallel()
+	f := newIdentityFixture(t)
+	wake := f.seedTrigger(t, triggers.DefinitionSlugWake, triggers.StatusCancelled, `{}`)
+
+	require.NoError(t, f.app.FinalizeFailedWake(t.Context(), wake.ID.String()))
+	stored := f.storedTrigger(t, wake.ID)
+	require.Equal(t, triggers.StatusCancelled, stored.Status)
+	require.Equal(t, wake.UpdatedAt, stored.UpdatedAt)
 }
 
 func TestCreateRefusesTriggerPastProjectLimitWhenPaused(t *testing.T) {

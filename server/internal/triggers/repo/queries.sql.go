@@ -772,6 +772,23 @@ func (q *Queries) ListTriggerInstances(ctx context.Context, projectID uuid.UUID)
 	return items, nil
 }
 
+const lockActiveWake = `-- name: LockActiveWake :one
+SELECT id
+FROM trigger_instances
+WHERE id = $1
+  AND definition_slug = 'wake'
+  AND status = 'active'
+  AND deleted IS FALSE
+FOR UPDATE
+`
+
+func (q *Queries) LockActiveWake(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lockActiveWake, id)
+	var id_2 uuid.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
 const lockProjectTriggerCreation = `-- name: LockProjectTriggerCreation :exec
 SELECT pg_advisory_xact_lock(hashtextextended('trigger_instances:create:' || $1::uuid::text, 0))
 `

@@ -2771,6 +2771,16 @@ func (s *ServiceCore) EnqueueTriggerTask(ctx context.Context, task bgtriggers.Ta
 	if current.Status != StatusActive {
 		return EnqueueResult{AssistantID: assistant.ID, ThreadID: uuid.Nil, ShouldSignal: false}, nil
 	}
+	if sourceKind == sourceKindWake && triggerInstanceID.Valid {
+		// Hold the same lock as failure cleanup through the event commit. A
+		// late attempt must not enqueue after the wake became terminal.
+		if _, err := triggerrepo.New(tx).LockActiveWake(ctx, triggerInstanceID.UUID); errors.Is(err, pgx.ErrNoRows) {
+			return EnqueueResult{AssistantID: assistant.ID, ThreadID: uuid.Nil, ShouldSignal: false}, nil
+		} else if err != nil {
+			return EnqueueResult{}, fmt.Errorf("lock wake for enqueue: %w", err)
+		}
+	}
+
 	assistant = assistantRecordFromDispatchRow(current)
 	if err := queries.UpsertAssistantChat(ctx, assistantrepo.UpsertAssistantChatParams{
 		ChatID:         chatID,

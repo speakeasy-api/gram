@@ -2098,6 +2098,22 @@ func (q *Queries) HasAssistantSlackPlatformGrant(ctx context.Context, arg HasAss
 	return has_grant, err
 }
 
+const hasAssistantThreadEventForTrigger = `-- name: HasAssistantThreadEventForTrigger :one
+SELECT EXISTS (
+  SELECT 1
+  FROM assistant_thread_events
+  WHERE trigger_instance_id = $1::uuid
+    AND deleted IS FALSE
+)
+`
+
+func (q *Queries) HasAssistantThreadEventForTrigger(ctx context.Context, triggerID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, hasAssistantThreadEventForTrigger, triggerID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const hasPendingKitInterruptRequest = `-- name: HasPendingKitInterruptRequest :one
 SELECT EXISTS (SELECT 1 FROM assistant_kit_interrupt_requests
  WHERE project_id = $1::uuid AND runtime_id = $2::uuid

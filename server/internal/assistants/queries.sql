@@ -737,6 +737,14 @@ FROM ingestion_fence
 ON CONFLICT (project_id, assistant_id, event_id) WHERE deleted IS FALSE DO NOTHING
 RETURNING id;
 
+-- name: HasAssistantThreadEventForTrigger :one
+SELECT EXISTS (
+  SELECT 1
+  FROM assistant_thread_events
+  WHERE trigger_instance_id = sqlc.arg(trigger_id)::uuid
+    AND deleted IS FALSE
+);
+
 -- name: ListWarmPendingThreads :many
 SELECT DISTINCT t.id
 FROM assistant_threads t
