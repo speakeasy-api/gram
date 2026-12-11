@@ -1,5 +1,8 @@
 import type { UserSession } from "@gram/client/models/components/usersession.js";
 
+/** Label for a session whose subject the server withholds. */
+const HIDDEN_SUBJECT_LABEL = "Another visitor";
+
 /**
  * How a session's subject reads on screen.
  *
@@ -9,6 +12,8 @@ import type { UserSession } from "@gram/client/models/components/usersession.js"
  */
 export function subjectLabel(session: UserSession): string {
   if (session.subjectDisplayName) return session.subjectDisplayName;
+  // The shared demo organization withholds other visitors' identities.
+  if (!session.subjectUrn) return HIDDEN_SUBJECT_LABEL;
   switch (session.subjectType) {
     case "apikey":
       return "API key";

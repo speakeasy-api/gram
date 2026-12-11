@@ -7,6 +7,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/sessionlist"
+	"slices"
 	"strings"
 	"time"
 
@@ -189,6 +190,14 @@ func (s *Service) ListClientSessions(ctx context.Context, payload *orgsessionsge
 	items := make([]*types.RemoteSession, 0, len(rows))
 	for _, row := range rows {
 		items = append(items, mv.BuildRemoteSessionView(row.RemoteSession, conv.FromPGText[string](row.SubjectDisplayName), conv.FromPGText[string](row.SubjectEmail)))
+	}
+	if err := s.redactDemoRemoteSessions(ctx, authCtx.UserID, items); err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "redact demo organization remote sessions").LogError(ctx, logger)
+	}
+	if search != "" && authz.IsDemoOrganization(ctx) {
+		// The search matched identity fields the response hides, so a hidden
+		// session never counts as a match.
+		items = slices.DeleteFunc(items, func(item *types.RemoteSession) bool { return item.SubjectUrn == "" })
 	}
 
 	return &orgsessionsgen.ListOrganizationRemoteSessionsResult{

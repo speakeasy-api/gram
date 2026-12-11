@@ -29,6 +29,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/auth"
 	"github.com/speakeasy-api/gram/server/internal/auth/sessions"
 	"github.com/speakeasy-api/gram/server/internal/authz"
+	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/middleware"
@@ -178,6 +179,22 @@ func (s *Service) List(ctx context.Context, payload *gen.ListPayload) (*gen.List
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "error resolving audit actor identities").LogError(ctx, s.logger)
 	}
+	isDemoOrg := authz.IsDemoOrganization(ctx)
+	var demoMembers map[string]bool
+	if isDemoOrg {
+		demoUserIDs := append([]string(nil), actorIDs...)
+		for _, log := range logs {
+			if owner := chatSessionOwnerID(log); owner != "" {
+				demoUserIDs = append(demoUserIDs, owner)
+			}
+		}
+		demoMembers, err = s.demoMemberActorIDs(ctx, demoUserIDs)
+		if err != nil {
+			return nil, oops.E(oops.CodeUnexpected, err, "error resolving demo audit actor identities").LogError(ctx, s.logger)
+		}
+	}
+	filterByActor := payload.ActorID != nil && *payload.ActorID != ""
+	filteredLogs := make([]*gen.AuditLog, 0, len(logs))
 	for _, log := range logs {
 		isAdminActor := audit.IsStaffAdminSurface(audit.Surface(log.ActingSurface))
 		isSpeakeasyActor := log.ActorType == "user" && speakeasyActors[log.ActorID]
@@ -188,10 +205,30 @@ func (s *Service) List(ctx context.Context, payload *gen.ListPayload) (*gen.List
 		if isAdminActor {
 			log.ActorID = ""
 		}
+		if isDemoOrg && !isAdminActor && isOtherDemoVisitor(log.ActorType, log.ActorID, authCtx.UserID, demoMembers) {
+			if filterByActor {
+				continue
+			}
+			log.ActorID = ""
+			log.ActorSlug = nil
+			// A Speakeasy staff actor keeps the generic team label.
+			if !isSpeakeasyActor {
+				log.ActorDisplayName = nil
+			}
+		}
+		if isDemoOrg {
+			if owner := chatSessionOwnerID(log); owner != "" && isOtherDemoVisitor("user", owner, authCtx.UserID, demoMembers) {
+				log.SubjectSlug = nil
+			}
+		}
+		filteredLogs = append(filteredLogs, log)
+	}
+	if filterByActor && len(filteredLogs) == 0 {
+		nextCursor = nil
 	}
 
 	return &gen.ListAuditLogsResult{
-		Logs:       logs,
+		Logs:       filteredLogs,
 		NextCursor: nextCursor,
 	}, nil
 }
@@ -225,6 +262,50 @@ func (s *Service) speakeasyActorIDs(ctx context.Context, viewerOrganizationID st
 	return members, nil
 }
 
+// chatSessionSubjectType is the subject type of chat session audit entries.
+const chatSessionSubjectType = "chat_session"
+
+// chatSessionOwnerID returns the chat owner's user ID that a chat session
+// audit entry carries in its subject slug, or "".
+func chatSessionOwnerID(log *gen.AuditLog) string {
+	if log.SubjectType != chatSessionSubjectType || log.SubjectSlug == nil {
+		return ""
+	}
+	return *log.SubjectSlug
+}
+
+// isOtherDemoVisitor reports whether an audit user actor belongs to a visitor
+// other than the caller who is not a seeded member of the demo organization.
+func isOtherDemoVisitor(actorType, actorID, callerUserID string, demoMembers map[string]bool) bool {
+	if actorType != "user" || actorID == "" || actorID == "system" || actorID == callerUserID {
+		return false
+	}
+	return !demoMembers[actorID]
+}
+
+// demoMemberActorIDs returns which of the given user actor IDs hold an active
+// membership in the demo organization (its seeded personas).
+func (s *Service) demoMemberActorIDs(ctx context.Context, actorIDs []string) (map[string]bool, error) {
+	if len(actorIDs) == 0 {
+		return nil, nil
+	}
+
+	memberIDs, err := orgrepo.New(s.db).FilterOrganizationMemberUserIDs(ctx, orgrepo.FilterOrganizationMemberUserIDsParams{
+		OrganizationID: constants.DemoOrganizationID,
+		UserIds:        actorIDs,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("filter demo org members: %w", err)
+	}
+
+	members := make(map[string]bool, len(memberIDs))
+	for _, id := range memberIDs {
+		members[id] = true
+	}
+
+	return members, nil
+}
+
 func (s *Service) ListFacets(ctx context.Context, payload *gen.ListFacetsPayload) (*gen.ListAuditLogFacetsResult, error) {
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	if !ok || authCtx == nil || authCtx.ActiveOrganizationID == "" {
@@ -246,10 +327,28 @@ func (s *Service) ListFacets(ctx context.Context, payload *gen.ListFacetsPayload
 
 	// Staff actor IDs are not usable as customer-facing filters. Omit those
 	// facets instead of returning repeated empty IDs that match every log.
+	isDemoOrg := authz.IsDemoOrganization(ctx)
+	allUserActorIDs := make([]string, 0, len(actorRows))
+	for _, row := range actorRows {
+		if !row.IsAdminActor && row.IsUserActor {
+			allUserActorIDs = append(allUserActorIDs, row.Value)
+		}
+	}
+	var demoMembers map[string]bool
+	if isDemoOrg {
+		demoMembers, err = s.demoMemberActorIDs(ctx, allUserActorIDs)
+		if err != nil {
+			return nil, oops.E(oops.CodeUnexpected, err, "error resolving demo audit actor identities").LogError(ctx, s.logger)
+		}
+	}
+
 	visibleRows := make([]repo.ListAuditActorFacetsRow, 0, len(actorRows))
 	actorIDs := make([]string, 0, len(actorRows))
 	for _, row := range actorRows {
 		if row.IsAdminActor {
+			continue
+		}
+		if isDemoOrg && row.IsUserActor && isOtherDemoVisitor("user", row.Value, authCtx.UserID, demoMembers) {
 			continue
 		}
 		visibleRows = append(visibleRows, row)

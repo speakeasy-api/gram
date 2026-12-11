@@ -114,7 +114,14 @@ function groupKeysFor(
 ): { key: string; label: string }[] {
   switch (grouping) {
     case "subject":
-      return [{ key: session.subjectUrn, label: subjectLabel(session) }];
+      // A withheld subject gets a group of its own, so unrelated hidden
+      // sessions never read as one person's.
+      return [
+        {
+          key: session.subjectUrn || `hidden-subject:${session.id}`,
+          label: subjectLabel(session),
+        },
+      ];
     case "issuer":
       return [
         {
@@ -203,7 +210,9 @@ export function groupConnections(
           // Only subject grouping names an identity. Users fall back to initials;
           // managed agents link only when the inventory authorized their read.
           identity:
-            grouping === "subject" && session.subjectType === "user"
+            grouping === "subject" &&
+            session.subjectType === "user" &&
+            session.subjectUrn
               ? {
                   photoUrl: session.subjectPhotoUrl ?? undefined,
                   urn: session.subjectUrn,

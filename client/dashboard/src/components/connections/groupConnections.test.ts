@@ -48,6 +48,34 @@ function session(overrides: Partial<UserSession> = {}) {
 }
 
 describe("groupConnections", () => {
+  it("files each session with a withheld subject on its own", () => {
+    const hiddenA = session({
+      id: "hidden-a",
+      subjectUrn: "",
+      subjectDisplayName: undefined,
+    });
+    const hiddenB = session({
+      id: "hidden-b",
+      subjectUrn: "",
+      subjectDisplayName: undefined,
+    });
+    const visible = session({ id: "visible", subjectUrn: "user:ada" });
+
+    const groups = groupConnections([hiddenA, hiddenB, visible], "subject", {
+      now: NOW,
+    });
+
+    const hidden = groups.filter((group) => group.label === "Another visitor");
+    expect(hidden).toHaveLength(2);
+    expect(hidden.map((group) => group.sessions.map((s) => s.id))).toEqual(
+      expect.arrayContaining([["hidden-a"], ["hidden-b"]]),
+    );
+    for (const group of hidden) expect(group.identity).toBeUndefined();
+    expect(
+      groups.find((group) => group.label === "Ada Lovelace")?.identity?.urn,
+    ).toBe("user:ada");
+  });
+
   it("files workload sessions under their workload, apart from people", () => {
     const workload = {
       workloadIssuerId: "11111111-1111-4111-8111-111111111111",

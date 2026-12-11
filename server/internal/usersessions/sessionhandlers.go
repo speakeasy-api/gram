@@ -3,6 +3,8 @@ package usersessions
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -12,11 +14,13 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/authz"
+	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/mv"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
@@ -146,6 +150,12 @@ func (s *Service) ListUserSessions(ctx context.Context, payload *gen.ListUserSes
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid client_id").LogError(ctx, s.logger)
 	}
 
+	if hidden, err := s.isHiddenDemoSubject(ctx, authCtx.UserID, payload.SubjectUrn); err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "resolve demo session subject").LogError(ctx, s.logger)
+	} else if hidden {
+		return &gen.ListUserSessionsResult{Items: []*types.UserSession{}, NextCursor: nil}, nil
+	}
+
 	rows, err := repo.New(s.db).ListUserSessionsByProjectID(ctx, repo.ListUserSessionsByProjectIDParams{
 		ProjectID:           *authCtx.ProjectID,
 		OrganizationID:      authCtx.ActiveOrganizationID,
@@ -172,6 +182,9 @@ func (s *Service) ListUserSessions(ctx context.Context, payload *gen.ListUserSes
 	}
 
 	items := mv.BuildUserSessionListView(rows, upstreams, workloads)
+	if err := s.redactDemoUserSessions(ctx, authCtx.UserID, items); err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "redact demo user sessions").LogError(ctx, s.logger)
+	}
 
 	var nextCursor *string
 	if len(rows) >= int(limit) {
@@ -222,9 +235,28 @@ func (s *Service) ListFacets(ctx context.Context, _ *gen.ListFacetsPayload) (*ge
 	for i, r := range clients {
 		clientOpts[i] = &gen.UserSessionFacetOption{Value: r.Value, DisplayName: r.DisplayName, Count: r.Count}
 	}
-	userOpts := make([]*gen.UserSessionFacetOption, len(users))
-	for i, r := range users {
-		userOpts[i] = &gen.UserSessionFacetOption{Value: r.Value, DisplayName: r.DisplayName, Count: r.Count}
+	userOpts := make([]*gen.UserSessionFacetOption, 0, len(users))
+	if authz.IsDemoOrganization(ctx) {
+		userIDs := make([]string, 0, len(users))
+		for _, r := range users {
+			if userID, ok := strings.CutPrefix(r.Value, "user:"); ok && userID != "" {
+				userIDs = append(userIDs, userID)
+			}
+		}
+		demoMembers, err := s.demoMemberIDs(ctx, userIDs)
+		if err != nil {
+			return nil, oops.E(oops.CodeUnexpected, err, "resolve demo user session facets").LogError(ctx, s.logger)
+		}
+		for _, r := range users {
+			if userID, ok := strings.CutPrefix(r.Value, "user:"); ok && userID != "" && userID != authCtx.UserID && !demoMembers[userID] {
+				continue
+			}
+			userOpts = append(userOpts, &gen.UserSessionFacetOption{Value: r.Value, DisplayName: r.DisplayName, Count: r.Count})
+		}
+	} else {
+		for _, r := range users {
+			userOpts = append(userOpts, &gen.UserSessionFacetOption{Value: r.Value, DisplayName: r.DisplayName, Count: r.Count})
+		}
 	}
 	serverOpts := make([]*gen.UserSessionFacetOption, len(servers))
 	for i, r := range servers {
@@ -319,5 +351,65 @@ func (s *Service) RevokeUserSession(ctx context.Context, payload *gen.RevokeUser
 		return oops.E(oops.CodeUnexpected, pushErr, "push jti into revocation cache").LogError(ctx, logger)
 	}
 
+	return nil
+}
+
+// isHiddenDemoSubject reports whether subjectURN names a user, in the demo
+// organization, who is neither the caller nor a demo member. A filter on such
+// a subject returns the same empty page as an unknown subject.
+func (s *Service) isHiddenDemoSubject(ctx context.Context, callerUserID string, subjectURN *string) (bool, error) {
+	if !authz.IsDemoOrganization(ctx) || subjectURN == nil {
+		return false, nil
+	}
+	userID, ok := strings.CutPrefix(*subjectURN, "user:")
+	if !ok || userID == "" || userID == callerUserID {
+		return false, nil
+	}
+	members, err := s.demoMemberIDs(ctx, []string{userID})
+	if err != nil {
+		return false, err
+	}
+	return !members[userID], nil
+}
+
+func (s *Service) demoMemberIDs(ctx context.Context, userIDs []string) (map[string]bool, error) {
+	if len(userIDs) == 0 {
+		return nil, nil
+	}
+	memberIDs, err := orgrepo.New(s.db).FilterOrganizationMemberUserIDs(ctx, orgrepo.FilterOrganizationMemberUserIDsParams{
+		OrganizationID: constants.DemoOrganizationID,
+		UserIds:        userIDs,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("filter demo org members: %w", err)
+	}
+	members := make(map[string]bool, len(memberIDs))
+	for _, id := range memberIDs {
+		members[id] = true
+	}
+	return members, nil
+}
+
+func (s *Service) redactDemoUserSessions(ctx context.Context, callerUserID string, items []*types.UserSession) error {
+	if !authz.IsDemoOrganization(ctx) || len(items) == 0 {
+		return nil
+	}
+	userIDs := make([]string, 0, len(items))
+	for _, item := range items {
+		if userID, ok := strings.CutPrefix(item.SubjectUrn, "user:"); ok && userID != "" {
+			userIDs = append(userIDs, userID)
+		}
+	}
+	demoMembers, err := s.demoMemberIDs(ctx, userIDs)
+	if err != nil {
+		return err
+	}
+	for _, item := range items {
+		if userID, ok := strings.CutPrefix(item.SubjectUrn, "user:"); ok && userID != "" && userID != callerUserID && !demoMembers[userID] {
+			item.SubjectUrn = ""
+			item.SubjectDisplayName = nil
+			item.SubjectPhotoURL = nil
+		}
+	}
 	return nil
 }

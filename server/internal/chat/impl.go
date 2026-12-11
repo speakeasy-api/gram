@@ -56,6 +56,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/middleware"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	"github.com/speakeasy-api/gram/server/internal/requestip"
 	"github.com/speakeasy-api/gram/server/internal/risk/chatfindings"
 	"github.com/speakeasy-api/gram/server/internal/staff"
@@ -555,7 +556,52 @@ func (s *Service) chatOverviews(ctx context.Context, authCtx *contextvalues.Auth
 		chat.SlackChannelID = conv.PtrEmpty(channel.SlackChannelID)
 		chat.SlackChannelName = conv.PtrEmpty(channel.SlackChannelName)
 	}
+	if err := s.redactDemoChatOverviews(ctx, authCtx.UserID, result); err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "redact demo chat overviews").LogError(ctx, s.logger)
+	}
 	return result, nil
+}
+
+func (s *Service) demoMemberIDs(ctx context.Context, userIDs []string) (map[string]bool, error) {
+	if len(userIDs) == 0 {
+		return nil, nil
+	}
+	memberIDs, err := orgrepo.New(s.db).FilterOrganizationMemberUserIDs(ctx, orgrepo.FilterOrganizationMemberUserIDsParams{
+		OrganizationID: constants.DemoOrganizationID,
+		UserIds:        userIDs,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("filter demo org members: %w", err)
+	}
+	members := make(map[string]bool, len(memberIDs))
+	for _, id := range memberIDs {
+		members[id] = true
+	}
+	return members, nil
+}
+
+func (s *Service) redactDemoChatOverviews(ctx context.Context, callerUserID string, chats []*gen.ChatOverview) error {
+	if !authz.IsDemoOrganization(ctx) || len(chats) == 0 {
+		return nil
+	}
+	userIDs := make([]string, 0, len(chats))
+	for _, c := range chats {
+		if c.UserID != nil && *c.UserID != "" {
+			userIDs = append(userIDs, *c.UserID)
+		}
+	}
+	demoMembers, err := s.demoMemberIDs(ctx, userIDs)
+	if err != nil {
+		return err
+	}
+	for _, c := range chats {
+		if c.UserID != nil && *c.UserID != "" && *c.UserID != callerUserID && !demoMembers[*c.UserID] {
+			c.UserID = nil
+			c.ExternalUserID = nil
+			c.AccountEmail = nil
+		}
+	}
+	return nil
 }
 
 const assistantSessionSummaryMetricsBatch = 1000
@@ -922,6 +968,25 @@ func (s *Service) CountByUser(ctx context.Context, payload *gen.CountByUserPaylo
 				DisplayName: row.DisplayName,
 				Count:       int(row.ChatCount),
 			})
+		}
+	}
+	if authz.IsDemoOrganization(ctx) {
+		userIDs := make([]string, 0, len(users))
+		for _, u := range users {
+			if u.UserID != "" {
+				userIDs = append(userIDs, u.UserID)
+			}
+		}
+		demoMembers, err := s.demoMemberIDs(ctx, userIDs)
+		if err != nil {
+			return nil, oops.E(oops.CodeUnexpected, err, "redact demo chat user counts").LogError(ctx, s.logger)
+		}
+		for _, u := range users {
+			if u.UserID != "" && u.UserID != authCtx.UserID && !demoMembers[u.UserID] {
+				u.UserID = ""
+				u.Email = ""
+				u.DisplayName = ""
+			}
 		}
 	}
 
@@ -1719,6 +1784,23 @@ func (s *Service) LoadChat(ctx context.Context, payload *gen.LoadChatPayload) (*
 		AgentUsage:        nil,
 		WorkUnits:         nil,
 		WorkUnitsReport:   nil,
+	}
+	if authz.IsDemoOrganization(ctx) && chat.UserID.Valid && chat.UserID.String != "" && chat.UserID.String != authCtx.UserID {
+		demoMembers, err := s.demoMemberIDs(ctx, []string{chat.UserID.String})
+		if err != nil {
+			return nil, oops.E(oops.CodeUnexpected, err, "redact demo chat identity").LogError(ctx, s.logger)
+		}
+		if !demoMembers[chat.UserID.String] {
+			result.UserID = nil
+			result.ExternalUserID = nil
+			result.AccountEmail = nil
+			for _, msg := range result.Messages {
+				if msg.UserID != nil && *msg.UserID == chat.UserID.String {
+					msg.UserID = nil
+					msg.ExternalUserID = nil
+				}
+			}
+		}
 	}
 
 	if search != nil {

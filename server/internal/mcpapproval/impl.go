@@ -1170,6 +1170,59 @@ func (s *Service) requestDetail(ctx context.Context, projectID uuid.UUID, reques
 		reports = append(reports, researchReportView(report))
 	}
 
+	if authz.IsDemoOrganization(ctx) {
+		callerUserID := ""
+		if ac, ok := contextvalues.GetAuthContext(ctx); ok && ac != nil {
+			callerUserID = ac.UserID
+		}
+		userIDs := make([]string, 0, len(requesters)+len(decisions)+len(reports))
+		for _, r := range requesters {
+			if r.UserID != "" {
+				userIDs = append(userIDs, r.UserID)
+			}
+		}
+		for _, d := range decisions {
+			if d.DecidedBy != "" {
+				userIDs = append(userIDs, d.DecidedBy)
+			}
+		}
+		for _, rep := range reports {
+			if rep.RequestedBy != nil && *rep.RequestedBy != "" {
+				userIDs = append(userIDs, *rep.RequestedBy)
+			}
+		}
+		var demoMembers map[string]bool
+		if len(userIDs) > 0 {
+			memberIDs, err := orgrepo.New(s.db).FilterOrganizationMemberUserIDs(ctx, orgrepo.FilterOrganizationMemberUserIDsParams{
+				OrganizationID: row.OrganizationID,
+				UserIds:        userIDs,
+			})
+			if err != nil {
+				return nil, oops.E(oops.CodeUnexpected, err, "error resolving demo approval identities").LogError(ctx, s.logger)
+			}
+			demoMembers = make(map[string]bool, len(memberIDs))
+			for _, id := range memberIDs {
+				demoMembers[id] = true
+			}
+		}
+		for _, r := range requesters {
+			if r.UserID != "" && r.UserID != callerUserID && !demoMembers[r.UserID] {
+				r.UserID = ""
+				r.UserEmail = nil
+			}
+		}
+		for _, d := range decisions {
+			if d.DecidedBy != "" && d.DecidedBy != callerUserID && !demoMembers[d.DecidedBy] {
+				d.DecidedBy = ""
+			}
+		}
+		for _, rep := range reports {
+			if rep.RequestedBy != nil && *rep.RequestedBy != "" && *rep.RequestedBy != callerUserID && !demoMembers[*rep.RequestedBy] {
+				rep.RequestedBy = nil
+			}
+		}
+	}
+
 	// The diff is computed on read from the two stored sides — the latest
 	// decision's frozen snapshot and the current gather — so it is always
 	// consistent with what the page displays, even when the drift flag has

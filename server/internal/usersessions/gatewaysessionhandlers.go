@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	gen "github.com/speakeasy-api/gram/server/gen/gateway_sessions"
+	"github.com/speakeasy-api/gram/server/gen/types"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
@@ -248,7 +249,20 @@ func (s *Service) ListGatewaySessions(ctx context.Context, payload *gen.ListGate
 	if err != nil {
 		return nil, err
 	}
-	return &gen.GatewaySessionsResult{Items: mv.BuildUserSessionListView(viewRows, upstreams, workloads), NextCursor: nextCursor}, nil
+	items := mv.BuildUserSessionListView(viewRows, upstreams, workloads)
+	callerUserID := ""
+	if ac, ok := contextvalues.GetAuthContext(ctx); ok && ac != nil {
+		callerUserID = ac.UserID
+	}
+	if err := s.redactDemoUserSessions(ctx, callerUserID, items); err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "redact demo gateway sessions").LogError(ctx, s.logger)
+	}
+	if search != "" && authz.IsDemoOrganization(ctx) {
+		// The search matched identity fields the response hides, so a hidden
+		// session never counts as a match.
+		items = slices.DeleteFunc(items, func(item *types.UserSession) bool { return item.SubjectUrn == "" })
+	}
+	return &gen.GatewaySessionsResult{Items: items, NextCursor: nextCursor}, nil
 }
 
 // ListGatewaySessionFacets lists configured associations, not observed usage.
