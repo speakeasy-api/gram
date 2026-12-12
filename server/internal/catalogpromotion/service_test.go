@@ -106,6 +106,7 @@ func TestPromotionAtomicReplayAndPrivacy(t *testing.T) {
 	entry, err := f.service.registry.GetByName(t.Context(), f.request.Public.Name)
 	require.NoError(t, err)
 	require.True(t, entry.Published)
+	require.Equal(t, mcpregistry.SourceOverlay, entry.Source)
 	require.NotContains(t, string(entry.Data), f.target.OrganizationID)
 	require.NotContains(t, string(entry.Data), f.target.ProjectID.String())
 	require.NotContains(t, string(entry.Data), f.target.MCPServerID.String())

@@ -428,15 +428,16 @@ func (q *Queries) ListMappedApplications(ctx context.Context, arg ListMappedAppl
 }
 
 const listMappedEntries = `-- name: ListMappedEntries :many
-SELECT id, data
+SELECT id, data, source
 FROM mcp_registry_entries
 WHERE id = ANY($1::uuid[])
   AND published
 `
 
 type ListMappedEntriesRow struct {
-	ID   uuid.UUID
-	Data []byte
+	ID     uuid.UUID
+	Data   []byte
+	Source string
 }
 
 func (q *Queries) ListMappedEntries(ctx context.Context, ids []uuid.UUID) ([]ListMappedEntriesRow, error) {
@@ -448,7 +449,7 @@ func (q *Queries) ListMappedEntries(ctx context.Context, ids []uuid.UUID) ([]Lis
 	var items []ListMappedEntriesRow
 	for rows.Next() {
 		var i ListMappedEntriesRow
-		if err := rows.Scan(&i.ID, &i.Data); err != nil {
+		if err := rows.Scan(&i.ID, &i.Data, &i.Source); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

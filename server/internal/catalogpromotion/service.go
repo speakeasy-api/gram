@@ -479,6 +479,9 @@ func (s *Service) PromoteTx(ctx context.Context, tx pgx.Tx, request Request, act
 	if err != nil {
 		return Candidate{}, ErrInvalid
 	}
+	if err := s.registry.LockOverlayPublicationTx(ctx, tx); err != nil {
+		return Candidate{}, fmt.Errorf("guard promotion publication: %w", err)
+	}
 	// Serialize promotion identities before checking catalogue endpoints. The unique
 	// indexes also protect concurrent requests that use different source deployments.
 	if err := repo.New(tx).LockEndpoint(ctx, request.Public.URL); err != nil {
@@ -505,7 +508,7 @@ func (s *Service) PromoteTx(ctx context.Context, tx pgx.Tx, request Request, act
 	if err != nil {
 		return Candidate{}, err
 	}
-	entry, err := s.registry.CreateTx(ctx, tx, record)
+	entry, err := s.registry.CreateOverlayTx(ctx, tx, record)
 	if errors.Is(err, mcpregistry.ErrConflict) {
 		return Candidate{}, ErrConflict
 	}

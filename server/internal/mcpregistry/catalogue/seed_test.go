@@ -560,6 +560,53 @@ func TestCodeOwnedEntriesRejectStaffWrites(t *testing.T) {
 	require.NoError(t, err)
 }
 
+// TestApplyRetiresOverlaysReplacedByCode checks a published code entry that
+// lists a promotion overlay's endpoint unpublishes the overlay, while staff
+// entries and overlays on other endpoints are left alone.
+func TestApplyRetiresOverlaysReplacedByCode(t *testing.T) {
+	t.Parallel()
+	svc, _, queries, _ := newService(t, "catalogueoverlaytestdb")
+	ctx := t.Context()
+	logger := testenv.NewLogger(t)
+	entries, _ := vendor(t)
+
+	create := func(name, endpoint string, source string) mcpregistry.Entry {
+		t.Helper()
+		record := `{"server":{"name":"` + name + `","description":"Promoted","version":"1.0.0","remotes":[{"type":"streamable-http","url":"` + endpoint + `"}]}}`
+		e, err := svc.Create(ctx, json.RawMessage(record))
+		require.NoError(t, err)
+		require.NoError(t, queries.SetEntrySource(ctx, registryrepo.SetEntrySourceParams{ID: e.ID, Source: source}))
+		e, err = svc.SetPublished(ctx, e.ID, mcpregistry.Token(e), true)
+		require.NoError(t, err)
+		return e
+	}
+	// Endpoints compare with the scheme and host case-insensitive.
+	overlay := create("example.test/promoted", "https://MCP.example.test/vendor", mcpregistry.SourceOverlay)
+	other := create("example.test/promoted-other", "https://mcp.example.test/other", mcpregistry.SourceOverlay)
+	staff := create("example.test/staff", "https://mcp.example.test/vendor", mcpregistry.SourceDatabase)
+
+	result, err := catalogue.ApplyEntries(ctx, logger, svc, entries, nil, time.Now())
+	require.NoError(t, err)
+	require.Equal(t, 1, result.Retired)
+
+	retired, err := svc.Get(ctx, overlay.ID)
+	require.NoError(t, err)
+	require.False(t, retired.Published)
+	require.Equal(t, mcpregistry.SourceOverlay, retired.Source, "a retired overlay keeps its row and source")
+	_, err = svc.SetPublished(ctx, retired.ID, mcpregistry.Token(retired), true)
+	require.ErrorIs(t, err, mcpregistry.ErrConflict, "even a fresh token cannot republish a replaced overlay")
+	for _, id := range []uuid.UUID{other.ID, staff.ID} {
+		kept, err := svc.Get(ctx, id)
+		require.NoError(t, err)
+		require.True(t, kept.Published)
+	}
+
+	// A retired overlay stays retired on the next sync.
+	result, err = catalogue.ApplyEntries(ctx, logger, svc, entries, nil, time.Now())
+	require.NoError(t, err)
+	require.Zero(t, result.Retired)
+}
+
 // TestApplyClaimsAndReleasesEntries checks the sync records which rows code
 // owns: an existing staff row it syncs becomes code's, and a code row the
 // catalogue drops is unpublished and goes back to staff.

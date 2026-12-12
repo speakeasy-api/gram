@@ -84,6 +84,24 @@ func (s *Service) CreateTx(ctx context.Context, tx pgx.Tx, data json.RawMessage)
 	return s.createTx(ctx, tx, data, true)
 }
 
+// LockOverlayPublicationTx serializes promotion's endpoint check and write
+// with catalogue sync. Take it before checking for endpoint duplicates.
+func (s *Service) LockOverlayPublicationTx(ctx context.Context, tx pgx.Tx) error {
+	if err := repo.New(tx).LockCatalogueSync(ctx); err != nil {
+		return fmt.Errorf("lock catalogue publication: %w", err)
+	}
+	return nil
+}
+
+// CreateOverlayTx creates a published promotion overlay entry inside the
+// caller's transaction. A later code entry replaces it (see SourceOverlay).
+func (s *Service) CreateOverlayTx(ctx context.Context, tx pgx.Tx, data json.RawMessage) (Entry, error) {
+	if err := s.CheckWritable(recordName(data)); err != nil {
+		return Entry{}, err
+	}
+	return s.insertTx(ctx, tx, data, true, SourceOverlay)
+}
+
 func (s *Service) createTx(ctx context.Context, tx pgx.Tx, data json.RawMessage, published bool) (Entry, error) {
 	return s.insertTx(ctx, tx, data, published, SourceDatabase)
 }
@@ -93,7 +111,7 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, data json.RawMessage,
 // check here.
 func (s *Service) insertTx(ctx context.Context, tx pgx.Tx, data json.RawMessage, published bool, source string) (Entry, error) {
 	// The column has no CHECK constraint, so the writer guards its values.
-	if source != SourceCode && source != SourceDatabase {
+	if source != SourceCode && source != SourceDatabase && source != SourceOverlay {
 		return Entry{}, fmt.Errorf("unknown registry entry source %q", source)
 	}
 	checkOkta := source != SourceCode
@@ -189,6 +207,12 @@ func (s *Service) mutate(ctx context.Context, id uuid.UUID, token string, data j
 // iconsOnly marks a catalog icon replacement, which code-owned entries still
 // accept for the slots their repository icons don't own.
 func (s *Service) mutateTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, token string, data json.RawMessage, published *bool, iconsOnly bool) (Entry, error) {
+	if published != nil && *published {
+		// Match sync's lock order: catalogue lock, row, then Okta claims.
+		if err := s.LockOverlayPublicationTx(ctx, tx); err != nil {
+			return Entry{}, err
+		}
+	}
 	q := repo.New(tx)
 	old, err := entry(q.LockEntry(ctx, id))
 	if err != nil {
@@ -251,6 +275,26 @@ func (s *Service) mutateTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, token s
 		}
 		if _, err := s.canonicalIcons(ctx, q, old.Data); err != nil {
 			return Entry{}, err
+		}
+		if old.Source == SourceOverlay {
+			urls, err := publishedCodeRemoteURLs(ctx, q, nil)
+			if err != nil {
+				return Entry{}, err
+			}
+			keys := make(map[string]bool, len(urls))
+			for _, endpoint := range urls {
+				keys[overlayEndpointKey(endpoint)] = true
+			}
+			remotes, err := endpointRemotes(old.Data)
+			if err != nil {
+				return Entry{}, err
+			}
+			for _, remote := range remotes {
+				var endpoint string
+				if json.Unmarshal(remote["url"], &endpoint) == nil && keys[overlayEndpointKey(endpoint)] {
+					return Entry{}, ErrConflict
+				}
+			}
 		}
 		if err := checkOktaMappingConflicts(ctx, q, id, old.Data); err != nil {
 			return Entry{}, err

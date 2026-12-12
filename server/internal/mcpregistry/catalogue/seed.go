@@ -62,6 +62,9 @@ type Result struct {
 	// Released counts entries removed from the catalogue that were
 	// unpublished and went back to staff ownership.
 	Released int
+	// Retired counts promotion overlays unpublished because a published
+	// code entry lists the same endpoint.
+	Retired int
 	// Stale is true when a newer catalogue had already been synced, so
 	// nothing was written.
 	Stale bool
@@ -290,7 +293,7 @@ func ApplyEntries(ctx context.Context, logger *slog.Logger, svc *mcpregistry.Ser
 	case errors.As(err, &stale):
 		logger.WarnContext(ctx, "mcp catalogue seed skipped: a newer catalogue is already synced",
 			attr.SlogRegistrySeedGeneration(stale.Generation), attr.SlogRegistrySeedAppliedGeneration(stale.Applied))
-		return Result{Created: 0, Updated: 0, Unchanged: 0, Released: 0, Stale: true}, nil
+		return Result{Created: 0, Updated: 0, Unchanged: 0, Released: 0, Retired: 0, Stale: true}, nil
 	case err != nil:
 		return Result{}, fmt.Errorf("sync catalogue: %w", err)
 	}
@@ -305,6 +308,9 @@ func ApplyEntries(ctx context.Context, logger *slog.Logger, svc *mcpregistry.Ser
 		case "released":
 			result.Released++
 			logger.InfoContext(ctx, "mcp catalogue seed unpublished an entry removed from code", attr.SlogRegistryEntryName(o.Name))
+		case "retired":
+			result.Retired++
+			logger.WarnContext(ctx, "mcp catalogue seed retired a promotion overlay replaced by a code entry", attr.SlogRegistryEntryName(o.Name))
 		default:
 			result.Unchanged++
 		}

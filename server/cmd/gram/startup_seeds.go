@@ -58,7 +58,12 @@ func startupSeeds(logger *slog.Logger, db *pgxpool.Pool, assetBaseURL *url.URL, 
 				if !stamped {
 					logger.WarnContext(ctx, "build has no commit time; its mcp catalogue syncs only over unstamped builds")
 				}
-				if _, err := catalogue.Apply(ctx, logger, mcpregistry.New(db, validator).WithAssetBaseURL(assetBaseURL), catalogueIcons, generation); err != nil {
+				slots, err := catalogue.CodeSecretSlots()
+				if err != nil {
+					return fmt.Errorf("load code catalogue secret slots: %w", err)
+				}
+				registry := mcpregistry.New(db, validator).WithAssetBaseURL(assetBaseURL).WithSecretSlots(slots)
+				if _, err := catalogue.Apply(ctx, logger, registry, catalogueIcons, generation); err != nil {
 					return fmt.Errorf("apply mcp catalogue seed: %w", err)
 				}
 				return nil

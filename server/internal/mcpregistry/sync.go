@@ -89,9 +89,77 @@ func (s *Service) Sync(ctx context.Context, generation time.Time, records []Sync
 	if err := q.SetCatalogueSyncGeneration(ctx, pgtype.Timestamptz{Time: generation, InfinityModifier: pgtype.Finite, Valid: true}); err != nil {
 		return nil, fmt.Errorf("record catalogue sync generation: %w", err)
 	}
+	if err := q.MarkPromotedEntriesOverlay(ctx); err != nil {
+		return nil, fmt.Errorf("mark promoted entries as overlays: %w", err)
+	}
+	overlays, err := q.ListPublishedOverlayRecords(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list published overlays: %w", err)
+	}
+	unavailable, err := UnavailableEntries(ctx, tx, s.secretSlots, names)
+	if err != nil {
+		return nil, fmt.Errorf("check code catalogue availability: %w", err)
+	}
+	liveOverlays := make(map[string]bool, len(overlays))
+	overlayNamesByEndpoint := make(map[string][]string)
+	for _, overlay := range overlays {
+		liveOverlays[recordName(overlay)] = true
+		remotes, err := endpointRemotes(overlay)
+		if err != nil {
+			return nil, fmt.Errorf("read overlay remotes: %w", err)
+		}
+		for _, remote := range remotes {
+			var endpoint string
+			if json.Unmarshal(remote["url"], &endpoint) == nil {
+				if key := overlayEndpointKey(endpoint); key != "" {
+					overlayNamesByEndpoint[key] = append(overlayNamesByEndpoint[key], recordName(overlay))
+				}
+			}
+		}
+	}
 	outcomes := make([]SyncOutcome, 0, len(sorted))
 	var written []Entry
 	for _, record := range sorted {
+		name := recordName(record.Data)
+		keys, err := installableRemoteURLs(record.Data)
+		if err != nil {
+			return nil, fmt.Errorf("read code remotes for %s: %w", name, err)
+		}
+		if !record.Published || unavailable[name] || len(keys) == 0 {
+			// Same-name sync writes in place. Leave the live row (including its
+			// source and Okta mapping) untouched until code can take over.
+			if liveOverlays[name] {
+				outcomes = append(outcomes, SyncOutcome{Name: name, Outcome: "unchanged", Drift: nil})
+				continue
+			}
+			if slices.ContainsFunc(keys, func(endpoint string) bool {
+				return slices.ContainsFunc(overlayNamesByEndpoint[overlayEndpointKey(endpoint)], func(overlayName string) bool { return overlayName != name })
+			}) {
+				// Keep the replacement a draft without an Okta claim until a
+				// sync can publish it and retire the overlay atomically.
+				var root map[string]json.RawMessage
+				var meta map[string]json.RawMessage
+				if err := json.Unmarshal(record.Data, &root); err != nil {
+					return nil, fmt.Errorf("read deferred entry %s: %w", name, err)
+				}
+				if value := root["_meta"]; len(value) > 0 {
+					if err := json.Unmarshal(value, &meta); err != nil {
+						return nil, fmt.Errorf("read deferred entry metadata %s: %w", name, err)
+					}
+					delete(meta, "com.speakeasy.ai/okta")
+					if len(meta) == 0 {
+						delete(root, "_meta")
+					} else if root["_meta"], err = json.Marshal(meta); err != nil {
+						return nil, fmt.Errorf("encode deferred entry metadata %s: %w", name, err)
+					}
+				}
+				record.Data, err = json.Marshal(root)
+				if err != nil {
+					return nil, fmt.Errorf("encode deferred entry %s: %w", name, err)
+				}
+				record.Published = false
+			}
+		}
 		outcome, row, err := s.syncTx(ctx, tx, record)
 		if err != nil {
 			return nil, fmt.Errorf("sync %s: %w", recordName(record.Data), err)
@@ -110,6 +178,20 @@ func (s *Service) Sync(ctx context.Context, generation time.Time, records []Sync
 	for _, name := range released {
 		outcomes = append(outcomes, SyncOutcome{Name: name, Outcome: "released", Drift: nil})
 	}
+	// Promotion overlays are replaced by code: the same name was taken over
+	// above, and a published code entry listing an overlay's endpoint
+	// retires the overlay.
+	urls, err := publishedCodeRemoteURLs(ctx, q, unavailable)
+	if err != nil {
+		return nil, err
+	}
+	retired, err := q.RetireOverlaysByEndpoint(ctx, urls)
+	if err != nil {
+		return nil, fmt.Errorf("retire overlays replaced by code: %w", err)
+	}
+	for _, name := range retired {
+		outcomes = append(outcomes, SyncOutcome{Name: name, Outcome: "retired", Drift: nil})
+	}
 	// Claims are checked once every record is written, against the final
 	// state, so an Okta name can move from one synced entry to another.
 	for _, row := range written {
@@ -121,6 +203,72 @@ func (s *Service) Sync(ctx context.Context, generation time.Time, records []Sync
 		return nil, fmt.Errorf("commit registry sync: %w", err)
 	}
 	return outcomes, nil
+}
+
+// Retirement skips unavailable replacements. Republication must consider all
+// published code, since credentials can be restored without another sync.
+func publishedCodeRemoteURLs(ctx context.Context, q *repo.Queries, unavailable map[string]bool) ([]string, error) {
+	records, err := q.ListPublishedCodeRecords(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list published code records: %w", err)
+	}
+	urls := []string{}
+	for _, record := range records {
+		if unavailable[recordName(record)] {
+			continue
+		}
+		matches, err := installableRemoteURLs(record)
+		if err != nil {
+			return nil, fmt.Errorf("read remotes for %s: %w", recordName(record), err)
+		}
+		urls = append(urls, matches...)
+	}
+	return urls, nil
+}
+
+func installableRemoteURLs(record json.RawMessage) ([]string, error) {
+	var metadata struct {
+		Meta struct {
+			Official struct {
+				Status string `json:"status"`
+			} `json:"io.modelcontextprotocol.registry/official"`
+		} `json:"_meta"`
+	}
+	if err := json.Unmarshal(record, &metadata); err != nil {
+		return nil, fmt.Errorf("read registry status: %w", err)
+	}
+	if metadata.Meta.Official.Status == "deleted" {
+		return nil, nil
+	}
+	remotes, err := endpointRemotes(record)
+	if err != nil {
+		return nil, err
+	}
+	var urls []string
+	for _, remote := range remotes {
+		// The catalogue Add flow only offers HTTPS streamable-http remotes.
+		var transport, endpoint string
+		if json.Unmarshal(remote["type"], &transport) == nil && transport == "streamable-http" &&
+			json.Unmarshal(remote["url"], &endpoint) == nil && strings.HasPrefix(endpoint, "https://") {
+			urls = append(urls, endpoint)
+		}
+	}
+	return urls, nil
+}
+
+// overlayEndpointKey matches the SQL retirement comparison: lower-case the
+// HTTPS authority, drop the default port and preserve the path and query.
+func overlayEndpointKey(endpoint string) string {
+	const scheme = "https://"
+	if !strings.HasPrefix(strings.ToLower(endpoint), scheme) {
+		return ""
+	}
+	rest := endpoint[len(scheme):]
+	i := strings.IndexAny(rest, "/?#")
+	if i < 0 {
+		i = len(rest)
+	}
+	return strings.TrimSuffix(strings.ToLower(rest[:i]), ":443") + rest[i:]
 }
 
 // StaleSyncError is returned by Sync for a catalogue older than the last one

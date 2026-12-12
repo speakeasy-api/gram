@@ -64,7 +64,7 @@ WHERE a.organization_id = @organization_id
 ORDER BY m.registry_entry_id, a.label, a.okta_app_id;
 
 -- name: ListMappedEntries :many
-SELECT id, data
+SELECT id, data, source
 FROM mcp_registry_entries
 WHERE id = ANY(@ids::uuid[])
   AND published;

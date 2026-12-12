@@ -153,6 +153,55 @@ func TestResolveCatalogueOriginRefusesEntriesMissingASecret(t *testing.T) {
 	require.Equal(t, pgtype.Text{String: name, Valid: true}, origin.Specifier)
 }
 
+func TestResolveCatalogueOriginPreservesPublishedOverlay(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestService(t)
+	name, version, remoteURL := "app.linear/mcp", "1.0.0", "https://mcp.linear.app/mcp"
+	slots := map[string][]mcpregistry.SecretSlot{
+		name: {{Key: "oauth_client", Description: "x", Required: true, Kind: mcpregistry.SecretKindOAuthClient, Issuer: "vendor-for-overlay-origin"}},
+	}
+	resolve := func(url string) (remotemcp.CatalogueOrigin, error) {
+		return remotemcp.ResolveCatalogueOriginWithSlots(ctx, ti.conn, slots, &name, &version, url)
+	}
+	assertGated := func(t *testing.T, url string) {
+		t.Helper()
+		_, err := resolve(url)
+		var shareable *oops.ShareableError
+		require.ErrorAs(t, err, &shareable)
+		require.Equal(t, oops.CodeConflict, shareable.Code)
+	}
+	assertGated(t, remoteURL)
+
+	registry := mcpregistryrepo.New(ti.conn)
+	overlay, err := registry.CreateEntry(ctx, mcpregistryrepo.CreateEntryParams{
+		Data:              fmt.Appendf(nil, `{"server":{"name":%q,"version":%q,"remotes":[{"type":"streamable-http","url":%q}]}}`, name, version, remoteURL),
+		Published:         true,
+		PublishedAt:       pgtype.Timestamptz{},
+		Source:            mcpregistry.SourceOverlay,
+		StoredRecordLimit: mcpregistry.StoredRecordByteLimit,
+	})
+	require.NoError(t, err)
+
+	// Follow the same row from live overlay to unpublished to code-owned.
+	origin, err := resolve(remoteURL)
+	require.NoError(t, err)
+	require.Equal(t, remotemcp.CatalogueOrigin{}, origin)
+	assertGated(t, remoteURL+"/") // Not advertised by the overlay.
+
+	require.NoError(t, registry.SetRegistryEntryPublishedFixture(ctx, mcpregistryrepo.SetRegistryEntryPublishedFixtureParams{ID: overlay.ID, Published: false}))
+	assertGated(t, remoteURL)
+	require.NoError(t, registry.SetEntrySource(ctx, mcpregistryrepo.SetEntrySourceParams{ID: overlay.ID, Source: mcpregistry.SourceCode}))
+	require.NoError(t, registry.SetRegistryEntryPublishedFixture(ctx, mcpregistryrepo.SetRegistryEntryPublishedFixtureParams{ID: overlay.ID, Published: true}))
+	assertGated(t, remoteURL)
+
+	origin, err = remotemcp.ResolveCatalogueOriginWithSlots(ctx, ti.conn, nil, &name, &version, remoteURL)
+	require.NoError(t, err)
+	require.Equal(t, remotemcp.CatalogueOrigin{
+		Specifier: pgtype.Text{String: name, Valid: true},
+		Version:   pgtype.Text{String: version, Valid: true},
+	}, origin)
+}
+
 func TestBackfillCatalogueOrigins(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestService(t)

@@ -251,6 +251,19 @@ database and telemetry work scales with the bounded batch of remote deployments.
 A fleet of 500 sources requires roughly ten hourly discovery batches, with more
 time when failures or record deadlines exhaust the batch budget.
 
+## Code replacements that require credentials
+
+A draft or a replacement missing its required OAuth client leaves the live
+promotion in place. For a same-name replacement, discovery and Add still use
+that overlay. A differently named replacement matching its endpoint is stored
+as a draft without claiming the overlay's Okta names. Once code takes over,
+removing credentials does not free the endpoint for republication: restoring
+credentials could otherwise expose two listings without a seed run. Provision
+the client first, then have the operator run `gram app-seed --name mcp-catalogue`
+with the current deployed build and normal environment settings, or let the
+next deployment run the seed. Saving the credential alone does not run the
+seed. Verify that the code entry is published and the old overlay is retired.
+
 ## Rollout verification
 
 Run domain, transport, Temporal, admin MCP, and UI tests without production

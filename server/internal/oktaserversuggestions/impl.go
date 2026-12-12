@@ -385,15 +385,15 @@ func (s *Service) load(ctx context.Context, logger *slog.Logger, organizationID 
 		if err != nil {
 			return nil, oops.E(oops.CodeUnexpected, err, "load catalog entries").LogError(ctx, logger)
 		}
+		names := make([]string, 0, len(entries))
 		for _, e := range entries {
 			rec, ok := s.decode(ctx, logger, e.ID, e.Data)
 			if ok {
 				records[e.ID] = rec
+				if e.Source != mcpregistry.SourceOverlay {
+					names = append(names, rec.name)
+				}
 			}
-		}
-		names := make([]string, 0, len(records))
-		for _, rec := range records {
-			names = append(names, rec.name)
 		}
 		hidden, err := mcpregistry.UnavailableEntries(ctx, s.db, s.secretSlots, names)
 		if err != nil {

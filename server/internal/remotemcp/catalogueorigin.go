@@ -2,6 +2,8 @@ package remotemcp
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/url"
@@ -10,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry"
@@ -39,10 +42,10 @@ func noCatalogueOrigin() CatalogueOrigin {
 // path that creates a remote MCP server from a catalogue entry records its
 // origin through this.
 //
-// It refuses an install of a code catalogue entry that is missing a required
-// secret in this environment: discovery hides such entries, and an install
-// from a stale page would not work. Only installs that match the code entry
-// are refused; another registry's entry with the same name installs as before.
+// A published promotion overlay still serves its listed endpoints when a
+// same-name code entry is staged. Installs of those endpoints record no code
+// origin and do not require the staged entry's secrets. Other installs that
+// match a code version still fail if its required secrets are missing.
 func ResolveCatalogueOrigin(ctx context.Context, db mcpregistryrepo.DBTX, specifier, version *string, installURL string) (CatalogueOrigin, error) {
 	return resolveCatalogueOrigin(ctx, db, catalogue.EntrySecretSlots, specifier, version, installURL)
 }
@@ -61,6 +64,19 @@ func resolveCatalogueOrigin(ctx context.Context, db mcpregistryrepo.DBTX, secret
 	if !ok || !versionListsURL(v, installURL) {
 		return noCatalogueOrigin(), nil
 	}
+	// Check the currently published row by name, not by code version. The
+	// version in the install request only identifies a possible code origin.
+	row, err := mcpregistryrepo.New(db).DiscoverVersion(ctx, mcpregistryrepo.DiscoverVersionParams{
+		Name:           v.Name,
+		IncludeDeleted: false,
+		Version:        "latest",
+	})
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return noCatalogueOrigin(), oops.E(oops.CodeUnexpected, err, "look up published catalogue entry")
+	}
+	if err == nil && row.Source == mcpregistry.SourceOverlay && overlayListsInstallURL(row.Data, installURL) {
+		return noCatalogueOrigin(), nil
+	}
 	slots, err := secretSlots(v.Name)
 	if err != nil {
 		return noCatalogueOrigin(), oops.E(oops.CodeUnexpected, err, "look up catalogue secret slots")
@@ -76,6 +92,23 @@ func resolveCatalogueOrigin(ctx context.Context, db mcpregistryrepo.DBTX, secret
 		Specifier: pgtype.Text{String: v.Name, Valid: true},
 		Version:   pgtype.Text{String: v.Version, Valid: true},
 	}, nil
+}
+
+// An overlay only covers the URLs it advertises. Read the exact JSON keys
+// used by the registry so other fields cannot shadow the endpoint list.
+func overlayListsInstallURL(data []byte, installURL string) bool {
+	var record, server map[string]json.RawMessage
+	var remotes []map[string]json.RawMessage
+	if json.Unmarshal(data, &record) != nil || json.Unmarshal(record["server"], &server) != nil || json.Unmarshal(server["remotes"], &remotes) != nil {
+		return false
+	}
+	for _, remote := range remotes {
+		var endpoint string
+		if json.Unmarshal(remote["url"], &endpoint) == nil && endpoint == installURL && !strings.Contains(endpoint, "{") {
+			return true
+		}
+	}
+	return false
 }
 
 // versionListsURL reports whether u is one of v's untemplated remotes.

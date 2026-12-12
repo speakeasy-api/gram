@@ -67,6 +67,7 @@ const discoverEntries = `-- name: DiscoverEntries :many
 WITH candidates AS MATERIALIZED (
     SELECT
         id,
+        source,
         COALESCE(data #>> '{server,name}', '')::text AS discovery_name
     FROM mcp_registry_entries
     WHERE published
@@ -83,19 +84,20 @@ WITH candidates AS MATERIALIZED (
 ), sized AS MATERIALIZED (
     -- Measure only the bounded candidate set.
     SELECT
-        c.id, c.discovery_name,
+        c.id, c.source, c.discovery_name,
         octet_length(e.data::text)::bigint AS data_bytes
     FROM candidates c
     JOIN mcp_registry_entries e ON e.id = c.id
 ), budgeted AS (
     -- Accumulate bytes in cursor order before fetching page bodies.
     SELECT
-        id, discovery_name, data_bytes,
+        id, source, discovery_name, data_bytes,
         (sum(data_bytes) OVER (ORDER BY discovery_name COLLATE "C"))::bigint AS page_bytes
     FROM sized
 )
 SELECT
     b.discovery_name,
+    b.source,
     b.data_bytes,
     b.page_bytes,
     CASE
@@ -118,6 +120,7 @@ type DiscoverEntriesParams struct {
 
 type DiscoverEntriesRow struct {
 	DiscoveryName string
+	Source        string
 	DataBytes     int64
 	PageBytes     int64
 	Data          []byte
@@ -143,6 +146,7 @@ func (q *Queries) DiscoverEntries(ctx context.Context, arg DiscoverEntriesParams
 		var i DiscoverEntriesRow
 		if err := rows.Scan(
 			&i.DiscoveryName,
+			&i.Source,
 			&i.DataBytes,
 			&i.PageBytes,
 			&i.Data,
@@ -615,6 +619,7 @@ CROSS JOIN LATERAL jsonb_array_elements(
     END
 ) AS n(value)
 WHERE e.id <> $1::uuid
+AND NOT (e.source = 'overlay' AND NOT e.published)
 AND jsonb_typeof(n.value) = 'string'
 AND (n.value #>> '{}') = ANY($2::text[])
 `
@@ -631,6 +636,8 @@ type ListOktaMappingConflictsRow struct {
 
 // Invalid historical rows may hold a non-array, non-string elements or no
 // name; none of those can claim or be blamed for a key.
+// An unpublished promotion overlay no longer owns a suggestion. A staff
+// draft still reserves its names; overlays recheck conflicts on republish.
 func (q *Queries) ListOktaMappingConflicts(ctx context.Context, arg ListOktaMappingConflictsParams) ([]ListOktaMappingConflictsRow, error) {
 	rows, err := q.db.Query(ctx, listOktaMappingConflicts, arg.ID, arg.Names)
 	if err != nil {
@@ -644,6 +651,56 @@ func (q *Queries) ListOktaMappingConflicts(ctx context.Context, arg ListOktaMapp
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPublishedCodeRecords = `-- name: ListPublishedCodeRecords :many
+SELECT data FROM mcp_registry_entries
+WHERE source = 'code' AND published
+AND COALESCE(data #>> '{_meta,io.modelcontextprotocol.registry/official,status}', '') <> 'deleted'
+`
+
+func (q *Queries) ListPublishedCodeRecords(ctx context.Context) ([][]byte, error) {
+	rows, err := q.db.Query(ctx, listPublishedCodeRecords)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items [][]byte
+	for rows.Next() {
+		var data []byte
+		if err := rows.Scan(&data); err != nil {
+			return nil, err
+		}
+		items = append(items, data)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPublishedOverlayRecords = `-- name: ListPublishedOverlayRecords :many
+SELECT data FROM mcp_registry_entries WHERE source = 'overlay' AND published
+`
+
+func (q *Queries) ListPublishedOverlayRecords(ctx context.Context) ([][]byte, error) {
+	rows, err := q.db.Query(ctx, listPublishedOverlayRecords)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items [][]byte
+	for rows.Next() {
+		var data []byte
+		if err := rows.Scan(&data); err != nil {
+			return nil, err
+		}
+		items = append(items, data)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -693,6 +750,23 @@ SELECT pg_advisory_xact_lock(hashtextextended('mcp_registry_entries:com.speakeas
 // taking its snapshot after this lock is granted.
 func (q *Queries) LockOktaMappings(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, lockOktaMappings)
+	return err
+}
+
+const markPromotedEntriesOverlay = `-- name: MarkPromotedEntriesOverlay :exec
+UPDATE mcp_registry_entries
+SET source = 'overlay'
+WHERE source = 'database'
+AND id IN (
+    SELECT registry_entry_id FROM registry_promotion_candidates
+    WHERE promoted_at IS NOT NULL AND registry_entry_id IS NOT NULL
+)
+`
+
+// Marks entries published by catalogue promotion before overlays existed.
+// Idempotent; runs on every catalogue sync.
+func (q *Queries) MarkPromotedEntriesOverlay(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, markPromotedEntriesOverlay)
 	return err
 }
 
@@ -749,6 +823,51 @@ UPDATE assets SET content_type = 'image/svg+xml', project_id = NULL, deleted_at 
 func (q *Queries) RestorePlatformIconAssetFixture(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, restorePlatformIconAssetFixture, id)
 	return err
+}
+
+const retireOverlaysByEndpoint = `-- name: RetireOverlaysByEndpoint :many
+WITH code_urls AS (
+    SELECT DISTINCT regexp_replace(lower(substring(u FROM '(?i)^https://[^/?#]+')), ':443$', '')
+        || COALESCE(substring(u FROM '(?i)^https://[^/?#]+(.*)$'), '') AS url
+    FROM unnest($1::text[]) AS u
+)
+UPDATE mcp_registry_entries e
+SET
+    published = false,
+    updated_at = GREATEST(clock_timestamp(), e.updated_at + interval '1 microsecond')
+WHERE e.source = 'overlay'
+AND e.published
+AND EXISTS (
+    SELECT 1
+    FROM jsonb_array_elements(CASE WHEN jsonb_typeof(e.data #> '{server,remotes}') = 'array' THEN e.data #> '{server,remotes}' ELSE '[]'::jsonb END) AS remote
+    WHERE regexp_replace(lower(substring(remote->>'url' FROM '(?i)^https://[^/?#]+')), ':443$', '')
+        || COALESCE(substring(remote->>'url' FROM '(?i)^https://[^/?#]+(.*)$'), '') IN (SELECT url FROM code_urls)
+)
+RETURNING (e.data #>> '{server,name}')::text AS name
+`
+
+// Unpublishes every published promotion overlay that lists one of the given
+// code catalogue remote URLs, compared the way promotion compares endpoints
+// (scheme and host case-insensitive, default port dropped). The row stays,
+// so existing installs keep working.
+func (q *Queries) RetireOverlaysByEndpoint(ctx context.Context, urls []string) ([]string, error) {
+	rows, err := q.db.Query(ctx, retireOverlaysByEndpoint, urls)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		items = append(items, name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const serializedRegistryRecordBytes = `-- name: SerializedRegistryRecordBytes :one

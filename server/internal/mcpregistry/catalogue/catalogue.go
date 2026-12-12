@@ -58,7 +58,7 @@ const (
 	// 3: synced entries are marked as code-owned, and dropped ones released.
 	// 4: icon.svg and icon-dark.svg are published as the entry's icons.
 	// 5: syncs record their generation and refuse older catalogues.
-	seedRevision = 5
+	seedRevision = 6
 
 	// versionHexLength keeps 48 bits of the content hash: enough to tell seed
 	// versions apart, short enough to read in a workflow ID.

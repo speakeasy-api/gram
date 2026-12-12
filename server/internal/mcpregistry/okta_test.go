@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -19,6 +20,103 @@ func oktaRecord(name string, names ...string) string {
 	}
 	raw := strings.Replace(basicRecord, "example.test/demo", name, 1)
 	return strings.TrimSuffix(raw, "}") + `,"_meta":{"com.speakeasy.ai/okta":{"oinNames":[` + strings.Join(quoted, ",") + `],"oinIntegrationId":"4080826","xaaSignOnModes":["SAML_2_0"],"xaaIssuer":"https://auth.example.test"}}}`
+}
+
+func TestSyncTransfersOktaClaimOnlyToUsableReplacement(t *testing.T) {
+	t.Parallel()
+	ctx, s, db := newTestService(t)
+	const replacement = "example.test/replacement"
+	s.WithSecretSlots(func(name string) []SecretSlot {
+		if name == replacement {
+			return []SecretSlot{{Key: "oauth_client", Description: "Vendor client", Required: true, Kind: SecretKindOAuthClient, Issuer: "vendor"}}
+		}
+		return nil
+	})
+	overlay, err := s.Create(ctx, json.RawMessage(oktaRecord("example.test/overlay", "vendor")))
+	require.NoError(t, err)
+	require.NoError(t, repo.New(db).SetEntrySource(ctx, repo.SetEntrySourceParams{ID: overlay.ID, Source: SourceOverlay}))
+	_, err = s.SetPublished(ctx, overlay.ID, Token(overlay), true)
+	require.NoError(t, err)
+
+	generation := time.Now()
+	mapped := SyncRecord{Data: json.RawMessage(oktaRecord(replacement, "vendor")), Published: false, KeepServerIcons: false}
+	_, err = s.Sync(ctx, generation, []SyncRecord{mapped})
+	require.NoError(t, err, "an unpublished draft cannot claim the live overlay's mapping")
+	mapped.Published = true
+	_, err = s.Sync(ctx, generation, []SyncRecord{mapped})
+	require.NoError(t, err)
+	kept, err := s.Get(ctx, overlay.ID)
+	require.NoError(t, err)
+	require.True(t, kept.Published, "a replacement missing its secret cannot retire the overlay")
+
+	insertGlobalClient(t, db, insertGlobalIssuer(t, db, "vendor"), false)
+	deferred, err := s.GetByName(ctx, replacement)
+	require.NoError(t, err)
+	require.False(t, deferred.Published, "setting the secret must not expose a duplicate before reconciliation")
+	_, err = s.Sync(ctx, generation, []SyncRecord{mapped})
+	require.NoError(t, err, "the retired overlay does not block the code entry's Okta claim")
+	retired, err := s.Get(ctx, overlay.ID)
+	require.NoError(t, err)
+	require.False(t, retired.Published)
+}
+
+func TestSameNameOverlayRemainsDiscoverableUntilReady(t *testing.T) {
+	t.Parallel()
+	ctx, s, db := newTestService(t)
+	const name = "example.test/demo"
+	overlay, err := s.Create(ctx, json.RawMessage(basicRecord))
+	require.NoError(t, err)
+	require.NoError(t, repo.New(db).SetEntrySource(ctx, repo.SetEntrySourceParams{ID: overlay.ID, Source: SourceOverlay}))
+	_, err = s.SetPublished(ctx, overlay.ID, Token(overlay), true)
+	require.NoError(t, err)
+	generation := time.Now()
+	record := SyncRecord{Data: json.RawMessage(strings.Replace(basicRecord, "Demo", "Replacement", 1)), Published: false, KeepServerIcons: false}
+	check := func(source string) {
+		t.Helper()
+		_, err := s.Sync(ctx, generation, []SyncRecord{record})
+		require.NoError(t, err)
+		page, err := s.Discover(ctx, DiscoveryOptions{Search: name})
+		require.NoError(t, err)
+		require.Len(t, page.Records, 1)
+		entry, err := s.LookupDiscoveryVersion(ctx, name, "latest", false)
+		require.NoError(t, err)
+		require.Equal(t, overlay.ID, entry.ID)
+		require.Equal(t, source, entry.Source)
+	}
+	check(SourceOverlay)
+	record.Published = true
+	s.WithSecretSlots(func(string) []SecretSlot {
+		return []SecretSlot{{Key: "oauth_client", Description: "Vendor client", Required: true, Kind: SecretKindOAuthClient, Issuer: "vendor"}}
+	})
+	check(SourceOverlay)
+	insertGlobalClient(t, db, insertGlobalIssuer(t, db, "vendor"), false)
+	check(SourceCode)
+}
+
+func TestOverlayRepublicationWhileCodeCredentialsAreMissing(t *testing.T) {
+	t.Parallel()
+	ctx, s, db := newTestService(t)
+	overlay, err := s.Create(ctx, json.RawMessage(basicRecord))
+	require.NoError(t, err)
+	require.NoError(t, repo.New(db).SetEntrySource(ctx, repo.SetEntrySourceParams{ID: overlay.ID, Source: SourceOverlay}))
+	_, err = s.SetPublished(ctx, overlay.ID, Token(overlay), true)
+	require.NoError(t, err)
+	code := SyncRecord{Data: json.RawMessage(strings.Replace(basicRecord, "example.test/demo", "example.test/replacement", 1)), Published: true, KeepServerIcons: false}
+	_, err = s.Sync(ctx, time.Now(), []SyncRecord{code})
+	require.NoError(t, err)
+	retired, err := s.Get(ctx, overlay.ID)
+	require.NoError(t, err)
+	require.False(t, retired.Published)
+	s.WithSecretSlots(func(string) []SecretSlot {
+		return []SecretSlot{{Key: "oauth_client", Description: "Vendor client", Required: true, Kind: SecretKindOAuthClient, Issuer: "vendor"}}
+	})
+	_, err = s.SetPublished(ctx, retired.ID, Token(retired), true)
+	require.ErrorIs(t, err, ErrConflict)
+	insertGlobalClient(t, db, insertGlobalIssuer(t, db, "vendor"), false)
+	page, err := s.Discover(ctx, DiscoveryOptions{})
+	require.NoError(t, err)
+	require.Len(t, page.Records, 1)
+	require.Equal(t, "example.test/replacement", recordName(page.Records[0]))
 }
 
 func TestParseOktaMapping(t *testing.T) {

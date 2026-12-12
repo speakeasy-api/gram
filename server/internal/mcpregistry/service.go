@@ -28,7 +28,7 @@ type Entry struct {
 	Data        json.RawMessage
 	Published   bool
 	PublishedAt time.Time
-	// Source is SourceCode or SourceDatabase.
+	// Source is SourceCode, SourceDatabase or SourceOverlay.
 	Source               string
 	CreatedAt, UpdatedAt time.Time
 }
@@ -37,9 +37,12 @@ const (
 	// SourceCode entries are synced from the code catalogue on deploy and
 	// are read-only to staff.
 	SourceCode = "code"
-	// SourceDatabase entries are created by staff or promotion and stay
-	// editable.
+	// SourceDatabase entries are created by staff and stay editable.
 	SourceDatabase = "database"
+	// SourceOverlay entries are published by catalogue promotion. They stay
+	// editable until a code entry replaces them: one with the same name takes
+	// the row over, and one that lists the same endpoint retires it.
+	SourceOverlay = "overlay"
 )
 
 type ListOptions struct {

@@ -134,6 +134,49 @@ WHERE source = 'code'
 AND NOT ((data #>> '{server,name}') = ANY(sqlc.arg(names)::text[]))
 RETURNING (data #>> '{server,name}')::text AS name;
 
+-- name: MarkPromotedEntriesOverlay :exec
+-- Marks entries published by catalogue promotion before overlays existed.
+-- Idempotent; runs on every catalogue sync.
+UPDATE mcp_registry_entries
+SET source = 'overlay'
+WHERE source = 'database'
+AND id IN (
+    SELECT registry_entry_id FROM registry_promotion_candidates
+    WHERE promoted_at IS NOT NULL AND registry_entry_id IS NOT NULL
+);
+
+-- name: ListPublishedOverlayRecords :many
+SELECT data FROM mcp_registry_entries WHERE source = 'overlay' AND published;
+
+-- name: ListPublishedCodeRecords :many
+SELECT data FROM mcp_registry_entries
+WHERE source = 'code' AND published
+AND COALESCE(data #>> '{_meta,io.modelcontextprotocol.registry/official,status}', '') <> 'deleted';
+
+-- name: RetireOverlaysByEndpoint :many
+-- Unpublishes every published promotion overlay that lists one of the given
+-- code catalogue remote URLs, compared the way promotion compares endpoints
+-- (scheme and host case-insensitive, default port dropped). The row stays,
+-- so existing installs keep working.
+WITH code_urls AS (
+    SELECT DISTINCT regexp_replace(lower(substring(u FROM '(?i)^https://[^/?#]+')), ':443$', '')
+        || COALESCE(substring(u FROM '(?i)^https://[^/?#]+(.*)$'), '') AS url
+    FROM unnest(sqlc.arg(urls)::text[]) AS u
+)
+UPDATE mcp_registry_entries e
+SET
+    published = false,
+    updated_at = GREATEST(clock_timestamp(), e.updated_at + interval '1 microsecond')
+WHERE e.source = 'overlay'
+AND e.published
+AND EXISTS (
+    SELECT 1
+    FROM jsonb_array_elements(CASE WHEN jsonb_typeof(e.data #> '{server,remotes}') = 'array' THEN e.data #> '{server,remotes}' ELSE '[]'::jsonb END) AS remote
+    WHERE regexp_replace(lower(substring(remote->>'url' FROM '(?i)^https://[^/?#]+')), ':443$', '')
+        || COALESCE(substring(remote->>'url' FROM '(?i)^https://[^/?#]+(.*)$'), '') IN (SELECT url FROM code_urls)
+)
+RETURNING (e.data #>> '{server,name}')::text AS name;
+
 -- name: LockEntry :one
 SELECT *
 FROM mcp_registry_entries
@@ -186,6 +229,9 @@ CROSS JOIN LATERAL jsonb_array_elements(
     END
 ) AS n(value)
 WHERE e.id <> sqlc.arg(id)::uuid
+-- An unpublished promotion overlay no longer owns a suggestion. A staff
+-- draft still reserves its names; overlays recheck conflicts on republish.
+AND NOT (e.source = 'overlay' AND NOT e.published)
 AND jsonb_typeof(n.value) = 'string'
 AND (n.value #>> '{}') = ANY(sqlc.arg(names)::text[]);
 
@@ -194,6 +240,7 @@ AND (n.value #>> '{}') = ANY(sqlc.arg(names)::text[]);
 WITH candidates AS MATERIALIZED (
     SELECT
         id,
+        source,
         COALESCE(data #>> '{server,name}', '')::text AS discovery_name
     FROM mcp_registry_entries
     WHERE published
@@ -224,6 +271,7 @@ WITH candidates AS MATERIALIZED (
 -- Fetch full bodies only when admitted by the byte budget.
 SELECT
     b.discovery_name,
+    b.source,
     b.data_bytes,
     b.page_bytes,
     CASE

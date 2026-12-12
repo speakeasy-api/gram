@@ -84,7 +84,9 @@ func (s *Service) Discover(ctx context.Context, opts DiscoveryOptions) (Discover
 	}
 	names := make([]string, 0, len(rows))
 	for _, row := range rows {
-		names = append(names, row.DiscoveryName)
+		if row.Source != SourceOverlay {
+			names = append(names, row.DiscoveryName)
+		}
 	}
 	// Code catalogue entries missing a required secret here are hidden
 	// rather than served broken.
@@ -124,6 +126,9 @@ func (s *Service) LookupDiscoveryVersion(ctx context.Context, name, version stri
 	}
 	if len(s.validator.ValidateStored(row.Data)) != 0 {
 		return Entry{}, ErrNotFound
+	}
+	if row.Source == SourceOverlay {
+		return row, nil
 	}
 	hidden, err := s.unavailable(ctx, []string{recordName(row.Data)})
 	if err != nil {
