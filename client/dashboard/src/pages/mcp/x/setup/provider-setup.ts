@@ -31,6 +31,7 @@ const setupProviderEntries: Partial<Record<SetupProvider, readonly string[]>> =
     slack: ["com.slack/mcp"],
     github: ["com.github/mcp"],
     salesforce: ["com.salesforce/hosted-mcp"],
+    clay: ["com.clay/mcp"],
     lattice: ["com.latticehq/mcp"],
   };
 
@@ -90,6 +91,8 @@ export function setupProviderForUrl(
       return "slack";
     if (url.origin === "https://api.githubcopilot.com" && path === "/mcp")
       return "github";
+    if (url.origin === "https://api.clay.com" && url.pathname === "/v3/mcp")
+      return "clay";
     if (url.origin === "https://api.latticehq.com" && url.pathname === "/mcp")
       return "lattice";
     if (salesforceSelectionForUrl(value)) return "salesforce";

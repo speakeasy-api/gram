@@ -1,0 +1,24 @@
+{
+  "server": {
+    "name": "com.clay/mcp",
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+    "description": "Clay's hosted MCP server for find-and-enrich tools and custom functions.",
+    "remotes": [
+      {
+        "url": "https://api.clay.com/v3/mcp",
+        "type": "streamable-http"
+      }
+    ],
+    "title": "Clay",
+    "version": "1.0.0",
+    "websiteUrl": "https://www.clay.com"
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "authDiscoveryStatus": "complete",
+      "authSetup": "dcr",
+      "documentationUrl": "https://www.speakeasy.com/docs/ai-control-plane/guides/clay",
+      "supportsDcr": true
+    }
+  }
+}

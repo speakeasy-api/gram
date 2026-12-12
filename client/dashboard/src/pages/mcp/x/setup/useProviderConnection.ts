@@ -100,6 +100,12 @@ const providers = {
     authorizationEndpoint: "https://slack.com/oauth/v2_user/authorize",
     tokenEndpoint: "https://slack.com/api/oauth.v2.user.access",
   },
+  clay: {
+    name: "Clay",
+    issuer: "https://api.clay.com",
+    authorizationEndpoint: "https://app.clay.com/oauth/authorize",
+    tokenEndpoint: "https://api.clay.com/oauth/token",
+  },
   lattice: {
     name: "Lattice",
     issuer: "https://api-auth.latticehq.com",
@@ -125,6 +131,7 @@ function selectedProviderConnection(
       return salesforceConnection(values);
     case "github":
     case "slack":
+    case "clay":
     case "lattice":
       return null;
   }
@@ -158,6 +165,7 @@ function providerOAuthConfig(
       };
     case "github":
     case "slack":
+    case "clay":
     case "lattice":
       return providers[s.provider];
   }
@@ -174,6 +182,7 @@ function providerScopes(provider: State["provider"], access: string): string[] {
     case "snowflake":
       return ["session:role:all"];
     case "github":
+    case "clay":
       return [];
     case "lattice":
       return latticeScopes;
@@ -186,6 +195,7 @@ function providerTokenMethods(provider: State["provider"]): string[] {
     case "salesforce":
       return ["none", "client_secret_post"];
     case "lattice":
+    case "clay":
       return ["none"];
     case "github":
     case "slack":
@@ -210,6 +220,7 @@ function sourceValues(
       };
     case "github":
     case "slack":
+    case "clay":
     case "lattice":
       return {};
   }
@@ -229,7 +240,12 @@ export type ProviderConnection = {
   callbackUrl?: string;
   savedClientId?: string;
   savedTokenEndpointAuthMethod?: string;
-  recovery?: "signin" | "credentials" | "settings" | "permissions";
+  recovery?:
+    | "signin"
+    | "credentials"
+    | "settings"
+    | "availability"
+    | "permissions";
   retryLoad: () => void;
   cancelSignIn: () => void;
 };
@@ -386,7 +402,11 @@ export function useProviderConnection(
   const currentTarget = useRef(targetKey);
   const observedClient = useRef<string | null>(null);
   const [loadedTarget, setLoadedTarget] = useState(targetKey);
-  const configuration = useServerClientConfiguration(server.id, config.issuer);
+  const configuration = useServerClientConfiguration(
+    server.id,
+    config.issuer,
+    providerKey === "clay",
+  );
   const loadConfiguration = configuration.refetch;
   const status = {
     ...configuration,
@@ -933,8 +953,30 @@ export function useProviderConnection(
 
   const save = async () => {
     if (activeSave.current !== null) return;
+    // Clay registration is owned by the standard DCR install flow. This wizard
+    // only reuses a matching enabled client; it never creates one itself.
+    if (providerKey === "clay" && !s.saved) {
+      fail(
+        "save",
+        "Clay automatic registration is not ready. Open identity settings and turn on the matching Clay credential, or add one with Dynamic Client Registration (DCR), then return to Setup.",
+        "settings",
+      );
+      return;
+    }
     const run = generation.current;
     if (s.saved && !s.values.clientId && !s.values.clientSecret) {
+      if (providerKey === "clay") {
+        const current = await sdk.mcpServers.get({ id: server.id });
+        if (generation.current !== run) return;
+        if (current.visibility === "disabled") {
+          fail(
+            "save",
+            "The Clay credential is ready, but this server is disabled. In Settings, open General, set Availability to Enabled, and save before signing in.",
+            "availability",
+          );
+          return;
+        }
+      }
       if (onConfigured) {
         setPhase("saving");
         setFailure(null);
@@ -1322,7 +1364,11 @@ export function useProviderConnection(
     ) {
       if (!(await updatePermissions(requestedScopes))) return;
     }
-    if (s.step === "credentials") await save();
+    if (
+      s.step === "credentials" ||
+      (providerKey === "clay" && s.step === "access")
+    )
+      await save();
     else dispatch({ type: "next" });
   };
   return {

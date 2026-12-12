@@ -1,5 +1,11 @@
 import { steps, type State } from "./state";
 export const setupPlanCopy = {
+  clay: {
+    introduction:
+      "We’ll check Clay’s MCP client policy, use automatic registration, sign in, and test the connection.",
+    requirements:
+      "You’ll need a Clay workspace admin to allow dynamically registered MCP clients—or a teammate who can check the setting. Each person signs in with their own Clay account.",
+  },
   lattice: {
     introduction:
       "We’ll walk you through adding an MCP server in Lattice, entering its Client ID here, and testing the connection.",
@@ -95,7 +101,9 @@ export const scopesFor = (s: { values: { access: string } }): string[] =>
     : slackScopes;
 
 export function taskTitle(s: State): string {
-  if (["salesforce", "snowflake", "okta", "lattice"].includes(s.provider))
+  if (
+    ["salesforce", "snowflake", "okta", "clay", "lattice"].includes(s.provider)
+  )
     return (
       steps(s).find((step) => step.id === s.step)?.title ?? "Salesforce setup"
     );

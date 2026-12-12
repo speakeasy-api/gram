@@ -49,6 +49,16 @@ function LiveConnectionError() {
           </details>
         </>
       )}
+      {s.provider === "clay" && (
+        <>
+          <Correction step="access">Review Clay’s MCP client policy</Correction>
+          <p>
+            Ask a Clay admin to allow Unknown clients, then sign in again. The
+            policy applies to dynamically registered clients and can block both
+            sign-in and token refresh.
+          </p>
+        </>
+      )}
       {s.provider === "okta" && (
         <>
           <Correction step="organization">Review organization</Correction>
@@ -93,6 +103,11 @@ function LiveConnectionError() {
           Open identity settings
         </Link>
       )}
+      {live.recovery === "availability" && (
+        <Link to={live.availabilityHref ?? "../settings#settings-general"}>
+          Open Availability settings
+        </Link>
+      )}
     </>
   );
 }
@@ -114,12 +129,20 @@ export function ConnectionTask(): JSX.Element {
   };
   const rows: Row[] = [
     {
-      label: "App credentials",
+      label:
+        s.provider === "clay" ? "Automatic registration" : "App credentials",
       done: s.saved,
-      status: "Saved",
-      action: "Enter credentials",
-      available: true,
-      step: "credentials",
+      status: s.provider === "clay" ? "Ready" : "Saved",
+      action:
+        s.provider === "clay"
+          ? "Waiting for registration"
+          : "Enter credentials",
+      available: s.provider !== "clay",
+      step: s.provider === "clay" ? undefined : "credentials",
+      hint:
+        s.provider === "clay"
+          ? "The catalogue install registers the client automatically."
+          : undefined,
     },
     {
       label: `${names[s.provider]} sign-in`,

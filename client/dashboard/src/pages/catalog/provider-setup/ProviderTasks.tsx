@@ -141,6 +141,7 @@ function credentialInstructions(
 function Credentials() {
   const { s, dispatch, live } = useSetup();
   const saved = s.saved;
+  if (s.provider === "clay") return null;
   return (
     <>
       {s.provider === "okta" && (s.errors.oktaOrg || s.errors.oktaAppType) && (
@@ -229,6 +230,69 @@ function Credentials() {
     </>
   );
 }
+function ClayTask() {
+  return (
+    <>
+      <p className="mb-6">
+        Clay controls dynamically registered clients with a workspace policy.
+        Speakeasy uses Clay’s standard dynamic client registration, so you do
+        not register a client manually.
+      </p>
+      <ExternalAction
+        title="Open Clay"
+        label="Open Clay"
+        href="https://app.clay.com"
+      >
+        <p>Ask a Clay workspace admin to review the MCP client policy.</p>
+      </ExternalAction>
+      <InProvider
+        actions={[
+          <>
+            From the Clay homepage sidebar, open <strong>Agent users</strong>,
+            then
+            <strong> Allowed MCP clients</strong>.
+          </>,
+          <>
+            Find the <strong>Unknown</strong> policy. This policy applies to
+            clients created through dynamic client registration.
+          </>,
+          <>
+            Turn on <strong>Unknown</strong> clients.
+          </>,
+        ]}
+      />
+      <Note>
+        If you are not a Clay admin, ask one to check this setting. Disabling
+        the Unknown policy blocks both new sign-ins and token refresh for
+        dynamically registered clients. If a connection stops working, have an
+        admin allow the policy again, then return here and sign in again. Read{" "}
+        <a
+          href="https://university.clay.com/docs/connect-to-clay-mcp"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Clay’s MCP policy and registration guidance ↗
+        </a>
+        .
+      </Note>
+      <Section title="Automatic registration">
+        <p>
+          The catalogue install registers a Clay client automatically or reuses
+          a matching enabled credential for this endpoint. A disabled credential
+          or one for another endpoint is not reused. Turn on a matching disabled
+          credential before creating another one.
+        </p>
+        <p>
+          Clay limits registration per source IP to a burst of four requests,
+          with ten requests refilling per hour. If registration returns 429,
+          wait for the duration in <code>Retry-After</code> before trying again.
+          Do not repeatedly create credentials.
+        </p>
+      </Section>
+    </>
+  );
+}
+
 function LatticeTask() {
   const { s, live } = useSetup();
   const callbackQuery = useNewRemoteSessionClientCallbackUrl(
@@ -575,6 +639,7 @@ export function ProviderTask({
   if (s.provider === "snowflake") return <SnowflakeTask />;
   if (s.provider === "salesforce") return <SalesforceTask />;
   if (s.provider === "github") return <GitHubTask />;
+  if (s.provider === "clay") return <ClayTask />;
   if (s.provider === "lattice") return <LatticeTask />;
   return <SlackTask serverName={serverName} />;
 }

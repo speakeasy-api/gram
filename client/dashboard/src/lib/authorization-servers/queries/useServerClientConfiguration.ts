@@ -5,6 +5,7 @@ import type { RemoteSessionClient } from "@gram/client/models/components/remotes
 import type { Gram } from "@gram/client";
 import { queryKeyServerClientAssociations } from "@gram/client/react-query/serverClientAssociations";
 import { queryKeyRemoteSessionClient } from "@gram/client/react-query/remoteSessionClient";
+import { queryKeyMcpServerAuthentication } from "@gram/client/react-query/mcpServerAuthentication";
 
 function associationOptions(sdk: Gram, serverId: string) {
   return {
@@ -13,6 +14,14 @@ function associationOptions(sdk: Gram, serverId: string) {
       sdk.remoteSessions.listServerClientAssociations({
         mcpServerId: serverId,
       }),
+    staleTime: 0,
+  };
+}
+function authenticationOptions(sdk: Gram, serverId: string) {
+  return {
+    queryKey: queryKeyMcpServerAuthentication({ mcpServerId: serverId }),
+    queryFn: () =>
+      sdk.authClients.getMcpServerAuthentication({ mcpServerId: serverId }),
     staleTime: 0,
   };
 }
@@ -47,6 +56,7 @@ type ClientConfiguration = { client: RemoteSessionClient; serverCount: number };
 export function useServerClientConfiguration(
   serverId: string,
   issuer: string,
+  requireEnabledCredential = false,
 ): {
   data: ClientConfiguration | null;
   isSuccess: boolean;
@@ -62,8 +72,26 @@ export function useServerClientConfiguration(
     retry: false,
     throwOnError: false,
   });
-  const association = associations.data?.associations.find((a) =>
-    matchesIssuer(a.issuerUrl, issuer),
+  const authentication = useQuery({
+    ...authenticationOptions(sdk, serverId),
+    enabled: requireEnabledCredential,
+    retry: false,
+    throwOnError: false,
+  });
+  const enabledClientIds = new Set(
+    authentication.data?.clients
+      .filter((credential) => credential.enabled)
+      .flatMap((credential) =>
+        credential.remoteSessionClientId
+          ? [credential.remoteSessionClientId]
+          : [],
+      ) ?? [],
+  );
+  const association = associations.data?.associations.find(
+    (candidate) =>
+      matchesIssuer(candidate.issuerUrl, issuer) &&
+      (!requireEnabledCredential ||
+        enabledClientIds.has(candidate.remoteSessionClientId)),
   );
   const client = useQuery({
     ...clientOptions(sdk, association?.remoteSessionClientId ?? ""),
@@ -77,8 +105,22 @@ export function useServerClientConfiguration(
     // Do not join a request started before an identity/configuration change.
     await cache.cancelQueries({ queryKey: associations.queryKey, exact: true });
     const fresh = await cache.fetchQuery(associations);
-    const association = fresh.associations.find((a) =>
-      matchesIssuer(a.issuerUrl, issuer),
+    const enabledClientIds = requireEnabledCredential
+      ? new Set(
+          (await cache.fetchQuery(authenticationOptions(sdk, serverId))).clients
+            .filter((credential) => credential.enabled)
+            .flatMap((credential) =>
+              credential.remoteSessionClientId
+                ? [credential.remoteSessionClientId]
+                : [],
+            ),
+        )
+      : null;
+    const association = fresh.associations.find(
+      (candidate) =>
+        matchesIssuer(candidate.issuerUrl, issuer) &&
+        (!enabledClientIds ||
+          enabledClientIds.has(candidate.remoteSessionClientId)),
     );
     if (!association) return null;
     const client = clientOptions(sdk, association.remoteSessionClientId);
@@ -87,16 +129,28 @@ export function useServerClientConfiguration(
       client: await cache.fetchQuery(client),
       serverCount: association.serverCount,
     };
-  }, [cache, sdk, serverId, issuer]);
+  }, [cache, sdk, serverId, issuer, requireEnabledCredential]);
   return {
     data:
       association && client.data
         ? { client: client.data, serverCount: association.serverCount }
         : null,
-    isSuccess: associations.isSuccess && (!association || client.isSuccess),
-    isLoading: associations.isPending || (!!association && client.isPending),
-    isError: associations.isError || (!!association && client.isError),
-    error: associations.error ?? (association ? client.error : null),
+    isSuccess:
+      associations.isSuccess &&
+      (!requireEnabledCredential || authentication.isSuccess) &&
+      (!association || client.isSuccess),
+    isLoading:
+      associations.isPending ||
+      (requireEnabledCredential && authentication.isPending) ||
+      (!!association && client.isPending),
+    isError:
+      associations.isError ||
+      (requireEnabledCredential && authentication.isError) ||
+      (!!association && client.isError),
+    error:
+      associations.error ??
+      (requireEnabledCredential ? authentication.error : null) ??
+      (association ? client.error : null),
     refetch,
   };
 }

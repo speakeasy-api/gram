@@ -153,6 +153,12 @@ export function SetupBody({
                 <Link to={live.settingsHref ?? "../settings#authentication"}>
                   Open identity settings
                 </Link>
+              ) : live.recovery === "availability" ? (
+                <Link
+                  to={live.availabilityHref ?? "../settings#settings-general"}
+                >
+                  Open Availability settings
+                </Link>
               ) : (
                 live.loading && (
                   <Button

@@ -17,6 +17,7 @@ export type Provider =
   | "salesforce"
   | "snowflake"
   | "okta"
+  | "clay"
   | "lattice";
 export const names = {
   slack: "Slack",
@@ -24,6 +25,7 @@ export const names = {
   salesforce: "Salesforce",
   snowflake: "Snowflake",
   okta: "Okta",
+  clay: "Clay",
   lattice: "Lattice",
 };
 const defaultValues = {
@@ -92,6 +94,12 @@ export function initialState(provider: Provider): State {
   };
 }
 export function steps(s: State): { id: string; title: string }[] {
+  if (s.provider === "clay")
+    return [
+      { id: "begin", title: "Setup plan" },
+      { id: "access", title: "Allow MCP clients" },
+      { id: "test", title: "Connect and test" },
+    ];
   if (s.provider === "lattice")
     return [
       { id: "begin", title: "Setup plan" },

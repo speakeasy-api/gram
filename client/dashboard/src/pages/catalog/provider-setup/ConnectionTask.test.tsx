@@ -206,3 +206,23 @@ it.each([
   );
   screen.getByText(copy);
 });
+
+it("shows Clay automatic registration, browser sign-in, and connection testing", () => {
+  const state = initialState("clay");
+  const dispatch = vi.fn<() => void>();
+  render(
+    <SetupContext
+      value={{
+        s: { ...state, saved: true },
+        dispatch,
+        live: connectionFixture(dispatch),
+      }}
+    >
+      <ConnectionTask />
+    </SetupContext>,
+  );
+  expect(screen.getByText("Automatic registration")).toBeTruthy();
+  expect(screen.getByText("Clay sign-in")).toBeTruthy();
+  expect(screen.getByText("Connection test")).toBeTruthy();
+  expect(screen.queryByText("App credentials")).toBeNull();
+});

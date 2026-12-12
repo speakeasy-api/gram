@@ -603,6 +603,7 @@ export function useMcpServerDetailChrome(): McpDetailChrome | null {
 }
 
 const SETUP_PROVIDER_NAME: Record<SetupProvider, string> = {
+  clay: "Clay",
   slack: "Slack",
   github: "GitHub",
   salesforce: "Salesforce",

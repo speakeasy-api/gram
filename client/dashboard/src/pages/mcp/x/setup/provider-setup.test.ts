@@ -820,3 +820,18 @@ describe("guided setup by catalogue entry", () => {
     expect(setupProviderFor(undefined)).toBeNull();
   });
 });
+
+describe("Clay guided setup routing", () => {
+  it("matches the catalogue entry and only the exact official endpoint", () => {
+    expect(setupProviderForEntry("com.clay/mcp")).toBe("clay");
+    expect(setupProviderForUrl("https://api.clay.com/v3/mcp")).toBe("clay");
+    for (const url of [
+      "https://api.clay.com/v3/mcp/",
+      "https://api.clay.com/v3/other",
+      "https://api.clay.com/v3/mcp?x=1",
+      "http://api.clay.com/v3/mcp",
+      "https://evil.example/api.clay.com/v3/mcp",
+    ])
+      expect(setupProviderForUrl(url)).toBeNull();
+  });
+});

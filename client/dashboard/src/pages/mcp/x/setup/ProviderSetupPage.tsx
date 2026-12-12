@@ -25,6 +25,7 @@ import { useOrganization, useProject, useSession } from "@/contexts/Auth";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useRoutes } from "@/routes";
 import { mcpServerRouteParam } from "@/lib/sources";
+import { SETTINGS_GROUPS } from "@/components/detail/settings-groups";
 import type { McpServer } from "@gram/client/models/components/mcpserver";
 import { useGetRemoteMcpServer } from "@gram/client/react-query/getRemoteMcpServer";
 import { SetupContext } from "@/pages/catalog/provider-setup/setup-context";
@@ -338,9 +339,11 @@ function LiveSetupConnection({
       : undefined,
   );
   const routes = useRoutes();
-  const settingsHref =
-    routes.mcp.details.settings.href(mcpServerRouteParam(mcpServer)) +
-    "#authentication";
+  const settingsBaseHref = routes.mcp.details.settings.href(
+    mcpServerRouteParam(mcpServer),
+  );
+  const settingsHref = `${settingsBaseHref}#${SETTINGS_GROUPS.identity.id}`;
+  const availabilityHref = `${settingsBaseHref}#${SETTINGS_GROUPS.general.id}`;
   const [completing, setCompleting] = useState(false);
   // Record completion before leaving so a reopened Setup starts at its
   // connection check; a failed write keeps the user here to retry.
@@ -371,6 +374,7 @@ function LiveSetupConnection({
         live: {
           ...live,
           settingsHref,
+          availabilityHref,
           complete: () => void complete(),
           completing,
         },

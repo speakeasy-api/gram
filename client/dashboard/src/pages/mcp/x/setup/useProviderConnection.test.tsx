@@ -22,6 +22,7 @@ import { useProviderConnection } from "./useProviderConnection";
 
 const mocks = vi.hoisted(() => ({
   associations: vi.fn(),
+  authentication: vi.fn(),
   client: vi.fn(),
   sessions: vi.fn(),
   commit: vi.fn(),
@@ -49,6 +50,9 @@ vi.mock("@/contexts/Sdk", () => {
       list: mocks.sessions,
       commitServerIdentityConfiguration: mocks.commit,
       revoke: mocks.revoke,
+    },
+    authClients: {
+      getMcpServerAuthentication: mocks.authentication,
     },
     remoteSessionClients: {
       get: mocks.client,
@@ -189,6 +193,7 @@ beforeEach(() => {
     return value;
   });
   mocks.associations.mockResolvedValue({ associations: [] });
+  mocks.authentication.mockResolvedValue({ clients: [] });
   mocks.sessions.mockImplementation(async () => pages([]));
   mocks.server.mockResolvedValue(server);
   mocks.issuer.mockResolvedValue({
@@ -2649,6 +2654,128 @@ it.each(["web", "native"])(
     });
   },
 );
+
+describe("Clay automatic registration", () => {
+  it("hydrates and reuses a matching configured credential without committing a new client", async () => {
+    mocks.associations.mockResolvedValue({
+      associations: [
+        {
+          issuerUrl: "https://api.clay.com",
+          remoteSessionClientId: "clay-client",
+          serverCount: 1,
+        },
+      ],
+    });
+    mocks.authentication.mockResolvedValue({
+      clients: [
+        {
+          enabled: true,
+          remoteSessionClientId: "clay-client",
+        },
+      ],
+    });
+    mocks.client.mockResolvedValue({
+      id: "clay-client",
+      clientId: "registered-client",
+      tokenEndpointAuthMethod: "none",
+      scope: ["mcp"],
+      callbackUrl: "https://platform.example/callback",
+    });
+    const { result } = mount("clay", { step: "access" });
+
+    await waitFor(() => expect(result.current.state.saved).toBe(true));
+    expect(result.current.savedClientId).toBe("registered-client");
+    act(() => result.current.next());
+    await waitFor(() => expect(result.current.state.step).toBe("test"));
+
+    expect(mocks.commit).not.toHaveBeenCalled();
+  });
+
+  it("requires an admin to enable the server before offering sign-in", async () => {
+    const disabledServer = { ...server, visibility: "disabled" };
+    mocks.server.mockResolvedValue(disabledServer);
+    mocks.associations.mockResolvedValue({
+      associations: [
+        {
+          issuerUrl: "https://api.clay.com",
+          remoteSessionClientId: "clay-client",
+          serverCount: 1,
+        },
+      ],
+    });
+    mocks.authentication.mockResolvedValue({
+      clients: [{ enabled: true, remoteSessionClientId: "clay-client" }],
+    });
+    mocks.client.mockResolvedValue({
+      id: "clay-client",
+      clientId: "registered-client",
+      tokenEndpointAuthMethod: "none",
+      scope: ["mcp"],
+    });
+    const { result } = mount("clay", { step: "access" });
+
+    await waitFor(() => expect(result.current.state.saved).toBe(true));
+    act(() => result.current.next());
+    await waitFor(() => expect(result.current.recovery).toBe("availability"));
+
+    expect(result.current.state.step).toBe("access");
+    expect(result.current.error).toMatch(/set Availability to Enabled/);
+    expect(mocks.commit).not.toHaveBeenCalled();
+  });
+
+  it("does not mark a disabled matching credential ready", async () => {
+    mocks.associations.mockResolvedValue({
+      associations: [
+        {
+          issuerUrl: "https://api.clay.com",
+          remoteSessionClientId: "disabled-clay-client",
+          serverCount: 1,
+        },
+      ],
+    });
+    mocks.authentication.mockResolvedValue({
+      clients: [
+        {
+          enabled: false,
+          remoteSessionClientId: "disabled-clay-client",
+        },
+      ],
+    });
+    mocks.client.mockResolvedValue({
+      id: "disabled-clay-client",
+      clientId: "registered-client",
+      tokenEndpointAuthMethod: "none",
+      scope: ["mcp"],
+    });
+    const { result } = mount("clay", { step: "access" });
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.state.saved).toBe(false);
+    expect(result.current.savedClientId).toBeUndefined();
+    expect(mocks.client).not.toHaveBeenCalled();
+
+    act(() => result.current.next());
+    await waitFor(() => expect(result.current.recovery).toBe("settings"));
+    expect(result.current.state.step).toBe("access");
+    expect(mocks.commit).not.toHaveBeenCalled();
+  });
+
+  it("blocks missing automatic registration instead of creating a manual client", async () => {
+    const { result } = mount("clay", { step: "access" });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    act(() => result.current.next());
+    await waitFor(() =>
+      expect(result.current.error).toBe(
+        "Clay automatic registration is not ready. Open identity settings and turn on the matching Clay credential, or add one with Dynamic Client Registration (DCR), then return to Setup.",
+      ),
+    );
+
+    expect(result.current.state.step).toBe("access");
+    expect(result.current.recovery).toBe("settings");
+    expect(mocks.commit).not.toHaveBeenCalled();
+  });
+});
 
 describe("Lattice OAuth contract", () => {
   it("saves a public PKCE client with exact endpoints, scopes, and no secret", async () => {

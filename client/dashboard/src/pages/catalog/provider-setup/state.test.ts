@@ -332,3 +332,14 @@ it.each(["warehouse", "users", "toolTitle", "creatorRole"] as const)(
     expect(changed.tested).toBe(false);
   },
 );
+
+describe("Clay setup state", () => {
+  it("uses policy, sign-in, and connection testing without credential entry", () => {
+    const state = initialState("clay");
+    expect(steps(state)).toEqual([
+      { id: "begin", title: "Setup plan" },
+      { id: "access", title: "Allow MCP clients" },
+      { id: "test", title: "Connect and test" },
+    ]);
+  });
+});

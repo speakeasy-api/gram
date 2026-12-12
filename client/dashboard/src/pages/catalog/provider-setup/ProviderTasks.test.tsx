@@ -904,3 +904,35 @@ it.each(["web", "native"])(
     ).toBeDefined();
   },
 );
+
+describe("Clay setup tasks", () => {
+  it("guides an admin through the dynamic client policy without claiming automation", () => {
+    const state = { ...initialState("clay"), step: "access" };
+    const dispatch = vi.fn<() => void>();
+    render(
+      <SetupContext
+        value={{ s: state, dispatch, live: connectionFixture(dispatch) }}
+      >
+        <ProviderTask serverName="Clay" />
+      </SetupContext>,
+    );
+    expect(screen.getByText(/Agent users/)).toBeTruthy();
+    expect(screen.getAllByText(/Unknown/).length).toBeGreaterThan(0);
+    expect(
+      screen.getByText(/blocks both new sign-ins and token refresh/),
+    ).toBeTruthy();
+    expect(screen.getByText(/do not register a client manually/)).toBeTruthy();
+    expect(screen.getByText(/matching enabled credential/)).toBeTruthy();
+    expect(
+      screen
+        .getByRole("link", {
+          name: /Clay’s MCP policy and registration guidance/,
+        })
+        .getAttribute("href"),
+    ).toBe("https://university.clay.com/docs/connect-to-clay-mcp");
+    expect(screen.getByText(/Retry-After/)).toBeTruthy();
+    expect(
+      screen.getByText(/Turn on a matching disabled credential/),
+    ).toBeTruthy();
+  });
+});

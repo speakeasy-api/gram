@@ -7,6 +7,7 @@ type SetupContextValue = {
   dispatch: ProviderConnection["dispatch"];
   live: ProviderConnection & {
     settingsHref?: string;
+    availabilityHref?: string;
     /** Records the finished setup, then completes it. */
     complete?: () => void;
     completing?: boolean;
