@@ -1,4 +1,4 @@
-h1:XE/Rx1H3l0EXgZUcedN3Qjv3jr6Y2pE1zWKAFF+/xP4=
+h1:Nr4fDmvN6KvrGBOGHLpn2Hkq8U/1rhfkPmrvOY502xU=
 20250502122425_initial-tables.sql h1:Hu3O60/bB4fjZpUay8FzyOjw6vngp087zU+U/wVKn7k=
 20250502130852_initial-indexes.sql h1:oYbnwi9y9PPTqu7uVbSPSALhCY8XF3rv03nDfG4b7mo=
 20250502154250_relax-http-security-fields.sql h1:0+OYIDq7IHmx7CP5BChVwfpF2rOSrRDxnqawXio2EVo=
@@ -603,3 +603,4 @@ h1:XE/Rx1H3l0EXgZUcedN3Qjv3jr6Y2pE1zWKAFF+/xP4=
 20261211160615_custom-domains-verified-domain-key.sql h1:sRkrrIMBEBZakWi3VqIwV18622jVIWDKbai/ndMzB5w=
 20261211183823_user-session-issuers-drop-classification.sql h1:SWU0cMnI+vS6O6zu2O7vMi95OTysgpoUsHfFQunDuiM=
 20261211233224_catalogue-promotion-intake.sql h1:BhGxqsARysn5yl1G8LeaL5DPCEM4++fJPoYzHljvWS4=
+20261212035031_organization_lifecycle.sql h1:gkmJN8uO7qmjOA5p9NB3OYffgeu22JsMRjpMBPiLlOs=

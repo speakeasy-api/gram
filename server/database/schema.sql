@@ -57,6 +57,39 @@ COMMENT ON COLUMN projects.updated_at IS '@access: confidential';
 COMMENT ON COLUMN projects.deleted_at IS '@access: confidential';
 COMMENT ON COLUMN projects.deleted IS '@access: confidential';
 
+-- Organization-wide lifecycle tombstones survive account resource cleanup.
+-- These records deliberately have no project association or cascading foreign key.
+CREATE TABLE IF NOT EXISTS organization_lifecycles (
+  organization_id TEXT NOT NULL PRIMARY KEY,
+  generation BIGINT NOT NULL,
+  state JSONB NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+COMMENT ON COLUMN organization_lifecycles.organization_id IS '@access: confidential';
+COMMENT ON COLUMN organization_lifecycles.generation IS '@access: confidential';
+COMMENT ON COLUMN organization_lifecycles.state IS 'Typed lifecycle policy state, timestamps and secret-free outcome codes.
+@access: confidential';
+COMMENT ON COLUMN organization_lifecycles.created_at IS '@access: confidential';
+COMMENT ON COLUMN organization_lifecycles.updated_at IS '@access: confidential';
+
+CREATE TABLE IF NOT EXISTS organization_lifecycle_operations (
+  organization_id TEXT NOT NULL,
+  operation_id TEXT NOT NULL,
+  request_hash TEXT NOT NULL,
+  result JSONB NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  PRIMARY KEY (organization_id, operation_id)
+);
+COMMENT ON COLUMN organization_lifecycle_operations.organization_id IS '@access: confidential';
+COMMENT ON COLUMN organization_lifecycle_operations.operation_id IS '@access: confidential';
+COMMENT ON COLUMN organization_lifecycle_operations.request_hash IS '@access: confidential';
+COMMENT ON COLUMN organization_lifecycle_operations.result IS 'Typed lifecycle transition result without provider details.
+@access: confidential';
+COMMENT ON COLUMN organization_lifecycle_operations.created_at IS '@access: confidential';
+COMMENT ON COLUMN organization_lifecycle_operations.updated_at IS '@access: confidential';
+
 CREATE TABLE IF NOT EXISTS organization_metadata (
   id TEXT NOT NULL,
   name TEXT NOT NULL,

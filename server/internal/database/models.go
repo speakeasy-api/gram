@@ -5251,6 +5251,36 @@ type OrganizationInvitation struct {
 	UpdatedAt pgtype.Timestamptz
 }
 
+type OrganizationLifecycle struct {
+	// @access: confidential
+	OrganizationID string
+	// @access: confidential
+	Generation int64
+	// Typed lifecycle policy state, timestamps and secret-free outcome codes.
+	// @access: confidential
+	State []byte
+	// @access: confidential
+	CreatedAt pgtype.Timestamptz
+	// @access: confidential
+	UpdatedAt pgtype.Timestamptz
+}
+
+type OrganizationLifecycleOperation struct {
+	// @access: confidential
+	OrganizationID string
+	// @access: confidential
+	OperationID string
+	// @access: confidential
+	RequestHash string
+	// Typed lifecycle transition result without provider details.
+	// @access: confidential
+	Result []byte
+	// @access: confidential
+	CreatedAt pgtype.Timestamptz
+	// @access: confidential
+	UpdatedAt pgtype.Timestamptz
+}
+
 type OrganizationMetadatum struct {
 	// @access: confidential
 	ID string
