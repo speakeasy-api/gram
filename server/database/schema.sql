@@ -18132,6 +18132,15 @@ CREATE TABLE IF NOT EXISTS registry_promotion_candidates (
   curation_retry_action text,
   docs_outcome text,
   docs_review_since timestamptz,
+  intake_issue_id uuid,
+  intake_issue_url text,
+  intake_filed_at timestamptz,
+  intake_failures integer NOT NULL DEFAULT 0,
+  intake_next_attempt_at timestamptz,
+  intake_needs_attention boolean NOT NULL DEFAULT false,
+  intake_lease_until timestamptz,
+  intake_lease_token uuid,
+  intake_error text,
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   CONSTRAINT registry_promotion_candidates_pkey PRIMARY KEY (id),
@@ -18191,6 +18200,24 @@ COMMENT ON COLUMN registry_promotion_candidates.docs_retry_by IS '@access: confi
 COMMENT ON COLUMN registry_promotion_candidates.docs_outcome IS 'How guide delivery resolved: requested (factory issue filed), existing_guide (guide already on the setup-docs default branch) or guide_in_review (an open guide PR is pending). NULL with docs_queued_at set means requested (resolved before this was recorded); NULL with docs_queued_at NULL means delivery has not resolved yet.
 @access: confidential';
 COMMENT ON COLUMN registry_promotion_candidates.docs_review_since IS 'When delivery first found an open guide PR for this slug; cleared on any other outcome. Drives the stalled-review alert.
+@access: confidential';
+COMMENT ON COLUMN registry_promotion_candidates.intake_issue_id IS 'Linear issue ID chosen when promotion is approved, so retries file the factory intake ticket once. NULL means no intake ticket was requested (promotions approved before intake existed).
+@access: confidential';
+COMMENT ON COLUMN registry_promotion_candidates.intake_issue_url IS 'URL of the filed factory intake ticket.
+@access: confidential';
+COMMENT ON COLUMN registry_promotion_candidates.intake_filed_at IS 'When the factory intake ticket was filed; NULL while pending.
+@access: confidential';
+COMMENT ON COLUMN registry_promotion_candidates.intake_failures IS 'Consecutive failed attempts to file the intake ticket.
+@access: confidential';
+COMMENT ON COLUMN registry_promotion_candidates.intake_next_attempt_at IS 'Earliest time delivery retries filing the intake ticket.
+@access: confidential';
+COMMENT ON COLUMN registry_promotion_candidates.intake_needs_attention IS 'Intake filing is parked for staff after repeated or permanent failures.
+@access: confidential';
+COMMENT ON COLUMN registry_promotion_candidates.intake_lease_until IS 'Lease that stops two workers filing the same intake ticket at once.
+@access: confidential';
+COMMENT ON COLUMN registry_promotion_candidates.intake_lease_token IS 'Fences a late reply from an expired intake lease.
+@access: confidential';
+COMMENT ON COLUMN registry_promotion_candidates.intake_error IS 'Error code from the last failed intake attempt.
 @access: confidential';
 COMMENT ON COLUMN registry_promotion_candidates.curation_status IS 'Staff curation state, independent of observed eligibility.
 @access: confidential';

@@ -105,6 +105,33 @@ type RegistryPromotionCandidate struct {
 	// When delivery first found an open guide PR for this slug; cleared on any other outcome. Drives the stalled-review alert.
 	// @access: confidential
 	DocsReviewSince pgtype.Timestamptz
+	// Linear issue ID chosen when promotion is approved, so retries file the factory intake ticket once. NULL means no intake ticket was requested (promotions approved before intake existed).
+	// @access: confidential
+	IntakeIssueID uuid.NullUUID
+	// URL of the filed factory intake ticket.
+	// @access: confidential
+	IntakeIssueUrl pgtype.Text
+	// When the factory intake ticket was filed; NULL while pending.
+	// @access: confidential
+	IntakeFiledAt pgtype.Timestamptz
+	// Consecutive failed attempts to file the intake ticket.
+	// @access: confidential
+	IntakeFailures int32
+	// Earliest time delivery retries filing the intake ticket.
+	// @access: confidential
+	IntakeNextAttemptAt pgtype.Timestamptz
+	// Intake filing is parked for staff after repeated or permanent failures.
+	// @access: confidential
+	IntakeNeedsAttention bool
+	// Lease that stops two workers filing the same intake ticket at once.
+	// @access: confidential
+	IntakeLeaseUntil pgtype.Timestamptz
+	// Fences a late reply from an expired intake lease.
+	// @access: confidential
+	IntakeLeaseToken uuid.NullUUID
+	// Error code from the last failed intake attempt.
+	// @access: confidential
+	IntakeError pgtype.Text
 	// @access: confidential
 	CreatedAt pgtype.Timestamptz
 	// @access: confidential
