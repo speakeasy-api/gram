@@ -14,7 +14,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/setupguides"
 )
 
-const catalogPromotionSideEffects = "Publishes the reviewed fields to the Speakeasy catalogue, visible under the existing catalogue rollout. Requests a public setup-docs guide unless one already exists or is in review for the guide slug. Guide publication retains the setup-docs repository's merge review. Source credentials and configuration are excluded."
+const catalogPromotionSideEffects = "Publishes the reviewed fields to the Speakeasy catalogue, visible under the existing catalogue rollout. Requests a public setup-docs guide unless one already exists or is in review for the guide slug. Guide publication retains the setup-docs repository's merge review. Queues a software factory intake ticket containing the reviewed public fields and aggregate traffic counts. It is filed in Linear once intake delivery is configured. Source credentials and configuration are excluded."
 
 // catalogPromotionMutator shares the same transactional rules as the admin UI.
 type catalogPromotionMutator interface {
@@ -133,7 +133,7 @@ func setupGuideNote(slug string) string {
 func (w *catalogPromotionWriter) register(server *mcp.Server) {
 	addWriteTool(server, &mcp.Tool{
 		Name: string(OperationPromoteRegistryCandidate), Title: "Promote Catalogue Candidate",
-		Description: "Publish a remote MCP source to the catalogue using exact organization, project, server and current source and curation revisions. Supply independently reviewed public metadata only. Set override_eligibility only for explicit staff permission to promote if health evidence is insufficient, failed, or unavailable; source safety checks still apply. Requests a setup guide unless one already exists or is in review; check the guide slug with the user first, because reusing a taken slug links to that existing guide.",
+		Description: "Publish a remote MCP source to the catalogue using exact organization, project, server and current source and curation revisions. Supply independently reviewed public metadata only. Set override_eligibility only for explicit staff permission to promote if health evidence is insufficient, failed, or unavailable; source safety checks still apply. Queues a software factory intake ticket in Linear with reviewed public fields and aggregate traffic counts. Requests a setup guide unless one already exists or is in review; check the guide slug with the user first, because reusing a taken slug links to that existing guide.",
 	}, w.apply)
 }
 

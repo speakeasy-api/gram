@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -71,9 +72,7 @@ func (u *listingUpstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	failOn, answer := u.failOn, u.answer
 	u.mu.Unlock()
 	if on == failOn || (failOn == "*" && r.Method == http.MethodPost) {
-		for name, values := range answer.header {
-			w.Header()[name] = values
-		}
+		maps.Copy(w.Header(), answer.header)
 		if answer.contentType != "" {
 			w.Header().Set("Content-Type", answer.contentType)
 		}

@@ -39,6 +39,8 @@ type promotionJobsStub struct {
 	discover func(context.Context) error
 	dispatch func(context.Context) error
 	status   func(context.Context) (catalogpromotion.JobStatus, error)
+	// intake defaults to doing nothing.
+	intake func(context.Context) error
 }
 
 func (s promotionJobsStub) Discover(ctx context.Context) error { return s.discover(ctx) }
@@ -46,6 +48,12 @@ func (s promotionJobsStub) DiscoverBatch(ctx context.Context) (catalogpromotion.
 	return catalogpromotion.DiscoveryBatch{}, s.discover(ctx)
 }
 func (s promotionJobsStub) Dispatch(ctx context.Context) error { return s.dispatch(ctx) }
+func (s promotionJobsStub) DispatchIntake(ctx context.Context) error {
+	if s.intake == nil {
+		return nil
+	}
+	return s.intake(ctx)
+}
 func (s promotionJobsStub) Status(ctx context.Context) (catalogpromotion.JobStatus, error) {
 	return s.status(ctx)
 }
@@ -54,8 +62,9 @@ func TestCatalogPromotionPausePreservesDiscoveryAndStatus(t *testing.T) {
 	t.Parallel()
 	var suite testsuite.WorkflowTestSuite
 	env := suite.NewTestActivityEnvironment()
-	discovered, dispatched, inspected := false, false, false
+	discovered, dispatched, inspected, intake := false, false, false, false
 	jobs := promotionJobsStub{
+		intake:   func(context.Context) error { intake = true; return nil },
 		discover: func(context.Context) error { discovered = true; return nil },
 		dispatch: func(context.Context) error { dispatched = true; return nil },
 		status: func(context.Context) (catalogpromotion.JobStatus, error) {
@@ -74,6 +83,7 @@ func TestCatalogPromotionPausePreservesDiscoveryAndStatus(t *testing.T) {
 	require.True(t, discovered)
 	require.True(t, inspected)
 	require.False(t, dispatched, "pausing must leave pending deliveries untouched")
+	require.True(t, intake, "pausing guide delivery does not hold back intake tickets")
 }
 
 func TestCatalogPromotionStatusFailureIsVisible(t *testing.T) {

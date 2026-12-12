@@ -357,7 +357,10 @@ export function RegistryPromotionSheet({
                   Suggestions are untrusted draft values from the source server.
                   Review and edit every field before publishing. Complete the
                   description and any missing documentation URL. These details
-                  appear in the public catalog and guide request.
+                  appear in the public catalog and guide request. Approval also
+                  queues a software factory intake ticket with the reviewed
+                  public details and aggregate traffic counts. The ticket is
+                  filed in Linear when intake delivery is configured.
                 </p>
               </div>
               {fields.map(([field, label, placeholder]) => (

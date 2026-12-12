@@ -415,8 +415,7 @@ func registerServerHealthTools(server *mcp.Server, organizations OrganizationRea
 // The outermost service error decides, so a wrapped dependency's not-found
 // cannot relabel another failure.
 func healthNotFound(err error) bool {
-	var shareable *oops.ShareableError
-	if errors.As(err, &shareable) {
+	if shareable, ok := errors.AsType[*oops.ShareableError](err); ok {
 		return shareable.Code == oops.CodeNotFound
 	}
 	var service *goa.ServiceError

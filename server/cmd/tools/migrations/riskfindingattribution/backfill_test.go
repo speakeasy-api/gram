@@ -689,7 +689,7 @@ func TestRefoldMatchesTheMaterializedView(t *testing.T) {
 	require.Equal(t, normalize(string(match[1])), normalize(statesProjection))
 
 	var aliases []string
-	for _, line := range strings.Split(statesProjection, ",\n") {
+	for line := range strings.SplitSeq(statesProjection, ",\n") {
 		fields := strings.Fields(line)
 		aliases = append(aliases, fields[len(fields)-1])
 	}

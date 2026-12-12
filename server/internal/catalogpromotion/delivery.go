@@ -257,7 +257,7 @@ func (s *Service) Status(ctx context.Context) (JobStatus, error) {
 	if err != nil {
 		return JobStatus{}, fmt.Errorf("read catalogue promotion job status: %w", err)
 	}
-	return JobStatus{PendingDocs: row.PendingDocs, NeedsAttention: row.NeedsAttention, OldestPendingAt: row.OldestPendingAt.Time, GuideInReview: row.GuideInReview, LastDiscoveryAt: row.LastDiscoveryAt.Time, DiscoveryFailures: row.DiscoveryFailures}, nil
+	return JobStatus{PendingDocs: row.PendingDocs, NeedsAttention: row.NeedsAttention, OldestPendingAt: row.OldestPendingAt.Time, GuideInReview: row.GuideInReview, LastDiscoveryAt: row.LastDiscoveryAt.Time, DiscoveryFailures: row.DiscoveryFailures, PendingIntake: row.PendingIntake, IntakeNeedsAttention: row.IntakeNeedsAttention}, nil
 }
 
 // Source edits and deletion are expected races, not telemetry outages.

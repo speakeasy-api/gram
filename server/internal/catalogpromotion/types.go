@@ -205,6 +205,11 @@ type JobStatus struct {
 	LastDiscoveryAt time.Time
 	// DiscoveryFailures counts candidates whose latest discovery attempt failed.
 	DiscoveryFailures int64
+	// PendingIntake counts approved promotions whose factory intake ticket
+	// is not filed yet, including those waiting for Linear to be configured.
+	PendingIntake int64
+	// IntakeNeedsAttention counts intake tickets parked for staff.
+	IntakeNeedsAttention int64
 }
 
 // CurationRequest identifies one exact staff review disposition change.

@@ -2414,7 +2414,7 @@ func newStartCommand() *cli.Command {
 						Transcripts:                    transcripts,
 						FleetHealthCache:               admin.NewHookClientsCache(logger, cache.NewRedisCacheAdapter(redisClient), tm.NewHookClients(chDB), deviceagentversions.NewStore(redisClient)),
 						HookFleetMetrics:               newHookFleetMetrics(ctx, logger, meterProvider, db, chReadDB),
-						CatalogPromotions:              catalogpromotion.New(db, mcpregistry.New(db, registryValidator).WithAssetBaseURL(siteURL), productFeatures, tm.NewMCPServerHealth(db, chDB), catalogPromotionDelivery(c, guardianPolicy), guardianPolicy),
+						CatalogPromotions:              catalogpromotion.New(db, mcpregistry.New(db, registryValidator).WithAssetBaseURL(siteURL), productFeatures, tm.NewMCPServerHealth(db, chDB), catalogPromotionDelivery(c, guardianPolicy), guardianPolicy).WithIntake(catalogPromotionIntake(c, guardianPolicy)),
 						MemoryEvals:                    evalrun.NewRunner(logger, db, chatClient),
 						ChannelsMessageBodies:          newChannelsMessageBodies(orgEncryption),
 						CatalogPromotionDeliveryPaused: c.Bool("catalog-promotion-delivery-paused"),

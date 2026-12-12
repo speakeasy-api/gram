@@ -17,6 +17,18 @@ runs the worker) with these environment values:
 | `GRAM_CATALOG_PROMOTION_DELIVERY_PAUSED` | Set `true` to suspend external guide writes while retaining pending jobs, candidate discovery, and progress metrics. Defaults to `false`.                                                        |
 
 The GitHub token is environment-only; there is no command-line token flag.
+
+For software factory intake, set `GRAM_CATALOG_INTAKE_LINEAR_API_KEY` on the
+worker to a Linear key with both **Read** and **Create and update issues** access
+on the team in `GRAM_CATALOG_INTAKE_LINEAR_TEAM_ID`. Read is required to find a
+previously filed issue before retrying. Missing credentials leave work pending;
+rejected credentials stop the batch without charging the ticket a retry.
+
+A Temporal pause on `v1:catalog-promotion-docs` stops the shared schedule,
+including intake and its progress metrics. To pause only direct guide delivery
+while keeping intake running, use `GRAM_CATALOG_PROMOTION_DELIVERY_PAUSED`
+instead. Move any existing guide-only schedule pause to that flag before
+rolling out intake.
 The admin, MCP, and private ingress processes do not consume these delivery
 settings or construct the GitHub delivery client. Provision the token only to
 the intended shared worker process.

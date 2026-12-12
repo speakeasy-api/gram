@@ -44,6 +44,9 @@ type CatalogPromotionJobs interface {
 	// Dispatch submits due setup-guide requests for approved promotions.
 	Dispatch(context.Context) error
 
+	// DispatchIntake files due factory intake tickets for approved promotions.
+	DispatchIntake(context.Context) error
+
 	// Status summarizes persisted progress without including source metadata.
 	Status(context.Context) (catalogpromotion.JobStatus, error)
 }
@@ -123,6 +126,12 @@ func (a *catalogPromotionActivities) dispatch(ctx context.Context) error {
 	if !a.deliveryPaused {
 		err = a.run(ctx, "docs", a.jobs.Dispatch)
 	}
+	// Intake tickets go to Linear, not the guide factory, so pausing guide
+	// delivery does not hold them back. Without Linear credentials this is
+	// a no-op and the jobs wait.
+	if ctx.Err() == nil {
+		err = errors.Join(err, a.run(ctx, "intake", a.jobs.DispatchIntake))
+	}
 	if ctx.Err() != nil {
 		return fmt.Errorf("catalogue promotion canceled: %w", ctx.Err())
 	}
@@ -137,6 +146,8 @@ func (a *catalogPromotionActivities) dispatch(ctx context.Context) error {
 	metrics.Gauge("catalog_promotion_needs_attention").Update(float64(status.NeedsAttention))
 	metrics.Gauge("catalog_promotion_guide_in_review").Update(float64(status.GuideInReview))
 	metrics.Gauge("catalog_promotion_discovery_failures").Update(float64(status.DiscoveryFailures))
+	metrics.Gauge("catalog_promotion_pending_intake").Update(float64(status.PendingIntake))
+	metrics.Gauge("catalog_promotion_intake_needs_attention").Update(float64(status.IntakeNeedsAttention))
 	oldestAge := 0.0
 	if !status.OldestPendingAt.IsZero() {
 		oldestAge = max(0, a.now().Sub(status.OldestPendingAt).Seconds())

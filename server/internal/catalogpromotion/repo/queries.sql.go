@@ -254,6 +254,96 @@ func (q *Queries) ClaimDocs(ctx context.Context, arg ClaimDocsParams) (RegistryP
 	return i, err
 }
 
+const claimIntake = `-- name: ClaimIntake :one
+UPDATE registry_promotion_candidates AS candidate SET intake_failures=LEAST(candidate.intake_failures+1,6),
+ intake_next_attempt_at= $1::timestamptz,intake_lease_until= $1::timestamptz,
+ intake_lease_token= $2::uuid,updated_at=clock_timestamp()
+WHERE candidate.id= $3 AND candidate.promoted_at IS NOT NULL AND candidate.intake_issue_id IS NOT NULL AND candidate.intake_filed_at IS NULL AND candidate.intake_needs_attention IS FALSE
+ AND candidate.intake_error IS DISTINCT FROM 'superseded'
+ AND (candidate.intake_next_attempt_at IS NULL OR candidate.intake_next_attempt_at <= $4::timestamptz)
+ AND (candidate.intake_lease_until IS NULL OR candidate.intake_lease_until <= $4::timestamptz)
+ AND NOT EXISTS (SELECT 1 FROM registry_promotion_candidates cooldown WHERE cooldown.intake_error='rate_limited' AND cooldown.intake_lease_token IS NULL AND cooldown.intake_lease_until > $4::timestamptz)
+RETURNING id, organization_id, project_id, mcp_server_id, remote_mcp_server_id, source_revision, eligible, reason, observed_successes, observed_failures, observed_days, checked_at, registry_entry_id, public_metadata, endpoint_identity, request_digest, retry_key, promoted_by, promoted_at, docs_url, docs_queued_at, delivery_error, discovery_last_attempt_at, discovery_next_attempt_at, discovery_failures, docs_attempts, docs_failures, docs_last_attempt_at, docs_next_attempt_at, docs_needs_attention, docs_lease_until, docs_lease_token, docs_revision, docs_retry_key, docs_retry_revision, docs_retry_by, curation_status, curation_revision, curation_updated_at, curation_updated_by, curation_retry_key, curation_retry_revision, curation_retry_action, docs_outcome, docs_review_since, intake_issue_id, intake_issue_url, intake_filed_at, intake_failures, intake_next_attempt_at, intake_needs_attention, intake_lease_until, intake_lease_token, intake_error, created_at, updated_at
+`
+
+type ClaimIntakeParams struct {
+	LeaseUntil pgtype.Timestamptz
+	LeaseToken uuid.UUID
+	ID         uuid.UUID
+	Now        pgtype.Timestamptz
+}
+
+// Counts the attempt as a failure up front, so a crash mid-request still
+// counts; FinishIntake resets it on success.
+func (q *Queries) ClaimIntake(ctx context.Context, arg ClaimIntakeParams) (RegistryPromotionCandidate, error) {
+	row := q.db.QueryRow(ctx, claimIntake,
+		arg.LeaseUntil,
+		arg.LeaseToken,
+		arg.ID,
+		arg.Now,
+	)
+	var i RegistryPromotionCandidate
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.ProjectID,
+		&i.McpServerID,
+		&i.RemoteMcpServerID,
+		&i.SourceRevision,
+		&i.Eligible,
+		&i.Reason,
+		&i.ObservedSuccesses,
+		&i.ObservedFailures,
+		&i.ObservedDays,
+		&i.CheckedAt,
+		&i.RegistryEntryID,
+		&i.PublicMetadata,
+		&i.EndpointIdentity,
+		&i.RequestDigest,
+		&i.RetryKey,
+		&i.PromotedBy,
+		&i.PromotedAt,
+		&i.DocsUrl,
+		&i.DocsQueuedAt,
+		&i.DeliveryError,
+		&i.DiscoveryLastAttemptAt,
+		&i.DiscoveryNextAttemptAt,
+		&i.DiscoveryFailures,
+		&i.DocsAttempts,
+		&i.DocsFailures,
+		&i.DocsLastAttemptAt,
+		&i.DocsNextAttemptAt,
+		&i.DocsNeedsAttention,
+		&i.DocsLeaseUntil,
+		&i.DocsLeaseToken,
+		&i.DocsRevision,
+		&i.DocsRetryKey,
+		&i.DocsRetryRevision,
+		&i.DocsRetryBy,
+		&i.CurationStatus,
+		&i.CurationRevision,
+		&i.CurationUpdatedAt,
+		&i.CurationUpdatedBy,
+		&i.CurationRetryKey,
+		&i.CurationRetryRevision,
+		&i.CurationRetryAction,
+		&i.DocsOutcome,
+		&i.DocsReviewSince,
+		&i.IntakeIssueID,
+		&i.IntakeIssueUrl,
+		&i.IntakeFiledAt,
+		&i.IntakeFailures,
+		&i.IntakeNextAttemptAt,
+		&i.IntakeNeedsAttention,
+		&i.IntakeLeaseUntil,
+		&i.IntakeLeaseToken,
+		&i.IntakeError,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const countPublishedPromotionFixture = `-- name: CountPublishedPromotionFixture :one
 SELECT count(*) FROM registry_promotion_candidates c JOIN mcp_registry_entries e ON e.id = c.registry_entry_id
 WHERE c.project_id = $1 AND e.published
@@ -512,6 +602,46 @@ func (q *Queries) FinishDocs(ctx context.Context, arg FinishDocsParams) (int64, 
 		arg.DocsReviewSince,
 		arg.ID,
 		arg.ProjectID,
+		arg.LeaseToken,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const finishIntake = `-- name: FinishIntake :execrows
+UPDATE registry_promotion_candidates SET intake_issue_url=$1::text,
+ intake_filed_at=$2::timestamptz,intake_error=$3::text,
+ intake_needs_attention= $4::boolean,intake_failures= $5::integer,
+ intake_next_attempt_at=$6::timestamptz,
+ -- Without a lease token this timestamp records only the shared provider delay.
+ intake_lease_until=$7::timestamptz,intake_lease_token=NULL,updated_at=clock_timestamp()
+WHERE id= $8 AND intake_lease_token= $9::uuid
+`
+
+type FinishIntakeParams struct {
+	IssueUrl              pgtype.Text
+	FiledAt               pgtype.Timestamptz
+	IntakeError           pgtype.Text
+	NeedsAttention        bool
+	Failures              int32
+	NextAttemptAt         pgtype.Timestamptz
+	ProviderCooldownUntil pgtype.Timestamptz
+	ID                    uuid.UUID
+	LeaseToken            uuid.UUID
+}
+
+func (q *Queries) FinishIntake(ctx context.Context, arg FinishIntakeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, finishIntake,
+		arg.IssueUrl,
+		arg.FiledAt,
+		arg.IntakeError,
+		arg.NeedsAttention,
+		arg.Failures,
+		arg.NextAttemptAt,
+		arg.ProviderCooldownUntil,
+		arg.ID,
 		arg.LeaseToken,
 	)
 	if err != nil {
@@ -948,17 +1078,21 @@ SELECT count(*) FILTER (WHERE promoted_at IS NOT NULL AND docs_queued_at IS NULL
  min(promoted_at) FILTER (WHERE promoted_at IS NOT NULL AND docs_queued_at IS NULL AND docs_needs_attention IS FALSE AND docs_outcome IS DISTINCT FROM 'guide_in_review')::timestamptz AS oldest_pending_at,
  count(*) FILTER (WHERE promoted_at IS NOT NULL AND docs_queued_at IS NULL AND docs_needs_attention IS FALSE AND docs_outcome='guide_in_review')::bigint AS guide_in_review,
  max(discovery_last_attempt_at)::timestamptz AS last_discovery_at,
- count(*) FILTER (WHERE discovery_failures>0 AND promoted_at IS NULL AND curation_status='active')::bigint AS discovery_failures
+ count(*) FILTER (WHERE discovery_failures>0 AND promoted_at IS NULL AND curation_status='active')::bigint AS discovery_failures,
+ count(*) FILTER (WHERE promoted_at IS NOT NULL AND intake_issue_id IS NOT NULL AND intake_filed_at IS NULL AND intake_needs_attention IS FALSE AND intake_error IS DISTINCT FROM 'superseded')::bigint AS pending_intake,
+ count(*) FILTER (WHERE intake_needs_attention)::bigint AS intake_needs_attention
 FROM registry_promotion_candidates
 `
 
 type JobStatusRow struct {
-	PendingDocs       int64
-	NeedsAttention    int64
-	OldestPendingAt   pgtype.Timestamptz
-	GuideInReview     int64
-	LastDiscoveryAt   pgtype.Timestamptz
-	DiscoveryFailures int64
+	PendingDocs          int64
+	NeedsAttention       int64
+	OldestPendingAt      pgtype.Timestamptz
+	GuideInReview        int64
+	LastDiscoveryAt      pgtype.Timestamptz
+	DiscoveryFailures    int64
+	PendingIntake        int64
+	IntakeNeedsAttention int64
 }
 
 func (q *Queries) JobStatus(ctx context.Context) (JobStatusRow, error) {
@@ -971,6 +1105,8 @@ func (q *Queries) JobStatus(ctx context.Context) (JobStatusRow, error) {
 		&i.GuideInReview,
 		&i.LastDiscoveryAt,
 		&i.DiscoveryFailures,
+		&i.PendingIntake,
+		&i.IntakeNeedsAttention,
 	)
 	return i, err
 }
@@ -1277,10 +1413,99 @@ func (q *Queries) PendingDeliveries(ctx context.Context, now pgtype.Timestamptz)
 	return items, nil
 }
 
+const pendingIntake = `-- name: PendingIntake :many
+SELECT id, organization_id, project_id, mcp_server_id, remote_mcp_server_id, source_revision, eligible, reason, observed_successes, observed_failures, observed_days, checked_at, registry_entry_id, public_metadata, endpoint_identity, request_digest, retry_key, promoted_by, promoted_at, docs_url, docs_queued_at, delivery_error, discovery_last_attempt_at, discovery_next_attempt_at, discovery_failures, docs_attempts, docs_failures, docs_last_attempt_at, docs_next_attempt_at, docs_needs_attention, docs_lease_until, docs_lease_token, docs_revision, docs_retry_key, docs_retry_revision, docs_retry_by, curation_status, curation_revision, curation_updated_at, curation_updated_by, curation_retry_key, curation_retry_revision, curation_retry_action, docs_outcome, docs_review_since, intake_issue_id, intake_issue_url, intake_filed_at, intake_failures, intake_next_attempt_at, intake_needs_attention, intake_lease_until, intake_lease_token, intake_error, created_at, updated_at FROM registry_promotion_candidates
+WHERE promoted_at IS NOT NULL AND intake_issue_id IS NOT NULL AND intake_filed_at IS NULL AND intake_needs_attention IS FALSE
+ AND intake_error IS DISTINCT FROM 'superseded'
+ AND (intake_next_attempt_at IS NULL OR intake_next_attempt_at <= $1::timestamptz)
+ AND (intake_lease_until IS NULL OR intake_lease_until <= $1::timestamptz)
+ AND NOT EXISTS (SELECT 1 FROM registry_promotion_candidates cooldown WHERE cooldown.intake_error='rate_limited' AND cooldown.intake_lease_token IS NULL AND cooldown.intake_lease_until > $1::timestamptz)
+ORDER BY promoted_at,id LIMIT 50
+`
+
+// Promotions whose factory intake ticket is due to be filed. Promotions
+// approved before intake existed have no intake_issue_id and are skipped.
+func (q *Queries) PendingIntake(ctx context.Context, now pgtype.Timestamptz) ([]RegistryPromotionCandidate, error) {
+	rows, err := q.db.Query(ctx, pendingIntake, now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RegistryPromotionCandidate
+	for rows.Next() {
+		var i RegistryPromotionCandidate
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganizationID,
+			&i.ProjectID,
+			&i.McpServerID,
+			&i.RemoteMcpServerID,
+			&i.SourceRevision,
+			&i.Eligible,
+			&i.Reason,
+			&i.ObservedSuccesses,
+			&i.ObservedFailures,
+			&i.ObservedDays,
+			&i.CheckedAt,
+			&i.RegistryEntryID,
+			&i.PublicMetadata,
+			&i.EndpointIdentity,
+			&i.RequestDigest,
+			&i.RetryKey,
+			&i.PromotedBy,
+			&i.PromotedAt,
+			&i.DocsUrl,
+			&i.DocsQueuedAt,
+			&i.DeliveryError,
+			&i.DiscoveryLastAttemptAt,
+			&i.DiscoveryNextAttemptAt,
+			&i.DiscoveryFailures,
+			&i.DocsAttempts,
+			&i.DocsFailures,
+			&i.DocsLastAttemptAt,
+			&i.DocsNextAttemptAt,
+			&i.DocsNeedsAttention,
+			&i.DocsLeaseUntil,
+			&i.DocsLeaseToken,
+			&i.DocsRevision,
+			&i.DocsRetryKey,
+			&i.DocsRetryRevision,
+			&i.DocsRetryBy,
+			&i.CurationStatus,
+			&i.CurationRevision,
+			&i.CurationUpdatedAt,
+			&i.CurationUpdatedBy,
+			&i.CurationRetryKey,
+			&i.CurationRetryRevision,
+			&i.CurationRetryAction,
+			&i.DocsOutcome,
+			&i.DocsReviewSince,
+			&i.IntakeIssueID,
+			&i.IntakeIssueUrl,
+			&i.IntakeFiledAt,
+			&i.IntakeFailures,
+			&i.IntakeNextAttemptAt,
+			&i.IntakeNeedsAttention,
+			&i.IntakeLeaseUntil,
+			&i.IntakeLeaseToken,
+			&i.IntakeError,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const promoteCandidate = `-- name: PromoteCandidate :one
 UPDATE registry_promotion_candidates SET registry_entry_id= $1,public_metadata= $2,
  endpoint_identity= $3,request_digest= $4,retry_key= $5,promoted_by= $6,
- promoted_at=clock_timestamp(),updated_at=clock_timestamp()
+ promoted_at=clock_timestamp(),intake_issue_id=gen_random_uuid(),updated_at=clock_timestamp()
 WHERE id= $7 AND organization_id= $8 AND project_id IS NOT DISTINCT FROM $9::uuid AND promoted_at IS NULL AND curation_status='active'
 RETURNING id, organization_id, project_id, mcp_server_id, remote_mcp_server_id, source_revision, eligible, reason, observed_successes, observed_failures, observed_days, checked_at, registry_entry_id, public_metadata, endpoint_identity, request_digest, retry_key, promoted_by, promoted_at, docs_url, docs_queued_at, delivery_error, discovery_last_attempt_at, discovery_next_attempt_at, discovery_failures, docs_attempts, docs_failures, docs_last_attempt_at, docs_next_attempt_at, docs_needs_attention, docs_lease_until, docs_lease_token, docs_revision, docs_retry_key, docs_retry_revision, docs_retry_by, curation_status, curation_revision, curation_updated_at, curation_updated_by, curation_retry_key, curation_retry_revision, curation_retry_action, docs_outcome, docs_review_since, intake_issue_id, intake_issue_url, intake_filed_at, intake_failures, intake_next_attempt_at, intake_needs_attention, intake_lease_until, intake_lease_token, intake_error, created_at, updated_at
 `

@@ -69,6 +69,8 @@ type Service struct {
 	health HealthReader
 	// delivery integrates the public guide factory.
 	delivery DeliveryClient
+	// intake files the factory intake ticket; nil leaves intake jobs pending.
+	intake IntakeClient
 	// policy rejects private network destinations before publication.
 	policy *guardian.Policy
 	// now makes freshness and expiry checks deterministic in tests.
@@ -84,7 +86,7 @@ type featureReader interface {
 // New wires independently retryable delivery behind the authoritative Postgres record.
 // A nil delivery permits qualification-only use; Dispatch rejects it before claiming jobs.
 func New(db *pgxpool.Pool, registry *mcpregistry.Service, features *productfeatures.Client, health HealthReader, delivery DeliveryClient, policy *guardian.Policy) *Service {
-	return &Service{db: db, registry: registry, features: features, health: health, delivery: delivery, policy: policy, now: time.Now, effectTimeout: DocsRecordTimeout}
+	return &Service{db: db, registry: registry, features: features, health: health, delivery: delivery, intake: nil, policy: policy, now: time.Now, effectTimeout: DocsRecordTimeout}
 }
 
 // GetCandidate refreshes a canonical source and supplies editable staff-only drafts.

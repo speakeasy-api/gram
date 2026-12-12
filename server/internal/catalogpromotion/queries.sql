@@ -201,9 +201,42 @@ ORDER BY c.created_at DESC,c.id DESC LIMIT @page_limit;
 -- name: PromoteCandidate :one
 UPDATE registry_promotion_candidates SET registry_entry_id= @registry_entry_id,public_metadata= @public_metadata,
  endpoint_identity= @endpoint_identity,request_digest= @request_digest,retry_key= @retry_key,promoted_by= @promoted_by,
- promoted_at=clock_timestamp(),updated_at=clock_timestamp()
+ promoted_at=clock_timestamp(),intake_issue_id=gen_random_uuid(),updated_at=clock_timestamp()
 WHERE id= @id AND organization_id= @organization_id AND project_id IS NOT DISTINCT FROM sqlc.narg(project_id)::uuid AND promoted_at IS NULL AND curation_status='active'
 RETURNING *;
+
+-- name: PendingIntake :many
+-- Promotions whose factory intake ticket is due to be filed. Promotions
+-- approved before intake existed have no intake_issue_id and are skipped.
+SELECT * FROM registry_promotion_candidates
+WHERE promoted_at IS NOT NULL AND intake_issue_id IS NOT NULL AND intake_filed_at IS NULL AND intake_needs_attention IS FALSE
+ AND intake_error IS DISTINCT FROM 'superseded'
+ AND (intake_next_attempt_at IS NULL OR intake_next_attempt_at <= @now::timestamptz)
+ AND (intake_lease_until IS NULL OR intake_lease_until <= @now::timestamptz)
+ AND NOT EXISTS (SELECT 1 FROM registry_promotion_candidates cooldown WHERE cooldown.intake_error='rate_limited' AND cooldown.intake_lease_token IS NULL AND cooldown.intake_lease_until > @now::timestamptz)
+ORDER BY promoted_at,id LIMIT 50;
+
+-- name: ClaimIntake :one
+-- Counts the attempt as a failure up front, so a crash mid-request still
+-- counts; FinishIntake resets it on success.
+UPDATE registry_promotion_candidates AS candidate SET intake_failures=LEAST(candidate.intake_failures+1,6),
+ intake_next_attempt_at= @lease_until::timestamptz,intake_lease_until= @lease_until::timestamptz,
+ intake_lease_token= @lease_token::uuid,updated_at=clock_timestamp()
+WHERE candidate.id= @id AND candidate.promoted_at IS NOT NULL AND candidate.intake_issue_id IS NOT NULL AND candidate.intake_filed_at IS NULL AND candidate.intake_needs_attention IS FALSE
+ AND candidate.intake_error IS DISTINCT FROM 'superseded'
+ AND (candidate.intake_next_attempt_at IS NULL OR candidate.intake_next_attempt_at <= @now::timestamptz)
+ AND (candidate.intake_lease_until IS NULL OR candidate.intake_lease_until <= @now::timestamptz)
+ AND NOT EXISTS (SELECT 1 FROM registry_promotion_candidates cooldown WHERE cooldown.intake_error='rate_limited' AND cooldown.intake_lease_token IS NULL AND cooldown.intake_lease_until > @now::timestamptz)
+RETURNING *;
+
+-- name: FinishIntake :execrows
+UPDATE registry_promotion_candidates SET intake_issue_url=sqlc.narg(issue_url)::text,
+ intake_filed_at=sqlc.narg(filed_at)::timestamptz,intake_error=sqlc.narg(intake_error)::text,
+ intake_needs_attention= @needs_attention::boolean,intake_failures= @failures::integer,
+ intake_next_attempt_at=sqlc.narg(next_attempt_at)::timestamptz,
+ -- Without a lease token this timestamp records only the shared provider delay.
+ intake_lease_until=sqlc.narg(provider_cooldown_until)::timestamptz,intake_lease_token=NULL,updated_at=clock_timestamp()
+WHERE id= @id AND intake_lease_token= @lease_token::uuid;
 
 -- name: PendingDeliveries :many
 SELECT * FROM registry_promotion_candidates
@@ -270,7 +303,9 @@ SELECT count(*) FILTER (WHERE promoted_at IS NOT NULL AND docs_queued_at IS NULL
  min(promoted_at) FILTER (WHERE promoted_at IS NOT NULL AND docs_queued_at IS NULL AND docs_needs_attention IS FALSE AND docs_outcome IS DISTINCT FROM 'guide_in_review')::timestamptz AS oldest_pending_at,
  count(*) FILTER (WHERE promoted_at IS NOT NULL AND docs_queued_at IS NULL AND docs_needs_attention IS FALSE AND docs_outcome='guide_in_review')::bigint AS guide_in_review,
  max(discovery_last_attempt_at)::timestamptz AS last_discovery_at,
- count(*) FILTER (WHERE discovery_failures>0 AND promoted_at IS NULL AND curation_status='active')::bigint AS discovery_failures
+ count(*) FILTER (WHERE discovery_failures>0 AND promoted_at IS NULL AND curation_status='active')::bigint AS discovery_failures,
+ count(*) FILTER (WHERE promoted_at IS NOT NULL AND intake_issue_id IS NOT NULL AND intake_filed_at IS NULL AND intake_needs_attention IS FALSE AND intake_error IS DISTINCT FROM 'superseded')::bigint AS pending_intake,
+ count(*) FILTER (WHERE intake_needs_attention)::bigint AS intake_needs_attention
 FROM registry_promotion_candidates;
 
 -- name: FindRegistryEndpoint :one
