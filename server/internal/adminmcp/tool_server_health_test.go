@@ -356,76 +356,44 @@ func TestDescribeMCPServerHealthUnavailableDependencies(t *testing.T) {
 
 func TestDescribeMCPServerHealthFailsClosedOnMalformedResults(t *testing.T) {
 	t.Parallel()
-	long := strings.Repeat("x", maxHealthValueLength+1)
 	cases := map[string]func(*gen.AdminMcpServerHealth){
-		"nil result":               nil,
-		"nil server":               func(h *gen.AdminMcpServerHealth) { h.Server = nil },
-		"unknown upstream status":  func(h *gen.AdminMcpServerHealth) { h.UpstreamAuth.Status = "maybe" },
-		"unknown auth client type": func(h *gen.AdminMcpServerHealth) { h.UpstreamAuth.AuthClients[0].ClientType = "magic" },
-		"auth client on no server": func(h *gen.AdminMcpServerHealth) { h.UpstreamAuth.AuthClients[0].ServerCount = 0 },
-		"other server":             func(h *gen.AdminMcpServerHealth) { h.Server.ID = testHealthOtherID },
-		"unknown source":           func(h *gen.AdminMcpServerHealth) { h.Server.Source = "other" },
-		"long name":                func(h *gen.AdminMcpServerHealth) { h.Server.Name = long },
-		"bad created_at":           func(h *gen.AdminMcpServerHealth) { h.Server.CreatedAt = "yesterday" },
-		"empty url slug":           func(h *gen.AdminMcpServerHealth) { h.Correlation.URLSlug = new("") },
-		"long url slug":            func(h *gen.AdminMcpServerHealth) { h.Correlation.URLSlug = new(long) },
-		"missing mcp server id":    func(h *gen.AdminMcpServerHealth) { h.Correlation.McpServerID = nil },
-		"other mcp server id":      func(h *gen.AdminMcpServerHealth) { h.Correlation.McpServerID = new(testHealthOtherID) },
-		"toolset_only with id":     func(h *gen.AdminMcpServerHealth) { h.Server.Source = "toolset_only" },
-		"empty toolset slug":       func(h *gen.AdminMcpServerHealth) { h.Correlation.ToolsetSlug = new("") },
-		"nil scope":                func(h *gen.AdminMcpServerHealth) { h.UserSessionIssuer.RemoteSessionClients[0].Scope = nil },
-		"nil grant types":          func(h *gen.AdminMcpServerHealth) { h.UserSessionIssuer.RemoteSessionClients[0].GrantTypes = nil },
-		"zero issuer inactivity": func(h *gen.AdminMcpServerHealth) {
-			h.UserSessionIssuer.SessionInactivityTimeoutSeconds = new(int64(0))
+		"inexact issuer id":         func(h *gen.AdminMcpServerHealth) { h.UserSessionIssuer.ID = "issuer" },
+		"inexact trusted issuer id": func(h *gen.AdminMcpServerHealth) { h.UserSessionIssuer.TrustedRemoteSession.IssuerID = "issuer" },
+		"inexact other server id":   func(h *gen.AdminMcpServerHealth) { h.UserSessionIssuer.OtherServersUsingIssuer[0].ID = "other" },
+		"inexact client id":         func(h *gen.AdminMcpServerHealth) { h.UserSessionIssuer.RemoteSessionClients[0].ID = "client" },
+		"inexact remote issuer id": func(h *gen.AdminMcpServerHealth) {
+			h.UserSessionIssuer.RemoteSessionClients[0].Issuer.ID = "remote"
 		},
-		"negative client inactivity": func(h *gen.AdminMcpServerHealth) {
-			h.UserSessionIssuer.RemoteSessionClients[0].SessionInactivityTimeoutSeconds = new(int64(-1))
+		"negative linked subjects": func(h *gen.AdminMcpServerHealth) {
+			h.UserSessionIssuer.RemoteSessionClients[1].Sessions.LinkedSubjects = -1
 		},
-		"sub-hour client inactivity": func(h *gen.AdminMcpServerHealth) {
-			h.UserSessionIssuer.RemoteSessionClients[0].SessionInactivityTimeoutSeconds = new(int64(1800))
-		},
-		"zero client maximum": func(h *gen.AdminMcpServerHealth) {
-			h.UserSessionIssuer.RemoteSessionClients[0].SessionMaximumDurationSeconds = new(int64(0))
-		},
+		"negative session duration": func(h *gen.AdminMcpServerHealth) { h.UserSessionIssuer.SessionDurationHours = -1 },
+		"inexact auth client id":    func(h *gen.AdminMcpServerHealth) { h.UpstreamAuth.AuthClients[0].ID = "auth" },
+		"nil result":                nil,
+		"nil server":                func(h *gen.AdminMcpServerHealth) { h.Server = nil },
+		"auth client on no server":  func(h *gen.AdminMcpServerHealth) { h.UpstreamAuth.AuthClients[0].ServerCount = 0 },
+		"other server":              func(h *gen.AdminMcpServerHealth) { h.Server.ID = testHealthOtherID },
+		"unknown source":            func(h *gen.AdminMcpServerHealth) { h.Server.Source = "other" },
+		"missing mcp server id":     func(h *gen.AdminMcpServerHealth) { h.Correlation.McpServerID = nil },
+		"other mcp server id":       func(h *gen.AdminMcpServerHealth) { h.Correlation.McpServerID = new(testHealthOtherID) },
+		"toolset_only with id":      func(h *gen.AdminMcpServerHealth) { h.Server.Source = "toolset_only" },
+		"nil scope":                 func(h *gen.AdminMcpServerHealth) { h.UserSessionIssuer.RemoteSessionClients[0].Scope = nil },
+		"nil grant types":           func(h *gen.AdminMcpServerHealth) { h.UserSessionIssuer.RemoteSessionClients[0].GrantTypes = nil },
 		"nil validation counts": func(h *gen.AdminMcpServerHealth) {
 			h.UserSessionIssuer.RemoteSessionClients[0].Sessions.ValidationStatusCounts = nil
 		},
-		"scopes on toolset":   func(h *gen.AdminMcpServerHealth) { h.Server.Source = "toolset" },
-		"legacy with issuer":  func(h *gen.AdminMcpServerHealth) { h.LegacyAuth = new("gram_private") },
-		"unknown legacy":      func(h *gen.AdminMcpServerHealth) { h.UserSessionIssuer = nil; h.LegacyAuth = new("basic") },
-		"unscoped attachment": func(h *gen.AdminMcpServerHealth) { h.UserSessionIssuer.AttachmentScope = "project:" + testProjectID },
-		"unknown authorization server mode": func(h *gen.AdminMcpServerHealth) {
-			h.UserSessionIssuer.AuthorizationServerMode = "per-request"
-		},
-		"unknown authn mode": func(h *gen.AdminMcpServerHealth) { h.UserSessionIssuer.AuthnChallengeMode = "silent" },
-		"unknown admission":  func(h *gen.AdminMcpServerHealth) { h.UserSessionIssuer.ClientIDMetadataAdmissionMode = new("any") },
-		"raw dcr mode": func(h *gen.AdminMcpServerHealth) {
-			h.UserSessionIssuer.DynamicClientRegistrationAdmissionMode = "closed"
-		},
-		"nil user sessions": func(h *gen.AdminMcpServerHealth) { h.UserSessionIssuer.Sessions = nil },
-		"negative live":     func(h *gen.AdminMcpServerHealth) { h.UserSessionIssuer.Sessions.Live = -1 },
+		"scopes on toolset":  func(h *gen.AdminMcpServerHealth) { h.Server.Source = "toolset" },
+		"legacy with issuer": func(h *gen.AdminMcpServerHealth) { h.LegacyAuth = new("gram_private") },
+		"nil user sessions":  func(h *gen.AdminMcpServerHealth) { h.UserSessionIssuer.Sessions = nil },
+		"negative live":      func(h *gen.AdminMcpServerHealth) { h.UserSessionIssuer.Sessions.Live = -1 },
 		"nil other server": func(h *gen.AdminMcpServerHealth) {
 			h.UserSessionIssuer.OtherServersUsingIssuer = append(h.UserSessionIssuer.OtherServersUsingIssuer, nil)
 		},
 		"nil client past the cap": func(h *gen.AdminMcpServerHealth) {
 			h.UserSessionIssuer.RemoteSessionClients = append(testHealthClients(maxHealthClients), nil)
 		},
-		"nil client":           func(h *gen.AdminMcpServerHealth) { h.UserSessionIssuer.RemoteSessionClients[0] = nil },
-		"unknown registration": func(h *gen.AdminMcpServerHealth) { h.UserSessionIssuer.RemoteSessionClients[0].Registration = "manual" },
-		"unknown auth method": func(h *gen.AdminMcpServerHealth) {
-			h.UserSessionIssuer.RemoteSessionClients[0].TokenEndpointAuthMethod = new("tls")
-		},
-		"too many scopes": func(h *gen.AdminMcpServerHealth) {
-			h.UserSessionIssuer.RemoteSessionClients[0].Scope = make([]string, maxHealthScopes+1)
-		},
-		"nil remote issuer": func(h *gen.AdminMcpServerHealth) { h.UserSessionIssuer.RemoteSessionClients[0].Issuer = nil },
-		"long issuer url": func(h *gen.AdminMcpServerHealth) {
-			h.UserSessionIssuer.RemoteSessionClients[0].Issuer.Issuer = "https://" + strings.Repeat("a", maxHealthIssuerURL)
-		},
-		"unknown pkce": func(h *gen.AdminMcpServerHealth) { h.UserSessionIssuer.RemoteSessionClients[0].Issuer.Pkce = "maybe" },
-		"unknown networking": func(h *gen.AdminMcpServerHealth) {
-			h.UserSessionIssuer.RemoteSessionClients[0].Issuer.Networking = "vpn"
-		},
+		"nil client":          func(h *gen.AdminMcpServerHealth) { h.UserSessionIssuer.RemoteSessionClients[0] = nil },
+		"nil remote issuer":   func(h *gen.AdminMcpServerHealth) { h.UserSessionIssuer.RemoteSessionClients[0].Issuer = nil },
 		"nil remote sessions": func(h *gen.AdminMcpServerHealth) { h.UserSessionIssuer.RemoteSessionClients[0].Sessions = nil },
 		"unknown status key": func(h *gen.AdminMcpServerHealth) {
 			h.UserSessionIssuer.RemoteSessionClients[0].Sessions.ValidationStatusCounts["expired"] = 1
@@ -453,7 +421,6 @@ func TestDescribeMCPServerHealthFailsClosedOnMalformedResults(t *testing.T) {
 		"disabled with counts": func(c *gen.AdminMcpServerToolCalls) { c.Type = "logging:disabled" },
 		"enabled no outcomes":  func(c *gen.AdminMcpServerToolCalls) { c.Outcomes = nil },
 		"negative outcome":     func(c *gen.AdminMcpServerToolCalls) { c.Outcomes.Failed = -1 },
-		"bad watermark":        func(c *gen.AdminMcpServerToolCalls) { c.Watermark = new("soon") },
 		"disabled with bucket": func(c *gen.AdminMcpServerToolCalls) {
 			*c = gen.AdminMcpServerToolCalls{Type: "logging:disabled", BucketSeconds: new(int64(86400))}
 		},
@@ -488,21 +455,12 @@ func TestDescribeMCPServerHealthContextAvailability(t *testing.T) {
 func TestDescribeMCPServerHealthOmitsResourceScopesOutsideBounds(t *testing.T) {
 	t.Parallel()
 	cases := map[string]func(*gen.AdminMcpServerHealth){
-		"empty resource url":   func(h *gen.AdminMcpServerHealth) { h.ResourceScopes.ResourceURL = "" },
 		"nil pinned scopes":    func(h *gen.AdminMcpServerHealth) { h.ResourceScopes.PinnedScopes = nil },
-		"empty pinned scope":   func(h *gen.AdminMcpServerHealth) { h.ResourceScopes.PinnedScopes = []string{""} },
 		"nil challenge scopes": func(h *gen.AdminMcpServerHealth) { h.ResourceScopes.ChallengeScopes = nil },
 		"negative shared":      func(h *gen.AdminMcpServerHealth) { h.ResourceScopes.SharedServerCount = -1 },
-		"unknown scope source": func(h *gen.AdminMcpServerHealth) { h.ResourceScopes.Clients[0].ScopeSource = "guess" },
 		"inexact scope client": func(h *gen.AdminMcpServerHealth) { h.ResourceScopes.Clients[0].ClientID = "client" },
 		"nil scope client": func(h *gen.AdminMcpServerHealth) {
 			h.ResourceScopes.Clients = append(h.ResourceScopes.Clients, nil)
-		},
-		"too many pinned": func(h *gen.AdminMcpServerHealth) {
-			h.ResourceScopes.PinnedScopes = make([]string, maxHealthPinnedScopes+1)
-			for i := range h.ResourceScopes.PinnedScopes {
-				h.ResourceScopes.PinnedScopes[i] = "scope"
-			}
 		},
 	}
 	for name, alter := range cases {
@@ -515,6 +473,7 @@ func TestDescribeMCPServerHealthOmitsResourceScopesOutsideBounds(t *testing.T) {
 			var output MCPServerHealth
 			require.NoError(t, json.Unmarshal(data, &output))
 			require.Nil(t, output.ResourceScopes)
+			require.Contains(t, output.NotShown, "resource_scopes")
 			require.NotNil(t, output.UserSessionIssuer, "the rest of the report survives")
 		})
 	}
@@ -575,8 +534,8 @@ func TestDescribeMCPServerHealthCutsRemoteSessionClientsAtTheCap(t *testing.T) {
 
 			ranks := map[string]healthClientRank{}
 			for _, c := range clients {
-				rank, ok := rankHealthClient(c)
-				require.True(t, ok)
+				rank, err := rankHealthClient(c)
+				require.NoError(t, err)
 				ranks[c.ID] = rank
 			}
 			listed := make([]string, 0, len(issuer.RemoteSessionClients))
@@ -702,14 +661,14 @@ func TestDescribeMCPServerHealthNamesEachRefusal(t *testing.T) {
 	var logs bytes.Buffer
 	reads = testServerHealthReads()
 	reads.logger = slog.New(slog.NewJSONHandler(&logs, nil))
-	reads.health.UserSessionIssuer.RemoteSessionClients[0].Issuer.Pkce = "maybe"
+	reads.health.UserSessionIssuer.RemoteSessionClients[0].Issuer.ID = "remote-secret-value"
 	body, _, isError = callServerHealthTool(t, reads, nil, healthArgs(""))
 	require.True(t, isError)
 	require.Contains(t, body, errServerHealthOutsideBounds.Error())
 	require.Contains(t, logs.String(), "drop admin MCP server health report")
-	require.Contains(t, logs.String(), "MCP sign-in: listed client outside bounds")
+	require.Contains(t, logs.String(), "MCP sign-in: remote session client: issuer.id invalid")
 	require.Contains(t, logs.String(), testHealthServerID)
-	require.NotContains(t, logs.String(), "maybe", "values are never logged")
+	require.NotContains(t, logs.String(), "remote-secret-value", "values are never logged")
 
 	// Unverified staff still learn nothing.
 	reads = testServerHealthReads()
@@ -805,14 +764,19 @@ func TestDescribeMCPServerHealthChecksOnlyListedClientsForDisplayBounds(t *testi
 	require.Equal(t, maxHealthClients+2, output.UserSessionIssuer.RemoteSessionClientTotals.Clients)
 	require.NotContains(t, string(data), idle.ID)
 
-	// The same client listed still fails closed.
+	// The same client listed is shown with its scope list cut.
 	idle.UpstreamRejectedAt = new("2026-09-20T00:00:00Z")
 	idle.Sessions.LinkedSubjects = 1000
 	reads = testServerHealthReads()
 	reads.health.UserSessionIssuer.RemoteSessionClients = append(slices.Clone(clients), idle)
-	body, _, isError = callServerHealthTool(t, reads, nil, healthArgs(""))
-	require.True(t, isError)
-	require.Contains(t, body, errServerHealthOutsideBounds.Error())
+	body, data, isError = callServerHealthTool(t, reads, nil, healthArgs(""))
+	require.False(t, isError, body)
+	output = MCPServerHealth{}
+	require.NoError(t, json.Unmarshal(data, &output))
+	require.Len(t, output.UserSessionIssuer.RemoteSessionClients, maxHealthClients)
+	shown := healthClientByID(t, output, idle.ID)
+	require.Len(t, shown.Scope, maxHealthScopes)
+	require.Equal(t, 1, shown.ScopeMore)
 }
 
 func TestHealthNotFoundHonorsTheOuterError(t *testing.T) {
@@ -821,4 +785,345 @@ func TestHealthNotFoundHonorsTheOuterError(t *testing.T) {
 	require.False(t, healthNotFound(wrapped))
 	require.True(t, healthNotFound(oops.C(oops.CodeNotFound)))
 	require.True(t, healthNotFound(&goa.ServiceError{Name: "not_found", ID: "x", Message: "not found"}))
+}
+
+func healthScopes(n int) []string {
+	scopes := make([]string, 0, n)
+	for i := range n {
+		scopes = append(scopes, fmt.Sprintf("scope-%d", i))
+	}
+	return scopes
+}
+
+func callServerHealthWithLogs(t *testing.T, reads *recordingServerHealthReader) (MCPServerHealth, string, string) {
+	t.Helper()
+	var logs bytes.Buffer
+	reads.logger = slog.New(slog.NewJSONHandler(&logs, nil))
+	body, data, isError := callServerHealthTool(t, reads, nil, healthArgs(""))
+	require.False(t, isError, body)
+	var output MCPServerHealth
+	require.NoError(t, json.Unmarshal(data, &output))
+	return output, string(data), logs.String()
+}
+
+func healthClientByID(t *testing.T, output MCPServerHealth, id string) MCPServerHealthRemoteSessionClient {
+	t.Helper()
+	require.NotNil(t, output.UserSessionIssuer)
+	for _, c := range output.UserSessionIssuer.RemoteSessionClients {
+		if c.ID == id {
+			return c
+		}
+	}
+	require.FailNow(t, "client not listed")
+	return MCPServerHealthRemoteSessionClient{}
+}
+
+func TestDescribeMCPServerHealthCutsLongClientListsAndKeepsTheClient(t *testing.T) {
+	t.Parallel()
+	reads := testServerHealthReads()
+	client := reads.health.UserSessionIssuer.RemoteSessionClients[0]
+	client.Scope = healthScopes(190)
+	client.GrantTypes = healthScopes(maxHealthGrantTypes + 4)
+	client.Issuer.ScopeOverride = healthScopes(maxHealthScopes + 6)
+
+	output, _, logs := callServerHealthWithLogs(t, reads)
+	listed := healthClientByID(t, output, testHealthClientID)
+	require.Equal(t, healthScopes(maxHealthScopes), listed.Scope, "the first entries are kept in order")
+	require.Equal(t, 190-maxHealthScopes, listed.ScopeMore)
+	require.Len(t, listed.GrantTypes, maxHealthGrantTypes)
+	require.Equal(t, 4, listed.GrantTypesMore)
+	require.Len(t, listed.Issuer.ScopeOverride, maxHealthScopes)
+	require.Equal(t, 6, listed.Issuer.ScopeOverrideMore)
+	require.Empty(t, listed.NotShown)
+	require.Equal(t, "dcr", listed.Registration, "the rest of the client is shown")
+	require.Equal(t, int64(3), listed.Sessions.LinkedSubjects)
+	require.NotNil(t, output.ResourceScopes)
+
+	require.Contains(t, logs, "trim admin MCP server health report")
+	require.Contains(t, logs, "user_session_issuer.remote_session_clients.scope:over_limit")
+	require.Contains(t, logs, "user_session_issuer.remote_session_clients.grant_types:over_limit")
+	require.Contains(t, logs, "user_session_issuer.remote_session_clients.issuer.scope_override:over_limit")
+	require.Contains(t, logs, testHealthServerID)
+	require.NotContains(t, logs, "scope-100", "values are never logged")
+
+	// A list within its cap has no count and no log line.
+	output, data, logs := callServerHealthWithLogs(t, testServerHealthReads())
+	require.Zero(t, healthClientByID(t, output, testHealthClientID).ScopeMore)
+	require.NotContains(t, data, "scope_more")
+	require.NotContains(t, data, "not_shown")
+	require.NotContains(t, logs, "trim admin MCP server health report")
+}
+
+func TestDescribeMCPServerHealthMarksValuesItCannotShow(t *testing.T) {
+	t.Parallel()
+	const sentinel = "sentinel-value"
+	long := sentinel + strings.Repeat("x", maxHealthValueLength)
+	listed := func(h *gen.AdminMcpServerHealth) *gen.AdminMcpServerHealthRemoteSessionClient {
+		return h.UserSessionIssuer.RemoteSessionClients[0]
+	}
+	cases := []struct {
+		name   string
+		mutate func(*gen.AdminMcpServerHealth)
+		check  func(*testing.T, MCPServerHealth)
+		note   string
+	}{
+		{"long issuer url", func(h *gen.AdminMcpServerHealth) {
+			listed(h).Issuer.Issuer = "https://" + sentinel + strings.Repeat("a", maxHealthIssuerURL)
+		}, func(t *testing.T, o MCPServerHealth) {
+			t.Helper()
+			c := healthClientByID(t, o, testHealthClientID)
+			require.Equal(t, healthNotShown, c.Issuer.Issuer)
+			require.Equal(t, []string{"issuer"}, c.Issuer.NotShown)
+		}, "user_session_issuer.remote_session_clients.issuer.issuer:too_long"},
+		{"long issuer name", func(h *gen.AdminMcpServerHealth) { listed(h).Issuer.Name = new(long) }, func(t *testing.T, o MCPServerHealth) {
+			t.Helper()
+			c := healthClientByID(t, o, testHealthClientID)
+			require.Equal(t, healthNotShown, *c.Issuer.Name)
+			require.Contains(t, c.Issuer.NotShown, "name")
+		}, "user_session_issuer.remote_session_clients.issuer.name:too_long"},
+		{"long issuer slug", func(h *gen.AdminMcpServerHealth) { listed(h).Issuer.Slug = long }, func(t *testing.T, o MCPServerHealth) {
+			t.Helper()
+			require.Equal(t, healthNotShown, healthClientByID(t, o, testHealthClientID).Issuer.Slug)
+		}, "user_session_issuer.remote_session_clients.issuer.slug:too_long"},
+		{"unknown pkce", func(h *gen.AdminMcpServerHealth) { listed(h).Issuer.Pkce = sentinel }, func(t *testing.T, o MCPServerHealth) {
+			t.Helper()
+			require.Equal(t, healthNotShown, healthClientByID(t, o, testHealthClientID).Issuer.PKCE)
+		}, "user_session_issuer.remote_session_clients.issuer.pkce:unknown_value"},
+		{"unknown networking", func(h *gen.AdminMcpServerHealth) { listed(h).Issuer.Networking = sentinel }, func(t *testing.T, o MCPServerHealth) {
+			t.Helper()
+			require.Equal(t, healthNotShown, healthClientByID(t, o, testHealthClientID).Issuer.Networking)
+		}, "user_session_issuer.remote_session_clients.issuer.networking:unknown_value"},
+		{"unknown registration", func(h *gen.AdminMcpServerHealth) { listed(h).Registration = sentinel }, func(t *testing.T, o MCPServerHealth) {
+			t.Helper()
+			c := healthClientByID(t, o, testHealthClientID)
+			require.Equal(t, healthNotShown, c.Registration)
+			require.Equal(t, []string{"registration"}, c.NotShown)
+		}, "user_session_issuer.remote_session_clients.registration:unknown_value"},
+		{"unknown auth method", func(h *gen.AdminMcpServerHealth) { listed(h).TokenEndpointAuthMethod = new(sentinel) }, func(t *testing.T, o MCPServerHealth) {
+			t.Helper()
+			require.Equal(t, healthNotShown, *healthClientByID(t, o, testHealthClientID).TokenEndpointAuthMethod)
+		}, "user_session_issuer.remote_session_clients.token_endpoint_auth_method:unknown_value"},
+		{"unscoped client attachment", func(h *gen.AdminMcpServerHealth) { listed(h).AttachmentScope = "project:" + sentinel }, func(t *testing.T, o MCPServerHealth) {
+			t.Helper()
+			require.Equal(t, healthNotShown, healthClientByID(t, o, testHealthClientID).AttachmentScope)
+		}, "user_session_issuer.remote_session_clients.attachment_scope:unknown_value"},
+		{"sub-hour client inactivity", func(h *gen.AdminMcpServerHealth) { listed(h).SessionInactivityTimeoutSeconds = new(int64(1800)) }, func(t *testing.T, o MCPServerHealth) {
+			t.Helper()
+			c := healthClientByID(t, o, testHealthClientID)
+			require.Nil(t, c.SessionInactivityTimeoutSeconds)
+			require.Contains(t, c.NotShown, "session_inactivity_timeout_seconds")
+		}, "user_session_issuer.remote_session_clients.session_inactivity_timeout_seconds:out_of_range"},
+		{"zero client maximum", func(h *gen.AdminMcpServerHealth) { listed(h).SessionMaximumDurationSeconds = new(int64(0)) }, func(t *testing.T, o MCPServerHealth) {
+			t.Helper()
+			require.Nil(t, healthClientByID(t, o, testHealthClientID).SessionMaximumDurationSeconds)
+		}, "user_session_issuer.remote_session_clients.session_maximum_duration_seconds:out_of_range"},
+		{"bad rejected time", func(h *gen.AdminMcpServerHealth) { listed(h).UpstreamRejectedAt = new(sentinel) }, func(t *testing.T, o MCPServerHealth) {
+			t.Helper()
+			c := healthClientByID(t, o, testHealthClientID)
+			require.Nil(t, c.UpstreamRejectedAt)
+			require.Contains(t, c.NotShown, "upstream_rejected_at")
+			require.Equal(t, 2, o.UserSessionIssuer.RemoteSessionClientTotals.UpstreamRejected, "still counted as rejected")
+		}, "user_session_issuer.remote_session_clients.upstream_rejected_at:invalid_time"},
+		{"bad first linked time", func(h *gen.AdminMcpServerHealth) { listed(h).Sessions.FirstLinkedAt = new(sentinel) }, func(t *testing.T, o MCPServerHealth) {
+			t.Helper()
+			c := healthClientByID(t, o, testHealthClientID)
+			require.Nil(t, c.Sessions.FirstLinkedAt)
+			require.Equal(t, []string{"first_linked_at"}, c.Sessions.NotShown)
+		}, "user_session_issuer.remote_session_clients.sessions.first_linked_at:invalid_time"},
+		{"unshowable scope entries", func(h *gen.AdminMcpServerHealth) { listed(h).Scope = []string{"read", "", long} }, func(t *testing.T, o MCPServerHealth) {
+			t.Helper()
+			c := healthClientByID(t, o, testHealthClientID)
+			require.Equal(t, []string{"read"}, c.Scope)
+			require.Equal(t, 2, c.ScopeMore)
+			require.Equal(t, []string{"scope"}, c.NotShown)
+		}, "user_session_issuer.remote_session_clients.scope:invalid_entry"},
+		{"long server name", func(h *gen.AdminMcpServerHealth) { h.Server.Name = long }, func(t *testing.T, o MCPServerHealth) {
+			t.Helper()
+			require.Equal(t, healthNotShown, o.Server.Name)
+			require.Equal(t, []string{"name"}, o.Server.NotShown)
+		}, "server.name:too_long"},
+		{"unknown visibility", func(h *gen.AdminMcpServerHealth) { h.Server.Visibility = sentinel }, func(t *testing.T, o MCPServerHealth) {
+			t.Helper()
+			require.Equal(t, healthNotShown, o.Server.Visibility)
+		}, "server.visibility:unknown_value"},
+		{"unbounded fractional seconds", func(h *gen.AdminMcpServerHealth) {
+			h.Server.CreatedAt = "2026-01-01T00:00:00." + strings.Repeat("1", maxHealthTimeLength) + "Z"
+		}, func(t *testing.T, o MCPServerHealth) {
+			t.Helper()
+			require.Equal(t, healthNotShown, o.Server.CreatedAt)
+		}, "server.created_at:invalid_time"},
+		{"bad server created_at", func(h *gen.AdminMcpServerHealth) { h.Server.CreatedAt = sentinel }, func(t *testing.T, o MCPServerHealth) {
+			t.Helper()
+			require.Equal(t, healthNotShown, o.Server.CreatedAt)
+		}, "server.created_at:invalid_time"},
+		{"empty url slug", func(h *gen.AdminMcpServerHealth) { h.Correlation.URLSlug = new("") }, func(t *testing.T, o MCPServerHealth) {
+			t.Helper()
+			require.Nil(t, o.Correlation.URLSlug)
+			require.Equal(t, []string{"url_slug"}, o.Correlation.NotShown)
+		}, "correlation.url_slug:invalid"},
+		{"long toolset slug", func(h *gen.AdminMcpServerHealth) { h.Correlation.ToolsetSlug = new(long) }, func(t *testing.T, o MCPServerHealth) {
+			t.Helper()
+			require.Nil(t, o.Correlation.ToolsetSlug)
+		}, "correlation.toolset_slug:invalid"},
+		{"unknown authn mode", func(h *gen.AdminMcpServerHealth) { h.UserSessionIssuer.AuthnChallengeMode = sentinel }, func(t *testing.T, o MCPServerHealth) {
+			t.Helper()
+			require.Equal(t, healthNotShown, o.UserSessionIssuer.AuthnChallengeMode)
+			require.Equal(t, []string{"authn_challenge_mode"}, o.UserSessionIssuer.NotShown)
+		}, "user_session_issuer.authn_challenge_mode:unknown_value"},
+		{"raw dcr mode", func(h *gen.AdminMcpServerHealth) {
+			h.UserSessionIssuer.DynamicClientRegistrationAdmissionMode = sentinel
+		}, func(t *testing.T, o MCPServerHealth) {
+			t.Helper()
+			require.Equal(t, healthNotShown, o.UserSessionIssuer.DynamicClientRegistrationAdmissionMode)
+		}, "user_session_issuer.dynamic_client_registration_admission_mode:unknown_value"},
+		{"unknown admission", func(h *gen.AdminMcpServerHealth) { h.UserSessionIssuer.ClientIDMetadataAdmissionMode = new(sentinel) }, func(t *testing.T, o MCPServerHealth) {
+			t.Helper()
+			require.Equal(t, healthNotShown, *o.UserSessionIssuer.ClientIDMetadataAdmissionMode)
+		}, "user_session_issuer.client_id_metadata_admission_mode:unknown_value"},
+		{"zero issuer inactivity", func(h *gen.AdminMcpServerHealth) { h.UserSessionIssuer.SessionInactivityTimeoutSeconds = new(int64(0)) }, func(t *testing.T, o MCPServerHealth) {
+			t.Helper()
+			require.Nil(t, o.UserSessionIssuer.SessionInactivityTimeoutSeconds)
+		}, "user_session_issuer.session_inactivity_timeout_seconds:out_of_range"},
+		{"bad last issued time", func(h *gen.AdminMcpServerHealth) { h.UserSessionIssuer.Sessions.LastIssuedAt = new(sentinel) }, func(t *testing.T, o MCPServerHealth) {
+			t.Helper()
+			require.Nil(t, o.UserSessionIssuer.Sessions.LastIssuedAt)
+			require.Equal(t, []string{"last_issued_at"}, o.UserSessionIssuer.Sessions.NotShown)
+		}, "user_session_issuer.sessions.last_issued_at:invalid_time"},
+		{"long trusted client id", func(h *gen.AdminMcpServerHealth) { h.UserSessionIssuer.TrustedRemoteSession.ClientID = long }, func(t *testing.T, o MCPServerHealth) {
+			t.Helper()
+			require.Equal(t, healthNotShown, o.UserSessionIssuer.TrustedRemoteSession.ClientID)
+			require.Equal(t, []string{"client_id"}, o.UserSessionIssuer.TrustedRemoteSession.NotShown)
+		}, "user_session_issuer.trusted_remote_session.client_id:too_long"},
+		{"empty trusted client id", func(h *gen.AdminMcpServerHealth) { h.UserSessionIssuer.TrustedRemoteSession.ClientID = "" }, func(t *testing.T, o MCPServerHealth) {
+			t.Helper()
+			require.Equal(t, healthNotShown, o.UserSessionIssuer.TrustedRemoteSession.ClientID)
+		}, "user_session_issuer.trusted_remote_session.client_id:empty"},
+		{"unshowable advertised scopes", func(h *gen.AdminMcpServerHealth) { h.ResourceScopes.AdvertisedScopes = []string{"", long} }, func(t *testing.T, o MCPServerHealth) {
+			t.Helper()
+			require.Empty(t, o.ResourceScopes.AdvertisedScopes)
+			require.Equal(t, 2, o.ResourceScopes.AdvertisedScopesMore)
+			require.Equal(t, []string{"advertised_scopes"}, o.ResourceScopes.NotShown)
+		}, "resource_scopes.advertised_scopes:invalid_entry"},
+		{"long other server name", func(h *gen.AdminMcpServerHealth) { h.UserSessionIssuer.OtherServersUsingIssuer[0].Name = long }, func(t *testing.T, o MCPServerHealth) {
+			t.Helper()
+			require.Equal(t, healthNotShown, o.UserSessionIssuer.OtherServersUsingIssuer[0].Name)
+			require.Equal(t, []string{"name"}, o.UserSessionIssuer.OtherServersUsingIssuer[0].NotShown)
+		}, "user_session_issuer.other_servers_using_issuer.name:too_long"},
+		{"unknown upstream status", func(h *gen.AdminMcpServerHealth) { h.UpstreamAuth.Status = sentinel }, func(t *testing.T, o MCPServerHealth) {
+			t.Helper()
+			require.Equal(t, healthNotShown, o.UpstreamAuth.Status)
+		}, "upstream_auth.status:unknown_value"},
+		{"unknown auth client type", func(h *gen.AdminMcpServerHealth) { h.UpstreamAuth.AuthClients[0].ClientType = sentinel }, func(t *testing.T, o MCPServerHealth) {
+			t.Helper()
+			require.Equal(t, healthNotShown, o.UpstreamAuth.AuthClients[0].ClientType)
+			require.Equal(t, []string{"client_type"}, o.UpstreamAuth.AuthClients[0].NotShown)
+		}, "upstream_auth.auth_clients.client_type:unknown_value"},
+		{"unknown legacy", func(h *gen.AdminMcpServerHealth) { h.UserSessionIssuer = nil; h.LegacyAuth = new(sentinel) }, func(t *testing.T, o MCPServerHealth) {
+			t.Helper()
+			require.Equal(t, healthNotShown, *o.LegacyAuth)
+			require.Equal(t, []string{"legacy_auth"}, o.NotShown)
+		}, "report.legacy_auth:unknown_value"},
+		{"empty resource url", func(h *gen.AdminMcpServerHealth) { h.ResourceScopes.ResourceURL = "" }, func(t *testing.T, o MCPServerHealth) {
+			t.Helper()
+			require.Equal(t, healthNotShown, o.ResourceScopes.ResourceURL)
+			require.Equal(t, []string{"resource_url"}, o.ResourceScopes.NotShown)
+		}, "resource_scopes.resource_url:empty"},
+		{"too many pinned scopes", func(h *gen.AdminMcpServerHealth) {
+			h.ResourceScopes.PinnedScopes = healthScopes(maxHealthPinnedScopes + 1)
+		}, func(t *testing.T, o MCPServerHealth) {
+			t.Helper()
+			require.Len(t, o.ResourceScopes.PinnedScopes, maxHealthPinnedScopes)
+			require.Equal(t, 1, o.ResourceScopes.PinnedScopesMore)
+		}, "resource_scopes.pinned_scopes:over_limit"},
+		{"empty pinned scope", func(h *gen.AdminMcpServerHealth) { h.ResourceScopes.PinnedScopes = []string{""} }, func(t *testing.T, o MCPServerHealth) {
+			t.Helper()
+			require.Empty(t, o.ResourceScopes.PinnedScopes)
+			require.NotNil(t, o.ResourceScopes.PinnedScopes)
+			require.Equal(t, 1, o.ResourceScopes.PinnedScopesMore)
+		}, "resource_scopes.pinned_scopes:invalid_entry"},
+		{"unknown scope source", func(h *gen.AdminMcpServerHealth) { h.ResourceScopes.Clients[0].ScopeSource = sentinel }, func(t *testing.T, o MCPServerHealth) {
+			t.Helper()
+			require.Equal(t, healthNotShown, o.ResourceScopes.Clients[0].ScopeSource)
+			require.Equal(t, []string{"scope_source"}, o.ResourceScopes.Clients[0].NotShown)
+		}, "resource_scopes.clients.scope_source:unknown_value"},
+		{"too many requested scopes", func(h *gen.AdminMcpServerHealth) {
+			h.ResourceScopes.Clients[0].RequestedScopes = healthScopes(maxHealthResourceScopes + 2)
+		}, func(t *testing.T, o MCPServerHealth) {
+			t.Helper()
+			require.Len(t, o.ResourceScopes.Clients[0].RequestedScopes, maxHealthResourceScopes)
+			require.Equal(t, 2, o.ResourceScopes.Clients[0].RequestedScopesMore)
+		}, "resource_scopes.clients.requested_scopes:over_limit"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			reads := testServerHealthReads()
+			tc.mutate(reads.health)
+			output, data, logs := callServerHealthWithLogs(t, reads)
+			tc.check(t, output)
+			require.NotContains(t, data, sentinel)
+			require.Contains(t, logs, tc.note)
+			require.NotContains(t, logs, sentinel, "values are never logged")
+		})
+	}
+
+	calls := testServerHealthReads()
+	calls.calls.Watermark = new(sentinel)
+	output, data, logs := callServerHealthWithLogs(t, calls)
+	require.Nil(t, output.ToolCalls.Watermark)
+	require.Equal(t, []string{"watermark"}, output.ToolCalls.NotShown)
+	require.Equal(t, int64(90), output.ToolCalls.Outcomes.Success)
+	require.NotContains(t, data, sentinel)
+	require.Contains(t, logs, "tool_calls.watermark:invalid_time")
+}
+
+func TestDescribeMCPServerHealthShowsSeveralUnshowableValuesAtOnce(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("x", maxHealthValueLength+1)
+	clients := testHealthClients(maxHealthClients + 10)
+	// The top-ranked client has several values the tool cannot show.
+	top := clients[0]
+	top.Sessions.LinkedSubjects = 1000
+	top.Scope = healthScopes(190)
+	top.GrantTypes = healthScopes(maxHealthGrantTypes + 1)
+	top.Registration = "manual"
+	top.Issuer.Issuer = "https://" + strings.Repeat("a", maxHealthIssuerURL)
+	top.Issuer.Name = new(long)
+	top.Issuer.Pkce = "maybe"
+	// An unlisted client with bad display fields is never projected.
+	idle := testHealthClient("ffffffff-ffff-4fff-bfff-ffffffffffff", "manual")
+	idle.UpstreamRejectedAt = nil
+	idle.Sessions.LinkedSubjects = 0
+	idle.Sessions.ValidationStatusCounts = map[string]int64{}
+	idle.Scope = healthScopes(500)
+	idle.Issuer.Issuer = ""
+	idle.Issuer.Networking = "vpn"
+	reads := testServerHealthReads()
+	reads.health.UserSessionIssuer.RemoteSessionClients = append(slices.Clone(clients), idle)
+	reads.health.Server.Name = long
+
+	output, data, logs := callServerHealthWithLogs(t, reads)
+	listed := healthClientByID(t, output, top.ID)
+	require.Len(t, listed.Scope, maxHealthScopes)
+	require.Equal(t, 190-maxHealthScopes, listed.ScopeMore)
+	require.Equal(t, 1, listed.GrantTypesMore)
+	require.Equal(t, []string{"registration"}, listed.NotShown)
+	require.ElementsMatch(t, []string{"issuer", "name", "pkce"}, listed.Issuer.NotShown)
+	require.Equal(t, []string{"name"}, output.Server.NotShown)
+	require.Len(t, output.UserSessionIssuer.RemoteSessionClients, maxHealthClients)
+	require.Equal(t, maxHealthClients+11, output.UserSessionIssuer.RemoteSessionClientTotals.Clients)
+	require.NotContains(t, data, idle.ID)
+	require.NotContains(t, logs, "issuer.networking", "unlisted clients are not projected")
+	for _, note := range []string{
+		"server.name:too_long",
+		"user_session_issuer.remote_session_clients.scope:over_limit",
+		"user_session_issuer.remote_session_clients.grant_types:over_limit",
+		"user_session_issuer.remote_session_clients.registration:unknown_value",
+		"user_session_issuer.remote_session_clients.issuer.issuer:too_long",
+		"user_session_issuer.remote_session_clients.issuer.name:too_long",
+		"user_session_issuer.remote_session_clients.issuer.pkce:unknown_value",
+	} {
+		require.Contains(t, logs, note)
+	}
+	require.Equal(t, 1, strings.Count(logs, "trim admin MCP server health report"), "one line per report")
 }

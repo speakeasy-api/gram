@@ -211,7 +211,7 @@ func (s *Service) buildMCPServerHealth(ctx context.Context, queries *repo.Querie
 	switch server.Visibility {
 	case "disabled", "private", "public":
 	default:
-		return nil, fmt.Errorf("%w: visibility %q", errHealthMalformed, server.Visibility)
+		return nil, fmt.Errorf("%w: visibility unknown", errHealthMalformed)
 	}
 
 	result := &gen.AdminMcpServerHealth{
@@ -313,7 +313,7 @@ func (s *Service) readUserSessionIssuer(ctx context.Context, queries *repo.Queri
 	switch row.AuthnChallengeMode {
 	case "chain", "interactive":
 	default:
-		return nil, fmt.Errorf("%w: authn challenge mode %q", errHealthMalformed, row.AuthnChallengeMode)
+		return nil, fmt.Errorf("%w: authn challenge mode unknown", errHealthMalformed)
 	}
 	scope, err := healthAttachmentScope(row.AttachmentScope)
 	if err != nil {
@@ -323,7 +323,7 @@ func (s *Service) readUserSessionIssuer(ctx context.Context, queries *repo.Queri
 	if row.ClientIDMetadataAdmissionMode.Valid {
 		mode, ok := admission.ResolveMode(row.ClientIDMetadataAdmissionMode.String, true)
 		if !ok {
-			return nil, fmt.Errorf("%w: cimd admission mode %q", errHealthMalformed, row.ClientIDMetadataAdmissionMode.String)
+			return nil, fmt.Errorf("%w: cimd admission mode unknown", errHealthMalformed)
 		}
 		stored := string(mode)
 		admissionMode = &stored
@@ -460,7 +460,7 @@ func (s *Service) readRemoteSessionClients(ctx context.Context, queries *repo.Qu
 			return nil, fmt.Errorf("%w: validation counts for an unlisted client", errHealthMalformed)
 		}
 		if !validationStatuses[count.ValidationStatus] {
-			return nil, fmt.Errorf("%w: validation status %q", errHealthMalformed, count.ValidationStatus)
+			return nil, fmt.Errorf("%w: validation status unknown", errHealthMalformed)
 		}
 		entry.ValidationStatusCounts[count.ValidationStatus] = count.Sessions
 	}
@@ -492,7 +492,7 @@ func healthRemoteSessionClient(row repo.AdminListIssuerRemoteSessionClientsRow, 
 			method := row.TokenEndpointAuthMethod.String
 			authMethod = &method
 		default:
-			return nil, fmt.Errorf("%w: token endpoint auth method %q", errHealthMalformed, row.TokenEndpointAuthMethod.String)
+			return nil, fmt.Errorf("%w: token endpoint auth method unknown", errHealthMalformed)
 		}
 	}
 
