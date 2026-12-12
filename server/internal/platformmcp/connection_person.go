@@ -143,11 +143,64 @@ var stepLabels = map[string]string{
 	"mcp_request": "a request", "discovery_listing": "listing the gateway's servers", "discovery_member": "listing this server's tools",
 }
 
-// partLabels are plain names for the part of a connection a run of failures broke.
-var partLabels = map[mcpconnectionattempts.Part]string{
-	mcpconnectionattempts.PartAppSignIn:     "the app's sign-in to Speakeasy",
-	mcpconnectionattempts.PartServiceSignIn: "the sign-in to the service",
-	mcpconnectionattempts.PartServer:        "the server answering",
+// failingPartLabel names the part a run of failures broke as the problem tools do.
+func failingPartLabel(part mcpconnectionattempts.Part) string {
+	if part == mcpconnectionattempts.PartAppSignIn {
+		return partLabel("speakeasy")
+	}
+	return partLabel("service")
+}
+
+// changeSubjects are plain names for what an audited configuration change was made to.
+var changeSubjects = map[string]string{
+	"mcp-server": "The MCP server", "toolset": "The MCP server", "remote-mcp": "The MCP server",
+	"remote-mcp-server-header": "The MCP server's request headers", "mcp-endpoint": "The MCP server's address", "tunneled-mcp": "The MCP server's private network connection",
+	"meta-mcp":            "The gateway",
+	"user-session-issuer": "The MCP sign-in", "user-session-issuer-cimd-client": "The MCP sign-in", "user-session-client": "The MCP sign-in", "user-session-consent": "The MCP sign-in", "user-session": "The MCP sign-in",
+	"remote-session-issuer": "The service connection", "remote-session-client": "The service connection", "remote-session": "The service connection", "auth-client": "The service connection",
+	"identity-provider-connection": "The identity provider connection", "environment": "An environment",
+}
+
+// changeVerbs are plain words for a one-word change.
+var changeVerbs = map[string]string{
+	"create": "was added", "add": "was added", "duplicate": "was added", "delete": "was removed", "remove": "was removed",
+	"revoke": "was revoked", "disable": "was turned off", "enable": "was turned on",
+}
+
+// changeActions name the setting for known changes that the subject and verb alone would blur.
+var changeActions = map[string]string{
+	"mcp-server:update-upstream-auth-requirement":           "The MCP server's service sign-in requirement was changed.",
+	"mcp-server:update-scope-pin":                           "The MCP server's pinned sign-in scopes were changed.",
+	"auth-client:update-audience":                           "The service connection's audience was changed.",
+	"auth-client:update-headers":                            "The service connection's request headers were changed.",
+	"auth-client:attach-mcp-server":                         "The service connection was attached to the MCP server.",
+	"auth-client:detach-mcp-server":                         "The service connection was detached from the MCP server.",
+	"remote-session-client:attach-mcp-server":               "The service connection was attached to the MCP server.",
+	"remote-session-client:detach-mcp-server":               "The service connection was detached from the MCP server.",
+	"remote-session-client:attach-user-session-issuer":      "The service connection was linked to the MCP sign-in.",
+	"remote-session-client:detach-user-session-issuer":      "The service connection was unlinked from the MCP sign-in.",
+	"remote-session-client:revoke-sessions":                 "The service connection's sign-ins were revoked.",
+	"remote-session-client:enable-identity-chaining":        "Identity chaining was turned on for the service connection.",
+	"remote-session-client:disable-identity-chaining":       "Identity chaining was turned off for the service connection.",
+	"remote-session-client:update-identity-chaining-scopes": "The service connection's identity chaining scopes were changed.",
+	"tunneled-mcp:rotate-key":                               "The MCP server's private network connection key was rotated.",
+}
+
+// changeLabel says an audited configuration change in plain words, never the audit action's name.
+func changeLabel(action string) string {
+	if label, ok := changeActions[action]; ok {
+		return label
+	}
+	subject, tail, _ := strings.Cut(action, ":")
+	noun, ok := changeSubjects[subject]
+	if !ok {
+		noun = "A setting"
+	}
+	verb, ok := changeVerbs[tail]
+	if !ok {
+		verb = "was changed"
+	}
+	return noun + " " + verb + "."
 }
 
 // sharedCauseReasons are reasons recorded for the service and the MCP server alike;
@@ -378,7 +431,7 @@ func personOutput(projectSlug string, r *mcpconnectionhealth.PersonReport) Expla
 		for _, f := range c.Failing {
 			what, _ := sentence(f.Reason, r.Self, r.ReadsAll)
 			failing := ConnectionFailing{
-				Part: partLabels[f.Part], Service: registrationName(r, f.ServiceClientID), Reason: f.Reason, WhatHappened: what, OpeningReason: f.OpeningReason,
+				Part: failingPartLabel(f.Part), Service: registrationName(r, f.ServiceClientID), Reason: f.Reason, WhatHappened: what, OpeningReason: f.OpeningReason,
 				FailingSince: f.OpenedAt.UTC().Format(time.RFC3339), FailingSinceStart: string(cmp.Or(f.Start, mcpconnectionattempts.StartFirstFailure)), LastFailureAt: f.LastFailureAt.UTC().Format(time.RFC3339), Failures: f.Failures, LastWorkedAt: "",
 			}
 			if !f.LastWorkedAt.IsZero() {
@@ -389,7 +442,7 @@ func personOutput(projectSlug string, r *mcpconnectionhealth.PersonReport) Expla
 		out.Connections = append(out.Connections, conn)
 	}
 	for _, change := range r.ChangedAfterFailure {
-		out.SetupChangedAfterFailure = append(out.SetupChangedAfterFailure, SetupChange{At: change.At.UTC().Format(time.RFC3339), Change: change.Action, ByAdministrator: change.ByAdmin})
+		out.SetupChangedAfterFailure = append(out.SetupChangedAfterFailure, SetupChange{At: change.At.UTC().Format(time.RFC3339), Change: changeLabel(change.Action), ByAdministrator: change.ByAdmin})
 	}
 	apps := len(r.SignIns.SignIns)
 	for _, signIn := range r.SignIns.SignIns {

@@ -138,6 +138,10 @@ func TestGetMCPDiagnosticsOutput_ProjectsOnlyAllowlistedFields(t *testing.T) {
 			Reason:              reasonUnauthorizedDominant,
 			ReadinessExonerates: false,
 			Scope:               FaultScopeServerSpecific,
+			Connections: MCPConnectionSide{
+				Status: ConnectionSidePeopleFailing, PeopleFailing: 8, ProblemsTotal: 6, ProblemsTruncated: true, Message: "8 people cannot connect to this server now.",
+				Problems: []MCPConnectionSideProblem{{ProblemID: "problem-1", Headline: "8 people can't connect", Part: "the app connecting to Speakeasy", PeopleOnServer: 8, Since: "2026-08-21T10:00:00Z", SinceStart: "first_failure"}},
+			},
 		},
 	}
 
@@ -151,6 +155,8 @@ func TestGetMCPDiagnosticsOutput_ProjectsOnlyAllowlistedFields(t *testing.T) {
 		"clients", "client", "calls", "failures",
 		"clients_truncated",
 		"attribution", "fault", "reason", "readiness_exonerates", "scope",
+		"connections", "status", "people_failing", "problems_total", "problems_truncated", "message",
+		"problems", "problem_id", "headline", "part", "people_on_server", "since", "since_start",
 	}, decodeKeys(t, output))
 }
 

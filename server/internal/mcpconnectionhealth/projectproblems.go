@@ -26,17 +26,27 @@ import (
 )
 
 func (s *Service) ListProjectSuspectedProblems(ctx context.Context, payload *gen.ListProjectSuspectedProblemsPayload) (res *gen.ListProjectSuspectedProblemsResult, err error) {
-	return s.listProjectProblems(ctx, conv.PtrValOr(payload.Limit, maxProblems), "", false)
+	return s.listProjectProblems(ctx, conv.PtrValOr(payload.Limit, maxProblems), "", false, nil)
+}
+
+// ServerProblems is the project's suspected problems with a failure on one server.
+type ServerProblems struct {
+	*gen.ListProjectSuspectedProblemsResult
+	// People counts the distinct people failing on the server across every such problem, listed or not.
+	People int64
 }
 
 // ListProjectSuspectedProblemsOn is the project's problems with a failure on serverID,
 // directly or as a gateway member, for the Platform MCP. ProblemsTotal counts every
-// such problem, including ones past the first maxProblems that are not returned.
-func (s *Service) ListProjectSuspectedProblemsOn(ctx context.Context, serverID string) (*gen.ListProjectSuspectedProblemsResult, error) {
-	return s.listProjectProblems(ctx, maxProblems, serverID, true)
+// such problem, including ones past the first maxProblems that are not returned, and
+// each listed problem carries how many of its people failed on serverID.
+func (s *Service) ListProjectSuspectedProblemsOn(ctx context.Context, serverID string) (ServerProblems, error) {
+	var people int64
+	res, err := s.listProjectProblems(ctx, maxProblems, serverID, true, &people)
+	return ServerProblems{ListProjectSuspectedProblemsResult: res, People: people}, err
 }
 
-func (s *Service) listProjectProblems(ctx context.Context, limit int, serverID string, forPlatform bool) (res *gen.ListProjectSuspectedProblemsResult, err error) {
+func (s *Service) listProjectProblems(ctx context.Context, limit int, serverID string, forPlatform bool, peopleOnServer *int64) (res *gen.ListProjectSuspectedProblemsResult, err error) {
 	ctx, cancel := s.problemsContext(ctx)
 	defer cancel()
 	defer func() { err = s.answerProblems(ctx, err) }()
@@ -72,14 +82,34 @@ func (s *Service) listProjectProblems(ctx context.Context, limit int, serverID s
 	}
 	shown, total := read.problems, read.total
 	if serverID != "" {
-		on := map[string]bool{}
+		on := map[string]int64{}
+		people := map[string]bool{}
 		for _, p := range read.grouped {
-			if id := c.problemID(p); id != "" && peopleOn(p, serverID) > 0 {
-				on[id] = true
+			id := c.problemID(p)
+			if id == "" {
+				continue
+			}
+			here := map[string]bool{}
+			for _, e := range p.Episodes {
+				if e.ServerID == serverID || e.MemberID == serverID {
+					here[e.SubjectURN], people[e.SubjectURN] = true, true
+				}
+			}
+			if len(here) > 0 {
+				on[id] = int64(len(here))
 			}
 		}
-		shown = slices.DeleteFunc(slices.Clone(shown), func(p *gen.ProjectSuspectedProblem) bool { return !on[p.ID] })
+		shown = slices.DeleteFunc(slices.Clone(shown), func(p *gen.ProjectSuspectedProblem) bool { _, ok := on[p.ID]; return !ok })
+		// The read is shared, so each problem is copied before it carries this server's count.
+		for i, p := range shown {
+			cp := *p
+			cp.PeopleOnServerCount = new(on[p.ID])
+			shown[i] = &cp
+		}
 		total = int64(len(on))
+		if peopleOnServer != nil {
+			*peopleOnServer = int64(len(people))
+		}
 	}
 	shown = shown[:min(len(shown), limit)]
 	if result.Problems, err = s.linksForCaller(ctx, c, read, shown); err != nil {

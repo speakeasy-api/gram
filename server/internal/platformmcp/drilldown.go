@@ -4,6 +4,7 @@ package platformmcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
@@ -83,8 +84,12 @@ func (s *DiagnosticsService) resolveDrilldown(ctx context.Context, principal Pri
 	// GetMCP is the authorization boundary, exactly as it is for diagnostics:
 	// it fails closed for an MCP this principal cannot see, and every read below
 	// is scoped to what it returned.
+	// Denied and absent answer alike, so neither says whether the server exists.
 	if _, err := s.reader.GetMCP(ctx, principal, GetMCPInput{ProjectID: projectID, MCPID: mcpID}); err != nil {
-		return drilldownTarget{}, fmt.Errorf("resolve drilldown mcp: %w", err)
+		if errors.Is(err, ErrForbidden) {
+			return drilldownTarget{}, ErrDiagnosticsTargetNotFound
+		}
+		return drilldownTarget{}, diagnosticsTargetError("resolve drilldown mcp", err)
 	}
 	identity, err := s.serverIdentity(ctx, principal.OrganizationID, projectID, mcpID)
 	if err != nil {

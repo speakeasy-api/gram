@@ -1020,7 +1020,13 @@ func (r *PostgresReader) GetMCPForDiagnostics(ctx context.Context, principal Pri
 	if err != nil {
 		return MCP{}, fmt.Errorf("parse mcp id: %w: %w", ErrMCPIDInvalid, err)
 	}
-	return r.getMCPInventory(ctx, principal, project.ID, mcpID, false, "")
+	mcp, err := r.getMCPInventory(ctx, principal, project.ID, mcpID, false, "")
+	// The project is readable, so a server it does not list is reported as not found:
+	// gone, never there, or a gateway, alike.
+	if errors.Is(err, ErrForbidden) {
+		return MCP{}, ErrDiagnosticsTargetNotFound
+	}
+	return mcp, err
 }
 
 // getMCPInventory reads one MCP. withPluginMembership stays false for callers

@@ -32,7 +32,7 @@ func personReport(self, readsAll bool) *mcpconnectionhealth.PersonReport {
 			Ending:    mcpconnectionattempts.Ending{Step: "inbound_authorize", Outcome: mcpconnectionattempts.OutcomeAbandoned, Reason: "", At: now.Add(-time.Minute)},
 			SubReason: "", InProgress: false, ProviderHost: "", SignInProviderID: "", EarlierReason: "", LastConnectedAt: time.Time{}, Failing: nil,
 		}},
-		Names: map[string]string{}, SignInProviders: map[string]string{"provider-1": "Example Docs"}, ChangedAfterFailure: []mcpconnectionattempts.Change{{SubjectID: "s", Action: "mcp_server:update", ByAdmin: true, At: now.Add(-30 * time.Minute)}},
+		Names: map[string]string{}, SignInProviders: map[string]string{"provider-1": "Example Docs"}, ChangedAfterFailure: []mcpconnectionattempts.Change{{SubjectID: "s", Action: "mcp-server:update-upstream-auth-requirement", ByAdmin: true, At: now.Add(-30 * time.Minute)}},
 		SignIns: mcpconnectionhealth.PersonSignIns{SignIns: []mcpconnectionhealth.PersonSignIn{
 			{AppClientID: uuid.New(), ResourceUnrecorded: false, Lifetime: sessionlifetime.SignInLifetime{Kind: sessionlifetime.SignInBy, At: now.Add(14 * 24 * time.Hour), Idle: 0, IdleUntil: time.Time{}, Legacy: true}},
 			{AppClientID: uuid.New(), ResourceUnrecorded: false, Lifetime: sessionlifetime.SignInLifetime{Kind: sessionlifetime.SignInIdle, At: now.Add(90 * 24 * time.Hour), Idle: 7 * 24 * time.Hour, IdleUntil: now.Add(7 * 24 * time.Hour), Legacy: false}},
@@ -61,12 +61,13 @@ func TestExplainMCPConnection_OwnConnection(t *testing.T) {
 	require.Empty(t, failed.Latest.Technical)
 	require.Equal(t, "The server rejected the saved key.", failed.EarlierDifferentReason.WhatHappened, "your own connection reads in your words")
 	require.Len(t, failed.Failing, 1)
-	require.Equal(t, "the server answering", failed.Failing[0].Part)
+	require.Equal(t, "connecting to the service", failed.Failing[0].Part, "the part reads as the problem tools name it")
 	require.Equal(t, "earliest_seen", failed.Failing[0].FailingSinceStart, "the tool passes the read's start kind through")
 	unfinished := got.Connections[1]
 	require.Equal(t, "didnt_finish", unfinished.Latest.Outcome)
 	require.Equal(t, "This attempt didn't finish, and the record doesn't say why.", unfinished.Latest.WhatHappened)
 	require.Len(t, got.SetupChangedAfterFailure, 1)
+	require.Equal(t, "The MCP server's service sign-in requirement was changed.", got.SetupChangedAfterFailure[0].Change, "a change reads in words, never as the audit action")
 
 	require.Len(t, got.SignIns, 3)
 	require.Equal(t, "app 1 of 3", got.SignIns[0].App)
@@ -232,4 +233,25 @@ func TestExplainMCPConnection_OnlyHiddenAttempts(t *testing.T) {
 
 	r.ConnectionsHidden = false
 	require.Contains(t, personOutput("p", r).Message, "No connection attempts to this server were recorded")
+}
+
+func TestExplainMCPConnection_NamesPartsAndChangesInWords(t *testing.T) {
+	t.Parallel()
+	require.Equal(t, "the app connecting to Speakeasy", failingPartLabel(mcpconnectionattempts.PartAppSignIn))
+	require.Equal(t, "connecting to the service", failingPartLabel(mcpconnectionattempts.PartServiceSignIn))
+	require.Equal(t, "connecting to the service", failingPartLabel(mcpconnectionattempts.PartServer))
+	for action, want := range map[string]string{
+		"meta-mcp:add_member":                         "The gateway was changed.",
+		"user-session-issuer:delete":                  "The MCP sign-in was removed.",
+		"remote-session-client:update":                "The service connection was changed.",
+		"auth-client:disable":                         "The service connection was turned off.",
+		"toolset:create":                              "The MCP server was added.",
+		"something-new:rotate":                        "A setting was changed.",
+		"mcp-server:update-upstream-auth-requirement": "The MCP server's service sign-in requirement was changed.",
+		"mcp-server:update":                           "The MCP server was changed.",
+	} {
+		require.Equal(t, want, changeLabel(action), action)
+	}
+	changed := eventOf(mcpconnectionattempts.Ending{Step: "mcp_request", Outcome: mcpconnectionattempts.OutcomeFailed, Reason: "connection_changed", At: time.Now()}, uuid.Nil, "gateway_member_changed", false, false, true)
+	require.Equal(t, "gateway_member_changed", changed.SubReason, "the recorded sub-reason still tells which setting changed")
 }

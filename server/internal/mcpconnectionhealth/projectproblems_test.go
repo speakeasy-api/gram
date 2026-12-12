@@ -817,10 +817,15 @@ func TestListProjectSuspectedProblemsOn_MatchesAGatewayMember(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, on.Problems, 1)
 	require.Equal(t, int64(1), on.ProblemsTotal)
+	require.Equal(t, int64(2), on.People, "the people failing on the server")
+	require.Equal(t, int64(2), *on.Problems[0].PeopleOnServerCount)
 	elsewhere, err := ti.service.ListProjectSuspectedProblemsOn(ctx, uuid.NewString())
 	require.NoError(t, err)
 	require.Empty(t, elsewhere.Problems)
 	require.Zero(t, elsewhere.ProblemsTotal)
+	require.Zero(t, elsewhere.People)
+	project := ti.listProject(t, ctx, nil)
+	require.Nil(t, project.Problems[0].PeopleOnServerCount, "the shared read is not changed by a server's count")
 }
 
 // A server whose only problem sits past the first maxProblems groups is still counted.
@@ -851,6 +856,7 @@ func TestListProjectSuspectedProblemsOn_CountsPastTheCap(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, int64(1), on.ProblemsTotal)
 	require.Empty(t, on.Problems, "it is past the first read, so only its count is known")
+	require.Equal(t, int64(2), on.People, "its people are counted all the same")
 }
 
 // Sign-ins reaching their time limit open no problem, and every surface lists and counts the real one alike.

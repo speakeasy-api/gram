@@ -25,8 +25,8 @@ func (stubConnectionHealth) GetPersonReport(context.Context, mcpconnectionhealth
 	return nil, errStubConnectionHealth
 }
 
-func (stubConnectionHealth) ListProjectSuspectedProblemsOn(context.Context, string) (*gen.ListProjectSuspectedProblemsResult, error) {
-	return nil, errStubConnectionHealth
+func (stubConnectionHealth) ListProjectSuspectedProblemsOn(context.Context, string) (mcpconnectionhealth.ServerProblems, error) {
+	return mcpconnectionhealth.ServerProblems{}, errStubConnectionHealth
 }
 
 func (stubConnectionHealth) GetSignInSuspectedProblem(context.Context, *gen.GetSuspectedProblemPayload) (*gen.GetSuspectedProblemResult, error) {

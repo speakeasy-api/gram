@@ -1,0 +1,5 @@
+---
+"server": patch
+---
+
+The Platform MCP `get_mcp_diagnostics` tool now reads who has unresolved connection failures on the server, from the same suspected connection problems `list_connection_problems` lists. When people are failing to connect, its verdict is no longer "none": the reason is `people_failing_to_connect`, and `attribution.connections` gives how many people, which part of the connection failed and the problems to read next. When the connection side cannot be read, it says it was not checked. The `no_failures` reason keeps its value and now says it covers tool calls only. Diagnostics and the per-server drill-down tools answer an unknown server or a gateway ID with a clear not-found answer instead of "try again", an unknown project slug gets a readable answer instead of "platform mcp forbidden", `list_connection_problems` refuses a malformed server ID, and `explain_mcp_connection` names failing parts as the problem tools do and describes configuration changes in words without audit action names.

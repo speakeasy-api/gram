@@ -468,7 +468,11 @@ func addTool[In, Out any](r *Registrar, tool *mcp.Tool, meta ToolMeta, handler m
 			if result, ok := externalAuthorizationToolResult(err); ok {
 				return card(ctx, result, output, input), output, nil
 			}
-			return nil, output, r.failSafe(ctx, tool.Name, err)
+			safe := r.failSafe(ctx, tool.Name, err)
+			if errors.Is(safe, ErrForbidden) {
+				return card(ctx, forbiddenToolResult(), output, input), output, nil
+			}
+			return nil, output, safe
 		})
 	}
 
@@ -576,6 +580,14 @@ func (r *Registrar) failSafe(ctx context.Context, tool string, err error) error 
 }
 
 var recognisedSentinels = [...]error{ErrUnauthorized, ErrForbidden, ErrUnavailable}
+
+// forbiddenRefusal answers a bare forbidden in words. It fits a target that is not
+// there, one the caller cannot see and a missing permission alike, so none is told apart.
+const forbiddenRefusal = `{"code":"forbidden","message":"You can't do that here: the project or something named in the request doesn't exist, isn't one you can see, or needs a permission you don't have. Trying the same input again will not help: check the project_slug and IDs against list_projects and the tools that returned them, since a target can be renamed, removed or paired with the wrong project, and if they are current, check your access."}`
+
+func forbiddenToolResult() *mcp.CallToolResult {
+	return &mcp.CallToolResult{Meta: nil, Content: []mcp.Content{&mcp.TextContent{Text: forbiddenRefusal, Meta: nil, Annotations: nil}}, StructuredContent: nil, IsError: true, InputRequests: nil, RequestState: ""}
+}
 
 // recognisedToolError returns the form of err that is already safe to show a
 // caller: a tool's own refusal or authorization denial, or one of the

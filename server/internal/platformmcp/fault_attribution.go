@@ -5,7 +5,9 @@ package platformmcp
 type Fault string
 
 const (
-	// FaultNone is a server with no evidence of a problem in the window.
+	// FaultNone is a server with no failed tool calls in the window and nobody listed
+	// as failing to connect. When the connection side was not checked, it says
+	// nothing about whether people can connect.
 	FaultNone Fault = "none"
 	// FaultGramConfiguration is a problem in how the MCP is configured in Speakeasy:
 	// missing or expired authorization, incomplete required configuration.
@@ -37,6 +39,9 @@ type FaultAttribution struct {
 	// present across the organization; an organization-wide pattern points away
 	// from this server's own configuration.
 	Scope FaultScope `json:"scope"`
+	// Connections is who cannot connect to the server now. People refused before
+	// a tool call never appear in the call outcomes the rest of the verdict reads.
+	Connections MCPConnectionSide `json:"connections"`
 }
 
 // FaultScope is the server-computed answer to "is this only happening here?".
@@ -53,6 +58,7 @@ const (
 const (
 	reasonNoObservations       = "no_observations"
 	reasonNoFailures           = "no_failures"
+	reasonPeopleCannotConnect  = "people_failing_to_connect"
 	reasonUnclassifiedOnly     = "unclassified_observations_only"
 	reasonReadyAndFailing      = "ready_but_failing"
 	reasonUnauthorizedDominant = "unauthorized_dominant"
@@ -158,6 +164,7 @@ func attributeFault(readiness Readiness, readinessFound bool, server, organizati
 		Reason:              reasonMixedFailures,
 		ReadinessExonerates: exonerates,
 		Scope:               scope,
+		Connections:         connectionSideNotChecked(connectionSideUnavailable),
 	}
 
 	if server.Total == 0 {
@@ -252,4 +259,23 @@ func compareScope(server, organization outcomeTotals) FaultScope {
 		return FaultScopeServerSpecific
 	}
 	return FaultScopeOrganizationWide
+}
+
+// withConnectionSide adds who cannot connect to a verdict read from tool calls. People
+// failing to connect outrank a verdict that found no failed calls or no evidence: they
+// never made a call, so a clean call record cannot speak for them. A verdict that names
+// a failing call pattern stands, with the connection side beside it.
+func withConnectionSide(attribution FaultAttribution, side MCPConnectionSide) FaultAttribution {
+	attribution.Connections = side
+	if side.Status != ConnectionSidePeopleFailing {
+		return attribution
+	}
+	switch attribution.Reason {
+	case reasonNoFailures, reasonNoObservations, reasonUnclassifiedOnly:
+		attribution.Fault = FaultIndeterminate
+		attribution.Reason = reasonPeopleCannotConnect
+		// The scope compared tool-call failure rates, which say nothing about where connections fail.
+		attribution.Scope = FaultScopeUnknown
+	}
+	return attribution
 }

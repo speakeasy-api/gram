@@ -736,3 +736,33 @@ func TestGetSetupHandoffAcceptsRetiredSelectors(t *testing.T) {
 	require.NoError(t, resolved.Validate(map[string]any{"project_slug": "target", "mcp_id": "server", "provider_key": "catalogue", "catalog_ref": "entry"}))
 	require.NoError(t, resolved.Validate(map[string]any{"project_slug": "target", "mcp_id": "server"}))
 }
+
+func TestExternalToolForbiddenReadsAsWords(t *testing.T) {
+	t.Parallel()
+
+	server := newTestMCPServer()
+	bindExternalTestPrincipal(server)
+	registrar := newRegistrar(server)
+	registrar.withExternalAuthorizer(allowExternalCallAuthorizer{})
+	addTool(registrar, &mcp.Tool{Name: "hidden_target"}, ToolMeta{Authorization: ExternalAuthorizationMember, Audiences: externalOnly, ProjectScope: ProjectScopeNone}, func(context.Context, *mcp.CallToolRequest, map[string]any) (*mcp.CallToolResult, map[string]any, error) {
+		return nil, nil, ErrForbidden
+	})
+
+	clientTransport, serverTransport := mcp.NewInMemoryTransports()
+	serverSession, err := server.Connect(t.Context(), serverTransport, nil)
+	require.NoError(t, err)
+	defer func() { _ = serverSession.Close() }()
+	client := mcp.NewClient(&mcp.Implementation{Name: "forbidden-test", Version: "0.0.1"}, nil)
+	session, err := client.Connect(t.Context(), clientTransport, nil)
+	require.NoError(t, err)
+	defer func() { _ = session.Close() }()
+
+	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "hidden_target", Arguments: map[string]any{}})
+	require.NoError(t, err)
+	require.True(t, result.IsError)
+	require.Len(t, result.Content, 1)
+	text, ok := result.Content[0].(*mcp.TextContent)
+	require.True(t, ok)
+	require.NotContains(t, text.Text, ErrForbidden.Error())
+	require.JSONEq(t, forbiddenRefusal, text.Text)
+}

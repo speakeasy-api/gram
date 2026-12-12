@@ -33,6 +33,8 @@ type fakeConnectionHealth struct {
 	// on is the server the filtered list was asked about; onList is its answer.
 	on     string
 	onList *gen.ListProjectSuspectedProblemsResult
+	// onPeople is the distinct people the filtered list counts on the server.
+	onPeople int64
 }
 
 func (f *fakeConnectionHealth) GetPersonReport(ctx context.Context, query mcpconnectionhealth.PersonQuery) (*mcpconnectionhealth.PersonReport, error) {
@@ -65,10 +67,10 @@ func (f *fakeConnectionHealth) ViewerScope(ctx context.Context) (gen.ConnectionV
 	return f.viewer, f.err
 }
 
-func (f *fakeConnectionHealth) ListProjectSuspectedProblemsOn(ctx context.Context, serverID string) (*gen.ListProjectSuspectedProblemsResult, error) {
+func (f *fakeConnectionHealth) ListProjectSuspectedProblemsOn(ctx context.Context, serverID string) (mcpconnectionhealth.ServerProblems, error) {
 	f.record(ctx)
 	f.on = serverID
-	return f.onList, f.err
+	return mcpconnectionhealth.ServerProblems{ListProjectSuspectedProblemsResult: f.onList, People: f.onPeople}, f.err
 }
 
 func (f *fakeConnectionHealth) GetSignInSuspectedProblem(ctx context.Context, payload *gen.GetSuspectedProblemPayload) (*gen.GetSuspectedProblemResult, error) {
@@ -95,7 +97,7 @@ func newConnectionProblemsFixture(t *testing.T, name string) connectionProblemsF
 	require.NoError(t, err)
 	principal, project := seedRegistrationLifecycle(t, ctx, conn)
 	engine := authz.NewEngine(testenv.NewLogger(t), conn, func(context.Context, string) (bool, error) { return false, nil }, nil)
-	health := &fakeConnectionHealth{list: nil, problem: nil, err: nil, project: nil, report: nil, query: mcpconnectionhealth.PersonQuery{}, signIn: "", viewer: "", signInErr: nil, on: "", onList: nil}
+	health := &fakeConnectionHealth{list: nil, problem: nil, err: nil, project: nil, report: nil, query: mcpconnectionhealth.PersonQuery{}, signIn: "", viewer: "", signInErr: nil, on: "", onList: nil, onPeople: 0}
 	reader := NewPostgresReader(testenv.NewLogger(t), conn).WithAuthorization(engine).WithConnectionHealth(health, allowBudget(), "connection-problems-test-key")
 	require.NotNil(t, reader.connectionHealth)
 	member := platformMemberContext(ctx, principal, authz.NewGrant(authz.ScopeProjectRead, project.ID.String()), authz.NewGrant(authz.ScopeLogRead, project.ID.String()))

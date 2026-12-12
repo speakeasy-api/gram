@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	gen "github.com/speakeasy-api/gram/server/gen/mcp_connection_health"
@@ -28,7 +29,7 @@ type ConnectionHealthReader interface {
 	ListProjectSuspectedProblems(ctx context.Context, payload *gen.ListProjectSuspectedProblemsPayload) (*gen.ListProjectSuspectedProblemsResult, error)
 	GetProjectSuspectedProblem(ctx context.Context, problemID string) (*gen.GetSuspectedProblemResult, error)
 	GetPersonReport(ctx context.Context, query mcpconnectionhealth.PersonQuery) (*mcpconnectionhealth.PersonReport, error)
-	ListProjectSuspectedProblemsOn(ctx context.Context, serverID string) (*gen.ListProjectSuspectedProblemsResult, error)
+	ListProjectSuspectedProblemsOn(ctx context.Context, serverID string) (mcpconnectionhealth.ServerProblems, error)
 	GetSignInSuspectedProblem(ctx context.Context, payload *gen.GetSuspectedProblemPayload) (*gen.GetSuspectedProblemResult, error)
 	ViewerScope(ctx context.Context) (gen.ConnectionViewerScope, error)
 }
@@ -52,6 +53,14 @@ func (r *PostgresReader) WithConnectionHealth(health ConnectionHealthReader, bud
 	}
 	r.connectionHealth = &ConnectionHealthService{health: health, reader: r, references: codec, budget: budget, now: time.Now}
 	return r
+}
+
+// ConnectionHealth is the connection tools' service, or nil when they are unavailable.
+func (r *PostgresReader) ConnectionHealth() *ConnectionHealthService {
+	if r == nil {
+		return nil
+	}
+	return r.connectionHealth
 }
 
 const (
@@ -86,7 +95,19 @@ const (
 	connectionLogsOff          = "Connection logging is off for this organization, so no connection attempts are recorded. Nothing here means the connections are healthy."
 	problemNotFound            = "No suspected problem with that id is listed for the project now. It may have cleared, or the page it came from groups it differently from the project; list_connection_problems shows the current ones."
 	connectionNeedsLogRead     = "Seeing other people's connection problems needs " + ConnectionLogPermission + ". Without it you can only check your own connections."
+	invalidConnectionServerID  = "mcp_id is not an MCP server or gateway ID. Use an mcp_id from find_mcp, or a gateway's ID, with no prefix."
 )
+
+// connectionServerID is a server or gateway ID in its canonical form, or false for one that is not an ID at all.
+func connectionServerID(value string) (string, bool) {
+	value = strings.TrimSpace(value)
+	// Parse alone also takes braced and prefixed forms; only the plain form is an ID.
+	id, err := uuid.Parse(value)
+	if len(value) != 36 || err != nil || id == uuid.Nil {
+		return "", false
+	}
+	return id.String(), true
+}
 
 // healthError turns the dashboard read's errors into the tools' own.
 func healthError(err error) error {
@@ -347,6 +368,13 @@ type ListConnectionProblemsOutput struct {
 
 // ListConnectionProblems is the project's suspected problems, as the project Overview lists them.
 func (s *ConnectionHealthService) ListConnectionProblems(ctx context.Context, principal Principal, input ListConnectionProblemsInput) (ListConnectionProblemsOutput, error) {
+	serverID, ok := "", true
+	if input.MCPID != "" {
+		serverID, ok = connectionServerID(input.MCPID)
+	}
+	if !ok {
+		return ListConnectionProblemsOutput{}, connectionHealthRefusal("invalid_request", invalidConnectionServerID)
+	}
 	scoped, project, err := s.resolve(ctx, principal, input.ProjectID)
 	if err != nil {
 		return ListConnectionProblemsOutput{}, err
@@ -356,8 +384,10 @@ func (s *ConnectionHealthService) ListConnectionProblems(ctx context.Context, pr
 	}
 	output := ListConnectionProblemsOutput{ProjectSlug: project.Slug, LoggingEnabled: false, Problems: []ConnectionProblem{}, Total: 0, Truncated: false, Message: ""}
 	var listed *gen.ListProjectSuspectedProblemsResult
-	if input.MCPID != "" {
-		listed, err = s.health.ListProjectSuspectedProblemsOn(scoped, input.MCPID)
+	if serverID != "" {
+		var on mcpconnectionhealth.ServerProblems
+		on, err = s.health.ListProjectSuspectedProblemsOn(scoped, serverID)
+		listed = on.ListProjectSuspectedProblemsResult
 	} else {
 		limit := 100
 		listed, err = s.health.ListProjectSuspectedProblems(scoped, &gen.ListProjectSuspectedProblemsPayload{Limit: &limit, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})

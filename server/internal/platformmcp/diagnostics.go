@@ -37,6 +37,19 @@ const maxOverviewProjects = 100
 
 var ErrDiagnosticsTargetNotFound = errors.New("platform mcp diagnostics target not found")
 
+// diagnosticsTargetError keeps the answers a caller can act on, and otherwise the
+// cause. A server the caller cannot see answers as one that is not there, so
+// neither says whether it exists; a project the caller cannot read stays forbidden.
+func diagnosticsTargetError(operation string, err error) error {
+	switch {
+	case errors.Is(err, ErrMCPIDInvalid), errors.Is(err, ErrDiagnosticsTargetNotFound):
+		return err
+	case errors.Is(err, ErrForbidden):
+		return ErrForbidden
+	}
+	return fmt.Errorf("%s: %w", operation, err)
+}
+
 // ErrMCPIDInvalid is returned when an mcp_id is not an MCP server ID at all,
 // such as a gateway ID with a kind prefix. It is the caller's to correct.
 var ErrMCPIDInvalid = errors.New("mcp_id is not an MCP server ID")
@@ -112,6 +125,8 @@ type DiagnosticsService struct {
 	readiness       *ReadinessService
 	budget          OperationBudget
 	identityGate    CanonicalIdentityGate
+	// connections reads who cannot connect to a server; nil reports the connection side as not checked.
+	connections *ConnectionHealthService
 	// authz decides which gateway names a caller's tool calls may carry; nil
 	// gives project gateways and agents the caller does not own the neutral
 	// name, while the organization gateway and owned agents keep theirs.
@@ -146,6 +161,14 @@ func NewDiagnosticsService(db *pgxpool.Pool, telemetry DiagnosticsTelemetryReade
 func (s *DiagnosticsService) WithAuthorization(engine *authz.Engine) *DiagnosticsService {
 	if s != nil {
 		s.authz = engine
+	}
+	return s
+}
+
+// WithConnectionHealth lets a diagnosis read who cannot connect to the server.
+func (s *DiagnosticsService) WithConnectionHealth(connections *ConnectionHealthService) *DiagnosticsService {
+	if s != nil {
+		s.connections = connections
 	}
 	return s
 }
@@ -469,7 +492,7 @@ func (s *DiagnosticsService) GetMCPDiagnostics(ctx context.Context, principal Pr
 	// without requiring a separate mcp:read grant.
 	mcp, err := s.reader.GetMCPForDiagnostics(ctx, principal, GetMCPInput{ProjectID: input.ProjectID, MCPID: input.MCPID})
 	if err != nil {
-		return GetMCPDiagnosticsOutput{}, fmt.Errorf("resolve diagnostics mcp: %w", err)
+		return GetMCPDiagnosticsOutput{}, diagnosticsTargetError("resolve diagnostics mcp", err)
 	}
 	if err := s.budget.Allow(ctx, principal); err != nil {
 		return GetMCPDiagnosticsOutput{}, err
@@ -521,6 +544,7 @@ func (s *DiagnosticsService) GetMCPDiagnostics(ctx context.Context, principal Pr
 		// claim either way about where the pattern lives.
 		attribution.Scope = FaultScopeUnknown
 	}
+	attribution = withConnectionSide(attribution, s.connections.ServerConnectionSide(ctx, principal, input.ProjectID, identity.mcpServerID))
 
 	return GetMCPDiagnosticsOutput{
 		ProjectID: input.ProjectID,
