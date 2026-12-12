@@ -24,11 +24,10 @@ on the team in `GRAM_CATALOG_INTAKE_LINEAR_TEAM_ID`. Read is required to find a
 previously filed issue before retrying. Missing credentials leave work pending;
 rejected credentials stop the batch without charging the ticket a retry.
 
-A Temporal pause on `v1:catalog-promotion-docs` stops the shared schedule,
-including intake and its progress metrics. To pause only direct guide delivery
-while keeping intake running, use `GRAM_CATALOG_PROMOTION_DELIVERY_PAUSED`
-instead. Move any existing guide-only schedule pause to that flag before
-rolling out intake.
+Set `GRAM_CATALOG_PROMOTION_DELIVERY_PAUSED` to hold both guide delivery and
+intake while keeping discovery and progress metrics active. A Temporal pause
+on `v1:catalog-promotion-docs` stops the shared delivery schedule, including
+intake and its progress metrics.
 The admin, MCP, and private ingress processes do not consume these delivery
 settings or construct the GitHub delivery client. Provision the token only to
 the intended shared worker process.
@@ -183,6 +182,28 @@ check records `existing_guide`. When it closes unmerged, the next check files a
 request as normal. A PR still open 14 days after it was first seen becomes
 `needs_attention` with `docs_guide_pr_stalled`. Merge or close it, then retry. A
 retry restarts the 14-day clock.
+
+Claiming intake reserves an unattempted guide (`factory_pending`) before the
+worker contacts Linear. The reservation survives lease expiry, missing worker
+credentials and lost responses. A receipt changes it to `factory`, which means
+handoff, not publication. A previously attempted guide stays with promotion.
+Only a confirmed non-create releases the reservation. An exhausted create
+budget or a withdrawn overlay with an earlier attempt triggers lookup by issue
+UUID, not another create. If lookup fails permanently, reconcile that UUID in
+Linear before releasing any guide. Never start a second draft on a timeout.
+
+### Intake rollout and rollback
+
+- Apply the intake migration before any image whose generated queries read it.
+- Pause the shared Temporal delivery schedule and drain running jobs before
+  enabling intake. Older workers do not honour reservations and their local
+  guide pause may still allow Linear writes.
+- Pause approvals during the API cutover or reconcile approvals without an
+  intake UUID afterwards. Existing approvals are not automatically backfilled.
+- Resume only after every worker supports reservations and has consistent
+  configuration. Verify one ticket and one guide owner, not two guide requests.
+- Before rollback, pause and drain again. Keep the columns. Reconcile outstanding
+  UUIDs and guide assignments before resuming workers that ignore reservations.
 
 `queued` means the factory accepted the issue trigger. It does not mean the guide
 has been generated, merged, or published. Follow the linked issue and factory

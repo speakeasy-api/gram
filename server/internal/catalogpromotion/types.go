@@ -134,7 +134,10 @@ type Candidate struct {
 	RegistryEntryID string `json:"registry_entry_id,omitempty"`
 	// DocsStatus is pending, retrying, needs_attention, queued (guide request
 	// filed), existing_guide (a guide already exists, so none was filed) or
-	// guide_in_review (waiting on an open guide pull request).
+	// guide_in_review (waiting on an open guide pull request) or factory (the
+	// factory intake ticket took the guide over because no guide request or
+	// guide pull request was in flight, so promotion never requests or
+	// retries it).
 	DocsStatus string `json:"docs_status,omitempty"`
 	// DocsURL points to the guide request issue, the existing guide, or the
 	// open guide pull request, depending on DocsStatus. A guide request or

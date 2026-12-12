@@ -22,6 +22,11 @@ const (
 	IntakeRecordTimeout = 45 * time.Second
 	// maxIntakeFailures parks repeatedly failing intake tickets for staff.
 	maxIntakeFailures = 5
+	// docsOutcomeFactory records that filing the intake ticket handed the
+	// setup guide to the software factory, because no guide request or guide
+	// pull request was in flight. Promotion never requests or retries it.
+	// FinishIntake sets it.
+	docsOutcomeFactory = "factory"
 )
 
 // IntakeClient files the factory intake ticket for an approved promotion.
@@ -92,6 +97,7 @@ func (s *Service) fileIntake(ctx context.Context, id uuid.UUID) error {
 	effectCancel()
 	switch {
 	case superseded:
+		result.ReleaseGuide = true
 		result.IntakeError = conv.ToPGText("superseded")
 	case effectErr == nil:
 		result.IssueUrl = conv.ToPGText(filed.URL)
@@ -113,6 +119,9 @@ func (s *Service) fileIntake(ctx context.Context, id uuid.UUID) error {
 			result.Failures = row.IntakeFailures - 1
 			result.NextAttemptAt = conv.ToPGTimestamptz(s.now().Add(time.Hour))
 		case kind == linear.KindPermanent && (row.IntakeFailures == 1 || row.IntakeFailures > maxIntakeFailures):
+			// A permanent lookup error is not a miss. Keep the reservation
+			// for staff reconciliation if a previous create may have succeeded.
+			result.ReleaseGuide = row.IntakeFailures == 1 || linear.Code(effectErr) == "attempts_exhausted"
 			result.NeedsAttention = true
 		case kind == linear.KindPermanent || row.IntakeFailures >= maxIntakeFailures:
 			// Even a rejected retry cannot rule out an earlier lost receipt.
@@ -206,7 +215,12 @@ func intakeIssue(row repo.RegistryPromotionCandidate) (linear.Issue, error) {
 	}
 	fmt.Fprintf(&b, "| Observed traffic before approval | %d successful calls, %d failed calls; %d days with successful calls |\n", row.ObservedSuccesses, row.ObservedFailures, row.ObservedDays)
 	if public.DocsSlug != "" {
-		fmt.Fprintf(&b, "\nPromotion also asked for a setup guide with the slug `%s`. Check `mcp-setup-docs` for it before writing a new one.\n", mdCell(public.DocsSlug))
+		fmt.Fprintf(&b, "\nUse the setup guide slug `%s`.\n", mdCell(public.DocsSlug))
+		if row.DocsAttempts > 0 || row.DocsQueuedAt.Valid {
+			b.WriteString("Promotion is keeping ownership of this guide. Do not start another guide, even if there is no visible draft yet. Link to the guide once it is live.\n")
+		} else {
+			b.WriteString("Check `mcp-setup-docs` for a published guide, an active request issue, or an open pull request for this slug. Reuse published or active work and link to the guide once it is live. Closed requests and closed, unmerged pull requests do not block a new guide. If nothing is published or active, the guide is yours to write. Even if the catalogue entry already exists, track the guide until publication. If reused work is abandoned, reopen the task and finish the guide.\n")
+		}
 	}
 	issueTitle := "Add " + title + " to the MCP catalogue"
 	if chars := []rune(issueTitle); len(chars) > 250 {

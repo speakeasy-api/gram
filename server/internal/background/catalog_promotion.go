@@ -126,10 +126,9 @@ func (a *catalogPromotionActivities) dispatch(ctx context.Context) error {
 	if !a.deliveryPaused {
 		err = a.run(ctx, "docs", a.jobs.Dispatch)
 	}
-	// Intake tickets go to Linear, not the guide factory, so pausing guide
-	// delivery does not hold them back. Without Linear credentials this is
-	// a no-op and the jobs wait.
-	if ctx.Err() == nil {
+	// Filing intake can hand a guide to the factory, so the delivery pause
+	// must hold both external writes. Status and discovery remain active.
+	if !a.deliveryPaused && ctx.Err() == nil {
 		err = errors.Join(err, a.run(ctx, "intake", a.jobs.DispatchIntake))
 	}
 	if ctx.Err() != nil {

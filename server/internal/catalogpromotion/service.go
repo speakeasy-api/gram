@@ -696,8 +696,11 @@ func (s *Service) candidate(row repo.RegistryPromotionCandidate) Candidate {
 		}
 		if row.DocsQueuedAt.Valid {
 			out.DocsStatus = "queued"
-			if row.DocsOutcome.String == string(delivery.OutcomeExistingGuide) {
+			switch row.DocsOutcome.String {
+			case string(delivery.OutcomeExistingGuide):
 				out.DocsStatus = "existing_guide"
+			case docsOutcomeFactory:
+				out.DocsStatus = docsOutcomeFactory
 			}
 			out.DocsURL = row.DocsUrl.String
 			out.DocsQueuedAt = row.DocsQueuedAt.Time.UTC().Format(time.RFC3339)

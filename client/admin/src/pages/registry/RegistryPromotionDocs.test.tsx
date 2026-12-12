@@ -124,6 +124,28 @@ it("links to an existing guide without offering a retry", async () => {
     screen.queryByRole("button", { name: "Retry guide request" }),
   ).toBeNull();
 });
+it("shows a factory-owned guide without a link or retry", async () => {
+  await renderWithApp(
+    <RegistryPromotionDocs
+      candidate={{
+        ...candidate,
+        docsRetryAllowed: false,
+        docsStatus: "factory",
+        docsUrl: undefined,
+        docsQueuedAt: new Date("2026-10-22T12:00:00Z"),
+        deliveryError: undefined,
+      }}
+    />,
+  );
+  expect(screen.getByText("Software factory")).toBeTruthy();
+  expect(screen.getByText(/promotion will not request one/)).toBeTruthy();
+  expect(screen.getByText(/does not mean the guide is published/)).toBeTruthy();
+  expect(screen.getByText(/Handed over/)).toBeTruthy();
+  expect(screen.queryByRole("link")).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: "Retry guide request" }),
+  ).toBeNull();
+});
 it("shows the open guide pull request and its next daily check", async () => {
   await renderWithApp(
     <RegistryPromotionDocs

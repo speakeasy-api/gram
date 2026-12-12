@@ -122,7 +122,8 @@ func (s *Service) Dispatch(ctx context.Context) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, BatchTimeout)
 	defer cancel()
-	rows, err := repo.New(s.db).PendingDeliveries(ctx, conv.ToPGTimestamptz(s.now()))
+	hold := s.holdForIntake()
+	rows, err := repo.New(s.db).PendingDeliveries(ctx, repo.PendingDeliveriesParams{Now: conv.ToPGTimestamptz(s.now()), HoldForIntake: hold})
 	if err != nil {
 		return fmt.Errorf("select promotion deliveries: %w", err)
 	}
@@ -131,7 +132,7 @@ func (s *Service) Dispatch(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return fmt.Errorf("promotion delivery canceled: %w", ctx.Err())
 		}
-		if err := s.deliver(ctx, row); err != nil {
+		if err := s.deliver(ctx, row, hold); err != nil {
 			failed++
 		}
 	}
@@ -144,12 +145,19 @@ func (s *Service) Dispatch(ctx context.Context) error {
 	return nil
 }
 
-func (s *Service) deliver(ctx context.Context, target repo.RegistryPromotionCandidate) error {
+// holdForIntake reports whether guide requests not yet started wait for
+// their intake ticket, which hands the guide to the factory. Without a
+// configured intake client no ticket is filed, so promotion keeps every guide.
+func (s *Service) holdForIntake() bool {
+	return s.intake != nil && s.intake.Configured()
+}
+
+func (s *Service) deliver(ctx context.Context, target repo.RegistryPromotionCandidate, hold bool) error {
 	id := target.ID
 	now := s.now()
 	token := uuid.New()
 	claimCtx, claimCancel := context.WithTimeout(ctx, receiptTimeout)
-	row, err := repo.New(s.db).ClaimDocs(claimCtx, repo.ClaimDocsParams{Now: conv.ToPGTimestamptz(now), LeaseUntil: conv.ToPGTimestamptz(now.Add(DocsRecordTimeout + 30*time.Second)), LeaseToken: token, ID: id, ProjectID: target.ProjectID})
+	row, err := repo.New(s.db).ClaimDocs(claimCtx, repo.ClaimDocsParams{Now: conv.ToPGTimestamptz(now), LeaseUntil: conv.ToPGTimestamptz(now.Add(DocsRecordTimeout + 30*time.Second)), LeaseToken: token, ID: id, ProjectID: target.ProjectID, HoldForIntake: hold})
 	claimCancel()
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil

@@ -219,7 +219,11 @@ ORDER BY promoted_at,id LIMIT 50;
 -- name: ClaimIntake :one
 -- Counts the attempt as a failure up front, so a crash mid-request still
 -- counts; FinishIntake resets it on success.
+-- Reserve before sending instructions to Linear. ClaimDocs updates this same
+-- row, so either its attempt wins or the reservation does, never both.
 UPDATE registry_promotion_candidates AS candidate SET intake_failures=LEAST(candidate.intake_failures+1,6),
+ docs_outcome=CASE WHEN candidate.docs_attempts=0 AND candidate.docs_queued_at IS NULL
+  THEN 'factory_pending' ELSE candidate.docs_outcome END,
  intake_next_attempt_at= @lease_until::timestamptz,intake_lease_until= @lease_until::timestamptz,
  intake_lease_token= @lease_token::uuid,updated_at=clock_timestamp()
 WHERE candidate.id= @id AND candidate.promoted_at IS NOT NULL AND candidate.intake_issue_id IS NOT NULL AND candidate.intake_filed_at IS NULL AND candidate.intake_needs_attention IS FALSE
@@ -230,7 +234,19 @@ WHERE candidate.id= @id AND candidate.promoted_at IS NOT NULL AND candidate.inta
 RETURNING *;
 
 -- name: FinishIntake :execrows
-UPDATE registry_promotion_candidates SET intake_issue_url=sqlc.narg(issue_url)::text,
+-- Only an unattempted guide can be handed off. A failed or interrupted
+-- attempt may have left a GitHub issue or PR that promotion must reconcile.
+UPDATE registry_promotion_candidates SET
+ docs_outcome=CASE
+  WHEN docs_outcome IS DISTINCT FROM 'factory_pending' THEN docs_outcome
+  WHEN sqlc.narg(filed_at)::timestamptz IS NOT NULL THEN 'factory'
+  WHEN @release_guide::boolean THEN NULL
+  ELSE docs_outcome END,
+ docs_revision=CASE WHEN sqlc.narg(filed_at)::timestamptz IS NOT NULL AND docs_attempts=0 AND docs_queued_at IS NULL
+  THEN generate_uuidv7() ELSE docs_revision END,
+ docs_queued_at=CASE WHEN sqlc.narg(filed_at)::timestamptz IS NOT NULL AND docs_attempts=0 AND docs_queued_at IS NULL
+  THEN sqlc.narg(filed_at)::timestamptz ELSE docs_queued_at END,
+ intake_issue_url=sqlc.narg(issue_url)::text,
  intake_filed_at=sqlc.narg(filed_at)::timestamptz,intake_error=sqlc.narg(intake_error)::text,
  intake_needs_attention= @needs_attention::boolean,intake_failures= @failures::integer,
  intake_next_attempt_at=sqlc.narg(next_attempt_at)::timestamptz,
@@ -239,10 +255,16 @@ UPDATE registry_promotion_candidates SET intake_issue_url=sqlc.narg(issue_url)::
 WHERE id= @id AND intake_lease_token= @lease_token::uuid;
 
 -- name: PendingDeliveries :many
+-- With hold_for_intake, a guide not yet requested waits while its factory
+-- intake ticket is pending, so filing the ticket can hand the guide to the
+-- factory. Once claimed, the reservation survives lease expiry and workers
+-- without Linear credentials. Only a confirmed non-create releases it.
 SELECT * FROM registry_promotion_candidates
 WHERE promoted_at IS NOT NULL AND docs_queued_at IS NULL AND docs_needs_attention IS FALSE
  AND (docs_next_attempt_at IS NULL OR docs_next_attempt_at <= @now::timestamptz)
  AND (docs_lease_until IS NULL OR docs_lease_until <= @now::timestamptz)
+ AND docs_outcome IS DISTINCT FROM 'factory_pending'
+ AND NOT (@hold_for_intake::boolean AND docs_attempts=0 AND intake_issue_id IS NOT NULL AND intake_filed_at IS NULL AND intake_needs_attention IS FALSE AND intake_error IS DISTINCT FROM 'superseded')
 ORDER BY docs_last_attempt_at NULLS FIRST,id LIMIT 50;
 
 -- name: ClaimDocs :one
@@ -253,6 +275,8 @@ UPDATE registry_promotion_candidates SET docs_attempts=docs_attempts+1, docs_fai
 WHERE id= @id AND project_id IS NOT DISTINCT FROM sqlc.narg(project_id)::uuid AND promoted_at IS NOT NULL AND docs_queued_at IS NULL AND docs_needs_attention IS FALSE
  AND (docs_next_attempt_at IS NULL OR docs_next_attempt_at <= @now::timestamptz)
  AND (docs_lease_until IS NULL OR docs_lease_until <= @now::timestamptz)
+ AND docs_outcome IS DISTINCT FROM 'factory_pending'
+ AND NOT (@hold_for_intake::boolean AND docs_attempts=0 AND intake_issue_id IS NOT NULL AND intake_filed_at IS NULL AND intake_needs_attention IS FALSE AND intake_error IS DISTINCT FROM 'superseded')
 RETURNING *;
 
 -- name: FinishDocs :execrows

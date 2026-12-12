@@ -34,10 +34,11 @@ export function RegistryPromotionDocs({
   const queued = candidate.docsStatus === "queued";
   const existing = candidate.docsStatus === "existing_guide";
   const inReview = candidate.docsStatus === "guide_in_review";
+  const factory = candidate.docsStatus === "factory";
   const attention = candidate.docsStatus === "needs_attention";
   const stalledReview =
     attention && candidate.deliveryError === "docs_guide_pr_stalled";
-  const resolved = queued || existing;
+  const resolved = queued || existing || factory;
   const canRetry =
     Boolean(candidate.docsRevision) &&
     candidate.docsRetryAllowed &&
@@ -124,11 +125,13 @@ export function RegistryPromotionDocs({
             ? "The guide factory received this request. Follow the request for its draft and review; publication happens after the guide is merged."
             : existing
               ? "A setup guide for this slug already exists, so no new guide was requested. Guide refreshes go through the setup docs repository."
-              : inReview
-                ? "A guide pull request for this slug is already open, so no new guide was requested. Delivery checks it daily and records the guide once it merges."
-                : attention
-                  ? "The catalog entry is published. Resolve the delivery issue, then retry the guide request."
-                  : "The catalog entry is published. Setup documentation will be requested automatically."}
+              : factory
+                ? "The software factory is responsible for this guide, so promotion will not request one. This handoff does not mean the guide is published."
+                : inReview
+                  ? "A guide pull request for this slug is already open, so no new guide was requested. Delivery checks it daily and records the guide once it merges."
+                  : attention
+                    ? "The catalog entry is published. Resolve the delivery issue, then retry the guide request."
+                    : "The catalog entry is published. Promotion may request a guide directly or hand it to the software factory."}
         </p>
       )}
       {candidate.deliveryError && (
@@ -139,7 +142,8 @@ export function RegistryPromotionDocs({
       <div className="text-muted-foreground space-y-1 text-xs">
         {queuedAt ? (
           <p>
-            {existing ? "Found" : "Requested"} {queuedAt}
+            {existing ? "Found" : factory ? "Handed over" : "Requested"}{" "}
+            {queuedAt}
           </p>
         ) : next ? (
           <p>

@@ -28,6 +28,7 @@ const DELIVERY_STATUSES = new Map(
     queued: "Guide requested",
     existing_guide: "Guide already exists",
     guide_in_review: "Guide in review",
+    factory: "Software factory",
     needs_attention: "Needs attention",
   }),
 );

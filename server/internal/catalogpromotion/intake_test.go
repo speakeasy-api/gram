@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
 
 	"github.com/speakeasy-api/gram/server/internal/catalogpromotion/repo"
@@ -297,16 +298,58 @@ func TestDispatchIntakeReconcilesLostResponse(t *testing.T) {
 				require.NoError(t, err)
 			}
 			now = promotionRow(t, f, candidate).IntakeNextAttemptAt.Time
+			requireGuideReserved(t, f, row, now)
 			require.Error(t, f.service.DispatchIntake(t.Context()), "lookup unavailable")
 			pending := promotionRow(t, f, candidate)
 			require.False(t, pending.IntakeNeedsAttention)
 			now = pending.IntakeNextAttemptAt.Time
+			requireGuideReserved(t, f, row, now)
 			intake.err = nil
 			require.NoError(t, f.service.DispatchIntake(t.Context()))
 			require.True(t, promotionRow(t, f, candidate).IntakeFiledAt.Valid)
+			requireGuideReserved(t, f, row, now)
 			require.Len(t, intake.issues, 1)
 		})
 	}
+}
+
+func requireGuideReserved(t *testing.T, f promotionFixture, row repo.RegistryPromotionCandidate, now time.Time) {
+	t.Helper()
+	q := repo.New(f.db)
+	pending, err := q.PendingDeliveries(t.Context(), repo.PendingDeliveriesParams{Now: conv.ToPGTimestamptz(now), HoldForIntake: false})
+	require.NoError(t, err)
+	require.Empty(t, pending)
+	_, err = q.ClaimDocs(t.Context(), repo.ClaimDocsParams{
+		ID: row.ID, ProjectID: row.ProjectID, Now: conv.ToPGTimestamptz(now), HoldForIntake: false,
+		LeaseToken: uuid.New(), LeaseUntil: conv.ToPGTimestamptz(now.Add(time.Minute)),
+	})
+	require.ErrorIs(t, err, pgx.ErrNoRows, "a worker without Linear cannot claim a reserved guide")
+}
+
+func TestIntakeReservesGuideBeforeSendingInstructions(t *testing.T) {
+	t.Parallel()
+	f := newPromotionFixture(t)
+	candidate, err := f.promote(t)
+	require.NoError(t, err)
+	row := promotionRow(t, f, candidate)
+	now := f.service.now()
+	token := uuid.New()
+	q := repo.New(f.db)
+	_, err = q.ClaimIntake(t.Context(), repo.ClaimIntakeParams{ID: row.ID, Now: conv.ToPGTimestamptz(now), LeaseUntil: conv.ToPGTimestamptz(now.Add(time.Minute)), LeaseToken: token})
+	require.NoError(t, err)
+	requireGuideReserved(t, f, row, now)
+	requireGuideReserved(t, f, row, now.Add(time.Hour))
+	var receipt repo.FinishIntakeParams
+	receipt.ID = row.ID
+	receipt.LeaseToken = token
+	receipt.FiledAt = conv.ToPGTimestamptz(now)
+	receipt.IssueUrl = conv.ToPGText("https://linear.app/example/issue/GRW-1")
+	written, err := q.FinishIntake(t.Context(), receipt)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, written)
+	final := promotionRow(t, f, candidate)
+	require.Zero(t, final.DocsAttempts)
+	require.Equal(t, docsOutcomeFactory, final.DocsOutcome.String)
 }
 
 func TestDispatchIntakeSkipsUnpublishedOverlay(t *testing.T) {

@@ -173,15 +173,18 @@ UPDATE registry_promotion_candidates SET docs_attempts=docs_attempts+1, docs_fai
 WHERE id= $4 AND project_id IS NOT DISTINCT FROM $5::uuid AND promoted_at IS NOT NULL AND docs_queued_at IS NULL AND docs_needs_attention IS FALSE
  AND (docs_next_attempt_at IS NULL OR docs_next_attempt_at <= $1::timestamptz)
  AND (docs_lease_until IS NULL OR docs_lease_until <= $1::timestamptz)
+ AND docs_outcome IS DISTINCT FROM 'factory_pending'
+ AND NOT ($6::boolean AND docs_attempts=0 AND intake_issue_id IS NOT NULL AND intake_filed_at IS NULL AND intake_needs_attention IS FALSE AND intake_error IS DISTINCT FROM 'superseded')
 RETURNING id, organization_id, project_id, mcp_server_id, remote_mcp_server_id, source_revision, eligible, reason, observed_successes, observed_failures, observed_days, checked_at, registry_entry_id, public_metadata, endpoint_identity, request_digest, retry_key, promoted_by, promoted_at, docs_url, docs_queued_at, delivery_error, discovery_last_attempt_at, discovery_next_attempt_at, discovery_failures, docs_attempts, docs_failures, docs_last_attempt_at, docs_next_attempt_at, docs_needs_attention, docs_lease_until, docs_lease_token, docs_revision, docs_retry_key, docs_retry_revision, docs_retry_by, curation_status, curation_revision, curation_updated_at, curation_updated_by, curation_retry_key, curation_retry_revision, curation_retry_action, docs_outcome, docs_review_since, intake_issue_id, intake_issue_url, intake_filed_at, intake_failures, intake_next_attempt_at, intake_needs_attention, intake_lease_until, intake_lease_token, intake_error, created_at, updated_at
 `
 
 type ClaimDocsParams struct {
-	Now        pgtype.Timestamptz
-	LeaseUntil pgtype.Timestamptz
-	LeaseToken uuid.UUID
-	ID         uuid.UUID
-	ProjectID  uuid.NullUUID
+	Now           pgtype.Timestamptz
+	LeaseUntil    pgtype.Timestamptz
+	LeaseToken    uuid.UUID
+	ID            uuid.UUID
+	ProjectID     uuid.NullUUID
+	HoldForIntake bool
 }
 
 func (q *Queries) ClaimDocs(ctx context.Context, arg ClaimDocsParams) (RegistryPromotionCandidate, error) {
@@ -191,6 +194,7 @@ func (q *Queries) ClaimDocs(ctx context.Context, arg ClaimDocsParams) (RegistryP
 		arg.LeaseToken,
 		arg.ID,
 		arg.ProjectID,
+		arg.HoldForIntake,
 	)
 	var i RegistryPromotionCandidate
 	err := row.Scan(
@@ -256,6 +260,8 @@ func (q *Queries) ClaimDocs(ctx context.Context, arg ClaimDocsParams) (RegistryP
 
 const claimIntake = `-- name: ClaimIntake :one
 UPDATE registry_promotion_candidates AS candidate SET intake_failures=LEAST(candidate.intake_failures+1,6),
+ docs_outcome=CASE WHEN candidate.docs_attempts=0 AND candidate.docs_queued_at IS NULL
+  THEN 'factory_pending' ELSE candidate.docs_outcome END,
  intake_next_attempt_at= $1::timestamptz,intake_lease_until= $1::timestamptz,
  intake_lease_token= $2::uuid,updated_at=clock_timestamp()
 WHERE candidate.id= $3 AND candidate.promoted_at IS NOT NULL AND candidate.intake_issue_id IS NOT NULL AND candidate.intake_filed_at IS NULL AND candidate.intake_needs_attention IS FALSE
@@ -275,6 +281,8 @@ type ClaimIntakeParams struct {
 
 // Counts the attempt as a failure up front, so a crash mid-request still
 // counts; FinishIntake resets it on success.
+// Reserve before sending instructions to Linear. ClaimDocs updates this same
+// row, so either its attempt wins or the reservation does, never both.
 func (q *Queries) ClaimIntake(ctx context.Context, arg ClaimIntakeParams) (RegistryPromotionCandidate, error) {
 	row := q.db.QueryRow(ctx, claimIntake,
 		arg.LeaseUntil,
@@ -611,18 +619,29 @@ func (q *Queries) FinishDocs(ctx context.Context, arg FinishDocsParams) (int64, 
 }
 
 const finishIntake = `-- name: FinishIntake :execrows
-UPDATE registry_promotion_candidates SET intake_issue_url=$1::text,
- intake_filed_at=$2::timestamptz,intake_error=$3::text,
- intake_needs_attention= $4::boolean,intake_failures= $5::integer,
- intake_next_attempt_at=$6::timestamptz,
+UPDATE registry_promotion_candidates SET
+ docs_outcome=CASE
+  WHEN docs_outcome IS DISTINCT FROM 'factory_pending' THEN docs_outcome
+  WHEN $1::timestamptz IS NOT NULL THEN 'factory'
+  WHEN $2::boolean THEN NULL
+  ELSE docs_outcome END,
+ docs_revision=CASE WHEN $1::timestamptz IS NOT NULL AND docs_attempts=0 AND docs_queued_at IS NULL
+  THEN generate_uuidv7() ELSE docs_revision END,
+ docs_queued_at=CASE WHEN $1::timestamptz IS NOT NULL AND docs_attempts=0 AND docs_queued_at IS NULL
+  THEN $1::timestamptz ELSE docs_queued_at END,
+ intake_issue_url=$3::text,
+ intake_filed_at=$1::timestamptz,intake_error=$4::text,
+ intake_needs_attention= $5::boolean,intake_failures= $6::integer,
+ intake_next_attempt_at=$7::timestamptz,
  -- Without a lease token this timestamp records only the shared provider delay.
- intake_lease_until=$7::timestamptz,intake_lease_token=NULL,updated_at=clock_timestamp()
-WHERE id= $8 AND intake_lease_token= $9::uuid
+ intake_lease_until=$8::timestamptz,intake_lease_token=NULL,updated_at=clock_timestamp()
+WHERE id= $9 AND intake_lease_token= $10::uuid
 `
 
 type FinishIntakeParams struct {
-	IssueUrl              pgtype.Text
 	FiledAt               pgtype.Timestamptz
+	ReleaseGuide          bool
+	IssueUrl              pgtype.Text
 	IntakeError           pgtype.Text
 	NeedsAttention        bool
 	Failures              int32
@@ -632,10 +651,13 @@ type FinishIntakeParams struct {
 	LeaseToken            uuid.UUID
 }
 
+// Only an unattempted guide can be handed off. A failed or interrupted
+// attempt may have left a GitHub issue or PR that promotion must reconcile.
 func (q *Queries) FinishIntake(ctx context.Context, arg FinishIntakeParams) (int64, error) {
 	result, err := q.db.Exec(ctx, finishIntake,
-		arg.IssueUrl,
 		arg.FiledAt,
+		arg.ReleaseGuide,
+		arg.IssueUrl,
 		arg.IntakeError,
 		arg.NeedsAttention,
 		arg.Failures,
@@ -1333,11 +1355,22 @@ SELECT id, organization_id, project_id, mcp_server_id, remote_mcp_server_id, sou
 WHERE promoted_at IS NOT NULL AND docs_queued_at IS NULL AND docs_needs_attention IS FALSE
  AND (docs_next_attempt_at IS NULL OR docs_next_attempt_at <= $1::timestamptz)
  AND (docs_lease_until IS NULL OR docs_lease_until <= $1::timestamptz)
+ AND docs_outcome IS DISTINCT FROM 'factory_pending'
+ AND NOT ($2::boolean AND docs_attempts=0 AND intake_issue_id IS NOT NULL AND intake_filed_at IS NULL AND intake_needs_attention IS FALSE AND intake_error IS DISTINCT FROM 'superseded')
 ORDER BY docs_last_attempt_at NULLS FIRST,id LIMIT 50
 `
 
-func (q *Queries) PendingDeliveries(ctx context.Context, now pgtype.Timestamptz) ([]RegistryPromotionCandidate, error) {
-	rows, err := q.db.Query(ctx, pendingDeliveries, now)
+type PendingDeliveriesParams struct {
+	Now           pgtype.Timestamptz
+	HoldForIntake bool
+}
+
+// With hold_for_intake, a guide not yet requested waits while its factory
+// intake ticket is pending, so filing the ticket can hand the guide to the
+// factory. Once claimed, the reservation survives lease expiry and workers
+// without Linear credentials. Only a confirmed non-create releases it.
+func (q *Queries) PendingDeliveries(ctx context.Context, arg PendingDeliveriesParams) ([]RegistryPromotionCandidate, error) {
+	rows, err := q.db.Query(ctx, pendingDeliveries, arg.Now, arg.HoldForIntake)
 	if err != nil {
 		return nil, err
 	}

@@ -83,7 +83,7 @@ func TestCatalogPromotionPausePreservesDiscoveryAndStatus(t *testing.T) {
 	require.True(t, discovered)
 	require.True(t, inspected)
 	require.False(t, dispatched, "pausing must leave pending deliveries untouched")
-	require.True(t, intake, "pausing guide delivery does not hold back intake tickets")
+	require.False(t, intake, "pausing delivery also holds intake tickets that could hand off a guide")
 }
 
 func TestCatalogPromotionStatusFailureIsVisible(t *testing.T) {

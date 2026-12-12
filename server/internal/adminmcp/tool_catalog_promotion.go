@@ -51,7 +51,7 @@ func registerCatalogPromotionTools(server *mcp.Server, reader catalogPromotionRe
 	mcp.AddTool(server, &mcp.Tool{
 		Meta: nil, InputSchema: nil, OutputSchema: nil, Icons: nil,
 		Name: "list_registry_promotion_candidates", Title: "List Catalogue Promotion Candidates",
-		Description: "List newest-first remote MCP promotion candidates, defaulting to active unpublished candidates excluding endpoints already in the catalogue; status filters include all, candidate, rejected, archived, and promoted. Returns a bounded staff-only page with aggregate health evidence, setup documentation delivery status, and auth_discovery for promoted entries when available. docs_status is pending, retrying, needs_attention, queued (guide request filed), existing_guide (a setup guide already exists, so none was filed) or guide_in_review (waiting on an open guide pull request, rechecked daily); docs_url links to the matching GitHub issue, guide folder or pull request. Authentication capabilities are advertised evidence, not a verified connection; unknown setup does not mean manual setup. Source URLs, credentials, headers, tool arguments and customer text are omitted. Eligibility does not authorize publication.",
+		Description: "List newest-first remote MCP promotion candidates, defaulting to active unpublished candidates excluding endpoints already in the catalogue; status filters include all, candidate, rejected, archived, and promoted. Returns a bounded staff-only page with aggregate health evidence, setup documentation delivery status, and auth_discovery for promoted entries when available. docs_status is pending, retrying, needs_attention, queued (guide request filed), existing_guide (a setup guide already exists, so none was filed) guide_in_review (waiting on an open guide pull request, rechecked daily) or factory (the software factory intake ticket took the guide over because no guide request or guide pull request was in flight, so promotion never requests or retries it; no docs_url); docs_url links to the matching GitHub issue, guide folder or pull request. Authentication capabilities are advertised evidence, not a verified connection; unknown setup does not mean manual setup. Source URLs, credentials, headers, tool arguments and customer text are omitted. Eligibility does not authorize publication.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, DestructiveHint: new(false), IdempotentHint: true, OpenWorldHint: new(false), Title: ""},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input ListCatalogPromotionInput) (*mcp.CallToolResult, CatalogPromotionPage, error) {
 		out := CatalogPromotionPage{Candidates: []CatalogPromotionCandidate{}, NextCursor: ""}
@@ -150,7 +150,7 @@ type CatalogPromotionCandidate struct {
 	CheckedAt string `json:"checked_at,omitempty"`
 	// RegistryEntryID identifies a committed public entry.
 	RegistryEntryID string `json:"registry_entry_id,omitempty"`
-	// DocsStatus reports guide-request delivery: pending, retrying, needs_attention, queued, existing_guide or guide_in_review.
+	// DocsStatus reports guide-request delivery: pending, retrying, needs_attention, queued, existing_guide, guide_in_review or factory.
 	DocsStatus string `json:"docs_status,omitempty"`
 	// DocsURL links only to a GitHub guide issue, guide folder or guide pull request.
 	DocsURL string `json:"docs_url,omitempty"`
@@ -235,7 +235,7 @@ func projectCatalogPromotion(candidate catalogpromotion.Candidate) (CatalogPromo
 		return empty, false
 	}
 	switch candidate.DocsStatus {
-	case "", "pending", "retrying", "queued", "needs_attention", "existing_guide", "guide_in_review":
+	case "", "pending", "retrying", "queued", "needs_attention", "existing_guide", "guide_in_review", "factory":
 	default:
 		return empty, false
 	}
