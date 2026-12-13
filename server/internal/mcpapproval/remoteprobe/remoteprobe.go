@@ -93,7 +93,7 @@ func (p *Probe) DiscoverAuthority(ctx context.Context, serverURL string) (*autho
 // undeclared on every hint. The registry catalog path reads raw JSON and
 // preserves field presence for all four.
 func (p *Probe) ListToolDeclarations(ctx context.Context, serverURL string) ([]capability.Declaration, error) {
-	client, err := externalmcp.NewClient(ctx, p.logger, p.guardian, serverURL, &externalmcp.ClientOptions{
+	client, err := newMCPClient(ctx, p.logger, p.guardian, serverURL, &mcpClientOptions{
 		MaxResponseBytes: maxProbeResponseBytes,
 		MaxMessageBytes:  0,
 	})

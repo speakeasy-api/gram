@@ -1,4 +1,4 @@
-package externalmcp
+package remoteprobe
 
 import (
 	"encoding/json"

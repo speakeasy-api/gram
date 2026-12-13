@@ -1,4 +1,4 @@
-package externalmcp
+package remoteprobe
 
 import (
 	"encoding/json"
@@ -13,7 +13,7 @@ import (
 )
 
 // newListClient connects to a server whose tools/list answers come from list.
-func newListClient(t *testing.T, list func() any) *Client {
+func newListClient(t *testing.T, list func() any) *mcpClient {
 	t.Helper()
 	server := limitServer{respond: func(w http.ResponseWriter, method string, id json.RawMessage) bool {
 		if method != "tools/list" {

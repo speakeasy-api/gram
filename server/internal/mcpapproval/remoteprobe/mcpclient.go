@@ -1,4 +1,4 @@
-package externalmcp
+package remoteprobe
 
 import (
 	"context"
@@ -14,24 +14,25 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/speakeasy-api/gram/server/internal/attr"
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/remotemcp/proxy"
 )
 
-// AuthRejectedError is returned when an MCP server rejects authentication (401 or 403).
+// authRejectedError is returned when an MCP server rejects authentication (401 or 403).
 // WWWAuthenticate is populated when the server provides a WWW-Authenticate header.
-type AuthRejectedError struct {
+type authRejectedError struct {
 	RemoteURL       string
 	StatusCode      int
 	WWWAuthenticate string
 }
 
-func (e *AuthRejectedError) Error() string {
+func (e *authRejectedError) Error() string {
 	return fmt.Sprintf("authentication rejected by MCP server %s (status %d)", e.RemoteURL, e.StatusCode)
 }
 
-// ClientOptions contains options for creating an MCP client.
-type ClientOptions struct {
+// mcpClientOptions contains options for creating an MCP client.
+type mcpClientOptions struct {
 	// MaxResponseBytes caps the total size of each HTTP response body,
 	// including a whole SSE stream, when greater than zero. It is intended for
 	// short-lived, untrusted probes.
@@ -54,7 +55,7 @@ const defaultMaxMessageBytes = 16 << 20 // 16 MiB
 // one connection attempt. The SDK reads zero as "use the default of 5".
 const disabledTransportRetries = -1
 
-var ErrResponseTooLarge = errors.New("external mcp response body exceeds the configured read limit")
+var errResponseTooLarge = errors.New("external mcp response body exceeds the configured read limit")
 
 type bodyLimitRoundTripper struct {
 	base http.RoundTripper
@@ -152,13 +153,13 @@ func (b *limitedBody) Read(p []byte) (int, error) {
 	n, err := b.ReadCloser.Read(p)
 	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 		b.tripped.Store(true)
-		return n, fmt.Errorf("%w: %w", ErrResponseTooLarge, err)
+		return n, fmt.Errorf("%w: %w", errResponseTooLarge, err)
 	}
 	return n, err //nolint:wrapcheck // io.EOF must be returned unchanged
 }
 
-// Client represents an active connection to an external MCP server.
-type Client struct {
+// mcpClient represents an active connection to an external MCP server.
+type mcpClient struct {
 	logger      *slog.Logger
 	remoteURL   string
 	session     *mcp.ClientSession
@@ -168,10 +169,10 @@ type Client struct {
 
 func classifyRequestError(op, remoteURL string, authRT *authRoundTripper, bodyLimitRT *bodyLimitRoundTripper, err error) error {
 	if authRT.authRejected {
-		return &AuthRejectedError{RemoteURL: remoteURL, StatusCode: authRT.statusCode, WWWAuthenticate: authRT.wwwAuthenticate}
+		return &authRejectedError{RemoteURL: remoteURL, StatusCode: authRT.statusCode, WWWAuthenticate: authRT.wwwAuthenticate}
 	}
 	if bodyLimitRT.tripped.Load() {
-		return fmt.Errorf("%s: %w", op, ErrResponseTooLarge)
+		return fmt.Errorf("%s: %w", op, errResponseTooLarge)
 	}
 	// SDK response decoding may include raw numeric values or remote field
 	// names, so redact typed JSON diagnostics.
@@ -181,7 +182,7 @@ func classifyRequestError(op, remoteURL string, authRT *authRoundTripper, bodyLi
 	return fmt.Errorf("%s: %w", op, err)
 }
 
-func (c *Client) beginRequest() {
+func (c *mcpClient) beginRequest() {
 	c.bodyLimitRT.tripped.Store(false)
 }
 
@@ -189,11 +190,11 @@ func (c *Client) beginRequest() {
 // hosted proxy.
 const maxRemoteMCPRedirects = 10
 
-// NewClient creates a new client connection to an external MCP server.
+// newMCPClient creates a new client connection to an external MCP server.
 // This performs the MCP protocol initialization internally.
-func NewClient(ctx context.Context, logger *slog.Logger, guardianPolicy *guardian.Policy, remoteURL string, opts *ClientOptions) (*Client, error) {
+func newMCPClient(ctx context.Context, logger *slog.Logger, guardianPolicy *guardian.Policy, remoteURL string, opts *mcpClientOptions) (*mcpClient, error) {
 	if opts == nil {
-		opts = &ClientOptions{MaxResponseBytes: 0, MaxMessageBytes: 0}
+		opts = &mcpClientOptions{MaxResponseBytes: 0, MaxMessageBytes: 0}
 	}
 
 	logger.InfoContext(ctx, "connecting to external MCP server", attr.SlogURL(remoteURL))
@@ -258,7 +259,7 @@ func NewClient(ctx context.Context, logger *slog.Logger, guardianPolicy *guardia
 
 	logger.InfoContext(ctx, "connected to external MCP server")
 
-	return &Client{
+	return &mcpClient{
 		logger:      logger,
 		remoteURL:   remoteURL,
 		session:     session,
@@ -268,28 +269,19 @@ func NewClient(ctx context.Context, logger *slog.Logger, guardianPolicy *guardia
 }
 
 // Close closes the client connection.
-func (c *Client) Close() error {
+func (c *mcpClient) Close() error {
 	if err := c.session.Close(); err != nil {
 		return fmt.Errorf("close external mcp client: %w", err)
 	}
 	return nil
 }
 
-// ToolAnnotations contains MCP tool behavior hints.
-type ToolAnnotations struct {
-	Title           string `json:"title,omitempty"`
-	ReadOnlyHint    *bool  `json:"readOnlyHint,omitempty"`
-	DestructiveHint *bool  `json:"destructiveHint,omitempty"`
-	IdempotentHint  *bool  `json:"idempotentHint,omitempty"`
-	OpenWorldHint   *bool  `json:"openWorldHint,omitempty"`
-}
-
-// Tool represents a tool discovered from an external MCP server.
-type Tool struct {
+// mcpTool represents a tool discovered from an external MCP server.
+type mcpTool struct {
 	Name        string
 	Description string
 	Schema      json.RawMessage
-	Annotations *ToolAnnotations
+	Annotations *conv.ToolAnnotations
 }
 
 // Bound the aggregate discovery before retaining remote metadata across pages.
@@ -302,8 +294,8 @@ const (
 
 // ListTools lists available tools from the external MCP server, following
 // cursors until exhausted.
-func (c *Client) ListTools(ctx context.Context) ([]Tool, error) {
-	var tools []Tool
+func (c *mcpClient) ListTools(ctx context.Context) ([]mcpTool, error) {
+	var tools []mcpTool
 	schemaBytes := 0
 	listedTools := 0
 	seen := make(map[string]bool)
@@ -346,9 +338,9 @@ func (c *Client) ListTools(ctx context.Context) ([]Tool, error) {
 			}
 
 			// Extract annotations from MCP tool response
-			var annotations *ToolAnnotations
+			var annotations *conv.ToolAnnotations
 			if tool.Annotations != nil {
-				annotations = &ToolAnnotations{
+				annotations = &conv.ToolAnnotations{
 					Title:           tool.Annotations.Title,
 					ReadOnlyHint:    new(tool.Annotations.ReadOnlyHint),
 					DestructiveHint: tool.Annotations.DestructiveHint, // already *bool
@@ -357,7 +349,7 @@ func (c *Client) ListTools(ctx context.Context) ([]Tool, error) {
 				}
 			}
 
-			tools = append(tools, Tool{
+			tools = append(tools, mcpTool{
 				Name:        tool.Name,
 				Description: tool.Description,
 				Schema:      schema,

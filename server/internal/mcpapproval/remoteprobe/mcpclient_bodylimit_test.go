@@ -1,4 +1,4 @@
-package externalmcp
+package remoteprobe
 
 import (
 	"bytes"
@@ -122,7 +122,7 @@ func sseEvent(t *testing.T, id json.RawMessage, method string, payload any) stri
 	return "event: message\ndata: " + string(data) + "\n\n"
 }
 
-func newLimitClient(t *testing.T, ctx context.Context, handler http.Handler, opts *ClientOptions) (*Client, error) {
+func newLimitClient(t *testing.T, ctx context.Context, handler http.Handler, opts *mcpClientOptions) (*mcpClient, error) {
 	t.Helper()
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
@@ -130,20 +130,20 @@ func newLimitClient(t *testing.T, ctx context.Context, handler http.Handler, opt
 	policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), nil)
 	require.NoError(t, err)
 
-	c, err := NewClient(ctx, testenv.NewLogger(t), policy, server.URL, opts)
+	c, err := newMCPClient(ctx, testenv.NewLogger(t), policy, server.URL, opts)
 	if c != nil {
 		t.Cleanup(func() { _ = c.Close() })
 	}
 	return c, err
 }
 
-func limitOptions(maxResponseBytes int64) *ClientOptions {
-	return &ClientOptions{MaxMessageBytes: testMessageLimit, MaxResponseBytes: maxResponseBytes}
+func limitOptions(maxResponseBytes int64) *mcpClientOptions {
+	return &mcpClientOptions{MaxMessageBytes: testMessageLimit, MaxResponseBytes: maxResponseBytes}
 }
 
 func requireRejectedEndless(t *testing.T, ctx context.Context, err error, written *atomic.Int64) {
 	t.Helper()
-	require.ErrorIs(t, err, ErrResponseTooLarge)
+	require.ErrorIs(t, err, errResponseTooLarge)
 	require.NoError(t, ctx.Err(), "the limit must reject the body, not the test deadline")
 	require.Positive(t, written.Load(), "the oversized body must have reached the client")
 }
@@ -178,13 +178,13 @@ func TestBodyLimitStopsReadingAfterRejection(t *testing.T) {
 			for err == nil {
 				_, err = response.Body.Read(buffer[:])
 			}
-			require.ErrorIs(t, err, ErrResponseTooLarge)
+			require.ErrorIs(t, err, errResponseTooLarge)
 			require.True(t, transport.tripped.Load())
 			remaining := source.Len()
 			require.LessOrEqual(t, len(content)-remaining, testMessageLimit+len(buffer), "at most one read may cross the limit")
 
 			_, err = io.Copy(io.Discard, response.Body)
-			require.ErrorIs(t, err, ErrResponseTooLarge)
+			require.ErrorIs(t, err, errResponseTooLarge)
 			require.Equal(t, remaining, source.Len(), "draining after rejection must not consume more of the source")
 		})
 	}
@@ -359,7 +359,7 @@ func TestListToolsTotalLimitRejectsLongSSEStream(t *testing.T) {
 
 	tools, err := c.ListTools(ctx)
 	require.Nil(t, tools)
-	require.ErrorIs(t, err, ErrResponseTooLarge)
+	require.ErrorIs(t, err, errResponseTooLarge)
 	require.NoError(t, ctx.Err())
 }
 
@@ -383,7 +383,7 @@ func TestListToolsTotalLimitRejectsJSONUnderMessageLimit(t *testing.T) {
 
 	tools, err := c.ListTools(ctx)
 	require.Nil(t, tools)
-	require.ErrorIs(t, err, ErrResponseTooLarge)
+	require.ErrorIs(t, err, errResponseTooLarge)
 	require.NoError(t, ctx.Err())
 }
 
