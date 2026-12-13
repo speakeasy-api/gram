@@ -19,6 +19,8 @@ import {
 } from "@/pages/catalog/hooks";
 import {
   collectibleHeaders,
+  getAutomaticRemotes,
+  getDefaultRemoteUrls,
   getRemoteDisplayInfo,
   isFigmaCatalogServer,
 } from "@/pages/catalog/remotes";
@@ -481,10 +483,14 @@ export function useRemoteMcpInstallWorkflow({
             initial?.name ??
             `${server.title ?? server.registrySpecifier}${serverNameSuffix}`,
           remotes,
-          selectedRemoteUrls: new Set(),
+          selectedRemoteUrls: getDefaultRemoteUrls(remotes),
         });
       } else {
-        singleRemote.push(buildServerConfig(server, serverNameSuffix, initial));
+        const config = buildServerConfig(server, serverNameSuffix, initial);
+        if (autoSelectRemotes) {
+          config.remotes = getAutomaticRemotes(remotes);
+        }
+        singleRemote.push(config);
       }
     }
 

@@ -6,6 +6,7 @@ import {
   collectibleHeaders,
   dedupeRemotesByUrl,
   filterToHttpRemotes,
+  getDefaultRemoteUrls,
   isFigmaCatalogServer,
   normalizeRemoteUrl,
   getRemoteDisplayInfo,
@@ -241,6 +242,40 @@ describe("catalogHeadersForRemoteUrl", () => {
       ),
     ).toEqual([]);
   });
+});
+
+describe("Postman endpoint choices", () => {
+  const minimal = remote("https://mcp.postman.com/minimal");
+  const full = remote("https://mcp.postman.com/mcp");
+
+  it("defaults to US Minimal without selecting Full", () => {
+    expect(getDefaultRemoteUrls([minimal, full])).toEqual(
+      new Set([minimal.url]),
+    );
+  });
+
+  it("leaves unrelated multi-remote servers unselected", () => {
+    expect(
+      getDefaultRemoteUrls([
+        remote("https://example.test/first"),
+        remote("https://example.test/second"),
+      ]),
+    ).toEqual(new Set());
+  });
+
+  it.each([
+    [
+      minimal.url,
+      "US · Minimal (recommended)",
+      "Essential Postman tools with per-user OAuth",
+    ],
+    [full.url, "US · Full", "All Postman API tools with per-user OAuth"],
+  ])(
+    "labels %s with region, toolset, and authentication",
+    (url, name, description) => {
+      expect(getRemoteDisplayInfo(url)).toEqual({ name, description });
+    },
+  );
 });
 
 describe("Salesforce endpoint environment labels", () => {

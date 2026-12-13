@@ -76,6 +76,29 @@ export function catalogHeadersForRemoteUrl(
   return [];
 }
 
+const POSTMAN_US_MINIMAL_URL = "https://mcp.postman.com/minimal";
+
+/** Return endpoint URLs that should be preselected for a multi-remote server. */
+export function getDefaultRemoteUrls(
+  remotes: ExternalMCPRemote[],
+): Set<string> {
+  return new Set(
+    remotes.some((remote) => remote.url === POSTMAN_US_MINIMAL_URL)
+      ? [POSTMAN_US_MINIMAL_URL]
+      : [],
+  );
+}
+
+/** Limit automatic Postman installs to its smallest toolset. */
+export function getAutomaticRemotes(
+  remotes: ExternalMCPRemote[],
+): ExternalMCPRemote[] {
+  const postmanMinimal = remotes.find(
+    (remote) => remote.url === POSTMAN_US_MINIMAL_URL,
+  );
+  return postmanMinimal ? [postmanMinimal] : remotes;
+}
+
 /** Friendly display names and descriptions for known remote endpoints */
 const REMOTE_DISPLAY_INFO: Record<
   string,
@@ -215,6 +238,21 @@ export function getRemoteDisplayInfo(url: string): {
     const environment = pathParts.includes("sandbox")
       ? "Sandbox"
       : "Production";
+    if (parsedUrl.origin === "https://mcp.postman.com") {
+      if (endpoint === "minimal") {
+        return {
+          name: "US · Minimal (recommended)",
+          description: "Essential Postman tools with per-user OAuth",
+        };
+      }
+      if (endpoint === "mcp") {
+        return {
+          name: "US · Full",
+          description: "All Postman API tools with per-user OAuth",
+        };
+      }
+    }
+
     const info = REMOTE_DISPLAY_INFO[endpoint.toLowerCase()];
     if (info)
       return salesforce

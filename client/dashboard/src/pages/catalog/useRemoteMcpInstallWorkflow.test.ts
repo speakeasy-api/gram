@@ -667,15 +667,12 @@ describe("useRemoteMcpInstallWorkflow", () => {
     },
   );
 
-  it("skips selectRemotes and installs every endpoint with autoSelectRemotes", () => {
-    const servers = [
-      makeServer({
-        remotes: [
-          remote("https://a.example/mcp"),
-          remote("https://b.example/mcp"),
-        ],
-      }),
+  it("automatically installs every endpoint for unrelated providers", async () => {
+    const remotes = [
+      remote("https://a.example/mcp"),
+      remote("https://b.example/mcp"),
     ];
+    const servers = [makeServer({ remotes })];
     const { result } = renderHook(() =>
       useRemoteMcpInstallWorkflow({
         servers,
@@ -683,10 +680,79 @@ describe("useRemoteMcpInstallWorkflow", () => {
         serverNameSuffix: "_Governed",
       }),
     );
-    const state = result.current;
-    expect(state.phase).toBe("configure");
-    if (state.phase !== "configure") throw new Error("unexpected phase");
-    expect(state.serverConfigs[0]!.remotes).toHaveLength(2);
+    expect(result.current.phase).toBe("configure");
+
+    await startInstall(result);
+    await waitFor(() => expect(result.current.phase).toBe("complete"));
+
+    expect(
+      mockCreateServer.mock.calls.map(
+        ([request]) => request.createServerForm.url,
+      ),
+    ).toEqual(remotes.map((remote) => remote.url));
+  });
+
+  it("automatically installs only Postman US Minimal", async () => {
+    const minimal = remote("https://mcp.postman.com/minimal");
+    const servers = [
+      makeServer({
+        registrySpecifier: "com.postman/mcp",
+        remotes: [minimal, remote("https://mcp.postman.com/mcp")],
+      }),
+    ];
+    const { result } = renderHook(() =>
+      useRemoteMcpInstallWorkflow({ servers, autoSelectRemotes: true }),
+    );
+    expect(result.current.phase).toBe("configure");
+
+    await startInstall(result);
+    await waitFor(() => expect(result.current.phase).toBe("complete"));
+
+    expect(mockCreateServer).toHaveBeenCalledOnce();
+    expect(mockCreateServer.mock.calls[0]?.[0].createServerForm.url).toBe(
+      minimal.url,
+    );
+  });
+
+  it("installs Postman Full only after it is explicitly selected", async () => {
+    const minimal = remote("https://mcp.postman.com/minimal");
+    const full = remote("https://mcp.postman.com/mcp");
+    const servers = [
+      makeServer({
+        registrySpecifier: "com.postman/mcp",
+        remotes: [minimal, full],
+      }),
+    ];
+    const { result } = renderHook(() =>
+      useRemoteMcpInstallWorkflow({ servers }),
+    );
+    expect(result.current.phase).toBe("selectRemotes");
+    if (result.current.phase !== "selectRemotes")
+      throw new Error("unexpected phase");
+    expect(result.current.multiRemoteConfigs[0]?.selectedRemoteUrls).toEqual(
+      new Set([minimal.url]),
+    );
+
+    act(() => {
+      if (result.current.phase !== "selectRemotes")
+        throw new Error("unexpected phase");
+      result.current.updateCurrentConfig({
+        selectedRemoteUrls: new Set([full.url]),
+      });
+    });
+    act(() => {
+      if (result.current.phase !== "selectRemotes")
+        throw new Error("unexpected phase");
+      result.current.nextServer();
+    });
+
+    await startInstall(result);
+    await waitFor(() => expect(result.current.phase).toBe("complete"));
+
+    expect(mockCreateServer).toHaveBeenCalledOnce();
+    expect(mockCreateServer.mock.calls[0]?.[0].createServerForm.url).toBe(
+      full.url,
+    );
   });
 
   it("moves to configure once endpoints are selected", () => {

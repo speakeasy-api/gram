@@ -1,0 +1,28 @@
+{
+  "server": {
+    "name": "com.postman/mcp",
+    "title": "Postman",
+    "description": "Postman's hosted MCP server for workspaces, collections, APIs, and monitors.",
+    "version": "1.0.0",
+    "websiteUrl": "https://www.postman.com",
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://mcp.postman.com/minimal"
+      },
+      {
+        "type": "streamable-http",
+        "url": "https://mcp.postman.com/mcp"
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "documentationUrl": "https://www.speakeasy.com/docs/ai-control-plane/guides/postman",
+      "authDiscoveryStatus": "complete",
+      "authSetup": "dcr",
+      "supportsCimd": true,
+      "supportsDcr": true
+    }
+  }
+}
