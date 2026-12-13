@@ -1,0 +1,16 @@
+{
+  "server": {
+    "name": "com.excalidraw/mcp",
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+    "description": "Excalidraw's hosted MCP server for creating and editing hand-drawn diagrams.",
+    "remotes": [
+      {
+        "url": "https://mcp.excalidraw.com/mcp",
+        "type": "streamable-http"
+      }
+    ],
+    "title": "Excalidraw",
+    "version": "1.0.0",
+    "websiteUrl": "https://github.com/excalidraw/excalidraw-mcp"
+  }
+}
