@@ -217,7 +217,7 @@ func TestApplyIsAtomicAndCodeWins(t *testing.T) {
 	mapping, err := mcpregistry.ParseOktaMapping(e.Data)
 	require.NoError(t, err)
 	require.Equal(t, *first.Mapping, mapping)
-	// The code catalogue does not serve SVG icons yet, so staff uploads stay.
+	// Without an icon store, sync preserves the existing icons.
 	icons, err := mcpregistry.ParseCatalogIcons(e.Data)
 	require.NoError(t, err)
 	require.Equal(t, mcpregistry.CatalogIcons{Default: icon, Dark: icon}, icons)
@@ -537,11 +537,8 @@ func TestCodeOwnedEntriesRejectStaffWrites(t *testing.T) {
 	_, err = svc.Create(ctx, json.RawMessage(strings.Replace(plainRecord, plainName, vendorName, 1)))
 	require.ErrorAs(t, err, &codeOwned)
 
-	// A save that changes nothing keeps the edit token, so a pending icon
-	// edit does not go stale.
-	unchanged, err := svc.Save(ctx, owned.ID, mcpregistry.Token(owned), owned.Data)
-	require.NoError(t, err)
-	require.Equal(t, mcpregistry.Token(owned), mcpregistry.Token(unchanged))
+	_, err = svc.Save(ctx, owned.ID, mcpregistry.Token(owned), owned.Data)
+	require.ErrorAs(t, err, &codeOwned)
 
 	// The stored source also guards an entry this build's catalogue does
 	// not list, as when an admin pod rolls out before the worker that

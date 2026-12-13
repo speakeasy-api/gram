@@ -16,9 +16,9 @@ import (
 
 // SetRegistryIconsInput is a full replacement of one entry's curated icons.
 type SetRegistryIconsInput struct {
-	EntryID           string                   `json:"entry_id" jsonschema:"Exact registry entry UUID"`
-	ExpectedUpdatedAt string                   `json:"expected_updated_at" jsonschema:"Exact updated_at revision returned by get_registry_entry"`
-	Icons             mcpregistry.CatalogIcons `json:"icons" jsonschema:"Full replacement of default and dark curated SVG icons; omitted slots are removed; an empty object removes both; slots a code catalogue entry ships must be included unchanged"`
+	EntryID           string                   `json:"entry_id" jsonschema:"Exact registry entry UUID; check that get_registry_entry returns icons_writable=true before uploading icons for this entry"`
+	ExpectedUpdatedAt string                   `json:"expected_updated_at" jsonschema:"Exact updated_at revision from the get_registry_entry response that confirmed icons_writable=true"`
+	Icons             mcpregistry.CatalogIcons `json:"icons" jsonschema:"Full replacement of default and dark curated SVG icons; omitted slots are removed; an empty object removes both"`
 }
 
 type registryIconsReceipt struct {
@@ -82,7 +82,7 @@ func (s *registryIconsWriter) apply(ctx context.Context, input SetRegistryIconsI
 }
 
 func (s *registryIconsWriter) register(server *mcp.Server) {
-	addWriteTool(server, &mcp.Tool{Name: string(OperationSetRegistryIcons), Title: "Set Registry Icons", Description: "Replace the full curated default/dark SVG icon set at envelope _meta[com.speakeasy.ai/icons] for an exact registry entry and revision. Missing slots are removed; {} clears both. Upload public platform SVG assets with create_image_upload_url first. Does not edit arbitrary metadata or the MCP server's own server.icons. A slot a code catalogue entry ships as icon.svg or icon-dark.svg is managed in the repository: include such slots unchanged, because changing or omitting them is refused."}, s.apply)
+	addWriteTool(server, &mcp.Tool{Name: string(OperationSetRegistryIcons), Title: "Set Registry Icons", Description: "Replace the full curated default/dark SVG icon set at envelope _meta[com.speakeasy.ai/icons] for an exact registry entry and revision. Missing slots are removed; {} clears both. Before calling create_image_upload_url or uploading any SVGs for this entry, call get_registry_entry and proceed only if icons_writable is true. A live promotion overlay can remain writable while it awaits takeover by code. For an entry already managed in code, change icon.svg or icon-dark.svg in the repository instead, even when the slot is empty. This tool does not edit arbitrary metadata or the MCP server's own server.icons."}, s.apply)
 }
 
 var _ operationWriter = (*registryIconsWriter)(nil)

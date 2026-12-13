@@ -131,6 +131,34 @@ func TestExportTreatsANullIconSlotAsUnset(t *testing.T) {
 	require.False(t, report.Incomplete())
 }
 
+func TestExportKeepsAuthoredCatalogIconClears(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	const name = "example.test/mcp"
+	writeFile(t, dir, name+"/entry.json", `{"published":true,"defaultVersion":"1.0.0","clearIcons":{"dark":true}}`)
+	writeFile(t, dir, name+"/versions/1.0.0.json", plainVersion)
+	records := []catalogue.ExportRecord{{Name: name, Published: false, Data: json.RawMessage(storedRecord), Promoted: false}}
+	opts := exportOptions(t, map[string]string{
+		"https://assets.example.test/image?id=1": svgIcon,
+		"https://assets.example.test/image?id=2": svgIcon,
+	})
+	report, err := catalogue.Export(t.Context(), dir, records, opts)
+	require.NoError(t, err)
+	require.False(t, report.Incomplete(), "%+v", report)
+	require.Contains(t, report.Warnings, name+": icon-dark.svg: skipped stored icon because entry.json clears this slot")
+	require.JSONEq(t, `{"published":false,"defaultVersion":"1.0.0","clearIcons":{"dark":true}}`, readFile(t, dir, name+"/entry.json"))
+	require.Equal(t, svgIcon, readFile(t, dir, name+"/icon.svg"))
+	require.NoFileExists(t, filepath.Join(dir, name, "icon-dark.svg"))
+
+	entries, err := catalogue.LoadFS(os.DirFS(dir))
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	require.Equal(t, mcpregistry.CatalogIconClears{Light: false, Dark: true}, entries[0].ClearIcons)
+	report, err = catalogue.Export(t.Context(), dir, records, opts)
+	require.NoError(t, err)
+	require.Equal(t, []string{name}, report.Unchanged)
+}
+
 func TestExportLeavesPromotedEntriesUnlessConverted(t *testing.T) {
 	t.Parallel()
 	record := func(name string) json.RawMessage {

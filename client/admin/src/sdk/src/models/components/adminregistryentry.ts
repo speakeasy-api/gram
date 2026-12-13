@@ -17,11 +17,19 @@ import {
 } from "./adminregistrysecretslot.js";
 
 export type AdminRegistryEntry = {
+  /**
+   * The repository reserves this entry's name and controls record and publication edits.
+   */
+  codeOwned?: boolean | undefined;
   createdAt: string;
   /**
    * Complete lossless registry record JSON
    */
   dataJson: string;
+  /**
+   * Staff can change catalogue icons, including on a published promotion overlay awaiting takeover by code.
+   */
+  iconsWritable?: boolean | undefined;
   id: string;
   issues: Array<AdminRegistryIssue>;
   published: boolean;
@@ -41,8 +49,10 @@ export const AdminRegistryEntry$inboundSchema: z.ZodMiniType<
   unknown
 > = z.pipe(
   z.object({
+    code_owned: z.optional(z.boolean()),
     created_at: z.string(),
     data_json: z.string(),
+    icons_writable: z.optional(z.boolean()),
     id: z.string(),
     issues: z.array(AdminRegistryIssue$inboundSchema),
     published: z.boolean(),
@@ -51,8 +61,10 @@ export const AdminRegistryEntry$inboundSchema: z.ZodMiniType<
   }),
   z.transform((v) => {
     return remap$(v, {
+      "code_owned": "codeOwned",
       "created_at": "createdAt",
       "data_json": "dataJson",
+      "icons_writable": "iconsWritable",
       "secret_slots": "secretSlots",
       "updated_at": "updatedAt",
     });

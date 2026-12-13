@@ -123,11 +123,11 @@ type plannedFile struct {
 // Export writes records into dir as catalogue entries and validates the
 // result. dir is the entries directory; writes cannot leave it.
 //
-// Existing entries are updated in place: their secret declarations, other
-// versions and icons the export does not replace are kept, and files whose
-// content already matches are not rewritten. Every planned path is checked
-// for case-only collisions before anything is written, version files and
-// icons are written before entry.json, and each file is replaced atomically.
+// Existing entries are updated in place: their secret declarations, icon
+// clears, other versions and icons the export does not replace are kept.
+// Files whose content already matches are not rewritten. Every planned path
+// is checked for case-only collisions before anything is written, version
+// files and icons precede entry.json, and each file is replaced atomically.
 func Export(ctx context.Context, dir string, records []ExportRecord, opts ExportOptions) (ExportReport, error) {
 	var report ExportReport
 	if opts.Validator == nil {
@@ -322,9 +322,21 @@ func exportFiles(ctx context.Context, rec ExportRecord, before Entry, hasPrior b
 		files = append(files, plannedFile{path: path.Join(rec.Name, versionsDir, version+".json"), data: record})
 	}
 
-	for _, file := range []string{iconFileName, darkIconName} {
+	for _, slot := range []struct {
+		file     string
+		existing []byte
+		clear    bool
+	}{
+		{iconFileName, before.Icons.Light, before.ClearIcons.Light},
+		{darkIconName, before.Icons.Dark, before.ClearIcons.Dark},
+	} {
+		file := slot.file
 		icon := icons[file]
 		if icon == nil {
+			continue
+		}
+		if slot.clear {
+			warnings = append(warnings, fmt.Sprintf("%s: %s: skipped stored icon because entry.json clears this slot", rec.Name, file))
 			continue
 		}
 		if fetch == nil {
@@ -340,11 +352,7 @@ func exportFiles(ctx context.Context, rec ExportRecord, before Entry, hasPrior b
 			missing = append(missing, fmt.Sprintf("%s: %s: %v", rec.Name, file, errors.Join(errs...)))
 			continue
 		}
-		existingIcon := before.Icons.Light
-		if file == darkIconName {
-			existingIcon = before.Icons.Dark
-		}
-		if !bytes.Equal(existingIcon, data) {
+		if !bytes.Equal(slot.existing, data) {
 			files = append(files, plannedFile{path: path.Join(rec.Name, file), data: data})
 		}
 	}
@@ -356,7 +364,7 @@ func exportFiles(ctx context.Context, rec ExportRecord, before Entry, hasPrior b
 		warnings = append(warnings, fmt.Sprintf("%s: defaultVersion moves from %s to %s", rec.Name, before.DefaultVersion, version))
 	}
 	if !hasPrior || before.Published != rec.Published || before.DefaultVersion != version {
-		entryJSON, err := marshalIndent(exportEntryFile{DefaultVersion: version, Published: rec.Published, Secrets: before.Secrets})
+		entryJSON, err := marshalIndent(exportEntryFile{DefaultVersion: version, Published: rec.Published, Secrets: before.Secrets, ClearIcons: before.ClearIcons})
 		if err != nil {
 			return nil, nil, nil, nil, err.Error()
 		}
@@ -752,9 +760,10 @@ func urlProblem(raw string) string {
 
 // exportEntryFile is entry.json in the key order authored files use.
 type exportEntryFile struct {
-	DefaultVersion string       `json:"defaultVersion"`
-	Published      bool         `json:"published"`
-	Secrets        []SecretSlot `json:"secrets,omitempty"`
+	DefaultVersion string                        `json:"defaultVersion"`
+	Published      bool                          `json:"published"`
+	Secrets        []SecretSlot                  `json:"secrets,omitempty"`
+	ClearIcons     mcpregistry.CatalogIconClears `json:"clearIcons,omitzero"`
 }
 
 // encodeObject encodes obj with the first keys in order, then the rest

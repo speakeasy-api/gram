@@ -141,6 +141,36 @@ func TestRegistryDetailProjectsReviewedFieldsAndSafeIssues(t *testing.T) {
 	require.Empty(t, detail.SecretSlots)
 }
 
+func TestRegistryDetailReportsIconsWritable(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name          string
+		codeOwned     bool
+		iconsWritable *bool
+		want          bool
+	}{
+		{name: "staff-managed", iconsWritable: new(true), want: true},
+		{name: "code-managed", codeOwned: true, iconsWritable: new(false)},
+		{name: "live promotion overlay with a code-reserved name", codeOwned: true, iconsWritable: new(true), want: true},
+		{name: "missing preflight", iconsWritable: nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			reader := &recordingRegistryReader{entry: &gen.AdminRegistryEntry{
+				ID: testRegistryID, CodeOwned: new(tc.codeOwned), IconsWritable: tc.iconsWritable,
+				DataJSON: `{"server":{"name":"example/server","description":"synthetic record","version":"1"}}`,
+			}}
+			body, data := registryToolCall(t, reader, "get_registry_entry", `{"id":"`+testRegistryID+`"}`, true)
+			require.NotContains(t, body, `"isError":true`)
+			var detail struct {
+				IconsWritable *bool `json:"icons_writable"`
+			}
+			require.NoError(t, json.Unmarshal(data, &detail))
+			require.Equal(t, new(tc.want), detail.IconsWritable)
+		})
+	}
+}
+
 func TestRegistryDetailReportsSecretSlots(t *testing.T) {
 	t.Parallel()
 	issuer := "vendor"

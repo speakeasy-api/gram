@@ -39,7 +39,7 @@ func TestSyncTransfersOktaClaimOnlyToUsableReplacement(t *testing.T) {
 	require.NoError(t, err)
 
 	generation := time.Now()
-	mapped := SyncRecord{Data: json.RawMessage(oktaRecord(replacement, "vendor")), Published: false, KeepServerIcons: false}
+	mapped := SyncRecord{Data: json.RawMessage(oktaRecord(replacement, "vendor")), Published: false, KeepServerIcons: false, ClearIcons: CatalogIconClears{}}
 	_, err = s.Sync(ctx, generation, []SyncRecord{mapped})
 	require.NoError(t, err, "an unpublished draft cannot claim the live overlay's mapping")
 	mapped.Published = true
@@ -70,7 +70,7 @@ func TestSameNameOverlayRemainsDiscoverableUntilReady(t *testing.T) {
 	_, err = s.SetPublished(ctx, overlay.ID, Token(overlay), true)
 	require.NoError(t, err)
 	generation := time.Now()
-	record := SyncRecord{Data: json.RawMessage(strings.Replace(basicRecord, "Demo", "Replacement", 1)), Published: false, KeepServerIcons: false}
+	record := SyncRecord{Data: json.RawMessage(strings.Replace(basicRecord, "Demo", "Replacement", 1)), Published: false, KeepServerIcons: false, ClearIcons: CatalogIconClears{}}
 	check := func(source string) {
 		t.Helper()
 		_, err := s.Sync(ctx, generation, []SyncRecord{record})
@@ -101,7 +101,7 @@ func TestOverlayRepublicationWhileCodeCredentialsAreMissing(t *testing.T) {
 	require.NoError(t, repo.New(db).SetEntrySource(ctx, repo.SetEntrySourceParams{ID: overlay.ID, Source: SourceOverlay}))
 	_, err = s.SetPublished(ctx, overlay.ID, Token(overlay), true)
 	require.NoError(t, err)
-	code := SyncRecord{Data: json.RawMessage(strings.Replace(basicRecord, "example.test/demo", "example.test/replacement", 1)), Published: true, KeepServerIcons: false}
+	code := SyncRecord{Data: json.RawMessage(strings.Replace(basicRecord, "example.test/demo", "example.test/replacement", 1)), Published: true, KeepServerIcons: false, ClearIcons: CatalogIconClears{}}
 	_, err = s.Sync(ctx, time.Now(), []SyncRecord{code})
 	require.NoError(t, err)
 	retired, err := s.Get(ctx, overlay.ID)

@@ -17941,11 +17941,17 @@ components:
     AdminRegistryEntry:
       type: object
       properties:
+        code_owned:
+          type: boolean
+          description: The repository reserves this entry's name and controls record and publication edits.
         created_at:
           type: string
         data_json:
           type: string
           description: Complete lossless registry record JSON
+        icons_writable:
+          type: boolean
+          description: Staff can change catalogue icons, including on a published promotion overlay awaiting takeover by code.
         id:
           type: string
         issues:

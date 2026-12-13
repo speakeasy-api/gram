@@ -68,7 +68,10 @@ func TestToolDirectoryMatchesRegisteredToolsAcrossPages(t *testing.T) {
 	require.Equal(t, directoryWrite, byName["create_image_upload_url"].Access)
 	require.Contains(t, byName["create_image_upload_url"].Description, writeConfirmationNotice)
 	require.Contains(t, byName["create_image_upload_url"].Description, "publicly served immediately and stays stored")
+	require.Contains(t, byName["create_image_upload_url"].Description, "proceed only if icons_writable is true")
 	require.Contains(t, byName["create_image_upload_url"].Description, "local clip paths")
+	require.Contains(t, byName["set_registry_icons"].Description, "proceed only if icons_writable is true")
+	require.Contains(t, byName["set_registry_icons"].Description, "live promotion overlay")
 }
 
 func TestToolDirectoryReflectsDisabledWritesAndRegistryChanges(t *testing.T) {

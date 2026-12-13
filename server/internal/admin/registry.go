@@ -52,7 +52,9 @@ func registryIssues(issues []mcpregistry.Issue) []*gen.AdminRegistryIssue {
 }
 
 func (s *Service) registryEntry(e mcpregistry.Entry, slots []*gen.AdminRegistrySecretSlot) *gen.AdminRegistryEntry {
-	return &gen.AdminRegistryEntry{ID: e.ID.String(), DataJSON: string(e.Data), Published: e.Published, CreatedAt: e.CreatedAt.UTC().Format(time.RFC3339Nano), UpdatedAt: mcpregistry.Token(e), Issues: registryIssues(s.registry.Validate(e.Data)), SecretSlots: slots}
+	codeOwned := s.registry.CheckWritableEntry(e) != nil
+	iconsWritable := s.registry.CheckWritableIcons(e) == nil
+	return &gen.AdminRegistryEntry{CodeOwned: &codeOwned, IconsWritable: &iconsWritable, ID: e.ID.String(), DataJSON: string(e.Data), Published: e.Published, CreatedAt: e.CreatedAt.UTC().Format(time.RFC3339Nano), UpdatedAt: mcpregistry.Token(e), Issues: registryIssues(s.registry.Validate(e.Data)), SecretSlots: slots}
 }
 
 // registrySecretSlots reports the secrets the code catalogue declares for

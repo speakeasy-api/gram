@@ -1,6 +1,8 @@
 package catalogue_test
 
 import (
+	"context"
+	"errors"
 	"net/url"
 	"testing"
 	"testing/fstest"
@@ -19,9 +21,44 @@ func squareSVG(size string) []byte {
 	return []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 2"><rect width="` + size + `" height="` + size + `"/></svg>`)
 }
 
+func TestLoadFSReadsCatalogIconClears(t *testing.T) {
+	t.Parallel()
+	files := fstest.MapFS{
+		plainName + "/entry.json":          {Data: []byte(`{"published":true,"defaultVersion":"1.0.0","clearIcons":{"dark":true}}`)},
+		plainName + "/versions/1.0.0.json": {Data: []byte(plainRecord)},
+		plainName + "/icon.svg":            {Data: squareSVG("1")},
+	}
+	entries := fixture(t, files)
+	require.Equal(t, mcpregistry.CatalogIconClears{Light: false, Dark: true}, entries[0].ClearIcons)
+
+	// Programmatic callers of Validate get the same protection as LoadFS.
+	entries[0].Icons.Dark = squareSVG("1")
+	v, err := mcpregistry.LoadValidator()
+	require.NoError(t, err)
+	require.ErrorContains(t, errors.Join(catalogue.Validate(entries, v)...), "clearIcons.dark cannot be true when icon-dark.svg exists")
+
+	files[plainName+"/icon-dark.svg"] = &fstest.MapFile{Data: squareSVG("1")}
+	_, err = catalogue.LoadFS(files)
+	require.ErrorContains(t, err, "clearIcons.dark cannot be true when icon-dark.svg exists")
+
+	files[plainName+"/entry.json"].Data = []byte(`{"published":true,"defaultVersion":"1.0.0","clearIcons":{"light":true}}`)
+	_, err = catalogue.LoadFS(files)
+	require.ErrorContains(t, err, "clearIcons.light cannot be true when icon.svg exists")
+
+	files[plainName+"/entry.json"].Data = []byte(`{"published":true,"defaultVersion":"1.0.0","clearIcons":{"server":true}}`)
+	_, err = catalogue.LoadFS(files)
+	require.ErrorContains(t, err, `unknown field "server"`)
+}
+
+type failingIconStore struct{}
+
+func (failingIconStore) StoreIcon(context.Context, []byte, string) (string, error) {
+	return "", errors.New("icon storage unavailable")
+}
+
 // TestApplyPublishesCatalogIcons checks the seed serves an entry's icon.svg
 // as its light catalog icon, keeps a staff-uploaded dark icon the repository
-// doesn't ship, and that staff can then change only the slot code doesn't own.
+// doesn't ship, and prevents further staff changes to either slot.
 func TestApplyPublishesCatalogIcons(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -44,10 +81,8 @@ func TestApplyPublishesCatalogIcons(t *testing.T) {
 		plainName + "/versions/1.0.0.json": {Data: []byte(plainRecord)},
 	}
 
-	// Staff uploaded both icons before the repository had any.
-	_, err = catalogue.ApplyEntries(ctx, logger, svc, fixture(t, files), store, time.Now())
-	require.NoError(t, err)
-	stored, err := svc.GetByName(ctx, plainName)
+	// A staff-managed entry has both icons before the code catalogue takes over.
+	stored, err := svc.Create(ctx, []byte(plainRecord))
 	require.NoError(t, err)
 	staffLight, staffDark := icon(squareSVG("1")), icon(squareSVG("2"))
 	withStaff, err := mcpregistry.WithCatalogIcons(stored.Data, mcpregistry.CatalogIcons{Default: staffLight, Dark: staffDark})
@@ -79,52 +114,45 @@ func TestApplyPublishesCatalogIcons(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, result.Unchanged)
 
-	// With the guards the admin server uses, staff can replace the dark icon
-	// but not the light one icon.svg owns.
-	svc.WithCodeOwned(func(name string) bool { return name == plainName })
-	svc.WithCodeIcons(func(name string) (bool, bool) { return name == plainName, false })
-	save := func(icons mcpregistry.CatalogIcons) (mcpregistry.Entry, error) {
-		current, err := svc.GetByName(ctx, plainName)
-		require.NoError(t, err)
-		data, err := mcpregistry.WithCatalogIcons(current.Data, icons)
-		require.NoError(t, err)
-		return svc.Save(ctx, current.ID, mcpregistry.Token(current), data)
-	}
-	_, err = save(mcpregistry.CatalogIcons{Default: staffLight, Dark: got.Dark})
+	// The stored source alone protects both slots, including the one with no file.
 	var codeOwned *mcpregistry.CodeOwnedError
+	replacement := mcpregistry.CatalogIcons{Default: got.Default, Dark: icon(squareSVG("0.5"))}
+	data, err := mcpregistry.WithCatalogIcons(stored.Data, replacement)
+	require.NoError(t, err)
+	_, err = svc.Save(ctx, stored.ID, mcpregistry.Token(stored), data)
 	require.ErrorAs(t, err, &codeOwned)
-	require.Equal(t, mcpregistry.CodeIconFile, codeOwned.File)
-	require.Contains(t, err.Error(), "entries/"+plainName+"/icon.svg")
-	_, err = save(mcpregistry.CatalogIcons{Default: nil, Dark: got.Dark})
-	require.ErrorAs(t, err, &codeOwned, "removing an owned icon is refused too")
+	require.Contains(t, err.Error(), "entries/"+plainName)
 
-	newDark := icon(squareSVG("0.5"))
-	saved, err := save(mcpregistry.CatalogIcons{Default: got.Default, Dark: newDark})
-	require.NoError(t, err)
-	after, err := mcpregistry.ParseCatalogIcons(saved.Data)
-	require.NoError(t, err)
-	require.Equal(t, newDark, after.Dark)
-
-	// The Admin MCP's icon replacement is refused the same way.
 	tx := testenv.BeginTx(t, ctx, db)
-	_, err = svc.CheckCatalogIconsTx(ctx, tx, saved.ID, mcpregistry.Token(saved), mcpregistry.CatalogIcons{Default: staffLight, Dark: newDark})
-	require.ErrorAs(t, err, &codeOwned)
-	_, err = svc.SetCatalogIconsTx(ctx, tx, saved.ID, mcpregistry.Token(saved), mcpregistry.CatalogIcons{Default: staffLight, Dark: newDark})
-	require.ErrorAs(t, err, &codeOwned)
-}
-
-func TestCodeIconsReportsShippedSlots(t *testing.T) {
-	t.Parallel()
-	icons, err := catalogue.CodeIcons()
-	require.NoError(t, err)
-	entries, err := catalogue.Load()
-	require.NoError(t, err)
-	for _, e := range entries {
-		light, dark := icons(e.Name)
-		require.Equal(t, e.Icons.Light != nil, light, e.Name)
-		require.Equal(t, e.Icons.Dark != nil, dark, e.Name)
+	for _, icons := range []mcpregistry.CatalogIcons{replacement, {Default: nil, Dark: nil}} {
+		_, err = svc.CheckCatalogIconsTx(ctx, tx, stored.ID, mcpregistry.Token(stored), icons)
+		require.ErrorAs(t, err, &codeOwned)
+		_, err = svc.SetCatalogIconsTx(ctx, tx, stored.ID, mcpregistry.Token(stored), icons)
+		require.ErrorAs(t, err, &codeOwned)
 	}
-	light, dark := icons("example.test/not-in-catalogue")
-	require.False(t, light)
-	require.False(t, dark)
+	require.NoError(t, tx.Rollback(ctx))
+
+	// An explicit dark clear is not applied if storing the new light icon
+	// fails. Without a store the clear needs no upload and can still apply.
+	files[plainName+"/entry.json"].Data = []byte(`{"published":true,"defaultVersion":"1.0.0","clearIcons":{"dark":true}}`)
+	files[plainName+"/icon.svg"].Data = squareSVG("0.5")
+	entries = fixture(t, files)
+	_, err = catalogue.ApplyEntries(ctx, logger, svc, entries, failingIconStore{}, time.Now())
+	require.ErrorContains(t, err, "icon storage unavailable")
+	afterFailure, err := svc.GetByName(ctx, plainName)
+	require.NoError(t, err)
+	require.Equal(t, mcpregistry.Token(stored), mcpregistry.Token(afterFailure))
+
+	result, err = catalogue.ApplyEntries(ctx, logger, svc, entries, nil, time.Now())
+	require.NoError(t, err)
+	require.Equal(t, 1, result.Updated)
+	stored, err = svc.GetByName(ctx, plainName)
+	require.NoError(t, err)
+	got, err = mcpregistry.ParseCatalogIcons(stored.Data)
+	require.NoError(t, err)
+	require.Equal(t, mcpregistry.CatalogIcons{Default: icon(repoLight), Dark: nil}, got)
+
+	result, err = catalogue.ApplyEntries(ctx, logger, svc, entries, nil, time.Now())
+	require.NoError(t, err)
+	require.Equal(t, 1, result.Unchanged, "clearing a slot is idempotent")
 }

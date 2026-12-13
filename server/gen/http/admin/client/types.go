@@ -3096,9 +3096,15 @@ type ListRegistryEntriesResponseBody struct {
 type GetRegistryEntryResponseBody struct {
 	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
 	// Complete lossless registry record JSON
-	DataJSON  *string `form:"data_json,omitempty" json:"data_json,omitempty" xml:"data_json,omitempty"`
-	Published *bool   `form:"published,omitempty" json:"published,omitempty" xml:"published,omitempty"`
-	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
+	DataJSON *string `form:"data_json,omitempty" json:"data_json,omitempty" xml:"data_json,omitempty"`
+	// The repository reserves this entry's name and controls record and
+	// publication edits.
+	CodeOwned *bool `form:"code_owned,omitempty" json:"code_owned,omitempty" xml:"code_owned,omitempty"`
+	// Staff can change catalogue icons, including on a published promotion overlay
+	// awaiting takeover by code.
+	IconsWritable *bool   `form:"icons_writable,omitempty" json:"icons_writable,omitempty" xml:"icons_writable,omitempty"`
+	Published     *bool   `form:"published,omitempty" json:"published,omitempty" xml:"published,omitempty"`
+	CreatedAt     *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 	// Opaque write precondition; echo unchanged
 	UpdatedAt *string                           `form:"updated_at,omitempty" json:"updated_at,omitempty" xml:"updated_at,omitempty"`
 	Issues    []*AdminRegistryIssueResponseBody `form:"issues,omitempty" json:"issues,omitempty" xml:"issues,omitempty"`
@@ -3112,9 +3118,15 @@ type GetRegistryEntryResponseBody struct {
 type CreateRegistryEntryResponseBody struct {
 	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
 	// Complete lossless registry record JSON
-	DataJSON  *string `form:"data_json,omitempty" json:"data_json,omitempty" xml:"data_json,omitempty"`
-	Published *bool   `form:"published,omitempty" json:"published,omitempty" xml:"published,omitempty"`
-	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
+	DataJSON *string `form:"data_json,omitempty" json:"data_json,omitempty" xml:"data_json,omitempty"`
+	// The repository reserves this entry's name and controls record and
+	// publication edits.
+	CodeOwned *bool `form:"code_owned,omitempty" json:"code_owned,omitempty" xml:"code_owned,omitempty"`
+	// Staff can change catalogue icons, including on a published promotion overlay
+	// awaiting takeover by code.
+	IconsWritable *bool   `form:"icons_writable,omitempty" json:"icons_writable,omitempty" xml:"icons_writable,omitempty"`
+	Published     *bool   `form:"published,omitempty" json:"published,omitempty" xml:"published,omitempty"`
+	CreatedAt     *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 	// Opaque write precondition; echo unchanged
 	UpdatedAt *string                           `form:"updated_at,omitempty" json:"updated_at,omitempty" xml:"updated_at,omitempty"`
 	Issues    []*AdminRegistryIssueResponseBody `form:"issues,omitempty" json:"issues,omitempty" xml:"issues,omitempty"`
@@ -3128,9 +3140,15 @@ type CreateRegistryEntryResponseBody struct {
 type SaveRegistryEntryResponseBody struct {
 	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
 	// Complete lossless registry record JSON
-	DataJSON  *string `form:"data_json,omitempty" json:"data_json,omitempty" xml:"data_json,omitempty"`
-	Published *bool   `form:"published,omitempty" json:"published,omitempty" xml:"published,omitempty"`
-	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
+	DataJSON *string `form:"data_json,omitempty" json:"data_json,omitempty" xml:"data_json,omitempty"`
+	// The repository reserves this entry's name and controls record and
+	// publication edits.
+	CodeOwned *bool `form:"code_owned,omitempty" json:"code_owned,omitempty" xml:"code_owned,omitempty"`
+	// Staff can change catalogue icons, including on a published promotion overlay
+	// awaiting takeover by code.
+	IconsWritable *bool   `form:"icons_writable,omitempty" json:"icons_writable,omitempty" xml:"icons_writable,omitempty"`
+	Published     *bool   `form:"published,omitempty" json:"published,omitempty" xml:"published,omitempty"`
+	CreatedAt     *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 	// Opaque write precondition; echo unchanged
 	UpdatedAt *string                           `form:"updated_at,omitempty" json:"updated_at,omitempty" xml:"updated_at,omitempty"`
 	Issues    []*AdminRegistryIssueResponseBody `form:"issues,omitempty" json:"issues,omitempty" xml:"issues,omitempty"`
@@ -3144,9 +3162,15 @@ type SaveRegistryEntryResponseBody struct {
 type SetRegistryEntryPublishedResponseBody struct {
 	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
 	// Complete lossless registry record JSON
-	DataJSON  *string `form:"data_json,omitempty" json:"data_json,omitempty" xml:"data_json,omitempty"`
-	Published *bool   `form:"published,omitempty" json:"published,omitempty" xml:"published,omitempty"`
-	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
+	DataJSON *string `form:"data_json,omitempty" json:"data_json,omitempty" xml:"data_json,omitempty"`
+	// The repository reserves this entry's name and controls record and
+	// publication edits.
+	CodeOwned *bool `form:"code_owned,omitempty" json:"code_owned,omitempty" xml:"code_owned,omitempty"`
+	// Staff can change catalogue icons, including on a published promotion overlay
+	// awaiting takeover by code.
+	IconsWritable *bool   `form:"icons_writable,omitempty" json:"icons_writable,omitempty" xml:"icons_writable,omitempty"`
+	Published     *bool   `form:"published,omitempty" json:"published,omitempty" xml:"published,omitempty"`
+	CreatedAt     *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 	// Opaque write precondition; echo unchanged
 	UpdatedAt *string                           `form:"updated_at,omitempty" json:"updated_at,omitempty" xml:"updated_at,omitempty"`
 	Issues    []*AdminRegistryIssueResponseBody `form:"issues,omitempty" json:"issues,omitempty" xml:"issues,omitempty"`
@@ -55093,11 +55117,13 @@ func NewListRegistryEntriesGatewayError(body *ListRegistryEntriesGatewayErrorRes
 // "getRegistryEntry" endpoint result from a HTTP "OK" response.
 func NewGetRegistryEntryAdminRegistryEntryOK(body *GetRegistryEntryResponseBody) *admin.AdminRegistryEntry {
 	v := &admin.AdminRegistryEntry{
-		ID:        *body.ID,
-		DataJSON:  *body.DataJSON,
-		Published: *body.Published,
-		CreatedAt: *body.CreatedAt,
-		UpdatedAt: *body.UpdatedAt,
+		ID:            *body.ID,
+		DataJSON:      *body.DataJSON,
+		CodeOwned:     body.CodeOwned,
+		IconsWritable: body.IconsWritable,
+		Published:     *body.Published,
+		CreatedAt:     *body.CreatedAt,
+		UpdatedAt:     *body.UpdatedAt,
 	}
 	v.Issues = make([]*admin.AdminRegistryIssue, len(body.Issues))
 	for i, val := range body.Issues {
@@ -55275,11 +55301,13 @@ func NewGetRegistryEntryGatewayError(body *GetRegistryEntryGatewayErrorResponseB
 // "createRegistryEntry" endpoint result from a HTTP "OK" response.
 func NewCreateRegistryEntryAdminRegistryEntryOK(body *CreateRegistryEntryResponseBody) *admin.AdminRegistryEntry {
 	v := &admin.AdminRegistryEntry{
-		ID:        *body.ID,
-		DataJSON:  *body.DataJSON,
-		Published: *body.Published,
-		CreatedAt: *body.CreatedAt,
-		UpdatedAt: *body.UpdatedAt,
+		ID:            *body.ID,
+		DataJSON:      *body.DataJSON,
+		CodeOwned:     body.CodeOwned,
+		IconsWritable: body.IconsWritable,
+		Published:     *body.Published,
+		CreatedAt:     *body.CreatedAt,
+		UpdatedAt:     *body.UpdatedAt,
 	}
 	v.Issues = make([]*admin.AdminRegistryIssue, len(body.Issues))
 	for i, val := range body.Issues {
@@ -55457,11 +55485,13 @@ func NewCreateRegistryEntryGatewayError(body *CreateRegistryEntryGatewayErrorRes
 // "saveRegistryEntry" endpoint result from a HTTP "OK" response.
 func NewSaveRegistryEntryAdminRegistryEntryOK(body *SaveRegistryEntryResponseBody) *admin.AdminRegistryEntry {
 	v := &admin.AdminRegistryEntry{
-		ID:        *body.ID,
-		DataJSON:  *body.DataJSON,
-		Published: *body.Published,
-		CreatedAt: *body.CreatedAt,
-		UpdatedAt: *body.UpdatedAt,
+		ID:            *body.ID,
+		DataJSON:      *body.DataJSON,
+		CodeOwned:     body.CodeOwned,
+		IconsWritable: body.IconsWritable,
+		Published:     *body.Published,
+		CreatedAt:     *body.CreatedAt,
+		UpdatedAt:     *body.UpdatedAt,
 	}
 	v.Issues = make([]*admin.AdminRegistryIssue, len(body.Issues))
 	for i, val := range body.Issues {
@@ -55639,11 +55669,13 @@ func NewSaveRegistryEntryGatewayError(body *SaveRegistryEntryGatewayErrorRespons
 // "setRegistryEntryPublished" endpoint result from a HTTP "OK" response.
 func NewSetRegistryEntryPublishedAdminRegistryEntryOK(body *SetRegistryEntryPublishedResponseBody) *admin.AdminRegistryEntry {
 	v := &admin.AdminRegistryEntry{
-		ID:        *body.ID,
-		DataJSON:  *body.DataJSON,
-		Published: *body.Published,
-		CreatedAt: *body.CreatedAt,
-		UpdatedAt: *body.UpdatedAt,
+		ID:            *body.ID,
+		DataJSON:      *body.DataJSON,
+		CodeOwned:     body.CodeOwned,
+		IconsWritable: body.IconsWritable,
+		Published:     *body.Published,
+		CreatedAt:     *body.CreatedAt,
+		UpdatedAt:     *body.UpdatedAt,
 	}
 	v.Issues = make([]*admin.AdminRegistryIssue, len(body.Issues))
 	for i, val := range body.Issues {

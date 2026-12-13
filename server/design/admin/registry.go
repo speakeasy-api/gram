@@ -23,6 +23,8 @@ var AdminRegistrySecretSlot = Type("AdminRegistrySecretSlot", func() {
 var AdminRegistryEntry = Type("AdminRegistryEntry", func() {
 	Attribute("id", String)
 	Attribute("data_json", String, "Complete lossless registry record JSON")
+	Attribute("code_owned", Boolean, "The repository reserves this entry's name and controls record and publication edits.")
+	Attribute("icons_writable", Boolean, "Staff can change catalogue icons, including on a published promotion overlay awaiting takeover by code.")
 	Attribute("published", Boolean)
 	Attribute("created_at", String)
 	Attribute("updated_at", String, "Opaque write precondition; echo unchanged")

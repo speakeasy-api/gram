@@ -569,17 +569,13 @@ func newAdminCommand() *cli.Command {
 			if err != nil {
 				return fmt.Errorf("load mcp catalogue: %w", err)
 			}
-			codeIcons, err := catalogue.CodeIcons()
-			if err != nil {
-				return fmt.Errorf("load mcp catalogue icons: %w", err)
-			}
 			// Entries the code catalogue owns are edited in the repository;
 			// every deploy replaces them, including the icons they ship.
 			catalogueSecrets, err := catalogue.CodeSecretSlots()
 			if err != nil {
 				return fmt.Errorf("load mcp catalogue secret slots: %w", err)
 			}
-			registryService := mcpregistry.New(db, registryValidator).WithAssetBaseURL(siteURL).WithCodeOwned(codeOwned).WithCodeIcons(codeIcons).WithSecretSlots(catalogueSecrets)
+			registryService := mcpregistry.New(db, registryValidator).WithAssetBaseURL(siteURL).WithCodeOwned(codeOwned).WithSecretSlots(catalogueSecrets)
 			if err := registryService.Ready(ctx); err != nil {
 				return fmt.Errorf("registry readiness: %w", err)
 			}

@@ -108,7 +108,7 @@ func TestRegistryEntryWriterReportsStoredCodeOwnership(t *testing.T) {
 	writer, registry := newRegistryEntryWriter(t, f)
 	ctx := writeContext(t, f)
 	synced := "example.test/" + uuid.NewString()
-	_, err := registry.Sync(t.Context(), time.Now(), []mcpregistry.SyncRecord{{Data: json.RawMessage(registryRecord(synced)), Published: true, KeepServerIcons: false}})
+	_, err := registry.Sync(t.Context(), time.Now(), []mcpregistry.SyncRecord{{Data: json.RawMessage(registryRecord(synced)), Published: true, KeepServerIcons: false, ClearIcons: mcpregistry.CatalogIconClears{}}})
 	require.NoError(t, err)
 
 	_, err = writer.apply(ctx, CreateRegistryEntryInput{RecordJSON: registryRecord(synced)})

@@ -56,6 +56,54 @@ func TestSetCatalogIconsTxRollbackAndRevision(t *testing.T) {
 	require.Equal(t, icons, got)
 }
 
+func TestPublishedOverlayIconWritesUntilCodeTakesOver(t *testing.T) {
+	t.Parallel()
+	ctx, s, db := newTestService(t)
+	original, err := s.Create(ctx, json.RawMessage(basicRecord))
+	require.NoError(t, err)
+	q := repo.New(db)
+	require.NoError(t, q.SetEntrySource(ctx, repo.SetEntrySourceParams{ID: original.ID, Source: SourceOverlay}))
+	overlay, err := s.Get(ctx, original.ID)
+	require.NoError(t, err)
+	require.True(t, overlay.Published)
+	s.WithCodeOwned(func(name string) bool { return name == RecordName(overlay.Data) })
+	var owned *CodeOwnedError
+	require.ErrorAs(t, s.CheckWritableEntry(overlay), &owned)
+	require.NoError(t, s.CheckWritableIcons(overlay))
+
+	base, err := url.Parse("https://assets.example")
+	require.NoError(t, err)
+	s.WithAssetBaseURL(base)
+	asset, err := assetrepo.New(db).CreatePlatformAsset(ctx, assetrepo.CreatePlatformAssetParams{Name: "icon.svg", Url: "icon.svg", Sha256: conv.ToPGText("overlay"), Kind: "image", ContentType: "image/svg+xml", ContentLength: 10})
+	require.NoError(t, err)
+	icons := CatalogIcons{Default: nil, Dark: &CatalogIcon{Src: assets.ServeImageURL(base, asset.ID), MimeType: "image/svg+xml", Sizes: []string{"any"}}}
+	data, err := WithCatalogIcons(overlay.Data, icons)
+	require.NoError(t, err)
+	mixed := append([]byte(`{"extra":true,`), data[1:]...)
+	_, err = s.Save(ctx, overlay.ID, Token(overlay), mixed)
+	require.ErrorAs(t, err, &owned)
+	_, err = s.SetPublished(ctx, overlay.ID, Token(overlay), false)
+	require.ErrorAs(t, err, &owned)
+	saved, err := s.Save(ctx, overlay.ID, Token(overlay), data)
+	require.NoError(t, err)
+	got, err := ParseCatalogIcons(saved.Data)
+	require.NoError(t, err)
+	require.Equal(t, icons, got)
+
+	tx := testenv.BeginTx(t, ctx, db)
+	_, err = s.CheckCatalogIconsTx(ctx, tx, saved.ID, Token(saved), CatalogIcons{})
+	require.NoError(t, err)
+	cleared, err := s.SetCatalogIconsTx(ctx, tx, saved.ID, Token(saved), CatalogIcons{})
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit(ctx))
+	require.NoError(t, q.SetEntrySource(ctx, repo.SetEntrySourceParams{ID: saved.ID, Source: SourceCode}))
+	current, err := s.Get(ctx, cleared.ID)
+	require.NoError(t, err)
+	require.ErrorAs(t, s.CheckWritableIcons(current), &owned)
+	_, err = s.Save(ctx, current.ID, Token(current), data)
+	require.ErrorAs(t, err, &owned)
+}
+
 func TestCatalogIconsPrepareSizeAdmission(t *testing.T) {
 	t.Parallel()
 	ctx, s, db := newTestService(t)

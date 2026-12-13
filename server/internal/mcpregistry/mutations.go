@@ -194,7 +194,7 @@ func (s *Service) mutate(ctx context.Context, id uuid.UUID, token string, data j
 		return Entry{}, fmt.Errorf("begin registry mutation: %w", err)
 	}
 	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
-	result, err := s.mutateTx(ctx, tx, id, token, data, published, false)
+	result, err := s.mutateTx(ctx, tx, id, token, data, published)
 	if err != nil {
 		return Entry{}, err
 	}
@@ -204,9 +204,7 @@ func (s *Service) mutate(ctx context.Context, id uuid.UUID, token string, data j
 	return result, nil
 }
 
-// iconsOnly marks a catalog icon replacement, which code-owned entries still
-// accept for the slots their repository icons don't own.
-func (s *Service) mutateTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, token string, data json.RawMessage, published *bool, iconsOnly bool) (Entry, error) {
+func (s *Service) mutateTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, token string, data json.RawMessage, published *bool) (Entry, error) {
 	if published != nil && *published {
 		// Match sync's lock order: catalogue lock, row, then Okta claims.
 		if err := s.LockOverlayPublicationTx(ctx, tx); err != nil {
@@ -225,25 +223,11 @@ func (s *Service) mutateTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, token s
 	if !parsed.Equal(old.UpdatedAt) {
 		return Entry{}, ErrConflict
 	}
-	if published == nil {
-		if err := s.checkCodeIcons(old, data); err != nil {
+	if err := s.CheckWritableEntry(old); err != nil {
+		// The editor submits a full record. Compare it with the exact change
+		// the icon tool would make so no other edits can ride along.
+		if published != nil || s.CheckWritableIcons(old) != nil || len(data) > StoredRecordByteLimit || !onlyCatalogIconsDiffer(old.Data, data) {
 			return Entry{}, err
-		}
-	}
-	if !iconsOnly {
-		if err := s.CheckWritableEntry(old); err != nil {
-			// The staff editor saves icon uploads and removals as a full
-			// record, so a save that changes nothing but the catalog icons
-			// counts as an icon replacement. Only code-owned saves pay for
-			// the comparison.
-			if published != nil || len(data) > StoredRecordByteLimit || !onlyCatalogIconsDiffer(old.Data, data) {
-				return Entry{}, err
-			}
-			// Nothing changed: keep the edit token so a pending icon edit
-			// does not go stale.
-			if equalJSON(old.Data, data) {
-				return old, nil
-			}
 		}
 	}
 	if published == nil {
@@ -392,6 +376,15 @@ func endpointRemotes(data json.RawMessage) ([]map[string]json.RawMessage, error)
 	return remotes, nil
 }
 
+func onlyCatalogIconsDiffer(old, updated json.RawMessage) bool {
+	icons, err := ParseCatalogIcons(updated)
+	if err != nil {
+		return false
+	}
+	expected, err := WithCatalogIcons(old, icons)
+	return err == nil && equalJSON(expected, updated)
+}
+
 func equalJSON(a, b json.RawMessage) bool {
 	if len(a) == 0 || len(b) == 0 {
 		return len(a) == len(b)
@@ -501,7 +494,7 @@ func (s *Service) CheckCatalogIconsTx(ctx context.Context, tx pgx.Tx, id uuid.UU
 	if err != nil {
 		return Entry{}, err
 	}
-	if err := s.checkCodeIcons(old, data); err != nil {
+	if err := s.CheckWritableIcons(old); err != nil {
 		return Entry{}, err
 	}
 	if issues := s.validator.Validate(data); len(issues) > 0 {
@@ -534,5 +527,5 @@ func (s *Service) SetCatalogIconsTx(ctx context.Context, tx pgx.Tx, id uuid.UUID
 	if err != nil {
 		return Entry{}, err
 	}
-	return s.mutateTx(ctx, tx, id, token, data, nil, true)
+	return s.mutateTx(ctx, tx, id, token, data, nil)
 }

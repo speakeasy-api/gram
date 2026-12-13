@@ -48,13 +48,31 @@ export function readCatalogIcons(text: string): CatalogIcons {
         value.sizes.length === 1 &&
         value.sizes[0] === "any"
       )
-        icons[slot] = value;
+        icons[slot] = {
+          src: value.src,
+          mimeType: value.mimeType,
+          sizes: ["any"],
+        };
     }
     return icons;
   } catch {
     return {};
   }
 }
+// Match the server's WithCatalogIcons on the original record. Do not parse
+// and reserialize unrelated fields, including publication metadata.
+export function replaceCatalogIcons(text: string, icons: CatalogIcons): string {
+  if (icons.default || icons.dark)
+    return applyEdits(text, modify(text, path, icons, {}));
+
+  const withoutIcons = applyEdits(text, modify(text, path, undefined, {}));
+  const root = parseTree(withoutIcons);
+  const meta = root && findNodeAtLocation(root, ["_meta"]);
+  return meta && !meta.children?.length
+    ? applyEdits(withoutIcons, modify(withoutIcons, ["_meta"], undefined, {}))
+    : withoutIcons;
+}
+
 export function setCatalogIcon(
   text: string,
   slot: IconSlot,

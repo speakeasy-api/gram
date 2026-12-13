@@ -1,10 +1,18 @@
-import { lazy, Suspense, useRef, useState, type JSX } from "react";
+import {
+  lazy,
+  Suspense,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type JSX,
+} from "react";
 import {
   splitManagedMetadata,
   mergeManagedMetadata,
   managedMetadataIssues,
 } from "./registryManagedMetadata";
 import { RegistryIcons } from "./RegistryIcons.tsx";
+import { readCatalogIcons, replaceCatalogIcons } from "./registryIcons";
 import {
   registryEntryName,
   registryEntryNameKey,
@@ -59,8 +67,25 @@ function errorText(error: unknown): string {
     : "Request failed. Your text has been retained.";
 }
 
-// Mount a fresh editor per entry (key by id); background query updates never
-// initialize it again.
+function entryPermissions(entry: AdminRegistryEntry | null) {
+  const codeOwned = entry?.codeOwned === true;
+  return { codeOwned, iconsWritable: entry?.iconsWritable ?? !codeOwned };
+}
+
+function ownershipChanged(
+  base: AdminRegistryEntry,
+  latest: AdminRegistryEntry,
+): boolean {
+  const previous = entryPermissions(base);
+  const next = entryPermissions(latest);
+  return (
+    previous.codeOwned !== next.codeOwned ||
+    previous.iconsWritable !== next.iconsWritable
+  );
+}
+
+// Mount a fresh editor per entry (key by id). An ordinary background refetch
+// does not advance the revision the draft was based on.
 export function RegistryEntryEditor({
   id,
   onClose,
@@ -83,43 +108,39 @@ export function RegistryEntryEditor({
   const [iconBusy, setIconBusy] = useState(false);
   const iconInFlight = useRef(false);
   const busy = requestBusy || iconBusy;
-  const [conflict, setConflict] = useState(false);
+  const [conflict, setConflict] = useState<"revision" | "ownership" | null>(
+    null,
+  );
+  const [issues, setIssues] = useState<ValidationIssue[]>([]);
   const inFlight = useRef(false);
-  if (id && !base && detail.data && !detail.isFetching && !detail.isError) {
-    setBase(detail.data);
-    const split = splitManagedMetadata(detail.data.dataJson);
-    const formatted = formatRegistryJson(split.text) ?? split.text;
-    setManaged(split.managed);
-    setManagedBaseline(split.managed);
-    setBaseline(formatted);
-    setText(formatted);
-  }
+  const ownershipConflict = conflict === "ownership";
+  const ownershipConflictRef = useRef(false);
+  useLayoutEffect(() => {
+    // A request started before the permission change must see the lock too.
+    ownershipConflictRef.current = ownershipConflict;
+  }, [ownershipConflict]);
 
+  const { codeOwned, iconsWritable } = entryPermissions(base);
   const loaded = id === null || base !== null;
-  const dirty = loaded && (text !== baseline || managed !== managedBaseline);
+  const textDirty = text !== baseline;
+  const iconsDirty = managed !== managedBaseline;
+  const dirty = loaded && (textDirty || iconsDirty);
+  const metadataLocked = busy || codeOwned || ownershipConflict;
+  const saveDisabled =
+    !loaded ||
+    busy ||
+    conflict !== null ||
+    (codeOwned
+      ? !iconsWritable || !iconsDirty || textDirty
+      : base !== null && !dirty);
+  const visibilityDisabled = dirty || metadataLocked || conflict !== null;
   useBlocker({
     shouldBlockFn: () =>
       busy || (dirty && !window.confirm("Discard unsaved registry edits?")),
     enableBeforeUnload: dirty || busy,
   });
-  const name = base ? registryEntryName(base.dataJson) : undefined;
-  const [issues, setIssues] = useState<ValidationIssue[]>([]);
-  const close = (): void => {
-    if (
-      !inFlight.current &&
-      !iconInFlight.current &&
-      (!dirty || window.confirm("Discard unsaved registry edits?"))
-    )
-      onClose();
-  };
 
-  const accept = async (entry: AdminRegistryEntry): Promise<void> => {
-    await queryClient.cancelQueries({
-      queryKey: registryEntryQuery(entry.id).queryKey,
-    });
-    queryClient.setQueryData(registryEntryQuery(entry.id).queryKey, entry);
-    const name = registryEntryName(entry.dataJson);
-    queryClient.setQueryData(registryEntryNameKey(entry.id), { name });
+  const setSnapshot = (entry: AdminRegistryEntry): void => {
     setBase(entry);
     const split = splitManagedMetadata(entry.dataJson);
     const formatted = formatRegistryJson(split.text) ?? split.text;
@@ -131,7 +152,60 @@ export function RegistryEntryEditor({
     setServerIssues([]);
     setEdited(false);
     setFailure(null);
-    setConflict(false);
+    setConflict(null);
+  };
+  if (id && !base && detail.data && !detail.isFetching && !detail.isError) {
+    setSnapshot(detail.data);
+  } else if (
+    base &&
+    detail.data &&
+    !ownershipConflict &&
+    ownershipChanged(base, detail.data)
+  ) {
+    if (dirty || busy || conflict) setConflict("ownership");
+    else setSnapshot(detail.data);
+  }
+
+  const name = base ? registryEntryName(base.dataJson) : undefined;
+  const close = (): void => {
+    if (
+      !inFlight.current &&
+      !iconInFlight.current &&
+      (!dirty || window.confirm("Discard unsaved registry edits?"))
+    )
+      onClose();
+  };
+
+  const ownershipDiffersFromCache = (entry: AdminRegistryEntry): boolean => {
+    const cached = queryClient.getQueryData<AdminRegistryEntry>(
+      registryEntryQuery(entry.id).queryKey,
+    );
+    return cached !== undefined && ownershipChanged(entry, cached);
+  };
+
+  const accept = async (entry: AdminRegistryEntry): Promise<void> => {
+    const preserveDraft = () => {
+      if (
+        base &&
+        (ownershipConflictRef.current ||
+          ownershipDiffersFromCache(base) ||
+          ownershipChanged(base, entry))
+      ) {
+        setConflict("ownership");
+        return true;
+      }
+      return false;
+    };
+    const queryKey = registryEntryQuery(entry.id).queryKey;
+    if (!preserveDraft()) {
+      await queryClient.cancelQueries({ queryKey });
+      if (!preserveDraft()) {
+        queryClient.setQueryData(queryKey, entry);
+        const name = registryEntryName(entry.dataJson);
+        queryClient.setQueryData(registryEntryNameKey(entry.id), { name });
+        setSnapshot(entry);
+      }
+    }
     await queryClient.invalidateQueries({
       predicate: (query) =>
         query.queryKey.some(
@@ -146,7 +220,14 @@ export function RegistryEntryEditor({
     kind: "save" | "visibility" | "reload",
   ): Promise<void> => {
     if (inFlight.current || iconInFlight.current) return;
-    if (kind === "save") {
+    if (kind === "save" && saveDisabled) return;
+    if (kind === "visibility" && visibilityDisabled) return;
+    // The cache can be updated before React renders the new query result.
+    if (kind !== "reload" && base && ownershipDiffersFromCache(base)) {
+      if (dirty) setConflict("ownership");
+      return;
+    }
+    if (kind === "save" && !codeOwned) {
       const checked = [
         ...validateRegistryText(text, base ?? undefined),
         ...managedMetadataIssues(text),
@@ -170,20 +251,8 @@ export function RegistryEntryEditor({
       if (kind === "reload") {
         const result = await detail.refetch();
         if (result.error) throw result.error;
-        if (result.data) {
-          setBase(result.data);
-          const split = splitManagedMetadata(result.data.dataJson);
-          const formatted = formatRegistryJson(split.text) ?? split.text;
-          setManaged(split.managed);
-          setManagedBaseline(split.managed);
-          setBaseline(formatted);
-          setText(formatted);
-          setIssues([]);
-          setServerIssues([]);
-          setEdited(false);
-          setConflict(false);
-        }
-      } else if (kind === "visibility" && base && !dirty) {
+        if (result.data) setSnapshot(result.data);
+      } else if (kind === "visibility" && base) {
         await accept(
           await visibility.mutateAsync({
             request: {
@@ -193,8 +262,11 @@ export function RegistryEntryEditor({
             },
           }),
         );
-      } else if (kind === "save" && loaded && !conflict) {
-        const dataJson = mergeManagedMetadata(text, managed);
+      } else if (kind === "save") {
+        const dataJson =
+          base && codeOwned
+            ? replaceCatalogIcons(base.dataJson, readCatalogIcons(managed))
+            : mergeManagedMetadata(text, managed);
         const checked = validateRegistryText(dataJson, base ?? undefined);
         if (checked.length > 0) {
           setIssues(checked);
@@ -214,9 +286,23 @@ export function RegistryEntryEditor({
       }
     } catch (error) {
       setFailure(error);
-      if (errorStatus(error) === 422)
+      const status = errorStatus(error);
+      if (status === 422)
         setServerIssues(serverValidationIssues(errorText(error), text));
-      if (errorStatus(error) === 409 && base) setConflict(true);
+      // A source-only takeover changes permissions without changing the edit
+      // token. Refresh the cache, but leave the draft intact until Reload.
+      if (
+        status === 403 &&
+        base &&
+        kind !== "reload" &&
+        !ownershipDiffersFromCache(base)
+      ) {
+        await detail.refetch({ throwOnError: false });
+      }
+      if (kind !== "reload" && base && ownershipDiffersFromCache(base))
+        setConflict("ownership");
+      else if (status === 409 && base)
+        setConflict((current) => current ?? "revision");
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -236,12 +322,31 @@ export function RegistryEntryEditor({
           <p className="text-muted-foreground text-sm">{CATALOG_NOTICE}</p>
         </header>
         <p className="text-muted-foreground shrink-0 text-sm">
-          Stage A: existing server names and ordered endpoint structure are
-          immutable. Do not add, remove, reorder, or change remote transports or
-          URLs. Metadata edits remain available. Create publishes; Save
-          preserves publication status.
+          {codeOwned ? (
+            <>
+              This entry is managed in code.{" "}
+              {iconsWritable ? (
+                "Only the curated icons can be edited here."
+              ) : (
+                <>
+                  Change <code>icon.svg</code> or <code>icon-dark.svg</code> in{" "}
+                  <code>
+                    server/internal/mcpregistry/catalogue/entries/{name}
+                  </code>
+                  .
+                </>
+              )}
+            </>
+          ) : (
+            <>
+              Stage A: existing server names and ordered endpoint structure are
+              immutable. Do not add, remove, reorder, or change remote
+              transports or URLs. Metadata edits remain available. Create
+              publishes; Save preserves publication status.
+            </>
+          )}
         </p>
-        {failure !== null && (
+        {(failure !== null || ownershipConflict) && (
           <div
             id="registry-request-error"
             role="alert"
@@ -256,10 +361,12 @@ export function RegistryEntryEditor({
                 ))}
               </ul>
             ) : (
-              errorText(failure)
+              failure !== null && errorText(failure)
             )}{" "}
-            {conflict &&
+            {conflict === "revision" &&
               "This entry changed. Reload explicitly before retrying."}
+            {ownershipConflict &&
+              "Editing permissions changed. Reload explicitly before retrying."}
           </div>
         )}
         {!loaded ? (
@@ -290,8 +397,9 @@ export function RegistryEntryEditor({
               <RegistryOktaCandidates
                 entryId={base.id}
                 text={text}
-                disabled={busy}
+                disabled={metadataLocked}
                 onAdd={(name) => {
+                  if (metadataLocked) return;
                   const next = addOinName(text, name);
                   if ("error" in next) {
                     setFailure(new Error(next.error));
@@ -309,8 +417,10 @@ export function RegistryEntryEditor({
             )}
             <RegistryIcons
               value={managed}
-              disabled={busy}
+              disabled={busy || !iconsWritable || ownershipConflict}
               onBusyChange={(value) => {
+                if (!value && base && ownershipDiffersFromCache(base))
+                  setConflict("ownership");
                 iconInFlight.current = value;
                 setIconBusy(value);
               }}
@@ -329,6 +439,7 @@ export function RegistryEntryEditor({
               <RegistryJsonEditor
                 value={text}
                 onChange={(value) => {
+                  if (metadataLocked) return;
                   setText(value);
                   setIssues([]);
                   setServerIssues([]);
@@ -341,10 +452,10 @@ export function RegistryEntryEditor({
                     ...managedMetadataIssues(text),
                   ])
                 }
-                disabled={busy}
+                disabled={metadataLocked}
                 invalid={issues.length > 0 || serverIssues.length > 0}
                 describedBy={
-                  failure !== null
+                  failure !== null || ownershipConflict
                     ? "registry-feedback registry-request-error"
                     : "registry-feedback"
                 }
@@ -387,10 +498,7 @@ export function RegistryEntryEditor({
       </div>
       <div className="bg-background sticky bottom-0 shrink-0 space-y-2 border-t py-4">
         <div className="flex flex-wrap gap-2">
-          <Button
-            disabled={!loaded || busy || conflict || (base !== null && !dirty)}
-            onClick={() => void perform("save")}
-          >
+          <Button disabled={saveDisabled} onClick={() => void perform("save")}>
             Save
           </Button>
           <Button variant="outline" disabled={busy} onClick={close}>
@@ -408,14 +516,14 @@ export function RegistryEntryEditor({
           {base && (
             <Button
               variant="outline"
-              disabled={dirty || busy || conflict}
+              disabled={visibilityDisabled}
               onClick={() => void perform("visibility")}
             >
               {base.published ? "Unpublish" : "Republish"}
             </Button>
           )}
         </div>
-        {dirty && base && (
+        {dirty && base && !codeOwned && !ownershipConflict && (
           <p className="text-muted-foreground shrink-0 text-sm">
             Save or cancel edits before changing visibility.
           </p>

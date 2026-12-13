@@ -106,6 +106,26 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it.each([undefined, false])(
+  "disables icon uploads when a code entry sets iconsWritable to %s",
+  async (iconsWritable) => {
+    client.setQueryData(registryEntryQuery(id).queryKey, {
+      ...entry,
+      codeOwned: true,
+      iconsWritable,
+    });
+    await mount();
+    await screen.findByText(/This entry is managed in code/);
+    const uploads = screen.getAllByRole("button", { name: /^Upload / });
+    expect(uploads).toHaveLength(2);
+    for (const upload of uploads)
+      expect(upload.hasAttribute("disabled")).toBe(true);
+    expect(
+      screen.getByRole("button", { name: "Cancel" }).hasAttribute("disabled"),
+    ).toBe(false);
+  },
+);
+
 async function mount() {
   return renderWithApp(
     <RegistryEntryEditor id={id} onClose={vi.fn<() => void>()} />,
@@ -159,6 +179,104 @@ it("keeps dirty text and base token on refetch and disables visibility", async (
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(mutations.save).toHaveBeenCalled());
   expect(mutations.save.mock.calls[0]![0].request.updatedAt).toBe(token);
+});
+
+it("locks a dirty draft when ownership changes and only unlocks after explicit Reload", async () => {
+  const queryKey = registryEntryQuery(id).queryKey;
+  const draft = raw + " ";
+  const fresh =
+    '{"server":{"name":"example.test/demo","description":"reloaded"}}';
+  await mount();
+  const editor = (await screen.findByLabelText(
+    "Record JSON",
+  )) as HTMLTextAreaElement;
+  fireEvent.change(editor, { target: { value: draft } });
+  act(() => {
+    client.setQueryData(queryKey, {
+      ...entry,
+      codeOwned: true,
+      iconsWritable: true,
+      updatedAt: "overlay-token",
+    });
+  });
+  expect((await screen.findByRole("alert")).textContent).toContain(
+    "Editing permissions changed.",
+  );
+  expect(editor.value).toBe(draft);
+  expect(editor.disabled).toBe(true);
+  expect(
+    screen
+      .getByRole("button", { name: "Upload primary logo" })
+      .hasAttribute("disabled"),
+  ).toBe(true);
+  expect(
+    screen.getByRole("button", { name: "Republish" }).hasAttribute("disabled"),
+  ).toBe(true);
+
+  // A later refresh back to staff ownership must not re-enable the old draft.
+  act(() => {
+    client.setQueryData(queryKey, {
+      ...entry,
+      dataJson: fresh,
+      updatedAt: "staff-token",
+    });
+  });
+  const save = screen.getByRole("button", { name: "Save" });
+  expect(save.hasAttribute("disabled")).toBe(true);
+  fireEvent.click(save);
+  expect(mutations.save).not.toHaveBeenCalled();
+
+  const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+  vi.stubGlobal("confirm", confirm);
+  const fetch = vi.fn().mockImplementation(
+    async () =>
+      new Response(
+        JSON.stringify({
+          id,
+          data_json: fresh,
+          updated_at: token + "1",
+          created_at: token,
+          published: false,
+          issues: [],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+  );
+  vi.stubGlobal("fetch", fetch);
+  const reload = screen.getByRole("button", { name: "Reload" });
+  fireEvent.click(reload);
+  expect(editor.value).toBe(draft);
+  expect(fetch).not.toHaveBeenCalled();
+  fireEvent.click(reload);
+  await waitFor(() => expect(editor.value).toBe(formatRegistryJson(fresh)));
+  expect(editor.disabled).toBe(false);
+  expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
+});
+
+it("preserves an in-flight save draft and the refreshed cache on ownership change", async () => {
+  const queryKey = registryEntryQuery(id).queryKey;
+  const draft = raw + " ";
+  const result = Promise.withResolvers<unknown>();
+  mutations.save.mockReturnValue(result.promise);
+  await mount();
+  const editor = (await screen.findByLabelText(
+    "Record JSON",
+  )) as HTMLTextAreaElement;
+  fireEvent.change(editor, { target: { value: draft } });
+  const save = screen.getByRole("button", { name: "Save" });
+  fireEvent.click(save);
+  await waitFor(() => expect(mutations.save).toHaveBeenCalledOnce());
+  const latest = { ...entry, codeOwned: true, updatedAt: "code-token" };
+  act(() => {
+    client.setQueryData(queryKey, latest);
+  });
+  const reload = await screen.findByRole("button", { name: "Reload" });
+  expect(reload.hasAttribute("disabled")).toBe(true);
+  await act(async () => result.resolve({ ...entry, updatedAt: "save-token" }));
+  expect(reload.hasAttribute("disabled")).toBe(false);
+  expect(save.hasAttribute("disabled")).toBe(true);
+  expect(editor.value).toBe(draft);
+  expect(client.getQueryData(queryKey)).toEqual(latest);
 });
 
 it("retains edits after conflict and only reloads after confirmation", async () => {
@@ -965,6 +1083,164 @@ it("retains icon draft on conflict and keeps Save locked until reload", async ()
 
 const managedRecord =
   '{"server":{"name":"example.test/demo"},"future":9007199254740993,"_meta":{"com.speakeasy.ai/icons":{"default":{"src":"https://public.example.test/rpc/assets.serveImage?id=existing","mimeType":"image/svg+xml","sizes":["any"]}},"com.speakeasy.ai/registry":{"published":false,"future":9007199254740995},"com.speakeasy.ai/catalog":{"name":"editable"}}}';
+
+it("refreshes a clean code snapshot when overlay icons become writable and saves only icons", async () => {
+  okta.candidates = [candidate];
+  const queryKey = registryEntryQuery(id).queryKey;
+  client.setQueryData(queryKey, { ...entry, codeOwned: true });
+  await mount();
+  const editor = (await screen.findByLabelText(
+    "Record JSON",
+  )) as HTMLTextAreaElement;
+  expect(editor.disabled).toBe(true);
+  expect(
+    screen.queryByRole("button", { name: "Remove primary logo" }),
+  ).toBeNull();
+
+  const overlay = {
+    ...entry,
+    codeOwned: true,
+    iconsWritable: true,
+    published: true,
+    dataJson: managedRecord,
+    updatedAt: "overlay-token",
+  };
+  act(() => {
+    client.setQueryData(queryKey, overlay);
+  });
+  const remove = await screen.findByRole("button", {
+    name: "Remove primary logo",
+  });
+  const save = screen.getByRole("button", { name: "Save" });
+  expect(remove.hasAttribute("disabled")).toBe(false);
+  expect(save.hasAttribute("disabled")).toBe(true);
+  expect(editor.disabled).toBe(true);
+  expect(editor.value).toContain('"name": "editable"');
+  expect(
+    screen
+      .getByRole("button", { name: "Add example_app" })
+      .hasAttribute("disabled"),
+  ).toBe(true);
+  expect(
+    screen.getByRole("button", { name: "Unpublish" }).hasAttribute("disabled"),
+  ).toBe(true);
+  expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
+
+  mutations.save.mockImplementation(async ({ request }) => ({
+    ...overlay,
+    dataJson: request.dataJson,
+  }));
+  fireEvent.click(remove);
+  expect(mutations.save).not.toHaveBeenCalled();
+  expect(save.hasAttribute("disabled")).toBe(false);
+  fireEvent.click(save);
+  await waitFor(() => expect(mutations.save).toHaveBeenCalledOnce());
+  expect(mutations.save.mock.calls[0]![0]).toEqual({
+    request: {
+      id,
+      updatedAt: overlay.updatedAt,
+      dataJson:
+        '{"server":{"name":"example.test/demo"},"future":9007199254740993,"_meta":{"com.speakeasy.ai/registry":{"published":false,"future":9007199254740995},"com.speakeasy.ai/catalog":{"name":"editable"}}}',
+    },
+  });
+  expect(mutations.visibility).not.toHaveBeenCalled();
+});
+
+it.each([false, true])(
+  "rechecks permissions after a forbidden icon save with the same token (iconsWritable=%s)",
+  async (iconsWritable) => {
+    client.setQueryData(registryEntryQuery(id).queryKey, {
+      ...entry,
+      dataJson: managedRecord,
+      published: true,
+      codeOwned: true,
+      iconsWritable: true,
+    });
+    await mount();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Remove primary logo" }),
+    );
+    const fetch = vi.fn(async () =>
+      Response.json({
+        id,
+        data_json: managedRecord,
+        updated_at: token,
+        created_at: token,
+        published: true,
+        code_owned: true,
+        icons_writable: iconsWritable,
+        issues: [],
+      }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    mutations.save.mockRejectedValueOnce(
+      Object.assign(new Error("Forbidden"), { statusCode: 403 }),
+    );
+    const save = screen.getByRole("button", { name: "Save" });
+    fireEvent.click(save);
+    await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+    await screen.findByText(/Forbidden/);
+    expect(screen.queryByAltText("Light preview")).toBeNull();
+    if (iconsWritable) {
+      await waitFor(() => expect(save.hasAttribute("disabled")).toBe(false));
+      expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
+      return;
+    }
+    const reload = await screen.findByRole("button", { name: "Reload" });
+    await waitFor(() => expect(reload.hasAttribute("disabled")).toBe(false));
+    expect(save.hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Editing permissions changed.",
+    );
+    vi.stubGlobal("confirm", () => true);
+    fireEvent.click(reload);
+    await screen.findByAltText("Light preview");
+    expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
+  },
+);
+
+it("retains an upload in progress when overlay icon permissions are withdrawn", async () => {
+  const queryKey = registryEntryQuery(id).queryKey;
+  const overlay = { ...entry, codeOwned: true, iconsWritable: true };
+  client.setQueryData(queryKey, overlay);
+  const uploaded = Promise.withResolvers<unknown>();
+  mutations.upload.mockReturnValue(uploaded.promise);
+  await mount();
+  const editor = (await screen.findByLabelText(
+    "Record JSON",
+  )) as HTMLTextAreaElement;
+  const textBefore = editor.value;
+  fireEvent.change(screen.getByLabelText("Upload primary logo file"), {
+    target: {
+      files: [new File(["<svg/>"], "logo.svg", { type: "image/svg+xml" })],
+    },
+  });
+  act(() => {
+    client.setQueryData(queryKey, {
+      ...overlay,
+      iconsWritable: false,
+      dataJson: managedRecord,
+      updatedAt: "readonly-token",
+    });
+  });
+  const reload = await screen.findByRole("button", { name: "Reload" });
+  expect(reload.hasAttribute("disabled")).toBe(true);
+  await act(async () =>
+    uploaded.resolve({
+      url: "https://public.example.test/rpc/assets.serveImage?id=accepted",
+      asset: { id: "accepted", contentType: "image/svg+xml" },
+    }),
+  );
+  expect(screen.getByAltText("Light preview").getAttribute("src")).toContain(
+    "id=accepted",
+  );
+  expect(editor.value).toBe(textBefore);
+  expect(reload.hasAttribute("disabled")).toBe(false);
+  expect(
+    screen.getByRole("button", { name: "Save" }).hasAttribute("disabled"),
+  ).toBe(true);
+  expect(mutations.save).not.toHaveBeenCalled();
+});
 
 it("hides managed namespaces, keeps them when _meta is removed, and accepts a clean save", async () => {
   client.setQueryData(registryEntryQuery(id).queryKey, {

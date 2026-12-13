@@ -2,6 +2,7 @@
 import { expect, it } from "vitest";
 import {
   readCatalogIcons,
+  replaceCatalogIcons,
   setCatalogIcon,
   type CatalogIcon,
 } from "./registryIcons";
@@ -33,6 +34,19 @@ it("adds, replaces and removes individual slots, cleaning an empty namespace", (
   expect(JSON.parse(empty).server.icons).toEqual([{ src: "upstream" }]);
   expect(setCatalogIcon(raw, "dark", null)).toBe(raw);
 });
+it("replaces only the curated namespace and drops _meta only when empty", () => {
+  const raw = '{"server":{"icons":[{"src":"upstream"}]},"n":9007199254740993}';
+  const withIcons = replaceCatalogIcons(raw, { dark: icon });
+  expect(readCatalogIcons(withIcons)).toEqual({ dark: icon });
+  expect(replaceCatalogIcons(withIcons, {})).toBe(raw);
+
+  const published =
+    '{"_meta":{"com.speakeasy.ai/registry":{"n":9007199254740993}}}';
+  expect(
+    replaceCatalogIcons(replaceCatalogIcons(published, { default: icon }), {}),
+  ).toBe(published);
+});
+
 it.each([
   "{",
   '{"server":{},}',

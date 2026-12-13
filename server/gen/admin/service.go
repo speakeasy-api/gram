@@ -2883,9 +2883,15 @@ type AdminProjectRedeployResult struct {
 type AdminRegistryEntry struct {
 	ID string
 	// Complete lossless registry record JSON
-	DataJSON  string
-	Published bool
-	CreatedAt string
+	DataJSON string
+	// The repository reserves this entry's name and controls record and
+	// publication edits.
+	CodeOwned *bool
+	// Staff can change catalogue icons, including on a published promotion overlay
+	// awaiting takeover by code.
+	IconsWritable *bool
+	Published     bool
+	CreatedAt     string
 	// Opaque write precondition; echo unchanged
 	UpdatedAt string
 	Issues    []*AdminRegistryIssue

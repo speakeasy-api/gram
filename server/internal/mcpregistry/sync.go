@@ -24,6 +24,15 @@ type SyncRecord struct {
 	// has none. Use it when the record's own icon could not be stored, so a
 	// sync without an icon store never strips icons.
 	KeepServerIcons bool
+	// ClearIcons prevents carrying forward the selected curated SVG slots.
+	ClearIcons CatalogIconClears
+}
+
+// CatalogIconClears marks curated SVG slots to clear. The zero value keeps
+// existing icons when neither slot has an authored replacement.
+type CatalogIconClears struct {
+	Light bool `json:"light,omitempty"`
+	Dark  bool `json:"dark,omitempty"`
 }
 
 // SyncOutcome reports what Sync did to one record. Drift lists the parts of
@@ -320,7 +329,7 @@ func (s *Service) syncTx(ctx context.Context, tx pgx.Tx, record SyncRecord) (Syn
 	if err != nil {
 		return SyncOutcome{}, Entry{}, err
 	}
-	carried, err := carryForward(old.Data, authored, record.KeepServerIcons)
+	carried, err := carryForward(old.Data, authored, record.KeepServerIcons, record.ClearIcons)
 	if err != nil {
 		return SyncOutcome{}, Entry{}, err
 	}
@@ -387,13 +396,10 @@ func (s *Service) syncTx(ctx context.Context, tx pgx.Tx, record SyncRecord) (Syn
 	return SyncOutcome{Name: name, Outcome: "updated", Drift: drift}, row, nil
 }
 
-// carryForward copies stored values code does not supply into a synced
-// record: the catalog icon slots staff uploaded for entries whose repository
-// has no icon for that slot, and, when keepServerIcons is set and the record
-// has none, server.icons. A slot the record sets always wins. Stored values
-// are copied as already validated when stored, so a stored icon never
-// blocks the sync.
-func carryForward(old, updated json.RawMessage, keepServerIcons bool) (json.RawMessage, error) {
+// carryForward keeps stored curated icons unless code replaces or explicitly
+// clears the slot. When keepServerIcons is set and the record has none, it
+// also keeps server.icons.
+func carryForward(old, updated json.RawMessage, keepServerIcons bool, clearIcons CatalogIconClears) (json.RawMessage, error) {
 	var oldRoot, oldMeta, oldServer map[string]json.RawMessage
 	if json.Unmarshal(old, &oldRoot) != nil {
 		// An undecodable stored record has nothing worth keeping.
@@ -402,38 +408,41 @@ func carryForward(old, updated json.RawMessage, keepServerIcons bool) (json.RawM
 	_ = json.Unmarshal(oldRoot["_meta"], &oldMeta)
 	_ = json.Unmarshal(oldRoot["server"], &oldServer)
 	storedIcons, hasCatalogIcons := oldMeta[IconsNamespace]
+	keepCatalogIcons := hasCatalogIcons && (!clearIcons.Light || !clearIcons.Dark)
 	storedServerIcons := oldServer["icons"]
 	hasServerIcons := nonEmptyList(storedServerIcons)
-	if !hasCatalogIcons && (!keepServerIcons || !hasServerIcons) {
+	if !keepCatalogIcons && (!keepServerIcons || !hasServerIcons) {
 		return updated, nil
 	}
 	var root, meta, server map[string]json.RawMessage
 	if err := json.Unmarshal(updated, &root); err != nil {
 		return nil, fmt.Errorf("decode synced record: %w", err)
 	}
-	if hasCatalogIcons {
+	if keepCatalogIcons {
 		if raw := root["_meta"]; len(raw) > 0 {
 			if err := json.Unmarshal(raw, &meta); err != nil {
 				return nil, fmt.Errorf("decode synced metadata: %w", err)
 			}
 		}
-		if meta == nil {
-			meta = map[string]json.RawMessage{}
-		}
 		carried := storedIcons
-		if authored, ok := meta[IconsNamespace]; ok {
-			merged, err := mergeCatalogIcons(authored, storedIcons)
+		if authored, ok := meta[IconsNamespace]; ok || clearIcons.Light || clearIcons.Dark {
+			merged, err := mergeCatalogIcons(authored, storedIcons, clearIcons)
 			if err != nil {
 				return nil, err
 			}
 			carried = merged
 		}
-		meta[IconsNamespace] = carried
-		encoded, err := json.Marshal(meta)
-		if err != nil {
-			return nil, fmt.Errorf("encode synced metadata: %w", err)
+		if carried != nil {
+			if meta == nil {
+				meta = map[string]json.RawMessage{}
+			}
+			meta[IconsNamespace] = carried
+			encoded, err := json.Marshal(meta)
+			if err != nil {
+				return nil, fmt.Errorf("encode synced metadata: %w", err)
+			}
+			root["_meta"] = encoded
 		}
-		root["_meta"] = encoded
 	}
 	if keepServerIcons && hasServerIcons {
 		if err := json.Unmarshal(root["server"], &server); err != nil {
@@ -455,21 +464,26 @@ func carryForward(old, updated json.RawMessage, keepServerIcons bool) (json.RawM
 	return out, nil
 }
 
-// mergeCatalogIcons fills the slots authored leaves empty from stored. A
-// stored value that does not decode contributes nothing.
-func mergeCatalogIcons(authored, stored json.RawMessage) (json.RawMessage, error) {
+// mergeCatalogIcons fills unset, uncleared slots from stored. A stored
+// value that does not decode contributes nothing.
+func mergeCatalogIcons(authored, stored json.RawMessage, clearIcons CatalogIconClears) (json.RawMessage, error) {
 	var icons, previous CatalogIcons
-	if err := json.Unmarshal(authored, &icons); err != nil {
-		return nil, fmt.Errorf("decode synced catalog icons: %w", err)
+	if len(authored) > 0 {
+		if err := json.Unmarshal(authored, &icons); err != nil {
+			return nil, fmt.Errorf("decode synced catalog icons: %w", err)
+		}
 	}
 	if json.Unmarshal(stored, &previous) != nil {
 		return authored, nil
 	}
-	if icons.Default == nil {
+	if icons.Default == nil && !clearIcons.Light {
 		icons.Default = previous.Default
 	}
-	if icons.Dark == nil {
+	if icons.Dark == nil && !clearIcons.Dark {
 		icons.Dark = previous.Dark
+	}
+	if icons.Default == nil && icons.Dark == nil {
+		return nil, nil
 	}
 	out, err := json.Marshal(icons)
 	if err != nil {

@@ -92,6 +92,8 @@ type Entry struct {
 	Versions map[string]json.RawMessage
 	// Icons are the curated light and dark SVG icons, when present.
 	Icons Icons
+	// ClearIcons lists curated SVG slots to clear instead of preserving them.
+	ClearIcons mcpregistry.CatalogIconClears
 	// ServerIcon is the PNG from server-icon.png, or nil. The seed stores
 	// it as a platform image and lists it as server.icons on versions that
 	// have none, so no environment's asset URL lives in the repository.
@@ -114,9 +116,10 @@ func (e Entry) Default() json.RawMessage {
 
 // entryFile is the on-disk shape of entry.json.
 type entryFile struct {
-	Published      *bool        `json:"published"`
-	DefaultVersion string       `json:"defaultVersion"`
-	Secrets        []SecretSlot `json:"secrets,omitempty"`
+	Published      *bool                         `json:"published"`
+	DefaultVersion string                        `json:"defaultVersion"`
+	Secrets        []SecretSlot                  `json:"secrets,omitempty"`
+	ClearIcons     mcpregistry.CatalogIconClears `json:"clearIcons"`
 }
 
 var (
@@ -180,6 +183,7 @@ func LoadFS(fsys fs.FS) ([]Entry, error) {
 			Secrets:        nil,
 			Versions:       map[string]json.RawMessage{},
 			Icons:          Icons{Light: nil, Dark: nil},
+			ClearIcons:     mcpregistry.CatalogIconClears{Light: false, Dark: false},
 			ServerIcon:     nil,
 		}
 	}
@@ -219,6 +223,7 @@ func LoadFS(fsys fs.FS) ([]Entry, error) {
 
 	result := make([]Entry, 0, len(entries))
 	for _, e := range entries {
+		errs = append(errs, checkIconClears(*e)...)
 		if len(e.Versions) == 0 {
 			errs = append(errs, fmt.Errorf("%s: entry has no %s/<version>.json files", e.Name, versionsDir))
 		} else if _, ok := e.Versions[e.DefaultVersion]; !ok && e.DefaultVersion != "" {
@@ -285,6 +290,7 @@ func readEntryFile(e *Entry, p string, data []byte) []error {
 		}
 	}
 	e.Secrets = f.Secrets
+	e.ClearIcons = f.ClearIcons
 	return errs
 }
 
@@ -467,6 +473,18 @@ func checkIcon(p string, data []byte) []error {
 // pngSignature starts every PNG file.
 var pngSignature = []byte("\x89PNG\r\n\x1a\n")
 
+// checkIconClears rejects specifying both actions for an SVG slot.
+func checkIconClears(e Entry) []error {
+	var errs []error
+	if e.ClearIcons.Light && e.Icons.Light != nil {
+		errs = append(errs, fmt.Errorf("%s: clearIcons.light cannot be true when %s exists", path.Join(e.Name, entryFileName), iconFileName))
+	}
+	if e.ClearIcons.Dark && e.Icons.Dark != nil {
+		errs = append(errs, fmt.Errorf("%s: clearIcons.dark cannot be true when %s exists", path.Join(e.Name, entryFileName), darkIconName))
+	}
+	return errs
+}
+
 // checkServerIcon requires a bounded PNG that decodes completely, so a
 // truncated or disguised file fails CI rather than the seed. Errors are
 // relative to the file.
@@ -636,6 +654,7 @@ func Validate(entries []Entry, validator RecordValidator) []error {
 	var errs []error
 	claims := map[string]string{}
 	for _, e := range entries {
+		errs = append(errs, checkIconClears(e)...)
 		versions := make([]string, 0, len(e.Versions))
 		for v := range e.Versions {
 			versions = append(versions, v)

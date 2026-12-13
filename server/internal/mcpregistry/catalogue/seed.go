@@ -227,31 +227,10 @@ func EntrySecretSlots(name string) ([]SecretSlot, error) {
 	return nil, nil
 }
 
-// CodeIcons reports which catalog icon slots each embedded entry's
-// repository icons own: icon.svg owns the light slot and icon-dark.svg the
-// dark one. Wire it into registry services at startup.
-func CodeIcons() (func(name string) (light, dark bool), error) {
-	entries, err := Load()
-	if err != nil {
-		return nil, fmt.Errorf("load catalogue: %w", err)
-	}
-	type slots struct{ light, dark bool }
-	owned := make(map[string]slots, len(entries))
-	for _, e := range entries {
-		if e.Icons.Light != nil || e.Icons.Dark != nil {
-			owned[e.Name] = slots{light: e.Icons.Light != nil, dark: e.Icons.Dark != nil}
-		}
-	}
-	return func(name string) (bool, bool) {
-		s := owned[name]
-		return s.light, s.dark
-	}, nil
-}
-
 // Apply writes the embedded catalogue to the registry. icons stores server
-// and catalog icons; when nil, new entries are seeded without them and
-// existing entries keep the icons they have. generation orders catalogues:
-// see ApplyEntries.
+// and catalog icons; when nil, the seed still applies explicit clears but
+// leaves stored icons in place where repository files could not be uploaded.
+// generation orders catalogues: see ApplyEntries.
 func Apply(ctx context.Context, logger *slog.Logger, svc *mcpregistry.Service, icons IconStore, generation time.Time) (Result, error) {
 	entries, err := Load()
 	if err != nil {
@@ -323,12 +302,12 @@ func ApplyEntries(ctx context.Context, logger *slog.Logger, svc *mcpregistry.Ser
 // first, outside the sync transaction: storing the same bytes again is a
 // no-op, so an aborted sync leaves at most an unused asset.
 func syncRecord(ctx context.Context, logger *slog.Logger, icons IconStore, e Entry) (mcpregistry.SyncRecord, error) {
-	record := mcpregistry.SyncRecord{Data: e.Default(), Published: e.Published, KeepServerIcons: false}
+	record := mcpregistry.SyncRecord{Data: e.Default(), Published: e.Published, KeepServerIcons: false, ClearIcons: e.ClearIcons}
 	needsServerIcon := e.ServerIcon != nil && !hasServerIcons(record.Data)
 	hasCatalogIcons := e.Icons.Light != nil || e.Icons.Dark != nil
 	if icons == nil {
 		if needsServerIcon || hasCatalogIcons {
-			logger.WarnContext(ctx, "mcp catalogue seed has no icon store; entry synced without its repository icons", attr.SlogRegistryEntryName(e.Name))
+			logger.WarnContext(ctx, "mcp catalogue seed has no icon store; repository icon files not uploaded", attr.SlogRegistryEntryName(e.Name))
 		}
 		record.KeepServerIcons = needsServerIcon
 		return record, nil
@@ -356,7 +335,7 @@ func syncRecord(ctx context.Context, logger *slog.Logger, icons IconStore, e Ent
 
 // storeCatalogIcons stores an entry's curated SVG icons and returns them as
 // the record's catalog icons. A slot without a file stays empty, so Sync
-// keeps any icon staff uploaded for it.
+// keeps its stored icon unless the entry explicitly clears it.
 func storeCatalogIcons(ctx context.Context, store IconStore, icons Icons) (mcpregistry.CatalogIcons, error) {
 	result := mcpregistry.CatalogIcons{Default: nil, Dark: nil}
 	for _, slot := range []struct {
