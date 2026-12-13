@@ -747,7 +747,7 @@ func (s *Service) DeleteMetaMcpServer(ctx context.Context, payload *gen.DeleteMe
 	// The gateway may have been the issuer's last owner.
 	var orphanCreds []remotesessions.RevokedCredentials
 	if existing.UserSessionIssuerID.Valid {
-		orphanCreds, err = lifecycle.ReleaseUnownedIssuer(ctx, dbtx, s.revoker, s.audit, lifecycle.ReleaseActor{
+		orphanCreds, err = lifecycle.ReleaseUnownedIssuer(ctx, dbtx, logger, s.revoker, s.audit, lifecycle.ReleaseActor{
 			Principal:   actor,
 			DisplayName: authCtx.Email,
 		}, authCtx.ActiveOrganizationID, *authCtx.ProjectID, existing.UserSessionIssuerID.UUID)

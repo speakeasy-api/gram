@@ -333,7 +333,7 @@ func Delete(ctx context.Context, tx pgx.Tx, logger *slog.Logger, tracerProvider 
 	// server can be.
 	var orphaned []remotesessions.RevokedCredentials
 	if tombstoned.Server.UserSessionIssuerID.Valid {
-		orphaned, err = lifecycle.ReleaseUnownedIssuer(ctx, tx, revoker, auditLogger, lifecycle.ReleaseActor{
+		orphaned, err = lifecycle.ReleaseUnownedIssuer(ctx, tx, logger, revoker, auditLogger, lifecycle.ReleaseActor{
 			Principal:   urn.NewPrincipal(urn.PrincipalTypeUser, actor.UserID),
 			DisplayName: actor.Email,
 		}, toolset.OrganizationID, toolset.ProjectID, tombstoned.Server.UserSessionIssuerID.UUID)

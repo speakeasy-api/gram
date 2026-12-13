@@ -1287,7 +1287,7 @@ func (s *Service) DeleteMcpServer(ctx context.Context, payload *gen.DeleteMcpSer
 	// cascade once this deletion leaves it without an active owner.
 	var orphanCreds []remotesessions.RevokedCredentials
 	if deleted.UserSessionIssuerID.Valid {
-		orphanCreds, err = lifecycle.ReleaseUnownedIssuer(ctx, dbtx, s.revoker, s.audit, lifecycle.ReleaseActor{
+		orphanCreds, err = lifecycle.ReleaseUnownedIssuer(ctx, dbtx, logger, s.revoker, s.audit, lifecycle.ReleaseActor{
 			Principal:   urn.NewPrincipal(urn.PrincipalTypeUser, authCtx.UserID),
 			DisplayName: authCtx.Email,
 		}, authCtx.ActiveOrganizationID, *authCtx.ProjectID, deleted.UserSessionIssuerID.UUID)
