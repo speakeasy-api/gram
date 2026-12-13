@@ -38,6 +38,7 @@ import {
   useSaveProviderSettings,
 } from "./providerSettings";
 import {
+  clientNames,
   hostCount,
   indexRedirectClients,
   parseRedirectHost,
@@ -309,7 +310,7 @@ export function AllowedRedirectHostsSection({
                       </th>
                       <td>
                         {clients ? (
-                          clients.map((client) => client.name).join(", ")
+                          clientNames(clients)
                         ) : (
                           <span className="redirect-hosts-muted">
                             {registeredClients ? "No client yet" : "—"}
@@ -398,10 +399,7 @@ export function AllowedRedirectHostsSection({
                   {restricted
                     ? "These redirects are blocked: "
                     : "Turning on host restriction blocks these redirects: "}
-                  {[...unsupportedClients.values()]
-                    .map((client) => client.name)
-                    .join(", ")}
-                  .
+                  {clientNames(unsupportedClients.values())}.
                 </p>
                 {restricted && (
                   <p>

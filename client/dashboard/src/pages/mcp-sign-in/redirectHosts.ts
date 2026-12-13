@@ -10,6 +10,12 @@ export const MAX_REDIRECT_HOSTS = 100;
 export const sortedHosts = (hosts: Iterable<string>): string[] =>
   [...new Set(hosts)].sort();
 
+// Many registrations share a name (each Cursor install registers its own
+// client), so list each distinct name once.
+export function clientNames(clients: Iterable<RedirectClient>): string {
+  return [...new Set(Array.from(clients, (client) => client.name))].join(", ");
+}
+
 export function indexRedirectClients(
   clients: RedirectClient[],
 ): Map<string, RedirectClient[]> {

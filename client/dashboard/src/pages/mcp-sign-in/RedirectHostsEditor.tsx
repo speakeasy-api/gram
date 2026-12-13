@@ -16,6 +16,7 @@ import {
 } from "react";
 import { cn } from "@/lib/utils";
 import {
+  clientNames,
   hostCount,
   indexRedirectClients,
   MAX_REDIRECT_HOSTS,
@@ -162,12 +163,7 @@ function RedirectImpact({
             {sortedHosts(blockedByHost.keys()).map((host) => (
               <li key={host}>
                 <code className="rh-host">{host}</code>
-                <span>
-                  {blockedByHost
-                    .get(host)
-                    ?.map((client) => client.name)
-                    .join(", ")}
-                </span>
+                <span>{clientNames(blockedByHost.get(host) ?? [])}</span>
               </li>
             ))}
           </ul>
@@ -184,10 +180,7 @@ function RedirectImpact({
       {unsupportedClients.size > 0 && (
         <p>
           Redirects that do not support exact host matching are blocked:{" "}
-          {[...unsupportedClients.values()]
-            .map((client) => client.name)
-            .join(", ")}
-          .
+          {clientNames(unsupportedClients.values())}.
         </p>
       )}
     </RedirectCallout>
@@ -337,10 +330,7 @@ export function RedirectHostsEditor({
       <span className="rh-pick-main">
         <code className="rh-host">{host}</code>
         <span className="rh-sub">
-          {current
-            .get(host)
-            ?.map((client) => client.name)
-            .join(", ") || "Not used by any client yet"}
+          {clientNames(current.get(host) ?? []) || "Not used by any client yet"}
         </span>
       </span>
     );
