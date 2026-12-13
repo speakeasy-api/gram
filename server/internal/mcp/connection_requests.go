@@ -106,7 +106,8 @@ func gateHappened(valErr error) mcpconnectionattempts.Code {
 	if errors.Is(valErr, errServesPeopleOnly) {
 		return mcpconnectionattempts.CodeOrganizationGatewayPeopleOnly
 	}
-	if errors.Is(valErr, errWorkloadSessionOutOfReach) {
+	// Neither case is fixed by signing in again.
+	if errors.Is(valErr, errWorkloadSessionOutOfReach) || errors.Is(valErr, errOrganizationDisabled) {
 		return mcpconnectionattempts.CodeNoServerAccess
 	}
 	if shareable, ok := errors.AsType[*oops.ShareableError](valErr); ok && shareable.Code == oops.CodeForbidden {

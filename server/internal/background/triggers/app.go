@@ -28,6 +28,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	tenv "github.com/speakeasy-api/gram/server/internal/temporal"
 	slackclient "github.com/speakeasy-api/gram/server/internal/thirdparty/slack/client"
 	"github.com/speakeasy-api/gram/server/internal/toolconfig"
@@ -850,6 +851,55 @@ func (a *App) CancelWakeInstance(ctx context.Context, projectID uuid.UUID, insta
 	return item, nil
 }
 
+// cancelDroppedWake moves an active wake whose fire was dropped to
+// 'cancelled' and records wake:cancelled by the system, so it neither counts
+// as pending work nor reads as fired. A wake that already left 'active' is
+// left alone.
+func (a *App) cancelDroppedWake(ctx context.Context, id uuid.UUID) error {
+	// A scheduled fire has no request behind it.
+	ctx = contextvalues.SetActingSurface(ctx, string(audit.SurfaceSystem))
+
+	tx, err := a.db.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin cancel dropped wake transaction: %w", err)
+	}
+	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
+
+	item, err := triggerrepo.New(tx).SetTriggerInstanceStatusByID(ctx, triggerrepo.SetTriggerInstanceStatusByIDParams{
+		Status:         StatusCancelled,
+		ID:             id,
+		ExpectedStatus: StatusActive,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("cancel dropped wake: %w", err)
+	}
+
+	if a.audit != nil {
+		correlationID, fireAt := WakeConfigFields(item.ConfigJson)
+		if err := a.audit.LogWakeCancelled(ctx, tx, audit.LogWakeEvent{
+			OrganizationID:     item.OrganizationID,
+			ProjectID:          item.ProjectID,
+			Actor:              urn.NewPrincipal(urn.PrincipalTypeUser, "system"),
+			ActorDisplayName:   nil,
+			ActorSlug:          nil,
+			TriggerInstanceURN: urn.NewTriggerInstance(item.ID),
+			Name:               item.Name,
+			Correlation:        correlationID,
+			FireAt:             fireAt,
+		}); err != nil {
+			return fmt.Errorf("log wake cancelled: %w", err)
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit cancel dropped wake transaction: %w", err)
+	}
+	return nil
+}
+
 // MarkInstanceFired transitions an active wake instance to 'fired' and
 // records a wake:fired audit log. The UPDATE is guarded on status='active' so
 // a cancel that won the race is preserved (the workflow returns nil; the
@@ -1000,6 +1050,19 @@ func (a *App) ProcessWebhook(ctx context.Context, instanceID uuid.UUID, body []b
 	}
 	if err != nil {
 		return nil, fmt.Errorf("get trigger instance: %w", err)
+	}
+
+	// Checked before the delivery is authenticated or the environment is
+	// read, so a disabled organization's webhooks are acknowledged and
+	// discarded like those of a deleted trigger. Nothing has proven who sent
+	// the delivery yet, so the discard is logged at debug level only.
+	disabled, err := a.organizationDisabled(ctx, instance.OrganizationID)
+	if err != nil {
+		return nil, err
+	}
+	if disabled {
+		a.logger.DebugContext(ctx, "discarding webhook delivery for disabled organization", attr.SlogTriggerInstanceID(instanceID.String()))
+		return nil, nil
 	}
 
 	definition, ok := GetDefinition(instance.DefinitionSlug)
@@ -1283,6 +1346,20 @@ func (a *App) ProcessScheduled(ctx context.Context, input ProcessScheduledInput)
 		return nil, fmt.Errorf("get trigger instance: %w", err)
 	}
 
+	disabled, err := a.discardForDisabledOrganization(ctx, "trigger_schedule", instance)
+	if err != nil {
+		return nil, err
+	}
+	if disabled {
+		// A wake that comes due while its organization is disabled never runs
+		// and is not re-armed, so it is cancelled here. The workflow's later
+		// mark as fired only moves an active wake, so it leaves this one alone.
+		if instance.DefinitionSlug == DefinitionSlugWake {
+			return nil, a.cancelDroppedWake(ctx, instance.ID)
+		}
+		return nil, nil
+	}
+
 	rawConfig, err := configJSONToMap(instance.ConfigJson)
 	if err != nil {
 		return nil, fmt.Errorf("decode trigger config: %w", err)
@@ -1337,6 +1414,48 @@ func boundAssistantKey(id string) string {
 	return string(runes[:maxAssistantKeyLen-utf8.RuneCountInString(suffix)]) + suffix
 }
 
+// discardForDisabledOrganization reports whether an event for instance must be
+// dropped because the organization that owns the instance is disabled. Every
+// ingress path asks before it validates the instance, reads its environment or
+// calls out for it, so a disabled organization's triggers do no work at all.
+// surface names the ingress path in the refusal log line.
+func (a *App) discardForDisabledOrganization(ctx context.Context, surface string, instance triggerrepo.TriggerInstance) (bool, error) {
+	return a.refuseDisabledOrganization(ctx, surface, instance.OrganizationID)
+}
+
+// refuseDisabledOrganization reports whether organizationID is disabled, and
+// logs the refusal for surface when it is.
+func (a *App) refuseDisabledOrganization(ctx context.Context, surface string, organizationID string) (bool, error) {
+	disabled, err := a.organizationDisabled(ctx, organizationID)
+	if err != nil || !disabled {
+		return false, err
+	}
+	a.logger.WarnContext(ctx, "refused trigger work for disabled organization",
+		attr.SlogEvent("organization_disabled_request_refused"),
+		attr.SlogReason(surface),
+		attr.SlogOrganizationID(organizationID),
+	)
+	return true, nil
+}
+
+// organizationDisabled reads whether organizationID is disabled, on every
+// call, so a disable or an enable takes effect on the next event. An
+// organization with no metadata row cannot have been disabled.
+func (a *App) organizationDisabled(ctx context.Context, organizationID string) (bool, error) {
+	disabled, err := orgrepo.New(a.db).IsOrganizationDisabled(ctx, organizationID)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return false, nil
+	case err != nil:
+		return false, fmt.Errorf("check trigger organization: %w", err)
+	}
+	return disabled, nil
+}
+
+// ProcessEvent turns an event for instance into a task, or returns nil when
+// the instance is paused, the event is filtered out or nothing routes it. Its
+// callers are the ingress paths, each of which has already dropped events for
+// a disabled organization.
 func (a *App) ProcessEvent(ctx context.Context, instance triggerrepo.TriggerInstance, envelope EventEnvelope) (*Task, error) {
 	rawConfig, err := configJSONToMap(instance.ConfigJson)
 	if err != nil {
@@ -1426,6 +1545,11 @@ func (a *App) IngestDirect(ctx context.Context, instanceID uuid.UUID, payload []
 		return nil, fmt.Errorf("get trigger instance: %w", err)
 	}
 
+	disabled, err := a.discardForDisabledOrganization(ctx, "trigger_direct", instance)
+	if err != nil || disabled {
+		return nil, err
+	}
+
 	rawConfig, err := configJSONToMap(instance.ConfigJson)
 	if err != nil {
 		return nil, fmt.Errorf("decode trigger config: %w", err)
@@ -1452,7 +1576,10 @@ func (a *App) IngestDirect(ctx context.Context, instanceID uuid.UUID, payload []
 		return nil, nil
 	}
 
-	if err := a.Dispatch(ctx, *task); err != nil {
+	// A message dropped because the organization was disabled after the check
+	// above is not reported as accepted.
+	dispatched, err := a.dispatch(ctx, *task)
+	if err != nil || !dispatched {
 		return nil, err
 	}
 	return task, nil
@@ -1530,23 +1657,50 @@ func (a *App) requireTargetAvailable(targetKind string) error {
 	return fmt.Errorf("%w: %s", ErrTargetUnavailable, targetKind)
 }
 
+// Dispatch delivers input to its target. A task whose organization is now
+// disabled is dropped without an error, so it is not retried.
 func (a *App) Dispatch(ctx context.Context, input Task) error {
+	_, err := a.dispatch(ctx, input)
+	return err
+}
+
+// dispatch is Dispatch, also reporting whether the task was delivered rather
+// than dropped for a disabled organization.
+func (a *App) dispatch(ctx context.Context, input Task) (bool, error) {
 	if err := ValidateTargetKind(input.TargetKind); err != nil {
-		return err
+		return false, err
 	}
 
 	dispatcher, ok := a.dispatchers[input.TargetKind]
 	if !ok {
-		return fmt.Errorf("trigger dispatcher for target kind %q is not configured", input.TargetKind)
+		return false, fmt.Errorf("trigger dispatcher for target kind %q is not configured", input.TargetKind)
 	}
-	input, err := a.backfillSlackThread(ctx, input)
+
+	// A task accepted before its organization was disabled can still be
+	// queued, so the organization is checked again before any work is done.
+	// The trigger may since have been soft-deleted; its queued events are
+	// still delivered.
+	instanceID, err := uuid.Parse(input.TriggerInstanceID)
 	if err != nil {
-		return fmt.Errorf("backfill thread: %w", err)
+		return false, fmt.Errorf("parse trigger instance id: %w", err)
+	}
+	organizationID, err := a.repo.GetTriggerInstanceOrganizationIncludingDeleted(ctx, instanceID)
+	if err != nil {
+		return false, fmt.Errorf("get trigger organization: %w", err)
+	}
+	disabled, err := a.refuseDisabledOrganization(ctx, "trigger_dispatch", organizationID)
+	if err != nil || disabled {
+		return false, err
+	}
+
+	input, err = a.backfillSlackThread(ctx, input)
+	if err != nil {
+		return false, fmt.Errorf("backfill thread: %w", err)
 	}
 	if err := dispatcher.Dispatch(ctx, input); err != nil {
-		return fmt.Errorf("dispatch trigger target: %w", err)
+		return false, fmt.Errorf("dispatch trigger target: %w", err)
 	}
-	return nil
+	return true, nil
 }
 
 func (a *App) WebhookURL(instance triggerrepo.TriggerInstance) *string {

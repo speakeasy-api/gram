@@ -134,6 +134,12 @@ func (a *App) ProcessSpeakeasySlack(ctx context.Context, instance triggerrepo.Tr
 	if instance.DefinitionSlug != DefinitionSlugSpeakeasySlack {
 		return nil, fmt.Errorf("trigger instance %s is not a Speakeasy Slack app trigger", instance.ID)
 	}
+
+	disabled, err := a.discardForDisabledOrganization(ctx, "trigger_speakeasy_slack", instance)
+	if err != nil || disabled {
+		return nil, err
+	}
+
 	rawConfig, err := configJSONToMap(instance.ConfigJson)
 	if err != nil {
 		return nil, fmt.Errorf("decode trigger config: %w", err)

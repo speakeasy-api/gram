@@ -225,6 +225,11 @@ func (s *Service) HandleDeviceAgentToken(w http.ResponseWriter, r *http.Request)
 	// assigned agent is refused here rather than handed a token every request
 	// would refuse, which would have the device exchange again and loop.
 	authCtx, err := s.sessionAuthContext(ctx, organizationID, nil, "device-agent-grant:"+uuid.NewString())
+	// A disable that lands after the organization read above is refused the
+	// same way that read refuses it.
+	if errors.Is(err, errOrganizationDisabled) {
+		return s.writeWorkloadGrantRefusal(ctx, w, logger, presented, refuseWorkloadGrant("organization_unknown", err))
+	}
 	if err != nil {
 		return s.writeWorkloadGrantRefusal(ctx, w, logger, presented, workloadGrantStageUnavailable("agent_admission_unavailable", err))
 	}

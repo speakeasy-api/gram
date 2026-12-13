@@ -483,6 +483,8 @@ func issuerGateFailureReason(err error) string {
 		return issuerGateReasonWorkloadSessionOutOfReach
 	case errors.Is(err, errServesPeopleOnly):
 		return servesPeopleOnlyReason
+	case errors.Is(err, errOrganizationDisabled):
+		return issuerGateReasonOrganizationDisabled
 	case credentialCheckFault(err):
 		return "credential_check_failed"
 	default:
@@ -533,6 +535,14 @@ const issuerGateReasonAgentOwnerCannotConnect = "agent_owner_cannot_connect"
 // unusable — bad signature, expired, revoked, wrong audience, or its principal
 // is no longer admitted.
 const issuerGateReasonInvalidBearerToken = "invalid_bearer_token"
+
+// errOrganizationDisabled marks a session refused because staff disabled its
+// organization.
+var errOrganizationDisabled = errors.New("organization is disabled")
+
+// issuerGateReasonOrganizationDisabled: the token is valid but staff disabled
+// its organization.
+const issuerGateReasonOrganizationDisabled = "organization_disabled"
 
 // issuerGateReasonOrganizationMismatch: an organization refused a caller
 // authenticated to another organization.
@@ -878,11 +888,21 @@ func validateUserSessionBearerAudiences(
 
 // sessionAuthContext is the AuthContext a session acts under in an
 // organization, before its subject is stamped: the organization's metadata,
-// the project when there is one, and the session id when there is one.
+// the project when there is one, and the session id when there is one. No
+// session acts under a disabled organization: the error then wraps
+// errCredentialRejected and errOrganizationDisabled.
 func (s *Service) sessionAuthContext(ctx context.Context, organizationID string, projectID *uuid.UUID, sessionID string) (*contextvalues.AuthContext, error) {
 	orgMetadata, err := orgaccount.Describe(ctx, s.logger, s.orgsRepo, s.billingRepository, organizationID)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errIssuerGateOrgLookup, err)
+	}
+	if orgMetadata.DisabledAt.Valid {
+		s.logger.WarnContext(ctx, "refused session for disabled organization",
+			attr.SlogEvent("organization_disabled_request_refused"),
+			attr.SlogReason("mcp_session"),
+			attr.SlogOrganizationID(organizationID),
+		)
+		return nil, fmt.Errorf("%w: %w", errCredentialRejected, errOrganizationDisabled)
 	}
 	authCtx := &contextvalues.AuthContext{
 		ActiveOrganizationID:  organizationID,
@@ -1318,6 +1338,11 @@ func (s *Service) authenticateIssuerGate(
 				message = AgentOwnerCannotConnectMessage
 			}
 			return ctx, nil, nil, writeInsufficientScopeChallenge(w, protectedResourceURL, message)
+		}
+		// The token is still valid and works again once the organization is
+		// enabled, so the client is told why rather than to discard it.
+		if errors.Is(valErr, errOrganizationDisabled) {
+			return ctx, nil, nil, oops.E(oops.CodeForbidden, valErr, "this organization is disabled, please reach out to support@speakeasy.com for more information")
 		}
 		const message = "expired or invalid access token"
 		if errors.Is(valErr, errCredentialRejected) && s.isWorkloadSessionBearer(authToken) {

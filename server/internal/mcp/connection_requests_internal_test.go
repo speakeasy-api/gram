@@ -67,6 +67,7 @@ func TestGateHappened(t *testing.T) {
 		{name: "unauthorized", err: oops.C(oops.CodeUnauthorized), want: mcpconnectionattempts.CodeInvalidBearerToken},
 		{name: "forbidden", err: oops.C(oops.CodeForbidden), want: mcpconnectionattempts.CodeNoServerAccess},
 		{name: "out of reach", err: errWorkloadSessionOutOfReach, want: mcpconnectionattempts.CodeNoServerAccess},
+		{name: "organization disabled", err: fmt.Errorf("%w: %w", errCredentialRejected, errOrganizationDisabled), want: mcpconnectionattempts.CodeNoServerAccess},
 		{name: "session row gone", err: fmt.Errorf("%w: %w", errToolSelectionLoad, errSessionPolicyGone), want: mcpconnectionattempts.CodeInvalidBearerToken},
 		{name: "session store down", err: fmt.Errorf("%w: database", errToolSelectionLoad), want: mcpconnectionattempts.CodeAuthCheckUnavailable},
 	} {

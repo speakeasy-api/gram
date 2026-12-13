@@ -154,6 +154,13 @@ SELECT ti.project_id
 FROM trigger_instances ti
 WHERE ti.id = @id;
 
+-- Includes soft-deleted rows, so dispatch can check the organization of a
+-- deleted trigger before it delivers a queued event.
+-- name: GetTriggerInstanceOrganizationIncludingDeleted :one
+SELECT ti.organization_id
+FROM trigger_instances ti
+WHERE ti.id = @id;
+
 -- name: UpdateTriggerInstance :one
 UPDATE trigger_instances
 SET

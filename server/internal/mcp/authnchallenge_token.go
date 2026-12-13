@@ -719,7 +719,10 @@ func (s *Service) handleTokenJWTBearerGrant(
 		s.newMandatoryShadow(authorizationCtx, endpoint.OrganizationID).shadowRequire(authorizationCtx, mandatorySurfaceTokenIssuance, err, connect)
 	}
 	if err != nil {
-		if shareable, ok := errors.AsType[*oops.ShareableError](err); ok && (shareable.Code == oops.CodeForbidden || shareable.Code == oops.CodeUnauthorized) {
+		// A disabled organization's assertion is denied, not a server fault, so
+		// it is not given back for a retry that cannot succeed.
+		shareable, ok := errors.AsType[*oops.ShareableError](err)
+		if errors.Is(err, errOrganizationDisabled) || (ok && (shareable.Code == oops.CodeForbidden || shareable.Code == oops.CodeUnauthorized)) {
 			denied := mcpconnectionattempts.CodeNoServerAccess
 			if noServers {
 				denied = mcpconnectionattempts.CodeResourceNotAvailable

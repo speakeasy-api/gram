@@ -82,6 +82,14 @@ SELECT *
 FROM organization_metadata
 WHERE id = @id;
 
+-- name: IsOrganizationDisabled :one
+-- Reports whether the organization is disabled, for checks that run on every
+-- request and need nothing else from the row. A primary-key lookup that
+-- returns one boolean.
+SELECT (disabled_at IS NOT NULL)::boolean AS disabled
+FROM organization_metadata
+WHERE id = @id;
+
 -- name: LockOrganizationForAdminConfiguration :one
 -- Pin the displayed identity without blocking settings inserts that acquire
 -- foreign-key KEY SHARE locks after the chat-analysis budget lock.

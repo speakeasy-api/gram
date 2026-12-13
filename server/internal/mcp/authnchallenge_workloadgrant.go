@@ -795,6 +795,11 @@ func (s *Service) mintWorkloadGrantSession(ctx context.Context, logger *slog.Log
 	subject := grant.session.Subject
 
 	authCtx, err := s.sessionAuthContext(ctx, organizationID, grant.projectID, "workload-grant:"+uuid.NewString())
+	// A disabled organization's tokens are refused on every request, so none
+	// is issued; the refusal looks like any other bad assertion.
+	if errors.Is(err, errOrganizationDisabled) {
+		return nil, refuseWorkloadGrant("organization_unknown", err)
+	}
 	if err != nil {
 		return nil, workloadGrantStageUnavailable("agent_admission_unavailable", err)
 	}

@@ -1746,6 +1746,22 @@ func (q *Queries) InsertOrganizationOnboardingVendor(ctx context.Context, arg In
 	return err
 }
 
+const isOrganizationDisabled = `-- name: IsOrganizationDisabled :one
+SELECT (disabled_at IS NOT NULL)::boolean AS disabled
+FROM organization_metadata
+WHERE id = $1
+`
+
+// Reports whether the organization is disabled, for checks that run on every
+// request and need nothing else from the row. A primary-key lookup that
+// returns one boolean.
+func (q *Queries) IsOrganizationDisabled(ctx context.Context, id string) (bool, error) {
+	row := q.db.QueryRow(ctx, isOrganizationDisabled, id)
+	var disabled bool
+	err := row.Scan(&disabled)
+	return disabled, err
+}
+
 const linkRelationshipsToUser = `-- name: LinkRelationshipsToUser :exec
 WITH pending_relationships AS (
     SELECT

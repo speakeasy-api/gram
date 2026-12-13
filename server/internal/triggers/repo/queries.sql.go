@@ -513,6 +513,21 @@ func (q *Queries) GetTriggerInstanceByIDPublic(ctx context.Context, id uuid.UUID
 	return i, err
 }
 
+const getTriggerInstanceOrganizationIncludingDeleted = `-- name: GetTriggerInstanceOrganizationIncludingDeleted :one
+SELECT ti.organization_id
+FROM trigger_instances ti
+WHERE ti.id = $1
+`
+
+// Includes soft-deleted rows, so dispatch can check the organization of a
+// deleted trigger before it delivers a queued event.
+func (q *Queries) GetTriggerInstanceOrganizationIncludingDeleted(ctx context.Context, id uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, getTriggerInstanceOrganizationIncludingDeleted, id)
+	var organization_id string
+	err := row.Scan(&organization_id)
+	return organization_id, err
+}
+
 const getTriggerInstanceProjectIncludingDeleted = `-- name: GetTriggerInstanceProjectIncludingDeleted :one
 SELECT ti.project_id
 FROM trigger_instances ti
