@@ -195,6 +195,7 @@ func (s *Service) GetProductFeatures(ctx context.Context, payload *gen.GetProduc
 		NetworkIngressEnabled:                   snapshot.NetworkIngressEnabled,
 		SignalsIntelligenceEnabled:              snapshot.SignalsIntelligenceEnabled,
 		OrganizationGatewayDisabled:             snapshot.OrganizationGatewayDisabled,
+		PublicSecretServersBlocked:              snapshot.PublicSecretServersBlocked,
 		CodeModeEnabled:                         snapshot.CodeModeEnabled,
 		DeviceAgent:                             snapshot.DeviceAgent,
 		AssistantsAvailable:                     new(s.capabilities.AssistantsAvailable),

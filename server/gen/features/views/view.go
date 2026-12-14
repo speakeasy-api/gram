@@ -72,6 +72,11 @@ type ProductFeaturesView struct {
 	// Whether an organization admin turned the organization gateway off, so its
 	// routes answer 404
 	OrganizationGatewayDisabled *bool
+	// Whether the organization blocks public MCP servers that use stored secrets.
+	// While on, anonymous callers cannot run tools on a public server that would
+	// use stored secrets, and such a server cannot be made public. On by default
+	// for organizations created after the setting shipped.
+	PublicSecretServersBlocked *bool
 	// Whether the organization has the staff-managed gateway Code Mode entitlement
 	CodeModeEnabled *bool
 	// Whether the organization uses the device agent (any device has polled
@@ -113,6 +118,7 @@ var (
 			"network_ingress_enabled",
 			"signals_intelligence_enabled",
 			"organization_gateway_disabled",
+			"public_secret_servers_blocked",
 			"code_mode_enabled",
 			"device_agent",
 			"assistants_available",
@@ -195,6 +201,9 @@ func ValidateProductFeaturesView(result *ProductFeaturesView) (err error) {
 	}
 	if result.OrganizationGatewayDisabled == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("organization_gateway_disabled", "result"))
+	}
+	if result.PublicSecretServersBlocked == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("public_secret_servers_blocked", "result"))
 	}
 	if result.CodeModeEnabled == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("code_mode_enabled", "result"))

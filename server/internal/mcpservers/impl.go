@@ -52,6 +52,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/plugins"
 	pluginsrepo "github.com/speakeasy-api/gram/server/internal/plugins/repo"
+	"github.com/speakeasy-api/gram/server/internal/publicsecrets"
 	remotemcprepo "github.com/speakeasy-api/gram/server/internal/remotemcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/shadowmcp/admission"
@@ -261,6 +262,10 @@ func (s *Service) CreateMcpServer(ctx context.Context, payload *gen.CreateMcpSer
 		}
 		if errors.Is(err, ErrServerReferenceOutsideProject) {
 			return nil, oops.E(oops.CodeInvalid, err, "invalid mcp server").LogError(ctx, logger)
+		}
+		if errors.Is(err, publicsecrets.ErrNotPublishable) {
+			// The refusal is already an oops error; pass it through unchanged.
+			return nil, err
 		}
 		if errors.Is(err, usersessionbindings.ErrNotFound) {
 			return nil, oops.E(oops.CodeNotFound, err, "MCP sign-in not found").LogError(ctx, logger)
@@ -920,6 +925,20 @@ func (s *Service) UpdateMcpServer(ctx context.Context, payload *gen.UpdateMcpSer
 			default:
 				return nil, oops.E(oops.CodeUnexpected, err, "check direct-remote public visibility admission").LogError(ctx, logger)
 			}
+		}
+	}
+	// The organization may block public servers that use stored secrets. A
+	// public server moved onto a different toolset is checked like a new one.
+	if payload.Visibility == VisibilityPublic && ids.ToolsetID.Valid && (existing.Visibility != VisibilityPublic || ids.ToolsetID != existing.ToolsetID) {
+		if err := publicsecrets.CheckPublishable(ctx, dbtx, authCtx.ActiveOrganizationID, *authCtx.ProjectID, ids.ToolsetID.UUID); err != nil {
+			return nil, err //nolint:wrapcheck // oops errors pass through.
+		}
+	}
+	// The same holds for a server over a remote MCP server, whose stored
+	// credential headers it sends upstream.
+	if payload.Visibility == VisibilityPublic && ids.RemoteMcpServerID.Valid && (existing.Visibility != VisibilityPublic || ids.RemoteMcpServerID != existing.RemoteMcpServerID) {
+		if err := publicsecrets.CheckRemotePublishable(ctx, dbtx, authCtx.ActiveOrganizationID, *authCtx.ProjectID, ids.RemoteMcpServerID.UUID); err != nil {
+			return nil, err //nolint:wrapcheck // oops errors pass through.
 		}
 	}
 	if payload.Visibility != VisibilityDisabled && (backendChanged || existing.Visibility == VisibilityDisabled) {

@@ -79,11 +79,16 @@ func (s *SlugOrID) IsEmpty() bool {
 // CaseInsensitiveEnv stores environment variables with case-insensitive key lookup.
 type CaseInsensitiveEnv struct {
 	data map[string]string
+
+	// storedSecrets maps the keys whose current value came from a stored
+	// secret to the name the secret is stored under. It stays nil until
+	// SetStoredSecret is used.
+	storedSecrets map[string]string
 }
 
 // NewCaseInsensitiveEnv creates a new empty CaseInsensitiveEnv.
 func NewCaseInsensitiveEnv() *CaseInsensitiveEnv {
-	return &CaseInsensitiveEnv{data: make(map[string]string)}
+	return &CaseInsensitiveEnv{data: make(map[string]string), storedSecrets: nil}
 }
 
 // CIEnvFrom creates a CaseInsensitiveEnv from a map of variables.
@@ -112,9 +117,36 @@ func (c *CaseInsensitiveEnv) Has(key string) bool {
 	return ok
 }
 
-// Set stores a value by key (case-insensitive).
+// Set stores a value by key (case-insensitive). The value is not a stored
+// secret, so a stored-secret mark on the key is dropped.
 func (c *CaseInsensitiveEnv) Set(key, value string) {
-	c.data[strings.ToLower(key)] = value
+	lowered := strings.ToLower(key)
+	c.data[lowered] = value
+	delete(c.storedSecrets, lowered)
+}
+
+// SetStoredSecret stores the value of a stored secret by key
+// (case-insensitive) and remembers the name it is stored under. An empty
+// value is stored without the mark: an empty secret carries nothing.
+func (c *CaseInsensitiveEnv) SetStoredSecret(name, value string) {
+	c.Set(name, value)
+	if value == "" {
+		return
+	}
+	if c.storedSecrets == nil {
+		c.storedSecrets = make(map[string]string)
+	}
+	c.storedSecrets[strings.ToLower(name)] = name
+}
+
+// StoredSecretNames returns the stored names of the values that came from
+// stored secrets, sorted. A caller that must not hand stored secrets to a
+// request checks this on the same environment it is about to use.
+func (c *CaseInsensitiveEnv) StoredSecretNames() []string {
+	if c == nil || len(c.storedSecrets) == 0 {
+		return nil
+	}
+	return slices.Sorted(maps.Values(c.storedSecrets))
 }
 
 // All returns a copy of all stored key-value pairs.
@@ -132,7 +164,9 @@ func (c *CaseInsensitiveEnv) Delete(key string) {
 	if c == nil {
 		return
 	}
-	delete(c.data, strings.ToLower(key))
+	lowered := strings.ToLower(key)
+	delete(c.data, lowered)
+	delete(c.storedSecrets, lowered)
 }
 
 // Keys returns all keys in the environment.

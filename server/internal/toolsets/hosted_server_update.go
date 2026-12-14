@@ -26,6 +26,7 @@ import (
 	networkingressRepo "github.com/speakeasy-api/gram/server/internal/networkingress/repo"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/publicsecrets"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/shadowmcp/admission"
 	"github.com/speakeasy-api/gram/server/internal/toolsets/repo"
@@ -304,6 +305,12 @@ func applyHostedServerChange(ctx context.Context, tx pgx.Tx, auditLogger *audit.
 		return hostedServerWrite{}, oops.E(oops.CodeBadRequest, nil, "invalid visibility")
 	}
 	enabled := visibility != mcpservers.VisibilityDisabled
+	// The organization may block public servers that use stored secrets.
+	if visibility == mcpservers.VisibilityPublic && canonical.Visibility != mcpservers.VisibilityPublic {
+		if err := publicsecrets.CheckPublishable(ctx, tx, toolset.OrganizationID, toolset.ProjectID, toolset.ID); err != nil {
+			return hostedServerWrite{}, err //nolint:wrapcheck // oops errors pass through.
+		}
+	}
 	if enabled && canonical.Visibility == mcpservers.VisibilityDisabled {
 		if err := hostedmcp.RequireLiveAddress(ctx, tx, toolset.OrganizationID, canonical); err != nil {
 			return hostedServerWrite{}, err //nolint:wrapcheck // oops errors pass through.

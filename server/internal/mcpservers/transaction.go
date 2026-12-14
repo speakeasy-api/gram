@@ -13,6 +13,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
 	"github.com/speakeasy-api/gram/server/internal/networkaccess"
+	"github.com/speakeasy-api/gram/server/internal/publicsecrets"
 	remotemcprepo "github.com/speakeasy-api/gram/server/internal/remotemcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	usersessionbindings "github.com/speakeasy-api/gram/server/internal/usersessions/bindings"
@@ -76,6 +77,14 @@ func createProjectMCPServerInTransaction(ctx context.Context, tx pgx.Tx, auditLo
 	if err := verifyServerReferenceOwnership(ctx, tx, input.ProjectID, ids); err != nil {
 		return repo.McpServer{}, err
 	}
+	// The organization may block public servers that use stored secrets. This
+	// runs after the ownership check, so a toolset from another project is
+	// refused before anything about it is read.
+	if input.Visibility == VisibilityPublic && input.ToolsetID.Valid {
+		if err := publicsecrets.CheckPublishable(ctx, tx, input.OrganizationID, input.ProjectID, input.ToolsetID.UUID); err != nil {
+			return repo.McpServer{}, err //nolint:wrapcheck // oops errors pass through.
+		}
+	}
 	if scopeLocked {
 		return createMCPServerInLockedTransaction(ctx, tx, auditLogger, input)
 	}
@@ -105,6 +114,14 @@ func createMCPServerInLockedTransaction(ctx context.Context, tx pgx.Tx, auditLog
 	sources := credentialSourcesOf([]uuid.NullUUID{input.RemoteMCPServerID}, []uuid.NullUUID{input.TunneledMCPServerID})
 	if err := verifyLiveCredentialSources(ctx, tx, input.ProjectID, sources); err != nil {
 		return repo.McpServer{}, err
+	}
+	// The organization may block public servers that use stored secrets. A
+	// remote server's stored credential headers count, so this runs once the
+	// remote server is known to belong to the project.
+	if input.Visibility == VisibilityPublic && input.RemoteMCPServerID.Valid {
+		if err := publicsecrets.CheckRemotePublishable(ctx, tx, input.OrganizationID, input.ProjectID, input.RemoteMCPServerID.UUID); err != nil {
+			return repo.McpServer{}, err //nolint:wrapcheck // oops errors pass through.
+		}
 	}
 
 	if input.RemoteMCPServerID.Valid && input.Visibility != VisibilityDisabled {

@@ -36,6 +36,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcp/tunnelrouting"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/mcpidentity"
+	"github.com/speakeasy-api/gram/server/internal/mcpservers"
 	mcpservers_repo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	"github.com/speakeasy-api/gram/server/internal/mv/orgaccount"
 	"github.com/speakeasy-api/gram/server/internal/oops"
@@ -585,6 +586,14 @@ func (s *Service) routeMetaMember(
 		var authHeaders []proxy.ConfiguredHeader
 		if member.authClient != nil && member.authClient.outcome != authClientLegacy {
 			authHeaders = member.authClient.headers
+		}
+		// A gateway without sign-in serves anonymous callers its public
+		// members. Such a caller must not reach a member's upstream with the
+		// organization's stored credentials while the organization blocks it.
+		if member.visibility == mcpservers.VisibilityPublic && !gate.authenticated {
+			if err := refuseAnonymousRemoteCredentials(ctx, logger, s.db, gate.organizationID, member.serverID, remotemcp.SentHeaders(headers, options...), upstreamToken != ""); err != nil {
+				return memberDial{}, "remote", memberSecretsBlocked(member, err)
+			}
 		}
 		return memberDial{anonymous: upstreamToken == "", clientCredential: routed.CredentialOwner == remotesessions.CredentialOwnerSelf, fix: nil, oauthSignIn: agentOAuthSignIn(member, tokens), sessionKey: memberSessionKey([]any{remoteServer.Url, remoteServer.TransportType, headers, authHeaders}, upstreamToken), credential: memberServedCredential(gate, member, routed), tunneled: false, configuredHeaders: memberSendsConfiguredCredential(headers, clientHeaders, clientSelected), provider: remoteServer.Url, serviceClient: ownSignInClient(routed), providerIssuer: routedIssuer(tokens, routed), sent: routed, recoverPersonal: nil, build: func(context.Context) (*proxy.Proxy, error) {
 			// No WWW-Authenticate relay: a member's auth challenge must not

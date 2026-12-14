@@ -25,15 +25,18 @@ SELECT pg_advisory_lock(hashtextextended('product-feature:' || @organization_id:
 SELECT pg_advisory_unlock(hashtextextended('product-feature:' || @organization_id::text || ':' || @feature_name::text, 0)) AS unlocked;
 
 -- name: IsFeatureEnabled :one
--- The inverted gateway setting defaults to disabled until a soft-deleted
--- flag records an administrator's explicit opt-in.
+-- Two settings read as on when the organization has no row at all: the
+-- inverted gateway setting (off until an administrator opts in) and the
+-- block on public servers that use stored secrets. A soft-deleted flag
+-- records an administrator's explicit choice to turn them off. Keep this list
+-- in step with Feature.onWhenUnconfigured.
 SELECT COALESCE(EXISTS (
     SELECT 1 FROM organization_features AS active_feature
     WHERE active_feature.organization_id = @organization_id
       AND active_feature.feature_name = @feature_name
       AND active_feature.deleted IS FALSE
 ) OR (
-    @feature_name::text = 'organization_gateway_disabled'
+    @feature_name::text IN ('organization_gateway_disabled', 'public_secret_servers_blocked')
     AND NOT EXISTS (
         SELECT 1 FROM organization_features AS configured_feature
         WHERE configured_feature.organization_id = @organization_id

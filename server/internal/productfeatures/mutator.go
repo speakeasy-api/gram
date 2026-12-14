@@ -136,24 +136,37 @@ func (m *Mutator) applyFeatureTx(ctx context.Context, dbtx pgx.Tx, organizationI
 		}
 		changed = inserted
 	} else if enabled {
+		// A feature that reads as on with no row is already on for an
+		// organization that never chose. Turning it on still records the
+		// choice as a row, but nothing changed, so no toggle is audited.
+		alreadyOn := false
+		if feature.onWhenUnconfigured() {
+			current, err := q.IsFeatureEnabled(ctx, repo.IsFeatureEnabledParams{OrganizationID: organizationID, FeatureName: string(feature)})
+			if err != nil {
+				return false, fmt.Errorf("read %s choice: %w", feature, err)
+			}
+			alreadyOn = current
+		}
 		inserted, err := q.EnableFeature(ctx, repo.EnableFeatureParams{OrganizationID: organizationID, FeatureName: string(feature)})
 		if err != nil {
 			return false, oops.E(oops.CodeUnexpected, err, "enable organization feature flag %q", feature).LogError(ctx, m.client.logger, attr.SlogOrganizationID(organizationID))
 		}
-		changed = inserted > 0
+		changed = inserted > 0 && !alreadyOn
 	} else {
-		// The gateway is off until an administrator opts in. Persist the first
-		// opt-in as a soft-deleted disabled flag, retaining the existing API.
-		if feature == FeatureOrganizationGatewayDisabled {
+		// These features read as on until an administrator turns them off
+		// (for example, the gateway is off until an administrator opts in).
+		// Persist the first choice as a soft-deleted flag, retaining the
+		// existing API.
+		if feature.onWhenUnconfigured() {
 			current, err := q.IsFeatureEnabled(ctx, repo.IsFeatureEnabledParams{OrganizationID: organizationID, FeatureName: string(feature)})
 			if err != nil {
-				return false, fmt.Errorf("read gateway opt-in: %w", err)
+				return false, fmt.Errorf("read %s choice: %w", feature, err)
 			}
 			if !current {
 				return false, nil
 			}
 			if _, err := q.EnableFeature(ctx, repo.EnableFeatureParams{OrganizationID: organizationID, FeatureName: string(feature)}); err != nil {
-				return false, fmt.Errorf("record gateway opt-in: %w", err)
+				return false, fmt.Errorf("record %s choice: %w", feature, err)
 			}
 		}
 		_, err := q.DeleteFeature(ctx, repo.DeleteFeatureParams{OrganizationID: organizationID, FeatureName: string(feature)})

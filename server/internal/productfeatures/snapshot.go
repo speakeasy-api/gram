@@ -25,6 +25,7 @@ type ProductFeaturesSnapshot struct {
 	NetworkIngressEnabled                bool
 	SignalsIntelligenceEnabled           bool
 	OrganizationGatewayDisabled          bool
+	PublicSecretServersBlocked           bool
 	CodeModeEnabled                      bool
 	DeviceAgent                          bool
 }
@@ -102,6 +103,7 @@ func (c *Client) snapshot(ctx context.Context, organizationID string, strict boo
 		NetworkIngressEnabled:                isEnabled(FeatureNetworkIngress),
 		SignalsIntelligenceEnabled:           isEnabled(FeatureSignalsIntelligence),
 		OrganizationGatewayDisabled:          isEnabled(FeatureOrganizationGatewayDisabled),
+		PublicSecretServersBlocked:           isEnabled(FeaturePublicSecretServersBlocked),
 		CodeModeEnabled:                      isEnabled(FeatureCodeMode),
 		DeviceAgent:                          deviceAgent,
 	}

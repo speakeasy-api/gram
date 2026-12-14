@@ -136,7 +136,7 @@ SELECT COALESCE(EXISTS (
       AND active_feature.feature_name = $2
       AND active_feature.deleted IS FALSE
 ) OR (
-    $2::text = 'organization_gateway_disabled'
+    $2::text IN ('organization_gateway_disabled', 'public_secret_servers_blocked')
     AND NOT EXISTS (
         SELECT 1 FROM organization_features AS configured_feature
         WHERE configured_feature.organization_id = $1
@@ -150,8 +150,11 @@ type IsFeatureEnabledParams struct {
 	FeatureName    string
 }
 
-// The inverted gateway setting defaults to disabled until a soft-deleted
-// flag records an administrator's explicit opt-in.
+// Two settings read as on when the organization has no row at all: the
+// inverted gateway setting (off until an administrator opts in) and the
+// block on public servers that use stored secrets. A soft-deleted flag
+// records an administrator's explicit choice to turn them off. Keep this list
+// in step with Feature.onWhenUnconfigured.
 func (q *Queries) IsFeatureEnabled(ctx context.Context, arg IsFeatureEnabledParams) (bool, error) {
 	row := q.db.QueryRow(ctx, isFeatureEnabled, arg.OrganizationID, arg.FeatureName)
 	var enabled bool

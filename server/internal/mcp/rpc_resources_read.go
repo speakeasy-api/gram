@@ -135,6 +135,35 @@ func handleResourcesRead(
 		return nil, oops.E(oops.CodeUnexpected, err, "failed to load system environment").LogError(ctx, logger)
 	}
 
+	resourceEnv := toolconfig.ToolCallEnv{
+		SystemEnv:   systemConfig,
+		SavedConfig: savedConfig,
+		UserConfig:  userConfig,
+		GramEmail:   "",
+		GramChatID:  payload.chatID,
+		// Resource reads reach functions through a separate payload that
+		// carries no caller identity, and the functions SDK exposes none on a
+		// resource handler.
+		MCPClient:   toolconfig.MCPClientIdentity{Name: "", Version: "", OAuthClientID: ""},
+		Credentials: nil,
+	}
+	// A resource is read by a function, so its variables follow the same rules as a function call.
+	settings, err := loadVariableSettings(ctx, mcpmetadata_repo.New(db), payload.projectID, toolsetID)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "failed to load variable settings").LogError(ctx, logger)
+	}
+	filterOmittedEnvVars(resourceEnv, settings)
+	filterRequestVariables(ctx, logger, resourceEnv, settings, sources, true)
+
+	// An anonymous caller of a public server must not read resources with the
+	// organization's stored secrets while the organization blocks it. The
+	// check reads the system environment this read runs with, after the
+	// server's variable settings dropped the values the read does not send.
+	// It runs before usage is counted, so a refused read is not billed.
+	if err := refuseAnonymousStoredSecrets(ctx, logger, db, payload, toolset.OrganizationID, toolset.McpIsPublic, resourceEnv.SystemEnv); err != nil {
+		return nil, err
+	}
+
 	rw := &resourceResponseWriter{
 		statusCode: http.StatusOK,
 		headers:    make(http.Header),
@@ -241,25 +270,6 @@ func handleResourcesRead(
 	if decision.Denied() {
 		return nil, oops.E(oops.CodeForbidden, nil, "%s", decision.UserMessage)
 	}
-	resourceEnv := toolconfig.ToolCallEnv{
-		SystemEnv:   systemConfig,
-		SavedConfig: savedConfig,
-		UserConfig:  userConfig,
-		GramEmail:   "",
-		GramChatID:  payload.chatID,
-		// Resource reads reach functions through a separate payload that
-		// carries no caller identity, and the functions SDK exposes none on a
-		// resource handler.
-		MCPClient:   toolconfig.MCPClientIdentity{Name: "", Version: "", OAuthClientID: ""},
-		Credentials: nil,
-	}
-	// A resource is read by a function, so its variables follow the same rules as a function call.
-	settings, err := loadVariableSettings(ctx, mcpmetadata_repo.New(db), payload.projectID, toolsetID)
-	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "failed to load variable settings").LogError(ctx, logger)
-	}
-	filterOmittedEnvVars(resourceEnv, settings)
-	filterRequestVariables(ctx, logger, resourceEnv, settings, sources, true)
 	err = toolProxy.ReadResource(ctx, rw, strings.NewReader("{}"), resourceEnv, plan, logAttrs)
 	if err != nil {
 		if errors.Is(err, shutdowndrain.ErrInterrupted) {

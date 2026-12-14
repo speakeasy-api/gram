@@ -381,6 +381,14 @@ func handleToolsCall(
 
 	ctx, logger = o11y.EnrichToolCallContext(ctx, logger, descriptor.OrganizationSlug, descriptor.ProjectSlug)
 
+	// An anonymous caller of a public server must not run tools with the
+	// organization's stored secrets while the organization blocks it. The
+	// check reads the system environment this call runs with, after the
+	// server's variable settings dropped the values the call does not send.
+	if err := refuseAnonymousStoredSecrets(ctx, logger, db, payload, toolset.OrganizationID, toolset.McpIsPublic, toolCallEnv.SystemEnv); err != nil {
+		return nil, err
+	}
+
 	rw := &toolCallResponseWriter{
 		headers:       make(http.Header),
 		body:          new(bytes.Buffer),

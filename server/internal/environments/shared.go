@@ -73,52 +73,22 @@ func (e *EnvironmentEntries) Load(ctx context.Context, projectID uuid.UUID, envI
 }
 
 func (e *EnvironmentEntries) LoadSourceEnv(ctx context.Context, projectID uuid.UUID, sourceKind string, sourceSlug string) (map[string]string, error) {
-	sourceEnv, err := e.repo.GetEnvironmentForSource(ctx, repo.GetEnvironmentForSourceParams{
-		SourceKind: sourceKind,
-		SourceSlug: sourceSlug,
-		ProjectID:  projectID,
-	})
+	entries, err := sourceLayer(ctx, e.repo, e.ListEnvironmentEntries, projectID, sourceKind, sourceSlug)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return map[string]string{}, nil
-		}
-		return nil, fmt.Errorf("get environment for source: %w", err)
+		return nil, err
 	}
-
-	entries, err := e.ListEnvironmentEntries(ctx, projectID, sourceEnv.ID)
-	if err != nil {
-		return nil, fmt.Errorf("list environment entries: %w", err)
-	}
-
-	envMap := make(map[string]string, len(entries))
-	for _, entry := range entries {
-		envMap[entry.Name] = entry.Value
-	}
-	return envMap, nil
+	return entryValues(entries), nil
 }
 
 func (e *EnvironmentEntries) LoadToolsetEnv(ctx context.Context, projectID uuid.UUID, toolsetID uuid.UUID) (map[string]string, error) {
-	toolsetEnv, err := e.repo.GetEnvironmentForToolset(ctx, repo.GetEnvironmentForToolsetParams{
-		ToolsetID: toolsetID,
-		ProjectID: projectID,
-	})
+	entries, linked, err := toolsetLayer(ctx, e.repo, e.ListEnvironmentEntries, projectID, toolsetID)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, nil
-		}
-		return nil, fmt.Errorf("get environment for toolset: %w", err)
+		return nil, err
 	}
-
-	entries, err := e.ListEnvironmentEntries(ctx, projectID, toolsetEnv.ID)
-	if err != nil {
-		return nil, fmt.Errorf("list environment entries: %w", err)
+	if !linked {
+		return nil, nil
 	}
-
-	envMap := make(map[string]string, len(entries))
-	for _, entry := range entries {
-		envMap[entry.Name] = entry.Value
-	}
-	return envMap, nil
+	return entryValues(entries), nil
 }
 
 // LoadMCPAttachedEnvironment loads the environment variables that are attached to the MCP.
@@ -128,81 +98,35 @@ func (e *EnvironmentEntries) LoadMCPAttachedEnvironment(
 	projectID uuid.UUID,
 	toolsetID uuid.UUID,
 ) (map[string]string, error) {
-	mcpMetadata, err := e.mcpMetadataRepo.GetMetadataByBackendID(ctx, mcpmetadata_repo.GetMetadataByBackendIDParams{ProjectID: projectID, BackendID: toolsetID, ToolsetBackend: true})
+	entries, _, err := attachedLayer(ctx, e.mcpMetadataRepo, e.ListEnvironmentEntries, projectID, toolsetID)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return map[string]string{}, nil
-		}
-		return nil, fmt.Errorf("get metadata for toolset: %w", err)
+		return nil, err
 	}
-
-	// Get the list of variables configured for this MCP
-	mcpEnvConfigs, err := e.mcpMetadataRepo.ListEnvironmentConfigs(ctx, mcpMetadata.ID)
-	if err != nil {
-		return nil, fmt.Errorf("list mcp environment configs: %w", err)
-	}
-
-	// If no default environment is set, or no entries are configured, return empty map
-	if !mcpMetadata.DefaultEnvironmentID.Valid || len(mcpEnvConfigs) == 0 {
-		return map[string]string{}, nil
-	}
-
-	// Load the actual environment variable values from the default environment
-	entries, err := e.ListEnvironmentEntries(ctx, projectID, mcpMetadata.DefaultEnvironmentID.UUID)
-	if err != nil {
-		return nil, fmt.Errorf("list environment entries: %w", err)
-	}
-
-	// Create a set of variable names that should be included
-	includeVars := make(map[string]bool, len(mcpEnvConfigs))
-	for _, mcpConfig := range mcpEnvConfigs {
-		if mcpConfig.ProvidedBy == "system" {
-			includeVars[mcpConfig.VariableName] = true
-		}
-	}
-
-	// Build the environment map with only the variables configured for this MCP
-	envMap := make(map[string]string)
-	for _, entry := range entries {
-		if includeVars[entry.Name] {
-			envMap[entry.Name] = entry.Value
-		}
-	}
-
-	return envMap, nil
+	return entryValues(entries), nil
 }
 
 // LoadSystemEnv loads and merges source, toolset, and attached environments.
 // Merges in order: source env (base) -> toolset env -> attached env (highest priority).
 // Returns empty map if no environments exist.
+//
+// A value that comes from a stored secret is marked on the result, so a caller
+// that must not hand stored secrets to a request (an anonymous call to a
+// public MCP server, for one) reads StoredSecretNames from the same
+// environment it is about to use.
 func (e *EnvironmentEntries) LoadSystemEnv(ctx context.Context, projectID uuid.UUID, toolsetID uuid.UUID, sourceKind string, sourceSlug string) (*toolconfig.CaseInsensitiveEnv, error) {
-	sourceEnv, err := e.LoadSourceEnv(ctx, projectID, sourceKind, sourceSlug)
+	entries, err := resolveSystemEntries(ctx, e.repo, e.mcpMetadataRepo, e.ListEnvironmentEntries, projectID, toolsetID, sourceKind, sourceSlug)
 	if err != nil {
-		return nil, fmt.Errorf("load source environment: %w", err)
+		return nil, err
 	}
 
-	toolsetEnv, err := e.LoadToolsetEnv(ctx, projectID, toolsetID)
-	if err != nil {
-		return nil, fmt.Errorf("load toolset environment: %w", err)
-	}
-
-	attachedEnv, err := e.LoadMCPAttachedEnvironment(ctx, projectID, toolsetID)
-	if err != nil {
-		return nil, fmt.Errorf("load attached environment: %w", err)
-	}
-
-	// Merge: source env (base) + toolset env + attached env (highest priority)
 	systemEnv := toolconfig.NewCaseInsensitiveEnv()
-	for k, v := range sourceEnv {
-		systemEnv.Set(k, v)
+	for _, entry := range entries {
+		if entry.IsSecret {
+			systemEnv.SetStoredSecret(entry.Name, entry.Value)
+			continue
+		}
+		systemEnv.Set(entry.Name, entry.Value)
 	}
-	for k, v := range toolsetEnv {
-		systemEnv.Set(k, v)
-	}
-	for k, v := range attachedEnv {
-		systemEnv.Set(k, v)
-	}
-
 	return systemEnv, nil
 }
 

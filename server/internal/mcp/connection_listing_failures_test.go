@@ -152,6 +152,12 @@ func TestGatewayDirectListingFailures(t *testing.T) {
 			healthy := seedHostedMetaMember(t, ctx, ti, gateway.ID, "Hosted tools", 2, mcpservers.VisibilityPublic, "alpha")
 			url := tc.url(t)
 			member := seedListingMember(t, ti, *authCtx.ProjectID, gateway.ID, tc, url)
+			if tc.savedKey {
+				// The caller is anonymous, so the saved key reaches the upstream
+				// only while the organization allows public servers to use
+				// stored secrets (TestPublicSecrets_GatewayRemoteMemberRefusedForAnonymousCaller).
+				setPublicSecretsBlocked(t, ctx, ti, authCtx.ActiveOrganizationID, false)
+			}
 			setGatewayMode(t, ctx, ti, gateway.ID, "direct")
 
 			w, err := servePublicHTTP(t, t.Context(), ti, slug, makeMetaRPCBody(t, "tools/list", map[string]any{}), "", nil)

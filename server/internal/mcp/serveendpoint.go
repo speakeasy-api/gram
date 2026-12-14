@@ -805,6 +805,14 @@ func (s *Service) serveRemoteBackend(
 	if err != nil {
 		return err
 	}
+	// An anonymous caller of a public server must not reach the upstream with
+	// the organization's stored credentials while the organization blocks it.
+	// The check reads the headers this request sends.
+	if mcpServer.Visibility == mcpservers.VisibilityPublic && !callerInOrganization(ctx, organizationID) {
+		if err := refuseAnonymousRemoteCredentials(ctx, logger, s.db, organizationID, mcpServer.ID, p.Headers, p.AuthorizationOverride != ""); err != nil {
+			return err
+		}
+	}
 	renewal := s.renewClientCredentialOnRejection(p, logger, upstream)
 	rejectSurvivingClientCredentialRejection(w, p, logger, upstream, renewal)
 

@@ -40,6 +40,7 @@ func TestProductFeatureNameContract(t *testing.T) {
 		productfeatures.FeatureSignalsIntelligence,
 		productfeatures.FeatureOrganizationGatewayDisabled,
 		productfeatures.FeatureCodeMode,
+		productfeatures.FeaturePublicSecretServersBlocked,
 	}, document.Components.Schemas["SetOrganizationFeatureRequestBody"].Properties["feature_name"].Enum)
 }
 
@@ -76,6 +77,7 @@ func TestClientSnapshot_ReturnsCompleteProductFeatureState(t *testing.T) {
 		NetworkIngressEnabled:                false,
 		SignalsIntelligenceEnabled:           false,
 		OrganizationGatewayDisabled:          true,
+		PublicSecretServersBlocked:           true,
 		DeviceAgent:                          true,
 	}, ti.client.Snapshot(ctx, orgID))
 }

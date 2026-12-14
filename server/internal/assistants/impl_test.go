@@ -18,6 +18,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/authztest"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
+	environmentsRepo "github.com/speakeasy-api/gram/server/internal/environments/repo"
 	"github.com/speakeasy-api/gram/server/internal/hostedmcp"
 	mcpendpointsRepo "github.com/speakeasy-api/gram/server/internal/mcpendpoints/repo"
 	mcpserversRepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
@@ -866,6 +867,62 @@ func TestEnableAssistantToolsetsRefusesServerWithoutAddress(t *testing.T) {
 	err = enableAssistantToolsets(t.Context(), tx, newTestAuditLogger(), hostedmcp.Actor{UserID: "user-test", Email: nil}, projectID, resolved, nil, allowAllMCPEnable)
 	require.ErrorIs(t, err, errMCPEnableUnavailable)
 	require.NoError(t, tx.Rollback(t.Context()))
+
+	server, err := mcpserversRepo.New(db).GetMCPServerByIDAndProjectID(t.Context(), mcpserversRepo.GetMCPServerByIDAndProjectIDParams{ID: ts.ID, ProjectID: projectID})
+	require.NoError(t, err)
+	require.Equal(t, "disabled", server.Visibility)
+}
+
+// A server with external OAuth comes back public. While the organization blocks public servers that use stored
+// secrets, attaching such a toolset is refused with an error that says why, and its server stays disabled.
+func TestEnableAssistantToolsetsRefusesPublicServerWithStoredSecrets(t *testing.T) {
+	t.Parallel()
+
+	db, err := assistantsInfra.CloneTestDatabase(t, "assistants_enable_public_secrets")
+	require.NoError(t, err)
+	projectID := newProvisioningProject(t, db, "enable-public-secrets")
+	ts, err := toolsetsRepo.New(db).CreateToolset(t.Context(), toolsetsRepo.CreateToolsetParams{
+		OrganizationID: "org-test", ProjectID: projectID, Name: "OAuth Secrets", Slug: "oauth-secrets",
+	})
+	require.NoError(t, err)
+	createCanonicalWrapper(t, db, ts, "org-test-oauth-secrets", "disabled")
+	metadata, err := oauthRepo.New(db).CreateExternalOAuthServerMetadata(t.Context(), oauthRepo.CreateExternalOAuthServerMetadataParams{
+		ProjectID: projectID, Slug: "oauth-secrets", Metadata: []byte(`{}`), AuthorizationServerIssuer: pgtype.Text{},
+	})
+	require.NoError(t, err)
+	_, err = toolsetsRepo.New(db).UpdateToolsetExternalOAuthServer(t.Context(), toolsetsRepo.UpdateToolsetExternalOAuthServerParams{
+		ExternalOauthServerID: uuid.NullUUID{UUID: metadata.ID, Valid: true}, Slug: ts.Slug, ProjectID: projectID,
+	})
+	require.NoError(t, err)
+
+	// The toolset's linked environment holds a stored secret.
+	envs := environmentsRepo.New(db)
+	env, err := envs.CreateEnvironment(t.Context(), environmentsRepo.CreateEnvironmentParams{
+		OrganizationID: "org-test", ProjectID: projectID, Name: "oauth-secrets", Slug: "oauth-secrets",
+	})
+	require.NoError(t, err)
+	sealed, err := testenv.NewEncryptionClient(t).Encrypt([]byte("not-a-real-secret"))
+	require.NoError(t, err)
+	_, err = envs.UpsertEnvironmentEntry(t.Context(), environmentsRepo.UpsertEnvironmentEntryParams{
+		Name: "UPSTREAM_API_KEY", Value: sealed, IsSecret: true, EnvironmentID: env.ID, ProjectID: projectID,
+	})
+	require.NoError(t, err)
+	_, err = envs.SetToolsetEnvironment(t.Context(), environmentsRepo.SetToolsetEnvironmentParams{
+		ToolsetID: ts.ID, ProjectID: projectID, EnvironmentID: env.ID,
+	})
+	require.NoError(t, err)
+
+	tx := testenv.BeginTx(t, t.Context(), db)
+	resolved := []resolvedToolsetInsert{{ToolsetID: ts.ID, Slug: ts.Slug, EnvironmentID: uuid.NullUUID{}, EnablesMCP: true}}
+	err = enableAssistantToolsets(t.Context(), tx, newTestAuditLogger(), hostedmcp.Actor{UserID: "user-test", Email: nil}, projectID, resolved, nil, allowAllMCPEnable)
+	require.ErrorIs(t, err, errMCPEnablePublicSecrets)
+	require.NoError(t, tx.Rollback(t.Context()))
+
+	// The caller gets a conflict that explains the refusal and names no secret.
+	mapped := mapAssistantStoreError(t.Context(), testenv.NewLogger(t), err, "create assistant")
+	requireOopsCode(t, mapped, oops.CodeConflict)
+	require.Contains(t, mapped.Error(), "stored secrets")
+	require.NotContains(t, mapped.Error(), "UPSTREAM_API_KEY")
 
 	server, err := mcpserversRepo.New(db).GetMCPServerByIDAndProjectID(t.Context(), mcpserversRepo.GetMCPServerByIDAndProjectIDParams{ID: ts.ID, ProjectID: projectID})
 	require.NoError(t, err)

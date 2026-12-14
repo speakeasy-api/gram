@@ -21,6 +21,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/productfeatures"
+	featuresrepo "github.com/speakeasy-api/gram/server/internal/productfeatures/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 )
@@ -113,7 +114,7 @@ func TestGetOrganizationFeatures_ReturnsEveryField(t *testing.T) {
 		"platform_mcp_enabled": {}, "customer_managed_encryption_keys_enabled": {},
 		"remote_session_auto_refresh_enabled": {}, "remote_session_auto_refresh_enforced_enabled": {},
 		"network_ingress_enabled": {}, "session_portability_enabled": {}, "device_agent": {},
-		"signals_intelligence_enabled": {}, "organization_gateway_disabled": {}, "code_mode_enabled": {},
+		"signals_intelligence_enabled": {}, "organization_gateway_disabled": {}, "public_secret_servers_blocked": {}, "code_mode_enabled": {},
 	}
 	gotKeys := make(map[string]struct{}, len(result))
 	for key := range result {
@@ -178,6 +179,53 @@ func TestSetOrganizationFeature_RejectsRetiredRemoteSessionRefreshFeatures(t *te
 		handler.ServeHTTP(rec, req)
 		require.Equal(t, http.StatusBadRequest, rec.Code, feature)
 	}
+}
+
+// The block on public servers that use stored secrets is the organization's
+// own security choice. Staff can read it but cannot change it, in either
+// direction.
+func TestSetOrganizationFeature_RefusesOrganizationOwnedSecurityChoice(t *testing.T) {
+	t.Parallel()
+
+	ctx, svc, conn := newTestAdminService(t)
+	orgID := "org_admin_feature_org_owned"
+	now := time.Now().UTC()
+	require.NoError(t, testrepo.New(conn).CreateOrganizationMetadataFixture(ctx, testrepo.CreateOrganizationMetadataFixtureParams{
+		ID: orgID, Name: "Admin Feature Org Owned", Slug: "admin-feature-org-owned", GramAccountType: "enterprise",
+		FreeTrialStartedAt: conv.ToPGTimestamptz(now), FreeTrialEndsAt: conv.ToPGTimestamptz(now.Add(14 * 24 * time.Hour)),
+	}))
+	mux := goahttp.NewMuxer()
+	Attach(mux, svc)
+	handler := SessionMiddleware(mux)
+	sessionID := makeAdminFeatureSession(t, ctx, svc, "operator@example.com")
+	feature := string(productfeatures.FeaturePublicSecretServersBlocked)
+	enabledBefore, err := audittest.AuditLogCountByAction(ctx, conn, audit.ActionOrganizationProductFeatureEnabled)
+	require.NoError(t, err)
+	disabledBefore, err := audittest.AuditLogCountByAction(ctx, conn, audit.ActionOrganizationProductFeatureDisabled)
+	require.NoError(t, err)
+
+	for _, enabled := range []bool{false, true} {
+		body, err := json.Marshal(adminserver.SetOrganizationFeatureRequestBody{
+			OrganizationID: &orgID, FeatureName: &feature, Enabled: &enabled,
+		})
+		require.NoError(t, err)
+		req := httptest.NewRequest(http.MethodPost, "/admin/organization.features", bytes.NewReader(body))
+		req.AddCookie(&http.Cookie{Name: constants.AdminSessionCookie, Value: sessionID})
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusForbidden, rec.Code, "enabled=%t body=%s", enabled, rec.Body.String())
+	}
+
+	// Still blocked, with no row written and nothing audited.
+	blocked, err := featuresrepo.New(conn).IsFeatureEnabled(ctx, featuresrepo.IsFeatureEnabledParams{OrganizationID: orgID, FeatureName: feature})
+	require.NoError(t, err)
+	require.True(t, blocked)
+	enabledAfter, err := audittest.AuditLogCountByAction(ctx, conn, audit.ActionOrganizationProductFeatureEnabled)
+	require.NoError(t, err)
+	disabledAfter, err := audittest.AuditLogCountByAction(ctx, conn, audit.ActionOrganizationProductFeatureDisabled)
+	require.NoError(t, err)
+	require.Equal(t, enabledBefore, enabledAfter)
+	require.Equal(t, disabledBefore, disabledAfter)
 }
 
 func TestSetOrganizationFeature_RecordsAdminActor(t *testing.T) {

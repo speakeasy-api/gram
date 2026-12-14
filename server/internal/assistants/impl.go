@@ -639,6 +639,8 @@ func mapAssistantStoreError(ctx context.Context, logger *slog.Logger, err error,
 		return oops.E(oops.CodeForbidden, err, "%s", errEnvironmentBindingForbidden.Error()).LogWarn(ctx, logger)
 	case errors.Is(err, errMCPEnableUnavailable):
 		return oops.E(oops.CodeInvalid, err, "%s", errMCPEnableUnavailable.Error()).LogWarn(ctx, logger)
+	case errors.Is(err, errMCPEnablePublicSecrets):
+		return oops.E(oops.CodeConflict, err, "%s", errMCPEnablePublicSecrets.Error()).LogWarn(ctx, logger)
 	case errors.Is(err, errToolsetNoMCPServer):
 		return oops.E(oops.CodeBadRequest, err, "%s", hostedmcp.NoServerMessage).LogWarn(ctx, logger)
 	case errors.Is(err, errAssistantValidation):

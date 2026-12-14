@@ -30,6 +30,7 @@ type OrganizationFeatures struct {
 	SessionPortabilityEnabled            bool   `json:"session_portability_enabled"`
 	NetworkIngressEnabled                bool   `json:"network_ingress_enabled"`
 	OrganizationGatewayDisabled          bool   `json:"organization_gateway_disabled"`
+	PublicSecretServersBlocked           bool   `json:"public_secret_servers_blocked"`
 	CodeModeEnabled                      bool   `json:"code_mode_enabled"`
 }
 
@@ -71,6 +72,7 @@ func registerConfigurationTools(server *mcp.Server, organizations OrganizationRe
 			SessionPortabilityEnabled:            features.SessionPortabilityEnabled,
 			NetworkIngressEnabled:                features.NetworkIngressEnabled,
 			OrganizationGatewayDisabled:          features.OrganizationGatewayDisabled,
+			PublicSecretServersBlocked:           features.PublicSecretServersBlocked,
 			CodeModeEnabled:                      features.CodeModeEnabled,
 		}, nil
 	})

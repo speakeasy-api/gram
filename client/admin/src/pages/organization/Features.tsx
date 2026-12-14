@@ -149,6 +149,12 @@ const PRODUCT_FEATURES = {
     kind: "omitted",
     where: "Dashboard Gateway settings",
   },
+  // reason: a security choice that belongs to the customer's org admins, not
+  // staff; they set it through productFeatures.set
+  public_secret_servers_blocked: {
+    kind: "omitted",
+    where: "Organization admins, via productFeatures.set",
+  },
 } satisfies Record<FeatureName, ProductFeatureDecision>;
 
 export function FeaturesRoute(): JSX.Element | null {

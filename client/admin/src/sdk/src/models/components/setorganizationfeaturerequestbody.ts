@@ -25,6 +25,7 @@ export const FeatureName = {
   SignalsIntelligence: "signals_intelligence",
   OrganizationGatewayDisabled: "organization_gateway_disabled",
   CodeMode: "code_mode",
+  PublicSecretServersBlocked: "public_secret_servers_blocked",
 } as const;
 export type FeatureName = ClosedEnum<typeof FeatureName>;
 

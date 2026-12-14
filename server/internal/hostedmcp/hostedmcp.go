@@ -27,6 +27,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/networkaccess"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	pluginsrepo "github.com/speakeasy-api/gram/server/internal/plugins/repo"
+	"github.com/speakeasy-api/gram/server/internal/publicsecrets"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	toolsetsrepo "github.com/speakeasy-api/gram/server/internal/toolsets/repo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -256,6 +257,12 @@ func Enable(ctx context.Context, tx pgx.Tx, auditLogger *audit.Logger, actor Act
 		return false, err
 	}
 	target := hostingstate.ReEnableVisibility(toolset)
+	// The organization may block public servers that use stored secrets.
+	if target == visibility.Public {
+		if err := publicsecrets.CheckPublishable(ctx, tx, toolset.OrganizationID, toolset.ProjectID, toolset.ID); err != nil {
+			return false, err //nolint:wrapcheck // oops errors pass through.
+		}
+	}
 	mode, err := networkaccess.Effective(canonical.NetworkAccessMode)
 	if err != nil {
 		return false, oops.E(oops.CodeInvalid, err, "hosted MCP server has an invalid network access mode")

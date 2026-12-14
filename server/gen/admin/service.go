@@ -5019,6 +5019,11 @@ type ProductFeatures struct {
 	// Whether an organization admin turned the organization gateway off, so its
 	// routes answer 404
 	OrganizationGatewayDisabled bool
+	// Whether the organization blocks public MCP servers that use stored secrets.
+	// While on, anonymous callers cannot run tools on a public server that would
+	// use stored secrets, and such a server cannot be made public. On by default
+	// for organizations created after the setting shipped.
+	PublicSecretServersBlocked bool
 	// Whether the organization has the staff-managed gateway Code Mode entitlement
 	CodeModeEnabled bool
 	// Whether the organization uses the device agent (any device has polled
@@ -5944,6 +5949,9 @@ func newProductFeatures(vres *adminviews.ProductFeaturesView) *ProductFeatures {
 	if vres.OrganizationGatewayDisabled != nil {
 		res.OrganizationGatewayDisabled = *vres.OrganizationGatewayDisabled
 	}
+	if vres.PublicSecretServersBlocked != nil {
+		res.PublicSecretServersBlocked = *vres.PublicSecretServersBlocked
+	}
 	if vres.CodeModeEnabled != nil {
 		res.CodeModeEnabled = *vres.CodeModeEnabled
 	}
@@ -5977,6 +5985,7 @@ func newProductFeaturesView(res *ProductFeatures) *adminviews.ProductFeaturesVie
 		NetworkIngressEnabled:                   &res.NetworkIngressEnabled,
 		SignalsIntelligenceEnabled:              &res.SignalsIntelligenceEnabled,
 		OrganizationGatewayDisabled:             &res.OrganizationGatewayDisabled,
+		PublicSecretServersBlocked:              &res.PublicSecretServersBlocked,
 		CodeModeEnabled:                         &res.CodeModeEnabled,
 		DeviceAgent:                             &res.DeviceAgent,
 		AssistantsAvailable:                     res.AssistantsAvailable,

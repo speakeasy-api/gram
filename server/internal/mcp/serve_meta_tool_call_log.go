@@ -146,6 +146,9 @@ func metaMemberErrorStatus(err error) int {
 	if _, ok := errors.AsType[catalogConsentError](err); ok {
 		return http.StatusForbidden
 	}
+	if _, ok := errors.AsType[memberSecretsBlockedError](err); ok {
+		return http.StatusForbidden
+	}
 	return http.StatusServiceUnavailable
 }
 

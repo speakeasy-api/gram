@@ -80,3 +80,33 @@ func TestToolCallEnv_EmptyValues(t *testing.T) {
 	require.Empty(t, merged.Get("B"))
 	require.Empty(t, merged.Get("C"))
 }
+
+func TestCaseInsensitiveEnv_StoredSecretNames(t *testing.T) {
+	t.Parallel()
+
+	env := toolconfig.NewCaseInsensitiveEnv()
+	require.Empty(t, env.StoredSecretNames())
+
+	env.Set("REGION", "eu")
+	env.SetStoredSecret("API_KEY", "sealed")
+	env.SetStoredSecret("EMPTY_SECRET", "")
+	require.Equal(t, []string{"API_KEY"}, env.StoredSecretNames())
+	require.True(t, env.Has("empty_secret"), "an empty secret is still declared")
+
+	// A later plain value under the same name, in any case, replaces the
+	// secret, so the secret is no longer in use.
+	env.Set("api_key", "plain")
+	require.Equal(t, "plain", env.Get("API_KEY"))
+	require.Empty(t, env.StoredSecretNames())
+
+	// A later secret replaces a plain value and is reported under the name it
+	// is stored as.
+	env.SetStoredSecret("region", "sealed")
+	require.Equal(t, []string{"region"}, env.StoredSecretNames())
+
+	env.Delete("REGION")
+	require.Empty(t, env.StoredSecretNames())
+
+	var missing *toolconfig.CaseInsensitiveEnv
+	require.Empty(t, missing.StoredSecretNames())
+}

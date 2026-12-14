@@ -122,6 +122,40 @@ func WithAnonymousCaller() BuildOption {
 	}}
 }
 
+// SentHeaders returns the configured headers a proxy that Build makes from a
+// remote server's headers and these options sends upstream: the server's
+// headers, less its credential headers when an auth client is selected, then
+// the client's. A resolved upstream token, when there is one, replaces any
+// Authorization among them.
+func SentHeaders(headers []remotemcprepo.RemoteMcpServerHeader, buildOptions ...BuildOption) []proxy.ConfiguredHeader {
+	options := newProxyBuildOptions(buildOptions)
+	configured := serverConfiguredHeaders(headers, options.authClientSelected)
+	if options.authClientSelected {
+		configured = proxy.MergeAuthClientHeaders(options.headerPolicy, configured, options.authClientHeaders)
+	}
+	return configured
+}
+
+// serverConfiguredHeaders converts a remote server's headers to the proxy's
+// configured headers. A selected auth client supplies the credentials, so the
+// server's own credential headers are left out.
+func serverConfiguredHeaders(headers []remotemcprepo.RemoteMcpServerHeader, authClientSelected bool) []proxy.ConfiguredHeader {
+	configured := make([]proxy.ConfiguredHeader, 0, len(headers))
+	for _, h := range headers {
+		if authClientSelected && proxy.IsCredentialHeader(h.Name, h.IsSecret, h.ValueFromRequestHeader.String != "") {
+			continue
+		}
+		configured = append(configured, proxy.ConfiguredHeader{
+			Name:                   h.Name,
+			StaticValue:            h.Value.String,
+			ValueFromRequestHeader: h.ValueFromRequestHeader.String,
+			IsRequired:             h.IsRequired,
+			IsSecret:               h.IsSecret,
+		})
+	}
+	return configured
+}
+
 type ProxyManager struct {
 	TunnelMetrics *metrics.Collector
 
@@ -302,20 +336,7 @@ func (f *ProxyManager) Build(
 	selection *toolfilter.SessionSelection,
 	options ...BuildOption,
 ) *proxy.Proxy {
-	authClientSelected := newProxyBuildOptions(options).authClientSelected
-	configured := make([]proxy.ConfiguredHeader, 0, len(headers))
-	for _, h := range headers {
-		if authClientSelected && proxy.IsCredentialHeader(h.Name, h.IsSecret, h.ValueFromRequestHeader.String != "") {
-			continue
-		}
-		configured = append(configured, proxy.ConfiguredHeader{
-			Name:                   h.Name,
-			StaticValue:            h.Value.String,
-			ValueFromRequestHeader: h.ValueFromRequestHeader.String,
-			IsRequired:             h.IsRequired,
-			IsSecret:               h.IsSecret,
-		})
-	}
+	configured := serverConfiguredHeaders(headers, newProxyBuildOptions(options).authClientSelected)
 
 	p := f.BuildTarget(logger, proxy.ServerIdentity{
 		RemoteMCPServerID:   server.ID.String(),

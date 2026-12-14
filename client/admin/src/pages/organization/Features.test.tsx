@@ -46,6 +46,7 @@ const FEATURES: ProductFeatures = {
   networkIngressEnabled: false,
   organizationGatewayDisabled: false,
   platformMcpEnabled: true,
+  publicSecretServersBlocked: false,
   remoteSessionAutoRefreshEnabled: false,
   remoteSessionAutoRefreshEnforcedEnabled: true,
   scimEnabled: false,
@@ -71,6 +72,7 @@ const FEATURES_RESPONSE = {
   network_ingress_enabled: false,
   organization_gateway_disabled: false,
   platform_mcp_enabled: true,
+  public_secret_servers_blocked: false,
   remote_session_auto_refresh_enabled: false,
   remote_session_auto_refresh_enforced_enabled: true,
   scim_enabled: false,
@@ -143,6 +145,7 @@ const OMITTED_FEATURES = {
   skills: "omitted",
   skill_capture_metadata_only: "omitted",
   organization_gateway_disabled: "omitted",
+  public_secret_servers_blocked: "omitted",
 } as const satisfies Record<Exclude<FeatureName, ToggleFeatureName>, "omitted">;
 
 function jsonResponse(body: unknown, status = 200): Response {

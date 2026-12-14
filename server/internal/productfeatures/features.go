@@ -50,7 +50,34 @@ const (
 	// deployment with the runtime configured. Without it, Code Mode gateways
 	// serve Progressive discovery.
 	FeatureCodeMode Feature = "code_mode"
+	// FeaturePublicSecretServersBlocked stops anonymous callers of public MCP
+	// servers from running tools with the organization's stored secrets. While
+	// set, a server that uses stored secrets cannot be made public, and one that
+	// is already public refuses anonymous tool calls and resource reads.
+	// Unconfigured organizations default to blocked; a soft-deleted flag
+	// records an administrator's explicit choice to allow it. Organizations
+	// that existed before the setting shipped were recorded as allowed.
+	FeaturePublicSecretServersBlocked Feature = "public_secret_servers_blocked"
 )
+
+// onWhenUnconfigured reports whether f reads as enabled for an organization
+// that has never had a row for it. For these features only a soft-deleted
+// row reads as disabled, so turning one off records that choice.
+func (f Feature) onWhenUnconfigured() bool {
+	switch f {
+	case FeatureOrganizationGatewayDisabled, FeaturePublicSecretServersBlocked:
+		return true
+	default:
+		return false
+	}
+}
+
+// OrganizationAdminsOnly reports whether only the organization's own
+// administrators may change f. These settings record a customer's security
+// choice, so staff tools read them but must refuse to write them.
+func (f Feature) OrganizationAdminsOnly() bool {
+	return f == FeaturePublicSecretServersBlocked
+}
 
 // isRetiredFeature reports whether feature names a removed flag whose stored
 // rows may remain but must not be written again.
@@ -70,7 +97,7 @@ func isRetiredFeature(f Feature) bool {
 // organization. The org-settable cases are the toggles organization admins
 // manage themselves through the dashboard's organization settings (Logs,
 // Skills content upload, Platform MCP access, the
-// organization gateway); every
+// organization gateway, public servers with stored secrets); every
 // other settable feature is a staff-managed entitlement, and features missing
 // a case fail closed so a new feature cannot silently become self-serve.
 func (f Feature) RequiresPlatformAdmin() bool {
@@ -82,7 +109,8 @@ func (f Feature) RequiresPlatformAdmin() bool {
 		FeatureHooksFailOpen,
 		FeatureSkillCaptureMetadataOnly,
 		FeaturePlatformMCP,
-		FeatureOrganizationGatewayDisabled:
+		FeatureOrganizationGatewayDisabled,
+		FeaturePublicSecretServersBlocked:
 		return false
 	default:
 		return true

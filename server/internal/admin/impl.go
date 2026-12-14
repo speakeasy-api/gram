@@ -422,7 +422,8 @@ func productFeaturesResult(snapshot productfeatures.ProductFeaturesSnapshot) *ge
 		RemoteSessionAutoRefreshEnabled:      false, RemoteSessionAutoRefreshEnforcedEnabled: true,
 		NetworkIngressEnabled: snapshot.NetworkIngressEnabled, SessionPortabilityEnabled: snapshot.SessionPortabilityEnabled,
 		SignalsIntelligenceEnabled: snapshot.SignalsIntelligenceEnabled, OrganizationGatewayDisabled: snapshot.OrganizationGatewayDisabled,
-		CodeModeEnabled: snapshot.CodeModeEnabled, DeviceAgent: snapshot.DeviceAgent,
+		PublicSecretServersBlocked: snapshot.PublicSecretServersBlocked,
+		CodeModeEnabled:            snapshot.CodeModeEnabled, DeviceAgent: snapshot.DeviceAgent,
 		// Deployment-wide settings, not part of an organization's features.
 		AssistantsAvailable: nil,
 		FunctionsAvailable:  nil,
@@ -456,9 +457,12 @@ func (s *Service) SetOrganizationFeature(ctx context.Context, payload *gen.SetOr
 	if err != nil {
 		return nil, err
 	}
+	feature := productfeatures.Feature(payload.FeatureName)
+	if feature.OrganizationAdminsOnly() {
+		return nil, oops.E(oops.CodeForbidden, nil, "%s is the organization's own security setting; only its administrators can change it", feature)
+	}
 	actor, displayName, _ := adminActor(ctx)
 	mutator := productfeatures.NewMutator(s.productFeatures, s.audit)
-	feature := productfeatures.Feature(payload.FeatureName)
 	mutationActor := productfeatures.MutationActor{Principal: actor, DisplayName: displayName, Slug: nil}
 	if err := mutator.SetFeature(ctx, organizationID, feature, payload.Enabled, mutationActor); err != nil {
 		return nil, fmt.Errorf("set organization feature: %w", err)

@@ -66,6 +66,10 @@ export type ProductFeatures = {
    */
   platformMcpEnabled: boolean;
   /**
+   * Whether the organization blocks public MCP servers that use stored secrets. While on, anonymous callers cannot run tools on a public server that would use stored secrets, and such a server cannot be made public. On by default for organizations created after the setting shipped.
+   */
+  publicSecretServersBlocked: boolean;
+  /**
    * Deprecated compatibility field for already-open clients; always false. Automatic connection refresh is always on and has no setting.
    */
   remoteSessionAutoRefreshEnabled: boolean;
@@ -127,6 +131,7 @@ export const ProductFeatures$inboundSchema: z.ZodMiniType<
     network_ingress_enabled: z.boolean(),
     organization_gateway_disabled: z.boolean(),
     platform_mcp_enabled: z.boolean(),
+    public_secret_servers_blocked: z.boolean(),
     remote_session_auto_refresh_enabled: z.boolean(),
     remote_session_auto_refresh_enforced_enabled: z.boolean(),
     scim_enabled: z.boolean(),
@@ -156,6 +161,7 @@ export const ProductFeatures$inboundSchema: z.ZodMiniType<
       "network_ingress_enabled": "networkIngressEnabled",
       "organization_gateway_disabled": "organizationGatewayDisabled",
       "platform_mcp_enabled": "platformMcpEnabled",
+      "public_secret_servers_blocked": "publicSecretServersBlocked",
       "remote_session_auto_refresh_enabled": "remoteSessionAutoRefreshEnabled",
       "remote_session_auto_refresh_enforced_enabled":
         "remoteSessionAutoRefreshEnforcedEnabled",

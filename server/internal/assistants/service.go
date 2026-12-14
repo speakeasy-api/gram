@@ -49,6 +49,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/metering"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/platformtools"
+	"github.com/speakeasy-api/gram/server/internal/publicsecrets"
 	"github.com/speakeasy-api/gram/server/internal/requestorigin"
 	"github.com/speakeasy-api/gram/server/internal/telemetry"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/openrouter"
@@ -1603,6 +1604,10 @@ func requireReadableEnvironmentBindings(ctx context.Context, tx pgx.Tx, projectI
 // errMCPEnableUnavailable rejects attaching a toolset whose hosted server cannot be re-enabled as it is configured.
 var errMCPEnableUnavailable = errors.New("the toolset's hosted MCP server cannot be enabled as configured: it needs an address, and private network access needs an online network ingress")
 
+// errMCPEnablePublicSecrets rejects attaching a toolset whose hosted server would come back public and use stored
+// secrets while the organization blocks that. Such a server carries external OAuth, so it cannot come back private.
+var errMCPEnablePublicSecrets = errors.New("the toolset's hosted MCP server cannot be enabled: it would be public and it uses stored secrets, which your organization blocks. Remove the stored secrets from the server's environments, or ask an organization admin to allow it in organization settings")
+
 // errToolsetNoMCPServer rejects attaching a toolset that has no canonical MCP server.
 var errToolsetNoMCPServer = errors.New(hostedmcp.NoServerMessage)
 
@@ -1640,6 +1645,9 @@ func enableAssistantToolsets(
 			return fmt.Errorf("load assistant toolset: %w", err)
 		}
 		if _, err := hostedmcp.Enable(ctx, tx, auditLogger, actor, toolset); err != nil {
+			if errors.Is(err, publicsecrets.ErrNotPublishable) {
+				return fmt.Errorf("toolset %q: %w", toolset.Slug, errMCPEnablePublicSecrets)
+			}
 			var shareable *oops.ShareableError
 			if errors.As(err, &shareable) && shareable.Code == oops.CodeInvalid {
 				return fmt.Errorf("toolset %q: %w: %w", toolset.Slug, errMCPEnableUnavailable, err)

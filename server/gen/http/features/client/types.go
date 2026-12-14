@@ -78,6 +78,11 @@ type GetProductFeaturesResponseBody struct {
 	// Whether an organization admin turned the organization gateway off, so its
 	// routes answer 404
 	OrganizationGatewayDisabled *bool `form:"organization_gateway_disabled,omitempty" json:"organization_gateway_disabled,omitempty" xml:"organization_gateway_disabled,omitempty"`
+	// Whether the organization blocks public MCP servers that use stored secrets.
+	// While on, anonymous callers cannot run tools on a public server that would
+	// use stored secrets, and such a server cannot be made public. On by default
+	// for organizations created after the setting shipped.
+	PublicSecretServersBlocked *bool `form:"public_secret_servers_blocked,omitempty" json:"public_secret_servers_blocked,omitempty" xml:"public_secret_servers_blocked,omitempty"`
 	// Whether the organization has the staff-managed gateway Code Mode entitlement
 	CodeModeEnabled *bool `form:"code_mode_enabled,omitempty" json:"code_mode_enabled,omitempty" xml:"code_mode_enabled,omitempty"`
 	// Whether the organization uses the device agent (any device has polled
@@ -502,6 +507,7 @@ func NewGetProductFeaturesProductFeaturesOK(body *GetProductFeaturesResponseBody
 		NetworkIngressEnabled:                   body.NetworkIngressEnabled,
 		SignalsIntelligenceEnabled:              body.SignalsIntelligenceEnabled,
 		OrganizationGatewayDisabled:             body.OrganizationGatewayDisabled,
+		PublicSecretServersBlocked:              body.PublicSecretServersBlocked,
 		CodeModeEnabled:                         body.CodeModeEnabled,
 		DeviceAgent:                             body.DeviceAgent,
 		AssistantsAvailable:                     body.AssistantsAvailable,
