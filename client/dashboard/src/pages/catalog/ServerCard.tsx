@@ -1,5 +1,3 @@
-import { resolveCatalogLogo } from "./logo";
-import { useIsDarkTheme } from "@/lib/theme";
 import { CatalogLogo } from "./CatalogLogo";
 import { Card } from "@/components/ui/Card";
 import { useIconDither } from "@/components/icon-dither";
@@ -8,7 +6,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { SimpleTooltip } from "@/components/ui/Tooltip";
-import { Plus, Users } from "lucide-react";
+import { Plus, ServerIcon, Users } from "lucide-react";
 import { Link } from "react-router";
 import type { CatalogInstallState } from "./catalogInstall";
 import type { CatalogServer } from "./hooks";
@@ -88,7 +86,6 @@ export function ServerCard({
   teamUsage,
 }: ServerCardProps): JSX.Element {
   const displayName = server.title ?? server.registrySpecifier;
-  const theme = useIsDarkTheme() ? "dark" : "light";
   const { canvasRef, start, stop } = useIconDither();
 
   return (
@@ -103,13 +100,17 @@ export function ServerCard({
       <Card.Entity
         className="cursor-pointer"
         icon={
-          resolveCatalogLogo(server, theme).src ? (
-            <CatalogLogo
-              server={server}
-              alt={displayName}
-              className="h-12 w-12 object-contain"
-            />
-          ) : undefined
+          <CatalogLogo
+            server={server}
+            alt={displayName}
+            className="size-12 object-contain"
+            fallback={
+              <ServerIcon
+                className="size-12 text-muted-foreground"
+                aria-hidden
+              />
+            }
+          />
         }
         iconRailClassName="isolate"
         iconTileClassName="icon-hover-pulse"

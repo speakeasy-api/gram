@@ -1,6 +1,5 @@
-import { resolveCatalogLogo } from "./logo";
-import { useIsDarkTheme } from "@/lib/theme";
 import { CatalogLogo } from "./CatalogLogo";
+import { ServerIcon } from "lucide-react";
 import { DotRow } from "@/components/ui/DotRow";
 import { Text } from "@/components/ui/Text";
 import { Badge } from "@/components/ui/Badge";
@@ -32,7 +31,6 @@ export function ServerTableRow({
   teamUsage,
 }: ServerTableRowProps): JSX.Element {
   const displayName = server.title ?? server.registrySpecifier;
-  const theme = useIsDarkTheme() ? "dark" : "light";
 
   return (
     <DotRow
@@ -41,13 +39,14 @@ export function ServerTableRow({
       iconRailClassName="bg-surface-secondary-default"
       iconTileClassName="bg-card dark:bg-card"
       icon={
-        resolveCatalogLogo(server, theme).src ? (
-          <CatalogLogo
-            server={server}
-            alt={displayName}
-            className="h-6 w-6 object-contain"
-          />
-        ) : undefined
+        <CatalogLogo
+          server={server}
+          alt={displayName}
+          className="size-6 object-contain"
+          fallback={
+            <ServerIcon className="size-6 text-muted-foreground" aria-hidden />
+          }
+        />
       }
     >
       {/* Name */}
