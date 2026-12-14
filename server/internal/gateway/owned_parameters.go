@@ -28,62 +28,17 @@ func gatewayOwnedParameters(plan *HTTPToolCallPlan) *toolparams.GatewayOwned {
 // to the check that reports whether a parameter name belongs to the gateway.
 func parameterGroups(owned *toolparams.GatewayOwned) map[string]func(string) bool {
 	return map[string]func(string) bool{
-		"headerParameters": owned.Header,
-		"queryParameters":  owned.Query,
+		toolparams.HeaderParametersProperty: owned.Header,
+		toolparams.QueryParametersProperty:  owned.Query,
 	}
 }
 
 // withoutGatewayOwnedParameters returns the tool input schema with the
-// gateway-owned header and query parameters left out of the headerParameters
-// and queryParameters properties and their required lists. A group left with
-// no required parameter is also left out of the top-level required list. It
-// returns schema as given when nothing is removed.
+// gateway-owned header and query parameters left out, as
+// toolparams.GatewayOwned.RemoveFromSchema does. A schema that is not a JSON
+// object returns an error wrapping errToolSchemaInvalid.
 func withoutGatewayOwnedParameters(schema []byte, owned *toolparams.GatewayOwned) ([]byte, error) {
-	var root map[string]any
-	if err := decodeSingleJSONValue(schema, &root); err != nil {
-		return nil, fmt.Errorf("%w: %w", errToolSchemaInvalid, err)
-	}
-
-	properties, _ := root["properties"].(map[string]any)
-	changed := false
-	for group, isOwned := range parameterGroups(owned) {
-		groupSchema, ok := properties[group].(map[string]any)
-		if !ok {
-			continue
-		}
-
-		groupProperties, _ := groupSchema["properties"].(map[string]any)
-		for name := range groupProperties {
-			if isOwned(name) {
-				delete(groupProperties, name)
-				changed = true
-			}
-		}
-
-		required, _ := groupSchema["required"].([]any)
-		kept := slices.DeleteFunc(slices.Clone(required), func(v any) bool {
-			name, ok := v.(string)
-			return ok && isOwned(name)
-		})
-		if len(kept) == len(required) {
-			continue
-		}
-		changed = true
-		if len(kept) > 0 {
-			groupSchema["required"] = kept
-			continue
-		}
-		delete(groupSchema, "required")
-		if rootRequired, ok := root["required"].([]any); ok {
-			root["required"] = slices.DeleteFunc(rootRequired, func(v any) bool { return v == group })
-		}
-	}
-
-	if !changed {
-		return schema, nil
-	}
-
-	out, err := json.Marshal(root)
+	out, err := owned.RemoveFromSchema(schema)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errToolSchemaInvalid, err)
 	}

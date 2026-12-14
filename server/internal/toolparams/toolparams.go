@@ -4,8 +4,21 @@
 package toolparams
 
 import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"net/http"
+	"slices"
 	"strings"
+)
+
+// Tool input schema properties that hold an HTTP tool's named header and
+// query parameters.
+const (
+	HeaderParametersProperty = "headerParameters"
+	QueryParametersProperty  = "queryParameters"
 )
 
 // reservedHeaders are headers a tool call never sets on an upstream request,
@@ -100,4 +113,71 @@ func (o *GatewayOwned) Header(name string) bool {
 func (o *GatewayOwned) Query(name string) bool {
 	_, ok := o.query[name]
 	return ok
+}
+
+// RemoveFromSchema returns an HTTP tool input schema with the header and query
+// parameters that belong to the gateway left out of the headerParameters and
+// queryParameters properties and their required lists. A group left with no
+// required parameter is also left out of the top-level required list. It
+// returns schema as given when nothing is removed, and an error when schema
+// is not a single JSON object or null.
+func (o *GatewayOwned) RemoveFromSchema(schema []byte) ([]byte, error) {
+	var root map[string]any
+	dec := json.NewDecoder(bytes.NewReader(schema))
+	dec.UseNumber()
+	if err := dec.Decode(&root); err != nil {
+		return nil, fmt.Errorf("decode tool input schema: %w", err)
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return nil, errors.New("decode tool input schema: unexpected data after JSON value")
+	}
+	groups := map[string]func(string) bool{
+		HeaderParametersProperty: o.Header,
+		QueryParametersProperty:  o.Query,
+	}
+
+	properties, _ := root["properties"].(map[string]any)
+	changed := false
+	for group, isOwned := range groups {
+		groupSchema, ok := properties[group].(map[string]any)
+		if !ok {
+			continue
+		}
+
+		groupProperties, _ := groupSchema["properties"].(map[string]any)
+		for name := range groupProperties {
+			if isOwned(name) {
+				delete(groupProperties, name)
+				changed = true
+			}
+		}
+
+		required, _ := groupSchema["required"].([]any)
+		kept := slices.DeleteFunc(slices.Clone(required), func(v any) bool {
+			name, ok := v.(string)
+			return ok && isOwned(name)
+		})
+		if len(kept) == len(required) {
+			continue
+		}
+		changed = true
+		if len(kept) > 0 {
+			groupSchema["required"] = kept
+			continue
+		}
+		delete(groupSchema, "required")
+		if rootRequired, ok := root["required"].([]any); ok {
+			root["required"] = slices.DeleteFunc(rootRequired, func(v any) bool { return v == group })
+		}
+	}
+
+	if !changed {
+		return schema, nil
+	}
+
+	out, err := json.Marshal(root)
+	if err != nil {
+		return nil, fmt.Errorf("encode tool input schema: %w", err)
+	}
+	return out, nil
 }

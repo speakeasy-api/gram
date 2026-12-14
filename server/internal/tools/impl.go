@@ -150,6 +150,9 @@ func (s *Service) ListTools(ctx context.Context, payload *gen.ListToolsPayload) 
 		if err != nil {
 			return nil, err
 		}
+		if err := mv.RemoveGatewayOwnedParameters(ctx, s.logger, s.db, tools.Tools); err != nil {
+			return nil, oops.E(oops.CodeUnexpected, err, "failed to read http tool security").LogError(ctx, s.logger)
+		}
 
 		result.Tools = append(result.Tools, tools.Tools...)
 		result.NextCursor = tools.NextCursor

@@ -2995,6 +2995,11 @@ SET read_only_hint = sqlc.narg(read_only_hint),
 WHERE deployment_id = @deployment_id
   AND tool_urn = @tool_urn;
 
+-- name: SetHTTPToolDefinitionSchemaFixture :execrows
+UPDATE http_tool_definitions
+SET schema = @schema
+WHERE deployment_id = @deployment_id;
+
 -- name: SetFunctionToolDefinitionHintsFixture :exec
 UPDATE function_tool_definitions
 SET read_only_hint = sqlc.narg(read_only_hint),

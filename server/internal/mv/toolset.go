@@ -33,6 +33,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/platformtools"
 	resourcesR "github.com/speakeasy-api/gram/server/internal/resources/repo"
 	templatesR "github.com/speakeasy-api/gram/server/internal/templates/repo"
+	"github.com/speakeasy-api/gram/server/internal/toolparams"
 	tr "github.com/speakeasy-api/gram/server/internal/tools/repo"
 	"github.com/speakeasy-api/gram/server/internal/tools/security"
 	tsr "github.com/speakeasy-api/gram/server/internal/toolsets/repo"
@@ -1083,6 +1084,7 @@ func readToolsetTools(
 		tools = make([]*types.Tool, 0, len(definitions))
 		seen := make(map[string]bool, 0)
 		envQueries := make([]ToolEnvLookupParams, 0, len(definitions))
+		httpTools := make([]*types.HTTPToolDefinition, 0, len(definitions))
 		for _, def := range definitions {
 			if _, ok := seen[def.HttpToolDefinition.Name]; ok {
 				continue
@@ -1149,6 +1151,7 @@ func readToolsetTools(
 				ServerEnvVar:        def.HttpToolDefinition.ServerEnvVar,
 			})
 
+			httpTools = append(httpTools, tool)
 			tools = append(tools, &types.Tool{
 				HTTPToolDefinition: tool,
 			})
@@ -1255,10 +1258,14 @@ func readToolsetTools(
 			})
 		}
 
-		securityVars, serverVars, err = environmentVariablesForTools(ctx, tx, pid, toolsetID, envQueries)
+		securityEntriesByKey, err := fetchHTTPSecurityDefinitions(ctx, tx, envQueries)
 		if err != nil {
 			return nil, oops.E(oops.CodeUnexpected, err, "failed to get environment variables for toolset").LogError(ctx, logger)
 		}
+		if err := removeGatewayOwnedParameters(ctx, logger, tx, httpTools, envQueries, securityEntriesByKey); err != nil {
+			return nil, oops.E(oops.CodeUnexpected, err, "failed to read http tool security").LogError(ctx, logger)
+		}
+		securityVars, serverVars = environmentVariablesForTools(ctx, tx, pid, toolsetID, envQueries, securityEntriesByKey)
 	}
 
 	// Fetch resources - for now we only have function resources
@@ -1524,6 +1531,10 @@ func fetchHTTPSecurityDefinitions(ctx context.Context, tx DBTX, tools []ToolEnvL
 		}
 	}
 
+	if len(securityKeysMap) == 0 {
+		return map[SecurityDefinitionKey]tsr.HttpSecurity{}, nil
+	}
+
 	openapiv3DocumentIDs := slices.Collect(maps.Keys(uniqueOpenAPIv3DocumentIDs))
 	if openapiv3DocumentIDs == nil {
 		openapiv3DocumentIDs = []uuid.UUID{}
@@ -1639,14 +1650,9 @@ func AssembleEnvironmentVariablesForToolset(
 	return securityVars, serverVars
 }
 
-func environmentVariablesForTools(ctx context.Context, tx DBTX, projectID uuid.UUID, toolsetID uuid.UUID, tools []ToolEnvLookupParams) ([]*types.SecurityVariable, []*types.ServerVariable, error) {
+func environmentVariablesForTools(ctx context.Context, tx DBTX, projectID uuid.UUID, toolsetID uuid.UUID, tools []ToolEnvLookupParams, securityEntriesByKey map[SecurityDefinitionKey]tsr.HttpSecurity) ([]*types.SecurityVariable, []*types.ServerVariable) {
 	if len(tools) == 0 {
-		return []*types.SecurityVariable{}, []*types.ServerVariable{}, nil
-	}
-
-	securityEntriesByKey, err := fetchHTTPSecurityDefinitions(ctx, tx, tools)
-	if err != nil {
-		return nil, nil, err
+		return []*types.SecurityVariable{}, []*types.ServerVariable{}
 	}
 
 	headerDisplayNames := make(map[string]string)
@@ -1658,8 +1664,160 @@ func environmentVariablesForTools(ctx context.Context, tx DBTX, projectID uuid.U
 		}
 	}
 
-	securityVars, serverVars := AssembleEnvironmentVariablesForToolset(tools, securityEntriesByKey, headerDisplayNames)
-	return securityVars, serverVars, nil
+	return AssembleEnvironmentVariablesForToolset(tools, securityEntriesByKey, headerDisplayNames)
+}
+
+// RemoveGatewayOwnedParameters replaces the input schema of each HTTP tool in
+// tools with one that leaves out the header and query parameters that belong
+// to the gateway: reserved headers and the parameters that the tool's API key
+// security schemes place credentials in. The gateway supplies or refuses
+// these parameters, so callers are never asked for them. Tools stored before
+// extraction left these parameters out are covered too. Other tools are not
+// changed.
+func RemoveGatewayOwnedParameters(ctx context.Context, logger *slog.Logger, tx DBTX, tools []*types.Tool) error {
+	httpTools := make([]*types.HTTPToolDefinition, 0, len(tools))
+	lookups := make([]ToolEnvLookupParams, 0, len(tools))
+	for _, tool := range tools {
+		if tool == nil || tool.HTTPToolDefinition == nil {
+			continue
+		}
+		def := tool.HTTPToolDefinition
+		deploymentID, err := uuid.Parse(def.DeploymentID)
+		if err != nil {
+			return fmt.Errorf("parse tool deployment id: %w", err)
+		}
+		documentID := uuid.NullUUID{UUID: uuid.Nil, Valid: false}
+		if id := conv.PtrValOrEmpty(def.Openapiv3DocumentID, ""); id != "" {
+			parsed, err := uuid.Parse(id)
+			if err != nil {
+				return fmt.Errorf("parse tool openapi document id: %w", err)
+			}
+			documentID = uuid.NullUUID{UUID: parsed, Valid: parsed != uuid.Nil}
+		}
+		httpTools = append(httpTools, def)
+		lookups = append(lookups, ToolEnvLookupParams{
+			DeploymentID:        deploymentID,
+			OpenAPIv3DocumentID: documentID,
+			Security:            []byte(conv.PtrValOrEmpty(def.Security, "")),
+			ServerEnvVar:        "",
+		})
+	}
+	if len(httpTools) == 0 {
+		return nil
+	}
+
+	// Security that cannot be read affects only its own tool, which keeps
+	// its reserved headers removed.
+	readable := make([]ToolEnvLookupParams, 0, len(lookups))
+	for _, lookup := range lookups {
+		if _, _, err := security.ParseHTTPToolSecurityKeys(lookup.Security); err == nil {
+			readable = append(readable, lookup)
+		}
+	}
+	securityEntriesByKey, err := fetchHTTPSecurityDefinitions(ctx, tx, readable)
+	if err != nil {
+		return err
+	}
+	return removeGatewayOwnedParameters(ctx, logger, tx, httpTools, lookups, securityEntriesByKey)
+}
+
+// removeGatewayOwnedParameters replaces the input schema of each tool in
+// tools, described by the lookup at the same index in lookups, with one that
+// leaves out the parameters that belong to the gateway. securityEntriesByKey
+// must hold the security definitions of the tools that have an OpenAPI
+// document; the definitions of tools without one are read here, across their
+// whole deployment, as the gateway reads them. A tool whose security or
+// schema cannot be read keeps what can be kept: unreadable security still
+// leaves out reserved headers, and an unreadable schema is kept as stored,
+// since the gateway refuses calls to such a tool.
+func removeGatewayOwnedParameters(
+	ctx context.Context,
+	logger *slog.Logger,
+	tx DBTX,
+	tools []*types.HTTPToolDefinition,
+	lookups []ToolEnvLookupParams,
+	securityEntriesByKey map[SecurityDefinitionKey]tsr.HttpSecurity,
+) error {
+	var documentless []ToolEnvLookupParams
+	for _, lookup := range lookups {
+		if lookup.OpenAPIv3DocumentID.Valid {
+			continue
+		}
+		if _, _, err := security.ParseHTTPToolSecurityKeys(lookup.Security); err == nil {
+			documentless = append(documentless, lookup)
+		}
+	}
+	deploymentEntries := map[deploymentSecurityKey][]tsr.HttpSecurity{}
+	if len(documentless) > 0 {
+		entries, err := fetchHTTPSecurityDefinitions(ctx, tx, documentless)
+		if err != nil {
+			return err
+		}
+		for _, entry := range entries {
+			key := deploymentSecurityKey{DeploymentID: entry.DeploymentID, Key: entry.Key}
+			deploymentEntries[key] = append(deploymentEntries[key], entry)
+		}
+	}
+
+	for i, tool := range tools {
+		if tool.Schema == "" {
+			continue
+		}
+		owned, err := gatewayOwnedParametersForTool(lookups[i], securityEntriesByKey, deploymentEntries)
+		if err != nil {
+			logger.WarnContext(ctx, "failed to read tool security requirements", attr.SlogError(err), attr.SlogToolURN(tool.ToolUrn))
+		}
+		schema, err := owned.RemoveFromSchema([]byte(tool.Schema))
+		if err != nil {
+			logger.WarnContext(ctx, "failed to read tool input schema", attr.SlogError(err), attr.SlogToolURN(tool.ToolUrn))
+			continue
+		}
+		tool.Schema = string(schema)
+	}
+	return nil
+}
+
+// deploymentSecurityKey identifies the security definitions of one key across
+// all OpenAPI documents of a deployment.
+type deploymentSecurityKey struct {
+	DeploymentID uuid.UUID
+	Key          string
+}
+
+// gatewayOwnedParametersForTool returns the header and query parameters that
+// belong to the gateway for the tool described by lookup. It matches the
+// security definitions the gateway loads for a call: those of the tool's
+// deployment and OpenAPI document from securityEntriesByKey, or, for a tool
+// without a document, those of its deployment from deploymentEntries. When
+// the tool's security cannot be read, it returns the reserved headers and the
+// error.
+func gatewayOwnedParametersForTool(
+	lookup ToolEnvLookupParams,
+	securityEntriesByKey map[SecurityDefinitionKey]tsr.HttpSecurity,
+	deploymentEntries map[deploymentSecurityKey][]tsr.HttpSecurity,
+) (*toolparams.GatewayOwned, error) {
+	owned := toolparams.NewGatewayOwned()
+	keys, _, err := security.ParseHTTPToolSecurityKeys(lookup.Security)
+	if err != nil {
+		return owned, fmt.Errorf("parse http tool security keys: %w", err)
+	}
+	for _, key := range keys {
+		var entries []tsr.HttpSecurity
+		if lookup.OpenAPIv3DocumentID.Valid {
+			if entry, ok := securityEntriesByKey[SecurityDefinitionKey{DeploymentID: lookup.DeploymentID, OpenAPIv3DocumentID: lookup.OpenAPIv3DocumentID, Key: key}]; ok {
+				entries = []tsr.HttpSecurity{entry}
+			}
+		} else {
+			entries = deploymentEntries[deploymentSecurityKey{DeploymentID: lookup.DeploymentID, Key: key}]
+		}
+		for _, entry := range entries {
+			if !entry.Type.Valid || entry.Type.String != "apiKey" || !entry.Name.Valid {
+				continue
+			}
+			owned.AddAPIKey(entry.InPlacement.String, entry.Name.String)
+		}
+	}
+	return owned, nil
 }
 
 // dedupeFunctionEnvVars returns function environment variables deduplicated by name.

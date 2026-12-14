@@ -7906,6 +7906,25 @@ func (q *Queries) SetHTTPToolDefinitionHintsFixture(ctx context.Context, arg Set
 	return err
 }
 
+const setHTTPToolDefinitionSchemaFixture = `-- name: SetHTTPToolDefinitionSchemaFixture :execrows
+UPDATE http_tool_definitions
+SET schema = $1
+WHERE deployment_id = $2
+`
+
+type SetHTTPToolDefinitionSchemaFixtureParams struct {
+	Schema       []byte
+	DeploymentID uuid.UUID
+}
+
+func (q *Queries) SetHTTPToolDefinitionSchemaFixture(ctx context.Context, arg SetHTTPToolDefinitionSchemaFixtureParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setHTTPToolDefinitionSchemaFixture, arg.Schema, arg.DeploymentID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setHostedToolsetIssuerFixture = `-- name: SetHostedToolsetIssuerFixture :execrows
 UPDATE mcp_servers
 SET user_session_issuer_id = $1, updated_at = clock_timestamp()
