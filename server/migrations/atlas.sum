@@ -1,4 +1,4 @@
-h1:L06o+O7GnuXO1mo/Pl9CJlP3JGHGKZpF9yJU5krPgic=
+h1:RojaK6LL01CP60/qwf2cCQCa1IQWJe/HQVDWUxItZkM=
 20250502122425_initial-tables.sql h1:Hu3O60/bB4fjZpUay8FzyOjw6vngp087zU+U/wVKn7k=
 20250502130852_initial-indexes.sql h1:oYbnwi9y9PPTqu7uVbSPSALhCY8XF3rv03nDfG4b7mo=
 20250502154250_relax-http-security-fields.sql h1:0+OYIDq7IHmx7CP5BChVwfpF2rOSrRDxnqawXio2EVo=
@@ -605,3 +605,4 @@ h1:L06o+O7GnuXO1mo/Pl9CJlP3JGHGKZpF9yJU5krPgic=
 20261211233224_catalogue-promotion-intake.sql h1:BhGxqsARysn5yl1G8LeaL5DPCEM4++fJPoYzHljvWS4=
 20261212035031_organization_lifecycle.sql h1:gkmJN8uO7qmjOA5p9NB3OYffgeu22JsMRjpMBPiLlOs=
 20261214092013_backfill-public-secret-servers-allowed.sql h1:UM1t4LdmwGSpZ/3O/aVl3sjAt/MqBc9thMcZNLaYUfo=
+20261214164809_add_mcp_server_skills_audience.sql h1:X/6ADoGboj4ugx8DimoSMO5WF8VFvzj976TnGptQJY4=
