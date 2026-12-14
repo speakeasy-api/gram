@@ -4173,6 +4173,7 @@ func unmarshalMcpServerResponseBodyToTypesMcpServer(v *McpServerResponseBody) *t
 		PrimaryEndpointURL:    v.PrimaryEndpointURL,
 		HasEndpoint:           v.HasEndpoint,
 		SetupGuideCompletedAt: v.SetupGuideCompletedAt,
+		SkillsAudience:        types.McpServerSkillsAudience(*v.SkillsAudience),
 		CreatedAt:             *v.CreatedAt,
 		UpdatedAt:             *v.UpdatedAt,
 	}

@@ -181,6 +181,7 @@ const server: McpServer = {
   slug: "provider",
   visibility: "private",
   networkAccessMode: "public_only",
+  skillsAudience: "members",
   createdAt: new Date(),
   updatedAt: new Date(),
 };

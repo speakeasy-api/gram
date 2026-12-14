@@ -295,6 +295,13 @@ SET
     unproxied_mcp_server_id = @unproxied_mcp_server_id,
     tool_variations_group_id = @tool_variations_group_id,
     visibility = @visibility,
+    -- Serving skills to all users is an opt-in for a public hosted server
+    -- only. Leaving public visibility or the hosted backend clears it, so
+    -- sharing resumes only through a fresh, authorized setSkillsAudience.
+    skills_audience = CASE
+        WHEN @visibility::text = 'public' AND @toolset_id::uuid IS NOT NULL THEN skills_audience
+        ELSE NULL
+    END,
     network_access_mode = CASE
         WHEN @network_access_mode_set::boolean THEN sqlc.narg('network_access_mode')
         ELSE network_access_mode
@@ -311,6 +318,9 @@ SET
     name = @name,
     slug = @slug,
     visibility = @visibility,
+    -- Leaving public visibility clears the all-users skills opt-in (see
+    -- UpdateMCPServer).
+    skills_audience = CASE WHEN @visibility::text = 'public' THEN skills_audience ELSE NULL END,
     user_session_issuer_id = sqlc.narg('user_session_issuer_id'),
     remote_session_issuer_id = CASE
         WHEN sqlc.narg('user_session_issuer_id')::uuid IS NULL THEN NULL
@@ -1163,6 +1173,16 @@ LEFT JOIN agents AS agent
   AND agent.organization_id = @organization_id::text AND agent.deleted IS FALSE
 ORDER BY g.last_used_at DESC NULLS LAST, g.subject_urn
 LIMIT @row_limit::int;
+
+-- name: SetMCPServerSkillsAudience :one
+-- NULL stores the members-only default.
+UPDATE mcp_servers
+SET skills_audience = sqlc.narg('skills_audience'),
+    updated_at = clock_timestamp()
+WHERE id = @id
+  AND project_id = @project_id
+  AND deleted IS FALSE
+RETURNING *;
 
 -- name: SetMCPServerSetupGuideCompleted :one
 -- Marking the guide done again keeps the first completion time.

@@ -30,6 +30,18 @@ export type McpServerNetworkAccessMode = OpenEnum<
 >;
 
 /**
+ * Who an MCP server serves its linked skills to over MCP. members: live members of the owning organization only. all_users: also every caller the server admits, such as end users who sign in through your own OAuth provider. all_users applies only while the server is public.
+ */
+export const SkillsAudience = {
+  Members: "members",
+  AllUsers: "all_users",
+} as const;
+/**
+ * Who an MCP server serves its linked skills to over MCP. members: live members of the owning organization only. all_users: also every caller the server admits, such as end users who sign in through your own OAuth provider. all_users applies only while the server is public.
+ */
+export type SkillsAudience = OpenEnum<typeof SkillsAudience>;
+
+/**
  * The visibility of an MCP server
  */
 export const McpServerVisibility = {
@@ -101,6 +113,10 @@ export type McpServer = {
    */
   setupGuideCompletedAt?: Date | undefined;
   /**
+   * Who an MCP server serves its linked skills to over MCP. members: live members of the owning organization only. all_users: also every caller the server admits, such as end users who sign in through your own OAuth provider. all_users applies only while the server is public.
+   */
+  skillsAudience: SkillsAudience;
+  /**
    * A URL-safe, project-unique slug derived server-side from the name and ID
    */
   slug?: string | undefined;
@@ -145,6 +161,12 @@ export const McpServerNetworkAccessMode$inboundSchema: z.ZodMiniType<
 > = openEnums.inboundSchema(McpServerNetworkAccessMode);
 
 /** @internal */
+export const SkillsAudience$inboundSchema: z.ZodMiniType<
+  SkillsAudience,
+  unknown
+> = openEnums.inboundSchema(SkillsAudience);
+
+/** @internal */
 export const McpServerVisibility$inboundSchema: z.ZodMiniType<
   McpServerVisibility,
   unknown
@@ -172,6 +194,7 @@ export const McpServer$inboundSchema: z.ZodMiniType<McpServer, unknown> = z
       setup_guide_completed_at: z.optional(
         z.pipe(z.iso.datetime({ offset: true }), z.transform(v => new Date(v))),
       ),
+      skills_audience: SkillsAudience$inboundSchema,
       slug: z.optional(z.string()),
       tool_variations_group_id: z.optional(z.string()),
       toolset: z.optional(McpServerToolsetSummary$inboundSchema),
@@ -198,6 +221,7 @@ export const McpServer$inboundSchema: z.ZodMiniType<McpServer, unknown> = z
         "project_id": "projectId",
         "remote_mcp_server_id": "remoteMcpServerId",
         "setup_guide_completed_at": "setupGuideCompletedAt",
+        "skills_audience": "skillsAudience",
         "tool_variations_group_id": "toolVariationsGroupId",
         "toolset_id": "toolsetId",
         "tunneled_mcp_server_id": "tunneledMcpServerId",

@@ -14,6 +14,7 @@ import { mcpServersListPublicSecretServers } from "../funcs/mcpServersListPublic
 import { mcpServersListToolFilters } from "../funcs/mcpServersListToolFilters.js";
 import { mcpServersListToolMetadata } from "../funcs/mcpServersListToolMetadata.js";
 import { mcpServersSetSetupGuideCompleted } from "../funcs/mcpServersSetSetupGuideCompleted.js";
+import { mcpServersSetSkillsAudience } from "../funcs/mcpServersSetSkillsAudience.js";
 import { mcpServersSetToolMetadata } from "../funcs/mcpServersSetToolMetadata.js";
 import { mcpServersSetToolMetadataBatch } from "../funcs/mcpServersSetToolMetadataBatch.js";
 import { mcpServersUpdate } from "../funcs/mcpServersUpdate.js";
@@ -75,6 +76,10 @@ import {
   SetMcpServerSetupGuideCompletedRequest,
   SetMcpServerSetupGuideCompletedSecurity,
 } from "../models/operations/setmcpserversetupguidecompleted.js";
+import {
+  SetMcpServerSkillsAudienceRequest,
+  SetMcpServerSkillsAudienceSecurity,
+} from "../models/operations/setmcpserverskillsaudience.js";
 import {
   SetMcpServerToolMetadataRequest,
   SetMcpServerToolMetadataSecurity,
@@ -311,6 +316,25 @@ export class McpServers extends ClientSDK {
     options?: RequestOptions,
   ): Promise<McpServer> {
     return unwrapAsync(mcpServersSetSetupGuideCompleted(
+      this,
+      request,
+      security,
+      options,
+    ));
+  }
+
+  /**
+   * setSkillsAudience mcpServers
+   *
+   * @remarks
+   * Choose who an MCP server serves its linked skills to over MCP. all_users serves them to every caller the server admits, not only members of your organization, so linked skills become as public as the server. Only a public server can be set to all_users. Requires the same access as updateMcpServer.
+   */
+  async setSkillsAudience(
+    request: SetMcpServerSkillsAudienceRequest,
+    security?: SetMcpServerSkillsAudienceSecurity | undefined,
+    options?: RequestOptions,
+  ): Promise<McpServer> {
+    return unwrapAsync(mcpServersSetSkillsAudience(
       this,
       request,
       security,

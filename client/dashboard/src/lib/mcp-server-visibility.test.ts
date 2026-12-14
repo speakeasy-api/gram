@@ -62,6 +62,7 @@ function mcpServer(overrides: Partial<McpServer> = {}): McpServer {
     unproxiedMcpServerId: "unproxied_1",
     userSessionIssuerId: "issuer_1",
     networkAccessMode: "public_only",
+    skillsAudience: "members",
     visibility: "private",
     createdAt: new Date("2026-01-01T00:00:00Z"),
     updatedAt: new Date("2026-01-02T00:00:00Z"),

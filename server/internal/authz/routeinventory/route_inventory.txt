@@ -594,6 +594,7 @@ mcpServers.listPublicSecretServers | session | org:admin
 mcpServers.listToolFilters | session+project, key(producer)+project | project:read (project slug), mcp:read
 mcpServers.listToolMetadata | session+project, key(producer)+project | project:read (project slug), mcp:read
 mcpServers.setSetupGuideCompleted | session+project, key(producer)+project | project:read (project slug), mcp:write
+mcpServers.setSkillsAudience | session+project, key(producer)+project | project:read (project slug), mcp:write, skill:read
 mcpServers.setToolMetadata | session+project, key(producer)+project | project:read (project slug), mcp:write
 mcpServers.setToolMetadataBatch | session+project, key(producer)+project | project:read (project slug), mcp:write
 mcpServers.updateMcpServer | session+project, key(producer)+project | project:read (project slug), environment:read, mcp:write

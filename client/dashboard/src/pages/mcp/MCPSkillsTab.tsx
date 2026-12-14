@@ -6,11 +6,12 @@ import {
 } from "@/pages/skills/ServedSkillsSection";
 import { useRoutes } from "@/routes";
 import type { McpServer } from "@gram/client/models/components/mcpserver.js";
+import {
+  SkillsAudienceSetting,
+  type SkillsAudienceServer,
+} from "./SkillsAudienceSetting";
 
-type SkillsTabServer = Pick<
-  McpServer,
-  "id" | "name" | "toolsetId" | "visibility"
->;
+type SkillsTabServer = Pick<McpServer, "name"> & SkillsAudienceServer;
 
 /**
  * The route behind a hosted MCP server's Skills tab: only while skills over
@@ -51,12 +52,15 @@ export function MCPSkillsTab({
       grantResourceId={mcpServer.toolsetId ?? mcpServer.id}
       surfaceName={mcpServer.name || "this server"}
       notice={
-        mcpServer.visibility === "disabled" ? (
-          <Text small className="text-warning mb-3 block">
-            This server is disabled, so no agent can load these skills until you
-            enable it.
-          </Text>
-        ) : null
+        <>
+          <SkillsAudienceSetting mcpServer={mcpServer} />
+          {mcpServer.visibility === "disabled" ? (
+            <Text small className="text-warning mb-3 block">
+              This server is disabled, so no agent can load these skills until
+              you enable it.
+            </Text>
+          ) : null}
+        </>
       }
     />
   );

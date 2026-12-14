@@ -69,8 +69,14 @@ type Scope struct {
 	MemberMCPServerIDs []uuid.UUID
 
 	// UserID is the authenticated caller. An empty, unknown, deleted or
-	// removed caller resolves to no skills.
+	// removed caller resolves to no skills, unless AllAdmittedCallers is set.
 	UserID string
+
+	// AllAdmittedCallers serves the surface's skills to every caller it
+	// admitted, member or not: an MCP server whose owner chose
+	// [AudienceAllUsers]. It applies only to an MCP server target with no
+	// member servers; any other surface stays members only.
+	AllAdmittedCallers bool
 }
 
 // Read describes one resources/read of a served skill to record as an
@@ -155,9 +161,19 @@ func (r *Resolver) resolve(ctx context.Context, scope Scope, key skillKey) ([]En
 		return nil, fmt.Errorf("resolve served skills: %w", err)
 	}
 
+	if scope.AllAdmittedCallers && (scope.Target.Kind != TargetMCPServer || len(scope.MemberMCPServerIDs) > 0) {
+		return nil, fmt.Errorf("resolve served skills: only an MCP server's own links can be served to all admitted callers")
+	}
 	recipient, err := r.isRecipient(ctx, scope.OrganizationID, scope.UserID)
-	if err != nil || !recipient {
+	if err != nil {
 		return nil, err
+	}
+	// A caller who is not a live member is served only through the server's
+	// opt-in, which the listing query re-checks in its own snapshot so a
+	// revocation is never outrun by a stale read of the audience.
+	allUsersAudienceOnly := !recipient
+	if allUsersAudienceOnly && (!scope.AllAdmittedCallers || scope.OrganizationID == "") {
+		return nil, nil
 	}
 
 	mcpServerIDs := slices.Clone(scope.MemberMCPServerIDs)
@@ -178,13 +194,14 @@ func (r *Resolver) resolve(ctx context.Context, scope Scope, key skillKey) ([]En
 	// One row past the cap is the sentinel that tells a listing of exactly
 	// the cap's size from one that was cut off.
 	rows, err := repo.New(r.db).ListServedSkillsForTarget(ctx, repo.ListServedSkillsForTargetParams{
-		RowLimit:          r.limit + 1,
-		OrganizationID:    scope.OrganizationID,
-		ProjectSlug:       key.projectSlug,
-		SkillName:         key.name,
-		McpServerIds:      mcpServerIDs,
-		MetaMcpServerID:   metaMCPServerID,
-		RowLessTargetKind: rowLessKind,
+		RowLimit:             r.limit + 1,
+		OrganizationID:       scope.OrganizationID,
+		ProjectSlug:          key.projectSlug,
+		SkillName:            key.name,
+		McpServerIds:         mcpServerIDs,
+		MetaMcpServerID:      metaMCPServerID,
+		RowLessTargetKind:    rowLessKind,
+		AllUsersAudienceOnly: allUsersAudienceOnly,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list served skills: %w", err)

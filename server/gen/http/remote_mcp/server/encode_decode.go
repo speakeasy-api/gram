@@ -4035,6 +4035,7 @@ func marshalTypesMcpServerToMcpServerResponseBody(v *types.McpServer) *McpServer
 		PrimaryEndpointURL:    v.PrimaryEndpointURL,
 		HasEndpoint:           v.HasEndpoint,
 		SetupGuideCompletedAt: v.SetupGuideCompletedAt,
+		SkillsAudience:        string(v.SkillsAudience),
 		CreatedAt:             v.CreatedAt,
 		UpdatedAt:             v.UpdatedAt,
 	}

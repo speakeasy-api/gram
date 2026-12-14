@@ -230,5 +230,5 @@ func (f *fixture) scope() mcpskills.Scope {
 
 // scopeFor resolves target for the fixture's member caller.
 func (f *fixture) scopeFor(target mcpskills.Target) mcpskills.Scope {
-	return mcpskills.Scope{OrganizationID: f.organizationID, Target: target, MemberMCPServerIDs: nil, UserID: testUserID}
+	return mcpskills.Scope{OrganizationID: f.organizationID, Target: target, MemberMCPServerIDs: nil, UserID: testUserID, AllAdmittedCallers: false}
 }

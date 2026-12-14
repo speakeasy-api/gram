@@ -454,6 +454,7 @@ function mcpServer(): McpServer {
     remoteMcpServerId: "remote-1",
     userSessionIssuerId: "usi-1",
     networkAccessMode: "public_only",
+    skillsAudience: "members",
     visibility: "disabled",
     createdAt: new Date(0),
     updatedAt: new Date(0),

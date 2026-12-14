@@ -2,6 +2,7 @@ package mcpskills_test
 
 import (
 	"bytes"
+	"context"
 	"log/slog"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcpskills"
+	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	skillsrepo "github.com/speakeasy-api/gram/server/internal/skills/repo"
@@ -810,4 +812,66 @@ func entryNames(entries []mcpskills.Entry) []string {
 		names = append(names, entry.Name)
 	}
 	return names
+}
+
+func TestResolverListAllAdmittedCallersServesNonMember(t *testing.T) {
+	t.Parallel()
+
+	ctx, f := newFixture(t)
+	_, _, _ = servedSkill(t, ctx, f, "for-everyone")
+
+	scope := f.scope()
+	scope.UserID = ""
+	entries, err := f.resolver.List(ctx, scope)
+	require.NoError(t, err)
+	require.Empty(t, entries, "a caller with no user id is not a member")
+
+	// The listing re-checks the server's opt-in itself, so a scope that
+	// still claims the wider audience after the owner narrowed it serves
+	// nothing.
+	scope.AllAdmittedCallers = true
+	entries, err = f.resolver.List(ctx, scope)
+	require.NoError(t, err)
+	require.Empty(t, entries, "the stored audience is still members only")
+
+	setServerVisibility(t, ctx, f, "public")
+	_, err = mcpserversrepo.New(f.conn).SetMCPServerSkillsAudience(ctx, mcpserversrepo.SetMCPServerSkillsAudienceParams{
+		SkillsAudience: conv.ToPGText(string(mcpskills.AudienceAllUsers)), ID: f.serverID, ProjectID: f.projectID,
+	})
+	require.NoError(t, err)
+	entries, err = f.resolver.List(ctx, scope)
+	require.NoError(t, err)
+	require.Equal(t, []string{"for-everyone"}, entryNames(entries))
+
+	setServerVisibility(t, ctx, f, "private")
+	entries, err = f.resolver.List(ctx, scope)
+	require.NoError(t, err)
+	require.Empty(t, entries, "the opt-in lapses while the server is not public")
+}
+
+func TestResolverListAllAdmittedCallersRefusedBeyondServerLinks(t *testing.T) {
+	t.Parallel()
+
+	ctx, f := newFixture(t)
+	memberServerID := createServer(t, ctx, f, f.projectID, "member")
+
+	gateway := f.scopeFor(mcpskills.OrganizationGatewayTarget())
+	gateway.AllAdmittedCallers = true
+	_, err := f.resolver.List(ctx, gateway)
+	require.Error(t, err, "a gateway never serves non-members")
+
+	inherited := f.scope()
+	inherited.MemberMCPServerIDs = []uuid.UUID{memberServerID}
+	inherited.AllAdmittedCallers = true
+	_, err = f.resolver.List(ctx, inherited)
+	require.Error(t, err, "inherited member-server links stay members only")
+}
+
+func setServerVisibility(t *testing.T, ctx context.Context, f *fixture, visibility string) {
+	t.Helper()
+
+	err := testrepo.New(f.conn).SetMCPServerVisibilityFixture(ctx, testrepo.SetMCPServerVisibilityFixtureParams{
+		Visibility: visibility, ID: f.serverID, ProjectID: f.projectID,
+	})
+	require.NoError(t, err)
 }

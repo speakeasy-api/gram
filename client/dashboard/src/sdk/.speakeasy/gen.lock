@@ -455,6 +455,7 @@ trackedFiles:
   src/funcs/mcpServersListToolFilters.ts: {}
   src/funcs/mcpServersListToolMetadata.ts: {}
   src/funcs/mcpServersSetSetupGuideCompleted.ts: {}
+  src/funcs/mcpServersSetSkillsAudience.ts: {}
   src/funcs/mcpServersSetToolMetadata.ts: {}
   src/funcs/mcpServersSetToolMetadataBatch.ts: {}
   src/funcs/mcpServersUpdate.ts: {}
@@ -2081,6 +2082,7 @@ trackedFiles:
   src/models/components/setserverscopepinrequestbody.ts: {}
   src/models/components/setsetupguidecompletedrequestbody.ts: {}
   src/models/components/setshadowmcpofficialserverform.ts: {}
+  src/models/components/setskillsaudiencerequestbody.ts: {}
   src/models/components/setslackdirectorydefaultprojectrequestbody.ts: {}
   src/models/components/setslackidentitymappingrequestbody.ts: {}
   src/models/components/setsourceenvironmentlinkrequestbody.ts: {}
@@ -3174,6 +3176,7 @@ trackedFiles:
   src/models/operations/setissuanceprofile.ts: {}
   src/models/operations/setmcpmetadata.ts: {}
   src/models/operations/setmcpserversetupguidecompleted.ts: {}
+  src/models/operations/setmcpserverskillsaudience.ts: {}
   src/models/operations/setmcpservertoolmetadata.ts: {}
   src/models/operations/setmcpservertoolmetadatabatch.ts: {}
   src/models/operations/setmcpserverupstreamauthrequirement.ts: {}
@@ -4350,6 +4353,7 @@ trackedFiles:
   src/react-query/setInternalSessionIssuerEnabled.ts: {}
   src/react-query/setIssuanceProfile.ts: {}
   src/react-query/setMcpServerSetupGuideCompleted.ts: {}
+  src/react-query/setMcpServerSkillsAudience.ts: {}
   src/react-query/setMcpServerToolMetadata.ts: {}
   src/react-query/setMcpServerToolMetadataBatch.ts: {}
   src/react-query/setMcpServerUpstreamAuthRequirement.ts: {}
@@ -5843,7 +5847,7 @@ examples:
         application/json: {"name": "<value>", "visibility": "disabled"}
       responses:
         "200":
-          application/json: {"created_at": "2025-01-23T20:53:32.469Z", "id": "df9f5333-5b18-4ebb-8ff1-d143df62b56f", "network_access_mode": "public_only", "project_id": "500b982c-7d90-4657-9e63-bba27d26e2e3", "updated_at": "2024-12-04T04:34:07.135Z", "visibility": "private"}
+          application/json: {"created_at": "2025-01-23T20:53:32.469Z", "id": "df9f5333-5b18-4ebb-8ff1-d143df62b56f", "network_access_mode": "public_only", "project_id": "500b982c-7d90-4657-9e63-bba27d26e2e3", "skills_audience": "members", "updated_at": "2024-12-04T04:34:07.135Z", "visibility": "private"}
         "400":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
         "500":
@@ -6006,7 +6010,7 @@ examples:
         application/json: {"transport_type": "<value>", "url": "https://unpleasant-bench.com"}
       responses:
         "200":
-          application/json: {"mcp_server": {"created_at": "2026-05-23T21:48:59.403Z", "id": "25ee9f94-758c-401d-9595-6747b911fca0", "network_access_mode": "dual", "project_id": "3a1d14ec-f61e-4e6b-ba2e-e06b6e4f3033", "updated_at": "2024-05-07T21:35:35.086Z", "visibility": "private"}, "remote_mcp_server": {"created_at": "2025-12-16T20:32:19.033Z", "id": "986e7642-b0ae-4937-b0fd-ebeaf2f720bd", "project_id": "7bded525-efa5-4960-ba80-d868eedd6744", "transport_type": "<value>", "updated_at": "2024-12-03T19:43:06.675Z", "url": "https://joyful-equal.info"}}
+          application/json: {"mcp_server": {"created_at": "2026-05-23T21:48:59.403Z", "id": "25ee9f94-758c-401d-9595-6747b911fca0", "network_access_mode": "dual", "project_id": "3a1d14ec-f61e-4e6b-ba2e-e06b6e4f3033", "skills_audience": "all_users", "updated_at": "2024-05-07T21:35:35.086Z", "visibility": "private"}, "remote_mcp_server": {"created_at": "2025-12-16T20:32:19.033Z", "id": "986e7642-b0ae-4937-b0fd-ebeaf2f720bd", "project_id": "7bded525-efa5-4960-ba80-d868eedd6744", "transport_type": "<value>", "updated_at": "2024-12-03T19:43:06.675Z", "url": "https://joyful-equal.info"}}
         "400":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
         "500":
@@ -8433,7 +8437,7 @@ examples:
     speakeasy-default-get-mcp-server:
       responses:
         "200":
-          application/json: {"created_at": "2025-03-27T03:11:55.483Z", "id": "e06adce2-4b1d-4fb6-bb17-def0edb665e6", "network_access_mode": "dual", "project_id": "afa4249c-4a63-4332-86b6-e84f3ad65c72", "updated_at": "2025-07-28T20:58:04.836Z", "visibility": "private"}
+          application/json: {"created_at": "2025-03-27T03:11:55.483Z", "id": "e06adce2-4b1d-4fb6-bb17-def0edb665e6", "network_access_mode": "dual", "project_id": "afa4249c-4a63-4332-86b6-e84f3ad65c72", "skills_audience": "members", "updated_at": "2025-07-28T20:58:04.836Z", "visibility": "private"}
         "400":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
         "500":
@@ -11171,7 +11175,7 @@ examples:
     speakeasy-default-list-mcp-servers-for-org:
       responses:
         "200":
-          application/json: {"mcp_servers": [{"created_at": "2026-03-28T06:21:12.394Z", "id": "86626e25-460f-4b56-9f71-328b09d4cc96", "network_access_mode": "private_only", "project_id": "aab89a63-e373-49be-9b2a-af1aa87baa50", "updated_at": "2024-09-01T15:49:00.273Z", "visibility": "disabled"}]}
+          application/json: {"mcp_servers": [{"created_at": "2026-03-28T06:21:12.394Z", "id": "86626e25-460f-4b56-9f71-328b09d4cc96", "network_access_mode": "private_only", "project_id": "aab89a63-e373-49be-9b2a-af1aa87baa50", "skills_audience": "all_users", "updated_at": "2024-09-01T15:49:00.273Z", "visibility": "disabled"}]}
         "400":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
         "500":
@@ -14033,11 +14037,22 @@ examples:
         application/json: {"completed": false, "id": "eed006d0-54d6-42c7-b5a8-08266238a5a8"}
       responses:
         "200":
-          application/json: {"created_at": "2024-11-05T06:43:31.591Z", "id": "5599ddcd-927b-462a-876e-1c0fc866a6a4", "network_access_mode": "private_only", "project_id": "f593c03c-3d5a-427b-acc6-4689a534b750", "updated_at": "2024-09-30T16:59:20.603Z", "visibility": "disabled"}
+          application/json: {"created_at": "2024-11-05T06:43:31.591Z", "id": "5599ddcd-927b-462a-876e-1c0fc866a6a4", "network_access_mode": "private_only", "project_id": "f593c03c-3d5a-427b-acc6-4689a534b750", "skills_audience": "all_users", "updated_at": "2024-09-30T16:59:20.603Z", "visibility": "disabled"}
         "400":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
         "500":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+  setMcpServerSkillsAudience:
+    speakeasy-default-set-mcp-server-skills-audience:
+      requestBody:
+        application/json: {"id": "67fed3bf-1a10-479d-983f-7ecae200dec5", "skills_audience": "members"}
+      responses:
+        "200":
+          application/json: {"created_at": "2025-12-24T08:01:21.790Z", "id": "acc1eddb-f739-4099-a847-66aec359f7fb", "network_access_mode": "public_only", "project_id": "0d32fea4-b2a8-426b-bb70-8f42f4275386", "skills_audience": "members", "updated_at": "2026-04-14T12:01:25.156Z", "visibility": "private"}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
   setMcpServerToolMetadata:
     speakeasy-default-set-mcp-server-tool-metadata:
       requestBody:
@@ -15029,7 +15044,7 @@ examples:
         application/json: {"id": "e13cb59c-62f2-455e-b14f-136f3f588553", "visibility": "private"}
       responses:
         "200":
-          application/json: {"created_at": "2024-11-04T21:52:52.229Z", "id": "c1d392f2-f1c9-4820-aaf5-45cab4f9c86f", "network_access_mode": "private_only", "project_id": "026be90d-2928-4be4-954b-e68b163394e1", "updated_at": "2025-09-04T19:28:41.048Z", "visibility": "disabled"}
+          application/json: {"created_at": "2024-11-04T21:52:52.229Z", "id": "c1d392f2-f1c9-4820-aaf5-45cab4f9c86f", "network_access_mode": "private_only", "project_id": "026be90d-2928-4be4-954b-e68b163394e1", "skills_audience": "all_users", "updated_at": "2025-09-04T19:28:41.048Z", "visibility": "disabled"}
         "400":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
         "500":

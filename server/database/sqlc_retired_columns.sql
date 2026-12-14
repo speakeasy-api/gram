@@ -18,8 +18,3 @@ ALTER TABLE openrouter_api_keys DROP COLUMN key;
 -- name the column would then fail every API key lookup. Remove this statement in
 -- the change that first reads the column.
 ALTER TABLE api_keys DROP COLUMN grants_enforced;
-
--- Pending, not retired: skills_audience is added by a migration that must reach
--- every environment before any code names it (AIM-1348). Remove this statement
--- in the change that first reads the column.
-ALTER TABLE mcp_servers DROP COLUMN skills_audience;

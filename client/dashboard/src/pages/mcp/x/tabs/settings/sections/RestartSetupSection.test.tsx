@@ -35,6 +35,7 @@ const server: McpServer = {
   slug: "slack",
   visibility: "private",
   networkAccessMode: "public_only",
+  skillsAudience: "members",
   setupGuideCompletedAt: new Date(),
   createdAt: new Date(),
   updatedAt: new Date(),

@@ -45,6 +45,10 @@ type Client struct {
 	// setSetupGuideCompleted endpoint.
 	SetSetupGuideCompletedDoer goahttp.Doer
 
+	// SetSkillsAudience Doer is the HTTP client used to make requests to the
+	// setSkillsAudience endpoint.
+	SetSkillsAudienceDoer goahttp.Doer
+
 	// ListToolFilters Doer is the HTTP client used to make requests to the
 	// listToolFilters endpoint.
 	ListToolFiltersDoer goahttp.Doer
@@ -104,6 +108,7 @@ func NewClient(
 		ListPublicSecretServersDoer: doer,
 		UpdateMcpServerDoer:         doer,
 		SetSetupGuideCompletedDoer:  doer,
+		SetSkillsAudienceDoer:       doer,
 		ListToolFiltersDoer:         doer,
 		SetToolMetadataBatchDoer:    doer,
 		AddToolMetadataBatchDoer:    doer,
@@ -283,6 +288,30 @@ func (c *Client) SetSetupGuideCompleted() goa.Endpoint {
 		resp, err := c.SetSetupGuideCompletedDoer.Do(req)
 		if err != nil {
 			return nil, goahttp.ErrRequestError("mcpServers", "setSetupGuideCompleted", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// SetSkillsAudience returns an endpoint that makes HTTP requests to the
+// mcpServers service setSkillsAudience server.
+func (c *Client) SetSkillsAudience() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeSetSkillsAudienceRequest(c.encoder)
+		decodeResponse = DecodeSetSkillsAudienceResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildSetSkillsAudienceRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.SetSkillsAudienceDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("mcpServers", "setSkillsAudience", err)
 		}
 		return decodeResponse(resp)
 	}

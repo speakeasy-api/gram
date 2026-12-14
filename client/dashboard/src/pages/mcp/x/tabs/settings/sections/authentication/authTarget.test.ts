@@ -35,12 +35,14 @@ describe("useMcpServerAuthTarget", () => {
       projectId: "project-id",
       slug: "server",
       networkAccessMode: "public_only",
+      skillsAudience: "members",
       updatedAt: new Date(0),
       visibility: "private",
     };
     const latestServer: McpServer = {
       ...renderedServer,
       networkAccessMode: "private_only",
+      skillsAudience: "members",
       remoteMcpServerId: "remote-id",
       visibility: "public",
     };
@@ -82,6 +84,7 @@ describe("useMcpServerAuthTarget", () => {
       createdAt: new Date(0),
       id: "mcp-server-id",
       networkAccessMode: "public_only",
+      skillsAudience: "members",
       projectId: "project-id",
       toolsetId: "toolset-id",
       updatedAt: new Date(0),
@@ -104,6 +107,7 @@ describe("useToolsetAuthTarget", () => {
       projectId: "project-id",
       toolsetId: "toolset-id",
       toolVariationsGroupId: "variation-group-id",
+      skillsAudience: "members",
       updatedAt: new Date(0),
       visibility: "private",
     };

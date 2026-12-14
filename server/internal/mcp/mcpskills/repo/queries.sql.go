@@ -237,6 +237,44 @@ func (q *Queries) GetLiveMCPSkillLinkForTarget(ctx context.Context, arg GetLiveM
 	return i, err
 }
 
+const getMCPServerSkillsAudience = `-- name: GetMCPServerSkillsAudience :one
+SELECT
+    ms.skills_audience,
+    ms.visibility,
+    COALESCE(t.external_oauth_server_id IS NOT NULL, FALSE)::boolean AS legacy_external_oauth
+FROM mcp_servers ms
+LEFT JOIN toolsets t
+  ON t.id = $1
+  AND t.project_id = ms.project_id
+  AND t.deleted IS FALSE
+WHERE ms.id = $2
+  AND ms.project_id = $3
+  AND ms.deleted IS FALSE
+`
+
+type GetMCPServerSkillsAudienceParams struct {
+	ToolsetID uuid.UUID
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+}
+
+type GetMCPServerSkillsAudienceRow struct {
+	SkillsAudience      pgtype.Text
+	Visibility          string
+	LegacyExternalOauth bool
+}
+
+// Who the live MCP server @id in @project_id serves its directly linked skills
+// to, with the visibility that decides whether a wider audience applies.
+// legacy_external_oauth reports whether the toolset @toolset_id it serves
+// admits callers on a pass-through OAuth token that Speakeasy never validates.
+func (q *Queries) GetMCPServerSkillsAudience(ctx context.Context, arg GetMCPServerSkillsAudienceParams) (GetMCPServerSkillsAudienceRow, error) {
+	row := q.db.QueryRow(ctx, getMCPServerSkillsAudience, arg.ToolsetID, arg.ID, arg.ProjectID)
+	var i GetMCPServerSkillsAudienceRow
+	err := row.Scan(&i.SkillsAudience, &i.Visibility, &i.LegacyExternalOauth)
+	return i, err
+}
+
 const getMCPSkillLink = `-- name: GetMCPSkillLink :one
 SELECT
     l.id, l.organization_id, l.project_id, l.skill_id, l.pinned_version_id, l.target_kind, l.mcp_server_id, l.meta_mcp_server_id, l.created_by_user_id, l.created_at, l.updated_at, l.deleted_at, l.deleted,
@@ -730,6 +768,23 @@ WITH candidates AS (
         AND l.target_kind = $7::text
       )
     )
+    -- A caller served only because a public server opted into serving every
+    -- admitted caller sees that server's own links, and only while the opt-in
+    -- and public visibility still hold in this same snapshot.
+    AND (
+      NOT $8::boolean
+      OR (
+        l.target_kind = 'mcp_server'
+        AND EXISTS (
+          SELECT 1
+          FROM mcp_servers ms
+          WHERE ms.id = l.mcp_server_id
+            AND ms.deleted IS FALSE
+            AND ms.skills_audience = 'all_users'
+            AND ms.visibility = 'public'
+        )
+      )
+    )
 ),
 pins AS (
   SELECT skill_id, COUNT(DISTINCT version_id)::int AS pinned_versions
@@ -766,13 +821,14 @@ LIMIT $1
 `
 
 type ListServedSkillsForTargetParams struct {
-	RowLimit          int32
-	OrganizationID    string
-	ProjectSlug       pgtype.Text
-	SkillName         pgtype.Text
-	McpServerIds      []uuid.UUID
-	MetaMcpServerID   uuid.NullUUID
-	RowLessTargetKind pgtype.Text
+	RowLimit             int32
+	OrganizationID       string
+	ProjectSlug          pgtype.Text
+	SkillName            pgtype.Text
+	McpServerIds         []uuid.UUID
+	MetaMcpServerID      uuid.NullUUID
+	RowLessTargetKind    pgtype.Text
+	AllUsersAudienceOnly bool
 }
 
 type ListServedSkillsForTargetRow struct {
@@ -792,7 +848,9 @@ type ListServedSkillsForTargetRow struct {
 // mcp_server link to any of @mcp_server_ids (the surface's own server, plus
 // the member servers a gateway inherits), a meta_mcp_server link to
 // @meta_mcp_server_id, or a link of the row-less kind @row_less_target_kind
-// (such as the organization gateway). The skill must not be archived and its
+// (such as the organization gateway). With @all_users_audience_only, only
+// mcp_server links whose server currently serves all users count. The skill
+// must not be archived and its
 // project must not be deleted. Each candidate carries the link's resolved
 // version: the pin when one is set, otherwise the latest valid version under
 // the same ordering as GetLatestValidSkillVersion.
@@ -819,6 +877,7 @@ func (q *Queries) ListServedSkillsForTarget(ctx context.Context, arg ListServedS
 		arg.McpServerIds,
 		arg.MetaMcpServerID,
 		arg.RowLessTargetKind,
+		arg.AllUsersAudienceOnly,
 	)
 	if err != nil {
 		return nil, err

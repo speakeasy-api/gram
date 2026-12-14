@@ -87,6 +87,8 @@ func (s *Service) metaSkillScope(ctx context.Context, logger *slog.Logger, metaS
 		Target:             target,
 		MemberMCPServerIDs: skillMemberServerIDs(gate, members),
 		UserID:             userID,
+		// Gateways serve members only, whatever their member servers chose.
+		AllAdmittedCallers: false,
 	}, true, nil
 }
 

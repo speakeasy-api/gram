@@ -26,7 +26,9 @@ SELECT EXISTS (
 -- mcp_server link to any of @mcp_server_ids (the surface's own server, plus
 -- the member servers a gateway inherits), a meta_mcp_server link to
 -- @meta_mcp_server_id, or a link of the row-less kind @row_less_target_kind
--- (such as the organization gateway). The skill must not be archived and its
+-- (such as the organization gateway). With @all_users_audience_only, only
+-- mcp_server links whose server currently serves all users count. The skill
+-- must not be archived and its
 -- project must not be deleted. Each candidate carries the link's resolved
 -- version: the pin when one is set, otherwise the latest valid version under
 -- the same ordering as GetLatestValidSkillVersion.
@@ -96,6 +98,23 @@ WITH candidates AS (
       OR (
         sqlc.narg(row_less_target_kind)::text IS NOT NULL
         AND l.target_kind = sqlc.narg(row_less_target_kind)::text
+      )
+    )
+    -- A caller served only because a public server opted into serving every
+    -- admitted caller sees that server's own links, and only while the opt-in
+    -- and public visibility still hold in this same snapshot.
+    AND (
+      NOT @all_users_audience_only::boolean
+      OR (
+        l.target_kind = 'mcp_server'
+        AND EXISTS (
+          SELECT 1
+          FROM mcp_servers ms
+          WHERE ms.id = l.mcp_server_id
+            AND ms.deleted IS FALSE
+            AND ms.skills_audience = 'all_users'
+            AND ms.visibility = 'public'
+        )
       )
     )
 ),
@@ -424,3 +443,21 @@ WHERE l.organization_id = @organization_id
   )
 ORDER BY l.created_at ASC, l.id ASC
 LIMIT @page_limit;
+
+-- name: GetMCPServerSkillsAudience :one
+-- Who the live MCP server @id in @project_id serves its directly linked skills
+-- to, with the visibility that decides whether a wider audience applies.
+-- legacy_external_oauth reports whether the toolset @toolset_id it serves
+-- admits callers on a pass-through OAuth token that Speakeasy never validates.
+SELECT
+    ms.skills_audience,
+    ms.visibility,
+    COALESCE(t.external_oauth_server_id IS NOT NULL, FALSE)::boolean AS legacy_external_oauth
+FROM mcp_servers ms
+LEFT JOIN toolsets t
+  ON t.id = @toolset_id
+  AND t.project_id = ms.project_id
+  AND t.deleted IS FALSE
+WHERE ms.id = @id
+  AND ms.project_id = @project_id
+  AND ms.deleted IS FALSE;

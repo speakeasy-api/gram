@@ -20,6 +20,7 @@ const canonical: McpServer = {
   environmentId: "environment-1",
   toolVariationsGroupId: "variation-group-1",
   networkAccessMode: "dual",
+  skillsAudience: "members",
   visibility: "public",
   createdAt: new Date(0),
   updatedAt: new Date(0),

@@ -4213,6 +4213,8 @@ type McpServer struct {
 	// @access: confidential
 	SetupGuideCompletedAt pgtype.Timestamptz
 	// @access: confidential
+	SkillsAudience pgtype.Text
+	// @access: confidential
 	CreatedAt pgtype.Timestamptz
 	// @access: confidential
 	UpdatedAt pgtype.Timestamptz

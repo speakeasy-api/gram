@@ -272,6 +272,7 @@ describe("AuthenticationSectionBody", () => {
           },
           visibility: "private",
           networkAccessMode: "public_only",
+          skillsAudience: "members",
           createdAt: new Date(0),
           updatedAt: new Date(0),
         }}
