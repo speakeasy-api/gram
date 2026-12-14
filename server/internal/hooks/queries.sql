@@ -533,3 +533,13 @@ FROM chat_messages
 WHERE chat_id = @chat_id
   AND project_id = @project_id
   AND external_message_id = ANY(@external_message_ids::text[]);
+
+-- name: IsProjectObservabilityDisabled :one
+-- True only when the project explicitly turned observability (hooks) off.
+-- NULL keeps the historical default, so a missing row or NULL reads as false.
+SELECT EXISTS (
+  SELECT 1
+  FROM project_marketplace_settings
+  WHERE project_id = @project_id::uuid
+    AND observability_enabled IS FALSE
+)::boolean AS disabled;

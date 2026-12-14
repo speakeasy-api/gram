@@ -85,6 +85,9 @@ type ResolvedActor struct {
 type AuthenticatedIngestResult struct {
 	Result *gen.IngestHookResult
 	Actor  ResolvedActor
+	// dropped marks an event acknowledged without processing because its
+	// project turned hooks off.
+	dropped bool
 }
 
 func defaultAuthenticatedIngestOptions() AuthenticatedIngestOptions {
@@ -207,6 +210,9 @@ func (s *Service) Ingest(ctx context.Context, payload *gen.IngestPayload) (res *
 	detailed, err := s.ingest(ctx, payload)
 	if err != nil {
 		return nil, err
+	}
+	if detailed.dropped {
+		return detailed.Result, nil
 	}
 	return s.withVersionStatus(ctx, detailed.Result), nil
 }
@@ -370,13 +376,22 @@ func (s *Service) ingest(ctx context.Context, payload *gen.IngestPayload) (res *
 	source = strings.TrimSpace(payload.Source.Adapter)
 	eventType = strings.TrimSpace(payload.Event.Type)
 	orgSlug = authCtx.OrganizationSlug
+	if s.observabilityDisabled(ctx, authCtx) {
+		outcome = hookMetricOutcomeDropped
+		return &AuthenticatedIngestResult{
+			Result:  s.withOrgSettings(ctx, authCtx.ActiveOrganizationID, canonicalAllowResult(), nil),
+			Actor:   ResolvedActor{UserID: "", Email: ""},
+			dropped: true,
+		}, nil
+	}
 	if isInstallCheck(payload) {
 		// The install script's self-test has already proved what it checks:
 		// the plugin ran and the key may send hooks. It is not agent activity,
 		// so no policy runs and nothing is recorded.
 		return &AuthenticatedIngestResult{
-			Result: s.withOrgSettings(ctx, authCtx.ActiveOrganizationID, canonicalAllowResult(), nil),
-			Actor:  ResolvedActor{UserID: "", Email: ""},
+			Result:  s.withOrgSettings(ctx, authCtx.ActiveOrganizationID, canonicalAllowResult(), nil),
+			Actor:   ResolvedActor{UserID: "", Email: ""},
+			dropped: false,
 		}, nil
 	}
 	if payload.Session != nil {
@@ -422,8 +437,9 @@ func (s *Service) ingest(ctx context.Context, payload *gen.IngestPayload) (res *
 			s.recordDeliveryFailure(context.WithoutCancel(ctx), payload, authCtx, actor, replayed)
 		}
 		return &AuthenticatedIngestResult{
-			Result: s.withOrgSettings(ctx, authCtx.ActiveOrganizationID, canonicalAllowResult(), nil),
-			Actor:  ResolvedActor(actor),
+			Result:  s.withOrgSettings(ctx, authCtx.ActiveOrganizationID, canonicalAllowResult(), nil),
+			Actor:   ResolvedActor(actor),
+			dropped: false,
 		}, nil
 	}
 
@@ -432,8 +448,9 @@ func (s *Service) ingest(ctx context.Context, payload *gen.IngestPayload) (res *
 			s.recordInstallFailure(context.WithoutCancel(ctx), payload, authCtx, actor)
 		}
 		return &AuthenticatedIngestResult{
-			Result: s.withOrgSettings(ctx, authCtx.ActiveOrganizationID, canonicalAllowResult(), nil),
-			Actor:  ResolvedActor(actor),
+			Result:  s.withOrgSettings(ctx, authCtx.ActiveOrganizationID, canonicalAllowResult(), nil),
+			Actor:   ResolvedActor(actor),
+			dropped: false,
 		}, nil
 	}
 
@@ -496,19 +513,22 @@ func (s *Service) ingest(ctx context.Context, payload *gen.IngestPayload) (res *
 	s.captureMCPAttribution(context.WithoutCancel(ctx), payload, authCtx)
 	if blockReason != "" && blockEffects.ask {
 		return &AuthenticatedIngestResult{
-			Result: s.withOrgSettings(ctx, authCtx.ActiveOrganizationID, canonicalAskResult(userReason), skillCapture),
-			Actor:  ResolvedActor(actor),
+			Result:  s.withOrgSettings(ctx, authCtx.ActiveOrganizationID, canonicalAskResult(userReason), skillCapture),
+			Actor:   ResolvedActor(actor),
+			dropped: false,
 		}, nil
 	}
 	if blockReason != "" {
 		return &AuthenticatedIngestResult{
-			Result: withBlockEffect(blockEffects, s.withOrgSettings(ctx, authCtx.ActiveOrganizationID, canonicalDenyResult(userReason), skillCapture)),
-			Actor:  ResolvedActor(actor),
+			Result:  withBlockEffect(blockEffects, s.withOrgSettings(ctx, authCtx.ActiveOrganizationID, canonicalDenyResult(userReason), skillCapture)),
+			Actor:   ResolvedActor(actor),
+			dropped: false,
 		}, nil
 	}
 	return &AuthenticatedIngestResult{
-		Result: s.withOrgSettings(ctx, authCtx.ActiveOrganizationID, canonicalAllowResult(), skillCapture),
-		Actor:  ResolvedActor(actor),
+		Result:  s.withOrgSettings(ctx, authCtx.ActiveOrganizationID, canonicalAllowResult(), skillCapture),
+		Actor:   ResolvedActor(actor),
+		dropped: false,
 	}, nil
 }
 
@@ -596,6 +616,35 @@ func normalizeRawSHA256(value string) string {
 // setting — so a sender's cached copy converges on any successful exchange.
 // Best-effort: on lookup failure the effects are omitted and senders keep
 // their last-seen value.
+const observabilityLookupTimeout = 250 * time.Millisecond
+
+// observabilityDisabled reports whether a device-sent event belongs to a
+// project that turned hooks off. Plugins already installed keep sending, and
+// the sender blocks on any 4xx and re-prompts sign-in on 401/403, so these
+// events are acknowledged with an allow and dropped instead of refused.
+// In-process callers (AHP, LiteLLM) are not installed hooks and are never
+// dropped. A failed read processes the event as usual.
+func (s *Service) observabilityDisabled(ctx context.Context, authCtx *contextvalues.AuthContext) bool {
+	if _, inProcess := ctx.Value(authenticatedIngestOptionsKey{}).(AuthenticatedIngestOptions); inProcess {
+		return false
+	}
+	if authCtx.ProjectID == nil {
+		return false
+	}
+	// Bounded so a slow read cannot spend the sender's verdict budget.
+	lookupCtx, cancel := context.WithTimeout(ctx, observabilityLookupTimeout)
+	defer cancel()
+	disabled, err := s.repo.IsProjectObservabilityDisabled(lookupCtx, *authCtx.ProjectID)
+	if err != nil {
+		s.logger.WarnContext(ctx, "failed to read project observability setting for hook ingest",
+			attr.SlogError(err),
+			attr.SlogProjectID(authCtx.ProjectID.String()),
+		)
+		return false
+	}
+	return disabled
+}
+
 func (s *Service) withOrgSettings(ctx context.Context, orgID string, res *gen.IngestHookResult, capture *skillCaptureSignal) *gen.IngestHookResult {
 	ctx, span := s.tracer.Start(ctx, "hooks.withOrgSettings")
 	defer span.End()

@@ -493,6 +493,24 @@ func (q *Queries) InsertToolCallBlock(ctx context.Context, arg InsertToolCallBlo
 	return err
 }
 
+const isProjectObservabilityDisabled = `-- name: IsProjectObservabilityDisabled :one
+SELECT EXISTS (
+  SELECT 1
+  FROM project_marketplace_settings
+  WHERE project_id = $1::uuid
+    AND observability_enabled IS FALSE
+)::boolean AS disabled
+`
+
+// True only when the project explicitly turned observability (hooks) off.
+// NULL keeps the historical default, so a missing row or NULL reads as false.
+func (q *Queries) IsProjectObservabilityDisabled(ctx context.Context, projectID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, isProjectObservabilityDisabled, projectID)
+	var disabled bool
+	err := row.Scan(&disabled)
+	return disabled, err
+}
+
 const linkChatActingAgent = `-- name: LinkChatActingAgent :execrows
 UPDATE chats
 SET agent_id = $1

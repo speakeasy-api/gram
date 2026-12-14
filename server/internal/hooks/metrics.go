@@ -40,6 +40,7 @@ const (
 	hookMetricOutcomeFailure         = "failure"
 	hookMetricOutcomeUnauthorized    = "unauthorized"
 	hookMetricOutcomeUnauthenticated = "unauthenticated"
+	hookMetricOutcomeDropped         = "dropped"
 
 	hookMetricDecisionAllow = "allow"
 	hookMetricDecisionDeny  = "deny"
