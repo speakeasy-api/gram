@@ -10,3 +10,7 @@
 /server/internal/access/        @speakeasy-api/dev-gram
 
 /server/internal/mcpregistry/catalogue/  @speakeasy-api/dev-gram
+
+# Generated files: no owner review needed
+/server/internal/authgate/routes_gen.go
+/server/internal/authz/routeinventory/route_inventory.txt
