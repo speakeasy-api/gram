@@ -37,6 +37,7 @@ import (
 	chatRepo "github.com/speakeasy-api/gram/server/internal/chat/repo"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
+	"github.com/speakeasy-api/gram/server/internal/demoprivacy"
 	"github.com/speakeasy-api/gram/server/internal/feature"
 	hooksRepo "github.com/speakeasy-api/gram/server/internal/hooks/repo"
 	"github.com/speakeasy-api/gram/server/internal/hostedmcp/hostingstate"
@@ -215,6 +216,14 @@ func (s *Service) SearchLogs(ctx context.Context, payload *telem_gen.SearchLogsP
 	// New top-level filters supersede filter.attribute_filters.
 	attributeFilters := toRepoAttributeFilters(payload.Filters)
 
+	visibility, err := s.demoVisibility(ctx)
+	if err != nil {
+		return nil, err
+	}
+	userID = maskIdentityFilter(visibility, userID)
+	externalUserID = maskIdentityFilter(visibility, externalUserID)
+	attributeFilters = maskAttributeFilters(visibility, attributeFilters)
+
 	// Query with limit+1 to detect if there are more results
 	items, err := s.chRepo.ListTelemetryLogs(ctx, repo.ListTelemetryLogsParams{
 		OwnScope:               params.ownScope,
@@ -257,6 +266,7 @@ func (s *Service) SearchLogs(ctx context.Context, payload *telem_gen.SearchLogsP
 		if err != nil {
 			return nil, err
 		}
+		scrubLogAttributes(visibility, record)
 		telemetryLogs[i] = record
 	}
 
@@ -355,6 +365,12 @@ func (s *Service) SearchChats(ctx context.Context, payload *telem_gen.SearchChat
 		userID = conv.PtrValOr(payload.Filter.UserID, "")
 		externalUserID = conv.PtrValOr(payload.Filter.ExternalUserID, "")
 	}
+	visibility, err := s.demoVisibility(ctx)
+	if err != nil {
+		return nil, err
+	}
+	userID = maskIdentityFilter(visibility, userID)
+	externalUserID = maskIdentityFilter(visibility, externalUserID)
 	cursorChatID, cursorStart := decodeChatSearchCursor(params.cursor)
 
 	items, err := s.chRepo.ListChats(ctx, repo.ListChatsParams{
@@ -393,7 +409,7 @@ func (s *Service) SearchChats(ctx context.Context, payload *telem_gen.SearchChat
 			MessageCount:      item.MessageCount,
 			DurationSeconds:   sanitizeFloat64(item.DurationSeconds),
 			Status:            item.Status,
-			UserID:            item.UserID,
+			UserID:            blankHiddenPtr(visibility, item.UserID),
 			Model:             item.Model,
 			TotalInputTokens:  item.TotalInputTokens,
 			TotalOutputTokens: item.TotalOutputTokens,
@@ -443,10 +459,46 @@ func decodeChatSearchCursor(cursor string) (chatID string, startTimeUnixNano int
 // SearchUsers retrieves user usage summaries grouped by user_id or external_user_id.
 // When group_by=role, it aggregates per-user costs by RBAC role.
 func (s *Service) SearchUsers(ctx context.Context, payload *telem_gen.SearchUsersPayload) (res *telem_gen.SearchUsersResult, err error) {
-	if payload.GroupBy == "role" {
-		return s.searchUsersByRole(ctx, payload)
+	// In the demo organization a summary of anyone but the caller or a member
+	// is dropped, and a filter on such a person matches nothing.
+	visibility, err := s.demoVisibility(ctx)
+	if err != nil {
+		return nil, err
 	}
-	return s.searchUsersByEmployee(ctx, payload)
+	if visibility.Active() {
+		var filter telem_gen.SearchUsersFilter
+		if payload.Filter != nil {
+			filter = *payload.Filter
+		}
+		switch {
+		case len(filter.UserIds) > 0:
+			requested := filter.UserIds
+			filter.UserIds = make([]string, len(requested))
+			for i, id := range requested {
+				filter.UserIds[i] = maskIdentityFilter(visibility, id)
+			}
+		case payload.Source != searchUsersSourceAgentMetrics || payload.UserType == "external":
+			// Restrict the search itself to visible people, so hidden people
+			// take no place in a page and never mark a page boundary in the
+			// cursor. The agent metrics directory has no cursor and rejects a
+			// user filter; it is filtered below.
+			filter.UserIds = visibleIdentityFilter(visibility)
+		}
+		masked := *payload
+		masked.Filter = &filter
+		payload = &masked
+	}
+
+	if payload.GroupBy == "role" {
+		res, err = s.searchUsersByRole(ctx, payload)
+	} else {
+		res, err = s.searchUsersByEmployee(ctx, payload, visibility)
+	}
+	if err != nil || res == nil {
+		return res, err
+	}
+	res.Users = redactUserSummaries(visibility, res.Users)
+	return res, nil
 }
 
 // metricsDetailFromPayload maps the telemetry.searchUsers `metrics` API level to
@@ -460,7 +512,7 @@ func metricsDetailFromPayload(metrics string) string {
 	return repo.MetricsDetailFull
 }
 
-func (s *Service) searchUsersByEmployee(ctx context.Context, payload *telem_gen.SearchUsersPayload) (*telem_gen.SearchUsersResult, error) {
+func (s *Service) searchUsersByEmployee(ctx context.Context, payload *telem_gen.SearchUsersPayload, visibility *demoprivacy.Visibility) (*telem_gen.SearchUsersResult, error) {
 	// Filter is required by the Goa design, but direct callers (e.g. platform
 	// tools) bypass transport validation and may pass a nil filter. Normalize to
 	// an empty filter to avoid a nil pointer dereference.
@@ -548,16 +600,23 @@ func (s *Service) searchUsersByEmployee(ctx context.Context, payload *telem_gen.
 		MetricsDetail:          metricsDetailFromPayload(payload.Metrics),
 		CanonicalIdentityOrg:   canonicalOrg,
 	}
-	items, err := s.chRepo.SearchUsers(ctx, searchParams)
-	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "error searching users")
-	}
-
+	var items []repo.UserSummary
 	var nextCursor *string
-	if len(items) > params.limit {
-		last := items[params.limit-1]
-		nextCursor = new(encodeEmployeeSearchCursor(last.LastSeenUnixNano, last.UserID))
-		items = items[:params.limit]
+	if visibility.Active() {
+		items, nextCursor, err = s.searchVisibleUsers(ctx, searchParams, params.limit, visibility)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		items, err = s.chRepo.SearchUsers(ctx, searchParams)
+		if err != nil {
+			return nil, oops.E(oops.CodeUnexpected, err, "error searching users")
+		}
+		if len(items) > params.limit {
+			last := items[params.limit-1]
+			nextCursor = new(encodeEmployeeSearchCursor(last.LastSeenUnixNano, last.UserID))
+			items = items[:params.limit]
+		}
 	}
 
 	users := s.assembleUserSummaries(ctx, payload.UserType, items)
@@ -567,6 +626,49 @@ func (s *Service) searchUsersByEmployee(ctx context.Context, payload *telem_gen.
 		Roles:      nil,
 		NextCursor: nextCursor,
 	}, nil
+}
+
+// maxVisibleUserSearchReads bounds the reads one demo organization page of
+// people search makes while it skips hidden people.
+const maxVisibleUserSearchReads = 10
+
+// searchVisibleUsers reads a page of people search in the demo organization.
+// Hidden people are skipped before the page is cut, so the returned cursor
+// always names a visible person. Reads past hidden people use the raw
+// position, which never leaves the server.
+func (s *Service) searchVisibleUsers(ctx context.Context, p repo.SearchUsersParams, limit int, v *demoprivacy.Visibility) ([]repo.UserSummary, *string, error) {
+	page := make([]repo.UserSummary, 0, limit)
+	cursorFor := func() *string {
+		if len(page) == 0 {
+			return nil
+		}
+		last := page[len(page)-1]
+		return new(encodeEmployeeSearchCursor(last.LastSeenUnixNano, last.UserID))
+	}
+	for range maxVisibleUserSearchReads {
+		rows, err := s.chRepo.SearchUsers(ctx, p)
+		if err != nil {
+			return nil, nil, oops.E(oops.CodeUnexpected, err, "error searching users")
+		}
+		for _, row := range rows {
+			if v.HidesAny(row.UserID, row.UserEmail) {
+				continue
+			}
+			if len(page) == limit {
+				// A further visible person exists, so the page has a next one.
+				return page, cursorFor(), nil
+			}
+			page = append(page, row)
+		}
+		if len(rows) < p.Limit {
+			return page, nil, nil
+		}
+		last := rows[len(rows)-1]
+		p.Cursor, p.CursorLastSeenUnixNano = last.UserID, last.LastSeenUnixNano
+	}
+	// Too many hidden people in a row: hand back what was found, resuming
+	// after the last visible person.
+	return page, cursorFor(), nil
 }
 
 // employeeSearchCursorPrefix marks a people-directory cursor that carries the
@@ -1482,6 +1584,14 @@ func (s *Service) GetUserMetricsSummary(ctx context.Context, payload *telem_gen.
 		excludedHookSources = billing.GramHostedHookSourceNames()
 	}
 
+	// In the demo organization a filter on anyone but the caller or a member
+	// matches nothing, as an unknown identity does.
+	visibility, err := s.demoVisibility(ctx)
+	if err != nil {
+		return nil, err
+	}
+	userID = maskIdentityFilter(visibility, userID)
+	externalUserID = maskIdentityFilter(visibility, externalUserID)
 	user, canonicalUser := s.resolveUserScope(ctx, authCtx.ActiveOrganizationID, userID)
 	metrics, err := s.chRepo.GetUserMetricsSummary(ctx, repo.GetUserMetricsSummaryParams{
 		ExcludedHookSources: excludedHookSources,
@@ -1540,6 +1650,14 @@ func (s *Service) GetEmployeeDataFlowGraph(ctx context.Context, payload *telem_g
 		return nil, err
 	}
 
+	// In the demo organization a filter on anyone but the caller or a member
+	// matches nothing, as an unknown identity does.
+	visibility, err := s.demoVisibility(ctx)
+	if err != nil {
+		return nil, err
+	}
+	userID = maskIdentityFilter(visibility, userID)
+	externalUserID = maskIdentityFilter(visibility, externalUserID)
 	user, canonicalUser := s.resolveUserScope(ctx, authCtx.ActiveOrganizationID, userID)
 	rows, err := s.chRepo.GetEmployeeDataFlowGraph(ctx, repo.GetEmployeeDataFlowGraphParams{
 		GramProjectID:  authCtx.ProjectID.String(),
@@ -2150,6 +2268,14 @@ func (s *Service) GetObservabilityOverview(ctx context.Context, payload *telem_g
 	accountType := conv.PtrValOr(payload.AccountType, "")
 	externalOrgID := conv.PtrValOr(payload.ExternalOrgID, "")
 
+	// In the demo organization a filter on anyone but the caller or a member
+	// matches nothing, as an unknown identity does.
+	visibility, err := s.demoVisibility(ctx)
+	if err != nil {
+		return nil, err
+	}
+	userID = maskIdentityFilter(visibility, userID)
+	externalUserID = maskIdentityFilter(visibility, externalUserID)
 	// Resolved once and shared by every query below so the summary, its
 	// comparison period, the time series and the tool breakdowns all scope to
 	// the same set of identities.
@@ -2411,8 +2537,15 @@ func (s *Service) GetUnproxiedMcpServerUserUsage(ctx context.Context, payload *t
 		return nil, oops.E(oops.CodeUnexpected, err, "get unproxied mcp server user usage").LogError(ctx, s.logger)
 	}
 
+	visibility, err := s.demoVisibility(ctx)
+	if err != nil {
+		return nil, err
+	}
 	users := make([]*telem_gen.UnproxiedMcpServerUserUsageRow, 0, len(rows))
 	for _, row := range rows {
+		if visibility.Hides(row.UserEmail) {
+			continue
+		}
 		users = append(users, &telem_gen.UnproxiedMcpServerUserUsageRow{
 			UserEmail:    row.UserEmail,
 			CallCount:    int(row.CallCount), //nolint:gosec // ClickHouse UInt64 count, never remotely close to overflowing int on 64-bit platforms.
@@ -2601,6 +2734,12 @@ func (s *Service) GetProjectOverview(ctx context.Context, payload *telem_gen.Get
 	if len(topServersWithOverrides) > 10 {
 		topServersWithOverrides = topServersWithOverrides[:10]
 	}
+
+	visibility, err := s.demoVisibility(ctx)
+	if err != nil {
+		return nil, err
+	}
+	redactProjectMcpUsage(visibility, usage.mcpUsage)
 
 	return &telem_gen.GetProjectOverviewResult{
 		Summary: buildProjectOverviewSummary(
@@ -2885,8 +3024,13 @@ func (s *Service) ListFilterOptions(ctx context.Context, payload *telem_gen.List
 		}
 	}
 
+	visibility, err := s.demoVisibility(ctx)
+	if err != nil {
+		return nil, err
+	}
+
 	return &telem_gen.ListFilterOptionsResult{
-		Options: result,
+		Options: redactFilterOptions(visibility, payload.FilterType, result),
 	}, nil
 }
 
@@ -2967,7 +3111,11 @@ func (s *Service) GetHooksSummary(ctx context.Context, payload *telem_gen.GetHoo
 		return nil, err
 	}
 
-	attributeFilters := toRepoAttributeFilters(payload.Filters)
+	visibility, err := s.demoVisibility(ctx)
+	if err != nil {
+		return nil, err
+	}
+	attributeFilters := maskAttributeFilters(visibility, toRepoAttributeFilters(payload.Filters))
 	typesToInclude := payload.TypesToInclude
 
 	// Compute time series bucket size: 5 min for ≤24h windows, 60 min otherwise
@@ -3207,7 +3355,7 @@ func (s *Service) GetHooksSummary(ctx context.Context, payload *telem_gen.GetHoo
 
 	totalSessions = sessionCount
 
-	return &telem_gen.GetHooksSummaryResult{
+	res = &telem_gen.GetHooksSummaryResult{
 		Servers:         servers,
 		Users:           users,
 		Skills:          skills,
@@ -3217,7 +3365,9 @@ func (s *Service) GetHooksSummary(ctx context.Context, payload *telem_gen.GetHoo
 		Breakdown:       breakdown,
 		TimeSeries:      timeSeries,
 		SkillTimeSeries: skillTimeSeries,
-	}, nil
+	}
+	redactHooksSummary(visibility, res)
+	return res, nil
 }
 
 // GetToolUsageSummary returns target-aware MCP and tool usage metrics.
@@ -3248,7 +3398,13 @@ func (s *Service) GetToolUsageSummary(ctx context.Context, payload *telem_gen.Ge
 		return nil, oops.E(oops.CodeUnexpected, err, "error fetching tool usage summary data").LogError(ctx, s.logger)
 	}
 
-	return toToolUsageSummaryResult(summary), nil
+	visibility, err := s.demoVisibility(ctx)
+	if err != nil {
+		return nil, err
+	}
+	res = toToolUsageSummaryResult(summary)
+	redactToolUsageSummary(visibility, res)
+	return res, nil
 }
 
 // toolUsageFilters carries the shared filter inputs of the getToolUsage* endpoints.
@@ -3348,6 +3504,12 @@ func (s *Service) resolveToolUsageParamsWithOwners(ctx context.Context, f toolUs
 		})
 	}
 
+	visibility, err := s.demoVisibility(ctx)
+	if err != nil {
+		return repo.GetToolUsageSummaryParams{}, err
+	}
+	userFilters = maskToolUsageUserFilters(visibility, userFilters)
+
 	authorizerUserIDs := s.authorizerUserIDsForUserFilters(ctx, authCtx.ActiveOrganizationID, userFilters)
 
 	// The canonical org is only needed to fold email user filters in the
@@ -3391,7 +3553,7 @@ func (s *Service) resolveToolUsageParamsWithOwners(ctx context.Context, f toolUs
 		AccountType:          conv.PtrValOr(f.AccountType, ""),
 		Statuses:             f.Statuses,
 		Query:                conv.PtrValOr(f.Query, ""),
-		Filters:              toRepoAttributeFilters(f.Filters),
+		Filters:              maskAttributeFilters(visibility, toRepoAttributeFilters(f.Filters)),
 		// The insights board splits one ranking into several cards — servers,
 		// skills, most errors — and ranks tools across every target, so a
 		// limit sized for a single top-N list truncates before the split and
@@ -3497,7 +3659,11 @@ func (s *Service) GetToolUsageUsers(ctx context.Context, payload *telem_gen.GetT
 		return nil, oops.E(oops.CodeUnexpected, err, "error fetching tool usage users").LogError(ctx, s.logger)
 	}
 
-	return &telem_gen.GetToolUsageUsersResult{Users: toToolUsageUserSummaries(users)}, nil
+	visibility, err := s.demoVisibility(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &telem_gen.GetToolUsageUsersResult{Users: redactToolUsageUsers(visibility, toToolUsageUserSummaries(users))}, nil
 }
 
 // GetToolUsageClients returns the MCP clients that called this project's tools.
@@ -3621,7 +3787,11 @@ func (s *Service) GetToolUsageUserTimeSeries(ctx context.Context, payload *telem
 		return nil, oops.E(oops.CodeUnexpected, err, "error fetching tool usage user time series").LogError(ctx, s.logger)
 	}
 
-	return &telem_gen.GetToolUsageUserTimeSeriesResult{UserTimeSeries: toToolUsageUserTimeSeries(series)}, nil
+	visibility, err := s.demoVisibility(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &telem_gen.GetToolUsageUserTimeSeriesResult{UserTimeSeries: redactToolUsageUserTimeSeries(visibility, toToolUsageUserTimeSeries(series))}, nil
 }
 
 // GetToolUsageUsersByTarget returns cross-dimensional usage grouped by target and user identity.
@@ -3652,7 +3822,11 @@ func (s *Service) GetToolUsageUsersByTarget(ctx context.Context, payload *telem_
 		return nil, oops.E(oops.CodeUnexpected, err, "error fetching tool usage users by target").LogError(ctx, s.logger)
 	}
 
-	return &telem_gen.GetToolUsageUsersByTargetResult{UsersByTarget: toToolUsageUsersByTargetRows(rows)}, nil
+	visibility, err := s.demoVisibility(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &telem_gen.GetToolUsageUsersByTargetResult{UsersByTarget: redactToolUsageUsersByTarget(visibility, toToolUsageUsersByTargetRows(rows))}, nil
 }
 
 // GetToolUsageTargetToolBreakdown returns per-tool usage grouped by target.
@@ -3720,6 +3894,12 @@ func (s *Service) ListToolUsageTraces(ctx context.Context, payload *telem_gen.Li
 		})
 	}
 
+	visibility, err := s.demoVisibility(ctx)
+	if err != nil {
+		return nil, err
+	}
+	userFilters = maskToolUsageUserFilters(visibility, userFilters)
+
 	authorizerUserIDs := s.authorizerUserIDsForUserFilters(ctx, authCtx.ActiveOrganizationID, userFilters)
 
 	cursorTimeUnixNano := int64(0)
@@ -3770,7 +3950,7 @@ func (s *Service) ListToolUsageTraces(ctx context.Context, payload *telem_gen.Li
 		AccountType:          conv.PtrValOr(payload.AccountType, ""),
 		Statuses:             statuses,
 		Query:                conv.PtrValOr(payload.Query, ""),
-		Filters:              toRepoAttributeFilters(payload.Filters),
+		Filters:              maskAttributeFilters(visibility, toRepoAttributeFilters(payload.Filters)),
 		SortOrder:            params.sortOrder,
 		CursorTimeUnixNano:   cursorTimeUnixNano,
 		CursorID:             cursorID,
@@ -3792,7 +3972,9 @@ func (s *Service) ListToolUsageTraces(ctx context.Context, payload *telem_gen.Li
 	}
 
 	credentials, ownerNames := s.toolCallCredentials(ctx, authCtx.ActiveOrganizationID, params.projectID, rows)
-	return toToolUsageTracesResult(rows, nextCursor, gatewayLabels, s.authorizerLabels(ctx, authCtx.ActiveOrganizationID, rows), credentials, ownerNames), nil
+	res = toToolUsageTracesResult(rows, nextCursor, gatewayLabels, s.authorizerLabels(ctx, authCtx.ActiveOrganizationID, rows), credentials, ownerNames)
+	redactToolUsageTraces(visibility, res.Traces)
+	return res, nil
 }
 
 // GetToolUsageFilterOptions returns selectable filter options for target-aware MCP and tool usage metrics.
@@ -3848,7 +4030,13 @@ func (s *Service) GetToolUsageFilterOptions(ctx context.Context, payload *telem_
 		options.Users = s.authorizerUserOptions(ctx, authCtx.ActiveOrganizationID, options.Users, options.Authorizers)
 	}
 
-	return toToolUsageFilterOptionsResult(options, params.HostedMCPMatchers, gatewayLabels, payload.OptionTypes), nil
+	visibility, err := s.demoVisibility(ctx)
+	if err != nil {
+		return nil, err
+	}
+	res = toToolUsageFilterOptionsResult(options, params.HostedMCPMatchers, gatewayLabels, payload.OptionTypes)
+	res.Users = redactToolUsageUserOptions(visibility, res.Users)
+	return res, nil
 }
 
 // mcpServerActivityLookbackDays bounds the "ever active" window. Telemetry logs
@@ -5074,8 +5262,13 @@ func (s *Service) ListHooksTraces(ctx context.Context, payload *telem_gen.ListHo
 		return nil, err
 	}
 
+	visibility, err := s.demoVisibility(ctx)
+	if err != nil {
+		return nil, err
+	}
+
 	// Convert attribute filters
-	attributeFilters := toRepoAttributeFilters(payload.Filters)
+	attributeFilters := maskAttributeFilters(visibility, toRepoAttributeFilters(payload.Filters))
 
 	// Query with limit+1 to detect if there are more results
 	canonicalOrg := params.organizationID
@@ -5116,7 +5309,7 @@ func (s *Service) ListHooksTraces(ctx context.Context, payload *telem_gen.ListHo
 			ToolName:          item.ToolName,
 			ToolSource:        item.ToolSource,
 			EventSource:       item.EventSource,
-			UserEmail:         item.UserEmail,
+			UserEmail:         blankHiddenPtr(visibility, item.UserEmail),
 			HookSource:        item.HookSource,
 			SkillName:         item.SkillName,
 		}

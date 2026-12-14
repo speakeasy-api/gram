@@ -273,11 +273,7 @@ func (s *Service) ListGatewaySessions(ctx context.Context, payload *gen.ListGate
 		return nil, err
 	}
 	items := mv.BuildUserSessionListView(viewRows, upstreams, workloads)
-	callerUserID := ""
-	if ac, ok := contextvalues.GetAuthContext(ctx); ok && ac != nil {
-		callerUserID = ac.UserID
-	}
-	if err := s.redactDemoUserSessions(ctx, callerUserID, items); err != nil {
+	if err := s.redactDemoUserSessions(ctx, items); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "redact demo gateway sessions").LogError(ctx, s.logger)
 	}
 	if search != "" && authz.IsDemoOrganization(ctx) {

@@ -43,6 +43,9 @@ func filtersOf(f *gen.ConnectionAttemptFilters) attemptlog.Filters {
 // known subject or network key would otherwise pick out that person's attempts.
 func (s *Service) checkFilters(ctx context.Context, c caller, f *gen.ConnectionAttemptFilters) error {
 	if c.peopleHidden && f != nil && (len(f.People) > 0 || len(f.Networks) > 0) {
+		if c.demo {
+			return oops.E(oops.CodeBadRequest, nil, "people and network filters are not available in the demo organization").LogWarn(ctx, s.logger)
+		}
 		return oops.E(oops.CodeBadRequest, nil, "people and network filters are not available during support access").LogWarn(ctx, s.logger)
 	}
 	return nil

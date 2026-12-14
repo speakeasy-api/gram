@@ -265,8 +265,17 @@ func (s *DiagnosticsService) ListMCPUsageUsers(ctx context.Context, principal Pr
 	if truncated {
 		rows = rows[:maxUsageUsers]
 	}
+	demoRule, err := loadDemoRule(ctx, s.demoRule, principal)
+	if err != nil {
+		return ListMCPUsageUsersOutput{}, err
+	}
 	users := make([]MCPUsageUser, 0, len(rows))
 	for _, row := range rows {
+		// In the demo organization a person other than the caller or a member
+		// is left out.
+		if demoRule.Hides(row.Identifier) {
+			continue
+		}
 		reference, err := s.references.EncodeScoped(
 			principal,
 			subjectKindUser,
@@ -627,6 +636,13 @@ func (s *DiagnosticsService) GetUserMCPStatus(ctx context.Context, principal Pri
 	}
 	identityKind, identifier, err := parseSubjectIdentity(subject)
 	if err != nil {
+		return GetUserMCPStatusOutput{}, ErrSubjectReferenceNotFound
+	}
+	demoRule, err := loadDemoRule(ctx, s.demoRule, principal)
+	if err != nil {
+		return GetUserMCPStatusOutput{}, err
+	}
+	if demoRule.Hides(identifier) {
 		return GetUserMCPStatusOutput{}, ErrSubjectReferenceNotFound
 	}
 

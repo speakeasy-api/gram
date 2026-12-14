@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/speakeasy-api/gram/server/internal/demoprivacy"
 	platformrepo "github.com/speakeasy-api/gram/server/internal/platformmcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/risk"
 	"github.com/speakeasy-api/gram/server/internal/risk/categories"
@@ -59,12 +60,14 @@ type RiskFindingListService struct {
 	clickhouse RiskFindingListReader
 	cursor     *riskCursorCodec
 	now        func() time.Time
+	// demoRule hides other visitors' identities in the demo organization.
+	demoRule demoRuleLoader
 }
 
 // NewRiskFindingListService panics if the cursor key is missing.
 func NewRiskFindingListService(db *pgxpool.Pool, clickhouse RiskFindingListReader, key string) *RiskFindingListService {
 	codec := newRiskCursorCodec(key)
-	return &RiskFindingListService{projects: postgresRiskProjectResolver{queries: platformrepo.New(db)}, policies: riskrepo.New(db), clickhouse: clickhouse, cursor: codec, now: time.Now}
+	return &RiskFindingListService{projects: postgresRiskProjectResolver{queries: platformrepo.New(db)}, policies: riskrepo.New(db), clickhouse: clickhouse, cursor: codec, now: time.Now, demoRule: postgresDemoRule(db)}
 }
 
 func (s *RiskFindingListService) valid() bool {
@@ -378,11 +381,21 @@ func (s *RiskFindingListService) List(ctx context.Context, principal Principal, 
 		}
 		cursor = &decoded
 	}
+	demoRule, err := loadDemoRule(ctx, s.demoRule, principal)
+	if err != nil {
+		return zero, err
+	}
+	// In the demo organization a user filter naming someone other than the
+	// caller or a member matches nothing, as a filter naming an unknown user
+	// does.
+	if demoRule.Hides(input.UserID) {
+		return ListRiskFindingPageOutput{Project: riskProject(project), Findings: []RiskFinding{}, NextCursor: "", Limitations: riskFindingListLimitations}, nil
+	}
 	policies, err := s.visiblePolicies(ctx, principal, project)
 	if err != nil {
 		return zero, err
 	}
-	findings, err := s.listFindings(ctx, principal, project, policies, filters, policyID, resultID, from, to, cursor, limit)
+	findings, hidden, err := s.listFindings(ctx, principal, project, policies, filters, policyID, resultID, from, to, cursor, limit, demoRule)
 	if err != nil {
 		return zero, err
 	}
@@ -401,13 +414,27 @@ func (s *RiskFindingListService) List(ctx context.Context, principal Principal, 
 			return zero, err
 		}
 	}
+	// The user filter matches a substring, so in the demo organization a
+	// finding of a hidden person it happens to match is left out; the cursor
+	// above still advances past it.
+	if filters.UserID != "" && len(hidden) > 0 {
+		kept := make([]RiskFinding, 0, len(output.Findings))
+		for i, finding := range output.Findings {
+			if !hidden[i] {
+				kept = append(kept, finding)
+			}
+		}
+		output.Findings = kept
+	}
 	return output, nil
 }
 
-func (s *RiskFindingListService) listFindings(ctx context.Context, principal Principal, project ResolvedProject, policies map[string]riskrepo.ListRiskFindingPoliciesRow, filters riskFindingFilters, policyID, resultID uuid.NullUUID, from, to *time.Time, cursor *riskCursor, limit int) ([]RiskFinding, error) {
+// listFindings also reports, per finding, whether the demo organization hides
+// the person it is attributed to; such a finding carries no user reference.
+func (s *RiskFindingListService) listFindings(ctx context.Context, principal Principal, project ResolvedProject, policies map[string]riskrepo.ListRiskFindingPoliciesRow, filters riskFindingFilters, policyID, resultID uuid.NullUUID, from, to *time.Time, cursor *riskCursor, limit int, demoRule *demoprivacy.Visibility) ([]RiskFinding, []bool, error) {
 	policyIDs := pushdownPolicyIDs(policies, policyID)
 	if len(policyIDs) == 0 {
-		return []RiskFinding{}, nil
+		return []RiskFinding{}, nil, nil
 	}
 	params := chrepo.ListRiskFindingsParams{
 		OrganizationID:  principal.OrganizationID,
@@ -437,9 +464,10 @@ func (s *RiskFindingListService) listFindings(ctx context.Context, principal Pri
 	}
 	rows, err := s.clickhouse.ListRiskFindings(ctx, params)
 	if err != nil {
-		return nil, fmt.Errorf("%w: list findings", ErrUnavailable)
+		return nil, nil, fmt.Errorf("%w: list findings", ErrUnavailable)
 	}
 	findings := make([]RiskFinding, 0, len(rows))
+	hidden := make([]bool, 0, len(rows))
 	for _, row := range rows {
 		finding := s.finding(policies, row.RiskPolicyID, row.Source, row.RuleID, string(categories.Classify(row.Source, row.RuleID)), row.Tags, row.Confidence, row.MessageCreatedAt)
 		finding.ID = row.ID.String()
@@ -458,12 +486,17 @@ func (s *RiskFindingListService) listFindings(ctx context.Context, principal Pri
 		finding.ChatID = row.ChatID
 		finding.ChatMessageID = row.ChatMessageID
 		finding.UserReference = riskUserReference(s.cursor.key, principal.OrganizationID, cmp.Or(row.ExternalUserID, row.UserID))
+		isHidden := demoRule.HidesAny(row.ExternalUserID, row.UserID)
+		if isHidden {
+			finding.UserReference = ""
+		}
+		hidden = append(hidden, isHidden)
 		// The store holds a partial-mask display string with real boundary
 		// characters; only the canonical marker passes through verbatim.
 		finding.MatchRedacted = findingEvidence(row.MatchRedacted, principal.OrganizationID)
 		findings = append(findings, finding)
 	}
-	return findings, nil
+	return findings, hidden, nil
 }
 
 // finding builds the row fields shared with other finding reads. Every label
@@ -517,6 +550,10 @@ func (s *RiskFindingListService) ListByChat(ctx context.Context, principal Princ
 	if err != nil {
 		return zero, err
 	}
+	demoRule, err := loadDemoRule(ctx, s.demoRule, principal)
+	if err != nil {
+		return zero, err
+	}
 
 	// Walks chat ids downward from an inclusive cursor and reads one extra
 	// row, whose chat id seeds the next cursor.
@@ -531,7 +568,13 @@ func (s *RiskFindingListService) ListByChat(ctx context.Context, principal Princ
 			return zero, fmt.Errorf("%w: group findings by chat", ErrUnavailable)
 		}
 		for _, row := range rows {
-			chats = append(chats, RiskFindingChatSummary{ChatID: row.ChatID, UserReference: riskUserReference(s.cursor.key, principal.OrganizationID, row.ExternalUserID), FindingsCount: safeFindingCount(row.FindingsCount), LatestDetectedAt: row.LatestDetected.UTC().Format(time.RFC3339Nano)})
+			// In the demo organization a chat of someone other than the caller
+			// or a member carries no user reference.
+			userReference := riskUserReference(s.cursor.key, principal.OrganizationID, row.ExternalUserID)
+			if demoRule.Hides(row.ExternalUserID) {
+				userReference = ""
+			}
+			chats = append(chats, RiskFindingChatSummary{ChatID: row.ChatID, UserReference: userReference, FindingsCount: safeFindingCount(row.FindingsCount), LatestDetectedAt: row.LatestDetected.UTC().Format(time.RFC3339Nano)})
 		}
 	}
 

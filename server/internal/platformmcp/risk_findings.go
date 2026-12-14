@@ -41,11 +41,13 @@ type RiskFindingsService struct {
 	findings RiskFindingsReader
 	cursor   *riskCursorCodec
 	now      func() time.Time
+	// demoRule hides other visitors' identities in the demo organization.
+	demoRule demoRuleLoader
 }
 
 func NewRiskFindingsService(db *pgxpool.Pool, findings RiskFindingsReader, key string) *RiskFindingsService {
 	codec := newRiskCursorCodec(key)
-	return &RiskFindingsService{projects: postgresRiskProjectResolver{queries: platformrepo.New(db)}, policies: riskrepo.New(db), findings: findings, cursor: codec, now: time.Now}
+	return &RiskFindingsService{projects: postgresRiskProjectResolver{queries: platformrepo.New(db)}, policies: riskrepo.New(db), findings: findings, cursor: codec, now: time.Now, demoRule: postgresDemoRule(db)}
 }
 
 func (s *RiskFindingsService) valid() bool {
@@ -270,6 +272,10 @@ func (s *RiskFindingsService) List(ctx context.Context, principal Principal, inp
 	for _, alert := range output.Groups {
 		ruleIDs = append(ruleIDs, alert.RuleID)
 	}
+	demoRule, err := loadDemoRule(ctx, s.demoRule, principal)
+	if err != nil {
+		return zero, err
+	}
 	for _, dimension := range dimensions {
 		byRule := map[string][]RiskFindingGroup{}
 		if dimension != "severity" && len(ruleIDs) > 0 {
@@ -280,7 +286,13 @@ func (s *RiskFindingsService) List(ctx context.Context, principal Principal, inp
 			for _, bucket := range buckets {
 				value := findingLabel(bucket.Value)
 				if dimension == "user" {
+					// In the demo organization the bucket of someone other
+					// than the caller or a member keeps its count but no
+					// pseudonym.
 					value = riskUserReference(s.cursor.key, principal.OrganizationID, bucket.Value)
+					if demoRule.Hides(bucket.Value) {
+						value = ""
+					}
 				}
 				byRule[bucket.RuleID] = append(byRule[bucket.RuleID], RiskFindingGroup{Value: value, Count: bucket.Count})
 			}

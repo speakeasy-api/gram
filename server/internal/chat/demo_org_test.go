@@ -223,3 +223,100 @@ func TestCountByUser_DemoOrganizationOmitsOtherVisitorIdentity(t *testing.T) {
 		require.Equal(t, "Name of "+visibleID, user.DisplayName)
 	}
 }
+
+func TestListChats_DemoOrganizationIdentityFiltersSkipOtherVisitors(t *testing.T) {
+	t.Parallel()
+
+	ti := newTestChatService(t)
+	visitorBCtx, chatByUser := seedDemoChats(t, ti)
+
+	list := func(mutate func(*gen.ListChatsPayload)) []string {
+		t.Helper()
+		payload := defaultPayload()
+		mutate(payload)
+		listed, err := ti.service.ListChats(visitorBCtx, payload)
+		require.NoError(t, err)
+		ids := make([]string, 0, len(listed.Chats))
+		for _, chat := range listed.Chats {
+			ids = append(ids, chat.ID)
+		}
+		return ids
+	}
+
+	require.Empty(t, list(func(p *gen.ListChatsPayload) { p.UserID = new(demoChatVisitorAID) }), "a filter on another visitor matches nothing")
+	require.Empty(t, list(func(p *gen.ListChatsPayload) { p.ExternalUserID = new("ext-" + demoChatVisitorAID) }))
+	require.Empty(t, list(func(p *gen.ListChatsPayload) { p.Search = new(demoChatVisitorAID + "@example.com") }), "search does not match another visitor's email")
+	require.Empty(t, list(func(p *gen.ListChatsPayload) { p.Search = new(demoChatVisitorAID + "@accounts.example.com") }))
+
+	member := chatByUser[demoChatMemberID].String()
+	require.Equal(t, []string{member}, list(func(p *gen.ListChatsPayload) { p.UserID = new(demoChatMemberID) }))
+	require.Equal(t, []string{member}, list(func(p *gen.ListChatsPayload) { p.Search = new(demoChatMemberID + "@example.com") }))
+	own := chatByUser[demoChatVisitorBID].String()
+	require.Equal(t, []string{own}, list(func(p *gen.ListChatsPayload) { p.Search = new(demoChatVisitorBID + "@accounts.example.com") }))
+
+	// A chat with no internal owner is matched on identity only when its
+	// external user id is visible.
+	authCtx, ok := contextvalues.GetAuthContext(visitorBCtx)
+	require.True(t, ok)
+	unownedID := uuid.New()
+	_, err := repo.New(ti.conn).UpsertChat(visitorBCtx, repo.UpsertChatParams{
+		ID:             unownedID,
+		ProjectID:      *authCtx.ProjectID,
+		OrganizationID: constants.DemoOrganizationID,
+		UserID:         conv.ToPGTextEmpty(""),
+		ExternalUserID: conv.ToPGText("external-visitor@example.com"),
+		AgentID:        uuid.NullUUID{UUID: uuid.Nil, Valid: false},
+		Title:          conv.ToPGText("imported chat"),
+	})
+	require.NoError(t, err)
+	require.Empty(t, list(func(p *gen.ListChatsPayload) { p.Search = new("external-visitor") }), "search does not match an unowned chat's hidden external id")
+	require.Empty(t, list(func(p *gen.ListChatsPayload) { p.ExternalUserID = new("external-visitor@example.com") }))
+	require.Len(t, list(func(p *gen.ListChatsPayload) { p.Search = new("imported chat") }), 1, "title search still matches")
+
+	payload := defaultPayload()
+	payload.Search = new("imported chat")
+	listed, err := ti.service.ListChats(visitorBCtx, payload)
+	require.NoError(t, err)
+	require.Len(t, listed.Chats, 1)
+	require.Nil(t, listed.Chats[0].ExternalUserID, "an unowned chat's hidden external id is not listed")
+
+	loaded, err := ti.service.LoadChat(visitorBCtx, loadPayload(unownedID.String()))
+	require.NoError(t, err)
+	require.Nil(t, loaded.ExternalUserID, "an unowned chat's hidden external id is not loaded")
+}
+
+func TestCountByUser_DemoOrganizationCountsOtherVisitorsAsUnattributed(t *testing.T) {
+	t.Parallel()
+
+	ti := newTestChatService(t)
+	visitorBCtx, _ := seedDemoChats(t, ti)
+	authCtx, ok := contextvalues.GetAuthContext(visitorBCtx)
+	require.True(t, ok)
+	for range 2 {
+		_, err := repo.New(ti.conn).UpsertChat(visitorBCtx, repo.UpsertChatParams{
+			ID:             uuid.New(),
+			ProjectID:      *authCtx.ProjectID,
+			OrganizationID: constants.DemoOrganizationID,
+			UserID:         conv.ToPGText(demoChatVisitorAID),
+			ExternalUserID: conv.ToPGText("ext-" + demoChatVisitorAID),
+			AgentID:        uuid.NullUUID{UUID: uuid.Nil, Valid: false},
+			Title:          conv.ToPGText("another chat"),
+		})
+		require.NoError(t, err)
+	}
+
+	result, err := ti.service.CountByUser(visitorBCtx, &gen.CountByUserPayload{
+		SessionToken:      nil,
+		ProjectSlugInput:  nil,
+		ChatSessionsToken: nil,
+		From:              nil,
+		To:                nil,
+		Limit:             1,
+	})
+	require.NoError(t, err)
+	require.Equal(t, 5, result.Total)
+	require.Len(t, result.Users, 1)
+	require.Empty(t, result.Users[0].UserID, "another visitor's chats count as unattributed")
+	require.Empty(t, result.Users[0].Email)
+	require.Equal(t, 3, result.Users[0].Count)
+}

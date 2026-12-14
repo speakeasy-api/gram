@@ -404,7 +404,7 @@ const items = () =>
 const PARTIAL =
   "Couldn't check for MCP connection problems, so some may be missing.";
 const EMPTY = "Nothing needs attention this week.";
-const PEOPLE_HIDDEN = "People are hidden during support access.";
+const PEOPLE_HIDDEN = "People are not shown here.";
 const LOAD_ERROR = "Couldn't load this data. Try reloading the page.";
 
 async function settled(): Promise<void> {

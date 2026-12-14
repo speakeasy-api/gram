@@ -18,6 +18,7 @@ import (
 	chatrepo "github.com/speakeasy-api/gram/server/internal/chat/repo"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
+	"github.com/speakeasy-api/gram/server/internal/demoprivacy"
 	platformrepo "github.com/speakeasy-api/gram/server/internal/platformmcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/risk/chatfindings"
 )
@@ -173,6 +174,8 @@ type ChatMetadataService struct {
 	budget       OperationBudget
 	now          func() time.Time
 	riskFindings chatRiskFindings
+	// demoRule hides other visitors' identities in the demo organization.
+	demoRule demoRuleLoader
 }
 
 // NewChatMetadataService composes the listing. A nil database, engine or
@@ -192,6 +195,7 @@ func NewChatMetadataService(db *pgxpool.Pool, engine *authz.Engine, findings *ch
 		budget:       budget,
 		now:          time.Now,
 		riskFindings: chatFindingsReader{reader: findings},
+		demoRule:     postgresDemoRule(db),
 	}
 }
 
@@ -312,6 +316,10 @@ func (s *ChatMetadataService) List(ctx context.Context, principal Principal, inp
 	if err != nil {
 		return zero, err
 	}
+	demoRule, err := loadDemoRule(ctx, s.demoRule, principal)
+	if err != nil {
+		return zero, err
+	}
 
 	hasRiskFilter := chatListHasRiskFilter(list.risk)
 	findingsProject, err := s.riskFindings.ForProject(ctx, chatfindings.Scope{
@@ -332,7 +340,7 @@ func (s *ChatMetadataService) List(ctx context.Context, principal Principal, inp
 	userID, externalUserID := list.scope.userID, ""
 	ownedAgentIDs := list.scope.ownedAgentIDs
 	if input.UserReference != "" {
-		userID, externalUserID, err = s.chatListUserFilter(principal, input.UserReference, &list)
+		userID, externalUserID, err = s.chatListUserFilter(principal, demoRule, input.UserReference, &list)
 		if err != nil {
 			return zero, err
 		}
@@ -378,6 +386,7 @@ func (s *ChatMetadataService) List(ctx context.Context, principal Principal, inp
 		SourceKind:        "",
 		ExcludeSourceKind: "",
 		AccountType:       "",
+		VisibleUserIds:    demoRule.Visible(),
 		Sources:           nonEmpty(list.source),
 		FromTime:          pgtype.Timestamptz{Time: list.window.start, InfinityModifier: pgtype.Finite, Valid: true},
 		ToTime:            pgtype.Timestamptz{Time: list.window.end, InfinityModifier: pgtype.Finite, Valid: true},
@@ -428,6 +437,7 @@ func (s *ChatMetadataService) List(ctx context.Context, principal Principal, inp
 			SourceKind:        "",
 			ExcludeSourceKind: "",
 			AccountType:       "",
+			VisibleUserIds:    demoRule.Visible(),
 			Sources:           nonEmpty(list.source),
 		})
 		if err != nil {
@@ -457,7 +467,7 @@ func (s *ChatMetadataService) List(ctx context.Context, principal Principal, inp
 			return zero, errChatListDuplicateRow
 		}
 		seen[row.ID] = struct{}{}
-		summary, err := s.chatSummary(principal, list, row, riskCounts[row.ID])
+		summary, err := s.chatSummary(principal, list, row, riskCounts[row.ID], demoRule)
 		if err != nil {
 			return zero, err
 		}
@@ -565,13 +575,16 @@ func chatListUserScope(projectID uuid.UUID) string {
 // identifier it names. Only the two columns the chat query filters on are
 // referenceable; an account email is masked on a row but never minted, because
 // the query cannot narrow to it without matching titles as well.
-func (s *ChatMetadataService) chatListUserFilter(principal Principal, reference string, list *chatList) (string, string, error) {
+//
+// In the demo organization a reference to someone other than the caller or a
+// member resolves like an unknown one.
+func (s *ChatMetadataService) chatListUserFilter(principal Principal, demoRule *demoprivacy.Visibility, reference string, list *chatList) (string, string, error) {
 	subject, err := s.references.DecodeScoped(reference, principal, subjectKindUser, chatListUserScope(list.projectID), list.now)
 	if err != nil {
 		return "", "", ErrSubjectReferenceNotFound
 	}
 	identityKind, identifier, err := parseSubjectIdentity(subject)
-	if err != nil {
+	if err != nil || demoRule.Hides(identifier) {
 		return "", "", ErrSubjectReferenceNotFound
 	}
 	list.identity = FormatSubjectIdentity(identityKind, identifier)
@@ -587,8 +600,9 @@ func (s *ChatMetadataService) chatListUserFilter(principal Principal, reference 
 
 // chatSummary projects one row. The identity is masked and, when it is recorded
 // under a column the listing can filter on, accompanied by a reference a
-// follow-up listing can be narrowed with.
-func (s *ChatMetadataService) chatSummary(principal Principal, list chatList, row chatrepo.ListChatsRow, riskFindings int64) (ChatSummary, error) {
+// follow-up listing can be narrowed with. In the demo organization a chat of
+// someone other than the caller or a member carries neither.
+func (s *ChatMetadataService) chatSummary(principal Principal, list chatList, row chatrepo.ListChatsRow, riskFindings int64, demoRule *demoprivacy.Visibility) (ChatSummary, error) {
 	lastMessage := row.CreatedAt.Time
 	if row.LastMessageTimestamp.Valid {
 		lastMessage = row.LastMessageTimestamp.Time
@@ -608,7 +622,7 @@ func (s *ChatMetadataService) chatSummary(principal Principal, list chatList, ro
 		AgentName:         findingLabel(conv.FromPGTextOrEmpty[string](row.AgentName)),
 	}
 	identityKind, identifier := chatIdentity(row)
-	if identifier == "" {
+	if identifier == "" || chatOwnerHidden(demoRule, row) {
 		return summary, nil
 	}
 	summary.MaskedIdentity = maskSubject(identifier)
@@ -694,4 +708,10 @@ func (s *ChatMetadataService) decodeChatListCursor(cursor string, principal Prin
 		end:    end,
 	}
 	return offset, nil
+}
+
+// chatOwnerHidden reports whether the demo organization hides a chat's owner
+// from the caller, under the shared owner rule.
+func chatOwnerHidden(demoRule *demoprivacy.Visibility, row chatrepo.ListChatsRow) bool {
+	return demoRule.HidesOwner(conv.FromPGTextOrEmpty[string](row.UserID), conv.FromPGTextOrEmpty[string](row.ExternalUserID), row.AccountEmail)
 }

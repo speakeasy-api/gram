@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -15,13 +14,12 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/authz"
-	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
+	"github.com/speakeasy-api/gram/server/internal/demoprivacy"
 	"github.com/speakeasy-api/gram/server/internal/mv"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oops"
-	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -63,7 +61,7 @@ func (s *Service) ListRemoteSessions(ctx context.Context, payload *gen.ListRemot
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid cursor").LogError(ctx, logger)
 	}
 
-	if hidden, err := s.isHiddenDemoSubject(ctx, authCtx.UserID, payload.SubjectUrn); err != nil {
+	if hidden, err := s.isHiddenDemoSubject(ctx, payload.SubjectUrn); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "resolve demo remote session subject").LogError(ctx, logger)
 	} else if hidden {
 		return &gen.ListRemoteSessionsResult{Items: []*types.RemoteSession{}, NextCursor: nil}, nil
@@ -102,7 +100,7 @@ func (s *Service) ListRemoteSessions(ctx context.Context, payload *gen.ListRemot
 	for _, row := range rows {
 		items = append(items, mv.BuildRemoteSessionView(row.RemoteSession, conv.FromPGText[string](row.SubjectDisplayName), conv.FromPGText[string](row.SubjectEmail)))
 	}
-	if err := s.redactDemoRemoteSessions(ctx, authCtx.UserID, items); err != nil {
+	if err := s.redactDemoRemoteSessions(ctx, items); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "redact demo remote sessions").LogError(ctx, logger)
 	}
 
@@ -236,50 +234,27 @@ func (s *Service) RevokeRemoteSession(ctx context.Context, payload *gen.RevokeRe
 // isHiddenDemoSubject reports whether subjectURN names a user, in the demo
 // organization, who is neither the caller nor a demo member. A filter on such
 // a subject returns the same empty page as an unknown subject.
-func (s *Service) isHiddenDemoSubject(ctx context.Context, callerUserID string, subjectURN *string) (bool, error) {
-	if !authz.IsDemoOrganization(ctx) || subjectURN == nil {
+func (s *Service) isHiddenDemoSubject(ctx context.Context, subjectURN *string) (bool, error) {
+	if subjectURN == nil {
 		return false, nil
 	}
-	userID, ok := strings.CutPrefix(*subjectURN, "user:")
-	if !ok || userID == "" || userID == callerUserID {
-		return false, nil
-	}
-	memberIDs, err := orgrepo.New(s.db).FilterOrganizationMemberUserIDs(ctx, orgrepo.FilterOrganizationMemberUserIDsParams{
-		OrganizationID: constants.DemoOrganizationID,
-		UserIds:        []string{userID},
-	})
+	demo, err := demoprivacy.Load(ctx, s.db)
 	if err != nil {
-		return false, fmt.Errorf("filter demo org members: %w", err)
+		return false, fmt.Errorf("load demo identity rule: %w", err)
 	}
-	return len(memberIDs) == 0, nil
+	return demo.HidesPrincipal(*subjectURN), nil
 }
 
-func (s *Service) redactDemoRemoteSessions(ctx context.Context, callerUserID string, items []*types.RemoteSession) error {
-	if !authz.IsDemoOrganization(ctx) || len(items) == 0 {
+func (s *Service) redactDemoRemoteSessions(ctx context.Context, items []*types.RemoteSession) error {
+	if len(items) == 0 {
 		return nil
 	}
-	userIDs := make([]string, 0, len(items))
-	for _, item := range items {
-		if userID, ok := strings.CutPrefix(item.SubjectUrn, "user:"); ok && userID != "" {
-			userIDs = append(userIDs, userID)
-		}
-	}
-	if len(userIDs) == 0 {
-		return nil
-	}
-	memberIDs, err := orgrepo.New(s.db).FilterOrganizationMemberUserIDs(ctx, orgrepo.FilterOrganizationMemberUserIDsParams{
-		OrganizationID: constants.DemoOrganizationID,
-		UserIds:        userIDs,
-	})
+	demo, err := demoprivacy.Load(ctx, s.db)
 	if err != nil {
-		return fmt.Errorf("filter demo org members: %w", err)
-	}
-	demoMembers := make(map[string]bool, len(memberIDs))
-	for _, id := range memberIDs {
-		demoMembers[id] = true
+		return fmt.Errorf("load demo identity rule: %w", err)
 	}
 	for _, item := range items {
-		if userID, ok := strings.CutPrefix(item.SubjectUrn, "user:"); ok && userID != "" && userID != callerUserID && !demoMembers[userID] {
+		if demo.HidesPrincipal(item.SubjectUrn) {
 			item.SubjectUrn = ""
 			item.SubjectDisplayName = nil
 			item.SubjectEmail = nil

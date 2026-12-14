@@ -132,42 +132,65 @@ WITH candidate_chats AS (
   LEFT JOIN users u ON u.id = c.user_id AND u.deleted_at IS NULL
   WHERE c.project_id = $3
     AND c.deleted IS FALSE
-    AND ($4 = '' OR c.external_user_id = $4)
+    -- @visible_user_ids, set only in the demo organization, lists the user
+    -- ids and emails whose identity the caller may see. Identity predicates
+    -- (the user and external user filters and identity search) match a chat
+    -- only when its owner is visible: the user id when there is one, otherwise
+    -- every recorded external id and account email. A filter on a hidden
+    -- visitor matches nothing.
+    AND ($4 = '' OR (c.external_user_id = $4 AND ($5::text[] IS NULL OR (
+          (COALESCE(c.user_id, '') = '' OR c.user_id = ANY($5::text[]))
+          AND (COALESCE(c.user_id, '') <> '' OR COALESCE(c.external_user_id, '') = '' OR c.external_user_id = ANY($5::text[]) OR lower(c.external_user_id) = ANY($5::text[]))
+          AND (COALESCE(c.user_id, '') <> '' OR COALESCE(ua.email, '') = '' OR lower(ua.email) = ANY($5::text[]))
+        ))))
     -- @owned_agent_ids widens a @user_id scope to the sessions of agents that
     -- user owns: agent-actor capture leaves user_id NULL, so an agent's
     -- sessions would otherwise belong to nobody. A row that
     -- also carries a human identity (user_id or external_user_id) is that
     -- human's, whatever agent_id says.
-    AND ($5 = '' OR c.user_id = $5 OR (c.user_id IS NULL AND COALESCE(c.external_user_id, '') = '' AND c.agent_id = ANY($6::uuid[])))
+    AND ($6 = '' OR (c.user_id = $6 AND ($5::text[] IS NULL OR (
+          (COALESCE(c.user_id, '') = '' OR c.user_id = ANY($5::text[]))
+          AND (COALESCE(c.user_id, '') <> '' OR COALESCE(c.external_user_id, '') = '' OR c.external_user_id = ANY($5::text[]) OR lower(c.external_user_id) = ANY($5::text[]))
+          AND (COALESCE(c.user_id, '') <> '' OR COALESCE(ua.email, '') = '' OR lower(ua.email) = ANY($5::text[]))
+        ))) OR (c.user_id IS NULL AND COALESCE(c.external_user_id, '') = '' AND c.agent_id = ANY($7::uuid[])))
     -- An agent's sessions are the ones capture stamped with it plus the
     -- threads of the assistant bound to it: the assistant runtime never stamps
     -- chats.agent_id. ListChats and CountChats must share this filter.
     AND (
-      $7::uuid IS NULL
-      OR c.agent_id = $7::uuid
+      $8::uuid IS NULL
+      OR c.agent_id = $8::uuid
       OR c.id IN (
         SELECT bound_thread.chat_id
         FROM assistant_agent_bindings bound
         JOIN assistants bound_assistant ON bound_assistant.id = bound.original_assistant_id AND bound_assistant.project_id = $3 AND bound_assistant.deleted IS FALSE
         JOIN assistant_threads bound_thread ON bound_thread.project_id = $3 AND bound_thread.assistant_id = bound_assistant.id AND bound_thread.deleted IS FALSE
-        WHERE bound.original_agent_id = $7::uuid
+        WHERE bound.original_agent_id = $8::uuid
           AND bound.project_id = $3
           AND bound.deleted IS FALSE
       )
     )
     AND (
-      $8::text = ''
-      OR ($8::text = 'true' AND c.pinned_at IS NOT NULL)
-      OR ($8::text = 'false' AND c.pinned_at IS NULL)
+      $9::text = ''
+      OR ($9::text = 'true' AND c.pinned_at IS NOT NULL)
+      OR ($9::text = 'false' AND c.pinned_at IS NULL)
     )
     AND (
-      $9 = ''
-      OR c.id::text ILIKE '%' || $9 || '%'
-      OR c.external_user_id ILIKE '%' || $9 || '%'
-      OR c.title ILIKE '%' || $9 || '%'
-      OR u.display_name ILIKE '%' || $9 || '%'
-      OR u.email ILIKE '%' || $9 || '%'
-      OR ua.email ILIKE '%' || $9 || '%'
+      $10 = ''
+      OR c.id::text ILIKE '%' || $10 || '%'
+      OR c.title ILIKE '%' || $10 || '%'
+      OR (
+        ($5::text[] IS NULL OR (
+          (COALESCE(c.user_id, '') = '' OR c.user_id = ANY($5::text[]))
+          AND (COALESCE(c.user_id, '') <> '' OR COALESCE(c.external_user_id, '') = '' OR c.external_user_id = ANY($5::text[]) OR lower(c.external_user_id) = ANY($5::text[]))
+          AND (COALESCE(c.user_id, '') <> '' OR COALESCE(ua.email, '') = '' OR lower(ua.email) = ANY($5::text[]))
+        ))
+        AND (
+          c.external_user_id ILIKE '%' || $10 || '%'
+          OR u.display_name ILIKE '%' || $10 || '%'
+          OR u.email ILIKE '%' || $10 || '%'
+          OR ua.email ILIKE '%' || $10 || '%'
+        )
+      )
     )
     -- Eager runtime warmup persists a blank chat, not a user session.
     -- Apply this outside the optional assistant filter for ordinary lists too.
@@ -179,53 +202,53 @@ WITH candidate_chats AS (
         AND warmup.source_kind = 'warmup'
     )
     AND (
-      $10 = ''
+      $11 = ''
       OR EXISTS (
         SELECT 1 FROM assistant_threads at
         WHERE at.chat_id = c.id
           AND at.project_id = $3
-          AND at.assistant_id = $10::uuid
+          AND at.assistant_id = $11::uuid
           AND at.deleted IS FALSE
           -- Optional source-kind dimension so setup/onboarding and runtime
           -- threads for the same assistant don't pollute each other's listing.
           -- @source_kind keeps only threads of that kind (onboarding passes
           -- 'setup'); @exclude_source_kind drops threads of that kind (runtime
           -- views pass 'setup'). Empty string on either disables that side.
-          AND ($11::text = '' OR at.source_kind = $11::text)
-          AND ($12::text = '' OR at.source_kind <> $12::text)
+          AND ($12::text = '' OR at.source_kind = $12::text)
+          AND ($13::text = '' OR at.source_kind <> $13::text)
       )
     )
     AND (
-      $13::text = ''
+      $14::text = ''
       OR (
-        $13::text = 'true'
-        AND c.id = ANY($14::uuid[])
+        $14::text = 'true'
+        AND c.id = ANY($15::uuid[])
       )
       OR (
-        $13::text = 'false'
-        AND NOT COALESCE(c.id = ANY($14::uuid[]), FALSE)
+        $14::text = 'false'
+        AND NOT COALESCE(c.id = ANY($15::uuid[]), FALSE)
       )
     )
     AND (
-      $15::text = ''
-      OR ua.account_type = $15::text
+      $16::text = ''
+      OR ua.account_type = $16::text
       -- Rows without a classified account type are treated as 'team' so the
       -- team filter stays backwards-compatible with pre-classification chats.
       OR (
-        $15::text = 'team'
+        $16::text = 'team'
         AND (ua.account_type IS NULL OR ua.account_type = '')
       )
     )
     AND (
-      $16::int < 0
-      OR c.id = ANY($14::uuid[])
+      $17::int < 0
+      OR c.id = ANY($15::uuid[])
     )
     AND (
-      coalesce(cardinality($17::text[]), 0) = 0
+      coalesce(cardinality($18::text[]), 0) = 0
       -- Proxied sessions match the LiteLLM filter even when a native hook
       -- stream owns every transcript row (proxied rows are suppressed as
       -- duplicates, so the message-source probe alone would miss them).
-      OR ('litellm' = ANY ($17::text[]) AND c.litellm_proxied)
+      OR ('litellm' = ANY ($18::text[]) AND c.litellm_proxied)
       OR coalesce(c.session_surface, CASE WHEN EXISTS (SELECT 1 FROM chat_session_links tag_link WHERE tag_link.project_id = $3::uuid AND tag_link.child_chat_id = c.id AND tag_link.kind = 'subagent' AND tag_link.source_surface = 'claude-tag') THEN 'claude-tag' END, (
         SELECT cmsrc.source
         FROM chat_messages cmsrc
@@ -235,7 +258,7 @@ WITH candidate_chats AS (
           AND cmsrc.source <> ''
         ORDER BY cmsrc.created_at DESC
         LIMIT 1
-      )) = ANY ($17::text[])
+      )) = ANY ($18::text[])
     )
 ),
 chat_activity AS (
@@ -266,6 +289,7 @@ type CountChatsParams struct {
 	ToTime            pgtype.Timestamptz
 	ProjectID         uuid.UUID
 	ExternalUserID    interface{}
+	VisibleUserIds    []string
 	UserID            interface{}
 	OwnedAgentIds     []uuid.UUID
 	AgentID           uuid.NullUUID
@@ -298,6 +322,7 @@ func (q *Queries) CountChats(ctx context.Context, arg CountChatsParams) (int64, 
 		arg.ToTime,
 		arg.ProjectID,
 		arg.ExternalUserID,
+		arg.VisibleUserIds,
 		arg.UserID,
 		arg.OwnedAgentIds,
 		arg.AgentID,
@@ -2627,40 +2652,63 @@ WITH candidate_chats AS (
   WHERE c.project_id = $1
     AND ($2::uuid IS NULL OR c.id = $2::uuid)
     AND c.deleted IS FALSE
-    AND ($3 = '' OR c.external_user_id = $3)
+    -- @visible_user_ids, set only in the demo organization, lists the user
+    -- ids and emails whose identity the caller may see. Identity predicates
+    -- (the user and external user filters and identity search) match a chat
+    -- only when its owner is visible: the user id when there is one, otherwise
+    -- every recorded external id and account email. A filter on a hidden
+    -- visitor matches nothing.
+    AND ($3 = '' OR (c.external_user_id = $3 AND ($4::text[] IS NULL OR (
+          (COALESCE(c.user_id, '') = '' OR c.user_id = ANY($4::text[]))
+          AND (COALESCE(c.user_id, '') <> '' OR COALESCE(c.external_user_id, '') = '' OR c.external_user_id = ANY($4::text[]) OR lower(c.external_user_id) = ANY($4::text[]))
+          AND (COALESCE(c.user_id, '') <> '' OR COALESCE(ua.email, '') = '' OR lower(ua.email) = ANY($4::text[]))
+        ))))
     -- @owned_agent_ids widens a @user_id scope to the sessions of agents that
     -- user owns: agent-actor capture leaves user_id NULL, so an agent's
     -- sessions would otherwise belong to nobody.
-    AND ($4 = '' OR c.user_id = $4 OR (c.user_id IS NULL AND COALESCE(c.external_user_id, '') = '' AND c.agent_id = ANY($5::uuid[])))
+    AND ($5 = '' OR (c.user_id = $5 AND ($4::text[] IS NULL OR (
+          (COALESCE(c.user_id, '') = '' OR c.user_id = ANY($4::text[]))
+          AND (COALESCE(c.user_id, '') <> '' OR COALESCE(c.external_user_id, '') = '' OR c.external_user_id = ANY($4::text[]) OR lower(c.external_user_id) = ANY($4::text[]))
+          AND (COALESCE(c.user_id, '') <> '' OR COALESCE(ua.email, '') = '' OR lower(ua.email) = ANY($4::text[]))
+        ))) OR (c.user_id IS NULL AND COALESCE(c.external_user_id, '') = '' AND c.agent_id = ANY($6::uuid[])))
     -- An agent's sessions are the ones capture stamped with it plus the
     -- threads of the assistant bound to it: the assistant runtime never stamps
     -- chats.agent_id. ListChats and CountChats must share this filter.
     AND (
-      $6::uuid IS NULL
-      OR c.agent_id = $6::uuid
+      $7::uuid IS NULL
+      OR c.agent_id = $7::uuid
       OR c.id IN (
         SELECT bound_thread.chat_id
         FROM assistant_agent_bindings bound
         JOIN assistants bound_assistant ON bound_assistant.id = bound.original_assistant_id AND bound_assistant.project_id = $1 AND bound_assistant.deleted IS FALSE
         JOIN assistant_threads bound_thread ON bound_thread.project_id = $1 AND bound_thread.assistant_id = bound_assistant.id AND bound_thread.deleted IS FALSE
-        WHERE bound.original_agent_id = $6::uuid
+        WHERE bound.original_agent_id = $7::uuid
           AND bound.project_id = $1
           AND bound.deleted IS FALSE
       )
     )
     AND (
-      $7::text = ''
-      OR ($7::text = 'true' AND c.pinned_at IS NOT NULL)
-      OR ($7::text = 'false' AND c.pinned_at IS NULL)
+      $8::text = ''
+      OR ($8::text = 'true' AND c.pinned_at IS NOT NULL)
+      OR ($8::text = 'false' AND c.pinned_at IS NULL)
     )
     AND (
-      $8 = ''
-      OR c.id::text ILIKE '%' || $8 || '%'
-      OR c.external_user_id ILIKE '%' || $8 || '%'
-      OR c.title ILIKE '%' || $8 || '%'
-      OR u.display_name ILIKE '%' || $8 || '%'
-      OR u.email ILIKE '%' || $8 || '%'
-      OR ua.email ILIKE '%' || $8 || '%'
+      $9 = ''
+      OR c.id::text ILIKE '%' || $9 || '%'
+      OR c.title ILIKE '%' || $9 || '%'
+      OR (
+        ($4::text[] IS NULL OR (
+          (COALESCE(c.user_id, '') = '' OR c.user_id = ANY($4::text[]))
+          AND (COALESCE(c.user_id, '') <> '' OR COALESCE(c.external_user_id, '') = '' OR c.external_user_id = ANY($4::text[]) OR lower(c.external_user_id) = ANY($4::text[]))
+          AND (COALESCE(c.user_id, '') <> '' OR COALESCE(ua.email, '') = '' OR lower(ua.email) = ANY($4::text[]))
+        ))
+        AND (
+          c.external_user_id ILIKE '%' || $9 || '%'
+          OR u.display_name ILIKE '%' || $9 || '%'
+          OR u.email ILIKE '%' || $9 || '%'
+          OR ua.email ILIKE '%' || $9 || '%'
+        )
+      )
     )
     -- Eager runtime warmup persists a blank chat, not a user session.
     -- Apply this outside the optional assistant filter for ordinary lists too.
@@ -2672,53 +2720,53 @@ WITH candidate_chats AS (
         AND warmup.source_kind = 'warmup'
     )
     AND (
-      $9 = ''
+      $10 = ''
       OR EXISTS (
         SELECT 1 FROM assistant_threads at
         WHERE at.chat_id = c.id
           AND at.project_id = $1
-          AND at.assistant_id = $9::uuid
+          AND at.assistant_id = $10::uuid
           AND at.deleted IS FALSE
           -- Optional source-kind dimension so setup/onboarding and runtime
           -- threads for the same assistant don't pollute each other's listing.
           -- @source_kind keeps only threads of that kind (onboarding passes
           -- 'setup'); @exclude_source_kind drops threads of that kind (runtime
           -- views pass 'setup'). Empty string on either disables that side.
-          AND ($10::text = '' OR at.source_kind = $10::text)
-          AND ($11::text = '' OR at.source_kind <> $11::text)
+          AND ($11::text = '' OR at.source_kind = $11::text)
+          AND ($12::text = '' OR at.source_kind <> $12::text)
       )
     )
     AND (
-      $12::text = ''
+      $13::text = ''
       OR (
-        $12::text = 'true'
-        AND c.id = ANY($13::uuid[])
+        $13::text = 'true'
+        AND c.id = ANY($14::uuid[])
       )
       OR (
-        $12::text = 'false'
-        AND NOT COALESCE(c.id = ANY($13::uuid[]), FALSE)
+        $13::text = 'false'
+        AND NOT COALESCE(c.id = ANY($14::uuid[]), FALSE)
       )
     )
     AND (
-      $14::text = ''
-      OR ua.account_type = $14::text
+      $15::text = ''
+      OR ua.account_type = $15::text
       -- Rows without a classified account type are treated as 'team' so the
       -- team filter stays backwards-compatible with pre-classification chats.
       OR (
-        $14::text = 'team'
+        $15::text = 'team'
         AND (ua.account_type IS NULL OR ua.account_type = '')
       )
     )
     AND (
-      $15::int < 0
-      OR c.id = ANY($13::uuid[])
+      $16::int < 0
+      OR c.id = ANY($14::uuid[])
     )
     AND (
-      coalesce(cardinality($16::text[]), 0) = 0
+      coalesce(cardinality($17::text[]), 0) = 0
       -- Proxied sessions match the LiteLLM filter even when a native hook
       -- stream owns every transcript row (proxied rows are suppressed as
       -- duplicates, so the message-source probe alone would miss them).
-      OR ('litellm' = ANY ($16::text[]) AND c.litellm_proxied)
+      OR ('litellm' = ANY ($17::text[]) AND c.litellm_proxied)
       OR coalesce(c.session_surface, CASE WHEN EXISTS (SELECT 1 FROM chat_session_links tag_link WHERE tag_link.project_id = $1::uuid AND tag_link.child_chat_id = c.id AND tag_link.kind = 'subagent' AND tag_link.source_surface = 'claude-tag') THEN 'claude-tag' END, (
         SELECT cmsrc.source
         FROM chat_messages cmsrc
@@ -2728,7 +2776,7 @@ WITH candidate_chats AS (
           AND cmsrc.source <> ''
         ORDER BY cmsrc.created_at DESC
         LIMIT 1
-      )) = ANY ($16::text[])
+      )) = ANY ($17::text[])
     )
 ),
 chat_stats AS (
@@ -2740,7 +2788,7 @@ chat_stats AS (
   -- inflating either value.
   SELECT
     cc.id,
-    CASE WHEN $17 = 'num_messages' THEN (
+    CASE WHEN $18 = 'num_messages' THEN (
       -- COUNT(*) rather than COUNT(cm.id) so the probe stays index-only.
       SELECT COUNT(*)::integer
       FROM chat_messages cm
@@ -2782,8 +2830,8 @@ filtered_chats AS (
   -- would evict an actively-writing chat the moment a new message lands past
   -- the caller's @to — the dashboard freezes @to when a range is picked, so
   -- running sessions would flicker out of the list until the next reload.
-  WHERE ($18::timestamptz IS NULL OR cs.last_message_timestamp >= $18)
-    AND ($19::timestamptz IS NULL OR cc.created_at <= $19)
+  WHERE ($19::timestamptz IS NULL OR cs.last_message_timestamp >= $19)
+    AND ($20::timestamptz IS NULL OR cc.created_at <= $20)
 ),
 limited_chats AS (
   -- Only ordering, paging and the total run over every filtered chat; the
@@ -2818,18 +2866,18 @@ limited_chats AS (
         -- reorder recency.
         -- pinned_first lists pinned chats ahead of the rest; NULL when off, so
         -- it does not affect the order.
-        CASE WHEN $20::boolean THEN fc.pinned_at IS NOT NULL END DESC NULLS LAST,
-        CASE WHEN $17 = 'last_message_timestamp' AND $21 = 'desc' THEN fc.last_message_timestamp END DESC NULLS LAST,
-        CASE WHEN $17 = 'last_message_timestamp' AND $21 = 'asc' THEN fc.last_message_timestamp END ASC NULLS LAST,
-        CASE WHEN $17 = 'num_messages' AND $21 = 'desc' THEN fc.sort_num_messages END DESC NULLS LAST,
-        CASE WHEN $17 = 'num_messages' AND $21 = 'asc' THEN fc.sort_num_messages END ASC NULLS LAST,
+        CASE WHEN $21::boolean THEN fc.pinned_at IS NOT NULL END DESC NULLS LAST,
+        CASE WHEN $18 = 'last_message_timestamp' AND $22 = 'desc' THEN fc.last_message_timestamp END DESC NULLS LAST,
+        CASE WHEN $18 = 'last_message_timestamp' AND $22 = 'asc' THEN fc.last_message_timestamp END ASC NULLS LAST,
+        CASE WHEN $18 = 'num_messages' AND $22 = 'desc' THEN fc.sort_num_messages END DESC NULLS LAST,
+        CASE WHEN $18 = 'num_messages' AND $22 = 'asc' THEN fc.sort_num_messages END ASC NULLS LAST,
         fc.last_message_timestamp DESC,
         fc.id DESC
     ) AS page_position
   FROM filtered_chats fc
   ORDER BY page_position
-  LIMIT $23
-  OFFSET $22
+  LIMIT $24
+  OFFSET $23
 ),
 page_chats AS (
   SELECT
@@ -2883,7 +2931,7 @@ page_chats AS (
     SELECT at.id AS thread_id
     FROM assistant_threads at
     WHERE at.chat_id = lc.id AND at.project_id = $1 AND at.deleted IS FALSE
-    ORDER BY ($9 <> '' AND at.assistant_id::text = $9) DESC, at.last_event_at DESC, at.id DESC
+    ORDER BY ($10 <> '' AND at.assistant_id::text = $10) DESC, at.last_event_at DESC, at.id DESC
     LIMIT 1
   ) picked ON TRUE
   LEFT JOIN assistant_threads thread ON thread.id = picked.thread_id AND thread.project_id = $1
@@ -2944,6 +2992,7 @@ type ListChatsParams struct {
 	ProjectID         uuid.UUID
 	ChatID            uuid.NullUUID
 	ExternalUserID    interface{}
+	VisibleUserIds    []string
 	UserID            interface{}
 	OwnedAgentIds     []uuid.UUID
 	AgentID           uuid.NullUUID
@@ -3002,6 +3051,7 @@ func (q *Queries) ListChats(ctx context.Context, arg ListChatsParams) ([]ListCha
 		arg.ProjectID,
 		arg.ChatID,
 		arg.ExternalUserID,
+		arg.VisibleUserIds,
 		arg.UserID,
 		arg.OwnedAgentIds,
 		arg.AgentID,

@@ -480,13 +480,27 @@ WITH candidate_chats AS (
   LEFT JOIN users u ON u.id = c.user_id AND u.deleted_at IS NULL
   WHERE c.project_id = @project_id
     AND c.deleted IS FALSE
-    AND (@external_user_id = '' OR c.external_user_id = @external_user_id)
+    -- @visible_user_ids, set only in the demo organization, lists the user
+    -- ids and emails whose identity the caller may see. Identity predicates
+    -- (the user and external user filters and identity search) match a chat
+    -- only when its owner is visible: the user id when there is one, otherwise
+    -- every recorded external id and account email. A filter on a hidden
+    -- visitor matches nothing.
+    AND (@external_user_id = '' OR (c.external_user_id = @external_user_id AND (sqlc.narg(visible_user_ids)::text[] IS NULL OR (
+          (COALESCE(c.user_id, '') = '' OR c.user_id = ANY(sqlc.narg(visible_user_ids)::text[]))
+          AND (COALESCE(c.user_id, '') <> '' OR COALESCE(c.external_user_id, '') = '' OR c.external_user_id = ANY(sqlc.narg(visible_user_ids)::text[]) OR lower(c.external_user_id) = ANY(sqlc.narg(visible_user_ids)::text[]))
+          AND (COALESCE(c.user_id, '') <> '' OR COALESCE(ua.email, '') = '' OR lower(ua.email) = ANY(sqlc.narg(visible_user_ids)::text[]))
+        ))))
     -- @owned_agent_ids widens a @user_id scope to the sessions of agents that
     -- user owns: agent-actor capture leaves user_id NULL, so an agent's
     -- sessions would otherwise belong to nobody. A row that
     -- also carries a human identity (user_id or external_user_id) is that
     -- human's, whatever agent_id says.
-    AND (@user_id = '' OR c.user_id = @user_id OR (c.user_id IS NULL AND COALESCE(c.external_user_id, '') = '' AND c.agent_id = ANY(@owned_agent_ids::uuid[])))
+    AND (@user_id = '' OR (c.user_id = @user_id AND (sqlc.narg(visible_user_ids)::text[] IS NULL OR (
+          (COALESCE(c.user_id, '') = '' OR c.user_id = ANY(sqlc.narg(visible_user_ids)::text[]))
+          AND (COALESCE(c.user_id, '') <> '' OR COALESCE(c.external_user_id, '') = '' OR c.external_user_id = ANY(sqlc.narg(visible_user_ids)::text[]) OR lower(c.external_user_id) = ANY(sqlc.narg(visible_user_ids)::text[]))
+          AND (COALESCE(c.user_id, '') <> '' OR COALESCE(ua.email, '') = '' OR lower(ua.email) = ANY(sqlc.narg(visible_user_ids)::text[]))
+        ))) OR (c.user_id IS NULL AND COALESCE(c.external_user_id, '') = '' AND c.agent_id = ANY(@owned_agent_ids::uuid[])))
     -- An agent's sessions are the ones capture stamped with it plus the
     -- threads of the assistant bound to it: the assistant runtime never stamps
     -- chats.agent_id. ListChats and CountChats must share this filter.
@@ -511,11 +525,20 @@ WITH candidate_chats AS (
     AND (
       @search = ''
       OR c.id::text ILIKE '%' || @search || '%'
-      OR c.external_user_id ILIKE '%' || @search || '%'
       OR c.title ILIKE '%' || @search || '%'
-      OR u.display_name ILIKE '%' || @search || '%'
-      OR u.email ILIKE '%' || @search || '%'
-      OR ua.email ILIKE '%' || @search || '%'
+      OR (
+        (sqlc.narg(visible_user_ids)::text[] IS NULL OR (
+          (COALESCE(c.user_id, '') = '' OR c.user_id = ANY(sqlc.narg(visible_user_ids)::text[]))
+          AND (COALESCE(c.user_id, '') <> '' OR COALESCE(c.external_user_id, '') = '' OR c.external_user_id = ANY(sqlc.narg(visible_user_ids)::text[]) OR lower(c.external_user_id) = ANY(sqlc.narg(visible_user_ids)::text[]))
+          AND (COALESCE(c.user_id, '') <> '' OR COALESCE(ua.email, '') = '' OR lower(ua.email) = ANY(sqlc.narg(visible_user_ids)::text[]))
+        ))
+        AND (
+          c.external_user_id ILIKE '%' || @search || '%'
+          OR u.display_name ILIKE '%' || @search || '%'
+          OR u.email ILIKE '%' || @search || '%'
+          OR ua.email ILIKE '%' || @search || '%'
+        )
+      )
     )
     -- Eager runtime warmup persists a blank chat, not a user session.
     -- Apply this outside the optional assistant filter for ordinary lists too.
@@ -698,11 +721,25 @@ WITH candidate_chats AS (
   WHERE c.project_id = @project_id
     AND (sqlc.narg(chat_id)::uuid IS NULL OR c.id = sqlc.narg(chat_id)::uuid)
     AND c.deleted IS FALSE
-    AND (@external_user_id = '' OR c.external_user_id = @external_user_id)
+    -- @visible_user_ids, set only in the demo organization, lists the user
+    -- ids and emails whose identity the caller may see. Identity predicates
+    -- (the user and external user filters and identity search) match a chat
+    -- only when its owner is visible: the user id when there is one, otherwise
+    -- every recorded external id and account email. A filter on a hidden
+    -- visitor matches nothing.
+    AND (@external_user_id = '' OR (c.external_user_id = @external_user_id AND (sqlc.narg(visible_user_ids)::text[] IS NULL OR (
+          (COALESCE(c.user_id, '') = '' OR c.user_id = ANY(sqlc.narg(visible_user_ids)::text[]))
+          AND (COALESCE(c.user_id, '') <> '' OR COALESCE(c.external_user_id, '') = '' OR c.external_user_id = ANY(sqlc.narg(visible_user_ids)::text[]) OR lower(c.external_user_id) = ANY(sqlc.narg(visible_user_ids)::text[]))
+          AND (COALESCE(c.user_id, '') <> '' OR COALESCE(ua.email, '') = '' OR lower(ua.email) = ANY(sqlc.narg(visible_user_ids)::text[]))
+        ))))
     -- @owned_agent_ids widens a @user_id scope to the sessions of agents that
     -- user owns: agent-actor capture leaves user_id NULL, so an agent's
     -- sessions would otherwise belong to nobody.
-    AND (@user_id = '' OR c.user_id = @user_id OR (c.user_id IS NULL AND COALESCE(c.external_user_id, '') = '' AND c.agent_id = ANY(@owned_agent_ids::uuid[])))
+    AND (@user_id = '' OR (c.user_id = @user_id AND (sqlc.narg(visible_user_ids)::text[] IS NULL OR (
+          (COALESCE(c.user_id, '') = '' OR c.user_id = ANY(sqlc.narg(visible_user_ids)::text[]))
+          AND (COALESCE(c.user_id, '') <> '' OR COALESCE(c.external_user_id, '') = '' OR c.external_user_id = ANY(sqlc.narg(visible_user_ids)::text[]) OR lower(c.external_user_id) = ANY(sqlc.narg(visible_user_ids)::text[]))
+          AND (COALESCE(c.user_id, '') <> '' OR COALESCE(ua.email, '') = '' OR lower(ua.email) = ANY(sqlc.narg(visible_user_ids)::text[]))
+        ))) OR (c.user_id IS NULL AND COALESCE(c.external_user_id, '') = '' AND c.agent_id = ANY(@owned_agent_ids::uuid[])))
     -- An agent's sessions are the ones capture stamped with it plus the
     -- threads of the assistant bound to it: the assistant runtime never stamps
     -- chats.agent_id. ListChats and CountChats must share this filter.
@@ -727,11 +764,20 @@ WITH candidate_chats AS (
     AND (
       @search = ''
       OR c.id::text ILIKE '%' || @search || '%'
-      OR c.external_user_id ILIKE '%' || @search || '%'
       OR c.title ILIKE '%' || @search || '%'
-      OR u.display_name ILIKE '%' || @search || '%'
-      OR u.email ILIKE '%' || @search || '%'
-      OR ua.email ILIKE '%' || @search || '%'
+      OR (
+        (sqlc.narg(visible_user_ids)::text[] IS NULL OR (
+          (COALESCE(c.user_id, '') = '' OR c.user_id = ANY(sqlc.narg(visible_user_ids)::text[]))
+          AND (COALESCE(c.user_id, '') <> '' OR COALESCE(c.external_user_id, '') = '' OR c.external_user_id = ANY(sqlc.narg(visible_user_ids)::text[]) OR lower(c.external_user_id) = ANY(sqlc.narg(visible_user_ids)::text[]))
+          AND (COALESCE(c.user_id, '') <> '' OR COALESCE(ua.email, '') = '' OR lower(ua.email) = ANY(sqlc.narg(visible_user_ids)::text[]))
+        ))
+        AND (
+          c.external_user_id ILIKE '%' || @search || '%'
+          OR u.display_name ILIKE '%' || @search || '%'
+          OR u.email ILIKE '%' || @search || '%'
+          OR ua.email ILIKE '%' || @search || '%'
+        )
+      )
     )
     -- Eager runtime warmup persists a blank chat, not a user session.
     -- Apply this outside the optional assistant filter for ordinary lists too.

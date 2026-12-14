@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	agentsrepo "github.com/speakeasy-api/gram/server/internal/agents/repo"
+	"github.com/speakeasy-api/gram/server/internal/demoprivacy"
 	telemetrysvc "github.com/speakeasy-api/gram/server/internal/telemetry"
 	telemetryrepo "github.com/speakeasy-api/gram/server/internal/telemetry/repo"
 )
@@ -276,9 +277,13 @@ func (s *DiagnosticsService) SearchToolCalls(ctx context.Context, principal Prin
 		}
 	}
 
+	demoRule, err := loadDemoRule(ctx, s.demoRule, principal)
+	if err != nil {
+		return SearchToolCallsOutput{}, err
+	}
 	var userFilters []telemetryrepo.ToolUsageUserFilter
 	if input.UserReference != "" {
-		userFilters, err = s.toolCallSearchUserFilter(ctx, principal, input.UserReference, &search)
+		userFilters, err = s.toolCallSearchUserFilter(ctx, principal, demoRule, input.UserReference, &search)
 		if err != nil {
 			return SearchToolCallsOutput{}, err
 		}
@@ -369,7 +374,7 @@ func (s *DiagnosticsService) SearchToolCalls(ctx context.Context, principal Prin
 	}
 	calls := make([]ToolCallMatch, 0, len(rows))
 	for _, row := range rows {
-		call, err := s.toolCallMatch(principal, search, row, agentNames)
+		call, err := s.toolCallMatch(principal, search, row, agentNames, demoRule)
 		if err != nil {
 			return SearchToolCallsOutput{}, err
 		}
@@ -683,7 +688,7 @@ func (s *DiagnosticsService) toolCallSearchServer(ctx context.Context, principal
 // filter. A reference is accepted from a previous search page in this project,
 // or from list_mcp_usage_users when the search is narrowed to the same MCP and
 // window that minted it.
-func (s *DiagnosticsService) toolCallSearchUserFilter(ctx context.Context, principal Principal, reference string, search *toolCallSearch) ([]telemetryrepo.ToolUsageUserFilter, error) {
+func (s *DiagnosticsService) toolCallSearchUserFilter(ctx context.Context, principal Principal, demoRule *demoprivacy.Visibility, reference string, search *toolCallSearch) ([]telemetryrepo.ToolUsageUserFilter, error) {
 	subject, err := s.references.DecodeScoped(reference, principal, subjectKindUser, toolCallSearchUserScope(search.projectID), search.now)
 	if err != nil && search.mcpID != "" {
 		subject, err = s.references.DecodeScoped(reference, principal, subjectKindUser, queryScope(search.projectID, search.mcpID, string(search.window.Window)), search.now)
@@ -696,7 +701,7 @@ func (s *DiagnosticsService) toolCallSearchUserFilter(ctx context.Context, princ
 		return nil, ErrSubjectReferenceNotFound
 	}
 	kind, ok := toolUsageUserKind(identityKind)
-	if !ok {
+	if !ok || demoRule.Hides(identifier) {
 		return nil, ErrSubjectReferenceNotFound
 	}
 	search.identity = FormatSubjectIdentity(identityKind, identifier)
@@ -790,7 +795,10 @@ func (s *DiagnosticsService) toolCallSearchEnvelope(ctx context.Context, search 
 // non-human principal, as list_recent_tool_calls and list_chats report it, and
 // it is narrowed to with agent_id rather than a person reference. Unknown
 // actors get neither.
-func (s *DiagnosticsService) toolCallMatch(principal Principal, search toolCallSearch, row telemetryrepo.ToolUsageTraceSummary, agentNames map[string]string) (ToolCallMatch, error) {
+//
+// In the demo organization a person other than the caller or a member keeps
+// only the person kind: no masked label and no reference.
+func (s *DiagnosticsService) toolCallMatch(principal Principal, search toolCallSearch, row telemetryrepo.ToolUsageTraceSummary, agentNames map[string]string, demoRule *demoprivacy.Visibility) (ToolCallMatch, error) {
 	match := ToolCallMatch{
 		OccurredAt:     time.Unix(0, row.StartTimeUnixNano).UTC().Format(time.RFC3339Nano),
 		ToolName:       row.ToolName,
@@ -813,6 +821,9 @@ func (s *DiagnosticsService) toolCallMatch(principal Principal, search toolCallS
 		// the raw key is never echoed.
 		match.AgentID = toolCallAgentID(row.UserKind, row.UserKey)
 		match.AgentName = agentNames[match.AgentID]
+		return match, nil
+	}
+	if demoRule.Hides(row.UserKey) {
 		return match, nil
 	}
 	match.MaskedIdentity = maskSubject(row.UserKey)

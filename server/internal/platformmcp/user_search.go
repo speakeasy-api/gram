@@ -135,6 +135,10 @@ func (s *DiagnosticsService) SearchUsers(ctx context.Context, principal Principa
 	if _, err := s.reader.ResolveProjectRead(ctx, principal, FindMCPInput{ProjectID: search.projectID}); err != nil {
 		return SearchUsersOutput{}, fmt.Errorf("authorize user search: %w", err)
 	}
+	demoRule, err := loadDemoRule(ctx, s.demoRule, principal)
+	if err != nil {
+		return SearchUsersOutput{}, err
+	}
 	// The cursor resolves only against the query that minted it, so a position
 	// cannot be replayed with a different query, user type, or window. It also
 	// restores the interval the first page read, replacing the one just
@@ -174,10 +178,12 @@ func (s *DiagnosticsService) SearchUsers(ctx context.Context, principal Principa
 		AccountType:         "",
 		ExternalOrgID:       "",
 		GroupBy:             userSearchGroupBy(search.userType),
-		UserIDs:             nil,
-		IdentityContains:    search.query,
-		SortOrder:           "desc",
-		Cursor:              position.key,
+		// In the demo organization the search matches visible people only,
+		// so hidden people affect neither the page nor its metadata.
+		UserIDs:          demoVisibleIdentities(demoRule),
+		IdentityContains: search.query,
+		SortOrder:        "desc",
+		Cursor:           position.key,
 		// The boundary the previous page actually showed. Without it the
 		// repository re-derives this person's last_seen from a lookup that
 		// applies neither the window nor the Speakeasy-hosted exclusion above, and a
@@ -211,8 +217,17 @@ func (s *DiagnosticsService) SearchUsers(ctx context.Context, principal Principa
 		rows = rows[:max(remaining, 0)]
 		more = false
 	}
-	users := make([]UserSearchMatch, 0, len(rows))
-	for _, row := range rows {
+	// In the demo organization a person other than the caller or a member is
+	// left out of the page, while the cursor still advances past them.
+	visible := rows
+	if demoRule.Active() {
+		visible = slices.DeleteFunc(slices.Clone(rows), func(row telemetryrepo.UserSummary) bool {
+			_, identifier := userSummaryIdentity(search.userType, row)
+			return demoRule.HidesAny(identifier, row.UserEmail)
+		})
+	}
+	users := make([]UserSearchMatch, 0, len(visible))
+	for _, row := range visible {
 		identityKind, identifier := userSummaryIdentity(search.userType, row)
 		reference, err := s.references.EncodeScoped(principal, subjectKindUser, projectUserScope(search.projectID), FormatSubjectIdentity(identityKind, identifier), search.now)
 		if err != nil {
@@ -236,7 +251,9 @@ func (s *DiagnosticsService) SearchUsers(ctx context.Context, principal Principa
 		return SearchUsersOutput{}, err
 	}
 	output.Users = fitted
-	rows, more = resumeAfterFit(rows, len(fitted), dropped, more)
+	if dropped {
+		rows, more = resumeAfterFit(visible, len(fitted), dropped, more)
+	}
 	position.traversed += len(rows)
 	if more && len(rows) > 0 && position.traversed < maxUserSearchTraversal {
 		last := rows[len(rows)-1]
@@ -672,6 +689,15 @@ func (s *DiagnosticsService) resolveProjectUserReference(ctx context.Context, pr
 	}
 	identityKind, identifier, err := parseSubjectIdentity(subject)
 	if err != nil {
+		return "", "", false, ErrSubjectReferenceNotFound
+	}
+	// A reference to someone the demo organization hides resolves like an
+	// unknown one.
+	demoRule, err := loadDemoRule(ctx, s.demoRule, principal)
+	if err != nil {
+		return "", "", false, err
+	}
+	if demoRule.Hides(identifier) {
 		return "", "", false, ErrSubjectReferenceNotFound
 	}
 	return identityKind, identifier, scopedToMCP, nil

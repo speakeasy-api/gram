@@ -130,10 +130,14 @@ type caller struct {
 	// ownSubjects is nil for a caller who reads the whole project.
 	ownSubjects []string
 
-	// peopleHidden marks a support or impersonated session: no person, user id,
-	// subject, email or network leaves the service, and people and network
-	// filters are refused.
+	// peopleHidden marks a support or impersonated session, or any caller in
+	// the shared demo organization: no person, user id, subject, email or
+	// network leaves the service, and people and network filters are refused.
 	peopleHidden bool
+
+	// demo marks a caller in the shared demo organization, where people are
+	// always hidden because anyone can sign in there.
+	demo bool
 
 	// problemKey makes the ids of problems about one person opaque while people
 	// are hidden; nil when no key could be derived.
@@ -161,12 +165,22 @@ func errPeopleHidden() error {
 	return oops.E(oops.CodeForbidden, nil, "sensitive content cannot be accessed while impersonating an organization")
 }
 
+// errDemoPeopleHidden refuses a read that only exists to name people in the
+// shared demo organization.
+func errDemoPeopleHidden() error {
+	return oops.E(oops.CodeForbidden, nil, "people are not shown in the demo organization")
+}
+
 // refuseHidden refuses the Platform MCP's reads, which name people, while people are hidden.
 func (c caller) refuseHidden() error {
-	if c.peopleHidden {
+	switch {
+	case c.demo:
+		return errDemoPeopleHidden()
+	case c.peopleHidden:
 		return errPeopleHidden()
+	default:
+		return nil
 	}
-	return nil
 }
 
 // problemKeyInfo keeps opaque problem ids cryptographically separate from other uses of the keyring.
@@ -225,7 +239,10 @@ func (s *Service) begin(ctx context.Context) (caller, error) {
 	default:
 		return caller{}, oops.E(oops.CodeNotFound, ErrSwitchedOff, "%s", oops.CodeNotFound.UserMessage())
 	}
-	return caller{organizationID: authCtx.ActiveOrganizationID, projectID: *authCtx.ProjectID, ownSubjects: nil, peopleHidden: false, problemKey: nil}, nil
+	// Anyone can sign in to the demo organization, so its connection data
+	// never names one visitor to another.
+	demo := authz.IsDemoOrganization(ctx)
+	return caller{organizationID: authCtx.ActiveOrganizationID, projectID: *authCtx.ProjectID, ownSubjects: nil, peopleHidden: demo, demo: demo, problemKey: nil}, nil
 }
 
 // ConnectionReadPermission names, in the dashboard's words, what reads everyone's
@@ -265,6 +282,8 @@ func (s *Service) beginLogs(ctx context.Context, serverID *string) (caller, erro
 	}
 	if scope.PeopleHidden {
 		c.peopleHidden = true
+	}
+	if c.peopleHidden {
 		if s.problemKeys != nil {
 			key, err := s.problemKeys(problemKeyInfo, c.organizationID)
 			if err != nil {

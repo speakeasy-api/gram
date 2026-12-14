@@ -191,7 +191,7 @@ const DETAIL: SuspectedProblemDetail = {
   ],
 };
 
-const PEOPLE_HIDDEN = "People are hidden during support access.";
+const PEOPLE_HIDDEN = "People are not shown here.";
 const personLinks = () =>
   screen
     .queryAllByRole("link")

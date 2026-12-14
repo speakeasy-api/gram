@@ -3,6 +3,7 @@ package chat
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
@@ -52,11 +53,11 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
+	"github.com/speakeasy-api/gram/server/internal/demoprivacy"
 	"github.com/speakeasy-api/gram/server/internal/httpstream"
 	"github.com/speakeasy-api/gram/server/internal/middleware"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oops"
-	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	"github.com/speakeasy-api/gram/server/internal/requestip"
 	"github.com/speakeasy-api/gram/server/internal/risk/chatfindings"
 	"github.com/speakeasy-api/gram/server/internal/staff"
@@ -389,6 +390,13 @@ func (s *Service) ListChats(ctx context.Context, payload *gen.ListChatsPayload) 
 	// than the empty page (e.g. an empty page whose total implies the page
 	// exists). Offset-zero requests can't hit the fallback, so they skip the
 	// transaction.
+	// In the demo organization, identity filters and identity search match
+	// only chats whose owner the caller may see.
+	demo, err := demoprivacy.Load(ctx, s.db)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "load demo identity rule").LogError(ctx, s.logger)
+	}
+
 	querier := s.repo
 	var listTx pgx.Tx
 	if payload.Offset > 0 {
@@ -426,6 +434,7 @@ func (s *Service) ListChats(ctx context.Context, payload *gen.ListChatsPayload) 
 		Pinned:            pinned,
 		Sources:           sources,
 		AccountType:       accountType,
+		VisibleUserIds:    demo.Visible(),
 		SortBy:            payload.SortBy,
 		SortOrder:         payload.SortOrder,
 		PinnedFirst:       payload.PinnedFirst,
@@ -462,6 +471,7 @@ func (s *Service) ListChats(ctx context.Context, payload *gen.ListChatsPayload) 
 			Pinned:            pinned,
 			Sources:           sources,
 			AccountType:       accountType,
+			VisibleUserIds:    demo.Visible(),
 		})
 		if err != nil {
 			return nil, oops.E(oops.CodeUnexpected, err, "count chats").LogError(ctx, s.logger)
@@ -563,52 +573,50 @@ func (s *Service) chatOverviews(ctx context.Context, authCtx *contextvalues.Auth
 		chat.SlackChannelID = conv.PtrEmpty(channel.SlackChannelID)
 		chat.SlackChannelName = conv.PtrEmpty(channel.SlackChannelName)
 	}
-	if err := s.redactDemoChatOverviews(ctx, authCtx.UserID, result); err != nil {
+	if err := s.redactDemoChatOverviews(ctx, result); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "redact demo chat overviews").LogError(ctx, s.logger)
 	}
 	return result, nil
 }
 
-func (s *Service) demoMemberIDs(ctx context.Context, userIDs []string) (map[string]bool, error) {
-	if len(userIDs) == 0 {
-		return nil, nil
-	}
-	memberIDs, err := orgrepo.New(s.db).FilterOrganizationMemberUserIDs(ctx, orgrepo.FilterOrganizationMemberUserIDsParams{
-		OrganizationID: constants.DemoOrganizationID,
-		UserIds:        userIDs,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("filter demo org members: %w", err)
-	}
-	members := make(map[string]bool, len(memberIDs))
-	for _, id := range memberIDs {
-		members[id] = true
-	}
-	return members, nil
-}
-
-func (s *Service) redactDemoChatOverviews(ctx context.Context, callerUserID string, chats []*gen.ChatOverview) error {
-	if !authz.IsDemoOrganization(ctx) || len(chats) == 0 {
+func (s *Service) redactDemoChatOverviews(ctx context.Context, chats []*gen.ChatOverview) error {
+	if len(chats) == 0 {
 		return nil
 	}
-	userIDs := make([]string, 0, len(chats))
-	for _, c := range chats {
-		if c.UserID != nil && *c.UserID != "" {
-			userIDs = append(userIDs, *c.UserID)
-		}
-	}
-	demoMembers, err := s.demoMemberIDs(ctx, userIDs)
+	demo, err := demoprivacy.Load(ctx, s.db)
 	if err != nil {
-		return err
+		return fmt.Errorf("load demo identity rule: %w", err)
 	}
 	for _, c := range chats {
-		if c.UserID != nil && *c.UserID != "" && *c.UserID != callerUserID && !demoMembers[*c.UserID] {
+		if demo.HidesOwner(conv.PtrValOr(c.UserID, ""), conv.PtrValOr(c.ExternalUserID, ""), conv.PtrValOr(c.AccountEmail, "")) {
 			c.UserID = nil
 			c.ExternalUserID = nil
 			c.AccountEmail = nil
 		}
+		redactDemoParticipants(demo, c.Participants)
 	}
 	return nil
+}
+
+// redactDemoParticipants blanks the identity of every participant the demo
+// organization hides. A participant keeps its provider identity and name only
+// when it is linked to a visible user: an unlinked participant has no
+// established owner.
+func redactDemoParticipants(demo *demoprivacy.Visibility, participants []*gen.ChatParticipant) {
+	if !demo.Active() {
+		return
+	}
+	for _, p := range participants {
+		if p == nil {
+			continue
+		}
+		if userID := conv.PtrValOr(p.UserID, ""); userID == "" || demo.Hides(userID) {
+			p.ProviderUserID = ""
+			p.ProviderTeamID = nil
+			p.UserID = nil
+			p.DisplayName = nil
+		}
+	}
 }
 
 const assistantSessionSummaryMetricsBatch = 1000
@@ -964,6 +972,17 @@ func (s *Service) CountByUser(ctx context.Context, payload *gen.CountByUserPaylo
 		return nil, oops.E(oops.CodeUnexpected, err, "count chats by user").LogError(ctx, s.logger)
 	}
 
+	// In the demo organization, the chats of anyone the caller may not see
+	// count under the unattributed bucket, and buckets are ranked after that
+	// fold, so the limit never depends on a hidden identity.
+	demo, err := demoprivacy.Load(ctx, s.db)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "load demo identity rule").LogError(ctx, s.logger)
+	}
+	if demo.Active() {
+		rows = foldHiddenChatUsers(demo, rows)
+	}
+
 	var total int64
 	users := make([]*gen.ChatUserSessionCount, 0, min(len(rows), payload.Limit))
 	for _, row := range rows {
@@ -977,27 +996,41 @@ func (s *Service) CountByUser(ctx context.Context, payload *gen.CountByUserPaylo
 			})
 		}
 	}
-	if authz.IsDemoOrganization(ctx) {
-		userIDs := make([]string, 0, len(users))
-		for _, u := range users {
-			if u.UserID != "" {
-				userIDs = append(userIDs, u.UserID)
-			}
-		}
-		demoMembers, err := s.demoMemberIDs(ctx, userIDs)
-		if err != nil {
-			return nil, oops.E(oops.CodeUnexpected, err, "redact demo chat user counts").LogError(ctx, s.logger)
-		}
-		for _, u := range users {
-			if u.UserID != "" && u.UserID != authCtx.UserID && !demoMembers[u.UserID] {
-				u.UserID = ""
-				u.Email = ""
-				u.DisplayName = ""
-			}
-		}
-	}
 
 	return &gen.CountChatsByUserResult{Users: users, Total: int(total)}, nil
+}
+
+// foldHiddenChatUsers moves the counts of hidden users into the unattributed
+// (empty user id) bucket and re-sorts the buckets the way CountChatsByUser orders them:
+// count descending, then user id ascending.
+func foldHiddenChatUsers(demo *demoprivacy.Visibility, rows []repo.CountChatsByUserRow) []repo.CountChatsByUserRow {
+	out := make([]repo.CountChatsByUserRow, 0, len(rows))
+	unattributed := -1
+	var hidden int64
+	for _, row := range rows {
+		if demo.Hides(row.UserID) {
+			hidden += row.ChatCount
+			continue
+		}
+		if row.UserID == "" {
+			unattributed = len(out)
+		}
+		out = append(out, row)
+	}
+	if hidden > 0 {
+		if unattributed >= 0 {
+			out[unattributed].ChatCount += hidden
+		} else {
+			out = append(out, repo.CountChatsByUserRow{UserID: "", Email: "", DisplayName: "", ChatCount: hidden})
+		}
+	}
+	slices.SortStableFunc(out, func(a, b repo.CountChatsByUserRow) int {
+		if a.ChatCount != b.ChatCount {
+			return cmp.Compare(b.ChatCount, a.ChatCount)
+		}
+		return cmp.Compare(a.UserID, b.UserID)
+	})
+	return out
 }
 
 // ListSessionLinks resolves session-lineage edges (session portability moves)
@@ -1322,7 +1355,7 @@ func (s *Service) LoadChatOverview(ctx context.Context, payload *gen.LoadChatOve
 		FromTime: pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
 		ToTime:   pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
 		Search:   "", AssistantID: "", SourceKind: "", ExcludeSourceKind: "", HasRiskFilter: "",
-		MinRiskScore: -1, RiskChatIds: nil, Pinned: "", Sources: nil, AccountType: "", SortBy: "last_message_timestamp", SortOrder: "desc", PinnedFirst: false, PageLimit: 1, PageOffset: 0,
+		MinRiskScore: -1, RiskChatIds: nil, Pinned: "", Sources: nil, AccountType: "", VisibleUserIds: nil, SortBy: "last_message_timestamp", SortOrder: "desc", PinnedFirst: false, PageLimit: 1, PageOffset: 0,
 	})
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "load chat overview").LogError(ctx, s.logger)
@@ -1795,22 +1828,22 @@ func (s *Service) LoadChat(ctx context.Context, payload *gen.LoadChatPayload) (*
 		WorkUnits:         nil,
 		WorkUnitsReport:   nil,
 	}
-	if authz.IsDemoOrganization(ctx) && chat.UserID.Valid && chat.UserID.String != "" && chat.UserID.String != authCtx.UserID {
-		demoMembers, err := s.demoMemberIDs(ctx, []string{chat.UserID.String})
-		if err != nil {
-			return nil, oops.E(oops.CodeUnexpected, err, "redact demo chat identity").LogError(ctx, s.logger)
+	demo, err := demoprivacy.Load(ctx, s.db)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "redact demo chat identity").LogError(ctx, s.logger)
+	}
+	if demo.HidesOwner(conv.PtrValOr(result.UserID, ""), conv.PtrValOr(result.ExternalUserID, ""), conv.PtrValOr(result.AccountEmail, "")) {
+		result.UserID = nil
+		result.ExternalUserID = nil
+		result.AccountEmail = nil
+	}
+	redactDemoParticipants(demo, result.Participants)
+	for _, msg := range result.Messages {
+		if demo.HidesOwner(conv.PtrValOr(msg.UserID, ""), conv.PtrValOr(msg.ExternalUserID, "")) {
+			msg.UserID = nil
+			msg.ExternalUserID = nil
 		}
-		if !demoMembers[chat.UserID.String] {
-			result.UserID = nil
-			result.ExternalUserID = nil
-			result.AccountEmail = nil
-			for _, msg := range result.Messages {
-				if msg.UserID != nil && *msg.UserID == chat.UserID.String {
-					msg.UserID = nil
-					msg.ExternalUserID = nil
-				}
-			}
-		}
+		redactDemoParticipants(demo, msg.Participants)
 	}
 
 	if search != nil {

@@ -77,6 +77,8 @@ type ChatSearchService struct {
 	// scanBudget bounds the messages one search scans in a project that keeps
 	// encrypted transcripts.
 	scanBudget int
+	// demoRule hides other visitors' identities in the demo organization.
+	demoRule demoRuleLoader
 }
 
 // NewChatSearchService composes the external-only transcript tools. Missing
@@ -86,7 +88,7 @@ func NewChatSearchService(db *pgxpool.Pool, engine *authz.Engine, auditLogger *a
 	if db == nil || engine == nil || auditLogger == nil || !budget.valid() || err != nil {
 		return nil
 	}
-	return &ChatSearchService{db: db, transcripts: nil, engine: engine, audit: auditLogger, budget: budget, references: codec, redactor: chatredact.New(), scanBudget: chatSearchScanBudget}
+	return &ChatSearchService{db: db, transcripts: nil, engine: engine, audit: auditLogger, budget: budget, references: codec, redactor: chatredact.New(), scanBudget: chatSearchScanBudget, demoRule: postgresDemoRule(db)}
 }
 
 // WithTranscripts makes chat search and read open message bodies through
@@ -320,6 +322,15 @@ func (s *ChatSearchService) Search(ctx context.Context, principal Principal, inp
 		return zero, err
 	}
 	project := access.project
+	demoRule, err := loadDemoRule(ctx, s.demoRule, principal)
+	if err != nil {
+		return zero, err
+	}
+	// In the demo organization a filter naming someone other than the caller
+	// or a member matches nothing, as a filter naming an unknown user does.
+	if demoRule.HidesAny(input.OwnerUserID, input.ParticipantID) {
+		return SearchChatsOutput{Hits: []ChatMessageHit{}, NextCursor: "", ScanIncomplete: false, Note: ""}, nil
+	}
 	ctx, cancel := context.WithTimeout(ctx, chatSearchTimeout)
 	defer cancel()
 
@@ -395,8 +406,8 @@ func (s *ChatSearchService) Search(ctx context.Context, principal Principal, inp
 		}
 		snippet, truncated := chatSnippet(text, input.Query, chatSearchSnippetRunes)
 		output.Hits = append(output.Hits, ChatMessageHit{
-			ChatID: row.ChatID.String(), ChatTitle: title, OwnerUserID: row.OwnerUserID, MessageID: row.ID.String(),
-			Sequence: row.Seq, CreatedAt: row.CreatedAt.Time.UTC(), Role: row.Role, Source: source, UserID: row.UserID,
+			ChatID: row.ChatID.String(), ChatTitle: title, OwnerUserID: demoVisibleUserID(demoRule, row.OwnerUserID), MessageID: row.ID.String(),
+			Sequence: row.Seq, CreatedAt: row.CreatedAt.Time.UTC(), Role: row.Role, Source: source, UserID: demoVisibleUserID(demoRule, row.UserID),
 			Generation: row.Generation, Text: snippet, Truncated: truncated || row.Oversized,
 		})
 		owners[row.ChatID] = row.OwnerUserID
@@ -529,6 +540,10 @@ func (s *ChatSearchService) Read(ctx context.Context, principal Principal, input
 		return zero, err
 	}
 	project := access.project
+	demoRule, err := loadDemoRule(ctx, s.demoRule, principal)
+	if err != nil {
+		return zero, err
+	}
 	ctx, cancel := context.WithTimeout(ctx, chatSearchTimeout)
 	defer cancel()
 	queries := platformrepo.New(s.db)
@@ -559,7 +574,7 @@ func (s *ChatSearchService) Read(ctx context.Context, principal Principal, input
 	if err != nil {
 		return zero, err
 	}
-	output := ReadChatOutput{ChatID: chatID.String(), ChatTitle: title, OwnerUserID: chat.OwnerUserID, Messages: make([]ChatMessage, 0, len(rows))}
+	output := ReadChatOutput{ChatID: chatID.String(), ChatTitle: title, OwnerUserID: demoVisibleUserID(demoRule, chat.OwnerUserID), Messages: make([]ChatMessage, 0, len(rows))}
 	for _, row := range rows {
 		text, _, err := s.messageText(ctx, row.Content, row.ToolCalls, row.ContentRaw)
 		if err != nil {
@@ -578,9 +593,17 @@ func (s *ChatSearchService) Read(ctx context.Context, principal Principal, input
 		if err := json.Unmarshal([]byte(participantJSON), &participants); err != nil {
 			return zero, fmt.Errorf("decode chat participants: %w", err)
 		}
+		// A participant with no linked user has no established owner, so in
+		// the demo organization only participants linked to a visible user
+		// keep their identity.
+		for i := range participants {
+			if demoRule.Active() && (participants[i].UserID == "" || demoRule.Hides(participants[i].UserID)) {
+				participants[i] = ChatParticipant{Provider: participants[i].Provider, ProviderUserID: "", UserID: "", DisplayName: ""}
+			}
+		}
 		output.Messages = append(output.Messages, ChatMessage{
 			MessageID: row.ID.String(), Sequence: row.Seq, CreatedAt: row.CreatedAt.Time.UTC(), Role: row.Role, Source: source,
-			UserID: row.UserID, Participants: participants, Generation: row.Generation, Text: text, Truncated: truncated || row.Oversized,
+			UserID: demoVisibleUserID(demoRule, row.UserID), Participants: participants, Generation: row.Generation, Text: text, Truncated: truncated || row.Oversized,
 		})
 	}
 	return output, nil

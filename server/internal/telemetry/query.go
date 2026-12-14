@@ -158,6 +158,11 @@ func (s *Service) query(ctx context.Context, payload *telem_gen.QueryPayload, wi
 		}
 		filters = append(filters, repo.AttributeMetricsFilter{Dimension: f.Dimension, Values: f.Values})
 	}
+	visibility, err := s.demoVisibility(ctx)
+	if err != nil {
+		return nil, err
+	}
+	filters = maskQueryFilters(visibility, filters)
 	authCtx, _ := contextvalues.GetAuthContext(ctx)
 
 	// Email filters and group-bys serve folded identities from the identity_map.
@@ -229,6 +234,7 @@ func (s *Service) query(ctx context.Context, payload *telem_gen.QueryPayload, wi
 		return nil, oops.E(oops.CodeUnexpected, err, "error running analytics query")
 	}
 
+	tableRows, tsRows = redactQueryRows(visibility, groupBy, tableRows, tsRows)
 	return buildQueryResult(groupBy, interval, timeStart, timeEnd, topN, tableRows, tsRows), nil
 }
 
@@ -508,6 +514,11 @@ func (s *Service) ListSessions(ctx context.Context, payload *telem_gen.ListSessi
 		}
 		filters = append(filters, repo.AttributeMetricsFilter{Dimension: f.Dimension, Values: f.Values})
 	}
+	visibility, err := s.demoVisibility(ctx)
+	if err != nil {
+		return nil, err
+	}
+	filters = maskQueryFilters(visibility, filters)
 	canonicalOrg := ""
 	if queryTouchesEmail("", filters) {
 		canonicalOrg = authCtx.ActiveOrganizationID
@@ -568,7 +579,7 @@ func (s *Service) ListSessions(ctx context.Context, payload *telem_gen.ListSessi
 		sessions[i] = &telem_gen.SessionSummary{
 			GramChatID:        item.GramChatID,
 			ProjectID:         item.ProjectID,
-			UserEmail:         item.UserEmail,
+			UserEmail:         blankHiddenPtr(visibility, item.UserEmail),
 			HookSource:        item.HookSource,
 			Model:             item.Model,
 			Title:             title,

@@ -89,7 +89,7 @@ func TestGetRequest_DemoOrganizationOmitsOtherVisitorIdentities(t *testing.T) {
 			Rationale:            pgtype.Text{String: "", Valid: false},
 			EvidenceSnapshot:     []byte("{}"),
 			EvidenceVersion:      1,
-			GrantedPrincipalUrns: []string{},
+			GrantedPrincipalUrns: []string{"user:" + memberID, "user:" + visitorAID, "user:" + visitorBID, "role:admin"},
 			McpResearchReportID:  uuid.NullUUID{UUID: uuid.Nil, Valid: false},
 		})
 		require.NoError(t, err)
@@ -144,6 +144,7 @@ func TestGetRequest_DemoOrganizationOmitsOtherVisitorIdentities(t *testing.T) {
 
 	require.Len(t, detail.Decisions, 2)
 	for _, decision := range detail.Decisions {
+		require.Equal(t, []string{"user:" + memberID, "user:" + visitorBID, "role:admin"}, decision.GrantedPrincipalUrns, "another visitor is left out of the granted principals")
 		switch decisionBy[decision.ID] {
 		case visitorAID:
 			require.Empty(t, decision.DecidedBy)

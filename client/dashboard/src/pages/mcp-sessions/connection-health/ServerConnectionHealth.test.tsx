@@ -222,18 +222,14 @@ describe("ServerConnectionHealth", () => {
     state.peopleHidden = true;
     state.logsProps = [];
     renderTab();
-    expect(
-      screen.getAllByText("People are hidden during support access."),
-    ).toHaveLength(1);
+    expect(screen.getAllByText("People are not shown here.")).toHaveLength(1);
     expect(state.logsProps.at(-1)?.peopleNoticeAbove).toBe(true);
   });
 
   it("says nothing about people for everyone else", () => {
     state.logsProps = [];
     renderTab();
-    expect(
-      screen.queryByText("People are hidden during support access."),
-    ).toBeNull();
+    expect(screen.queryByText("People are not shown here.")).toBeNull();
     expect(state.logsProps.at(-1)?.peopleNoticeAbove).toBe(false);
   });
 });

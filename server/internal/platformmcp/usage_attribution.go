@@ -150,9 +150,24 @@ func (s *DiagnosticsService) ListSkillUsageUsers(ctx context.Context, principal 
 	if err != nil {
 		return ListSkillUsageUsersOutput{}, fmt.Errorf("read skill usage users: %w", err)
 	}
+	demoRule, err := loadDemoRule(ctx, s.demoRule, principal)
+	if err != nil {
+		return ListSkillUsageUsersOutput{}, err
+	}
+	// Completeness comes from the rows read, before the demo organization
+	// leaves anyone out, so a page that hides people still reports more rows.
+	truncated := len(rows) > maxSkillUsageRows
+	if truncated {
+		rows = rows[:maxSkillUsageRows]
+	}
 	users := make([]SkillUsageUser, 0, len(rows))
 	for _, row := range rows {
 		email := strings.TrimSpace(row.UserEmail)
+		// In the demo organization a person other than the caller or a member
+		// is left out.
+		if demoRule.Hides(email) {
+			continue
+		}
 		reference, err := s.references.EncodeScoped(principal, subjectKindUser, skillUsageUserScope(input.ProjectID, input.SkillName, window), FormatSubjectIdentity(SubjectIdentityEmail, email), now)
 		if err != nil {
 			return ListSkillUsageUsersOutput{}, fmt.Errorf("mint skill usage user reference: %w", err)
@@ -163,10 +178,6 @@ func (s *DiagnosticsService) ListSkillUsageUsers(ctx context.Context, principal 
 			Activity:         "observed",
 			Errors:           "not_recorded",
 		})
-	}
-	truncated := len(users) > maxSkillUsageRows
-	if truncated {
-		users = users[:maxSkillUsageRows]
 	}
 	watermark, err := s.telemetry.GetTelemetryWatermark(ctx, telemetryrepo.GetTelemetryWatermarkParams{GramProjectIDs: []string{input.ProjectID}})
 	if err != nil {
@@ -224,6 +235,13 @@ func (s *DiagnosticsService) GetUserSkillStatus(ctx context.Context, principal P
 	}
 	identityKind, identifier, err := parseSubjectIdentity(subject)
 	if err != nil || identityKind != SubjectIdentityEmail {
+		return GetUserSkillStatusOutput{}, ErrSubjectReferenceNotFound
+	}
+	demoRule, err := loadDemoRule(ctx, s.demoRule, principal)
+	if err != nil {
+		return GetUserSkillStatusOutput{}, err
+	}
+	if demoRule.Hides(identifier) {
 		return GetUserSkillStatusOutput{}, ErrSubjectReferenceNotFound
 	}
 	maskedIdentity := maskSubject(identifier)

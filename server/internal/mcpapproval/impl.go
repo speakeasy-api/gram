@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -35,6 +36,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
+	"github.com/speakeasy-api/gram/server/internal/demoprivacy"
 	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/mcpapproval/evidence"
 	"github.com/speakeasy-api/gram/server/internal/mcpapproval/identity"
@@ -1174,54 +1176,28 @@ func (s *Service) requestDetail(ctx context.Context, projectID uuid.UUID, reques
 		reports = append(reports, researchReportView(report))
 	}
 
-	if authz.IsDemoOrganization(ctx) {
-		callerUserID := ""
-		if ac, ok := contextvalues.GetAuthContext(ctx); ok && ac != nil {
-			callerUserID = ac.UserID
-		}
-		userIDs := make([]string, 0, len(requesters)+len(decisions)+len(reports))
+	// In the demo organization, anyone the caller may not see (another
+	// visitor) is left out of requesters, deciders, granted principals and
+	// report requesters.
+	demo, err := demoprivacy.Load(ctx, s.db)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "error resolving demo approval identities").LogError(ctx, s.logger)
+	}
+	if demo.Active() {
 		for _, r := range requesters {
-			if r.UserID != "" {
-				userIDs = append(userIDs, r.UserID)
-			}
-		}
-		for _, d := range decisions {
-			if d.DecidedBy != "" {
-				userIDs = append(userIDs, d.DecidedBy)
-			}
-		}
-		for _, rep := range reports {
-			if rep.RequestedBy != nil && *rep.RequestedBy != "" {
-				userIDs = append(userIDs, *rep.RequestedBy)
-			}
-		}
-		var demoMembers map[string]bool
-		if len(userIDs) > 0 {
-			memberIDs, err := orgrepo.New(s.db).FilterOrganizationMemberUserIDs(ctx, orgrepo.FilterOrganizationMemberUserIDsParams{
-				OrganizationID: row.OrganizationID,
-				UserIds:        userIDs,
-			})
-			if err != nil {
-				return nil, oops.E(oops.CodeUnexpected, err, "error resolving demo approval identities").LogError(ctx, s.logger)
-			}
-			demoMembers = make(map[string]bool, len(memberIDs))
-			for _, id := range memberIDs {
-				demoMembers[id] = true
-			}
-		}
-		for _, r := range requesters {
-			if r.UserID != "" && r.UserID != callerUserID && !demoMembers[r.UserID] {
+			if demo.Hides(r.UserID) {
 				r.UserID = ""
 				r.UserEmail = nil
 			}
 		}
 		for _, d := range decisions {
-			if d.DecidedBy != "" && d.DecidedBy != callerUserID && !demoMembers[d.DecidedBy] {
+			if demo.Hides(d.DecidedBy) {
 				d.DecidedBy = ""
 			}
+			d.GrantedPrincipalUrns = slices.DeleteFunc(slices.Clone(d.GrantedPrincipalUrns), demo.HidesPrincipal)
 		}
 		for _, rep := range reports {
-			if rep.RequestedBy != nil && *rep.RequestedBy != "" && *rep.RequestedBy != callerUserID && !demoMembers[*rep.RequestedBy] {
+			if demo.HidesPtr(rep.RequestedBy) {
 				rep.RequestedBy = nil
 			}
 		}

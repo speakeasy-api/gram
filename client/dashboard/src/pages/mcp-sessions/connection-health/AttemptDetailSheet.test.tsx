@@ -233,7 +233,7 @@ const withPerson: AttemptDetail = {
   person: { subjectUrn: "hidden", kind: "user", name: "A person" },
   server: { id: "srv_1", kind: "mcp", name: "Linear" },
 };
-const PEOPLE_HIDDEN = "People are hidden during support access.";
+const PEOPLE_HIDDEN = "People are not shown here.";
 
 it("says people are hidden and drops person links while they are", () => {
   state.answer = { peopleHidden: true };

@@ -303,7 +303,7 @@ describe("ConnectionLogsView on a server's tab", () => {
 });
 
 describe("ConnectionLogsView while people are hidden", () => {
-  const NOTE = "People are hidden during support access.";
+  const NOTE = "People are not shown here.";
   const LINK = "/?person=user:a&network=net_1&outcome=failed";
 
   beforeEach(() => {

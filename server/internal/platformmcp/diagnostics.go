@@ -131,7 +131,9 @@ type DiagnosticsService struct {
 	// gives project gateways and agents the caller does not own the neutral
 	// name, while the organization gateway and owned agents keep theirs.
 	authz *authz.Engine
-	now   func() time.Time
+	// demoRule hides other visitors' identities in the demo organization.
+	demoRule demoRuleLoader
+	now      func() time.Time
 }
 
 // NewDiagnosticsService composes the overview-first entry points. The bounded
@@ -153,6 +155,7 @@ func NewDiagnosticsService(db *pgxpool.Pool, telemetry DiagnosticsTelemetryReade
 		budget:         budget,
 		identityGate:   nil,
 		authz:          nil,
+		demoRule:       postgresDemoRule(db),
 		now:            time.Now,
 	}
 }

@@ -159,6 +159,17 @@ func withAccountTypeFilter(sb squirrel.SelectBuilder, accountType string) squirr
 // case-variant emails key a single summary; rows whose user_id never co-occurs
 // with an email keep their literal id key — the map is email-keyed and cannot
 // resolve a bare id.
+// lowerEmailKeys returns the email-shaped keys among keys, lower-cased.
+func lowerEmailKeys(keys []string) []string {
+	var out []string
+	for _, key := range keys {
+		if strings.Contains(key, "@") {
+			out = append(out, strings.ToLower(strings.TrimSpace(key)))
+		}
+	}
+	return out
+}
+
 func searchUsersGroupExpr(groupBy, canonicalOrgLit string) string {
 	if groupBy == "external_user_id" {
 		return userIdentifierExpr("external_user_id")
@@ -3679,16 +3690,27 @@ func (q *Queries) SearchUsers(ctx context.Context, arg SearchUsersParams) ([]Use
 		sb = sb.Where("external_org_id = ?", arg.ExternalOrgID)
 	}
 	if len(arg.UserIDs) > 0 {
+		// Email-shaped keys also match case-insensitively: an email names the
+		// same person however it was recorded. Opaque ids match exactly.
+		emailKeys := lowerEmailKeys(arg.UserIDs)
 		switch {
 		case arg.GroupBy == "external_user_id":
-			sb = sb.Where(squirrel.Eq{groupExpr: arg.UserIDs})
+			match := squirrel.Or{squirrel.Eq{groupExpr: arg.UserIDs}}
+			if len(emailKeys) > 0 {
+				match = append(match, squirrel.Eq{"lower(" + groupExpr + ")": emailKeys})
+			}
+			sb = sb.Where(match)
 		case orgLit != "":
 			sb = sb.Where(searchUsersCanonicalKeyFilter(orgLit, groupExpr, groupCol, arg.UserIDs))
 		default:
-			sb = sb.Where(squirrel.Or{
+			match := squirrel.Or{
 				squirrel.Eq{groupExpr: arg.UserIDs},
 				squirrel.Eq{userIdentifierExpr(groupCol): arg.UserIDs},
-			})
+			}
+			if len(emailKeys) > 0 {
+				match = append(match, squirrel.Eq{"lower(" + groupExpr + ")": emailKeys})
+			}
+			sb = sb.Where(match)
 		}
 	}
 

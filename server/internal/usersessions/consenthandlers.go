@@ -3,7 +3,6 @@ package usersessions
 import (
 	"context"
 	"errors"
-	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -15,6 +14,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
+	"github.com/speakeasy-api/gram/server/internal/demoprivacy"
 	"github.com/speakeasy-api/gram/server/internal/mv"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oops"
@@ -48,7 +48,7 @@ func (s *Service) ListUserSessionConsents(ctx context.Context, payload *gen.List
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid user_session_issuer_id").LogError(ctx, s.logger)
 	}
 
-	if hidden, err := s.isHiddenDemoSubject(ctx, authCtx.UserID, payload.SubjectUrn); err != nil {
+	if hidden, err := s.isHiddenDemoSubject(ctx, payload.SubjectUrn); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "resolve demo consent subject").LogError(ctx, s.logger)
 	} else if hidden {
 		return &gen.ListUserSessionConsentsResult{Items: []*types.UserSessionConsent{}, NextCursor: nil}, nil
@@ -84,21 +84,13 @@ func (s *Service) ListUserSessionConsents(ctx context.Context, payload *gen.List
 		})
 	}
 
-	if authz.IsDemoOrganization(ctx) {
-		userIDs := make([]string, 0, len(items))
-		for _, item := range items {
-			if userID, ok := strings.CutPrefix(item.SubjectUrn, "user:"); ok && userID != "" {
-				userIDs = append(userIDs, userID)
-			}
-		}
-		demoMembers, err := s.demoMemberIDs(ctx, userIDs)
-		if err != nil {
-			return nil, oops.E(oops.CodeUnexpected, err, "redact demo user session consents").LogError(ctx, s.logger)
-		}
-		for _, item := range items {
-			if userID, ok := strings.CutPrefix(item.SubjectUrn, "user:"); ok && userID != "" && userID != authCtx.UserID && !demoMembers[userID] {
-				item.SubjectUrn = ""
-			}
+	demo, err := demoprivacy.Load(ctx, s.db)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "redact demo user session consents").LogError(ctx, s.logger)
+	}
+	for _, item := range items {
+		if demo.HidesPrincipal(item.SubjectUrn) {
+			item.SubjectUrn = ""
 		}
 	}
 
