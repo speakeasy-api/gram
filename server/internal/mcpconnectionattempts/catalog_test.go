@@ -141,6 +141,7 @@ var frozenCodes = []string{
 	"organization_not_served",
 	"provider_forbidden",
 	"not_mcp_response",
+	"caller_credential_rejected",
 }
 
 // frozenResults pins each result's stored name, append-only like the codes.

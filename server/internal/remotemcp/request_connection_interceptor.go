@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcpversions"
 	"github.com/speakeasy-api/gram/server/internal/mcp/tunnelrouting"
@@ -47,6 +48,10 @@ type requestConnections struct {
 
 	recorder *mcpconnectionattempts.Recorder
 
+	// metrics counts failures that wrote no row, for identity.
+	metrics  *proxy.Metrics
+	identity proxy.ServerIdentity
+
 	// tunneled marks an upstream reached through a tunnel.
 	tunneled bool
 
@@ -56,16 +61,19 @@ type requestConnections struct {
 	// credentialHeaders names the admin-set credential headers.
 	credentialHeaders []string
 
+	// forwardedHeaders names the headers set from the caller's own request.
+	forwardedHeaders []string
+
 	// provider is the upstream URL, empty for a tunnel's internal gateway address.
 	provider string
 }
 
 // newRequestConnections is nil when the proxy has no attribution.
-func newRequestConnections(attribution *ConnectionAttribution, recorder *mcpconnectionattempts.Recorder, identity proxy.ServerIdentity, upstreamURL, upstreamAuth string, headers []proxy.ConfiguredHeader) *requestConnections {
+func newRequestConnections(attribution *ConnectionAttribution, recorder *mcpconnectionattempts.Recorder, metrics *proxy.Metrics, identity proxy.ServerIdentity, upstreamURL, upstreamAuth string, headers []proxy.ConfiguredHeader) *requestConnections {
 	if attribution == nil {
 		return nil
 	}
-	connections := &requestConnections{ConnectionAttribution: *attribution, recorder: recorder, tunneled: identity.TunneledMCPServerID != "", upstreamAuth: upstreamAuth != "", credentialHeaders: configuredCredentialNames(headers), provider: ""}
+	connections := &requestConnections{ConnectionAttribution: *attribution, recorder: recorder, metrics: metrics, identity: identity, tunneled: identity.TunneledMCPServerID != "", upstreamAuth: upstreamAuth != "", credentialHeaders: configuredCredentialNames(headers), forwardedHeaders: forwardedHeaderNames(headers), provider: ""}
 	if !connections.tunneled {
 		connections.provider = upstreamURL
 	}
@@ -144,8 +152,10 @@ func (c *requestConnections) InterceptToolsCallFailure(ctx context.Context, fail
 		return
 	}
 	if code, ok := c.upstreamFailureHappened(failure.StatusCode, failure.SentHeader, failure.Header, failure.Err); ok {
-		c.record(ctx, code, append(outageAddressOptions(code, failure.Err), c.Sent...)...)
+		c.record(c.referenceFor(ctx, failure.StatusCode, failure.SentHeader), code, append(outageAddressOptions(code, failure.Err), c.Sent...)...)
+		return
 	}
+	c.unrecorded(ctx, mcpversions.MethodToolsCall, failure.StatusCode, failure.SentHeader, failure.Header)
 }
 
 // InterceptRequestFailure implements [proxy.RequestFailureInterceptor]. A
@@ -163,6 +173,7 @@ func (c *requestConnections) InterceptRequestFailure(ctx context.Context, failur
 	case failure.StatusCode == http.StatusTooManyRequests || failure.StatusCode >= http.StatusInternalServerError:
 		// Some servers send every JSON-RPC error as a 5xx, so only the connection's own requests count.
 		if failure.Method != mcpversions.MethodInitialize && failure.Method != mcpversions.MethodToolsList {
+			c.unrecorded(ctx, failure.Method, failure.StatusCode, failure.SentHeader, failure.Header)
 			return
 		}
 	}
@@ -170,8 +181,45 @@ func (c *requestConnections) InterceptRequestFailure(ctx context.Context, failur
 		return
 	}
 	if code, ok := c.upstreamFailureHappened(failure.StatusCode, failure.SentHeader, failure.Header, failure.Err); ok {
-		c.record(ctx, code, append(append(outageAddressOptions(code, failure.Err), mcpconnectionattempts.RequestMethod(requestMethodDetail(failure.Method))), c.Sent...)...)
+		opts := outageAddressOptions(code, failure.Err)
+		// A tool call's rows carry no method, however its failure was reported.
+		if failure.Method != mcpversions.MethodToolsCall {
+			opts = append(opts, mcpconnectionattempts.RequestMethod(requestMethodDetail(failure.Method)))
+		}
+		c.record(c.referenceFor(ctx, failure.StatusCode, failure.SentHeader), code, append(opts, c.Sent...)...)
+		return
 	}
+	if replyOwed {
+		c.unrecorded(ctx, failure.Method, failure.StatusCode, failure.SentHeader, failure.Header)
+	}
+}
+
+// referenceFor keeps the app's answer as it was for a 401 or 403 to a credential only the app sent, which wrote no row before.
+func (c *requestConnections) referenceFor(ctx context.Context, status int, sent http.Header) context.Context {
+	if status != http.StatusUnauthorized && status != http.StatusForbidden {
+		return ctx
+	}
+	if credential := c.sentCredential(sent); credential.Forwarded && !credential.Attached && !credential.Configured {
+		return contextvalues.WithoutConnectionReference(ctx)
+	}
+	return ctx
+}
+
+// unrecorded counts a failed request owed a reply that wrote no row, by why.
+func (c *requestConnections) unrecorded(ctx context.Context, method string, status int, sent, response http.Header) {
+	reason := proxy.UnrecordedNotJudged
+	switch {
+	case errors.Is(ctx.Err(), context.Canceled), status >= 200 && status < 300:
+		return
+	case status == 0:
+		reason = proxy.UnrecordedUnclassified
+	case status == http.StatusUnauthorized || (status == http.StatusForbidden && response.Get("WWW-Authenticate") != ""):
+		reason = proxy.UnrecordedSignInChallenge
+		if c.sentCredential(sent).Forwarded {
+			reason = proxy.UnrecordedUnclassified
+		}
+	}
+	c.metrics.RecordUnrecorded(ctx, c.identity, method, status, reason)
 }
 
 // InterceptRequestServed implements [proxy.RequestServedInterceptor]. Every
@@ -196,9 +244,15 @@ func (c *requestConnections) upstreamFailureHappened(status int, sent, response 
 		code := remotesessions.ConnectionOutageHappened(cause)
 		return code, code != (mcpconnectionattempts.Code{})
 	}
+	return UpstreamFailureHappened(status, CredentialAnswerOf(status, response.Values("WWW-Authenticate")), c.sentCredential(sent), c.tunneled, response.Get(tunnelrouting.ErrorHeader), cause)
+}
+
+// sentCredential is what the request that reached the server carried.
+func (c *requestConnections) sentCredential(sent http.Header) UpstreamCredentialSent {
 	authorization, configured := credentialHeadersSent(sent, c.credentialHeaders)
 	credential := SentCredential(authorization, configured, c.upstreamAuth, c.SelfCredential)
-	return UpstreamFailureHappened(status, CredentialAnswerOf(status, response.Values("WWW-Authenticate")), credential, c.tunneled, response.Get(tunnelrouting.ErrorHeader), cause)
+	credential.Forwarded = slices.ContainsFunc(c.forwardedHeaders, func(name string) bool { return sent.Get(name) != "" })
+	return credential
 }
 
 // CredentialHeadersSent reports whether a request that reached the server still carried an
@@ -216,7 +270,7 @@ func credentialHeadersSent(sent http.Header, credentialHeaders []string) (author
 // and any admin-set credential.
 func SentCredential(authorization, configured, bearerAttached, self bool) UpstreamCredentialSent {
 	attached := bearerAttached && authorization
-	return UpstreamCredentialSent{Attached: attached, Self: attached && self, Configured: configured}
+	return UpstreamCredentialSent{Attached: attached, Self: attached && self, Configured: configured, Forwarded: false}
 }
 
 // CredentialRejected reports whether a provider's answer rejected the credential: a 401, or a 403
@@ -283,6 +337,9 @@ type UpstreamCredentialSent struct {
 
 	// Configured reports that an admin-set header was sent.
 	Configured bool
+
+	// Forwarded reports that a header set from the caller's own request was sent.
+	Forwarded bool
 }
 
 // HasConfiguredCredential reports an admin-set static credential. A header forwarded from the caller is the caller's.
@@ -293,6 +350,42 @@ func HasConfiguredCredential(headers []proxy.ConfiguredHeader) bool {
 func isConfiguredCredential(header proxy.ConfiguredHeader) bool {
 	return header.StaticValue != "" && header.ValueFromRequestHeader == "" &&
 		proxy.IsCredentialHeader(header.Name, header.IsSecret, false)
+}
+
+// forwardedHeaderNames lists the headers set from the caller's request whose names carry a credential.
+func forwardedHeaderNames(headers []proxy.ConfiguredHeader) []string {
+	var names []string
+	for _, header := range headers {
+		if header.ValueFromRequestHeader != "" && (credentialName(header.Name) || credentialName(header.ValueFromRequestHeader)) {
+			names = append(names, header.Name)
+		}
+	}
+	return names
+}
+
+// credentialName reports whether a header's name says it carries a credential.
+func credentialName(name string) bool {
+	words := strings.FieldsFunc(strings.ToLower(name), func(r rune) bool { return r == '-' || r == '_' || r == ' ' })
+	return slices.ContainsFunc(words, func(word string) bool {
+		switch word {
+		case "authorization", "auth", "token", "apikey", "secret", "cookie", "bearer", "password", "credential", "credentials", "jwt":
+			return true
+		}
+		return false
+	}) || keyOf(words)
+}
+
+// accessKeyQualifiers name a key that grants access, as in X-Api-Key or Azure's X-Functions-Key.
+var accessKeyQualifiers = []string{"api", "access", "secret", "subscription", "auth", "private", "client", "service", "functions", "master", "app", "application", "developer", "admin", "account", "consumer", "license"}
+
+// keyOf reports a "key" named for access, such as X-Api-Key, unlike Idempotency-Key.
+func keyOf(words []string) bool {
+	for i := 1; i < len(words); i++ {
+		if words[i] == "key" && slices.Contains(accessKeyQualifiers, words[i-1]) {
+			return true
+		}
+	}
+	return false
 }
 
 // configuredCredentialNames lists the admin-set credential headers.
@@ -348,7 +441,7 @@ func UpstreamFailureHappened(status int, answer CredentialAnswer, credential Ups
 		return mcpconnectionattempts.CodeProviderUnreachable, true
 	case status == http.StatusUnauthorized || status == http.StatusForbidden:
 		// The answer decides before the credential's owner: only a rejected credential needs replacing.
-		reached := credential.Attached || credential.Configured
+		reached := credential.Attached || credential.Configured || credential.Forwarded
 		switch answer {
 		case AnswerInsufficientScope:
 			if reached {
@@ -371,12 +464,21 @@ func UpstreamFailureHappened(status int, answer CredentialAnswer, credential Ups
 			return mcpconnectionattempts.CodeProviderRejected, true
 		case credential.Configured:
 			return mcpconnectionattempts.CodeStaticKeyRejected, true
+		case credential.Forwarded:
+			return mcpconnectionattempts.CodeCallerCredentialRejected, true
 		}
+		// Nothing was sent: the provider's sign-in challenge, as to an app's first request.
 		return none, false
 	case slices.ContainsFunc(causes, func(cause error) bool { return errors.Is(cause, proxy.ErrNotMCPResponse) }):
 		return mcpconnectionattempts.CodeNotMCPResponse, true
-	case slices.ContainsFunc(causes, func(cause error) bool { return errors.Is(cause, proxy.ErrUpstreamStreamClosed) }):
+	case slices.ContainsFunc(causes, func(cause error) bool {
+		return errors.Is(cause, proxy.ErrUpstreamStreamClosed) || errors.Is(cause, proxy.ErrUpstreamAnswerBroken)
+	}):
 		return mcpconnectionattempts.CodeProviderServerError, true
+	case slices.ContainsFunc(causes, func(cause error) bool { return errors.Is(cause, proxy.ErrUpstreamStreamIdle) }):
+		return mcpconnectionattempts.CodeProviderUnreachable, true
+	case slices.ContainsFunc(causes, func(cause error) bool { return errors.Is(cause, proxy.ErrRelayFailed) }):
+		return mcpconnectionattempts.CodeInternalError, true
 	case status == http.StatusTooManyRequests:
 		return mcpconnectionattempts.CodeProviderRateLimited, true
 	case status >= http.StatusInternalServerError:
@@ -415,14 +517,14 @@ func refusalHappened(err error, tunneled bool) (mcpconnectionattempts.Code, bool
 	}
 	// A cold tool catalog lists the server first, so its answer or silence can stop the call.
 	if answer, ok := errors.AsType[*proxy.UpstreamAnswerError](err); ok {
-		return UpstreamFailureHappened(answer.StatusCode, AnswerUnknown, UpstreamCredentialSent{Attached: false, Self: false, Configured: false}, tunneled, answer.Header.Get(tunnelrouting.ErrorHeader), answer)
+		return UpstreamFailureHappened(answer.StatusCode, AnswerUnknown, UpstreamCredentialSent{Attached: false, Self: false, Configured: false, Forwarded: false}, tunneled, answer.Header.Get(tunnelrouting.ErrorHeader), answer)
 	}
 	if listing, ok := errors.AsType[*proxy.UpstreamListingRefusalError](err); ok && !listing.Answered && listing.Cause != nil {
 		_, rejected := errors.AsType[*proxy.RejectError](listing.Cause)
 		// The proxy's own timeout also reads as canceled; only a caller that left is not the server's.
 		left := errors.Is(listing.Cause, context.Canceled) && !errors.Is(listing.Cause, proxy.ErrUpstreamTimedOut)
 		if !rejected && !left {
-			return UpstreamFailureHappened(0, AnswerUnknown, UpstreamCredentialSent{Attached: false, Self: false, Configured: false}, tunneled, "", listing.Cause)
+			return UpstreamFailureHappened(0, AnswerUnknown, UpstreamCredentialSent{Attached: false, Self: false, Configured: false, Forwarded: false}, tunneled, "", listing.Cause)
 		}
 	}
 	if code, ok := mcpconnectionattempts.AddressHappened(err, tunneled); ok {

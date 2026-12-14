@@ -507,6 +507,7 @@ func TestSourceOf_NamesTheServerForRejectedCredentials(t *testing.T) {
 	t.Parallel()
 	failed := attemptlog.OutcomeFailed
 	require.Equal(t, attemptlog.SourceServer, attemptlog.SourceOf(mcpconnectionattempts.CodeRejectedByMember.String(), failed, ""))
+	require.Equal(t, attemptlog.SourceServer, attemptlog.SourceOf(mcpconnectionattempts.CodeCallerCredentialRejected.String(), failed, ""))
 	require.Equal(t, attemptlog.SourceService, attemptlog.SourceOf(mcpconnectionattempts.CodeProviderOAuthInvalidClient.String(), failed, ""))
 	require.Equal(t, attemptlog.SourceApp, attemptlog.SourceOf(mcpconnectionattempts.CodePKCEMismatch.String(), failed, ""))
 	require.Equal(t, attemptlog.SourceSpeakeasySetting, attemptlog.SourceOf(mcpconnectionattempts.CodeCIMDAdmissionDenied.String(), attemptlog.OutcomeBlocked, ""))

@@ -119,6 +119,7 @@ var connectionRequestEndings = []connectionEnding{
 	{mcpconnectionattempts.StepProviderRefresh, mcpconnectionattempts.CodeAddressNotFound},
 	{mcpconnectionattempts.StepProviderRefresh, mcpconnectionattempts.CodeStoredSignInUnreadable},
 	{mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeNotMCPResponse},
+	{mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeCallerCredentialRejected},
 }
 
 // connectionRequestRows seeds single-row outcomes each day, each its own attempt.
@@ -147,6 +148,11 @@ func (s *seeder) connectionRequestRows() ([]mcpconnectionattempts.Row, error) {
 			if ending.what == mcpconnectionattempts.CodeNotMCPResponse {
 				scope = s.connectionServerScope()
 				opts = append(opts, mcpconnectionattempts.RequestMethod("initialize"), mcpconnectionattempts.Provider(demoConnectionProvider))
+			}
+			// The server rejecting the credential the app sent itself is recorded on the server, here on a listing.
+			if ending.what == mcpconnectionattempts.CodeCallerCredentialRejected {
+				scope = s.connectionServerScope()
+				opts = append(opts, mcpconnectionattempts.RequestMethod("tools_list"), mcpconnectionattempts.Provider(demoConnectionProvider))
 			}
 			// On a gateway, these refusals come from a selected member, never the gateway itself.
 			if scope != s.connectionServerScope() && ending.step == mcpconnectionattempts.StepMCPRequest && (ending.what == mcpconnectionattempts.CodeProviderServerError || ending.what == mcpconnectionattempts.CodeToolPermissionDenied || ending.what == mcpconnectionattempts.CodeUsageLimitReached || ending.what == mcpconnectionattempts.CodeProviderRejected || ending.what == mcpconnectionattempts.CodeMCPToolCallsPaused || ending.what == mcpconnectionattempts.CodeStoredSignInUnreadable || ending.what == mcpconnectionattempts.CodeAddressNotAllowed) {

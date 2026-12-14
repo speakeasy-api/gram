@@ -350,4 +350,7 @@ var (
 
 	// A server that answered with something other than an MCP response.
 	CodeNotMCPResponse = define("not_mcp_response", OutcomeFailed, WhoAdmin, "The server answered, but not with an MCP response.", "Check the server's address. If it is right, the server needs fixing.")
+
+	// A credential the app sent itself, which the server rejected.
+	CodeCallerCredentialRejected = define("caller_credential_rejected", OutcomeFailed, WhoPerson, "The server rejected the credentials your app sent.", "Check your credentials in your app's settings for this server.")
 )

@@ -203,7 +203,7 @@ func serverHeadersHaveCredential(headers []remotemcp_repo.RemoteMcpServerHeader)
 }
 
 func (d memberDial) upstreamCredential() remotemcp.UpstreamCredentialSent {
-	return remotemcp.UpstreamCredentialSent{Attached: !d.anonymous, Self: d.clientCredential, Configured: d.configuredHeaders}
+	return remotemcp.UpstreamCredentialSent{Attached: !d.anonymous, Self: d.clientCredential, Configured: d.configuredHeaders, Forwarded: false}
 }
 
 // sentCredential is what of the dialed credentials the final request to the member still carried.

@@ -115,7 +115,7 @@ func forEachSSEEvent(r io.Reader, maxEventBytes int64, fn func(rawEvent []byte, 
 		if errors.Is(err, bufio.ErrTooLong) {
 			return ErrBodyTooLarge
 		}
-		return fmt.Errorf("scan sse stream: %w", err)
+		return fmt.Errorf("scan sse stream: %w", &upstreamReadError{err: err})
 	}
 
 	// Flush any event that was left open because the stream ended without a

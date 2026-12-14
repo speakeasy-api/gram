@@ -39,6 +39,53 @@ var ErrNotMCPResponse = errors.New("MCP server answered, but not with an MCP res
 // ErrUpstreamStreamClosed marks a response stream the MCP server closed before it replied.
 var ErrUpstreamStreamClosed = errors.New("MCP server closed its response stream before responding")
 
+// ErrUpstreamStreamIdle marks an answer the MCP server stopped sending before it replied.
+var ErrUpstreamStreamIdle = errors.New("MCP server went idle before responding")
+
+// ErrUpstreamAnswerBroken marks an answer that failed to read from the MCP server before it replied.
+var ErrUpstreamAnswerBroken = errors.New("MCP server's answer broke off before responding")
+
+// ErrRelayFailed marks an answer Speakeasy failed to relay for a reason of its own.
+var ErrRelayFailed = errors.New("relaying the MCP server's answer failed")
+
+// appWriteError is a failed write to the app, which says nothing about the server.
+type appWriteError struct{ err error }
+
+func (e *appWriteError) Error() string { return e.err.Error() }
+func (e *appWriteError) Unwrap() error { return e.err }
+
+// upstreamReadError is a failed read of the MCP server's answer.
+type upstreamReadError struct{ err error }
+
+func (e *upstreamReadError) Error() string { return e.err.Error() }
+func (e *upstreamReadError) Unwrap() error { return e.err }
+
+// answerFault is why a 2xx answer failed before its reply reached the app; nil when the app's side failed.
+func answerFault(err error) error {
+	if _, app := errors.AsType[*appWriteError](err); app {
+		return nil
+	}
+	if _, read := errors.AsType[*upstreamReadError](err); read {
+		// With the app still waiting and no shutdown, only the body-read timer cancels a read.
+		if errors.Is(err, context.Canceled) {
+			return fmt.Errorf("%w: %w", ErrUpstreamStreamIdle, err)
+		}
+		return fmt.Errorf("%w: %w", ErrUpstreamAnswerBroken, err)
+	}
+	if errors.Is(err, ErrBodyTooLarge) {
+		return fmt.Errorf("%w: %w", ErrUpstreamAnswerBroken, err)
+	}
+	return fmt.Errorf("%w: %w", ErrRelayFailed, err)
+}
+
+// joinFault is cause marked with fault, or fault alone when there is no cause.
+func joinFault(fault, cause error) error {
+	if cause == nil {
+		return fault
+	}
+	return fmt.Errorf("%w: %w", fault, cause)
+}
+
 // NotMCPResponseError is an answer that was not a usable MCP response, with its HTTP status.
 type NotMCPResponseError struct {
 	// StatusCode is the server's HTTP status.

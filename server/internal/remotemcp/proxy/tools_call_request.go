@@ -34,6 +34,8 @@ type ToolsCallRequest struct {
 	// [ToolsCallResponseInterceptor] chain; a forwarded call that ends
 	// without it is reported to [ToolsCallFailureInterceptor]s instead.
 	responded bool
+	// refused is set when a response interceptor refused the reply.
+	refused bool
 }
 
 // userRequestMethod returns the JSON-RPC method of a single-message user
@@ -92,7 +94,7 @@ func toolsCallRequestFromUserRequest(req *UserRequest) (*ToolsCallRequest, error
 		return nil, nil
 	}
 
-	call := &ToolsCallRequest{Params: nil, UserRequest: req, responded: false}
+	call := &ToolsCallRequest{Params: nil, UserRequest: req, responded: false, refused: false}
 	if firstNonWhitespaceByte(rpcReq.Params) != '{' {
 		return call, fmt.Errorf("tools/call params must be a JSON object")
 	}

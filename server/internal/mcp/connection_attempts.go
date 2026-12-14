@@ -1109,7 +1109,7 @@ func tunneledProbeHappened(failure probeFailure) mcpconnectionattempts.Code {
 	if failure.status == 0 && failure.tunnelError == "" && errors.Is(failure.err, context.DeadlineExceeded) {
 		return mcpconnectionattempts.CodeProviderUnreachable
 	}
-	credential := remotemcp.UpstreamCredentialSent{Attached: false, Self: false, Configured: false}
+	credential := remotemcp.UpstreamCredentialSent{Attached: false, Self: false, Configured: false, Forwarded: false}
 	if code, ok := remotemcp.UpstreamFailureHappened(failure.status, remotemcp.AnswerUnknown, credential, true, failure.tunnelError, failure.err); ok {
 		return code
 	}

@@ -1462,6 +1462,9 @@ const (
 	// RemoteMCPProxyStreamEndReasonKey names why a relayed SSE stream ended.
 	// Closed set, see proxy.StreamEndReason.
 	RemoteMCPProxyStreamEndReasonKey = attribute.Key("gram.remote_mcp.proxy.stream.end_reason")
+	// RemoteMCPProxyUnrecordedReasonKey names why a failed request wrote no connection row.
+	// Closed set, see proxy.UnrecordedReason.
+	RemoteMCPProxyUnrecordedReasonKey = attribute.Key("gram.remote_mcp.proxy.unrecorded_reason")
 	// RemoteMCPProxyStreamResponseRelayedKey reports whether a POST stream had
 	// already relayed the JSON-RPC response to its request when it ended.
 	RemoteMCPProxyStreamResponseRelayedKey = attribute.Key("gram.remote_mcp.proxy.stream.response_relayed")
@@ -4048,6 +4051,10 @@ func RemoteMCPProxyRemoteStatusClass(v string) attribute.KeyValue {
 
 func SlogRemoteMCPProxyRemoteStatusClass(v string) slog.Attr {
 	return slog.String(string(RemoteMCPProxyRemoteStatusClassKey), v)
+}
+
+func RemoteMCPProxyUnrecordedReason(v string) attribute.KeyValue {
+	return RemoteMCPProxyUnrecordedReasonKey.String(v)
 }
 
 func RemoteMCPProxyStreamEndReason(v string) attribute.KeyValue {

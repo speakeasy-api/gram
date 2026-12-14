@@ -66,7 +66,7 @@ type connectionsUnderTest struct {
 }
 
 func newConnectionsUnderTest(attribution *ConnectionAttribution, recorder *mcpconnectionattempts.Recorder, identity proxy.ServerIdentity, upstreamURL, upstreamAuth string, headers []proxy.ConfiguredHeader) connectionsUnderTest {
-	return connectionsUnderTest{requestConnections: newRequestConnections(attribution, recorder, identity, upstreamURL, upstreamAuth, headers), upstreamAuth: upstreamAuth, headers: headers}
+	return connectionsUnderTest{requestConnections: newRequestConnections(attribution, recorder, nil, identity, upstreamURL, upstreamAuth, headers), upstreamAuth: upstreamAuth, headers: headers}
 }
 
 // install has p send the credentials the interceptor was built for, and adds the interceptor.
@@ -278,17 +278,44 @@ func TestToolsCallConnections_TunneledConfiguredCredential(t *testing.T) {
 func TestUpstreamFailureHappened(t *testing.T) {
 	t.Parallel()
 
-	attached := UpstreamCredentialSent{Attached: true, Self: false, Configured: false}
-	code, ok := UpstreamFailureHappened(http.StatusUnauthorized, AnswerRejected, UpstreamCredentialSent{Attached: true, Self: true, Configured: false}, false, "")
+	attached := UpstreamCredentialSent{Attached: true, Self: false, Configured: false, Forwarded: false}
+	code, ok := UpstreamFailureHappened(http.StatusUnauthorized, AnswerRejected, UpstreamCredentialSent{Attached: true, Self: true, Configured: false, Forwarded: false}, false, "")
 	require.True(t, ok)
 	require.Equal(t, mcpconnectionattempts.CodeSharedCredentialRejected, code)
 
-	code, ok = UpstreamFailureHappened(http.StatusUnauthorized, AnswerRejected, UpstreamCredentialSent{Attached: false, Self: false, Configured: true}, false, "")
+	code, ok = UpstreamFailureHappened(http.StatusUnauthorized, AnswerRejected, UpstreamCredentialSent{Attached: false, Self: false, Configured: true, Forwarded: false}, false, "")
 	require.True(t, ok)
 	require.Equal(t, mcpconnectionattempts.CodeStaticKeyRejected, code)
 
-	_, ok = UpstreamFailureHappened(http.StatusUnauthorized, AnswerRejected, UpstreamCredentialSent{Attached: false, Self: false, Configured: false}, false, "")
+	_, ok = UpstreamFailureHappened(http.StatusUnauthorized, AnswerRejected, UpstreamCredentialSent{Attached: false, Self: false, Configured: false, Forwarded: false}, false, "")
 	require.False(t, ok, "a 401 with no credential is the sign-in challenge")
+
+	forwarded := UpstreamCredentialSent{Attached: false, Self: false, Configured: false, Forwarded: true}
+	code, ok = UpstreamFailureHappened(http.StatusUnauthorized, AnswerRejected, forwarded, false, "")
+	require.True(t, ok)
+	require.Equal(t, mcpconnectionattempts.CodeCallerCredentialRejected, code, "the app's own credential, passed on")
+	code, ok = UpstreamFailureHappened(http.StatusForbidden, CredentialAnswerOf(http.StatusForbidden, []string{`Bearer error="invalid_token"`}), forwarded, false, "")
+	require.True(t, ok)
+	require.Equal(t, mcpconnectionattempts.CodeCallerCredentialRejected, code)
+	code, ok = UpstreamFailureHappened(http.StatusForbidden, AnswerForbidden, forwarded, false, "")
+	require.True(t, ok)
+	require.Equal(t, mcpconnectionattempts.CodeProviderForbidden, code, "the app's working credential refused for permission")
+	code, ok = UpstreamFailureHappened(http.StatusUnauthorized, AnswerRejected, UpstreamCredentialSent{Attached: true, Self: false, Configured: false, Forwarded: true}, false, "")
+	require.True(t, ok)
+	require.Equal(t, mcpconnectionattempts.CodeProviderRejected, code, "the credential Speakeasy attached is the one rejected")
+
+	for cause, want := range map[error]mcpconnectionattempts.Code{
+		proxy.ErrUpstreamStreamIdle:   mcpconnectionattempts.CodeProviderUnreachable,
+		proxy.ErrUpstreamAnswerBroken: mcpconnectionattempts.CodeProviderServerError,
+		proxy.ErrUpstreamStreamClosed: mcpconnectionattempts.CodeProviderServerError,
+		proxy.ErrRelayFailed:          mcpconnectionattempts.CodeInternalError,
+	} {
+		code, ok = UpstreamFailureHappened(http.StatusOK, AnswerUnknown, attached, false, "", cause)
+		require.True(t, ok, cause.Error())
+		require.Equal(t, want, code, cause.Error())
+	}
+	_, ok = UpstreamFailureHappened(http.StatusOK, AnswerUnknown, attached, false, "", errors.New("relay mcp response stream"))
+	require.False(t, ok, "a 2xx the proxy did not mark failed nothing")
 
 	code, ok = UpstreamFailureHappened(http.StatusForbidden, CredentialAnswerOf(http.StatusForbidden, nil), attached, false, "")
 	require.True(t, ok)
@@ -299,16 +326,16 @@ func TestUpstreamFailureHappened(t *testing.T) {
 	code, ok = UpstreamFailureHappened(http.StatusForbidden, CredentialAnswerOf(http.StatusForbidden, []string{`Bearer error="invalid_token"`}), attached, false, "")
 	require.True(t, ok)
 	require.Equal(t, mcpconnectionattempts.CodeProviderRejected, code, "an invalid token is still a rejection")
-	code, ok = UpstreamFailureHappened(http.StatusForbidden, AnswerForbidden, UpstreamCredentialSent{Attached: true, Self: true, Configured: false}, false, "")
+	code, ok = UpstreamFailureHappened(http.StatusForbidden, AnswerForbidden, UpstreamCredentialSent{Attached: true, Self: true, Configured: false, Forwarded: false}, false, "")
 	require.True(t, ok)
 	require.Equal(t, mcpconnectionattempts.CodeProviderForbidden, code, "a working shared sign-in refused for permission is not rejected")
-	code, ok = UpstreamFailureHappened(http.StatusForbidden, AnswerForbidden, UpstreamCredentialSent{Attached: false, Self: false, Configured: true}, false, "")
+	code, ok = UpstreamFailureHappened(http.StatusForbidden, AnswerForbidden, UpstreamCredentialSent{Attached: false, Self: false, Configured: true, Forwarded: false}, false, "")
 	require.True(t, ok)
 	require.Equal(t, mcpconnectionattempts.CodeProviderForbidden, code, "a working saved key refused for permission is not rejected")
-	code, ok = UpstreamFailureHappened(http.StatusForbidden, AnswerInsufficientScope, UpstreamCredentialSent{Attached: false, Self: false, Configured: true}, false, "")
+	code, ok = UpstreamFailureHappened(http.StatusForbidden, AnswerInsufficientScope, UpstreamCredentialSent{Attached: false, Self: false, Configured: true, Forwarded: false}, false, "")
 	require.True(t, ok)
 	require.Equal(t, mcpconnectionattempts.CodeInsufficientScope, code, "a reported missing permission keeps its diagnosis")
-	_, ok = UpstreamFailureHappened(http.StatusForbidden, AnswerForbidden, UpstreamCredentialSent{Attached: false, Self: false, Configured: false}, false, "")
+	_, ok = UpstreamFailureHappened(http.StatusForbidden, AnswerForbidden, UpstreamCredentialSent{Attached: false, Self: false, Configured: false, Forwarded: false}, false, "")
 	require.False(t, ok, "a 403 to a request carrying no credential refuses nobody's")
 
 	for tunnelError, want := range map[string]mcpconnectionattempts.Code{

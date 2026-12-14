@@ -28,7 +28,7 @@ func jsonrpcIDsEqual(a, b jsonrpc.ID) bool {
 func readJSONRPCBody(r io.Reader, maxBytes int64) ([]byte, jsonrpc.Message, error) {
 	body, err := io.ReadAll(io.LimitReader(r, maxBytes+1))
 	if err != nil {
-		return nil, nil, fmt.Errorf("read body: %w", err)
+		return nil, nil, fmt.Errorf("read body: %w", &upstreamReadError{err: err})
 	}
 	if int64(len(body)) > maxBytes {
 		return nil, nil, ErrBodyTooLarge

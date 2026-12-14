@@ -563,7 +563,7 @@ func (p *Proxy) Get(w http.ResponseWriter, r *http.Request) (err error) {
 		defer stopAge()
 
 		streamStart := time.Now()
-		relay := &sseRelay{bytes: 0, responseRelayed: atomic.Bool{}, resumable: false, method: "", served: false, age: age}
+		relay := &sseRelay{bytes: 0, responseRelayed: atomic.Bool{}, resumable: false, method: "", served: false, age: age, waitingSince: time.Time{}}
 		streamErr := p.relaySSEStream(ctx, w, r, upstreamReq, upstreamResp, jsonrpc.ID{}, relay, nil, nil, nil, nil, nil, label)
 		responseBytes = relay.bytes
 		reason := streamEndReason(r, upstreamResp.Body, streamErr)
@@ -715,7 +715,7 @@ func (p *Proxy) Post(w http.ResponseWriter, r *http.Request) (err error) {
 	toolsCallReq, toolsCallDecodeErr := toolsCallRequestFromUserRequest(userReq)
 	toolsCallPreflightReq := toolsCallReq
 	if toolsCallPreflightReq == nil && len(p.ToolsCallPreForwardInterceptors) > 0 && hasTopLevelJSONRPCMethod(userReq.body, methodToolsCall) {
-		toolsCallPreflightReq = &ToolsCallRequest{Params: nil, UserRequest: userReq, responded: false}
+		toolsCallPreflightReq = &ToolsCallRequest{Params: nil, UserRequest: userReq, responded: false, refused: false}
 		// The decoded method differs from an earlier tools/call member. Keep the
 		// synthetic request recognized after preflight so private proxies reject
 		// the ambiguous bytes instead of forwarding them past typed policy.
@@ -850,15 +850,32 @@ func (p *Proxy) Post(w http.ResponseWriter, r *http.Request) (err error) {
 	// did not fail. failure, when set, is the cause recorded instead of err,
 	// for endings answered without returning an error.
 	var failure error
+	// fault, when set, is why a 2xx answer failed before its reply reached the app.
+	var fault error
+	// appGone reports that writing the answer to the app failed, which is not the server's fault.
+	appGone := false
 	toolsCallForwarded := toolsCallReq != nil && userReqID.IsValid()
 	defer func() {
-		if toolsCallForwarded && !toolsCallReq.responded && r.Context().Err() == nil {
-			cause := err
-			if failure != nil {
-				cause = failure
-			}
-			p.runToolsCallFailureInterceptors(ctx, &ToolsCallFailure{Request: toolsCallReq, StatusCode: upstreamStatus, Header: upstreamHeader, SentHeader: upstreamSent, Err: cause})
+		if !toolsCallForwarded || r.Context().Err() != nil {
+			return
 		}
+		if toolsCallReq.responded {
+			// A JSON-RPC error relayed with a failing status still failed; served needs a 2xx.
+			if !toolsCallReq.refused && upstreamStatus != 0 && (upstreamStatus < 200 || upstreamStatus >= 300) {
+				p.runRequestFailureInterceptors(contextvalues.WithoutConnectionReference(ctx), &RequestFailure{Method: mcpversions.MethodToolsCall, StatusCode: upstreamStatus, Header: upstreamHeader, SentHeader: upstreamSent, Err: err})
+			}
+			return
+		}
+		cause := err
+		if failure != nil {
+			cause = failure
+		}
+		failCtx := ctx
+		if fault != nil {
+			cause = joinFault(fault, cause)
+			failCtx = contextvalues.WithoutConnectionReference(ctx)
+		}
+		p.runToolsCallFailureInterceptors(failCtx, &ToolsCallFailure{Request: toolsCallReq, StatusCode: upstreamStatus, Header: upstreamHeader, SentHeader: upstreamSent, Err: cause})
 	}()
 
 	jsonrpcMethod := userRequestMethod(userReq)
@@ -868,7 +885,7 @@ func (p *Proxy) Post(w http.ResponseWriter, r *http.Request) (err error) {
 	// abandon it, with shutdowndrain.ErrInterrupted as the cause, while ctx stays live
 	// for answering the client and running interceptors. A subscriptions/listen
 	// stream is not interrupted: it already ends when the drain starts.
-	relay := &sseRelay{bytes: 0, responseRelayed: atomic.Bool{}, resumable: false, method: jsonrpcMethod, served: false, age: p.streamAge(start)}
+	relay := &sseRelay{bytes: 0, responseRelayed: atomic.Bool{}, resumable: false, method: jsonrpcMethod, served: false, age: p.streamAge(start), waitingSince: time.Time{}}
 	forwardCtx, cancelForward := context.WithCancelCause(ctx)
 	defer cancelForward(nil)
 	if !listen {
@@ -944,6 +961,24 @@ func (p *Proxy) Post(w http.ResponseWriter, r *http.Request) (err error) {
 				}
 			}()
 		}
+	} else {
+		// A 2xx answer that failed before its reply reached the app, recorded without a reference.
+		// Deferred after the tool call's defer, so it runs first and sets the fault that one reads.
+		defer func() {
+			if fault == nil && err != nil && !appGone {
+				fault = answerFault(err)
+			}
+			if fault == nil || answerRecorded || r.Context().Err() != nil {
+				return
+			}
+			if toolsCallForwarded {
+				// The tool call's own deferred report carries fault.
+				return
+			}
+			if judgeAnswer {
+				p.runRequestFailureInterceptors(contextvalues.WithoutConnectionReference(ctx), &RequestFailure{Method: jsonrpcMethod, StatusCode: upstreamStatus, Header: upstreamHeader, SentHeader: upstreamSent, Err: joinFault(fault, err)})
+			}
+		}()
 	}
 	span.SetAttributes(attr.RemoteMCPProxyRemoteStatusCode(upstreamStatus))
 
@@ -1006,6 +1041,9 @@ func (p *Proxy) Post(w http.ResponseWriter, r *http.Request) (err error) {
 				reason = StreamEndShutdown
 			}
 		}
+		if upstreamStatus >= 200 && upstreamStatus < 300 {
+			fault = StreamEndFault(reason, StreamEnding{Owed: judgeAnswer, Relayed: responseRelayed, Resumable: relay.resumable, SlowApp: reason == StreamEndIdleTimeout && !relay.waitedOnUpstream(time.Now(), p.StreamingTimeout), Err: streamErr})
+		}
 		defer func() {
 			p.Metrics.RecordStreamEnd(ctx, p.Identity, StreamEnd{
 				HTTPMethod:      http.MethodPost,
@@ -1063,8 +1101,8 @@ func (p *Proxy) Post(w http.ResponseWriter, r *http.Request) (err error) {
 				observation.finish("incomplete")
 				failure = oops.E(oops.CodeGatewayError, nil, "remote MCP server closed its response stream before responding").
 					LogWarn(ctx, p.Logger)
-				if judgeAnswer && upstreamStatus >= 200 && upstreamStatus < 300 {
-					recordAnswer(ErrUpstreamStreamClosed)
+				if fault != nil {
+					recordAnswer(fault)
 				}
 				responseBytes += p.writeStreamFailure(ctx, w, userReqID, "The MCP server closed its response stream before responding.")
 			}
@@ -1262,6 +1300,7 @@ func (p *Proxy) Post(w http.ResponseWriter, r *http.Request) (err error) {
 	n, err := writeResponse(w, upstreamResp, bytes.NewReader(bodyBytes), p.WWWAuthenticate)
 	responseBytes = n
 	if err != nil {
+		appGone = true
 		return err
 	}
 	// An acknowledgement with no reply serves a notification only when it is empty, not an error page.
@@ -1680,7 +1719,7 @@ func (p *Proxy) relaySSEStream(
 				attr.SlogError(rejectionErr),
 				attr.SlogComponent("remotemcp.proxy"))
 			if _, writeErr := w.Write(substitute); writeErr != nil {
-				return fmt.Errorf("write substitute sse event: %w", writeErr)
+				return fmt.Errorf("write substitute sse event: %w", &appWriteError{err: writeErr})
 			}
 			result.bytes += int64(len(substitute))
 			if isResponseTo(msg, responseID) {
@@ -1690,6 +1729,7 @@ func (p *Proxy) relaySSEStream(
 			if flusher != nil {
 				flusher.Flush()
 			}
+			result.waitingSince = time.Now()
 			return nil
 		}
 
@@ -1710,7 +1750,7 @@ func (p *Proxy) relaySSEStream(
 			}
 		}
 		if _, writeErr := w.Write(emit); writeErr != nil {
-			return fmt.Errorf("stream sse event: %w", writeErr)
+			return fmt.Errorf("stream sse event: %w", &appWriteError{err: writeErr})
 		}
 		result.bytes += int64(len(emit))
 		replied := isResponseTo(msg, responseID)
@@ -1725,6 +1765,7 @@ func (p *Proxy) relaySSEStream(
 		if flusher != nil {
 			flusher.Flush()
 		}
+		result.waitingSince = time.Now()
 
 		return nil
 	})
@@ -1808,6 +1849,17 @@ type sseRelay struct {
 
 	// age is the stream's maximum age.
 	age streamAge
+
+	// waitingSince is when the relay last went back to waiting on the upstream after writing to the app.
+	waitingSince time.Time
+}
+
+// waitedOnUpstream reports that, at now, the relay had been waiting on the upstream for the idle bound.
+func (r *sseRelay) waitedOnUpstream(now time.Time, idle time.Duration) bool {
+	if r.waitingSince.IsZero() {
+		return true
+	}
+	return now.Sub(r.waitingSince) >= idle-min(idle/10, 100*time.Millisecond)
 }
 
 // markResponseRelayed records that the response was written to the client
@@ -1978,6 +2030,7 @@ func (p *Proxy) runToolsCallResponseInterceptors(ctx context.Context, call *Tool
 			span.SetStatus(codes.Error, err.Error())
 			span.RecordError(err, trace.WithStackTrace(true))
 			span.End()
+			call.Request.refused = true
 			p.runToolsCallRefusalInterceptors(ctx, err)
 			return p.wrapInterceptorRejection(iterCtx, "tools/call response", interceptor.Name(), err)
 		}

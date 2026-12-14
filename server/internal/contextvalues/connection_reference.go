@@ -41,6 +41,14 @@ func WithConnectionReferenceSlot(ctx context.Context) context.Context {
 	return context.WithValue(ctx, connectionReferenceKey{}, &connectionReferenceSlot{mu: sync.Mutex{}, reference: "", refresh: "", refreshAmbiguous: false, conflict: false})
 }
 
+// WithoutConnectionReference hides ctx's slot, for a row recorded after the person was answered.
+func WithoutConnectionReference(ctx context.Context) context.Context {
+	return context.WithValue(ctx, connectionReferenceKey{}, noConnectionReference{})
+}
+
+// noConnectionReference shadows a slot: it is not one, so nothing reads or leaves a reference.
+type noConnectionReference struct{}
+
 // ConnectionReferenceWanted reports that someone will read a reference left on ctx.
 func ConnectionReferenceWanted(ctx context.Context) bool {
 	_, ok := ctx.Value(connectionReferenceKey{}).(*connectionReferenceSlot)

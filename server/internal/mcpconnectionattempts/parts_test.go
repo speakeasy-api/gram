@@ -42,7 +42,7 @@ func TestParts_ARequestReasonNamesThePartItBroke(t *testing.T) {
 			require.Equal(t, PartServer, PartOf(step.String(), code.String()), code.String())
 		}
 		// Reasons that can be one caller's own, which another caller's success says nothing about.
-		for _, code := range []Code{CodeKillswitchCheckUnavailable, CodeInvalidRemoteSession, CodeProviderRejected, CodeStoredSignInUnreadable, CodeCredentialMisconfigured, CodeCallerCredentialMissing, CodeProviderRateLimited, CodeInternalError, CodeStaticKeyRejected, CodeSharedCredentialRejected, CodeAddressNotFound, CodeMemberToolsMissing} {
+		for _, code := range []Code{CodeKillswitchCheckUnavailable, CodeInvalidRemoteSession, CodeProviderRejected, CodeStoredSignInUnreadable, CodeCredentialMisconfigured, CodeCallerCredentialMissing, CodeCallerCredentialRejected, CodeProviderRateLimited, CodeInternalError, CodeStaticKeyRejected, CodeSharedCredentialRejected, CodeAddressNotFound, CodeMemberToolsMissing} {
 			require.Equal(t, PartServiceSignIn, PartOf(step.String(), code.String()), code.String())
 		}
 		require.Equal(t, PartServiceSignIn, PartOf(step.String(), "a_reason_added_later"), "an unknown reason is ended only by the person's own success")
@@ -101,7 +101,7 @@ var callerOwnOnRequest = []Code{
 	CodeSharedCredentialRejected, CodeStaticKeyRejected, CodeConfigurationRequired, CodeInvalidTarget, CodeMalformedAssertion,
 	CodeInsufficientScope, CodeMalformedResponse, CodeEMAProviderRejected, CodeTransientFailure, CodeIDPTransientFailure,
 	CodeProviderTransientFailure, CodeReauthenticationRequired, CodeInvalidRemoteSession, CodeCredentialMisconfigured,
-	CodeRemoteSessionUnavailable, CodeProviderRejected, CodeCallerCredentialMissing, CodeMemberToolsMissing,
+	CodeRemoteSessionUnavailable, CodeProviderRejected, CodeCallerCredentialMissing, CodeCallerCredentialRejected, CodeMemberToolsMissing,
 	CodeSignInRevoked, CodeRefreshTokenRevoked, CodeRefreshTokenUnknownOrAlreadyUsed,
 	CodeUpstreamReconnectRequired, CodeUpstreamEMARefused, CodeInvalidGrant, CodeRefreshInvalidClient, CodeNoGrant,
 	CodeRefreshRejected, CodeInternalError, CodeOfflineNotRequested, CodeOfflineUnsupported, CodeRenewalRefused,

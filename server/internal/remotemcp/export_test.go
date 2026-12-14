@@ -45,7 +45,7 @@ func (f *ProxyManager) SetProtectedResourceProbeClock(now func() time.Time) {
 
 // InstallConnections has p send upstreamAuth and record its failures and refusals the way a direct server's proxy does.
 func InstallConnections(p *proxy.Proxy, attribution ConnectionAttribution, recorder *mcpconnectionattempts.Recorder, upstreamAuth string) {
-	connections := newRequestConnections(&attribution, recorder, proxy.ServerIdentity{}, p.RemoteURL, upstreamAuth, nil)
+	connections := newRequestConnections(&attribution, recorder, nil, proxy.ServerIdentity{}, p.RemoteURL, upstreamAuth, nil)
 	p.AuthorizationOverride = upstreamAuth
 	p.ToolsCallFailureInterceptors = connections.withFailures(nil)
 	p.ToolsCallRefusalInterceptors = connections.refusals()

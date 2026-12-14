@@ -20,6 +20,21 @@ const (
 	MeterResponseBytes   = "gram.remote_mcp.proxy.response.bytes"
 	MeterStreams         = "gram.remote_mcp.proxy.streams"
 	MeterStreamDuration  = "gram.remote_mcp.proxy.stream.duration"
+	MeterUnrecorded      = "gram.remote_mcp.proxy.unrecorded_failures"
+)
+
+// UnrecordedReason names why a failed request owed a reply wrote no connection row.
+type UnrecordedReason string
+
+const (
+	// UnrecordedSignInChallenge is a 401 or 403 to a request carrying no credential.
+	UnrecordedSignInChallenge UnrecordedReason = "sign_in_challenge"
+
+	// UnrecordedNotJudged is an answer left unrecorded by design, such as a 404.
+	UnrecordedNotJudged UnrecordedReason = "not_judged"
+
+	// UnrecordedUnclassified is a failure no reason covers: a gap to close.
+	UnrecordedUnclassified UnrecordedReason = "unclassified"
 )
 
 // StreamEndReason names why a relayed SSE stream ended.
@@ -100,6 +115,7 @@ type Metrics struct {
 	responseBytes   metric.Int64Histogram
 	streams         metric.Int64Counter
 	streamDuration  metric.Float64Histogram
+	unrecorded      metric.Int64Counter
 
 	// httpStreams records every relayed stream on the histogram shared by all
 	// long-lived responses, so the proxy's streams are compared with the
@@ -169,12 +185,22 @@ func NewMetrics(meter metric.Meter, logger *slog.Logger) *Metrics {
 		logger.ErrorContext(ctx, "failed to create metric", attr.SlogMetricName(MeterStreamDuration), attr.SlogError(err))
 	}
 
+	unrecorded, err := meter.Int64Counter(
+		MeterUnrecorded,
+		metric.WithDescription("Number of failed requests owed a reply that the proxy left unclassified, writing no connection row"),
+		metric.WithUnit("{request}"),
+	)
+	if err != nil {
+		logger.ErrorContext(ctx, "failed to create metric", attr.SlogMetricName(MeterUnrecorded), attr.SlogError(err))
+	}
+
 	return &Metrics{
 		requests:        requests,
 		requestDuration: requestDuration,
 		responseBytes:   responseBytes,
 		streams:         streams,
 		streamDuration:  streamDuration,
+		unrecorded:      unrecorded,
 		httpStreams:     httpstream.NewMetrics(meter, logger),
 	}
 }
@@ -240,6 +266,19 @@ func (m *Metrics) RecordStreamEnd(ctx context.Context, identity ServerIdentity, 
 		)
 		m.streams.Add(ctx, 1, metric.WithAttributes(identity.AppendAttributes(labels)...))
 	}
+}
+
+// RecordUnrecorded counts a failed request owed a reply that wrote no connection row.
+func (m *Metrics) RecordUnrecorded(ctx context.Context, identity ServerIdentity, jsonrpcMethod string, upstreamStatus int, reason UnrecordedReason) {
+	if m == nil || m.unrecorded == nil {
+		return
+	}
+	labels := []attribute.KeyValue{
+		attr.McpMethod(mcprequests.ClampMethod(jsonrpcMethod)),
+		attr.RemoteMCPProxyRemoteStatusClass(statusClass(upstreamStatus)),
+		attr.RemoteMCPProxyUnrecordedReason(string(reason)),
+	}
+	m.unrecorded.Add(ctx, 1, metric.WithAttributes(identity.AppendAttributes(labels)...))
 }
 
 // RecordHTTPStreamEnd records a relayed SSE stream that ended on the histogram
