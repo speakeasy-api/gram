@@ -1,4 +1,10 @@
 import {
+  bambooHRConnection,
+  bambooHREntityScopes,
+  bambooHRScopes,
+  bambooHRSelectionForUrl,
+} from "@/pages/catalog/provider-setup/bamboohr";
+import {
   oktaConnection,
   oktaSelectionForUrl,
 } from "@/pages/catalog/provider-setup/okta";
@@ -132,7 +138,8 @@ const providers = {
 type SelectedProviderConnection =
   | ReturnType<typeof salesforceConnection>
   | ReturnType<typeof snowflakeConnection>
-  | ReturnType<typeof oktaConnection>;
+  | ReturnType<typeof oktaConnection>
+  | ReturnType<typeof bambooHRConnection>;
 function selectedProviderConnection(
   provider: State["provider"],
   values: State["values"],
@@ -140,6 +147,8 @@ function selectedProviderConnection(
   switch (provider) {
     case "okta":
       return oktaConnection(values);
+    case "bamboohr":
+      return bambooHRConnection(values);
     case "snowflake":
       return snowflakeConnection(values);
     case "salesforce":
@@ -166,6 +175,13 @@ function providerOAuthConfig(
   switch (s.provider) {
     case "salesforce":
       return salesforceLogin();
+    case "bamboohr":
+      return {
+        name: "BambooHR",
+        issuer: "https://bamboohr.invalid",
+        authorizationEndpoint: "https://bamboohr.invalid/authorize",
+        tokenEndpoint: "https://bamboohr.invalid/token",
+      };
     case "okta":
       return {
         name: "Okta",
@@ -191,6 +207,8 @@ function providerOAuthConfig(
 }
 function providerScopes(provider: State["provider"], access: string): string[] {
   switch (provider) {
+    case "bamboohr":
+      return bambooHRScopes(access) ?? [];
     case "okta":
       // Leave the client unpinned so the existing sign-in flow discovers scopes.
       return [];
@@ -214,6 +232,8 @@ function providerTokenMethods(provider: State["provider"]): string[] {
   switch (provider) {
     case "okta":
       return ["none", "client_secret_basic"];
+    case "bamboohr":
+      return ["client_secret_post"];
     case "salesforce":
       return ["none", "client_secret_post"];
     case "airtable":
@@ -235,6 +255,8 @@ function sourceValues(
   switch (provider) {
     case "okta":
       return oktaSelectionForUrl(source.url) ?? {};
+    case "bamboohr":
+      return bambooHRSelectionForUrl(source.url) ?? {};
     case "snowflake":
       return snowflakeSelectionForUrl(source.url) ?? {};
     case "salesforce":
@@ -309,13 +331,19 @@ export function useProviderConnection(
       ...source,
       instanceUrl: salesforceInstance(source.instanceUrl) ?? source.instanceUrl,
     };
-  const configurableSource = ["salesforce", "snowflake", "okta"].includes(
-    providerKey,
-  );
+  const configurableSource = [
+    "salesforce",
+    "snowflake",
+    "okta",
+    "bamboohr",
+  ].includes(providerKey);
   const selectedConnection = selectedProviderConnection(providerKey, s.values);
   const config = providerOAuthConfig(s, selectedConnection);
   const name = config.name;
-  const access = s.values.access;
+  const access =
+    providerKey === "bamboohr"
+      ? s.values.bambooHREntityScopes
+      : s.values.access;
   const requestedScopes = useMemo(
     () => providerScopes(providerKey, access),
     [access, providerKey],
@@ -520,6 +548,24 @@ export function useProviderConnection(
         source: "configuration",
       });
       if (s.values.oktaAppType !== savedAppType) return;
+    }
+    if (providerKey === "bamboohr" && status.data && !s.configChanged) {
+      const savedEntityScopes = status.data.client.scope?.filter(
+        (scope) => scope !== "mcp" && scope !== "offline_access",
+      );
+      const savedScopeDraft = savedEntityScopes?.join(" ") ?? "";
+      if (
+        bambooHREntityScopes(savedScopeDraft) &&
+        s.values.bambooHREntityScopes !== savedScopeDraft
+      ) {
+        dispatch({
+          type: "field",
+          field: "bambooHREntityScopes",
+          value: savedScopeDraft,
+          source: "configuration",
+        });
+        return;
+      }
     }
     hydrated.current = true;
     if (

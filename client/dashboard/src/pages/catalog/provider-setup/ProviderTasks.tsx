@@ -1,5 +1,6 @@
 import { AirtableTask } from "./AirtableTask";
 import { OktaTask, OktaCredentialInstructions } from "./OktaTask";
+import { BambooHRTask } from "./BambooHRTask";
 import { SalesforceTask } from "./SalesforceTask";
 import {
   SnowflakeTask,
@@ -92,10 +93,18 @@ function credentialInstructions(
     | "greenhouse"
     | "salesforce"
     | "lattice"
+    | "bamboohr"
     | "airtable",
   existing: boolean,
 ): ReactNode[] {
   if (provider === "airtable") return [];
+  if (provider === "bamboohr")
+    return [
+      <>In the BambooHR developer portal, open your OAuth app.</>,
+      <>
+        Copy the <strong>Client ID</strong> and <strong>Client Secret</strong>.
+      </>,
+    ];
   if (provider === "lattice")
     return [
       <>
@@ -152,6 +161,18 @@ function Credentials() {
   if (s.provider === "clay") return null;
   return (
     <>
+      {s.provider === "bamboohr" && s.errors.bambooHRSubdomain && (
+        <Alert variant="error">
+          {s.errors.bambooHRSubdomain}{" "}
+          <Correction step="organization">Review account</Correction>
+        </Alert>
+      )}
+      {s.provider === "bamboohr" && s.errors.bambooHREntityScopes && (
+        <Alert variant="error">
+          {s.errors.bambooHREntityScopes}{" "}
+          <Correction step="app">Review entity scopes</Correction>
+        </Alert>
+      )}
       {s.provider === "okta" && (s.errors.oktaOrg || s.errors.oktaAppType) && (
         <Alert variant="error">
           Review your Okta configuration before saving credentials.{" "}
@@ -722,6 +743,7 @@ export function ProviderTask({
   if (s.step === "credentials") return <Credentials />;
   if (s.provider === "airtable") return <AirtableTask />;
   if (s.provider === "okta") return <OktaTask />;
+  if (s.provider === "bamboohr") return <BambooHRTask />;
   if (s.provider === "snowflake") return <SnowflakeTask />;
   if (s.provider === "salesforce") return <SalesforceTask />;
   if (s.provider === "github") return <GitHubTask />;

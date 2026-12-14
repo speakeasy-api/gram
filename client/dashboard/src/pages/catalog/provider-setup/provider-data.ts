@@ -1,5 +1,11 @@
 import { steps, type State } from "./state";
 export const setupPlanCopy = {
+  bamboohr: {
+    introduction:
+      "We’ll confirm AI Connectors access, identify your BambooHR account, create an OAuth app, and test the connection.",
+    requirements:
+      "You’ll need an active BambooHR account, an administrator who can enable AI Connectors for your audience, and access to create an app in the BambooHR developer portal. Each person signs in with their own BambooHR permissions.",
+  },
   airtable: {
     introduction:
       "We’ll check whether an admin needs to allow the integration, sign in to Airtable, and test the connection.",
@@ -121,6 +127,7 @@ export function taskTitle(s: State): string {
       "clay",
       "greenhouse",
       "lattice",
+      "bamboohr",
       "airtable",
     ].includes(s.provider)
   )

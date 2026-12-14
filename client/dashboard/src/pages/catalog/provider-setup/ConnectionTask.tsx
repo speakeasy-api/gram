@@ -88,6 +88,17 @@ function LiveConnectionError() {
           </p>
         </>
       )}
+      {s.provider === "bamboohr" && (
+        <>
+          <Correction step="enable">Review AI Connectors</Correction>
+          {" · "}
+          <Correction step="organization">Review account</Correction>
+          {" · "}
+          <Correction step="app">Review app settings</Correction>
+          {" · "}
+          <Correction step="credentials">Review credentials</Correction>
+        </>
+      )}
       {s.provider === "okta" && (
         <>
           <Correction step="organization">Review organization</Correction>

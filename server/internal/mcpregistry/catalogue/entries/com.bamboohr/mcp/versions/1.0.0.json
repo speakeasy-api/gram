@@ -1,0 +1,27 @@
+{
+  "server": {
+    "name": "com.bamboohr/mcp",
+    "title": "BambooHR",
+    "description": "BambooHR's hosted MCP server for employee data and HR workflows.",
+    "version": "1.0.0",
+    "websiteUrl": "https://www.bamboohr.com",
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://{your-subdomain}.bamboohr.com/api/mcp",
+        "variables": {
+          "your-subdomain": {
+            "description": "Your BambooHR account subdomain, without https:// or .bamboohr.com.",
+            "placeholder": "your-subdomain",
+            "isRequired": true
+          }
+        }
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "documentationUrl": "https://documentation.bamboohr.com/docs/mcp-server"
+    }
+  }
+}

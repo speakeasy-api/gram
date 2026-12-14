@@ -84,6 +84,7 @@ vi.mock("@gram/client/react-query/getRemoteMcpServer", () => ({
   useGetRemoteMcpServer: () => {
     const urls: Record<string, string> = {
       okta: mocks.oktaUrl,
+      bamboohr: "https://example.bamboohr.com/api/mcp",
       lattice: "https://api.latticehq.com/mcp",
       github: "https://api.githubcopilot.com/mcp",
       slack: "https://mcp.slack.com/mcp",
@@ -435,6 +436,19 @@ describe("provider setup completion celebration", () => {
     expect(completeButton().disabled).toBe(false);
     expect(mocks.fire).not.toHaveBeenCalled();
   });
+});
+
+it("hands the configured BambooHR tenant and fingerprint into retained progress", () => {
+  mocks.provider = "bamboohr";
+  render(<Setup />);
+  expect(mocks.loadProgress).toHaveBeenCalledWith(
+    "bamboohr",
+    expect.any(String),
+    { bambooHRSubdomain: "example" },
+    providerSourceFingerprint(server.remoteMcpServerId!, {
+      url: "https://example.bamboohr.com/api/mcp",
+    }),
+  );
 });
 
 it("hands the native Snowflake source values and fingerprint into retained progress", () => {

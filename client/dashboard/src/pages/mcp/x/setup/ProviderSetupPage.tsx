@@ -7,6 +7,7 @@ import { useSdkClient } from "@/contexts/Sdk";
 import { useQueryClient } from "@tanstack/react-query";
 import { invalidateAllMetaMcpMembers } from "@gram/client/react-query/metaMcpMembers";
 import { oktaSelectionForUrl } from "@/pages/catalog/provider-setup/okta";
+import { bambooHRSelectionForUrl } from "@/pages/catalog/provider-setup/bamboohr";
 import { Button } from "@/components/ui/Button";
 import { Alert } from "@/components/ui/Alert";
 import { SetupBody } from "@/pages/catalog/provider-setup/SetupBody";
@@ -101,6 +102,16 @@ export function ProviderSetupPage({
         mcpServer={mcpServer}
         overviewHref={overview}
         initialValues={snowflakeSelectionForUrl(remote.data?.url) ?? undefined}
+      />
+    );
+  if (provider === "bamboohr")
+    return (
+      <ProviderSetupFlow
+        provider="bamboohr"
+        serverUrl={remote.data?.url ?? ""}
+        mcpServer={mcpServer}
+        overviewHref={overview}
+        initialValues={bambooHRSelectionForUrl(remote.data?.url) ?? undefined}
       />
     );
   if (provider === "salesforce")
@@ -239,11 +250,11 @@ function RetainedProviderSetup({
   const navigate = useNavigate();
   const routes = useRoutes();
   const [params] = useSearchParams();
-  const gatewayId = ["snowflake", "okta"].includes(provider)
+  const gatewayId = ["snowflake", "okta", "bamboohr"].includes(provider)
     ? params.get("attachToGateway")
     : null;
   const completionHref =
-    ["snowflake", "okta"].includes(provider) &&
+    ["snowflake", "okta", "bamboohr"].includes(provider) &&
     params.get("customizePolicy") === "true"
       ? routes.policyCenter.new.href() +
         policyNewPrefillQuery({
@@ -260,7 +271,8 @@ function RetainedProviderSetup({
       initialValues,
       provider === "salesforce" ||
         provider === "snowflake" ||
-        provider === "okta"
+        provider === "okta" ||
+        provider === "bamboohr"
         ? providerSourceFingerprint(mcpServer.remoteMcpServerId, {
             url: serverUrl,
             instanceUrl: sourceInstance,
@@ -319,7 +331,7 @@ function LiveSetupConnection({
   const sdk = useSdkClient();
   const cache = useQueryClient();
   const [params] = useSearchParams();
-  const gatewayId = ["snowflake", "okta"].includes(s.provider)
+  const gatewayId = ["snowflake", "okta", "bamboohr"].includes(s.provider)
     ? params.get("attachToGateway")
     : null;
   const live = useProviderConnection(

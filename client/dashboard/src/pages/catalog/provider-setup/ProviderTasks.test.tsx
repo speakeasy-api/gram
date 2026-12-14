@@ -905,6 +905,128 @@ it.each(["web", "native"])(
   },
 );
 
+describe("BambooHR setup tasks", () => {
+  it("describes the current AI Connectors gate and broader enforcement guidance", () => {
+    const state = { ...initialState("bamboohr"), step: "enable" };
+    const dispatch = vi.fn<() => void>();
+    render(
+      <SetupContext
+        value={{ s: state, dispatch, live: connectionFixture(dispatch) }}
+      >
+        <ProviderTask serverName="BambooHR" />
+      </SetupContext>,
+    );
+    expect(
+      screen.getByText(/requires AI Connectors for its built-in Claude/),
+    ).toBeTruthy();
+    expect(screen.getByText(/recommends planning for this gate/)).toBeTruthy();
+    expect(screen.getByText(/Settings → Apps/)).toBeTruthy();
+    expect(screen.getByText(/existing BambooHR access levels/)).toBeTruthy();
+  });
+
+  it.each([
+    ["query", false, "https://current.example/callback"],
+    ["live saved-client", true, "https://saved.example/callback"],
+  ] as const)(
+    "shows the %s callback for app configuration",
+    (_source, saved, expected) => {
+      const state = { ...initialState("bamboohr"), step: "app", saved };
+      const dispatch = vi.fn<() => void>();
+      render(
+        <SetupContext
+          value={{
+            s: state,
+            dispatch,
+            live: connectionFixture(dispatch, {
+              callbackUrl: "https://saved.example/callback",
+            }),
+          }}
+        >
+          <ProviderTask serverName="BambooHR" />
+        </SetupContext>,
+      );
+      expect(screen.getByLabelText("Redirect URI")).toHaveProperty(
+        "value",
+        expected,
+      );
+    },
+  );
+
+  it("collects administrator-selected entity scopes with the documented default", () => {
+    const state = {
+      ...initialState("bamboohr"),
+      step: "app",
+      configChanged: true,
+    };
+    const dispatch = vi.fn<() => void>();
+    render(
+      <SetupContext
+        value={{ s: state, dispatch, live: connectionFixture(dispatch) }}
+      >
+        <ProviderTask serverName="BambooHR" />
+      </SetupContext>,
+    );
+    expect(screen.getByLabelText("Entity scopes")).toHaveProperty(
+      "value",
+      "employees",
+    );
+    expect(screen.getAllByText(/offline_access/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Scopes changed/)).toBeTruthy();
+  });
+
+  it("links back to the account when credentials lack a tenant", async () => {
+    const state = {
+      ...initialState("bamboohr"),
+      step: "credentials",
+      errors: { bambooHRSubdomain: "Enter a valid BambooHR subdomain." },
+    };
+    const dispatch = vi.fn<() => void>();
+    render(
+      <SetupContext
+        value={{ s: state, dispatch, live: connectionFixture(dispatch) }}
+      >
+        <ProviderTask serverName="BambooHR" />
+      </SetupContext>,
+    );
+    expect(screen.getByText("Enter a valid BambooHR subdomain.")).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Review account" }),
+    );
+    expect(dispatch).toHaveBeenCalledWith({
+      type: "goto",
+      step: "organization",
+      correction: true,
+    });
+  });
+
+  it("links back to entity scopes when credentials have an invalid selection", async () => {
+    const state = {
+      ...initialState("bamboohr"),
+      step: "credentials",
+      errors: {
+        bambooHREntityScopes: "Enter at least one entity scope.",
+      },
+    };
+    const dispatch = vi.fn<() => void>();
+    render(
+      <SetupContext
+        value={{ s: state, dispatch, live: connectionFixture(dispatch) }}
+      >
+        <ProviderTask serverName="BambooHR" />
+      </SetupContext>,
+    );
+    expect(screen.getByText("Enter at least one entity scope.")).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Review entity scopes" }),
+    );
+    expect(dispatch).toHaveBeenCalledWith({
+      type: "goto",
+      step: "app",
+      correction: true,
+    });
+  });
+});
+
 describe("Greenhouse setup tasks", () => {
   it("uses the generated callback URL in an exact redirect pattern", () => {
     const state = { ...initialState("greenhouse"), step: "client" };

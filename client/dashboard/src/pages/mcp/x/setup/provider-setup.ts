@@ -5,6 +5,7 @@ import {
 import type { CatalogServer } from "@/pages/catalog/hooks";
 import type { McpServer } from "@gram/client/models/components/mcpserver";
 import { oktaSelectionForUrl } from "@/pages/catalog/provider-setup/okta";
+import { bambooHRSelectionForUrl } from "@/pages/catalog/provider-setup/bamboohr";
 import { snowflakeSelectionForUrl } from "@/pages/catalog/provider-setup/snowflake";
 import {
   salesforceSelectionForUrl,
@@ -34,6 +35,7 @@ const setupProviderEntries: Partial<Record<SetupProvider, readonly string[]>> =
     clay: ["com.clay/mcp"],
     greenhouse: ["com.greenhouse/mcp"],
     lattice: ["com.latticehq/mcp"],
+    bamboohr: ["com.bamboohr/mcp"],
     airtable: ["com.airtable/mcp"],
   };
 
@@ -77,6 +79,7 @@ export function setupProviderForUrl(
   if (!value) return null;
   const pending = pendingAccountProvider(value);
   if (pending) return pending;
+  if (bambooHRSelectionForUrl(value)) return "bamboohr";
   try {
     const url = new URL(value);
     if (
@@ -201,6 +204,14 @@ export function saveProviderProgress(key: string, state: State): void {
                 sourceFingerprint: state.sourceFingerprint,
               }
             : {}),
+          ...(state.provider === "bamboohr"
+            ? {
+                bambooHRSubdomain: state.values.bambooHRSubdomain,
+                bambooHREntityScopes: state.values.bambooHREntityScopes,
+                configurationPending: state.configChanged,
+                sourceFingerprint: state.sourceFingerprint,
+              }
+            : {}),
           ...(state.provider === "okta"
             ? {
                 oktaOrg: state.values.oktaOrg,
@@ -249,7 +260,7 @@ export function loadProviderProgress(
 ): State {
   const initial = initialState(provider);
   Object.assign(initial.values, defaults);
-  if (provider === "snowflake" || provider === "okta")
+  if (["snowflake", "okta", "bamboohr"].includes(provider))
     initial.sourceFingerprint = sourceFingerprint;
   if (provider === "salesforce") {
     initial.sourceFingerprint = sourceFingerprint;
@@ -281,7 +292,8 @@ export function loadProviderProgress(
     const changedSource =
       (provider === "salesforce" ||
         provider === "snowflake" ||
-        provider === "okta") &&
+        provider === "okta" ||
+        provider === "bamboohr") &&
       !!defaults &&
       !!sourceFingerprint &&
       (!("sourceFingerprint" in values) ||
@@ -344,6 +356,25 @@ export function loadProviderProgress(
       }
       if (!salesforceConnection(initial.values))
         initial.values.salesforceDomain = "";
+    }
+    if (provider === "bamboohr") {
+      initial.configChanged =
+        !changedSource &&
+        "configurationPending" in values &&
+        values.configurationPending === true;
+      const savedSubdomain = (values as Record<string, unknown>)
+        .bambooHRSubdomain;
+      if (
+        !changedSource &&
+        (!defaults || !sourceFingerprint || initial.configChanged) &&
+        typeof savedSubdomain === "string" &&
+        savedSubdomain.length <= 10000
+      )
+        initial.values.bambooHRSubdomain = savedSubdomain;
+      const savedScopes = (values as Record<string, unknown>)
+        .bambooHREntityScopes;
+      if (typeof savedScopes === "string" && savedScopes.length <= 10000)
+        initial.values.bambooHREntityScopes = savedScopes;
     }
     if (provider === "okta") {
       initial.configChanged =

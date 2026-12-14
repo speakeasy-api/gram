@@ -12,6 +12,99 @@ import {
   guidedSetupStatus,
 } from "./provider-setup";
 
+describe("BambooHR source-bound progress", () => {
+  const source = { url: "https://example.bamboohr.com/api/mcp" };
+  const baseline = providerSourceFingerprint("upstream", source);
+
+  it("restores non-secret progress on credentials for the temporary source", () => {
+    const temporary = {
+      url: "https://www.bamboohr.com/speakeasy-mcp-setup",
+    };
+    const fingerprint = providerSourceFingerprint("upstream", temporary);
+    const state = initialState("bamboohr");
+    state.sourceFingerprint = fingerprint;
+    state.values.bambooHRSubdomain = "example";
+    state.values.bambooHREntityScopes = "employees time_off";
+    state.values.clientId = "client-id";
+    state.values.clientSecret = "never-persist-this";
+    state.step = "credentials";
+    saveProviderProgress("bamboohr-temporary-refresh", state);
+
+    const restored = loadProviderProgress(
+      "bamboohr",
+      "bamboohr-temporary-refresh",
+      undefined,
+      fingerprint,
+    );
+    expect(restored).toMatchObject({
+      sourceFingerprint: fingerprint,
+      step: "credentials",
+      values: {
+        bambooHRSubdomain: "example",
+        bambooHREntityScopes: "employees time_off",
+        clientSecret: "",
+      },
+    });
+  });
+
+  it("restores a pending subdomain and entity-scope draft for the same source", () => {
+    const state = initialState("bamboohr");
+    state.configChanged = true;
+    state.sourceFingerprint = baseline;
+    state.values.bambooHRSubdomain = "draft";
+    state.values.bambooHREntityScopes = "employees time_off";
+    state.step = "app";
+    saveProviderProgress("bamboohr-draft", state);
+
+    const restored = loadProviderProgress(
+      "bamboohr",
+      "bamboohr-draft",
+      { bambooHRSubdomain: "example" },
+      baseline,
+    );
+    expect(restored).toMatchObject({
+      configChanged: true,
+      sourceFingerprint: baseline,
+      step: "app",
+      values: {
+        bambooHRSubdomain: "draft",
+        bambooHREntityScopes: "employees time_off",
+      },
+    });
+  });
+
+  it("uses a changed source while retaining the independent scope draft", () => {
+    const state = initialState("bamboohr");
+    state.configChanged = true;
+    state.sourceFingerprint = baseline;
+    state.values.bambooHRSubdomain = "draft";
+    state.values.bambooHREntityScopes = "employees time_off";
+    state.step = "credentials";
+    state.done = ["begin", "enable", "organization", "app"];
+    saveProviderProgress("bamboohr-changed", state);
+
+    const replacement = providerSourceFingerprint("upstream", {
+      url: "https://replacement.bamboohr.com/api/mcp",
+    });
+    const restored = loadProviderProgress(
+      "bamboohr",
+      "bamboohr-changed",
+      { bambooHRSubdomain: "replacement" },
+      replacement,
+    );
+    expect(restored).toMatchObject({
+      configChanged: false,
+      sourceFingerprint: replacement,
+      step: "enable",
+      done: [],
+      values: {
+        bambooHRSubdomain: "replacement",
+        bambooHREntityScopes: "employees time_off",
+      },
+    });
+  });
+});
+
 describe("Salesforce source-bound progress", () => {
   const source = {
     url: "https://api.salesforce.com/platform/mcp/v1/platform/sobject-reads",

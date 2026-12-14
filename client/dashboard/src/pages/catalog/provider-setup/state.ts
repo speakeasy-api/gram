@@ -1,6 +1,11 @@
 import { salesforceConnection, salesforceMyDomain } from "./salesforce";
 import { oktaConnection, oktaOrg } from "./okta";
 import {
+  bambooHRConnection,
+  bambooHREntityScopes,
+  bambooHRSubdomain,
+} from "./bamboohr";
+import {
   snowflakeConnection,
   publicSnowflakeHost,
   idValid,
@@ -20,6 +25,7 @@ export type Provider =
   | "clay"
   | "greenhouse"
   | "lattice"
+  | "bamboohr"
   | "airtable";
 export const names = {
   slack: "Slack",
@@ -30,11 +36,14 @@ export const names = {
   clay: "Clay",
   greenhouse: "Greenhouse",
   lattice: "Lattice",
+  bamboohr: "BambooHR",
   airtable: "Airtable",
 };
 const defaultValues = {
   org: "",
   oktaOrg: "",
+  bambooHRSubdomain: "",
+  bambooHREntityScopes: "employees",
   oktaAppType: "web",
   integration: "native",
   environment: "production",
@@ -98,6 +107,15 @@ export function initialState(provider: Provider): State {
   };
 }
 export function steps(s: State): { id: string; title: string }[] {
+  if (s.provider === "bamboohr")
+    return [
+      { id: "begin", title: "Setup plan" },
+      { id: "enable", title: "Enable AI Connectors" },
+      { id: "organization", title: "BambooHR account" },
+      { id: "app", title: "Create OAuth app" },
+      { id: "credentials", title: "Enter app credentials" },
+      { id: "test", title: "Connect and test" },
+    ];
   if (s.provider === "airtable")
     return [
       { id: "begin", title: "Setup plan" },
@@ -205,6 +223,8 @@ export function ready(s: State): boolean {
     s.saved &&
     (s.provider !== "okta" ||
       (!s.configChanged && !!oktaConnection(s.values))) &&
+    (s.provider !== "bamboohr" ||
+      (!s.configChanged && !!bambooHRConnection(s.values))) &&
     (s.provider !== "snowflake" ||
       (!s.configChanged &&
         !!snowflakeConnection(s.values) &&
@@ -218,6 +238,19 @@ export function ready(s: State): boolean {
 }
 export function validate(s: State): State["errors"] {
   const errors: State["errors"] = {};
+  if (s.provider === "bamboohr") {
+    if (
+      ["organization", "credentials"].includes(s.step) &&
+      !bambooHRSubdomain(s.values.bambooHRSubdomain)
+    )
+      errors.bambooHRSubdomain = "Enter a valid BambooHR subdomain.";
+    if (
+      ["app", "credentials"].includes(s.step) &&
+      !bambooHREntityScopes(s.values.bambooHREntityScopes)
+    )
+      errors.bambooHREntityScopes =
+        "Enter at least one entity scope using letters, numbers, colons, underscores, or hyphens.";
+  }
   if (s.provider === "okta") {
     if (
       ["organization", "credentials"].includes(s.step) &&
@@ -348,14 +381,14 @@ export function reduce(s: State, a: Action): State {
       return {
         ...s,
         values: {
-          ...(["snowflake", "okta"].includes(s.provider)
+          ...(["snowflake", "okta", "bamboohr"].includes(s.provider)
             ? defaultValues
             : s.values),
           ...a.values,
           clientId: "",
           clientSecret: "",
         },
-        configChanged: ["snowflake", "okta"].includes(s.provider)
+        configChanged: ["snowflake", "okta", "bamboohr"].includes(s.provider)
           ? false
           : s.configChanged,
         sourceFingerprint: a.sourceFingerprint,
@@ -374,6 +407,7 @@ export function reduce(s: State, a: Action): State {
       const connectionChange =
         (s.provider === "okta" &&
           ["oktaOrg", "oktaAppType"].includes(a.field)) ||
+        (s.provider === "bamboohr" && a.field === "bambooHRSubdomain") ||
         (s.provider === "snowflake" &&
           [
             "host",
@@ -420,7 +454,9 @@ export function reduce(s: State, a: Action): State {
       if (
         (s.provider === "salesforce" ||
           connectionChange ||
-          (["snowflake", "okta"].includes(s.provider) && credentialChange)) &&
+          (s.provider === "bamboohr" && a.field === "bambooHREntityScopes") ||
+          (["snowflake", "okta", "bamboohr"].includes(s.provider) &&
+            credentialChange)) &&
         a.source !== "configuration"
       )
         next.configChanged = true;

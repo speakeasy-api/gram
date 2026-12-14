@@ -30,7 +30,7 @@ func testPendingSourceCannotBeCreatedEnabled(t *testing.T, marker string) {
 	require.ErrorContains(t, err, "finish connection setup")
 }
 
-func testPendingSourceStaysDisabledUntilConfigured(t *testing.T, marker string) {
+func testPendingSourceStaysDisabledUntilConfigured(t *testing.T, marker, configuredURL string) {
 	t.Helper()
 	ctx, ti := newTestService(t)
 	auth, ok := contextvalues.GetAuthContext(ctx)
@@ -52,7 +52,7 @@ func testPendingSourceStaysDisabledUntilConfigured(t *testing.T, marker string) 
 	_, err = remoterepo.New(ti.conn).UpdateServer(ctx, remoterepo.UpdateServerParams{
 		Name: conv.ToPGText("Provider setup"), Slug: conv.ToPGText("provider-setup"),
 		TransportType: "streamable-http", ID: uuid.MustParse(sourceID), ProjectID: *auth.ProjectID,
-		Url: "https://example.snowflakecomputing.com/api/v2/databases/APP/schemas/PUBLIC/mcp-servers/MCP",
+		Url: configuredURL,
 	})
 	require.NoError(t, err)
 	enabled, err := ti.service.UpdateMcpServer(ctx, update)
@@ -62,7 +62,7 @@ func testPendingSourceStaysDisabledUntilConfigured(t *testing.T, marker string) 
 
 func TestProviderPendingSourceCannotBeCreatedEnabled(t *testing.T) {
 	t.Parallel()
-	for _, marker := range []string{"https://app.snowflake.com/speakeasy-mcp-setup", "https://www.okta.com/speakeasy-mcp-setup"} {
+	for _, marker := range []string{"https://app.snowflake.com/speakeasy-mcp-setup", "https://www.okta.com/speakeasy-mcp-setup", "https://www.bamboohr.com/speakeasy-mcp-setup"} {
 		t.Run(marker, func(t *testing.T) {
 			t.Parallel()
 			testPendingSourceCannotBeCreatedEnabled(t, marker)
@@ -72,10 +72,15 @@ func TestProviderPendingSourceCannotBeCreatedEnabled(t *testing.T) {
 
 func TestProviderPendingSourceStaysDisabledUntilConfigured(t *testing.T) {
 	t.Parallel()
-	for _, marker := range []string{"https://app.snowflake.com/speakeasy-mcp-setup", "https://www.okta.com/speakeasy-mcp-setup"} {
+	providers := map[string]string{
+		"https://app.snowflake.com/speakeasy-mcp-setup": "https://example.snowflakecomputing.com/api/v2/databases/APP/schemas/PUBLIC/mcp-servers/MCP",
+		"https://www.okta.com/speakeasy-mcp-setup":      "https://example.okta.com/mcp",
+		"https://www.bamboohr.com/speakeasy-mcp-setup":  "https://example.bamboohr.com/api/mcp",
+	}
+	for marker, configuredURL := range providers {
 		t.Run(marker, func(t *testing.T) {
 			t.Parallel()
-			testPendingSourceStaysDisabledUntilConfigured(t, marker)
+			testPendingSourceStaysDisabledUntilConfigured(t, marker, configuredURL)
 		})
 	}
 }

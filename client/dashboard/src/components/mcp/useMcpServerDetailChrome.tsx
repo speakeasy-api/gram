@@ -612,6 +612,7 @@ const SETUP_PROVIDER_NAME: Record<SetupProvider, string> = {
   snowflake: "Snowflake",
   okta: "Okta",
   lattice: "Lattice",
+  bamboohr: "BambooHR",
 };
 
 /** Summarize the credentials offered by this proxied server. */

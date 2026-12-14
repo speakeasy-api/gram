@@ -287,6 +287,14 @@ func TestDriftGuidedTemplate(t *testing.T) {
 	}
 }
 
+func TestBambooHRGuidedTemplateIsInstallable(t *testing.T) {
+	t.Parallel()
+	const endpoint = "https://{your-subdomain}.bamboohr.com/api/mcp"
+	entry, err := readEntry("com.bamboohr/mcp", true, json.RawMessage(`{"server":{"remotes":[{"type":"streamable-http","url":"`+endpoint+`"}]}}`))
+	require.NoError(t, err)
+	require.Equal(t, []string{endpoint}, entry.Installable)
+}
+
 func TestDriftUnresolvedTemplate(t *testing.T) {
 	t.Parallel()
 	// Templates without a guided installer for this specifier cannot be

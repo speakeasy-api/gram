@@ -141,7 +141,8 @@ function mount(
         mcpServer,
         provider === "salesforce" ||
           provider === "snowflake" ||
-          provider === "okta"
+          provider === "okta" ||
+          provider === "bamboohr"
           ? currentSource
           : undefined,
         onConfigured,
@@ -3050,6 +3051,180 @@ describe("Clay automatic registration", () => {
 
     expect(result.current.state.step).toBe("access");
     expect(result.current.recovery).toBe("settings");
+    expect(mocks.commit).not.toHaveBeenCalled();
+  });
+});
+
+describe("BambooHR OAuth contract", () => {
+  it("restores entity scopes from a saved client in a fresh session", async () => {
+    mocks.remote.mockResolvedValue({
+      id: "upstream",
+      url: "https://example.bamboohr.com/api/mcp",
+    });
+    mocks.associations.mockResolvedValue({
+      associations: [
+        {
+          issuerUrl: "https://example.bamboohr.com",
+          remoteSessionClientId: "client",
+          serverCount: 1,
+        },
+      ],
+    });
+    mocks.client.mockResolvedValue({
+      id: "client",
+      clientId: "bamboo-client",
+      tokenEndpointAuthMethod: "client_secret_post",
+      scope: ["mcp", "offline_access", "time_off"],
+      callbackUrl: "https://platform.example/callback",
+    });
+    const state = initialState("bamboohr");
+    const { result } = mount(
+      "bamboohr",
+      {
+        values: { ...state.values, bambooHRSubdomain: "example" },
+      },
+      { url: "https://example.bamboohr.com/api/mcp", instanceUrl: "" },
+    );
+
+    await waitFor(() => expect(result.current.state.saved).toBe(true));
+    expect(result.current.state.values.bambooHREntityScopes).toBe("time_off");
+    expect(result.current.state.configChanged).toBe(false);
+
+    act(() => {
+      result.current.changeField({
+        field: "clientId",
+        value: "replacement-client",
+      });
+      result.current.changeField({
+        field: "clientSecret",
+        value: "replacement-secret",
+      });
+      result.current.dispatch({ type: "goto", step: "credentials" });
+    });
+    await waitFor(() =>
+      expect(result.current.state).toMatchObject({
+        step: "credentials",
+        configChanged: true,
+        saved: false,
+      }),
+    );
+    act(() => result.current.next());
+    await waitFor(() => expect(mocks.commit).toHaveBeenCalled());
+    expect(
+      mocks.commit.mock.calls[0]![0].commitServerIdentityConfigurationForm
+        .clientConfiguration.scope,
+    ).toEqual(["mcp", "offline_access", "time_off"]);
+  });
+
+  it("keeps a pending entity-scope edit instead of restoring saved scopes", async () => {
+    mocks.remote.mockResolvedValue({
+      id: "upstream",
+      url: "https://example.bamboohr.com/api/mcp",
+    });
+    mocks.associations.mockResolvedValue({
+      associations: [
+        {
+          issuerUrl: "https://example.bamboohr.com",
+          remoteSessionClientId: "client",
+          serverCount: 1,
+        },
+      ],
+    });
+    mocks.client.mockResolvedValue({
+      id: "client",
+      scope: ["mcp", "offline_access", "time_off"],
+      callbackUrl: "https://platform.example/callback",
+    });
+    const state = initialState("bamboohr");
+    const { result } = mount(
+      "bamboohr",
+      {
+        configChanged: true,
+        values: {
+          ...state.values,
+          bambooHRSubdomain: "example",
+          bambooHREntityScopes: "employees",
+        },
+      },
+      { url: "https://example.bamboohr.com/api/mcp", instanceUrl: "" },
+    );
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.state.values.bambooHREntityScopes).toBe("employees");
+    expect(result.current.state.configChanged).toBe(true);
+  });
+
+  it("saves the manual client with the selected entity scopes", async () => {
+    const temporaryUrl = "https://www.bamboohr.com/speakeasy-mcp-setup";
+    mocks.provider.mockRejectedValue({ statusCode: 404 });
+    mocks.remote.mockResolvedValue({ id: "upstream", url: temporaryUrl });
+    const state = initialState("bamboohr");
+    const { result } = mount(
+      "bamboohr",
+      {
+        step: "credentials",
+        values: {
+          ...state.values,
+          bambooHRSubdomain: "example",
+          bambooHREntityScopes: "time_off",
+          clientId: "bamboo-client",
+          clientSecret: "bamboo-secret",
+        },
+      },
+      { url: temporaryUrl, instanceUrl: "" },
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    act(() => result.current.next());
+    await waitFor(() => expect(mocks.commit).toHaveBeenCalled());
+
+    expect(
+      mocks.commit.mock.calls[0]![0].commitServerIdentityConfigurationForm,
+    ).toMatchObject({
+      targetServerOnly: true,
+      clientMode: "manual",
+      createProvider: {
+        issuer: "https://example.bamboohr.com",
+        authorizationEndpoint:
+          "https://example.bamboohr.com/authorize.php?request=authorize&v=2",
+        tokenEndpoint: "https://example.bamboohr.com/token.php?request=token",
+      },
+      clientConfiguration: {
+        clientId: "bamboo-client",
+        clientSecret: "bamboo-secret",
+        tokenEndpointAuthMethod: "client_secret_post",
+        scope: ["mcp", "offline_access", "time_off"],
+      },
+    });
+  });
+
+  it("blocks credential saving when entity scopes are invalid", async () => {
+    const temporaryUrl = "https://www.bamboohr.com/speakeasy-mcp-setup";
+    mocks.provider.mockRejectedValue({ statusCode: 404 });
+    mocks.remote.mockResolvedValue({ id: "upstream", url: temporaryUrl });
+    const state = initialState("bamboohr");
+    const { result } = mount(
+      "bamboohr",
+      {
+        step: "credentials",
+        values: {
+          ...state.values,
+          bambooHRSubdomain: "example",
+          bambooHREntityScopes: "scope!",
+          clientId: "bamboo-client",
+          clientSecret: "bamboo-secret",
+        },
+      },
+      { url: temporaryUrl, instanceUrl: "" },
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    act(() => result.current.next());
+    await waitFor(() =>
+      expect(result.current.state.errors.bambooHREntityScopes).toMatch(
+        /Enter at least one entity scope/,
+      ),
+    );
+
+    expect(result.current.state.step).toBe("credentials");
     expect(mocks.commit).not.toHaveBeenCalled();
   });
 });

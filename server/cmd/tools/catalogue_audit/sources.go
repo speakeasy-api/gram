@@ -291,9 +291,10 @@ func loadEntries() ([]catalogueEntry, error) {
 
 // guidedTemplates lists the templated endpoints the dashboard's guided
 // setup resolves, by registry specifier. Keep in sync with
-// client/dashboard/src/pages/catalog/snowflake-install.ts and
-// provider-setup/okta.ts (used by account-provider.ts).
+// client/dashboard/src/pages/catalog/snowflake-install.ts and the guided
+// provider setup endpoint templates (used by account-provider.ts).
 var guidedTemplates = map[string]string{
+	"com.bamboohr/mcp":         "https://{your-subdomain}.bamboohr.com/api/mcp",
 	"com.okta/managed-mcp":     "https://{yourOktaDomain}/mcp",
 	"com.snowflake/cortex-mcp": "https://{account_url}/api/v2/databases/{mcp_database}/schemas/{mcp_schema}/mcp-servers/{mcp_server_name}",
 }

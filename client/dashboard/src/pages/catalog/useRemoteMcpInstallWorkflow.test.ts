@@ -1,5 +1,6 @@
 import { waitForHookState as waitFor } from "@/test/waitForHookState";
 import { accountSpecifiers, accountSetupUrls } from "./account-provider";
+import { bambooHRRemoteTemplate } from "./provider-setup/bamboohr";
 import { oktaRemoteTemplate } from "./provider-setup/okta";
 import { snowflakeRemoteTemplate } from "./snowflake-install";
 import { act, renderHook } from "@testing-library/react";
@@ -281,7 +282,7 @@ describe("useRemoteMcpInstallWorkflow", () => {
     expect(mockCreateServer).not.toHaveBeenCalled();
   });
 
-  it.each(["snowflake", "okta"] as const)(
+  it.each(["snowflake", "okta", "bamboohr"] as const)(
     "creates native %s disabled before account configuration without probing or OAuth",
     async (provider) => {
       const servers = [
@@ -291,7 +292,9 @@ describe("useRemoteMcpInstallWorkflow", () => {
             remote(
               provider === "okta"
                 ? oktaRemoteTemplate
-                : snowflakeRemoteTemplate,
+                : provider === "bamboohr"
+                  ? bambooHRRemoteTemplate
+                  : snowflakeRemoteTemplate,
             ),
           ],
         }),
