@@ -324,7 +324,7 @@ Directory: `<org-slug>-observability/`
 }
 ```
 
-**Sending events** — the plugin's `hooks/bootstrap.sh` installs the `speakeasy-hooks` binary, which sends each event to `/rpc/hooks.ingest` as a `hook.ingest.v1` envelope, authenticated with the `Gram-Key` and `Gram-Project` headers. A hand-written sender makes the same request, passing the headers on stdin so the key does not show in `ps`:
+**Sending events** — the plugin's `hooks/bootstrap.sh` installs the `speakeasy-hooks` binary, which sends each event to `/rpc/hooks.ingest` as a `hook.ingest.v1` envelope, authenticated with either a `Gram-Key` API key or, on a managed device, a device-agent token in `Authorization: Bearer`. `Gram-Project` is required with a device-agent token, and with an API key unless the organization has exactly one project. A hand-written sender makes the same request, passing the headers on stdin so the key does not show in `ps`:
 
 ```bash
 #!/usr/bin/env bash
@@ -344,7 +344,9 @@ Cursor's hook events differ from Claude's — they use camelCase and Cursor-spec
 ```json
 {
   "hooks": {
+    "sessionStart":         [...],
     "beforeSubmitPrompt":   [...],
+    "sessionEnd":           [...],
     "stop":                 [...],
     "afterAgentResponse":   [...],
     "afterAgentThought":    [...],
@@ -357,17 +359,13 @@ Cursor's hook events differ from Claude's — they use camelCase and Cursor-spec
 }
 ```
 
-Cursor's hook script posts to `/rpc/hooks.cursor` with an additional `Speakeasy-AI-Project` header (Cursor's endpoint requires it):
+Each event runs the same `hooks/bootstrap.sh` and `speakeasy-hooks` binary as the Claude plugin, with `--provider=cursor`, so Cursor events also go to `/rpc/hooks.ingest` as `hook.ingest.v1` envelopes, authenticated the same way as the Claude plugin's events. Every event except `sessionStart` uses:
 
 ```bash
-#!/usr/bin/env bash
-curl -s -X POST \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer <hooks-api-key>" \
-  -H "Speakeasy-AI-Project: <project-slug>" \
-  -d @- \
-  "https://app.getgram.ai/rpc/hooks.cursor"
+bash "$CURSOR_PLUGIN_ROOT/hooks/bootstrap.sh" --config="$CURSOR_PLUGIN_ROOT/speakeasy.json" agenthooks run --provider=cursor --timeout=60s
 ```
+
+`sessionStart` uses `--timeout=330s` and sets the hook entry's `timeout` to `330`, so a first-run browser sign-in has time to finish.
 
 ### Copilot observability
 
