@@ -227,10 +227,10 @@ type target struct {
 	LabelIDs  map[string]string
 }
 
-// resolveTarget finds the team's Triage state, the project and the labels.
-// The audit key cannot create labels, so missing ones are an error that
-// names them.
-func (c *linearClient) resolveTarget(ctx context.Context, project string, labels []string) (target, error) {
+// resolveTarget finds the team's Triage state, confirms the configured project
+// belongs to the team and finds the labels. The audit key cannot create labels,
+// so missing ones are an error that names them.
+func (c *linearClient) resolveTarget(ctx context.Context, projectID string, labels []string) (target, error) {
 	var out struct {
 		Teams struct {
 			Nodes []struct {
@@ -257,17 +257,17 @@ func (c *linearClient) resolveTarget(ctx context.Context, project string, labels
 			} `json:"nodes"`
 		} `json:"issueLabels"`
 	}
-	const query = `query($team: String!, $project: String!, $labels: [String!]!) {
+	const query = `query($team: String!, $projectID: ID!, $labels: [String!]!) {
   teams(filter: { key: { eq: $team } }) {
     nodes {
       id
       states(filter: { type: { eq: "triage" } }) { nodes { id } }
-      projects(filter: { name: { eq: $project } }) { nodes { id } }
+      projects(filter: { id: { eq: $projectID } }) { nodes { id } }
     }
   }
   issueLabels(filter: { name: { in: $labels } }) { nodes { id name team { key } } }
 }`
-	if err := c.do(ctx, query, map[string]any{"team": c.team, "project": project, "labels": labels}, &out); err != nil {
+	if err := c.do(ctx, query, map[string]any{"team": c.team, "projectID": projectID, "labels": labels}, &out); err != nil {
 		return target{}, fmt.Errorf("find team, project and labels: %w", err)
 	}
 	if len(out.Teams.Nodes) != 1 {
@@ -277,8 +277,8 @@ func (c *linearClient) resolveTarget(ctx context.Context, project string, labels
 	if len(team.States.Nodes) == 0 {
 		return target{}, fmt.Errorf("team %s has no Triage state; turn on triage for the team", c.team)
 	}
-	if len(team.Projects.Nodes) != 1 {
-		return target{}, fmt.Errorf("found %d projects named %q in team %s", len(team.Projects.Nodes), project, c.team)
+	if len(team.Projects.Nodes) != 1 || team.Projects.Nodes[0].ID != projectID {
+		return target{}, fmt.Errorf("could not verify the configured Linear project in team %s; check %s and the audit key's access", c.team, projectIDEnv)
 	}
 	ids := map[string]string{}
 	for _, l := range out.IssueLabels.Nodes {
@@ -295,7 +295,7 @@ func (c *linearClient) resolveTarget(ctx context.Context, project string, labels
 	if len(missing) > 0 {
 		return target{}, fmt.Errorf("create these labels in Linear (workspace or team %s) first: %s", c.team, strings.Join(missing, ", "))
 	}
-	return target{TeamID: team.ID, StateID: team.States.Nodes[0].ID, ProjectID: team.Projects.Nodes[0].ID, LabelIDs: ids}, nil
+	return target{TeamID: team.ID, StateID: team.States.Nodes[0].ID, ProjectID: projectID, LabelIDs: ids}, nil
 }
 
 // create files one ticket, unassigned and undelegated, so a person decides

@@ -23,10 +23,11 @@
 // again. At most -max new tickets are filed per run; the rest wait for the
 // next run. If earlier tickets cannot be read, nothing is filed.
 //
-// CATALOGUE_AUDIT_LINEAR_API_KEY is required unless -dry-run is given. A dry
-// run with the key reports which tickets would be filed; without it, every
-// finding is listed. The Markdown report goes to stdout and, with -summary, is
-// appended to that file (the workflow passes $GITHUB_STEP_SUMMARY).
+// Filing requires CATALOGUE_AUDIT_LINEAR_API_KEY and a project UUID in
+// CATALOGUE_AUDIT_LINEAR_PROJECT_ID. A dry run with the key reports which
+// tickets would be filed; without it, every finding is listed. The Markdown
+// report goes to stdout and, with -summary, is appended to that file (the
+// workflow passes $GITHUB_STEP_SUMMARY).
 package main
 
 import (
@@ -37,16 +38,19 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 )
 
 const (
-	apiKeyEnv = "CATALOGUE_AUDIT_LINEAR_API_KEY"
+	apiKeyEnv    = "CATALOGUE_AUDIT_LINEAR_API_KEY"
+	projectIDEnv = "CATALOGUE_AUDIT_LINEAR_PROJECT_ID"
 
 	// snoozeAfterCancel is how long a canceled ticket keeps its finding from
 	// being filed again.
@@ -70,7 +74,7 @@ type options struct {
 	StaleAfter time.Duration
 	SkipLinks  bool
 	Team       string
-	Project    string
+	ProjectID  string
 	Summary    string
 	RunURL     string
 }
@@ -83,7 +87,6 @@ func run(ctx context.Context, argv []string, stdout io.Writer) error {
 	staleDays := fs.Int("stale-days", 90, "ask for revalidation once a guide's provider documentation was checked this many days ago")
 	skipLinks := fs.Bool("skip-links", false, "do not fetch documentation links")
 	team := fs.String("team", "GRW", "Linear team key; tickets go to its Triage")
-	project := fs.String("project", "MCP Catalogue", "Linear project tickets are added to")
 	summary := fs.String("summary", "", "file to append the Markdown report to")
 	if err := fs.Parse(argv); err != nil {
 		return fmt.Errorf("parse flags: %w", err)
@@ -95,8 +98,16 @@ func run(ctx context.Context, argv []string, stdout io.Writer) error {
 		return errors.New("-max must be 0 or more and -stale-days at least 1")
 	}
 	apiKey := os.Getenv(apiKeyEnv)
-	if apiKey == "" && !*dryRun {
-		return errors.New(apiKeyEnv + " must be set unless -dry-run is given")
+	var projectID string
+	if !*dryRun {
+		if apiKey == "" {
+			return errors.New(apiKeyEnv + " must be set unless -dry-run is given")
+		}
+		id, err := uuid.Parse(strings.TrimSpace(os.Getenv(projectIDEnv)))
+		if err != nil || id == uuid.Nil {
+			return errors.New(projectIDEnv + " must be set to a Linear project UUID unless -dry-run is given")
+		}
+		projectID = id.String()
 	}
 
 	opts := options{
@@ -106,7 +117,7 @@ func run(ctx context.Context, argv []string, stdout io.Writer) error {
 		StaleAfter: time.Duration(*staleDays) * 24 * time.Hour,
 		SkipLinks:  *skipLinks,
 		Team:       *team,
-		Project:    *project,
+		ProjectID:  projectID,
 		Summary:    *summary,
 		RunURL:     runURL(),
 	}
@@ -263,7 +274,7 @@ func file(ctx context.Context, linear *linearClient, opts options, outcomes []ou
 	for _, check := range sortedKeys(checkLabels) {
 		labels = append(labels, checkLabels[check])
 	}
-	t, err := linear.resolveTarget(ctx, opts.Project, labels)
+	t, err := linear.resolveTarget(ctx, opts.ProjectID, labels)
 	if err != nil {
 		stopAt(0)
 		return err

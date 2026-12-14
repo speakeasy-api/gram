@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -508,6 +509,75 @@ func TestReportPreviews(t *testing.T) {
 		require.NotContains(t, got, "| would file |")
 	}
 	require.NotContains(t, report{Checked: true, Outcomes: []outcome{{Finding: broken, Status: statusFile}}}.markdown(), broken.Body)
+}
+
+func TestRunRequiresProjectIDOnlyForFiling(t *testing.T) {
+	args := []string{"-guides", t.TempDir(), "-skip-links"}
+	t.Setenv(apiKeyEnv, "test-key")
+	for _, value := range []string{"", "not-a-project-uuid"} {
+		t.Setenv(projectIDEnv, value)
+		err := run(t.Context(), args, io.Discard)
+		require.ErrorContains(t, err, projectIDEnv+" must be set to a Linear project UUID")
+		if value != "" {
+			require.NotContains(t, err.Error(), value)
+		}
+	}
+
+	// The dry run gets past configuration and reaches local guide loading.
+	t.Setenv(apiKeyEnv, "")
+	t.Setenv(projectIDEnv, "")
+	err := run(t.Context(), append(args, "-dry-run"), io.Discard)
+	require.ErrorContains(t, err, "<slug>/meta.yaml")
+}
+
+type linearRoundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f linearRoundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestResolveTargetProjectID(t *testing.T) {
+	t.Parallel()
+	const projectID = "test-project-id"
+	for _, tc := range []struct {
+		name     string
+		projects string
+		wantErr  bool
+	}{
+		{name: "project in team", projects: `[{"id":"` + projectID + `"}]`},
+		{name: "project outside team", projects: `[]`, wantErr: true},
+		{name: "unexpected project", projects: `[{"id":"other-project"}]`, wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			client := &linearClient{team: "GRW", http: &http.Client{Transport: linearRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+				var body struct {
+					Query     string         `json:"query"`
+					Variables map[string]any `json:"variables"`
+				}
+				require.NoError(t, json.NewDecoder(req.Body).Decode(&body))
+				require.Contains(t, body.Query, `$projectID: ID!`)
+				require.Contains(t, body.Query, `teams(filter: { key: { eq: $team } })`)
+				require.Contains(t, body.Query, `projects(filter: { id: { eq: $projectID } })`)
+				require.Equal(t, projectID, body.Variables["projectID"])
+				require.Equal(t, "GRW", body.Variables["team"])
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Body: io.NopCloser(strings.NewReader(`{"data":{
+						"teams":{"nodes":[{"id":"team-id","states":{"nodes":[{"id":"triage-id"}]},"projects":{"nodes":` + tc.projects + `}}]},
+						"issueLabels":{"nodes":[{"id":"audit-label-id","name":"catalogue-audit","team":{"key":"GRW"}}]}
+					}}`)),
+				}, nil
+			})}}
+			got, err := client.resolveTarget(t.Context(), projectID, []string{labelAudit})
+			if tc.wantErr {
+				require.ErrorContains(t, err, "could not verify the configured Linear project in team GRW")
+				require.NotContains(t, err.Error(), projectID)
+				require.Empty(t, got)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, target{TeamID: "team-id", StateID: "triage-id", ProjectID: projectID, LabelIDs: map[string]string{labelAudit: "audit-label-id"}}, got)
+		})
+	}
 }
 
 func TestCreateAck(t *testing.T) {
