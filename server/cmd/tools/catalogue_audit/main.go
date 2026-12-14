@@ -12,8 +12,8 @@
 //     documentationUrl returns 404 or 410, or redirects to another site.
 //   - revalidation: a guide's oldest provider documentation was checked
 //     -stale-days ago or more.
-//   - coverage: a published entry has no guide, or a guide for a shared
-//     endpoint has no entry.
+//   - coverage: a published entry lacks a guide or default icon in Git,
+//     or a guide for a shared endpoint has no entry.
 //
 // A guide and an entry are paired when the guide lists the entry's name in
 // its aliases or they share an endpoint URL. Tickets go to the team's
@@ -147,6 +147,7 @@ func audit(ctx context.Context, opts options, links *linkChecker, linear *linear
 	findings = append(findings, docLinkFindings(guides, entries, results)...)
 	findings = append(findings, revalidationFindings(guides, now, opts.StaleAfter)...)
 	findings = append(findings, coverageFindings(guides, entries, p)...)
+	findings = append(findings, iconFindings(entries)...)
 	sortFindings(findings)
 
 	rep := report{

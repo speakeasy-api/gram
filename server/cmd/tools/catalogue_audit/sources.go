@@ -243,6 +243,7 @@ type catalogueEntry struct {
 	Name      string
 	Title     string
 	Published bool
+	HasIcon   bool
 	URLs      []string
 	// Installable are the Streamable HTTP endpoints, the ones the dashboard
 	// installs. Other transports (SSE) are optional for a guide to document.
@@ -278,10 +279,11 @@ func loadEntries() ([]catalogueEntry, error) {
 	}
 	out := make([]catalogueEntry, 0, len(entries))
 	for _, e := range entries {
-		ce, err := readEntry(e.Name, e.Published, e.Default())
+		ce, err := readEntryWithIcons(e.Name, e.Published, e.Default(), e.Icons.Light, e.ServerIcon)
 		if err != nil {
 			return nil, err
 		}
+
 		out = append(out, ce)
 	}
 	return out, nil
@@ -296,10 +298,14 @@ var guidedTemplates = map[string]string{
 	"com.snowflake/cortex-mcp": "https://{account_url}/api/v2/databases/{mcp_database}/schemas/{mcp_schema}/mcp-servers/{mcp_server_name}",
 }
 
-func readEntry(name string, published bool, record json.RawMessage) (catalogueEntry, error) {
+func readEntryWithIcons(name string, published bool, record json.RawMessage, lightSVG, bundledPNG []byte) (catalogueEntry, error) {
 	var rec struct {
 		Server struct {
-			Title   string `json:"title"`
+			Title string `json:"title"`
+			Icons []struct {
+				Src   string `json:"src"`
+				Theme string `json:"theme"`
+			} `json:"icons"`
 			Remotes []struct {
 				Type string `json:"type"`
 				URL  string `json:"url"`
@@ -350,10 +356,17 @@ func readEntry(name string, published bool, record json.RawMessage) (catalogueEn
 	if title == "" {
 		title = name
 	}
+	// The seed only injects the PNG into versions without server icons.
+	// Otherwise the dashboard receives the first source, not a theme search.
+	hasFallback := len(bundledPNG) > 0
+	if icons := rec.Server.Icons; len(icons) > 0 {
+		hasFallback = icons[0].Theme != "dark" && strings.TrimSpace(icons[0].Src) != ""
+	}
 	return catalogueEntry{
 		Name:                name,
 		Title:               title,
 		Published:           published,
+		HasIcon:             len(lightSVG) > 0 || hasFallback,
 		URLs:                urls,
 		Installable:         installable,
 		DocumentationURL:    rec.Meta.Catalog.DocumentationURL,

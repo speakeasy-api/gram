@@ -350,6 +350,25 @@ func (e catalogueEntry) speakeasyHosted() bool {
 	return false
 }
 
+// iconFindings checks Git sources only. It doesn't fetch vendor images or
+// infer that a stored icon carried forward in one environment is missing.
+func iconFindings(entries []catalogueEntry) []finding {
+	var out []finding
+	for _, e := range entries {
+		if !e.Published || e.HasIcon {
+			continue
+		}
+		out = append(out, finding{
+			Check:   checkCoverage,
+			Subject: "icon:" + e.Name,
+			Title:   "Add a catalogue icon for " + e.Title,
+			Body:    fmt.Sprintf("[%s](%s) (`%s`) has no default icon in Git. Follow `authoring-catalogue-entries` to add a verified vendor mark and check it on light and dark tiles. Reuse any open entry PR. If no suitable artwork is available, record where you looked and leave this ticket open. Completing it while the icon is missing lets the next audit file it again.", e.Title, e.treeURL(), e.Name),
+			Rank:    "icon:" + e.Name,
+		})
+	}
+	return out
+}
+
 func codeList(items []string) string {
 	quoted := make([]string, 0, len(items))
 	for _, s := range items {

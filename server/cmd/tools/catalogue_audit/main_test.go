@@ -47,6 +47,44 @@ provenance:
     observed_at: "2025-01-01T00:00:00Z"
 `
 
+func readEntry(name string, published bool, record json.RawMessage) (catalogueEntry, error) {
+	return readEntryWithIcons(name, published, record, nil, nil)
+}
+
+func TestDefaultIcon(t *testing.T) {
+	t.Parallel()
+	asset := []byte("asset")
+	for _, tc := range []struct {
+		icons string
+		svg   []byte
+		png   []byte
+		want  bool
+	}{
+		{`[]`, nil, asset, true},
+		{`[{"src":" "}]`, nil, asset, false},
+		{`[{"src":"https://example.com/dark.png","theme":"dark"}]`, nil, nil, false},
+		{`[{"src":"https://example.com/dark.png","theme":"dark"}]`, asset, nil, true},
+		{`[{"src":"https://example.com/light.png","theme":"light"}]`, nil, nil, true},
+	} {
+		record := json.RawMessage(`{"server":{"icons":` + tc.icons + `}}`)
+		e, err := readEntryWithIcons("com.example/mcp", true, record, tc.svg, tc.png)
+		require.NoError(t, err)
+		require.Equal(t, tc.want, e.HasIcon, tc.icons)
+	}
+}
+
+func TestIconFindings(t *testing.T) {
+	t.Parallel()
+	remote, err := readEntry("com.example/remote", true, []byte(`{"server":{"icons":[{"src":"https://example.com/icon.png"}]}}`))
+	require.NoError(t, err)
+	missing, err := readEntry("com.example/mcp", true, []byte(`{"server":{"title":"Example","icons":[{"src":" "}]}}`))
+	require.NoError(t, err)
+	findings := iconFindings([]catalogueEntry{remote, missing, {Name: "com.example/hidden"}})
+	require.Len(t, findings, 1)
+	require.Equal(t, "coverage:icon:com.example/mcp", findings[0].Key())
+	require.Contains(t, findings[0].Body, missing.treeURL())
+}
+
 func TestLoadGuides(t *testing.T) {
 	t.Parallel()
 	fsys := fstest.MapFS{
