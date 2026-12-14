@@ -496,6 +496,7 @@ var routes = map[string]route{
 	"POST /admin/assets.uploadImage":                                           {headers: []string{"Authorization"}, cookies: []string{"gram_admin"}},
 	"POST /admin/cimdClientCandidates.approve":                                 {headers: []string{"Authorization"}, cookies: []string{"gram_admin"}},
 	"POST /admin/cimdClientCandidates.decide":                                  {headers: []string{"Authorization"}, cookies: []string{"gram_admin"}},
+	"POST /admin/customDomains.delete":                                         {headers: []string{"Authorization"}, cookies: []string{"gram_admin"}},
 	"POST /admin/externalCredentials.createGcpIam":                             {headers: []string{"Authorization"}, cookies: []string{"gram_admin"}},
 	"POST /admin/externalCredentials.deleteGcpIam":                             {headers: []string{"Authorization"}, cookies: []string{"gram_admin"}},
 	"POST /admin/externalCredentials.updateGcpIam":                             {headers: []string{"Authorization"}, cookies: []string{"gram_admin"}},

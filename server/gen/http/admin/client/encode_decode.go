@@ -30853,6 +30853,240 @@ func DecodeListCustomDomainsResponse(decoder func(*http.Response) goahttp.Decode
 	}
 }
 
+// BuildDeleteCustomDomainRequest instantiates a HTTP request object with
+// method and path set to call the "admin" service "deleteCustomDomain" endpoint
+func (c *Client) BuildDeleteCustomDomainRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: DeleteCustomDomainAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "deleteCustomDomain", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeDeleteCustomDomainRequest returns an encoder for requests sent to the
+// admin deleteCustomDomain server.
+func EncodeDeleteCustomDomainRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.DeleteCustomDomainPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "deleteCustomDomain", "*admin.DeleteCustomDomainPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewDeleteCustomDomainRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "deleteCustomDomain", err)
+		}
+		return nil
+	}
+}
+
+// DecodeDeleteCustomDomainResponse returns a decoder for responses returned by
+// the admin deleteCustomDomain endpoint. restoreBody controls whether the
+// response body should be restored after having been read.
+// DecodeDeleteCustomDomainResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeDeleteCustomDomainResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body DeleteCustomDomainResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "deleteCustomDomain", err)
+			}
+			err = ValidateDeleteCustomDomainResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "deleteCustomDomain", err)
+			}
+			res := NewDeleteCustomDomainAdminDeleteCustomDomainResultOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body DeleteCustomDomainUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "deleteCustomDomain", err)
+			}
+			err = ValidateDeleteCustomDomainUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "deleteCustomDomain", err)
+			}
+			return nil, NewDeleteCustomDomainUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body DeleteCustomDomainForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "deleteCustomDomain", err)
+			}
+			err = ValidateDeleteCustomDomainForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "deleteCustomDomain", err)
+			}
+			return nil, NewDeleteCustomDomainForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body DeleteCustomDomainBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "deleteCustomDomain", err)
+			}
+			err = ValidateDeleteCustomDomainBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "deleteCustomDomain", err)
+			}
+			return nil, NewDeleteCustomDomainBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body DeleteCustomDomainNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "deleteCustomDomain", err)
+			}
+			err = ValidateDeleteCustomDomainNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "deleteCustomDomain", err)
+			}
+			return nil, NewDeleteCustomDomainNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body DeleteCustomDomainConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "deleteCustomDomain", err)
+			}
+			err = ValidateDeleteCustomDomainConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "deleteCustomDomain", err)
+			}
+			return nil, NewDeleteCustomDomainConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body DeleteCustomDomainUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "deleteCustomDomain", err)
+			}
+			err = ValidateDeleteCustomDomainUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "deleteCustomDomain", err)
+			}
+			return nil, NewDeleteCustomDomainUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body DeleteCustomDomainInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "deleteCustomDomain", err)
+			}
+			err = ValidateDeleteCustomDomainInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "deleteCustomDomain", err)
+			}
+			return nil, NewDeleteCustomDomainInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body DeleteCustomDomainInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "deleteCustomDomain", err)
+				}
+				err = ValidateDeleteCustomDomainInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "deleteCustomDomain", err)
+				}
+				return nil, NewDeleteCustomDomainInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body DeleteCustomDomainUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "deleteCustomDomain", err)
+				}
+				err = ValidateDeleteCustomDomainUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "deleteCustomDomain", err)
+				}
+				return nil, NewDeleteCustomDomainUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "deleteCustomDomain", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body DeleteCustomDomainGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "deleteCustomDomain", err)
+			}
+			err = ValidateDeleteCustomDomainGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "deleteCustomDomain", err)
+			}
+			return nil, NewDeleteCustomDomainGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "deleteCustomDomain", resp.StatusCode, string(body))
+		}
+	}
+}
+
 // BuildListPlatformExternalCredentialsRequest instantiates a HTTP request
 // object with method and path set to call the "admin" service
 // "listPlatformExternalCredentials" endpoint

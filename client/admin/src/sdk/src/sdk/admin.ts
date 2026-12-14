@@ -30,6 +30,7 @@ import { adminCurateRegistryPromotionCandidate } from "../funcs/adminCurateRegis
 import { adminDecideCIMDClientCandidate } from "../funcs/adminDecideCIMDClientCandidate.js";
 import { adminDeleteAIProduct } from "../funcs/adminDeleteAIProduct.js";
 import { adminDeleteAIProductDocument } from "../funcs/adminDeleteAIProductDocument.js";
+import { adminDeleteCustomDomain } from "../funcs/adminDeleteCustomDomain.js";
 import { adminDeleteGcpIamPlatformCredential } from "../funcs/adminDeleteGcpIamPlatformCredential.js";
 import { adminDeleteGlobalIssuer } from "../funcs/adminDeleteGlobalIssuer.js";
 import { adminDeleteOnboardingPlaybook } from "../funcs/adminDeleteOnboardingPlaybook.js";
@@ -189,6 +190,7 @@ import { AdminChatAnalysisSettings } from "../models/components/adminchatanalysi
 import { AdminChatAnalysisTriggerResult } from "../models/components/adminchatanalysistriggerresult.js";
 import { AdminCIMDClientCandidateDetail } from "../models/components/admincimdclientcandidatedetail.js";
 import { AdminCustomerUsageResponse } from "../models/components/admincustomerusageresponse.js";
+import { AdminDeleteCustomDomainResult } from "../models/components/admindeletecustomdomainresult.js";
 import { AdminGetOrganizationUserSessionIssuerMigratePreflightRequestBody } from "../models/components/admingetorganizationusersessionissuermigratepreflightrequestbody.js";
 import { AdminHookClientsResult } from "../models/components/adminhookclientsresult.js";
 import { AdminHookFleetResult } from "../models/components/adminhookfleetresult.js";
@@ -281,6 +283,7 @@ import { CreateRemoteSessionIssuerForm } from "../models/components/createremote
 import { CreateSignupOfferRequestBody } from "../models/components/createsignupofferrequestbody.js";
 import { CurateRegistryPromotionCandidateRequestBody } from "../models/components/curateregistrypromotioncandidaterequestbody.js";
 import { DecideCIMDClientCandidateRequestBody } from "../models/components/decidecimdclientcandidaterequestbody.js";
+import { DeleteCustomDomainRequestBody } from "../models/components/deletecustomdomainrequestbody.js";
 import { DeleteOnboardingPlaybookRequestBody } from "../models/components/deleteonboardingplaybookrequestbody.js";
 import { DeleteOnboardingUseCaseRequestBody } from "../models/components/deleteonboardingusecaserequestbody.js";
 import { DisableOrganizationRequestBody } from "../models/components/disableorganizationrequestbody.js";
@@ -816,6 +819,23 @@ export class Admin extends ClientSDK {
     options?: RequestOptions,
   ): Promise<ListCIMDClientCandidatesResponseBody> {
     return unwrapAsync(adminListCIMDClientCandidates(
+      this,
+      request,
+      options,
+    ));
+  }
+
+  /**
+   * deleteCustomDomain admin
+   *
+   * @remarks
+   * Deletes a custom domain owned by an organization, clearing a pending claim or removing a verified domain and dispatching cleanup reconciliation.
+   */
+  async deleteCustomDomain(
+    request: DeleteCustomDomainRequestBody,
+    options?: RequestOptions,
+  ): Promise<AdminDeleteCustomDomainResult> {
+    return unwrapAsync(adminDeleteCustomDomain(
       this,
       request,
       options,

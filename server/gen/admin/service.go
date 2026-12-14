@@ -480,6 +480,9 @@ type Service interface {
 	// Lists live custom domains across organizations with their designated CNAME
 	// targets and observed DNS routing methods.
 	ListCustomDomains(context.Context, *ListCustomDomainsPayload) (res *AdminListCustomDomainsResult, err error)
+	// Deletes a custom domain owned by an organization, clearing a pending claim
+	// or removing a verified domain and dispatching cleanup reconciliation.
+	DeleteCustomDomain(context.Context, *DeleteCustomDomainPayload) (res *AdminDeleteCustomDomainResult, err error)
 	// List the platform external credentials (organization_id NULL, project_id
 	// NULL) that Speakeasy authenticates into a cloud provider with. Optionally
 	// filter by provider.
@@ -692,7 +695,7 @@ const ServiceName = "admin"
 // MethodNames lists the service method names as defined in the design. These
 // are the same values that are set in the endpoint request contexts under the
 // MethodKey key.
-var MethodNames = [170]string{"login", "callback", "logout", "getSession", "getOrganizationFeatures", "setOrganizationFeature", "getOrganizationChatAnalysisSettings", "setOrganizationChatAnalysisSettings", "triggerOrganizationChatAnalysis", "openOrganizationInDashboard", "getProject", "updateOrganization", "bulkUpdateAccountType", "disableOrganization", "enableOrganization", "resolveOrganizations", "bulkDisableOrganizations", "getOrganization", "listOrganizationMembers", "listOrganizationProjects", "listProjectMcpServers", "listOrganizationActivity", "listUsers", "listUserOrganizations", "listOrganizations", "extendTrial", "createOrganization", "rearmTrial", "getOrganizationStats", "repairInferenceKey", "getInferenceKeys", "setInferenceKeyMonthlyLimit", "getInferenceSpendHistory", "getPaygBillingSummary", "getStripeCustomer", "setStripeCustomer", "setAdoptionDashboardUrl", "getStripeSubscription", "cancelStripeSubscription", "resumeStripeSubscription", "markEnterpriseTrialConverted", "createGlobalIssuer", "getGlobalIssuerDuplicatePreflight", "listGlobalIssuers", "getGlobalIssuer", "updateGlobalIssuer", "deleteGlobalIssuer", "fetchGlobalIssuerMetadata", "refreshGlobalIssuerMetadata", "listGlobalIssuerConvergenceCandidates", "getGlobalIssuerMigratePreflight", "migrateToGlobalIssuer", "uploadPlatformImage", "serveImage", "startTrial", "changeTrialEndDate", "getMeterUsage", "getSpendBreakdown", "getSupportMatrix", "updateSupportMatrix", "getSupportCoverage", "describeMcpServerHealth", "setMcpServerScopePin", "getMcpServerToolCalls", "getHookClients", "getOrganizationHookFleet", "listRegistryPromotionCandidates", "getRegistryPromotionCandidate", "promoteRegistryCandidate", "curateRegistryPromotionCandidate", "retryRegistryPromotionDocs", "getRegistryOktaCandidates", "listRegistryOktaUnmapped", "listRegistryEntries", "getRegistryEntry", "createRegistryEntry", "saveRegistryEntry", "setRegistryEntryPublished", "listAIProducts", "getAIProduct", "createAIProduct", "updateAIProduct", "deleteAIProduct", "restoreAIProduct", "createAIProductDocument", "setAIProductDocumentEnabled", "deleteAIProductDocument", "reverifyAIProductDocument", "listCIMDClientCandidates", "getCIMDClientCandidate", "decideCIMDClientCandidate", "approveCIMDClientCandidate", "listOnboardingSteps", "getOnboardingStackOptions", "getOrganizationOnboardingStack", "setOrganizationOnboardingStack", "listOnboardingUseCases", "createOnboardingUseCase", "updateOnboardingUseCase", "deleteOnboardingUseCase", "listOnboardingPlaybooks", "createOnboardingPlaybook", "updateOnboardingPlaybook", "deleteOnboardingPlaybook", "cloneOnboardingPlaybook", "getOrganizationOnboardingPlaybook", "assignOrganizationOnboardingPlaybook", "listSignupOffers", "createSignupOffer", "updateSignupOffer", "getSelfServeStatus", "setSelfServeDisabled", "listPlatformMcpFeedback", "getStripeSubscriptionCandidate", "setStripeSubscription", "listCustomerUsage", "backfillMcpAuthGrants", "backfillMcpConnectGrants", "getSecretBackfills", "runMarketplaceTokenBackfill", "runRunnerKeyOrganizationBackfill", "getProjectRedeployPreview", "redeployProject", "searchAPIKeyRevocationTargets", "previewAPIKeyRevocation", "revokeAPIKeys", "previewIdleAPIKeyRevocation", "runIdleAPIKeyRevocation", "listCustomDomains", "listPlatformExternalCredentials", "getGcpIamPlatformCredential", "createGcpIamPlatformCredential", "updateGcpIamPlatformCredential", "verifyGcpIamPlatformCredential", "deleteGcpIamPlatformCredential", "getMemoryEvalOptions", "listMemoryEvalRuns", "getMemoryEvalRun", "startMemoryEvalRun", "listAssistantOrganizations", "repairOrganizationAssistantAgentNames", "backfillOrganizationAssistantBuiltinGrants", "migrateOrganizationAssistantSlack", "listOrganizationAssistants", "migrateOrganizationAssistantIdentities", "migrateOrganizationAssistantsToKit", "getHooksRollout", "getHooksReleaseProgress", "setHooksRolloutDefault", "getOrganizationHooksRollout", "setOrganizationHooksRollout", "clearOrganizationHooksRollout", "listTailscaleOAuthMigration", "runTailscaleOAuthMigrationStep", "getOrganizationEncryption", "listOrganizationEncryptionTransitions", "enrollOrganizationEncryption", "rollbackOrganizationEncryption", "runOrganizationEncryption", "finalizeOrganizationEncryption", "listPluginRepositoryMigrations", "applyPluginRepositoryMigrations", "reprovisionPluginRepository", "listOrganizationUserSessionIssuers", "createOrganizationUserSessionIssuer", "renameOrganizationUserSessionIssuer", "getOrganizationUserSessionIssuerMigratePreflight", "migrateOrganizationUserSessionIssuer", "countOrganizationsWithoutUserSessionIssuer", "createDefaultUserSessionIssuers"}
+var MethodNames = [171]string{"login", "callback", "logout", "getSession", "getOrganizationFeatures", "setOrganizationFeature", "getOrganizationChatAnalysisSettings", "setOrganizationChatAnalysisSettings", "triggerOrganizationChatAnalysis", "openOrganizationInDashboard", "getProject", "updateOrganization", "bulkUpdateAccountType", "disableOrganization", "enableOrganization", "resolveOrganizations", "bulkDisableOrganizations", "getOrganization", "listOrganizationMembers", "listOrganizationProjects", "listProjectMcpServers", "listOrganizationActivity", "listUsers", "listUserOrganizations", "listOrganizations", "extendTrial", "createOrganization", "rearmTrial", "getOrganizationStats", "repairInferenceKey", "getInferenceKeys", "setInferenceKeyMonthlyLimit", "getInferenceSpendHistory", "getPaygBillingSummary", "getStripeCustomer", "setStripeCustomer", "setAdoptionDashboardUrl", "getStripeSubscription", "cancelStripeSubscription", "resumeStripeSubscription", "markEnterpriseTrialConverted", "createGlobalIssuer", "getGlobalIssuerDuplicatePreflight", "listGlobalIssuers", "getGlobalIssuer", "updateGlobalIssuer", "deleteGlobalIssuer", "fetchGlobalIssuerMetadata", "refreshGlobalIssuerMetadata", "listGlobalIssuerConvergenceCandidates", "getGlobalIssuerMigratePreflight", "migrateToGlobalIssuer", "uploadPlatformImage", "serveImage", "startTrial", "changeTrialEndDate", "getMeterUsage", "getSpendBreakdown", "getSupportMatrix", "updateSupportMatrix", "getSupportCoverage", "describeMcpServerHealth", "setMcpServerScopePin", "getMcpServerToolCalls", "getHookClients", "getOrganizationHookFleet", "listRegistryPromotionCandidates", "getRegistryPromotionCandidate", "promoteRegistryCandidate", "curateRegistryPromotionCandidate", "retryRegistryPromotionDocs", "getRegistryOktaCandidates", "listRegistryOktaUnmapped", "listRegistryEntries", "getRegistryEntry", "createRegistryEntry", "saveRegistryEntry", "setRegistryEntryPublished", "listAIProducts", "getAIProduct", "createAIProduct", "updateAIProduct", "deleteAIProduct", "restoreAIProduct", "createAIProductDocument", "setAIProductDocumentEnabled", "deleteAIProductDocument", "reverifyAIProductDocument", "listCIMDClientCandidates", "getCIMDClientCandidate", "decideCIMDClientCandidate", "approveCIMDClientCandidate", "listOnboardingSteps", "getOnboardingStackOptions", "getOrganizationOnboardingStack", "setOrganizationOnboardingStack", "listOnboardingUseCases", "createOnboardingUseCase", "updateOnboardingUseCase", "deleteOnboardingUseCase", "listOnboardingPlaybooks", "createOnboardingPlaybook", "updateOnboardingPlaybook", "deleteOnboardingPlaybook", "cloneOnboardingPlaybook", "getOrganizationOnboardingPlaybook", "assignOrganizationOnboardingPlaybook", "listSignupOffers", "createSignupOffer", "updateSignupOffer", "getSelfServeStatus", "setSelfServeDisabled", "listPlatformMcpFeedback", "getStripeSubscriptionCandidate", "setStripeSubscription", "listCustomerUsage", "backfillMcpAuthGrants", "backfillMcpConnectGrants", "getSecretBackfills", "runMarketplaceTokenBackfill", "runRunnerKeyOrganizationBackfill", "getProjectRedeployPreview", "redeployProject", "searchAPIKeyRevocationTargets", "previewAPIKeyRevocation", "revokeAPIKeys", "previewIdleAPIKeyRevocation", "runIdleAPIKeyRevocation", "listCustomDomains", "deleteCustomDomain", "listPlatformExternalCredentials", "getGcpIamPlatformCredential", "createGcpIamPlatformCredential", "updateGcpIamPlatformCredential", "verifyGcpIamPlatformCredential", "deleteGcpIamPlatformCredential", "getMemoryEvalOptions", "listMemoryEvalRuns", "getMemoryEvalRun", "startMemoryEvalRun", "listAssistantOrganizations", "repairOrganizationAssistantAgentNames", "backfillOrganizationAssistantBuiltinGrants", "migrateOrganizationAssistantSlack", "listOrganizationAssistants", "migrateOrganizationAssistantIdentities", "migrateOrganizationAssistantsToKit", "getHooksRollout", "getHooksReleaseProgress", "setHooksRolloutDefault", "getOrganizationHooksRollout", "setOrganizationHooksRollout", "clearOrganizationHooksRollout", "listTailscaleOAuthMigration", "runTailscaleOAuthMigrationStep", "getOrganizationEncryption", "listOrganizationEncryptionTransitions", "enrollOrganizationEncryption", "rollbackOrganizationEncryption", "runOrganizationEncryption", "finalizeOrganizationEncryption", "listPluginRepositoryMigrations", "applyPluginRepositoryMigrations", "reprovisionPluginRepository", "listOrganizationUserSessionIssuers", "createOrganizationUserSessionIssuer", "renameOrganizationUserSessionIssuer", "getOrganizationUserSessionIssuerMigratePreflight", "migrateOrganizationUserSessionIssuer", "countOrganizationsWithoutUserSessionIssuer", "createDefaultUserSessionIssuers"}
 
 // AdminAIProduct is the result type of the admin service getAIProduct method.
 type AdminAIProduct struct {
@@ -1257,6 +1260,25 @@ type AdminCustomerUsageResponse struct {
 type AdminDashboardRedirect struct {
 	Location     string
 	CacheControl string
+}
+
+// AdminDeleteCustomDomainResult is the result type of the admin service
+// deleteCustomDomain method.
+type AdminDeleteCustomDomainResult struct {
+	// The deleted custom domain ID.
+	ID string
+	// The organization that owned the custom domain.
+	OrganizationID string
+	// The deleted custom domain hostname.
+	Domain string
+	// Whether the custom domain was verified before deletion.
+	Verified bool
+	// Whether the custom domain was activated before deletion.
+	Activated bool
+	// Number of attached MCP endpoints deleted alongside the custom domain.
+	DeletedEndpointCount int
+	// Whether Kubernetes cleanup reconciliation was dispatched.
+	ReconcileDispatched bool
 }
 
 // One (organization, day, version) cell of the device agent grid.
@@ -3848,6 +3870,16 @@ type DeleteAIProductDocumentPayload struct {
 type DeleteAIProductPayload struct {
 	AdminSessionToken *string
 	ID                string
+}
+
+// DeleteCustomDomainPayload is the payload type of the admin service
+// deleteCustomDomain method.
+type DeleteCustomDomainPayload struct {
+	AdminSessionToken *string
+	// Exact canonical organization ID that owns the custom domain.
+	OrganizationID string
+	// Exact custom domain ID to delete.
+	CustomDomainID string
 }
 
 // DeleteGcpIamPlatformCredentialPayload is the payload type of the admin

@@ -78,6 +78,7 @@ admin.curateRegistryPromotionCandidate | admin_auth | none
 admin.decideCIMDClientCandidate | admin_auth | none
 admin.deleteAIProduct | admin_auth | none
 admin.deleteAIProductDocument | admin_auth | none
+admin.deleteCustomDomain | admin_auth | none
 admin.deleteGcpIamPlatformCredential | admin_auth | none
 admin.deleteGlobalIssuer | admin_auth | none
 admin.deleteOnboardingPlaybook | admin_auth | none

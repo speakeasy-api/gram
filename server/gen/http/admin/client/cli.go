@@ -4690,6 +4690,36 @@ func BuildListCustomDomainsPayload(adminListCustomDomainsOrganizationID string, 
 	return v, nil
 }
 
+// BuildDeleteCustomDomainPayload builds the payload for the admin
+// deleteCustomDomain endpoint from CLI flags.
+func BuildDeleteCustomDomainPayload(adminDeleteCustomDomainBody string, adminDeleteCustomDomainAdminSessionToken string) (*admin.DeleteCustomDomainPayload, error) {
+	var err error
+	var body DeleteCustomDomainRequestBody
+	{
+		err = json.Unmarshal([]byte(adminDeleteCustomDomainBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"custom_domain_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"organization_id\": \"abc123\"\n   }'")
+		}
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.custom_domain_id", body.CustomDomainID, goa.FormatUUID))
+		if err != nil {
+			return nil, err
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminDeleteCustomDomainAdminSessionToken != "" {
+			adminSessionToken = &adminDeleteCustomDomainAdminSessionToken
+		}
+	}
+	v := &admin.DeleteCustomDomainPayload{
+		OrganizationID: body.OrganizationID,
+		CustomDomainID: body.CustomDomainID,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
 // BuildListPlatformExternalCredentialsPayload builds the payload for the admin
 // listPlatformExternalCredentials endpoint from CLI flags.
 func BuildListPlatformExternalCredentialsPayload(adminListPlatformExternalCredentialsProvider string, adminListPlatformExternalCredentialsAdminSessionToken string) (*admin.ListPlatformExternalCredentialsPayload, error) {

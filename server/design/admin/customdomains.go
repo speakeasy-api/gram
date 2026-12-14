@@ -38,8 +38,21 @@ var AdminListCustomDomainsResult = Type("AdminListCustomDomainsResult", func() {
 	Attribute("custom_domains", ArrayOf(AdminCustomDomain), "Every matching live custom domain, ordered by domain name. Organizations have at most one live custom domain, so the list is not paginated.")
 })
 
-// MCP parity: exposed through Staff Admin MCP as list_custom_domains. Not a
-// Platform MCP tool: it spans every organization.
+var AdminDeleteCustomDomainResult = Type("AdminDeleteCustomDomainResult", func() {
+	Description("Summary of a staff-deleted custom domain.")
+	Required("id", "organization_id", "domain", "verified", "activated", "deleted_endpoint_count", "reconcile_dispatched")
+
+	Attribute("id", String, "The deleted custom domain ID.", func() { Format(FormatUUID) })
+	Attribute("organization_id", String, "The organization that owned the custom domain.")
+	Attribute("domain", String, "The deleted custom domain hostname.")
+	Attribute("verified", Boolean, "Whether the custom domain was verified before deletion.")
+	Attribute("activated", Boolean, "Whether the custom domain was activated before deletion.")
+	Attribute("deleted_endpoint_count", Int, "Number of attached MCP endpoints deleted alongside the custom domain.")
+	Attribute("reconcile_dispatched", Boolean, "Whether Kubernetes cleanup reconciliation was dispatched.")
+})
+
+// MCP parity: exposed through Staff Admin MCP as list_custom_domains and
+// delete_custom_domain. Not a Platform MCP tool: it spans every organization.
 func customDomainMethods() {
 	Method("listCustomDomains", func() {
 		Description("Lists live custom domains across organizations with their designated CNAME targets and observed DNS routing methods.")
@@ -62,5 +75,27 @@ func customDomainMethods() {
 		Meta("openapi:operationId", "adminListCustomDomains")
 		Meta("openapi:extension:x-speakeasy-name-override", "listCustomDomains")
 		Meta("openapi:extension:x-speakeasy-react-hook", `{"name":"AdminListCustomDomains"}`)
+	})
+
+	Method("deleteCustomDomain", func() {
+		Description("Deletes a custom domain owned by an organization, clearing a pending claim or removing a verified domain and dispatching cleanup reconciliation.")
+
+		Payload(func() {
+			security.AdminAuthPayload()
+			Attribute("organization_id", String, "Exact canonical organization ID that owns the custom domain.")
+			Attribute("custom_domain_id", String, "Exact custom domain ID to delete.", func() { Format(FormatUUID) })
+			Required("organization_id", "custom_domain_id")
+		})
+
+		Result(AdminDeleteCustomDomainResult)
+
+		HTTP(func() {
+			POST("/admin/customDomains.delete")
+			Response(StatusOK)
+		})
+
+		Meta("openapi:operationId", "adminDeleteCustomDomain")
+		Meta("openapi:extension:x-speakeasy-name-override", "deleteCustomDomain")
+		Meta("openapi:extension:x-speakeasy-react-hook", `{"name":"AdminDeleteCustomDomain"}`)
 	})
 }

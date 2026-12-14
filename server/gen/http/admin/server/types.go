@@ -826,6 +826,15 @@ type RevokeAPIKeysRequestBody struct {
 	Values []string `form:"values,omitempty" json:"values,omitempty" xml:"values,omitempty"`
 }
 
+// DeleteCustomDomainRequestBody is the type of the "admin" service
+// "deleteCustomDomain" endpoint HTTP request body.
+type DeleteCustomDomainRequestBody struct {
+	// Exact canonical organization ID that owns the custom domain.
+	OrganizationID *string `form:"organization_id,omitempty" json:"organization_id,omitempty" xml:"organization_id,omitempty"`
+	// Exact custom domain ID to delete.
+	CustomDomainID *string `form:"custom_domain_id,omitempty" json:"custom_domain_id,omitempty" xml:"custom_domain_id,omitempty"`
+}
+
 // CreateGcpIamPlatformCredentialRequestBody is the type of the "admin" service
 // "createGcpIamPlatformCredential" endpoint HTTP request body.
 type CreateGcpIamPlatformCredentialRequestBody struct {
@@ -4085,6 +4094,25 @@ type ListCustomDomainsResponseBody struct {
 	// Every matching live custom domain, ordered by domain name. Organizations
 	// have at most one live custom domain, so the list is not paginated.
 	CustomDomains []*AdminCustomDomainResponseBody `form:"custom_domains" json:"custom_domains" xml:"custom_domains"`
+}
+
+// DeleteCustomDomainResponseBody is the type of the "admin" service
+// "deleteCustomDomain" endpoint HTTP response body.
+type DeleteCustomDomainResponseBody struct {
+	// The deleted custom domain ID.
+	ID string `form:"id" json:"id" xml:"id"`
+	// The organization that owned the custom domain.
+	OrganizationID string `form:"organization_id" json:"organization_id" xml:"organization_id"`
+	// The deleted custom domain hostname.
+	Domain string `form:"domain" json:"domain" xml:"domain"`
+	// Whether the custom domain was verified before deletion.
+	Verified bool `form:"verified" json:"verified" xml:"verified"`
+	// Whether the custom domain was activated before deletion.
+	Activated bool `form:"activated" json:"activated" xml:"activated"`
+	// Number of attached MCP endpoints deleted alongside the custom domain.
+	DeletedEndpointCount int `form:"deleted_endpoint_count" json:"deleted_endpoint_count" xml:"deleted_endpoint_count"`
+	// Whether Kubernetes cleanup reconciliation was dispatched.
+	ReconcileDispatched bool `form:"reconcile_dispatched" json:"reconcile_dispatched" xml:"reconcile_dispatched"`
 }
 
 // ListPlatformExternalCredentialsResponseBody is the type of the "admin"
@@ -29628,6 +29656,190 @@ type ListCustomDomainsGatewayErrorResponseBody struct {
 	Fault bool `form:"fault" json:"fault" xml:"fault"`
 }
 
+// DeleteCustomDomainUnauthorizedResponseBody is the type of the "admin"
+// service "deleteCustomDomain" endpoint HTTP response body for the
+// "unauthorized" error.
+type DeleteCustomDomainUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// DeleteCustomDomainForbiddenResponseBody is the type of the "admin" service
+// "deleteCustomDomain" endpoint HTTP response body for the "forbidden" error.
+type DeleteCustomDomainForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// DeleteCustomDomainBadRequestResponseBody is the type of the "admin" service
+// "deleteCustomDomain" endpoint HTTP response body for the "bad_request" error.
+type DeleteCustomDomainBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// DeleteCustomDomainNotFoundResponseBody is the type of the "admin" service
+// "deleteCustomDomain" endpoint HTTP response body for the "not_found" error.
+type DeleteCustomDomainNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// DeleteCustomDomainConflictResponseBody is the type of the "admin" service
+// "deleteCustomDomain" endpoint HTTP response body for the "conflict" error.
+type DeleteCustomDomainConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// DeleteCustomDomainUnsupportedMediaResponseBody is the type of the "admin"
+// service "deleteCustomDomain" endpoint HTTP response body for the
+// "unsupported_media" error.
+type DeleteCustomDomainUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// DeleteCustomDomainInvalidResponseBody is the type of the "admin" service
+// "deleteCustomDomain" endpoint HTTP response body for the "invalid" error.
+type DeleteCustomDomainInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// DeleteCustomDomainInvariantViolationResponseBody is the type of the "admin"
+// service "deleteCustomDomain" endpoint HTTP response body for the
+// "invariant_violation" error.
+type DeleteCustomDomainInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// DeleteCustomDomainUnexpectedResponseBody is the type of the "admin" service
+// "deleteCustomDomain" endpoint HTTP response body for the "unexpected" error.
+type DeleteCustomDomainUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// DeleteCustomDomainGatewayErrorResponseBody is the type of the "admin"
+// service "deleteCustomDomain" endpoint HTTP response body for the
+// "gateway_error" error.
+type DeleteCustomDomainGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
 // ListPlatformExternalCredentialsUnavailableResponseBody is the type of the
 // "admin" service "listPlatformExternalCredentials" endpoint HTTP response
 // body for the "unavailable" error.
@@ -44170,6 +44382,21 @@ func NewListCustomDomainsResponseBody(res *admin.AdminListCustomDomainsResult) *
 		}
 	} else {
 		body.CustomDomains = []*AdminCustomDomainResponseBody{}
+	}
+	return body
+}
+
+// NewDeleteCustomDomainResponseBody builds the HTTP response body from the
+// result of the "deleteCustomDomain" endpoint of the "admin" service.
+func NewDeleteCustomDomainResponseBody(res *admin.AdminDeleteCustomDomainResult) *DeleteCustomDomainResponseBody {
+	body := &DeleteCustomDomainResponseBody{
+		ID:                   res.ID,
+		OrganizationID:       res.OrganizationID,
+		Domain:               res.Domain,
+		Verified:             res.Verified,
+		Activated:            res.Activated,
+		DeletedEndpointCount: res.DeletedEndpointCount,
+		ReconcileDispatched:  res.ReconcileDispatched,
 	}
 	return body
 }
@@ -64532,6 +64759,148 @@ func NewListCustomDomainsGatewayErrorResponseBody(res *goa.ServiceError) *ListCu
 	return body
 }
 
+// NewDeleteCustomDomainUnauthorizedResponseBody builds the HTTP response body
+// from the result of the "deleteCustomDomain" endpoint of the "admin" service.
+func NewDeleteCustomDomainUnauthorizedResponseBody(res *goa.ServiceError) *DeleteCustomDomainUnauthorizedResponseBody {
+	body := &DeleteCustomDomainUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewDeleteCustomDomainForbiddenResponseBody builds the HTTP response body
+// from the result of the "deleteCustomDomain" endpoint of the "admin" service.
+func NewDeleteCustomDomainForbiddenResponseBody(res *goa.ServiceError) *DeleteCustomDomainForbiddenResponseBody {
+	body := &DeleteCustomDomainForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewDeleteCustomDomainBadRequestResponseBody builds the HTTP response body
+// from the result of the "deleteCustomDomain" endpoint of the "admin" service.
+func NewDeleteCustomDomainBadRequestResponseBody(res *goa.ServiceError) *DeleteCustomDomainBadRequestResponseBody {
+	body := &DeleteCustomDomainBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewDeleteCustomDomainNotFoundResponseBody builds the HTTP response body from
+// the result of the "deleteCustomDomain" endpoint of the "admin" service.
+func NewDeleteCustomDomainNotFoundResponseBody(res *goa.ServiceError) *DeleteCustomDomainNotFoundResponseBody {
+	body := &DeleteCustomDomainNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewDeleteCustomDomainConflictResponseBody builds the HTTP response body from
+// the result of the "deleteCustomDomain" endpoint of the "admin" service.
+func NewDeleteCustomDomainConflictResponseBody(res *goa.ServiceError) *DeleteCustomDomainConflictResponseBody {
+	body := &DeleteCustomDomainConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewDeleteCustomDomainUnsupportedMediaResponseBody builds the HTTP response
+// body from the result of the "deleteCustomDomain" endpoint of the "admin"
+// service.
+func NewDeleteCustomDomainUnsupportedMediaResponseBody(res *goa.ServiceError) *DeleteCustomDomainUnsupportedMediaResponseBody {
+	body := &DeleteCustomDomainUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewDeleteCustomDomainInvalidResponseBody builds the HTTP response body from
+// the result of the "deleteCustomDomain" endpoint of the "admin" service.
+func NewDeleteCustomDomainInvalidResponseBody(res *goa.ServiceError) *DeleteCustomDomainInvalidResponseBody {
+	body := &DeleteCustomDomainInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewDeleteCustomDomainInvariantViolationResponseBody builds the HTTP response
+// body from the result of the "deleteCustomDomain" endpoint of the "admin"
+// service.
+func NewDeleteCustomDomainInvariantViolationResponseBody(res *goa.ServiceError) *DeleteCustomDomainInvariantViolationResponseBody {
+	body := &DeleteCustomDomainInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewDeleteCustomDomainUnexpectedResponseBody builds the HTTP response body
+// from the result of the "deleteCustomDomain" endpoint of the "admin" service.
+func NewDeleteCustomDomainUnexpectedResponseBody(res *goa.ServiceError) *DeleteCustomDomainUnexpectedResponseBody {
+	body := &DeleteCustomDomainUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewDeleteCustomDomainGatewayErrorResponseBody builds the HTTP response body
+// from the result of the "deleteCustomDomain" endpoint of the "admin" service.
+func NewDeleteCustomDomainGatewayErrorResponseBody(res *goa.ServiceError) *DeleteCustomDomainGatewayErrorResponseBody {
+	body := &DeleteCustomDomainGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
 // NewListPlatformExternalCredentialsUnavailableResponseBody builds the HTTP
 // response body from the result of the "listPlatformExternalCredentials"
 // endpoint of the "admin" service.
@@ -72723,6 +73092,18 @@ func NewListCustomDomainsPayload(organizationID *string, dnsRoutingMethod *strin
 	return v
 }
 
+// NewDeleteCustomDomainPayload builds a admin service deleteCustomDomain
+// endpoint payload.
+func NewDeleteCustomDomainPayload(body *DeleteCustomDomainRequestBody, adminSessionToken *string) *admin.DeleteCustomDomainPayload {
+	v := &admin.DeleteCustomDomainPayload{
+		OrganizationID: *body.OrganizationID,
+		CustomDomainID: *body.CustomDomainID,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v
+}
+
 // NewListPlatformExternalCredentialsPayload builds a admin service
 // listPlatformExternalCredentials endpoint payload.
 func NewListPlatformExternalCredentialsPayload(provider *string, adminSessionToken *string) *admin.ListPlatformExternalCredentialsPayload {
@@ -74606,6 +74987,21 @@ func ValidateRevokeAPIKeysRequestBody(body *RevokeAPIKeysRequestBody) (err error
 		if utf8.RuneCountInString(e) > 512 {
 			err = goa.MergeErrors(err, goa.InvalidLengthError("body.values[*]", e, utf8.RuneCountInString(e), 512, false))
 		}
+	}
+	return
+}
+
+// ValidateDeleteCustomDomainRequestBody runs the validations defined on
+// DeleteCustomDomainRequestBody
+func ValidateDeleteCustomDomainRequestBody(body *DeleteCustomDomainRequestBody) (err error) {
+	if body.OrganizationID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("organization_id", "body"))
+	}
+	if body.CustomDomainID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("custom_domain_id", "body"))
+	}
+	if body.CustomDomainID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.custom_domain_id", *body.CustomDomainID, goa.FormatUUID))
 	}
 	return
 }

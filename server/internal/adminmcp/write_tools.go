@@ -26,6 +26,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/encryption"
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry"
+	"github.com/speakeasy-api/gram/server/internal/plugins"
 	"github.com/speakeasy-api/gram/server/internal/productfeatures"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
@@ -296,6 +297,15 @@ type WriteDependencies struct {
 	// connection, which leaves redeploy_project unimplemented.
 	ProjectRedeployer admin.ProjectRedeployer
 
+	// CustomDomainLifecycle is nil when the admin server has no Temporal
+	// connection. Pending unverified domains without Kubernetes resources can
+	// be deleted without it; verified or provisioned domains require it.
+	CustomDomainLifecycle admin.CustomDomainLifecycle
+
+	// PublicationRequests controls organization package refresh emission when
+	// staff delete a custom domain and cascade attached MCP endpoints.
+	PublicationRequests plugins.PublicationRequests
+
 	// AssistantIdentities is nil when the admin server has no Speakeasy signing
 	// issuer, which leaves migrate_organization_assistant_identities
 	// unimplemented.
@@ -335,6 +345,7 @@ func AttachWrites(runtime *Runtime, oauth *StaffOAuth, deps WriteDependencies, w
 		OperationRepairAssistantAgentNames:            &assistantAgentNameRepairWriter{runner: runner, audit: auditLogger, writes: writes},
 		OperationBackfillAssistantBuiltinGrants:       &assistantBuiltinGrantsBackfillWriter{runner: runner, audit: auditLogger, writes: writes},
 		OperationMigrateAssistantsToKit:               &assistantKitMigrationWriter{runner: runner, audit: auditLogger, writes: writes, now: time.Now},
+		OperationDeleteCustomDomain:                   &customDomainDeleteWriter{runner: runner, audit: auditLogger, lifecycle: deps.CustomDomainLifecycle, publicationRequests: deps.PublicationRequests, writes: writes},
 	}}
 	if deps.ProjectRedeployer != nil {
 		tools.writers[OperationRedeployProject] = &projectRedeployWriter{runner: runner, redeployer: deps.ProjectRedeployer, writes: writes, now: time.Now}

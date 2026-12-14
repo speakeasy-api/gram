@@ -60,6 +60,7 @@ trackedFiles:
   src/funcs/adminDecideCIMDClientCandidate.ts: {}
   src/funcs/adminDeleteAIProduct.ts: {}
   src/funcs/adminDeleteAIProductDocument.ts: {}
+  src/funcs/adminDeleteCustomDomain.ts: {}
   src/funcs/adminDeleteGcpIamPlatformCredential.ts: {}
   src/funcs/adminDeleteGlobalIssuer.ts: {}
   src/funcs/adminDeleteOnboardingPlaybook.ts: {}
@@ -250,6 +251,7 @@ trackedFiles:
   src/models/components/admincustomerusage.ts: {}
   src/models/components/admincustomerusageproductcost.ts: {}
   src/models/components/admincustomerusageresponse.ts: {}
+  src/models/components/admindeletecustomdomainresult.ts: {}
   src/models/components/admindeviceagentcell.ts: {}
   src/models/components/admingetorganizationusersessionissuermigratepreflightrequestbody.ts: {}
   src/models/components/adminhookclientorganization.ts: {}
@@ -417,6 +419,7 @@ trackedFiles:
   src/models/components/curateregistrypromotioncandidaterequestbody.ts: {}
   src/models/components/decidecimdclientcandidaterequestbody.ts: {}
   src/models/components/defaultusersessionissuerfailure.ts: {}
+  src/models/components/deletecustomdomainrequestbody.ts: {}
   src/models/components/deleteonboardingplaybookrequestbody.ts: {}
   src/models/components/deleteonboardingusecaserequestbody.ts: {}
   src/models/components/disableorganizationrequestbody.ts: {}
@@ -612,6 +615,7 @@ trackedFiles:
   src/react-query/adminDecideCIMDClientCandidate.ts: {}
   src/react-query/adminDeleteAIProduct.ts: {}
   src/react-query/adminDeleteAIProductDocument.ts: {}
+  src/react-query/adminDeleteCustomDomain.ts: {}
   src/react-query/adminDeleteGcpIamPlatformCredential.ts: {}
   src/react-query/adminDeleteGlobalIssuer.ts: {}
   src/react-query/adminDescribeMcpServerHealth.core.ts: {}
@@ -1175,6 +1179,17 @@ examples:
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
         "500":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+  adminDeleteCustomDomain:
+    speakeasy-default-admin-delete-custom-domain:
+      requestBody:
+        application/json: {"custom_domain_id": "ddc8802b-33d6-4f34-a19f-4c1cf0182396", "organization_id": "<id>"}
+      responses:
+        "200":
+          application/json: {"activated": true, "deleted_endpoint_count": 943610, "domain": "blond-puppet.net", "id": "2d1b2384-9f57-4056-bcf8-e5a45200318b", "organization_id": "<id>", "reconcile_dispatched": false, "verified": false}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
   adminDeleteGcpIamPlatformCredential:
     speakeasy-default-admin-delete-gcp-iam-platform-credential:
       requestBody:

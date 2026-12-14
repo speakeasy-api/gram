@@ -209,6 +209,16 @@ type Service struct {
 	// CNAME targets. Empty leaves targets out of listCustomDomains.
 	customDomainTargetSuffix string
 
+	// customDomainLifecycle terminates pending registration workflows and
+	// dispatches cleanup reconciliation when staff delete custom domains.
+	// Nil allows deleting pending unverified claims without Kubernetes
+	// resources, while verified or provisioned domains require it.
+	customDomainLifecycle CustomDomainLifecycle
+
+	// publicationRequests enqueues organization package refreshes when staff
+	// delete a custom domain and cascade its attached MCP endpoints.
+	publicationRequests plugins.PublicationRequests
+
 	// orgEncryption reports and changes organization encryption transitions.
 	// Nil leaves those methods unavailable.
 	orgEncryption *OrganizationEncryption
@@ -387,6 +397,8 @@ func NewService(
 		hookFleet:                nil,
 		hookFleetVersions:        hookversions.Policy{Latest: nil, Minimum: nil},
 		customDomainTargetSuffix: "",
+		customDomainLifecycle:    nil,
+		publicationRequests:      plugins.PublicationRequests{Enabled: false},
 		staffOrg:                 staffOrg,
 	}
 }
@@ -557,6 +569,7 @@ func Attach(mux goahttp.Muxer, service *Service) {
 	server.ListOrganizations = service.preauthorizeAdmin(service.rejectEmptyOrganizationStatus(server.ListOrganizations))
 	server.GetSession = service.preauthorizeAdmin(server.GetSession)
 	server.GetOrganizationOnboardingStack = service.preauthorizeAdmin(server.GetOrganizationOnboardingStack)
+	server.DeleteCustomDomain = service.strictAdminJSON(server.DeleteCustomDomain, func() any { return new(adminserver.DeleteCustomDomainRequestBody) })
 	server.SetOrganizationOnboardingStack = service.strictAdminJSON(server.SetOrganizationOnboardingStack, func() any { return new(adminserver.SetOrganizationOnboardingStackRequestBody) })
 	server.GetOnboardingStackOptions = service.preauthorizeAdmin(server.GetOnboardingStackOptions)
 	server.ListOnboardingSteps = service.preauthorizeAdmin(server.ListOnboardingSteps)

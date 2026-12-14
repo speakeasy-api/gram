@@ -138,6 +138,26 @@ func TLSSecretNameForBinding(domain, persistedResourceName string) (string, erro
 	return TLSSecretName(persistedResourceName)
 }
 
+// ResourceNamesForBinding returns the primary resource name and TLS Secret
+// name a custom domain row binds to. A persisted name (including a legacy
+// unhashed name) is kept; an empty one is derived from the hostname. Deletion
+// checkpoints use it so tombstone cleanup targets the same objects Apply wrote.
+func ResourceNamesForBinding(domain, persistedResourceName string) (string, string, error) {
+	resourceName := persistedResourceName
+	if resourceName == "" {
+		var err error
+		resourceName, err = SanitizeDomainForK8sName(domain)
+		if err != nil {
+			return "", "", err
+		}
+	}
+	secretName, err := TLSSecretNameForBinding(domain, persistedResourceName)
+	if err != nil {
+		return "", "", err
+	}
+	return resourceName, secretName, nil
+}
+
 // RootIngressName derives the secondary root-ingress name from the primary
 // custom-domain resource name. The hash preserves determinism when the primary
 // name is too long to append the role suffix directly.

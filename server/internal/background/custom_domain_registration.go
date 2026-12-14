@@ -274,13 +274,14 @@ func CustomDomainRegistrationWorkflow(ctx workflow.Context, params CustomDomainR
 
 	var a *Activities
 	verifyArgs := activities.VerifyCustomDomainArgs{
-		OrgID:           params.OrgID,
-		Domain:          params.Domain,
-		CustomDomainID:  params.CustomDomainID,
-		CreatedBy:       params.CreatedBy,
-		CreatedByName:   params.CreatedByName,
-		ProvisionerKind: params.ProvisionerKind,
-		IPAllowlist:     params.IPAllowlist,
+		OrgID:             params.OrgID,
+		Domain:            params.Domain,
+		CustomDomainID:    params.CustomDomainID,
+		CreatedBy:         params.CreatedBy,
+		CreatedByName:     params.CreatedByName,
+		ProvisionerKind:   params.ProvisionerKind,
+		IPAllowlist:       params.IPAllowlist,
+		ExpectedUpdatedAt: time.Time{},
 	}
 
 	const verifyLoopVersion = 1
@@ -358,6 +359,7 @@ func verifyCustomDomainUntilOwned(ctx workflow.Context, verifyArgs activities.Ve
 	reverify := workflow.GetSignalChannel(ctx, CustomDomainReverifySignalName)
 	deadline := workflow.Now(ctx).Add(customDomainVerificationDeadline)
 	interval := customDomainVerifyInitialInterval
+	var lastRowUpdatedAt time.Time
 
 	for {
 		// Collapse queued wake-ups so a burst causes one re-check.
@@ -374,6 +376,9 @@ func verifyCustomDomainUntilOwned(ctx workflow.Context, verifyArgs activities.Ve
 			logger.Warn("custom domain verification pass failed, will retry", "error", err.Error(), "domain", verifyArgs.Domain)
 			lastReason = "verification check failed"
 		} else {
+			if !result.RowUpdatedAt.IsZero() {
+				lastRowUpdatedAt = result.RowUpdatedAt
+			}
 			switch result.Status {
 			case activities.VerifyStatusVerified:
 				return nil
@@ -395,6 +400,34 @@ func verifyCustomDomainUntilOwned(ctx workflow.Context, verifyArgs activities.Ve
 				remaining = customDomainVerifyInitialInterval
 				deadline = workflow.Now(ctx).Add(remaining)
 			} else {
+				const expirePendingVersion = 1
+				if workflow.GetVersion(ctx, "custom-domain-expire-pending", workflow.DefaultVersion, expirePendingVersion) == expirePendingVersion {
+					expireArgs := verifyArgs
+					expireArgs.ExpectedUpdatedAt = lastRowUpdatedAt
+					expireCtx := workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
+						StartToCloseTimeout:    30 * time.Second,
+						ScheduleToCloseTimeout: 10 * time.Minute,
+						RetryPolicy: &temporal.RetryPolicy{
+							InitialInterval:    2 * time.Second,
+							BackoffCoefficient: 2.0,
+							MaximumInterval:    30 * time.Second,
+							MaximumAttempts:    0,
+						},
+					})
+					var expireResult activities.ExpirePendingCustomDomainResult
+					if err := workflow.ExecuteActivity(expireCtx, a.ExpirePendingCustomDomain, expireArgs).Get(ctx, &expireResult); err != nil {
+						logger.Error("failed to expire pending custom domain", "error", err.Error(), "org_id", verifyArgs.OrgID, "domain", verifyArgs.Domain)
+						return fmt.Errorf("expire pending custom domain: %w", err)
+					}
+					if expireResult.ReverifyRequested {
+						if !expireResult.RowUpdatedAt.IsZero() {
+							lastRowUpdatedAt = expireResult.RowUpdatedAt
+						}
+						remaining = customDomainVerifyInitialInterval
+						deadline = workflow.Now(ctx).Add(remaining)
+						continue
+					}
+				}
 				return temporal.NewNonRetryableApplicationError(
 					fmt.Sprintf("custom domain verification timed out waiting for DNS: %s", lastReason),
 					"CustomDomainVerificationTimeout",
@@ -436,7 +469,10 @@ func (a *Activities) SignalCustomDomainReconcile(ctx context.Context, args Signa
 	if args.CustomDomainID != uuid.Nil {
 		domain, err = customdomainsrepo.New(a.db).GetCustomDomainByID(ctx, args.CustomDomainID)
 	} else {
-		domain, err = customdomainsrepo.New(a.db).GetCustomDomainByDomain(ctx, args.Domain)
+		domain, err = customdomainsrepo.New(a.db).GetCustomDomainByDomainAndOrganization(ctx, customdomainsrepo.GetCustomDomainByDomainAndOrganizationParams{
+			Domain:         args.Domain,
+			OrganizationID: args.OrgID,
+		})
 	}
 	if err != nil {
 		return fmt.Errorf("load custom domain for reconciliation: %w", err)

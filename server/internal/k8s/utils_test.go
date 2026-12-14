@@ -215,3 +215,26 @@ func TestTLSSecretNameForBindingPreservesOnlyHistoricalNames(t *testing.T) {
 		})
 	}
 }
+
+func TestResourceNamesForBindingKeepsPersistedNamesAndDerivesMissingOnes(t *testing.T) {
+	t.Parallel()
+
+	const domain = "binding.example.com"
+	derivedName, err := SanitizeDomainForK8sName(domain)
+	require.NoError(t, err)
+	derivedSecret, err := TLSSecretNameForDomain(domain)
+	require.NoError(t, err)
+
+	name, secret, err := ResourceNamesForBinding(domain, "")
+	require.NoError(t, err)
+	require.Equal(t, derivedName, name)
+	require.Equal(t, derivedSecret, secret)
+
+	name, secret, err = ResourceNamesForBinding(domain, "binding-example-com")
+	require.NoError(t, err)
+	require.Equal(t, "binding-example-com", name)
+	require.Equal(t, "binding-example-com-tls", secret)
+
+	_, _, err = ResourceNamesForBinding("", "")
+	require.Error(t, err)
+}

@@ -508,3 +508,36 @@ func TestCustomDomainsMiddleware_MissingHost(t *testing.T) {
 	require.Equal(t, "application/json", recorder.Header().Get("Content-Type"))
 	require.Contains(t, recorder.Body.String(), "request host is invalid")
 }
+
+func TestCustomDomainsMiddleware_MultipleUnverifiedClaimsForbidden(t *testing.T) {
+	t.Parallel()
+	ctx, instance := newTestInstance(t)
+	dropLiveHostnameIndexForTest(t, ctx, instance.conn)
+	logger := testenv.NewLogger(t)
+
+	serverURL, err := url.Parse("https://api.speakeasyapi.dev")
+	require.NoError(t, err)
+
+	const host = "contested-pending.example.com"
+	for _, orgID := range []string{"org-mw-a", "org-mw-b"} {
+		_, err := instance.domainsRepo.CreateCustomDomain(ctx, repo.CreateCustomDomainParams{
+			OrganizationID: orgID,
+			Domain:         host,
+			IngressName:    pgtype.Text{},
+			CertSecretName: pgtype.Text{},
+			IpAllowlist:    []string{},
+		})
+		require.NoError(t, err)
+	}
+
+	handler := customdomains.Middleware(logger, instance.conn, "prod", serverURL, nil)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		t.Error("handler should not run for unverified custom domain")
+	}))
+	req := httptest.NewRequest(http.MethodGet, "https://"+host+"/test", nil)
+	req.Host = host
+	req = req.WithContext(ctx)
+
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, req)
+	require.Equal(t, http.StatusForbidden, recorder.Code)
+}

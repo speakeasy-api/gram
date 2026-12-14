@@ -2,6 +2,7 @@ package k8s
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,6 +21,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 )
@@ -1408,4 +1410,448 @@ func TestIngressProvisioner_LegacyCleanupWarnsAboutSecretOfOwnedCertificate(t *t
 	require.NoError(t, err)
 	requireIngressGone(t, cs, legacyTestPrimary)
 	require.Equal(t, []string{"survivor"}, warnedSecretConsumers(t, logs, legacyTestSecret))
+}
+
+func TestIngressProvisioner_Delete_RefusesResourcesOwnedByAnotherClaim(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	p, cs := newIngressProvisioner(t)
+	domain := "reused.example.com"
+	oldID := uuid.New()
+	replacementID := uuid.New()
+	target := "/mcp/default"
+
+	result, err := p.Apply(ctx, RouteConfig{
+		CustomDomainID: replacementID,
+		Domain:         domain,
+		RootTarget:     &target,
+	})
+	require.NoError(t, err)
+
+	seedSecret(t, cs, result.SecretName, nil)
+
+	// A stale claim delete must leave the replacement owner's ingresses and
+	// TLS secret intact.
+	err = p.Delete(ctx, result.ResourceName, result.SecretName, ResourceOwner{
+		CustomDomainID: oldID,
+		Domain:         domain,
+	})
+	require.ErrorIs(t, err, ErrResourceOwnershipConflict)
+
+	// A delete without a row ID must also leave a row-annotated ingress and
+	// TLS secret intact.
+	err = p.Delete(ctx, result.ResourceName, result.SecretName, ResourceOwner{
+		Domain: domain,
+	})
+	require.ErrorIs(t, err, ErrResourceOwnershipConflict)
+
+	for _, action := range cs.Actions() {
+		require.NotEqual(t, "delete", action.GetVerb(), "no resource is deleted for a foreign primary")
+	}
+
+	primary, err := cs.NetworkingV1().Ingresses(ingressTestNamespace).Get(ctx, result.ResourceName, metav1.GetOptions{})
+	require.NoError(t, err)
+	require.Equal(t, replacementID.String(), primary.Annotations[customDomainIDAnnotationKey])
+
+	rootName, err := RootIngressName(result.ResourceName)
+	require.NoError(t, err)
+	rootIngress, err := cs.NetworkingV1().Ingresses(ingressTestNamespace).Get(ctx, rootName, metav1.GetOptions{})
+	require.NoError(t, err)
+	require.Equal(t, replacementID.String(), rootIngress.Annotations[customDomainIDAnnotationKey])
+
+	wellKnownRootName, err := WellKnownRootIngressName(result.ResourceName)
+	require.NoError(t, err)
+	wellKnownRootIngress, err := cs.NetworkingV1().Ingresses(ingressTestNamespace).Get(ctx, wellKnownRootName, metav1.GetOptions{})
+	require.NoError(t, err)
+	require.Equal(t, replacementID.String(), wellKnownRootIngress.Annotations[customDomainIDAnnotationKey])
+
+	requireSecretKept(t, cs, result.SecretName)
+}
+
+func TestIngressProvisioner_Delete_SetsUIDAndResourceVersionPreconditions(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	p, cs := newIngressProvisioner(t)
+	domain := "preconditions.example.com"
+	domainID := uuid.New()
+
+	result, err := p.Apply(ctx, RouteConfig{CustomDomainID: domainID, Domain: domain})
+	require.NoError(t, err)
+
+	primary, err := cs.NetworkingV1().Ingresses(ingressTestNamespace).Get(ctx, result.ResourceName, metav1.GetOptions{})
+	require.NoError(t, err)
+	primary.UID = types.UID("uid-123")
+	primary.ResourceVersion = "42"
+	_, err = cs.NetworkingV1().Ingresses(ingressTestNamespace).Update(ctx, primary, metav1.UpdateOptions{})
+	require.NoError(t, err)
+
+	require.NoError(t, p.Delete(ctx, result.ResourceName, "", ResourceOwner{
+		CustomDomainID: domainID,
+		Domain:         domain,
+	}))
+
+	var matched bool
+	for _, action := range cs.Actions() {
+		deleteAction, ok := action.(k8stesting.DeleteAction)
+		if !ok || deleteAction.GetResource().Resource != "ingresses" || deleteAction.GetName() != result.ResourceName {
+			continue
+		}
+		opts := deleteAction.GetDeleteOptions()
+		require.NotNil(t, opts.Preconditions)
+		require.NotNil(t, opts.Preconditions.UID)
+		require.Equal(t, types.UID("uid-123"), *opts.Preconditions.UID)
+		require.NotNil(t, opts.Preconditions.ResourceVersion)
+		require.Equal(t, "42", *opts.Preconditions.ResourceVersion)
+		matched = true
+	}
+	require.True(t, matched, "expected preconditioned delete action for primary ingress")
+}
+
+func TestIngressProvisioner_Apply_RemovesPredecessorRootIngressesDuringHostnameHandoff(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	p, cs := newIngressProvisioner(t)
+	domain := "handoff.example.com"
+	oldID := uuid.New()
+	replacementID := uuid.New()
+	target := "/mcp/old-root"
+
+	first, err := p.Apply(ctx, RouteConfig{
+		CustomDomainID: oldID,
+		Domain:         domain,
+		RootTarget:     &target,
+	})
+	require.NoError(t, err)
+
+	// Without the predecessor ID, a replacement owner cannot take over.
+	_, err = p.Apply(ctx, RouteConfig{
+		CustomDomainID: replacementID,
+		Domain:         domain,
+	})
+	require.ErrorIs(t, err, ErrResourceOwnershipConflict)
+
+	// The replacement owner takes over the hostname with no root mapping and
+	// identifies oldID as a deleted predecessor.
+	second, err := p.Apply(ctx, RouteConfig{
+		CustomDomainID: replacementID,
+		PredecessorIDs: []uuid.UUID{oldID},
+		Domain:         domain,
+		RootTarget:     nil,
+	})
+	require.NoError(t, err)
+	require.Equal(t, first.ResourceName, second.ResourceName)
+	require.Equal(t, first.SecretName, second.SecretName)
+
+	primary, err := cs.NetworkingV1().Ingresses(ingressTestNamespace).Get(ctx, first.ResourceName, metav1.GetOptions{})
+	require.NoError(t, err)
+	require.Equal(t, replacementID.String(), primary.Annotations[customDomainIDAnnotationKey])
+
+	rootName, err := RootIngressName(first.ResourceName)
+	require.NoError(t, err)
+	_, err = cs.NetworkingV1().Ingresses(ingressTestNamespace).Get(ctx, rootName, metav1.GetOptions{})
+	require.True(t, k8serrors.IsNotFound(err), "obsolete predecessor root ingress must be removed on handoff")
+
+	wellKnownRootName, err := WellKnownRootIngressName(first.ResourceName)
+	require.NoError(t, err)
+	_, err = cs.NetworkingV1().Ingresses(ingressTestNamespace).Get(ctx, wellKnownRootName, metav1.GetOptions{})
+	require.True(t, k8serrors.IsNotFound(err), "obsolete predecessor well-known root ingress must be removed on handoff")
+}
+
+func TestIngressProvisioner_Apply_StalePredecessorCannotModifyOrDeleteReplacementRoutes(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	p, cs := newIngressProvisioner(t)
+	domain := "stale-apply.example.com"
+	oldID := uuid.New()
+	replacementID := uuid.New()
+	target := "/mcp/replacement"
+
+	replacementRes, err := p.Apply(ctx, RouteConfig{
+		CustomDomainID: replacementID,
+		Domain:         domain,
+		IPAllowlist:    []string{"10.0.0.0/8"},
+		RootTarget:     &target,
+	})
+	require.NoError(t, err)
+
+	// An in-flight rootless Apply from a stale predecessor does not list
+	// replacementID as a predecessor and must not modify or delete the
+	// replacement owner's primary or auxiliary ingresses.
+	_, err = p.Apply(ctx, RouteConfig{
+		CustomDomainID: oldID,
+		Domain:         domain,
+		RootTarget:     nil,
+	})
+	require.ErrorIs(t, err, ErrResourceOwnershipConflict)
+
+	// Even if auxiliary deletion ran directly for the stale claim, it refuses
+	// successor-annotated root ingresses.
+	ip, ok := p.(*IngressProvisioner)
+	require.True(t, ok)
+	rootName, err := RootIngressName(replacementRes.ResourceName)
+	require.NoError(t, err)
+	wellKnownRootName, err := WellKnownRootIngressName(replacementRes.ResourceName)
+	require.NoError(t, err)
+	staleOwner := ResourceOwner{CustomDomainID: oldID, Domain: domain}
+	err = ip.deleteAuxiliaryIngresses(ctx, []string{rootName, wellKnownRootName}, staleOwner, false, RouteConfig{CustomDomainID: oldID, Domain: domain})
+	require.ErrorIs(t, err, ErrResourceOwnershipConflict)
+
+	primary, err := cs.NetworkingV1().Ingresses(ingressTestNamespace).Get(ctx, replacementRes.ResourceName, metav1.GetOptions{})
+	require.NoError(t, err)
+	require.Equal(t, replacementID.String(), primary.Annotations[customDomainIDAnnotationKey])
+	require.Equal(t, "10.0.0.0/8", primary.Annotations["nginx.ingress.kubernetes.io/whitelist-source-range"])
+
+	rootIngress, err := cs.NetworkingV1().Ingresses(ingressTestNamespace).Get(ctx, rootName, metav1.GetOptions{})
+	require.NoError(t, err)
+	require.Equal(t, replacementID.String(), rootIngress.Annotations[customDomainIDAnnotationKey])
+
+	wellKnownRootIngress, err := cs.NetworkingV1().Ingresses(ingressTestNamespace).Get(ctx, wellKnownRootName, metav1.GetOptions{})
+	require.NoError(t, err)
+	require.Equal(t, replacementID.String(), wellKnownRootIngress.Annotations[customDomainIDAnnotationKey])
+}
+
+func TestIngressProvisioner_UpsertAuxiliaryIngress_RefusesCreateAfterReplacementTakeover(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	p, cs := newIngressProvisioner(t)
+	domain := "aux-handoff.example.com"
+	oldID := uuid.New()
+	replacementID := uuid.New()
+
+	// A rootless replacement owns the primary ingress; root ingresses do not exist.
+	replacementRes, err := p.Apply(ctx, RouteConfig{
+		CustomDomainID: replacementID,
+		PredecessorIDs: []uuid.UUID{oldID},
+		Domain:         domain,
+		RootTarget:     nil,
+	})
+	require.NoError(t, err)
+
+	ip, ok := p.(*IngressProvisioner)
+	require.True(t, ok)
+	rootName, err := RootIngressName(replacementRes.ResourceName)
+	require.NoError(t, err)
+	staleRoot := ip.buildRootIngress(rootName, domain, oldID, replacementRes.SecretName, nil, "/mcp/stale")
+
+	staleOwner := ResourceOwner{CustomDomainID: oldID, Domain: domain}
+	err = ip.upsertAuxiliaryIngress(ctx, replacementRes.ResourceName, staleRoot, staleOwner, false, RouteConfig{
+		CustomDomainID: oldID,
+		Domain:         domain,
+	})
+	require.ErrorIs(t, err, ErrResourceOwnershipConflict)
+
+	_, err = cs.NetworkingV1().Ingresses(ingressTestNamespace).Get(ctx, rootName, metav1.GetOptions{})
+	require.True(t, k8serrors.IsNotFound(err), "stale predecessor must not create root ingress after rootless replacement took over")
+}
+
+func TestIngressProvisioner_Apply_StalePredecessorResumeAfterRootlessReplacementCreatesNoRootIngresses(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	p, cs := newIngressProvisioner(t)
+	domain := "resume-after-handoff.example.com"
+	oldID := uuid.New()
+	replacementID := uuid.New()
+	target := "/mcp/stale-root"
+
+	replacementReconciled := false
+	verifyCalls := 0
+	_, err := p.Apply(ctx, RouteConfig{
+		CustomDomainID: oldID,
+		Domain:         domain,
+		RootTarget:     &target,
+		// The predecessor's Apply resumes after its primary write. Before it
+		// resumes, the replacement claim reconciles without root routes and
+		// the system of record names the replacement as the hostname owner.
+		VerifyOwner: func(ctx context.Context) error {
+			verifyCalls++
+			if verifyCalls == 1 {
+				// The check before the primary write passes.
+				return nil
+			}
+			if !replacementReconciled {
+				replacementReconciled = true
+				if _, applyErr := p.Apply(ctx, RouteConfig{
+					CustomDomainID: replacementID,
+					PredecessorIDs: []uuid.UUID{oldID},
+					Domain:         domain,
+					RootTarget:     nil,
+				}); applyErr != nil {
+					return fmt.Errorf("apply replacement: %w", applyErr)
+				}
+			}
+			return ErrClaimNotLiveOwner
+		},
+	})
+	require.ErrorIs(t, err, ErrClaimNotLiveOwner)
+	require.Equal(t, 2, verifyCalls, "Apply stops at the first failed owner check")
+
+	name, err := SanitizeDomainForK8sName(domain)
+	require.NoError(t, err)
+	primary, err := cs.NetworkingV1().Ingresses(ingressTestNamespace).Get(ctx, name, metav1.GetOptions{})
+	require.NoError(t, err)
+	require.Equal(t, replacementID.String(), primary.Annotations[customDomainIDAnnotationKey])
+
+	rootName, err := RootIngressName(name)
+	require.NoError(t, err)
+	_, err = cs.NetworkingV1().Ingresses(ingressTestNamespace).Get(ctx, rootName, metav1.GetOptions{})
+	require.True(t, k8serrors.IsNotFound(err), "stale predecessor must not create a root ingress")
+
+	wellKnownRootName, err := WellKnownRootIngressName(name)
+	require.NoError(t, err)
+	_, err = cs.NetworkingV1().Ingresses(ingressTestNamespace).Get(ctx, wellKnownRootName, metav1.GetOptions{})
+	require.True(t, k8serrors.IsNotFound(err), "stale predecessor must not create a well-known root ingress")
+
+	for _, action := range cs.Actions() {
+		require.NotEqual(t, "delete", action.GetVerb(), "no ingress is deleted in this sequence")
+		write, ok := action.(k8stesting.CreateAction)
+		if !ok {
+			continue
+		}
+		ingress, ok := write.GetObject().(*networkingv1.Ingress)
+		if !ok || ingress.Annotations[customDomainIDAnnotationKey] != oldID.String() {
+			continue
+		}
+		require.Equal(t, customDomainRoleMain, ingress.Labels[customDomainRoleKey], "stale predecessor wrote an auxiliary ingress")
+	}
+}
+
+func TestIngressProvisioner_Apply_FailedOwnerCheckSkipsAuxiliaryDeletes(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	p, cs := newIngressProvisioner(t)
+	domain := "owner-check-delete.example.com"
+	ownerID := uuid.New()
+	target := "/mcp/owner-root"
+
+	first, err := p.Apply(ctx, RouteConfig{
+		CustomDomainID: ownerID,
+		Domain:         domain,
+		RootTarget:     &target,
+	})
+	require.NoError(t, err)
+
+	// A rootless Apply whose claim fails the owner check leaves the root
+	// ingresses in place even though their annotations match the claim.
+	_, err = p.Apply(ctx, RouteConfig{
+		CustomDomainID: ownerID,
+		Domain:         domain,
+		RootTarget:     nil,
+		VerifyOwner:    func(context.Context) error { return ErrClaimNotLiveOwner },
+	})
+	require.ErrorIs(t, err, ErrClaimNotLiveOwner)
+
+	rootName, err := RootIngressName(first.ResourceName)
+	require.NoError(t, err)
+	_, err = cs.NetworkingV1().Ingresses(ingressTestNamespace).Get(ctx, rootName, metav1.GetOptions{})
+	require.NoError(t, err)
+	wellKnownRootName, err := WellKnownRootIngressName(first.ResourceName)
+	require.NoError(t, err)
+	_, err = cs.NetworkingV1().Ingresses(ingressTestNamespace).Get(ctx, wellKnownRootName, metav1.GetOptions{})
+	require.NoError(t, err)
+}
+
+func TestIngressProvisioner_Apply_RootlessHandoffWaitsForTerminatingRootIngress(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	p, cs := newIngressProvisioner(t)
+	domain := "terminating-root.example.com"
+	predecessorID := uuid.New()
+	target := "/mcp/old-root"
+
+	first, err := p.Apply(ctx, RouteConfig{CustomDomainID: predecessorID, Domain: domain, RootTarget: &target})
+	require.NoError(t, err)
+	rootName, err := RootIngressName(first.ResourceName)
+	require.NoError(t, err)
+	wellKnownRootName, err := WellKnownRootIngressName(first.ResourceName)
+	require.NoError(t, err)
+
+	// A finalizer holds the root Ingress: the delete is accepted, but the
+	// object stays.
+	held := true
+	cs.PrependReactor("delete", "ingresses", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		deletion, ok := action.(k8stesting.DeleteAction)
+		return ok && deletion.GetName() == rootName && held, nil, nil
+	})
+
+	config := RouteConfig{
+		CustomDomainID: uuid.New(),
+		PredecessorIDs: []uuid.UUID{predecessorID},
+		Domain:         domain,
+	}
+	_, err = p.Apply(ctx, config)
+	require.ErrorContains(t, err, "cleanup is pending")
+	requireIngressGone(t, cs, wellKnownRootName)
+
+	// The finalizer completes; the retry succeeds.
+	held = false
+	_, err = p.Apply(ctx, config)
+	require.NoError(t, err)
+	requireIngressGone(t, cs, rootName)
+}
+
+func TestIngressProvisioner_Apply_DoesNotAdoptTerminatingIngress(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	p, cs := newIngressProvisioner(t)
+	domain := "terminating-adopt.example.com"
+	predecessorID := uuid.New()
+	target := "/mcp/old-root"
+
+	first, err := p.Apply(ctx, RouteConfig{CustomDomainID: predecessorID, Domain: domain, RootTarget: &target})
+	require.NoError(t, err)
+	rootName, err := RootIngressName(first.ResourceName)
+	require.NoError(t, err)
+	root, err := cs.NetworkingV1().Ingresses(ingressTestNamespace).Get(ctx, rootName, metav1.GetOptions{})
+	require.NoError(t, err)
+	deletedAt := metav1.Now()
+	root.DeletionTimestamp = &deletedAt
+	root.Finalizers = []string{"example.com/hold"}
+	ingressGVR := networkingv1.SchemeGroupVersion.WithResource("ingresses")
+	require.NoError(t, cs.Tracker().Update(ingressGVR, root, ingressTestNamespace))
+
+	newTarget := "/mcp/new-root"
+	config := RouteConfig{
+		CustomDomainID: uuid.New(),
+		PredecessorIDs: []uuid.UUID{predecessorID},
+		Domain:         domain,
+		RootTarget:     &newTarget,
+	}
+	_, err = p.Apply(ctx, config)
+	require.ErrorContains(t, err, "cleanup is pending")
+	held, err := cs.NetworkingV1().Ingresses(ingressTestNamespace).Get(ctx, rootName, metav1.GetOptions{})
+	require.NoError(t, err)
+	require.Equal(t, root.Finalizers, held.Finalizers)
+	require.Equal(t, predecessorID.String(), held.Annotations[customDomainIDAnnotationKey])
+
+	// The old object disappears; the retry creates the replacement's route.
+	require.NoError(t, cs.Tracker().Delete(ingressGVR, ingressTestNamespace, rootName))
+	_, err = p.Apply(ctx, config)
+	require.NoError(t, err)
+	created, err := cs.NetworkingV1().Ingresses(ingressTestNamespace).Get(ctx, rootName, metav1.GetOptions{})
+	require.NoError(t, err)
+	require.Equal(t, config.CustomDomainID.String(), created.Annotations[customDomainIDAnnotationKey])
+}
+
+func TestIngressProvisioner_Apply_FailedOwnerCheckSkipsPrimaryWrite(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	p, cs := newIngressProvisioner(t)
+	domain := "owner-check-primary.example.com"
+	predecessorID := uuid.New()
+
+	first, err := p.Apply(ctx, RouteConfig{CustomDomainID: predecessorID, Domain: domain})
+	require.NoError(t, err)
+
+	// A claim that lost ownership does not adopt the predecessor's primary.
+	_, err = p.Apply(ctx, RouteConfig{
+		CustomDomainID: uuid.New(),
+		PredecessorIDs: []uuid.UUID{predecessorID},
+		Domain:         domain,
+		VerifyOwner:    func(context.Context) error { return ErrClaimNotLiveOwner },
+	})
+	require.ErrorIs(t, err, ErrClaimNotLiveOwner)
+
+	primary, err := cs.NetworkingV1().Ingresses(ingressTestNamespace).Get(ctx, first.ResourceName, metav1.GetOptions{})
+	require.NoError(t, err)
+	require.Equal(t, predecessorID.String(), primary.Annotations[customDomainIDAnnotationKey])
 }

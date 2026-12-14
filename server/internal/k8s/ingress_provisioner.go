@@ -45,6 +45,7 @@ func (p *IngressProvisioner) Apply(ctx context.Context, config RouteConfig) (Set
 	owner := ResourceOwner{
 		CustomDomainID: config.CustomDomainID,
 		Domain:         normalizedDomain,
+		predecessorIDs: config.PredecessorIDs,
 	}
 
 	k8sName, secretName, ingress, err := p.buildIngress(config, normalizedDomain)
@@ -79,6 +80,9 @@ func (p *IngressProvisioner) Apply(ctx context.Context, config RouteConfig) (Set
 		)
 		return SetupResult{}, fmt.Errorf("verify tls secret %s ownership: %w", secretName, err)
 	}
+	if err := verifyLiveOwnerForApply(ctx, k8sName, config); err != nil {
+		return SetupResult{}, err
+	}
 	if err := p.upsertIngress(ctx, ingress, owner, allowAdoptUnannotated); err != nil {
 		return SetupResult{}, err
 	}
@@ -92,12 +96,12 @@ func (p *IngressProvisioner) Apply(ctx context.Context, config RouteConfig) (Set
 		return SetupResult{}, fmt.Errorf("build well-known root ingress name: %w", err)
 	}
 	if config.RootTarget == nil {
-		if _, err := p.deleteOwnedIngresses(ctx, []string{rootName, wellKnownRootName}, owner, allowAdoptUnannotated); err != nil {
+		if err := p.deleteAuxiliaryIngresses(ctx, []string{rootName, wellKnownRootName}, owner, allowAdoptUnannotated, config); err != nil {
 			return SetupResult{}, err
 		}
 	} else {
 		rootIngress := p.buildRootIngress(rootName, normalizedDomain, config.CustomDomainID, secretName, config.IPAllowlist, *config.RootTarget)
-		if err := p.upsertIngress(ctx, rootIngress, owner, allowAdoptUnannotated); err != nil {
+		if err := p.upsertAuxiliaryIngress(ctx, k8sName, rootIngress, owner, allowAdoptUnannotated, config); err != nil {
 			return SetupResult{}, err
 		}
 		wellKnownRootIngress := p.buildWellKnownRootIngress(
@@ -108,7 +112,7 @@ func (p *IngressProvisioner) Apply(ctx context.Context, config RouteConfig) (Set
 			config.IPAllowlist,
 			"/.well-known/$1"+*config.RootTarget,
 		)
-		if err := p.upsertIngress(ctx, wellKnownRootIngress, owner, allowAdoptUnannotated); err != nil {
+		if err := p.upsertAuxiliaryIngress(ctx, k8sName, wellKnownRootIngress, owner, allowAdoptUnannotated, config); err != nil {
 			return SetupResult{}, err
 		}
 	}
@@ -116,12 +120,91 @@ func (p *IngressProvisioner) Apply(ctx context.Context, config RouteConfig) (Set
 	// A binding at the hostname-derived name, stored or newly derived, also
 	// owns the domain's legacy unhashed-name Ingresses.
 	if derivedName, err := SanitizeDomainForK8sName(normalizedDomain); err == nil && k8sName == derivedName {
+		if err := verifyLiveOwnerForApply(ctx, k8sName, config); err != nil {
+			return SetupResult{}, err
+		}
 		if err := p.removeLegacyResources(ctx, config.Domain, owner, k8sName); err != nil {
 			return SetupResult{}, err
 		}
 	}
 
 	return SetupResult{ResourceName: k8sName, SecretName: secretName}, nil
+}
+
+// upsertAuxiliaryIngress writes a root or well-known root ingress only after
+// the system of record confirms the claim is the live verified owner and the
+// primary ingress carries this claim's ownership, so a stale Apply that resumes
+// after a replacement claim reconciled writes nothing.
+func (p *IngressProvisioner) upsertAuxiliaryIngress(ctx context.Context, primaryName string, ingress *networkingv1.Ingress, owner ResourceOwner, allowAdoptUnannotated bool, config RouteConfig) error {
+	if err := verifyLiveOwnerForApply(ctx, ingress.Name, config); err != nil {
+		return err
+	}
+	if err := p.verifyPrimaryOwnershipForApply(ctx, primaryName, owner, allowAdoptUnannotated); err != nil {
+		return err
+	}
+	return p.upsertIngress(ctx, ingress, owner, allowAdoptUnannotated)
+}
+
+// deleteAuxiliaryIngresses removes root and well-known root ingresses during
+// Apply. Each delete follows a live owner check and the same ownership checks
+// as Delete. Ownership conflicts, and ingresses that outlive an accepted
+// delete, are reported after every name is attempted so the caller retries.
+func (p *IngressProvisioner) deleteAuxiliaryIngresses(ctx context.Context, names []string, owner ResourceOwner, allowAdoptUnannotated bool, config RouteConfig) error {
+	var removed []*networkingv1.Ingress
+	var conflicts error
+	for _, name := range names {
+		if err := verifyLiveOwnerForApply(ctx, name, config); err != nil {
+			return errors.Join(conflicts, err)
+		}
+		existing, err := p.deleteIngress(ctx, name, owner, allowAdoptUnannotated)
+		if err != nil {
+			if !errors.Is(err, ErrResourceOwnershipConflict) {
+				return errors.Join(conflicts, err)
+			}
+			conflicts = errors.Join(conflicts, err)
+		}
+		if existing != nil {
+			removed = append(removed, existing)
+		}
+	}
+	var pending error
+	for _, ingress := range removed {
+		pending = errors.Join(pending, p.requireIngressGone(ctx, ingress))
+	}
+	return errors.Join(conflicts, pending)
+}
+
+// verifyLiveOwnerForApply re-checks in the system of record that the Apply's
+// claim owns the hostname.
+func verifyLiveOwnerForApply(ctx context.Context, name string, config RouteConfig) error {
+	if config.VerifyOwner == nil {
+		return nil
+	}
+	if err := config.VerifyOwner(ctx); err != nil {
+		return fmt.Errorf("verify claim ownership before writing %s: %w", name, err)
+	}
+	return nil
+}
+
+func (p *IngressProvisioner) verifyPrimaryOwnershipForApply(ctx context.Context, primaryName string, owner ResourceOwner, allowAdoptUnannotated bool) error {
+	primary, err := p.clientset.NetworkingV1().Ingresses(p.namespace).Get(ctx, primaryName, metav1.GetOptions{})
+	if err != nil {
+		if k8serrors.IsNotFound(err) {
+			return fmt.Errorf("%w: primary ingress %s missing before auxiliary write", ErrResourceOwnershipConflict, primaryName)
+		}
+		return fmt.Errorf("get primary ingress %s: %w", primaryName, err)
+	}
+	// The primary was just written with this claim's ID, so only an exact ID
+	// match (or an adoptable legacy primary) proves this Apply owns it.
+	current := ResourceOwner{
+		CustomDomainID: owner.CustomDomainID,
+		Domain:         owner.Domain,
+		predecessorIDs: nil,
+	}
+	if err := verifyIngressOwnership(primary, current, allowAdoptUnannotated); err != nil {
+		return fmt.Errorf("verify primary ingress %s ownership: %w", primaryName, err)
+	}
+	return nil
 }
 
 func (p *IngressProvisioner) upsertIngress(ctx context.Context, ingress *networkingv1.Ingress, owner ResourceOwner, allowAdoptUnannotated bool) error {
@@ -145,6 +228,12 @@ func (p *IngressProvisioner) upsertIngress(ctx context.Context, ingress *network
 			attr.SlogError(err),
 		)
 		return fmt.Errorf("verify ingress %s ownership: %w", ingress.Name, err)
+	}
+
+	// An update cannot cancel a deletion and would drop the finalizers that hold
+	// the object, so the caller retries once it is gone.
+	if existing.DeletionTimestamp != nil {
+		return fmt.Errorf("ingress %s is terminating; cleanup is pending", ingress.Name)
 	}
 
 	p.logger.InfoContext(ctx, "ingress found, updating", attr.SlogIngressName(ingress.Name))
@@ -187,6 +276,10 @@ func (p *IngressProvisioner) deleteBinding(ctx context.Context, resourceName, se
 	if err != nil {
 		return err
 	}
+	if resourceName == "" {
+		// A tombstone without a stored resource name has no routes to remove.
+		return nil
+	}
 
 	rootName, err := RootIngressName(resourceName)
 	if err != nil {
@@ -203,6 +296,13 @@ func (p *IngressProvisioner) deleteBinding(ctx context.Context, resourceName, se
 	if !allowAdoptUnannotated {
 		derivedName, deriveErr := SanitizeDomainForK8sName(normalizedOwner.Domain)
 		allowAdoptUnannotated = deriveErr == nil && resourceName != derivedName
+	}
+
+	// A primary ingress owned by another claim (for example, a replacement
+	// owner that adopted the hostname) means its auxiliary ingresses may be
+	// mid-handoff too, so stop before removing anything.
+	if _, err := p.getVerifiedIngressForDelete(ctx, resourceName, normalizedOwner, allowAdoptUnannotated); err != nil {
+		return err
 	}
 
 	removed, cleanupErr := p.deleteOwnedIngresses(ctx, []string{wellKnownRootName, rootName}, normalizedOwner, allowAdoptUnannotated)
@@ -572,7 +672,7 @@ func (p *IngressProvisioner) verifyCertificateClaims(ctx context.Context, secret
 
 func verifyResourceOwnerAnnotations(name string, annotations map[string]string, owner ResourceOwner) error {
 	if existingID := strings.TrimSpace(annotations[customDomainIDAnnotationKey]); existingID != "" {
-		if owner.CustomDomainID == uuid.Nil || existingID != owner.CustomDomainID.String() {
+		if !owner.ownsID(existingID) {
 			return fmt.Errorf("%w: secret %s has custom domain id %s", ErrResourceOwnershipConflict, name, existingID)
 		}
 	}
@@ -602,7 +702,23 @@ func normalizeResourceOwner(owner ResourceOwner) (ResourceOwner, error) {
 	return ResourceOwner{
 		CustomDomainID: owner.CustomDomainID,
 		Domain:         normalizedDomain,
+		predecessorIDs: owner.predecessorIDs,
 	}, nil
+}
+
+// ownsID reports whether a resource annotated with customDomainID belongs to
+// this owner: the owner's own row, or a tombstoned predecessor row that an
+// authoritative Apply may adopt.
+func (o ResourceOwner) ownsID(customDomainID string) bool {
+	if o.CustomDomainID != uuid.Nil && customDomainID == o.CustomDomainID.String() {
+		return true
+	}
+	for _, predecessorID := range o.predecessorIDs {
+		if predecessorID != uuid.Nil && customDomainID == predecessorID.String() {
+			return true
+		}
+	}
+	return false
 }
 
 func verifyIngressOwnership(existing *networkingv1.Ingress, owner ResourceOwner, allowAdoptUnannotated bool) error {
@@ -612,7 +728,7 @@ func verifyIngressOwnership(existing *networkingv1.Ingress, owner ResourceOwner,
 
 	existingID := strings.TrimSpace(existing.Annotations[customDomainIDAnnotationKey])
 	if existingID != "" {
-		if owner.CustomDomainID == uuid.Nil || existingID != owner.CustomDomainID.String() {
+		if !owner.ownsID(existingID) {
 			return fmt.Errorf("%w: ingress %s belongs to custom domain id %s", ErrResourceOwnershipConflict, existing.Name, existingID)
 		}
 	} else if owner.CustomDomainID != uuid.Nil && !allowAdoptUnannotated {

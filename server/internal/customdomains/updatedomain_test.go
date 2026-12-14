@@ -94,7 +94,6 @@ func TestUpdateDomain_Unverified_PersistsWithoutReconciling(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"1.2.3.4"}, res.IPAllowlist)
 	require.Equal(t, "not_started", res.ReconciliationStatus)
-
 	require.Zero(t, ti.temporal.reconcileCalls)
 }
 

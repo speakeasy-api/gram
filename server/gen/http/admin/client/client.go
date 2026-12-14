@@ -532,6 +532,10 @@ type Client struct {
 	// listCustomDomains endpoint.
 	ListCustomDomainsDoer goahttp.Doer
 
+	// DeleteCustomDomain Doer is the HTTP client used to make requests to the
+	// deleteCustomDomain endpoint.
+	DeleteCustomDomainDoer goahttp.Doer
+
 	// ListPlatformExternalCredentials Doer is the HTTP client used to make
 	// requests to the listPlatformExternalCredentials endpoint.
 	ListPlatformExternalCredentialsDoer goahttp.Doer
@@ -846,6 +850,7 @@ func NewClient(
 		PreviewIdleAPIKeyRevocationDoer:                      doer,
 		RunIdleAPIKeyRevocationDoer:                          doer,
 		ListCustomDomainsDoer:                                doer,
+		DeleteCustomDomainDoer:                               doer,
 		ListPlatformExternalCredentialsDoer:                  doer,
 		GetGcpIamPlatformCredentialDoer:                      doer,
 		CreateGcpIamPlatformCredentialDoer:                   doer,
@@ -3991,6 +3996,30 @@ func (c *Client) ListCustomDomains() goa.Endpoint {
 		resp, err := c.ListCustomDomainsDoer.Do(req)
 		if err != nil {
 			return nil, goahttp.ErrRequestError("admin", "listCustomDomains", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// DeleteCustomDomain returns an endpoint that makes HTTP requests to the admin
+// service deleteCustomDomain server.
+func (c *Client) DeleteCustomDomain() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeDeleteCustomDomainRequest(c.encoder)
+		decodeResponse = DecodeDeleteCustomDomainResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildDeleteCustomDomainRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.DeleteCustomDomainDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "deleteCustomDomain", err)
 		}
 		return decodeResponse(resp)
 	}

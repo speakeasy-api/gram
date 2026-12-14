@@ -146,6 +146,7 @@ type Endpoints struct {
 	PreviewIdleAPIKeyRevocation                      goa.Endpoint
 	RunIdleAPIKeyRevocation                          goa.Endpoint
 	ListCustomDomains                                goa.Endpoint
+	DeleteCustomDomain                               goa.Endpoint
 	ListPlatformExternalCredentials                  goa.Endpoint
 	GetGcpIamPlatformCredential                      goa.Endpoint
 	CreateGcpIamPlatformCredential                   goa.Endpoint
@@ -341,6 +342,7 @@ func NewEndpoints(s Service) *Endpoints {
 		PreviewIdleAPIKeyRevocation:                      NewPreviewIdleAPIKeyRevocationEndpoint(s, a.APIKeyAuth),
 		RunIdleAPIKeyRevocation:                          NewRunIdleAPIKeyRevocationEndpoint(s, a.APIKeyAuth),
 		ListCustomDomains:                                NewListCustomDomainsEndpoint(s, a.APIKeyAuth),
+		DeleteCustomDomain:                               NewDeleteCustomDomainEndpoint(s, a.APIKeyAuth),
 		ListPlatformExternalCredentials:                  NewListPlatformExternalCredentialsEndpoint(s, a.APIKeyAuth),
 		GetGcpIamPlatformCredential:                      NewGetGcpIamPlatformCredentialEndpoint(s, a.APIKeyAuth),
 		CreateGcpIamPlatformCredential:                   NewCreateGcpIamPlatformCredentialEndpoint(s, a.APIKeyAuth),
@@ -516,6 +518,7 @@ func (e *Endpoints) Use(m func(goa.Endpoint) goa.Endpoint) {
 	e.PreviewIdleAPIKeyRevocation = m(e.PreviewIdleAPIKeyRevocation)
 	e.RunIdleAPIKeyRevocation = m(e.RunIdleAPIKeyRevocation)
 	e.ListCustomDomains = m(e.ListCustomDomains)
+	e.DeleteCustomDomain = m(e.DeleteCustomDomain)
 	e.ListPlatformExternalCredentials = m(e.ListPlatformExternalCredentials)
 	e.GetGcpIamPlatformCredential = m(e.GetGcpIamPlatformCredential)
 	e.CreateGcpIamPlatformCredential = m(e.CreateGcpIamPlatformCredential)
@@ -3485,6 +3488,29 @@ func NewListCustomDomainsEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFun
 			return nil, err
 		}
 		return s.ListCustomDomains(ctx, p)
+	}
+}
+
+// NewDeleteCustomDomainEndpoint returns an endpoint function that calls the
+// method "deleteCustomDomain" of service "admin".
+func NewDeleteCustomDomainEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*DeleteCustomDomainPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.DeleteCustomDomain(ctx, p)
 	}
 }
 

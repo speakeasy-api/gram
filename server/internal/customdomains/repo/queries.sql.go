@@ -192,6 +192,32 @@ func (q *Queries) DeleteCustomDomain(ctx context.Context, organizationID string)
 	return err
 }
 
+const deleteCustomDomainByIDAndOrganization = `-- name: DeleteCustomDomainByIDAndOrganization :execrows
+UPDATE custom_domains
+SET
+    deleted_at = clock_timestamp(),
+    dns_target_token = NULL,
+    updated_at = clock_timestamp()
+WHERE id = $1
+  AND organization_id = $2
+  AND deleted IS FALSE
+`
+
+type DeleteCustomDomainByIDAndOrganizationParams struct {
+	ID             uuid.UUID
+	OrganizationID string
+}
+
+// Soft-deletes one live custom-domain row scoped to its owning organization
+// and clears its DNS target token.
+func (q *Queries) DeleteCustomDomainByIDAndOrganization(ctx context.Context, arg DeleteCustomDomainByIDAndOrganizationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteCustomDomainByIDAndOrganization, arg.ID, arg.OrganizationID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const ensureCustomDomainResourceNames = `-- name: EnsureCustomDomainResourceNames :execrows
 UPDATE custom_domains
 SET
@@ -232,9 +258,13 @@ const getCustomDomainByDomain = `-- name: GetCustomDomainByDomain :one
 SELECT id, organization_id, domain, verified, activated, ingress_name, cert_secret_name, provisioner_kind, ip_allowlist, openai_apps_challenge_token, health_status, health_issue, health_checked_at, unhealthy_since, certificate_expires_at, consecutive_failures, dns_target_token, dns_routing_method, dns_configuration_status, dns_checked_at, dns_authorization_verified_at, dns_authorization_checked_at, created_at, updated_at, deleted_at, deleted
 FROM custom_domains
 WHERE domain = $1
+  AND verified IS TRUE
   AND deleted IS FALSE
 `
 
+// Returns the verified live owner of a hostname. Unverified pending claims
+// are organization-scoped and may coexist across organizations until one
+// organization proves ownership.
 func (q *Queries) GetCustomDomainByDomain(ctx context.Context, domain string) (CustomDomain, error) {
 	row := q.db.QueryRow(ctx, getCustomDomainByDomain, domain)
 	var i CustomDomain
@@ -709,6 +739,123 @@ func (q *Queries) GetOrganizationForHealthNotification(ctx context.Context, orga
 	return i, err
 }
 
+const getOtherLiveCustomDomainClaimingResources = `-- name: GetOtherLiveCustomDomainClaimingResources :one
+SELECT id, organization_id, domain, verified, activated, ingress_name, cert_secret_name, provisioner_kind, ip_allowlist, openai_apps_challenge_token, health_status, health_issue, health_checked_at, unhealthy_since, certificate_expires_at, consecutive_failures, dns_target_token, dns_routing_method, dns_configuration_status, dns_checked_at, dns_authorization_verified_at, dns_authorization_checked_at, created_at, updated_at, deleted_at, deleted
+FROM custom_domains
+WHERE id <> $1
+  AND deleted IS FALSE
+  AND (
+    (domain = $2 AND verified IS TRUE)
+    OR (NULLIF($3::text, '') IS NOT NULL AND ingress_name = $3::text)
+    OR (NULLIF($4::text, '') IS NOT NULL AND cert_secret_name = $4::text)
+  )
+ORDER BY verified DESC, id
+LIMIT 1
+`
+
+type GetOtherLiveCustomDomainClaimingResourcesParams struct {
+	ExcludeID      uuid.UUID
+	Domain         string
+	IngressName    string
+	CertSecretName string
+}
+
+// Finds another live custom domain that owns the same verified hostname or
+// persisted Kubernetes resource names so tombstone cleanup does not remove
+// another claim's resources.
+func (q *Queries) GetOtherLiveCustomDomainClaimingResources(ctx context.Context, arg GetOtherLiveCustomDomainClaimingResourcesParams) (CustomDomain, error) {
+	row := q.db.QueryRow(ctx, getOtherLiveCustomDomainClaimingResources,
+		arg.ExcludeID,
+		arg.Domain,
+		arg.IngressName,
+		arg.CertSecretName,
+	)
+	var i CustomDomain
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Domain,
+		&i.Verified,
+		&i.Activated,
+		&i.IngressName,
+		&i.CertSecretName,
+		&i.ProvisionerKind,
+		&i.IpAllowlist,
+		&i.OpenaiAppsChallengeToken,
+		&i.HealthStatus,
+		&i.HealthIssue,
+		&i.HealthCheckedAt,
+		&i.UnhealthySince,
+		&i.CertificateExpiresAt,
+		&i.ConsecutiveFailures,
+		&i.DnsTargetToken,
+		&i.DnsRoutingMethod,
+		&i.DnsConfigurationStatus,
+		&i.DnsCheckedAt,
+		&i.DnsAuthorizationVerifiedAt,
+		&i.DnsAuthorizationCheckedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+		&i.Deleted,
+	)
+	return i, err
+}
+
+const getPendingDeletedCustomDomainByIDAndOrganization = `-- name: GetPendingDeletedCustomDomainByIDAndOrganization :one
+SELECT id, organization_id, domain, verified, activated, ingress_name, cert_secret_name, provisioner_kind, ip_allowlist, openai_apps_challenge_token, health_status, health_issue, health_checked_at, unhealthy_since, certificate_expires_at, consecutive_failures, dns_target_token, dns_routing_method, dns_configuration_status, dns_checked_at, dns_authorization_verified_at, dns_authorization_checked_at, created_at, updated_at, deleted_at, deleted
+FROM custom_domains
+WHERE id = $1
+  AND organization_id = $2
+  AND deleted IS TRUE
+  AND (
+    (ingress_name IS NOT NULL AND ingress_name <> '')
+    OR (cert_secret_name IS NOT NULL AND cert_secret_name <> '')
+  )
+`
+
+type GetPendingDeletedCustomDomainByIDAndOrganizationParams struct {
+	ID             uuid.UUID
+	OrganizationID string
+}
+
+// Finds a specific tombstoned custom domain whose Kubernetes resource
+// cleanup has not completed yet so exact-target staff retries can
+// redispatch cleanup without repeating deletion or audit events.
+func (q *Queries) GetPendingDeletedCustomDomainByIDAndOrganization(ctx context.Context, arg GetPendingDeletedCustomDomainByIDAndOrganizationParams) (CustomDomain, error) {
+	row := q.db.QueryRow(ctx, getPendingDeletedCustomDomainByIDAndOrganization, arg.ID, arg.OrganizationID)
+	var i CustomDomain
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Domain,
+		&i.Verified,
+		&i.Activated,
+		&i.IngressName,
+		&i.CertSecretName,
+		&i.ProvisionerKind,
+		&i.IpAllowlist,
+		&i.OpenaiAppsChallengeToken,
+		&i.HealthStatus,
+		&i.HealthIssue,
+		&i.HealthCheckedAt,
+		&i.UnhealthySince,
+		&i.CertificateExpiresAt,
+		&i.ConsecutiveFailures,
+		&i.DnsTargetToken,
+		&i.DnsRoutingMethod,
+		&i.DnsConfigurationStatus,
+		&i.DnsCheckedAt,
+		&i.DnsAuthorizationVerifiedAt,
+		&i.DnsAuthorizationCheckedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+		&i.Deleted,
+	)
+	return i, err
+}
+
 const getPendingDeletedCustomDomainByOrganization = `-- name: GetPendingDeletedCustomDomainByOrganization :one
 SELECT id, organization_id, domain, verified, activated, ingress_name, cert_secret_name, provisioner_kind, ip_allowlist, openai_apps_challenge_token, health_status, health_issue, health_checked_at, unhealthy_since, certificate_expires_at, consecutive_failures, dns_target_token, dns_routing_method, dns_configuration_status, dns_checked_at, dns_authorization_verified_at, dns_authorization_checked_at, created_at, updated_at, deleted_at, deleted
 FROM custom_domains
@@ -857,6 +1004,36 @@ func (q *Queries) ListActivatedCustomDomainsForHealthCheck(ctx context.Context, 
 	return items, nil
 }
 
+const listDeletedCustomDomainIDsByDomain = `-- name: ListDeletedCustomDomainIDsByDomain :many
+SELECT id
+FROM custom_domains
+WHERE domain = $1
+  AND deleted IS TRUE
+`
+
+// Lists tombstoned custom-domain IDs for a hostname so an authoritative Apply
+// by the live verified owner can take over or remove predecessor Kubernetes
+// resources without authorizing stale claims to touch successor objects.
+func (q *Queries) ListDeletedCustomDomainIDsByDomain(ctx context.Context, domain string) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listDeletedCustomDomainIDsByDomain, domain)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listEligibleRootMcpServersForOrganization = `-- name: ListEligibleRootMcpServersForOrganization :many
 SELECT
     s.id,
@@ -929,6 +1106,72 @@ func (q *Queries) ListEligibleRootMcpServersForOrganization(ctx context.Context,
 			&i.AttachedEndpointID,
 			&i.IsDomainRoot,
 			&i.EndpointSlug,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockCompetingUnverifiedCustomDomains = `-- name: LockCompetingUnverifiedCustomDomains :many
+SELECT id, organization_id, domain, verified, activated, ingress_name, cert_secret_name, provisioner_kind, ip_allowlist, openai_apps_challenge_token, health_status, health_issue, health_checked_at, unhealthy_since, certificate_expires_at, consecutive_failures, dns_target_token, dns_routing_method, dns_configuration_status, dns_checked_at, dns_authorization_verified_at, dns_authorization_checked_at, created_at, updated_at, deleted_at, deleted
+FROM custom_domains
+WHERE domain = $1
+  AND id <> $2
+  AND verified IS FALSE
+  AND deleted IS FALSE
+ORDER BY id
+FOR UPDATE
+`
+
+type LockCompetingUnverifiedCustomDomainsParams struct {
+	Domain   string
+	WinnerID uuid.UUID
+}
+
+// Locks unverified pending claims held by other organizations for a hostname
+// in deterministic row-ID order so verification can soft-delete them and
+// retain their pre-delete fields for audit snapshots.
+func (q *Queries) LockCompetingUnverifiedCustomDomains(ctx context.Context, arg LockCompetingUnverifiedCustomDomainsParams) ([]CustomDomain, error) {
+	rows, err := q.db.Query(ctx, lockCompetingUnverifiedCustomDomains, arg.Domain, arg.WinnerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CustomDomain
+	for rows.Next() {
+		var i CustomDomain
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganizationID,
+			&i.Domain,
+			&i.Verified,
+			&i.Activated,
+			&i.IngressName,
+			&i.CertSecretName,
+			&i.ProvisionerKind,
+			&i.IpAllowlist,
+			&i.OpenaiAppsChallengeToken,
+			&i.HealthStatus,
+			&i.HealthIssue,
+			&i.HealthCheckedAt,
+			&i.UnhealthySince,
+			&i.CertificateExpiresAt,
+			&i.ConsecutiveFailures,
+			&i.DnsTargetToken,
+			&i.DnsRoutingMethod,
+			&i.DnsConfigurationStatus,
+			&i.DnsCheckedAt,
+			&i.DnsAuthorizationVerifiedAt,
+			&i.DnsAuthorizationCheckedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.DeletedAt,
+			&i.Deleted,
 		); err != nil {
 			return nil, err
 		}
@@ -1050,6 +1293,17 @@ func (q *Queries) LockCustomDomainByOrganization(ctx context.Context, organizati
 	return i, err
 }
 
+const lockCustomDomainName = `-- name: LockCustomDomainName :exec
+SELECT pg_advisory_xact_lock(hashtextextended('custom_domain:' || $1::text, 0))
+`
+
+// Serializes hostname creation and verification so a pending claim cannot
+// be inserted concurrently with another organization proving ownership.
+func (q *Queries) LockCustomDomainName(ctx context.Context, domain string) error {
+	_, err := q.db.Exec(ctx, lockCustomDomainName, domain)
+	return err
+}
+
 const lockRootMcpEndpointSelection = `-- name: LockRootMcpEndpointSelection :many
 SELECT id
 FROM mcp_endpoints
@@ -1154,6 +1408,58 @@ type SetRootMcpEndpointParams struct {
 func (q *Queries) SetRootMcpEndpoint(ctx context.Context, arg SetRootMcpEndpointParams) error {
 	_, err := q.db.Exec(ctx, setRootMcpEndpoint, arg.McpEndpointID, arg.CustomDomainID)
 	return err
+}
+
+const touchPendingCustomDomainForReverify = `-- name: TouchPendingCustomDomainForReverify :one
+UPDATE custom_domains
+SET updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
+WHERE id = $1
+  AND organization_id = $2
+  AND deleted IS FALSE
+  AND verified IS FALSE
+RETURNING id, organization_id, domain, verified, activated, ingress_name, cert_secret_name, provisioner_kind, ip_allowlist, openai_apps_challenge_token, health_status, health_issue, health_checked_at, unhealthy_since, certificate_expires_at, consecutive_failures, dns_target_token, dns_routing_method, dns_configuration_status, dns_checked_at, dns_authorization_verified_at, dns_authorization_checked_at, created_at, updated_at, deleted_at, deleted
+`
+
+type TouchPendingCustomDomainForReverifyParams struct {
+	ID             uuid.UUID
+	OrganizationID string
+}
+
+// Advances updated_at under the row lock when CreateDomain accepts a reverify
+// for a live pending claim so an in-flight expiry detects the reverify and
+// yields another DNS check.
+func (q *Queries) TouchPendingCustomDomainForReverify(ctx context.Context, arg TouchPendingCustomDomainForReverifyParams) (CustomDomain, error) {
+	row := q.db.QueryRow(ctx, touchPendingCustomDomainForReverify, arg.ID, arg.OrganizationID)
+	var i CustomDomain
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Domain,
+		&i.Verified,
+		&i.Activated,
+		&i.IngressName,
+		&i.CertSecretName,
+		&i.ProvisionerKind,
+		&i.IpAllowlist,
+		&i.OpenaiAppsChallengeToken,
+		&i.HealthStatus,
+		&i.HealthIssue,
+		&i.HealthCheckedAt,
+		&i.UnhealthySince,
+		&i.CertificateExpiresAt,
+		&i.ConsecutiveFailures,
+		&i.DnsTargetToken,
+		&i.DnsRoutingMethod,
+		&i.DnsConfigurationStatus,
+		&i.DnsCheckedAt,
+		&i.DnsAuthorizationVerifiedAt,
+		&i.DnsAuthorizationCheckedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+		&i.Deleted,
+	)
+	return i, err
 }
 
 const updateCustomDomain = `-- name: UpdateCustomDomain :one

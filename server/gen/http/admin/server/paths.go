@@ -652,6 +652,11 @@ func ListCustomDomainsAdminPath() string {
 	return "/admin/customDomains.list"
 }
 
+// DeleteCustomDomainAdminPath returns the URL path to the admin service deleteCustomDomain HTTP endpoint.
+func DeleteCustomDomainAdminPath() string {
+	return "/admin/customDomains.delete"
+}
+
 // ListPlatformExternalCredentialsAdminPath returns the URL path to the admin service listPlatformExternalCredentials HTTP endpoint.
 func ListPlatformExternalCredentialsAdminPath() string {
 	return "/admin/externalCredentials.list"

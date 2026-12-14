@@ -7,22 +7,36 @@ import (
 	"log/slog"
 	"net"
 	"slices"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgerrcode"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.temporal.io/sdk/temporal"
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/audit"
+	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/customdomains"
 	customdomainsRepo "github.com/speakeasy-api/gram/server/internal/customdomains/repo"
 	"github.com/speakeasy-api/gram/server/internal/dns"
 	"github.com/speakeasy-api/gram/server/internal/k8s"
+	mcpendpointsrepo "github.com/speakeasy-api/gram/server/internal/mcpendpoints/repo"
+	"github.com/speakeasy-api/gram/server/internal/mv"
+	networkingressrepo "github.com/speakeasy-api/gram/server/internal/networkingress/repo"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/urn"
+)
+
+const (
+	// verificationSystemActorID attributes automatic pending-claim expiry and
+	// competing-claim eviction performed by custom-domain verification.
+	verificationSystemActorID          = "custom-domain-verification"
+	verificationSystemActorDisplayName = "Custom Domain Verification"
 )
 
 // ErrTypeDNSNotFound is retained for its historical value: older workflow
@@ -57,6 +71,18 @@ type VerifyCustomDomainResult struct {
 	Status VerifyCustomDomainStatus
 	// Reason is a short operator-facing note on why verification is pending.
 	Reason string
+	// RowUpdatedAt carries the database updated_at observed for a pending row
+	// so timeout expiry can detect a concurrent reverify request.
+	RowUpdatedAt time.Time
+}
+
+// ExpirePendingCustomDomainResult reports whether timeout expiry yielded to a
+// concurrent reverify request that updated the pending row after the last check.
+type ExpirePendingCustomDomainResult struct {
+	ReverifyRequested bool
+	// RowUpdatedAt carries the locked row updated_at when ReverifyRequested is
+	// true so the workflow consumes that generation before granting one pass.
+	RowUpdatedAt time.Time
 }
 
 type VerifyCustomDomain struct {
@@ -93,6 +119,10 @@ type VerifyCustomDomainArgs struct {
 	// the registration API; retained for Temporal argument compatibility.
 	ProvisionerKind k8s.ProvisionerKind
 	IPAllowlist     []string
+	// ExpectedUpdatedAt is the last pending-row updated_at observed by the
+	// verification loop; ExpirePending yields to a reverify if the row was
+	// updated later.
+	ExpectedUpdatedAt time.Time
 }
 
 // createLegacyDomainRow preserves the pre-v2 contract for workflows started
@@ -114,6 +144,14 @@ func (d *VerifyCustomDomain) createLegacyDomainRow(ctx context.Context, args Ver
 		ipAllowlist = []string{}
 	}
 	cdr := customdomainsRepo.New(dbtx)
+	if err := cdr.LockCustomDomainName(ctx, args.Domain); err != nil {
+		return noRow, fmt.Errorf("lock legacy custom domain name: %w", err)
+	}
+	if verified, err := cdr.GetCustomDomainByDomain(ctx, args.Domain); err == nil && verified.OrganizationID != args.OrgID {
+		return noRow, newCustomDomainInvalidError(ctx, d.logger, errors.New("custom domain identity mismatch"), "custom domain does not match this registration")
+	} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return noRow, fmt.Errorf("check verified custom domain: %w", err)
+	}
 	domain, err := cdr.CreateCustomDomain(ctx, customdomainsRepo.CreateCustomDomainParams{
 		OrganizationID:  args.OrgID,
 		Domain:          args.Domain,
@@ -173,15 +211,29 @@ func (d *VerifyCustomDomain) Do(ctx context.Context, args VerifyCustomDomainArgs
 			return noResult, oops.E(oops.CodeUnexpected, err, "failed to get custom domain").LogError(ctx, d.logger)
 		}
 	} else {
-		// Legacy workflows scheduled before CreateDomain owned row creation:
-		// the old API relied on this activity to create the row, so a missing
-		// row here means creation, not termination. Deletable once pre-v2
-		// registrations have drained.
-		domain, err = repo.GetCustomDomainByDomain(ctx, args.Domain)
+		// Pre-v2 workflows scheduled without a row ID look up the caller's own
+		// row first, reject hostnames verified by another organization, and
+		// create a row only when neither exists.
+		domain, err = repo.GetCustomDomainByDomainAndOrganization(ctx, customdomainsRepo.GetCustomDomainByDomainAndOrganizationParams{
+			Domain:         args.Domain,
+			OrganizationID: args.OrgID,
+		})
 		if errors.Is(err, pgx.ErrNoRows) {
-			domain, err = d.createLegacyDomainRow(ctx, args)
+			_, verifyErr := repo.GetCustomDomainByDomain(ctx, args.Domain)
+			switch {
+			case verifyErr == nil:
+				return noResult, newCustomDomainInvalidError(ctx, d.logger, errors.New("custom domain identity mismatch"), "custom domain does not match this registration")
+			case errors.Is(verifyErr, pgx.ErrNoRows):
+				domain, err = d.createLegacyDomainRow(ctx, args)
+			default:
+				return noResult, oops.E(oops.CodeUnexpected, verifyErr, "failed to check verified custom domain").LogError(ctx, d.logger)
+			}
 		}
 		if err != nil {
+			var appErr *temporal.ApplicationError
+			if errors.As(err, &appErr) && appErr.NonRetryable() {
+				return noResult, err
+			}
 			return noResult, oops.E(oops.CodeUnexpected, err, "failed to get custom domain").LogError(ctx, d.logger)
 		}
 	}
@@ -203,7 +255,7 @@ func (d *VerifyCustomDomain) Do(ctx context.Context, args VerifyCustomDomainArgs
 		var dnsErr *net.DNSError
 		if errors.As(err, &dnsErr) && dnsErr.IsNotFound {
 			d.logger.InfoContext(ctx, "custom domain verification TXT record not found, waiting for propagation", attr.SlogURLDomain(domain.Domain), attr.SlogError(err))
-			return VerifyCustomDomainResult{Status: VerifyStatusDNSPending, Reason: fmt.Sprintf("TXT record %s not found", txtName)}, nil
+			return VerifyCustomDomainResult{Status: VerifyStatusDNSPending, Reason: fmt.Sprintf("TXT record %s not found", txtName), RowUpdatedAt: domain.UpdatedAt.Time}, nil
 		}
 		return noResult, oops.E(oops.CodeUnexpected, err, "failed to find TXT record for %s", txtName).LogError(ctx, d.logger)
 	}
@@ -212,14 +264,198 @@ func (d *VerifyCustomDomain) Do(ctx context.Context, args VerifyCustomDomainArgs
 		// A present-but-wrong value usually means a stale record still cached
 		// somewhere on the propagation path, so it is pending, not fatal.
 		d.logger.InfoContext(ctx, "custom domain verification TXT record does not match expected value", attr.SlogURLDomain(domain.Domain))
-		return VerifyCustomDomainResult{Status: VerifyStatusDNSPending, Reason: fmt.Sprintf("TXT record %s does not match the expected value", txtName)}, nil
+		return VerifyCustomDomainResult{Status: VerifyStatusDNSPending, Reason: fmt.Sprintf("TXT record %s does not match the expected value", txtName), RowUpdatedAt: domain.UpdatedAt.Time}, nil
+	}
+
+	// Atomically promote this row to verified and remove competing unverified
+	// claims held by other organizations for the same hostname.
+	dbtx, err := d.db.Begin(ctx)
+	if err != nil {
+		return noResult, oops.E(oops.CodeUnexpected, err, "begin custom domain verification commit").LogError(ctx, d.logger)
+	}
+	defer o11y.NoLogDefer(func() error { return dbtx.Rollback(ctx) })
+
+	txRepo := customdomainsRepo.New(dbtx)
+	if err := txRepo.LockCustomDomainName(ctx, domain.Domain); err != nil {
+		return noResult, oops.E(oops.CodeUnexpected, err, "lock custom domain name").LogError(ctx, d.logger)
+	}
+
+	locked, err := txRepo.LockCustomDomainByIDAndOrganization(ctx, customdomainsRepo.LockCustomDomainByIDAndOrganizationParams{
+		ID:             domain.ID,
+		OrganizationID: args.OrgID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return noResult, newCustomDomainInvalidError(ctx, d.logger, err, "custom domain no longer exists")
+	}
+	if err != nil {
+		return noResult, oops.E(oops.CodeUnexpected, err, "lock custom domain for verification").LogError(ctx, d.logger)
+	}
+	if locked.Domain != args.Domain {
+		return noResult, newCustomDomainInvalidError(ctx, d.logger, errors.New("custom domain identity mismatch"), "custom domain does not match this registration")
+	}
+
+	if existingVerified, err := txRepo.GetCustomDomainByDomain(ctx, locked.Domain); err == nil && existingVerified.ID != locked.ID {
+		return noResult, newCustomDomainInvalidError(ctx, d.logger, errors.New("custom domain verified by another organization"), "custom domain is already verified by another organization")
+	} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return noResult, oops.E(oops.CodeUnexpected, err, "check verified custom domain").LogError(ctx, d.logger)
 	}
 
 	// The only code path allowed to set verified=true; reconciliation
 	// consumes it and manages activation only.
-	if _, err := repo.SetCustomDomainVerified(ctx, domain.ID); err != nil {
+	if _, err := txRepo.SetCustomDomainVerified(ctx, locked.ID); err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == pgerrcode.UniqueViolation {
+			return noResult, newCustomDomainInvalidError(ctx, d.logger, err, "custom domain is already verified by another organization")
+		}
 		return noResult, oops.E(oops.CodeUnexpected, err, "failed to mark custom domain verified").LogError(ctx, d.logger)
 	}
 
-	return VerifyCustomDomainResult{Status: VerifyStatusVerified, Reason: ""}, nil
+	competing, err := txRepo.LockCompetingUnverifiedCustomDomains(ctx, customdomainsRepo.LockCompetingUnverifiedCustomDomainsParams{
+		Domain:   locked.Domain,
+		WinnerID: locked.ID,
+	})
+	if err != nil {
+		return noResult, oops.E(oops.CodeUnexpected, err, "lock competing unverified custom domains").LogError(ctx, d.logger)
+	}
+	for _, pending := range competing {
+		if err := d.softDeleteAndAuditPendingClaim(ctx, dbtx, pending); err != nil {
+			return noResult, oops.E(oops.CodeUnexpected, err, "remove competing custom domain claim").LogError(ctx, d.logger)
+		}
+	}
+
+	if err := dbtx.Commit(ctx); err != nil {
+		return noResult, oops.E(oops.CodeUnexpected, err, "commit custom domain verification").LogError(ctx, d.logger)
+	}
+
+	return VerifyCustomDomainResult{Status: VerifyStatusVerified, Reason: "", RowUpdatedAt: time.Time{}}, nil
+}
+
+// ExpirePending soft-deletes an unverified pending custom-domain claim after
+// verification times out without touching Kubernetes resources. Verified,
+// already-deleted, pinned, provisioned, or zero-ID rows are untouched. When
+// ExpectedUpdatedAt is set and the locked row has a newer updated_at, expiry
+// yields and reports ReverifyRequested so the workflow runs another check.
+func (d *VerifyCustomDomain) ExpirePending(ctx context.Context, args VerifyCustomDomainArgs) (ExpirePendingCustomDomainResult, error) {
+	var zero ExpirePendingCustomDomainResult
+	if args.CustomDomainID == uuid.Nil {
+		return zero, nil
+	}
+
+	dbtx, err := d.db.Begin(ctx)
+	if err != nil {
+		return zero, fmt.Errorf("begin pending custom domain expiry: %w", err)
+	}
+	defer o11y.NoLogDefer(func() error { return dbtx.Rollback(ctx) })
+
+	txRepo := customdomainsRepo.New(dbtx)
+	pending, err := txRepo.LockCustomDomainByIDAndOrganization(ctx, customdomainsRepo.LockCustomDomainByIDAndOrganizationParams{
+		ID:             args.CustomDomainID,
+		OrganizationID: args.OrgID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return zero, nil
+	}
+	if err != nil {
+		return zero, fmt.Errorf("lock pending custom domain for expiry: %w", err)
+	}
+	if pending.Verified || pending.Domain != args.Domain {
+		return zero, nil
+	}
+	if !args.ExpectedUpdatedAt.IsZero() && pending.UpdatedAt.Valid && pending.UpdatedAt.Time.After(args.ExpectedUpdatedAt) {
+		return ExpirePendingCustomDomainResult{
+			ReverifyRequested: true,
+			RowUpdatedAt:      pending.UpdatedAt.Time,
+		}, nil
+	}
+
+	if err := d.softDeleteAndAuditPendingClaim(ctx, dbtx, pending); err != nil {
+		return zero, fmt.Errorf("expire pending custom domain: %w", err)
+	}
+
+	if err := dbtx.Commit(ctx); err != nil {
+		return zero, fmt.Errorf("commit pending custom domain expiry: %w", err)
+	}
+	return zero, nil
+}
+
+func (d *VerifyCustomDomain) softDeleteAndAuditPendingClaim(ctx context.Context, dbtx pgx.Tx, pending customdomainsRepo.CustomDomain) error {
+	if (pending.IngressName.Valid && pending.IngressName.String != "") ||
+		(pending.CertSecretName.Valid && pending.CertSecretName.String != "") {
+		d.logger.WarnContext(ctx, "skipping automatic deletion of pending custom domain with persisted resource names",
+			attr.SlogOrganizationID(pending.OrganizationID),
+			attr.SlogURLDomain(pending.Domain),
+		)
+		return nil
+	}
+
+	pinned, err := networkingressrepo.New(dbtx).HasActiveNetworkIngressForCustomDomain(ctx, networkingressrepo.HasActiveNetworkIngressForCustomDomainParams{
+		OrganizationID: pending.OrganizationID,
+		CustomDomainID: uuid.NullUUID{UUID: pending.ID, Valid: true},
+	})
+	if err != nil {
+		return fmt.Errorf("check pending custom domain network ingress pin: %w", err)
+	}
+	if pinned {
+		d.logger.WarnContext(ctx, "skipping automatic deletion of pending custom domain pinned by active network ingress",
+			attr.SlogOrganizationID(pending.OrganizationID),
+			attr.SlogURLDomain(pending.Domain),
+		)
+		return nil
+	}
+
+	auditCtx := contextvalues.SetActingSurface(ctx, string(audit.SurfaceSystem))
+	actor := urn.NewPrincipal(urn.PrincipalTypeSystem, verificationSystemActorID)
+	actorName := new(verificationSystemActorDisplayName)
+
+	txRepo := customdomainsRepo.New(dbtx)
+	routeBefore, err := txRepo.GetCustomDomainRouteConfig(ctx, customdomainsRepo.GetCustomDomainRouteConfigParams{
+		ID:             pending.ID,
+		OrganizationID: pending.OrganizationID,
+	})
+	if err != nil {
+		return fmt.Errorf("load custom domain route config: %w", err)
+	}
+	beforeView := mv.BuildCustomDomainView(pending, false, routeBefore.RootMcpEndpointID)
+
+	deletedEndpoints, err := mcpendpointsrepo.New(dbtx).SoftDeleteMCPEndpointsByCustomDomainID(ctx, pending.ID)
+	if err != nil {
+		return fmt.Errorf("soft-delete child mcp endpoints: %w", err)
+	}
+	for _, endpoint := range deletedEndpoints {
+		if err := d.audit.LogMcpEndpointDelete(auditCtx, dbtx, audit.LogMcpEndpointDeleteEvent{
+			OrganizationID:   pending.OrganizationID,
+			ProjectID:        endpoint.ProjectID,
+			Actor:            actor,
+			ActorDisplayName: actorName,
+			ActorSlug:        nil,
+			McpEndpointURN:   urn.NewMcpEndpoint(endpoint.ID),
+			Slug:             endpoint.Slug,
+		}); err != nil {
+			return fmt.Errorf("log child mcp endpoint deletion: %w", err)
+		}
+	}
+
+	rows, err := txRepo.DeleteCustomDomainByIDAndOrganization(ctx, customdomainsRepo.DeleteCustomDomainByIDAndOrganizationParams{
+		ID:             pending.ID,
+		OrganizationID: pending.OrganizationID,
+	})
+	if err != nil {
+		return fmt.Errorf("soft-delete custom domain: %w", err)
+	}
+	if rows != 1 {
+		return fmt.Errorf("soft-delete custom domain: expected 1 row, updated %d", rows)
+	}
+
+	if err := d.audit.LogCustomDomainDelete(auditCtx, dbtx, audit.LogCustomDomainDeleteEvent{
+		OrganizationID:             pending.OrganizationID,
+		Actor:                      actor,
+		ActorDisplayName:           actorName,
+		ActorSlug:                  nil,
+		CustomDomainURN:            urn.NewCustomDomain(pending.ID),
+		DomainName:                 pending.Domain,
+		CustomDomainSnapshotBefore: beforeView,
+	}); err != nil {
+		return fmt.Errorf("log custom domain deletion: %w", err)
+	}
+	return nil
 }

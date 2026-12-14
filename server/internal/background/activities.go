@@ -450,6 +450,15 @@ func NewActivities(
 	}
 	oktaApplicationSyncer := oktaapplications.NewSyncer(logger, meterProvider, db, oktaClients, clientSecrets)
 
+	var customDomainIngressOpts []activities.CustomDomainIngressOption
+	if temporalEnv != nil {
+		reconcileClient := &CustomDomainRegistrationClient{TemporalEnv: temporalEnv}
+		customDomainIngressOpts = append(customDomainIngressOpts, activities.WithReconcileDispatcher(func(ctx context.Context, customDomainID uuid.UUID) error {
+			_, err := reconcileClient.ExecuteCustomDomainReconcile(ctx, customDomainID)
+			return err
+		}))
+	}
+
 	return &Activities{
 		db:                               db,
 		auditLogger:                      auditLogger,
@@ -469,7 +478,7 @@ func NewActivities(
 		runDeviceIntegrationSync:         activities.NewRunDeviceIntegrationSync(logger, meterProvider, db, deviceCredentials, guardianPolicy, features, growthEmitter, serverURL),
 		getOktaApplicationSyncCandidates: activities.NewGetOktaApplicationSyncCandidates(oktaApplicationSyncer),
 		runOktaApplicationSync:           activities.NewRunOktaApplicationSync(oktaApplicationSyncer),
-		customDomainIngress:              activities.NewCustomDomainIngress(logger, db, k8sClient),
+		customDomainIngress:              activities.NewCustomDomainIngress(logger, db, k8sClient, customDomainIngressOpts...),
 		customDomainHealth:               activities.NewCustomDomainHealth(logger, db, k8sClient, expectedTargetCNAME, expectedARecords, customDomainTargetSuffix, emailService, orgHosts),
 		fireOpenRouterCreditsMetrics:     activities.NewFireOpenRouterCreditsMetrics(logger, meterProvider),
 		sendOpenRouterCreditsAlerts:      activities.NewMaybeSendOpenRouterCreditsAlerts(logger, db, cacheAdapter, emailService, meterProvider),
@@ -718,6 +727,14 @@ func (a *Activities) VerifyCustomDomain(ctx context.Context, input activities.Ve
 // errors as another pending tick.
 func (a *Activities) VerifyCustomDomainV2(ctx context.Context, input activities.VerifyCustomDomainArgs) (activities.VerifyCustomDomainResult, error) {
 	return a.verifyCustomDomain.Do(ctx, input)
+}
+
+func (a *Activities) ExpirePendingCustomDomain(ctx context.Context, input activities.VerifyCustomDomainArgs) (activities.ExpirePendingCustomDomainResult, error) {
+	result, err := a.verifyCustomDomain.ExpirePending(ctx, input)
+	if err != nil {
+		return activities.ExpirePendingCustomDomainResult{}, fmt.Errorf("expire pending custom domain: %w", err)
+	}
+	return result, nil
 }
 
 func (a *Activities) CustomDomainIngress(ctx context.Context, input activities.CustomDomainIngressArgs) error {

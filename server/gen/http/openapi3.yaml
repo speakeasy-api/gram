@@ -2067,6 +2067,85 @@ paths:
             tags:
                 - admin
             x-speakeasy-name-override: listCIMDClientCandidates
+    /admin/customDomains.delete:
+        post:
+            description: Deletes a custom domain owned by an organization, clearing a pending claim or removing a verified domain and dispatching cleanup reconciliation.
+            operationId: adminDeleteCustomDomain
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/DeleteCustomDomainRequestBody'
+                required: true
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/AdminDeleteCustomDomainResult'
+                    description: OK response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+            security:
+                - admin_auth_header_Authorization: []
+            summary: deleteCustomDomain admin
+            tags:
+                - admin
+            x-speakeasy-name-override: deleteCustomDomain
+            x-speakeasy-react-hook:
+                name: AdminDeleteCustomDomain
     /admin/customDomains.list:
         get:
             description: Lists live custom domains across organizations with their designated CNAME targets and observed DNS routing methods.
@@ -106321,6 +106400,41 @@ components:
             required:
                 - location
                 - cache_control
+        AdminDeleteCustomDomainResult:
+            type: object
+            properties:
+                activated:
+                    type: boolean
+                    description: Whether the custom domain was activated before deletion.
+                deleted_endpoint_count:
+                    type: integer
+                    description: Number of attached MCP endpoints deleted alongside the custom domain.
+                    format: int64
+                domain:
+                    type: string
+                    description: The deleted custom domain hostname.
+                id:
+                    type: string
+                    description: The deleted custom domain ID.
+                    format: uuid
+                organization_id:
+                    type: string
+                    description: The organization that owned the custom domain.
+                reconcile_dispatched:
+                    type: boolean
+                    description: Whether Kubernetes cleanup reconciliation was dispatched.
+                verified:
+                    type: boolean
+                    description: Whether the custom domain was verified before deletion.
+            description: Summary of a staff-deleted custom domain.
+            required:
+                - id
+                - organization_id
+                - domain
+                - verified
+                - activated
+                - deleted_endpoint_count
+                - reconcile_dispatched
         AdminDeviceAgentCell:
             type: object
             properties:
@@ -119528,6 +119642,19 @@ components:
                     description: AI provider identifier. Supported values include cursor, anthropic_compliance, codex_compliance, chatgpt_compliance, and gemini_compliance.
             required:
                 - provider
+        DeleteCustomDomainRequestBody:
+            type: object
+            properties:
+                custom_domain_id:
+                    type: string
+                    description: Exact custom domain ID to delete.
+                    format: uuid
+                organization_id:
+                    type: string
+                    description: Exact canonical organization ID that owns the custom domain.
+            required:
+                - organization_id
+                - custom_domain_id
         DeleteGlobalToolVariationForm:
             type: object
             properties:

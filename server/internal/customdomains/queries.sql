@@ -42,9 +42,94 @@ LIMIT 1
 FOR UPDATE;
 
 -- name: GetCustomDomainByDomain :one
+-- Returns the verified live owner of a hostname. Unverified pending claims
+-- are organization-scoped and may coexist across organizations until one
+-- organization proves ownership.
 SELECT *
 FROM custom_domains
 WHERE domain = @domain
+  AND verified IS TRUE
+  AND deleted IS FALSE;
+
+-- name: LockCustomDomainName :exec
+-- Serializes hostname creation and verification so a pending claim cannot
+-- be inserted concurrently with another organization proving ownership.
+SELECT pg_advisory_xact_lock(hashtextextended('custom_domain:' || @domain::text, 0));
+
+-- name: LockCompetingUnverifiedCustomDomains :many
+-- Locks unverified pending claims held by other organizations for a hostname
+-- in deterministic row-ID order so verification can soft-delete them and
+-- retain their pre-delete fields for audit snapshots.
+SELECT *
+FROM custom_domains
+WHERE domain = @domain
+  AND id <> @winner_id
+  AND verified IS FALSE
+  AND deleted IS FALSE
+ORDER BY id
+FOR UPDATE;
+
+-- name: GetPendingDeletedCustomDomainByIDAndOrganization :one
+-- Finds a specific tombstoned custom domain whose Kubernetes resource
+-- cleanup has not completed yet so exact-target staff retries can
+-- redispatch cleanup without repeating deletion or audit events.
+SELECT *
+FROM custom_domains
+WHERE id = @id
+  AND organization_id = @organization_id
+  AND deleted IS TRUE
+  AND (
+    (ingress_name IS NOT NULL AND ingress_name <> '')
+    OR (cert_secret_name IS NOT NULL AND cert_secret_name <> '')
+  );
+
+-- name: GetOtherLiveCustomDomainClaimingResources :one
+-- Finds another live custom domain that owns the same verified hostname or
+-- persisted Kubernetes resource names so tombstone cleanup does not remove
+-- another claim's resources.
+SELECT *
+FROM custom_domains
+WHERE id <> @exclude_id
+  AND deleted IS FALSE
+  AND (
+    (domain = @domain AND verified IS TRUE)
+    OR (NULLIF(@ingress_name::text, '') IS NOT NULL AND ingress_name = @ingress_name::text)
+    OR (NULLIF(@cert_secret_name::text, '') IS NOT NULL AND cert_secret_name = @cert_secret_name::text)
+  )
+ORDER BY verified DESC, id
+LIMIT 1;
+
+-- name: ListDeletedCustomDomainIDsByDomain :many
+-- Lists tombstoned custom-domain IDs for a hostname so an authoritative Apply
+-- by the live verified owner can take over or remove predecessor Kubernetes
+-- resources without authorizing stale claims to touch successor objects.
+SELECT id
+FROM custom_domains
+WHERE domain = @domain
+  AND deleted IS TRUE;
+
+-- name: TouchPendingCustomDomainForReverify :one
+-- Advances updated_at under the row lock when CreateDomain accepts a reverify
+-- for a live pending claim so an in-flight expiry detects the reverify and
+-- yields another DNS check.
+UPDATE custom_domains
+SET updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
+WHERE id = @id
+  AND organization_id = @organization_id
+  AND deleted IS FALSE
+  AND verified IS FALSE
+RETURNING *;
+
+-- name: DeleteCustomDomainByIDAndOrganization :execrows
+-- Soft-deletes one live custom-domain row scoped to its owning organization
+-- and clears its DNS target token.
+UPDATE custom_domains
+SET
+    deleted_at = clock_timestamp(),
+    dns_target_token = NULL,
+    updated_at = clock_timestamp()
+WHERE id = @id
+  AND organization_id = @organization_id
   AND deleted IS FALSE;
 
 -- name: GetCustomDomainByID :one

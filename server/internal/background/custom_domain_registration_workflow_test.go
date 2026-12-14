@@ -158,6 +158,16 @@ func TestCustomDomainRegistrationWorkflowTimesOutAfterDeadline(t *testing.T) {
 		},
 		activity.RegisterOptions{Name: "VerifyCustomDomainV2"},
 	)
+	expireCalls := 0
+	var expiredID uuid.UUID
+	env.RegisterActivityWithOptions(
+		func(_ context.Context, args activities.VerifyCustomDomainArgs) (activities.ExpirePendingCustomDomainResult, error) {
+			expireCalls++
+			expiredID = args.CustomDomainID
+			return activities.ExpirePendingCustomDomainResult{ReverifyRequested: false}, nil
+		},
+		activity.RegisterOptions{Name: "ExpirePendingCustomDomain"},
+	)
 	reconciles := 0
 	registerReconcileSignalActivity(t, env, &reconciles)
 
@@ -167,7 +177,100 @@ func TestCustomDomainRegistrationWorkflowTimesOutAfterDeadline(t *testing.T) {
 	err := env.GetWorkflowError()
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "custom domain verification timed out")
+	require.Equal(t, 1, expireCalls, "pending claim must expire when verification times out")
+	require.Equal(t, customDomainID, expiredID)
 	require.Equal(t, 0, reconciles, "an unverified domain must never reconcile")
+}
+
+func TestCustomDomainRegistrationWorkflowExpiryYieldsToReverify(t *testing.T) {
+	t.Parallel()
+
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment()
+	customDomainID := uuid.New()
+	observedUpdatedAt := time.Date(2026, 12, 4, 1, 0, 0, 0, time.UTC)
+	touchedUpdatedAt := observedUpdatedAt.Add(time.Minute)
+
+	verifyCalls := 0
+	expireCalls := 0
+	var seenExpected []time.Time
+	env.RegisterActivityWithOptions(
+		func(_ context.Context, _ activities.VerifyCustomDomainArgs) (activities.VerifyCustomDomainResult, error) {
+			verifyCalls++
+			if expireCalls > 0 {
+				return activities.VerifyCustomDomainResult{}, temporal.NewApplicationError("resolver unavailable", "Unavailable")
+			}
+			return activities.VerifyCustomDomainResult{
+				Status:       activities.VerifyStatusDNSPending,
+				Reason:       "TXT record not found",
+				RowUpdatedAt: observedUpdatedAt,
+			}, nil
+		},
+		activity.RegisterOptions{Name: "VerifyCustomDomainV2"},
+	)
+	env.RegisterActivityWithOptions(
+		func(_ context.Context, args activities.VerifyCustomDomainArgs) (activities.ExpirePendingCustomDomainResult, error) {
+			expireCalls++
+			seenExpected = append(seenExpected, args.ExpectedUpdatedAt)
+			if expireCalls == 1 {
+				return activities.ExpirePendingCustomDomainResult{
+					ReverifyRequested: true,
+					RowUpdatedAt:      touchedUpdatedAt,
+				}, nil
+			}
+			return activities.ExpirePendingCustomDomainResult{ReverifyRequested: false}, nil
+		},
+		activity.RegisterOptions{Name: "ExpirePendingCustomDomain"},
+	)
+	reconciles := 0
+	registerReconcileSignalActivity(t, env, &reconciles)
+
+	env.ExecuteWorkflow(CustomDomainRegistrationWorkflow, registrationWorkflowParams(customDomainID))
+
+	require.True(t, env.IsWorkflowCompleted())
+	require.Error(t, env.GetWorkflowError())
+	require.Equal(t, 2, expireCalls)
+	require.True(t, seenExpected[0].Equal(observedUpdatedAt))
+	require.True(t, seenExpected[1].Equal(touchedUpdatedAt), "second expiry must receive the generation consumed from the first deferral")
+	require.GreaterOrEqual(t, verifyCalls, 2)
+	require.Equal(t, 0, reconciles)
+}
+
+func TestCustomDomainRegistrationWorkflowExpiryRetriesThroughTransientFailures(t *testing.T) {
+	t.Parallel()
+
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment()
+	customDomainID := uuid.New()
+
+	env.RegisterActivityWithOptions(
+		func(_ context.Context, _ activities.VerifyCustomDomainArgs) (activities.VerifyCustomDomainResult, error) {
+			return activities.VerifyCustomDomainResult{Status: activities.VerifyStatusDNSPending, Reason: "TXT record not found"}, nil
+		},
+		activity.RegisterOptions{Name: "VerifyCustomDomainV2"},
+	)
+	expireAttempts := 0
+	env.RegisterActivityWithOptions(
+		func(_ context.Context, _ activities.VerifyCustomDomainArgs) (activities.ExpirePendingCustomDomainResult, error) {
+			expireAttempts++
+			if expireAttempts <= 4 {
+				return activities.ExpirePendingCustomDomainResult{}, temporal.NewApplicationError("database unavailable", "Unavailable")
+			}
+			return activities.ExpirePendingCustomDomainResult{ReverifyRequested: false}, nil
+		},
+		activity.RegisterOptions{Name: "ExpirePendingCustomDomain"},
+	)
+	reconciles := 0
+	registerReconcileSignalActivity(t, env, &reconciles)
+
+	env.ExecuteWorkflow(CustomDomainRegistrationWorkflow, registrationWorkflowParams(customDomainID))
+
+	require.True(t, env.IsWorkflowCompleted())
+	err := env.GetWorkflowError()
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "custom domain verification timed out")
+	require.Equal(t, 5, expireAttempts, "expiry must retry past the three-attempt verification activity budget")
+	require.Equal(t, 0, reconciles)
 }
 
 func TestCustomDomainRegistrationWorkflowTerminalVerifyErrorFailsFast(t *testing.T) {

@@ -132,6 +132,34 @@ func TestSetRootMcpEndpoint_ReconcileFailureRetainsDesiredStateForRetry(t *testi
 	require.Equal(t, 2, ti.temporal.reconcileCalls)
 }
 
+func TestSetRootMcpEndpoint_UnverifiedDomainPersistsWithoutReconciling(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestCustomDomainsService(t)
+	authCtx := testAuthContext(t, ctx)
+	domain, err := ti.repo.CreateCustomDomain(ctx, cdrepo.CreateCustomDomainParams{
+		OrganizationID:  authCtx.ActiveOrganizationID,
+		Domain:          "root-unverified.example.com",
+		ProvisionerKind: "ingress",
+		IpAllowlist:     []string{},
+	})
+	require.NoError(t, err)
+	endpointID := seedMcpEndpoint(t, ctx, ti.conn, *authCtx.ProjectID, domain.ID, "pending")
+	ctx = authztest.WithExactGrants(t, ctx, authz.Grant{
+		Scope:    authz.ScopeOrgAdmin,
+		Selector: authz.NewSelector(authz.ScopeOrgAdmin, authCtx.ActiveOrganizationID),
+	})
+
+	result, err := ti.service.SetRootMcpEndpoint(ctx, &gen.SetRootMcpEndpointPayload{
+		CustomDomainID: domain.ID.String(),
+		McpEndpointID:  new(endpointID.String()),
+	})
+	require.NoError(t, err)
+	require.Equal(t, endpointID.String(), requireValue(t, result.RootMcpEndpointID))
+	require.Equal(t, "not_started", result.ReconciliationStatus)
+	require.Zero(t, ti.temporal.reconcileCalls)
+}
+
 func TestSetRootMcpEndpoint_RejectsDeletedEndpoint(t *testing.T) {
 	t.Parallel()
 
@@ -454,7 +482,7 @@ func TestSetRootMcpEndpoint_ByServerCreatesEndpointAndSetsRoot(t *testing.T) {
 	// Staging root config must not verify, activate, or reconcile the pending domain.
 	require.Equal(t, "not_started", result.ReconciliationStatus)
 	require.Zero(t, ti.temporal.reconcileCalls)
-	row, err := ti.repo.GetCustomDomainByDomain(ctx, "root-by-server.example.com")
+	row, err := ti.repo.GetCustomDomainByID(ctx, domain.ID)
 	require.NoError(t, err)
 	require.False(t, row.Verified)
 	require.False(t, row.Activated)

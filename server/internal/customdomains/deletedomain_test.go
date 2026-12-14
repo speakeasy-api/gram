@@ -219,6 +219,8 @@ func TestDeleteDomain_AwaitsReconcileAfterCommit(t *testing.T) {
 		IpAllowlist:     []string{},
 	})
 	require.NoError(t, err)
+	_, err = ti.repo.SetCustomDomainVerified(ctx, domain.ID)
+	require.NoError(t, err)
 	ti.temporal.reconcileErr = errors.New("reconcile failed")
 	ctx = authztest.WithExactGrants(t, ctx, authz.Grant{
 		Scope:    authz.ScopeOrgAdmin,
@@ -305,14 +307,14 @@ func TestDeleteDomain_CheckpointsDerivedNamesWhenApplyNeverPersisted(t *testing.
 	require.False(t, cleaned.CertSecretName.Valid)
 }
 
-func TestDeleteDomain_UnverifiedWithoutPersistedResourcesSkipsCheckpointAndDelete(t *testing.T) {
+func TestDeleteDomain_UnverifiedWithoutResourcesSkipsCheckpointAndReconcile(t *testing.T) {
 	t.Parallel()
 
 	ctx, ti := newTestCustomDomainsService(t)
 	authCtx := testAuthContext(t, ctx)
 	domain, err := ti.repo.CreateCustomDomain(ctx, cdrepo.CreateCustomDomainParams{
 		OrganizationID:  authCtx.ActiveOrganizationID,
-		Domain:          "unverified-delete.example.com",
+		Domain:          "delete-unverified.example.com",
 		ProvisionerKind: "ingress",
 		IpAllowlist:     []string{},
 	})
@@ -334,6 +336,7 @@ func TestDeleteDomain_UnverifiedWithoutPersistedResourcesSkipsCheckpointAndDelet
 	})
 
 	require.NoError(t, ti.service.DeleteDomain(ctx, &gen.DeleteDomainPayload{SessionToken: nil}))
+	require.Zero(t, ti.temporal.reconcileCalls)
 	require.Empty(t, provisioner.Calls())
 
 	tombstone, err := ti.repo.GetCustomDomainRouteConfig(ctx, cdrepo.GetCustomDomainRouteConfigParams{

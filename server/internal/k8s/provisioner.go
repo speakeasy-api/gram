@@ -14,6 +14,11 @@ var _ CustomDomainProvisioner = (*IngressProvisioner)(nil)
 // belongs to a different custom domain row or is unmanaged.
 var ErrResourceOwnershipConflict = errors.New("kubernetes resource belongs to another custom domain")
 
+// ErrClaimNotLiveOwner reports that the claim driving an Apply is not the live
+// verified owner of its hostname, so the Apply stops before writing further
+// Kubernetes resources.
+var ErrClaimNotLiveOwner = errors.New("custom domain claim is not the live verified owner of the hostname")
+
 type ProvisionerKind string
 
 const ProvisionerKindIngress ProvisionerKind = "ingress"
@@ -42,6 +47,12 @@ type RouteConfig struct {
 	// deletes.
 	CustomDomainID uuid.UUID
 
+	// PredecessorIDs lists tombstoned custom_domains rows for the same
+	// hostname. Apply may take over or remove resources annotated with one of
+	// these IDs, so a verified replacement owner inherits the hostname's
+	// resources. Resources annotated with any other ID are a conflict.
+	PredecessorIDs []uuid.UUID
+
 	// Domain is the custom domain hostname.
 	Domain string
 
@@ -60,6 +71,14 @@ type RouteConfig struct {
 	// RootTarget rewrites root requests and root OAuth discovery paths to the
 	// given MCP path when non-nil; nil removes the secondary ingresses.
 	RootTarget *string
+
+	// VerifyOwner reports whether CustomDomainID is the live verified owner of
+	// Domain in the system of record. Apply calls it before each ingress
+	// create, update, or delete, and writes nothing more when it returns an
+	// error. Callers
+	// return an error wrapping ErrClaimNotLiveOwner when the claim is deleted,
+	// unverified, or replaced. A nil VerifyOwner skips the check.
+	VerifyOwner func(ctx context.Context) error
 }
 
 // ResourceOwner identifies the custom domain row that owns a Kubernetes
@@ -70,6 +89,11 @@ type ResourceOwner struct {
 
 	// Domain is the canonical hostname of the owning custom domain.
 	Domain string
+
+	// predecessorIDs are tombstoned rows whose resources an authoritative
+	// Apply may adopt. Delete never sets it, so cleanup only removes resources
+	// annotated with CustomDomainID.
+	predecessorIDs []uuid.UUID
 }
 
 // SetupResult carries the provisioned primary resource identifiers.
@@ -86,8 +110,8 @@ type SetupResult struct {
 
 // CustomDomainProvisioner abstracts Kubernetes custom-domain provisioning.
 // Get probes resource existence only; readiness polling is a follow-up.
-// Delete is idempotent. It removes the routing resources and leaves the TLS
-// Secret to garbage collection through its Certificate; secretName is used
+// Delete is idempotent. It verifies ownership, removes the routing resources
+// and leaves the TLS Secret to garbage collection through its Certificate; secretName is used
 // only for the log line.
 //
 // Apply accepts the complete desired route state. It is idempotent: a non-empty

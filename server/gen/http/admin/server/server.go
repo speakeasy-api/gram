@@ -150,6 +150,7 @@ type Server struct {
 	PreviewIdleAPIKeyRevocation                      http.Handler
 	RunIdleAPIKeyRevocation                          http.Handler
 	ListCustomDomains                                http.Handler
+	DeleteCustomDomain                               http.Handler
 	ListPlatformExternalCredentials                  http.Handler
 	GetGcpIamPlatformCredential                      http.Handler
 	CreateGcpIamPlatformCredential                   http.Handler
@@ -349,6 +350,7 @@ func New(
 			{"PreviewIdleAPIKeyRevocation", "GET", "/admin/apiKeys.idleRevocationPreview"},
 			{"RunIdleAPIKeyRevocation", "POST", "/admin/apiKeys.idleRevocationRun"},
 			{"ListCustomDomains", "GET", "/admin/customDomains.list"},
+			{"DeleteCustomDomain", "POST", "/admin/customDomains.delete"},
 			{"ListPlatformExternalCredentials", "GET", "/admin/externalCredentials.list"},
 			{"GetGcpIamPlatformCredential", "GET", "/admin/externalCredentials.getGcpIam"},
 			{"CreateGcpIamPlatformCredential", "POST", "/admin/externalCredentials.createGcpIam"},
@@ -520,6 +522,7 @@ func New(
 		PreviewIdleAPIKeyRevocation:                      NewPreviewIdleAPIKeyRevocationHandler(e.PreviewIdleAPIKeyRevocation, mux, decoder, encoder, errhandler, formatter),
 		RunIdleAPIKeyRevocation:                          NewRunIdleAPIKeyRevocationHandler(e.RunIdleAPIKeyRevocation, mux, decoder, encoder, errhandler, formatter),
 		ListCustomDomains:                                NewListCustomDomainsHandler(e.ListCustomDomains, mux, decoder, encoder, errhandler, formatter),
+		DeleteCustomDomain:                               NewDeleteCustomDomainHandler(e.DeleteCustomDomain, mux, decoder, encoder, errhandler, formatter),
 		ListPlatformExternalCredentials:                  NewListPlatformExternalCredentialsHandler(e.ListPlatformExternalCredentials, mux, decoder, encoder, errhandler, formatter),
 		GetGcpIamPlatformCredential:                      NewGetGcpIamPlatformCredentialHandler(e.GetGcpIamPlatformCredential, mux, decoder, encoder, errhandler, formatter),
 		CreateGcpIamPlatformCredential:                   NewCreateGcpIamPlatformCredentialHandler(e.CreateGcpIamPlatformCredential, mux, decoder, encoder, errhandler, formatter),
@@ -698,6 +701,7 @@ func (s *Server) Use(m func(http.Handler) http.Handler) {
 	s.PreviewIdleAPIKeyRevocation = m(s.PreviewIdleAPIKeyRevocation)
 	s.RunIdleAPIKeyRevocation = m(s.RunIdleAPIKeyRevocation)
 	s.ListCustomDomains = m(s.ListCustomDomains)
+	s.DeleteCustomDomain = m(s.DeleteCustomDomain)
 	s.ListPlatformExternalCredentials = m(s.ListPlatformExternalCredentials)
 	s.GetGcpIamPlatformCredential = m(s.GetGcpIamPlatformCredential)
 	s.CreateGcpIamPlatformCredential = m(s.CreateGcpIamPlatformCredential)
@@ -875,6 +879,7 @@ func Mount(mux goahttp.Muxer, h *Server) {
 	MountPreviewIdleAPIKeyRevocationHandler(mux, h.PreviewIdleAPIKeyRevocation)
 	MountRunIdleAPIKeyRevocationHandler(mux, h.RunIdleAPIKeyRevocation)
 	MountListCustomDomainsHandler(mux, h.ListCustomDomains)
+	MountDeleteCustomDomainHandler(mux, h.DeleteCustomDomain)
 	MountListPlatformExternalCredentialsHandler(mux, h.ListPlatformExternalCredentials)
 	MountGetGcpIamPlatformCredentialHandler(mux, h.GetGcpIamPlatformCredential)
 	MountCreateGcpIamPlatformCredentialHandler(mux, h.CreateGcpIamPlatformCredential)
@@ -7833,6 +7838,59 @@ func NewListCustomDomainsHandler(
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
 		ctx = context.WithValue(ctx, goa.MethodKey, "listCustomDomains")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountDeleteCustomDomainHandler configures the mux to serve the "admin"
+// service "deleteCustomDomain" endpoint.
+func MountDeleteCustomDomainHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/admin/customDomains.delete", f)
+}
+
+// NewDeleteCustomDomainHandler creates a HTTP handler which loads the HTTP
+// request and calls the "admin" service "deleteCustomDomain" endpoint.
+func NewDeleteCustomDomainHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeDeleteCustomDomainRequest(mux, decoder)
+		encodeResponse = EncodeDeleteCustomDomainResponse(encoder)
+		encodeError    = EncodeDeleteCustomDomainError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "deleteCustomDomain")
 		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
 		payload, err := decodeRequest(r)
 		if err != nil {

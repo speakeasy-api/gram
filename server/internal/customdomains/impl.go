@@ -270,34 +270,64 @@ func (s *Service) CreateDomain(ctx context.Context, payload *gen.CreateDomainPay
 	defer o11y.NoLogDefer(func() error { return dbtx.Rollback(ctx) })
 
 	repository := repo.New(dbtx)
-	domain, err := repository.GetCustomDomainByDomain(ctx, domainName)
+	if err := repository.LockCustomDomainName(ctx, domainName); err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "lock custom domain name").LogError(ctx, s.logger)
+	}
+
+	var domain repo.CustomDomain
+	verifiedDomain, err := repository.GetCustomDomainByDomain(ctx, domainName)
 	switch {
 	case err == nil:
-		if domain.OrganizationID != authCtx.ActiveOrganizationID {
-			return nil, oops.E(oops.CodeConflict, errors.New("domain is registered to another organization"), "domain is already registered").LogError(ctx, s.logger)
+		if verifiedDomain.OrganizationID != authCtx.ActiveOrganizationID {
+			return nil, oops.E(oops.CodeConflict, errors.New("domain is registered to another organization"), "domain is already registered").LogWarn(ctx, s.logger)
 		}
+		domain = verifiedDomain
 	case errors.Is(err, pgx.ErrNoRows):
-		domain, err = repository.CreateCustomDomain(ctx, repo.CreateCustomDomainParams{
-			OrganizationID:  authCtx.ActiveOrganizationID,
-			Domain:          domainName,
-			IngressName:     conv.PtrToPGText(nil),
-			CertSecretName:  conv.PtrToPGText(nil),
-			ProvisionerKind: string(k8s.ProvisionerKindIngress),
-			IpAllowlist:     ipAllowlist,
-		})
-		if err != nil {
-			return nil, oops.E(oops.CodeUnexpected, err, "error creating custom domain").LogError(ctx, s.logger)
-		}
+		existing, existingErr := repository.LockCustomDomainByOrganization(ctx, authCtx.ActiveOrganizationID)
+		switch {
+		case existingErr == nil:
+			if existing.Domain != domainName {
+				return nil, oops.E(oops.CodeConflict, errors.New("organization already has a custom domain"), "organization already has a custom domain configured").LogWarn(ctx, s.logger)
+			}
+			domain = existing
+			if !domain.Verified {
+				domain, err = repository.TouchPendingCustomDomainForReverify(ctx, repo.TouchPendingCustomDomainForReverifyParams{
+					ID:             existing.ID,
+					OrganizationID: authCtx.ActiveOrganizationID,
+				})
+				if err != nil {
+					return nil, oops.E(oops.CodeUnexpected, err, "update pending custom domain for reverify").LogError(ctx, s.logger)
+				}
+			}
+		case errors.Is(existingErr, pgx.ErrNoRows):
+			domain, err = repository.CreateCustomDomain(ctx, repo.CreateCustomDomainParams{
+				OrganizationID:  authCtx.ActiveOrganizationID,
+				Domain:          domainName,
+				IngressName:     conv.PtrToPGText(nil),
+				CertSecretName:  conv.PtrToPGText(nil),
+				ProvisionerKind: string(k8s.ProvisionerKindIngress),
+				IpAllowlist:     ipAllowlist,
+			})
+			if err != nil {
+				var pgErr *pgconn.PgError
+				if errors.As(err, &pgErr) && pgErr.Code == pgerrcode.UniqueViolation {
+					return nil, oops.E(oops.CodeConflict, err, "custom domain is already registered").LogWarn(ctx, s.logger)
+				}
+				return nil, oops.E(oops.CodeUnexpected, err, "error creating custom domain").LogError(ctx, s.logger)
+			}
 
-		if err := s.audit.LogCustomDomainCreate(ctx, dbtx, audit.LogCustomDomainCreateEvent{
-			OrganizationID:   authCtx.ActiveOrganizationID,
-			Actor:            urn.NewPrincipal(urn.PrincipalTypeUser, authCtx.UserID),
-			ActorDisplayName: authCtx.Email,
-			ActorSlug:        nil,
-			CustomDomainURN:  urn.NewCustomDomain(domain.ID),
-			DomainName:       domain.Domain,
-		}); err != nil {
-			return nil, oops.E(oops.CodeUnexpected, err, "failed to create custom domain creation audit log").LogError(ctx, s.logger)
+			if err := s.audit.LogCustomDomainCreate(ctx, dbtx, audit.LogCustomDomainCreateEvent{
+				OrganizationID:   authCtx.ActiveOrganizationID,
+				Actor:            urn.NewPrincipal(urn.PrincipalTypeUser, authCtx.UserID),
+				ActorDisplayName: authCtx.Email,
+				ActorSlug:        nil,
+				CustomDomainURN:  urn.NewCustomDomain(domain.ID),
+				DomainName:       domain.Domain,
+			}); err != nil {
+				return nil, oops.E(oops.CodeUnexpected, err, "failed to create custom domain creation audit log").LogError(ctx, s.logger)
+			}
+		default:
+			return nil, oops.E(oops.CodeUnexpected, existingErr, "failed to get organization custom domain").LogError(ctx, s.logger)
 		}
 	default:
 		return nil, oops.E(oops.CodeUnexpected, err, "failed to get custom domain").LogError(ctx, s.logger)
@@ -836,10 +866,15 @@ func (s *Service) DeleteDomain(ctx context.Context, _ *gen.DeleteDomainPayload) 
 	}
 	defer o11y.NoLogDefer(func() error { return dbtx.Rollback(ctx) })
 
-	// Lock+reload inside tx: stale pre-tx read must not checkpoint or delete a row that changed underneath us (tombstone repopulation / successor deletion).
-	domain, err = repo.New(dbtx).LockCustomDomainByOrganization(ctx, authCtx.ActiveOrganizationID)
+	// Lock+reload the exact row selected above so concurrent expiry/staff
+	// deletion + replacement cannot redirect this delete to a newer claim.
+	targetDomainID := domain.ID
+	domain, err = repo.New(dbtx).LockCustomDomainByIDAndOrganization(ctx, repo.LockCustomDomainByIDAndOrganizationParams{
+		ID:             targetDomainID,
+		OrganizationID: authCtx.ActiveOrganizationID,
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		// Concurrent delete won; its reconcile signal owns cleanup.
+		// Concurrent delete or expiry won; its cleanup path owns the row.
 		return nil
 	}
 	if err != nil {
@@ -893,24 +928,16 @@ func (s *Service) DeleteDomain(ctx context.Context, _ *gen.DeleteDomainPayload) 
 		}
 	}
 
-	// Checkpoint derived identity when the domain is verified, activated, or
-	// already carries persisted resource names. Unverified rows without
-	// persisted names have no provisioned cluster objects. COALESCE preserves
-	// persisted names on existing rows.
-	mayHaveProvisionedResources := domain.Verified ||
+	// Checkpoint resource identity when the domain is verified, activated, or
+	// already carries persisted resource names, so an unverified pending claim
+	// never records hostname-derived names. COALESCE preserves persisted names,
+	// including legacy unhashed ones, on existing rows.
+	needsReconcile := domain.Verified ||
 		domain.Activated ||
 		(domain.IngressName.Valid && domain.IngressName.String != "") ||
 		(domain.CertSecretName.Valid && domain.CertSecretName.String != "")
-	if mayHaveProvisionedResources && (domain.ProvisionerKind == "" || domain.ProvisionerKind == string(k8s.ProvisionerKindIngress)) {
-		resourceName := domain.IngressName.String
-		var nameErr error
-		if resourceName == "" {
-			resourceName, nameErr = k8s.SanitizeDomainForK8sName(domain.Domain)
-		}
-		var secretName string
-		if nameErr == nil {
-			secretName, nameErr = k8s.TLSSecretNameForBinding(domain.Domain, domain.IngressName.String)
-		}
+	if needsReconcile && (domain.ProvisionerKind == "" || domain.ProvisionerKind == string(k8s.ProvisionerKindIngress)) {
+		resourceName, secretName, nameErr := k8s.ResourceNamesForBinding(domain.Domain, domain.IngressName.String)
 		if nameErr != nil {
 			s.logger.WarnContext(ctx, "skipping custom domain resource identity checkpoint", attr.SlogError(nameErr), attr.SlogURLDomain(domain.Domain))
 		} else if rows, err := repo.New(dbtx).EnsureCustomDomainResourceNames(ctx, repo.EnsureCustomDomainResourceNamesParams{
@@ -925,8 +952,15 @@ func (s *Service) DeleteDomain(ctx context.Context, _ *gen.DeleteDomainPayload) 
 		}
 	}
 
-	if err := repo.New(dbtx).DeleteCustomDomain(ctx, authCtx.ActiveOrganizationID); err != nil {
+	rows, err := repo.New(dbtx).DeleteCustomDomainByIDAndOrganization(ctx, repo.DeleteCustomDomainByIDAndOrganizationParams{
+		ID:             domain.ID,
+		OrganizationID: authCtx.ActiveOrganizationID,
+	})
+	if err != nil {
 		return oops.E(oops.CodeUnexpected, err, "failed to delete custom domain").LogError(ctx, s.logger)
+	}
+	if rows != 1 {
+		return nil
 	}
 
 	if err := s.audit.LogCustomDomainDelete(ctx, dbtx, audit.LogCustomDomainDeleteEvent{
@@ -957,8 +991,10 @@ func (s *Service) DeleteDomain(ctx context.Context, _ *gen.DeleteDomainPayload) 
 		s.logger.WarnContext(ctx, "failed to terminate custom domain registration workflow", attr.SlogError(err), attr.SlogURLDomain(domain.Domain))
 	}
 
-	if err := s.reconcileCustomDomain(ctx, domain.ID); err != nil {
-		return err
+	if needsReconcile {
+		if err := s.reconcileCustomDomain(ctx, domain.ID); err != nil {
+			return err
+		}
 	}
 
 	s.logger.InfoContext(ctx, "custom domain deleted",

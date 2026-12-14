@@ -120,6 +120,7 @@ func newAdminCommand() *cli.Command {
 			EnvVars: []string{"GRAM_ADMIN_CONTROL_ADDRESS"},
 		},
 		controlDebugEndpointsCLIFlag(),
+		pluginPublicationEmitFlag(),
 		&cli.StringFlag{
 			Name:     "admin-server-url",
 			Usage:    "The URL of the admin server",
@@ -596,6 +597,8 @@ func newAdminCommand() *cli.Command {
 			}
 			adminService.SetPluginRepositoryGitHub(pluginGitHub)
 
+			publicationRequests := plugins.PublicationRequests{Enabled: c.Bool(pluginPublicationEmitFlagName)}
+			adminService.SetPublicationRequests(publicationRequests)
 			adminService.SetProviderHealth(mcpconnectionattempts.NewProviderHealth(logger, chDB, staffOrg))
 			adminService.SetOrganizationGroupIdentifier(posthogClient)
 			// Staff preview and run the idle API key revocation with the job the
@@ -616,10 +619,13 @@ func newAdminCommand() *cli.Command {
 				ListRevokedKeys: false,
 			})
 			var projectRedeployer admin.ProjectRedeployer
+			var customDomainLifecycle admin.CustomDomainLifecycle
 			if temporalEnv != nil {
 				projectRedeployer = deployments.NewStaffRedeployer(logger, tracerProvider, db, temporalEnv, audit.NewLogger())
 				adminService.SetProjectRedeployer(projectRedeployer)
 				adminService.SetMemoryEvalRunStarter(&background.TemporalMemoryEvalRunStarter{TemporalEnv: temporalEnv})
+				customDomainLifecycle = &background.CustomDomainRegistrationClient{TemporalEnv: temporalEnv}
+				adminService.SetCustomDomainLifecycle(customDomainLifecycle)
 			}
 			var assistantIdentities *assistantidentity.Service
 			if c.String("authz-issuer-url") != "" {
@@ -721,7 +727,7 @@ func newAdminCommand() *cli.Command {
 				}
 				staffOAuth.Attach(mux)
 				staffAuth := adminmcp.NewStaffAuthenticator(signer, db, adminEncryption, adminService.Verifier(), staffOAuth.Issuer(), staffOAuth.Resource())
-				writeDeps := adminmcp.WriteDependencies{Features: productFeatures, Registry: registryService, ImageUploads: nil, ProjectRedeployer: projectRedeployer, AssistantIdentities: assistantIdentities, ApplicationEncryption: applicationEncryption, AICatalog: adminService}
+				writeDeps := adminmcp.WriteDependencies{Features: productFeatures, Registry: registryService, ImageUploads: nil, ProjectRedeployer: projectRedeployer, CustomDomainLifecycle: customDomainLifecycle, PublicationRequests: publicationRequests, AssistantIdentities: assistantIdentities, ApplicationEncryption: applicationEncryption, AICatalog: adminService}
 				if platformAssets != nil {
 					imageUploads, err := assets.NewPlatformImageUploads(platformAssets, staffCache, adminServerURL, siteURL, logger)
 					if err != nil {
