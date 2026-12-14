@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/speakeasy-api/gram/server/cmd/tools/migrations/remotesessiondeadlines"
@@ -78,13 +79,19 @@ func parseRemoteSessionDeadlinesFlags(args []string, getenv func(string) string)
 			return remoteSessionDeadlinesConfig{}, errors.New("writes require $GRAM_DATABASE_URL to name a single host; fallbacks to other hosts are not allowed")
 		}
 	}
-	if *apply && !requiresTLS(dbConfig) {
-		return remoteSessionDeadlinesConfig{}, errors.New("writes require a TLS connection: set sslmode=require, verify-ca or verify-full in $GRAM_DATABASE_URL")
-	}
-	// A preview still sends credentials, so it needs TLS too unless every
-	// host it may dial is on this machine.
-	if !*apply && !requiresTLS(dbConfig) && !onlyLocalHosts(dbConfig) {
-		return remoteSessionDeadlinesConfig{}, errors.New("a remote database requires a TLS connection: set sslmode=require, verify-ca or verify-full in $GRAM_DATABASE_URL")
+	// Writes need TLS unless no credential could cross the plaintext hop and
+	// that hop stays on this machine. That is the Cloud SQL Auth Proxy with
+	// automatic IAM authentication: it listens on 127.0.0.1 without TLS, the
+	// URL carries no password, and the proxy adds a short-lived IAM token on
+	// its encrypted connection to the instance. Every host must be a loopback
+	// address or a Unix socket, never a name a resolver could point elsewhere.
+	if !requiresTLS(dbConfig) {
+		if *apply && (!onlyLoopbackAddresses(dbConfig) || dbConfig.Password != "") {
+			return remoteSessionDeadlinesConfig{}, errors.New("writes require a TLS connection unless every host is a loopback address such as 127.0.0.1 or a Unix socket and no password is set, as with the Cloud SQL Auth Proxy and IAM authentication: set sslmode=require, verify-ca or verify-full in $GRAM_DATABASE_URL")
+		}
+		if !onlyLocalHosts(dbConfig) {
+			return remoteSessionDeadlinesConfig{}, errors.New("a remote database requires a TLS connection: set sslmode=require, verify-ca or verify-full in $GRAM_DATABASE_URL")
+		}
 	}
 	// Without a database name PostgreSQL picks the login role's default, so a
 	// confirmation could not say which database it authorizes.
@@ -99,6 +106,29 @@ func parseRemoteSessionDeadlinesFlags(args []string, getenv func(string) string)
 		return remoteSessionDeadlinesConfig{}, errors.New("writes require -confirm-apply=" + remoteSessionDeadlinesName)
 	}
 	return remoteSessionDeadlinesConfig{pool: poolConfig, environment: *environment, apply: *apply, batchSize: int32(*batchSize)}, nil
+}
+
+// onlyLoopbackAddresses reports whether every host pgx would dial, fallbacks
+// included, is a literal loopback address or a Unix socket directory. Unlike
+// onlyLocalHosts it rejects host names such as localhost, which a resolver
+// could map to another machine.
+func onlyLoopbackAddresses(config *pgx.ConnConfig) bool {
+	isLoopback := func(host string) bool {
+		if strings.HasPrefix(host, "/") {
+			return true
+		}
+		ip := net.ParseIP(host)
+		return ip != nil && ip.IsLoopback()
+	}
+	if !isLoopback(config.Host) {
+		return false
+	}
+	for _, fallback := range config.Fallbacks {
+		if !isLoopback(fallback.Host) {
+			return false
+		}
+	}
+	return true
 }
 
 func formatRemoteSessionDeadlinesCounts(label string, c remotesessiondeadlines.Counts) string {

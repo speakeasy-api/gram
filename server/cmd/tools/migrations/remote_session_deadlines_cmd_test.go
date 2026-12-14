@@ -31,16 +31,19 @@ func TestParseRemoteSessionDeadlinesFlags(t *testing.T) {
 		url     func(string) string
 		wantErr string
 	}{
-		"no environment":            {args: nil, url: tlsURL, wantErr: "environment is required"},
-		"zero batch":                {args: []string{"-environment=staging", "-batch-size=0"}, url: tlsURL, wantErr: "batch-size"},
-		"oversized batch":           {args: []string{"-environment=staging", "-batch-size=5001"}, url: tlsURL, wantErr: "batch-size"},
-		"unconfirmed environment":   {args: []string{"-apply", "-environment=staging"}, url: tlsURL, wantErr: "confirm-environment"},
-		"wrong target":              {args: []string{"-apply", "-environment=staging", "-confirm-environment=staging", "-confirm-target=other.internal:5432/gram"}, url: tlsURL, wantErr: "-confirm-target=db.internal:5432/gram"},
-		"unconfirmed apply":         {args: []string{"-apply", "-environment=staging", "-confirm-environment=staging", "-confirm-target=db.internal:5432/gram"}, url: tlsURL, wantErr: "confirm-apply"},
-		"plaintext write":           {args: apply, url: getenv("postgres://user@db.internal:5432/gram?sslmode=disable"), wantErr: "TLS"},
-		"remote plaintext preview":  {args: []string{"-environment=staging"}, url: getenv("postgres://user@db.internal:5432/gram?sslmode=disable"), wantErr: "TLS"},
-		"write with other fallback": {args: apply, url: getenv("postgres://user@db.internal:5432,other.internal:5432/gram?sslmode=require"), wantErr: "single host"},
-		"local plaintext preview":   {args: []string{"-environment=local"}, url: getenv("postgres://user@127.0.0.1:5432/gram?sslmode=disable"), wantErr: ""},
+		"no environment":                        {args: nil, url: tlsURL, wantErr: "environment is required"},
+		"zero batch":                            {args: []string{"-environment=staging", "-batch-size=0"}, url: tlsURL, wantErr: "batch-size"},
+		"oversized batch":                       {args: []string{"-environment=staging", "-batch-size=5001"}, url: tlsURL, wantErr: "batch-size"},
+		"unconfirmed environment":               {args: []string{"-apply", "-environment=staging"}, url: tlsURL, wantErr: "confirm-environment"},
+		"wrong target":                          {args: []string{"-apply", "-environment=staging", "-confirm-environment=staging", "-confirm-target=other.internal:5432/gram"}, url: tlsURL, wantErr: "-confirm-target=db.internal:5432/gram"},
+		"unconfirmed apply":                     {args: []string{"-apply", "-environment=staging", "-confirm-environment=staging", "-confirm-target=db.internal:5432/gram"}, url: tlsURL, wantErr: "confirm-apply"},
+		"plaintext write":                       {args: apply, url: getenv("postgres://user@db.internal:5432/gram?sslmode=disable"), wantErr: "TLS"},
+		"remote plaintext preview":              {args: []string{"-environment=staging"}, url: getenv("postgres://user@db.internal:5432/gram?sslmode=disable"), wantErr: "TLS"},
+		"write with other fallback":             {args: apply, url: getenv("postgres://user@db.internal:5432,other.internal:5432/gram?sslmode=require"), wantErr: "single host"},
+		"local plaintext preview":               {args: []string{"-environment=local"}, url: getenv("postgres://user@127.0.0.1:5432/gram?sslmode=disable"), wantErr: ""},
+		"local plaintext write":                 {args: []string{"-apply", "-environment=prod", "-confirm-environment=prod", "-confirm-target=127.0.0.1:5432/gram", "-confirm-apply=remote-session-deadlines"}, url: getenv("postgres://user@127.0.0.1:5432/gram?sslmode=disable"), wantErr: ""},
+		"localhost plaintext write":             {args: []string{"-apply", "-environment=prod", "-confirm-environment=prod", "-confirm-target=localhost:5432/gram", "-confirm-apply=remote-session-deadlines"}, url: getenv("postgres://user@localhost:5432/gram?sslmode=disable"), wantErr: "loopback address"},
+		"local plaintext write with a password": {args: []string{"-apply", "-environment=prod", "-confirm-environment=prod", "-confirm-target=127.0.0.1:5432/gram", "-confirm-apply=remote-session-deadlines"}, url: getenv("postgres://user:secret@127.0.0.1:5432/gram?sslmode=disable"), wantErr: "no password"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

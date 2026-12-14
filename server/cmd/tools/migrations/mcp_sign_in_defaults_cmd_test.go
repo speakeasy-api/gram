@@ -75,6 +75,21 @@ func TestParseMCPSignInDefaultsFlagsRequiresTLS(t *testing.T) {
 
 	_, err = parseMCPSignInDefaultsFlags([]string{"-environment=local"}, plaintext("127.0.0.1"))
 	require.NoError(t, err, "a local preview may skip TLS")
+
+	_, err = parseMCPSignInDefaultsFlags([]string{"-apply", "-environment=prod", "-confirm-environment=prod", "-confirm-target=127.0.0.1:5432/gram", "-confirm-apply=mcp-sign-in-defaults"}, plaintext("127.0.0.1"))
+	require.NoError(t, err, "a write through a local proxy may skip TLS")
+
+	_, err = parseMCPSignInDefaultsFlags([]string{"-apply", "-environment=prod", "-confirm-environment=prod", "-confirm-target=localhost:5432/gram", "-confirm-apply=mcp-sign-in-defaults"}, plaintext("localhost"))
+	require.ErrorContains(t, err, "loopback address", "a resolver could map localhost elsewhere")
+
+	withPassword := func(key string) string {
+		if key == "GRAM_DATABASE_URL" {
+			return "postgres://user:secret@127.0.0.1:5432/gram?sslmode=disable"
+		}
+		return ""
+	}
+	_, err = parseMCPSignInDefaultsFlags([]string{"-apply", "-environment=prod", "-confirm-environment=prod", "-confirm-target=127.0.0.1:5432/gram", "-confirm-apply=mcp-sign-in-defaults"}, withPassword)
+	require.ErrorContains(t, err, "no password", "a password never crosses a plaintext connection")
 }
 
 // Not parallel: pgx also takes a database from PGDATABASE or PGSERVICE, so the

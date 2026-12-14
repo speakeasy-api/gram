@@ -78,13 +78,19 @@ func parseMCPSignInDefaultsFlags(args []string, getenv func(string) string) (mcp
 			return mcpSignInDefaultsConfig{}, errors.New("writes require $GRAM_DATABASE_URL to name a single host; fallbacks to other hosts are not allowed")
 		}
 	}
-	if writes && !requiresTLS(dbConfig) {
-		return mcpSignInDefaultsConfig{}, errors.New("writes require a TLS connection: set sslmode=require, verify-ca or verify-full in $GRAM_DATABASE_URL")
-	}
-	// A preview still sends credentials, so it needs TLS too unless every
-	// host it may dial is on this machine.
-	if !writes && !requiresTLS(dbConfig) && !onlyLocalHosts(dbConfig) {
-		return mcpSignInDefaultsConfig{}, errors.New("a remote database requires a TLS connection: set sslmode=require, verify-ca or verify-full in $GRAM_DATABASE_URL")
+	// Writes need TLS unless no credential could cross the plaintext hop and
+	// that hop stays on this machine. That is the Cloud SQL Auth Proxy with
+	// automatic IAM authentication: it listens on 127.0.0.1 without TLS, the
+	// URL carries no password, and the proxy adds a short-lived IAM token on
+	// its encrypted connection to the instance. Every host must be a loopback
+	// address or a Unix socket, never a name a resolver could point elsewhere.
+	if !requiresTLS(dbConfig) {
+		if writes && (!onlyLoopbackAddresses(dbConfig) || dbConfig.Password != "") {
+			return mcpSignInDefaultsConfig{}, errors.New("writes require a TLS connection unless every host is a loopback address such as 127.0.0.1 or a Unix socket and no password is set, as with the Cloud SQL Auth Proxy and IAM authentication: set sslmode=require, verify-ca or verify-full in $GRAM_DATABASE_URL")
+		}
+		if !onlyLocalHosts(dbConfig) {
+			return mcpSignInDefaultsConfig{}, errors.New("a remote database requires a TLS connection: set sslmode=require, verify-ca or verify-full in $GRAM_DATABASE_URL")
+		}
 	}
 	// Without a database name PostgreSQL connects to the login role's own
 	// database, so the confirmed target would not name what is written.

@@ -51,7 +51,7 @@ GRAM_DATABASE_URL=... go run ./cmd/tools/migrations mcp-sign-in-defaults \
   -confirm-apply=mcp-sign-in-defaults
 ```
 
-`-confirm-target` must exactly match the host, port and database parsed from `GRAM_DATABASE_URL`. The URL must name a single host and require TLS. `-batch-size` sets how many sign-ins each listing returns (default 200, at most 5000).
+`-confirm-target` must exactly match the host, port and database parsed from `GRAM_DATABASE_URL`. The URL must name a single host and require TLS unless every host is a loopback address or a Unix socket and no password is set: the Cloud SQL Auth Proxy with automatic IAM authentication, which listens on `127.0.0.1` and adds a short-lived IAM token on its encrypted connection to the instance. `localhost` does not count: write `127.0.0.1`. A password, in the URL, `PGPASSWORD` or a password file, always requires TLS. Through a proxy, `-confirm-target` names only the local listener, not the instance behind it, so run each write in a fresh tunnel opened for the confirmed environment, such as `mise gcp:db:master <env> -- …`, never in a listener left running for another environment. `-batch-size` sets how many sign-ins each listing returns (default 200, at most 5000).
 
 The run is idempotent: a sign-in it changed has an inactivity timeout and no longer qualifies. An interrupted run continues where it stopped when run again. After applying, run the preview again and confirm `fourteen_day=0` and `unedited_setup=0`. `deferred` sign-ins stay until their longer-timeout sessions end; run again later to move them.
 
