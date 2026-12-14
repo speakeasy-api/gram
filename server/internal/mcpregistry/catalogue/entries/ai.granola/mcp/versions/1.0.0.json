@@ -20,7 +20,7 @@
   },
   "_meta": {
     "com.speakeasy.ai/catalog": {
-      "documentationUrl": "https://www.granola.ai/docs/mcp",
+      "documentationUrl": "https://www.granola.ai/mcp",
       "supportsDcr": true
     },
     "com.speakeasy.ai/okta": {
