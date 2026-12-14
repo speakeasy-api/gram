@@ -598,6 +598,10 @@ func newLocalFeatureFlags(ctx context.Context, logger *slog.Logger, csvPath stri
 	// The dashboard shows Gemini setup in local dev for the same reason, so the
 	// server allows it too. A CSV row can still turn it off.
 	inmem.SetFlag(feature.FlagGeminiConversationsImport, feature.AnyDistinctID, true)
+	// Skills over MCP is on for every org in production, and the dashboard
+	// shows its tabs in local dev, so the server serves them too. A CSV row can
+	// still turn it off.
+	inmem.SetFlag(feature.FlagSkillsOverMCP, feature.AnyDistinctID, true)
 
 	if csvPath == "" {
 		logger.DebugContext(ctx, "newLocalFeatureFlags: no csv path provided, using empty in-memory feature flag provider")
