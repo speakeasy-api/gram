@@ -155,7 +155,9 @@ func TestListProjectSuspectedProblems_KeepsTheSignInOrderAndCapsAfterIt(t *testi
 	ctx, ti := newTestService(t)
 	ctx = withProjectGrants(t, ctx, authz.ScopeProjectRead, authz.ScopeLogRead)
 	for range 7 {
-		ti.attemptAs(t, mcpconnectionattempts.GatewayScope(ti.org, ti.project, ti.server, mcpconnectionattempts.AppDCR), urn.NewUserSubject("user-"+uuid.NewString()), time.Hour, mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.CodeInvalidRemoteSession)
+		person := urn.NewUserSubject("user-" + uuid.NewString())
+		ti.servedPerson(t, ti.server, person, 3*24*time.Hour)
+		ti.attemptAs(t, mcpconnectionattempts.GatewayScope(ti.org, ti.project, ti.server, mcpconnectionattempts.AppDCR), person, time.Hour, mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.CodeInvalidRemoteSession)
 	}
 	me := urn.NewUserSubject(ti.userID)
 	ti.failOn(t, ti.org, ti.project, ti.server, me, 30*time.Hour, mcpconnectionattempts.CodeStaticKeyRejected)
@@ -857,6 +859,36 @@ func TestListProjectSuspectedProblemsOn_CountsPastTheCap(t *testing.T) {
 	require.Equal(t, int64(1), on.ProblemsTotal)
 	require.Empty(t, on.Problems, "it is past the first read, so only its count is known")
 	require.Equal(t, int64(2), on.People, "its people are counted all the same")
+}
+
+// The server read diagnostics use counts a missing account connection only once it stopped while in use.
+func TestListProjectSuspectedProblemsOn_MissingConnectionNeedsRecentUse(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestService(t)
+	ctx = withServerRead(t, ctx, authz.ScopeProjectRead, authz.ScopeLogRead)
+	fail := func(person urn.SessionSubject) {
+		ti.failOn(t, ti.org, ti.project, ti.server, person, 30*time.Hour, mcpconnectionattempts.CodeInvalidRemoteSession)
+		ti.failOn(t, ti.org, ti.project, ti.server, person, time.Hour, mcpconnectionattempts.CodeInvalidRemoteSession)
+	}
+	for range 3 {
+		fail(urn.NewUserSubject("user-" + uuid.NewString()))
+	}
+	never, err := ti.service.ListProjectSuspectedProblemsOn(ctx, ti.server.String())
+	require.NoError(t, err)
+	require.Empty(t, never.Problems, "people who never connected")
+	require.Zero(t, never.ProblemsTotal)
+	require.Zero(t, never.People)
+
+	for range 2 {
+		person := urn.NewUserSubject("user-" + uuid.NewString())
+		ti.servedPerson(t, ti.server, person, 2*24*time.Hour)
+		fail(person)
+	}
+	on, err := ti.service.ListProjectSuspectedProblemsOn(ctx, ti.server.String())
+	require.NoError(t, err)
+	require.Equal(t, int64(1), on.ProblemsTotal)
+	require.Equal(t, int64(2), on.People, "only the people whose connection stopped while in use")
+	require.Equal(t, int64(2), *on.Problems[0].PeopleOnServerCount)
 }
 
 // Sign-ins reaching their time limit open no problem, and every surface lists and counts the real one alike.

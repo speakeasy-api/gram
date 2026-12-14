@@ -338,7 +338,7 @@ type ConnectionProblem struct {
 
 func problemOf(id string, rule gen.SuspectedProblemRule, part gen.SuspectedProblemPart, headline, fact, since string, sinceStart *gen.SuspectedProblemStart, last string, people int64) ConnectionProblem {
 	// The tools report facts only; the dashboard's fact can end with advice.
-	fact = strings.ReplaceAll(fact, mcpconnectionhealth.ConnectLinkAdvice, "")
+	fact = strings.TrimSuffix(fact, " "+mcpconnectionhealth.AdminLookAdvice)
 	return ConnectionProblem{
 		ProblemID: id, Headline: plainText(headline), Fact: plainText(fact),
 		Rule: problemRules[rule], Part: partLabel(part),

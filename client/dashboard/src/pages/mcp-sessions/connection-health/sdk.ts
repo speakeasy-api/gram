@@ -387,6 +387,7 @@ function problemDetail(d: SdkSuspectedProblemDetail): SuspectedProblemDetail {
     serversTotal: d.serversTotal,
     asOf: iso(d.asOf),
     countsWidened: d.countsWidened,
+    stoppedConnections: d.stoppedConnections,
     serverCount: d.serverCount,
     serverLink: d.serverLink && {
       id: d.serverLink.id,

@@ -185,6 +185,7 @@ const DETAIL: SuspectedProblemDetail = {
   serversTotal: 1,
   asOf: "2026-11-20T12:30:00Z",
   countsWidened: false,
+  stoppedConnections: false,
   servers: [
     { server: { id: "srv_1", kind: "mcp", name: "Linear" }, attempts: 6 },
   ],
@@ -1052,6 +1053,50 @@ describe("ProblemDetailSheet: what's wrong", () => {
     expect(card().textContent).not.toContain("Recovered long ago.");
     expect(screen.getByText("Recovered long ago.")).toBeTruthy();
     expect(screen.getByText("Messages · 2")).toBeTruthy();
+  });
+
+  it.each([
+    [
+      "invalid_remote_session",
+      "It is missing, has expired, or can no longer be used.",
+    ],
+    ["invalid_grant", "The service no longer accepts this sign-in."],
+  ])(
+    "leads with the fact for account connections that stopped being accepted (%s)",
+    (reason, adminMessage) => {
+      const fact =
+        "Each of these people had calls to Linear work in the 7 days before. Now some of their calls find no usable account connection. An admin may want to look.";
+      show({
+        ...DETAIL,
+        fact,
+        stoppedConnections: true,
+        messages: [
+          {
+            reason,
+            message: "No usable connection.",
+            adminMessage,
+            attempts: 4,
+          },
+        ],
+      });
+      expect(card().textContent).toContain(fact);
+      expect(card().textContent).not.toContain(adminMessage);
+    },
+  );
+
+  it("leads with a consent failure's own message", () => {
+    show({
+      ...DETAIL,
+      fact: "The app's sign-in to Speakeasy fails.",
+      messages: [
+        {
+          reason: "invalid_remote_session",
+          message: "The agent has no usable connection.",
+          attempts: 4,
+        },
+      ],
+    });
+    expect(card().textContent).toContain("The agent has no usable connection.");
   });
 
   it("leads with the fact when the counts were widened", () => {

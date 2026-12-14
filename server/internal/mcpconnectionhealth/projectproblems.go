@@ -426,8 +426,8 @@ func (pl pageLists) shows(issuer uuid.UUID, filter string, keep func(problems.Pr
 
 // onSignIn checks the MCP sign-in's Overview for a sign-in problem, else its whole list.
 func (pl pageLists) onSignIn(issuer uuid.UUID, p problems.Problem) bool {
-	if partOf(p.Part) == partSpeakeasy {
-		return pl.shows(issuer, string(partSpeakeasy), func(q problems.Problem) bool { return partOf(q.Part) == partSpeakeasy }, p)
+	if onPart(p, partSpeakeasy) {
+		return pl.shows(issuer, string(partSpeakeasy), func(q problems.Problem) bool { return onPart(q, partSpeakeasy) }, p)
 	}
 	return pl.shows(issuer, "", func(problems.Problem) bool { return true }, p)
 }

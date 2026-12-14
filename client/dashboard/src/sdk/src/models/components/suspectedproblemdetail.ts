@@ -204,6 +204,10 @@ export type SuspectedProblemDetail = {
     | SuspectedProblemDetailConnectionFailureSource
     | undefined;
   /**
+   * True when the problem is people's own account connections to one server that had worked in the 7 days before and stopped: the fact, not a single message, says what was found.
+   */
+  stoppedConnections: boolean;
+  /**
    * Who has to fix it, unknown when that is not known.
    */
   suspectedProblemWhoFixes?: SuspectedProblemWhoFixes | undefined;
@@ -280,6 +284,7 @@ export const SuspectedProblemDetail$inboundSchema: z.ZodMiniType<
     source: z.optional(
       SuspectedProblemDetailConnectionFailureSource$inboundSchema,
     ),
+    stopped_connections: z.boolean(),
     who_fixes: z.optional(SuspectedProblemWhoFixes$inboundSchema),
   }),
   z.transform((v) => {
@@ -300,6 +305,7 @@ export const SuspectedProblemDetail$inboundSchema: z.ZodMiniType<
       "servers_total": "serversTotal",
       "since_start": "sinceStart",
       "source": "connectionFailureSource",
+      "stopped_connections": "stoppedConnections",
       "who_fixes": "suspectedProblemWhoFixes",
     });
   }),

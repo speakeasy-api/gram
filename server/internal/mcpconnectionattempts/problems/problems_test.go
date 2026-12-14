@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
@@ -676,4 +677,99 @@ func TestGroup_CountsOthersOnTheScope(t *testing.T) {
 	}
 	require.Equal(t, 1, byRule(problems.RuleSameServer).OthersOnScope, "p3 fails on the same server another way")
 	require.Equal(t, 0, byRule(problems.RuleOnePerson).OthersOnScope)
+}
+
+// noConnection is a request found no usable account connection; answered is when the server last answered the person, zero for never.
+func noConnection(person, server string, ago time.Duration, answered time.Time, opts ...episodeOption) mcpconnectionattempts.FailingPerson {
+	e := episode(person, server, mcpconnectionattempts.PartServiceSignIn, mcpconnectionattempts.CodeInvalidRemoteSession, ago, opts...)
+	e.Step = mcpconnectionattempts.StepMCPRequest.String()
+	e.LastAnsweredForPersonAt = answered
+	return e
+}
+
+// A missing account connection is a problem only when 2 or more people on one server had it working within 7 days before.
+func TestGroup_MissingConnectionCountsOnlyAfterRecentUse(t *testing.T) {
+	t.Parallel()
+	const ago = 30 * time.Hour
+	opened := now.Add(-ago)
+	never := time.Time{}
+	recent := opened.Add(-2 * 24 * time.Hour)
+	atLimit := opened.Add(-7 * 24 * time.Hour)
+	pastLimit := atLimit.Add(-time.Minute)
+	since := opened.Add(time.Minute)
+	onToken := func(e mcpconnectionattempts.FailingPerson) mcpconnectionattempts.FailingPerson {
+		e.Step, e.Part = mcpconnectionattempts.StepInboundToken.String(), mcpconnectionattempts.PartAppSignIn
+		return e
+	}
+	expiredSignIn := episode("b", s1, mcpconnectionattempts.PartAppSignIn, mcpconnectionattempts.CodeRefreshTokenRevoked, time.Hour)
+	refused := func(e mcpconnectionattempts.FailingPerson) mcpconnectionattempts.FailingPerson {
+		e.Step, e.Reason = mcpconnectionattempts.StepProviderRefresh.String(), mcpconnectionattempts.CodeInvalidGrant.String()
+		return e
+	}
+	reconnect := func(e mcpconnectionattempts.FailingPerson) mcpconnectionattempts.FailingPerson {
+		e.Step, e.Reason = mcpconnectionattempts.StepProviderRefresh.String(), mcpconnectionattempts.CodeUpstreamReconnectRequired.String()
+		return e
+	}
+	// A gateway refresh names its service connection but not the member it was for.
+	atGateway := func(e mcpconnectionattempts.FailingPerson) mcpconnectionattempts.FailingPerson {
+		e.ServerKind, e.ServerID, e.MemberID, e.ServiceClientID = "meta", s1, "", uuid.NewString()
+		return e
+	}
+	// The run opened on another reason 10 days ago; the missing connection began at opened.
+	reasonLater := func(e mcpconnectionattempts.FailingPerson) mcpconnectionattempts.FailingPerson {
+		e.OpenedAt, e.ReasonSince = opened.Add(-10*24*time.Hour), opened
+		return e
+	}
+	cases := []struct {
+		name     string
+		episodes []mcpconnectionattempts.FailingPerson
+		people   int
+	}{
+		{"never connected", []mcpconnectionattempts.FailingPerson{noConnection("a", s1, ago, never), noConnection("b", s1, ago, never), noConnection("c", s1, ago, never)}, 0},
+		{"expired after not being used for a while", []mcpconnectionattempts.FailingPerson{noConnection("a", s1, ago, pastLimit), noConnection("b", s1, ago, pastLimit)}, 0},
+		{"one person refused while in recent use", []mcpconnectionattempts.FailingPerson{noConnection("a", s1, ago, recent)}, 0},
+		{"two people refused while in recent use", []mcpconnectionattempts.FailingPerson{noConnection("a", s1, ago, recent), noConnection("b", s1, ago, recent)}, 2},
+		{"answered exactly 7 days before", []mcpconnectionattempts.FailingPerson{noConnection("a", s1, ago, atLimit), noConnection("b", s1, ago, atLimit)}, 2},
+		{"one in recent use and one idle", []mcpconnectionattempts.FailingPerson{noConnection("a", s1, ago, recent), noConnection("b", s1, ago, pastLimit)}, 0},
+		{"two in recent use on different servers", []mcpconnectionattempts.FailingPerson{noConnection("a", s1, ago, recent), noConnection("b", s2, ago, recent)}, 0},
+		{"answered only since the failure opened", []mcpconnectionattempts.FailingPerson{noConnection("a", s1, ago, since), noConnection("b", s1, ago, since)}, 0},
+		{"one in recent use does not join another reason of the same part", []mcpconnectionattempts.FailingPerson{onToken(noConnection("a", s1, ago, recent)), expiredSignIn}, 0},
+		{"found on a request and on the token step", []mcpconnectionattempts.FailingPerson{noConnection("a", s1, ago, recent), onToken(noConnection("b", s1, ago, recent))}, 2},
+		{"two found on the token step", []mcpconnectionattempts.FailingPerson{onToken(noConnection("a", s1, ago, recent)), onToken(noConnection("b", s1, ago, recent))}, 2},
+		{"before reaching a server", []mcpconnectionattempts.FailingPerson{noConnection("a", s1, ago, recent, noServer), noConnection("b", s1, ago, recent, noServer)}, 0},
+		{"one refused refresh and one missing connection in recent use", []mcpconnectionattempts.FailingPerson{refused(noConnection("a", s1, ago, recent)), noConnection("b", s1, ago, recent)}, 2},
+		{"refused refreshes after not being used for a while", []mcpconnectionattempts.FailingPerson{refused(noConnection("a", s1, ago, pastLimit)), refused(noConnection("b", s1, ago, pastLimit))}, 0},
+		{"refreshes needing sign-in again after not being used for a while", []mcpconnectionattempts.FailingPerson{reconnect(noConnection("a", s1, ago, pastLimit)), reconnect(noConnection("b", s1, ago, pastLimit))}, 0},
+		{"a refresh needing sign-in again and a refused refresh in recent use", []mcpconnectionattempts.FailingPerson{reconnect(noConnection("a", s1, ago, recent)), refused(noConnection("b", s1, ago, recent))}, 2},
+		{"refused refreshes at a gateway naming no member", []mcpconnectionattempts.FailingPerson{refused(atGateway(noConnection("a", s1, ago, recent))), refused(atGateway(noConnection("b", s1, ago, recent)))}, 0},
+		{"one refused refresh on its own", []mcpconnectionattempts.FailingPerson{refused(noConnection("a", s1, ago, recent))}, 0},
+		{"in recent use before the missing connection began, in a run opened earlier", []mcpconnectionattempts.FailingPerson{reasonLater(noConnection("a", s1, ago, recent)), reasonLater(noConnection("b", s1, ago, recent))}, 2},
+		{"two in recent use on one app version across servers", []mcpconnectionattempts.FailingPerson{noConnection("a", s1, ago, recent, app(mcpconnectionattempts.FamilyClaudeCode, "2.0.1")), noConnection("b", s2, ago, recent, app(mcpconnectionattempts.FamilyClaudeCode, "2.0.1"))}, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := problems.Group("org", tc.episodes, nil, nil, now)
+			if tc.people == 0 {
+				require.Empty(t, got)
+				return
+			}
+			require.Len(t, got, 1)
+			require.Equal(t, problems.RuleSameServer, got[0].Rule)
+			require.Equal(t, s1, got[0].Scope.Key)
+			require.Equal(t, tc.people, got[0].People)
+			require.NotEmpty(t, got[0].Part)
+		})
+	}
+}
+
+// A refusal on approving an agent is not the person's own connection, so the recent-use rule leaves it alone.
+func TestGroup_ConsentMissingConnectionIsNotOwnConnection(t *testing.T) {
+	t.Parallel()
+	e := noConnection("a", s1, 30*time.Hour, time.Time{})
+	e.Step, e.Part = mcpconnectionattempts.StepInboundConsent.String(), mcpconnectionattempts.PartAppSignIn
+	require.False(t, problems.MissingConnection(e))
+	got := problems.Group("org", []mcpconnectionattempts.FailingPerson{e}, nil, nil, now)
+	require.Len(t, got, 1)
+	require.Equal(t, problems.RuleOnePerson, got[0].Rule)
 }

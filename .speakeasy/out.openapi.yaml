@@ -38690,7 +38690,7 @@ paths:
         name: McpProjectSuspectedProblems
   /rpc/mcpConnectionHealth.listSuspectedProblems:
     post:
-      description: 'List suspected problems for a provider: 2 or more people who cannot connect now and failed the same way on one MCP server, one service or one app version, or one person failing for 24 hours. Only failures on the provider''s servers, gateways and authorization server count. Empty without mcp:write on every server of the project or log:read.'
+      description: 'List suspected problems for a provider: 2 or more people who cannot connect now and failed the same way on one MCP server, one service or one app version, or one person failing for 24 hours. A missing or unusable account connection to a server counts only for 2 or more people on one server whose calls there worked in the 7 days before. Only failures on the provider''s servers, gateways and authorization server count. Empty without mcp:write on every server of the project or log:read.'
       operationId: listMcpSuspectedProblems
       parameters:
         - allowEmptyValue: true
@@ -124999,6 +124999,9 @@ components:
             - speakeasy
           type: string
           x-speakeasy-name-override: ConnectionFailureSource
+        stopped_connections:
+          type: boolean
+          description: 'True when the problem is people''s own account connections to one server that had worked in the 7 days before and stopped: the fact, not a single message, says what was found.'
         who_fixes:
           description: Who has to fix it, unknown when that is not known.
           enum:
@@ -125020,6 +125023,7 @@ components:
         - servers_total
         - as_of
         - counts_widened
+        - stopped_connections
         - id
         - rule
         - part

@@ -37,7 +37,9 @@ type Service interface {
 	ListDeniedClients(context.Context, *ListDeniedClientsPayload) (res *ConnectionDeniedClientsResult, err error)
 	// List suspected problems for a provider: 2 or more people who cannot connect
 	// now and failed the same way on one MCP server, one service or one app
-	// version, or one person failing for 24 hours. Only failures on the provider's
+	// version, or one person failing for 24 hours. A missing or unusable account
+	// connection to a server counts only for 2 or more people on one server whose
+	// calls there worked in the 7 days before. Only failures on the provider's
 	// servers, gateways and authorization server count. Empty without mcp:write on
 	// every server of the project or log:read.
 	ListSuspectedProblems(context.Context, *ListSuspectedProblemsPayload) (res *ListSuspectedProblemsResult, err error)
@@ -636,6 +638,10 @@ type SuspectedProblemDetail struct {
 	// True when a filter list was too long to send and was left out, so the chart,
 	// messages and filters may include unrelated failures.
 	CountsWidened bool
+	// True when the problem is people's own account connections to one server that
+	// had worked in the 7 days before and stopped: the fact, not a single message,
+	// says what was found.
+	StoppedConnections bool
 	// Distinct MCP servers, gateways and toolsets its failures reached, a gateway
 	// member counted as its MCP server. Missing when some failure reached none.
 	ServerCount *int64

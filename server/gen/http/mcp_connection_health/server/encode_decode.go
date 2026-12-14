@@ -2827,6 +2827,7 @@ func marshalMcpconnectionhealthSuspectedProblemDetailToSuspectedProblemDetailRes
 		ServersTotal:           v.ServersTotal,
 		AsOf:                   v.AsOf,
 		CountsWidened:          v.CountsWidened,
+		StoppedConnections:     v.StoppedConnections,
 		ServerCount:            v.ServerCount,
 		ID:                     v.ID,
 		Rule:                   string(v.Rule),

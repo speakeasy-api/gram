@@ -2894,6 +2894,7 @@ func unmarshalSuspectedProblemDetailResponseBodyToMcpconnectionhealthSuspectedPr
 		ServersTotal:           *v.ServersTotal,
 		AsOf:                   *v.AsOf,
 		CountsWidened:          *v.CountsWidened,
+		StoppedConnections:     *v.StoppedConnections,
 		ServerCount:            v.ServerCount,
 		ID:                     *v.ID,
 		Rule:                   mcpconnectionhealth.SuspectedProblemRule(*v.Rule),

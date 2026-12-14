@@ -2298,6 +2298,10 @@ type SuspectedProblemDetailResponseBody struct {
 	// True when a filter list was too long to send and was left out, so the chart,
 	// messages and filters may include unrelated failures.
 	CountsWidened bool `form:"counts_widened" json:"counts_widened" xml:"counts_widened"`
+	// True when the problem is people's own account connections to one server that
+	// had worked in the 7 days before and stopped: the fact, not a single message,
+	// says what was found.
+	StoppedConnections bool `form:"stopped_connections" json:"stopped_connections" xml:"stopped_connections"`
 	// Distinct MCP servers, gateways and toolsets its failures reached, a gateway
 	// member counted as its MCP server. Missing when some failure reached none.
 	ServerCount *int64 `form:"server_count,omitempty" json:"server_count,omitempty" xml:"server_count,omitempty"`

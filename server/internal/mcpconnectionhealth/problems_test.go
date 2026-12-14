@@ -130,6 +130,7 @@ func TestListSuspectedProblems_ListsWhatEachPersonFixesLast(t *testing.T) {
 	ctx = withProjectGrants(t, ctx, authz.ScopeProjectRead, authz.ScopeLogRead)
 	for range 7 {
 		person := urn.NewUserSubject("user-" + uuid.NewString())
+		ti.servedPerson(t, ti.server, person, 3*24*time.Hour)
 		ti.attemptAs(t, mcpconnectionattempts.GatewayScope(ti.org, ti.project, ti.server, mcpconnectionattempts.AppDCR), person, time.Hour, mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.CodeInvalidRemoteSession)
 	}
 	me := urn.NewUserSubject(ti.userID)
@@ -144,12 +145,219 @@ func TestListSuspectedProblems_ListsWhatEachPersonFixesLast(t *testing.T) {
 	connect := res.Problems[1]
 	require.Equal(t, int64(7), connect.PeopleCount)
 	require.Equal(t, new(gen.SuspectedProblemWhoFixes("person")), connect.WhoFixes)
-	require.Equal(t, "7 people need to connect an account for Linear", connect.Headline)
-	require.Equal(t, "For each person, the connection their app asked for on Linear is missing, has expired, or can no longer be used. If their app shows a connection link, they can use it to connect or reconnect.", connect.Fact)
+	require.Equal(t, "Connections to Linear stopped working for 7 people", connect.Headline)
+	require.Equal(t, "Each of these people had calls to Linear work in the 7 days before. Now some of their calls find no usable account connection. An admin may want to look.", connect.Fact)
 
 	got := ti.getProblem(t, ctx, connect.ID)
 	require.True(t, got.Found)
 	require.Equal(t, new(gen.SuspectedProblemWhoFixes("person")), got.Problem.WhoFixes)
+	require.True(t, got.Problem.StoppedConnections)
+	other := ti.getProblem(t, ctx, res.Problems[0].ID)
+	require.True(t, other.Found)
+	require.False(t, other.Problem.StoppedConnections)
+}
+
+// servedPerson writes a request by person over their own service sign-in that the gateway answered ago before now.
+func (ti *testInstance) servedPerson(t *testing.T, gateway uuid.UUID, person urn.SessionSubject, ago time.Duration) {
+	t.Helper()
+	ti.servedOver(t, gateway, uuid.Nil, person, uuid.New(), ago)
+}
+
+// A missing account connection is listed only for 2 or more people on one server who had it working in the 7 days before.
+func TestListSuspectedProblems_MissingConnectionNeedsRecentUse(t *testing.T) {
+	t.Parallel()
+	// Each person first failed 30 hours ago, past the one-person wait, and again an hour ago.
+	const failedAgo = 30 * time.Hour
+	week := 7 * 24 * time.Hour
+	cases := []struct {
+		name     string
+		answered []time.Duration // per person, how long before now the server last answered them; 0 for never
+		listed   bool
+	}{
+		{"never connected", []time.Duration{0, 0, 0}, false},
+		{"expired after not being used for a while", []time.Duration{failedAgo + week + time.Minute, failedAgo + week + time.Minute}, false},
+		{"one person refused while in recent use", []time.Duration{failedAgo + 24*time.Hour}, false},
+		{"two people refused while in recent use", []time.Duration{failedAgo + 24*time.Hour, failedAgo + week - time.Minute}, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, ti := newTestService(t)
+			ctx = withProjectGrants(t, ctx, authz.ScopeProjectRead, authz.ScopeLogRead)
+			for _, answered := range tc.answered {
+				person := urn.NewUserSubject("user-" + uuid.NewString())
+				if answered > 0 {
+					ti.servedPerson(t, ti.server, person, answered)
+				}
+				ti.failOn(t, ti.org, ti.project, ti.server, person, failedAgo, mcpconnectionattempts.CodeInvalidRemoteSession)
+				ti.failOn(t, ti.org, ti.project, ti.server, person, time.Hour, mcpconnectionattempts.CodeInvalidRemoteSession)
+			}
+			res := ti.listProblems(t, ctx, nil, nil)
+			if !tc.listed {
+				require.Empty(t, res.Problems)
+				return
+			}
+			require.Len(t, res.Problems, 1)
+			require.Equal(t, gen.SuspectedProblemRule("same_server"), res.Problems[0].Rule)
+			require.Equal(t, int64(len(tc.answered)), res.Problems[0].PeopleCount)
+			require.Equal(t, "Connections to Linear stopped working for 2 people", res.Problems[0].Headline)
+			require.Equal(t, "Each of these people had calls to Linear work in the 7 days before. Now some of their calls find no usable account connection. An admin may want to look.", res.Problems[0].Fact)
+		})
+	}
+}
+
+// An answer on another of a person's connections after the failure does not hide the one before it.
+func TestListSuspectedProblems_MissingConnectionKeepsEvidenceBeforeTheFailure(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestService(t)
+	ctx = withProjectGrants(t, ctx, authz.ScopeProjectRead, authz.ScopeLogRead)
+	failed, working, member := uuid.New(), uuid.New(), uuid.New()
+	for range 2 {
+		person := urn.NewUserSubject("user-" + uuid.NewString())
+		ti.servedOver(t, ti.server, member, person, failed, 2*24*time.Hour)
+		ti.servedOver(t, ti.server, member, person, working, 10*time.Minute)
+		ti.failOn(t, ti.org, ti.project, ti.server, person, time.Hour, mcpconnectionattempts.CodeInvalidRemoteSession, mcpconnectionattempts.RemoteSessionClient(failed))
+	}
+	res := ti.listProblems(t, ctx, nil, nil)
+	require.Len(t, res.Problems, 1)
+	require.Equal(t, int64(2), res.Problems[0].PeopleCount)
+}
+
+// A refused refresh at a gateway counts on the member its service connection was answered on, so two people on different members are not one problem.
+func TestListSuspectedProblems_GatewayRefreshesGroupByTheirMember(t *testing.T) {
+	t.Parallel()
+	for _, sameMember := range []bool{false, true} {
+		t.Run(fmt.Sprintf("same member %v", sameMember), func(t *testing.T) {
+			t.Parallel()
+			ctx, ti := newTestService(t)
+			ctx = withProjectGrants(t, ctx, authz.ScopeProjectRead, authz.ScopeLogRead)
+			members := []uuid.UUID{uuid.New(), uuid.New()}
+			if sameMember {
+				members[1] = members[0]
+			}
+			for _, member := range members {
+				person := urn.NewUserSubject("user-" + uuid.NewString())
+				client := uuid.New()
+				ti.servedOver(t, ti.server, member, person, client, 2*24*time.Hour)
+				ti.attemptAs(t, mcpconnectionattempts.GatewayScope(ti.org, ti.project, ti.server, mcpconnectionattempts.AppDCR), person, time.Hour, mcpconnectionattempts.StepProviderRefresh, mcpconnectionattempts.CodeInvalidGrant, mcpconnectionattempts.RemoteSessionClient(client))
+			}
+			got := ti.listProblems(t, ctx, nil, nil).Problems
+			if !sameMember {
+				require.Empty(t, got)
+				return
+			}
+			require.Len(t, got, 1)
+			require.Equal(t, int64(2), got[0].PeopleCount)
+		})
+	}
+}
+
+// servedOver writes a request by person over one service connection that the gateway, or its member when not nil, answered ago before now.
+func (ti *testInstance) servedOver(t *testing.T, gateway, member uuid.UUID, person urn.SessionSubject, client uuid.UUID, ago time.Duration) {
+	t.Helper()
+	memberID := ""
+	if member != uuid.Nil {
+		memberID = member.String()
+	}
+	require.NoError(t, mcpconnectionattempts.AppendServed(t.Context(), ti.ch, []mcpconnectionattempts.Served{{
+		OrganizationID: ti.org, ProjectID: ti.project, ServerKind: "meta", ServerID: gateway.String(), MemberID: memberID,
+		SubjectURN: person.String(), AppKey: mcpconnectionattempts.AppDCR.String(), ClientFamily: "",
+		RemoteSessionClientID: client.String(), ServedAt: ti.now.Add(-ago), AnsweredAt: ti.now.Add(-ago),
+	}}))
+}
+
+// Calls answered over a shared credential, not the person's own sign-in, are not their account connection working.
+func TestListSuspectedProblems_MissingConnectionIgnoresSharedCredentials(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestService(t)
+	ctx = withProjectGrants(t, ctx, authz.ScopeProjectRead, authz.ScopeLogRead)
+	for range 2 {
+		person := urn.NewUserSubject("user-" + uuid.NewString())
+		require.NoError(t, mcpconnectionattempts.AppendServed(t.Context(), ti.ch, []mcpconnectionattempts.Served{{
+			OrganizationID: ti.org, ProjectID: ti.project, ServerKind: "meta", ServerID: ti.server.String(), MemberID: uuid.NewString(),
+			SubjectURN: person.String(), AppKey: mcpconnectionattempts.AppDCR.String(), ClientFamily: "",
+			RemoteSessionClientID: "", ServedAt: ti.now.Add(-2 * 24 * time.Hour), AnsweredAt: ti.now.Add(-2 * 24 * time.Hour),
+		}}))
+		ti.failOn(t, ti.org, ti.project, ti.server, person, time.Hour, mcpconnectionattempts.CodeInvalidRemoteSession)
+	}
+	require.Empty(t, ti.listProblems(t, ctx, nil, nil).Problems)
+}
+
+// A refusal through a gateway member counts calls the person made to the same MCP server directly.
+func TestListSuspectedProblems_MissingConnectionCountsCallsToTheServerByAnyRoute(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestService(t)
+	ctx = withProjectGrants(t, ctx, authz.ScopeProjectRead, authz.ScopeLogRead)
+	member := uuid.New()
+	for range 2 {
+		person := urn.NewUserSubject("user-" + uuid.NewString())
+		require.NoError(t, mcpconnectionattempts.AppendServed(t.Context(), ti.ch, []mcpconnectionattempts.Served{{
+			OrganizationID: ti.org, ProjectID: ti.project, ServerKind: "mcp", ServerID: member.String(), MemberID: "",
+			SubjectURN: person.String(), AppKey: mcpconnectionattempts.AppDCR.String(), ClientFamily: "",
+			RemoteSessionClientID: uuid.NewString(), ServedAt: ti.now.Add(-2 * 24 * time.Hour), AnsweredAt: ti.now.Add(-2 * 24 * time.Hour),
+		}}))
+		ti.failOn(t, ti.org, ti.project, ti.server, person, time.Hour, mcpconnectionattempts.CodeInvalidRemoteSession, mcpconnectionattempts.Member(member))
+	}
+	got := ti.listProblems(t, ctx, nil, nil).Problems
+	require.Len(t, got, 1)
+	require.Equal(t, int64(2), got[0].PeopleCount)
+}
+
+// A failure at the gateway alone counts a member's earlier answer only over the same service connection.
+func TestListSuspectedProblems_MissingConnectionAtGatewayMatchesMemberByServiceConnection(t *testing.T) {
+	t.Parallel()
+	for _, same := range []bool{false, true} {
+		t.Run(fmt.Sprintf("same service connection %v", same), func(t *testing.T) {
+			t.Parallel()
+			ctx, ti := newTestService(t)
+			ctx = withProjectGrants(t, ctx, authz.ScopeProjectRead, authz.ScopeLogRead)
+			member := uuid.New()
+			for range 2 {
+				person := urn.NewUserSubject("user-" + uuid.NewString())
+				used, failed := uuid.New(), uuid.New()
+				if same {
+					failed = used
+				}
+				require.NoError(t, mcpconnectionattempts.AppendServed(t.Context(), ti.ch, []mcpconnectionattempts.Served{{
+					OrganizationID: ti.org, ProjectID: ti.project, ServerKind: "meta", ServerID: ti.server.String(), MemberID: member.String(),
+					SubjectURN: person.String(), AppKey: mcpconnectionattempts.AppDCR.String(), ClientFamily: "",
+					RemoteSessionClientID: used.String(), ServedAt: ti.now.Add(-2 * 24 * time.Hour), AnsweredAt: ti.now.Add(-2 * 24 * time.Hour),
+				}}))
+				ti.failOn(t, ti.org, ti.project, ti.server, person, time.Hour, mcpconnectionattempts.CodeInvalidRemoteSession, mcpconnectionattempts.RemoteSessionClient(failed))
+			}
+			got := ti.listProblems(t, ctx, nil, nil).Problems
+			if !same {
+				require.Empty(t, got)
+				return
+			}
+			require.Len(t, got, 1)
+			require.Equal(t, int64(2), got[0].PeopleCount)
+		})
+	}
+}
+
+// A stopped-connections problem found on both sign-ins stays on the Speakeasy sign-in list under the same id.
+func TestListSuspectedProblems_MixedStoppedConnectionsStayOnTheSignInList(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestService(t)
+	ctx = withProjectGrants(t, ctx, authz.ScopeProjectRead, authz.ScopeLogRead)
+	speakeasy := new(gen.SuspectedProblemPart("speakeasy"))
+	fail := func(step mcpconnectionattempts.Step) {
+		person := urn.NewUserSubject("user-" + uuid.NewString())
+		ti.servedPerson(t, ti.server, person, 3*24*time.Hour)
+		ti.attemptAs(t, mcpconnectionattempts.GatewayScope(ti.org, ti.project, ti.server, mcpconnectionattempts.AppDCR), person, time.Hour, step, mcpconnectionattempts.CodeInvalidRemoteSession)
+	}
+	fail(mcpconnectionattempts.StepInboundToken)
+	fail(mcpconnectionattempts.StepInboundToken)
+	before := ti.listProblems(t, ctx, nil, speakeasy).Problems
+	require.Len(t, before, 1)
+
+	fail(mcpconnectionattempts.StepMCPRequest)
+	after := ti.listProblems(t, ctx, nil, speakeasy).Problems
+	require.Len(t, after, 1)
+	require.Equal(t, before[0].ID, after[0].ID)
+	require.Equal(t, int64(3), after[0].PeopleCount)
+	require.Len(t, ti.listProblems(t, ctx, nil, new(gen.SuspectedProblemPart("service"))).Problems, 1)
 }
 
 func TestListSuspectedProblems_FiltersByPart(t *testing.T) {

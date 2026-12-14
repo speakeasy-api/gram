@@ -1654,3 +1654,94 @@ func TestReadFailingNow_ALaterFoldedRowLeavesTheStartUnknown(t *testing.T) {
 	require.Equal(t, f.at(2*time.Hour), got[0].OpenedAt)
 	require.Equal(t, StartEarliestSeen, got[0].Start)
 }
+
+// Recent use is read up to when the run's latest reason began, not when an earlier reason opened the run; another app answering does not end the run.
+func TestFailingNow_RecentUseIsReadUpToTheMissingConnection(t *testing.T) {
+	t.Parallel()
+	f := newFailingFixture(t)
+	p := person()
+	f.attempt(f.direct(AppDCR), 3*time.Hour, StepInboundToken, CodeRefreshTokenRevoked, Subject(&p))
+	f.attempt(f.direct(AppDCR), 2*time.Hour, StepInboundToken, CodeInvalidRemoteSession, Subject(&p))
+	f.attempt(f.direct(AppDCR), time.Hour, StepInboundToken, CodeInvalidRemoteSession, Subject(&p))
+	own := f.onServer(p, AppFirstParty)
+	own.RemoteSessionClientID = uuid.NewString()
+	f.answered(own, 150*time.Minute)
+
+	got := f.failing()
+	require.Len(t, got, 1)
+	require.Equal(t, f.at(3*time.Hour), got[0].OpenedAt.UTC())
+	require.Equal(t, f.at(2*time.Hour), got[0].ReasonSince.UTC())
+	require.Equal(t, f.at(150*time.Minute), got[0].LastAnsweredForPersonAt.UTC())
+}
+
+// Only answers over the person's own service sign-in count as their account connection working.
+func TestFailingNow_RecentUseNeedsTheirOwnSignIn(t *testing.T) {
+	t.Parallel()
+	f := newFailingFixture(t)
+	p := person()
+	f.attempt(f.direct(AppDCR), time.Hour, StepMCPRequest, CodeInvalidRemoteSession, Subject(&p))
+	f.answered(f.onServer(p, AppDCR), 2*time.Hour)
+
+	got := f.failing()
+	require.Len(t, got, 1)
+	require.True(t, got[0].LastAnsweredForPersonAt.IsZero(), "a shared credential answered, not their own")
+}
+
+// Calls to the same MCP server count whichever route reached it: directly, or as a member of any gateway.
+func TestFailingNow_RecentUseCountsEveryRouteToTheServer(t *testing.T) {
+	t.Parallel()
+	f := newFailingFixture(t)
+	gatewayA, gatewayB := uuid.New(), uuid.New()
+	viaGateway, direct := person(), person()
+	f.attempt(GatewayScope(f.org, f.project, gatewayB, AppDCR), time.Hour, StepMCPRequest, CodeInvalidRemoteSession, Subject(&viaGateway), Member(f.server))
+	f.attempt(GatewayScope(f.org, f.project, gatewayB, AppDCR), time.Hour, StepMCPRequest, CodeInvalidRemoteSession, Subject(&direct), Member(f.server))
+	memberA := f.conn(viaGateway, serverKindMeta, gatewayA, AppDCR)
+	memberA.MemberID, memberA.RemoteSessionClientID = f.server.String(), uuid.NewString()
+	f.answered(memberA, 2*time.Hour)
+	onServer := f.onServer(direct, AppDCR)
+	onServer.RemoteSessionClientID = uuid.NewString()
+	f.answered(onServer, 3*time.Hour)
+
+	got := map[string]time.Time{}
+	for _, e := range f.failing() {
+		got[e.SubjectURN] = e.LastAnsweredForPersonAt.UTC()
+	}
+	require.Equal(t, map[string]time.Time{viaGateway.String(): f.at(2 * time.Hour), direct.String(): f.at(3 * time.Hour)}, got)
+}
+
+// A provider refusing to refresh the person's connection is read like a missing one.
+func TestFailingNow_RecentUseIsReadForARefusedRefresh(t *testing.T) {
+	t.Parallel()
+	f := newFailingFixture(t)
+	p := person()
+	connection := uuid.NewString()
+	f.attempt(f.direct(AppDCR), time.Hour, StepProviderRefresh, CodeInvalidGrant, Subject(&p))
+	own := f.onServer(p, AppDCR)
+	own.RemoteSessionClientID = connection
+	f.answered(own, 2*time.Hour)
+
+	got := f.failing()
+	require.Len(t, got, 1)
+	require.Equal(t, f.at(2*time.Hour), got[0].LastAnsweredForPersonAt.UTC())
+}
+
+// A refresh at a gateway names only its service connection: it is put on the one member the person was answered on over it.
+func TestFailingNow_AGatewayRefreshIsPutOnTheMemberItsConnectionServed(t *testing.T) {
+	t.Parallel()
+	f := newFailingFixture(t)
+	gateway, github, linear := uuid.New(), uuid.New(), uuid.New()
+	p := person()
+	connection := uuid.New()
+	f.attempt(GatewayScope(f.org, f.project, gateway, AppDCR), time.Hour, StepProviderRefresh, CodeInvalidGrant, Subject(&p), RemoteSessionClient(connection))
+	onGitHub := f.conn(p, serverKindMeta, gateway, AppDCR)
+	onGitHub.MemberID, onGitHub.RemoteSessionClientID = github.String(), connection.String()
+	f.answered(onGitHub, 2*time.Hour)
+	onLinear := f.conn(p, serverKindMeta, gateway, AppDCR)
+	onLinear.MemberID, onLinear.RemoteSessionClientID = linear.String(), uuid.NewString()
+	f.answered(onLinear, 3*time.Hour)
+
+	got := f.failing()
+	require.Len(t, got, 1)
+	require.Equal(t, github.String(), got[0].MemberID)
+	require.Equal(t, f.at(2*time.Hour), got[0].LastAnsweredForPersonAt.UTC())
+}

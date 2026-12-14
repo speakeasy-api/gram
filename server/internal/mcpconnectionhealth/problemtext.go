@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts/attemptlog"
@@ -20,11 +21,8 @@ var headlines = map[problems.Rule][2]string{
 	problems.RuleOnePerson:      {"{scope} can't sign in{place}", "{scope} can't connect{place}"},
 }
 
-// connectHeadline names the servers whatever the rule.
-const (
-	connectHeadline     = "{people} {need} to connect an account for {servers}"
-	connectHeadlineMany = "{people} {need} to connect accounts for {servers}"
-)
+// stoppedHeadline is people's account connections to one server that stopped being accepted.
+const stoppedHeadline = "Connections to {server} stopped working for {people}"
 
 // The fact sentences. Each states only what the episodes establish.
 const (
@@ -44,13 +42,9 @@ const (
 	factOtherAppSome  = "Another app worked on at least one of {servers} in this time."
 	factOtherAppEach  = "Another app worked on each of {servers} in this time."
 
-	factTheyUse        = "They use {app}."
-	factConnect        = "For each person, the connection their app asked for on {server} is missing, has expired, or can no longer be used."
-	factConnectSome    = "For each person, the connection their app asked for on at least one of these servers is missing, has expired, or can no longer be used."
-	factConnectOne     = "The connection their app asked for on {server} is missing, has expired, or can no longer be used."
-	factConnectOneEach = "The connection their app asked for on each of these servers is missing, has expired, or can no longer be used."
-	// ConnectLinkAdvice is advice, not a fact: the Platform MCP tools leave it out.
-	ConnectLinkAdvice = "If their app shows a connection link, they can use it to connect or reconnect."
+	factStopped = "Each of these people had calls to {server} work in the {days} days before. Now some of their calls find no usable account connection."
+	// AdminLookAdvice is advice, not a fact: the Platform MCP tools leave it out.
+	AdminLookAdvice = "An admin may want to look."
 )
 
 // savedCredentialReasons fail a saved key or shared credential: nobody signs in.
@@ -78,39 +72,19 @@ const (
 	headlineToServers = " to {count} MCP servers"
 )
 
-// missingConnection reports a run with no usable account connection; consent also records it for an agent's.
-func missingConnection(e mcpconnectionattempts.FailingPerson) bool {
-	return e.Reason == mcpconnectionattempts.CodeInvalidRemoteSession.String() && e.Step != mcpconnectionattempts.StepInboundConsent.String()
-}
-
-// needsOwnConnection reports that every run ended on a server with no usable account connection for it.
-func needsOwnConnection(p problems.Problem) bool {
-	if len(p.Episodes) == 0 {
-		return false
-	}
-	for _, e := range p.Episodes {
-		if !missingConnection(e) || !e.OnMCPServer() {
-			return false
-		}
-	}
-	return true
+// stoppedConnections reports a server's people whose account connections all stopped being accepted:
+// grouping lists those only on one server, after the server answered them.
+func stoppedConnections(p problems.Problem) bool {
+	return p.Rule == problems.RuleSameServer && len(p.Episodes) > 0 && !slices.ContainsFunc(p.Episodes, func(e mcpconnectionattempts.FailingPerson) bool { return !problems.MissingConnection(e) })
 }
 
 func headline(n names, p problems.Problem, scope string) string {
 	part := 1
-	if p.Part == mcpconnectionattempts.PartAppSignIn && !slices.ContainsFunc(p.Episodes, missingConnection) {
+	if p.Part == mcpconnectionattempts.PartAppSignIn && !slices.ContainsFunc(p.Episodes, problems.MissingConnection) {
 		part = 0
 	}
-	if needsOwnConnection(p) {
-		people, need := fmt.Sprintf("%d people", p.People), "need"
-		if p.Rule == problems.RuleOnePerson {
-			people, need = scope, "needs"
-		}
-		template := connectHeadline
-		if reachedServers(p) > 1 {
-			template = connectHeadlineMany
-		}
-		return fill(template, "{people}", people, "{need}", need, "{servers}", serversPhrase(n, p))
+	if stoppedConnections(p) {
+		return fill(stoppedHeadline, "{server}", scope, "{people}", fmt.Sprintf("%d people", p.People))
 	}
 	place := ""
 	if p.Rule == problems.RuleOnePerson {
@@ -130,8 +104,8 @@ func headline(n names, p problems.Problem, scope string) string {
 
 // fact states what failed in plain words, using the catalog's own sentences.
 func fact(n names, p problems.Problem) string {
-	if needsOwnConnection(p) {
-		return strings.Join(append(sharedAppFact(p, false), connectFact(n, p), ConnectLinkAdvice), " ")
+	if stoppedConnections(p) {
+		return strings.Join(append(sharedAppFact(p, false), fill(factStopped, "{server}", scopeServer(n, p), "{days}", strconv.Itoa(int(problems.RecentUse/(24*time.Hour)))), AdminLookAdvice), " ")
 	}
 	var out []string
 	servers := problemServers(p)
@@ -168,11 +142,11 @@ func fact(n names, p problems.Problem) string {
 		adminSentence = meaning.WhatHappenedForAdmin
 	}
 	switch {
-	case p.Part == mcpconnectionattempts.PartAppSignIn && !slices.ContainsFunc(p.Episodes, func(e mcpconnectionattempts.FailingPerson) bool { return !missingConnection(e) }):
+	case p.Part == mcpconnectionattempts.PartAppSignIn && !slices.ContainsFunc(p.Episodes, func(e mcpconnectionattempts.FailingPerson) bool { return !problems.MissingConnection(e) }):
 		if adminSentence == "" {
 			out = append(out, factNoConnection)
 		}
-	case p.Part == mcpconnectionattempts.PartAppSignIn && slices.ContainsFunc(p.Episodes, missingConnection):
+	case p.Part == mcpconnectionattempts.PartAppSignIn && slices.ContainsFunc(p.Episodes, problems.MissingConnection):
 		out = append(out, factAppOrConnect)
 	case p.Part == mcpconnectionattempts.PartAppSignIn:
 		out = append(out, factAppSignIn)
@@ -247,18 +221,12 @@ func memberVerdict(e mcpconnectionattempts.FailingPerson) bool {
 	return e.Step == mcpconnectionattempts.StepDiscoveryMember.String() && e.Reason == mcpconnectionattempts.CodeProviderRejected.String()
 }
 
-// connectFact says whose connection is missing on which servers.
-func connectFact(n names, p problems.Problem) string {
-	switch one, several := p.People == 1, reachedServers(p) > 1; {
-	case one && several:
-		return factConnectOneEach
-	case several:
-		return factConnectSome
-	case one:
-		return fill(factConnectOne, "{server}", serversPhrase(n, p))
-	default:
-		return fill(factConnect, "{server}", serversPhrase(n, p))
+// scopeServer names the problem's server, or "the server" when it has no name.
+func scopeServer(n names, p problems.Problem) string {
+	if name := serversPhrase(n, p); name != "" && name != "an MCP server" {
+		return name
 	}
+	return "the server"
 }
 
 // sharedAppFact names the app every person uses, unless the headline does.
@@ -270,8 +238,6 @@ func sharedAppFact(p problems.Problem, headlineNamesApp bool) []string {
 	switch {
 	case p.People > 1:
 		return []string{fill(factAllUse, "{app}", app)}
-	case needsOwnConnection(p):
-		return []string{fill(factTheyUse, "{app}", app)}
 	default:
 		return []string{fill(factUses, "{app}", app)}
 	}

@@ -59,6 +59,11 @@ func partOf(p mcpconnectionattempts.Part) gen.SuspectedProblemPart {
 	return partService
 }
 
+// onPart reports whether the problem, or any of its runs, broke on the part.
+func onPart(p problems.Problem, part gen.SuspectedProblemPart) bool {
+	return partOf(p.Part) == part || slices.ContainsFunc(p.Episodes, func(e mcpconnectionattempts.FailingPerson) bool { return partOf(e.Part) == part })
+}
+
 // listed is the provider's problems as one request sees them.
 type listed struct {
 	loggingEnabled bool
@@ -199,7 +204,7 @@ func (s *Service) ListSuspectedProblems(ctx context.Context, payload *gen.ListSu
 	}
 	result := &gen.ListSuspectedProblemsResult{LoggingEnabled: l.loggingEnabled, ViewerScope: c.viewerScope(), PeopleHidden: c.peopleHiddenField(), Problems: []*gen.SuspectedProblem{}, ProblemsTotal: 0}
 	if payload.Part != nil {
-		l.problems = slices.DeleteFunc(l.problems, func(p problems.Problem) bool { return partOf(p.Part) != *payload.Part })
+		l.problems = slices.DeleteFunc(l.problems, func(p problems.Problem) bool { return !onPart(p, *payload.Part) })
 	}
 	l.problems, result.ProblemsTotal = capProblems(l.problems, maxProblems)
 	if len(l.problems) == 0 {
@@ -725,6 +730,7 @@ func detailView(n names, p problems.Problem, view *gen.SuspectedProblem, widened
 		ServersTotal:           int64(rows.serversTotal),
 		AsOf:                   formatTime(asOf),
 		CountsWidened:          widened,
+		StoppedConnections:     stoppedConnections(p),
 		ServerCount:            nil,
 		ServerLink:             nil,
 		ID:                     view.ID,

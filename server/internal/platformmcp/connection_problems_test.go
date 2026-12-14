@@ -380,13 +380,14 @@ func TestExplainConnectionProblem_FactsOnly(t *testing.T) {
 	f := newConnectionProblemsFixture(t, "platform_mcp_connection_problems_facts_only")
 	f.health.problem = &gen.GetSuspectedProblemResult{LoggingEnabled: true, ViewerScope: "all", Found: true, Problem: &gen.SuspectedProblemDetail{
 		ID: "one", Rule: "same_server", Part: "app_sign_in", Since: "2026-12-01T10:00:00Z", LastFailedAt: "2026-12-01T11:00:00Z", PeopleCount: 60,
-		Headline: "60 people need to connect an account for Linear", Fact: "The connection their app asked for on Linear is missing, has expired, or can no longer be used. " + mcpconnectionhealth.ConnectLinkAdvice,
+		Headline: "Connections to Linear stopped working for 60 people", Fact: "Each of these people had calls to Linear work in the 7 days before. Now some of their calls find no usable account connection. " + mcpconnectionhealth.AdminLookAdvice,
 		Messages:      []*gen.SuspectedProblemMessage{{Reason: "invalid_remote_session", Message: "m", Attempts: 400}},
 		CountsWidened: true, AsOf: "2026-12-01T12:00:00Z",
 	}}
 	got, err := f.service.ExplainConnectionProblem(f.ctx, f.principal, ExplainConnectionProblemInput{ProjectID: f.project.ID.String(), ProjectSlug: "", ProblemID: "one", SignInID: ""})
 	require.NoError(t, err)
-	require.NotContains(t, got.Problem.Fact, "connection link")
+	require.NotContains(t, got.Problem.Fact, "admin may want to look")
+	require.Contains(t, got.Problem.Fact, "no usable account connection")
 }
 
 // A server's problems past the first read still count, and the answer never says there are none.
@@ -405,7 +406,7 @@ func TestConnectionProblemNamesNoStepItDidNotRecord(t *testing.T) {
 	t.Parallel()
 	for _, part := range []gen.SuspectedProblemPart{"speakeasy", "service"} {
 		for _, rule := range []gen.SuspectedProblemRule{"same_service", "same_server", "same_app_version", "one_person"} {
-			got := problemOf("id", rule, part, "2 people need to connect an account for Linear", "On Linear.", "", nil, "", 2)
+			got := problemOf("id", rule, part, "Connections to Linear stopped working for 2 people", "On Linear.", "", nil, "", 2)
 			require.NotEmpty(t, got.Rule, "%s %s", part, rule)
 			require.NotContains(t, got.Rule, "signed in", "%s %s", part, rule)
 			require.NotContains(t, got.Rule, "not connected", "%s %s", part, rule)

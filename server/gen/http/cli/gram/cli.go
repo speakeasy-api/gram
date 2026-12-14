@@ -22453,7 +22453,7 @@ func mcpConnectionHealthUsage() {
 	fmt.Fprintln(os.Stderr, `    get-sign-in-summary: Count sign-ins and renewals through a provider per time bucket, split by whether they succeeded.`)
 	fmt.Fprintln(os.Stderr, `    get-session-activity: Count a provider's active sessions per day and report the average session length.`)
 	fmt.Fprintln(os.Stderr, `    list-denied-clients: List apps refused at sign-in through a provider, with the reason and the last time.`)
-	fmt.Fprintln(os.Stderr, `    list-suspected-problems: List suspected problems for a provider: 2 or more people who cannot connect now and failed the same way on one MCP server, one service or one app version, or one person failing for 24 hours. Only failures on the provider's servers, gateways and authorization server count. Empty without mcp:write on every server of the project or log:read.`)
+	fmt.Fprintln(os.Stderr, `    list-suspected-problems: List suspected problems for a provider: 2 or more people who cannot connect now and failed the same way on one MCP server, one service or one app version, or one person failing for 24 hours. A missing or unusable account connection to a server counts only for 2 or more people on one server whose calls there worked in the 7 days before. Only failures on the provider's servers, gateways and authorization server count. Empty without mcp:write on every server of the project or log:read.`)
 	fmt.Fprintln(os.Stderr, `    get-suspected-problem: Get one suspected problem of a provider by id. Not found once it has cleared, or without mcp:write on every server of the project or log:read.`)
 	fmt.Fprintln(os.Stderr, `    list-project-suspected-problems: List the project's suspected problems across all its MCP sign-ins, grouped and counted from this project's failures only, in the same order as one MCP sign-in's list. A problem names an MCP sign-in, and an MCP server, only when that page lists the same problem. A member without mcp:write on every server of the project or log:read gets an empty list. API keys and impersonation sessions outside the demo organization get 403.`)
 	fmt.Fprintln(os.Stderr)
@@ -22615,7 +22615,7 @@ func mcpConnectionHealthListSuspectedProblemsUsage() {
 
 	// Description
 	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, `List suspected problems for a provider: 2 or more people who cannot connect now and failed the same way on one MCP server, one service or one app version, or one person failing for 24 hours. Only failures on the provider's servers, gateways and authorization server count. Empty without mcp:write on every server of the project or log:read.`)
+	fmt.Fprintln(os.Stderr, `List suspected problems for a provider: 2 or more people who cannot connect now and failed the same way on one MCP server, one service or one app version, or one person failing for 24 hours. A missing or unusable account connection to a server counts only for 2 or more people on one server whose calls there worked in the 7 days before. Only failures on the provider's servers, gateways and authorization server count. Empty without mcp:write on every server of the project or log:read.`)
 
 	// Flags list
 	fmt.Fprintln(os.Stderr, `    -body JSON: `)

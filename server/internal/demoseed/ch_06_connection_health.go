@@ -28,10 +28,11 @@ type healthGen struct {
 }
 
 // servedKey is one connection as mcp_connection_last_served keys it.
-type servedKey struct{ kind, server, member, subject, app, family string }
+type servedKey struct{ kind, server, member, subject, app, family, client string }
 
-// servedRequest is a request of the person's app that the server answered. It has no event row.
-func (g *healthGen) servedRequest(p healthPerson, server, member string, at time.Time) {
+// servedRequest is a request of the person's app that the server answered, over their own service
+// sign-in named client, or none when empty. It has no event row.
+func (g *healthGen) servedRequest(p healthPerson, server, member, client string, at time.Time) {
 	// Moved back rather than dropped, so whether the row exists never depends on the seed's second.
 	if latest := g.clk.now.Add(-5 * time.Second); at.After(latest) {
 		at = latest
@@ -44,13 +45,13 @@ func (g *healthGen) servedRequest(p healthPerson, server, member string, at time
 	if member != "" {
 		memberID = g.s.healthServerID(member).String()
 	}
-	k := servedKey{kind: kind, server: id, member: memberID, subject: urn.NewUserSubject(g.userID(p)).String(), app: g.healthApp(p.family).String(), family: p.family}
+	k := servedKey{kind: kind, server: id, member: memberID, subject: urn.NewUserSubject(g.userID(p)).String(), app: g.healthApp(p.family).String(), family: p.family, client: client}
 	if prev, ok := g.served[k]; ok && !at.After(prev.ServedAt) {
 		return
 	}
 	g.served[k] = mcpconnectionattempts.Served{
 		OrganizationID: g.s.orgID(), ProjectID: g.s.projectID(), ServerKind: k.kind, ServerID: k.server, MemberID: k.member,
-		SubjectURN: k.subject, AppKey: k.app, ClientFamily: k.family, RemoteSessionClientID: "", ServedAt: at, AnsweredAt: at,
+		SubjectURN: k.subject, AppKey: k.app, ClientFamily: k.family, RemoteSessionClientID: k.client, ServedAt: at, AnsweredAt: at,
 	}
 }
 
@@ -257,7 +258,7 @@ func (g *healthGen) listing(p healthPerson, t time.Time, missing string) {
 	}
 	a.row(mcpconnectionattempts.StepDiscoveryListing, what, t.Add(4*time.Second), true, g.person(p))
 	if missing == "" {
-		g.servedRequest(p, healthGatewayKey, "", t.Add(4*time.Second))
+		g.servedRequest(p, healthGatewayKey, "", "", t.Add(4*time.Second))
 	}
 }
 
@@ -457,7 +458,7 @@ func (g *healthGen) baseline() {
 			// After a sign-in or renewal the app usually makes requests the server answers.
 			if requestAt := when.Add(g.r.span(time.Minute, 20*time.Minute)); (kind == "renewal" || kind == "service_renewal" || kind == "sign_in") &&
 				g.r.float() < .6 && !g.busyLater(p, server, requestAt) {
-				g.servedRequest(p, server, "", requestAt)
+				g.servedRequest(p, server, "", "", requestAt)
 			}
 		}
 	}
@@ -470,7 +471,7 @@ var healthBlips = map[string]bool{"renewal_fail": true, "service_fail": true, "r
 // gateway member's service, and listing the gateway's tools.
 func (g *healthGen) recovered(p healthPerson, server, member string, at time.Time) {
 	g.signIn(p, server, at, healthConnected)
-	g.servedRequest(p, server, member, at.Add(healthRecoveryServeDelay))
+	g.servedRequest(p, server, member, "", at.Add(healthRecoveryServeDelay))
 	if server == healthGatewayKey {
 		g.serviceRenewal(p, server, member, at.Add(time.Minute), mcpconnectionattempts.ResultRefreshed)
 		g.listing(p, at.Add(2*time.Minute), "")
@@ -606,7 +607,7 @@ func (g *healthGen) storyLinear() {
 	}{{"priya", 11, 12}, {"sofia", 11, 19}, {"omar", 11, 26}, {"sam", 11, 41}, {"priya", 12, 8}} {
 		if t := at(0, r.hour, r.minute, 0); t.Before(g.clk.now) {
 			g.serviceRenewal(g.personByKey(r.who), "linear", "", t, mcpconnectionattempts.ResultRefreshed)
-			g.servedRequest(g.personByKey(r.who), "linear", "", t.Add(time.Minute))
+			g.servedRequest(g.personByKey(r.who), "linear", "", "", t.Add(time.Minute))
 		}
 	}
 	for _, r := range []struct {
@@ -615,7 +616,7 @@ func (g *healthGen) storyLinear() {
 	}{{"mei", 33}, {"jonas", 36}} {
 		if t := at(0, 11, r.minute, 0); t.Before(g.clk.now) {
 			g.serviceRenewal(g.personByKey(r.who), healthGatewayKey, "linear", t, mcpconnectionattempts.ResultRefreshed)
-			g.servedRequest(g.personByKey(r.who), healthGatewayKey, "linear", t.Add(time.Minute))
+			g.servedRequest(g.personByKey(r.who), healthGatewayKey, "linear", "", t.Add(time.Minute))
 		}
 	}
 }
@@ -659,7 +660,7 @@ func (g *healthGen) storyCursor() {
 	for _, t := range g.spread(at(-2, 11, 0, 0), g.clk.now.Add(-time.Hour), 9) {
 		g.renewal(g.personByKey("sofia"), "github", t, mcpconnectionattempts.ResultRefreshed)
 	}
-	g.servedRequest(g.personByKey("sam"), "github", "", g.clk.now.Add(-25*time.Minute))
+	g.servedRequest(g.personByKey("sam"), "github", "", "", g.clk.now.Add(-25*time.Minute))
 }
 
 // storyWiki: Internal Wiki rejects its saved key since yesterday afternoon.
@@ -737,7 +738,7 @@ func (g *healthGen) storyNow() {
 	g.begin(now.Add(-19*time.Minute), "notion", mcpconnectionattempts.AppDCR).row(mcpconnectionattempts.StepInboundAuthorize, mcpconnectionattempts.ResultAccepted, now.Add(-19*time.Minute), false, g.network(1, mcpconnectionattempts.FamilyBrowser, ""))
 	g.renewal(g.personByKey("felix"), "notion", g.clk.cursorNotionFailure(), mcpconnectionattempts.CodeRefreshTokenUsedByOtherApp)
 	// Claude Code works on Notion after it, so Felix's failure there joins the Cursor 2.0.1 problem.
-	g.servedRequest(g.personByKey("jonas"), "notion", "", now.Add(-4*time.Minute))
+	g.servedRequest(g.personByKey("jonas"), "notion", "", "", now.Add(-4*time.Minute))
 	g.signIn(g.personByKey("theo"), "support", now.Add(-33*time.Minute), signInEnd{step: mcpconnectionattempts.StepInboundConsent, what: mcpconnectionattempts.CodeCanceled, unfinished: false})
 	for i, key := range []string{"sam", "priya", "ana", "mei", "sofia", "jonas", "omar"} {
 		p := g.personByKey(key)
@@ -750,11 +751,12 @@ func (g *healthGen) storyNow() {
 	}
 }
 
-// storyConnect: Ana and Mei's apps ask for Support Desk, where neither has connected an account.
+// storyConnect: Ana and Mei used Support Desk two days ago; now their account connections are not accepted.
 // It draws nothing, so the stories before it keep their rows.
 func (g *healthGen) storyConnect() {
 	for i, key := range []string{"ana", "mei"} {
 		p := g.personByKey(key)
+		g.servedRequest(p, "support", "", g.s.det("health-own-sign-in-support").String(), g.clk.now.Add(-2*24*time.Hour+time.Duration(i)*time.Hour))
 		for k := range 4 {
 			t := g.clk.now.Add(-3*time.Hour + time.Duration(i)*7*time.Minute + time.Duration(k)*50*time.Minute)
 			f := g.person(p)

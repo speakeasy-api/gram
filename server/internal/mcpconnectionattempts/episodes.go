@@ -71,6 +71,9 @@ type Episode struct {
 	// Start says whether OpenedAt is when the run began or only the earliest failure read.
 	Start Start
 
+	// ReasonSince is when the unbroken run of failures with the latest reason began, no earlier than OpenedAt.
+	ReasonSince time.Time
+
 	// LastFailureAt is when the latest failure ended.
 	LastFailureAt time.Time
 
@@ -127,12 +130,33 @@ type EpisodeApp struct {
 
 // BackingServerID is the mcp_servers id reached (server or gateway member), else empty.
 func (e Episode) BackingServerID() string {
+	return backingServerID(e.ServerKind, e.ServerID, e.MemberID)
+}
+
+// memberOver is the one gateway member e's person was answered on over e's service connection,
+// empty when there is none or more than one.
+func (ev evidence) memberOver(e Episode) string {
+	member := ""
+	for _, s := range ev.served[serverRef{kind: e.ServerKind, id: e.ServerID}] {
+		if s.SubjectURN != e.SubjectURN || s.MemberID == "" || s.RemoteSessionClientID != e.ServiceClientID {
+			continue
+		}
+		if member != "" && member != s.MemberID {
+			return ""
+		}
+		member = s.MemberID
+	}
+	return member
+}
+
+// backingServerID is the mcp_servers id a server kind, id and gateway member reach, else empty.
+func backingServerID(kind, server, member string) string {
 	var raw string
-	switch e.ServerKind {
+	switch kind {
 	case serverKindMCP:
-		raw = e.ServerID
+		raw = server
 	case serverKindMeta:
-		raw = e.MemberID
+		raw = member
 	}
 	id, err := uuid.Parse(raw)
 	if err != nil {
@@ -151,6 +175,19 @@ func (e Episode) GatewayID() string {
 		return ""
 	}
 	return id.String()
+}
+
+// NoAccountConnection reports a failure that found no usable account connection for the person:
+// none ready for a request, or the provider refusing to refresh one or asking them to sign in again. Consent records the former
+// for an agent's connection, which is not the person's.
+func NoAccountConnection(step, reason string) bool {
+	switch {
+	case reason == CodeInvalidRemoteSession.name:
+		return step != StepInboundConsent.name
+	case step == StepProviderRefresh.name:
+		return reason == CodeInvalidGrant.name || reason == CodeUpstreamReconnectRequired.name
+	}
+	return false
 }
 
 // OnMCPServer reports whether the episode's server is an MCP server, gateway or toolset, by its kind and id only.
@@ -364,10 +401,14 @@ type evidence struct {
 	// answer per member, on the failing servers.
 	served  map[serverRef][]lastServed
 	answers map[serverRef][]lastServed
+
+	// backing are the failing people's connections that used their own service sign-in, by the
+	// MCP server reached directly or as a gateway member, read for runs with no usable one.
+	backing map[string][]lastServed
 }
 
-func indexEvidence(attempts []attemptFacts, served, answers []lastServed, now time.Time) evidence {
-	ev := evidence{signIns: map[string][]signIn{}, served: map[serverRef][]lastServed{}, answers: map[serverRef][]lastServed{}}
+func indexEvidence(attempts []attemptFacts, served, answers, backing []lastServed, now time.Time) evidence {
+	ev := evidence{signIns: map[string][]signIn{}, served: map[serverRef][]lastServed{}, answers: map[serverRef][]lastServed{}, backing: map[string][]lastServed{}}
 	for _, s := range served {
 		ref := serverRef{kind: s.ServerKind, id: s.ServerID}
 		ev.served[ref] = append(ev.served[ref], s)
@@ -375,6 +416,11 @@ func indexEvidence(attempts []attemptFacts, served, answers []lastServed, now ti
 	for _, s := range answers {
 		ref := serverRef{kind: s.ServerKind, id: s.ServerID}
 		ev.answers[ref] = append(ev.answers[ref], s)
+	}
+	for _, s := range backing {
+		if id := backingServerID(s.ServerKind, s.ServerID, s.MemberID); id != "" {
+			ev.backing[id] = append(ev.backing[id], s)
+		}
 	}
 	for _, a := range attempts {
 		s := signIn{
@@ -521,6 +567,45 @@ func (ev evidence) answered(kind, server, member string) time.Time {
 	return at
 }
 
+// answeredBefore is the latest answer, from from and no later than e's latest reason began, given
+// to e's person over their own service sign-in: on the MCP server e reached, directly or through any
+// gateway, else on e's route. A failure at a gateway alone counts only its own service connection.
+func (ev evidence) answeredBefore(e Episode, from time.Time) time.Time {
+	before := e.ReasonSince
+	if before.IsZero() {
+		before = e.OpenedAt
+	}
+	var at time.Time
+	keep := func(s lastServed) {
+		if s.SubjectURN == e.SubjectURN && s.RemoteSessionClientID != "" && !s.AnsweredAt.After(before) && !s.AnsweredAt.Before(from) {
+			at = later(at, s.AnsweredAt)
+		}
+	}
+	if backing := e.BackingServerID(); backing != "" {
+		for _, s := range ev.backing[backing] {
+			keep(s)
+		}
+		return at
+	}
+	if e.ServerID == "" {
+		return at
+	}
+	atGateway := e.ServerKind == serverKindMeta && e.MemberID == ""
+	for _, s := range ev.served[serverRef{kind: e.ServerKind, id: e.ServerID}] {
+		switch {
+		case atGateway && e.ServiceClientID != "":
+			// The failure names its service connection: only answers over it count.
+			if s.RemoteSessionClientID == e.ServiceClientID {
+				keep(s)
+			}
+		case atGateway || s.MemberID == e.MemberID:
+			// A gateway's own gate names no member: the person's own sign-ins to any of its members count.
+			keep(s)
+		}
+	}
+	return at
+}
+
 func (f failure) sameServer(s signIn) bool {
 	a := f.a
 	if s.serverKind != a.ServerKind || s.server != a.ServerID {
@@ -604,7 +689,7 @@ func openEpisodes(failures []failure, ev evidence, since, from time.Time) []Epis
 			SubjectURN: a.SubjectURN, ProjectID: a.ProjectID, ServerKind: a.ServerKind, ServerID: a.ServerID, MemberID: a.MemberID,
 			AppKey: a.AppKey, ClientFamily: a.ClientFamily, ClientVersion: a.ClientVersion, ProviderHost: a.ProviderHost,
 			Part: latest.part, OpeningReason: latest.end.Reason, Reason: latest.end.Reason, Step: latest.end.Step,
-			OpenedAt: latest.end.At, Start: StartEarliestSeen, LastFailureAt: latest.end.At, Failures: 0, LastWorkedAt: worked,
+			OpenedAt: latest.end.At, Start: StartEarliestSeen, ReasonSince: latest.end.At, LastFailureAt: latest.end.At, Failures: 0, LastWorkedAt: worked,
 			Apps:      []EpisodeApp{{Key: a.AppKey, Family: a.ClientFamily, Version: a.ClientVersion}},
 			AppsTotal: 1,
 			Issuers:   nil, Unrecorded: false, ServiceClientID: "",
@@ -613,12 +698,15 @@ func openEpisodes(failures []failure, ev evidence, since, from time.Time) []Epis
 			e.ServiceClientID = a.RemoteSessionClientID
 		}
 		apps := map[EpisodeApp]bool{e.Apps[0]: true}
-		opening, folded := latest, false
+		opening, folded, sameReason := latest, false, true
 		// Newest first, so the kept apps are the latest when there are more than MaxEpisodeApps.
 		slices.SortFunc(fs, func(x, y failure) int { return y.end.At.Compare(x.end.At) })
 		for _, f := range fs {
 			if f.end.At.Before(worked) {
 				continue
+			}
+			if sameReason = sameReason && f.end.Reason == latest.end.Reason; sameReason {
+				e.ReasonSince = f.end.At
 			}
 			e.Failures += f.a.Weight
 			folded = folded || f.a.Weight > 1

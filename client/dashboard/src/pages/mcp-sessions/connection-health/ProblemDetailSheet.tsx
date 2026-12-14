@@ -167,10 +167,13 @@ function problemTarget(problem: SuspectedProblemDetail): string | undefined {
  * What is wrong now. The counted messages start an hour before the first failure and include
  * failures people recovered from, so a message leads only when it is the one every counted
  * failure had and no filter was left out; otherwise the fact drawn from the open failures leads.
+ * For stopped account connections the fact always leads: it says what the evidence found.
  */
 function leadMessage(problem: SuspectedProblemDetail): string {
   const only =
-    problem.messages.length === 1 && !problem.countsWidened
+    problem.messages.length === 1 &&
+    !problem.countsWidened &&
+    !problem.stoppedConnections
       ? problem.messages[0]
       : undefined;
   return (

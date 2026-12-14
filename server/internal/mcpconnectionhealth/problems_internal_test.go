@@ -179,11 +179,11 @@ func TestProblemText_EachRule(t *testing.T) {
 			fact:     "Requests to this server are failing.",
 		},
 		{
-			name: "no account connected, found on a request",
+			name: "account connections that stopped being accepted, found on a request",
 			problem: problems.Problem{Rule: problems.RuleSameServer, Scope: problems.Scope{Kind: problems.ScopeServer, Key: linear.String()}, Part: service, WhoFixes: mcpconnectionattempts.WhoPerson, People: 2,
 				Episodes: []mcpconnectionattempts.FailingPerson{rec("user:a", linear, mcpconnectionattempts.StepMCPRequest, notConnected), rec("user:b", linear, mcpconnectionattempts.StepMCPRequest, notConnected)}},
-			headline: "2 people need to connect an account for Linear",
-			fact:     "For each person, the connection their app asked for on Linear is missing, has expired, or can no longer be used. If their app shows a connection link, they can use it to connect or reconnect.",
+			headline: "Connections to Linear stopped working for 2 people",
+			fact:     "Each of these people had calls to Linear work in the 7 days before. Now some of their calls find no usable account connection. An admin may want to look.",
 		},
 		{
 			name: "no account connected beside a sign-in to Speakeasy that fails",
@@ -256,51 +256,12 @@ func TestProblemText_EachRule(t *testing.T) {
 			fact:     "On Linear. The saved credential for the service is failing.",
 		},
 		{
-			name: "same server where nobody has connected their account",
+			name: "same server where account connections stopped being accepted",
 			problem: problems.Problem{Rule: problems.RuleSameServer, Scope: problems.Scope{Kind: problems.ScopeServer, Key: linear.String()}, Part: signIn, WhoFixes: mcpconnectionattempts.WhoPerson, People: 7,
 				Episodes:  []mcpconnectionattempts.FailingPerson{token("user:a", linear, notConnected), token("user:b", linear, notConnected)},
 				SharedApp: app, OtherAppsWorked: true},
-			headline: "7 people need to connect an account for Linear",
-			fact:     "All use Claude Code 2.1.4. For each person, the connection their app asked for on Linear is missing, has expired, or can no longer be used. If their app shows a connection link, they can use it to connect or reconnect.",
-		},
-		{
-			name: "several people each on a different server",
-			problem: problems.Problem{Rule: problems.RuleSameAppVersion, Scope: problems.Scope{Kind: problems.ScopeAppVersion, Key: mcpconnectionattempts.FamilyClaudeCode + "@2.0.1"}, Part: signIn, WhoFixes: mcpconnectionattempts.WhoPerson, People: 2,
-				Episodes:  []mcpconnectionattempts.FailingPerson{token("user:a", linear, notConnected), token("user:b", github, notConnected)},
-				SharedApp: problems.App{Family: mcpconnectionattempts.FamilyClaudeCode, Version: "2.0.1"}, OtherAppsWorked: true},
-			headline: "2 people need to connect accounts for Linear and GitHub",
-			fact:     "All use Claude Code 2.0.1. For each person, the connection their app asked for on at least one of these servers is missing, has expired, or can no longer be used. If their app shows a connection link, they can use it to connect or reconnect.",
-		},
-		{
-			name: "people whose servers overlap",
-			problem: problems.Problem{Rule: problems.RuleSameAppVersion, Scope: problems.Scope{Kind: problems.ScopeAppVersion, Key: mcpconnectionattempts.FamilyClaudeCode + "@2.0.1"}, Part: signIn, WhoFixes: mcpconnectionattempts.WhoPerson, People: 2,
-				Episodes:  []mcpconnectionattempts.FailingPerson{token("user:a", linear, notConnected), token("user:a", github, notConnected), token("user:b", github, notConnected)},
-				SharedApp: problems.App{Family: mcpconnectionattempts.FamilyClaudeCode, Version: "2.0.1"}},
-			headline: "2 people need to connect accounts for Linear and GitHub",
-			fact:     "All use Claude Code 2.0.1. For each person, the connection their app asked for on at least one of these servers is missing, has expired, or can no longer be used. If their app shows a connection link, they can use it to connect or reconnect.",
-		},
-		{
-			name: "an app version where nobody has connected their account names the server",
-			problem: problems.Problem{Rule: problems.RuleSameAppVersion, Scope: problems.Scope{Kind: problems.ScopeAppVersion, Key: mcpconnectionattempts.FamilyClaudeCode + "@2.0.1"}, Part: signIn, WhoFixes: mcpconnectionattempts.WhoPerson, People: 2,
-				Episodes:  []mcpconnectionattempts.FailingPerson{token("user:a", linear, notConnected), token("user:b", linear, notConnected)},
-				SharedApp: problems.App{Family: mcpconnectionattempts.FamilyClaudeCode, Version: "2.0.1"}},
-			headline: "2 people need to connect an account for Linear",
-			fact:     "All use Claude Code 2.0.1. For each person, the connection their app asked for on Linear is missing, has expired, or can no longer be used. If their app shows a connection link, they can use it to connect or reconnect.",
-		},
-		{
-			name: "several people on three servers",
-			problem: problems.Problem{Rule: problems.RuleSameAppVersion, Scope: problems.Scope{Kind: problems.ScopeAppVersion, Key: mcpconnectionattempts.FamilyClaudeCode + "@2.0.1"}, Part: signIn, WhoFixes: mcpconnectionattempts.WhoPerson, People: 3,
-				Episodes:  []mcpconnectionattempts.FailingPerson{token("user:a", linear, notConnected), token("user:b", github, notConnected), token("user:c", notion, notConnected)},
-				SharedApp: problems.App{Family: mcpconnectionattempts.FamilyClaudeCode, Version: "2.0.1"}},
-			headline: "3 people need to connect accounts for Linear and 2 other MCP servers",
-			fact:     "All use Claude Code 2.0.1. For each person, the connection their app asked for on at least one of these servers is missing, has expired, or can no longer be used. If their app shows a connection link, they can use it to connect or reconnect.",
-		},
-		{
-			name: "two servers with no name",
-			problem: problems.Problem{Rule: problems.RuleSameAppVersion, Scope: problems.Scope{Kind: problems.ScopeAppVersion, Key: mcpconnectionattempts.FamilyClaudeCode + "@2.0.1"}, Part: signIn, WhoFixes: mcpconnectionattempts.WhoPerson, People: 2,
-				Episodes: []mcpconnectionattempts.FailingPerson{token("user:a", uuid.New(), notConnected), token("user:b", uuid.New(), notConnected)}},
-			headline: "2 people need to connect accounts for 2 MCP servers",
-			fact:     "For each person, the connection their app asked for on at least one of these servers is missing, has expired, or can no longer be used. If their app shows a connection link, they can use it to connect or reconnect.",
+			headline: "Connections to Linear stopped working for 7 people",
+			fact:     "All use Claude Code 2.1.4. Each of these people had calls to Linear work in the 7 days before. Now some of their calls find no usable account connection. An admin may want to look.",
 		},
 		{
 			name: "two servers where one has a name",
@@ -310,40 +271,11 @@ func TestProblemText_EachRule(t *testing.T) {
 			fact:     "On Linear and 1 other MCP server. The app's sign-in to Speakeasy fails.",
 		},
 		{
-			name: "two servers with the same name",
-			problem: problems.Problem{Rule: problems.RuleOnePerson, Scope: problems.Scope{Kind: problems.ScopePerson, Key: "user:dana"}, Part: signIn, WhoFixes: mcpconnectionattempts.WhoPerson, People: 1,
-				Episodes: []mcpconnectionattempts.FailingPerson{token("user:dana", linear, notConnected), token("user:dana", linearCopy, notConnected)}},
-			headline: "Dana Reyes needs to connect accounts for 2 MCP servers",
-			fact:     "The connection their app asked for on each of these servers is missing, has expired, or can no longer be used. If their app shows a connection link, they can use it to connect or reconnect.",
-		},
-		{
-			name: "three servers where two share a name",
-			problem: problems.Problem{Rule: problems.RuleOnePerson, Scope: problems.Scope{Kind: problems.ScopePerson, Key: "user:dana"}, Part: signIn, WhoFixes: mcpconnectionattempts.WhoPerson, People: 1,
-				Episodes: []mcpconnectionattempts.FailingPerson{token("user:dana", linear, notConnected), token("user:dana", linearCopy, notConnected), token("user:dana", github, notConnected)}},
-			headline: "Dana Reyes needs to connect accounts for 3 MCP servers",
-			fact:     "The connection their app asked for on each of these servers is missing, has expired, or can no longer be used. If their app shows a connection link, they can use it to connect or reconnect.",
-		},
-		{
-			name: "one person who has not connected their account",
-			problem: problems.Problem{Rule: problems.RuleOnePerson, Scope: problems.Scope{Kind: problems.ScopePerson, Key: "user:dana"}, Part: signIn, WhoFixes: mcpconnectionattempts.WhoPerson, People: 1,
-				Episodes:  []mcpconnectionattempts.FailingPerson{token("user:dana", linear, notConnected)},
-				SharedApp: app},
-			headline: "Dana Reyes needs to connect an account for Linear",
-			fact:     "They use Claude Code 2.1.4. The connection their app asked for on Linear is missing, has expired, or can no longer be used. If their app shows a connection link, they can use it to connect or reconnect.",
-		},
-		{
-			name: "one person on two servers",
-			problem: problems.Problem{Rule: problems.RuleOnePerson, Scope: problems.Scope{Kind: problems.ScopePerson, Key: "user:dana"}, Part: signIn, WhoFixes: mcpconnectionattempts.WhoPerson, People: 1,
-				Episodes: []mcpconnectionattempts.FailingPerson{token("user:dana", linear, notConnected), token("user:dana", github, notConnected)}},
-			headline: "Dana Reyes needs to connect accounts for Linear and GitHub",
-			fact:     "The connection their app asked for on each of these servers is missing, has expired, or can no longer be used. If their app shows a connection link, they can use it to connect or reconnect.",
-		},
-		{
 			name: "only the latest reason decides",
 			problem: problems.Problem{Rule: problems.RuleSameServer, Scope: problems.Scope{Kind: problems.ScopeServer, Key: linear.String()}, Part: signIn, WhoFixes: mcpconnectionattempts.WhoPerson, People: 2,
 				Episodes: []mcpconnectionattempts.FailingPerson{opened(token("user:a", linear, notConnected), mcpconnectionattempts.CodeInvalidBearerToken), opened(token("user:b", linear, notConnected), mcpconnectionattempts.CodeInvalidBearerToken)}},
-			headline: "2 people need to connect an account for Linear",
-			fact:     "For each person, the connection their app asked for on Linear is missing, has expired, or can no longer be used. If their app shows a connection link, they can use it to connect or reconnect.",
+			headline: "Connections to Linear stopped working for 2 people",
+			fact:     "Each of these people had calls to Linear work in the 7 days before. Now some of their calls find no usable account connection. An admin may want to look.",
 		},
 		{
 			name: "an opening connect reason with another latest reason keeps today's wording",
@@ -426,8 +358,8 @@ func TestProblemText_EachRule(t *testing.T) {
 				require.NotContains(t, view.Fact, second, "the fact line never speaks to the person")
 			}
 			require.NotContains(t, view.Fact, "not accepted")
-			if needsOwnConnection(tc.problem) {
-				require.NotContains(t, view.Headline, "can't sign in", "a person who has not connected their account is not failing to sign in")
+			if stoppedConnections(tc.problem) {
+				require.NotContains(t, view.Headline, "can't sign in", "people whose account connections stopped are not failing to sign in")
 			}
 			if allSavedCredential(tc.problem) {
 				require.NotContains(t, view.Fact, "Signing in", "nobody signs in with a saved key")

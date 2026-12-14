@@ -216,7 +216,7 @@ export class McpConnectionHealth extends ClientSDK {
    * listSuspectedProblems mcpConnectionHealth
    *
    * @remarks
-   * List suspected problems for a provider: 2 or more people who cannot connect now and failed the same way on one MCP server, one service or one app version, or one person failing for 24 hours. Only failures on the provider's servers, gateways and authorization server count. Empty without mcp:write on every server of the project or log:read.
+   * List suspected problems for a provider: 2 or more people who cannot connect now and failed the same way on one MCP server, one service or one app version, or one person failing for 24 hours. A missing or unusable account connection to a server counts only for 2 or more people on one server whose calls there worked in the 7 days before. Only failures on the provider's servers, gateways and authorization server count. Empty without mcp:write on every server of the project or log:read.
    */
   async listSuspectedProblems(
     request: ListMcpSuspectedProblemsRequest,

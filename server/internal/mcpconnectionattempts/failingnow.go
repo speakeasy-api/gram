@@ -113,6 +113,11 @@ type FailingPerson struct {
 	// ServerLastAnsweredAt is when the server, member or toolset last answered anyone,
 	// zero for never. Later than LastFailureAt, it serves others while this person fails.
 	ServerLastAnsweredAt time.Time
+
+	// LastAnsweredForPersonAt is the latest time, no later than OpenedAt and not before the read's
+	// StartedFrom, the server or member answered this person on any of their connections there.
+	// Read only for a run with no usable account connection; zero for none.
+	LastAnsweredForPersonAt time.Time
 }
 
 // ReadFailingNow returns the people failing at now: the part their latest failure on a
@@ -165,7 +170,11 @@ func ReadFailingNow(ctx context.Context, ch driver.Conn, logsEnabled func(contex
 		// The person's own answered requests are the only answers that count.
 		answers = served
 	}
-	ev := indexEvidence(attempts, served, answers, now)
+	backing, err := readBackingServed(ctx, ch, filter.OrganizationID, filter.ProjectID, failures, servedBatch)
+	if err != nil {
+		return nil, err
+	}
+	ev := indexEvidence(attempts, served, answers, backing, now)
 
 	var out []FailingPerson
 	for _, e := range openEpisodes(failures, ev, since, from) {
@@ -175,7 +184,15 @@ func ReadFailingNow(ctx context.Context, ch driver.Conn, logsEnabled func(contex
 			filter.ProviderHost != "" && e.ProviderHost != filter.ProviderHost:
 			continue
 		}
-		out = append(out, FailingPerson{Episode: e, ServerLastAnsweredAt: ev.answered(e.ServerKind, e.ServerID, e.MemberID)})
+		p := FailingPerson{Episode: e, ServerLastAnsweredAt: ev.answered(e.ServerKind, e.ServerID, e.MemberID), LastAnsweredForPersonAt: time.Time{}}
+		if NoAccountConnection(e.Step, e.Reason) {
+			p.LastAnsweredForPersonAt = ev.answeredBefore(e, filter.StartedFrom)
+			// A refresh at a gateway names only its service connection: the member it was answered over is the one that broke.
+			if e.ServerKind == serverKindMeta && e.MemberID == "" && e.ServiceClientID != "" {
+				p.MemberID = ev.memberOver(e)
+			}
+		}
+		out = append(out, p)
 	}
 	slices.SortFunc(out, func(a, b FailingPerson) int {
 		return cmp.Or(a.OpenedAt.Compare(b.OpenedAt), cmp.Compare(a.SubjectURN, b.SubjectURN), cmp.Compare(a.ServerID, b.ServerID), cmp.Compare(a.MemberID, b.MemberID), cmp.Compare(a.AppKey, b.AppKey), cmp.Compare(a.Part, b.Part), cmp.Compare(a.ClientFamily, b.ClientFamily), cmp.Compare(a.Reason, b.Reason))
@@ -296,6 +313,47 @@ func readServed(ctx context.Context, ch driver.Conn, organizationID string, proj
 		answers = append(answers, rows...)
 	}
 	return served, answers, nil
+}
+
+// backingServedQuery reads the failing people's connections that used their own service sign-in on
+// MCP servers, reached directly or as a gateway member. Arguments: organization, every project,
+// project, subjects, server ids, member ids.
+const backingServedQuery = `
+SELECT
+	server_kind, server_id, member_id, subject_urn, app_key, client_family, remote_session_client_id,
+	max(last_served_at) AS served_at, max(last_answered_at) AS answered_at
+FROM ` + lastServedTable + `
+WHERE organization_id = ? AND (? OR project_id = ?) AND subject_urn IN ? AND remote_session_client_id != ''
+	AND ((server_kind = '` + serverKindMCP + `' AND server_id IN ?) OR (server_kind = '` + serverKindMeta + `' AND member_id IN ?))
+GROUP BY server_kind, server_id, member_id, subject_urn, app_key, client_family, remote_session_client_id` + failingReadSQL
+
+// readBackingServed reads, for failures with no usable account connection on an MCP server, the
+// failing people's own-sign-in connections to that server by any route, in batches of the pairs.
+func readBackingServed(ctx context.Context, ch driver.Conn, organizationID string, projectID uuid.UUID, failures []failure, batch int) ([]lastServed, error) {
+	pairSet := map[servedPair]bool{}
+	for _, f := range failures {
+		if !NoAccountConnection(f.end.Step, f.end.Reason) {
+			continue
+		}
+		if id := backingServerID(f.a.ServerKind, f.a.ServerID, f.a.MemberID); id != "" {
+			pairSet[servedPair{kind: "", server: id, subject: f.a.SubjectURN}] = true
+		}
+	}
+	var out []lastServed
+	for pairs := range slices.Chunk(slices.SortedFunc(maps.Keys(pairSet), func(a, b servedPair) int {
+		return cmp.Or(cmp.Compare(a.server, b.server), cmp.Compare(a.subject, b.subject))
+	}), batch) {
+		var ids, subjects []string
+		for _, p := range pairs {
+			ids, subjects = appendOnce(ids, p.server), appendOnce(subjects, p.subject)
+		}
+		rows, err := queryServed(ctx, ch, backingServedQuery, organizationID, projectID == uuid.Nil, projectID, subjects, ids, ids)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rows...)
+	}
+	return out, nil
 }
 
 func appendOnce(values []string, v string) []string {

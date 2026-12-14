@@ -26,6 +26,10 @@
 //     Once a server is taken, its service is not a group in that way.
 //  4. A failure in no group that opened onePersonFor or more before now is a problem for
 //     that person, one per person and way.
+//  5. A failure with no usable account connection for the person, none ready or a refresh the
+//     provider refused or that needs signing in again, is its own way. It counts only on an MCP server that answered them over
+//     their own sign-in within RecentUse before that failure began, and then only in a server
+//     group: one person, or a connection never made or left idle, is not a problem.
 package problems
 
 import (
@@ -55,6 +59,10 @@ const (
 	// triedWithin is how recently a person must have last failed.
 	triedWithin = 24 * time.Hour
 )
+
+// RecentUse is how long before a missing account connection's first failure the server must
+// have answered the person for the connection to count as one that was working.
+const RecentUse = 7 * 24 * time.Hour
 
 // Rule is the rule a problem was listed by. The values are a contract with the dashboard.
 type Rule string
@@ -169,12 +177,31 @@ type Problem struct {
 type way struct {
 	part mcpconnectionattempts.Part
 	who  mcpconnectionattempts.WhoFixes
+
+	// stopped is a missing account connection, whichever part found it: it groups only with its own kind.
+	stopped bool
 }
 
 func wayOf(e mcpconnectionattempts.FailingPerson) way {
+	if MissingConnection(e) {
+		return way{part: "", who: mcpconnectionattempts.WhoPerson, stopped: true}
+	}
 	// Reasons missing from the catalog all share WhoNobody, so they are one way per part.
 	meaning, _ := mcpconnectionattempts.MeaningOf(e.Reason)
-	return way{part: e.Part, who: meaning.WhoFixes}
+	return way{part: e.Part, who: meaning.WhoFixes, stopped: false}
+}
+
+// partOf is the problem's part: its way's, or for stopped connections the part every episode shares, else the service sign-in.
+func partOf(w way, eps []mcpconnectionattempts.FailingPerson) mcpconnectionattempts.Part {
+	if !w.stopped {
+		return w.part
+	}
+	for _, e := range eps[1:] {
+		if e.Part != eps[0].Part {
+			return mcpconnectionattempts.PartServiceSignIn
+		}
+	}
+	return eps[0].Part
 }
 
 // isPerson reports whether the subject is a user; keys, agents and workloads are not counted.
@@ -247,11 +274,15 @@ func newGrouper(organizationID string, episodes []mcpconnectionattempts.FailingP
 		g.servers[i] = ServerOf(e)
 		if g.people[i] {
 			g.scopes[i] = scopesOf(e, g.ways[i], g.servers[i], upstreams)
+			// Everyone failing on a scope counts as others on it, whether or not they can join a problem.
 			for _, sc := range g.scopes[i] {
 				if g.onScope[sc] == nil {
 					g.onScope[sc] = map[string]struct{}{}
 				}
 				g.onScope[sc][e.SubjectURN] = struct{}{}
+			}
+			if MissingConnection(e) {
+				g.scopes[i] = stoppedWhileInUseScopes(e, g.scopes[i])
 			}
 		}
 	}
@@ -298,6 +329,29 @@ func scopesOf(e mcpconnectionattempts.FailingPerson, w way, server string, upstr
 		out = append(out, Scope{Kind: ScopeAppVersion, Key: e.ClientFamily + "@" + e.ClientVersion})
 	}
 	return out
+}
+
+// MissingConnection reports a run whose latest failure found no usable account connection for the person.
+func MissingConnection(e mcpconnectionattempts.FailingPerson) bool {
+	return mcpconnectionattempts.NoAccountConnection(e.Step, e.Reason)
+}
+
+// stoppedWhileInUse reports that the server answered the person within RecentUse before the run of its latest reason began.
+func stoppedWhileInUse(e mcpconnectionattempts.FailingPerson) bool {
+	at, since := e.LastAnsweredForPersonAt, e.ReasonSince
+	if since.IsZero() {
+		since = e.OpenedAt
+	}
+	return e.OnMCPServer() && !at.IsZero() && !at.Before(since.Add(-RecentUse)) && !at.After(since)
+}
+
+// stoppedWhileInUseScopes keeps a missing connection's server scope, only when it stopped while in use on a known server.
+func stoppedWhileInUseScopes(e mcpconnectionattempts.FailingPerson, scopes []Scope) []Scope {
+	// A gateway failure naming a service connection but no member could be any member's.
+	if !stoppedWhileInUse(e) || (e.GatewayID() != "" && e.MemberID == "" && e.ServiceClientID != "") {
+		return nil
+	}
+	return slices.DeleteFunc(scopes, func(s Scope) bool { return s.Kind != ScopeServer })
 }
 
 // candidate is a scope in one way, with counts kept as its episodes leave the pool.
@@ -462,7 +516,7 @@ type personWay struct {
 func (g grouper) longFailures(taken []bool, now time.Time) []Problem {
 	groups := map[personWay][]int{}
 	for i, e := range g.episodes {
-		if !g.people[i] || taken[i] || now.Sub(e.OpenedAt) < onePersonFor {
+		if !g.people[i] || taken[i] || now.Sub(e.OpenedAt) < onePersonFor || MissingConnection(e) {
 			continue
 		}
 		k := personWay{subject: e.SubjectURN, way: g.ways[i]}
@@ -488,7 +542,7 @@ func (g grouper) problem(scope Scope, w way, idx []int, people int, otherApps bo
 		OrganizationID:  g.organizationID,
 		Rule:            ruleOf[scope.Kind],
 		Scope:           scope,
-		Part:            w.part,
+		Part:            partOf(w, eps),
 		WhoFixes:        w.who,
 		Since:           eps[0].OpenedAt,
 		SinceStart:      eps[0].Start,
@@ -617,7 +671,11 @@ func (p Problem) SameAs(q Problem) bool {
 }
 
 func problemID(organizationID string, scope Scope, w way) string {
-	sum := sha256.Sum256([]byte(strings.Join([]string{organizationID, string(scope.Kind), scope.Key, string(w.part), string(w.who)}, "\x00")))
+	parts := []string{organizationID, string(scope.Kind), scope.Key, string(w.part), string(w.who)}
+	if w.stopped {
+		parts = append(parts, "stopped")
+	}
+	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
 	return hex.EncodeToString(sum[:16])
 }
 
@@ -643,6 +701,7 @@ func compareEpisodes(a, b mcpconnectionattempts.FailingPerson) int {
 		cmp.Compare(a.Failures, b.Failures),
 		cmp.Compare(a.ProjectID.String(), b.ProjectID.String()),
 		a.ServerLastAnsweredAt.Compare(b.ServerLastAnsweredAt),
+		a.LastAnsweredForPersonAt.Compare(b.LastAnsweredForPersonAt),
 		slices.Compare(a.Issuers, b.Issuers),
 		compareBool(a.Unrecorded, b.Unrecorded),
 	)
