@@ -37,6 +37,7 @@ func TestListRiskResults_MCPServerFilterIncludesUnanchoredAndScopesAllPaths(t *t
 	authCtx, _ := contextvalues.GetAuthContext(ctx)
 	ctx = withExactAccessGrants(t, ctx, ti.conn,
 		authz.Grant{Scope: authz.ScopeOrgAdmin, Selector: authz.NewSelector(authz.ScopeOrgAdmin, authCtx.ActiveOrganizationID)},
+		authz.NewGrant(authz.ScopeChatRead, authz.WildcardResource),
 	)
 	policy, err := ti.service.CreateRiskPolicy(ctx, &gen.CreateRiskPolicyPayload{Name: new("MCP findings")})
 	require.NoError(t, err)
@@ -196,6 +197,7 @@ func TestListRiskResults_ClickHousePageOrderingAndRedaction(t *testing.T) {
 	authCtx, _ := contextvalues.GetAuthContext(ctx)
 	ctx = withExactAccessGrants(t, ctx, ti.conn,
 		authz.Grant{Scope: authz.ScopeOrgAdmin, Selector: authz.NewSelector(authz.ScopeOrgAdmin, authCtx.ActiveOrganizationID)},
+		authz.NewGrant(authz.ScopeChatRead, authz.WildcardResource),
 	)
 	projectID := *authCtx.ProjectID
 	orgID := authCtx.ActiveOrganizationID

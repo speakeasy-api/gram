@@ -1410,12 +1410,13 @@ RETURNING id;
 -- name is joined for display when the policy still exists.
 --
 -- user_id is the owning user captured at deny time (empty string when it could
--- not be resolved). The handler uses it to tighten access beyond bare
--- membership: the owner may always view their block, anyone else needs
--- project-admin, and an empty user_id falls back to membership.
+-- not be resolved). The handler uses it together with organization_id and
+-- chat_id to enforce owner, admin, and content read gates.
 SELECT
     b.id,
+    b.organization_id,
     b.project_id,
+    b.chat_id,
     b.reason,
     b.tool_name,
     b.provider,
@@ -1589,6 +1590,24 @@ WHERE cm.id = ANY(@ids::uuid[])
     WHERE pc.id = cm.chat_id
       AND pc.project_id = cm.project_id
   );
+
+-- name: ListFindingAnchorChats :many
+-- The chat each finding's anchored message or content part belongs to, for a
+-- page of findings. Carries the guards of GetChatMessageForUnmask and
+-- GetChatContentPartForUnmask: an anchor whose chat lives in another project
+-- does not resolve.
+SELECT cm.id, cm.chat_id
+FROM chat_messages cm
+JOIN chats c ON c.id = cm.chat_id AND c.project_id = cm.project_id
+WHERE cm.id = ANY(@message_ids::uuid[])
+  AND cm.project_id = @project_id::uuid
+UNION ALL
+SELECT ccp.id, ccp.chat_id
+FROM chat_content_parts ccp
+JOIN chats c ON c.id = ccp.chat_id AND c.project_id = ccp.project_id
+WHERE ccp.id = ANY(@content_part_ids::uuid[])
+  AND ccp.project_id = @project_id::uuid
+  AND ccp.deleted IS FALSE;
 
 -- name: ListChatProjectsByIDs :many
 -- Verifies carried finding attribution: a producer-asserted chat id is only

@@ -56,6 +56,11 @@ func (s *Service) GetRiskSignals(ctx context.Context, payload *gen.GetRiskSignal
 		return nil, err
 	}
 
+	contentVisible, err := s.canReadUnrestrictedRiskContent(ctx)
+	if err != nil {
+		return nil, err
+	}
+
 	from, to, err := resolveRiskOverviewWindow(payload.From, payload.To)
 	if err != nil {
 		return nil, oops.E(oops.CodeInvalid, err, "invalid signals window").LogError(ctx, s.logger)
@@ -209,11 +214,16 @@ func (s *Service) GetRiskSignals(ctx context.Context, payload *gen.GetRiskSignal
 		mcpServerIDs := sortedNonNil(agg.MCPServerIDs)
 		toolNames := sortedNonNil(agg.ToolNames)
 
+		description := ""
+		if contentVisible {
+			description = agg.Description
+		}
+
 		signals = append(signals, &gen.RiskSignal{
 			Key:              "rule:" + agg.RuleID,
 			RuleID:           agg.RuleID,
 			Category:         agg.Category,
-			Description:      agg.Description,
+			Description:      description,
 			DetectionSources: sources,
 			Apps:             apps,
 			McpServerIds:     mcpServerIDs,
@@ -228,6 +238,7 @@ func (s *Service) GetRiskSignals(ctx context.Context, payload *gen.GetRiskSignal
 			LastSeen:         agg.LastSeen.UTC().Format(time.RFC3339),
 			TopUsers:         topUsers,
 			Sparkline:        spark,
+			ContentWithheld:  new(!contentVisible),
 		})
 	}
 

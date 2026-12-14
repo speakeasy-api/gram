@@ -6,7 +6,7 @@ import {
   filterSignalsByCategory,
   filterSignalsBySeverity,
   groupSignals,
-  hasLockedEvidenceWithoutAccessAction,
+  lockedEvidenceAccessTarget,
   revealTarget,
   signalBucketStarts,
   toggleFilterValue,
@@ -243,7 +243,7 @@ describe("signalBucketStarts", () => {
   });
 });
 
-describe("hasLockedEvidenceWithoutAccessAction", () => {
+describe("lockedEvidenceAccessTarget", () => {
   const MASK = "<redacted len=32 sha=0123abcd>";
   const result = (overrides: Partial<RiskResult>): RiskResult =>
     ({
@@ -257,80 +257,132 @@ describe("hasLockedEvidenceWithoutAccessAction", () => {
 
   it("flags an MCP finding's locked match", () => {
     expect(
-      hasLockedEvidenceWithoutAccessAction(
+      lockedEvidenceAccessTarget(
         [result({ mcpServerId: "mcp-1", chatId: undefined })],
         none,
       ),
-    ).toBe(true);
+    ).toBe("*");
   });
 
   it("flags an MCP finding even when it carries a chat", () => {
     expect(
-      hasLockedEvidenceWithoutAccessAction(
+      lockedEvidenceAccessTarget(
         [result({ mcpServerId: "mcp-1", chatId: "chat-1" })],
         none,
       ),
-    ).toBe(true);
+    ).toBe("chat-1");
   });
 
   it("flags a finding with no session", () => {
     expect(
-      hasLockedEvidenceWithoutAccessAction(
-        [result({ chatId: undefined })],
-        none,
-      ),
-    ).toBe(true);
+      lockedEvidenceAccessTarget([result({ chatId: undefined })], none),
+    ).toBe("*");
   });
 
   it("leaves chat findings to their title row", () => {
     expect(
-      hasLockedEvidenceWithoutAccessAction(
-        [result({ chatId: "chat-1" })],
+      lockedEvidenceAccessTarget([result({ chatId: "chat-1" })], none),
+    ).toBeUndefined();
+  });
+
+  it.each(["gitleaks", "llm_judge"])(
+    "flags a %s row whose content was withheld",
+    (source) => {
+      expect(
+        lockedEvidenceAccessTarget(
+          [
+            result({
+              mcpServerId: "mcp-1",
+              source,
+              matchRedacted: undefined,
+              contentWithheld: true,
+            }),
+          ],
+          none,
+        ),
+      ).toBe("*");
+    },
+  );
+
+  it("ignores a row whose content the server returned", () => {
+    expect(
+      lockedEvidenceAccessTarget(
+        [
+          result({
+            mcpServerId: "mcp-1",
+            chatId: "chat-owned",
+            contentWithheld: false,
+          }),
+        ],
         none,
       ),
-    ).toBe(false);
+    ).toBeUndefined();
   });
 
   it("ignores rationale rows and rows with no match", () => {
     expect(
-      hasLockedEvidenceWithoutAccessAction(
+      lockedEvidenceAccessTarget(
         [
           result({ mcpServerId: "mcp-1", source: "llm_judge" }),
           result({ mcpServerId: "mcp-1", matchRedacted: undefined }),
         ],
         none,
       ),
-    ).toBe(false);
+    ).toBeUndefined();
   });
 
   it("needs every-session access for a sessionless match", () => {
     // A grant on one session doesn't reveal a match with no session.
     const oneSession = (target: string) => target === "chat-a";
     expect(
-      hasLockedEvidenceWithoutAccessAction(
+      lockedEvidenceAccessTarget(
         [result({ mcpServerId: "mcp-1", chatId: undefined })],
         oneSession,
       ),
-    ).toBe(true);
+    ).toBe("*");
     expect(
-      hasLockedEvidenceWithoutAccessAction(
+      lockedEvidenceAccessTarget(
         [result({ mcpServerId: "mcp-1", chatId: undefined })],
         (target) => target === "*",
       ),
-    ).toBe(false);
+    ).toBeUndefined();
   });
 
   it("checks a chat-bound MCP match against its own session", () => {
     expect(
-      hasLockedEvidenceWithoutAccessAction(
+      lockedEvidenceAccessTarget(
         [result({ mcpServerId: "mcp-1", chatId: "chat-a" })],
         (target) => target === "chat-a",
       ),
-    ).toBe(false);
+    ).toBeUndefined();
   });
 
-  it("is false with no evidence", () => {
-    expect(hasLockedEvidenceWithoutAccessAction([], none)).toBe(false);
+  it("is undefined with no evidence", () => {
+    expect(lockedEvidenceAccessTarget([], none)).toBeUndefined();
+  });
+
+  it("asks for every session when rows are locked on different sessions", () => {
+    expect(
+      lockedEvidenceAccessTarget(
+        [
+          result({ mcpServerId: "mcp-1", chatId: "chat-a" }),
+          result({ mcpServerId: "mcp-1", chatId: "chat-b" }),
+        ],
+        none,
+      ),
+    ).toBe("*");
+  });
+
+  it("names a blocked session when every other session is readable", () => {
+    expect(
+      lockedEvidenceAccessTarget(
+        [
+          result({ mcpServerId: "mcp-1", chatId: "chat-a" }),
+          result({ mcpServerId: "mcp-1", chatId: "chat-b" }),
+        ],
+        (target) => target === "*",
+      ),
+    ).toBe("chat-a");
   });
 });
 

@@ -24,6 +24,10 @@ export type RiskBlockFeedback = OpenEnum<typeof RiskBlockFeedback>;
 
 export type RiskBlock = {
   /**
+   * Whether reason is withheld from this caller.
+   */
+  contentWithheld?: boolean | undefined;
+  /**
    * When the block occurred.
    */
   createdAt: Date;
@@ -67,6 +71,7 @@ export const RiskBlockFeedback$inboundSchema: z.ZodMiniType<
 export const RiskBlock$inboundSchema: z.ZodMiniType<RiskBlock, unknown> = z
   .pipe(
     z.object({
+      content_withheld: z.optional(z.boolean()),
       created_at: z.pipe(
         z.iso.datetime({ offset: true }),
         z.transform(v => new Date(v)),
@@ -81,6 +86,7 @@ export const RiskBlock$inboundSchema: z.ZodMiniType<RiskBlock, unknown> = z
     }),
     z.transform((v) => {
       return remap$(v, {
+        "content_withheld": "contentWithheld",
         "created_at": "createdAt",
         "policy_name": "policyName",
         "project_id": "projectId",

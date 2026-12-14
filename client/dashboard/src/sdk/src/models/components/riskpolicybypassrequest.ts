@@ -28,6 +28,10 @@ export type RiskPolicyBypassRequestStatus = OpenEnum<
 
 export type RiskPolicyBypassRequest = {
   /**
+   * Whether note is withheld from this caller.
+   */
+  contentWithheld?: boolean | undefined;
+  /**
    * Creation timestamp.
    */
   createdAt: Date;
@@ -101,6 +105,7 @@ export const RiskPolicyBypassRequest$inboundSchema: z.ZodMiniType<
   unknown
 > = z.pipe(
   z.object({
+    content_withheld: z.optional(z.boolean()),
     created_at: z.pipe(
       z.iso.datetime({ offset: true }),
       z.transform(v => new Date(v)),
@@ -127,6 +132,7 @@ export const RiskPolicyBypassRequest$inboundSchema: z.ZodMiniType<
   }),
   z.transform((v) => {
     return remap$(v, {
+      "content_withheld": "contentWithheld",
       "created_at": "createdAt",
       "decided_at": "decidedAt",
       "decided_by": "decidedBy",

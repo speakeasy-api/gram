@@ -125,6 +125,36 @@ func TestHandle_StripsQueuedAssistantToolCallParams(t *testing.T) {
 	require.NotContains(t, metadata, "params_truncated")
 }
 
+func TestHandle_StripsQueuedRiskPolicyBypassNote(t *testing.T) {
+	t.Parallel()
+
+	inst := newHandlerTestInstance(t)
+	orgID := seedOrg(t, inst.conn, "app_123", true)
+
+	rec := &svixRecorder{}
+	inst.svixSrv.On("CreateMessage", mock.Anything, mock.Anything, mock.Anything).
+		Return(&models.MessageOut{Id: "msg_1"}, nil).
+		Run(rec.record)
+
+	ev := newEvent(
+		orgID,
+		uuid.NewString(),
+		[]byte(`{"action":"risk_policy:bypass_request_approve","before_snapshot":{"id":"req-1","note":"quoted content"},"after_snapshot":{"id":"req-1","note":"quoted content","status":"approved"}}`),
+	)
+
+	err := inst.handler.Handle(t.Context(), ev, gcp.MessageMetadata{})
+	require.NoError(t, err)
+
+	calls := rec.observed()
+	require.Len(t, calls, 1)
+	for _, key := range []string{"before_snapshot", "after_snapshot"} {
+		snapshot, ok := calls[0].msg.Payload[key].(map[string]any)
+		require.True(t, ok, key)
+		require.Equal(t, "req-1", snapshot["id"])
+		require.NotContains(t, snapshot, "note")
+	}
+}
+
 func TestHandle_DropsEventMissingIdentifiers(t *testing.T) {
 	t.Parallel()
 

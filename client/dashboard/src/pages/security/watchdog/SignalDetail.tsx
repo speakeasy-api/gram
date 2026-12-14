@@ -37,7 +37,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
 import { ExclusionSheet, type ExclusionSheetState } from "../exclusion-sheet";
-import { NoRevealAccessNote } from "../finding-drawer-parts";
+import { ChatReadAccess, NoRevealAccessNote } from "../finding-drawer-parts";
 import { MCPFindingContext } from "../MCPFindingContext";
 import { isMCPFinding, type MCPFindingNames } from "../mcp-finding-context";
 import {
@@ -62,7 +62,7 @@ import { useRiskContentRestricted } from "../use-risk-content-restricted";
 import { collectFindingsForRules } from "./collect-findings";
 import { EvidenceTitle } from "./EvidenceTitle";
 import {
-  hasLockedEvidenceWithoutAccessAction,
+  lockedEvidenceAccessTarget,
   SCORE_TEXT_COLOR,
   SEVERITY_GROUP_LABEL,
   riskScoreTone,
@@ -133,7 +133,11 @@ function EvidenceRow({
         </div>
       ) : (
         <EvidenceTitle
-          title={result.chatTitle || getRuleTitleFallback(result.ruleId)}
+          title={
+            result.contentWithheld
+              ? "Session title withheld"
+              : result.chatTitle || getRuleTitleFallback(result.ruleId)
+          }
           createdAt={result.createdAt}
           chatId={result.chatId}
           chatMessageId={result.chatMessageId}
@@ -146,6 +150,8 @@ function EvidenceRow({
             resultId={result.id}
             matchRedacted={result.matchRedacted}
             rationale={result.description}
+            chatId={result.chatId}
+            contentWithheld={result.contentWithheld}
           />
         </div>
       ) : (
@@ -157,6 +163,8 @@ function EvidenceRow({
             wrap
             resultId={result.id}
             matchRedacted={result.matchRedacted}
+            chatId={result.chatId}
+            contentWithheld={result.contentWithheld}
           />
         </div>
       )}
@@ -320,12 +328,12 @@ function SignalDetailContent({
   // as missing while they load, so wait before saying so.
   const { hasScope, isLoading: scopesLoading } = useRBAC();
   const restricted = useRiskContentRestricted();
-  const evidenceLockedWithoutWayIn =
-    !restricted &&
-    !scopesLoading &&
-    hasLockedEvidenceWithoutAccessAction(evidence, (target) =>
-      hasScope(REVEAL_SCOPE, target),
-    );
+  const lockedEvidenceTarget =
+    restricted || scopesLoading
+      ? undefined
+      : lockedEvidenceAccessTarget(evidence, (target) =>
+          hasScope(REVEAL_SCOPE, target),
+        );
 
   const backHref = `${routes.watchdog.href()}${location.search}`;
 
@@ -435,12 +443,20 @@ function SignalDetailContent({
     <Page.Section>
       <Page.Section.Title>{title}</Page.Section.Title>
       <Page.Section.Description>
-        {signal?.description || "Findings clustered on this detection rule."}
+        {signal?.contentWithheld
+          ? "Signal description is withheld in this session."
+          : signal?.description || "Findings clustered on this detection rule."}
       </Page.Section.Description>
       <Page.Section.CTA>{controls}</Page.Section.CTA>
       <Page.Section.Body>
         <div className="space-y-6">
           {suppressAction && <div className="-mt-2">{suppressAction}</div>}
+          {/* The evidence note offers the same access when it asks for every
+              session. */}
+          {signal?.contentWithheld &&
+            !restricted &&
+            !scopesLoading &&
+            lockedEvidenceTarget !== "*" && <ChatReadAccess align="start" />}
           {signalsQuery.error ? (
             <InlineEmptyState
               icon="circle-alert"
@@ -638,7 +654,15 @@ function SignalDetailContent({
                       <div className="space-y-3">
                         {/* Only beside the rows that prompted it, never over a
                             failed refresh that hides them. */}
-                        {evidenceLockedWithoutWayIn && <NoRevealAccessNote />}
+                        {lockedEvidenceTarget && (
+                          <NoRevealAccessNote
+                            chatId={
+                              lockedEvidenceTarget === "*"
+                                ? undefined
+                                : lockedEvidenceTarget
+                            }
+                          />
+                        )}
                         {evidence.map((result) => (
                           <EvidenceRow
                             key={result.id}

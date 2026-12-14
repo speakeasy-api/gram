@@ -75,3 +75,45 @@ func TestAuditService_List_AccessRequestSnapshotsNameTheSelector(t *testing.T) {
 	require.Nil(t, byID[wildcard.String()].BeforeSnapshot)
 	requireName(byID[wildcard.String()].AfterSnapshot, "Every resource")
 }
+
+func TestAuditService_List_RiskPolicyBypassSnapshotsOmitTheNote(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestAuditService(t)
+	authCtx := testAuthContext(t, ctx)
+
+	// An entry written while snapshots still carried the requester's note.
+	snapshot := []byte(`{"id":"req-1","note":"quoted session content","status":"approved"}`)
+	id := insertAuditLog(t, ctx, ti, auditLogSeed{
+		organizationID:     authCtx.ActiveOrganizationID,
+		projectID:          uuid.NullUUID{UUID: uuid.Nil, Valid: false},
+		actorID:            "user:approver",
+		actorType:          "user",
+		actorDisplayName:   nil,
+		actorSlug:          nil,
+		action:             string(audit.ActionRiskPolicyBypassRequestApprove),
+		subjectID:          uuid.NewString(),
+		subjectType:        "risk_policy",
+		subjectDisplayName: nil,
+		subjectSlug:        nil,
+		beforeSnapshot:     snapshot,
+		afterSnapshot:      snapshot,
+		metadata:           nil,
+	})
+
+	result, err := ti.service.List(ctx, &gen.ListPayload{
+		ApikeyToken: nil, SessionToken: nil, Cursor: nil, ProjectSlug: nil,
+		ActorID: nil, Action: new(string(audit.ActionRiskPolicyBypassRequestApprove)), SubjectType: nil, SubjectID: nil,
+	})
+	require.NoError(t, err)
+	var found bool
+	for _, log := range result.Logs {
+		if log.ID != id.String() {
+			continue
+		}
+		found = true
+		require.JSONEq(t, `{"id":"req-1","status":"approved"}`, string(log.BeforeSnapshot))
+		require.JSONEq(t, `{"id":"req-1","status":"approved"}`, string(log.AfterSnapshot))
+	}
+	require.True(t, found)
+}

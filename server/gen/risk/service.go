@@ -655,8 +655,12 @@ type GetRiskPolicyChallengeResult struct {
 	PolicyName *string
 	// The tool the challenge applies to, if any.
 	ToolName *string
-	// Human-facing challenge message describing what was flagged.
+	// Human-facing challenge message describing what was flagged. Empty when
+	// content_withheld is true.
 	Message string
+	// True when the message is withheld because the session may not read sensitive
+	// content.
+	ContentWithheld *bool
 	// RFC3339 time the acknowledgement link expires.
 	ExpiresAt *string
 	// Whether this challenge has already been acknowledged.
@@ -1188,6 +1192,8 @@ type RiskBlock struct {
 	CreatedAt string
 	// Existing feedback sentiment recorded for this block, when any.
 	Feedback *string
+	// Whether reason is withheld from this caller.
+	ContentWithheld *bool
 }
 
 // RiskCategoriesResult is the result type of the risk service
@@ -1414,6 +1420,8 @@ type RiskPolicyBypassRequest struct {
 	RequesterEmail *string
 	// Requester note.
 	Note *string
+	// Whether note is withheld from this caller.
+	ContentWithheld *bool
 	// Current request status.
 	Status string
 	// User ID that approved, denied, or revoked the request.
@@ -1550,6 +1558,8 @@ type RiskSignal struct {
 	// Deduplicated finding counts per equal-width time bucket across the window,
 	// oldest bucket first. Powers the per-signal trend sparkline.
 	Sparkline []int64
+	// Whether description is withheld from this caller.
+	ContentWithheld *bool
 }
 
 type RiskSignalTopUser struct {
@@ -1666,6 +1676,8 @@ type SessionQuarantine struct {
 	ReleasedAt *string
 	// The user who released the quarantine.
 	ReleasedBy *string
+	// Whether reason is withheld from this caller.
+	ContentWithheld *bool
 }
 
 // SubmitRiskBlockFeedbackPayload is the payload type of the risk service

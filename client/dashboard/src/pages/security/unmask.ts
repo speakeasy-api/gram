@@ -3,6 +3,13 @@ import { useRiskUnmaskResultMutation } from "@gram/client/react-query/riskUnmask
 import type { Scope } from "@gram/client/models/components/rolegrant.js";
 import { useRBAC } from "@/hooks/useRBAC";
 import { invalidateAllLoadChat } from "@gram/client/react-query/loadChat.js";
+import { invalidateAllRiskGetBlock } from "@gram/client/react-query/riskGetBlock.js";
+import { invalidateAllRiskListDismissedResults } from "@gram/client/react-query/riskListDismissedResults.js";
+import { invalidateAllRiskListPolicyBypassRequests } from "@gram/client/react-query/riskListPolicyBypassRequests.js";
+import { invalidateAllRiskListResults } from "@gram/client/react-query/riskListResults.js";
+import { invalidateAllRiskListResultsByChat } from "@gram/client/react-query/riskListResultsByChat.js";
+import { invalidateAllRiskListSessionQuarantines } from "@gram/client/react-query/riskListSessionQuarantines.js";
+import { invalidateAllRiskSignals } from "@gram/client/react-query/riskSignals.js";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 
@@ -29,13 +36,24 @@ export const CHAT_READ_COVERAGE = {
 /**
  * Re-reads transcripts once access was granted, so a transcript that answered
  * 403 loads without reopening the finding. Both the SDK chat load and the
- * transcript sheet's own paged query are refreshed.
+ * transcript sheet's own paged query are refreshed, along with the risk reads
+ * that withhold content without chat:read.
  */
 export function useRetryChatReads(): () => void {
   const queryClient = useQueryClient();
   return useCallback(() => {
     void invalidateAllLoadChat(queryClient);
     void queryClient.invalidateQueries({ queryKey: ["chat"] });
+    // Risk Events and the transcript's findings use hand-written keys under
+    // this prefix; the rest use the SDK's own keys.
+    void queryClient.invalidateQueries({ queryKey: ["risk", "results"] });
+    void invalidateAllRiskListResults(queryClient);
+    void invalidateAllRiskListResultsByChat(queryClient);
+    void invalidateAllRiskListDismissedResults(queryClient);
+    void invalidateAllRiskSignals(queryClient);
+    void invalidateAllRiskListSessionQuarantines(queryClient);
+    void invalidateAllRiskListPolicyBypassRequests(queryClient);
+    void invalidateAllRiskGetBlock(queryClient);
   }, [queryClient]);
 }
 
@@ -50,6 +68,54 @@ export function useCanReadFindingChat(): (
   const { hasScope } = useRBAC();
   return (chatId): chatId is string =>
     !!chatId && hasScope(REVEAL_SCOPE, chatId);
+}
+
+/**
+ * The resource a reveal of a finding's content is checked against: its chat,
+ * or every chat when it has none, as the server requires an unrestricted grant
+ * then. An unscoped check would pass on a grant for any one chat.
+ */
+export function revealTarget(chatId: string | undefined): string {
+  return chatId ?? "*";
+}
+
+/**
+ * Whether the viewer may reveal a listed finding's content. The server's own
+ * answer for the finding (`contentWithheld`) wins, since it also admits a
+ * session owner who holds no grant; without one, the grants decide. That answer
+ * dates from when the list was read, so losing a grant held since then ends
+ * the reveal.
+ */
+export function useCanRevealFinding(
+  chatId: string | undefined,
+  contentWithheld: boolean | undefined,
+): boolean {
+  const { hasScope, isLoading } = useRBAC();
+  const restricted = useRiskContentRestricted();
+  const granted = hasScope(REVEAL_SCOPE, revealTarget(chatId));
+  // A finding with no chat of its own can still belong to one the server
+  // resolved, so losing the last grant for any chat ends its reveal too, as
+  // does losing the grant on its target.
+  const anyChat = chatId === undefined ? hasScope(REVEAL_SCOPE) : granted;
+  const [seen, setSeen] = useState({ chatId, granted, anyChat, lost: false });
+  // Grants read as missing while they load, so a change only counts once they
+  // have. Set during render so the plaintext never paints after the loss.
+  if (
+    !isLoading &&
+    (seen.chatId !== chatId ||
+      seen.granted !== granted ||
+      seen.anyChat !== anyChat)
+  ) {
+    const same = seen.chatId === chatId;
+    setSeen({
+      chatId,
+      granted,
+      anyChat,
+      lost: same && ((seen.granted && !granted) || (seen.anyChat && !anyChat)),
+    });
+  }
+  if (restricted || (seen.chatId === chatId && seen.lost)) return false;
+  return contentWithheld === undefined ? granted : !contentWithheld;
 }
 
 // The server redacts an absent match to this exact sentinel (no sha segment,

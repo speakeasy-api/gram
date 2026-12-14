@@ -18,4 +18,6 @@ type RiskChatSummary struct {
 	FindingsCount int64
 	// When the most recent finding was detected.
 	LatestDetected string
+	// Whether chat_title is withheld from this caller.
+	ContentWithheld *bool
 }

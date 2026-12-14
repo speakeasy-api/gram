@@ -795,6 +795,8 @@ type ReleaseSessionQuarantineResponseBody struct {
 	ReleasedAt *string `form:"released_at,omitempty" json:"released_at,omitempty" xml:"released_at,omitempty"`
 	// The user who released the quarantine.
 	ReleasedBy *string `form:"released_by,omitempty" json:"released_by,omitempty" xml:"released_by,omitempty"`
+	// Whether reason is withheld from this caller.
+	ContentWithheld *bool `form:"content_withheld,omitempty" json:"content_withheld,omitempty" xml:"content_withheld,omitempty"`
 }
 
 // ListRiskResultsResponseBody is the type of the "risk" service
@@ -1081,8 +1083,12 @@ type GetRiskPolicyChallengeResponseBody struct {
 	PolicyName *string `form:"policy_name,omitempty" json:"policy_name,omitempty" xml:"policy_name,omitempty"`
 	// The tool the challenge applies to, if any.
 	ToolName *string `form:"tool_name,omitempty" json:"tool_name,omitempty" xml:"tool_name,omitempty"`
-	// Human-facing challenge message describing what was flagged.
+	// Human-facing challenge message describing what was flagged. Empty when
+	// content_withheld is true.
 	Message string `form:"message" json:"message" xml:"message"`
+	// True when the message is withheld because the session may not read sensitive
+	// content.
+	ContentWithheld *bool `form:"content_withheld,omitempty" json:"content_withheld,omitempty" xml:"content_withheld,omitempty"`
 	// RFC3339 time the acknowledgement link expires.
 	ExpiresAt *string `form:"expires_at,omitempty" json:"expires_at,omitempty" xml:"expires_at,omitempty"`
 	// Whether this challenge has already been acknowledged.
@@ -1116,6 +1122,8 @@ type GetRiskBlockResponseBody struct {
 	CreatedAt string `form:"created_at" json:"created_at" xml:"created_at"`
 	// Existing feedback sentiment recorded for this block, when any.
 	Feedback *string `form:"feedback,omitempty" json:"feedback,omitempty" xml:"feedback,omitempty"`
+	// Whether reason is withheld from this caller.
+	ContentWithheld *bool `form:"content_withheld,omitempty" json:"content_withheld,omitempty" xml:"content_withheld,omitempty"`
 }
 
 // SubmitRiskBlockFeedbackResponseBody is the type of the "risk" service
@@ -1138,6 +1146,8 @@ type SubmitRiskBlockFeedbackResponseBody struct {
 	CreatedAt string `form:"created_at" json:"created_at" xml:"created_at"`
 	// Existing feedback sentiment recorded for this block, when any.
 	Feedback *string `form:"feedback,omitempty" json:"feedback,omitempty" xml:"feedback,omitempty"`
+	// Whether reason is withheld from this caller.
+	ContentWithheld *bool `form:"content_withheld,omitempty" json:"content_withheld,omitempty" xml:"content_withheld,omitempty"`
 }
 
 // ListRiskPolicyBypassRequestsResponseBody is the type of the "risk" service
@@ -1168,6 +1178,8 @@ type ApproveRiskPolicyBypassRequestResponseBody struct {
 	RequesterEmail *string `form:"requester_email,omitempty" json:"requester_email,omitempty" xml:"requester_email,omitempty"`
 	// Requester note.
 	Note *string `form:"note,omitempty" json:"note,omitempty" xml:"note,omitempty"`
+	// Whether note is withheld from this caller.
+	ContentWithheld *bool `form:"content_withheld,omitempty" json:"content_withheld,omitempty" xml:"content_withheld,omitempty"`
 	// Current request status.
 	Status string `form:"status" json:"status" xml:"status"`
 	// User ID that approved, denied, or revoked the request.
@@ -1203,6 +1215,8 @@ type DenyRiskPolicyBypassRequestResponseBody struct {
 	RequesterEmail *string `form:"requester_email,omitempty" json:"requester_email,omitempty" xml:"requester_email,omitempty"`
 	// Requester note.
 	Note *string `form:"note,omitempty" json:"note,omitempty" xml:"note,omitempty"`
+	// Whether note is withheld from this caller.
+	ContentWithheld *bool `form:"content_withheld,omitempty" json:"content_withheld,omitempty" xml:"content_withheld,omitempty"`
 	// Current request status.
 	Status string `form:"status" json:"status" xml:"status"`
 	// User ID that approved, denied, or revoked the request.
@@ -1238,6 +1252,8 @@ type RevokeRiskPolicyBypassRequestResponseBody struct {
 	RequesterEmail *string `form:"requester_email,omitempty" json:"requester_email,omitempty" xml:"requester_email,omitempty"`
 	// Requester note.
 	Note *string `form:"note,omitempty" json:"note,omitempty" xml:"note,omitempty"`
+	// Whether note is withheld from this caller.
+	ContentWithheld *bool `form:"content_withheld,omitempty" json:"content_withheld,omitempty" xml:"content_withheld,omitempty"`
 	// Current request status.
 	Status string `form:"status" json:"status" xml:"status"`
 	// User ID that approved, denied, or revoked the request.
@@ -12713,6 +12729,8 @@ type SessionQuarantineResponseBody struct {
 	ReleasedAt *string `form:"released_at,omitempty" json:"released_at,omitempty" xml:"released_at,omitempty"`
 	// The user who released the quarantine.
 	ReleasedBy *string `form:"released_by,omitempty" json:"released_by,omitempty" xml:"released_by,omitempty"`
+	// Whether reason is withheld from this caller.
+	ContentWithheld *bool `form:"content_withheld,omitempty" json:"content_withheld,omitempty" xml:"content_withheld,omitempty"`
 }
 
 // RiskResultResponseBody is used to define fields on response body types.
@@ -12785,11 +12803,16 @@ type RiskResultResponseBody struct {
 	// the primary (first) span. Null alongside match when the result is redacted.
 	Spans []*RiskSpanResponseBody `form:"spans,omitempty" json:"spans,omitempty" xml:"spans,omitempty"`
 	// Opaque fingerprint of match, in the same `<redacted len=N sha=XXXXXXXX>`
-	// form as RiskResultRedacted.match_redacted. Populated whenever match is null
-	// so callers without raw access still get a stable, non-reversible correlation
-	// token. For shadow_mcp findings this is the original match value passed
-	// through verbatim (a non-sensitive server URL or command identifier).
+	// form as RiskResultRedacted.match_redacted. Populated when match is null and
+	// content_withheld is false so callers without raw access get a stable,
+	// non-reversible correlation token. Omitted alongside description and
+	// chat_title when content_withheld is true. For shadow_mcp findings this is
+	// the original match value passed through verbatim (a non-sensitive server URL
+	// or command identifier) when content_withheld is false.
 	MatchRedacted *string `form:"match_redacted,omitempty" json:"match_redacted,omitempty" xml:"match_redacted,omitempty"`
+	// Whether description, match_redacted, and chat_title are withheld from this
+	// caller. When true, description, match_redacted, and chat_title are omitted.
+	ContentWithheld *bool `form:"content_withheld,omitempty" json:"content_withheld,omitempty" xml:"content_withheld,omitempty"`
 	// When this result was created.
 	CreatedAt string `form:"created_at" json:"created_at" xml:"created_at"`
 	// Deprecated: mirror of suppressed_at, kept while clients migrate to the
@@ -12882,7 +12905,7 @@ type RiskResultRedactedResponseBody struct {
 	// sha=XXXXXXXX>` where N is the byte length of the original match and XXXXXXXX
 	// is the first 8 hex characters of sha256(match). For shadow_mcp findings the
 	// original match value (a non-sensitive server URL or command identifier) is
-	// passed through verbatim.
+	// passed through verbatim. Empty string when content_withheld is true.
 	MatchRedacted string `form:"match_redacted" json:"match_redacted" xml:"match_redacted"`
 	// Whether the original finding carried byte-position information within the
 	// source message. Exact positions are intentionally not exposed to avoid
@@ -12893,8 +12916,12 @@ type RiskResultRedactedResponseBody struct {
 	// Tags from the detection rule.
 	Tags []string `form:"tags,omitempty" json:"tags,omitempty" xml:"tags,omitempty"`
 	// All matched spans attributed to this finding, each with its match replaced
-	// by an opaque fingerprint.
+	// by an opaque fingerprint. Omitted when content_withheld is true.
 	SpansRedacted []*RiskSpanRedactedResponseBody `form:"spans_redacted,omitempty" json:"spans_redacted,omitempty" xml:"spans_redacted,omitempty"`
+	// Whether description, match_redacted, spans_redacted, and chat_title are
+	// withheld from this caller. When true, match_redacted is an empty string and
+	// description, spans_redacted, and chat_title are omitted.
+	ContentWithheld *bool `form:"content_withheld,omitempty" json:"content_withheld,omitempty" xml:"content_withheld,omitempty"`
 	// When this result was created.
 	CreatedAt string `form:"created_at" json:"created_at" xml:"created_at"`
 }
@@ -12925,6 +12952,8 @@ type RiskChatSummaryResponseBody struct {
 	FindingsCount int64 `form:"findings_count" json:"findings_count" xml:"findings_count"`
 	// When the most recent finding was detected.
 	LatestDetected string `form:"latest_detected" json:"latest_detected" xml:"latest_detected"`
+	// Whether chat_title is withheld from this caller.
+	ContentWithheld *bool `form:"content_withheld,omitempty" json:"content_withheld,omitempty" xml:"content_withheld,omitempty"`
 }
 
 // RiskOverviewCategoryResponseBody is used to define fields on response body
@@ -13099,6 +13128,8 @@ type RiskSignalResponseBody struct {
 	// Deduplicated finding counts per equal-width time bucket across the window,
 	// oldest bucket first. Powers the per-signal trend sparkline.
 	Sparkline []int64 `form:"sparkline" json:"sparkline" xml:"sparkline"`
+	// Whether description is withheld from this caller.
+	ContentWithheld *bool `form:"content_withheld,omitempty" json:"content_withheld,omitempty" xml:"content_withheld,omitempty"`
 }
 
 // RiskSignalTopUserResponseBody is used to define fields on response body
@@ -13145,6 +13176,8 @@ type RiskPolicyBypassRequestResponseBody struct {
 	RequesterEmail *string `form:"requester_email,omitempty" json:"requester_email,omitempty" xml:"requester_email,omitempty"`
 	// Requester note.
 	Note *string `form:"note,omitempty" json:"note,omitempty" xml:"note,omitempty"`
+	// Whether note is withheld from this caller.
+	ContentWithheld *bool `form:"content_withheld,omitempty" json:"content_withheld,omitempty" xml:"content_withheld,omitempty"`
 	// Current request status.
 	Status string `form:"status" json:"status" xml:"status"`
 	// User ID that approved, denied, or revoked the request.
@@ -13780,17 +13813,18 @@ func NewListSessionQuarantinesResponseBody(res *risk.ListSessionQuarantinesResul
 // the result of the "releaseSessionQuarantine" endpoint of the "risk" service.
 func NewReleaseSessionQuarantineResponseBody(res *risk.SessionQuarantine) *ReleaseSessionQuarantineResponseBody {
 	body := &ReleaseSessionQuarantineResponseBody{
-		ID:             res.ID,
-		OrganizationID: res.OrganizationID,
-		ProjectID:      res.ProjectID,
-		SessionID:      res.SessionID,
-		RiskPolicyID:   res.RiskPolicyID,
-		RiskPolicyName: res.RiskPolicyName,
-		UserID:         res.UserID,
-		Reason:         res.Reason,
-		CreatedAt:      res.CreatedAt,
-		ReleasedAt:     res.ReleasedAt,
-		ReleasedBy:     res.ReleasedBy,
+		ID:              res.ID,
+		OrganizationID:  res.OrganizationID,
+		ProjectID:       res.ProjectID,
+		SessionID:       res.SessionID,
+		RiskPolicyID:    res.RiskPolicyID,
+		RiskPolicyName:  res.RiskPolicyName,
+		UserID:          res.UserID,
+		Reason:          res.Reason,
+		CreatedAt:       res.CreatedAt,
+		ReleasedAt:      res.ReleasedAt,
+		ReleasedBy:      res.ReleasedBy,
+		ContentWithheld: res.ContentWithheld,
 	}
 	return body
 }
@@ -14214,11 +14248,12 @@ func NewAcknowledgeRiskPolicyChallengeResponseBody(res *risk.AcknowledgeRiskPoli
 // result of the "getRiskPolicyChallenge" endpoint of the "risk" service.
 func NewGetRiskPolicyChallengeResponseBody(res *risk.GetRiskPolicyChallengeResult) *GetRiskPolicyChallengeResponseBody {
 	body := &GetRiskPolicyChallengeResponseBody{
-		PolicyName:   res.PolicyName,
-		ToolName:     res.ToolName,
-		Message:      res.Message,
-		ExpiresAt:    res.ExpiresAt,
-		Acknowledged: res.Acknowledged,
+		PolicyName:      res.PolicyName,
+		ToolName:        res.ToolName,
+		Message:         res.Message,
+		ContentWithheld: res.ContentWithheld,
+		ExpiresAt:       res.ExpiresAt,
+		Acknowledged:    res.Acknowledged,
 	}
 	return body
 }
@@ -14237,14 +14272,15 @@ func NewDeclineRiskPolicyChallengeResponseBody(res *risk.DeclineRiskPolicyChalle
 // the "getRiskBlock" endpoint of the "risk" service.
 func NewGetRiskBlockResponseBody(res *risk.RiskBlock) *GetRiskBlockResponseBody {
 	body := &GetRiskBlockResponseBody{
-		ID:         res.ID,
-		ProjectID:  res.ProjectID,
-		Reason:     res.Reason,
-		PolicyName: res.PolicyName,
-		ToolName:   res.ToolName,
-		Provider:   res.Provider,
-		CreatedAt:  res.CreatedAt,
-		Feedback:   res.Feedback,
+		ID:              res.ID,
+		ProjectID:       res.ProjectID,
+		Reason:          res.Reason,
+		PolicyName:      res.PolicyName,
+		ToolName:        res.ToolName,
+		Provider:        res.Provider,
+		CreatedAt:       res.CreatedAt,
+		Feedback:        res.Feedback,
+		ContentWithheld: res.ContentWithheld,
 	}
 	return body
 }
@@ -14253,14 +14289,15 @@ func NewGetRiskBlockResponseBody(res *risk.RiskBlock) *GetRiskBlockResponseBody 
 // the result of the "submitRiskBlockFeedback" endpoint of the "risk" service.
 func NewSubmitRiskBlockFeedbackResponseBody(res *risk.RiskBlock) *SubmitRiskBlockFeedbackResponseBody {
 	body := &SubmitRiskBlockFeedbackResponseBody{
-		ID:         res.ID,
-		ProjectID:  res.ProjectID,
-		Reason:     res.Reason,
-		PolicyName: res.PolicyName,
-		ToolName:   res.ToolName,
-		Provider:   res.Provider,
-		CreatedAt:  res.CreatedAt,
-		Feedback:   res.Feedback,
+		ID:              res.ID,
+		ProjectID:       res.ProjectID,
+		Reason:          res.Reason,
+		PolicyName:      res.PolicyName,
+		ToolName:        res.ToolName,
+		Provider:        res.Provider,
+		CreatedAt:       res.CreatedAt,
+		Feedback:        res.Feedback,
+		ContentWithheld: res.ContentWithheld,
 	}
 	return body
 }
@@ -14298,6 +14335,7 @@ func NewApproveRiskPolicyBypassRequestResponseBody(res *risk.RiskPolicyBypassReq
 		RequesterUserID: res.RequesterUserID,
 		RequesterEmail:  res.RequesterEmail,
 		Note:            res.Note,
+		ContentWithheld: res.ContentWithheld,
 		Status:          res.Status,
 		DecidedBy:       res.DecidedBy,
 		DecidedAt:       res.DecidedAt,
@@ -14336,6 +14374,7 @@ func NewDenyRiskPolicyBypassRequestResponseBody(res *risk.RiskPolicyBypassReques
 		RequesterUserID: res.RequesterUserID,
 		RequesterEmail:  res.RequesterEmail,
 		Note:            res.Note,
+		ContentWithheld: res.ContentWithheld,
 		Status:          res.Status,
 		DecidedBy:       res.DecidedBy,
 		DecidedAt:       res.DecidedAt,
@@ -14374,6 +14413,7 @@ func NewRevokeRiskPolicyBypassRequestResponseBody(res *risk.RiskPolicyBypassRequ
 		RequesterUserID: res.RequesterUserID,
 		RequesterEmail:  res.RequesterEmail,
 		Note:            res.Note,
+		ContentWithheld: res.ContentWithheld,
 		Status:          res.Status,
 		DecidedBy:       res.DecidedBy,
 		DecidedAt:       res.DecidedAt,

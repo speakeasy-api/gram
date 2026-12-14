@@ -5,12 +5,12 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ExclusionEditor } from "./exclusion-sheet";
 
-const access = vi.hoisted(() => ({ restricted: false }));
+const access = vi.hoisted(() => ({ restricted: false, chatRead: true }));
 vi.mock("./use-risk-content-restricted", () => ({
   useRiskContentRestricted: () => access.restricted,
 }));
 vi.mock("@/hooks/useRBAC", () => ({
-  useRBAC: () => ({ hasScope: () => true }),
+  useRBAC: () => ({ hasScope: () => access.chatRead, isLoading: false }),
 }));
 vi.mock("./use-detector-mode", () => ({
   useDetectorMode: () => "presidio",
@@ -37,6 +37,7 @@ vi.mock("@gram/client/react-query/riskUnmaskResult.js", () => ({
 afterEach(cleanup);
 beforeEach(() => {
   access.restricted = false;
+  access.chatRead = true;
 });
 
 function renderEditor(match?: string) {
@@ -75,6 +76,18 @@ describe("exact-value exclusion during impersonation", () => {
       access.restricted = true;
       renderEditor(match);
       expect(screen.queryByText(/^Just this value/)).toBeNull();
+    },
+  );
+});
+
+describe("exact-value exclusion without access to the finding's content", () => {
+  it.each([undefined, "synthetic-secret"])(
+    "omits the exact option, including plaintext on the finding (%s)",
+    (match) => {
+      access.chatRead = false;
+      renderEditor(match);
+      expect(screen.queryByText(/^Just this value/)).toBeNull();
+      expect(screen.queryByText(/synthetic-secret/)).toBeNull();
     },
   );
 });

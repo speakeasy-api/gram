@@ -134,21 +134,29 @@ func (s *Service) listResultsByProjectFromClickHouse(
 		totalCount = safeCount(count)
 	}
 
-	titles, blocks, userEmails := s.listDisplayEnrichment(ctx, authCtx.ActiveOrganizationID, projectID, rows)
+	var nextCursor *string
+	if len(rows) > pageSize {
+		// Cursor from the LAST RETURNED row (not this extra row): the
+		// next-page predicate is a strict (message_created_at, id) <, so a
+		// cursor pointing at the extra row would skip it entirely.
+		last := rows[pageSize-1]
+		encoded := encodeRiskResultsCursor(riskResultsCursor{MessageCreatedAt: last.MessageCreatedAt, ID: last.ID})
+		nextCursor = &encoded
+		rows = rows[:pageSize]
+	}
+
+	visible, err := s.findingRowsContentVisible(ctx, authCtx, projectID, rows)
+	if err != nil {
+		return nil, err
+	}
+
+	titles, blocks, userEmails := s.listDisplayEnrichment(ctx, authCtx.ActiveOrganizationID, projectID, rows, visible)
 
 	results := make([]*types.RiskResult, 0, len(rows))
-	var nextCursor *riskResultsCursor
 	for i, row := range rows {
-		results = append(results, chListRowToResult(row, titles, blocks, userEmails))
-		if i == pageSize {
-			// Cursor from the LAST RETURNED row (not this extra row): the
-			// next-page predicate is a strict (message_created_at, id) <, so a
-			// cursor pointing at the extra row would skip it entirely.
-			last := rows[pageSize-1]
-			nextCursor = &riskResultsCursor{MessageCreatedAt: last.MessageCreatedAt, ID: last.ID}
-		}
+		results = append(results, chListRowToResult(row, titles, blocks, userEmails, visible[i]))
 	}
-	return s.paginateResults(results, nextCursor, pageSize, totalCount), nil
+	return &gen.ListRiskResultsResult{Results: results, TotalCount: totalCount, NextCursor: nextCursor}, nil
 }
 
 // visiblePolicyIDs resolves the policy pushdown: ClickHouse cannot join
@@ -233,6 +241,17 @@ func (s *Service) listRiskResultsByChatFromClickHouse(ctx context.Context, authC
 		return nil, oops.E(oops.CodeUnexpected, err, "list risk results by chat from clickhouse").LogError(ctx, s.logger)
 	}
 
+	var nextCursor *string
+	if len(rows) > pageSize {
+		cursorID, err := uuid.Parse(rows[pageSize].ChatID)
+		if err != nil {
+			return nil, oops.E(oops.CodeUnexpected, err, "parse clickhouse risk chat id").LogError(ctx, s.logger)
+		}
+		cursorStr := cursorID.String()
+		nextCursor = &cursorStr
+		rows = rows[:pageSize]
+	}
+
 	chatIDs := make([]uuid.UUID, 0, len(rows))
 	for _, row := range rows {
 		id, err := uuid.Parse(row.ChatID)
@@ -241,11 +260,23 @@ func (s *Service) listRiskResultsByChatFromClickHouse(ctx context.Context, authC
 		}
 		chatIDs = append(chatIDs, id)
 	}
-	titles := make(map[uuid.UUID]*string, len(chatIDs))
-	if len(chatIDs) > 0 {
+	_, allowedChats, err := s.canReadRiskContentForChats(ctx, authCtx, chatIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	visibleChatIDs := make([]uuid.UUID, 0, len(chatIDs))
+	for _, id := range chatIDs {
+		if allowedChats[id] {
+			visibleChatIDs = append(visibleChatIDs, id)
+		}
+	}
+
+	titles := make(map[uuid.UUID]*string, len(visibleChatIDs))
+	if len(visibleChatIDs) > 0 {
 		titleRows, err := s.repo.ListChatTitlesByIDs(ctx, repo.ListChatTitlesByIDsParams{
 			ProjectID: projectID,
-			Ids:       chatIDs,
+			Ids:       visibleChatIDs,
 		})
 		if err != nil {
 			s.logger.WarnContext(ctx, "enrich risk chat titles", attr.SlogError(err))
@@ -257,35 +288,36 @@ func (s *Service) listRiskResultsByChatFromClickHouse(ctx context.Context, authC
 
 	chats := make([]*types.RiskChatSummary, 0, len(rows))
 	for i, row := range rows {
+		contentVisible := allowedChats[chatIDs[i]]
+		var chatTitle *string
+		if contentVisible {
+			chatTitle = titles[chatIDs[i]]
+		}
 		chats = append(chats, &types.RiskChatSummary{
-			ChatID:         chatIDs[i].String(),
-			ChatTitle:      titles[chatIDs[i]],
-			UserID:         conv.PtrEmpty(row.ExternalUserID),
-			FindingsCount:  safeCount(row.FindingsCount),
-			LatestDetected: row.LatestDetected.Format(time.RFC3339),
+			ChatID:          chatIDs[i].String(),
+			ChatTitle:       chatTitle,
+			UserID:          conv.PtrEmpty(row.ExternalUserID),
+			FindingsCount:   safeCount(row.FindingsCount),
+			LatestDetected:  row.LatestDetected.Format(time.RFC3339),
+			ContentWithheld: new(!contentVisible),
 		})
-	}
-	var nextCursor *string
-	if len(chats) > pageSize {
-		nextCursor = &chats[pageSize].ChatID
-		chats = chats[:pageSize]
 	}
 	return &gen.ListRiskResultsByChatResult{Chats: chats, NextCursor: nextCursor}, nil
 }
 
-// listDisplayEnrichment batch-fetches the page's chat titles (by chat id),
-// latest tool-call block ids (by chat message id), and MCP users' current
-// emails from Postgres. Best-effort: a failed lookup logs and leaves the
-// affected display fields on their existing fallbacks rather than failing the
-// page.
-func (s *Service) listDisplayEnrichment(ctx context.Context, organizationID string, projectID uuid.UUID, rows []chrepo.RiskFindingListRow) (map[uuid.UUID]string, map[uuid.UUID]uuid.UUID, map[string]string) {
+// listDisplayEnrichment batch-fetches the page's chat titles (for rows
+// marked visible), latest tool-call block ids (by chat message id), and MCP
+// users' current emails from Postgres. Best-effort: a failed lookup logs and
+// leaves the affected display fields on their existing fallbacks rather than
+// failing the page.
+func (s *Service) listDisplayEnrichment(ctx context.Context, organizationID string, projectID uuid.UUID, rows []chrepo.RiskFindingListRow, visible []bool) (map[uuid.UUID]string, map[uuid.UUID]uuid.UUID, map[string]string) {
 	chatIDs := make([]uuid.UUID, 0, len(rows))
 	messageIDs := make([]uuid.UUID, 0, len(rows))
 	seenChats := make(map[uuid.UUID]struct{}, len(rows))
 	seenMessages := make(map[uuid.UUID]struct{}, len(rows))
 	userIDs := make([]string, 0, len(rows))
-	for _, row := range rows {
-		if id, err := uuid.Parse(row.ChatID); err == nil {
+	for i, row := range rows {
+		if id, err := uuid.Parse(row.ChatID); err == nil && visible[i] {
 			if _, ok := seenChats[id]; !ok {
 				seenChats[id] = struct{}{}
 				chatIDs = append(chatIDs, id)
@@ -347,15 +379,18 @@ func isMCPFindingRow(row chrepo.RiskFindingListRow) bool {
 
 // chListRowToResult maps one ClickHouse listing row to the API type. The
 // store-side redaction is authoritative: Match and Spans stay nil and
-// MatchRedacted carries the ingest-time display string, so the public
-// ListRiskResults redaction pass recognizes the row as already redacted.
-func chListRowToResult(row chrepo.RiskFindingListRow, titles map[uuid.UUID]string, blocks map[uuid.UUID]uuid.UUID, userEmails map[string]string) *types.RiskResult {
+// MatchRedacted carries the ingest-time display string when contentVisible is
+// true. When contentVisible is false, description, match_redacted, and
+// chat_title are withheld and content_withheld is true.
+func chListRowToResult(row chrepo.RiskFindingListRow, titles map[uuid.UUID]string, blocks map[uuid.UUID]uuid.UUID, userEmails map[string]string, contentVisible bool) *types.RiskResult {
 	var chatID *string
 	var chatTitle *string
 	if id, err := uuid.Parse(row.ChatID); err == nil {
 		chatID = new(id.String())
-		if title, ok := titles[id]; ok {
-			chatTitle = &title
+		if contentVisible {
+			if title, ok := titles[id]; ok {
+				chatTitle = &title
+			}
 		}
 	}
 
@@ -384,6 +419,13 @@ func chListRowToResult(row chrepo.RiskFindingListRow, titles map[uuid.UUID]strin
 		}
 	}
 
+	var description *string
+	var matchRedacted *string
+	if contentVisible {
+		description = conv.PtrEmpty(row.Description)
+		matchRedacted = conv.PtrEmpty(row.MatchRedacted)
+	}
+
 	return &types.RiskResult{
 		ID:                 row.ID.String(),
 		PolicyID:           row.RiskPolicyID,
@@ -407,14 +449,15 @@ func chListRowToResult(row chrepo.RiskFindingListRow, titles map[uuid.UUID]strin
 		UserID:             conv.PtrEmpty(displayUserID),
 		Source:             row.Source,
 		RuleID:             conv.PtrEmpty(row.RuleID),
-		Description:        conv.PtrEmpty(row.Description),
+		Description:        description,
 		Match:              nil,
 		StartPos:           new(int(row.StartPos)),
 		EndPos:             new(int(row.EndPos)),
 		Confidence:         new(row.Confidence),
 		Tags:               tags,
 		Spans:              nil,
-		MatchRedacted:      conv.PtrEmpty(row.MatchRedacted),
+		MatchRedacted:      matchRedacted,
+		ContentWithheld:    new(!contentVisible),
 		// The ClickHouse listing only serves open findings, so a served row is
 		// never suppressed; only ListDismissedRiskResults populates the
 		// suppression fields, which it does after calling this mapper.

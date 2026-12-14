@@ -267,4 +267,19 @@ describe("BlockPage", () => {
       );
     });
   });
+
+  it("shows a withheld notice when the block reason is withheld", () => {
+    mockLoadedBlock({
+      ...sampleBlock,
+      reason: "",
+      contentWithheld: true,
+    });
+
+    renderPage();
+
+    expect(
+      screen.getByText("The block reason is withheld in this session."),
+    ).toBeTruthy();
+    expect(screen.queryByText(sampleBlock.reason)).toBeNull();
+  });
 });

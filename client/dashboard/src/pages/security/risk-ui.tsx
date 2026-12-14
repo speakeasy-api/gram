@@ -35,7 +35,10 @@ import { useRBAC } from "@/hooks/useRBAC";
 import {
   hasRevealableEvent,
   REVEAL_DENIED_REASON,
+  isRedactionFingerprint,
   REVEAL_SCOPE,
+  revealTarget,
+  useCanRevealFinding,
   useUnmaskedMatch,
 } from "./unmask";
 
@@ -282,17 +285,43 @@ export function RevealedSpan({
   );
 }
 
+export function WithheldContentLabel({
+  label = "Withheld",
+  contrast = false,
+  wrap = false,
+}: {
+  label?: string;
+  contrast?: boolean;
+  wrap?: boolean;
+}): JSX.Element {
+  return (
+    <span
+      className={cn(
+        "inline-flex max-w-full min-w-0 gap-1 text-xs",
+        wrap ? "items-start" : "items-center",
+        contrast ? "text-background/70" : "text-muted-foreground",
+      )}
+    >
+      <Lock aria-hidden="true" className="h-3 w-3 shrink-0" />
+      <span className="min-w-0 truncate">{label}</span>
+    </span>
+  );
+}
+
 export function MaskedMatch({
   resultId,
   matchRedacted,
   chatId,
+  contentWithheld,
   tone = "default",
   wrap = false,
 }: {
   resultId: string | undefined;
   matchRedacted: string | undefined;
-  /** The finding's chat; when set, reveal needs chat:read on it. */
+  /** The finding's chat, for the grant check when the server gave no answer. */
   chatId?: string;
+  /** The server's answer on whether this caller may read the content. */
+  contentWithheld?: boolean;
   /**
    * "contrast" renders for a dark code-block backdrop (the Watchdog drawer's
    * evidence card): the masked state becomes a red redaction chip and the
@@ -309,7 +338,7 @@ export function MaskedMatch({
   const contrast = tone === "contrast";
   const { hasScope } = useRBAC();
   const restricted = useRiskContentRestricted();
-  const canReveal = !restricted && hasScope(REVEAL_SCOPE, chatId);
+  const canReveal = useCanRevealFinding(chatId, contentWithheld);
   const ctx = useRevealAll();
   const generation = ctx?.generation;
   const revealAll = ctx?.revealAll ?? false;
@@ -322,18 +351,33 @@ export function MaskedMatch({
   // render. Starts at `undefined` (never equal to a real generation number)
   // rather than the current `generation`, so a row that mounts *after*
   // "reveal all" is already on (e.g. a paginated page loading more rows)
-  // still runs this sync once on mount and picks up the active reveal-all
+  // runs this sync once on mount and picks up the active reveal-all
   // state, instead of staying masked until the next explicit toggle.
   const lastSyncedGeneration = useRef<number | undefined>(undefined);
   useEffect(() => {
     if (generation === undefined) return;
     if (lastSyncedGeneration.current === generation) return;
+    // Leave an active reveal-all pending until the row is readable, so it
+    // applies once access arrives.
+    if (revealAll && !canReveal) return;
     lastSyncedGeneration.current = generation;
     setRevealed(revealAll);
-    if (revealAll && canReveal) reveal();
+    if (revealAll) reveal();
   }, [generation, revealAll, canReveal, reveal]);
 
   if (restricted) return <RiskContentNotice />;
+  if (contentWithheld) {
+    if (!hasScope(REVEAL_SCOPE, revealTarget(chatId))) {
+      return (
+        <LockedRedactedMatch
+          matchRedacted={matchRedacted}
+          contrast={contrast}
+          wrap={wrap}
+        />
+      );
+    }
+    return <WithheldContentLabel contrast={contrast} wrap={wrap} />;
+  }
   if (!resultId || !matchRedacted) return <span>-</span>;
 
   // Without chat:read the plaintext can never be revealed, so say which
@@ -456,13 +500,15 @@ function EvidenceNotStored({
 
 // Static fingerprint for callers who lack chat:read. The lock explains why
 // the plaintext stays withheld; the fingerprint itself is the reviewable
-// token the list endpoints already ship as match_redacted.
+// token the list endpoints already ship as match_redacted. A value that is not
+// a fingerprint (a partly masked match the list returned while access held) is
+// left out.
 function LockedRedactedMatch({
   matchRedacted,
   contrast = false,
   wrap = false,
 }: {
-  matchRedacted: string;
+  matchRedacted?: string;
   contrast?: boolean;
   wrap?: boolean;
 }): JSX.Element {
@@ -471,7 +517,9 @@ function LockedRedactedMatch({
       tooltip={
         <span className="flex flex-col gap-1">
           <span>{REVEAL_DENIED_REASON}</span>
-          <span className="font-mono opacity-70">{matchRedacted}</span>
+          {isRedactionFingerprint(matchRedacted) ? (
+            <span className="font-mono opacity-70">{matchRedacted}</span>
+          ) : null}
         </span>
       }
     >
@@ -519,27 +567,38 @@ function RationaleText({ text }: { text: string }): JSX.Element {
 // to the no-match sentinel and the cell reduces to the rationale alone, with
 // no reveal affordance to open an event that was never stored.
 //
-// The rationale itself is not gated: it's model-authored prose about the
-// finding, and the chat transcript's RiskBadge already renders it
-// unconditionally. Only the underlying event content needs chat:read.
+// Rationale and match fields are withheld when contentWithheld is true,
+// requiring enforced RBAC, chat:read, and sensitive content access.
 export function EventMatchDialog({
   resultId,
   matchRedacted,
   rationale,
+  chatId,
+  contentWithheld,
 }: {
   resultId: string | undefined;
   matchRedacted: string | undefined;
   rationale: string | undefined;
+  chatId?: string;
+  contentWithheld?: boolean;
 }): JSX.Element {
   const { hasScope } = useRBAC();
   const restricted = useRiskContentRestricted();
-  const canReveal = !restricted && hasScope(REVEAL_SCOPE);
+  const canReveal = useCanRevealFinding(chatId, contentWithheld);
   const [open, setOpen] = useState(false);
   const { value, evidenceNotStored, isLoading, reveal } = useUnmaskedMatch(
     resultId ?? "",
   );
 
   const summary = rationale?.trim() ? rationale.trim() : null;
+
+  if (contentWithheld) {
+    if (restricted) return <RiskContentNotice />;
+    if (!hasScope(REVEAL_SCOPE, revealTarget(chatId))) {
+      return <LockedRedactedMatch matchRedacted={matchRedacted} />;
+    }
+    return <WithheldContentLabel />;
+  }
 
   if (!resultId || !matchRedacted || !hasRevealableEvent(matchRedacted)) {
     return summary ? <RationaleText text={summary} /> : <span>-</span>;

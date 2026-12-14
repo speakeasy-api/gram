@@ -76,11 +76,16 @@ type RiskResult struct {
 	// the primary (first) span. Null alongside match when the result is redacted.
 	Spans []*RiskSpan
 	// Opaque fingerprint of match, in the same `<redacted len=N sha=XXXXXXXX>`
-	// form as RiskResultRedacted.match_redacted. Populated whenever match is null
-	// so callers without raw access still get a stable, non-reversible correlation
-	// token. For shadow_mcp findings this is the original match value passed
-	// through verbatim (a non-sensitive server URL or command identifier).
+	// form as RiskResultRedacted.match_redacted. Populated when match is null and
+	// content_withheld is false so callers without raw access get a stable,
+	// non-reversible correlation token. Omitted alongside description and
+	// chat_title when content_withheld is true. For shadow_mcp findings this is
+	// the original match value passed through verbatim (a non-sensitive server URL
+	// or command identifier) when content_withheld is false.
 	MatchRedacted *string
+	// Whether description, match_redacted, and chat_title are withheld from this
+	// caller. When true, description, match_redacted, and chat_title are omitted.
+	ContentWithheld *bool
 	// When this result was created.
 	CreatedAt string
 	// Deprecated: mirror of suppressed_at, kept while clients migrate to the

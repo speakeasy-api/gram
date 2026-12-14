@@ -1166,6 +1166,28 @@ SELECT id, project_id, organization_id, user_id, external_user_id, agent_id
 FROM chats
 WHERE id = @id;
 
+-- name: ListOwnedSessionIDs :many
+-- Which of the given chats a member owns: their own sessions, and the
+-- agent-only sessions of an agent they own (see IsAgentOwner).
+SELECT c.id
+FROM chats c
+LEFT JOIN agents a
+  ON a.id = c.agent_id
+  AND a.organization_id = c.organization_id
+  AND a.owner_reassignment_required_at IS NULL
+  AND a.deleted IS FALSE
+WHERE c.id = ANY(@ids::uuid[])
+  AND c.project_id = @project_id
+  AND c.deleted IS FALSE
+  AND (
+    c.user_id = @user_id::text
+    OR (
+      c.user_id IS NULL
+      AND COALESCE(c.external_user_id, '') = ''
+      AND a.owner_user_id = @user_id::text
+    )
+  );
+
 -- name: GetChatTitlesByIDs :many
 SELECT id, title, title_manually_set FROM chats
 WHERE id = ANY(@ids::uuid[])

@@ -1027,7 +1027,14 @@ export function RiskEventsRow({
       </div>
       {/* Judge rationale wraps to two lines, so this cell can't clip to one. */}
       <div className={cn("min-w-0", !isEventSource && "truncate")}>
-        {isShadowMCP && result.matchRedacted ? (
+        {isShadowMCP && result.contentWithheld ? (
+          <MaskedMatch
+            resultId={result.id}
+            matchRedacted={result.matchRedacted}
+            chatId={result.chatId}
+            contentWithheld={result.contentWithheld}
+          />
+        ) : isShadowMCP && result.matchRedacted ? (
           // Square hairline mono tag — the fingerprint reads as a chip, not
           // prose.
           <span
@@ -1041,11 +1048,15 @@ export function RiskEventsRow({
             resultId={result.id}
             matchRedacted={result.matchRedacted}
             rationale={result.description}
+            chatId={result.chatId}
+            contentWithheld={result.contentWithheld}
           />
         ) : (
           <MaskedMatch
             resultId={result.id}
             matchRedacted={result.matchRedacted}
+            chatId={result.chatId}
+            contentWithheld={result.contentWithheld}
           />
         )}
       </div>
@@ -1080,11 +1091,19 @@ export function RiskEventsRow({
 }
 
 function ChatFindingContext({ result }: { result: RiskResult }): JSX.Element {
-  const title = result.chatTitle ?? "Untitled";
+  const title = result.contentWithheld
+    ? "Session title withheld"
+    : (result.chatTitle ?? "Untitled");
   const detail = chatFindingDetail(result);
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      <span className="text-foreground block truncate" title={title}>
+      <span
+        className={cn(
+          "block truncate",
+          result.contentWithheld ? "text-muted-foreground" : "text-foreground",
+        )}
+        title={title}
+      >
         {title}
       </span>
       {detail && (

@@ -68,6 +68,7 @@ export function RiskPolicyChallengeAcknowledgeContent(): JSX.Element {
   const [challengeData, setChallengeData] = useState<{
     acknowledged: boolean;
     message: string;
+    contentWithheld: boolean;
     policyName?: string | undefined;
     toolName?: string | undefined;
   } | null>(null);
@@ -94,6 +95,7 @@ export function RiskPolicyChallengeAcknowledgeContent(): JSX.Element {
         setChallengeData({
           acknowledged: res.acknowledged,
           message: res.message,
+          contentWithheld: res.contentWithheld ?? false,
           policyName: res.policyName,
           toolName: res.toolName,
         });
@@ -167,6 +169,7 @@ export function RiskPolicyChallengeAcknowledgeContent(): JSX.Element {
         policyName={challengeData.policyName}
         toolName={challengeData.toolName}
         message={challengeData.message}
+        contentWithheld={challengeData.contentWithheld}
         approving={approving}
         declining={declining}
         onApprove={() => void onApprove()}
@@ -191,6 +194,7 @@ function ChallengeReview({
   policyName,
   toolName,
   message,
+  contentWithheld,
   approving,
   declining,
   onApprove,
@@ -199,6 +203,7 @@ function ChallengeReview({
   policyName?: string | undefined;
   toolName?: string | undefined;
   message: string;
+  contentWithheld: boolean;
   approving: boolean;
   declining: boolean;
   onApprove: () => void;
@@ -220,12 +225,18 @@ function ChallengeReview({
       </Stack>
 
       <div className="border-border bg-muted/40 w-full border p-3">
-        <Text
-          small
-          className="text-foreground/90 whitespace-pre-wrap break-words font-mono"
-        >
-          {message}
-        </Text>
+        {contentWithheld ? (
+          <Text small muted>
+            The flagged content is hidden during impersonation.
+          </Text>
+        ) : (
+          <Text
+            small
+            className="text-foreground/90 whitespace-pre-wrap break-words font-mono"
+          >
+            {message}
+          </Text>
+        )}
       </div>
 
       <Stack direction="horizontal" gap={2} className="w-full justify-center">

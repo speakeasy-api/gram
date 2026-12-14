@@ -11,6 +11,8 @@ import {
   CategoryLabel,
   EventMatchDialog,
   MaskedMatch,
+  RevealAllProvider,
+  RevealAllToggle,
   RuleLabel,
 } from "./risk-ui";
 
@@ -20,7 +22,7 @@ vi.mock("./use-risk-content-restricted", () => ({
   useRiskContentRestricted: () => contentAccess.restricted,
 }));
 
-const hasScope = vi.fn<(scope: string) => boolean>();
+const hasScope = vi.fn<(scope: string, resourceId?: string) => boolean>();
 const unmaskMutation = vi.hoisted(() => ({ mutate: vi.fn() }));
 
 vi.mock("@/hooks/useRBAC", () => ({
@@ -151,6 +153,59 @@ describe("EventMatchDialog", () => {
     expect(screen.queryByRole("button")).toBeNull();
     expect(screen.queryByText("<redacted len=0>")).toBeNull();
   });
+
+  it("shows a permission lock when contentWithheld is set and chat:read is absent", () => {
+    hasScope.mockReturnValue(false);
+    render(
+      <TooltipProvider>
+        <EventMatchDialog
+          resultId="00000000-0000-0000-0000-000000000001"
+          matchRedacted={undefined}
+          rationale={undefined}
+          contentWithheld
+        />
+      </TooltipProvider>,
+    );
+
+    expect(screen.getByText("chat:read")).toBeTruthy();
+    expect(screen.queryByText("-")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("shows a withheld notice when contentWithheld is set during impersonation", () => {
+    contentAccess.restricted = true;
+    hasScope.mockReturnValue(true);
+    render(
+      <TooltipProvider>
+        <EventMatchDialog
+          resultId="00000000-0000-0000-0000-000000000001"
+          matchRedacted={undefined}
+          rationale={undefined}
+          contentWithheld
+        />
+      </TooltipProvider>,
+    );
+
+    expect(screen.getByText("Hidden during impersonation")).toBeTruthy();
+    expect(screen.queryByText("-")).toBeNull();
+  });
+
+  it("shows a withheld label when contentWithheld is set even with chat:read", () => {
+    hasScope.mockReturnValue(true);
+    render(
+      <TooltipProvider>
+        <EventMatchDialog
+          resultId="00000000-0000-0000-0000-000000000001"
+          matchRedacted={undefined}
+          rationale={undefined}
+          contentWithheld
+        />
+      </TooltipProvider>,
+    );
+
+    expect(screen.getByText("Withheld")).toBeTruthy();
+    expect(screen.queryByText("-")).toBeNull();
+  });
 });
 
 // Focus opens the tooltip without pointer events.
@@ -201,7 +256,7 @@ describe("MaskedMatch", () => {
     renderMasked("<redacted len=18 sha=deadbeef>");
 
     fireEvent.click(screen.getByRole("button", { name: /click to reveal/i }));
-    expect(hasScope).toHaveBeenCalledWith("chat:read", undefined);
+    expect(hasScope).toHaveBeenCalledWith("chat:read", "*");
     expect(unmaskMutation.mutate).toHaveBeenCalledTimes(1);
 
     const options = unmaskMutation.mutate.mock.calls[0]?.[1];
@@ -213,6 +268,204 @@ describe("MaskedMatch", () => {
       });
     });
     expect(screen.getByText("Evidence not stored")).toBeTruthy();
+  });
+
+  it("shows a withheld state when contentWithheld is set and matchRedacted is absent", () => {
+    hasScope.mockReturnValue(false);
+    render(
+      <TooltipProvider>
+        <MaskedMatch
+          resultId="00000000-0000-0000-0000-000000000001"
+          matchRedacted={undefined}
+          contentWithheld
+        />
+      </TooltipProvider>,
+    );
+
+    expect(screen.getByText("chat:read")).toBeTruthy();
+    expect(screen.queryByText("-")).toBeNull();
+  });
+});
+
+describe("a session owner without a chat:read grant", () => {
+  const owned = {
+    resultId: "00000000-0000-0000-0000-000000000001",
+    matchRedacted: "<redacted len=42 sha=deadbeef>",
+    chatId: "owned-session",
+    contentWithheld: false,
+  };
+
+  it("can reveal a match the server returned", () => {
+    hasScope.mockReturnValue(false);
+    render(
+      <TooltipProvider>
+        <MaskedMatch {...owned} />
+      </TooltipProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /click to reveal/i }));
+    expect(unmaskMutation.mutate).toHaveBeenCalledTimes(1);
+  });
+
+  it("hides revealed plaintext once a grant held here ends", () => {
+    hasScope.mockReturnValue(true);
+    const cell = (
+      <TooltipProvider>
+        <MaskedMatch {...owned} />
+      </TooltipProvider>
+    );
+    const view = render(cell);
+    fireEvent.click(screen.getByRole("button", { name: /click to reveal/i }));
+    const options = unmaskMutation.mutate.mock.calls[0]?.[1];
+    act(() => {
+      options.onSuccess({ id: owned.resultId, match: "plaintext-value" });
+    });
+    expect(screen.getByText("plaintext-value")).toBeTruthy();
+
+    hasScope.mockReturnValue(false);
+    view.rerender(
+      <TooltipProvider>
+        <MaskedMatch {...owned} />
+      </TooltipProvider>,
+    );
+    expect(screen.queryByText("plaintext-value")).toBeNull();
+    expect(screen.getByText("chat:read")).toBeTruthy();
+  });
+
+  it("hides a chatless finding's plaintext once the last chat grant ends", () => {
+    const chatless = { ...owned, chatId: undefined };
+    hasScope.mockImplementation(
+      (_scope: string, resourceId?: string) => resourceId === undefined,
+    );
+    const cell = () => (
+      <TooltipProvider>
+        <MaskedMatch {...chatless} />
+      </TooltipProvider>
+    );
+    const view = render(cell());
+    fireEvent.click(screen.getByRole("button", { name: /click to reveal/i }));
+    const options = unmaskMutation.mutate.mock.calls[0]?.[1];
+    act(() => {
+      options.onSuccess({ id: chatless.resultId, match: "plaintext-value" });
+    });
+    expect(screen.getByText("plaintext-value")).toBeTruthy();
+
+    hasScope.mockReturnValue(false);
+    view.rerender(cell());
+    expect(screen.queryByText("plaintext-value")).toBeNull();
+  });
+
+  it("hides a chatless finding's plaintext once the wildcard grant ends", () => {
+    const chatless = { ...owned, chatId: undefined };
+    hasScope.mockReturnValue(true);
+    const cell = () => (
+      <TooltipProvider>
+        <MaskedMatch {...chatless} />
+      </TooltipProvider>
+    );
+    const view = render(cell());
+    fireEvent.click(screen.getByRole("button", { name: /click to reveal/i }));
+    const options = unmaskMutation.mutate.mock.calls[0]?.[1];
+    act(() => {
+      options.onSuccess({ id: chatless.resultId, match: "plaintext-value" });
+    });
+    expect(screen.getByText("plaintext-value")).toBeTruthy();
+
+    hasScope.mockImplementation(
+      (_scope: string, resourceId?: string) => resourceId !== "*",
+    );
+    view.rerender(cell());
+    expect(screen.queryByText("plaintext-value")).toBeNull();
+  });
+
+  it("can open an event the server returned", () => {
+    hasScope.mockReturnValue(false);
+    render(
+      <TooltipProvider>
+        <EventMatchDialog {...owned} rationale={RATIONALE} />
+      </TooltipProvider>,
+    );
+    expect(screen.getByRole("button").textContent).toContain(RATIONALE);
+  });
+
+  it("stays blocked during impersonation", () => {
+    contentAccess.restricted = true;
+    render(
+      <TooltipProvider>
+        <MaskedMatch {...owned} />
+      </TooltipProvider>,
+    );
+    expect(screen.getByText("Hidden during impersonation")).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+});
+
+describe("MaskedMatch after chat:read ends", () => {
+  it("keeps a partly masked match out of the locked tooltip", async () => {
+    hasScope.mockReturnValue(false);
+    render(
+      <TooltipProvider>
+        <MaskedMatch
+          resultId="00000000-0000-0000-0000-000000000001"
+          matchRedacted="sk-l*****89"
+          chatId="chat-1"
+        />
+      </TooltipProvider>,
+    );
+    const trigger = screen.getByText("chat:read").closest("[tabindex]");
+    fireEvent.focus(trigger!);
+    expect(
+      (await screen.findAllByText(/You need the chat:read scope/)).length,
+    ).toBeGreaterThan(0);
+    expect(document.body.textContent).not.toContain("sk-l*****89");
+  });
+
+  it("checks a chatless finding against every chat", () => {
+    hasScope.mockImplementation(
+      (_scope: string, resourceId?: string) => resourceId === "chat-1",
+    );
+    renderMasked();
+    expect(hasScope).toHaveBeenCalledWith("chat:read", "*");
+    expect(screen.queryByText("Click to reveal")).toBeNull();
+  });
+});
+
+describe("MaskedMatch under Reveal All", () => {
+  const tree = (contentWithheld: boolean) => (
+    <TooltipProvider>
+      <RevealAllProvider>
+        <RevealAllToggle />
+        <MaskedMatch
+          resultId="00000000-0000-0000-0000-000000000001"
+          matchRedacted={
+            contentWithheld ? undefined : "<redacted len=42 sha=deadbeef>"
+          }
+          contentWithheld={contentWithheld}
+        />
+      </RevealAllProvider>
+    </TooltipProvider>
+  );
+
+  it("reveals a withheld row once it becomes readable", () => {
+    hasScope.mockReturnValue(true);
+    const view = render(tree(true));
+    fireEvent.click(screen.getByRole("button", { name: /reveal all/i }));
+    expect(unmaskMutation.mutate).not.toHaveBeenCalled();
+
+    view.rerender(tree(false));
+    expect(unmaskMutation.mutate).toHaveBeenCalledTimes(1);
+
+    view.rerender(tree(false));
+    expect(unmaskMutation.mutate).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a withheld row masked once Reveal All is turned off", () => {
+    hasScope.mockReturnValue(true);
+    const view = render(tree(true));
+    fireEvent.click(screen.getByRole("button", { name: /reveal all/i }));
+    fireEvent.click(screen.getByRole("button", { name: /hide all/i }));
+
+    view.rerender(tree(false));
+    expect(unmaskMutation.mutate).not.toHaveBeenCalled();
   });
 });
 

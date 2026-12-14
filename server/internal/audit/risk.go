@@ -1,7 +1,9 @@
 package audit
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -41,6 +43,9 @@ type RiskPolicyBypassRequestMetadata struct {
 	CurrentStatus        string            `json:"current_status"`
 }
 
+// RiskPolicyBypassRequestSnapshot is the audited state of one bypass request. It
+// leaves out the requester's note, which can quote session content; readers
+// with access to it get it from the bypass request itself.
 type RiskPolicyBypassRequestSnapshot struct {
 	ID                   string            `json:"id"`
 	PolicyID             string            `json:"policy_id"`
@@ -50,7 +55,6 @@ type RiskPolicyBypassRequestSnapshot struct {
 	TargetDimensions     map[string]string `json:"target_dimensions,omitempty"`
 	RequesterUserID      string            `json:"requester_user_id"`
 	RequesterEmail       *string           `json:"requester_email,omitempty"`
-	Note                 *string           `json:"note,omitempty"`
 	Status               string            `json:"status"`
 	DecidedBy            *string           `json:"decided_by,omitempty"`
 	GrantedPrincipalURNs []string          `json:"granted_principal_urns,omitempty"`
@@ -64,6 +68,42 @@ type RiskPolicyEvalReviewMetadata struct {
 	ChatID     string `json:"chat_id"`
 	Verdict    string `json:"verdict,omitempty"`
 	ReviewedBy string `json:"reviewed_by"`
+}
+
+// HasRiskPolicyBypassNote reports whether an audit entry's snapshots are bypass
+// requests, whose stored form may carry the requester's note.
+func HasRiskPolicyBypassNote(action string) bool {
+	switch Action(action) {
+	case ActionRiskPolicyBypassRequestCreate,
+		ActionRiskPolicyBypassRequestApprove,
+		ActionRiskPolicyBypassRequestDeny,
+		ActionRiskPolicyBypassRequestRevoke:
+		return true
+	default:
+		return false
+	}
+}
+
+// StripRiskPolicyBypassNote removes the requester's note from a stored bypass
+// request snapshot, leaving every other value byte for byte.
+func StripRiskPolicyBypassNote(raw json.RawMessage) (json.RawMessage, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return raw, nil
+	}
+	var snapshot map[string]json.RawMessage
+	if err := json.Unmarshal(trimmed, &snapshot); err != nil {
+		return nil, fmt.Errorf("unmarshal bypass request snapshot: %w", err)
+	}
+	if _, ok := snapshot["note"]; !ok {
+		return raw, nil
+	}
+	delete(snapshot, "note")
+	encoded, err := json.Marshal(snapshot)
+	if err != nil {
+		return nil, fmt.Errorf("marshal bypass request snapshot: %w", err)
+	}
+	return encoded, nil
 }
 
 type LogRiskPolicyCreateEvent struct {

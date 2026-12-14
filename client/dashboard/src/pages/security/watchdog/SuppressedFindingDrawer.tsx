@@ -164,7 +164,7 @@ function FindingSection({ finding }: { finding: RiskResult }): JSX.Element {
           )}
         </DetailRow>
       )}
-      {finding.description && (
+      {finding.contentWithheld ? (
         <DetailRow
           label={
             isRationaleSource(finding.source)
@@ -172,8 +172,22 @@ function FindingSection({ finding }: { finding: RiskResult }): JSX.Element {
               : "Description"
           }
         >
-          {finding.description}
+          <Text small muted>
+            Withheld in this session.
+          </Text>
         </DetailRow>
+      ) : (
+        finding.description && (
+          <DetailRow
+            label={
+              isRationaleSource(finding.source)
+                ? "Why this was flagged"
+                : "Description"
+            }
+          >
+            {finding.description}
+          </DetailRow>
+        )
       )}
       {finding.confidence != null && (
         <DetailRow label="Confidence">
@@ -201,6 +215,19 @@ function FindingSection({ finding }: { finding: RiskResult }): JSX.Element {
  * placeholder where they'd expect evidence.
  */
 function EvidenceSection({ finding }: { finding: RiskResult }): JSX.Element {
+  if (finding.contentWithheld) {
+    return (
+      <div className="space-y-4">
+        <DetailRow
+          label={isShadowMcpSource(finding.source) ? "Server" : "Match"}
+        >
+          <Text small muted>
+            Withheld in this session.
+          </Text>
+        </DetailRow>
+      </div>
+    );
+  }
   if (!hasRevealableEvent(finding.matchRedacted)) return <></>;
   const verbatim = isVerbatimIdentifier(finding);
   const guidance = verbatim ? null : revealGuidance(finding);
@@ -277,7 +304,13 @@ function SessionSection({
       <Separator />
       <div className="space-y-4">
         <DetailRow label="Session">
-          <span className="truncate">{finding.chatTitle ?? "Untitled"}</span>
+          {finding.contentWithheld ? (
+            <Text small muted>
+              Withheld in this session.
+            </Text>
+          ) : (
+            <span className="truncate">{finding.chatTitle ?? "Untitled"}</span>
+          )}
         </DetailRow>
         <Button
           variant="secondary"

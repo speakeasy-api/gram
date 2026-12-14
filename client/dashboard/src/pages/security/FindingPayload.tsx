@@ -180,6 +180,8 @@ function MatchFallback({ result }: { result: RiskResult }): JSX.Element {
           wrap
           resultId={result.id}
           matchRedacted={result.matchRedacted}
+          chatId={result.chatId}
+          contentWithheld={result.contentWithheld}
         />
       </RevealAllContext.Provider>
     </div>

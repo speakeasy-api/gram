@@ -440,13 +440,19 @@ function SuppressedRow({
           </Text>
           <div className="flex min-w-0 flex-wrap items-center gap-3">
             <CategoryLabel source={result.source} ruleId={result.ruleId} />
-            {result.chatTitle && (
-              <span
-                className="text-muted-foreground min-w-0 truncate font-mono text-xs"
-                title={result.chatTitle}
-              >
-                {result.chatTitle}
+            {result.contentWithheld && result.chatId ? (
+              <span className="text-muted-foreground min-w-0 truncate font-mono text-xs">
+                Session title withheld
               </span>
+            ) : (
+              result.chatTitle && (
+                <span
+                  className="text-muted-foreground min-w-0 truncate font-mono text-xs"
+                  title={result.chatTitle}
+                >
+                  {result.chatTitle}
+                </span>
+              )
             )}
           </div>
         </div>

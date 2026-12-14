@@ -491,14 +491,20 @@ func (m *RevealMatcher) derivedCandidates(ctx context.Context, chatID uuid.UUID,
 // caller that ignores the flag can only widen to the nil-chat gate, never to
 // the wrong chat's.
 func ResolveChatID(row *chrepo.RiskFindingUnmaskRow, anchor RevealAnchor) (uuid.UUID, bool) {
+	return resolveFindingChat(row.ChatID, anchor.ChatID)
+}
+
+// resolveFindingChat is ResolveChatID's rule, shared with the listings so a
+// page never shows content the reveal would refuse.
+func resolveFindingChat(stamped string, anchor uuid.NullUUID) (uuid.UUID, bool) {
 	chatID := uuid.Nil
-	if parsed, err := uuid.Parse(row.ChatID); err == nil {
+	if parsed, err := uuid.Parse(stamped); err == nil {
 		chatID = parsed
-	} else if anchor.ChatID.Valid {
-		chatID = anchor.ChatID.UUID
+	} else if anchor.Valid {
+		chatID = anchor.UUID
 	}
 
-	if anchor.ChatID.Valid && chatID != uuid.Nil && anchor.ChatID.UUID != chatID {
+	if anchor.Valid && chatID != uuid.Nil && anchor.UUID != chatID {
 		return uuid.Nil, false
 	}
 	return chatID, true

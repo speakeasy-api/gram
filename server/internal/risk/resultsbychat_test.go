@@ -104,6 +104,7 @@ func TestListRiskResultsByChat_CountsOnlyLiveEnabledPolicyFindings(t *testing.T)
 	authCtx, _ := contextvalues.GetAuthContext(ctx)
 	ctx = withExactAccessGrants(t, ctx, ti.conn,
 		authz.Grant{Scope: authz.ScopeOrgAdmin, Selector: authz.NewSelector(authz.ScopeOrgAdmin, authCtx.ActiveOrganizationID)},
+		authz.NewGrant(authz.ScopeChatRead, authz.WildcardResource),
 	)
 	projectID := *authCtx.ProjectID
 	organizationID := authCtx.ActiveOrganizationID

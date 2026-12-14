@@ -60,7 +60,7 @@ type RiskResultRedacted struct {
 	// sha=XXXXXXXX>` where N is the byte length of the original match and XXXXXXXX
 	// is the first 8 hex characters of sha256(match). For shadow_mcp findings the
 	// original match value (a non-sensitive server URL or command identifier) is
-	// passed through verbatim.
+	// passed through verbatim. Empty string when content_withheld is true.
 	MatchRedacted string
 	// Whether the original finding carried byte-position information within the
 	// source message. Exact positions are intentionally not exposed to avoid
@@ -71,8 +71,12 @@ type RiskResultRedacted struct {
 	// Tags from the detection rule.
 	Tags []string
 	// All matched spans attributed to this finding, each with its match replaced
-	// by an opaque fingerprint.
+	// by an opaque fingerprint. Omitted when content_withheld is true.
 	SpansRedacted []*RiskSpanRedacted
+	// Whether description, match_redacted, spans_redacted, and chat_title are
+	// withheld from this caller. When true, match_redacted is an empty string and
+	// description, spans_redacted, and chat_title are omitted.
+	ContentWithheld *bool
 	// When this result was created.
 	CreatedAt string
 }

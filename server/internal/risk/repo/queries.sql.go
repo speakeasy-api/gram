@@ -2053,7 +2053,9 @@ func (q *Queries) GetRiskResultsByIDs(ctx context.Context, arg GetRiskResultsByI
 const getToolCallBlock = `-- name: GetToolCallBlock :one
 SELECT
     b.id,
+    b.organization_id,
     b.project_id,
+    b.chat_id,
     b.reason,
     b.tool_name,
     b.provider,
@@ -2082,15 +2084,17 @@ type GetToolCallBlockParams struct {
 }
 
 type GetToolCallBlockRow struct {
-	ID         uuid.UUID
-	ProjectID  uuid.UUID
-	Reason     string
-	ToolName   pgtype.Text
-	Provider   string
-	Feedback   pgtype.Text
-	CreatedAt  pgtype.Timestamptz
-	UserID     string
-	PolicyName pgtype.Text
+	ID             uuid.UUID
+	OrganizationID string
+	ProjectID      uuid.UUID
+	ChatID         uuid.NullUUID
+	Reason         string
+	ToolName       pgtype.Text
+	Provider       string
+	Feedback       pgtype.Text
+	CreatedAt      pgtype.Timestamptz
+	UserID         string
+	PolicyName     pgtype.Text
 }
 
 // Loads a durable tool call block for the block page. Scoped to the viewer's
@@ -2100,15 +2104,16 @@ type GetToolCallBlockRow struct {
 // name is joined for display when the policy still exists.
 //
 // user_id is the owning user captured at deny time (empty string when it could
-// not be resolved). The handler uses it to tighten access beyond bare
-// membership: the owner may always view their block, anyone else needs
-// project-admin, and an empty user_id falls back to membership.
+// not be resolved). The handler uses it together with organization_id and
+// chat_id to enforce owner, admin, and content read gates.
 func (q *Queries) GetToolCallBlock(ctx context.Context, arg GetToolCallBlockParams) (GetToolCallBlockRow, error) {
 	row := q.db.QueryRow(ctx, getToolCallBlock, arg.ID, arg.ViewerUserID)
 	var i GetToolCallBlockRow
 	err := row.Scan(
 		&i.ID,
+		&i.OrganizationID,
 		&i.ProjectID,
+		&i.ChatID,
 		&i.Reason,
 		&i.ToolName,
 		&i.Provider,
@@ -2827,6 +2832,56 @@ func (q *Queries) ListEnabledUnscopedRiskPoliciesByProject(ctx context.Context, 
 			&i.DeletedAt,
 			&i.Deleted,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFindingAnchorChats = `-- name: ListFindingAnchorChats :many
+SELECT cm.id, cm.chat_id
+FROM chat_messages cm
+JOIN chats c ON c.id = cm.chat_id AND c.project_id = cm.project_id
+WHERE cm.id = ANY($1::uuid[])
+  AND cm.project_id = $2::uuid
+UNION ALL
+SELECT ccp.id, ccp.chat_id
+FROM chat_content_parts ccp
+JOIN chats c ON c.id = ccp.chat_id AND c.project_id = ccp.project_id
+WHERE ccp.id = ANY($3::uuid[])
+  AND ccp.project_id = $2::uuid
+  AND ccp.deleted IS FALSE
+`
+
+type ListFindingAnchorChatsParams struct {
+	MessageIds     []uuid.UUID
+	ProjectID      uuid.UUID
+	ContentPartIds []uuid.UUID
+}
+
+type ListFindingAnchorChatsRow struct {
+	ID     uuid.UUID
+	ChatID uuid.UUID
+}
+
+// The chat each finding's anchored message or content part belongs to, for a
+// page of findings. Carries the guards of GetChatMessageForUnmask and
+// GetChatContentPartForUnmask: an anchor whose chat lives in another project
+// does not resolve.
+func (q *Queries) ListFindingAnchorChats(ctx context.Context, arg ListFindingAnchorChatsParams) ([]ListFindingAnchorChatsRow, error) {
+	rows, err := q.db.Query(ctx, listFindingAnchorChats, arg.MessageIds, arg.ProjectID, arg.ContentPartIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListFindingAnchorChatsRow
+	for rows.Next() {
+		var i ListFindingAnchorChatsRow
+		if err := rows.Scan(&i.ID, &i.ChatID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

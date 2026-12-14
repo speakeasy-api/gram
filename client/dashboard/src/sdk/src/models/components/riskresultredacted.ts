@@ -55,6 +55,10 @@ export type RiskResultRedacted = {
    */
   confidence?: number | undefined;
   /**
+   * Whether description, match_redacted, spans_redacted, and chat_title are withheld from this caller. When true, match_redacted is an empty string and description, spans_redacted, and chat_title are omitted.
+   */
+  contentWithheld?: boolean | undefined;
+  /**
    * When this result was created.
    */
   createdAt: Date;
@@ -79,7 +83,7 @@ export type RiskResultRedacted = {
    */
   identityStamped?: boolean | undefined;
   /**
-   * Opaque fingerprint of the original match in the form `<redacted len=N sha=XXXXXXXX>` where N is the byte length of the original match and XXXXXXXX is the first 8 hex characters of sha256(match). For shadow_mcp findings the original match value (a non-sensitive server URL or command identifier) is passed through verbatim.
+   * Opaque fingerprint of the original match in the form `<redacted len=N sha=XXXXXXXX>` where N is the byte length of the original match and XXXXXXXX is the first 8 hex characters of sha256(match). For shadow_mcp findings the original match value (a non-sensitive server URL or command identifier) is passed through verbatim. Empty string when content_withheld is true.
    */
   matchRedacted: string;
   /**
@@ -127,7 +131,7 @@ export type RiskResultRedacted = {
    */
   source: string;
   /**
-   * All matched spans attributed to this finding, each with its match replaced by an opaque fingerprint.
+   * All matched spans attributed to this finding, each with its match replaced by an opaque fingerprint. Omitted when content_withheld is true.
    */
   spansRedacted?: Array<RiskSpanRedacted> | undefined;
   /**
@@ -165,6 +169,7 @@ export const RiskResultRedacted$inboundSchema: z.ZodMiniType<
     chat_message_id: z.optional(z.string()),
     chat_title: z.optional(z.string()),
     confidence: z.optional(z.number()),
+    content_withheld: z.optional(z.boolean()),
     created_at: z.pipe(
       z.iso.datetime({ offset: true }),
       z.transform(v => new Date(v)),
@@ -200,6 +205,7 @@ export const RiskResultRedacted$inboundSchema: z.ZodMiniType<
       "chat_id": "chatId",
       "chat_message_id": "chatMessageId",
       "chat_title": "chatTitle",
+      "content_withheld": "contentWithheld",
       "created_at": "createdAt",
       "enforcement_outcome": "enforcementOutcome",
       "execution_id": "executionId",

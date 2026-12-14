@@ -268,10 +268,21 @@ func TestListRiskResults_ProjectIncludesContentPartFindings(t *testing.T) {
 	require.NotNil(t, got.ChatContentPartID)
 	require.Equal(t, partID.String(), *got.ChatContentPartID)
 	require.Equal(t, chatID.String(), *got.ChatID)
-	require.Nil(t, got.Match, "project-level list remains redacted without chat:read")
+	require.Nil(t, got.Match, "project-level list withholds match content without chat:read")
 	require.Nil(t, got.Spans)
-	require.NotNil(t, got.MatchRedacted)
-	require.NotContains(t, *got.MatchRedacted, secret)
+	require.Nil(t, got.MatchRedacted)
+	require.Equal(t, new(true), got.ContentWithheld)
+
+	grantedCtx := withExactAccessGrants(t, ctx, ti.conn,
+		authz.Grant{Scope: authz.ScopeOrgAdmin, Selector: authz.NewSelector(authz.ScopeOrgAdmin, authCtx.ActiveOrganizationID)},
+		authz.NewGrant(authz.ScopeChatRead, authz.WildcardResource),
+	)
+	grantedResult, err := ti.service.ListRiskResults(grantedCtx, &gen.ListRiskResultsPayload{})
+	require.NoError(t, err)
+	require.Len(t, grantedResult.Results, 1)
+	require.Equal(t, new(false), grantedResult.Results[0].ContentWithheld)
+	require.NotNil(t, grantedResult.Results[0].MatchRedacted)
+	require.NotContains(t, *grantedResult.Results[0].MatchRedacted, secret)
 }
 
 func TestListRiskResults_Unauthorized(t *testing.T) {
@@ -343,6 +354,7 @@ func TestListRiskResultsForAgent_RedactsGitleaksMatch(t *testing.T) {
 	authCtx, _ := contextvalues.GetAuthContext(ctx)
 	ctx = withExactAccessGrants(t, ctx, ti.conn,
 		authz.Grant{Scope: authz.ScopeOrgAdmin, Selector: authz.NewSelector(authz.ScopeOrgAdmin, authCtx.ActiveOrganizationID)},
+		authz.NewGrant(authz.ScopeChatRead, authz.WildcardResource),
 	)
 	projectID := *authCtx.ProjectID
 	orgID := authCtx.ActiveOrganizationID
@@ -379,6 +391,7 @@ func TestListRiskResultsForAgent_ShadowMCPPassthrough(t *testing.T) {
 	authCtx, _ := contextvalues.GetAuthContext(ctx)
 	ctx = withExactAccessGrants(t, ctx, ti.conn,
 		authz.Grant{Scope: authz.ScopeOrgAdmin, Selector: authz.NewSelector(authz.ScopeOrgAdmin, authCtx.ActiveOrganizationID)},
+		authz.NewGrant(authz.ScopeChatRead, authz.WildcardResource),
 	)
 	projectID := *authCtx.ProjectID
 	orgID := authCtx.ActiveOrganizationID

@@ -345,7 +345,8 @@ var RiskResult = Type("RiskResult", func() {
 	Attribute("confidence", Float64, "Confidence score for this finding.")
 	Attribute("tags", ArrayOf(String), "Tags from the detection rule.")
 	Attribute("spans", ArrayOf(RiskSpan), "All matched spans attributed to this finding. A finding may carry several correlated spans (e.g. a custom rule matching a tool's function name and its arguments on the same call). The top-level match/start_pos/end_pos mirror the primary (first) span. Null alongside match when the result is redacted.")
-	Attribute("match_redacted", String, "Opaque fingerprint of match, in the same `<redacted len=N sha=XXXXXXXX>` form as RiskResultRedacted.match_redacted. Populated whenever match is null so callers without raw access still get a stable, non-reversible correlation token. For shadow_mcp findings this is the original match value passed through verbatim (a non-sensitive server URL or command identifier).")
+	Attribute("match_redacted", String, "Opaque fingerprint of match, in the same `<redacted len=N sha=XXXXXXXX>` form as RiskResultRedacted.match_redacted. Populated when match is null and content_withheld is false so callers without raw access get a stable, non-reversible correlation token. Omitted alongside description and chat_title when content_withheld is true. For shadow_mcp findings this is the original match value passed through verbatim (a non-sensitive server URL or command identifier) when content_withheld is false.")
+	Attribute("content_withheld", Boolean, "Whether description, match_redacted, and chat_title are withheld from this caller. When true, description, match_redacted, and chat_title are omitted.")
 	Attribute("created_at", String, "When this result was created.", func() {
 		Format(FormatDateTime)
 	})
@@ -427,11 +428,12 @@ var RiskResultRedacted = Type("RiskResultRedacted", func() {
 	Attribute("source", String, "Detection source (e.g. gitleaks, presidio, shadow_mcp).")
 	Attribute("rule_id", String, "The matched rule identifier.")
 	Attribute("description", String, "Human-readable description of the finding.")
-	Attribute("match_redacted", String, "Opaque fingerprint of the original match in the form `<redacted len=N sha=XXXXXXXX>` where N is the byte length of the original match and XXXXXXXX is the first 8 hex characters of sha256(match). For shadow_mcp findings the original match value (a non-sensitive server URL or command identifier) is passed through verbatim.")
+	Attribute("match_redacted", String, "Opaque fingerprint of the original match in the form `<redacted len=N sha=XXXXXXXX>` where N is the byte length of the original match and XXXXXXXX is the first 8 hex characters of sha256(match). For shadow_mcp findings the original match value (a non-sensitive server URL or command identifier) is passed through verbatim. Empty string when content_withheld is true.")
 	Attribute("position_known", Boolean, "Whether the original finding carried byte-position information within the source message. Exact positions are intentionally not exposed to avoid reconstruction attacks.")
 	Attribute("confidence", Float64, "Confidence score for this finding.")
 	Attribute("tags", ArrayOf(String), "Tags from the detection rule.")
-	Attribute("spans_redacted", ArrayOf(RiskSpanRedacted), "All matched spans attributed to this finding, each with its match replaced by an opaque fingerprint.")
+	Attribute("spans_redacted", ArrayOf(RiskSpanRedacted), "All matched spans attributed to this finding, each with its match replaced by an opaque fingerprint. Omitted when content_withheld is true.")
+	Attribute("content_withheld", Boolean, "Whether description, match_redacted, spans_redacted, and chat_title are withheld from this caller. When true, match_redacted is an empty string and description, spans_redacted, and chat_title are omitted.")
 	Attribute("created_at", String, "When this result was created.", func() {
 		Format(FormatDateTime)
 	})
@@ -451,6 +453,7 @@ var RiskChatSummary = Type("RiskChatSummary", func() {
 	Attribute("latest_detected", String, "When the most recent finding was detected.", func() {
 		Format(FormatDateTime)
 	})
+	Attribute("content_withheld", Boolean, "Whether chat_title is withheld from this caller.")
 
 	Required("chat_id", "findings_count", "latest_detected")
 })

@@ -104430,13 +104430,16 @@ components:
         acknowledged:
           type: boolean
           description: Whether this challenge has already been acknowledged.
+        content_withheld:
+          type: boolean
+          description: True when the message is withheld because the session may not read sensitive content.
         expires_at:
           type: string
           description: RFC3339 time the acknowledgement link expires.
           format: date-time
         message:
           type: string
-          description: Human-facing challenge message describing what was flagged.
+          description: Human-facing challenge message describing what was flagged. Empty when content_withheld is true.
         policy_name:
           type: string
           description: The policy that issued the warning.
@@ -117963,6 +117966,9 @@ components:
     RiskBlock:
       type: object
       properties:
+        content_withheld:
+          type: boolean
+          description: Whether reason is withheld from this caller.
         created_at:
           type: string
           description: When the block occurred.
@@ -118076,6 +118082,9 @@ components:
         chat_title:
           type: string
           description: Title of the chat session.
+        content_withheld:
+          type: boolean
+          description: Whether chat_title is withheld from this caller.
         findings_count:
           type: integer
           description: Number of findings in this chat.
@@ -118746,6 +118755,9 @@ components:
     RiskPolicyBypassRequest:
       type: object
       properties:
+        content_withheld:
+          type: boolean
+          description: Whether note is withheld from this caller.
         created_at:
           type: string
           description: Creation timestamp.
@@ -118985,6 +118997,9 @@ components:
           type: number
           description: Confidence score for this finding.
           format: double
+        content_withheld:
+          type: boolean
+          description: Whether description, match_redacted, and chat_title are withheld from this caller. When true, description, match_redacted, and chat_title are omitted.
         created_at:
           type: string
           description: When this result was created.
@@ -119030,7 +119045,7 @@ components:
           description: The matched secret or sensitive data. Null when the caller isn't authorized to see raw match content for this result's chat (see match_redacted).
         match_redacted:
           type: string
-          description: Opaque fingerprint of match, in the same `<redacted len=N sha=XXXXXXXX>` form as RiskResultRedacted.match_redacted. Populated whenever match is null so callers without raw access still get a stable, non-reversible correlation token. For shadow_mcp findings this is the original match value passed through verbatim (a non-sensitive server URL or command identifier).
+          description: Opaque fingerprint of match, in the same `<redacted len=N sha=XXXXXXXX>` form as RiskResultRedacted.match_redacted. Populated when match is null and content_withheld is false so callers without raw access get a stable, non-reversible correlation token. Omitted alongside description and chat_title when content_withheld is true. For shadow_mcp findings this is the original match value passed through verbatim (a non-sensitive server URL or command identifier) when content_withheld is false.
         mcp_method:
           type: string
           description: MCP method or equivalent mediated operation.
@@ -119128,6 +119143,9 @@ components:
           type: number
           description: Confidence score for this finding.
           format: double
+        content_withheld:
+          type: boolean
+          description: Whether description, match_redacted, spans_redacted, and chat_title are withheld from this caller. When true, match_redacted is an empty string and description, spans_redacted, and chat_title are omitted.
         created_at:
           type: string
           description: When this result was created.
@@ -119158,7 +119176,7 @@ components:
           description: Whether MCP identity stamped validated principal provenance.
         match_redacted:
           type: string
-          description: Opaque fingerprint of the original match in the form `<redacted len=N sha=XXXXXXXX>` where N is the byte length of the original match and XXXXXXXX is the first 8 hex characters of sha256(match). For shadow_mcp findings the original match value (a non-sensitive server URL or command identifier) is passed through verbatim.
+          description: Opaque fingerprint of the original match in the form `<redacted len=N sha=XXXXXXXX>` where N is the byte length of the original match and XXXXXXXX is the first 8 hex characters of sha256(match). For shadow_mcp findings the original match value (a non-sensitive server URL or command identifier) is passed through verbatim. Empty string when content_withheld is true.
         mcp_method:
           type: string
           description: MCP method or equivalent mediated operation.
@@ -119198,7 +119216,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/RiskSpanRedacted'
-          description: All matched spans attributed to this finding, each with its match replaced by an opaque fingerprint.
+          description: All matched spans attributed to this finding, each with its match replaced by an opaque fingerprint. Omitted when content_withheld is true.
         tags:
           type: array
           items:
@@ -119302,6 +119320,9 @@ components:
         category:
           type: string
           description: Canonical risk category of the rule (secrets, pii, ...).
+        content_withheld:
+          type: boolean
+          description: Whether description is withheld from this caller.
         description:
           type: string
           description: Representative finding description for this rule. Empty when findings carry no description.
@@ -121113,6 +121134,9 @@ components:
     SessionQuarantine:
       type: object
       properties:
+        content_withheld:
+          type: boolean
+          description: Whether reason is withheld from this caller.
         created_at:
           type: string
           description: When the quarantine opened.

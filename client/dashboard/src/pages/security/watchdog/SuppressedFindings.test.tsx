@@ -619,4 +619,31 @@ describe("Suppressed MCP finding context", () => {
     expect(drawer().queryByText("Untitled")).toBeNull();
     expect(drawer().queryByRole("button", { name: "View session" })).toBeNull();
   });
+
+  it("shows withheld states in the list and drawer when contentWithheld is true", () => {
+    PAGES[""] = {
+      results: [
+        makeResult({
+          id: "sup-withheld",
+          ruleId: "secret.github-token",
+          source: "llm_analyzer",
+          suppressedReason: "manual",
+          suppressedAt: new Date("2026-08-10T12:00:00Z"),
+          chatId: "chat-withheld",
+          chatTitle: undefined,
+          description: undefined,
+          matchRedacted: undefined,
+          contentWithheld: true,
+        }),
+      ],
+      totalCount: 1,
+    };
+    renderSection();
+    expand();
+
+    expect(screen.getByText("Session title withheld")).toBeTruthy();
+    openRow("secret.github-token");
+
+    expect(drawer().getAllByText("Withheld in this session.")).toHaveLength(3);
+  });
 });

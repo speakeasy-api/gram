@@ -68,9 +68,14 @@ func (s *Service) ListRiskPolicyBypassRequests(ctx context.Context, payload *gen
 		return nil, oops.E(oops.CodeUnexpected, err, "list risk policy bypass requests").LogError(ctx, s.logger)
 	}
 
+	contentVisible, err := s.canReadUnrestrictedRiskContent(ctx)
+	if err != nil {
+		return nil, err
+	}
+
 	requests := make([]*gen.RiskPolicyBypassRequest, 0, len(rows))
 	for _, row := range rows {
-		req, err := riskPolicyBypassRequestView(row)
+		req, err := riskPolicyBypassRequestView(row, contentVisible)
 		if err != nil {
 			return nil, err
 		}
@@ -334,6 +339,10 @@ func (s *Service) ApproveRiskPolicyBypassRequest(ctx context.Context, payload *g
 	if err := s.authz.RequireOrgAdminMutation(ctx, authCtx.ActiveOrganizationID); err != nil {
 		return nil, err
 	}
+	contentVisible, err := s.canReadUnrestrictedRiskContent(ctx)
+	if err != nil {
+		return nil, err
+	}
 
 	requestID, err := uuid.Parse(payload.ID)
 	if err != nil {
@@ -446,7 +455,7 @@ func (s *Service) ApproveRiskPolicyBypassRequest(ctx context.Context, payload *g
 		return nil, oops.E(oops.CodeUnexpected, err, "commit risk policy bypass approval").LogError(ctx, s.logger)
 	}
 
-	return riskPolicyBypassRequestView(row)
+	return riskPolicyBypassRequestView(row, contentVisible)
 }
 
 func (s *Service) DenyRiskPolicyBypassRequest(ctx context.Context, payload *gen.DenyRiskPolicyBypassRequestPayload) (*gen.RiskPolicyBypassRequest, error) {
@@ -455,6 +464,10 @@ func (s *Service) DenyRiskPolicyBypassRequest(ctx context.Context, payload *gen.
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
 	if err := s.authz.RequireOrgAdminMutation(ctx, authCtx.ActiveOrganizationID); err != nil {
+		return nil, err
+	}
+	contentVisible, err := s.canReadUnrestrictedRiskContent(ctx)
+	if err != nil {
 		return nil, err
 	}
 
@@ -506,7 +519,7 @@ func (s *Service) DenyRiskPolicyBypassRequest(ctx context.Context, payload *gen.
 		return nil, oops.E(oops.CodeUnexpected, err, "commit risk policy bypass denial").LogError(ctx, s.logger)
 	}
 
-	return riskPolicyBypassRequestView(row)
+	return riskPolicyBypassRequestView(row, contentVisible)
 }
 
 func (s *Service) RevokeRiskPolicyBypassRequest(ctx context.Context, payload *gen.RevokeRiskPolicyBypassRequestPayload) (*gen.RiskPolicyBypassRequest, error) {
@@ -515,6 +528,10 @@ func (s *Service) RevokeRiskPolicyBypassRequest(ctx context.Context, payload *ge
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
 	if err := s.authz.RequireOrgAdminMutation(ctx, authCtx.ActiveOrganizationID); err != nil {
+		return nil, err
+	}
+	contentVisible, err := s.canReadUnrestrictedRiskContent(ctx)
+	if err != nil {
 		return nil, err
 	}
 
@@ -602,7 +619,7 @@ func (s *Service) RevokeRiskPolicyBypassRequest(ctx context.Context, payload *ge
 		return nil, oops.E(oops.CodeUnexpected, err, "commit risk policy bypass revocation").LogError(ctx, s.logger)
 	}
 
-	return riskPolicyBypassRequestView(row)
+	return riskPolicyBypassRequestView(row, contentVisible)
 }
 
 func (s *Service) logRiskPolicyBypassRequestAudit(
@@ -676,7 +693,7 @@ func (s *Service) logRiskPolicyBypassRequestAudit(
 }
 
 func riskPolicyBypassRequestSnapshot(row repo.RiskPolicyBypassRequest) (*audit.RiskPolicyBypassRequestSnapshot, error) {
-	view, err := riskPolicyBypassRequestView(row)
+	view, err := riskPolicyBypassRequestView(row, false)
 	if err != nil {
 		return nil, err
 	}
@@ -690,7 +707,6 @@ func riskPolicyBypassRequestSnapshot(row repo.RiskPolicyBypassRequest) (*audit.R
 		TargetDimensions:     maps.Clone(view.TargetDimensions),
 		RequesterUserID:      view.RequesterUserID,
 		RequesterEmail:       view.RequesterEmail,
-		Note:                 view.Note,
 		Status:               view.Status,
 		DecidedBy:            view.DecidedBy,
 		GrantedPrincipalURNs: slices.Clone(view.GrantedPrincipalUrns),
@@ -880,7 +896,7 @@ func riskPolicyBypassGrantPrincipalDifference(currentPrincipals []urn.Principal,
 	return diff
 }
 
-func riskPolicyBypassRequestView(row repo.RiskPolicyBypassRequest) (*gen.RiskPolicyBypassRequest, error) {
+func riskPolicyBypassRequestView(row repo.RiskPolicyBypassRequest, contentVisible bool) (*gen.RiskPolicyBypassRequest, error) {
 	dimensions, err := riskPolicyBypassDimensions(row.TargetDimensions)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "decode risk policy bypass target dimensions")
@@ -892,6 +908,11 @@ func riskPolicyBypassRequestView(row repo.RiskPolicyBypassRequest) (*gen.RiskPol
 		decidedAtPtr = &decidedAt
 	}
 
+	var note *string
+	if contentVisible {
+		note = conv.FromPGText[string](row.Note)
+	}
+
 	return &gen.RiskPolicyBypassRequest{
 		ID:                   row.ID.String(),
 		PolicyID:             row.RiskPolicyID.String(),
@@ -901,7 +922,8 @@ func riskPolicyBypassRequestView(row repo.RiskPolicyBypassRequest) (*gen.RiskPol
 		TargetDimensions:     dimensions,
 		RequesterUserID:      row.RequesterUserID,
 		RequesterEmail:       conv.FromPGText[string](row.RequesterEmail),
-		Note:                 conv.FromPGText[string](row.Note),
+		Note:                 note,
+		ContentWithheld:      new(!contentVisible),
 		Status:               row.Status,
 		DecidedBy:            conv.FromPGText[string](row.DecidedBy),
 		GrantedPrincipalUrns: slices.Clone(row.GrantedPrincipalUrns),

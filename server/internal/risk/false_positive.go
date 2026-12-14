@@ -364,21 +364,30 @@ func (s *Service) ListDismissedRiskResults(ctx context.Context, payload *gen.Lis
 		return nil, oops.E(oops.CodeUnexpected, err, "list dismissed risk results").LogError(ctx, s.logger)
 	}
 
+	var nextCursor *string
+	if len(rows) > pageSize {
+		// Cursor from the LAST RETURNED row (not this extra row): the
+		// next-page predicate is a strict (suppressed_at, id) <, so a
+		// cursor pointing at the extra row would skip it entirely.
+		last := rows[pageSize-1]
+		encoded := encodeRiskResultsCursor(riskResultsCursor{MessageCreatedAt: last.SuppressedAt, ID: last.ID})
+		nextCursor = &encoded
+		rows = rows[:pageSize]
+	}
+
 	listRows := make([]chrepo.RiskFindingListRow, 0, len(rows))
 	for _, row := range rows {
 		listRows = append(listRows, row.RiskFindingListRow)
 	}
-	titles, blocks, userEmails := s.listDisplayEnrichment(ctx, authCtx.ActiveOrganizationID, projectID, listRows)
+	visible, err := s.findingRowsContentVisible(ctx, authCtx, projectID, listRows)
+	if err != nil {
+		return nil, err
+	}
+	titles, blocks, userEmails := s.listDisplayEnrichment(ctx, authCtx.ActiveOrganizationID, projectID, listRows, visible)
 
 	results := make([]*types.RiskResult, 0, len(rows))
-	var nextCursor *riskResultsCursor
 	for i, row := range rows {
-		result := chListRowToResult(row.RiskFindingListRow, titles, blocks, userEmails)
-		// An impersonated session sees no stored chat title, as on the other
-		// risk listings.
-		if result.ChatTitle != nil {
-			result.ChatTitle = new(authz.RedactSessionTitle(ctx, *result.ChatTitle, result.ChatID))
-		}
+		result := chListRowToResult(listRows[i], titles, blocks, userEmails, visible[i])
 		suppressedAt := row.SuppressedAt.UTC().Format(time.RFC3339)
 		result.SuppressedAt = &suppressedAt
 		// FalsePositiveAt is the deprecated mirror of SuppressedAt, kept
@@ -403,16 +412,9 @@ func (s *Service) ListDismissedRiskResults(ctx context.Context, payload *gen.Lis
 			result.ExclusionID = conv.PtrEmpty(row.ExclusionID.String())
 		}
 		results = append(results, result)
-		if i == pageSize {
-			// Cursor from the LAST RETURNED row (not this extra row): the
-			// next-page predicate is a strict (suppressed_at, id) <, so a
-			// cursor pointing at the extra row would skip it entirely.
-			last := rows[pageSize-1]
-			nextCursor = &riskResultsCursor{MessageCreatedAt: last.SuppressedAt, ID: last.ID}
-		}
 	}
 
-	return s.paginateResults(results, nextCursor, pageSize, safeCount(totalCount)), nil
+	return &gen.ListRiskResultsResult{Results: results, TotalCount: safeCount(totalCount), NextCursor: nextCursor}, nil
 }
 
 // payloadReason returns the dismissal reason as a plain string, defaulting to

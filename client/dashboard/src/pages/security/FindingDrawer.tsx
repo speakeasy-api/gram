@@ -72,7 +72,11 @@ import {
   type SeverityRating,
 } from "./risk-utils";
 import { shadowServerFacts } from "./shadow-identifier";
-import { isRedactionFingerprint, REVEAL_SCOPE } from "./unmask";
+import {
+  isRedactionFingerprint,
+  REVEAL_SCOPE,
+  useCanRevealFinding,
+} from "./unmask";
 import { SuppressMenu } from "./watchdog/SuppressMenu";
 
 const SQUARE_ICON_BUTTON =
@@ -111,7 +115,9 @@ function findingContextLine(result: RiskResult, kind: FindingKind): string {
       return outcome ? `${outcome} at ${phase}` : `Scanned at ${phase}`;
     }
     case "chat":
-      return `matched in session “${result.chatTitle ?? "Untitled"}”`;
+      return result.contentWithheld
+        ? "matched in a session (title withheld)"
+        : `matched in session “${result.chatTitle ?? "Untitled"}”`;
     case "judge":
       return "flagged by a prompt-based judge";
     case "analyzer":
@@ -331,12 +337,18 @@ function FindingDetail({
   const routes = useRoutes();
   const { hasScope } = useRBAC();
   const kind = findingKind(result);
-  // Payload reveals need unrestricted chat:read; chat reveals follow the chat.
-  // Impersonation blocks both payload and chat reveals regardless of scope.
+  // Payload reveals need unrestricted chat:read. Chat reveals follow the
+  // server's answer for the finding, as the list rows do, so a session owner
+  // without a grant reads here too. Impersonation blocks both regardless of
+  // scope.
   const restricted = useRiskContentRestricted();
+  const canRevealFinding = useCanRevealFinding(
+    result.chatId,
+    result.contentWithheld,
+  );
   const canReveal =
     !restricted &&
-    hasScope(REVEAL_SCOPE, kind === "mcp" ? "*" : (result.chatId ?? "*"));
+    (kind === "mcp" ? hasScope(REVEAL_SCOPE, "*") : canRevealFinding);
   const chatLike = isChatLikeKind(kind);
   const [revealed, setRevealed] = useDrawerReveal(result.id);
 
@@ -542,27 +554,45 @@ function FindingDetail({
           )}
         </div>
 
-        {isRationaleSource(result.source) && result.description?.trim() && (
-          <DrawerSection label="Why this was flagged">
-            <div className="bg-card flex flex-col gap-2.5 border p-4">
-              <p className="text-sm leading-relaxed text-pretty">
-                {result.description.trim()}
-              </p>
-              <span className={DRAWER_FOOTNOTE}>
-                {isJudgeSource(result.source)
-                  ? `Judge verdict · conf ${confidenceText(result)} · not gated, model-authored`
-                  : `Analyzer verdict · conf ${confidenceText(result)} · no spans, nothing to reveal`}
-              </span>
-            </div>
-          </DrawerSection>
-        )}
+        {isRationaleSource(result.source) &&
+          (result.contentWithheld || result.description?.trim()) && (
+            <DrawerSection label="Why this was flagged">
+              <div className="bg-card flex flex-col gap-2.5 border p-4">
+                {result.contentWithheld ? (
+                  <p className="text-muted-foreground text-sm">
+                    Withheld in this session.
+                  </p>
+                ) : (
+                  <p className="text-sm leading-relaxed text-pretty">
+                    {result.description?.trim()}
+                  </p>
+                )}
+                <span className={DRAWER_FOOTNOTE}>
+                  {isJudgeSource(result.source)
+                    ? `Judge verdict · conf ${confidenceText(result)} · model-authored`
+                    : `Analyzer verdict · conf ${confidenceText(result)} · no spans, nothing to reveal`}
+                </span>
+              </div>
+            </DrawerSection>
+          )}
 
-        {kind === "shadow" && result.matchRedacted && (
-          <ShadowIdentifier
-            identifier={result.matchRedacted}
-            verbatim={shadowVerbatim}
-          />
-        )}
+        {kind === "shadow" &&
+          (result.contentWithheld ? (
+            <DrawerSection label="Server identifier">
+              <div className="bg-card border px-4 py-3.5">
+                <p className="text-muted-foreground text-sm">
+                  Withheld in this session.
+                </p>
+              </div>
+            </DrawerSection>
+          ) : (
+            result.matchRedacted && (
+              <ShadowIdentifier
+                identifier={result.matchRedacted}
+                verbatim={shadowVerbatim}
+              />
+            )
+          ))}
 
         {kind === "mcp" && (
           <DrawerSection
@@ -788,8 +818,12 @@ function detailFacts(
   return [
     {
       label: "Session",
-      value: result.chatTitle ?? "Untitled",
-      title: result.chatTitle,
+      value: result.contentWithheld ? (
+        <span className="text-muted-foreground">Withheld</span>
+      ) : (
+        (result.chatTitle ?? "Untitled")
+      ),
+      title: result.contentWithheld ? "Withheld" : result.chatTitle,
     },
     ...(message ? [{ label: "Message", value: message, title: message }] : []),
     user,

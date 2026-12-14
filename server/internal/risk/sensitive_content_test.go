@@ -163,17 +163,14 @@ func TestRiskListingSessionTitles(t *testing.T) {
 		t.Run(session, func(t *testing.T) {
 			t.Parallel()
 			sessionCtx := ctx
-			expected := "test chat"
 			copied := *authCtx
 			switch session {
 			case "support":
 				copied.IsAdmin = true
 				copied.SupportOrganizationID = orgID
 				sessionCtx = contextvalues.WithValidatedSupportSession(ctx, &copied)
-				expected = "Session " + chatID.String()[:8]
 			case "workos":
 				sessionCtx = contextvalues.WithValidatedGramSession(ctx, &copied, true)
-				expected = "Session " + chatID.String()[:8]
 			}
 			for _, filterChat := range []bool{false, true} {
 				var chatFilter *string
@@ -184,24 +181,44 @@ func TestRiskListingSessionTitles(t *testing.T) {
 				results, err := ti.service.ListRiskResults(sessionCtx, &gen.ListRiskResultsPayload{ChatID: chatFilter})
 				require.NoError(t, err)
 				require.Len(t, results.Results, 1)
-				if session != "ordinary" {
+				if session == "ordinary" {
+					require.Equal(t, new(false), results.Results[0].ContentWithheld)
+					require.NotNil(t, results.Results[0].ChatTitle)
+					require.Equal(t, "test chat", *results.Results[0].ChatTitle)
+				} else {
+					require.Equal(t, new(true), results.Results[0].ContentWithheld)
 					require.Nil(t, results.Results[0].Match, "chat:read must not bypass impersonation protection")
 					require.Empty(t, results.Results[0].Spans)
+					require.Nil(t, results.Results[0].MatchRedacted)
+					require.Nil(t, results.Results[0].Description)
+					require.Nil(t, results.Results[0].ChatTitle)
 				}
-				require.NotNil(t, results.Results[0].ChatTitle)
-				require.Equal(t, expected, *results.Results[0].ChatTitle)
 				agentResults, err := ti.service.ListRiskResultsForAgent(sessionCtx, &gen.ListRiskResultsForAgentPayload{ChatID: chatFilter})
 				require.NoError(t, err)
 				require.Len(t, agentResults.Results, 1)
-				require.NotNil(t, agentResults.Results[0].ChatTitle)
-				require.Equal(t, expected, *agentResults.Results[0].ChatTitle)
+				if session == "ordinary" {
+					require.Equal(t, new(false), agentResults.Results[0].ContentWithheld)
+					require.NotNil(t, agentResults.Results[0].ChatTitle)
+					require.Equal(t, "test chat", *agentResults.Results[0].ChatTitle)
+				} else {
+					require.Equal(t, new(true), agentResults.Results[0].ContentWithheld)
+					require.Empty(t, agentResults.Results[0].MatchRedacted)
+					require.Nil(t, agentResults.Results[0].Description)
+					require.Nil(t, agentResults.Results[0].ChatTitle)
+				}
 			}
 			chats, err := ti.service.ListRiskResultsByChat(sessionCtx, &gen.ListRiskResultsByChatPayload{})
 			require.NoError(t, err)
 			require.Len(t, chats.Chats, 1)
 			require.Equal(t, chatID.String(), chats.Chats[0].ChatID)
-			require.NotNil(t, chats.Chats[0].ChatTitle)
-			require.Equal(t, expected, *chats.Chats[0].ChatTitle)
+			if session == "ordinary" {
+				require.Equal(t, new(false), chats.Chats[0].ContentWithheld)
+				require.NotNil(t, chats.Chats[0].ChatTitle)
+				require.Equal(t, "test chat", *chats.Chats[0].ChatTitle)
+			} else {
+				require.Equal(t, new(true), chats.Chats[0].ContentWithheld)
+				require.Nil(t, chats.Chats[0].ChatTitle)
+			}
 		})
 	}
 }
@@ -228,6 +245,7 @@ func TestRiskDismissedListingSessionTitles(t *testing.T) {
 	dismissed, err := ti.service.ListDismissedRiskResults(ctx, &gen.ListDismissedRiskResultsPayload{})
 	require.NoError(t, err)
 	require.Len(t, dismissed.Results, 1)
+	require.Equal(t, new(false), dismissed.Results[0].ContentWithheld)
 	require.NotNil(t, dismissed.Results[0].ChatTitle)
 	require.Equal(t, "test chat", *dismissed.Results[0].ChatTitle)
 
@@ -237,6 +255,8 @@ func TestRiskDismissedListingSessionTitles(t *testing.T) {
 	dismissed, err = ti.service.ListDismissedRiskResults(contextvalues.WithValidatedSupportSession(ctx, &copied), &gen.ListDismissedRiskResultsPayload{})
 	require.NoError(t, err)
 	require.Len(t, dismissed.Results, 1)
-	require.NotNil(t, dismissed.Results[0].ChatTitle)
-	require.Equal(t, "Session "+chatID.String()[:8], *dismissed.Results[0].ChatTitle)
+	require.Equal(t, new(true), dismissed.Results[0].ContentWithheld)
+	require.Nil(t, dismissed.Results[0].ChatTitle)
+	require.Nil(t, dismissed.Results[0].MatchRedacted)
+	require.Nil(t, dismissed.Results[0].Description)
 }

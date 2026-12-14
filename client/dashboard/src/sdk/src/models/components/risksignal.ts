@@ -41,6 +41,10 @@ export type RiskSignal = {
    */
   category: string;
   /**
+   * Whether description is withheld from this caller.
+   */
+  contentWithheld?: boolean | undefined;
+  /**
    * Representative finding description for this rule. Empty when findings carry no description.
    */
   description: string;
@@ -118,6 +122,7 @@ export const RiskSignal$inboundSchema: z.ZodMiniType<RiskSignal, unknown> = z
     z.object({
       apps: z.array(z.string()),
       category: z.string(),
+      content_withheld: z.optional(z.boolean()),
       description: z.string(),
       detection_sources: z.array(z.string()),
       findings: z.int(),
@@ -143,6 +148,7 @@ export const RiskSignal$inboundSchema: z.ZodMiniType<RiskSignal, unknown> = z
     }),
     z.transform((v) => {
       return remap$(v, {
+        "content_withheld": "contentWithheld",
         "detection_sources": "detectionSources",
         "first_seen": "firstSeen",
         "last_seen": "lastSeen",

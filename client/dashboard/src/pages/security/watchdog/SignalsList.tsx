@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { Sparkline } from "@/pages/costs/Sparkline";
 import type { RiskSignal } from "@gram/client/models/components/risksignal.js";
 import { ruleCategoryLabel } from "../policy-data";
-import { CategoryLabel } from "../risk-ui";
+import { CategoryLabel, WithheldContentLabel } from "../risk-ui";
 import { getRuleTitleFallback, scoreToRating } from "../risk-utils";
 import {
   SCORE_TEXT_COLOR,
@@ -188,10 +188,14 @@ function SignalRow({
           <Text className="font-semibold">
             {getRuleTitleFallback(signal.ruleId)}
           </Text>
-          {signal.description && (
-            <Text small muted className="line-clamp-2">
-              {signal.description}
-            </Text>
+          {signal.contentWithheld ? (
+            <WithheldContentLabel label="Description withheld" />
+          ) : (
+            signal.description && (
+              <Text small muted className="line-clamp-2">
+                {signal.description}
+              </Text>
+            )
           )}
           <div className="flex flex-wrap items-center gap-3 pt-1">
             <CategoryLabel

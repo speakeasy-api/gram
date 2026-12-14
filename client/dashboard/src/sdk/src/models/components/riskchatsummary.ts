@@ -18,6 +18,10 @@ export type RiskChatSummary = {
    */
   chatTitle?: string | undefined;
   /**
+   * Whether chat_title is withheld from this caller.
+   */
+  contentWithheld?: boolean | undefined;
+  /**
    * Number of findings in this chat.
    */
   findingsCount: number;
@@ -39,6 +43,7 @@ export const RiskChatSummary$inboundSchema: z.ZodMiniType<
   z.object({
     chat_id: z.string(),
     chat_title: z.optional(z.string()),
+    content_withheld: z.optional(z.boolean()),
     findings_count: z.int(),
     latest_detected: z.pipe(
       z.iso.datetime({ offset: true }),
@@ -50,6 +55,7 @@ export const RiskChatSummary$inboundSchema: z.ZodMiniType<
     return remap$(v, {
       "chat_id": "chatId",
       "chat_title": "chatTitle",
+      "content_withheld": "contentWithheld",
       "findings_count": "findingsCount",
       "latest_detected": "latestDetected",
       "user_id": "userId",

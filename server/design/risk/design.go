@@ -1096,7 +1096,8 @@ var _ = Service("risk", func() {
 		Result(func() {
 			Attribute("policy_name", String, "The policy that issued the warning.")
 			Attribute("tool_name", String, "The tool the challenge applies to, if any.")
-			Attribute("message", String, "Human-facing challenge message describing what was flagged.")
+			Attribute("message", String, "Human-facing challenge message describing what was flagged. Empty when content_withheld is true.")
+			Attribute("content_withheld", Boolean, "True when the message is withheld because the session may not read sensitive content.")
 			Attribute("expires_at", String, "RFC3339 time the acknowledgement link expires.", func() {
 				Format(FormatDateTime)
 			})
@@ -2363,6 +2364,7 @@ var RiskPolicyBypassRequest = Type("RiskPolicyBypassRequest", func() {
 	Attribute("requester_user_id", String, "Requester user ID.")
 	Attribute("requester_email", String, "Requester email when known.")
 	Attribute("note", String, "Requester note.")
+	Attribute("content_withheld", Boolean, "Whether note is withheld from this caller.")
 	Attribute("status", String, "Current request status.", func() {
 		Enum("requested", "approved", "denied", "revoked")
 	})
@@ -2477,6 +2479,7 @@ var RiskBlock = Type("RiskBlock", func() {
 	Attribute("feedback", String, "Existing feedback sentiment recorded for this block, when any.", func() {
 		Enum("up", "down")
 	})
+	Attribute("content_withheld", Boolean, "Whether reason is withheld from this caller.")
 	Required("id", "project_id", "reason", "policy_name", "created_at")
 })
 
@@ -2535,6 +2538,7 @@ var SessionQuarantine = Type("SessionQuarantine", func() {
 		Format(FormatDateTime)
 	})
 	Attribute("released_by", String, "The user who released the quarantine.")
+	Attribute("content_withheld", Boolean, "Whether reason is withheld from this caller.")
 	Required("id", "organization_id", "project_id", "session_id", "risk_policy_name", "user_id", "reason", "created_at")
 })
 
@@ -2579,6 +2583,7 @@ var RiskSignal = Type("RiskSignal", func() {
 	Attribute("tool_names", ArrayOf(String), "Concrete tool names the findings in this signal were observed on. Empty when no finding carries tool attribution.")
 	Attribute("top_users", ArrayOf(RiskSignalTopUser), "Top users by finding count within the signal.")
 	Attribute("sparkline", ArrayOf(Int64), "Deduplicated finding counts per equal-width time bucket across the window, oldest bucket first. Powers the per-signal trend sparkline.")
+	Attribute("content_withheld", Boolean, "Whether description is withheld from this caller.")
 
 	Required("key", "rule_id", "category", "description", "detection_sources", "apps", "mcp_server_ids", "tool_names", "severity", "risk_score", "findings", "previous_findings", "users", "teams", "first_seen", "last_seen", "top_users", "sparkline")
 })

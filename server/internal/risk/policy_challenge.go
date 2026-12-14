@@ -12,6 +12,7 @@ import (
 	gen "github.com/speakeasy-api/gram/server/gen/risk"
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/audit"
+	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oops"
@@ -246,9 +247,17 @@ func (s *Service) GetRiskPolicyChallenge(ctx context.Context, payload *gen.GetRi
 	res := &gen.GetRiskPolicyChallengeResult{
 		PolicyName:   nil,
 		ToolName:     nil,
-		Message:      record.ChallengeMessage,
+		Message:      "",
 		ExpiresAt:    &exp,
 		Acknowledged: acknowledged,
+
+		ContentWithheld: new(true),
+	}
+	// The message can quote the matched value, which the warned user may read
+	// and a session impersonating them may not.
+	if authz.CheckSensitiveContentAccess(ctx) == nil {
+		res.Message = record.ChallengeMessage
+		res.ContentWithheld = new(false)
 	}
 	if record.PolicyName != "" {
 		res.PolicyName = &record.PolicyName

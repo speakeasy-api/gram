@@ -714,9 +714,14 @@ func (s *Service) ListSessionQuarantines(ctx context.Context, _ *gen.ListSession
 		return nil, oops.E(oops.CodeUnexpected, err, "list session quarantines").LogError(ctx, s.logger)
 	}
 
+	contentVisible, err := s.canReadUnrestrictedRiskContent(ctx)
+	if err != nil {
+		return nil, err
+	}
+
 	quarantines := make([]*gen.SessionQuarantine, 0, len(rows))
 	for _, row := range rows {
-		quarantines = append(quarantines, buildSessionQuarantine(row))
+		quarantines = append(quarantines, buildSessionQuarantine(row, contentVisible))
 	}
 	return &gen.ListSessionQuarantinesResult{Quarantines: quarantines}, nil
 }
@@ -728,6 +733,11 @@ func (s *Service) ReleaseSessionQuarantine(ctx context.Context, payload *gen.Rel
 	}
 
 	if err := s.authz.RequireOrgAdminMutation(ctx, authCtx.ActiveOrganizationID); err != nil {
+		return nil, err
+	}
+
+	contentVisible, err := s.canReadUnrestrictedRiskContent(ctx)
+	if err != nil {
 		return nil, err
 	}
 
@@ -784,7 +794,7 @@ func (s *Service) ReleaseSessionQuarantine(ctx context.Context, payload *gen.Rel
 
 	s.clearSessionQuarantineCircuit(ctx, row)
 
-	return buildSessionQuarantine(row), nil
+	return buildSessionQuarantine(row, contentVisible), nil
 }
 
 func (s *Service) clearSessionQuarantineCircuit(ctx context.Context, row repo.SessionQuarantine) {
@@ -1366,18 +1376,7 @@ func encodeRiskResultsCursor(c riskResultsCursor) string {
 // carry only the ingest-time match_redacted, and the plaintext is revealed
 // per finding through UnmaskRiskResult.
 func (s *Service) ListRiskResults(ctx context.Context, payload *gen.ListRiskResultsPayload) (*gen.ListRiskResultsResult, error) {
-	raw, err := s.listRiskResultsRaw(ctx, payload)
-	if err != nil {
-		return nil, err
-	}
-
-	for _, r := range raw.Results {
-		if r.ChatTitle != nil {
-			r.ChatTitle = new(authz.RedactSessionTitle(ctx, *r.ChatTitle, r.ChatID))
-		}
-	}
-
-	return raw, nil
+	return s.listRiskResultsRaw(ctx, payload)
 }
 
 func parseOptionalMCPServerID(raw *string) (string, error) {
@@ -1556,9 +1555,6 @@ func (s *Service) ListRiskResultsForAgent(ctx context.Context, payload *gen.List
 
 	redacted := make([]*types.RiskResultRedacted, 0, len(base.Results))
 	for _, r := range base.Results {
-		if r.ChatTitle != nil {
-			r.ChatTitle = new(authz.RedactSessionTitle(ctx, *r.ChatTitle, r.ChatID))
-		}
 		redacted = append(redacted, redactRiskResult(r, authCtx.ActiveOrganizationID))
 	}
 
@@ -1607,26 +1603,36 @@ func (s *Service) UnmaskRiskResult(ctx context.Context, payload *gen.UnmaskRiskR
 // secret across organizations even if some future code path widens the
 // surface beyond org-scoped access.
 func redactRiskResult(r *types.RiskResult, orgID string) *types.RiskResultRedacted {
-	ruleID := conv.PtrValOrEmpty(r.RuleID, "")
-	matchRedacted := redactMatch(r.Source, ruleID, r.Match, orgID)
-	// ClickHouse-served rows arrive with no raw match and the ingest-time
-	// redaction already stamped; pass it through instead of deriving
-	// `<redacted len=0>` from the nil match.
-	if r.Match == nil && r.MatchRedacted != nil {
-		matchRedacted = *r.MatchRedacted
-	}
+	withheld := r.ContentWithheld != nil && *r.ContentWithheld
+	var (
+		description   *string
+		chatTitle     *string
+		matchRedacted string
+		spansRedacted []*types.RiskSpanRedacted
+	)
+	if !withheld {
+		description = r.Description
+		chatTitle = r.ChatTitle
+		ruleID := conv.PtrValOrEmpty(r.RuleID, "")
+		matchRedacted = redactMatch(r.Source, ruleID, r.Match, orgID)
+		// ClickHouse-served rows arrive with no raw match and the ingest-time
+		// redaction already stamped; pass it through instead of deriving
+		// `<redacted len=0>` from the nil match.
+		if r.Match == nil && r.MatchRedacted != nil {
+			matchRedacted = *r.MatchRedacted
+		}
 
-	var spansRedacted []*types.RiskSpanRedacted
-	if len(r.Spans) > 0 {
-		spansRedacted = make([]*types.RiskSpanRedacted, 0, len(r.Spans))
-		for _, sp := range r.Spans {
-			match := sp.Match
-			spansRedacted = append(spansRedacted, &types.RiskSpanRedacted{
-				MatchRedacted: redactMatch(r.Source, ruleID, &match, orgID),
-				Field:         sp.Field,
-				Path:          sp.Path,
-				PositionKnown: sp.StartPos != nil && sp.EndPos != nil,
-			})
+		if len(r.Spans) > 0 {
+			spansRedacted = make([]*types.RiskSpanRedacted, 0, len(r.Spans))
+			for _, sp := range r.Spans {
+				match := sp.Match
+				spansRedacted = append(spansRedacted, &types.RiskSpanRedacted{
+					MatchRedacted: redactMatch(r.Source, ruleID, &match, orgID),
+					Field:         sp.Field,
+					Path:          sp.Path,
+					PositionKnown: sp.StartPos != nil && sp.EndPos != nil,
+				})
+			}
 		}
 	}
 
@@ -1648,16 +1654,17 @@ func redactRiskResult(r *types.RiskResult, orgID string) *types.RiskResultRedact
 		ChatMessageID:      r.ChatMessageID,
 		ChatContentPartID:  r.ChatContentPartID,
 		ChatID:             r.ChatID,
-		ChatTitle:          r.ChatTitle,
+		ChatTitle:          chatTitle,
 		UserID:             r.UserID,
 		Source:             r.Source,
 		RuleID:             r.RuleID,
-		Description:        r.Description,
+		Description:        description,
 		MatchRedacted:      matchRedacted,
 		PositionKnown:      r.StartPos != nil && r.EndPos != nil,
 		Confidence:         r.Confidence,
 		Tags:               r.Tags,
 		SpansRedacted:      spansRedacted,
+		ContentWithheld:    r.ContentWithheld,
 		CreatedAt:          r.CreatedAt,
 	}
 }
@@ -1714,16 +1721,7 @@ func redactMatch(source, ruleID string, match *string, orgID string) string {
 }
 
 func (s *Service) ListRiskResultsByChat(ctx context.Context, payload *gen.ListRiskResultsByChatPayload) (*gen.ListRiskResultsByChatResult, error) {
-	result, err := s.listRiskResultsByChatRaw(ctx, payload)
-	if err != nil {
-		return nil, err
-	}
-	for _, chat := range result.Chats {
-		if chat.ChatTitle != nil {
-			chat.ChatTitle = new(authz.RedactSessionTitle(ctx, *chat.ChatTitle, new(chat.ChatID)))
-		}
-	}
-	return result, nil
+	return s.listRiskResultsByChatRaw(ctx, payload)
 }
 
 func (s *Service) listRiskResultsByChatRaw(ctx context.Context, payload *gen.ListRiskResultsByChatPayload) (*gen.ListRiskResultsByChatResult, error) {
@@ -1840,19 +1838,6 @@ func topCategoriesFromCounts(counts map[string]int64, limit int) []*gen.RiskOver
 	}
 
 	return categories
-}
-
-// paginateResults trims the over-fetched extra row and, if present, encodes
-// the (message_created_at, id) cursor from it so the next page starts
-// strictly after the last returned row.
-func (s *Service) paginateResults(results []*types.RiskResult, extraRow *riskResultsCursor, pageSize int, totalCount int64) *gen.ListRiskResultsResult {
-	var nextCursor *string
-	if len(results) > pageSize && extraRow != nil {
-		encoded := encodeRiskResultsCursor(*extraRow)
-		nextCursor = &encoded
-		results = results[:pageSize]
-	}
-	return &gen.ListRiskResultsResult{Results: results, TotalCount: totalCount, NextCursor: nextCursor}
 }
 
 func (s *Service) ListRiskCategories(ctx context.Context, payload *gen.ListRiskCategoriesPayload) (*gen.RiskCategoriesResult, error) {
@@ -3539,7 +3524,7 @@ func (s *Service) policyToType(ctx context.Context, row repo.RiskPolicy) (*types
 	return policycore.ToGoa(policy), nil
 }
 
-func buildSessionQuarantine(row repo.SessionQuarantine) *gen.SessionQuarantine {
+func buildSessionQuarantine(row repo.SessionQuarantine, contentVisible bool) *gen.SessionQuarantine {
 	var riskPolicyID *string
 	if row.RiskPolicyID.Valid {
 		riskPolicyID = conv.PtrEmpty(row.RiskPolicyID.UUID.String())
@@ -3548,18 +3533,23 @@ func buildSessionQuarantine(row repo.SessionQuarantine) *gen.SessionQuarantine {
 	if row.ReleasedAt.Valid {
 		releasedAt = conv.PtrEmpty(row.ReleasedAt.Time.Format(time.RFC3339))
 	}
+	reason := ""
+	if contentVisible {
+		reason = row.Reason
+	}
 	return &gen.SessionQuarantine{
-		ID:             row.ID.String(),
-		OrganizationID: row.OrganizationID,
-		ProjectID:      row.ProjectID.String(),
-		SessionID:      row.SessionID,
-		RiskPolicyID:   riskPolicyID,
-		RiskPolicyName: row.RiskPolicyName,
-		UserID:         row.UserID,
-		Reason:         row.Reason,
-		CreatedAt:      row.CreatedAt.Time.Format(time.RFC3339),
-		ReleasedAt:     releasedAt,
-		ReleasedBy:     conv.FromPGText[string](row.ReleasedBy),
+		ID:              row.ID.String(),
+		OrganizationID:  row.OrganizationID,
+		ProjectID:       row.ProjectID.String(),
+		SessionID:       row.SessionID,
+		RiskPolicyID:    riskPolicyID,
+		RiskPolicyName:  row.RiskPolicyName,
+		UserID:          row.UserID,
+		Reason:          reason,
+		CreatedAt:       row.CreatedAt.Time.Format(time.RFC3339),
+		ReleasedAt:      releasedAt,
+		ReleasedBy:      conv.FromPGText[string](row.ReleasedBy),
+		ContentWithheld: new(!contentVisible),
 	}
 }
 

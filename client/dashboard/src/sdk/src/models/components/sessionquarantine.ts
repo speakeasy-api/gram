@@ -10,6 +10,10 @@ import { SDKValidationError } from "../errors/sdkvalidationerror.js";
 
 export type SessionQuarantine = {
   /**
+   * Whether reason is withheld from this caller.
+   */
+  contentWithheld?: boolean | undefined;
+  /**
    * When the quarantine opened.
    */
   createdAt: Date;
@@ -61,6 +65,7 @@ export const SessionQuarantine$inboundSchema: z.ZodMiniType<
   unknown
 > = z.pipe(
   z.object({
+    content_withheld: z.optional(z.boolean()),
     created_at: z.pipe(
       z.iso.datetime({ offset: true }),
       z.transform(v => new Date(v)),
@@ -80,6 +85,7 @@ export const SessionQuarantine$inboundSchema: z.ZodMiniType<
   }),
   z.transform((v) => {
     return remap$(v, {
+      "content_withheld": "contentWithheld",
       "created_at": "createdAt",
       "organization_id": "organizationId",
       "project_id": "projectId",

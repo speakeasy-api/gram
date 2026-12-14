@@ -236,7 +236,6 @@ func bypassRequestAuditSnapshot(row riskrepo.RiskPolicyBypassRequest) (*audit.Ri
 		TargetDimensions:     dimensions,
 		RequesterUserID:      row.RequesterUserID,
 		RequesterEmail:       conv.FromPGText[string](row.RequesterEmail),
-		Note:                 conv.FromPGText[string](row.Note),
 		Status:               row.Status,
 		DecidedBy:            conv.FromPGText[string](row.DecidedBy),
 		GrantedPrincipalURNs: slices.Clone(row.GrantedPrincipalUrns),

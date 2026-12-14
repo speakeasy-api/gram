@@ -143,6 +143,7 @@ func (h *Handler) Handle(ctx context.Context, ev *webhooksv1.Event, _ gcp.Messag
 		return nil
 	}
 	stripAssistantToolCallWebhookParams(ev.GetEventType(), payload)
+	stripRiskPolicyBypassWebhookNote(payload)
 
 	out, err := h.svix.Message.Create(ctx, appID, models.MessageIn{
 		EventId:                &eventID,
@@ -294,6 +295,19 @@ func stripAssistantToolCallWebhookParams(eventType string, payload map[string]an
 		return
 	}
 	payload["metadata"] = stripped
+}
+
+// stripRiskPolicyBypassWebhookNote removes the requester's note from bypass
+// request snapshots, for events queued with one.
+func stripRiskPolicyBypassWebhookNote(payload map[string]any) {
+	if action, _ := payload["action"].(string); !audit.HasRiskPolicyBypassNote(action) {
+		return
+	}
+	for _, key := range []string{"before_snapshot", "after_snapshot"} {
+		if snapshot, ok := payload[key].(map[string]any); ok {
+			delete(snapshot, "note")
+		}
+	}
 }
 
 func (h *Handler) drop(ctx context.Context, reason string) {

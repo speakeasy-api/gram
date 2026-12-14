@@ -293,20 +293,34 @@ export function revealTarget(result: RiskResult): string {
 }
 
 /**
- * Whether any evidence row shows a match the viewer can't reveal and has no
- * way to get access on the row. A chat finding's title row offers chat:read
- * for its session; MCP findings and findings without a session have no such
- * row, and judge or LLM analyzer rows show a rationale, not a match.
+ * The session a chat:read grant should name so the viewer can reveal evidence
+ * that has no way to get access on its own row ("*" for every session), or
+ * undefined when there is no such row. A chat finding's title row offers
+ * chat:read for its session; MCP findings and findings without a session have
+ * no such row, and judge or LLM analyzer rows show a rationale, not a match. A
+ * row whose content the server withheld is locked whatever its source, since
+ * its match and rationale both come back empty, and one it returned is not.
+ *
+ * Rows locked on different sessions share one request for every session. When
+ * the viewer already holds that and is blocked from particular sessions, only
+ * a grant naming a session helps, so the first one is named.
  */
-export function hasLockedEvidenceWithoutAccessAction(
+export function lockedEvidenceAccessTarget(
   evidence: readonly RiskResult[],
   canReveal: (target: string) => boolean,
-): boolean {
-  return evidence.some(
-    (result) =>
-      (isMCPFinding(result) || !result.chatId) &&
-      !isRationaleSource(result.source) &&
-      Boolean(result.matchRedacted) &&
-      !canReveal(revealTarget(result)),
+): string | undefined {
+  const targets = new Set(
+    evidence
+      .filter(
+        (result) =>
+          (isMCPFinding(result) || !result.chatId) &&
+          (result.contentWithheld ??
+            (!isRationaleSource(result.source) &&
+              Boolean(result.matchRedacted))),
+      )
+      .map(revealTarget)
+      .filter((target) => !canReveal(target)),
   );
+  if (targets.size > 1 && !canReveal("*")) return "*";
+  return targets.values().next().value;
 }

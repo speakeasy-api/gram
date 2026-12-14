@@ -14,11 +14,15 @@ export type GetRiskPolicyChallengeResponseBody = {
    */
   acknowledged: boolean;
   /**
+   * True when the message is withheld because the session may not read sensitive content.
+   */
+  contentWithheld?: boolean | undefined;
+  /**
    * RFC3339 time the acknowledgement link expires.
    */
   expiresAt?: Date | undefined;
   /**
-   * Human-facing challenge message describing what was flagged.
+   * Human-facing challenge message describing what was flagged. Empty when content_withheld is true.
    */
   message: string;
   /**
@@ -38,6 +42,7 @@ export const GetRiskPolicyChallengeResponseBody$inboundSchema: z.ZodMiniType<
 > = z.pipe(
   z.object({
     acknowledged: z.boolean(),
+    content_withheld: z.optional(z.boolean()),
     expires_at: z.optional(
       z.pipe(z.iso.datetime({ offset: true }), z.transform(v => new Date(v))),
     ),
@@ -47,6 +52,7 @@ export const GetRiskPolicyChallengeResponseBody$inboundSchema: z.ZodMiniType<
   }),
   z.transform((v) => {
     return remap$(v, {
+      "content_withheld": "contentWithheld",
       "expires_at": "expiresAt",
       "policy_name": "policyName",
       "tool_name": "toolName",

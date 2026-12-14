@@ -1392,6 +1392,17 @@ func adminActivityLog(row auditrepo.ListAuditLogsRow, category audit.Category) (
 		metadata, _ = decoded.(map[string]any)
 	}
 
+	before, after := json.RawMessage(row.BeforeSnapshot), json.RawMessage(row.AfterSnapshot)
+	if audit.HasRiskPolicyBypassNote(row.Action) {
+		var err error
+		if before, err = audit.StripRiskPolicyBypassNote(before); err != nil {
+			return nil, fmt.Errorf("strip before snapshot: %w", err)
+		}
+		if after, err = audit.StripRiskPolicyBypassNote(after); err != nil {
+			return nil, fmt.Errorf("strip after snapshot: %w", err)
+		}
+	}
+
 	// Directory name first, matching the audit feed: every writer stores the
 	// acting user's email, so the stored value renders this list as a column
 	// of addresses. Actors with no directory row keep what was stored.
@@ -1413,7 +1424,7 @@ func adminActivityLog(row auditrepo.ListAuditLogsRow, category audit.Category) (
 		Action: row.Action, ActingSurface: actingSurface, ActingClientID: conv.FromPGText[string](row.ActingClientID), Category: new(string(category)),
 		IsInternal: new(row.IsInternal),
 		SubjectID:  row.SubjectID, SubjectType: row.SubjectType, SubjectDisplayName: conv.FromPGText[string](row.SubjectDisplayName), SubjectSlug: conv.FromPGText[string](row.SubjectSlug),
-		BeforeSnapshot: row.BeforeSnapshot, AfterSnapshot: row.AfterSnapshot, Metadata: metadata, CreatedAt: row.CreatedAt.Time.Format(time.RFC3339),
+		BeforeSnapshot: before, AfterSnapshot: after, Metadata: metadata, CreatedAt: row.CreatedAt.Time.Format(time.RFC3339),
 	}, nil
 }
 

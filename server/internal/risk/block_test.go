@@ -72,6 +72,56 @@ func TestGetRiskBlock_OwnerCanRead(t *testing.T) {
 	require.Equal(t, blockID.String(), block.ID)
 }
 
+// TestRiskBlock_OwnerOpensBlockLinkWithDashboardSession models the path a
+// blocked user takes: the hook deny message links to /blocks/<id>, which the
+// dashboard opens with the user's own session, without a project slug and
+// possibly with another organization active. The owner holds no grants, reads
+// the reason, and records feedback. Another member of the same organization
+// with no grants is refused on both endpoints.
+func TestRiskBlock_OwnerOpensBlockLinkWithDashboardSession(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestRiskService(t)
+
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	require.NotNil(t, authCtx)
+	require.NotNil(t, authCtx.SessionID, "the block page is reached with a dashboard session")
+
+	const reason = `Speakeasy blocked this tool call: matched policy "Block Secrets"`
+	blockID := seedToolCallBlockOwnedBy(t, ti, authCtx.ActiveOrganizationID, *authCtx.ProjectID, authCtx.UserID, reason, "Bash")
+
+	ctx = withExactAccessGrants(t, ctx, ti.conn)
+	linkAuth, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	pageCtx := *linkAuth
+	pageCtx.ProjectID = nil
+	pageCtx.ProjectSlug = nil
+	pageCtx.ActiveOrganizationID = uuid.NewString()
+	ownerCtx := contextvalues.SetAuthContext(ctx, &pageCtx)
+
+	got, err := ti.service.GetRiskBlock(ownerCtx, &gen.GetRiskBlockPayload{ID: blockID.String()})
+	require.NoError(t, err)
+	require.Equal(t, reason, got.Reason)
+	require.Equal(t, new(false), got.ContentWithheld)
+
+	fb, err := ti.service.SubmitRiskBlockFeedback(ownerCtx, &gen.SubmitRiskBlockFeedbackPayload{ID: blockID.String(), Sentiment: "down"})
+	require.NoError(t, err)
+	require.Equal(t, reason, fb.Reason)
+	require.Equal(t, new(false), fb.ContentWithheld)
+	require.NotNil(t, fb.Feedback)
+	require.Equal(t, "down", *fb.Feedback)
+
+	otherBlockID := seedToolCallBlockOwnedBy(t, ti, authCtx.ActiveOrganizationID, *authCtx.ProjectID, uuid.NewString(), reason, "Bash")
+
+	other, err := ti.service.GetRiskBlock(ownerCtx, &gen.GetRiskBlockPayload{ID: otherBlockID.String()})
+	requireOopsCode(t, err, oops.CodeForbidden)
+	require.Nil(t, other)
+
+	otherFb, err := ti.service.SubmitRiskBlockFeedback(ownerCtx, &gen.SubmitRiskBlockFeedbackPayload{ID: otherBlockID.String(), Sentiment: "up"})
+	requireOopsCode(t, err, oops.CodeForbidden)
+	require.Nil(t, otherFb)
+}
+
 // TestGetRiskBlock_NonOwnerMemberDenied: when the block has an owner, a plain
 // org member who is neither that owner nor a project admin is refused, even
 // though bare membership would otherwise grant access.
@@ -141,10 +191,8 @@ func TestSubmitRiskBlockFeedback_NonOwnerMemberDenied(t *testing.T) {
 	require.Equal(t, oops.CodeForbidden, oopsErr.Code)
 }
 
-// orgAdminContext grants the active org the org-admin scope. The block
-// endpoints no longer require it — a regular member can open their own block
-// page (see TestGetRiskBlock_NonAdminMemberCanRead) — but an admin is a valid
-// superset caller, so the rest of the cases exercise this path.
+// orgAdminContext grants org:admin and unrestricted chat:read on the active
+// organization so tests exercising unowned blocks hold the required scopes.
 func orgAdminContext(t *testing.T, ctx context.Context, ti *testInstance) (context.Context, *contextvalues.AuthContext) {
 	t.Helper()
 
@@ -154,6 +202,7 @@ func orgAdminContext(t *testing.T, ctx context.Context, ti *testInstance) (conte
 
 	ctx = withExactAccessGrants(t, ctx, ti.conn,
 		authz.Grant{Scope: authz.ScopeOrgAdmin, Selector: authz.NewSelector(authz.ScopeOrgAdmin, authCtx.ActiveOrganizationID)},
+		authz.NewGrant(authz.ScopeChatRead, authz.WildcardResource),
 	)
 
 	return ctx, authCtx
@@ -179,10 +228,8 @@ func TestGetRiskBlock_ReturnsBlock(t *testing.T) {
 	require.Nil(t, block.Feedback, "a fresh block has no feedback recorded")
 }
 
-// TestGetRiskBlock_NonAdminMemberCanRead locks in that the durable block page
-// is readable by a regular org member, not just org admins: it is opened from
-// the link an agent embeds in its block message. The base test context is an
-// authenticated session with no org-admin grant.
+// TestGetRiskBlock_NonAdminMemberCanRead verifies that an owning org member can
+// open their own durable block page without an org-admin grant.
 func TestGetRiskBlock_NonAdminMemberCanRead(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestRiskService(t)
@@ -191,18 +238,18 @@ func TestGetRiskBlock_NonAdminMemberCanRead(t *testing.T) {
 	require.True(t, ok)
 	require.NotNil(t, authCtx)
 
-	blockID := seedToolCallBlock(t, ti, authCtx.ActiveOrganizationID, *authCtx.ProjectID,
+	blockID := seedToolCallBlockOwnedBy(t, ti, authCtx.ActiveOrganizationID, *authCtx.ProjectID, authCtx.UserID,
 		`Speakeasy blocked this tool call: matched policy "Block Secrets"`, "Bash")
 
 	block, err := ti.service.GetRiskBlock(ctx, &gen.GetRiskBlockPayload{ID: blockID.String()})
 	require.NoError(t, err)
 	require.Equal(t, blockID.String(), block.ID)
+	require.Contains(t, block.Reason, "Block Secrets")
 }
 
-// TestGetRiskBlock_MemberWithDifferentActiveOrgCanRead is the core of the
-// membership-scoping change: a member of the block's org can read it even when
-// their *active* org is a different one. Access keys on org membership, not the
-// active org carried in the session.
+// TestGetRiskBlock_MemberWithDifferentActiveOrgCanRead verifies that an owning
+// member of the block's org can read their own block when their active org is
+// a different organization.
 func TestGetRiskBlock_MemberWithDifferentActiveOrgCanRead(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestRiskService(t)
@@ -211,10 +258,10 @@ func TestGetRiskBlock_MemberWithDifferentActiveOrgCanRead(t *testing.T) {
 	require.True(t, ok)
 	require.NotNil(t, authCtx)
 
-	blockID := seedToolCallBlock(t, ti, authCtx.ActiveOrganizationID, *authCtx.ProjectID,
+	blockID := seedToolCallBlockOwnedBy(t, ti, authCtx.ActiveOrganizationID, *authCtx.ProjectID, authCtx.UserID,
 		`Speakeasy blocked this tool call: matched policy "Block Secrets"`, "Bash")
 
-	// Same member, but their session's active org is now some other org.
+	// Same member, with a different active org on the session.
 	switched := *authCtx
 	switched.ActiveOrganizationID = uuid.NewString()
 	switchedCtx := contextvalues.SetAuthContext(ctx, &switched)

@@ -440,6 +440,15 @@ func toAuditLog(row repo.ListAuditLogsRow, category audit.Category) (*gen.AuditL
 			return nil, fmt.Errorf("project access request after snapshot: %w", err)
 		}
 	}
+	if audit.HasRiskPolicyBypassNote(row.Action) {
+		var err error
+		if before, err = audit.StripRiskPolicyBypassNote(before); err != nil {
+			return nil, fmt.Errorf("strip before snapshot: %w", err)
+		}
+		if after, err = audit.StripRiskPolicyBypassNote(after); err != nil {
+			return nil, fmt.Errorf("strip after snapshot: %w", err)
+		}
+	}
 
 	return &gen.AuditLog{
 		ID:          row.ID.String(),

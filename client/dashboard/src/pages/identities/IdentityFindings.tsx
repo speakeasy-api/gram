@@ -16,7 +16,11 @@ import { useOrgRoutes, useRoutes } from "@/routes";
 import { agentSessionHref } from "@/pages/chatLogs/agentSessionLink";
 import { ChatDetailSheet } from "@/pages/chatLogs/ChatDetailPanel";
 import { ruleCategoryLabel } from "@/pages/security/policy-data";
-import { MaskedMatch, RevealAllProvider } from "@/pages/security/risk-ui";
+import {
+  MaskedMatch,
+  RevealAllProvider,
+  WithheldContentLabel,
+} from "@/pages/security/risk-ui";
 import {
   getCategoryForFinding,
   getRuleTitleFallback,
@@ -325,7 +329,11 @@ function FindingsTable({
         isJudgeSource(result.source) ? (
           // A judge finding has no matched span; show its rationale.
           <span className="text-muted-foreground line-clamp-2 text-xs">
-            {result.description}
+            {result.contentWithheld ? (
+              <WithheldContentLabel />
+            ) : (
+              result.description
+            )}
           </span>
         ) : (
           <div className="min-w-0" onClick={(e) => e.stopPropagation()}>
@@ -333,6 +341,7 @@ function FindingsTable({
               resultId={result.id}
               matchRedacted={result.matchRedacted}
               chatId={result.chatId}
+              contentWithheld={result.contentWithheld}
             />
           </div>
         ),

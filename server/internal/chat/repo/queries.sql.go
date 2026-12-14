@@ -3278,6 +3278,55 @@ func (q *Queries) ListOwnedAgentIDs(ctx context.Context, arg ListOwnedAgentIDsPa
 	return items, nil
 }
 
+const listOwnedSessionIDs = `-- name: ListOwnedSessionIDs :many
+SELECT c.id
+FROM chats c
+LEFT JOIN agents a
+  ON a.id = c.agent_id
+  AND a.organization_id = c.organization_id
+  AND a.owner_reassignment_required_at IS NULL
+  AND a.deleted IS FALSE
+WHERE c.id = ANY($1::uuid[])
+  AND c.project_id = $2
+  AND c.deleted IS FALSE
+  AND (
+    c.user_id = $3::text
+    OR (
+      c.user_id IS NULL
+      AND COALESCE(c.external_user_id, '') = ''
+      AND a.owner_user_id = $3::text
+    )
+  )
+`
+
+type ListOwnedSessionIDsParams struct {
+	Ids       []uuid.UUID
+	ProjectID uuid.UUID
+	UserID    string
+}
+
+// Which of the given chats a member owns: their own sessions, and the
+// agent-only sessions of an agent they own (see IsAgentOwner).
+func (q *Queries) ListOwnedSessionIDs(ctx context.Context, arg ListOwnedSessionIDsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listOwnedSessionIDs, arg.Ids, arg.ProjectID, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUserFeedbackForChat = `-- name: ListUserFeedbackForChat :many
 SELECT id, project_id, chat_id, message_id, user_resolution, user_resolution_notes, chat_resolution_id, created_at
 FROM chat_user_feedback

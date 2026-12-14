@@ -68,6 +68,30 @@ func (a *SessionAccess) CanAccess(ctx context.Context, chatID uuid.UUID) (bool, 
 	}
 }
 
+// OwnedSessions returns which of chatIDs the caller owns outright: their own
+// sessions, and the agent-only sessions of an agent they own. It is narrower
+// than CanAccess, which also admits the runtime and editors (agent:write) of
+// the agent; callers limit it to human members.
+func (a *SessionAccess) OwnedSessions(ctx context.Context, chatIDs []uuid.UUID) ([]uuid.UUID, error) {
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	if !ok || authCtx == nil || authCtx.ProjectID == nil || authCtx.UserID == "" || len(chatIDs) == 0 {
+		return nil, nil
+	}
+	if authz.CheckSensitiveContentAccess(ctx) != nil {
+		return nil, nil
+	}
+
+	ids, err := a.repo.ListOwnedSessionIDs(ctx, repo.ListOwnedSessionIDsParams{
+		Ids:       chatIDs,
+		ProjectID: *authCtx.ProjectID,
+		UserID:    authCtx.UserID,
+	})
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "failed to load owned chats").LogError(ctx, a.logger)
+	}
+	return ids, nil
+}
+
 // chatAccess selects which scope a non-owner needs to reach a chat. Reads and
 // destructive mutations are deliberately separate scopes: a session reviewer
 // holding chat:read can open every transcript in the project and pin one as a

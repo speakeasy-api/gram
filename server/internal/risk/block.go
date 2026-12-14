@@ -20,15 +20,15 @@ import (
 
 // GetRiskBlock returns a durable tool call block by its ID. Blocks are recorded
 // at hook-time deny into tool_call_blocks, carrying the exact reason shown to
-// the agent. The block page is opened from the link an agent embeds in its deny
-// message, so access is intentionally NOT gated on org-admin — the person whose
-// agent was blocked is usually a regular member.
+// the agent.
 //
-// Org MEMBERSHIP is the floor (see the query below): a block is loadable by any
-// signed-in member of the owning org, regardless of their active org.
-// authorizeBlockView then tightens that when the block records an owner: only
-// that owner, or a project admin (project:write), may view it. A block with no
-// recorded owner (empty user_id) stays readable by any member.
+// Org membership is the floor: a block is loadable by an active member of the
+// owning org. authorizeBlockView then enforces RBAC and access rules: the owner
+// may view their own block with any organization active. With the block's
+// organization active, a project admin (project:write) may view another
+// member's block (with reason gated on chat:read and sensitive content access),
+// and an organization admin holding chat:read may view an unowned block (empty
+// user_id).
 func (s *Service) GetRiskBlock(ctx context.Context, payload *gen.GetRiskBlockPayload) (*gen.RiskBlock, error) {
 	authCtx, err := s.authorizeBlockAccess(ctx)
 	if err != nil {
@@ -51,23 +51,30 @@ func (s *Service) GetRiskBlock(ctx context.Context, payload *gen.GetRiskBlockPay
 		return nil, oops.E(oops.CodeUnexpected, err, "load block").LogError(ctx, s.logger)
 	}
 
-	if err := s.authorizeBlockView(ctx, authCtx, row.ProjectID, row.UserID); err != nil {
+	contentVisible, err := s.authorizeBlockView(ctx, authCtx, row.OrganizationID, row.ProjectID, row.ChatID, row.UserID)
+	if err != nil {
 		return nil, err
 	}
 
+	reason := ""
+	if contentVisible {
+		reason = blockReason(row.Reason)
+	}
+
 	return &gen.RiskBlock{
-		ID:         row.ID.String(),
-		ProjectID:  row.ProjectID.String(),
-		Reason:     blockReason(row.Reason),
-		PolicyName: row.PolicyName.String,
-		ToolName:   conv.FromPGText[string](row.ToolName),
-		Provider:   conv.PtrEmpty(row.Provider),
-		CreatedAt:  row.CreatedAt.Time.Format(time.RFC3339),
-		Feedback:   blockFeedbackSentiment(row.Feedback),
+		ID:              row.ID.String(),
+		ProjectID:       row.ProjectID.String(),
+		Reason:          reason,
+		PolicyName:      row.PolicyName.String,
+		ToolName:        conv.FromPGText[string](row.ToolName),
+		Provider:        conv.PtrEmpty(row.Provider),
+		CreatedAt:       row.CreatedAt.Time.Format(time.RFC3339),
+		Feedback:        blockFeedbackSentiment(row.Feedback),
+		ContentWithheld: new(!contentVisible),
 	}, nil
 }
 
-// SubmitRiskBlockFeedback records 👍/👎 feedback on a tool call block and returns
+// SubmitRiskBlockFeedback records feedback on a tool call block and returns
 // the refreshed block so the page reflects the vote.
 func (s *Service) SubmitRiskBlockFeedback(ctx context.Context, payload *gen.SubmitRiskBlockFeedbackPayload) (*gen.RiskBlock, error) {
 	authCtx, err := s.authorizeBlockAccess(ctx)
@@ -89,9 +96,6 @@ func (s *Service) SubmitRiskBlockFeedback(ctx context.Context, payload *gen.Subm
 		return nil, oops.E(oops.CodeInvalid, err, "invalid block id")
 	}
 
-	// Authorize against the same owner-or-project-admin rule as the read path
-	// before mutating: load the block (which also enforces the org-membership
-	// floor) and run the access check on it.
 	block, err := s.repo.GetToolCallBlock(ctx, repo.GetToolCallBlockParams{
 		ID:           blockID,
 		ViewerUserID: authCtx.UserID,
@@ -102,7 +106,9 @@ func (s *Service) SubmitRiskBlockFeedback(ctx context.Context, payload *gen.Subm
 		}
 		return nil, oops.E(oops.CodeUnexpected, err, "load block").LogError(ctx, s.logger)
 	}
-	if err := s.authorizeBlockView(ctx, authCtx, block.ProjectID, block.UserID); err != nil {
+
+	contentVisible, err := s.authorizeBlockView(ctx, authCtx, block.OrganizationID, block.ProjectID, block.ChatID, block.UserID)
+	if err != nil {
 		return nil, err
 	}
 
@@ -119,24 +125,27 @@ func (s *Service) SubmitRiskBlockFeedback(ctx context.Context, payload *gen.Subm
 		return nil, oops.E(oops.CodeUnexpected, err, "record block feedback").LogError(ctx, s.logger)
 	}
 
+	reason := ""
+	if contentVisible {
+		reason = blockReason(row.Reason)
+	}
+
 	return &gen.RiskBlock{
-		ID:         row.ID.String(),
-		ProjectID:  row.ProjectID.String(),
-		Reason:     blockReason(row.Reason),
-		PolicyName: row.PolicyName,
-		ToolName:   conv.FromPGText[string](row.ToolName),
-		Provider:   conv.PtrEmpty(row.Provider),
-		CreatedAt:  row.CreatedAt.Time.Format(time.RFC3339),
-		Feedback:   blockFeedbackSentiment(row.Feedback),
+		ID:              row.ID.String(),
+		ProjectID:       row.ProjectID.String(),
+		Reason:          reason,
+		PolicyName:      row.PolicyName,
+		ToolName:        conv.FromPGText[string](row.ToolName),
+		Provider:        conv.PtrEmpty(row.Provider),
+		CreatedAt:       row.CreatedAt.Time.Format(time.RFC3339),
+		Feedback:        blockFeedbackSentiment(row.Feedback),
+		ContentWithheld: new(!contentVisible),
 	}, nil
 }
 
-// authorizeBlockAccess requires an authenticated session but, unlike the rest
-// of the risk surface, does NOT require org-admin: the durable block page is
-// meant to be opened by the end user whose agent was blocked, who is typically
-// a regular org member. The block queries scope access to membership of the
-// block's owning organization, so a block is only readable by a signed-in
-// member of that org (regardless of which org is currently active).
+// authorizeBlockAccess requires an authenticated caller. Organization
+// membership is checked by the block queries, and authorizeBlockView enforces
+// owner, admin, and content read rules.
 func (s *Service) authorizeBlockAccess(ctx context.Context) (*contextvalues.AuthContext, error) {
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	if !ok || authCtx == nil {
@@ -145,27 +154,53 @@ func (s *Service) authorizeBlockAccess(ctx context.Context) (*contextvalues.Auth
 	return authCtx, nil
 }
 
-// authorizeBlockView tightens block access beyond bare org membership using the
-// owning user recorded on the block at deny time. The owner may always view
-// their own block; any other viewer must hold project-admin (project:write) on
-// the block's project. When no owner was recorded (empty user_id — e.g. the user
-// could not be resolved at deny time), access falls back to the org membership
-// already enforced by the block queries.
+// authorizeBlockView enforces block access and reports whether the block's
+// reason may be returned. Callers for whom RBAC is not enforced are refused.
 //
-// When RBAC is disabled for the org the project:write check is a no-op (allow),
-// which is consistent with how the rest of the platform degrades to
-// membership-level access without RBAC.
-func (s *Service) authorizeBlockView(ctx context.Context, authCtx *contextvalues.AuthContext, projectID uuid.UUID, blockUserID string) error {
-	if strings.TrimSpace(blockUserID) == "" {
-		return nil
+// Grants are loaded for the active organization, so every path except the
+// owner's refuses a block of another organization.
+//
+// An unowned block (empty user_id) requires org:admin on the block's
+// organization and chat:read (for the block's chat when recorded, or
+// unrestricted otherwise). Sensitive content access determines whether reason is
+// returned.
+//
+// An owned block is readable by its human owner (with reason visible when
+// sensitive content access passes) or by a project admin (project:write), with
+// reason visible when chat:read and sensitive content access also pass.
+func (s *Service) authorizeBlockView(
+	ctx context.Context,
+	authCtx *contextvalues.AuthContext,
+	blockOrgID string,
+	projectID uuid.UUID,
+	chatID uuid.NullUUID,
+	blockUserID string,
+) (bool, error) {
+	if err := s.requireRBACEnforced(ctx); err != nil {
+		return false, err
 	}
-	if blockUserID == authCtx.UserID {
-		return nil
+	owned := strings.TrimSpace(blockUserID) != ""
+	if owned && ownerPathCaller(ctx, authCtx) && blockUserID == authCtx.UserID {
+		return authz.CheckSensitiveContentAccess(ctx) == nil, nil
+	}
+	if authCtx.ActiveOrganizationID != blockOrgID {
+		return false, oops.E(oops.CodeForbidden, nil, "switch to the organization that owns this block to view it")
+	}
+	if !owned {
+		if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(blockOrgID)).Admin()); err != nil {
+			return false, err
+		}
+		if err := s.authz.Require(ctx, findingChatCheck(chatID.UUID)); err != nil {
+			return false, err
+		}
+		return authz.CheckSensitiveContentAccess(ctx) == nil, nil
 	}
 	if err := s.authz.Require(ctx, authz.Project(authz.ProjectIDOf(projectID)).Write()); err != nil {
-		return err
+		return false, err
 	}
-	return nil
+	// Grant only: owning the session does not make a non-owner of the block
+	// the person it was shown to.
+	return s.canReadRiskContent(ctx, findingChatCheck(chatID.UUID))
 }
 
 func blockReason(reason string) string {

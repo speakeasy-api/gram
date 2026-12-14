@@ -1,19 +1,24 @@
 import { TooltipProvider } from "@/components/ui/Tooltip";
 import type { RiskResult } from "@gram/client/models/components/riskresult.js";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RiskEventsRow } from "./RiskEvents";
 import type { MCPFindingNames } from "./mcp-finding-context";
+import { RevealAllProvider, RevealAllToggle } from "./risk-ui";
 
 const hasScope = vi.fn<(scope: string) => boolean>();
+const unmaskMutate = vi.fn();
 
 vi.mock("@/hooks/useRBAC", () => ({
   useRBAC: () => ({ hasScope }),
 }));
 
 vi.mock("@gram/client/react-query/riskUnmaskResult.js", () => ({
-  useRiskUnmaskResultMutation: () => ({ mutate: vi.fn(), isPending: false }),
+  useRiskUnmaskResultMutation: () => ({
+    mutate: unmaskMutate,
+    isPending: false,
+  }),
 }));
 
 vi.mock("@/components/code", () => ({
@@ -78,7 +83,10 @@ function renderRow(result: RiskResult, mcpFindingNames?: MCPFindingNames) {
 }
 
 afterEach(cleanup);
-beforeEach(() => hasScope.mockReset());
+beforeEach(() => {
+  hasScope.mockReset();
+  unmaskMutate.mockReset();
+});
 
 describe("RiskEventsRow with an LLM analyzer finding", () => {
   it("shows the category, the rule as its category name, and the reasoning", () => {
@@ -157,5 +165,67 @@ describe("RiskEventsRow with an MCP finding", () => {
     expect(screen.getByText("operator@example.test")).toBeTruthy();
     expect(screen.getByText("Click to reveal")).toBeTruthy();
     expect(screen.queryByText("Untitled")).toBeNull();
+  });
+});
+
+describe("RiskEventsRow when content is withheld", () => {
+  it("shows withheld labels for session title and evidence instead of fallbacks", () => {
+    hasScope.mockReturnValue(false);
+    renderRow(
+      finding({
+        chatId: "chat-1",
+        chatTitle: undefined,
+        description: undefined,
+        matchRedacted: undefined,
+        contentWithheld: true,
+      }),
+    );
+
+    expect(screen.getByText("Session title withheld")).toBeTruthy();
+    expect(screen.getByText("chat:read")).toBeTruthy();
+    expect(screen.queryByText("Untitled")).toBeNull();
+    expect(screen.queryByText(REASONING)).toBeNull();
+  });
+
+  it("does not dispatch an unmask request on Reveal All for a withheld Shadow MCP row", () => {
+    hasScope.mockReturnValue(true);
+    render(
+      <TooltipProvider>
+        <RevealAllProvider>
+          <RevealAllToggle />
+          <RiskEventsRow
+            result={finding({
+              source: "shadow_mcp",
+              ruleId: "unapproved-mcp",
+              chatId: undefined,
+              chatTitle: undefined,
+              description: undefined,
+              matchRedacted: undefined,
+              contentWithheld: true,
+            })}
+            policyName="Shadow AI policy"
+            policyScore={7.5}
+            onSelect={vi.fn<(findingId: string) => void>()}
+            selection={{
+              selectedIds: new Set(),
+              selectedCount: 0,
+              isSelected: () => false,
+              toggle: vi.fn<(id: string) => void>(),
+              toggleAll: vi.fn<() => void>(),
+              clear: vi.fn<() => void>(),
+              allState: false,
+              selectedItems: [],
+            }}
+            canSuppress
+            onDismiss={vi.fn<(result: RiskResult) => void>()}
+            onSetupExclusion={vi.fn<(result: RiskResult) => void>()}
+          />
+        </RevealAllProvider>
+      </TooltipProvider>,
+    );
+
+    expect(screen.getByText("Withheld")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /reveal all/i }));
+    expect(unmaskMutate).not.toHaveBeenCalled();
   });
 });

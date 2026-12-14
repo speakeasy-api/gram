@@ -43,7 +43,11 @@ import {
   exclusionOptions,
   type ExclusionOption,
 } from "./exclusion-options";
-import { hasRevealableEvent, REVEAL_SCOPE, useUnmaskedMatch } from "./unmask";
+import {
+  hasRevealableEvent,
+  useCanRevealFinding,
+  useUnmaskedMatch,
+} from "./unmask";
 import { EventMatchDialog, MaskedMatch } from "./risk-ui";
 import {
   getCategoryCodeForFinding,
@@ -51,7 +55,6 @@ import {
   isRationaleSource,
 } from "./risk-utils";
 import { useRiskContentRestricted } from "./use-risk-content-restricted";
-import { useRBAC } from "@/hooks/useRBAC";
 import { invalidateExclusionSurfaces } from "./exclusion-invalidation";
 import type { DetectorMode } from "./policy-data";
 import { useCelEngine } from "./use-cel-engine";
@@ -265,20 +268,26 @@ function ExclusionForm({
   // itself offers. Fired on selecting the option rather than on open: an
   // operator who picks "any finding from this rule" should not leave an audit
   // entry for a value they never looked at.
-  const { hasScope } = useRBAC();
   const restricted = useRiskContentRestricted();
   // Entity-type exclusions only mean something to the Presidio engine; under
   // the LLM analyzer they are not applied, so the sheet stops offering them.
   const mode = useDetectorMode();
   const reveals = useUnmaskedMatch(single?.id ?? "");
-  const exact = restricted
-    ? undefined
-    : exactCandidate(
+  const canReveal = useCanRevealFinding(
+    single?.chatId,
+    single?.contentWithheld,
+  );
+  // Without access to the finding's content, no exact value is offered at
+  // all, including plaintext cached from an earlier reveal or carried on the
+  // finding itself.
+  const exactAllowed = !restricted && canReveal;
+  const exact = exactAllowed
+    ? exactCandidate(
         single,
         reveals.value,
-        hasScope(REVEAL_SCOPE, single?.chatId) &&
-          hasRevealableEvent(single?.matchRedacted),
-      );
+        hasRevealableEvent(single?.matchRedacted),
+      )
+    : undefined;
 
   // Ready-made rules for the selection. Always at least ["custom"], so an
   // edit or a no-finding create renders no picker and opens on the DSL box.
@@ -286,7 +295,7 @@ function ExclusionForm({
   // The options helper also accepts plaintext already present on chat findings.
   // Filter that fallback too, not only the audited-reveal candidate above.
   const options = exclusionOptions(results, exact, presetRuleId, mode).filter(
-    (option) => !restricted || option.value !== "exact",
+    (option) => exactAllowed || option.value !== "exact",
   );
   const [choice, setChoice] = useState<ExclusionOption["value"]>(() => {
     // A pre-targeted create opens on the rule option: the flow began as "stop
@@ -637,6 +646,8 @@ function SelectedFindingMatch({ result }: { result: RiskResult }): JSX.Element {
         resultId={result.id}
         matchRedacted={result.matchRedacted}
         rationale={result.description}
+        chatId={result.chatId}
+        contentWithheld={result.contentWithheld}
       />
     );
   }
@@ -651,7 +662,12 @@ function SelectedFindingMatch({ result }: { result: RiskResult }): JSX.Element {
     );
   }
   return (
-    <MaskedMatch resultId={result.id} matchRedacted={result.matchRedacted} />
+    <MaskedMatch
+      resultId={result.id}
+      matchRedacted={result.matchRedacted}
+      chatId={result.chatId}
+      contentWithheld={result.contentWithheld}
+    />
   );
 }
 

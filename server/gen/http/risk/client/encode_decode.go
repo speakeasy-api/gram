@@ -14519,17 +14519,18 @@ func unmarshalBuiltinExclusionEntryResponseBodyToRiskBuiltinExclusionEntry(v *Bu
 // *SessionQuarantineResponseBody.
 func unmarshalSessionQuarantineResponseBodyToRiskSessionQuarantine(v *SessionQuarantineResponseBody) *risk.SessionQuarantine {
 	res := &risk.SessionQuarantine{
-		ID:             *v.ID,
-		OrganizationID: *v.OrganizationID,
-		ProjectID:      *v.ProjectID,
-		SessionID:      *v.SessionID,
-		RiskPolicyID:   v.RiskPolicyID,
-		RiskPolicyName: *v.RiskPolicyName,
-		UserID:         *v.UserID,
-		Reason:         *v.Reason,
-		CreatedAt:      *v.CreatedAt,
-		ReleasedAt:     v.ReleasedAt,
-		ReleasedBy:     v.ReleasedBy,
+		ID:              *v.ID,
+		OrganizationID:  *v.OrganizationID,
+		ProjectID:       *v.ProjectID,
+		SessionID:       *v.SessionID,
+		RiskPolicyID:    v.RiskPolicyID,
+		RiskPolicyName:  *v.RiskPolicyName,
+		UserID:          *v.UserID,
+		Reason:          *v.Reason,
+		CreatedAt:       *v.CreatedAt,
+		ReleasedAt:      v.ReleasedAt,
+		ReleasedBy:      v.ReleasedBy,
+		ContentWithheld: v.ContentWithheld,
 	}
 
 	return res
@@ -14567,6 +14568,7 @@ func unmarshalRiskResultResponseBodyToTypesRiskResult(v *RiskResultResponseBody)
 		EndPos:             v.EndPos,
 		Confidence:         v.Confidence,
 		MatchRedacted:      v.MatchRedacted,
+		ContentWithheld:    v.ContentWithheld,
 		CreatedAt:          *v.CreatedAt,
 		FalsePositiveAt:    v.FalsePositiveAt,
 		SuppressedAt:       v.SuppressedAt,
@@ -14641,6 +14643,7 @@ func unmarshalRiskResultRedactedResponseBodyToTypesRiskResultRedacted(v *RiskRes
 		MatchRedacted:      *v.MatchRedacted,
 		PositionKnown:      *v.PositionKnown,
 		Confidence:         v.Confidence,
+		ContentWithheld:    v.ContentWithheld,
 		CreatedAt:          *v.CreatedAt,
 	}
 	if v.Tags != nil {
@@ -14685,11 +14688,12 @@ func unmarshalRiskSpanRedactedResponseBodyToTypesRiskSpanRedacted(v *RiskSpanRed
 // *RiskChatSummaryResponseBody.
 func unmarshalRiskChatSummaryResponseBodyToTypesRiskChatSummary(v *RiskChatSummaryResponseBody) *types.RiskChatSummary {
 	res := &types.RiskChatSummary{
-		ChatID:         *v.ChatID,
-		ChatTitle:      v.ChatTitle,
-		UserID:         v.UserID,
-		FindingsCount:  *v.FindingsCount,
-		LatestDetected: *v.LatestDetected,
+		ChatID:          *v.ChatID,
+		ChatTitle:       v.ChatTitle,
+		UserID:          v.UserID,
+		FindingsCount:   *v.FindingsCount,
+		LatestDetected:  *v.LatestDetected,
+		ContentWithheld: v.ContentWithheld,
 	}
 
 	return res
@@ -14837,6 +14841,7 @@ func unmarshalRiskSignalResponseBodyToRiskRiskSignal(v *RiskSignalResponseBody) 
 		Teams:            *v.Teams,
 		FirstSeen:        *v.FirstSeen,
 		LastSeen:         *v.LastSeen,
+		ContentWithheld:  v.ContentWithheld,
 	}
 	res.DetectionSources = make([]string, len(v.DetectionSources))
 	for i, val := range v.DetectionSources {
@@ -14909,6 +14914,7 @@ func unmarshalRiskPolicyBypassRequestResponseBodyToRiskRiskPolicyBypassRequest(v
 		RequesterUserID: *v.RequesterUserID,
 		RequesterEmail:  v.RequesterEmail,
 		Note:            v.Note,
+		ContentWithheld: v.ContentWithheld,
 		Status:          *v.Status,
 		DecidedBy:       v.DecidedBy,
 		DecidedAt:       v.DecidedAt,

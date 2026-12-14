@@ -383,7 +383,9 @@ export function FindingContext({
       <div className="bg-card border">
         <div className="border-b-muted flex items-center justify-between gap-3 border-b px-3.5 py-2.5">
           <span className="truncate text-[13px] font-normal">
-            {result.chatTitle ?? "Untitled"}
+            {result.contentWithheld
+              ? "Session title withheld"
+              : (result.chatTitle ?? "Untitled")}
           </span>
           <span className="text-muted-foreground font-mono text-[11px] whitespace-nowrap">
             {position != null && total != null

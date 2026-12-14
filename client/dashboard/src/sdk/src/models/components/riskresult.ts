@@ -67,6 +67,10 @@ export type RiskResult = {
    */
   confidence?: number | undefined;
   /**
+   * Whether description, match_redacted, and chat_title are withheld from this caller. When true, description, match_redacted, and chat_title are omitted.
+   */
+  contentWithheld?: boolean | undefined;
+  /**
    * When this result was created.
    */
   createdAt: Date;
@@ -107,7 +111,7 @@ export type RiskResult = {
    */
   match?: string | undefined;
   /**
-   * Opaque fingerprint of match, in the same `<redacted len=N sha=XXXXXXXX>` form as RiskResultRedacted.match_redacted. Populated whenever match is null so callers without raw access still get a stable, non-reversible correlation token. For shadow_mcp findings this is the original match value passed through verbatim (a non-sensitive server URL or command identifier).
+   * Opaque fingerprint of match, in the same `<redacted len=N sha=XXXXXXXX>` form as RiskResultRedacted.match_redacted. Populated when match is null and content_withheld is false so callers without raw access get a stable, non-reversible correlation token. Omitted alongside description and chat_title when content_withheld is true. For shadow_mcp findings this is the original match value passed through verbatim (a non-sensitive server URL or command identifier) when content_withheld is false.
    */
   matchRedacted?: string | undefined;
   /**
@@ -210,6 +214,7 @@ export const RiskResult$inboundSchema: z.ZodMiniType<RiskResult, unknown> = z
       chat_message_id: z.optional(z.string()),
       chat_title: z.optional(z.string()),
       confidence: z.optional(z.number()),
+      content_withheld: z.optional(z.boolean()),
       created_at: z.pipe(
         z.iso.datetime({ offset: true }),
         z.transform(v => new Date(v)),
@@ -255,6 +260,7 @@ export const RiskResult$inboundSchema: z.ZodMiniType<RiskResult, unknown> = z
         "chat_id": "chatId",
         "chat_message_id": "chatMessageId",
         "chat_title": "chatTitle",
+        "content_withheld": "contentWithheld",
         "created_at": "createdAt",
         "end_pos": "endPos",
         "enforcement_outcome": "enforcementOutcome",

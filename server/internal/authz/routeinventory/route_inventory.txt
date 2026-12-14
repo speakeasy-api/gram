@@ -805,7 +805,7 @@ remoteSessions.revokeRemoteSession | session+project, key(producer)+project | pr
 remoteSessions.testServerConnection | session+project | mcp:connect
 resources.listResources | session+project | project:read (project slug), project:read
 risk.acknowledgeRiskPolicyChallenge | session | none
-risk.approveRiskPolicyBypassRequest | key(producer)+project, session+project | project:read (project slug), RequireOrgAdminMutation
+risk.approveRiskPolicyBypassRequest | key(producer)+project, session+project | project:read (project slug), RequireOrgAdminMutation, chat:read
 risk.compileExpr | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
 risk.createCustomDetectionRule | key(producer)+project, session+project | project:read (project slug), RequireOrgAdminMutation
 risk.createRiskExclusion | key(producer)+project, session+project | project:read (project slug), RequireOrgAdminMutation
@@ -817,22 +817,22 @@ risk.deleteCustomDetectionRule | key(producer)+project, session+project | projec
 risk.deleteRiskEvalReview | key(producer)+project, session+project | project:read (project slug), RequireOrgAdminMutation
 risk.deleteRiskExclusion | key(producer)+project, session+project | project:read (project slug), RequireOrgAdminMutation
 risk.deleteRiskPolicy | key(producer)+project, session+project | project:read (project slug), RequireOrgAdminMutation
-risk.denyRiskPolicyBypassRequest | key(producer)+project, session+project | project:read (project slug), RequireOrgAdminMutation
+risk.denyRiskPolicyBypassRequest | key(producer)+project, session+project | project:read (project slug), RequireOrgAdminMutation, chat:read
 risk.evaluatePromptGuardrail | key(producer)+project, session+project | project:read (project slug), chat:read, org:admin
 risk.getCustomDetectionRule | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
 risk.getRiskAnalysisStatus | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
-risk.getRiskBlock | session | project:write
+risk.getRiskBlock | session | chat:read, org:admin, project:write
 risk.getRiskMcpServerCounts | key(producer)+project, session+project | project:read (project slug), mcp:read, org:admin, org:demo_admin_read
 risk.getRiskOverview | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
 risk.getRiskPolicy | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
 risk.getRiskPolicyApproval | key(producer)+project, session+project | project:read (project slug), org:admin, project:read
 risk.getRiskPolicyBypassRequestTarget | session | none
 risk.getRiskPolicyChallenge | session | none
-risk.getRiskSignals | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
+risk.getRiskSignals | key(producer)+project, session+project | project:read (project slug), chat:read, org:admin, org:demo_admin_read
 risk.getRiskUserBreakdown | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
 risk.listBuiltinExclusions | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
 risk.listCustomDetectionRules | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
-risk.listDismissedRiskResults | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
+risk.listDismissedRiskResults | key(producer)+project, session+project | project:read (project slug), chat:read, org:admin, org:demo_admin_read
 risk.listMCPPlatformToolsets | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
 risk.listRiskCategories | key(producer)+project, session+project | project:read (project slug)
 risk.listRiskEvalReviews | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
@@ -840,18 +840,18 @@ risk.listRiskExclusions | key(producer)+project, session+project | project:read 
 risk.listRiskPolicies | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
 risk.listRiskPoliciesForMcpServer | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
 risk.listRiskPolicyApprovals | key(producer)+project, session+project | project:read (project slug), org:admin, project:read
-risk.listRiskPolicyBypassRequests | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
+risk.listRiskPolicyBypassRequests | key(producer)+project, session+project | project:read (project slug), chat:read, org:admin, org:demo_admin_read
 risk.listRiskPresets | key(producer)+project, session+project | project:read (project slug)
-risk.listRiskResults | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
-risk.listRiskResultsByChat | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
-risk.listRiskResultsForAgent | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
-risk.listSessionQuarantines | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
+risk.listRiskResults | key(producer)+project, session+project | project:read (project slug), chat:read, org:admin, org:demo_admin_read
+risk.listRiskResultsByChat | key(producer)+project, session+project | project:read (project slug), chat:read, org:admin, org:demo_admin_read
+risk.listRiskResultsForAgent | key(producer)+project, session+project | project:read (project slug), chat:read, org:admin, org:demo_admin_read
+risk.listSessionQuarantines | key(producer)+project, session+project | project:read (project slug), chat:read, org:admin, org:demo_admin_read
 risk.markRiskResultsFalsePositive | key(producer)+project, session+project | project:read (project slug), RequireOrgAdminMutation
-risk.releaseSessionQuarantine | key(producer)+project, session+project | project:read (project slug), RequireOrgAdminMutation
+risk.releaseSessionQuarantine | key(producer)+project, session+project | project:read (project slug), RequireOrgAdminMutation, chat:read
 risk.revealRiskResultPayload | key(producer)+project, session+project | project:read (project slug), chat:read
-risk.revokeRiskPolicyBypassRequest | key(producer)+project, session+project | project:read (project slug), RequireOrgAdminMutation
+risk.revokeRiskPolicyBypassRequest | key(producer)+project, session+project | project:read (project slug), RequireOrgAdminMutation, chat:read
 risk.saveRiskEvalReview | key(producer)+project, session+project | project:read (project slug), RequireOrgAdminMutation
-risk.submitRiskBlockFeedback | session | project:write
+risk.submitRiskBlockFeedback | session | chat:read, org:admin, project:write
 risk.suggestCustomDetectionRule | key(producer)+project, session+project | project:read (project slug), org:admin
 risk.suggestExclusion | key(producer)+project, session+project | project:read (project slug), org:admin
 risk.suggestRiskPolicy | key(producer)+project, session+project | project:read (project slug), org:admin
