@@ -428,7 +428,12 @@ func TestEnvironments_RBAC_SetSourceLink_AllowedWithEnvironmentRead(t *testing.T
 	})
 	require.NoError(t, err)
 
-	ctx = authztest.WithExactGrants(t, ctx, envGrant(authz.ScopeEnvironmentRead, authCtx.ProjectID.String()))
+	ctx = authztest.WithExactGrants(
+		t,
+		ctx,
+		authz.NewGrant(authz.ScopeProjectWrite, authCtx.ProjectID.String()),
+		envGrant(authz.ScopeEnvironmentRead, authCtx.ProjectID.String()),
+	)
 	_, err = ti.service.SetSourceEnvironmentLink(ctx, &gen.SetSourceEnvironmentLinkPayload{
 		SourceKind:       gen.SourceKind("http"),
 		SourceSlug:       "rbac-source",
@@ -493,7 +498,12 @@ func TestEnvironments_RBAC_SetSourceLink_SingleEnvironmentGrantCoversOnlyThatEnv
 	})
 	require.NoError(t, err)
 
-	ctx = authztest.WithExactGrants(t, ctx, authz.NewGrant(authz.ScopeEnvironmentRead, granted.ID))
+	ctx = authztest.WithExactGrants(
+		t,
+		ctx,
+		authz.NewGrant(authz.ScopeProjectWrite, authCtx.ProjectID.String()),
+		authz.NewGrant(authz.ScopeEnvironmentRead, granted.ID),
+	)
 
 	_, err = ti.service.SetSourceEnvironmentLink(ctx, &gen.SetSourceEnvironmentLinkPayload{
 		SourceKind:       gen.SourceKind("http"),
@@ -525,7 +535,12 @@ func TestEnvironments_RBAC_SetSourceLink_MissingEnvironmentNotFoundWithEnvironme
 	require.True(t, ok)
 	require.NotNil(t, authCtx)
 
-	ctx = authztest.WithExactGrants(t, ctx, envGrant(authz.ScopeEnvironmentRead, authCtx.ProjectID.String()))
+	ctx = authztest.WithExactGrants(
+		t,
+		ctx,
+		authz.NewGrant(authz.ScopeProjectWrite, authCtx.ProjectID.String()),
+		envGrant(authz.ScopeEnvironmentRead, authCtx.ProjectID.String()),
+	)
 
 	_, err := ti.service.SetSourceEnvironmentLink(ctx, &gen.SetSourceEnvironmentLinkPayload{
 		SourceKind:       gen.SourceKind("http"),
@@ -548,7 +563,12 @@ func TestEnvironments_RBAC_DeleteSourceLink_AllowedWithEnvironmentRead(t *testin
 	require.True(t, ok)
 	require.NotNil(t, authCtx)
 
-	ctx = authztest.WithExactGrants(t, ctx, envGrant(authz.ScopeEnvironmentRead, authCtx.ProjectID.String()))
+	ctx = authztest.WithExactGrants(
+		t,
+		ctx,
+		authz.NewGrant(authz.ScopeProjectWrite, authCtx.ProjectID.String()),
+		envGrant(authz.ScopeEnvironmentRead, authCtx.ProjectID.String()),
+	)
 
 	// No existing link: the handler no-ops, but must still pass authz.
 	err := ti.service.DeleteSourceEnvironmentLink(ctx, &gen.DeleteSourceEnvironmentLinkPayload{
@@ -593,7 +613,12 @@ func TestEnvironments_RBAC_DeleteSourceLink_SingleEnvironmentGrantCoversOnlyThat
 	require.True(t, ok)
 	require.NotNil(t, authCtx)
 
-	ctx = authztest.WithExactGrants(t, ctx, envGrant(authz.ScopeEnvironmentWrite, authCtx.ProjectID.String()))
+	ctx = authztest.WithExactGrants(
+		t,
+		ctx,
+		authz.NewGrant(authz.ScopeProjectWrite, authCtx.ProjectID.String()),
+		envGrant(authz.ScopeEnvironmentWrite, authCtx.ProjectID.String()),
+	)
 	granted, err := ti.service.CreateEnvironment(ctx, &gen.CreateEnvironmentPayload{
 		SessionToken:     nil,
 		ProjectSlugInput: nil,
@@ -623,7 +648,12 @@ func TestEnvironments_RBAC_DeleteSourceLink_SingleEnvironmentGrantCoversOnlyThat
 		require.NoError(t, err)
 	}
 
-	ctx = authztest.WithExactGrants(t, ctx, authz.NewGrant(authz.ScopeEnvironmentRead, granted.ID))
+	ctx = authztest.WithExactGrants(
+		t,
+		ctx,
+		authz.NewGrant(authz.ScopeProjectWrite, authCtx.ProjectID.String()),
+		authz.NewGrant(authz.ScopeEnvironmentRead, granted.ID),
+	)
 
 	err = ti.service.DeleteSourceEnvironmentLink(ctx, &gen.DeleteSourceEnvironmentLinkPayload{
 		SourceKind:       gen.SourceKind("http"),
@@ -675,11 +705,17 @@ func TestEnvironments_RBAC_DeleteToolsetLink_AllowedWithEnvironmentRead(t *testi
 	require.True(t, ok)
 	require.NotNil(t, authCtx)
 
-	ctx = authztest.WithExactGrants(t, ctx, envGrant(authz.ScopeEnvironmentRead, authCtx.ProjectID.String()))
+	toolsetID := uuid.NewString()
+	ctx = authztest.WithExactGrants(
+		t,
+		ctx,
+		authz.NewGrant(authz.ScopeMCPWrite, toolsetID),
+		envGrant(authz.ScopeEnvironmentRead, authCtx.ProjectID.String()),
+	)
 
 	// No existing link: the handler no-ops, but must still pass authz.
 	err := ti.service.DeleteToolsetEnvironmentLink(ctx, &gen.DeleteToolsetEnvironmentLinkPayload{
-		ToolsetID:        uuid.NewString(),
+		ToolsetID:        toolsetID,
 		SessionToken:     nil,
 		ProjectSlugInput: nil,
 	})

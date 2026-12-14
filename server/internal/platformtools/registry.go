@@ -30,7 +30,7 @@ var registry = []toolFactory{
 		return platformtriggers.NewListTriggersTool(deps.DB, deps.TriggerApp)
 	},
 	func(deps Dependencies) PlatformToolExecutor {
-		return platformtriggers.NewConfigureTriggerTool(deps.DB, deps.TriggerApp, deps.Audit)
+		return platformtriggers.NewConfigureTriggerTool(deps.Logger, deps.DB, deps.TriggerApp, deps.Audit, deps.Authz)
 	},
 	func(deps Dependencies) PlatformToolExecutor {
 		return platformslack.NewReadChannelMessagesTool(deps.SlackHTTPClient)
@@ -272,6 +272,7 @@ func ListPlatformTools(extras ...ExternalTool) []ToolDescriptor {
 	deps := Dependencies{
 		Logger:           nil,
 		DB:               nil,
+		Authz:            nil,
 		TelemetryService: nil,
 		TriggerApp:       nil,
 		SlackHTTPClient:  nil,
@@ -306,6 +307,7 @@ func ListTypedTools(
 	deps := Dependencies{
 		Logger:           nil,
 		DB:               nil,
+		Authz:            nil,
 		TelemetryService: nil,
 		TriggerApp:       nil,
 		SlackHTTPClient:  nil,

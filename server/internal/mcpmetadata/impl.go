@@ -46,6 +46,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/customdomains"
 	customdomains_repo "github.com/speakeasy-api/gram/server/internal/customdomains/repo"
+	"github.com/speakeasy-api/gram/server/internal/environments/envattach"
 	environments_repo "github.com/speakeasy-api/gram/server/internal/environments/repo"
 	"github.com/speakeasy-api/gram/server/internal/hostedmcp"
 	"github.com/speakeasy-api/gram/server/internal/hostedmcp/hostingstate"
@@ -387,6 +388,21 @@ func (s *Service) SetMcpMetadata(ctx context.Context, payload *gen.SetMcpMetadat
 		}
 	}
 
+	// Hosted tool calls resolve variable names case-insensitively, so two
+	// settings whose names differ only in case would leave the effective
+	// provider to storage order.
+	seenVariables := make(map[string]string, len(payload.EnvironmentConfigs))
+	for _, config := range payload.EnvironmentConfigs {
+		if config == nil {
+			continue
+		}
+		folded := strings.ToLower(config.VariableName)
+		if prior, dup := seenVariables[folded]; dup {
+			return nil, oops.E(oops.CodeBadRequest, nil, "variable names %q and %q are the same variable: names are case-insensitive", prior, config.VariableName).LogWarn(ctx, logger)
+		}
+		seenVariables[folded] = config.VariableName
+	}
+
 	dbtx, err := s.db.Begin(ctx)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "access mcp server metadata").LogError(ctx, logger)
@@ -404,7 +420,8 @@ func (s *Service) SetMcpMetadata(ctx context.Context, payload *gen.SetMcpMetadat
 
 	// The same permission mcpServers.update asks for, checked before the save
 	// takes any lock so a caller without it cannot contend the backend lock.
-	if err := s.authz.Require(ctx, authz.MCPServer(authz.MCPServerIDFrom(backend.grantResourceID()), authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
+	targetWrite := authz.MCPServer(authz.MCPServerIDFrom(backend.grantResourceID()), authz.ProjectIDOf(*authCtx.ProjectID)).Write()
+	if err := s.authz.Require(ctx, targetWrite); err != nil {
 		return nil, err
 	}
 
@@ -441,7 +458,7 @@ func (s *Service) SetMcpMetadata(ctx context.Context, payload *gen.SetMcpMetadat
 		existingRow = &row
 		existing, err = ToMCPMetadata(ctx, mcpr, row)
 		if err != nil {
-			logger.ErrorContext(ctx, "convert existing MCP server metadata", attr.SlogError(err))
+			return nil, oops.E(oops.CodeUnexpected, err, "convert existing MCP server metadata").LogError(ctx, logger)
 		}
 	}
 
@@ -469,7 +486,13 @@ func (s *Service) SetMcpMetadata(ctx context.Context, payload *gen.SetMcpMetadat
 		instructions = conv.ToPGText(*payload.Instructions)
 	}
 
+	var existingDefaultID uuid.NullUUID
+	if existingRow != nil {
+		existingDefaultID = existingRow.DefaultEnvironmentID
+	}
+
 	var defaultEnvironmentID uuid.NullUUID
+	detachingDefault := false
 	if payload.DefaultEnvironmentID != nil {
 		if backend.mcpServer != nil {
 			return nil, oops.E(oops.CodeBadRequest, nil, "default_environment_id is not yet supported for mcp_server-backed install pages").LogError(ctx, logger)
@@ -480,19 +503,17 @@ func (s *Service) SetMcpMetadata(ctx context.Context, payload *gen.SetMcpMetadat
 			return nil, oops.E(oops.CodeBadRequest, err, "invalid default environment ID (not a valid UUID)").LogError(ctx, logger)
 		}
 
-		envr := environments_repo.New(dbtx)
-		_, err = envr.GetEnvironmentByID(ctx, environments_repo.GetEnvironmentByIDParams{
-			ID:        parsedDefaultEnvironmentID,
-			ProjectID: *authCtx.ProjectID,
-		})
-		switch {
-		case errors.Is(err, pgx.ErrNoRows):
-			return nil, oops.E(oops.CodeBadRequest, err, "default environment not found in this project").LogError(ctx, logger)
-		case err != nil:
-			return nil, oops.E(oops.CodeUnexpected, err, "validate default environment ID").LogError(ctx, logger)
-		}
-
 		defaultEnvironmentID = uuid.NullUUID{UUID: parsedDefaultEnvironmentID, Valid: true}
+	} else if existingDefaultID.Valid {
+		// Branding/instructions-only edits (EnvironmentConfigs omitted) and
+		// mcp_server-keyed edits preserve the stored default environment and its
+		// variable-filtering state. Omitting default_environment_id with
+		// environment_configs present detaches the stored environment.
+		if backend.mcpServer != nil || payload.EnvironmentConfigs == nil {
+			defaultEnvironmentID = existingDefaultID
+		} else {
+			detachingDefault = true
+		}
 	}
 
 	var installationOverrideURL pgtype.Text
@@ -500,9 +521,35 @@ func (s *Service) SetMcpMetadata(ctx context.Context, payload *gen.SetMcpMetadat
 		installationOverrideURL = conv.ToPGText(*payload.InstallationOverrideURL)
 	}
 
-	// The mcp_server path can't express a default environment, so keep the one on the row it updates.
-	if backend.mcpServer != nil && existingRow != nil {
-		defaultEnvironmentID = existingRow.DefaultEnvironmentID
+	envRepo := environments_repo.New(dbtx)
+	if detachingDefault {
+		linked, lookupErr := envRepo.GetEnvironmentByID(ctx, environments_repo.GetEnvironmentByIDParams{
+			ID:        existingDefaultID.UUID,
+			ProjectID: *authCtx.ProjectID,
+		})
+		if err := envattach.AuthorizeUnlink(ctx, logger, s.authz, *authCtx.ProjectID, linked, lookupErr, targetWrite); err != nil {
+			return nil, err
+		}
+	}
+
+	// Any change to the attached default environment or per-variable provider
+	// policy can alter which environment supplies a hosted tool's variables, so
+	// require attachment authorization on every environment that supplies one.
+	// Resubmitting the stored default with the stored policy selects nothing new.
+	defaultChanged := defaultEnvironmentID != existingDefaultID
+	noDefault := !defaultEnvironmentID.Valid && !existingDefaultID.Valid
+	policyChanged := payload.EnvironmentConfigs != nil && !equalVariablePolicies(existing, payload.EnvironmentConfigs, noDefault)
+	if defaultChanged || policyChanged {
+		authorizedEnvIDs := map[uuid.UUID]struct{}{}
+		if defaultEnvironmentID.Valid {
+			if _, err := envattach.Authorize(ctx, logger, s.authz, dbtx, *authCtx.ProjectID, toolconfig.ID(defaultEnvironmentID.UUID), targetWrite); err != nil {
+				return nil, err
+			}
+			authorizedEnvIDs[defaultEnvironmentID.UUID] = struct{}{}
+		}
+		if err := s.authorizeSupplyingEnvironments(ctx, logger, dbtx, tr, envRepo, *authCtx.ProjectID, backend, targetWrite, authorizedEnvIDs); err != nil {
+			return nil, err
+		}
 	}
 
 	result, err := mcpr.UpsertMetadataByMcpServerID(ctx, repo.UpsertMetadataByMcpServerIDParams{
@@ -841,6 +888,37 @@ func (b *resolvedMetadataBackend) grantResourceID() string {
 	return b.mcpServer.ID.String()
 }
 
+// equalVariablePolicies reports whether a save leaves every variable's provider
+// as stored. Names compare exactly: the attached-default loader matches them
+// exactly, and the hosted provider map folds them. Without a default
+// environment before or after the save, "none" and "system" select the same
+// sources, so they compare equal.
+func equalVariablePolicies(existing *types.McpMetadata, next []*types.McpEnvironmentConfigInput, noDefault bool) bool {
+	provider := func(providedBy string) string {
+		if noDefault && providedBy == providedByNone {
+			return providedBySystem
+		}
+		return providedBy
+	}
+	before := map[string]string{}
+	if existing != nil {
+		for _, cfg := range existing.EnvironmentConfigs {
+			if cfg == nil {
+				continue
+			}
+			before[cfg.VariableName] = provider(cfg.ProvidedBy)
+		}
+	}
+	after := map[string]string{}
+	for _, cfg := range next {
+		if cfg == nil {
+			continue
+		}
+		after[cfg.VariableName] = provider(cfg.ProvidedBy)
+	}
+	return maps.Equal(before, after)
+}
+
 // canonicalWrapperID returns the live canonical wrapper of a hosted backend whose toolset is live.
 func (b *resolvedMetadataBackend) canonicalWrapperID(ctx context.Context, tr *toolsets_repo.Queries, msr *mcpservers_repo.Queries, projectID uuid.UUID) (uuid.NullUUID, error) {
 	server := b.mcpServer
@@ -877,6 +955,115 @@ func (b *resolvedMetadataBackend) reportBackendIDs(metadata *types.McpMetadata, 
 	if wrapperID.Valid {
 		metadata.ToolsetID, metadata.McpServerID = new(wrapperID.UUID.String()), new(wrapperID.UUID.String())
 	}
+}
+
+func (b *resolvedMetadataBackend) toolsetID() (uuid.UUID, bool) {
+	if b.toolset != nil {
+		return b.toolset.ID, true
+	}
+	if b.mcpServer != nil && b.mcpServer.ToolsetID.Valid {
+		return b.mcpServer.ToolsetID.UUID, true
+	}
+	return uuid.Nil, false
+}
+
+// authorizeSupplyingEnvironments requires attachment authorization on every
+// environment that can supply variables to the backend's hosted calls besides
+// the metadata default: the toolset's linked environment and its sources'
+// linked environments, the toolset's default environment, the environment on
+// each MCP server that serves the toolset, and the environment each assistant
+// binds to those servers. Variable settings belong to the toolset, so they
+// filter calls through all of these.
+func (s *Service) authorizeSupplyingEnvironments(
+	ctx context.Context,
+	logger *slog.Logger,
+	dbtx pgx.Tx,
+	tr *toolsets_repo.Queries,
+	envRepo *environments_repo.Queries,
+	projectID uuid.UUID,
+	backend *resolvedMetadataBackend,
+	targetWrite authz.Check,
+	authorized map[uuid.UUID]struct{},
+) error {
+	toolsetID, ok := backend.toolsetID()
+	if !ok {
+		return nil
+	}
+
+	authorizeEnv := func(envID uuid.UUID) error {
+		if _, seen := authorized[envID]; seen {
+			return nil
+		}
+		if _, err := envattach.Authorize(ctx, logger, s.authz, dbtx, projectID, toolconfig.ID(envID), targetWrite); err != nil {
+			return err
+		}
+		authorized[envID] = struct{}{}
+		return nil
+	}
+
+	toolsetEnv, err := envRepo.GetEnvironmentForToolset(ctx, environments_repo.GetEnvironmentForToolsetParams{
+		ToolsetID: toolsetID,
+		ProjectID: projectID,
+	})
+	switch {
+	case err == nil:
+		if err := authorizeEnv(toolsetEnv.ID); err != nil {
+			return err
+		}
+	case !errors.Is(err, pgx.ErrNoRows):
+		return oops.E(oops.CodeUnexpected, err, "fetch linked toolset environment").LogError(ctx, logger)
+	}
+
+	servingEnvIDs, err := envRepo.ListServingEnvironmentIDsForToolset(ctx, environments_repo.ListServingEnvironmentIDsForToolsetParams{
+		ToolsetID: toolsetID,
+		ProjectID: projectID,
+	})
+	if err != nil {
+		return oops.E(oops.CodeUnexpected, err, "list environments serving toolset").LogError(ctx, logger)
+	}
+	for _, envID := range servingEnvIDs {
+		if err := authorizeEnv(envID); err != nil {
+			return err
+		}
+	}
+
+	version, err := tr.GetLatestToolsetVersion(ctx, toolsetID)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return nil
+	case err != nil:
+		return oops.E(oops.CodeUnexpected, err, "fetch toolset version for environment authorization").LogError(ctx, logger)
+	}
+
+	type sourceKey struct {
+		kind string
+		slug string
+	}
+	sources := map[sourceKey]struct{}{}
+	for _, toolURN := range version.ToolUrns {
+		sources[sourceKey{kind: string(toolURN.Kind), slug: toolURN.Source}] = struct{}{}
+	}
+	for _, resourceURN := range version.ResourceUrns {
+		sources[sourceKey{kind: string(resourceURN.Kind), slug: resourceURN.Source}] = struct{}{}
+	}
+
+	for src := range sources {
+		sourceEnv, err := envRepo.GetEnvironmentForSource(ctx, environments_repo.GetEnvironmentForSourceParams{
+			SourceKind: src.kind,
+			SourceSlug: src.slug,
+			ProjectID:  projectID,
+		})
+		switch {
+		case err == nil:
+			if err := authorizeEnv(sourceEnv.ID); err != nil {
+				return err
+			}
+		case !errors.Is(err, pgx.ErrNoRows):
+			return oops.E(oops.CodeUnexpected, err, "fetch linked source environment").LogError(ctx, logger)
+		}
+	}
+
+	return nil
 }
 
 func isCanonicalWrapper(server *mcpservers_repo.McpServer) bool {

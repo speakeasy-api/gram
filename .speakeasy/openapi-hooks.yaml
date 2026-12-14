@@ -1081,9 +1081,9 @@ tags:
     description: 'Widgets: Explore''s saved questions, each kept with the chart that draws it.'
   - name: workloadIdentities
     description: 'Configure which workloads an organization recognises as its own: the issuers it trusts, the subjects those issuers may present, and the agent each admitted workload inherits its policy from.'
-  - name: variations
-    description: Manage variations of tools.
   - name: access
     description: Manage roles, team member access control, and authorization challenge events.
+  - name: variations
+    description: Manage variations of tools.
   - name: external
     description: Endpoints for external services to interact with gram.

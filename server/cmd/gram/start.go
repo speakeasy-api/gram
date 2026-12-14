@@ -1198,7 +1198,7 @@ func newStartCommand() *cli.Command {
 
 			memoryTools := platformtoolsruntime.MemoryExternalTools(memorySvc)
 			skillTools := platformtoolsruntime.AssistantSkillTools(logger, db, platformskills.WithEfficacySignaler(efficacySignaler))
-			triggerTools := platformtoolsruntime.TriggerExternalTools(db, triggerApp, auditLogger)
+			triggerTools := platformtoolsruntime.TriggerExternalTools(logger, db, triggerApp, auditLogger, authzEngine)
 			// mcpService captures this map by reference now; the toolsets are
 			// built once their backing services exist further down.
 			platformToolsets := map[string]platformtools.Toolset{}

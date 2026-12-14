@@ -29,10 +29,12 @@ import (
 	bgtriggers "github.com/speakeasy-api/gram/server/internal/background/triggers"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
+	"github.com/speakeasy-api/gram/server/internal/environments/envattach"
 	"github.com/speakeasy-api/gram/server/internal/middleware"
 	"github.com/speakeasy-api/gram/server/internal/mv"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/toolconfig"
 	triggerrepo "github.com/speakeasy-api/gram/server/internal/triggers/repo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
@@ -40,6 +42,7 @@ import (
 type Service struct {
 	tracer trace.Tracer
 	logger *slog.Logger
+	db     *pgxpool.Pool
 	auth   *auth.Auth
 	authz  *authz.Engine
 	app    *bgtriggers.App
@@ -63,6 +66,7 @@ func NewService(
 	return &Service{
 		tracer: tracerProvider.Tracer("github.com/speakeasy-api/gram/server/internal/triggers"),
 		logger: logger,
+		db:     db,
 		auth:   auth.New(logger, db, sessions, authzEngine),
 		authz:  authzEngine,
 		app:    app,
@@ -186,7 +190,11 @@ func (s *Service) CreateTriggerInstance(ctx context.Context, payload *gen.Create
 	if err != nil {
 		return nil, err
 	}
-	if err := s.requireAssistantTargetWrite(ctx, authCtx, payload.TargetKind, payload.TargetRef); err != nil {
+	targetChecks, err := s.triggerTargetWriteChecks(ctx, authCtx, payload.TargetKind, payload.TargetRef)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.authz.Require(ctx, targetChecks...); err != nil {
 		return nil, err
 	}
 
@@ -195,6 +203,9 @@ func (s *Service) CreateTriggerInstance(ctx context.Context, payload *gen.Create
 		parsed, err := uuid.Parse(*payload.EnvironmentID)
 		if err != nil {
 			return nil, oops.E(oops.CodeBadRequest, err, "invalid environment id").LogError(ctx, s.logger)
+		}
+		if _, err := envattach.Authorize(ctx, s.logger, s.authz, s.db, *authCtx.ProjectID, toolconfig.ID(parsed), targetChecks...); err != nil {
+			return nil, err
 		}
 		envID = uuid.NullUUID{UUID: parsed, Valid: true}
 	}
@@ -260,7 +271,11 @@ func (s *Service) UpdateTriggerInstance(ctx context.Context, payload *gen.Update
 
 	targetKind := valueOrDefault(payload.TargetKind, existing.TargetKind)
 	targetRef := valueOrDefault(payload.TargetRef, existing.TargetRef)
-	if err := s.requireAssistantTargetWrite(ctx, authCtx, targetKind, targetRef); err != nil {
+	targetChecks, err := s.triggerTargetWriteChecks(ctx, authCtx, targetKind, targetRef)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.authz.Require(ctx, targetChecks...); err != nil {
 		return nil, err
 	}
 
@@ -284,6 +299,20 @@ func (s *Service) UpdateTriggerInstance(ctx context.Context, payload *gen.Update
 		}
 		environmentID = uuid.Nil
 	}
+
+	// Attaching a different environment or retargeting a trigger with an
+	// attached environment requires enforced RBAC, target write access, and
+	// environment:read on the chosen environment.
+	targetChanged := !bgtriggers.SameTarget(existing.TargetKind, existing.TargetRef, targetKind, targetRef)
+	envChanged := environmentID != nullUUIDToUUID(existing.EnvironmentID)
+	if environmentID != uuid.Nil && (envChanged || targetChanged) {
+		if _, err := envattach.Authorize(ctx, s.logger, s.authz, s.db, *authCtx.ProjectID, toolconfig.ID(environmentID), targetChecks...); err != nil {
+			return nil, err
+		}
+	}
+
+	envOmitted := payload.EnvironmentID == nil && payload.AuthClientID == nil
+	targetOmitted := payload.TargetKind == nil || payload.TargetRef == nil
 
 	configMap, err := configJSONToMap(existing.ConfigJson)
 	if err != nil {
@@ -311,6 +340,24 @@ func (s *Service) UpdateTriggerInstance(ctx context.Context, payload *gen.Update
 		TargetDisplay:  valueOrDefault(payload.TargetDisplay, existing.TargetDisplay),
 		Config:         configMap,
 		Status:         valueOrDefault(payload.Status, existing.Status),
+		BeforeUpdate: func(ctx context.Context, dbtx pgx.Tx, locked triggerrepo.TriggerInstance) error {
+			if envOmitted && (nullUUIDToUUID(locked.EnvironmentID) != nullUUIDToUUID(existing.EnvironmentID) ||
+				nullUUIDToUUID(locked.AuthClientID) != nullUUIDToUUID(existing.AuthClientID)) {
+				return oops.E(oops.CodeConflict, nil, "trigger attachment changed concurrently").LogWarn(ctx, s.logger)
+			}
+			sameSnapshotTarget := locked.TargetKind == existing.TargetKind && locked.TargetRef == existing.TargetRef
+			if targetOmitted && !sameSnapshotTarget && !bgtriggers.SameTarget(locked.TargetKind, locked.TargetRef, existing.TargetKind, existing.TargetRef) {
+				return oops.E(oops.CodeConflict, nil, "trigger target changed concurrently").LogWarn(ctx, s.logger)
+			}
+			lockedTargetChanged := !bgtriggers.SameTarget(locked.TargetKind, locked.TargetRef, targetKind, targetRef)
+			lockedEnvChanged := environmentID != nullUUIDToUUID(locked.EnvironmentID)
+			if environmentID != uuid.Nil && (lockedEnvChanged || lockedTargetChanged) {
+				if _, err := envattach.Authorize(ctx, s.logger, s.authz, dbtx, *authCtx.ProjectID, toolconfig.ID(environmentID), targetChecks...); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
 	}, func(ctx context.Context, dbtx pgx.Tx, instance triggerrepo.TriggerInstance) error {
 		afterView, err := buildTriggerView(instance, s.app.WebhookURL(instance))
 		if err != nil {
@@ -488,23 +535,31 @@ func (s *Service) requireAccess(ctx context.Context, permission func(authz.Proje
 	return authCtx, nil
 }
 
+// triggerTargetWriteChecks returns the write authorization checks for the
+// project and, when targeting an assistant, the target assistant.
+func (s *Service) triggerTargetWriteChecks(ctx context.Context, authCtx *contextvalues.AuthContext, targetKind, targetRef string) ([]authz.Check, error) {
+	checks := []authz.Check{authz.Project(authz.ProjectIDOf(*authCtx.ProjectID)).Write()}
+	if targetKind != bgtriggers.TargetKindAssistant {
+		return checks, nil
+	}
+
+	assistantID, err := uuid.Parse(strings.TrimSpace(targetRef))
+	if err != nil || assistantID == uuid.Nil {
+		return nil, oops.E(oops.CodeBadRequest, err, "invalid target assistant id").LogWarn(ctx, s.logger)
+	}
+
+	return append(checks, authz.Assistant(authz.AssistantIDOf(assistantID), authz.ProjectIDOf(*authCtx.ProjectID)).Write()), nil
+}
+
 // requireAssistantTargetWrite requires assistant:write on the assistant a
 // trigger targets, because the trigger starts turns on that assistant. The
 // background app separately refuses an assistant outside the project.
 func (s *Service) requireAssistantTargetWrite(ctx context.Context, authCtx *contextvalues.AuthContext, targetKind, targetRef string) error {
-	if targetKind != bgtriggers.TargetKindAssistant {
-		return nil
-	}
-
-	assistantID, err := uuid.Parse(strings.TrimSpace(targetRef))
+	checks, err := s.triggerTargetWriteChecks(ctx, authCtx, targetKind, targetRef)
 	if err != nil {
-		return oops.E(oops.CodeBadRequest, err, "invalid target assistant id").LogWarn(ctx, s.logger)
+		return err
 	}
-	if assistantID == uuid.Nil {
-		return oops.E(oops.CodeBadRequest, nil, "invalid target assistant id").LogWarn(ctx, s.logger)
-	}
-
-	return s.authz.Require(ctx, authz.Assistant(authz.AssistantIDOf(assistantID), authz.ProjectIDOf(*authCtx.ProjectID)).Write())
+	return s.authz.Require(ctx, checks...)
 }
 
 func normalizeTriggerStatus(status *string) string {
@@ -581,6 +636,10 @@ func toTriggerError(ctx context.Context, logger *slog.Logger, err error, message
 		return oops.E(oops.CodeRateLimitExceeded, err, "%s", public).LogWarn(ctx, logger)
 	case errors.Is(err, pgx.ErrNoRows):
 		code = oops.CodeNotFound
+	default:
+		if oopsErr, ok := errors.AsType[*oops.ShareableError](err); ok {
+			return oopsErr
+		}
 	}
 	return oops.E(code, err, "%s", public).LogError(ctx, logger)
 }

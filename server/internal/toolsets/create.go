@@ -20,7 +20,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
-	"github.com/speakeasy-api/gram/server/internal/environments"
+	"github.com/speakeasy-api/gram/server/internal/environments/envattach"
 	environmentsRepo "github.com/speakeasy-api/gram/server/internal/environments/repo"
 	"github.com/speakeasy-api/gram/server/internal/hostedmcp"
 	"github.com/speakeasy-api/gram/server/internal/mcpendpoints"
@@ -162,9 +162,12 @@ func CreateToolsetInTransaction(ctx context.Context, tx pgx.Tx, logger *slog.Log
 	joinsDefaultPlugin := enabled == 0 && !input.StaysPrivate
 
 	// A toolset's default environment reaches every tool it runs, so choosing
-	// one takes environment:read on it, as linking does.
+	// one requires enforced RBAC, permission to add MCP servers to the project
+	// (mcp:create or mcp:write), and environment:read on the environment.
+	servers := authz.MCPServers(authz.ProjectIDOf(input.ProjectID))
+	addServer := authz.Either(servers.Create(), servers.Write())
 	if input.DefaultEnvironmentSlug != nil {
-		environment, err := environments.ResolveReadableEnvironment(ctx, logger, input.Authz, tx, input.ProjectID, toolconfig.Slug(*input.DefaultEnvironmentSlug))
+		environment, err := envattach.Authorize(ctx, logger, input.Authz, tx, input.ProjectID, toolconfig.Slug(*input.DefaultEnvironmentSlug), addServer)
 		if err != nil {
 			return ToolsetCreateResult{}, err
 		}
@@ -175,12 +178,12 @@ func CreateToolsetInTransaction(ctx context.Context, tx pgx.Tx, logger *slog.Log
 			return ToolsetCreateResult{}, oops.E(oops.CodeUnexpected, err, "error listing environments")
 		}
 		for _, environment := range listed {
-			if environment.Slug == "default" { // autofill the default environment when one exists and the caller can read it
-				readable, err := canReadEnvironment(ctx, input.Authz, environment)
+			if environment.Slug == "default" { // autofill the default environment when one exists and the caller can attach it
+				attachable, err := envattach.CanAttach(ctx, input.Authz, environment, addServer)
 				if err != nil {
-					return ToolsetCreateResult{}, err
+					return ToolsetCreateResult{}, fmt.Errorf("authorize default environment: %w", err)
 				}
-				if readable {
+				if attachable {
 					params.DefaultEnvironmentSlug = conv.ToPGText(environment.Slug)
 				}
 				break
@@ -416,24 +419,10 @@ func sameResourceURNs(existing, next []urn.Resource) bool {
 	return true
 }
 
-// canReadEnvironment reports whether the caller holds environment:read on
-// environment. Only a denial is false; any other failure is returned.
-func canReadEnvironment(ctx context.Context, engine *authz.Engine, environment environmentsRepo.Environment) (bool, error) {
-	err := engine.Require(ctx, authz.Environment(authz.EnvironmentIDOf(environment.ID), authz.ProjectIDOf(environment.ProjectID)).Read())
-	var shareable *oops.ShareableError
-	switch {
-	case err == nil:
-		return true, nil
-	case errors.As(err, &shareable) && shareable.Code == oops.CodeForbidden:
-		return false, nil
-	default:
-		return false, fmt.Errorf("authorize default environment: %w", err)
-	}
-}
-
 // readableDefaultEnvironmentSlug keeps a copied default environment only when
-// the caller can read it. A slug naming no live environment selects nothing
-// and is kept as is.
+// it matches a live environment in projectID and the caller may attach it.
+// An unmatched slug is cleared so a future environment with that slug is not
+// implicitly bound to the clone.
 func readableDefaultEnvironmentSlug(ctx context.Context, tx environmentsRepo.DBTX, engine *authz.Engine, projectID uuid.UUID, slug pgtype.Text) (pgtype.Text, error) {
 	if !slug.Valid {
 		return slug, nil
@@ -441,13 +430,16 @@ func readableDefaultEnvironmentSlug(ctx context.Context, tx environmentsRepo.DBT
 	environment, err := environmentsRepo.New(tx).GetEnvironmentBySlug(ctx, environmentsRepo.GetEnvironmentBySlugParams{Slug: slug.String, ProjectID: projectID})
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
-		return slug, nil
+		return pgtype.Text{String: "", Valid: false}, nil
 	case err != nil:
 		return pgtype.Text{}, fmt.Errorf("load default environment: %w", err)
 	}
-	readable, err := canReadEnvironment(ctx, engine, environment)
-	if err != nil || !readable {
-		return pgtype.Text{}, err
+	attachable, err := envattach.CanAttach(ctx, engine, environment, authz.MCPServers(authz.ProjectIDOf(projectID)).Write())
+	if err != nil {
+		return pgtype.Text{String: "", Valid: false}, fmt.Errorf("authorize default environment: %w", err)
+	}
+	if !attachable {
+		return pgtype.Text{String: "", Valid: false}, nil
 	}
 	return slug, nil
 }

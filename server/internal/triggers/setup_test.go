@@ -93,6 +93,11 @@ func newTestService(t *testing.T) (context.Context, *testInstance) {
 	ctx = authztest.WithExactGrants(t, ctx,
 		authz.NewGrant(authz.ScopeProjectRead, authCtx.ProjectID.String()),
 		authz.NewGrant(authz.ScopeProjectWrite, authCtx.ProjectID.String()),
+		authz.NewGrantWithSelector(authz.ScopeEnvironmentRead, authz.Selector{
+			"resource_kind": "environment",
+			"resource_id":   authz.WildcardResource,
+			"project_id":    authCtx.ProjectID.String(),
+		}),
 	)
 
 	envRow, err := environmentsrepo.New(conn).CreateEnvironment(ctx, environmentsrepo.CreateEnvironmentParams{

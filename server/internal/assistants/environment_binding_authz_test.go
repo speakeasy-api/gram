@@ -68,4 +68,17 @@ func TestAssistantEnvironmentBindingRequiresEnvironmentRead(t *testing.T) {
 	canRead := sessionContextWithGrants(t, f.projectID, authz.NewGrant(authz.ScopeEnvironmentRead, stagingID.UUID.String()))
 	err = update(canRead, nil, []*types.AssistantMCPServerRef{{McpServerSlug: "remote", EnvironmentSlug: &staging}})
 	require.NoError(t, err)
+
+	// Legacy API keys without enforced RBAC cannot bind environments.
+	legacyCtx := contextvalues.WithLegacyAPIKeyAuthorization(t.Context(), &contextvalues.AuthContext{
+		ActiveOrganizationID: "org-test",
+		UserID:               "user-test",
+		APIKeyID:             uuid.NewString(),
+		APIKeyScopes:         []string{"producer"},
+		ProjectID:            &f.projectID,
+		OrganizationSlug:     "org-test",
+		AccountType:          "enterprise",
+	})
+	err = update(legacyCtx, nil, []*types.AssistantMCPServerRef{{McpServerSlug: "remote", EnvironmentSlug: &staging}})
+	require.ErrorIs(t, err, errEnvironmentBindingForbidden)
 }

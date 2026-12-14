@@ -314,7 +314,7 @@ func TestService_SetMcpMetadata_DefaultEnvironmentID_WrongProject(t *testing.T) 
 
 	var oopsErr *oops.ShareableError
 	require.ErrorAs(t, err, &oopsErr)
-	require.Equal(t, oops.CodeBadRequest, oopsErr.Code)
+	require.Equal(t, oops.CodeNotFound, oopsErr.Code)
 }
 
 func TestService_SetMcpMetadata_AuditLogCountOnCreate(t *testing.T) {

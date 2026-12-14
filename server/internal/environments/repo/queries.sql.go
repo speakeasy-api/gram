@@ -235,35 +235,53 @@ func (q *Queries) DeleteEnvironmentEntry(ctx context.Context, arg DeleteEnvironm
 	return err
 }
 
-const deleteSourceEnvironment = `-- name: DeleteSourceEnvironment :exec
+const deleteSourceEnvironment = `-- name: DeleteSourceEnvironment :execrows
 DELETE FROM source_environments
-WHERE source_kind = $1 AND source_slug = $2 AND project_id = $3
+WHERE source_kind = $1
+    AND source_slug = $2
+    AND project_id = $3
+    AND environment_id = $4
 `
 
 type DeleteSourceEnvironmentParams struct {
-	SourceKind string
-	SourceSlug string
-	ProjectID  uuid.UUID
+	SourceKind    string
+	SourceSlug    string
+	ProjectID     uuid.UUID
+	EnvironmentID uuid.UUID
 }
 
-func (q *Queries) DeleteSourceEnvironment(ctx context.Context, arg DeleteSourceEnvironmentParams) error {
-	_, err := q.db.Exec(ctx, deleteSourceEnvironment, arg.SourceKind, arg.SourceSlug, arg.ProjectID)
-	return err
+func (q *Queries) DeleteSourceEnvironment(ctx context.Context, arg DeleteSourceEnvironmentParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteSourceEnvironment,
+		arg.SourceKind,
+		arg.SourceSlug,
+		arg.ProjectID,
+		arg.EnvironmentID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
-const deleteToolsetEnvironment = `-- name: DeleteToolsetEnvironment :exec
+const deleteToolsetEnvironment = `-- name: DeleteToolsetEnvironment :execrows
 DELETE FROM toolset_environments
-WHERE toolset_id = $1 AND project_id = $2
+WHERE toolset_id = $1
+    AND project_id = $2
+    AND environment_id = $3
 `
 
 type DeleteToolsetEnvironmentParams struct {
-	ToolsetID uuid.UUID
-	ProjectID uuid.UUID
+	ToolsetID     uuid.UUID
+	ProjectID     uuid.UUID
+	EnvironmentID uuid.UUID
 }
 
-func (q *Queries) DeleteToolsetEnvironment(ctx context.Context, arg DeleteToolsetEnvironmentParams) error {
-	_, err := q.db.Exec(ctx, deleteToolsetEnvironment, arg.ToolsetID, arg.ProjectID)
-	return err
+func (q *Queries) DeleteToolsetEnvironment(ctx context.Context, arg DeleteToolsetEnvironmentParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteToolsetEnvironment, arg.ToolsetID, arg.ProjectID, arg.EnvironmentID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const getEnvironmentByID = `-- name: GetEnvironmentByID :one
@@ -517,6 +535,66 @@ func (q *Queries) ListEnvironments(ctx context.Context, projectID uuid.UUID) ([]
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listServingEnvironmentIDsForToolset = `-- name: ListServingEnvironmentIDsForToolset :many
+SELECT e.id
+FROM environments e
+WHERE e.project_id = $1
+    AND e.deleted IS FALSE
+    AND (
+        e.slug = (
+            SELECT lower(t.default_environment_slug)
+            FROM toolsets t
+            WHERE t.id = $2 AND t.project_id = $1
+        )
+        OR e.id IN (
+            SELECT ms.environment_id
+            FROM mcp_servers ms
+            WHERE ms.toolset_id = $2
+                AND ms.project_id = $1
+                AND ms.deleted IS FALSE
+        )
+        OR e.id IN (
+            SELECT ams.environment_id
+            FROM assistant_mcp_servers ams
+            INNER JOIN mcp_servers ms ON ms.id = ams.mcp_server_id AND ms.project_id = ams.project_id
+            INNER JOIN assistants a ON a.id = ams.assistant_id AND a.project_id = ams.project_id
+            WHERE ms.toolset_id = $2
+                AND ams.project_id = $1
+                AND ms.deleted IS FALSE
+                AND a.deleted IS FALSE
+        )
+    )
+ORDER BY e.id
+`
+
+type ListServingEnvironmentIDsForToolsetParams struct {
+	ProjectID uuid.UUID
+	ToolsetID uuid.UUID
+}
+
+// The live environments a hosted call to the toolset can run with: the
+// toolset's default, those on the MCP servers that serve it, and those
+// assistants bind to these servers.
+func (q *Queries) ListServingEnvironmentIDsForToolset(ctx context.Context, arg ListServingEnvironmentIDsForToolsetParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listServingEnvironmentIDsForToolset, arg.ProjectID, arg.ToolsetID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

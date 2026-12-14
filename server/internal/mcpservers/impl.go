@@ -33,7 +33,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/background"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
-	"github.com/speakeasy-api/gram/server/internal/environments"
+	"github.com/speakeasy-api/gram/server/internal/environments/envattach"
 	environmentsrepo "github.com/speakeasy-api/gram/server/internal/environments/repo"
 	"github.com/speakeasy-api/gram/server/internal/management/readmodel"
 	"github.com/speakeasy-api/gram/server/internal/mcp/toolfilter"
@@ -201,7 +201,7 @@ func (s *Service) CreateMcpServer(ctx context.Context, payload *gen.CreateMcpSer
 	if err := requireStaffForUnproxiedBackend(ctx, authCtx, ids.UnproxiedMcpServerID, logger); err != nil {
 		return nil, err
 	}
-	if err := s.requireReadableEnvironment(ctx, *authCtx.ProjectID, ids.EnvironmentID); err != nil {
+	if err := s.requireReadableEnvironment(ctx, *authCtx.ProjectID, ids.EnvironmentID, authz.Either(servers.Create(), servers.Write())); err != nil {
 		return nil, err
 	}
 	if err := creator.RequireUnusedBackends(ctx, logger, s.db, s.authz, serveraccess.Backends{
@@ -881,7 +881,8 @@ func (s *Service) UpdateMcpServer(ctx context.Context, payload *gen.UpdateMcpSer
 		ids.ToolsetID != existing.ToolsetID ||
 		ids.UnproxiedMcpServerID != existing.UnproxiedMcpServerID
 	if ids.EnvironmentID != existing.EnvironmentID || backendChanged {
-		if err := s.requireReadableEnvironment(ctx, *authCtx.ProjectID, ids.EnvironmentID); err != nil {
+		targetWrite := authz.MCPServer(serveraccess.ResourceID(existing.ID, existing.ToolsetID), authz.ProjectIDOf(*authCtx.ProjectID)).Write()
+		if err := s.requireReadableEnvironment(ctx, *authCtx.ProjectID, ids.EnvironmentID, targetWrite); err != nil {
 			return nil, err
 		}
 	}
@@ -1553,13 +1554,14 @@ func requireStaffForUnproxiedBackend(ctx context.Context, authCtx *contextvalues
 	return access.RequireStaffForUnproxiedMcp(ctx, authCtx, "attached", logger)
 }
 
-// requireReadableEnvironment requires environment:read on the environment a
-// server is bound to, since its values reach every tool the server runs.
-func (s *Service) requireReadableEnvironment(ctx context.Context, projectID uuid.UUID, environmentID uuid.NullUUID) error {
+// requireReadableEnvironment authorizes attaching an environment to an MCP
+// server: enforced RBAC, target write access, and environment:read on the
+// environment.
+func (s *Service) requireReadableEnvironment(ctx context.Context, projectID uuid.UUID, environmentID uuid.NullUUID, targetWrite ...authz.Check) error {
 	if !environmentID.Valid {
 		return nil
 	}
-	_, err := environments.ResolveReadableEnvironment(ctx, s.logger, s.authz, s.db, projectID, toolconfig.ID(environmentID.UUID))
+	_, err := envattach.Authorize(ctx, s.logger, s.authz, s.db, projectID, toolconfig.ID(environmentID.UUID), targetWrite...)
 	return err
 }
 

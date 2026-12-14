@@ -134,6 +134,9 @@ const (
 	modulePath = "github.com/speakeasy-api/gram/server"
 	authzPath  = modulePath + "/internal/authz"
 	authPath   = modulePath + "/internal/auth"
+
+	envattachPath = modulePath + "/internal/environments/envattach"
+
 	genPath    = modulePath + "/gen/"
 	keyScheme  = "apikey"
 	slugScheme = "project_slug"
@@ -395,8 +398,9 @@ func (c *serviceCode) implementation(pkg string) (implementation, error) {
 // checksIn lists the RBAC checks fn makes: the scopes of the typed requests
 // it builds and the engine methods it calls, except Require and Decide when
 // scopes already say what they check. Calls are
-// followed inside fn's own package only, so a check made behind an interface
-// or in another package's helper is not seen.
+// followed inside fn's own package and into the shared guards isSharedGuard
+// names, so a check made behind an interface or in another package's helper is
+// not seen.
 func (c *serviceCode) checksIn(fn *types.Func) []string {
 	if fn == nil {
 		return nil
@@ -490,7 +494,7 @@ func (c *serviceCode) isAuthMethod(fn *types.Func) bool {
 
 // walk calls visit for every function fn refers to, called or passed as a
 // value such as authz.ProjectRef.Write, and follows those in fn's own package
-// and the shared guards in auth.
+// and the shared guards isSharedGuard names.
 // called says whether this reference is a call.
 func (c *serviceCode) walk(fn *types.Func, seen map[*types.Func]bool, visit func(ref *types.Func, called bool)) {
 	if seen[fn] {
@@ -604,10 +608,13 @@ func buildsCheck(fn *types.Func) bool {
 	return false
 }
 
-// isSharedGuard reports whether fn is a plain function in auth, such as
-// auth.RequireHooksIngest, that services call to make a check they share.
+// isSharedGuard reports whether fn is a plain function in a package of checks
+// that services share, such as auth.RequireHooksIngest or envattach.Authorize.
 func isSharedGuard(fn *types.Func) bool {
-	return fn.Pkg() != nil && fn.Pkg().Path() == authPath && fn.Signature().Recv() == nil
+	if fn.Pkg() == nil || fn.Signature().Recv() != nil {
+		return false
+	}
+	return fn.Pkg().Path() == authPath || fn.Pkg().Path() == envattachPath
 }
 
 func isEngineCheck(fn *types.Func) bool {

@@ -18,6 +18,13 @@ import (
 // header. These are the only metadata a plugin package reflects.
 const providedByUser = "user"
 
+// providedBySystem and providedByNone mark variables sourced only from
+// configured environments, or from nowhere, respectively.
+const (
+	providedBySystem = "system"
+	providedByNone   = "none"
+)
+
 // userHeader is one user-supplied header as a package sees it. An unset
 // display name leaves the header unresolved, which renders differently from an
 // empty one.

@@ -25,9 +25,9 @@ func TestBuiltinThreadContextContracts(t *testing.T) {
 		{skills.NewLoadTool(nil, nil), core.ThreadContextRequired},
 		{triggers.NewUnsubscribeThreadTool(nil), core.ThreadContextRequired},
 		{triggers.NewAssistantListTriggersTool(nil, nil), core.ThreadContextRequired},
-		{triggers.NewAssistantConfigureTriggerTool(nil, nil, nil), core.ThreadContextRequired},
+		{triggers.NewAssistantConfigureTriggerTool(nil, nil, nil, nil, nil), core.ThreadContextRequired},
 		{triggers.NewListTriggersTool(nil, nil), ""},
-		{triggers.NewConfigureTriggerTool(nil, nil, nil), core.ThreadContextWake},
+		{triggers.NewConfigureTriggerTool(nil, nil, nil, nil, nil), core.ThreadContextWake},
 		{slack.NewSendMessageTool(nil, nil), core.ThreadContextSlackSelf},
 		{slack.NewReadThreadMessagesTool(nil), ""},
 	} {

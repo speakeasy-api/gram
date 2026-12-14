@@ -171,9 +171,12 @@ DO UPDATE SET
     updated_at = now()
 RETURNING *;
 
--- name: DeleteSourceEnvironment :exec
+-- name: DeleteSourceEnvironment :execrows
 DELETE FROM source_environments
-WHERE source_kind = @source_kind AND source_slug = @source_slug AND project_id = @project_id;
+WHERE source_kind = @source_kind
+    AND source_slug = @source_slug
+    AND project_id = @project_id
+    AND environment_id = @environment_id;
 
 -- name: GetEnvironmentForToolset :one
 -- The toolset and the environment must both be in the same project as the
@@ -188,6 +191,40 @@ WHERE te.toolset_id = @toolset_id
     AND t.project_id = @project_id
     AND e.project_id = @project_id
     AND e.deleted IS FALSE;
+
+-- name: ListServingEnvironmentIDsForToolset :many
+-- The live environments a hosted call to the toolset can run with: the
+-- toolset's default, those on the MCP servers that serve it, and those
+-- assistants bind to these servers.
+SELECT e.id
+FROM environments e
+WHERE e.project_id = @project_id
+    AND e.deleted IS FALSE
+    AND (
+        e.slug = (
+            SELECT lower(t.default_environment_slug)
+            FROM toolsets t
+            WHERE t.id = @toolset_id AND t.project_id = @project_id
+        )
+        OR e.id IN (
+            SELECT ms.environment_id
+            FROM mcp_servers ms
+            WHERE ms.toolset_id = @toolset_id
+                AND ms.project_id = @project_id
+                AND ms.deleted IS FALSE
+        )
+        OR e.id IN (
+            SELECT ams.environment_id
+            FROM assistant_mcp_servers ams
+            INNER JOIN mcp_servers ms ON ms.id = ams.mcp_server_id AND ms.project_id = ams.project_id
+            INNER JOIN assistants a ON a.id = ams.assistant_id AND a.project_id = ams.project_id
+            WHERE ms.toolset_id = @toolset_id
+                AND ams.project_id = @project_id
+                AND ms.deleted IS FALSE
+                AND a.deleted IS FALSE
+        )
+    )
+ORDER BY e.id;
 
 -- name: SetToolsetEnvironment :one
 -- Writes the link only when the toolset and the environment are both live rows
@@ -215,9 +252,11 @@ DO UPDATE SET
     updated_at = now()
 RETURNING *;
 
--- name: DeleteToolsetEnvironment :exec
+-- name: DeleteToolsetEnvironment :execrows
 DELETE FROM toolset_environments
-WHERE toolset_id = @toolset_id AND project_id = @project_id;
+WHERE toolset_id = @toolset_id
+    AND project_id = @project_id
+    AND environment_id = @environment_id;
 
 -- name: WriteToolsetEnvironmentLinkFixture :exec
 -- Test fixture. Writes a link row exactly as given, with no check that the

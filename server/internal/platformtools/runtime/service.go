@@ -49,10 +49,13 @@ type config struct {
 	featureChecker   platformtools.FeatureChecker
 }
 
-// WithThreadContextAuthorizer enables explicit thread selection using existing
-// caller grants. Automatic assistant calls do not need this option.
+// WithThreadContextAuthorizer enables explicit thread selection and platform
+// tool authorization using existing caller grants.
 func WithThreadContextAuthorizer(engine *authz.Engine) Option {
-	return func(c *config) { c.threadAuthorizer = engine }
+	return func(c *config) {
+		c.threadAuthorizer = engine
+		c.deps.Authz = engine
+	}
 }
 
 func WithTriggerTools(app *bgtriggers.App) Option {
@@ -103,6 +106,7 @@ func NewService(
 		deps: platformtools.Dependencies{
 			Logger:           logger,
 			DB:               db,
+			Authz:            nil,
 			TelemetryService: telemetrySvc,
 			Audit:            auditLogger,
 			TriggerApp:       nil,
@@ -155,10 +159,10 @@ func AssistantSkillTools(logger *slog.Logger, db *pgxpool.Pool, opts ...platform
 // target_kind/target_ref to the calling assistant principal and strip those
 // fields from the schema so the LLM cannot redirect a trigger at a sibling
 // assistant in the same project.
-func TriggerExternalTools(db *pgxpool.Pool, app *bgtriggers.App, auditLogger *audit.Logger) []platformtools.ExternalTool {
+func TriggerExternalTools(logger *slog.Logger, db *pgxpool.Pool, app *bgtriggers.App, auditLogger *audit.Logger, authzEngine *authz.Engine) []platformtools.ExternalTool {
 	return []platformtools.ExternalTool{
 		{Executor: platformtriggers.NewAssistantListTriggersTool(db, app), RequiredFeature: "", RequiredScope: ""},
-		{Executor: platformtriggers.NewAssistantConfigureTriggerTool(db, app, auditLogger), RequiredFeature: "", RequiredScope: ""},
+		{Executor: platformtriggers.NewAssistantConfigureTriggerTool(logger, db, app, auditLogger, authzEngine), RequiredFeature: "", RequiredScope: ""},
 		{Executor: platformtriggers.NewUnsubscribeThreadTool(app), RequiredFeature: "", RequiredScope: ""},
 	}
 }

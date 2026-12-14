@@ -171,7 +171,7 @@ func TestCreateTriggerRequiresAssistantWriteOnTarget(t *testing.T) {
 	_, err = ti.service.CreateTriggerInstance(otherAssistantCtx, newAssistantCreatePayload(ti.environmentID, own))
 	requireOopsCode(t, err, oops.CodeForbidden)
 
-	ownAssistantCtx := authztest.WithExactGrants(t, ctx, projectWrite, authz.NewGrant(authz.ScopeAssistantWrite, own.String()))
+	ownAssistantCtx := authztest.WithExactGrants(t, ctx, projectWrite, authz.NewGrant(authz.ScopeAssistantWrite, own.String()), authz.NewGrant(authz.ScopeEnvironmentRead, ti.environmentID.String()))
 	_, err = ti.service.CreateTriggerInstance(ownAssistantCtx, newAssistantCreatePayload(ti.environmentID, own))
 	require.NoError(t, err)
 }

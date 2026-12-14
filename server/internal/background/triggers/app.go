@@ -274,6 +274,10 @@ type UpdateParams struct {
 	TargetDisplay  string
 	Config         map[string]any
 	Status         string
+	// BeforeUpdate runs inside the update transaction after the trigger row is
+	// locked and before UpdateTriggerInstance writes. Returning an error rolls
+	// the update back.
+	BeforeUpdate func(ctx context.Context, dbtx pgx.Tx, existing triggerrepo.TriggerInstance) error
 }
 
 type ProcessScheduledInput struct {
@@ -503,6 +507,11 @@ func (a *App) Update(ctx context.Context, params UpdateParams, hooks ...Instance
 	// Slack thread routes are keyed by the exact stored target_ref.
 	if sameAssistantTarget(existing.TargetKind, existing.TargetRef, params.TargetKind, params.TargetRef) {
 		params.TargetRef = existing.TargetRef
+	}
+	if params.BeforeUpdate != nil {
+		if err := params.BeforeUpdate(ctx, tx, existing); err != nil {
+			return triggerrepo.TriggerInstance{}, err
+		}
 	}
 
 	item, err := triggerrepo.New(tx).UpdateTriggerInstance(ctx, triggerrepo.UpdateTriggerInstanceParams{
@@ -1602,6 +1611,20 @@ func canonicalTargetRef(targetKind, targetRef string) (string, error) {
 		return "", fmt.Errorf("%w: target_ref must be an assistant id", ErrBadRequest)
 	}
 	return assistantID.String(), nil
+}
+
+// SameTarget reports whether a trigger target matches a stored target using the
+// same rules as Update persistence: assistant targets compare parsed UUIDs (with
+// surrounding space trimmed on the incoming reference), and other target kinds
+// compare exact strings.
+func SameTarget(storedKind, storedRef, nextKind, nextRef string) bool {
+	if storedKind != nextKind {
+		return false
+	}
+	if storedKind == TargetKindAssistant {
+		return sameAssistantTarget(storedKind, storedRef, nextKind, strings.TrimSpace(nextRef))
+	}
+	return storedRef == nextRef
 }
 
 // sameAssistantTarget reports whether two assistant targets name the same

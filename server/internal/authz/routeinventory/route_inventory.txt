@@ -445,13 +445,13 @@ domains.updateDomain | session | org:admin
 environments.cloneEnvironment | session+project | project:read (project slug), environment:write
 environments.createEnvironment | session+project | project:read (project slug), environment:write
 environments.deleteEnvironment | session+project | project:read (project slug), environment:write
-environments.deleteSourceEnvironmentLink | session+project | project:read (project slug), environment:read
-environments.deleteToolsetEnvironmentLink | session+project | project:read (project slug), environment:read
+environments.deleteSourceEnvironmentLink | session+project | project:read (project slug), environment:read, project:write
+environments.deleteToolsetEnvironmentLink | session+project | project:read (project slug), environment:read, mcp:write
 environments.getSourceEnvironment | session+project | project:read (project slug), project:read
 environments.getToolsetEnvironment | session+project | project:read (project slug), project:read
 environments.listEnvironments | session+project | project:read (project slug), project:read
-environments.setSourceEnvironmentLink | session+project | project:read (project slug), environment:read
-environments.setToolsetEnvironmentLink | session+project | project:read (project slug), environment:read
+environments.setSourceEnvironmentLink | session+project | project:read (project slug), environment:read, project:write
+environments.setToolsetEnvironmentLink | session+project | project:read (project slug), environment:read, mcp:write
 environments.updateEnvironment | session+project | project:read (project slug), environment:write
 external.receiveGitHubSecretScanningAlert | public | none
 external.receiveWorkOSWebhook | public | none
@@ -577,12 +577,12 @@ mcpFeedback.list | session+project, key(producer)+project | project:read (projec
 mcpFeedback.updateSettings | session+project, key(producer)+project | project:read (project slug), mcp:read, mcp:write
 mcpMetadata.exportMcpMetadata | key(consumer)+project, session+project | project:read (project slug)
 mcpMetadata.getMcpMetadata | key(consumer)+project, session+project | project:read (project slug)
-mcpMetadata.setMcpMetadata | key(producer)+project, session+project | project:read (project slug), mcp:write
+mcpMetadata.setMcpMetadata | key(producer)+project, session+project | project:read (project slug), environment:read, mcp:write
 mcpRegistries.getServerDetails | session+project, key(producer)+project | project:read (project slug), project:read
 mcpRegistries.getSetupDocs | session+project, key(producer)+project | project:read (project slug), project:read
 mcpRegistries.listCatalog | session+project, key(producer)+project | project:read (project slug), project:read
 mcpServers.addToolMetadataBatch | session+project, key(producer)+project | project:read (project slug), mcp:write
-mcpServers.createMcpServer | session+project, key(producer)+project | project:read (project slug), mcp:create, mcp:write
+mcpServers.createMcpServer | session+project, key(producer)+project | project:read (project slug), environment:read, mcp:create, mcp:write
 mcpServers.deleteMcpServer | session+project, key(producer)+project | project:read (project slug), mcp:write
 mcpServers.deleteToolMetadata | session+project, key(producer)+project | project:read (project slug), mcp:write
 mcpServers.getMcpServer | session+project, key(producer)+project | project:read (project slug), mcp:read
@@ -594,7 +594,7 @@ mcpServers.listToolMetadata | session+project, key(producer)+project | project:r
 mcpServers.setSetupGuideCompleted | session+project, key(producer)+project | project:read (project slug), mcp:write
 mcpServers.setToolMetadata | session+project, key(producer)+project | project:read (project slug), mcp:write
 mcpServers.setToolMetadataBatch | session+project, key(producer)+project | project:read (project slug), mcp:write
-mcpServers.updateMcpServer | session+project, key(producer)+project | project:read (project slug), mcp:write
+mcpServers.updateMcpServer | session+project, key(producer)+project | project:read (project slug), environment:read, mcp:write
 metaMcp.addMetaMcpMember | session+project, key(producer)+project | project:read (project slug), mcp:write
 metaMcp.createMetaMcpServer | session+project, key(producer)+project | project:read (project slug), mcp:create, mcp:write
 metaMcp.deleteMetaMcpServer | session+project, key(producer)+project | project:read (project slug), mcp:write
@@ -978,8 +978,8 @@ toolsets.listToolsetsForOrg | session, key(producer) | org:read
 toolsets.removeOAuthServer | session+project, key(producer)+project | project:read (project slug), mcp:write
 toolsets.setToolVariationsGroup | session+project, key(producer)+project | project:read (project slug), mcp:write
 toolsets.updateExternalOAuthServer | session+project, key(producer)+project | project:read (project slug), mcp:write
-toolsets.updateToolset | session+project, key(producer)+project | project:read (project slug), mcp:write
-triggers.createTriggerInstance | session+project | project:read (project slug), assistant:write, project:write
+toolsets.updateToolset | session+project, key(producer)+project | project:read (project slug), environment:read, mcp:write
+triggers.createTriggerInstance | session+project | project:read (project slug), assistant:write, environment:read, project:write
 triggers.deleteTriggerInstance | session+project | project:read (project slug), project:write
 triggers.getTriggerInstance | session+project | project:read (project slug), project:read
 triggers.listTriggerDefinitions | session+project | project:read (project slug)
@@ -987,7 +987,7 @@ triggers.listTriggerEvents | session+project | project:read (project slug), proj
 triggers.listTriggerInstances | session+project | project:read (project slug), project:read
 triggers.pauseTriggerInstance | session+project | project:read (project slug), project:write
 triggers.resumeTriggerInstance | session+project | project:read (project slug), assistant:write, project:write
-triggers.updateTriggerInstance | session+project | project:read (project slug), assistant:write, project:write
+triggers.updateTriggerInstance | session+project | project:read (project slug), assistant:write, environment:read, project:write
 tunneledMcp.createServer | session+project, key(producer)+project | project:read (project slug), mcp:create, mcp:write
 tunneledMcp.deleteServer | session+project, key(producer)+project | project:read (project slug), Require
 tunneledMcp.getServer | session+project, key(producer)+project | project:read (project slug), Require

@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/speakeasy-api/gram/server/internal/audit"
+	"github.com/speakeasy-api/gram/server/internal/authz"
 	bgtriggers "github.com/speakeasy-api/gram/server/internal/background/triggers"
 	"github.com/speakeasy-api/gram/server/internal/encryption"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
@@ -55,6 +56,7 @@ const (
 type Dependencies struct {
 	Logger           *slog.Logger
 	DB               *pgxpool.Pool
+	Authz            *authz.Engine
 	TelemetryService TelemetryService
 	TriggerApp       *bgtriggers.App
 	SlackHTTPClient  *guardian.HTTPClient

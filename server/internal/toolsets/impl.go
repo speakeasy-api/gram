@@ -34,7 +34,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	domainsRepo "github.com/speakeasy-api/gram/server/internal/customdomains/repo"
 	deploymentsRepo "github.com/speakeasy-api/gram/server/internal/deployments/repo"
-	"github.com/speakeasy-api/gram/server/internal/environments"
+	"github.com/speakeasy-api/gram/server/internal/environments/envattach"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/hostedmcp"
 	"github.com/speakeasy-api/gram/server/internal/mcp/toolfilter"
@@ -500,10 +500,19 @@ func (s *Service) UpdateToolset(ctx context.Context, payload *gen.UpdateToolsetP
 		updateParams.Description = pgtype.Text{String: *payload.Description, Valid: true}
 	}
 
-	// Changing the default environment takes environment:read on the new one,
-	// as linking does; resubmitting the current one needs nothing more.
+	// Changing the default environment requires enforced RBAC, mcp:write on the
+	// toolset, and environment:read on the new environment; resubmitting the current
+	// one selects nothing new.
 	if payload.DefaultEnvironmentSlug != nil && conv.ToLower(*payload.DefaultEnvironmentSlug) != existingToolset.DefaultEnvironmentSlug.String {
-		environment, err := environments.ResolveReadableEnvironment(ctx, logger, s.authz, dbtx, *authCtx.ProjectID, toolconfig.Slug(string(*payload.DefaultEnvironmentSlug)))
+		environment, err := envattach.Authorize(
+			ctx,
+			logger,
+			s.authz,
+			dbtx,
+			*authCtx.ProjectID,
+			toolconfig.Slug(string(*payload.DefaultEnvironmentSlug)),
+			authz.MCPServer(authz.MCPServerIDOf(existingToolset.ID), authz.ProjectIDOf(*authCtx.ProjectID)).Write(),
+		)
 		if err != nil {
 			return nil, err
 		}

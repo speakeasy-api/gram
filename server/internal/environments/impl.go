@@ -27,6 +27,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/encryption"
+	"github.com/speakeasy-api/gram/server/internal/environments/envattach"
 	"github.com/speakeasy-api/gram/server/internal/environments/repo"
 	mcpmetadata_repo "github.com/speakeasy-api/gram/server/internal/mcpmetadata/repo"
 	"github.com/speakeasy-api/gram/server/internal/middleware"
@@ -85,33 +86,15 @@ func (s *Service) requireProjectEnvironmentWrite(ctx context.Context, projectID 
 	return s.authz.Require(ctx, authz.Environments(authz.ProjectIDOf(projectID)).Write())
 }
 
-// requireLinkedEnvironmentRead authorizes removing a link with the same grant
-// that could have created it: environment:read on the linked environment. With
-// no link to remove it falls back to project-wide environment:read, so the
-// response does not reveal which sources or toolsets are linked.
-func (s *Service) requireLinkedEnvironmentRead(ctx context.Context, projectID uuid.UUID, linked repo.Environment, err error) error {
-	switch {
-	case errors.Is(err, pgx.ErrNoRows):
-		return s.authz.Require(ctx, authz.Environments(authz.ProjectIDOf(projectID)).Read())
-	case err != nil:
-		return oops.E(oops.CodeUnexpected, err, "failed to load linked environment").LogError(ctx, s.logger)
-	}
-	return s.authz.Require(ctx, authz.Environment(authz.EnvironmentIDOf(linked.ID), authz.ProjectIDOf(projectID)).Read())
-}
-
-// resolveLinkableEnvironment parses and loads the environment a caller wants to
-// bind to a source or toolset, requiring environment:read on it. Binding
-// exposes the environment's secret values to a resource the caller can invoke,
-// so project:write alone must not authorize it — otherwise a caller without
-// environment:read could exfiltrate secrets by linking an environment to a
-// resource they can run.
-func (s *Service) resolveLinkableEnvironment(ctx context.Context, projectID uuid.UUID, rawEnvironmentID string) (uuid.UUID, error) {
+// resolveLinkableEnvironment parses the environment ID and authorizes
+// attaching it to the target resource(s).
+func (s *Service) resolveLinkableEnvironment(ctx context.Context, projectID uuid.UUID, rawEnvironmentID string, targetWrite ...authz.Check) (uuid.UUID, error) {
 	environmentID, err := uuid.Parse(rawEnvironmentID)
 	if err != nil {
 		return uuid.Nil, oops.E(oops.CodeBadRequest, err, "invalid environment_id").LogError(ctx, s.logger)
 	}
 
-	environment, err := ResolveReadableEnvironment(ctx, s.logger, s.authz, s.db, projectID, toolconfig.ID(environmentID))
+	environment, err := envattach.Authorize(ctx, s.logger, s.authz, s.db, projectID, toolconfig.ID(environmentID), targetWrite...)
 	if err != nil {
 		return uuid.Nil, err
 	}
@@ -652,7 +635,7 @@ func (s *Service) SetSourceEnvironmentLink(ctx context.Context, payload *gen.Set
 		return nil, err
 	}
 
-	environmentID, err := s.resolveLinkableEnvironment(ctx, *authCtx.ProjectID, payload.EnvironmentID)
+	environmentID, err := s.resolveLinkableEnvironment(ctx, *authCtx.ProjectID, payload.EnvironmentID, authz.Project(authz.ProjectIDOf(*authCtx.ProjectID)).Write())
 	if err != nil {
 		return nil, err
 	}
@@ -684,22 +667,41 @@ func (s *Service) DeleteSourceEnvironmentLink(ctx context.Context, payload *gen.
 		return err
 	}
 
-	linked, err := s.repo.GetEnvironmentForSource(ctx, repo.GetEnvironmentForSourceParams{
+	linked, lookupErr := s.repo.GetEnvironmentForSource(ctx, repo.GetEnvironmentForSourceParams{
 		SourceKind: string(payload.SourceKind),
 		SourceSlug: payload.SourceSlug,
 		ProjectID:  *authCtx.ProjectID,
 	})
-	if err := s.requireLinkedEnvironmentRead(ctx, *authCtx.ProjectID, linked, err); err != nil {
+	if err := envattach.AuthorizeUnlink(ctx, s.logger, s.authz, *authCtx.ProjectID, linked, lookupErr, authz.Project(authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
 		return err
 	}
+	if errors.Is(lookupErr, pgx.ErrNoRows) {
+		return nil
+	}
 
-	err = s.repo.DeleteSourceEnvironment(ctx, repo.DeleteSourceEnvironmentParams{
-		SourceKind: string(payload.SourceKind),
-		SourceSlug: payload.SourceSlug,
-		ProjectID:  *authCtx.ProjectID,
+	deleted, err := s.repo.DeleteSourceEnvironment(ctx, repo.DeleteSourceEnvironmentParams{
+		SourceKind:    string(payload.SourceKind),
+		SourceSlug:    payload.SourceSlug,
+		ProjectID:     *authCtx.ProjectID,
+		EnvironmentID: linked.ID,
 	})
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+	if err != nil {
 		return oops.E(oops.CodeUnexpected, err, "failed to delete source environment link").LogError(ctx, s.logger)
+	}
+	if deleted == 0 {
+		_, checkErr := s.repo.GetEnvironmentForSource(ctx, repo.GetEnvironmentForSourceParams{
+			SourceKind: string(payload.SourceKind),
+			SourceSlug: payload.SourceSlug,
+			ProjectID:  *authCtx.ProjectID,
+		})
+		switch {
+		case errors.Is(checkErr, pgx.ErrNoRows):
+			return nil
+		case checkErr != nil:
+			return oops.E(oops.CodeUnexpected, checkErr, "failed to verify source environment link").LogError(ctx, s.logger)
+		default:
+			return oops.E(oops.CodeConflict, nil, "source environment link changed concurrently").LogWarn(ctx, s.logger)
+		}
 	}
 
 	return nil
@@ -750,7 +752,12 @@ func (s *Service) SetToolsetEnvironmentLink(ctx context.Context, payload *gen.Se
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid toolset_id").LogError(ctx, s.logger)
 	}
 
-	environmentID, err := s.resolveLinkableEnvironment(ctx, *authCtx.ProjectID, payload.EnvironmentID)
+	environmentID, err := s.resolveLinkableEnvironment(
+		ctx,
+		*authCtx.ProjectID,
+		payload.EnvironmentID,
+		authz.MCPServer(authz.MCPServerIDOf(toolsetID), authz.ProjectIDOf(*authCtx.ProjectID)).Write(),
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -805,20 +812,46 @@ func (s *Service) DeleteToolsetEnvironmentLink(ctx context.Context, payload *gen
 		return oops.E(oops.CodeBadRequest, err, "invalid toolset_id").LogError(ctx, s.logger)
 	}
 
-	linked, err := s.repo.GetEnvironmentForToolset(ctx, repo.GetEnvironmentForToolsetParams{
+	linked, lookupErr := s.repo.GetEnvironmentForToolset(ctx, repo.GetEnvironmentForToolsetParams{
 		ToolsetID: toolsetID,
 		ProjectID: *authCtx.ProjectID,
 	})
-	if err := s.requireLinkedEnvironmentRead(ctx, *authCtx.ProjectID, linked, err); err != nil {
+	if err := envattach.AuthorizeUnlink(
+		ctx,
+		s.logger,
+		s.authz,
+		*authCtx.ProjectID,
+		linked,
+		lookupErr,
+		authz.MCPServer(authz.MCPServerIDOf(toolsetID), authz.ProjectIDOf(*authCtx.ProjectID)).Write(),
+	); err != nil {
 		return err
 	}
+	if errors.Is(lookupErr, pgx.ErrNoRows) {
+		return nil
+	}
 
-	err = s.repo.DeleteToolsetEnvironment(ctx, repo.DeleteToolsetEnvironmentParams{
-		ToolsetID: toolsetID,
-		ProjectID: *authCtx.ProjectID,
+	deleted, err := s.repo.DeleteToolsetEnvironment(ctx, repo.DeleteToolsetEnvironmentParams{
+		ToolsetID:     toolsetID,
+		ProjectID:     *authCtx.ProjectID,
+		EnvironmentID: linked.ID,
 	})
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+	if err != nil {
 		return oops.E(oops.CodeUnexpected, err, "failed to delete toolset environment link").LogError(ctx, s.logger)
+	}
+	if deleted == 0 {
+		_, checkErr := s.repo.GetEnvironmentForToolset(ctx, repo.GetEnvironmentForToolsetParams{
+			ToolsetID: toolsetID,
+			ProjectID: *authCtx.ProjectID,
+		})
+		switch {
+		case errors.Is(checkErr, pgx.ErrNoRows):
+			return nil
+		case checkErr != nil:
+			return oops.E(oops.CodeUnexpected, checkErr, "failed to verify toolset environment link").LogError(ctx, s.logger)
+		default:
+			return oops.E(oops.CodeConflict, nil, "toolset environment link changed concurrently").LogWarn(ctx, s.logger)
+		}
 	}
 
 	return nil

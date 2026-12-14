@@ -139,3 +139,89 @@ func TestAppUpdateRepairsUnparseableLegacyTargetRef(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, canonical, updated.TargetRef)
 }
+
+func TestSameTarget(t *testing.T) {
+	t.Parallel()
+
+	idA := uuid.New()
+	idB := uuid.New()
+
+	for _, tc := range []struct {
+		name       string
+		storedKind string
+		storedRef  string
+		nextKind   string
+		nextRef    string
+		want       bool
+	}{
+		{
+			name:       "assistant canonical exact match",
+			storedKind: triggers.TargetKindAssistant,
+			storedRef:  idA.String(),
+			nextKind:   triggers.TargetKindAssistant,
+			nextRef:    idA.String(),
+			want:       true,
+		},
+		{
+			name:       "assistant uppercase and padded incoming spelling match",
+			storedKind: triggers.TargetKindAssistant,
+			storedRef:  idA.String(),
+			nextKind:   triggers.TargetKindAssistant,
+			nextRef:    " " + strings.ToUpper(idA.String()) + " ",
+			want:       true,
+		},
+		{
+			name:       "assistant legacy uppercase stored matches canonical",
+			storedKind: triggers.TargetKindAssistant,
+			storedRef:  strings.ToUpper(idA.String()),
+			nextKind:   triggers.TargetKindAssistant,
+			nextRef:    idA.String(),
+			want:       true,
+		},
+		{
+			name:       "assistant different uuids do not match",
+			storedKind: triggers.TargetKindAssistant,
+			storedRef:  idA.String(),
+			nextKind:   triggers.TargetKindAssistant,
+			nextRef:    idB.String(),
+			want:       false,
+		},
+		{
+			name:       "assistant unparseable stored ref does not match canonical",
+			storedKind: triggers.TargetKindAssistant,
+			storedRef:  "  " + idA.String() + "  ",
+			nextKind:   triggers.TargetKindAssistant,
+			nextRef:    idA.String(),
+			want:       false,
+		},
+		{
+			name:       "non-assistant exact match",
+			storedKind: triggers.TargetKindNoop,
+			storedRef:  "sink-a",
+			nextKind:   triggers.TargetKindNoop,
+			nextRef:    "sink-a",
+			want:       true,
+		},
+		{
+			name:       "non-assistant case difference does not match",
+			storedKind: triggers.TargetKindNoop,
+			storedRef:  "sink-a",
+			nextKind:   triggers.TargetKindNoop,
+			nextRef:    "SINK-A",
+			want:       false,
+		},
+		{
+			name:       "different target kinds do not match",
+			storedKind: triggers.TargetKindAssistant,
+			storedRef:  idA.String(),
+			nextKind:   triggers.TargetKindNoop,
+			nextRef:    idA.String(),
+			want:       false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, tc.want, triggers.SameTarget(tc.storedKind, tc.storedRef, tc.nextKind, tc.nextRef))
+		})
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"sort"
 	"strings"
 	"time"
@@ -16,10 +17,13 @@ import (
 	"github.com/speakeasy-api/gram/server/gen/types"
 	assistantrepo "github.com/speakeasy-api/gram/server/internal/assistants/repo"
 	"github.com/speakeasy-api/gram/server/internal/audit"
+	"github.com/speakeasy-api/gram/server/internal/authz"
 	bgtriggers "github.com/speakeasy-api/gram/server/internal/background/triggers"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
+	"github.com/speakeasy-api/gram/server/internal/environments/envattach"
 	environmentsrepo "github.com/speakeasy-api/gram/server/internal/environments/repo"
+	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/platformtools/core"
 	"github.com/speakeasy-api/gram/server/internal/toolconfig"
 	triggerrepo "github.com/speakeasy-api/gram/server/internal/triggers/repo"
@@ -103,10 +107,12 @@ type ListTriggers struct {
 }
 
 type ConfigureTrigger struct {
+	logger              *slog.Logger
 	db                  *pgxpool.Pool
 	app                 *bgtriggers.App
 	inputSchema         []byte
 	audit               *audit.Logger
+	authz               *authz.Engine
 	assistantSelfScoped bool
 }
 
@@ -120,12 +126,14 @@ func NewAssistantListTriggersTool(db *pgxpool.Pool, app *bgtriggers.App) *ListTr
 	return &ListTriggers{db: db, app: app, assistantSelfScoped: true}
 }
 
-func NewConfigureTriggerTool(db *pgxpool.Pool, app *bgtriggers.App, audit *audit.Logger) *ConfigureTrigger {
+func NewConfigureTriggerTool(logger *slog.Logger, db *pgxpool.Pool, app *bgtriggers.App, audit *audit.Logger, authzEngine *authz.Engine) *ConfigureTrigger {
 	return &ConfigureTrigger{
+		logger:              logger,
 		db:                  db,
 		app:                 app,
 		inputSchema:         buildConfigureTriggerInputSchema(false),
 		audit:               audit,
+		authz:               authzEngine,
 		assistantSelfScoped: false,
 	}
 }
@@ -134,12 +142,14 @@ func NewConfigureTriggerTool(db *pgxpool.Pool, app *bgtriggers.App, audit *audit
 // target_kind/target_ref to the calling assistant principal and strips them
 // from the visible schema, so the LLM cannot redirect a trigger at a sibling
 // assistant in the same project.
-func NewAssistantConfigureTriggerTool(db *pgxpool.Pool, app *bgtriggers.App, audit *audit.Logger) *ConfigureTrigger {
+func NewAssistantConfigureTriggerTool(logger *slog.Logger, db *pgxpool.Pool, app *bgtriggers.App, audit *audit.Logger, authzEngine *authz.Engine) *ConfigureTrigger {
 	return &ConfigureTrigger{
+		logger:              logger,
 		db:                  db,
 		app:                 app,
 		inputSchema:         buildConfigureTriggerInputSchema(true),
 		audit:               audit,
+		authz:               authzEngine,
 		assistantSelfScoped: true,
 	}
 }
@@ -513,15 +523,29 @@ func (t *ConfigureTrigger) upsertTrigger(
 		return nil, err
 	}
 
-	envQueries := environmentsrepo.New(t.db)
-
-	environment, err := envQueries.GetEnvironmentBySlug(ctx, environmentsrepo.GetEnvironmentBySlugParams{
-		ProjectID: *authCtx.ProjectID,
-		Slug:      strings.ToLower(strings.TrimSpace(params.EnvironmentSlug)),
-	})
-	if err != nil {
-		return nil, fmt.Errorf("get environment by slug: %w", err)
+	targetChecks := []authz.Check{authz.Project(authz.ProjectIDOf(*authCtx.ProjectID)).Write()}
+	if targetKind == targetKindAssistant {
+		assistantID, parseErr := uuid.Parse(strings.TrimSpace(params.TargetRef))
+		if parseErr != nil || assistantID == uuid.Nil {
+			return nil, oops.E(oops.CodeBadRequest, parseErr, "invalid target assistant id")
+		}
+		targetChecks = append(targetChecks, authz.Assistant(authz.AssistantIDOf(assistantID), authz.ProjectIDOf(*authCtx.ProjectID)).Write())
 	}
+
+	environment, err := envattach.Authorize(
+		ctx,
+		t.logger,
+		t.authz,
+		t.db,
+		*authCtx.ProjectID,
+		toolconfig.Slug(strings.TrimSpace(params.EnvironmentSlug)),
+		targetChecks...,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	envQueries := environmentsrepo.New(t.db)
 
 	if params.Config == nil {
 		params.Config = map[string]any{}
@@ -600,6 +624,7 @@ func (t *ConfigureTrigger) upsertTrigger(
 			TargetDisplay:  strings.TrimSpace(params.TargetDisplay),
 			Config:         params.Config,
 			Status:         status,
+			BeforeUpdate:   nil,
 		}, func(ctx context.Context, dbtx pgx.Tx, instance triggerrepo.TriggerInstance) error {
 			afterView, err := buildTriggerInstanceSnapshot(instance, t.app.WebhookURL(instance))
 			if err != nil {

@@ -1516,6 +1516,14 @@ func (s *ServiceCore) readableEnvironments(ctx context.Context, projectID uuid.U
 		return nil, nil
 	}
 
+	enforced, err := s.authz.ShouldEnforce(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("check authorization enforcement for assistant environments: %w", err)
+	}
+	if !enforced {
+		return nil, errEnvironmentBindingForbidden
+	}
+
 	rows, err := assistantrepo.New(s.db).ResolveEnvironmentsForWrite(ctx, assistantrepo.ResolveEnvironmentsForWriteParams{ProjectID: projectID, Slugs: slugs})
 	if err != nil {
 		return nil, fmt.Errorf("resolve assistant environments: %w", err)
