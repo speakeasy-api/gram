@@ -1,0 +1,23 @@
+{
+  "server": {
+    "name": "ai.juicebox/mcp",
+    "title": "Juicebox",
+    "description": "Juicebox's hosted MCP server for recruiting analytics, candidates, agents, and outreach.",
+    "version": "1.0.0",
+    "websiteUrl": "https://juicebox.ai",
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://mcp.juicebox.ai/v1"
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "documentationUrl": "https://www.speakeasy.com/docs/ai-control-plane/guides/juicebox",
+      "authDiscoveryStatus": "complete",
+      "authSetup": "dcr",
+      "supportsDcr": true
+    }
+  }
+}
