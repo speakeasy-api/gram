@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { Page } from "@/components/page-layout";
 import { RequireScope } from "@/components/require-scope";
 import {
@@ -81,6 +82,7 @@ export default function Access(): JSX.Element {
 }
 
 function AccessInner() {
+  const isSupportSession = useIsSupportSession();
   const location = useLocation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -236,7 +238,7 @@ function AccessInner() {
         )}
       </Tabs>
 
-      {grantUserId && grantScope && (
+      {!isSupportSession && grantUserId && grantScope && (
         <GrantAccessDialog
           userId={grantUserId}
           scope={grantScope}

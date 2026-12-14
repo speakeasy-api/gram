@@ -87,7 +87,7 @@ func (s *Service) CommitServerIdentityConfiguration(ctx context.Context, payload
 	}
 	// The configuration creates or binds an issuer and client that keep
 	// deciding how members sign in after the session ends.
-	if err := authz.RefuseImpersonatedSession(ctx, "remote sign-in issuer changes"); err != nil {
+	if err := authz.RefuseImpersonatedSession(ctx, "MCP server identity configuration"); err != nil {
 		return nil, err
 	}
 	if payload.TargetServerOnly != nil && *payload.TargetServerOnly {

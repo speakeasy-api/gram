@@ -196,6 +196,12 @@ func (s *Service) CreateServerAndMcpServer(ctx context.Context, payload *gen.Cre
 		return nil, err
 	}
 
+	if payload.UserSessionIssuerID != nil {
+		if err := authz.RefuseImpersonatedSession(ctx, "MCP server identity configuration"); err != nil {
+			return nil, err
+		}
+	}
+
 	logger := s.logger.With(attr.SlogProjectID(authCtx.ProjectID.String()))
 	result, err := s.provisioning.ProvisionDashboardRemoteMCP(ctx, authCtx, DashboardRemoteMCPProvisioningInput{
 		Name:                payload.Name,

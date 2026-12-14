@@ -33,6 +33,7 @@ vi.mock("@/contexts/Sdk", () => ({
 }));
 vi.mock("@/contexts/Auth", () => ({
   useIsPlatformAdmin: () => auth.isPlatformAdmin,
+  useSession: () => ({ organizationOverride: false }),
 }));
 vi.mock("@/hooks/useRBAC", () => ({
   useRBAC: () => ({

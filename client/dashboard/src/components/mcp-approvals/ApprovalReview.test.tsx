@@ -1,18 +1,28 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ApprovalReview } from "./ApprovalReview";
+import { ApprovalReview, RefreshEvidenceButton } from "./ApprovalReview";
 
 const mocks = vi.hoisted(() => ({
   detail: undefined as unknown,
+  support: false,
 }));
 
 vi.mock("@/contexts/Auth", () => ({
   useProject: () => ({ id: "project-id", slug: "test-project" }),
+  useSession: () => ({
+    organizationOverride: mocks.support ? "org-id" : undefined,
+  }),
 }));
 
 vi.mock("@/components/require-scope", () => ({
-  RequireScope: ({ children }: { children: ReactNode }) => <>{children}</>,
+  RequireScope: ({
+    children,
+    disallowSupport,
+  }: {
+    children: ReactNode;
+    disallowSupport?: boolean;
+  }) => (disallowSupport && mocks.support ? null : <>{children}</>),
 }));
 
 vi.mock("@/components/identity-link", () => ({
@@ -25,7 +35,18 @@ vi.mock("@/lib/dates", () => ({
 
 // The evidence panel has its own tests; this file is about who asked.
 vi.mock("@/components/mcp-approvals/EvidencePanel", () => ({
-  EvidenceGroup: ({ children }: { children: ReactNode }) => <>{children}</>,
+  EvidenceGroup: ({
+    children,
+    note,
+  }: {
+    children: ReactNode;
+    note?: ReactNode;
+  }) => (
+    <>
+      {note}
+      {children}
+    </>
+  ),
   EvidencePanel: () => <div>Evidence groups</div>,
   StatusBadge: ({ status }: { status: string }) => <span>{status}</span>,
 }));
@@ -233,4 +254,38 @@ describe("ApprovalReview collapsed evidence", () => {
       screen.getByRole("button", { name: "Refresh evidence" }),
     ).toBeTruthy();
   });
+});
+
+describe("ApprovalReview mutation controls", () => {
+  afterEach(() => {
+    cleanup();
+    mocks.support = false;
+  });
+
+  it.each([false, true])(
+    "keeps evidence readable with support mode %s",
+    (support) => {
+      mocks.support = support;
+      mocks.detail = detail({ status: "pending" });
+
+      render(
+        <>
+          <ApprovalReview requestId="request-id" />
+          <RefreshEvidenceButton
+            requestId="request-id"
+            projectSlug="test-project"
+            ready
+          />
+        </>,
+      );
+
+      expect(screen.getByText("Evidence groups")).toBeTruthy();
+      expect(
+        Boolean(screen.queryByRole("button", { name: "Refresh evidence" })),
+      ).toBe(!support);
+      expect(Boolean(screen.queryByRole("button", { name: /research/i }))).toBe(
+        !support,
+      );
+    },
+  );
 });

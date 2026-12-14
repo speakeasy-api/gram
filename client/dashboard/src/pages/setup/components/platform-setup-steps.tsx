@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { Spinner } from "@/components/ui/Spinner";
 import { useEffect, useState } from "react";
 import { AlertCircle, Check, Copy, Download } from "lucide-react";
@@ -143,6 +144,7 @@ function ObservabilityDownloadButton({
   platform,
   label,
 }: NonNullable<PlatformSetupStep["download"]>): JSX.Element {
+  const isSupportSession = useIsSupportSession();
   const { isDownloading, download } = useObservabilityPluginDownload(
     platform,
     `observability-${platform}.zip`,
@@ -151,7 +153,7 @@ function ObservabilityDownloadButton({
     <Button
       variant="secondary"
       size="sm"
-      disabled={isDownloading}
+      disabled={isSupportSession || isDownloading}
       onClick={() => void download()}
     >
       <Button.LeftIcon>

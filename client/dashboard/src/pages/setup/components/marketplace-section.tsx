@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { useState, type ReactNode } from "react";
 import { apiErrorMessage } from "@/lib/api-error";
 import { Book, ExternalLink, GitBranch, Users } from "lucide-react";
@@ -45,6 +46,7 @@ export function MarketplaceSection({
   publishedHint,
 }: MarketplaceSectionProps): JSX.Element {
   const queryClient = useQueryClient();
+  const isSupportSession = useIsSupportSession();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [dialogMode, setDialogMode] = useState<DialogMode>("publish");
   // throwOnError: false so a failed read degrades to "not published" and the
@@ -101,8 +103,16 @@ export function MarketplaceSection({
       <PublishedRepoRow
         publishStatus={publishStatus}
         hint={publishedHint}
-        onManageCollaborators={() => openDialog("manage")}
+        onManageCollaborators={
+          isSupportSession ? undefined : () => openDialog("manage")
+        }
       />
+    );
+  } else if (isSupportSession) {
+    body = (
+      <p className="text-muted-foreground text-sm">
+        Publishing is unavailable in support sessions.
+      </p>
     );
   } else {
     body = <PublishPrompt onPublish={() => openDialog("publish")} />;
@@ -178,7 +188,7 @@ function PublishedRepoRow({
 }: {
   publishStatus: PublishStatusResult;
   hint?: string;
-  onManageCollaborators: () => void;
+  onManageCollaborators?: () => void;
 }): JSX.Element {
   return (
     <div className="border-border bg-card flex flex-col gap-3 border p-4 sm:flex-row sm:items-center">
@@ -202,10 +212,12 @@ function PublishedRepoRow({
           so the repo is discoverable from your team's agents.
         </p>
       </div>
-      <Button variant="secondary" size="sm" onClick={onManageCollaborators}>
-        <Users className="h-4 w-4" />
-        Manage collaborators
-      </Button>
+      {onManageCollaborators && (
+        <Button variant="secondary" size="sm" onClick={onManageCollaborators}>
+          <Users className="h-4 w-4" />
+          Manage collaborators
+        </Button>
+      )}
     </div>
   );
 }

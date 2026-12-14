@@ -30,6 +30,9 @@ const state = vi.hoisted(() => ({
   pluginWrite: false,
   orgAdmin: false,
   canReadServers: false,
+  supportSession: false,
+  connected: true,
+  configurationWriteAllowed: false,
 }));
 vi.mock("@/hooks/usePluginWriteAccess", () => ({
   usePluginWriteAccess: () => state.orgAdmin || state.pluginWrite,
@@ -97,7 +100,10 @@ const assignments = vi.hoisted(() => ({
   audiences: vi.fn(() => ({})),
 }));
 vi.mock("@/contexts/Auth", () => ({
-  useSession: () => ({ session: "session-a" }),
+  useSession: () => ({
+    session: "session-a",
+    organizationOverride: state.supportSession,
+  }),
   useOrganization: () => ({ id: "org-a" }),
   useProject: () => ({ id: "project-a", slug: "project-a" }),
 }));
@@ -160,7 +166,13 @@ vi.mock("@gram/client/react-query/productFeatures.js", () => ({
 }));
 vi.mock("@gram/client/react-query/publishStatus", () => ({
   invalidateAllPublishStatus: vi.fn(),
-  usePublishStatus: () => ({ data: { connected: true, configured: true } }),
+  usePublishStatus: () => ({
+    data: {
+      connected: state.connected,
+      configured: true,
+      configurationWriteAllowed: state.configurationWriteAllowed,
+    },
+  }),
 }));
 vi.mock("@gram/client/react-query/publishPlugins", () => ({
   usePublishPluginsMutation: (options?: {
@@ -273,6 +285,9 @@ beforeEach(() => {
   state.pluginWrite = false;
   state.orgAdmin = false;
   state.canReadServers = false;
+  state.supportSession = false;
+  state.connected = true;
+  state.configurationWriteAllowed = false;
   serverData.toolsets = undefined;
   serverData.mcpServers = undefined;
   serverData.mcpEndpoints = undefined;
@@ -285,6 +300,45 @@ vi.mock("@gram/client/react-query/plugins", () => ({
   invalidateAllPlugins: vi.fn(),
 }));
 describe("plugin detail permission boundary", () => {
+  it.each([
+    { connected: true, writeAllowed: false },
+    { connected: false, writeAllowed: false },
+    { connected: false, writeAllowed: true },
+  ])(
+    "uses marketplace write eligibility independently of connection readiness (%j)",
+    ({ connected, writeAllowed }) => {
+      state.pluginWrite = true;
+      state.supportSession = true;
+      state.connected = connected;
+      state.configurationWriteAllowed = writeAllowed;
+      renderAdmin("settings", [hostedServer], { autoSyncEnabled: false });
+      expect(screen.getByText("Plugin details")).toBeTruthy();
+      expect(
+        screen.getByRole<HTMLButtonElement>("button", { name: "Edit details" })
+          .disabled,
+      ).toBe(!writeAllowed);
+      expect(
+        screen.getByRole<HTMLButtonElement>("button", { name: "Delete plugin" })
+          .disabled,
+      ).toBe(!writeAllowed);
+    },
+  );
+
+  it("confirms a disconnected support edit without offering to publish", () => {
+    state.pluginWrite = true;
+    state.supportSession = true;
+    state.connected = false;
+    state.configurationWriteAllowed = true;
+    renderAdmin("settings", [hostedServer]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit details" }));
+    updateOutcome.mockImplementationOnce((options) => options.onSuccess?.({}));
+    fireEvent.submit(screen.getByLabelText("Name").closest("form")!);
+
+    expect(toastSuccess).toHaveBeenCalledWith("Plugin updated");
+    expect(publish).not.toHaveBeenCalled();
+  });
+
   it("does not refetch the deleted plugin before navigation", async () => {
     state.pluginWrite = true;
     renderAdmin("settings");

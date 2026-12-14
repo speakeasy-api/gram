@@ -9,6 +9,10 @@ const state = vi.hoisted(() => ({
   issuer: undefined as { projectId?: string } | undefined,
   issuerError: false,
   scopes: [] as string[],
+  supportSession: {} as {
+    organizationOverride?: boolean;
+    impersonatorEmail?: string;
+  },
   grantsLoading: false,
 }));
 
@@ -20,6 +24,7 @@ vi.mock("@gram/client/react-query/userSessionIssuer.js", () => ({
 }));
 vi.mock("@/contexts/Auth", () => ({
   useOrganization: () => ({ id: "org_1" }),
+  useSession: () => state.supportSession,
 }));
 vi.mock("@/hooks/useRBAC", () => ({
   useRBAC: () => ({
@@ -34,8 +39,24 @@ describe("useCanManageIssuerClients", () => {
     state.issuer = undefined;
     state.issuerError = false;
     state.scopes = [];
+    state.supportSession = {};
     state.grantsLoading = false;
   });
+
+  it.each([
+    { organizationOverride: true },
+    { impersonatorEmail: "support@example.test" },
+  ])(
+    "disallows managing sign-in clients in a support session (%j)",
+    (session) => {
+      state.supportSession = session;
+      state.issuer = { projectId: "project_1" };
+      state.scopes = ["project:write@project_1", "org:admin@org_1"];
+      expect(
+        renderHook(() => useCanManageIssuerClients("issuer_1")).result.current,
+      ).toBe(false);
+    },
+  );
 
   it("reads false until the issuer has loaded", () => {
     state.scopes = ["project:write@project_1", "org:admin@org_1"];

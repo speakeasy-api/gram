@@ -38,6 +38,7 @@ vi.mock("@/components/require-scope", () => ({
 }));
 
 vi.mock("@/contexts/Auth", () => ({
+  useSession: () => ({}),
   useOrganization: () => ({ id: "org-1" }),
 }));
 

@@ -135601,12 +135601,15 @@ components:
                 codex_observability_plugin:
                     type: string
                     description: Slug of the generated Codex observability plugin in the published marketplace — install as `<slug>@<marketplace name>`. Present when connected.
+                configuration_write_allowed:
+                    type: boolean
+                    description: Whether the current session can edit plugin configuration under the marketplace restrictions. Does not replace plugin write authorization.
                 configured:
                     type: boolean
                     description: Whether GitHub publishing is configured on the server.
                 connected:
                     type: boolean
-                    description: Whether this project has a GitHub connection.
+                    description: Whether this project's GitHub marketplace connection is ready to publish.
                 cursor_observability_plugin:
                     type: string
                     description: Slug of the generated Cursor observability plugin in the published marketplace — the value to mark required in Cursor's team marketplace. Present when connected.

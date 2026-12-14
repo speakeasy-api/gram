@@ -375,8 +375,11 @@ type GetPublishStatusResponseBody struct {
 	ObservabilityPublished *bool `form:"observability_published,omitempty" json:"observability_published,omitempty" xml:"observability_published,omitempty"`
 	// Whether GitHub publishing is configured on the server.
 	Configured *bool `form:"configured,omitempty" json:"configured,omitempty" xml:"configured,omitempty"`
-	// Whether this project has a GitHub connection.
+	// Whether this project's GitHub marketplace connection is ready to publish.
 	Connected *bool `form:"connected,omitempty" json:"connected,omitempty" xml:"connected,omitempty"`
+	// Whether the current session can edit plugin configuration under the
+	// marketplace restrictions. Does not replace plugin write authorization.
+	ConfigurationWriteAllowed *bool `form:"configuration_write_allowed,omitempty" json:"configuration_write_allowed,omitempty" xml:"configuration_write_allowed,omitempty"`
 	// GitHub repo owner, if connected.
 	RepoOwner *string `form:"repo_owner,omitempty" json:"repo_owner,omitempty" xml:"repo_owner,omitempty"`
 	// GitHub repo name, if connected.
@@ -7938,6 +7941,7 @@ func NewGetPublishStatusPublishStatusResultOK(body *GetPublishStatusResponseBody
 		ObservabilityPublished:     *body.ObservabilityPublished,
 		Configured:                 *body.Configured,
 		Connected:                  *body.Connected,
+		ConfigurationWriteAllowed:  body.ConfigurationWriteAllowed,
 		RepoOwner:                  body.RepoOwner,
 		RepoName:                   body.RepoName,
 		RepoURL:                    body.RepoURL,

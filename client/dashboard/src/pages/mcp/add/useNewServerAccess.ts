@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { useOrganization, useProject, useUser } from "@/contexts/Auth";
 import { useSdkClient } from "@/contexts/Sdk";
 import { useRBAC } from "@/hooks/useRBAC";
@@ -64,7 +65,8 @@ export function useNewServerAccess(): NewServerAccess {
   const project = useProject();
   const organization = useOrganization();
   const { hasScope } = useRBAC();
-  const canShare = hasScope("org:admin", organization.id);
+  const isSupportSession = useIsSupportSession();
+  const canShare = !isSupportSession && hasScope("org:admin", organization.id);
   const preview = useResourceAudience(
     { resourceKind: "mcp", projectId: project.id },
     undefined,

@@ -11,6 +11,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers"
+	"github.com/speakeasy-api/gram/server/internal/plugins/configwrite"
 	pluginsrepo "github.com/speakeasy-api/gram/server/internal/plugins/repo"
 )
 
@@ -81,23 +82,26 @@ func hasPluginMembershipForBackend(ctx context.Context, queries *pluginsrepo.Que
 	return attached, nil
 }
 
-// requestPluginPublicationForBackend records a durable package refresh in the
-// metadata transaction when a plugin carries the metadata's server.
+// requestPluginPublicationForBackend authorizes package changes and records a
+// durable refresh in the metadata transaction when a plugin carries the server.
 func (s *Service) requestPluginPublicationForBackend(ctx context.Context, tx pgx.Tx, authCtx *contextvalues.AuthContext, backend *resolvedMetadataBackend) error {
-	// Without outbox emission there is no need to probe membership, but
-	// the package-content lock must still serialize this mutation with a pause.
-	if !s.publicationRequests.Enabled {
-		if err := s.publicationRequests.Project(ctx, tx, authCtx.ActiveOrganizationID, *authCtx.ProjectID, authCtx.UserID); err != nil {
-			return fmt.Errorf("lock plugin package content: %w", err)
+	// Marketplace authorization applies even if durable emission is off.
+	// The package-content lock must still serialize ordinary legacy writes
+	// with a pause, even when no publication request is enqueued.
+	restricted := configwrite.Refusal(ctx) != nil
+	if restricted || s.publicationRequests.Enabled {
+		attached, err := hasPluginMembershipForBackend(ctx, pluginsrepo.New(tx), authCtx, backend)
+		if err != nil {
+			return err
 		}
-		return nil
-	}
-	attached, err := hasPluginMembershipForBackend(ctx, pluginsrepo.New(tx), authCtx, backend)
-	if err != nil {
-		return err
-	}
-	if !attached {
-		return nil
+		if !attached && s.publicationRequests.Enabled {
+			return nil
+		}
+		if attached && restricted {
+			if err := configwrite.Require(ctx, tx, authCtx.ActiveOrganizationID, *authCtx.ProjectID); err != nil {
+				return fmt.Errorf("authorize metadata package change: %w", err)
+			}
+		}
 	}
 	if err := s.publicationRequests.Project(ctx, tx, authCtx.ActiveOrganizationID, *authCtx.ProjectID, authCtx.UserID); err != nil {
 		return fmt.Errorf("request plugin publication: %w", err)
@@ -111,7 +115,7 @@ func (s *Service) requestPluginPublicationForBackend(ctx context.Context, tx pgx
 // nothing. Best-effort: failures are logged, and the periodic publisher sweep
 // remains the safety net.
 func (s *Service) publishPluginsForBackend(ctx context.Context, authCtx *contextvalues.AuthContext, backend *resolvedMetadataBackend) {
-	if s.publisher == nil {
+	if s.publisher == nil || configwrite.Refusal(ctx) != nil {
 		return
 	}
 	queries := pluginsrepo.New(s.db)

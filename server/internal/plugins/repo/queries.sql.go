@@ -4246,6 +4246,18 @@ func (q *Queries) SyncMcpServerDisplayName(ctx context.Context, arg SyncMcpServe
 	return result.RowsAffected(), nil
 }
 
+const tryLockPluginRepositoryBinding = `-- name: TryLockPluginRepositoryBinding :one
+SELECT pg_try_advisory_xact_lock(hashtextextended('plugin-repository:' || CAST($1 AS uuid)::text, 0)) AS locked
+`
+
+// Optional package updates must not wait for a publisher while holding other resource locks.
+func (q *Queries) TryLockPluginRepositoryBinding(ctx context.Context, projectID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, tryLockPluginRepositoryBinding, projectID)
+	var locked bool
+	err := row.Scan(&locked)
+	return locked, err
+}
+
 const tryLockPluginRepositoryBindingSession = `-- name: TryLockPluginRepositoryBindingSession :one
 SELECT pg_try_advisory_lock(hashtextextended('plugin-repository:' || CAST($1 AS uuid)::text, 0)) AS locked
 `

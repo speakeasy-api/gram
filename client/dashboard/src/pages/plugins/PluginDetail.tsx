@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { SourceMcpIcon } from "@/components/sources/SourceCard";
 import { apiErrorMessage } from "@/lib/api-error";
 import { McpEntityCard } from "@/components/mcp/McpEntityCard";
@@ -216,7 +217,9 @@ function PluginDetailContent({
   const { hasScope } = useRBAC();
   const organization = useOrganization();
   const canAdmin = hasScope("org:admin", organization.id);
-  const canPublish = usePluginWriteAccess();
+  const pluginWriteAccess = usePluginWriteAccess();
+  const isSupportSession = useIsSupportSession();
+  const canRepublish = pluginWriteAccess && !isSupportSession;
   const location = useLocation();
   const project = useProject();
   const queryClient = useQueryClient();
@@ -252,9 +255,15 @@ function PluginDetailContent({
   useRecentLabelOverride(location.pathname, plugin.name);
   // Polled so the publish-freshness badges/banner pick up the Temporal
   // generator-rollout schedule's auto-sync without a manual refresh.
-  const { data: publishStatus } = usePublishStatus(scope, undefined, {
-    refetchInterval: 5_000,
-  });
+  const { data: publishStatus, isError: publishStatusFailed } =
+    usePublishStatus(scope, undefined, {
+      refetchInterval: 5_000,
+    });
+  const canEditPlugin =
+    pluginWriteAccess &&
+    (!isSupportSession ||
+      (!publishStatusFailed &&
+        publishStatus?.configurationWriteAllowed === true));
 
   const client = useSdkClient();
   const { isDownloading, download } = usePluginPackageDownload(
@@ -379,18 +388,18 @@ function PluginDetailContent({
   isPublishingRef.current = publishMutation.isPending;
   const handlePublish = useCallback(
     (githubUsernames: string[]) => {
-      if (!canPublish || isPublishingRef.current) return;
+      if (!canRepublish || isPublishingRef.current) return;
       publishModeRef.current = "publish";
       publishMutate({
         security: { sessionHeaderGramSession: "" },
         request: { publishPluginsRequestBody: { githubUsernames } },
       });
     },
-    [canPublish, publishMutate],
+    [canRepublish, publishMutate],
   );
   const handleAddCollaborators = useCallback(
     (githubUsernames: string[]) => {
-      if (!canPublish || isPublishingRef.current) return;
+      if (!canRepublish || isPublishingRef.current) return;
       publishModeRef.current = "manage";
       publishMutate({
         security: { sessionHeaderGramSession: "" },
@@ -402,7 +411,7 @@ function PluginDetailContent({
         },
       });
     },
-    [canPublish, publishMutate],
+    [canRepublish, publishMutate],
   );
 
   // Undefined (an older cached record) reads as on, the server's default.
@@ -416,7 +425,10 @@ function PluginDetailContent({
   // there's nowhere to publish to.
   const offerPublish = useCallback(
     (message: string, held: boolean = autoSyncOff) => {
-      if (!canPublish || !publishStatus?.configured) return;
+      if (!canRepublish || !publishStatus?.configured) {
+        toast.success(message);
+        return;
+      }
       if (publishStatus.connected) {
         toast.success(message, {
           description: held
@@ -433,7 +445,7 @@ function PluginDetailContent({
       });
     },
     [
-      canPublish,
+      canRepublish,
       publishStatus?.configured,
       publishStatus?.connected,
       autoSyncOff,
@@ -472,7 +484,7 @@ function PluginDetailContent({
   });
 
   const handleRemoveServer = (server: PluginServer) => {
-    if (!canPublish) return;
+    if (!canEditPlugin) return;
     removeServerMutation.mutate({
       security: { sessionHeaderGramSession: "" },
       request: { id: server.id, pluginId: pluginId! },
@@ -481,7 +493,7 @@ function PluginDetailContent({
 
   const handleUpdate: React.FormEventHandler<HTMLFormElement> = (e) => {
     e.preventDefault();
-    if (!canPublish) return;
+    if (!canEditPlugin) return;
     const fd = new FormData(e.currentTarget);
     updateMutation.mutate({
       security: { sessionHeaderGramSession: "" },
@@ -526,7 +538,7 @@ function PluginDetailContent({
   // Sends the plugin's current details back unchanged: the server refuses to
   // turn auto sync off in the same update as an edit.
   const handleAutoSyncChange = (enabled: boolean) => {
-    if (!canPublish) return;
+    if (!canEditPlugin) return;
     setAutoSyncError(null);
     autoSyncMutation.mutate({
       security: { sessionHeaderGramSession: "" },
@@ -569,7 +581,7 @@ function PluginDetailContent({
   // Sends the plugin's current details back unchanged, like the auto sync
   // switch, so only this setting changes.
   const handleAutoAddServersChange = (enabled: boolean) => {
-    if (!canPublish) return;
+    if (!canEditPlugin) return;
     autoAddServersMutation.mutate({
       security: { sessionHeaderGramSession: "" },
       request: {
@@ -585,7 +597,7 @@ function PluginDetailContent({
   };
 
   const handleDelete = () => {
-    if (!canPublish) return;
+    if (!canEditPlugin) return;
     deleteMutation.mutate({
       security: { sessionHeaderGramSession: "" },
       request: { id: pluginId! },
@@ -596,7 +608,7 @@ function PluginDetailContent({
   const handleAddServers = async (
     keys: string[],
   ): Promise<ServerPickerResult[]> => {
-    if (!canPublish) return [];
+    if (!canEditPlugin) return [];
     const results: ServerPickerResult[] = [];
     for (const key of keys) {
       const option = serverOptions.find(
@@ -786,7 +798,9 @@ function PluginDetailContent({
             }
             isLoading={isLoadingServers}
             metadataUnavailable={!canReadServers || !!toolsetsQuery.error}
-            onRemove={canPublish ? () => handleRemoveServer(server) : undefined}
+            onRemove={
+              canEditPlugin ? () => handleRemoveServer(server) : undefined
+            }
             lastPublishedAt={publishStatus?.lastPublishedAt}
           />
         ))}
@@ -847,7 +861,9 @@ function PluginDetailContent({
     ...(showAssignments
       ? [sectionTab(PLUGIN_ASSIGNMENTS_SECTION_ID, "Assignments")]
       : []),
-    ...(canPublish ? [sectionTab(PLUGIN_SETTINGS_SECTION_ID, "Settings")] : []),
+    ...(pluginWriteAccess
+      ? [sectionTab(PLUGIN_SETTINGS_SECTION_ID, "Settings")]
+      : []),
   ];
 
   return (
@@ -888,7 +904,7 @@ function PluginDetailContent({
           }
           controls={
             <Stack direction="horizontal" gap={2} align="center">
-              {canPublish && (
+              {canRepublish && (
                 <MarketplaceSyncButton
                   publishStatus={publishStatus}
                   isPending={publishMutation.isPending}
@@ -1001,7 +1017,7 @@ function PluginDetailContent({
                 </SettingsSection.Description>
               </SettingsSection.Header>
               <div className="flex items-center gap-2">
-                {canPublish && canReadServers && (
+                {canEditPlugin && canReadServers && (
                   <Button
                     variant="secondary"
                     size="sm"
@@ -1068,6 +1084,7 @@ function PluginDetailContent({
                 <Button
                   variant="secondary"
                   size="sm"
+                  disabled={!canEditPlugin}
                   onClick={() => setIsAssignmentsOpen(true)}
                 >
                   <Button.LeftIcon>
@@ -1081,7 +1098,7 @@ function PluginDetailContent({
           </SettingsSection>
         )}
 
-        {section === PLUGIN_SETTINGS_SECTION_ID && canPublish && (
+        {section === PLUGIN_SETTINGS_SECTION_ID && pluginWriteAccess && (
           <>
             <SettingsSection>
               <SettingsSection.Header>
@@ -1118,7 +1135,11 @@ function PluginDetailContent({
                       : "Edits sync to your marketplace automatically."}
                   </SettingsSection.FooterHint>
                   <SettingsSection.FooterActions>
-                    <Button size="sm" onClick={() => setIsEditOpen(true)}>
+                    <Button
+                      size="sm"
+                      disabled={!canEditPlugin}
+                      onClick={() => setIsEditOpen(true)}
+                    >
                       Edit details
                     </Button>
                   </SettingsSection.FooterActions>
@@ -1147,14 +1168,14 @@ function PluginDetailContent({
                       aria-labelledby="plugin-auto-sync-label"
                       checked={!autoSyncOff}
                       onCheckedChange={handleAutoSyncChange}
-                      disabled={autoSyncMutation.isPending}
+                      disabled={!canEditPlugin || autoSyncMutation.isPending}
                     />
                   </div>
                   {autoSyncError && (
                     <Alert variant="warning" title={null}>
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <span>{autoSyncError}</span>
-                        {publishStatus?.connected && (
+                        {canRepublish && publishStatus?.connected && (
                           <Button
                             size="sm"
                             variant="secondary"
@@ -1192,7 +1213,9 @@ function PluginDetailContent({
                       aria-labelledby="plugin-auto-add-servers-label"
                       checked={plugin.autoAddServersEnabled === true}
                       onCheckedChange={handleAutoAddServersChange}
-                      disabled={autoAddServersMutation.isPending}
+                      disabled={
+                        !canEditPlugin || autoAddServersMutation.isPending
+                      }
                     />
                   </div>
                 </SettingsSection.Body>
@@ -1219,6 +1242,7 @@ function PluginDetailContent({
                   </div>
                   <Button
                     variant="destructive-primary"
+                    disabled={!canEditPlugin}
                     onClick={() => setIsDeleteOpen(true)}
                   >
                     Delete plugin
@@ -1230,7 +1254,7 @@ function PluginDetailContent({
         )}
       </div>
 
-      {canPublish && (
+      {canEditPlugin && (
         <>
           {/* Edit Dialog */}
           <Dialog open={isEditOpen} onOpenChange={setIsEditOpen}>
@@ -1336,12 +1360,12 @@ function PluginDetailContent({
                 ? "No MCP servers available. Create an MCP server in this project first."
                 : "All available MCP servers have already been added to this plugin."
             }
-            canWrite={canPublish}
+            canWrite={canEditPlugin}
             permissionMessage="Only people who can edit this plugin can add servers."
             onSubmit={handleAddServers}
             announceAdded={(count) => {
               const message = `${count} ${count === 1 ? "server" : "servers"} added to plugin`;
-              if (canPublish && publishStatus?.configured) {
+              if (canRepublish && publishStatus?.configured) {
                 offerPublish(message);
               } else {
                 toast.success(message);

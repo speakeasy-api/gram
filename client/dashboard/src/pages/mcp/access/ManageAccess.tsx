@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import type { ToolSource } from "@/pages/access/useServerTools";
 import { supportsAudienceReading } from "./manageAccessState";
 import {
@@ -172,7 +173,8 @@ export function ManageAccess({
     [entries],
   );
   const isAdmin = hasAnyScope(["org:admin"]);
-  const canManage = isAdmin && supportsEditing;
+  const isSupportSession = useIsSupportSession();
+  const canManage = !isSupportSession && isAdmin && supportsEditing;
   const showPlugins = isAdmin && rolePlugins !== undefined;
   const [page, setPage] = useState(0);
   // Which kind of principal the picker is open for.

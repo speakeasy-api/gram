@@ -375,6 +375,9 @@ func (s *Service) approveSuggestion(
 			approval.outcome = "partially_applied"
 		}
 	}
+	if err := guardSkillPackageContent(ctx, dbtx, *authCtx.ProjectID, suggestion.SkillID, true); err != nil {
+		return approval, err
+	}
 	if err := lockPluginPackageContent(ctx, dbtx, *authCtx.ProjectID); err != nil {
 		return approval, oops.E(oops.CodeUnexpected, err, "lock approved skill package content").LogError(ctx, logger)
 	}

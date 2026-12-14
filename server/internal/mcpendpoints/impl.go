@@ -34,6 +34,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcpservers"
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/serveraccess"
+	"github.com/speakeasy-api/gram/server/internal/mcpservers/tombstone"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
 	metamcprepo "github.com/speakeasy-api/gram/server/internal/metamcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/middleware"
@@ -227,6 +228,9 @@ func (s *Service) CreateMcpEndpoint(ctx context.Context, payload *gen.CreateMcpE
 		return nil, oops.E(oops.CodeConflict, nil, "mcp endpoint slug already exists for this domain").LogError(ctx, logger)
 	}
 
+	if err := requireEndpointPackageWrite(ctx, dbtx, authCtx, []uuid.NullUUID{mcpServerID}, metaMcpServerID); err != nil {
+		return nil, err
+	}
 	created, err := txRepo.CreateMCPEndpoint(ctx, repo.CreateMCPEndpointParams{
 		ProjectID:       *authCtx.ProjectID,
 		CustomDomainID:  customDomainID,
@@ -324,7 +328,7 @@ func (s *Service) attachToDefaultPlugin(ctx context.Context, dbtx pgx.Tx, authCt
 // publish as its first and would get a marketplace repo it has no packages
 // for.
 func (s *Service) triggerPluginPublish(ctx context.Context, authCtx *contextvalues.AuthContext, attached, pluginCreated bool) {
-	if !attached || !s.pluginsGitHubEnabled {
+	if !attached || !s.pluginsGitHubEnabled || authz.RefuseImpersonatedSession(ctx, "plugin publishing") != nil {
 		return
 	}
 
@@ -714,6 +718,9 @@ func (s *Service) UpdateMcpEndpoint(ctx context.Context, payload *gen.UpdateMcpE
 		rootMarker = pgtype.Bool{Bool: true, Valid: true}
 	}
 
+	if err := requireEndpointPackageWrite(ctx, dbtx, authCtx, []uuid.NullUUID{existing.McpServerID, mcpServerID}, existing.MetaMcpServerID, metaMcpServerID); err != nil {
+		return nil, err
+	}
 	updated, err := txRepo.UpdateMCPEndpoint(ctx, repo.UpdateMCPEndpointParams{
 		CustomDomainID:  customDomainID,
 		McpServerID:     mcpServerID,
@@ -895,6 +902,9 @@ func (s *Service) DeleteMcpEndpoint(ctx context.Context, payload *gen.DeleteMcpE
 			}
 		}
 	}
+	if err := requireEndpointPackageWrite(ctx, dbtx, authCtx, []uuid.NullUUID{existing.McpServerID}, existing.MetaMcpServerID); err != nil {
+		return err
+	}
 	deleted, err := txRepo.DeleteMCPEndpoint(ctx, repo.DeleteMCPEndpointParams{
 		ID:        endpointID,
 		ProjectID: *authCtx.ProjectID,
@@ -1014,6 +1024,9 @@ func lockEndpointMutationScope(ctx context.Context, tx pgx.Tx, authCtx *contextv
 	}
 	if err := networkingressrepo.New(tx).AcquireNetworkIngressOrganizationLock(ctx, authCtx.ActiveOrganizationID); err != nil {
 		return fmt.Errorf("lock network ingress lifecycle: %w", err)
+	}
+	if err := tombstone.LockPackageWrites(ctx, tx, *authCtx.ProjectID); err != nil {
+		return fmt.Errorf("lock marketplace package writes: %w", err)
 	}
 	if err := admission.LockProject(ctx, tx, *authCtx.ProjectID); err != nil {
 		return fmt.Errorf("lock distribution admission: %w", err)

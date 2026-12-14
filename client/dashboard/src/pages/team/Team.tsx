@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { IdentityLink } from "@/components/identity-link";
 import { AnyField } from "@/components/moon/any-field";
 import { InputField } from "@/components/moon/input-field";
@@ -133,6 +134,7 @@ type MemberMenuDeps = {
   /** This member's access tab, where their killswitches are managed. */
   identityAccessHref: (userId: string) => string | null;
   canUseKillswitch: boolean;
+  isSupportSession: boolean;
   navigate: ReturnType<typeof useNavigate>;
   roleIdsByUserId: Map<string, string[]>;
   scimManaged: boolean;
@@ -214,7 +216,7 @@ function getMemberMenuModel(
     scimManaged: deps.scimManaged,
     showChallenges: true,
     showKillswitch: deps.canUseKillswitch && identityAccessHref !== null,
-    showManageRoles: true,
+    showManageRoles: !deps.isSupportSession,
   };
 }
 
@@ -307,6 +309,7 @@ export default function Team(): JSX.Element {
 }
 
 function TeamInner() {
+  const isSupportSession = useIsSupportSession();
   const isDark = useIsDarkTheme();
   const organization = useOrganization();
   const user = useUser();
@@ -526,7 +529,9 @@ function TeamInner() {
     invite: OrganizationInvitation,
     roleId: string,
   ) => {
-    if (!roleId || roleId === getInviteRoleId(invite)) return;
+    if (isSupportSession || !roleId || roleId === getInviteRoleId(invite)) {
+      return;
+    }
 
     updateInviteRoleMutation.mutate(
       {
@@ -601,6 +606,7 @@ function TeamInner() {
     challengesHref: orgRoutes.access.challenges.href(),
     identityAccessHref: memberAccessHref,
     canUseKillswitch: killswitchAccess.canAccess,
+    isSupportSession,
     navigate,
     roleIdsByUserId,
     scimManaged: Boolean(organization.scimEnabled),
@@ -852,10 +858,10 @@ function TeamInner() {
       width: "180px",
       render: (invite) => {
         const inviteRole = getInviteRole(invite);
-        if (roles.length === 0) {
+        if (isSupportSession || roles.length === 0) {
           return (
             <Text variant="body" className="text-muted-foreground">
-              {invite.roleSlug ?? "—"}
+              {inviteRole?.name ?? invite.roleSlug ?? "—"}
             </Text>
           );
         }

@@ -312,6 +312,13 @@ func TestCommitServerIdentityConfigurationAssociatesOnlyTheTargetServer(t *testi
 	providerID := createServerIdentityProvider(t, ctx, ti, "assoc-commit-provider", "", false, []string{"client_secret_basic"})
 	clientID := createServerIdentityClient(t, ctx, ti, "assoc-commit-client", providerID, false)
 
+	before := remoteSessionTablesSnapshot(t, ctx, ti)
+	_, supportErr := ti.service.CommitServerIdentityConfiguration(supportSessionContext(t, ctx, ""), existingServerIdentityPayload(targetID, providerID, clientID))
+	requireSupportSessionRefusal(t, supportErr)
+	require.Equal(t, before, remoteSessionTablesSnapshot(t, ctx, ti))
+	require.Empty(t, associatedClients(t, ctx, ti.conn, projectID, targetID))
+	require.Empty(t, offeredAuthClients(t, ctx, ti.conn, targetID))
+
 	_, err := ti.service.CommitServerIdentityConfiguration(ctx, existingServerIdentityPayload(targetID, providerID, clientID))
 	require.NoError(t, err)
 

@@ -9,8 +9,67 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
+	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/plugins/configwrite"
 	pluginsrepo "github.com/speakeasy-api/gram/server/internal/plugins/repo"
+	"github.com/speakeasy-api/gram/server/internal/plugins/roledelivery"
 )
+
+// requireToolsetPackageWrite guards package-affecting changes without
+// preventing edits to toolsets that no marketplace package carries.
+func requireToolsetPackageWrite(ctx context.Context, tx pgx.Tx, actor *contextvalues.AuthContext, toolsetID uuid.UUID) error {
+	if configwrite.Refusal(ctx) == nil {
+		return nil
+	}
+	attached, err := pluginsrepo.New(tx).HasPluginMembershipForToolset(ctx, pluginsrepo.HasPluginMembershipForToolsetParams{ProjectID: *actor.ProjectID, ToolsetID: toolsetID})
+	if err != nil {
+		return oops.E(oops.CodeUnexpected, err, "check toolset plugin membership")
+	}
+	if !attached {
+		return nil
+	}
+	if err := configwrite.Require(ctx, tx, actor.ActiveOrganizationID, *actor.ProjectID); err != nil {
+		return fmt.Errorf("authorize marketplace package change: %w", err)
+	}
+	return nil
+}
+
+// requireHostedServerPackageWrite also sees a disabled canonical server whose
+// stored display name remains part of the plugin configuration.
+func requireHostedServerPackageWrite(ctx context.Context, tx pgx.Tx, organizationID string, projectID, serverID uuid.UUID) error {
+	if configwrite.Refusal(ctx) == nil {
+		return nil
+	}
+	attached, err := pluginsrepo.New(tx).HasPluginMembershipForMCPServer(ctx, pluginsrepo.HasPluginMembershipForMCPServerParams{ProjectID: projectID, McpServerID: serverID})
+	if err != nil {
+		return oops.E(oops.CodeUnexpected, err, "check hosted server plugin membership")
+	}
+	if !attached {
+		return nil
+	}
+	if err := configwrite.Require(ctx, tx, organizationID, projectID); err != nil {
+		return fmt.Errorf("authorize hosted server package change: %w", err)
+	}
+	return nil
+}
+
+// reconcileToolsetPluginContent may attach an otherwise unattached toolset to
+// role plugins. Support sessions in connected projects may edit unattached
+// toolsets, but may not change marketplace membership as a side effect.
+func reconcileToolsetPluginContent(ctx context.Context, tx pgx.Tx, actor *contextvalues.AuthContext, toolsetID uuid.UUID) ([]uuid.UUID, error) {
+	allowed, err := configwrite.Allowed(ctx, pluginsrepo.New(tx), actor.ActiveOrganizationID, *actor.ProjectID)
+	if err != nil {
+		return nil, fmt.Errorf("check role plugin write eligibility: %w", err)
+	}
+	if !allowed {
+		return nil, nil
+	}
+	removed, err := roledelivery.ContentChanged(ctx, tx, actor.ActiveOrganizationID, *actor.ProjectID, toolsetID, nil)
+	if err != nil {
+		return nil, fmt.Errorf("reconcile role plugin content: %w", err)
+	}
+	return removed, nil
+}
 
 // toolsetCarriedByPlugin reports, inside the mutation's transaction, whether a
 // plugin carries the toolset directly or through an enabled MCP server it

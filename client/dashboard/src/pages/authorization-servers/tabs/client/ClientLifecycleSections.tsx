@@ -41,7 +41,11 @@ export function ClientLifecycleSections({
             />
             {isRotatableRegistration(client) && issuerRegistrationEndpoint && (
               <div>
-                <RequireScope scope="org:admin" level="component">
+                <RequireScope
+                  scope="org:admin"
+                  level="component"
+                  disallowSupport
+                >
                   <Button
                     variant="secondary"
                     onClick={() => setShowRotate(true)}
@@ -55,7 +59,7 @@ export function ClientLifecycleSections({
         </Card.Content>
       </Card>
 
-      <RequireScope scope="org:admin" level="component">
+      <RequireScope scope="org:admin" level="component" disallowSupport>
         <Card>
           <Card.Header>Duplicate</Card.Header>
           <Card.Content>
@@ -86,7 +90,7 @@ export function ClientLifecycleSections({
               Deleting this client is permanent and revokes all of its sessions.
             </Text>
             <div>
-              <RequireScope scope="org:admin" level="component">
+              <RequireScope scope="org:admin" level="component" disallowSupport>
                 <Button
                   variant="destructive-primary"
                   onClick={() => setShowDelete(true)}

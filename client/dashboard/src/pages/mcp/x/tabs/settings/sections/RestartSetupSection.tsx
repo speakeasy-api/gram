@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { useState } from "react";
 import { ListRestart } from "lucide-react";
 import { useNavigate } from "react-router";
@@ -25,12 +26,14 @@ export function RestartSetupSection({
   mcpServer: McpServer;
 }): JSX.Element {
   const sdk = useSdkClient();
+  const isSupportSession = useIsSupportSession();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const routes = useRoutes();
   const [pending, setPending] = useState(false);
 
   const restart = async () => {
+    if (isSupportSession) return;
     setPending(true);
     try {
       await sdk.mcpServers.setSetupGuideCompleted({
@@ -63,11 +66,15 @@ export function RestartSetupSection({
         <SettingsSection.Body>
           <ServerControlRow
             title="Restart setup"
-            description="Walk through this server’s guided setup again. Saved credentials and the connection stay in place until you change them."
+            description={
+              isSupportSession
+                ? "Guided setup cannot be restarted during a support session."
+                : "Walk through this server’s guided setup again. Saved credentials and the connection stay in place until you change them."
+            }
           >
             <Button
               variant="secondary"
-              disabled={pending}
+              disabled={pending || isSupportSession}
               onClick={() => void restart()}
             >
               <Button.LeftIcon>

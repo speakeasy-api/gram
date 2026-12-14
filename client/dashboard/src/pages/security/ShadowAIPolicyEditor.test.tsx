@@ -41,8 +41,14 @@ vi.mock("nuqs", () => ({
 // The real gate reads grants and the access-request API; a marker is enough
 // to show which controls sit behind it.
 vi.mock("@/components/require-scope", () => ({
-  RequireScope: ({ children }: { children: ReactNode }) => (
-    <div data-testid="read-only-gate">{children}</div>
+  RequireScope: ({
+    children,
+  }: {
+    children: ReactNode | ((state: { disabled: boolean }) => ReactNode);
+  }) => (
+    <div data-testid="read-only-gate">
+      {typeof children === "function" ? children({ disabled: true }) : children}
+    </div>
   ),
 }));
 
@@ -145,13 +151,22 @@ function LocationDisplay() {
 
 const currentPath = () => screen.getByTestId("location").textContent;
 
-function renderEditor(target: RiskPolicy | null, readOnly = false) {
+function renderEditor(
+  target: RiskPolicy | null,
+  readOnly: boolean | "support" = false,
+) {
   return render(
     <MemoryRouter>
       <QueryClientProvider client={new QueryClient()}>
         <TooltipProvider>
           <PolicyReadOnlyContext.Provider
-            value={readOnly ? authz.org("org-1").admin() : null}
+            value={
+              readOnly === "support"
+                ? "support"
+                : readOnly
+                  ? authz.org("org-1").admin()
+                  : null
+            }
           >
             <ShadowAIPolicyEditor policy={target} />
           </PolicyReadOnlyContext.Provider>
@@ -386,6 +401,17 @@ describe("ShadowAIPolicyEditor", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Review/ }));
     expect(mocks.setStep).toHaveBeenLastCalledWith("review");
+  });
+
+  it("disables the policy switch for support without rechecking org-admin grants", () => {
+    renderEditor(policy(), "support");
+
+    const policySwitch = screen.getByRole("switch", { name: /policy/i });
+    expect(policySwitch.matches(":disabled")).toBe(true);
+    expect(screen.queryByTestId("read-only-gate")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Continue" }).matches(":disabled"),
+    ).toBe(false);
   });
 
   it("leaves the editor editable without a read-only check", () => {

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -47,6 +48,9 @@ type repositoryProvisioning struct {
 
 	// Actor is recorded as the author of the binding.
 	Actor publishActor
+
+	// Conn already owns the project repository lock.
+	Conn *pgxpool.Conn
 }
 
 // resolveProjectRepository never binds a pre-existing GitHub repository by
@@ -103,68 +107,142 @@ func (s *Service) repositoryResolutionError(ctx context.Context, err error) erro
 	}
 }
 
-// acquireRepositoryProvisioning waits without retaining a pool connection on
-// contention. Only the holder of the database-wide slot can retain a session
-// during GitHub I/O, and its project lock also excludes staff migration.
-func (s *Service) acquireRepositoryProvisioning(ctx context.Context, projectID uuid.UUID) (*pgxpool.Conn, error) {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+type firstPublishAdmission struct {
+	slots chan struct{}
+	users int
+}
+
+// Dashboard and automated publishers can share a pool. Reserve capacity in
+// that pool for the database work they do while holding project locks.
+var firstPublishAdmissions = struct {
+	sync.Mutex
+	pools map[*pgxpool.Pool]*firstPublishAdmission
+}{Mutex: sync.Mutex{}, pools: make(map[*pgxpool.Pool]*firstPublishAdmission)}
+
+func admitFirstPublishSession(ctx context.Context, pool *pgxpool.Pool) (func(), error) {
+	firstPublishAdmissions.Lock()
+	admission := firstPublishAdmissions.pools[pool]
+	if admission == nil {
+		admission = &firstPublishAdmission{slots: make(chan struct{}, max(1, pool.Config().MaxConns/2)), users: 0}
+		firstPublishAdmissions.pools[pool] = admission
+	}
+	admission.users++
+	firstPublishAdmissions.Unlock()
+	drop := func() {
+		firstPublishAdmissions.Lock()
+		defer firstPublishAdmissions.Unlock()
+		admission.users--
+		if admission.users == 0 {
+			delete(firstPublishAdmissions.pools, pool)
+		}
+	}
+	select {
+	case admission.slots <- struct{}{}:
+		return func() {
+			<-admission.slots
+			drop()
+		}, nil
+	case <-ctx.Done():
+		drop()
+		return nil, fmt.Errorf("wait for first publish connection capacity: %w", ctx.Err())
+	}
+}
+
+// acquireProjectRepositoryLock waits without retaining a pool connection on
+// same-project contention. It excludes staff migration and disconnected support
+// edits until the initial package snapshot has been published and persisted.
+func (s *Service) acquireProjectRepositoryLock(ctx context.Context, projectID uuid.UUID) (*pgxpool.Conn, func(), error) {
+	lockCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	for {
-		conn, err := s.db.Acquire(ctx)
+		release, err := admitFirstPublishSession(lockCtx, s.db)
 		if err != nil {
-			return nil, fmt.Errorf("acquire repository provisioning connection: %w", err)
+			return nil, nil, fmt.Errorf("admit first publish: %w", err)
 		}
-		q := repo.New(conn)
-		slot, err := q.TryLockPluginRepositoryProvisioningSlot(ctx)
+		conn, err := s.db.Acquire(lockCtx)
 		if err != nil {
-			s.closeRepositoryProvisioningSession(ctx, conn)
-			return nil, fmt.Errorf("try repository provisioning slot: %w", err)
+			release()
+			return nil, nil, fmt.Errorf("acquire project repository connection: %w", err)
 		}
-		if !slot {
+		locked, err := repo.New(conn).TryLockPluginRepositoryBindingSession(lockCtx, projectID)
+		if err != nil {
+			s.closeRepositoryLockSession(ctx, conn)
 			conn.Release()
-		} else {
-			locked, err := q.TryLockPluginRepositoryBindingSession(ctx, projectID)
-			if err != nil {
-				s.closeRepositoryProvisioningSession(ctx, conn)
-				return nil, fmt.Errorf("try repository binding lock: %w", err)
-			}
-			if locked {
-				return conn, nil
-			}
-			s.releaseRepositoryProvisioning(ctx, conn, projectID, false)
+			release()
+			return nil, nil, fmt.Errorf("try repository binding lock: %w", err)
 		}
+		if locked {
+			return conn, func() {
+				defer release()
+				s.releaseProjectRepositoryLock(ctx, conn, projectID)
+			}, nil
+		}
+		conn.Release()
+		release()
 		select {
-		case <-ctx.Done():
-			return nil, fmt.Errorf("wait for repository provisioning: %w", ctx.Err())
+		case <-lockCtx.Done():
+			return nil, nil, fmt.Errorf("wait for repository binding lock: %w", lockCtx.Err())
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
 }
 
-func (s *Service) releaseRepositoryProvisioning(ctx context.Context, conn *pgxpool.Conn, projectID uuid.UUID, projectLocked bool) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-	defer cancel()
-	q := repo.New(conn)
-	if projectLocked {
-		if unlocked, err := q.UnlockPluginRepositoryBindingSession(ctx, projectID); err != nil || !unlocked {
-			s.closeRepositoryProvisioningSession(ctx, conn)
-			return
-		}
-	}
-	if unlocked, err := q.UnlockPluginRepositoryProvisioningSlot(ctx); err != nil || !unlocked {
-		s.closeRepositoryProvisioningSession(ctx, conn)
+func (s *Service) releaseProjectRepositoryLock(ctx context.Context, conn *pgxpool.Conn, projectID uuid.UUID) {
+	defer conn.Release()
+	if conn.Conn().IsClosed() {
 		return
 	}
-	conn.Release()
-}
-
-// A cancelled lock operation might have changed session state. Never return
-// a connection with uncertain lock ownership to the pool.
-func (s *Service) closeRepositoryProvisioningSession(ctx context.Context, conn *pgxpool.Conn) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	if err := conn.Hijack().Close(ctx); err != nil {
-		s.logger.ErrorContext(ctx, "close uncertain repository provisioning session", attr.SlogError(err))
+	if unlocked, err := repo.New(conn).UnlockPluginRepositoryBindingSession(ctx, projectID); err != nil || !unlocked {
+		s.closeRepositoryLockSession(ctx, conn)
+	}
+}
+
+// acquireRepositoryProvisioningSlot reuses the project lock's session and only
+// serializes creation and binding, not the GitHub package push.
+func (s *Service) acquireRepositoryProvisioningSlot(ctx context.Context, conn *pgxpool.Conn) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	q := repo.New(conn)
+	for {
+		locked, err := q.TryLockPluginRepositoryProvisioningSlot(ctx)
+		if err != nil {
+			s.closeRepositoryLockSession(ctx, conn)
+			return fmt.Errorf("try repository provisioning slot: %w", err)
+		}
+		if locked {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("wait for repository provisioning: %w", ctx.Err())
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+func (s *Service) releaseRepositoryProvisioningSlot(ctx context.Context, conn *pgxpool.Conn) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	unlocked, err := repo.New(conn).UnlockPluginRepositoryProvisioningSlot(ctx)
+	if err != nil || !unlocked {
+		s.closeRepositoryLockSession(ctx, conn)
+		if err != nil {
+			return fmt.Errorf("unlock repository provisioning slot: %w", err)
+		}
+		return errors.New("repository provisioning slot was not held")
+	}
+	return nil
+}
+
+// A cancelled lock operation might have changed session state. Close the
+// session so Release discards it rather than returning it to the pool.
+func (s *Service) closeRepositoryLockSession(ctx context.Context, conn *pgxpool.Conn) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if err := conn.Conn().Close(ctx); err != nil {
+		s.logger.ErrorContext(ctx, "close uncertain repository lock session", attr.SlogError(err))
 	}
 }
 
@@ -266,12 +344,8 @@ func (s *Service) createProjectRepository(ctx context.Context, q *repo.Queries, 
 	return 0, "", fmt.Errorf("create private repository: no free name: %w", lastErr)
 }
 
-func (s *Service) provisionProjectRepository(ctx context.Context, projectID uuid.UUID, owner, name string, provision repositoryProvisioning) (repo.PluginRepositoryBinding, error) {
-	conn, err := s.acquireRepositoryProvisioning(ctx, projectID)
-	if err != nil {
-		return repo.PluginRepositoryBinding{}, err
-	}
-	defer s.releaseRepositoryProvisioning(ctx, conn, projectID, true)
+func (s *Service) provisionProjectRepository(ctx context.Context, projectID uuid.UUID, owner, name string, provision repositoryProvisioning) (_ repo.PluginRepositoryBinding, retErr error) {
+	conn := provision.Conn
 	q := repo.New(conn)
 	readCtx, cancelRead := context.WithTimeout(ctx, 5*time.Second)
 	defer cancelRead()
@@ -291,6 +365,15 @@ func (s *Service) provisionProjectRepository(ctx context.Context, projectID uuid
 	}
 
 	cancelRead()
+
+	if err := s.acquireRepositoryProvisioningSlot(ctx, conn); err != nil {
+		return repo.PluginRepositoryBinding{}, err
+	}
+	defer func() {
+		if err := s.releaseRepositoryProvisioningSlot(ctx, conn); err != nil {
+			retErr = errors.Join(retErr, err)
+		}
+	}()
 
 	// Once a create starts, finish saving the binding if the caller leaves.
 	// Reserve a separate write budget so an HTTP response just before the

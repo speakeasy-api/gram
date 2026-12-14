@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { IdentityLink } from "@/components/identity-link";
 import { useHideInsightsDock } from "@/components/insights-context";
 import {
@@ -512,7 +513,8 @@ export default function ShadowMCPServerDetail(): JSX.Element {
   // The read-only demo can view this page (org:demo_admin_read) but holds no
   // org:admin, so every control that changes the server stays on org:admin.
   const { can } = useRBAC();
-  const canAdmin = can(authz.org(organization.id).admin());
+  const isSupportSession = useIsSupportSession();
+  const canAdmin = !isSupportSession && can(authz.org(organization.id).admin());
   // Every read on this page reports its own failure inline (with the
   // reason and a Retry), so none rethrows to the page error boundary.
   const policiesQuery = useRiskListPolicies(undefined, undefined, {
@@ -804,7 +806,11 @@ export default function ShadowMCPServerDetail(): JSX.Element {
             </Page.Section.Description>
             <Page.Section.CTA>
               {server && (
-                <RequireScope scope="org:admin" level="component">
+                <RequireScope
+                  scope="org:admin"
+                  level="component"
+                  disallowSupport
+                >
                   <DecideAccessButton
                     actionLabel={
                       policiesQuery.data

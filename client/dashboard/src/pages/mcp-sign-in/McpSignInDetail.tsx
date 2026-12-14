@@ -538,7 +538,7 @@ export function ActionsSection({
   const [promoting, setPromoting] = useState(false);
 
   return (
-    <RequireScope scope="org:admin" level="section">
+    <RequireScope scope="org:admin" level="section" disallowSupport>
       <InfoSection title="Actions">
         <Stack direction="horizontal" gap={2} wrap="wrap">
           {issuer.projectId !== "" && (

@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { Card } from "@/components/ui/Card";
 import { Label } from "@/components/ui/Label";
 import { Stack } from "@/components/ui/Stack";
@@ -273,6 +274,7 @@ export function ApprovalPolicyEditor({
 }): JSX.Element {
   const routes = useRoutes();
   const queryClient = useQueryClient();
+  const isSupportSession = useIsSupportSession();
   const [step, setStep] = useStepParam(APPROVAL_STEPS);
 
   const [name, setName] = useState(policy?.name ?? "");
@@ -336,12 +338,17 @@ export function ApprovalPolicyEditor({
   const scopeComplete = policyMCPScopeComplete(mcpScope);
   const audienceComplete =
     audienceType === "everyone" || audiencePrincipalUrns.size > 0;
-  const canSave = scopeComplete && audienceComplete && approvers.size > 0;
+  const canSave =
+    !isSupportSession &&
+    scopeComplete &&
+    audienceComplete &&
+    approvers.size > 0;
   const trimmedName = name.trim() || APPROVAL_DEFAULT_NAME;
   const principals =
     audienceType === "targeted" ? [...audiencePrincipalUrns] : [];
 
   const save = () => {
+    if (isSupportSession) return;
     if (!mcpScopePayload) return;
     const approvalConfig = { approvers: [...approvers].sort() };
     if (policy) {

@@ -34,6 +34,9 @@ var _ shadowadmission.Approver = (*Service)(nil)
 // under the caller's locks, and the administrator has already decided. The
 // request is left for the usual evidence refresh to fill in.
 func (s *Service) ApproveDirectRemote(ctx context.Context, tx pgx.Tx, input shadowadmission.ApproveDirectRemoteInput) error {
+	if err := authz.RefuseImpersonatedSession(ctx, "MCP approval changes"); err != nil {
+		return err
+	}
 	if s == nil || s.db == nil || s.audit == nil || tx == nil || input.OrganizationID == "" || input.ProjectID == uuid.Nil || input.ActorUserID == "" || strings.TrimSpace(input.CanonicalURL) == "" {
 		return oops.E(oops.CodeBadRequest, nil, "invalid administrator approval")
 	}

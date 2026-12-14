@@ -1012,6 +1012,10 @@ SELECT pg_advisory_xact_lock(hashtextextended('plugin-repository:' || CAST(sqlc.
 -- At most one first publish per database holds a session during GitHub I/O.
 SELECT pg_try_advisory_lock(hashtextextended('plugin-repository-provisioning-slot', 0)) AS locked;
 
+-- name: TryLockPluginRepositoryBinding :one
+-- Optional package updates must not wait for a publisher while holding other resource locks.
+SELECT pg_try_advisory_xact_lock(hashtextextended('plugin-repository:' || CAST(sqlc.arg(project_id) AS uuid)::text, 0)) AS locked;
+
 -- name: TryLockPluginRepositoryBindingSession :one
 -- Use the same key as the transaction lock used by staff migration.
 SELECT pg_try_advisory_lock(hashtextextended('plugin-repository:' || CAST(sqlc.arg(project_id) AS uuid)::text, 0)) AS locked;

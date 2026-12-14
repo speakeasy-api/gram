@@ -26,6 +26,7 @@ const state = vi.hoisted(() => ({
   createServer: vi.fn(),
   listServers: vi.fn(),
   verifyResult: vi.fn(),
+  supportSession: false,
 }));
 const functionsAvailability = vi.hoisted(() => ({ available: true }));
 vi.mock("@/pages/mcp/add/useNewServerAccess", () => ({
@@ -61,6 +62,7 @@ vi.mock("@/hooks/useRBAC", () => ({
 vi.mock("@/contexts/Auth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/contexts/Auth")>()),
   useIsSpeakeasyStaff: () => true,
+  useSession: () => ({ organizationOverride: state.supportSession }),
   useProject: () => ({ id: "project-1" }),
   useIsPlatformAdmin: () => false,
 }));
@@ -148,6 +150,7 @@ vi.mock("@/hooks/toolTypes", () => ({
 }));
 beforeEach(() => {
   vi.clearAllMocks();
+  state.supportSession = false;
   state.verifyResult.mockReturnValue({ verified: true });
   Object.assign(state.flow, {
     gatewayId: "gateway",
@@ -213,6 +216,38 @@ const cases = [
     button: "Create",
   },
 ];
+it("keeps manual remote creation available without an explicit issuer during support", async () => {
+  state.supportSession = true;
+  state.verifyResult.mockReturnValue({
+    verified: true,
+    outcome: "authentication_required",
+    protectedResourceMetadataUrl:
+      "https://example.com/.well-known/oauth-protected-resource",
+  });
+  render(<CreateRemoteMcp />, { wrapper: Router });
+  fireEvent.change(screen.getByLabelText("MCP server URL"), {
+    target: { value: "https://example.com/mcp" },
+  });
+  expect(screen.queryByRole("combobox", { name: "MCP sign-in" })).toBeNull();
+  expect(
+    screen.getByText(
+      "User identity cannot be configured during a support session.",
+    ),
+  ).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(state.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: "https://example.com/mcp",
+        identityMode: "none",
+      }),
+    ),
+  );
+  expect(state.create.mock.calls[0]?.[0]).not.toHaveProperty(
+    "userSessionIssuerId",
+  );
+});
+
 for (const { name, Component, fill, button } of cases) {
   describe(`${name} gateway creation`, () => {
     it("attaches the created MCP server instead of navigating standalone", async () => {

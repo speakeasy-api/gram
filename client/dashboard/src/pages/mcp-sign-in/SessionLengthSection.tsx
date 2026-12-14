@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import {
   FooterSaveButton,
   SettingsSection,
@@ -67,13 +68,15 @@ export function SessionLengthSection({
   /** The project whose own providers this page may change, if any. */
   editableProjectId?: string;
 }): JSX.Element {
+  const isSupportSession = useIsSupportSession();
   const path = editPathFor(issuer, editableProjectId);
   // Session limits need org:admin on either path, even for a project's own
   // MCP sign-in that project:write otherwise edits.
   const lengthAccess = useSessionLengthAccess(
     path.kind === "project" ? issuer.projectId : undefined,
   );
-  const readOnly = path.kind === "elsewhere" || !lengthAccess.canChange;
+  const readOnly =
+    isSupportSession || path.kind === "elsewhere" || !lengthAccess.canChange;
   const savedTimeout = issuer.sessionInactivityTimeoutSeconds;
   const savedHours = issuer.sessionDurationHours;
   // When the saved values change underneath the form, each field follows
@@ -179,7 +182,7 @@ export function SessionLengthSection({
                   <Button.Text>Discard</Button.Text>
                 </Button>
               )}
-              <RequireScope scope="org:admin" level="component">
+              <RequireScope scope="org:admin" level="component" disallowSupport>
                 {({ disabled }) => (
                   <FooterSaveButton
                     pending={update.isPending}

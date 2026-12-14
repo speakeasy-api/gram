@@ -162,6 +162,95 @@ func TestPublishFirstProvisioningDoesNotHoldDatabaseTransaction(t *testing.T) {
 	require.ErrorIs(t, <-done, pushErr)
 }
 
+type blockedRepositoryPush struct {
+	*mockGitHubPublisher
+	started chan struct{}
+	release chan struct{}
+}
+
+func (m *blockedRepositoryPush) ForRepository(ctx context.Context, installationID, repositoryID int64, owner, name string) (plugins.GitHubRepository, error) {
+	if _, err := m.mockGitHubPublisher.ForRepository(ctx, installationID, repositoryID, owner, name); err != nil {
+		return nil, fmt.Errorf("open mock repository: %w", err)
+	}
+	return m, nil
+}
+
+func (m *blockedRepositoryPush) PushFiles(ctx context.Context, installationID int64, owner, name, branch, message string, files map[string][]byte) (string, error) {
+	close(m.started)
+	select {
+	case <-m.release:
+		return m.mockGitHubPublisher.PushFiles(ctx, installationID, owner, name, branch, message, files)
+	case <-ctx.Done():
+		return "", fmt.Errorf("wait for repository push: %w", ctx.Err())
+	}
+}
+
+func TestPublishFirstPushDoesNotBlockUnrelatedProvisioning(t *testing.T) {
+	t.Parallel()
+	mock := &blockedRepositoryPush{
+		mockGitHubPublisher: &mockGitHubPublisher{},
+		started:             make(chan struct{}),
+		release:             make(chan struct{}),
+	}
+	release := sync.OnceFunc(func() { close(mock.release) })
+	defer release()
+	ctx, ti := newTestPluginsServiceWithGitHub(t, mock)
+	first := newAutoSyncFixtureFor(t, ctx, ti, mock.mockGitHubPublisher)
+	plugin, err := ti.service.CreatePlugin(ctx, &gen.CreatePluginPayload{Name: "First plugin"})
+	require.NoError(t, err)
+	first.addServer(t, ctx, plugin, "first-server", "First server", 0)
+
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	otherProject, err := projectsrepo.New(ti.conn).CreateProject(ctx, projectsrepo.CreateProjectParams{
+		Name: "Other project", Slug: "other-project", OrganizationID: authCtx.ActiveOrganizationID,
+	})
+	require.NoError(t, err)
+	otherAuth := *authCtx
+	otherAuth.ProjectID = &otherProject.ID
+	otherAuth.ProjectSlug = &otherProject.Slug
+	otherCtx := contextvalues.SetAuthContext(ctx, &otherAuth)
+	otherMock := &mockGitHubPublisher{}
+	other := newAutoSyncFixtureFor(t, otherCtx, ti, otherMock)
+	otherPlugin, err := ti.service.CreatePlugin(otherCtx, &gen.CreatePluginPayload{Name: "Other plugin"})
+	require.NoError(t, err)
+	other.addServer(t, otherCtx, otherPlugin, "other-server", "Other server", 0)
+	otherPublisher := newTestPluginPublisher(t, ti, otherMock, nil)
+
+	pushCtx, cancelPush := context.WithTimeout(ctx, 15*time.Second)
+	defer cancelPush()
+	done := make(chan error, 1)
+	go func() {
+		_, err := ti.service.PublishPlugins(pushCtx, &gen.PublishPluginsPayload{})
+		done <- err
+	}()
+	select {
+	case <-mock.started:
+	case err := <-done:
+		t.Fatalf("publish stopped before pushing: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for first push")
+	}
+
+	// The first push must still exclude writes to its own project.
+	tx := testenv.BeginTx(t, ctx, ti.conn)
+	locked, err := repo.New(tx).TryLockPluginRepositoryBinding(ctx, first.projectID)
+	require.NoError(t, err)
+	require.False(t, locked)
+	require.NoError(t, tx.Rollback(ctx))
+
+	otherPublishCtx, cancelOther := context.WithTimeout(ctx, 5*time.Second)
+	defer cancelOther()
+	_, err = otherPublisher.PublishProject(otherPublishCtx, plugins.PublishProjectInput{
+		ProjectID: otherProject.ID, CreatedByUserID: authCtx.UserID, IncludePausedPlugins: true,
+	})
+	require.NoError(t, err, "unrelated provisioning should finish while the first push is blocked")
+	require.Len(t, otherMock.createRepoNames, 1)
+
+	release()
+	require.NoError(t, <-done)
+}
+
 func TestPublishNameFallbackRetriedFromBinding(t *testing.T) {
 	t.Parallel()
 	pushErr := errors.New("simulated push failure")
@@ -447,6 +536,12 @@ func TestPublishStatusOmitsInstallURLForUnboundRepository(t *testing.T) {
 	require.Nil(t, status.MarketplaceURL)
 	require.Nil(t, status.RepoURL)
 	require.Nil(t, status.UpToDate)
+	require.Equal(t, new(true), status.ConfigurationWriteAllowed)
+
+	supportStatus, err := f.ti.service.GetPublishStatus(pluginSupportSessionContext(t, ctx), &gen.GetPublishStatusPayload{})
+	require.NoError(t, err)
+	require.False(t, supportStatus.Connected)
+	require.Equal(t, new(false), supportStatus.ConfigurationWriteAllowed)
 
 	_, _, err = f.ti.service.DownloadCodexInstallScript(ctx, &gen.DownloadCodexInstallScriptPayload{})
 	require.ErrorIs(t, err, plugins.ErrGitHubRepoConflict)

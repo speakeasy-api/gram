@@ -15,6 +15,7 @@ vi.mock("@/contexts/Sdk", () => ({
   useSlugs: () => ({ orgSlug: "example", projectSlug: "active" }),
 }));
 vi.mock("@/contexts/Auth", () => ({
+  useSession: () => ({}),
   useOrganization: () => ({
     projects: [{ id: "example-project", slug: "owning" }],
   }),

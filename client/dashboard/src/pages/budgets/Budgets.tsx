@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { enumPresentation } from "@/lib/enum";
 import { IdentityLink } from "@/components/identity-link";
 import { StatTile, StatTileGroup } from "@/components/chart/stat-tile";
@@ -59,6 +60,7 @@ type BudgetTab = "rules" | "events";
  *  read guard around this content). Write controls stay on org:admin so
  *  read-only viewers (the demo org) see them disabled. */
 export function BudgetsContent(): JSX.Element {
+  const isSupportSession = useIsSupportSession();
   const [activeTab, setActiveTab] = useState<BudgetTab>("rules");
   const [createOpen, setCreateOpen] = useState(false);
   const [viewing, setViewing] = useState<SpendRule | null>(null);
@@ -138,7 +140,7 @@ export function BudgetsContent(): JSX.Element {
           matching rule wins.
         </Page.Section.Description>
         <Page.Section.CTA>
-          <RequireScope scope="org:admin" level="component">
+          <RequireScope scope="org:admin" level="component" disallowSupport>
             <Button onClick={() => setCreateOpen(true)}>
               <Plus className="mr-2 h-4 w-4" />
               New rule
@@ -170,7 +172,7 @@ export function BudgetsContent(): JSX.Element {
                   usageMap={usageMap}
                   onNew={() => setCreateOpen(true)}
                   onView={setViewing}
-                  onToggle={handleToggle}
+                  onToggle={isSupportSession ? undefined : handleToggle}
                 />
               </TabsContent>
               <TabsContent value="events" className="mt-6">
@@ -300,7 +302,7 @@ function RulesTab({
   usageMap: Map<string, SpendRuleUsage>;
   onNew: () => void;
   onView: (rule: SpendRule) => void;
-  onToggle: (rule: SpendRule, on: boolean) => void;
+  onToggle?: (rule: SpendRule, on: boolean) => void;
 }): JSX.Element {
   const [query, setQuery] = useState("");
   const [actionFilter, setActionFilter] = useState<ActionFilter>("all");
@@ -350,7 +352,7 @@ function RulesTab({
         title="No budget rules"
         description="Budget rules give each matched person a fixed-window AI budget — flag overspend for review, or block requests until the window resets. Create your first rule to get started."
         action={
-          <RequireScope scope="org:admin" level="component">
+          <RequireScope scope="org:admin" level="component" disallowSupport>
             <Button onClick={onNew}>
               <Plus className="mr-2 h-4 w-4" />
               New rule
@@ -406,7 +408,7 @@ function buildRuleColumns({
   onToggle,
 }: {
   usageMap: Map<string, SpendRuleUsage>;
-  onToggle: (rule: SpendRule, on: boolean) => void;
+  onToggle?: (rule: SpendRule, on: boolean) => void;
 }): Column<SpendRule>[] {
   const dim = (rule: SpendRule) => (rule.enabled ? "" : "opacity-50");
 
@@ -462,17 +464,24 @@ function buildRuleColumns({
       key: "enabled",
       header: "Enabled",
       width: "0.4fr",
-      render: (rule) => (
-        <div onClick={(e) => e.stopPropagation()}>
-          <RequireScope scope="org:admin" level="component">
-            <Switch
-              checked={rule.enabled}
-              onCheckedChange={(checked) => onToggle(rule, checked)}
-              aria-label={`Enable ${rule.name}`}
-            />
-          </RequireScope>
-        </div>
-      ),
+      render: (rule) =>
+        !onToggle ? (
+          rule.enabled ? (
+            "On"
+          ) : (
+            "Off"
+          )
+        ) : (
+          <div onClick={(e) => e.stopPropagation()}>
+            <RequireScope scope="org:admin" level="component" disallowSupport>
+              <Switch
+                checked={rule.enabled}
+                onCheckedChange={(checked) => onToggle(rule, checked)}
+                aria-label={`Enable ${rule.name}`}
+              />
+            </RequireScope>
+          </div>
+        ),
     },
   ];
 }

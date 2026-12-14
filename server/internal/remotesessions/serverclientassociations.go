@@ -143,6 +143,10 @@ func (s *Service) AttachServerClientAssociation(ctx context.Context, payload *ge
 		return nil, err
 	}
 
+	if err := authz.RefuseImpersonatedSession(ctx, "MCP server client attachment"); err != nil {
+		return nil, err
+	}
+
 	for attempt := 1; ; attempt++ {
 		result, err := s.attachServerClient(ctx, logger, authCtx, serverID, clientID)
 		if err == nil {
@@ -417,6 +421,10 @@ func (s *Service) DetachServerClientAssociation(ctx context.Context, payload *ge
 		return oops.E(oops.CodeBadRequest, err, "invalid remote_session_client_id").LogWarn(ctx, logger)
 	}
 	if err := s.authz.Require(ctx, authz.MCPServer(authz.MCPServerIDOf(serverID), authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
+		return err
+	}
+
+	if err := authz.RefuseImpersonatedSession(ctx, "MCP server client detachment"); err != nil {
 		return err
 	}
 

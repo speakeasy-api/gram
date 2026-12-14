@@ -192,3 +192,38 @@ func TestCreateMetaMcpServer_AcceptsDisabled(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, disabled, result.Visibility)
 }
+
+func TestMetaMcpServerSupportSessionRefusesExplicitIssuerBindings(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestService(t)
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	supportAuth := *authCtx
+	supportAuth.IsAdmin = true
+	supportAuth.SupportOrganizationID = authCtx.ActiveOrganizationID
+	supportCtx := contextvalues.WithValidatedSupportSession(ctx, &supportAuth)
+
+	issuerID := seedUserSessionIssuer(t, ctx, ti.conn, *authCtx.ProjectID).String()
+	create := gen.CreateMetaMcpServerPayload{Name: "support gateway", UserSessionIssuerID: &issuerID}
+	_, err := ti.service.CreateMetaMcpServer(supportCtx, &create)
+	requireOopsCode(t, err, oops.CodeForbidden)
+	require.ErrorContains(t, err, "while impersonating an organization")
+
+	create.UserSessionIssuerID = nil
+	created, err := ti.service.CreateMetaMcpServer(supportCtx, &create)
+	require.NoError(t, err)
+	require.NotNil(t, created.UserSessionIssuerID, "an omitted issuer still mints a dedicated one")
+	update := gen.UpdateMetaMcpServerPayload{
+		ID: created.ID, Name: "renamed support gateway",
+		UserSessionIssuerID: &issuerID,
+	}
+	_, err = ti.service.UpdateMetaMcpServer(supportCtx, &update)
+	requireOopsCode(t, err, oops.CodeForbidden)
+	require.ErrorContains(t, err, "while impersonating an organization")
+
+	update.UserSessionIssuerID = nil
+	updated, err := ti.service.UpdateMetaMcpServer(supportCtx, &update)
+	require.NoError(t, err)
+	require.Equal(t, update.Name, updated.Name)
+	require.Equal(t, created.UserSessionIssuerID, updated.UserSessionIssuerID)
+}

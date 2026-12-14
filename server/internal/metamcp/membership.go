@@ -16,10 +16,13 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
+	"github.com/speakeasy-api/gram/server/internal/mcpservers/tombstone"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
 	"github.com/speakeasy-api/gram/server/internal/metamcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/networkaccess"
+	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/plugins"
+	"github.com/speakeasy-api/gram/server/internal/plugins/configwrite"
 	pluginsrepo "github.com/speakeasy-api/gram/server/internal/plugins/repo"
 	"github.com/speakeasy-api/gram/server/internal/shadowmcp/admission"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -133,6 +136,9 @@ func (w GatewayWriter) CreateGateway(ctx context.Context, tx pgx.Tx, actor Actor
 // project's distribution admission, then the gateway row, which serializes
 // concurrent member changes so each sees every committed member.
 func (w GatewayWriter) LockGateway(ctx context.Context, tx pgx.Tx, actor Actor, gatewayID uuid.UUID) (repo.MetaMcpServer, error) {
+	if err := tombstone.LockPackageWrites(ctx, tx, actor.ProjectID); err != nil {
+		return repo.MetaMcpServer{}, fmt.Errorf("lock marketplace package writes: %w", err)
+	}
 	if err := admission.LockProject(ctx, tx, actor.ProjectID); err != nil {
 		return repo.MetaMcpServer{}, fmt.Errorf("lock distribution admission: %w", err)
 	}
@@ -230,6 +236,10 @@ func (w GatewayWriter) AddMember(ctx context.Context, tx pgx.Tx, actor Actor, me
 		return AddedMember{}, errors.Join(ErrMemberAdmissionUnverifiable, err)
 	}
 
+	if err := requireGatewayPackageWrite(ctx, tx, actor.OrganizationID, actor.ProjectID, meta.ID); err != nil {
+		return AddedMember{}, err
+	}
+
 	member, err := txRepo.CreateMetaMCPMember(ctx, repo.CreateMetaMCPMemberParams{
 		ProjectID:       actor.ProjectID,
 		MetaMcpServerID: meta.ID,
@@ -261,6 +271,10 @@ func (w GatewayWriter) RemoveMember(ctx context.Context, tx pgx.Tx, actor Actor,
 	}
 	if err != nil {
 		return repo.MetaMcpServerMember{}, fmt.Errorf("lock meta mcp membership: %w", err)
+	}
+
+	if err := requireGatewayPackageWrite(ctx, tx, actor.OrganizationID, actor.ProjectID, meta.ID); err != nil {
+		return repo.MetaMcpServerMember{}, err
 	}
 
 	deleted, err := txRepo.DeleteMetaMCPMember(ctx, repo.DeleteMetaMCPMemberParams{ID: memberID, ProjectID: actor.ProjectID})
@@ -326,6 +340,24 @@ func memberAuditEvent(actor Actor, meta repo.MetaMcpServer, member repo.MetaMcpS
 	}
 }
 
+// requireGatewayPackageWrite checks membership under the project admission lock.
+func requireGatewayPackageWrite(ctx context.Context, tx pgx.Tx, organizationID string, projectID, gatewayID uuid.UUID) error {
+	if configwrite.Refusal(ctx) == nil {
+		return nil
+	}
+	attached, err := pluginsrepo.New(tx).HasPluginMembershipForGateway(ctx, pluginsrepo.HasPluginMembershipForGatewayParams{ProjectID: projectID, GatewayID: gatewayID})
+	if err != nil {
+		return oops.E(oops.CodeUnexpected, err, "check gateway plugin membership")
+	}
+	if !attached {
+		return nil
+	}
+	if err := configwrite.Require(ctx, tx, organizationID, projectID); err != nil {
+		return fmt.Errorf("authorize marketplace package change: %w", err)
+	}
+	return nil
+}
+
 // AfterMembershipCommit republishes the gateway without changing its members' offers.
 func AfterMembershipCommit(ctx context.Context, logger *slog.Logger, db *pgxpool.Pool, publisher plugins.PluginPublishSignaler, actor Actor, meta repo.MetaMcpServer) {
 	SignalGatewayPluginPublish(ctx, logger, db, publisher, actor.ProjectID, actor.UserID, meta.ID, false)
@@ -335,7 +367,7 @@ func AfterMembershipCommit(ctx context.Context, logger *slog.Logger, db *pgxpool
 // change. Unless detached is set, it is skipped when no plugin carries the
 // gateway, since no package then changed.
 func SignalGatewayPluginPublish(ctx context.Context, logger *slog.Logger, db *pgxpool.Pool, publisher plugins.PluginPublishSignaler, projectID uuid.UUID, userID string, gatewayID uuid.UUID, detached bool) {
-	if publisher == nil {
+	if publisher == nil || configwrite.Refusal(ctx) != nil {
 		return
 	}
 	if !detached {

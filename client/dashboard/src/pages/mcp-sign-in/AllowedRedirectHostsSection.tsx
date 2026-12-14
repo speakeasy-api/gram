@@ -423,7 +423,11 @@ export function AllowedRedirectHostsSection({
                   : "Recommended once your list of clients is stable."}
           </SettingsSection.FooterHint>
           {path.kind !== "elsewhere" && (
-            <RequireScope scope={SAVE_SCOPE[path.kind]} level="component">
+            <RequireScope
+              scope={SAVE_SCOPE[path.kind]}
+              level="component"
+              disallowSupport
+            >
               {({ disabled }) => (
                 <>
                   <SettingsSection.FooterActions>

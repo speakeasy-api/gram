@@ -111,7 +111,12 @@ vi.mock("@/components/page-layout", () => ({
 }));
 
 vi.mock("@/components/require-scope", () => ({
-  RequireScope: ({ children }: { children: ReactNode }) => children,
+  RequireScope: ({
+    children,
+  }: {
+    children: ReactNode | ((state: { disabled: boolean }) => ReactNode);
+  }) =>
+    typeof children === "function" ? children({ disabled: false }) : children,
 }));
 
 vi.mock("@/contexts/Sdk", () => ({

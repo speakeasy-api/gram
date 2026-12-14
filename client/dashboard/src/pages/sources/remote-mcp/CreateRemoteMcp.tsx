@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { Spinner } from "@/components/ui/Spinner";
 import { GatewayAttachmentStatus } from "@/pages/mcp/gateway/GatewayAttachmentStatus";
 import { useGatewayCreation } from "@/pages/mcp/gateway/useGatewayCreation";
@@ -57,11 +58,12 @@ function CreateRemoteMcpForm() {
   const creationLocked = flow.createdServerId !== null || flow.isAttaching;
   const routes = useRoutes();
   const navigate = useNavigate();
+  const isSupportSession = useIsSupportSession();
   const isSpeakeasyStaff = useIsSpeakeasyStaff();
   const project = useProject();
   const { hasScope, isLoading: rbacLoading } = useRBAC();
   const canCreateIdentity =
-    !rbacLoading && hasScope("project:write", project.id);
+    !isSupportSession && !rbacLoading && hasScope("project:write", project.id);
   const createRemote = useCreateRemoteMcpSource();
   const createUnproxied = useCreateUnproxiedMcpSource();
   const newGuardrail = useNewServerGuardrail();
@@ -141,13 +143,14 @@ function CreateRemoteMcpForm() {
       // outcome, and defaulting it to User walks the operator into an OAuth
       // setup that cannot complete, leaving the server disabled.
       setIdentityMode(
-        verify.result.outcome === "authentication_required" &&
+        !isSupportSession &&
+          verify.result.outcome === "authentication_required" &&
           !!verify.result.protectedResourceMetadataUrl
           ? "user"
           : "none",
       );
     }
-  }, [identityChoiceTouched, verify.result]);
+  }, [identityChoiceTouched, isSupportSession, verify.result]);
 
   // Once the URL checks out, the name is filled in: with the name the
   // server reports for itself, or else one read from the address that was
@@ -193,6 +196,8 @@ function CreateRemoteMcpForm() {
       void verify.trigger();
       return;
     }
+    if (requiresVerification && identityMode === "user" && !canCreateIdentity)
+      return;
     if (mode === "proxied" && isVerified && !newGuardrail.validation.ok) return;
     if ((mode === "proxied" || proxyRequired) && !newAccess.validation.ok)
       return;
@@ -415,6 +420,7 @@ function CreateRemoteMcpForm() {
                 verify.result?.outcome === "authentication_required"
               }
               canCreateIdentity={canCreateIdentity}
+              isSupportSession={isSupportSession}
               rbacLoading={rbacLoading}
             />
           ) : null}

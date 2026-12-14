@@ -15,9 +15,11 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/authztest"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	hooksrepo "github.com/speakeasy-api/gram/server/internal/hooks/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcpskills"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	pluginsrepo "github.com/speakeasy-api/gram/server/internal/plugins/repo"
 	"github.com/speakeasy-api/gram/server/internal/productfeatures"
 	"github.com/speakeasy-api/gram/server/internal/skills"
 	"github.com/speakeasy-api/gram/server/internal/skills/repo"
@@ -720,6 +722,49 @@ func TestSkillDistributionSignalsPluginRepublish(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Len(t, ti.publisher.recorded(), 3, "an assistant distribution publishes no package")
+}
+
+func TestSupportSkillDistributionDoesNotPublishMarketplace(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestService(t)
+	created := createSkill(t, ctx, ti, "local-skill", "Version one.")
+	plugin := createPlugin(t, ctx, ti, ti.projectID, "package")
+	ac, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	supportAuth := *ac
+	supportAuth.IsAdmin = true
+	supportAuth.SupportOrganizationID = ac.ActiveOrganizationID
+	support := contextvalues.WithValidatedSupportSession(ctx, &supportAuth)
+	require.True(t, contextvalues.IsSupportSession(support))
+	distribute := &gen.DistributePayload{ID: created.Skill.ID, PluginID: new(plugin.ID.String())}
+	undistribute := &gen.UndistributePayload{ID: created.Skill.ID, PluginID: new(plugin.ID.String())}
+	_, err := ti.service.Distribute(support, distribute)
+	require.NoError(t, err)
+	require.NoError(t, ti.service.Undistribute(support, undistribute))
+	_, err = ti.service.Distribute(support, distribute)
+	require.NoError(t, err)
+	require.Empty(t, ti.publisher.recorded(), "disconnected support writes never signal a publish")
+
+	_, err = pluginsrepo.New(ti.conn).UpsertGitHubConnection(ctx, pluginsrepo.UpsertGitHubConnectionParams{
+		ProjectID: ti.projectID, OrganizationID: conv.ToPGText(ac.ActiveOrganizationID),
+		InstallationID: 1, RepoOwner: "owner", RepoName: "package",
+	})
+	require.NoError(t, err)
+	var refusal *oops.ShareableError
+	err = ti.service.Undistribute(support, undistribute)
+	require.ErrorAs(t, err, &refusal)
+	require.Equal(t, oops.CodeForbidden, refusal.Code)
+	distribute.PinnedVersionID = &created.Version.ID
+	_, err = ti.service.Distribute(support, distribute)
+	require.ErrorAs(t, err, &refusal)
+	require.Equal(t, oops.CodeForbidden, refusal.Code)
+	_, err = ti.service.AddVersion(support, &gen.AddVersionPayload{ID: created.Skill.ID, Content: skillManifest("local-skill", "Version two.", "Version two.")})
+	require.ErrorAs(t, err, &refusal)
+	require.Equal(t, oops.CodeForbidden, refusal.Code)
+	local := createSkill(t, ctx, ti, "undistributed-skill", "Version one.")
+	_, err = ti.service.AddVersion(support, &gen.AddVersionPayload{ID: local.Skill.ID, Content: skillManifest("undistributed-skill", "Version two.", "Version two.")})
+	require.NoError(t, err, "an undistributed skill can still be edited")
+	require.Empty(t, ti.publisher.recorded())
 }
 
 func TestSkillDistributionScopedWrite(t *testing.T) {

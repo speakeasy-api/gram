@@ -83,6 +83,7 @@ vi.mock("@gram/client/react-query/updateRole.js", () => ({
 }));
 
 vi.mock("@/contexts/Auth", () => ({
+  useSession: () => ({}),
   useProject: () => ({ id: "proj-1", name: "Default" }),
   useOrganization: () => ({
     projects: [

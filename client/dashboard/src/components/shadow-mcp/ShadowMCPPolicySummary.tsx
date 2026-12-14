@@ -5,6 +5,7 @@ import { Icon } from "@/components/ui/Icon";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Text } from "@/components/ui/Text";
 import { SimpleTooltip } from "@/components/ui/Tooltip";
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { useMembers } from "@gram/client/react-query/members.js";
 import { useRiskListPolicies } from "@gram/client/react-query/riskListPolicies.js";
 import { useRoles } from "@gram/client/react-query/roles.js";
@@ -20,6 +21,7 @@ import { shadowMCPPolicySentence } from "./shadowMCPPolicyChange";
  * that looks like a filter on the table below.
  */
 export function ShadowMCPPolicySummary(): JSX.Element | null {
+  const isSupportSession = useIsSupportSession();
   const policiesQuery = useRiskListPolicies(undefined, undefined, {
     throwOnError: false,
   });
@@ -76,7 +78,7 @@ export function ShadowMCPPolicySummary(): JSX.Element | null {
           </Text>
         ) : null}
       </div>
-      {heldReason ? (
+      {isSupportSession ? null : heldReason ? (
         <SimpleTooltip tooltip={heldReason}>
           <span tabIndex={0} className="inline-flex">
             <Button variant="secondary" size="sm" disabled>
@@ -95,7 +97,7 @@ export function ShadowMCPPolicySummary(): JSX.Element | null {
           </Button>
         </RequireScope>
       )}
-      {heldReason ? null : (
+      {isSupportSession || heldReason ? null : (
         <EditShadowMCPPolicyDialog
           open={editing}
           onOpenChange={setEditing}

@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	publicationv1 "github.com/speakeasy-api/gram/infra/gen/gram/plugins/v1"
+	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/outbox"
 	"github.com/speakeasy-api/gram/server/internal/plugins/repo"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
@@ -55,7 +56,7 @@ func (r PublicationRequests) projectWithOutcome(ctx context.Context, tx pgx.Tx, 
 	if err := repo.New(tx).LockPluginPackageContentShared(ctx, projectID.String()); err != nil {
 		return "", fmt.Errorf("lock plugin package content: %w", err)
 	}
-	if !r.Enabled {
+	if !r.Enabled || authz.RefuseImpersonatedSession(ctx, "plugin publishing") != nil {
 		return ProjectPublicationEmissionDisabled, nil
 	}
 	if organizationID == "" || projectID == uuid.Nil {
@@ -109,7 +110,7 @@ func (r PublicationRequests) Organization(ctx context.Context, tx pgx.Tx, organi
 	if err := LockOrganizationPluginPackageContent(ctx, tx, organizationID); err != nil {
 		return err
 	}
-	if !r.Enabled {
+	if !r.Enabled || authz.RefuseImpersonatedSession(ctx, "plugin publishing") != nil {
 		return nil
 	}
 	_, err := outbox.Publish(ctx, tx, organizationID, outbox.Message{

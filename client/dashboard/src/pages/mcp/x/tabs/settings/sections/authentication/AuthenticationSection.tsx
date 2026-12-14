@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   invalidateAllMcpServerAuthentication,
@@ -163,6 +164,7 @@ export function AuthenticationSectionBody({
   const [modifyTarget, setModifyTarget] = useState<ProviderTarget | null>(null);
   const [modifyOpen, setModifyOpen] = useState(false);
 
+  const isSupportSession = useIsSupportSession();
   const handleEdit = (
     issuer: RemoteSessionIssuer,
     association?: ServerClientAssociation,
@@ -211,12 +213,13 @@ export function AuthenticationSectionBody({
       projectId={target.projectId}
       isLoading={associations.isLoading || isLoadingAssociatedIssuers}
       isError={associations.isError || isAssociatedIssuersError}
-      onAdd={() => setSheetOpen(true)}
-      onEdit={handleEdit}
+      onAdd={isSupportSession ? undefined : () => setSheetOpen(true)}
+      onEdit={isSupportSession ? undefined : handleEdit}
       onDelete={handleDelete}
       readOnly={
-        userSessionIssuer?.projectId === "" &&
-        (!target.hosted || associations.data?.associations.length !== 0)
+        isSupportSession ||
+        (userSessionIssuer?.projectId === "" &&
+          (!target.hosted || associations.data?.associations.length !== 0))
       }
     />
   );
@@ -230,7 +233,9 @@ export function AuthenticationSectionBody({
     authenticationFields = (
       <>
         <IdentityProviderSetupField
-          onStartManual={() => setSheetOpen(true)}
+          onStartManual={
+            isSupportSession ? undefined : () => setSheetOpen(true)
+          }
           additionalAction={additionalSetupAction}
         />
         {target.hosted &&
@@ -282,7 +287,7 @@ export function AuthenticationSectionBody({
         </div>
       </SettingsSection.Panel>
 
-      {serverId && (
+      {!isSupportSession && serverId && (
         <AttachAuthorizationServerSheet
           open={sheetOpen}
           onOpenChange={setSheetOpen}
@@ -292,7 +297,7 @@ export function AuthenticationSectionBody({
         />
       )}
 
-      {deleteTarget && serverId && (
+      {!isSupportSession && deleteTarget && serverId && (
         <DeleteAuthorizationServerDialog
           open={deleteOpen}
           onOpenChange={setDeleteOpen}
@@ -303,7 +308,7 @@ export function AuthenticationSectionBody({
         />
       )}
 
-      {modifyTarget && serverId && (
+      {!isSupportSession && modifyTarget && serverId && (
         <ModifyAuthorizationServerSheet
           open={modifyOpen}
           onOpenChange={setModifyOpen}
@@ -320,7 +325,7 @@ function IdentityProviderSetupField({
   onStartManual,
   additionalAction,
 }: {
-  onStartManual: () => void;
+  onStartManual?: () => void;
   additionalAction?: ReactNode;
 }) {
   return (
@@ -334,10 +339,12 @@ function IdentityProviderSetupField({
         description="Require MCP clients to authenticate through an identity provider before reaching this server."
         className="py-8"
         action={
-          <AuthenticationSetupActions
-            onStartManual={onStartManual}
-            additionalAction={additionalAction}
-          />
+          onStartManual && (
+            <AuthenticationSetupActions
+              onStartManual={onStartManual}
+              additionalAction={additionalAction}
+            />
+          )
         }
       />
     </AuthRow>

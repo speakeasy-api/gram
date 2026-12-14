@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { Spinner } from "@/components/ui/Spinner";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { CatalogLogo } from "@/pages/catalog/CatalogLogo";
@@ -96,6 +97,7 @@ type DrawerStep = "adding" | "done";
 export function DistributeServersStep({
   onComplete,
 }: DistributeServersStepProps): JSX.Element {
+  const isSupportSession = useIsSupportSession();
   const client = useSdkClient();
   const routes = useRoutes();
   const queryClient = useQueryClient();
@@ -321,6 +323,10 @@ export function DistributeServersStep({
     if (!drawerOpen || drawerError) return;
 
     if (workflow.phase === "configure") {
+      if (workflow.installBlockedReason) {
+        setDrawerError(workflow.installBlockedReason);
+        return;
+      }
       if (!startedRef.current && workflow.canInstall) {
         startedRef.current = true;
         void workflow.startInstall();
@@ -396,7 +402,9 @@ export function DistributeServersStep({
       onContinue={handleDistribute}
       markDoneLabel={distributeLabel}
       isLoading={drawerOpen && isAdding}
-      canContinue={deployableCount > 0 && marketplacePublished}
+      canContinue={
+        !isSupportSession && deployableCount > 0 && marketplacePublished
+      }
     >
       <div className="space-y-8">
         <MarketplaceSection

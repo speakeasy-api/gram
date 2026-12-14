@@ -604,6 +604,9 @@ func (s *Service) SetMcpMetadata(ctx context.Context, payload *gen.SetMcpMetadat
 	packageChanged := payload.EnvironmentConfigs != nil && renderedHeadersChanged(backend, existing, metadata)
 	if packageChanged {
 		if err := s.requestPluginPublicationForBackend(ctx, dbtx, authCtx, backend); err != nil {
+			if failure, ok := errors.AsType[*oops.ShareableError](err); ok {
+				return nil, failure
+			}
 			return nil, oops.E(oops.CodeUnexpected, err, "enqueue MCP metadata plugin publication").LogError(ctx, logger)
 		}
 	}

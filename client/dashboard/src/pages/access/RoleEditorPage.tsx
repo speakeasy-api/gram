@@ -1,9 +1,12 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { Page } from "@/components/page-layout";
+import { Heading } from "@/components/ui/Heading";
 import { RequireScope } from "@/components/require-scope";
 import { SkeletonTable } from "@/components/ui/SkeletonTable";
 import { Text } from "@/components/ui/Text";
 import { useOrgRoutes } from "@/routes";
 import type { Role } from "@gram/client/models/components/role.js";
+import { useListScopes } from "@gram/client/react-query/listScopes.js";
 import { useRoles } from "@gram/client/react-query/roles.js";
 import { type JSX, useRef } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
@@ -22,6 +25,7 @@ import { CreateRoleDialog } from "./CreateRoleDialog";
  * (the mapping grants the role) and returns to the mapping with the new role.
  */
 export function RoleEditorPage(): JSX.Element {
+  const isSupportSession = useIsSupportSession();
   const { roleId } = useParams();
   const [params] = useSearchParams();
   const navigate = useNavigate();
@@ -61,7 +65,15 @@ export function RoleEditorPage(): JSX.Element {
           <Page.Section>
             {/* Eyebrow says what you are doing, title says to what — the
                 same shape every other detail page uses. */}
-            <Page.Section.Title area={roleId ? "Edit role" : "Roles"}>
+            <Page.Section.Title
+              area={
+                roleId
+                  ? isSupportSession
+                    ? "View role"
+                    : "Edit role"
+                  : "Roles"
+              }
+            >
               {roleId ? (role?.name ?? "Role") : "Create role"}
             </Page.Section.Title>
             <Page.Section.Description>
@@ -76,6 +88,14 @@ export function RoleEditorPage(): JSX.Element {
                 <Text muted small>
                   This role no longer exists.
                 </Text>
+              ) : isSupportSession ? (
+                role ? (
+                  <ReadOnlyRoleDetails role={role} />
+                ) : (
+                  <Text muted small>
+                    Role creation is unavailable in support sessions.
+                  </Text>
+                )
               ) : (
                 <CreateRoleDialog
                   open
@@ -102,5 +122,70 @@ export function RoleEditorPage(): JSX.Element {
         </RequireScope>
       </Page.Body>
     </Page>
+  );
+}
+
+function ReadOnlyRoleDetails({ role }: { role: Role }): JSX.Element {
+  const { data } = useListScopes(undefined, undefined, { throwOnError: false });
+  const labels = new Map(
+    data?.scopes.map((scope) => [scope.slug, scope.label]),
+  );
+
+  return (
+    <div className="space-y-4">
+      <Text muted small>
+        Role editing is unavailable in support sessions.
+      </Text>
+      {role.description && <Text>{role.description}</Text>}
+      <Heading variant="h4">Permissions</Heading>
+      {role.grants.length === 0 ? (
+        <Text muted small>
+          No permissions assigned.
+        </Text>
+      ) : (
+        <ul className="border-border divide-border divide-y border">
+          {role.grants.map(({ scope, selectors }, index) => (
+            <li key={`${scope}:${index}`} className="space-y-1 px-4 py-3">
+              <Text className="font-medium">{labels.get(scope) ?? scope}</Text>
+              {selectors == null ? (
+                <Text muted small>
+                  All resources
+                </Text>
+              ) : selectors.length === 0 ? (
+                <Text muted small>
+                  No matching resources
+                </Text>
+              ) : (
+                <ul className="text-muted-foreground list-disc space-y-1 pl-4 text-sm break-all">
+                  {selectors.map((selector, i) => (
+                    <li key={i}>
+                      {[
+                        selector.resourceId === "*"
+                          ? `All resources (${selector.resourceKind})`
+                          : `${selector.resourceKind}: ${selector.resourceId}`,
+                        selector.projectId && `Project: ${selector.projectId}`,
+                        selector.tool && `Tool: ${selector.tool}`,
+                        selector.disposition &&
+                          `Tool disposition: ${selector.disposition}`,
+                        selector.serverUrl &&
+                          `Server URL: ${selector.serverUrl}`,
+                        selector.clientType &&
+                          `Client type: ${selector.clientType}`,
+                        selector.connectionOwner &&
+                          `Connection owner: ${selector.connectionOwner}`,
+                        selector.upstreamClient &&
+                          `Upstream client: ${selector.upstreamClient}`,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

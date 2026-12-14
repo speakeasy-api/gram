@@ -436,8 +436,11 @@ type PublishStatusResult struct {
 	ObservabilityPublished bool
 	// Whether GitHub publishing is configured on the server.
 	Configured bool
-	// Whether this project has a GitHub connection.
+	// Whether this project's GitHub marketplace connection is ready to publish.
 	Connected bool
+	// Whether the current session can edit plugin configuration under the
+	// marketplace restrictions. Does not replace plugin write authorization.
+	ConfigurationWriteAllowed *bool
 	// GitHub repo owner, if connected.
 	RepoOwner *string
 	// GitHub repo name, if connected.

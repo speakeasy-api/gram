@@ -122,7 +122,7 @@ export function McpServersTab({ clientId }: { clientId: string }): JSX.Element {
                 </Text>
               </td>
               <td className="px-3 py-3 text-right">
-                <RequireScope scope="org:admin" level="section">
+                <RequireScope scope="org:admin" level="section" disallowSupport>
                   <div
                     className="relative z-20"
                     onClick={(e) => e.stopPropagation()}

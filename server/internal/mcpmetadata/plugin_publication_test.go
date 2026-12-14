@@ -2,6 +2,7 @@ package mcpmetadata_test
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"testing"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/speakeasy-api/gram/server/gen/types"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers"
+	"github.com/speakeasy-api/gram/server/internal/oops"
 	pluginsrepo "github.com/speakeasy-api/gram/server/internal/plugins/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
@@ -129,6 +131,54 @@ func createPublicToolset(t *testing.T, ctx context.Context, ti *testInstance, sl
 
 func userHeader(name, displayName string) *types.McpEnvironmentConfigInput {
 	return &types.McpEnvironmentConfigInput{VariableName: name, HeaderDisplayName: &displayName, ProvidedBy: "user"}
+}
+
+func TestSetMcpMetadataSupportSessionMarketplaceGuard(t *testing.T) {
+	t.Parallel()
+	for _, durable := range []bool{true, false} {
+		t.Run(fmt.Sprintf("durable publication %t", durable), func(t *testing.T) {
+			t.Parallel()
+			ctx, f := newPublishingMetadataService(t)
+			f.ti.service.WithPluginPublication(durable, f.publisher)
+			authCtx, ok := contextvalues.GetAuthContext(ctx)
+			require.True(t, ok)
+			supportAuth := *authCtx
+			supportAuth.IsAdmin = true
+			supportAuth.SupportOrganizationID = authCtx.ActiveOrganizationID
+			support := contextvalues.WithValidatedSupportSession(ctx, &supportAuth)
+
+			carried := createPublicToolset(t, ctx, f.ti, "support-carried")
+			f.carry(t, ctx, carried.ID)
+			slug := types.Slug(carried.Slug)
+			_, err := f.ti.service.SetMcpMetadata(support, &gen.SetMcpMetadataPayload{
+				ToolsetSlug: &slug, Instructions: new("Install instructions only"),
+			})
+			require.NoError(t, err, "metadata outside the package remains editable")
+			payload := &gen.SetMcpMetadataPayload{
+				ToolsetSlug: &slug, EnvironmentConfigs: []*types.McpEnvironmentConfigInput{userHeader("API_TOKEN", "X-Api-Token")},
+			}
+			_, err = f.ti.service.SetMcpMetadata(support, payload)
+			var refusal *oops.ShareableError
+			require.ErrorAs(t, err, &refusal)
+			require.Equal(t, oops.CodeForbidden, refusal.Code)
+			stored, err := f.ti.service.GetMcpMetadata(ctx, &gen.GetMcpMetadataPayload{ToolsetSlug: &slug})
+			require.NoError(t, err)
+			require.Empty(t, stored.Metadata.EnvironmentConfigs)
+
+			unattached := createPublicToolset(t, ctx, f.ti, "support-unattached")
+			unattachedSlug := types.Slug(unattached.Slug)
+			_, err = f.ti.service.SetMcpMetadata(support, &gen.SetMcpMetadataPayload{
+				ToolsetSlug: &unattachedSlug, EnvironmentConfigs: payload.EnvironmentConfigs,
+			})
+			require.NoError(t, err, "a toolset outside the package remains editable")
+			f.requireRepublished(t, ctx, 0, "neither denied nor unrelated writes publish")
+
+			require.NoError(t, pluginsrepo.New(f.ti.conn).DeleteGitHubConnection(ctx, *authCtx.ProjectID))
+			_, err = f.ti.service.SetMcpMetadata(support, payload)
+			require.NoError(t, err, "disconnected projects remain editable")
+			f.requireRepublished(t, ctx, 0, "disconnected support edits do not publish")
+		})
+	}
 }
 
 func TestSetMcpMetadataRepublishesWhenUserHeadersChange(t *testing.T) {

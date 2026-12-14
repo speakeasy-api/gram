@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { ShadowAISetupEmptyState } from "@/components/setup-empty-state";
 import { SkeletonTable } from "@/components/ui/SkeletonTable";
 import { Text } from "@/components/ui/Text";
@@ -203,11 +204,14 @@ export function ShadowMCPInventoryTable({
   const canDecide = can(authz.org(organization.id).admin());
   // The row action and the stdio review's button wait while the policy list
   // is unavailable, the way the server page's button does.
-  const decideDisabledReason = !canDecide
-    ? DEMO_READ_ONLY_TITLE
-    : policiesUnavailable
-      ? POLICIES_UNAVAILABLE_REASON
-      : undefined;
+  const isSupportSession = useIsSupportSession();
+  const decideDisabledReason = isSupportSession
+    ? "Deciding access is unavailable in support sessions."
+    : !canDecide
+      ? DEMO_READ_ONLY_TITLE
+      : policiesUnavailable
+        ? POLICIES_UNAVAILABLE_REASON
+        : undefined;
   const [search, setSearch] = useState("");
   // Unsorted by default, the rows keep the server's order: open requests
   // first, then the most recently called. That order is the one the cursor

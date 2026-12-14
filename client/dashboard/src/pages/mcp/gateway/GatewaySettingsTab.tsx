@@ -232,9 +232,6 @@ function GatewayNameSection({
                       updateMetaMcpServerForm: {
                         id: metaMcpServer.id,
                         name: trimmedDraft,
-                        // Full-record replace: keep the issuer link intact.
-                        userSessionIssuerId:
-                          metaMcpServer.userSessionIssuerId ?? undefined,
                       },
                     },
                   })
@@ -394,8 +391,6 @@ export function GatewayInstructionsSection({
                       updateMetaMcpServerForm: {
                         id: metaMcpServer.id,
                         name: metaMcpServer.name,
-                        userSessionIssuerId:
-                          metaMcpServer.userSessionIssuerId ?? undefined,
                         // An empty string clears back to the built-in text.
                         instructions: trimmedDraft,
                       },

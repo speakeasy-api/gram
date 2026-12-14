@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { ResourceListPage } from "@/components/page-templates";
 import { RequireScope } from "@/components/require-scope";
 import { Dialog } from "@/components/ui/Dialog";
@@ -60,6 +61,7 @@ export function AuthorizationServersPage(): JSX.Element {
 }
 
 function AuthorizationServersOverview() {
+  const isSupportSession = useIsSupportSession();
   const queryClient = useQueryClient();
   const organizationalTier = useOrganizationIssuerTier("organization", {
     drain: true,
@@ -162,7 +164,7 @@ function AuthorizationServersOverview() {
         title="Organizational Authorization Servers"
         description="Authorization servers shared across every project in the organization. Prefer creating clients on platform-maintained servers when available unless client setup documentation needs customization for your organization workflows."
         primaryAction={
-          <RequireScope scope="org:admin" level="component">
+          <RequireScope scope="org:admin" level="component" disallowSupport>
             <Button size="sm" onClick={() => setCreateOpen(true)}>
               <Button.LeftIcon>
                 <Plus />
@@ -174,6 +176,7 @@ function AuthorizationServersOverview() {
       >
         <IssuerTable
           items={organizational}
+          readOnly={isSupportSession}
           isLoading={organizationalTier.isLoading}
           isError={organizationalTier.isError}
           showProject={false}
@@ -202,6 +205,7 @@ function AuthorizationServersOverview() {
           </div>
           <IssuerTable
             items={projectSpecific}
+            readOnly={isSupportSession}
             isLoading={projectTier.isLoading}
             isError={projectTier.isError}
             showProject
@@ -245,7 +249,7 @@ function AuthorizationServersOverview() {
               onLoadMore={platformTier.loadMore}
               showProject={false}
               readOnly
-              onAddClient={setAddClientTarget}
+              onAddClient={isSupportSession ? undefined : setAddClientTarget}
               emptyMessage="No platform authorization servers available."
               onDelete={setDeleteTarget}
               onMakeOrganizational={handleMakeOrganizational}
@@ -425,10 +429,12 @@ function IssuerTable({
             {showActions && (
               <td className="px-3 py-3 text-right">
                 {readOnly ? (
-                  <InheritedIssuerRowActions
-                    issuerLabel={issuerDisplayName(item.issuer)}
-                    onAddClient={() => onAddClient?.(item)}
-                  />
+                  onAddClient && (
+                    <InheritedIssuerRowActions
+                      issuerLabel={issuerDisplayName(item.issuer)}
+                      onAddClient={() => onAddClient?.(item)}
+                    />
+                  )
                 ) : (
                   <RowActions
                     item={item}

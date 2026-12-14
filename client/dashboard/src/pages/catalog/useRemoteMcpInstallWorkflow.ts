@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { invalidateAllGrants } from "@gram/client/react-query/grants.js";
 import {
   accountCatalogProvider,
@@ -179,6 +180,14 @@ export interface ConfigurePhase extends WorkflowBase {
     value: string,
   ) => void;
   canInstall: boolean;
+  /**
+   * Why the install cannot start regardless of user input. Set when a support
+   * session would configure user identity or bind a service account client,
+   * which support sessions cannot do. The interactive dialog shows it;
+   * headless callers report it as a failure instead of waiting on canInstall
+   * forever.
+   */
+  installBlockedReason?: string;
   startInstall: () => Promise<void>;
   /** Go back to selectRemotes phase (only available if there were multi-remote servers) */
   goBack?: () => void;
@@ -430,6 +439,7 @@ export function useRemoteMcpInstallWorkflow({
   const detectorMode = useDetectorMode();
   const queryClient = useQueryClient();
   const { orgSlug } = useSlugs();
+  const isSupportSession = useIsSupportSession();
 
   // Same check as the catalog card, including toolset-backed installs.
   // Use the workflow's project when the caller is installing somewhere other
@@ -626,9 +636,24 @@ export function useRemoteMcpInstallWorkflow({
   // A config with no HTTP remote cannot be installed as a remote MCP server —
   // startInstall reports it as failed. At least one config must be
   // installable for the install to be worth starting at all.
+  const identityWriteBlocked =
+    isSupportSession &&
+    serverConfigs.some(
+      (config) =>
+        config.remotes.length > 0 &&
+        !isFigmaCatalogServer(config.server) &&
+        (config.identityMode === "user" ||
+          (config.identityMode === "agent" &&
+            config.serviceAccountClient !== null)),
+    );
+  const installBlockedReason = identityWriteBlocked
+    ? "Support sessions cannot configure user identity or bind a service account client. Choose another identity configuration to install."
+    : undefined;
+
   const canInstall = useMemo(() => {
     return (
       serverConfigs.length > 0 &&
+      installBlockedReason === undefined &&
       serverConfigs.every((c) => c.name.trim() !== "") &&
       serverConfigs.every(
         (c) =>
@@ -638,7 +663,7 @@ export function useRemoteMcpInstallWorkflow({
       ) &&
       serverConfigs.some((c) => c.remotes.length > 0)
     );
-  }, [serverConfigs]);
+  }, [installBlockedReason, serverConfigs]);
 
   // goBack returns to selectRemotes phase - only available if there were multi-remote servers
   const goBack = useCallback(() => {
@@ -1198,6 +1223,7 @@ export function useRemoteMcpInstallWorkflow({
         updateServerConfig,
         setHeaderValue,
         canInstall,
+        installBlockedReason,
         startInstall: async () => {
           await startInstall();
         },

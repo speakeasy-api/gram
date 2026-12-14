@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { Spinner } from "@/components/ui/Spinner";
 import { enumPresentation } from "@/lib/enum";
 import {
@@ -271,6 +272,7 @@ function flattenWithExpanded(
 }
 
 export function ChallengesTab(): JSX.Element {
+  const isSupportSession = useIsSupportSession();
   const [searchParams] = useSearchParams();
   const [outcomeFilter, setOutcomeFilter] = useState<OutcomeFilter>("deny");
   const [principalFilter, setPrincipalFilter] = useState(
@@ -478,9 +480,11 @@ export function ChallengesTab(): JSX.Element {
     () => ({
       ...actionsColumn,
       render: (row: ChallengeBucket) =>
-        expandedChildIds.has(row.id) ? null : actionsColumn.render?.(row),
+        isSupportSession || expandedChildIds.has(row.id)
+          ? null
+          : actionsColumn.render?.(row),
     }),
-    [actionsColumn, expandedChildIds],
+    [actionsColumn, expandedChildIds, isSupportSession],
   );
 
   const columns: Column<ChallengeBucket>[] = [
@@ -676,7 +680,7 @@ export function ChallengesTab(): JSX.Element {
         </div>
       </div>
 
-      {grantFlowPortals}
+      {!isSupportSession && grantFlowPortals}
     </div>
   );
 }

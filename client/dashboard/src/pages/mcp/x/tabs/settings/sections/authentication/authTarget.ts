@@ -164,7 +164,7 @@ export function useMetaMcpAuthTarget(
       mcpUrl,
       multipleProviders: true,
       linkUserSessionIssuer: async (userSessionIssuerId: string) => {
-        // update is a full-record replace, so the name rides along.
+        // The update form requires the gateway name.
         await client.metaMcp.update({
           updateMetaMcpServerForm: {
             id: metaMcpServer.id,

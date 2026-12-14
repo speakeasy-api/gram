@@ -594,7 +594,7 @@ function CustomRuleDetail({
         />
       </div>
       <SheetFooter className="border-border flex-row items-center justify-between border-t px-6 py-4">
-        <RequireScope scope="org:admin" level="component">
+        <RequireScope scope="org:admin" level="component" disallowSupport>
           <Button
             variant="tertiary"
             size="sm"
@@ -609,7 +609,7 @@ function CustomRuleDetail({
           {saveState === "error" && (
             <span className="text-destructive text-xs">Could not save</span>
           )}
-          <RequireScope scope="org:admin" level="component">
+          <RequireScope scope="org:admin" level="component" disallowSupport>
             <Button
               disabled={
                 !dirty ||
@@ -985,7 +985,7 @@ function ChatPlayground({
       )}
 
       <div className="flex items-center justify-between">
-        <RequireScope scope="org:admin" level="component">
+        <RequireScope scope="org:admin" level="component" disallowSupport>
           <Button
             size="sm"
             disabled={!selectedChat || running}

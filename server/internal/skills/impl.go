@@ -45,6 +45,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
+	"github.com/speakeasy-api/gram/server/internal/plugins/configwrite"
 	pluginsrepo "github.com/speakeasy-api/gram/server/internal/plugins/repo"
 	"github.com/speakeasy-api/gram/server/internal/productfeatures"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
@@ -475,7 +476,7 @@ func (s *Service) publishPluginPackagesIfConnected(ctx context.Context, authCtx 
 // transaction has committed — the publish reads live state a rollback would
 // take back.
 func (s *Service) publishPluginPackages(ctx context.Context, authCtx *contextvalues.AuthContext) {
-	if s.publisher == nil {
+	if s.publisher == nil || authz.RefuseImpersonatedSession(ctx, "plugin publishing") != nil {
 		return
 	}
 
@@ -814,6 +815,9 @@ func (s *Service) Create(ctx context.Context, payload *gen.CreatePayload) (*gen.
 		return nil, err
 	}
 	if contentChanged && !createdSkill {
+		if err := guardSkillPackageContent(ctx, dbtx, *authCtx.ProjectID, skill.ID, true); err != nil {
+			return nil, err
+		}
 		if err := lockPluginPackageContent(ctx, dbtx, *authCtx.ProjectID); err != nil {
 			return nil, oops.E(oops.CodeUnexpected, err, "lock skill package content").LogError(ctx, logger)
 		}
@@ -955,6 +959,9 @@ func (s *Service) AddVersion(ctx context.Context, payload *gen.AddVersionPayload
 		return nil, err
 	}
 	if contentChanged {
+		if err := guardSkillPackageContent(ctx, dbtx, *authCtx.ProjectID, skill.ID, true); err != nil {
+			return nil, err
+		}
 		if err := lockPluginPackageContent(ctx, dbtx, *authCtx.ProjectID); err != nil {
 			return nil, oops.E(oops.CodeUnexpected, err, "lock skill package content").LogError(ctx, logger)
 		}
@@ -1070,6 +1077,9 @@ func (s *Service) RestoreVersion(ctx context.Context, payload *gen.RestoreVersio
 		}
 	}
 	if restoring {
+		if err := guardSkillPackageContent(ctx, dbtx, *authCtx.ProjectID, skill.ID, true); err != nil {
+			return nil, err
+		}
 		if err := lockPluginPackageContent(ctx, dbtx, *authCtx.ProjectID); err != nil {
 			return nil, oops.E(oops.CodeUnexpected, err, "lock skill package content").LogError(ctx, logger)
 		}
@@ -1191,6 +1201,9 @@ func (s *Service) Update(ctx context.Context, payload *gen.UpdatePayload) (*type
 		return nil, oops.E(oops.CodeUnexpected, err, "log skill update").LogError(ctx, logger)
 	}
 	if updated.Name != skill.Name {
+		if err := guardSkillPackageContent(ctx, dbtx, *authCtx.ProjectID, skill.ID, false); err != nil {
+			return nil, err
+		}
 		if err := lockPluginPackageContent(ctx, dbtx, *authCtx.ProjectID); err != nil {
 			return nil, oops.E(oops.CodeUnexpected, err, "lock skill package content").LogError(ctx, logger)
 		}
@@ -1946,6 +1959,11 @@ func (s *Service) Distribute(ctx context.Context, payload *gen.DistributePayload
 			return mv.BuildSkillDistributionView(distribution, skill.Name, skill.DisplayName, pluginName, assistantName, resolvedVersionID, lastLoadedOverMCPAt), nil
 		}
 
+		if target.channel == "plugin" {
+			if err := configwrite.Require(ctx, dbtx, authCtx.ActiveOrganizationID, *authCtx.ProjectID); err != nil {
+				return nil, fmt.Errorf("authorize skill package distribution change: %w", err)
+			}
+		}
 		beforeSnapshot := buildSkillDistributionAuditSnapshot(distribution, existing.ResolvedVersionID)
 		distribution, err = queries.UpdateSkillDistribution(ctx, repo.UpdateSkillDistributionParams{
 			PinnedVersionID: pinnedVersionID,
@@ -1989,6 +2007,11 @@ func (s *Service) Distribute(ctx context.Context, payload *gen.DistributePayload
 		return nil, oops.E(oops.CodeUnexpected, err, "get active skill distribution").LogError(ctx, logger)
 	}
 
+	if target.channel == "plugin" {
+		if err := configwrite.Require(ctx, dbtx, authCtx.ActiveOrganizationID, *authCtx.ProjectID); err != nil {
+			return nil, fmt.Errorf("authorize skill package distribution change: %w", err)
+		}
+	}
 	distribution, err := queries.CreateSkillDistribution(ctx, repo.CreateSkillDistributionParams{
 		PinnedVersionID: pinnedVersionID,
 		PluginID:        target.pluginID,
@@ -2090,6 +2113,11 @@ func (s *Service) Undistribute(ctx context.Context, payload *gen.UndistributePay
 
 	distribution := existing.SkillDistribution
 	beforeSnapshot := buildSkillDistributionAuditSnapshot(distribution, existing.ResolvedVersionID)
+	if target.channel == "plugin" {
+		if err := configwrite.Require(ctx, dbtx, authCtx.ActiveOrganizationID, *authCtx.ProjectID); err != nil {
+			return fmt.Errorf("authorize skill package distribution change: %w", err)
+		}
+	}
 	revoked, err := queries.RevokeActiveSkillDistribution(ctx, repo.RevokeActiveSkillDistributionParams{
 		ProjectID: *authCtx.ProjectID, SkillID: skill.ID, PluginID: target.pluginID,
 		AssistantID: target.assistantID, Channel: target.channel,
@@ -2560,6 +2588,9 @@ func (s *Service) Archive(ctx context.Context, payload *gen.ArchivePayload) erro
 		return oops.E(oops.CodeUnexpected, err, "log skill archive").LogError(ctx, logger)
 	}
 	if revokedPluginDistribution {
+		if err := configwrite.Require(ctx, dbtx, authCtx.ActiveOrganizationID, *authCtx.ProjectID); err != nil {
+			return fmt.Errorf("authorize skill package distribution change: %w", err)
+		}
 		if err := lockPluginPackageContent(ctx, dbtx, *authCtx.ProjectID); err != nil {
 			return oops.E(oops.CodeUnexpected, err, "lock skill package content").LogError(ctx, logger)
 		}

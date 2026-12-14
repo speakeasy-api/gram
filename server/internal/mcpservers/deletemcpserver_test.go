@@ -369,6 +369,60 @@ func TestDeleteMcpServer_DetachesFromPlugins(t *testing.T) {
 	require.Equal(t, "detach test server", reattached.Server.DisplayName)
 }
 
+func TestDeleteMcpServer_SupportSessionMarketplaceAttachments(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestService(t)
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	supportAuth := *authCtx
+	supportAuth.IsAdmin = true
+	supportAuth.SupportOrganizationID = authCtx.ActiveOrganizationID
+	supportCtx := contextvalues.WithValidatedSupportSession(ctx, &supportAuth)
+
+	createServer := func(name string) string {
+		backendID := seedRemoteMcpServer(t, ctx, ti.conn, *authCtx.ProjectID).String()
+		server, err := ti.service.CreateMcpServer(ctx, &gen.CreateMcpServerPayload{
+			Name: name, RemoteMcpServerID: &backendID, Visibility: types.McpServerVisibility("disabled"),
+		})
+		require.NoError(t, err)
+		return server.ID
+	}
+	attachedID := createServer("Attached server")
+	unattachedID := createServer("Unattached server")
+	tx := testenv.BeginTx(t, ctx, ti.conn)
+	attached, err := plugins.AttachToDefaultPlugin(ctx, tx, plugins.AttachToDefaultPluginParams{
+		OrganizationID: authCtx.ActiveOrganizationID, ProjectID: *authCtx.ProjectID,
+		McpServerID: uuid.NullUUID{UUID: uuid.MustParse(attachedID), Valid: true}, DisplayName: "Attached server",
+	})
+	require.NoError(t, err)
+	require.NotNil(t, attached)
+	require.NoError(t, tx.Commit(ctx))
+
+	q := pluginsrepo.New(ti.conn)
+	_, err = q.UpsertGitHubConnection(ctx, pluginsrepo.UpsertGitHubConnectionParams{
+		ProjectID: *authCtx.ProjectID, OrganizationID: pgtype.Text{String: authCtx.ActiveOrganizationID, Valid: true},
+		InstallationID: 1, RepoOwner: "owners", RepoName: "marketplace",
+	})
+	require.NoError(t, err)
+
+	err = ti.service.DeleteMcpServer(supportCtx, &gen.DeleteMcpServerPayload{ID: attachedID})
+	var refusal *oops.ShareableError
+	require.ErrorAs(t, err, &refusal)
+	require.Equal(t, oops.CodeForbidden, refusal.Code)
+	live, err := q.ListPluginServers(ctx, attached.PluginID)
+	require.NoError(t, err)
+	require.Len(t, live, 1)
+	require.NoError(t, ti.service.DeleteMcpServer(supportCtx, &gen.DeleteMcpServerPayload{ID: unattachedID}))
+
+	// Disconnecting permits the same deletion, and proves the prior refusal
+	// also rolled back the server tombstone.
+	require.NoError(t, q.DeleteGitHubConnection(ctx, *authCtx.ProjectID))
+	require.NoError(t, ti.service.DeleteMcpServer(supportCtx, &gen.DeleteMcpServerPayload{ID: attachedID}))
+	live, err = q.ListPluginServers(ctx, attached.PluginID)
+	require.NoError(t, err)
+	require.Empty(t, live)
+}
+
 func TestDeleteMcpServer_NotFound(t *testing.T) {
 	t.Parallel()
 

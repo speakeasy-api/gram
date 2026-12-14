@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { isKnownEnumValue, requireKnownEnumValue } from "@/lib/enum";
 import { FailurePosture as KnownFailurePosture } from "@gram/client/models/components/createinstancerequestbody.js";
 import { CodeBlock } from "@/components/code";
@@ -49,6 +50,7 @@ import {
 type FailurePosture = LiteLLMInstance["failurePosture"];
 
 export function LiteLLMIntegrationRow(): JSX.Element {
+  const isSupportSession = useIsSupportSession();
   const { projects, defaultProject } = useLiteLLMInstanceProjects();
   const [expanded, setExpanded] = useState(false);
   const [projectSlug, setProjectSlug] = useState(defaultProject?.slug ?? "");
@@ -175,10 +177,14 @@ export function LiteLLMIntegrationRow(): JSX.Element {
                 label: "View setup",
                 onClick: () => setSetupInstance(instance),
               },
-              {
-                label: "Rotate key",
-                onClick: () => setRotateTarget(instance),
-              },
+              ...(isSupportSession
+                ? []
+                : [
+                    {
+                      label: "Rotate key",
+                      onClick: () => setRotateTarget(instance),
+                    },
+                  ]),
               {
                 label: "Revoke",
                 destructive: true,
@@ -257,7 +263,7 @@ export function LiteLLMIntegrationRow(): JSX.Element {
             variant="secondary"
             size="sm"
             onClick={() => setCreateOpen(true)}
-            disabled={projects.length === 0}
+            disabled={isSupportSession || projects.length === 0}
           >
             <Button.LeftIcon>
               <Plus className="size-3.5" />

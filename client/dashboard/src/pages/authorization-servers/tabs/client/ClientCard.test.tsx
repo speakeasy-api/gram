@@ -24,7 +24,10 @@ beforeEach(() => {
 vi.mock("@/lib/authorization-servers/queries/useCustomerManagedKeys", () => ({
   useCustomerManagedKeys: () => ({ entitled: false, isLoading: false }),
 }));
-vi.mock("@/contexts/Auth", () => ({ useIsPlatformAdmin: () => true }));
+vi.mock("@/contexts/Auth", () => ({
+  useSession: () => ({}),
+  useIsPlatformAdmin: () => true,
+}));
 vi.mock("@/hooks/useRBAC", () => ({
   useRBAC: () => ({
     hasAnyScope: () => testState.admin,

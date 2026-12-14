@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { Badge } from "@/components/ui/Badge";
 import { RequireScope } from "@/components/require-scope";
 import { TableRowContextMenu } from "@/components/table-row-context-menu";
@@ -35,7 +36,8 @@ export function ClientsTab({
 }): JSX.Element {
   const routes = useRoutes();
   const { hasAnyScope } = useRBAC();
-  const canManage = hasAnyScope(["org:admin"]);
+  const isSupportSession = useIsSupportSession();
+  const canManage = !isSupportSession && hasAnyScope(["org:admin"]);
   const { data, isLoading, isError } = useOrganizationRemoteSessionClients({
     issuerId: issuer.id,
   });
@@ -141,7 +143,11 @@ export function ClientsTab({
                   </Text>
                 </td>
                 <td className="px-3 py-3 text-right">
-                  <RequireScope scope="org:admin" level="section">
+                  <RequireScope
+                    scope="org:admin"
+                    level="section"
+                    disallowSupport
+                  >
                     <div
                       className="relative z-20"
                       onClick={(e) => e.stopPropagation()}
@@ -180,7 +186,7 @@ export function ClientsTab({
   return (
     <>
       <div className="mb-4 flex items-center justify-end">
-        <RequireScope scope="org:admin" level="component">
+        <RequireScope scope="org:admin" level="component" disallowSupport>
           <Button size="sm" onClick={() => setCreateOpen(true)}>
             <Button.LeftIcon>
               <Plus />

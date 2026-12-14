@@ -241,7 +241,7 @@ export function SessionsTab({ clientId }: { clientId: string }): JSX.Element {
       header: "",
       width: "60px",
       render: (session) => (
-        <RequireScope scope="org:admin" level="section">
+        <RequireScope scope="org:admin" level="section" disallowSupport>
           <MoreActions
             actions={sessionActions(session)}
             triggerAriaLabel="Session actions"
@@ -323,7 +323,7 @@ export function SessionsTab({ clientId }: { clientId: string }): JSX.Element {
         />
       </Page.Toolbar>
       <div className="flex justify-end">
-        <RequireScope scope="org:admin" level="component">
+        <RequireScope scope="org:admin" level="component" disallowSupport>
           <Button
             variant="destructive-primary"
             size="sm"

@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { enumPresentation } from "@/lib/enum";
 import { Page } from "@/components/page-layout";
 import { RequireScope } from "@/components/require-scope";
@@ -350,6 +351,7 @@ function PolicyDetailContent({ policyId }: { policyId: string }): JSX.Element {
   const location = useLocation();
   const organization = useOrganization();
   const { can } = useRBAC();
+  const isSupportSession = useIsSupportSession();
   const editCheck = authz.org(organization.id).admin();
   const { data: policy, isLoading } = useRiskPoliciesGet({ id: policyId });
   useRecentLabelOverride(
@@ -371,7 +373,9 @@ function PolicyDetailContent({ policyId }: { policyId: string }): JSX.Element {
           // A viewer without org:admin can step through the policy but cannot
           // change or save it.
           <PolicyReadOnlyContext.Provider
-            value={can(editCheck) ? null : editCheck}
+            value={
+              isSupportSession ? "support" : can(editCheck) ? null : editCheck
+            }
           >
             <PolicyEditorFor policy={policy} />
           </PolicyReadOnlyContext.Provider>
@@ -385,7 +389,7 @@ function PolicyDetailContent({ policyId }: { policyId: string }): JSX.Element {
 
 export function PolicyNew(): JSX.Element {
   return (
-    <RequireScope scope="org:admin" level="page">
+    <RequireScope scope="org:admin" level="page" disallowSupport>
       <PolicyNewContent />
     </RequireScope>
   );

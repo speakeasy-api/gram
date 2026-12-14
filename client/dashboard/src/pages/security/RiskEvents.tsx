@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { RiskSetupEmptyState } from "@/components/setup-empty-state";
 import { customDateRangeBounds } from "@/components/filters/filter-schema";
 import { EnableLoggingOverlay } from "@/components/EnableLoggingOverlay";
@@ -175,7 +176,9 @@ export default function RiskEvents(): JSX.Element {
   const gramProject = useProjectSlugForRequests();
   const organization = useOrganization();
   // Viewing needs only the demo read scope; suppressing stays on org:admin.
-  const canSuppress = hasScope("org:admin", organization.id);
+  const isSupportSession = useIsSupportSession();
+  const canSuppress =
+    !isSupportSession && hasScope("org:admin", organization.id);
   const featuresQuery = useProductFeatures({
     organizationId: organization.id,
   });

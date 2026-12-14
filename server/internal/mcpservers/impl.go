@@ -51,6 +51,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/plugins"
+	"github.com/speakeasy-api/gram/server/internal/plugins/configwrite"
 	pluginsrepo "github.com/speakeasy-api/gram/server/internal/plugins/repo"
 	"github.com/speakeasy-api/gram/server/internal/publicsecrets"
 	remotemcprepo "github.com/speakeasy-api/gram/server/internal/remotemcp/repo"
@@ -174,6 +175,12 @@ func (s *Service) CreateMcpServer(ctx context.Context, payload *gen.CreateMcpSer
 	// this call does not change.
 	if creator.Connects && payload.ToolsetID != nil {
 		return nil, oops.E(oops.CodeBadRequest, nil, "creator_connects can't be used for a server over an existing toolset; give Use on the toolset instead")
+	}
+
+	if payload.UserSessionIssuerID != nil {
+		if err := authz.RefuseImpersonatedSession(ctx, "MCP server identity configuration"); err != nil {
+			return nil, err
+		}
 	}
 
 	logger := s.logger.With(attr.SlogProjectID(authCtx.ProjectID.String()))
@@ -827,6 +834,12 @@ func (s *Service) UpdateMcpServer(ctx context.Context, payload *gen.UpdateMcpSer
 	if err != nil {
 		return nil, err
 	}
+	if payload.UserSessionIssuerID != nil || clearIssuer {
+		if err := authz.RefuseImpersonatedSession(ctx, "MCP server identity configuration"); err != nil {
+			return nil, err
+		}
+	}
+
 	if isCanonicalHostedWrapper(unlocked) {
 		return s.updateHostedServer(ctx, logger, authCtx.ActiveOrganizationID, unlocked, payload, ids)
 	}
@@ -856,6 +869,9 @@ func (s *Service) UpdateMcpServer(ctx context.Context, payload *gen.UpdateMcpSer
 
 	if err := finalizeNetworkAccess.Finalize(ctx, dbtx); err != nil {
 		return nil, fmt.Errorf("finalize network access admission: %w", err)
+	}
+	if err := tombstone.LockPackageWrites(ctx, dbtx, *authCtx.ProjectID); err != nil {
+		return nil, err //nolint:wrapcheck // oops errors pass through.
 	}
 	txRepo := repo.New(dbtx)
 	if err := admission.LockProject(ctx, dbtx, *authCtx.ProjectID); err != nil {
@@ -1078,6 +1094,19 @@ func (s *Service) UpdateMcpServer(ctx context.Context, payload *gen.UpdateMcpSer
 		}
 		return nil, oops.E(oops.CodeUnexpected, err, "update mcp server").LogError(ctx, logger)
 	}
+	if configwrite.Refusal(ctx) != nil && changesPluginServerEntry(existing, updated) {
+		carried, err := pluginsrepo.New(dbtx).HasPluginMembershipForMCPServer(ctx, pluginsrepo.HasPluginMembershipForMCPServerParams{
+			ProjectID: *authCtx.ProjectID, McpServerID: serverID,
+		})
+		if err != nil {
+			return nil, oops.E(oops.CodeUnexpected, err, "check server plugin membership").LogError(ctx, logger)
+		}
+		if carried {
+			if err := configwrite.Require(ctx, dbtx, authCtx.ActiveOrganizationID, *authCtx.ProjectID); err != nil {
+				return nil, err //nolint:wrapcheck // oops errors pass through.
+			}
+		}
+	}
 	if err := authclientbackfill.SyncEMAServers(ctx, dbtx, authCtx.ActiveOrganizationID, []uuid.UUID{updated.ID}); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "sync EMA server reach").LogError(ctx, logger)
 	}
@@ -1144,7 +1173,7 @@ func (s *Service) UpdateMcpServer(ctx context.Context, payload *gen.UpdateMcpSer
 
 	// A live server's mode, name or visibility can change generated package
 	// bytes; let the existing publisher coalesce and fingerprint unchanged ones.
-	if attached || existing.Visibility != VisibilityDisabled {
+	if authz.RefuseImpersonatedSession(ctx, "plugin publishing") == nil && (attached || existing.Visibility != VisibilityDisabled) {
 		connected, connectionErr := pluginsrepo.New(s.db).HasPluginGithubConnectionForProject(ctx, *authCtx.ProjectID)
 		if connectionErr != nil {
 			logger.WarnContext(ctx, "check marketplace connection after MCP update", attr.SlogError(connectionErr))
@@ -1157,6 +1186,19 @@ func (s *Service) UpdateMcpServer(ctx context.Context, payload *gen.UpdateMcpSer
 	}
 
 	return afterView, nil
+}
+
+// changesPluginServerEntry compares the locked rows so a no-op payload or a
+// change confined to runtime configuration does not require marketplace access.
+func changesPluginServerEntry(before, after repo.McpServer) bool {
+	if before.Visibility == VisibilityDisabled && after.Visibility == VisibilityDisabled {
+		return false
+	}
+	return before.Name != after.Name || before.Slug != after.Slug ||
+		before.Visibility != after.Visibility || before.NetworkAccessMode != after.NetworkAccessMode ||
+		before.UserSessionIssuerID.Valid != after.UserSessionIssuerID.Valid ||
+		before.RemoteMcpServerID != after.RemoteMcpServerID || before.TunneledMcpServerID != after.TunneledMcpServerID ||
+		before.ToolsetID != after.ToolsetID || before.UnproxiedMcpServerID != after.UnproxiedMcpServerID
 }
 
 // attachToDefaultPlugin adds a just-enabled mcp_server to the project's
@@ -1221,7 +1263,7 @@ func (s *Service) attachToDefaultPlugin(ctx context.Context, dbtx pgx.Tx, authCt
 // publish as its first and would get a marketplace repo it has no packages
 // for.
 func (s *Service) triggerPluginPublish(ctx context.Context, authCtx *contextvalues.AuthContext, attached, pluginCreated bool) {
-	if !attached || !s.pluginsGitHubEnabled {
+	if !attached || !s.pluginsGitHubEnabled || authz.RefuseImpersonatedSession(ctx, "plugin publishing") != nil {
 		return
 	}
 
@@ -1339,6 +1381,10 @@ func (s *Service) DeleteMcpServer(ctx context.Context, payload *gen.DeleteMcpSer
 		Logger:         logger,
 	})
 	if err != nil {
+		var shareable *oops.ShareableError
+		if errors.As(err, &shareable) {
+			return shareable
+		}
 		return oops.E(oops.CodeUnexpected, err, "delete mcp server").LogError(ctx, logger)
 	}
 	deleted := tombstoned.Server

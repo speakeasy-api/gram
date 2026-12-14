@@ -37,6 +37,7 @@ import { invalidateAllListMcpApprovalRequests } from "@gram/client/react-query/l
 import { useRefreshMcpApprovalEvidenceMutation } from "@gram/client/react-query/refreshMcpApprovalEvidence.js";
 import { useStartMcpResearchMutation } from "@gram/client/react-query/startMcpResearch.js";
 import { RequireScope } from "@/components/require-scope";
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, ChevronUp, RefreshCw } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -270,9 +271,12 @@ export function RefreshEvidenceButton({
   requestId: string;
   projectSlug: string;
   ready: boolean;
-}): JSX.Element {
+}): JSX.Element | null {
+  const isSupportSession = useIsSupportSession();
   const queryClient = useQueryClient();
   const refresh = useRefreshMcpApprovalEvidenceMutation({ onError: () => {} });
+
+  if (isSupportSession) return null;
 
   const run = async () => {
     try {
@@ -609,7 +613,12 @@ function ResearchReports({
   // org's money, so a non-admin must not see a button whose click comes back
   // 403.
   const headerNote = (
-    <RequireScope scope="org:admin" resourceId={project.id} level="component">
+    <RequireScope
+      scope="org:admin"
+      resourceId={project.id}
+      level="component"
+      disallowSupport
+    >
       <Button
         size="sm"
         variant="secondary"

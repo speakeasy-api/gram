@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { ClaudeCodeSettingsInstall } from "@/components/claude-code-settings-install";
 import { apiErrorMessage } from "@/lib/api-error";
 import { CodeBlock } from "@/components/code";
@@ -526,6 +527,7 @@ function CodexInstallContent({
 }: Pick<ContentProps, "repoOwner" | "repoName" | "pluginSlug"> & {
   marketplaceName: string | undefined;
 }) {
+  const isSupportSession = useIsSupportSession();
   const { fetch: authFetch } = useFetcher();
   const [isDownloading, setIsDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
@@ -592,7 +594,7 @@ function CodexInstallContent({
         <Button
           variant="secondary"
           size="sm"
-          disabled={isDownloading}
+          disabled={isSupportSession || isDownloading}
           onClick={() => void handleDownloadInstallScript()}
           className="inline-flex items-center gap-2"
         >
@@ -701,6 +703,7 @@ function CodexInstallContent({
 }
 
 function MarketplaceRepoAccess(): JSX.Element {
+  const isSupportSession = useIsSupportSession();
   const canWritePlugin = usePluginWriteAccess();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -715,7 +718,7 @@ function MarketplaceRepoAccess(): JSX.Element {
     },
   });
 
-  if (!canWritePlugin) {
+  if (isSupportSession || !canWritePlugin) {
     return (
       <p className="text-muted-foreground text-sm">
         No access? Ask an org admin, or someone with the{" "}
@@ -770,6 +773,7 @@ function OpencodeInstallContent({
   repoName,
   pluginSlug,
 }: Pick<ContentProps, "repoOwner" | "repoName" | "pluginSlug">): JSX.Element {
+  const isSupportSession = useIsSupportSession();
   const { isDownloading, download: handleDownloadPlugin } =
     useObservabilityPluginDownload("opencode", "observability-opencode.zip");
 
@@ -845,7 +849,7 @@ cp -R speakeasy-marketplace/opencode-plugins/${slug}/. .opencode/`;
         <Button
           variant="secondary"
           size="sm"
-          disabled={isDownloading}
+          disabled={isSupportSession || isDownloading}
           onClick={() => void handleDownloadPlugin()}
           className="inline-flex items-center gap-2"
         >
@@ -878,6 +882,7 @@ cp -R speakeasy-marketplace/opencode-plugins/${slug}/. .opencode/`;
  * show the same instructions without a second copy of them.
  */
 export function CopilotInstallContent(): JSX.Element {
+  const isSupportSession = useIsSupportSession();
   const { isDownloading, download: handleDownloadPlugin } =
     useObservabilityPluginDownload("copilot", "observability-copilot.zip");
 
@@ -894,7 +899,7 @@ export function CopilotInstallContent(): JSX.Element {
         <Button
           variant="secondary"
           size="sm"
-          disabled={isDownloading}
+          disabled={isSupportSession || isDownloading}
           onClick={() => void handleDownloadPlugin()}
           className="inline-flex items-center gap-2"
         >
@@ -959,6 +964,7 @@ export function CopilotInstallContent(): JSX.Element {
  * file to report which servers a workspace can reach.
  */
 function PiInstallContent(): JSX.Element {
+  const isSupportSession = useIsSupportSession();
   const { isDownloading, download: handleDownloadPlugin } =
     useObservabilityPluginDownload("pi", "observability-pi.zip");
 
@@ -996,7 +1002,7 @@ speakeasy-hooks install --provider=pi --dir=. --project=your-project-slug${
         <Button
           variant="secondary"
           size="sm"
-          disabled={isDownloading}
+          disabled={isSupportSession || isDownloading}
           onClick={() => void handleDownloadPlugin()}
           className="inline-flex items-center gap-2"
         >
@@ -1094,6 +1100,7 @@ function VibeInstallContent({
   /** Whether the observability ZIP can be downloaded right now (pin carries vibe + name fits the schema) — independent of the marketplace repo. */
   observabilityAvailable?: boolean;
 }): JSX.Element {
+  const isSupportSession = useIsSupportSession();
   const { isDownloading, download: handleDownloadPlugin } =
     useObservabilityPluginDownload("vibe", "observability-vibe.zip");
 
@@ -1154,7 +1161,7 @@ function VibeInstallContent({
             <Button
               variant="secondary"
               size="sm"
-              disabled={isDownloading}
+              disabled={isSupportSession || isDownloading}
               onClick={() => void handleDownloadPlugin()}
               className="inline-flex items-center gap-2"
             >

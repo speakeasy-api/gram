@@ -26,6 +26,7 @@ export function CreationIdentityChoice({
   authenticationRequired,
   canCreateIdentity,
   rbacLoading,
+  isSupportSession = false,
   serviceAccountPanel,
 }: {
   value: CreationIdentityMode;
@@ -37,6 +38,7 @@ export function CreationIdentityChoice({
   authenticationRequired: boolean;
   canCreateIdentity: boolean;
   rbacLoading: boolean;
+  isSupportSession?: boolean;
   /**
    * The full Service Account choice — static credentials and OAuth clients —
    * from callers that can bind an OAuth client once the server exists.
@@ -63,7 +65,7 @@ export function CreationIdentityChoice({
         </button>
       </div>
       <Text muted small className="block">
-        {advertisesOAuth
+        {advertisesOAuth && !isSupportSession
           ? `${upstreamName} advertises OAuth sign-in, so user identity is the default.`
           : `How callers are identified to ${upstreamName}.`}
       </Text>
@@ -85,7 +87,7 @@ export function CreationIdentityChoice({
             disabled={card.value === "user" && !canCreateIdentity}
             leading={card.icon}
             title={
-              card.value === "user" && advertisesOAuth ? (
+              card.value === "user" && advertisesOAuth && !isSupportSession ? (
                 <span className="flex items-center gap-2">
                   {card.title}
                   <Badge variant="information" size="sm">
@@ -119,7 +121,11 @@ export function CreationIdentityChoice({
         </Alert>
       ) : null}
 
-      {value === "user" && !rbacLoading && !canCreateIdentity ? (
+      {isSupportSession ? (
+        <Alert variant="warning" dismissible={false}>
+          User identity cannot be configured during a support session.
+        </Alert>
+      ) : value === "user" && !rbacLoading && !canCreateIdentity ? (
         <Alert variant="warning" dismissible={false}>
           User identity creates an authorization server and requires
           project:write. Choose another identity mode or ask a project

@@ -94,7 +94,7 @@ export function OktaSignInIssuers({
       width: "180px",
       render: (row) =>
         row.trustsSignIn ? null : (
-          <RequireScope scope="org:admin" level="component">
+          <RequireScope scope="org:admin" level="component" disallowSupport>
             <Button
               variant="secondary"
               size="sm"
@@ -123,7 +123,7 @@ export function OktaSignInIssuers({
         rowKey={(row) => row.issuer.id}
         noResultsMessage={<Text small>No organization MCP sign-ins yet</Text>}
       />
-      <RequireScope scope="org:admin" level="component">
+      <RequireScope scope="org:admin" level="component" disallowSupport>
         <form
           className="flex items-end gap-2"
           onSubmit={(event) => {

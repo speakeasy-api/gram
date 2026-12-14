@@ -253,7 +253,7 @@ function RowActions({
 }): JSX.Element {
   return (
     <div className="relative z-20" onClick={(e) => e.stopPropagation()}>
-      <RequireScope scope="org:admin" level="section">
+      <RequireScope scope="org:admin" level="section" disallowSupport>
         {/* Non-modal: making a row organization-wide moves it to the other
             table and unmounts this menu mid-close, which would leave a modal
             menu's body pointer lock stuck. */}

@@ -21,6 +21,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcpservers"
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/serveraccess"
+	"github.com/speakeasy-api/gram/server/internal/mcpservers/tombstone"
 	"github.com/speakeasy-api/gram/server/internal/mv"
 	networkingressrepo "github.com/speakeasy-api/gram/server/internal/networkingress/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
@@ -121,6 +122,9 @@ func (s *Service) CreateMcpEndpointInTransaction(ctx context.Context, tx pgx.Tx,
 	if !available {
 		return nil, oops.E(oops.CodeConflict, nil, "mcp endpoint slug already exists for this domain")
 	}
+	if err := requireEndpointPackageWrite(ctx, tx, authCtx, []uuid.NullUUID{input.McpServerID}, input.MetaMcpServerID); err != nil {
+		return nil, err
+	}
 	created, err := repo.New(tx).CreateMCPEndpoint(ctx, repo.CreateMCPEndpointParams{
 		ProjectID: *authCtx.ProjectID, CustomDomainID: input.CustomDomainID, McpServerID: input.McpServerID,
 		MetaMcpServerID: input.MetaMcpServerID, Slug: input.Slug,
@@ -178,6 +182,9 @@ func (s *Service) UpdateMcpEndpointAddressInTransaction(ctx context.Context, tx 
 	// this mutation with ingress state changes before any row locks are taken.
 	if err := networkingressrepo.New(tx).AcquireNetworkIngressOrganizationLock(ctx, authCtx.ActiveOrganizationID); err != nil {
 		return nil, nil, oops.E(oops.CodeUnexpected, err, "lock network ingress lifecycle")
+	}
+	if err := tombstone.LockPackageWrites(ctx, tx, *authCtx.ProjectID); err != nil {
+		return nil, nil, fmt.Errorf("lock marketplace package writes: %w", err)
 	}
 	if err := admission.LockProject(ctx, tx, *authCtx.ProjectID); err != nil {
 		return nil, nil, oops.E(oops.CodeUnexpected, err, "lock distribution admission")
@@ -281,6 +288,9 @@ func (s *Service) UpdateMcpEndpointAddressInTransaction(ctx context.Context, tx 
 	rootMarker := pgtype.Bool{}
 	if keepRoot {
 		rootMarker = pgtype.Bool{Bool: true, Valid: true}
+	}
+	if err := requireEndpointPackageWrite(ctx, tx, authCtx, []uuid.NullUUID{existing.McpServerID}, existing.MetaMcpServerID); err != nil {
+		return nil, nil, err
 	}
 	updated, err := txRepo.UpdateMCPEndpointAddress(ctx, repo.UpdateMCPEndpointAddressParams{
 		CustomDomainID: input.CustomDomainID,

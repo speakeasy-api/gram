@@ -13,6 +13,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers"
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
+	"github.com/speakeasy-api/gram/server/internal/oops"
 	pluginsrepo "github.com/speakeasy-api/gram/server/internal/plugins/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	usersessionsrepo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
@@ -75,6 +76,70 @@ func TestDeleteToolsetRequestsPublicationForCarriedToolset(t *testing.T) {
 
 	require.NoError(t, ti.service.DeleteToolset(ctx, &gen.DeleteToolsetPayload{Slug: carried.Slug}))
 
+	require.Equal(t, int64(1), publicationRequests(t, ctx, ti))
+}
+
+func TestHostedToolsetMutations_SupportSessionMarketplaceAttachments(t *testing.T) {
+	t.Parallel()
+	for _, connected := range []bool{true, false} {
+		name := "disconnected"
+		if connected {
+			name = "connected"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx, ti, carried := newPublishingToolsetsService(t, connected)
+			authCtx, ok := contextvalues.GetAuthContext(ctx)
+			require.True(t, ok)
+			support := *authCtx
+			support.IsAdmin = true
+			support.SupportOrganizationID = authCtx.ActiveOrganizationID
+			supportCtx := contextvalues.WithValidatedSupportSession(ctx, &support)
+			before := publicationRequests(t, ctx, ti)
+
+			updated, err := ti.service.UpdateToolset(supportCtx, &gen.UpdateToolsetPayload{Slug: carried.Slug, Name: new("New toolset name")})
+			if connected {
+				var refusal *oops.ShareableError
+				require.ErrorAs(t, err, &refusal)
+				require.Equal(t, oops.CodeForbidden, refusal.Code)
+			} else {
+				require.NoError(t, err)
+				require.Equal(t, "New toolset name", updated.Name)
+			}
+
+			server, err := ti.service.UpdateHostedServer(supportCtx, mcpservers.HostedServerUpdate{ToolsetID: uuid.MustParse(carried.ID), Visibility: "disabled"})
+			if connected {
+				var refusal *oops.ShareableError
+				require.ErrorAs(t, err, &refusal)
+				require.Equal(t, oops.CodeForbidden, refusal.Code)
+			} else {
+				require.NoError(t, err)
+				require.Equal(t, "disabled", server.Visibility)
+			}
+			require.Equal(t, before, publicationRequests(t, ctx, ti))
+		})
+	}
+}
+
+func TestDeleteToolset_SupportSessionMarketplaceAttachments(t *testing.T) {
+	t.Parallel()
+	ctx, ti, carried := newPublishingToolsetsService(t, true)
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	supportAuth := *authCtx
+	supportAuth.IsAdmin = true
+	supportAuth.SupportOrganizationID = authCtx.ActiveOrganizationID
+	supportCtx := contextvalues.WithValidatedSupportSession(ctx, &supportAuth)
+
+	err := ti.service.DeleteToolset(supportCtx, &gen.DeleteToolsetPayload{Slug: carried.Slug})
+	var refusal *oops.ShareableError
+	require.ErrorAs(t, err, &refusal)
+	require.Equal(t, oops.CodeForbidden, refusal.Code)
+	require.Zero(t, publicationRequests(t, ctx, ti))
+
+	// A normal deletion still detaches the wrapper and publishes. The request
+	// also proves the refused attempt left the toolset and attachment live.
+	require.NoError(t, ti.service.DeleteToolset(ctx, &gen.DeleteToolsetPayload{Slug: carried.Slug}))
 	require.Equal(t, int64(1), publicationRequests(t, ctx, ti))
 }
 

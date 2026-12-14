@@ -418,6 +418,11 @@ func TestAttachServerClientAssociation_OffersHostedRegistrationWithoutIssuer(t *
 	client, _ := f.client(t, ctx, "attach-unreachable", elsewhere)
 	server := f.hostedServer(t, ctx, "attach-unreachable", uuid.NullUUID{UUID: uuid.Nil, Valid: false})
 
+	_, supportErr := f.attach(supportSessionContext(t, ctx, ""), server, client)
+	requireSupportSessionRefusal(t, supportErr)
+	require.Empty(t, associatedClients(t, ctx, f.ti.conn, f.projectID, server))
+	require.Empty(t, offeredAuthClients(t, ctx, f.ti.conn, server))
+
 	_, err := f.attach(ctx, server, client)
 	require.NoError(t, err)
 	require.Equal(t, []uuid.UUID{client}, associatedClients(t, ctx, f.ti.conn, f.projectID, server))
@@ -711,4 +716,24 @@ func TestAttachServerClientAssociation_AgainRefusesNothingAnExistingAssociationA
 	requireClientBound(t, ctx, f.ti, client, openGateway, false)
 	requireClientBound(t, ctx, f.ti, client, heldGateway, false)
 	requireClientBound(t, ctx, f.ti, holder, heldGateway, true)
+}
+
+func TestDetachServerClientAssociation_RefusesSupportSession(t *testing.T) {
+	t.Parallel()
+	ctx, f := newAttachFixture(t)
+	issuer := f.issuer(t, ctx, "support-detach")
+	server := f.serverAt(t, ctx, "support-detach", "https://support-detach.example.com/mcp", issuer)
+	client, _ := f.client(t, ctx, "support-detach", issuer)
+	_, err := f.attach(ctx, server, client)
+	require.NoError(t, err)
+	beforeOffers := offeredAuthClients(t, ctx, f.ti.conn, server)
+	require.NotEmpty(t, beforeOffers)
+
+	err = detachServerClient(supportSessionContext(t, ctx, ""), f.ti, server, client)
+	requireSupportSessionRefusal(t, err)
+	require.Equal(t, []uuid.UUID{client}, associatedClients(t, ctx, f.ti.conn, f.projectID, server))
+	require.Equal(t, beforeOffers, offeredAuthClients(t, ctx, f.ti.conn, server))
+
+	require.NoError(t, detachServerClient(ctx, f.ti, server, client))
+	require.Empty(t, associatedClients(t, ctx, f.ti.conn, f.projectID, server))
 }

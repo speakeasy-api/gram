@@ -16,6 +16,7 @@ const createGrant = vi.hoisted(() => ({ mutate: vi.fn() }));
 const challenges = vi.hoisted(() => ({ value: [] as object[] }));
 
 vi.mock("@/contexts/Auth", () => ({
+  useSession: () => ({ organizationOverride: false }),
   useUser: () => ({ id: "admin-1" }),
 }));
 

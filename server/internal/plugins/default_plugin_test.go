@@ -26,6 +26,39 @@ import (
 	usersrepo "github.com/speakeasy-api/gram/server/internal/users/repo"
 )
 
+func TestSupportAutomaticPluginAttachment(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestPluginsService(t)
+	ac, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	support := pluginSupportSessionContext(t, ctx)
+	attach := func(serverID uuid.UUID) plugins.DefaultPluginAttachOutcome {
+		t.Helper()
+		tx := testenv.BeginTx(t, ctx, ti.conn)
+		outcome, err := plugins.AttachToDefaultAndRolePluginsAuditedWithOutcome(support, tx, audit.NewLogger(), ac, plugins.AttachToDefaultPluginParams{
+			OrganizationID: ac.ActiveOrganizationID, ProjectID: *ac.ProjectID,
+			McpServerID: uuid.NullUUID{UUID: serverID, Valid: true}, DisplayName: "Automatic server",
+		}, nil)
+		require.NoError(t, err)
+		require.NoError(t, tx.Commit(ctx))
+		return outcome
+	}
+	local := createTestMcpServerWithEndpoint(t, ctx, ti.conn, "Local server", mcpservers.VisibilityPublic, true)
+	require.True(t, attach(local.id).Attached)
+
+	_, err := pluginsrepo.New(ti.conn).UpsertGitHubConnection(ctx, pluginsrepo.UpsertGitHubConnectionParams{
+		ProjectID: *ac.ProjectID, OrganizationID: conv.ToPGText(ac.ActiveOrganizationID),
+		InstallationID: 1, RepoOwner: "owner", RepoName: "package",
+	})
+	require.NoError(t, err)
+	other := createTestMcpServerWithEndpoint(t, ctx, ti.conn, "Other server", mcpservers.VisibilityPublic, true)
+	require.False(t, attach(other.id).Attached, "connected support writes skip automatic attachment without failing the server write")
+	list, err := ti.service.ListPlugins(ctx, &gen.ListPluginsPayload{})
+	require.NoError(t, err)
+	require.Len(t, list.Plugins, 1)
+	require.Len(t, list.Plugins[0].Servers, 1)
+}
+
 func TestEnsureDefaultPlugin_CreatesWhenMissing(t *testing.T) {
 	t.Parallel()
 

@@ -3,6 +3,7 @@ package toolsets
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"unicode/utf8"
 
@@ -108,6 +109,9 @@ func (s *Service) writeHostedServer(ctx context.Context, toolsetID uuid.UUID, ch
 		}
 	} else if err := networkingressRepo.New(dbtx).AcquireNetworkIngressOrganizationLock(ctx, authCtx.ActiveOrganizationID); err != nil {
 		return mcpserversrepo.McpServer{}, oops.E(oops.CodeUnexpected, err, "lock network ingress lifecycle").LogError(ctx, logger)
+	}
+	if err := tombstone.LockPackageWrites(ctx, dbtx, *authCtx.ProjectID); err != nil {
+		return mcpserversrepo.McpServer{}, fmt.Errorf("lock marketplace package writes: %w", err)
 	}
 	if err := admission.LockProject(ctx, dbtx, *authCtx.ProjectID); err != nil {
 		return mcpserversrepo.McpServer{}, oops.E(oops.CodeUnexpected, err, "lock project admission").LogError(ctx, logger)
@@ -359,6 +363,11 @@ func applyHostedServerChange(ctx context.Context, tx pgx.Tx, auditLogger *audit.
 		variationsGroup = *change.ToolVariationsGroupID
 	}
 
+	if name != canonical.Name || visibility != canonical.Visibility || issuer != canonical.UserSessionIssuerID || modeStorage != canonical.NetworkAccessMode {
+		if err := requireHostedServerPackageWrite(ctx, tx, toolset.OrganizationID, canonical.ProjectID, canonical.ID); err != nil {
+			return hostedServerWrite{}, err
+		}
+	}
 	result := hostedServerWrite{Before: canonical, After: canonical, ClearedRootDomainIDs: nil}
 	if name != canonical.Name || visibility != canonical.Visibility || issuer != canonical.UserSessionIssuerID ||
 		variationsGroup != canonical.ToolVariationsGroupID || modeStorage != canonical.NetworkAccessMode {

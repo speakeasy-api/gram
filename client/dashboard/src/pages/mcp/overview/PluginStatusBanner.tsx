@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { StatusDot } from "@/components/ui/StatusDot";
 import { apiErrorMessage } from "@/lib/api-error";
 import { memberAddressIssue } from "@/pages/plugins/address-issue";
@@ -66,8 +67,8 @@ export function PluginStatusBanner({
 }: {
   server: HostedServerRef;
 }): React.JSX.Element | null {
-  const canWritePlugins = usePluginWriteAccess();
-  return canWritePlugins ? (
+  const pluginWriteAccess = usePluginWriteAccess();
+  return pluginWriteAccess ? (
     <WritablePluginStatusBanner server={server} />
   ) : null;
 }
@@ -78,6 +79,7 @@ function WritablePluginStatusBanner({
   server: HostedServerRef;
 }): React.JSX.Element | null {
   const scope = usePluginQueryScope();
+  const isSupportSession = useIsSupportSession();
   const routes = useRoutes();
   const queryClient = useQueryClient();
   // throwOnError: false — this query calls EnsureDefaultPlugin server-side,
@@ -98,6 +100,9 @@ function WritablePluginStatusBanner({
       refetchInterval: 5_000,
       throwOnError: false,
     });
+  const canEditMembership =
+    !isSupportSession ||
+    (!publishStatusFailed && publishStatus?.configurationWriteAllowed === true);
   const [selectedPluginIds, setSelectedPluginIds] = useState<string[]>([]);
   const [isPickerOpen, setIsPickerOpen] = useState(false);
   // Held from the first write until the refresh lands, so a second click
@@ -174,6 +179,7 @@ function WritablePluginStatusBanner({
   };
 
   const handleSave = async () => {
+    if (!canEditMembership) return;
     const toAdd = selectedPluginIds.filter((id) => !memberIdSet.has(id));
     const toRemove = memberPlugins.filter(
       (plugin) => !selectedIdSet.has(plugin.id),
@@ -221,6 +227,10 @@ function WritablePluginStatusBanner({
         );
         return;
       }
+      if (isSupportSession) {
+        toast.success("Plugin membership updated");
+        return;
+      }
       const publishResult = await publishMutation.mutateAsync({
         security: { sessionHeaderGramSession: "" },
         request: {
@@ -260,6 +270,7 @@ function WritablePluginStatusBanner({
   let saveButtonText = "Publish";
   if (isPublished) saveButtonText = "Update";
   if (isSaving) saveButtonText = "Publishing";
+  if (isSupportSession) saveButtonText = isSaving ? "Saving" : "Save changes";
 
   // Alphabetical, so a plugin is found where its name says it should be.
   const sortedPlugins = [...plugins].sort((a, b) =>
@@ -383,7 +394,13 @@ function WritablePluginStatusBanner({
               {statusHint}
             </Text>
           </div>
-          {plugins.length > 0 ? (
+          {!canEditMembership ? (
+            <Text muted small>
+              {publishStatus?.configurationWriteAllowed === false
+                ? "Support sessions cannot edit plugins in a project with a connected marketplace."
+                : "Marketplace connection status is unavailable."}
+            </Text>
+          ) : plugins.length > 0 ? (
             picker
           ) : (
             <Text muted small className="block">
@@ -395,10 +412,12 @@ function WritablePluginStatusBanner({
             </Text>
           )}
         </SettingsSection.Body>
-        {plugins.length > 0 ? (
+        {canEditMembership && plugins.length > 0 ? (
           <SettingsSection.Footer>
             <SettingsSection.FooterHint>
-              Publishing pushes your plugins to your GitHub marketplace.
+              {isSupportSession
+                ? "Changes are saved without publishing."
+                : "Publishing pushes your plugins to your GitHub marketplace."}
             </SettingsSection.FooterHint>
             <SettingsSection.FooterActions>
               {publishButton}

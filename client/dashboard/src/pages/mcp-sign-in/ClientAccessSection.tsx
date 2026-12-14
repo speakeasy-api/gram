@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { AgentProviderIcon } from "@/components/agent-providers/AgentProviderIcon";
 import { hasAgentProviderIcon } from "@/components/agent-providers/agent-provider-icon-kind";
 import {
@@ -90,9 +91,10 @@ export function ClientAccessSection({
   /** The project whose own providers this page may change, if any. */
   editableProjectId?: string;
 }): JSX.Element {
+  const isSupportSession = useIsSupportSession();
   const fieldId = useId();
   const path = editPathFor(issuer, editableProjectId);
-  const readOnly = path.kind === "elsewhere";
+  const readOnly = isSupportSession || path.kind === "elsewhere";
   const saved = selectable(issuer.clientIdMetadataAdmissionMode);
   const [mode, setMode] = useState<Mode | null>(saved);
   useEffect(() => {
@@ -291,7 +293,11 @@ export function ClientAccessSection({
                   <Button.Text>Discard</Button.Text>
                 </Button>
               )}
-              <RequireScope scope={SAVE_SCOPE[path.kind]} level="component">
+              <RequireScope
+                scope={SAVE_SCOPE[path.kind]}
+                level="component"
+                disallowSupport
+              >
                 {({ disabled }) => (
                   <FooterSaveButton
                     pending={update.isPending}
@@ -410,7 +416,11 @@ function KnownClients({
             </Text>
           </div>
           {path.kind !== "elsewhere" && (
-            <RequireScope scope={SAVE_SCOPE[path.kind]} level="component">
+            <RequireScope
+              scope={SAVE_SCOPE[path.kind]}
+              level="component"
+              disallowSupport
+            >
               {({ disabled }) => (
                 <Button
                   variant="secondary"
@@ -520,7 +530,11 @@ function OrganizationClientList({
               month: "short",
             })}
           </Text>
-          <RequireScope scope={SAVE_SCOPE[path.kind]} level="component">
+          <RequireScope
+            scope={SAVE_SCOPE[path.kind]}
+            level="component"
+            disallowSupport
+          >
             {({ disabled }) => (
               <Button
                 variant="secondary"

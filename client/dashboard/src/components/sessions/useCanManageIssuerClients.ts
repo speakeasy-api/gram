@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { useUserSessionIssuer } from "@gram/client/react-query/userSessionIssuer.js";
 
 import { useOrganization } from "@/contexts/Auth";
@@ -30,6 +31,7 @@ export function useIssuerClientManagement(
   gramProject?: string,
 ): { canManage: boolean; resolved: boolean } {
   const { hasScope, isLoading: grantsLoading } = useRBAC();
+  const isSupportSession = useIsSupportSession();
   const organization = useOrganization();
   const issuerQuery = useUserSessionIssuer(
     { id: issuerId ?? "", gramProject },
@@ -44,6 +46,7 @@ export function useIssuerClientManagement(
     return { canManage: false, resolved };
   }
   if (grantsLoading) return { canManage: false, resolved: false };
+  if (isSupportSession) return { canManage: false, resolved: true };
 
   const canManage = issuer.projectId
     ? hasScope("project:write", issuer.projectId)

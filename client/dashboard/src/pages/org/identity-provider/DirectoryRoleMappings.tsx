@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import {
   useIsFetching,
   useIsMutating,
@@ -233,6 +234,7 @@ export function DirectoryRoleMappings({
   /** Shown at the right of the footer bar, such as the connection button. */
   footerAction?: ReactNode;
 }): JSX.Element {
+  const isSupportSession = useIsSupportSession();
   const { data, isPending, isFetching, isFetchedAfterMount, isError, refetch } =
     useDirectoryRoleMappings(undefined, undefined, {
       refetchOnMount: "always",
@@ -358,7 +360,7 @@ export function DirectoryRoleMappings({
               className="w-56"
             />
           )}
-          {!isPending && !isError && (
+          {!isSupportSession && !isPending && !isError && (
             <Button
               variant="secondary"
               size="sm"
@@ -675,6 +677,7 @@ function RolePicker({
   disabledMessage?: string;
   onSaved?: () => void;
 }): JSX.Element {
+  const isSupportSession = useIsSupportSession();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const orgRoutes = useOrgRoutes();
@@ -782,12 +785,12 @@ function RolePicker({
           ? `${row.form.attributeKey ?? ""} = ${row.form.attributeValue ?? ""}`
           : "")
       }
-      disabled={saving || !!disabledMessage}
+      disabled={isSupportSession || saving || !!disabledMessage}
       onRemove={(id) => remove.mutate({ request: { id } })}
     >
       {/* A missing source refuses new roles, so it has no add control; its
         current roles stay removable, and the row's mark says why. */}
-      {!row.missing && (
+      {!isSupportSession && !row.missing && (
         <Combobox
           items={items}
           selected={undefined}

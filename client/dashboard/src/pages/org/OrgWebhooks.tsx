@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { SettingsPage } from "@/components/page-templates";
 import { RequireScope } from "@/components/require-scope";
 import { Heading } from "@/components/ui/Heading";
@@ -24,6 +25,7 @@ export default function OrgWebhooks(): React.JSX.Element {
 }
 
 function OrgWebhooksInner() {
+  const isSupportSession = useIsSupportSession();
   const orgResult = useOrganization();
   const enableWebhooks = useEnableWebhooksMutation({
     onSettled: () => orgResult.refetch(),
@@ -34,6 +36,7 @@ function OrgWebhooksInner() {
 
   const editable =
     orgResult.status === "success" &&
+    (!isSupportSession || orgResult.data.webhooksEnabled) &&
     enableWebhooks.status !== "pending" &&
     disableWebhooks.status !== "pending";
 
@@ -66,9 +69,9 @@ function OrgWebhooksInner() {
               <Switch
                 checked={orgResult.data?.webhooksEnabled || false}
                 onCheckedChange={function (checked) {
-                  if (checked) {
+                  if (checked && !isSupportSession) {
                     enableWebhooks.mutate({});
-                  } else {
+                  } else if (!checked) {
                     disableWebhooks.mutate({});
                   }
                 }}
@@ -79,7 +82,14 @@ function OrgWebhooksInner() {
           </Stack>
         </Stack>
       </div>
-      {orgResult.data?.webhooksOnboarded && <WebhookConfigPortal />}
+      {orgResult.data?.webhooksOnboarded &&
+        (isSupportSession ? (
+          <Text muted small>
+            The webhook portal is unavailable in support sessions.
+          </Text>
+        ) : (
+          <WebhookConfigPortal />
+        ))}
     </SettingsPage>
   );
 }

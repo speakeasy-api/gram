@@ -41,6 +41,7 @@ import (
 	mcpmetadataRepo "github.com/speakeasy-api/gram/server/internal/mcpmetadata/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/serveraccess"
+	"github.com/speakeasy-api/gram/server/internal/mcpservers/tombstone"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
 	"github.com/speakeasy-api/gram/server/internal/middleware"
@@ -52,7 +53,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oauth/wellknown"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/plugins"
-	"github.com/speakeasy-api/gram/server/internal/plugins/roledelivery"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/shadowmcp/admission"
 	tplRepo "github.com/speakeasy-api/gram/server/internal/templates/repo"
@@ -233,7 +233,7 @@ func (s *Service) attachToDefaultPlugin(ctx context.Context, dbtx pgx.Tx, authCt
 // publish as its first and would get a marketplace repo it has no packages
 // for.
 func (s *Service) triggerPluginPublish(ctx context.Context, authCtx *contextvalues.AuthContext, attached, pluginCreated bool) {
-	if !attached || !s.pluginsGitHubEnabled {
+	if !attached || !s.pluginsGitHubEnabled || authz.RefuseImpersonatedSession(ctx, "plugin publishing") != nil {
 		return
 	}
 
@@ -457,6 +457,9 @@ func (s *Service) UpdateToolset(ctx context.Context, payload *gen.UpdateToolsetP
 	}
 	defer o11y.NoLogDefer(func() error { return dbtx.Rollback(ctx) })
 
+	if err := tombstone.LockPackageWrites(ctx, dbtx, *authCtx.ProjectID); err != nil {
+		return nil, fmt.Errorf("lock marketplace package writes: %w", err)
+	}
 	if err := admission.LockProject(ctx, dbtx, *authCtx.ProjectID); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "lock project admission")
 	}
@@ -523,6 +526,16 @@ func (s *Service) UpdateToolset(ctx context.Context, payload *gen.UpdateToolsetP
 		updateParams.ToolSelectionMode = *payload.ToolSelectionMode
 	}
 
+	if updateParams.Name != existingToolset.Name {
+		if err := requireHostedServerPackageWrite(ctx, dbtx, authCtx.ActiveOrganizationID, *authCtx.ProjectID, existingToolset.ID); err != nil {
+			return nil, err
+		}
+	}
+	if updateParams.DefaultEnvironmentSlug != existingToolset.DefaultEnvironmentSlug || payload.ToolUrns != nil {
+		if err := requireToolsetPackageWrite(ctx, dbtx, authCtx, existingToolset.ID); err != nil {
+			return nil, err
+		}
+	}
 	addedSources, err := s.createToolsetVersion(ctx, payload.ToolUrns, payload.ResourceUrns, existingToolset.ID, tr)
 	if err != nil {
 		return nil, err
@@ -557,7 +570,7 @@ func (s *Service) UpdateToolset(ctx context.Context, payload *gen.UpdateToolsetP
 
 	var pluginContentsChanged bool
 	if payload.ToolUrns != nil {
-		removed, err := roledelivery.ContentChanged(ctx, dbtx, authCtx.ActiveOrganizationID, *authCtx.ProjectID, updatedToolset.ID, nil)
+		removed, err := reconcileToolsetPluginContent(ctx, dbtx, authCtx, updatedToolset.ID)
 		if err != nil {
 			return nil, oops.E(oops.CodeUnexpected, err, "update automatic plugin distribution").LogError(ctx, logger)
 		}
@@ -644,6 +657,9 @@ func (s *Service) DeleteToolset(ctx context.Context, payload *gen.DeleteToolsetP
 	}
 	if err := networkingressRepo.New(dbtx).AcquireNetworkIngressOrganizationLock(ctx, authCtx.ActiveOrganizationID); err != nil {
 		return oops.E(oops.CodeUnexpected, err, "lock network ingress lifecycle")
+	}
+	if err := tombstone.LockPackageWrites(ctx, dbtx, *authCtx.ProjectID); err != nil {
+		return err //nolint:wrapcheck // oops errors pass through.
 	}
 	if err := admission.LockProject(ctx, dbtx, *authCtx.ProjectID); err != nil {
 		return oops.E(oops.CodeUnexpected, err, "lock project admission")

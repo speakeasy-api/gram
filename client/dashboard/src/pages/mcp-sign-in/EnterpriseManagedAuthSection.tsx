@@ -90,7 +90,7 @@ function TurnedOff({ onSetUp }: { onSetUp: () => void }): JSX.Element {
           People sign in to Speakeasy each time they connect.
         </Text>
       </div>
-      <RequireScope scope="org:admin" level="component">
+      <RequireScope scope="org:admin" level="component" disallowSupport>
         {({ disabled }) => (
           <Button disabled={disabled} onClick={onSetUp}>
             <Button.Text>Set up EMA</Button.Text>
@@ -177,7 +177,7 @@ function TurnedOn({
         ) : null}
       </div>
       {!signInToo && (
-        <RequireScope scope="org:admin" level="component">
+        <RequireScope scope="org:admin" level="component" disallowSupport>
           {({ disabled }) => (
             <div className="flex gap-2">
               <Button
@@ -386,7 +386,7 @@ function ProjectSpecific({
           and sign-in address stay as they are.
         </Text>
       </div>
-      <RequireScope scope="org:admin" level="component">
+      <RequireScope scope="org:admin" level="component" disallowSupport>
         {({ disabled }) => (
           <Button disabled={disabled} onClick={() => setPromoting(true)}>
             <Button.Text>Make organization-wide</Button.Text>

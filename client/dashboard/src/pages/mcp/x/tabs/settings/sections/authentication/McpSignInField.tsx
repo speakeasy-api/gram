@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { RequireScope } from "@/components/require-scope";
 import { McpSignInSelect } from "@/components/mcp-sign-in-select";
 import { Button } from "@/components/ui/Button";
@@ -38,11 +39,14 @@ export function McpSignInField({
    * stable function, such as a state setter. */
   onPendingChange?: (pendingIssuerId: string | null) => void;
 }): JSX.Element {
+  const isSupportSession = useIsSupportSession();
   const queryClient = useQueryClient();
   const [draftIssuerId, setDraftIssuerId] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const currentIssuerId = target.userSessionIssuerId ?? "";
-  const selectedIssuerId = draftIssuerId ?? currentIssuerId;
+  const selectedIssuerId = isSupportSession
+    ? currentIssuerId
+    : (draftIssuerId ?? currentIssuerId);
   const selectedIssuer = issuers.find(
     (issuer) => issuer.id === selectedIssuerId,
   );
@@ -70,7 +74,7 @@ export function McpSignInField({
   const update = useMutation({
     meta: CONFIG_WRITE_META,
     mutationFn: async (userSessionIssuerId: string) => {
-      if (!target.linkUserSessionIssuer) {
+      if (isSupportSession || !target.linkUserSessionIssuer) {
         throw new Error("This server can't change its MCP sign-in.");
       }
       await target.linkUserSessionIssuer(userSessionIssuerId);
@@ -115,7 +119,7 @@ export function McpSignInField({
               ariaLabel={label}
               value={selectedIssuerId}
               onValueChange={setDraftIssuerId}
-              disabled={update.isPending}
+              disabled={isSupportSession || update.isPending}
             />
           </div>
           {selectedIssuer ? (
@@ -136,7 +140,10 @@ export function McpSignInField({
     );
   }
 
-  const dirty = draftIssuerId !== null && draftIssuerId !== currentIssuerId;
+  const dirty =
+    !isSupportSession &&
+    draftIssuerId !== null &&
+    draftIssuerId !== currentIssuerId;
   const pendingIssuerId = dirty && !draftUnavailable ? draftIssuerId : null;
   useEffect(() => {
     onPendingChange?.(pendingIssuerId);

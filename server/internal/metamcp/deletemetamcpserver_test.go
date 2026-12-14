@@ -1,6 +1,7 @@
 package metamcp_test
 
 import (
+	"context"
 	"testing"
 
 	"github.com/google/uuid"
@@ -9,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	gen "github.com/speakeasy-api/gram/server/gen/meta_mcp"
+	"github.com/speakeasy-api/gram/server/gen/types"
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/audit/audittest"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
@@ -19,7 +21,13 @@ import (
 	riskrepo "github.com/speakeasy-api/gram/server/internal/risk/repo"
 )
 
-func TestDeleteMetaMcpServer_DetachesPluginGateway(t *testing.T) {
+type gatewayPublishSignalFunc func(context.Context, uuid.UUID, string) error
+
+func (f gatewayPublishSignalFunc) SignalPluginPublish(ctx context.Context, projectID uuid.UUID, userID string) error {
+	return f(ctx, projectID, userID)
+}
+
+func TestGatewayMutations_SupportSessionMarketplaceAttachments(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestService(t)
 	ac, ok := contextvalues.GetAuthContext(ctx)
@@ -27,19 +35,64 @@ func TestDeleteMetaMcpServer_DetachesPluginGateway(t *testing.T) {
 	gateway, err := ti.service.CreateMetaMcpServer(ctx, &gen.CreateMetaMcpServerPayload{Name: "plugin gateway"})
 	require.NoError(t, err)
 	gatewayID := uuid.MustParse(gateway.ID)
-	plugin, err := pluginsrepo.New(ti.conn).CreatePlugin(ctx, pluginsrepo.CreatePluginParams{
+	q := pluginsrepo.New(ti.conn)
+	plugin, err := q.CreatePlugin(ctx, pluginsrepo.CreatePluginParams{
 		OrganizationID: ac.ActiveOrganizationID, ProjectID: *ac.ProjectID, Name: "Gateway distribution",
 		Slug: "gateway-distribution", Description: pgtype.Text{},
 	})
 	require.NoError(t, err)
-	_, err = pluginsrepo.New(ti.conn).AddGatewayPluginServer(ctx, pluginsrepo.AddGatewayPluginServerParams{
+	_, err = q.AddGatewayPluginServer(ctx, pluginsrepo.AddGatewayPluginServerParams{
 		PluginID: plugin.ID, ProjectID: *ac.ProjectID, MetaMcpServerID: uuid.NullUUID{UUID: gatewayID, Valid: true},
 		DisplayName: "Gateway", Policy: "required", SortOrder: 0,
 	})
 	require.NoError(t, err)
 
+	serverID := seedMcpServer(t, ctx, ti.conn, *ac.ProjectID)
+	member, err := ti.service.AddMetaMcpMember(ctx, &gen.AddMetaMcpMemberPayload{MetaMcpServerID: gateway.ID, McpServerID: serverID.String()})
+	require.NoError(t, err)
+
+	_, err = q.UpsertGitHubConnection(ctx, pluginsrepo.UpsertGitHubConnectionParams{
+		ProjectID: *ac.ProjectID, OrganizationID: pgtype.Text{String: ac.ActiveOrganizationID, Valid: true},
+		InstallationID: 1, RepoOwner: "owners", RepoName: "marketplace",
+	})
+	require.NoError(t, err)
+	supportAuth := *ac
+	supportAuth.IsAdmin = true
+	supportAuth.SupportOrganizationID = ac.ActiveOrganizationID
+	supportCtx := contextvalues.WithValidatedSupportSession(ctx, &supportAuth)
+	visibility := types.MetaMcpServerVisibility("disabled")
+	_, err = ti.service.UpdateMetaMcpServer(supportCtx, &gen.UpdateMetaMcpServerPayload{ID: gateway.ID, Name: gateway.Name, Visibility: &visibility})
+	requireOopsCode(t, err, oops.CodeForbidden)
+	var signals int
+	ti.service.WithPluginPublisher(gatewayPublishSignalFunc(func(context.Context, uuid.UUID, string) error {
+		signals++
+		return nil
+	}))
+	updated, err := ti.service.UpdateMetaMcpMember(supportCtx, &gen.UpdateMetaMcpMemberPayload{ID: member.ID, SortOrder: 3})
+	require.NoError(t, err)
+	require.Equal(t, 3, updated.SortOrder)
+	require.Zero(t, signals, "support-session reorder must not signal publication")
+	_, err = ti.service.UpdateMetaMcpMember(ctx, &gen.UpdateMetaMcpMemberPayload{ID: member.ID, SortOrder: 4})
+	require.NoError(t, err)
+	require.Equal(t, 1, signals, "ordinary reorder retains the existing signal behavior")
+	requireOopsCode(t, ti.service.RemoveMetaMcpMember(supportCtx, &gen.RemoveMetaMcpMemberPayload{ID: member.ID}), oops.CodeForbidden)
+	otherServerID := seedMcpServer(t, ctx, ti.conn, *ac.ProjectID)
+	_, err = ti.service.AddMetaMcpMember(supportCtx, &gen.AddMetaMcpMemberPayload{MetaMcpServerID: gateway.ID, McpServerID: otherServerID.String()})
+	requireOopsCode(t, err, oops.CodeForbidden)
+
+	err = ti.service.DeleteMetaMcpServer(supportCtx, &gen.DeleteMetaMcpServerPayload{ID: gateway.ID})
+	var refusal *oops.ShareableError
+	require.ErrorAs(t, err, &refusal)
+	require.Equal(t, oops.CodeForbidden, refusal.Code)
+	live, err := q.ListPluginServers(ctx, plugin.ID)
+	require.NoError(t, err)
+	require.Len(t, live, 1)
+
+	unattached, err := ti.service.CreateMetaMcpServer(ctx, &gen.CreateMetaMcpServerPayload{Name: "unattached gateway"})
+	require.NoError(t, err)
+	require.NoError(t, ti.service.DeleteMetaMcpServer(supportCtx, &gen.DeleteMetaMcpServerPayload{ID: unattached.ID}))
 	require.NoError(t, ti.service.DeleteMetaMcpServer(ctx, &gen.DeleteMetaMcpServerPayload{ID: gateway.ID}))
-	live, err := pluginsrepo.New(ti.conn).ListPluginServers(ctx, plugin.ID)
+	live, err = q.ListPluginServers(ctx, plugin.ID)
 	require.NoError(t, err)
 	require.Empty(t, live)
 }

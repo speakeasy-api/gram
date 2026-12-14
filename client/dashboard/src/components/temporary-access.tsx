@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { useUser } from "@/contexts/Auth";
 import { useScopeCatalogue } from "@/hooks/useScopeCatalogue";
 import { handleError } from "@/lib/errors";
@@ -55,7 +56,9 @@ function isChallengeResolutionConflict(error: GramError): boolean {
  */
 export function SelfGrantAccess(
   props: SelfGrantAccessProps,
-): React.JSX.Element {
+): React.JSX.Element | null {
+  const isSupportSession = useIsSupportSession();
+  if (isSupportSession) return null;
   // A new resource or scope starts a fresh form.
   return (
     <SelfGrantAccessForm

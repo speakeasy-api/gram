@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { Spinner } from "@/components/ui/Spinner";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -139,6 +140,8 @@ function ToolApprovalDetails({
 }): JSX.Element {
   const queryClient = useQueryClient();
   const noteID = useId();
+  const isSupportSession = useIsSupportSession();
+  const canDecide = approval.canDecide && !isSupportSession;
   const [note, setNote] = useState("");
   const [pending, setPending] = useState<Decision | null>(null);
   const gramProject = useProjectSlugForRequests();
@@ -253,7 +256,7 @@ function ToolApprovalDetails({
             </>
           )}
         </section>
-        {approval.canDecide ? (
+        {canDecide ? (
           <section className="space-y-2">
             <Label htmlFor={noteID}>Note for the agent</Label>
             <TextArea
@@ -267,7 +270,7 @@ function ToolApprovalDetails({
           </section>
         ) : null}
       </div>
-      {approval.canDecide ? (
+      {canDecide ? (
         <SheetFooter className="grid grid-cols-2 gap-3">
           <Button
             variant="destructive-primary"

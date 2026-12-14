@@ -19,6 +19,7 @@ vi.mock("@/components/require-scope", () => ({
   RequireScope: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
 vi.mock("@/contexts/Auth", () => ({
+  useSession: () => ({}),
   useIsPlatformAdmin: () => false,
 }));
 vi.mock("@/hooks/useRBAC", () => ({

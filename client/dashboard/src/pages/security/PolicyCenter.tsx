@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { IdentityLink } from "@/components/identity-link";
 import { InsightsConfig } from "@/components/insights-dock";
 import { INSIGHTS_SUGGESTIONS } from "@/lib/insights-suggestions";
@@ -638,7 +639,8 @@ export function PolicyCenterRoot(): JSX.Element {
 function PolicyCenterContent() {
   const organization = useOrganization();
   const { can } = useRBAC();
-  const canAdmin = can(authz.org(organization.id).admin());
+  const isSupportSession = useIsSupportSession();
+  const canAdmin = !isSupportSession && can(authz.org(organization.id).admin());
   const mode = useDetectorMode();
   const queryClient = useQueryClient();
   const routes = useRoutes();
@@ -805,6 +807,7 @@ function PolicyCenterContent() {
       <RequireScope
         check={authz.org(organization.id).admin()}
         level="component"
+        disallowSupport
       >
         <Button
           onClick={() => {
@@ -1158,6 +1161,7 @@ function PolicyCenterContent() {
       <RequireScope
         check={authz.org(organization.id).admin()}
         level="component"
+        disallowSupport
       >
         <Button onClick={headerAction.onClick}>
           <Button.LeftIcon>

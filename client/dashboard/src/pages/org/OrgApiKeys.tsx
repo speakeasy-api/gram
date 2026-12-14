@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import {
   defineFilters,
   useFilterState,
@@ -151,6 +152,7 @@ function OrgApiKeysInner() {
   const [isCreateSheetOpen, setIsCreateSheetOpen] = useState(false);
   const [keysToRevoke, setKeysToRevoke] = useState<Key[] | null>(null);
   const [sort, setSort] = useState<SortDescriptor | null>(DEFAULT_SORT);
+  const isSupportSession = useIsSupportSession();
   const [keyForPolicy, setKeyForPolicy] = useState<Key | null>(null);
   const queryClient = useQueryClient();
   const sdk = useSdkClient();
@@ -325,6 +327,8 @@ function OrgApiKeysInner() {
           <Text variant="body" className="text-muted-foreground">
             Set by its agent
           </Text>
+        ) : isSupportSession ? (
+          <Text variant="body">{keyPolicySummary(key)}</Text>
         ) : (
           <Button
             variant="tertiary"

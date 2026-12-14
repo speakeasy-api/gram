@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { Text } from "@/components/ui/Text";
@@ -27,6 +28,7 @@ export function AccessRequestDecision({
   requesterName: string;
 }): JSX.Element {
   const queryClient = useQueryClient();
+  const isSupportSession = useIsSupportSession();
   const [choice, setChoice] = useState<string | null>(null);
   // A window can lapse while the dialog stays open (End of day near midnight,
   // or a requester's deadline). The windows are worked out again at each
@@ -42,6 +44,14 @@ export function AccessRequestDecision({
       ]);
     },
   });
+
+  if (isSupportSession) {
+    return (
+      <Text muted small>
+        Access requests cannot be decided in support sessions.
+      </Text>
+    );
+  }
 
   if (decide.isSuccess) {
     const decided = decide.data;

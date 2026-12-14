@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { invalidateAllGrants } from "@gram/client/react-query/grants.js";
 import { useSdkClient, useSlugs } from "@/contexts/Sdk";
 import {
@@ -47,6 +48,7 @@ export function useCreateTunneledMcpSource(): UseMutationResult<
   const client = useSdkClient();
   const queryClient = useQueryClient();
   const { orgSlug } = useSlugs();
+  const isSupportSession = useIsSupportSession();
 
   return useMutation({
     mutationFn: async ({
@@ -55,6 +57,11 @@ export function useCreateTunneledMcpSource(): UseMutationResult<
       userSessionIssuerId,
       creatorConnects,
     }) => {
+      if (isSupportSession && userSessionIssuerId) {
+        throw new Error(
+          "Support sessions cannot bind an existing MCP sign-in.",
+        );
+      }
       const result = await client.tunneledMcp.createServer({
         createTunneledMcpServerForm: { name, resourceIdentifier },
       });

@@ -9,6 +9,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { PluginStatusBanner } from "./PluginStatusBanner";
 
 const state = vi.hoisted(() => ({
+  connected: true,
+  configurationWriteAllowed: false,
+  supportSession: false,
   add: vi.fn(),
   remove: vi.fn(),
   publish: vi.fn(),
@@ -18,6 +21,9 @@ const state = vi.hoisted(() => ({
   toastSuccess: vi.fn(),
 }));
 
+vi.mock("@/hooks/useIsSupportSession", () => ({
+  useIsSupportSession: () => state.supportSession,
+}));
 vi.mock("@/hooks/usePluginWriteAccess", () => ({
   usePluginWriteAccess: () => true,
 }));
@@ -49,7 +55,11 @@ vi.mock("@gram/client/react-query/plugins", () => ({
 vi.mock("@gram/client/react-query/publishStatus", () => ({
   invalidateAllPublishStatus: state.invalidatePublishStatus,
   usePublishStatus: () => ({
-    data: { repoOwner: "acme", repoName: "plugins" },
+    data: {
+      connected: state.connected,
+      configurationWriteAllowed: state.configurationWriteAllowed,
+      ...(state.connected ? { repoOwner: "acme", repoName: "plugins" } : {}),
+    },
     isError: false,
   }),
 }));
@@ -80,6 +90,9 @@ vi.mock("sonner", () => ({
 
 afterEach(() => {
   cleanup();
+  state.connected = true;
+  state.configurationWriteAllowed = false;
+  state.supportSession = false;
   vi.resetAllMocks();
 });
 
@@ -91,6 +104,29 @@ const server = {
 };
 
 describe("PluginStatusBanner save", () => {
+  it("shows membership without editing for support sessions with a connected marketplace", () => {
+    state.supportSession = true;
+    render(<PluginStatusBanner server={server} />);
+    expect(screen.getByText("In 1 plugin")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Plugins" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Update" })).toBeNull();
+  });
+
+  it("saves local membership without publishing for support sessions in disconnected projects", async () => {
+    state.supportSession = true;
+    state.connected = false;
+    state.configurationWriteAllowed = true;
+    state.add.mockResolvedValue(undefined);
+    render(<PluginStatusBanner server={server} />);
+    fireEvent.click(screen.getByRole("button", { name: "Plugins" }));
+    fireEvent.click(screen.getAllByRole("checkbox")[1]!);
+    await act(async () =>
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" })),
+    );
+    expect(state.add).toHaveBeenCalledOnce();
+    expect(state.publish).not.toHaveBeenCalled();
+  });
+
   it("waits for every membership write, reports one failure, skips publishing, then refreshes", async () => {
     let finishAdd: () => void = () => {};
     state.add.mockReturnValue(

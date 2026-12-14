@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { McpEntityCard } from "@/components/mcp/McpEntityCard";
 import { apiErrorMessage } from "@/lib/api-error";
 import { usePluginQueryScope } from "@/pages/plugins/usePluginQueryScope";
@@ -128,9 +129,15 @@ function PluginsContent({
     refetchInterval: 5_000,
   });
   const { hasScope } = useRBAC();
-  const canWritePlugin = usePluginWriteAccess();
+  const pluginWriteAccess = usePluginWriteAccess();
   const organization = useOrganization();
-  const canManageMarketplace = hasScope("org:admin", organization.id);
+  const isSupportSession = useIsSupportSession();
+  const canWritePlugin =
+    pluginWriteAccess &&
+    (!isSupportSession || publishStatus?.configurationWriteAllowed === true);
+  const canPublish = !isSupportSession && pluginWriteAccess;
+  const canReadMarketplace = hasScope("org:admin", organization.id);
+  const canManageMarketplace = !isSupportSession && canReadMarketplace;
   const { fetch: authFetch } = useFetcher();
   const [isObservabilityDownloadMenuOpen, setIsObservabilityDownloadMenuOpen] =
     useState(false);
@@ -265,7 +272,7 @@ function PluginsContent({
   const { mutate: publishMutate } = publishMutation;
   const handlePublish = useCallback(
     (githubUsernames: string[]) => {
-      if (!canWritePlugin) return;
+      if (!canPublish) return;
       publishModeRef.current = "publish";
       publishMutate({
         security: { sessionHeaderGramSession: "" },
@@ -274,7 +281,7 @@ function PluginsContent({
         },
       });
     },
-    [canWritePlugin, publishMutate],
+    [canPublish, publishMutate],
   );
   const handleAddCollaborators = useCallback(
     (githubUsernames: string[]) => {
@@ -435,7 +442,7 @@ function PluginsContent({
         }
       >
         <Stack direction="vertical" gap={8}>
-          {canManageMarketplace &&
+          {canReadMarketplace &&
             publishStatus?.configured &&
             (publishStatus.connected && publishStatus.repoUrl ? (
               publishStatus.hasCollaborators === false ? (
@@ -473,9 +480,7 @@ function PluginsContent({
                         ? handleOpenMarketplaceSettings
                         : undefined
                     }
-                    onSync={
-                      canWritePlugin ? () => handlePublish([]) : undefined
-                    }
+                    onSync={canPublish ? () => handlePublish([]) : undefined}
                     isSyncing={publishMutation.isPending}
                     observabilityEnabled={
                       marketplaceSettings.observabilityEnabled
@@ -532,22 +537,20 @@ function PluginsContent({
             in your coding agent, then any new MCP servers will become instantly
             available for installation.
           </Text>
-          {!canManageMarketplace &&
-            canWritePlugin &&
-            publishStatus?.connected && (
-              <Button
-                onClick={() => handlePublish([])}
-                disabled={publishMutation.isPending}
-              >
-                Sync plugins
-              </Button>
-            )}
+          {!canManageMarketplace && canPublish && publishStatus?.connected && (
+            <Button
+              onClick={() => handlePublish([])}
+              disabled={publishMutation.isPending}
+            >
+              Sync plugins
+            </Button>
+          )}
           <PluginGrid
             plugins={filteredPlugins}
-            publishStatus={canManageMarketplace ? publishStatus : undefined}
+            publishStatus={canReadMarketplace ? publishStatus : undefined}
             searchQuery={hasPlugins ? search : ""}
           />
-          {canManageMarketplace && (
+          {canReadMarketplace && (
             <>
               <div className="flex items-center gap-3">
                 <div className="border-border flex-1 border-t" />
@@ -582,7 +585,10 @@ function PluginsContent({
       </ResourceListPage>
 
       {/* Create Dialog */}
-      <Dialog open={isCreateDialogOpen} onOpenChange={setIsCreateDialogOpen}>
+      <Dialog
+        open={canWritePlugin && isCreateDialogOpen}
+        onOpenChange={setIsCreateDialogOpen}
+      >
         <Dialog.Content>
           <Dialog.Header>
             <Dialog.Title>Create Plugin</Dialog.Title>
@@ -778,7 +784,8 @@ function ObservabilityPluginCard({
   const { hasScope } = useRBAC();
   // Rotation mints an org-wide ingest credential, so it matches the plugin
   // download's org:admin gate rather than the page's read access.
-  const canRotateCredential = hasScope("org:admin");
+  const isSupportSession = useIsSupportSession();
+  const canRotateCredential = !isSupportSession && hasScope("org:admin");
   const isConnected = !!publishStatus?.connected;
   const installTarget =
     isConnected && publishStatus?.repoOwner && publishStatus.repoName
@@ -886,7 +893,7 @@ function ObservabilityPluginCard({
                 {OBSERVABILITY_DOWNLOAD_PLATFORMS.map(({ platform, label }) => (
                   <DropdownMenuItem
                     key={platform}
-                    disabled={isDownloading}
+                    disabled={isSupportSession || isDownloading}
                     onClick={() => {
                       onDownload(platform);
                     }}

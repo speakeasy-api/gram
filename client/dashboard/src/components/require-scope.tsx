@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { useRBAC } from "@/hooks/useRBAC";
 import type { Check } from "@/lib/authz.gen";
 import { useScopeCatalogue } from "@/hooks/useScopeCatalogue";
@@ -77,6 +78,8 @@ type RequireScopeProps = (
 ) & {
   /** When true, ALL scopes must be present. Default: false (any scope suffices). */
   all?: boolean;
+  /** Hide mutation controls whose backend refuses support sessions. */
+  disallowSupport?: boolean;
   /**
    * Either a React node or a render function receiving `{ disabled }`.
    * Use the render function form when children contain portals (e.g. dropdowns,
@@ -115,6 +118,29 @@ type RequireScopeProps = (
 export function RequireScope(
   props: RequireScopeProps,
 ): React.JSX.Element | null {
+  return props.disallowSupport ? (
+    <RequireNonSupportScope {...props} />
+  ) : (
+    <ScopeGuard {...props} />
+  );
+}
+
+function RequireNonSupportScope(
+  props: RequireScopeProps,
+): React.JSX.Element | null {
+  const isSupportSession = useIsSupportSession();
+  if (!isSupportSession) return <ScopeGuard {...props} />;
+  if (props.level !== "page") return null;
+  return (
+    <RestrictedPageFrame>
+      <p className="text-muted-foreground p-6">
+        This action is unavailable in support sessions.
+      </p>
+    </RestrictedPageFrame>
+  );
+}
+
+function ScopeGuard(props: RequireScopeProps): React.JSX.Element | null {
   const { all = false, children, level } = props;
   const { can, hasAllScopes, hasAnyScope, isLoading } = useRBAC();
 

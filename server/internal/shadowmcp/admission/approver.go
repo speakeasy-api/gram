@@ -62,9 +62,10 @@ func WithAdministrator(ctx context.Context, userID string, email *string) contex
 // ActorFromContext reads the administrator a write path recorded with
 // WithAdministrator. Anything else, including a signed-in non-administrator,
 // a background job and every read, is not an administrator here and its
-// refusals stay refusals.
+// refusals stay refusals. An impersonated session cannot supply administrator
+// approval even if an administrator marker is present.
 func ActorFromContext(ctx context.Context) Actor {
-	if actor, ok := ctx.Value(administratorKey{}).(Actor); ok && actor.UserID != "" {
+	if actor, ok := ctx.Value(administratorKey{}).(Actor); ok && actor.UserID != "" && authz.RefuseImpersonatedSession(ctx, "MCP approval changes") == nil {
 		return actor
 	}
 	return Actor{UserID: "", Email: nil, OrgAdmin: false}
@@ -73,14 +74,16 @@ func ActorFromContext(ctx context.Context) Actor {
 // AdministratorWriteContext asks the authorization engine whether the acting
 // user holds org:admin for organizationID and, when they do, marks ctx with
 // WithAdministrator. A request without an acting user, or whose user acts for
-// another organization, is returned unchanged. An evaluation failure is
-// returned so the caller can fail its write closed rather than guess.
+// another organization, is returned unchanged, as is an impersonated session.
+// The admission guard can still allow a write covered by a standing approval.
+// An evaluation failure is returned so the caller can fail its write closed
+// rather than guess.
 //
 // Call this from write paths only. It is deliberately not part of the guard:
 // the guard cannot tell a read from a write, and a read must never record an
 // approval.
 func AdministratorWriteContext(ctx context.Context, engine *authz.Engine, organizationID string) (context.Context, error) {
-	if engine == nil || organizationID == "" {
+	if engine == nil || organizationID == "" || authz.RefuseImpersonatedSession(ctx, "MCP approval changes") != nil {
 		return ctx, nil
 	}
 	authCtx, ok := contextvalues.GetAuthContext(ctx)

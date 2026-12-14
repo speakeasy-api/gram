@@ -68,6 +68,9 @@ func (s *Service) ResolveDecisionTarget(ctx context.Context, organizationID stri
 // transaction. The request lock, validation callback, frozen evidence, audit,
 // legacy drain, and enforcement grants share one commit boundary.
 func (s *Service) DecideInTransaction(ctx context.Context, tx pgx.Tx, input DecisionCommandInput) (*gen.ApprovalDecision, error) {
+	if err := authz.RefuseImpersonatedSession(ctx, "MCP approval changes"); err != nil {
+		return nil, err
+	}
 	if s == nil || s.db == nil || s.audit == nil || tx == nil || input.OrganizationID == "" || input.ProjectID == uuid.Nil || input.RequestID == uuid.Nil || input.ActorUserID == "" {
 		return nil, oops.E(oops.CodeBadRequest, nil, "invalid approval decision command")
 	}

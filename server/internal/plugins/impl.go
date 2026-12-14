@@ -54,6 +54,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/orghost"
 	pluginassignments "github.com/speakeasy-api/gram/server/internal/plugins/assignments"
+	"github.com/speakeasy-api/gram/server/internal/plugins/configwrite"
 	"github.com/speakeasy-api/gram/server/internal/plugins/installmode"
 	"github.com/speakeasy-api/gram/server/internal/plugins/marketplacetokens"
 	"github.com/speakeasy-api/gram/server/internal/plugins/naming"
@@ -455,11 +456,28 @@ func (s *Service) ensureDefaultPlugin(ctx context.Context, ac *contextvalues.Aut
 		return nil
 	}
 
+	// A healthy project needs no transaction or repository lock on this read path.
+	_, err := s.repo.GetDefaultPlugin(ctx, repo.GetDefaultPluginParams{OrganizationID: ac.ActiveOrganizationID, ProjectID: *ac.ProjectID})
+	if err == nil {
+		return nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return oops.E(oops.CodeUnexpected, err, "get default plugin").LogError(ctx, s.logger)
+	}
+
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return oops.E(oops.CodeUnexpected, err, "begin transaction").LogError(ctx, s.logger)
 	}
 	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
+
+	allowed, err := configwrite.AllowOptional(ctx, tx, ac.ActiveOrganizationID, *ac.ProjectID)
+	if err != nil {
+		return oops.E(oops.CodeUnexpected, err, "check default plugin backfill eligibility").LogError(ctx, s.logger)
+	}
+	if !allowed {
+		return nil
+	}
 
 	ensured, err := EnsureDefaultPlugin(ctx, tx, ac.ActiveOrganizationID, *ac.ProjectID)
 	if err != nil {
@@ -568,6 +586,10 @@ func (s *Service) CreatePlugin(ctx context.Context, payload *gen.CreatePluginPay
 	}
 	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
 
+	if err := s.requirePluginConfigWrite(ctx, tx, ac); err != nil {
+		return nil, err
+	}
+
 	created, err := NewPluginMetadataCore(s.audit, s.publicationRequests).CreateInTransaction(ctx, tx, CreatePluginMutation{
 		OrganizationID:        ac.ActiveOrganizationID,
 		ProjectID:             *ac.ProjectID,
@@ -630,6 +652,10 @@ func (s *Service) UpdatePlugin(ctx context.Context, payload *gen.UpdatePluginPay
 		return nil, oops.E(oops.CodeUnexpected, err, "begin transaction").LogError(ctx, s.logger)
 	}
 	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
+
+	if err := s.requirePluginConfigWrite(ctx, tx, ac); err != nil {
+		return nil, err
+	}
 
 	if payload.AutoSyncEnabled != nil && !*payload.AutoSyncEnabled {
 		if err := s.requireAutoSyncCanTurnOff(ctx, tx, ac.ActiveOrganizationID, *ac.ProjectID, pluginID, payload); err != nil {
@@ -814,6 +840,10 @@ func (s *Service) DeletePlugin(ctx context.Context, payload *gen.DeletePluginPay
 		return oops.E(oops.CodeUnexpected, err, "begin transaction").LogError(ctx, s.logger)
 	}
 	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
+
+	if err := s.requirePluginConfigWrite(ctx, tx, ac); err != nil {
+		return err
+	}
 
 	txRepo := s.repo.WithTx(tx)
 
@@ -1022,6 +1052,10 @@ func (s *Service) AddPluginServer(ctx context.Context, payload *gen.AddPluginSer
 		return nil, oops.E(oops.CodeUnexpected, err, "begin transaction").LogError(ctx, s.logger)
 	}
 	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
+
+	if err := s.requirePluginConfigWrite(ctx, tx, ac); err != nil {
+		return nil, err
+	}
 	// Serialize all backend representations with role delivery before checking identity.
 	if err := lockDistributionAdmission(ctx, tx, *ac.ProjectID); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "lock distribution admission").LogError(ctx, s.logger)
@@ -1261,6 +1295,10 @@ func (s *Service) UpdatePluginServer(ctx context.Context, payload *gen.UpdatePlu
 	}
 	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
 
+	if err := s.requirePluginConfigWrite(ctx, tx, ac); err != nil {
+		return nil, err
+	}
+
 	updated, err := s.repo.WithTx(tx).UpdatePluginServer(ctx, repo.UpdatePluginServerParams{
 		ID:          serverID,
 		PluginID:    pluginID,
@@ -1342,6 +1380,10 @@ func (s *Service) RemovePluginServer(ctx context.Context, payload *gen.RemovePlu
 		return oops.E(oops.CodeUnexpected, err, "begin transaction").LogError(ctx, s.logger)
 	}
 	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
+
+	if err := s.requirePluginConfigWrite(ctx, tx, ac); err != nil {
+		return err
+	}
 
 	row, err := s.repo.WithTx(tx).RemovePluginServer(ctx, repo.RemovePluginServerParams{
 		ID:       serverID,
@@ -1436,6 +1478,10 @@ func (s *Service) SetPluginAssignments(ctx context.Context, payload *gen.SetPlug
 		return nil, oops.E(oops.CodeUnexpected, err, "begin transaction").LogError(ctx, s.logger)
 	}
 	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
+
+	if err := s.requirePluginConfigWrite(ctx, tx, ac); err != nil {
+		return nil, err
+	}
 	if err := lockDistributionAdmission(ctx, tx, *ac.ProjectID); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "lock distribution admission").LogError(ctx, s.logger)
 	}
@@ -1853,7 +1899,13 @@ func (s *Service) GetPublishStatus(ctx context.Context, payload *gen.GetPublishS
 		return nil, fmt.Errorf("evaluate plugin administrator access: %w", err)
 	}
 
+	configurationWriteAllowed, err := configwrite.Allowed(ctx, s.repo, ac.ActiveOrganizationID, *ac.ProjectID)
+	if err != nil {
+		return nil, fmt.Errorf("evaluate plugin configuration eligibility: %w", err)
+	}
+
 	result := &gen.PublishStatusResult{
+		ConfigurationWriteAllowed:  &configurationWriteAllowed,
 		ObservabilityPublished:     false,
 		Configured:                 s.github != nil,
 		Connected:                  false,
@@ -2578,6 +2630,30 @@ func (s *Service) publishProject(ctx context.Context, input publishProjectInput)
 	}
 	input.Actor.CreatedByUserID = actorID
 
+	destination, connErr := s.repo.GetPluginPublishDestination(ctx, input.ProjectID)
+	if connErr != nil && !errors.Is(connErr, pgx.ErrNoRows) {
+		return nil, oops.E(oops.CodeUnexpected, connErr, "get github connection").LogError(ctx, s.logger)
+	}
+	hasConnection := connErr == nil
+	var firstPublishConn *pgxpool.Conn
+	if !hasConnection {
+		// Take the project repository lock before loading any package inputs.
+		// Disconnected support writes either commit before this snapshot or
+		// see the connection once this publish finishes. Use the same reserved
+		// session for provisioning and persistence to avoid relocking it from
+		// a separate pool connection.
+		var release func()
+		firstPublishConn, release, err = s.acquireProjectRepositoryLock(ctx, input.ProjectID)
+		if err != nil {
+			return nil, s.repositoryResolutionError(ctx, err)
+		}
+		defer release()
+		destination, connErr = repo.New(firstPublishConn).GetPluginPublishDestination(ctx, input.ProjectID)
+		if connErr != nil && !errors.Is(connErr, pgx.ErrNoRows) {
+			return nil, oops.E(oops.CodeUnexpected, connErr, "recheck github connection").LogError(ctx, s.logger)
+		}
+		hasConnection = connErr == nil
+	}
 	pluginInfos, serverURL, err := s.resolvePluginInfos(ctx, requireAddresses, input.ProjectID)
 	if err != nil {
 		return nil, err
@@ -2591,12 +2667,6 @@ func (s *Service) publishProject(ctx context.Context, input publishProjectInput)
 		}
 		projectName = project.Name
 	}
-
-	destination, connErr := s.repo.GetPluginPublishDestination(ctx, input.ProjectID)
-	if connErr != nil && !errors.Is(connErr, pgx.ErrNoRows) {
-		return nil, oops.E(oops.CodeUnexpected, connErr, "get github connection").LogError(ctx, s.logger)
-	}
-	hasConnection := connErr == nil
 	if hasConnection && !destination.Bound {
 		if input.RotateHooksKey {
 			// The marketplace cannot be republished until staff bind its
@@ -2887,7 +2957,7 @@ func (s *Service) publishProject(ctx context.Context, input publishProjectInput)
 	// Only a project without a connection may create and bind a repository.
 	var provision *repositoryProvisioning
 	if !hasConnection {
-		provision = &repositoryProvisioning{OrganizationID: input.OrganizationID, Actor: input.Actor}
+		provision = &repositoryProvisioning{OrganizationID: input.OrganizationID, Actor: input.Actor, Conn: firstPublishConn}
 	}
 	client, repoName, err := s.resolveProjectRepository(ctx, input.ProjectID, repoOwner, repoName, provision)
 	if err != nil {
@@ -3175,7 +3245,7 @@ func (s *Service) publishProject(ctx context.Context, input publishProjectInput)
 	for _, info := range plan.Active {
 		activeSlugs = append(activeSlugs, info.Slug)
 	}
-	if err := s.persistPluginAPIKeys(ctx, input, candidates, activeSlugs, projectName, repoOwner, repoName, pluginSlugs, mcpFingerprintsJSON, targetHooksVersion, persistedHooksConfigJSON); err != nil {
+	if err := s.persistPluginAPIKeys(ctx, firstPublishConn, input, candidates, activeSlugs, projectName, repoOwner, repoName, pluginSlugs, mcpFingerprintsJSON, targetHooksVersion, persistedHooksConfigJSON); err != nil {
 		if errors.Is(err, ErrGitHubRepoConflict) {
 			return nil, oops.E(oops.CodeConflict, err, "persist plugin api keys").LogWarn(ctx, s.logger)
 		}
@@ -3843,6 +3913,7 @@ func (s *Service) upsertGitHubConnection(ctx context.Context, tx pgx.Tx, params 
 // with its own policy, pluginMCPKeyPolicy over the plugins in mcpKeySlugs.
 func (s *Service) persistPluginAPIKeys(
 	ctx context.Context,
+	firstPublishConn *pgxpool.Conn,
 	input publishProjectInput,
 	candidates []pluginAPIKeyCandidate,
 	mcpKeySlugs []string,
@@ -3855,12 +3926,18 @@ func (s *Service) persistPluginAPIKeys(
 ) error {
 	projectID := uuid.NullUUID{UUID: input.ProjectID, Valid: true}
 
-	tx, err := s.db.Begin(ctx)
+	begin := s.db.Begin
+	if firstPublishConn != nil {
+		begin = firstPublishConn.Begin
+	}
+	tx, err := begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin transaction: %w", err)
 	}
 	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
-
+	if err := repo.New(tx).LockPluginRepositoryBinding(ctx, input.ProjectID); err != nil {
+		return fmt.Errorf("lock plugin repository binding: %w", err)
+	}
 	if err := requirePluginAPIKeyCreator(ctx, tx, input.OrganizationID, input.Actor.CreatedByUserID); err != nil {
 		return fmt.Errorf("refusing to mint plugin api key: %w", err)
 	}

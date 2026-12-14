@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { invalidateAllResourceAudience } from "@gram/client/react-query/resourceAudience.js";
 import { Badge } from "@/components/ui/Badge";
 import { Heading } from "@/components/ui/Heading";
@@ -68,7 +69,7 @@ function RoleActionsMenu({
     // Render-prop form: the dropdown content is portaled to <body>, so it
     // escapes the pointer-events containment of the node form. Disabling the
     // Radix trigger directly is what actually prevents the menu from opening.
-    <RequireScope scope="org:admin" level="component">
+    <RequireScope scope="org:admin" level="component" disallowSupport>
       {({ disabled }) => (
         <DropdownMenu open={open} onOpenChange={setOpen} modal={false}>
           <DropdownMenuTrigger asChild disabled={disabled}>
@@ -114,12 +115,14 @@ type RowMember = {
 function RoleRow({
   role,
   members,
+  canViewRoles,
   canManageRoles,
   onEdit,
   onDelete,
 }: {
   role: Role;
   members: RowMember[];
+  canViewRoles: boolean;
   canManageRoles: boolean;
   onEdit: () => void;
   onDelete: () => void;
@@ -147,11 +150,11 @@ function RoleRow({
   return (
     <TableRowContextMenu actions={actions}>
       <div
-        role={canManageRoles ? "button" : undefined}
-        tabIndex={canManageRoles ? 0 : undefined}
-        onClick={canManageRoles ? onEdit : undefined}
+        role={canViewRoles ? "button" : undefined}
+        tabIndex={canViewRoles ? 0 : undefined}
+        onClick={canViewRoles ? onEdit : undefined}
         onKeyDown={
-          canManageRoles
+          canViewRoles
             ? (e) => {
                 if (e.key === "Enter" || e.key === " ") {
                   e.preventDefault();
@@ -162,7 +165,7 @@ function RoleRow({
         }
         className={cn(
           "border-border col-span-full grid grid-cols-subgrid items-center gap-x-6 border-b px-4 py-3 last:border-b-0",
-          canManageRoles && "hover:bg-muted/50 cursor-pointer",
+          canViewRoles && "hover:bg-muted/50 cursor-pointer",
         )}
       >
         <div className="flex items-center gap-2">
@@ -203,9 +206,9 @@ function RoleRow({
 
 export function RolesTab(): JSX.Element {
   const { hasAnyScope } = useRBAC();
-  // Mirror the row-actions menu gate (org:admin): without it, the row is not
-  // clickable and shows no affordance.
-  const canManageRoles = hasAnyScope(["org:admin"]);
+  const isSupportSession = useIsSupportSession();
+  const canViewRoles = hasAnyScope(["org:admin"]);
+  const canManageRoles = canViewRoles && !isSupportSession;
   const navigate = useNavigate();
   const orgRoutes = useOrgRoutes();
   // Authoring a role is its own page: a sheet cannot hold a role's permissions
@@ -232,9 +235,8 @@ export function RolesTab(): JSX.Element {
     if (editRoleId && roles.length > 0) {
       const role = roles.find((r) => r.id === editRoleId);
       if (role) {
-        // Mirror the row/menu gate (org:admin) on the deep-link path too
-        // (still consume the param so it doesn't linger in the URL).
-        if (canManageRoles) void navigate(`${rolesHref}/${role.id}/edit`);
+        // Match the role detail page gate on the deep-link path.
+        if (canViewRoles) void navigate(`${rolesHref}/${role.id}/edit`);
         setSearchParams(
           (prev) => {
             prev.delete("editRole");
@@ -244,14 +246,7 @@ export function RolesTab(): JSX.Element {
         );
       }
     }
-  }, [
-    searchParams,
-    roles,
-    setSearchParams,
-    canManageRoles,
-    navigate,
-    rolesHref,
-  ]);
+  }, [searchParams, roles, setSearchParams, canViewRoles, navigate, rolesHref]);
 
   const defaultRole =
     roles.find((r) => r.isSystem && r.name === "Member") ?? null;
@@ -280,7 +275,10 @@ export function RolesTab(): JSX.Element {
           </Text>
         </div>
         <RequireScope scope="org:admin" level="component">
-          <Button onClick={() => openRoleEditor(null)}>
+          <Button
+            disabled={isSupportSession}
+            onClick={() => openRoleEditor(null)}
+          >
             <Button.LeftIcon>
               <Icon name="plus" className="h-4 w-4" />
             </Button.LeftIcon>
@@ -317,6 +315,7 @@ export function RolesTab(): JSX.Element {
                 key={role.id}
                 role={role}
                 members={members}
+                canViewRoles={canViewRoles}
                 canManageRoles={canManageRoles}
                 onEdit={() => openRoleEditor(role)}
                 onDelete={() => setDeletingRole(role)}
@@ -360,13 +359,13 @@ export function RolesTab(): JSX.Element {
       </div>
 
       <DeleteRoleDialog
-        isOpen={!!deletingRole}
+        isOpen={canManageRoles && !!deletingRole}
         onOpenChange={(open) => {
           if (!open) setDeletingRole(null);
         }}
         handleDeleteRole={() => {
           void (async () => {
-            if (deletingRole) {
+            if (canManageRoles && deletingRole) {
               await deleteRole.mutateAsync({
                 request: { id: deletingRole.id },
               });

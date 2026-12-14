@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { DurationLimitField } from "@/components/sessions/DurationLimitField";
 import {
   durationLimitUpdate,
@@ -92,19 +93,21 @@ function ConnectionLimitsCard({
   const queryClient = useQueryClient();
   // The organization update saves these and needs org:admin for them.
   const access = useSessionLengthAccess();
+  const isSupportSession = useIsSupportSession();
+  const canChange = access.canChange && !isSupportSession;
   // The server refuses any update to a client a connection manages.
   const managed = Boolean(client.identityProviderConnectionId);
   // The server refuses any update to a client an active identity-chaining
   // link uses. Until a check says no link does, the form stays read-only:
   // disabled while it loads, and explained if it fails.
-  const needsCheck = !managed && access.canChange;
+  const needsCheck = !managed && canChange;
   const chainingCheck = useIdentityChainingCheck(client.id, {
     enabled: open && needsCheck,
   });
   const chained = needsCheck && chainingCheck.linked;
   const checkFailed = needsCheck && chainingCheck.failed;
   const checking = needsCheck && chainingCheck.pending;
-  const readOnly = managed || chained || checkFailed || !access.canChange;
+  const readOnly = managed || chained || checkFailed || !canChange;
   const disabled = readOnly || checking;
   const savedInactivity = client.sessionInactivityTimeoutSeconds;
   const savedMaximum = client.sessionMaximumDurationSeconds;
@@ -172,7 +175,9 @@ function ConnectionLimitsCard({
   if (managed) readOnlyNote = MANAGED_NOTE;
   else if (chained) readOnlyNote = IDENTITY_CHAINING_NOTE;
   else if (checkFailed) readOnlyNote = IDENTITY_CHAINING_CHECK_FAILED_NOTE;
-  else if (access.resolved && !access.canChange) {
+  else if (isSupportSession) {
+    readOnlyNote = "This action is unavailable in support sessions.";
+  } else if (access.resolved && !access.canChange) {
     readOnlyNote = SESSION_LIMITS_ADMIN_ONLY;
   }
 

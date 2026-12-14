@@ -26,11 +26,15 @@ export type PublishStatusResult = {
    */
   codexObservabilityPlugin?: string | undefined;
   /**
+   * Whether the current session can edit plugin configuration under the marketplace restrictions. Does not replace plugin write authorization.
+   */
+  configurationWriteAllowed?: boolean | undefined;
+  /**
    * Whether GitHub publishing is configured on the server.
    */
   configured: boolean;
   /**
-   * Whether this project has a GitHub connection.
+   * Whether this project's GitHub marketplace connection is ready to publish.
    */
   connected: boolean;
   /**
@@ -96,6 +100,7 @@ export const PublishStatusResult$inboundSchema: z.ZodMiniType<
     automatic_sync_pending: z.optional(z.boolean()),
     claude_observability_plugin: z.optional(z.string()),
     codex_observability_plugin: z.optional(z.string()),
+    configuration_write_allowed: z.optional(z.boolean()),
     configured: z.boolean(),
     connected: z.boolean(),
     cursor_observability_plugin: z.optional(z.string()),
@@ -119,6 +124,7 @@ export const PublishStatusResult$inboundSchema: z.ZodMiniType<
       "automatic_sync_pending": "automaticSyncPending",
       "claude_observability_plugin": "claudeObservabilityPlugin",
       "codex_observability_plugin": "codexObservabilityPlugin",
+      "configuration_write_allowed": "configurationWriteAllowed",
       "cursor_observability_plugin": "cursorObservabilityPlugin",
       "has_collaborators": "hasCollaborators",
       "last_published_at": "lastPublishedAt",

@@ -218,9 +218,8 @@ func (s *Service) project(ctx context.Context) (uuid.UUID, string, error) {
 
 // mutationProject is project for a handler that changes review state: it
 // starts research, records a decision, or opens, promotes or refreshes a
-// request. It also refuses a legacy API key, because project's org:admin
-// check evaluates no grants for one and a producer key would otherwise decide
-// what the organization may use.
+// request. A legacy API key bypasses the org:admin grant check, while support
+// and impersonated sessions must not persist changes to the approval queue.
 func (s *Service) mutationProject(ctx context.Context) (uuid.UUID, string, error) {
 	projectID, organizationID, err := s.project(ctx)
 	if err != nil {
@@ -229,7 +228,9 @@ func (s *Service) mutationProject(ctx context.Context) (uuid.UUID, string, error
 	if err := s.authz.RefuseLegacyAPIKey(ctx, organizationID); err != nil {
 		return uuid.Nil, "", err
 	}
-
+	if err := authz.RefuseImpersonatedSession(ctx, "MCP approval changes"); err != nil {
+		return uuid.Nil, "", err
+	}
 	return projectID, organizationID, nil
 }
 
@@ -613,6 +614,9 @@ func (s *Service) CreateRequest(ctx context.Context, payload *gen.CreateRequestP
 		return nil, err
 	}
 	if err := authz.RequireWritable(ctx); err != nil {
+		return nil, err
+	}
+	if err := authz.RefuseImpersonatedSession(ctx, "MCP approval requests"); err != nil {
 		return nil, err
 	}
 

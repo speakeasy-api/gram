@@ -327,6 +327,10 @@ func Delete(ctx context.Context, tx pgx.Tx, logger *slog.Logger, tracerProvider 
 		ActorSystem: "", TracerProvider: tracerProvider, Logger: logger,
 	})
 	if err != nil {
+		var shareable *oops.ShareableError
+		if errors.As(err, &shareable) {
+			return DeleteResult{}, shareable
+		}
 		return DeleteResult{}, oops.E(oops.CodeUnexpected, err, "delete hosted MCP server")
 	}
 	if err := auditLogger.LogMcpServerDelete(ctx, tx, audit.LogMcpServerDeleteEvent{

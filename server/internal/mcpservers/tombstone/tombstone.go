@@ -20,6 +20,8 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	metamcprepo "github.com/speakeasy-api/gram/server/internal/metamcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/mv"
+	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/plugins/configwrite"
 	pluginsrepo "github.com/speakeasy-api/gram/server/internal/plugins/repo"
 	"github.com/speakeasy-api/gram/server/internal/risk/policylifecycle"
 	"github.com/speakeasy-api/gram/server/internal/shadowmcp/admission"
@@ -32,10 +34,26 @@ type Locked struct {
 	RootEndpoints []mcpendpointsrepo.McpEndpoint
 }
 
-// Lock takes the project admission -> domain -> endpoint -> server locks;
+// LockPackageWrites serializes support-session package changes with initial publishing.
+// Take it before project admission: plugin attachment writers take the same locks
+// in that order, even when the mutation may turn out not to change the package.
+func LockPackageWrites(ctx context.Context, tx pgx.Tx, projectID uuid.UUID) error {
+	if configwrite.Refusal(ctx) == nil {
+		return nil
+	}
+	if err := pluginsrepo.New(tx).LockPluginRepositoryBinding(ctx, projectID); err != nil {
+		return oops.E(oops.CodeUnexpected, err, "lock plugin repository binding")
+	}
+	return nil
+}
+
+// Lock takes the package binding -> project admission -> domain -> endpoint -> server locks;
 // pgx.ErrNoRows means the server is gone. Tombstone's risk policy cleanup needs
 // the admission lock, and other writers take it before the server row lock.
 func Lock(ctx context.Context, tx pgx.Tx, organizationID string, projectID, serverID uuid.UUID) (Locked, error) {
+	if err := LockPackageWrites(ctx, tx, projectID); err != nil {
+		return Locked{}, err
+	}
 	if err := admission.LockProject(ctx, tx, projectID); err != nil {
 		return Locked{}, fmt.Errorf("lock project admission: %w", err)
 	}
@@ -144,6 +162,14 @@ func Tombstone(ctx context.Context, tx pgx.Tx, auditLogger *audit.Logger, locked
 	})
 	if err != nil {
 		return Result{}, fmt.Errorf("detach mcp server from plugins: %w", err)
+	}
+
+	// Use the rows actually detached under the server lock. The caller rolls
+	// back the tombstone and its cleanup if the package write is refused.
+	if len(detachedPluginServers) > 0 {
+		if err := configwrite.Require(ctx, tx, input.OrganizationID, input.ProjectID); err != nil {
+			return Result{}, fmt.Errorf("authorize plugin detachment: %w", err)
+		}
 	}
 
 	deletedMemberships, err := metamcprepo.New(tx).DeleteMetaMCPMembersByMCPServerID(ctx, metamcprepo.DeleteMetaMCPMembersByMCPServerIDParams{McpServerID: deleted.ID, ProjectID: input.ProjectID})

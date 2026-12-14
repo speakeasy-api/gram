@@ -21,6 +21,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	remoterepo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/testenv"
 	usersessionsrepo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
 
@@ -343,4 +344,52 @@ func TestUpdateMcpServer_HostedClearRefusedWhileEMABound(t *testing.T) {
 	requireOopsCode(t, err, oops.CodeConflict)
 	stored := storedServer(t, ctx, f.ti, f.projectID, f.toolset.ID.String())
 	require.Equal(t, issuer, stored.UserSessionIssuerID.UUID.String(), "a refused clear keeps the issuer")
+}
+
+func TestMcpServerSupportSessionRefusesExplicitIssuerBindings(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestService(t)
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	supportAuth := *authCtx
+	supportAuth.IsAdmin = true
+	supportAuth.SupportOrganizationID = authCtx.ActiveOrganizationID
+	supportCtx := contextvalues.WithValidatedSupportSession(ctx, &supportAuth)
+
+	remoteID := seedRemoteMcpServer(t, ctx, ti.conn, *authCtx.ProjectID).String()
+	issuerID := createProjectIssuer(t, ctx, ti, authCtx.ActiveOrganizationID, *authCtx.ProjectID)
+	organizationIssuer := testenv.OrganizationIssuerID(t, ctx, ti.conn, authCtx.ActiveOrganizationID).String()
+	create := gen.CreateMcpServerPayload{
+		Name: "support server", RemoteMcpServerID: &remoteID, Visibility: types.McpServerVisibility("disabled"),
+		UserSessionIssuerID: &issuerID,
+	}
+	_, err := ti.service.CreateMcpServer(supportCtx, &create)
+	requireOopsCode(t, err, oops.CodeForbidden)
+	require.ErrorContains(t, err, "while impersonating an organization")
+
+	create.UserSessionIssuerID = nil
+	created, err := ti.service.CreateMcpServer(supportCtx, &create)
+	require.NoError(t, err)
+	require.NotNil(t, created.UserSessionIssuerID)
+	require.Equal(t, organizationIssuer, *created.UserSessionIssuerID, "an omitted issuer uses the organization's sign-in")
+	update := gen.UpdateMcpServerPayload{
+		ID: created.ID, RemoteMcpServerID: &remoteID, Visibility: types.McpServerVisibility("disabled"),
+		UserSessionIssuerID: &issuerID,
+	}
+	_, err = ti.service.UpdateMcpServer(supportCtx, &update)
+	requireOopsCode(t, err, oops.CodeForbidden)
+	require.ErrorContains(t, err, "while impersonating an organization")
+
+	update.UserSessionIssuerID = nil
+	update.ClearUserSessionIssuer = new(true)
+	_, err = ti.service.UpdateMcpServer(supportCtx, &update)
+	requireOopsCode(t, err, oops.CodeForbidden)
+	require.ErrorContains(t, err, "while impersonating an organization")
+
+	update.ClearUserSessionIssuer = new(false)
+	update.Name = new("renamed support server")
+	updated, err := ti.service.UpdateMcpServer(supportCtx, &update)
+	require.NoError(t, err)
+	require.Equal(t, update.Name, updated.Name)
+	require.Equal(t, created.UserSessionIssuerID, updated.UserSessionIssuerID)
 }

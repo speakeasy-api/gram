@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { AssetImageUploadField } from "@/components/asset-image-upload-field";
 import { RequireScope } from "@/components/require-scope";
 import { useIsPlatformAdmin } from "@/contexts/Auth";
@@ -69,7 +70,8 @@ export function SettingsTab({
   const [showDelete, setShowDelete] = useState(false);
   const isPlatformAdmin = useIsPlatformAdmin();
   const { hasAnyScope } = useRBAC();
-  const hasOrgAdminScope = hasAnyScope(["org:admin"]);
+  const isSupportSession = useIsSupportSession();
+  const hasOrgAdminScope = !isSupportSession && hasAnyScope(["org:admin"]);
 
   // Issuer URL + endpoints + RFC 8414 discovery live in the shared hook, seeded
   // from the saved issuer so Discover/Reset work against the current values.
@@ -225,6 +227,7 @@ export function SettingsTab({
     : null;
 
   const handleSave = () => {
+    if (isSupportSession) return;
     update.mutate({
       request: {
         updateRemoteSessionIssuerForm: buildUpdateIssuerForm({
@@ -431,7 +434,7 @@ export function SettingsTab({
       )}
 
       <div>
-        <RequireScope scope="org:admin" level="component">
+        <RequireScope scope="org:admin" level="component" disallowSupport>
           <Button
             onClick={handleSave}
             disabled={
@@ -452,7 +455,7 @@ export function SettingsTab({
           deleted first.
         </Text>
         <div>
-          <RequireScope scope="org:admin" level="component">
+          <RequireScope scope="org:admin" level="component" disallowSupport>
             <Button
               variant="destructive-primary"
               onClick={() => setShowDelete(true)}

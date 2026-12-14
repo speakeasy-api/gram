@@ -262,6 +262,11 @@ func TestGuardRecordsAnAdministratorsWriteAsTheApproval(t *testing.T) {
 	require.ErrorIs(t, NewGuard().CheckAttachment(adminContext(t.Context(), "member", false), tx, fixture.orgID, fixture.projectID, plugin.ID, serverID), ErrApprovalRequired)
 	require.ErrorIs(t, NewGuard().CheckAttachment(adminContext(t.Context(), "admin", true), tx, fixture.orgID, fixture.projectID, plugin.ID, serverID), ErrApprovalRequired)
 	approver := &recordingApprover{fixture: fixture, t: t}
+	// Even an inherited administrator marker cannot create an approval for support.
+	supportCtx := contextvalues.WithValidatedSupportSession(adminContext(t.Context(), "support", true), &contextvalues.AuthContext{
+		UserID: "support", IsAdmin: true, ActiveOrganizationID: fixture.orgID, SupportOrganizationID: fixture.orgID,
+	})
+	require.ErrorIs(t, NewGuard().WithApprover(approver).CheckAttachment(supportCtx, tx, fixture.orgID, fixture.projectID, plugin.ID, serverID), ErrApprovalRequired)
 	require.ErrorIs(t, NewGuard().WithApprover(approver).CheckAttachment(adminContext(t.Context(), "member", false), tx, fixture.orgID, fixture.projectID, plugin.ID, serverID), ErrApprovalRequired)
 	require.ErrorIs(t, NewGuard().WithApprover(approver).CheckAttachment(t.Context(), tx, fixture.orgID, fixture.projectID, plugin.ID, serverID), ErrApprovalRequired, "no actor in context is not an administrator")
 	require.Empty(t, approver.inputs)
@@ -287,9 +292,11 @@ func TestGuardRecordsAnAdministratorsWriteAsTheApproval(t *testing.T) {
 	require.Equal(t, "admin", approver.inputs[0].ActorUserID)
 	require.Equal(t, fixture.projectID, approver.inputs[0].ProjectID)
 
-	// The approval is standing: a later write by anyone is covered.
+	// The approval is standing: a later write by a member or support is covered.
 	tx = testenv.BeginTx(t, t.Context(), fixture.conn)
 	require.NoError(t, NewGuard().CheckAttachment(adminContext(t.Context(), "member", false), tx, fixture.orgID, fixture.projectID, plugin.ID, serverID))
+	require.NoError(t, NewGuard().WithApprover(approver).CheckAttachment(supportCtx, tx, fixture.orgID, fixture.projectID, plugin.ID, serverID))
+	require.Len(t, approver.inputs, 1, "using a standing approval does not call the approver again")
 	require.NoError(t, tx.Rollback(t.Context()))
 }
 
@@ -340,6 +347,12 @@ func TestAdministratorWriteContextMarksOnlyOrganizationAdministrators(t *testing
 	require.True(t, actor.OrgAdmin)
 	require.Equal(t, "user-1", actor.UserID)
 	require.Equal(t, &email, actor.Email)
+
+	supportAuth := &contextvalues.AuthContext{UserID: "user-1", IsAdmin: true, ActiveOrganizationID: fixture.orgID, SupportOrganizationID: fixture.orgID}
+	supportCtx := contextvalues.WithValidatedSupportSession(signedIn(fixture.orgID), supportAuth)
+	ctx, err = AdministratorWriteContext(authztest.WithAdminGrants(supportCtx), engine, fixture.orgID)
+	require.NoError(t, err)
+	require.False(t, ActorFromContext(ctx).OrgAdmin, "support cannot stand in for an approving administrator")
 
 	ctx, err = AdministratorWriteContext(authztest.WithExactGrants(t, signedIn(fixture.orgID)), engine, fixture.orgID)
 	require.NoError(t, err)

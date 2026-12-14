@@ -13,6 +13,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/visibility"
+	"github.com/speakeasy-api/gram/server/internal/plugins/configwrite"
 	"github.com/speakeasy-api/gram/server/internal/plugins/installmode"
 	"github.com/speakeasy-api/gram/server/internal/plugins/repo"
 	"github.com/speakeasy-api/gram/server/internal/plugins/roledelivery"
@@ -461,6 +462,13 @@ func AttachToDefaultAndRolePluginsAuditedWithOutcome(ctx context.Context, dbtx p
 		return DefaultPluginAttachOutcome{}, fmt.Errorf("classify automatic plugin attachment: %w", err)
 	}
 	if containsPlatform {
+		return DefaultPluginAttachOutcome{Attached: false, PluginCreated: false}, nil
+	}
+	allowed, err := configwrite.AllowOptional(ctx, dbtx, params.OrganizationID, params.ProjectID)
+	if err != nil {
+		return DefaultPluginAttachOutcome{}, fmt.Errorf("check automatic plugin attachment eligibility: %w", err)
+	}
+	if !allowed {
 		return DefaultPluginAttachOutcome{Attached: false, PluginCreated: false}, nil
 	}
 	outcome, err := AttachToDefaultPluginAuditedWithOutcome(ctx, dbtx, auditLogger, authCtx, params)

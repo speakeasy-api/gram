@@ -69,12 +69,17 @@ const POLICY_ACTION_MESSAGE: Record<
 
 /** Shows a control that saves on its own as disabled for a read-only viewer;
  *  clicking it explains why. */
-function EditGate({ children }: { children: ReactNode }): JSX.Element {
-  const readOnlyCheck = useContext(PolicyReadOnlyContext);
-  if (!readOnlyCheck) return <>{children}</>;
+function EditGate({
+  children,
+}: {
+  children: (disabled: boolean) => ReactNode;
+}): JSX.Element {
+  const readOnly = useContext(PolicyReadOnlyContext);
+  if (readOnly === "support") return <>{children(true)}</>;
+  if (!readOnly) return <>{children(false)}</>;
   return (
-    <RequireScope check={readOnlyCheck} level="component">
-      {children}
+    <RequireScope check={readOnly} level="component">
+      {({ disabled }) => children(disabled)}
     </RequireScope>
   );
 }
@@ -319,22 +324,26 @@ export function PolicyHeader({
             <>
               <StatusBadge enabled={policy.enabled} />
               <EditGate>
-                <Switch
-                  checked={policy.enabled}
-                  disabled={saving || toggleEnabledMutation.isPending}
-                  onCheckedChange={(checked) =>
-                    toggleEnabledMutation.mutate(
-                      togglePolicyEnabledVariables(
-                        policy.id,
-                        policy.name,
-                        checked,
-                      ),
-                    )
-                  }
-                  aria-label={
-                    policy.enabled ? "Disable policy" : "Enable policy"
-                  }
-                />
+                {(disabled) => (
+                  <Switch
+                    checked={policy.enabled}
+                    disabled={
+                      disabled || saving || toggleEnabledMutation.isPending
+                    }
+                    onCheckedChange={(checked) =>
+                      toggleEnabledMutation.mutate(
+                        togglePolicyEnabledVariables(
+                          policy.id,
+                          policy.name,
+                          checked,
+                        ),
+                      )
+                    }
+                    aria-label={
+                      policy.enabled ? "Disable policy" : "Enable policy"
+                    }
+                  />
+                )}
               </EditGate>
             </>
           ) : null}
@@ -363,13 +372,17 @@ export function PolicyHeader({
         ) : (
           dirty && (
             <EditGate>
-              <Button
-                variant="secondary"
-                disabled={actionDisabled || saving}
-                onClick={onSubmit}
-              >
-                <Button.Text>{saving ? "Saving…" : "Save changes"}</Button.Text>
-              </Button>
+              {(disabled) => (
+                <Button
+                  variant="secondary"
+                  disabled={disabled || actionDisabled || saving}
+                  onClick={onSubmit}
+                >
+                  <Button.Text>
+                    {saving ? "Saving…" : "Save changes"}
+                  </Button.Text>
+                </Button>
+              )}
             </EditGate>
           )
         )}

@@ -570,7 +570,7 @@ function RoleServerAssignment({
       ) : (
         <Text small>{serverAccessLabel(row)}</Text>
       )}
-      <RequireScope scope="org:admin" level="component">
+      <RequireScope scope="org:admin" level="component" disallowSupport>
         <MoreActions
           triggerAriaLabel={`Access actions for ${role.name} on ${server.name}`}
           actions={[

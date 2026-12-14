@@ -43,8 +43,8 @@ export function AuthorizationServersField({
   allowAdditionalProviders: boolean;
   /** Scopes the mcp:write gates to the target's own project. */
   projectId: string;
-  onAdd: () => void;
-  onEdit: (
+  onAdd?: () => void;
+  onEdit?: (
     issuer: RemoteSessionIssuer,
     association?: ServerClientAssociation,
   ) => void;
@@ -54,7 +54,7 @@ export function AuthorizationServersField({
   ) => void;
   readOnly?: boolean;
 }): JSX.Element {
-  const addButton = (
+  const addButton = onAdd && (
     <RequireScope scope="mcp:write" resourceId={projectId} level="component">
       <Button variant="secondary" size="md" onClick={onAdd}>
         <Button.LeftIcon>
@@ -81,13 +81,14 @@ export function AuthorizationServersField({
   } else if (associatedIssuers.length === 0) {
     // The button is the empty state: "None yet." beside it says nothing the
     // absent list does not already say.
-    providerControls = readOnly ? (
-      <Text muted small>
-        No authorization servers.
-      </Text>
-    ) : (
-      addButton
-    );
+    providerControls =
+      readOnly || !onAdd ? (
+        <Text muted small>
+          No authorization servers.
+        </Text>
+      ) : (
+        addButton
+      );
   } else {
     providerControls = (
       <div className="space-y-3">
@@ -102,7 +103,7 @@ export function AuthorizationServersField({
               key={issuer.id}
               issuer={issuer}
               projectId={projectId}
-              onEdit={() => onEdit(issuer, only)}
+              onEdit={onEdit ? () => onEdit(issuer, only) : undefined}
               onDelete={() => onDelete(issuer, only)}
               readOnly={readOnly}
               repair={matches.length > 1 ? matches : undefined}
@@ -156,7 +157,7 @@ function AuthorizationServerRow({
   issuer: RemoteSessionIssuer;
   projectId: string;
   readOnly: boolean;
-  onEdit: () => void;
+  onEdit?: () => void;
   onDelete: () => void;
   repair?: ServerClientAssociation[] | undefined;
   onUnlink?: (association: ServerClientAssociation) => void;
@@ -198,7 +199,7 @@ function AuthorizationServerRow({
             level="component"
           >
             <div className="flex shrink-0 items-center gap-2">
-              {canEdit && (
+              {canEdit && onEdit && (
                 <Button size="md" variant="secondary" onClick={onEdit}>
                   <Button.Text>Edit</Button.Text>
                 </Button>

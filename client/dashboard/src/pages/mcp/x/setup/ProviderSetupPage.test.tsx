@@ -1,3 +1,4 @@
+import { RestartSetupSection } from "../tabs/settings/sections/RestartSetupSection";
 import { accountSetupUrls } from "@/pages/catalog/account-provider";
 import { StrictMode, type Dispatch, type PropsWithChildren } from "react";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
@@ -55,13 +56,17 @@ const mocks = vi.hoisted(() => ({
   configured: undefined as (() => Promise<void>) | undefined,
   headers: [] as RemoteMcpServerHeader[],
   markCompleted: vi.fn(),
+  supportSession: false,
   invalidate: vi.fn(),
 }));
 vi.mock("canvas-confetti", () => ({ default: { create: mocks.create } }));
 vi.mock("@/contexts/Auth", () => ({
   useOrganization: () => ({ id: "org" }),
   useProject: () => ({ id: "project" }),
-  useSession: () => ({ user: { id: "person" } }),
+  useSession: () => ({
+    user: { id: "person" },
+    organizationOverride: mocks.supportSession,
+  }),
 }));
 vi.mock("@/routes", () => ({
   useRoutes: () => ({
@@ -250,6 +255,7 @@ it.each(["slack", "github", "salesforce"])(
 );
 beforeEach(() => {
   mocks.headers = [];
+  mocks.supportSession = false;
   mocks.entry = "/setup";
   mocks.configured = undefined;
   vi.resetAllMocks();
@@ -273,6 +279,30 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+it("does not clear completed setup when a support session tries to restart it", async () => {
+  mocks.supportSession = true;
+  render(
+    <MemoryRouter>
+      <RestartSetupSection mcpServer={server} />
+    </MemoryRouter>,
+  );
+  const restart = screen.getByRole<HTMLButtonElement>("button", {
+    name: "Restart setup",
+  });
+  expect(restart.disabled).toBe(true);
+  await userEvent.click(restart);
+  expect(mocks.markCompleted).not.toHaveBeenCalled();
+});
+
+it("does not open the writable guided setup directly during support", () => {
+  mocks.supportSession = true;
+  render(<Setup />);
+  expect(
+    screen.getByText("Guided setup is unavailable during a support session."),
+  ).toBeTruthy();
+  expect(mocks.loadProgress).not.toHaveBeenCalled();
 });
 
 describe("provider setup completion celebration", () => {

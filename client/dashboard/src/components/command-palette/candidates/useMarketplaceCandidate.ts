@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { useProjectSlugForRequests } from "@/contexts/Sdk";
 import { apiErrorMessage } from "@/lib/api-error";
 import { useRBAC } from "@/hooks/useRBAC";
@@ -45,7 +46,8 @@ export function useMarketplaceCandidate({
   const routes = useRoutes();
   const queryClient = useQueryClient();
   const { hasScope } = useRBAC();
-  const isAdmin = hasScope("org:admin");
+  const isSupportSession = useIsSupportSession();
+  const isAdmin = !isSupportSession && hasScope("org:admin");
   const gramProject = useProjectSlugForRequests();
   // Keyed by project (the SDK folds gramProject into the query key) and never
   // throws, so a failed status read leaves the palette without this row.

@@ -181,6 +181,11 @@ func (s *Service) updateHostedEndpointInTx(ctx context.Context, dbtx pgx.Tx, log
 	if keepRoot {
 		rootMarker = pgtype.Bool{Bool: true, Valid: true}
 	}
+	if slug != existing.Slug || customDomainID != existing.CustomDomainID || rootMarker != existing.IsDomainRoot {
+		if err := requireEndpointPackageWrite(ctx, dbtx, authCtx, []uuid.NullUUID{existing.McpServerID}); err != nil {
+			return nil, nil, err
+		}
+	}
 	updated, err := txRepo.UpdateMCPEndpointAddress(ctx, repo.UpdateMCPEndpointAddressParams{
 		CustomDomainID: customDomainID, Slug: slug, IsDomainRoot: rootMarker, ID: existing.ID, ProjectID: *authCtx.ProjectID,
 	})

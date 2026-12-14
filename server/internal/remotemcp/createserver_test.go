@@ -547,3 +547,27 @@ func TestCreateServer_SlugComputed(t *testing.T) {
 	require.True(t, strings.HasPrefix(*result.Slug, "api-example-com-mcp-"), "got %s", *result.Slug)
 	require.True(t, strings.HasSuffix(*result.Slug, result.ID[len(result.ID)-4:]), "got %s", *result.Slug)
 }
+
+func TestCreateServerAndMcpServer_SupportSessionRefusesExplicitIssuerBinding(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestService(t)
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	supportAuth := *authCtx
+	supportAuth.IsAdmin = true
+	supportAuth.SupportOrganizationID = authCtx.ActiveOrganizationID
+	supportCtx := contextvalues.WithValidatedSupportSession(ctx, &supportAuth)
+
+	created, err := ti.service.CreateServerAndMcpServer(supportCtx, &gen.CreateServerAndMcpServerPayload{
+		Name: new("Support remote source"), URL: "https://mcp.example.com", TransportType: "streamable-http",
+	})
+	require.NoError(t, err)
+	require.NotNil(t, created.McpServer.UserSessionIssuerID, "an omitted issuer still mints a dedicated one")
+
+	_, err = ti.service.CreateServerAndMcpServer(supportCtx, &gen.CreateServerAndMcpServerPayload{
+		Name: new("Second support remote source"), URL: "https://other.example.com", TransportType: "streamable-http",
+		UserSessionIssuerID: created.McpServer.UserSessionIssuerID,
+	})
+	requireOopsCode(t, err, oops.CodeForbidden)
+	require.ErrorContains(t, err, "while impersonating an organization")
+}

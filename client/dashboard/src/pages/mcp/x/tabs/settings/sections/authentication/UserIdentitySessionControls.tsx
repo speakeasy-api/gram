@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { useReportUnsavedChanges } from "@/components/detail/settings-layout";
 import {
   FooterSaveButton,
@@ -63,7 +64,8 @@ export function UserIdentitySessionControls({
   // Edits wait, kept, while another MCP sign-in is picked above: they are
   // for the saved one, and come back if it is picked again. They are
   // dropped only when the saved MCP sign-in changes (the effects above).
-  const locked = organizationOwned || signInChangePending;
+  const isSupportSession = useIsSupportSession();
+  const locked = organizationOwned || isSupportSession || signInChangePending;
 
   const modeDirty =
     !organizationOwned && draftMode !== null && draftMode !== savedMode;
@@ -172,6 +174,7 @@ export function UserIdentitySessionControls({
               scope="project:write"
               resourceId={userSessionIssuer.projectId}
               level="component"
+              disallowSupport
             >
               {({ disabled }) => (
                 <FooterSaveButton

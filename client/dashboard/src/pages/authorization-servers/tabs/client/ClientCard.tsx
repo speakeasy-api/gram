@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { InlineEditableText } from "@/components/inline-editable-text";
 import { isKnownEnumValue } from "@/lib/enum";
 import { PlatformAdminOnlyPanel } from "@/components/platform-admin-only-panel";
@@ -76,7 +77,9 @@ export function ClientCard({
   const supportsEditing =
     supportsAuthMethod &&
     (client.tokenEndpointAuthMethod !== "private_key_jwt" || supportsAudience);
-  const canEdit = hasAnyScope(["org:admin"]) && supportsEditing;
+  const isSupportSession = useIsSupportSession();
+  const canEdit =
+    !isSupportSession && hasAnyScope(["org:admin"]) && supportsEditing;
   const persistedAuthMethod =
     narrowTokenEndpointAuthMethod(client.tokenEndpointAuthMethod, true) ?? "";
   const [authMethod, setAuthMethod] = useState<

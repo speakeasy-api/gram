@@ -278,7 +278,7 @@ function RuleDetail({
       </div>
 
       <SheetFooter className="border-border flex-row items-center justify-end border-t px-6 py-4">
-        <RequireScope scope="org:admin" level="component">
+        <RequireScope scope="org:admin" level="component" disallowSupport>
           <Button variant="secondary" onClick={() => onEdit(rule)}>
             <Pencil className="mr-2 h-4 w-4" />
             Edit rule

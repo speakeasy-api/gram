@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import {
   parsePolicyNewPrefill,
   policyNewPrefillQuery,
@@ -46,6 +47,7 @@ export function ProviderSetupPage({
   mcpServer: McpServer;
 }): JSX.Element {
   const routes = useRoutes();
+  const isSupportSession = useIsSupportSession();
   const remoteId = mcpServer.remoteMcpServerId ?? "";
   const remote = useGetRemoteMcpServer({ id: remoteId }, undefined, {
     enabled: !!remoteId,
@@ -74,6 +76,12 @@ export function ProviderSetupPage({
         mcpServer={mcpServer}
         overviewHref={overview}
       />
+    );
+  if (isSupportSession)
+    return (
+      <Alert variant="warning" dismissible={false}>
+        Guided setup is unavailable during a support session.
+      </Alert>
     );
   if (provider === "okta")
     return (

@@ -1,3 +1,4 @@
+import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { invalidateAllGrants } from "@gram/client/react-query/grants.js";
 import {
   deleteSourceCascade,
@@ -56,6 +57,7 @@ export function useCreateRemoteMcpSource(): UseMutationResult<
   const client = useSdkClient();
   const queryClient = useQueryClient();
   const { orgSlug } = useSlugs();
+  const isSupportSession = useIsSupportSession();
 
   return useMutation({
     mutationFn: async ({
@@ -66,6 +68,12 @@ export function useCreateRemoteMcpSource(): UseMutationResult<
       userSessionIssuerId,
       creatorConnects,
     }) => {
+      if (
+        isSupportSession &&
+        (identityMode === "user" || userSessionIssuerId)
+      ) {
+        throw new Error("Support sessions cannot configure MCP sign-in.");
+      }
       const { remoteMcpServer, mcpServer } =
         await client.remoteMcp.createServerAndMcpServer({
           createServerForm: {

@@ -213,6 +213,9 @@ func CaptureSkillContent(ctx context.Context, db *pgxpool.Pool, projectID uuid.U
 		return nil, fmt.Errorf("backfill captured skill observations: %w", err)
 	}
 	if createdVersion && !createdSkill {
+		if err := guardSkillPackageContent(ctx, tx, projectID, skill.ID, true); err != nil {
+			return nil, err
+		}
 		if err := lockPluginPackageContent(ctx, tx, projectID); err != nil {
 			return nil, err
 		}

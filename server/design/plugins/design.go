@@ -727,7 +727,8 @@ var PublishStatusResult = Type("PublishStatusResult", func() {
 
 	Attribute("observability_published", Boolean, "Whether observability is enabled and the published marketplace carries the current hooks release and configuration. False when missing or deferred by the rollout.")
 	Attribute("configured", Boolean, "Whether GitHub publishing is configured on the server.")
-	Attribute("connected", Boolean, "Whether this project has a GitHub connection.")
+	Attribute("connected", Boolean, "Whether this project's GitHub marketplace connection is ready to publish.")
+	Attribute("configuration_write_allowed", Boolean, "Whether the current session can edit plugin configuration under the marketplace restrictions. Does not replace plugin write authorization.")
 	Attribute("repo_owner", String, "GitHub repo owner, if connected.")
 	Attribute("repo_name", String, "GitHub repo name, if connected.")
 	Attribute("repo_url", String, "Full GitHub repository URL, if connected.")

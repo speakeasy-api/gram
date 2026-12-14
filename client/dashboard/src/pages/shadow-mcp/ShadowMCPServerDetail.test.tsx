@@ -127,6 +127,7 @@ vi.mock("@/components/page-layout", async () => {
 });
 
 vi.mock("@/contexts/Auth", () => ({
+  useSession: () => ({ organizationOverride: false }),
   useOrganization: () => ({ id: "org-1" }),
   useProject: mocks.useProject,
 }));

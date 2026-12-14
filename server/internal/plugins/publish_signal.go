@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
+	"github.com/speakeasy-api/gram/server/internal/authz"
 )
 
 // PluginPublishSignaler enqueues a republish of a project's marketplace
@@ -35,7 +36,7 @@ type PluginSyncSignaler interface {
 // request was disabled or no marketplace was configured, preserve the legacy
 // signal path. A nil signaler is a no-op.
 func SignalPluginPublishAfterRequest(ctx context.Context, signaler PluginPublishSignaler, outcome ProjectPublicationRequestOutcome, projectID uuid.UUID, createdByUserID string) error {
-	if signaler == nil || outcome == ProjectPublicationEnqueued {
+	if signaler == nil || outcome == ProjectPublicationEnqueued || authz.RefuseImpersonatedSession(ctx, "plugin publishing") != nil {
 		return nil
 	}
 	if err := signaler.SignalPluginPublish(context.WithoutCancel(ctx), projectID, createdByUserID); err != nil {
@@ -50,7 +51,9 @@ func SignalPluginPublishAfterRequest(ctx context.Context, signaler PluginPublish
 // only be called after the triggering transaction has committed — the publish
 // reads the project's live state, which a later rollback would take back.
 func (s *Service) signalPublish(ctx context.Context, projectID uuid.UUID, createdByUserID string) {
-	if s.publisher == nil || s.github == nil {
+	// A previously unconnected project can be connected after the mutation
+	// commits. Never enqueue a legacy republish from an impersonated write.
+	if s.publisher == nil || s.github == nil || authz.RefuseImpersonatedSession(ctx, "plugin publishing") != nil {
 		return
 	}
 	// Keep the direct signal while emission and consumption are independently

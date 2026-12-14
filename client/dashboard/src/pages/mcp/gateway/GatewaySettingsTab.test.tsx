@@ -221,8 +221,12 @@ describe("Gateway instructions", () => {
     ).toBeTruthy();
   });
 
-  it("sends an empty string to restore defaults and preserves other update fields", () => {
-    renderSection();
+  it("sends an empty string to restore defaults without resubmitting the issuer", () => {
+    render(
+      <GatewayInstructionsSection
+        metaMcpServer={{ ...server, userSessionIssuerId: "existing-issuer" }}
+      />,
+    );
     fireEvent.change(textarea(), { target: { value: " \n " } });
     fireEvent.click(save());
     expect(state.mutate).toHaveBeenCalledWith({
@@ -230,7 +234,6 @@ describe("Gateway instructions", () => {
         updateMetaMcpServerForm: {
           id: server.id,
           name: server.name,
-          userSessionIssuerId: undefined,
           instructions: "",
         },
       },
@@ -259,7 +262,6 @@ describe("Gateway instructions", () => {
           updateMetaMcpServerForm: {
             id: server.id,
             name: server.name,
-            userSessionIssuerId: undefined,
             instructions: edited,
           },
         },

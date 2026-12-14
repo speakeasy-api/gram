@@ -33,6 +33,7 @@ import (
 	mcpendpointsrepo "github.com/speakeasy-api/gram/server/internal/mcpendpoints/repo"
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/serveraccess"
+	"github.com/speakeasy-api/gram/server/internal/mcpservers/tombstone"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
 	"github.com/speakeasy-api/gram/server/internal/metamcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/middleware"
@@ -41,6 +42,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/plugins"
+	"github.com/speakeasy-api/gram/server/internal/plugins/configwrite"
 	pluginsrepo "github.com/speakeasy-api/gram/server/internal/plugins/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/risk/policylifecycle"
@@ -162,6 +164,10 @@ func gatewayWriteError(ctx context.Context, logger *slog.Logger, err error, unex
 			return oops.E(refusal.code, err, "%s", refusal.err.Error()).LogError(ctx, logger)
 		}
 	}
+	var structured *oops.ShareableError
+	if errors.As(err, &structured) {
+		return structured
+	}
 	return oops.E(oops.CodeUnexpected, err, "%s", unexpected).LogError(ctx, logger)
 }
 
@@ -192,6 +198,12 @@ func (s *Service) CreateMetaMcpServer(ctx context.Context, payload *gen.CreateMe
 	creator, err := serveraccess.CreatorOf(ctx, s.authz, *authCtx.ProjectID, conv.PtrValOr(payload.CreatorConnects, false))
 	if err != nil {
 		return nil, err
+	}
+
+	if payload.UserSessionIssuerID != nil {
+		if err := authz.RefuseImpersonatedSession(ctx, "gateway identity configuration"); err != nil {
+			return nil, err
+		}
 	}
 
 	logger := s.logger.With(attr.SlogProjectID(authCtx.ProjectID.String()))
@@ -361,6 +373,11 @@ func (s *Service) UpdateMetaMcpServer(ctx context.Context, payload *gen.UpdateMe
 	if err := s.authz.Require(ctx, gatewayWriteCheck(*authCtx.ProjectID, serverID)); err != nil {
 		return nil, err
 	}
+	if payload.UserSessionIssuerID != nil {
+		if err := authz.RefuseImpersonatedSession(ctx, "gateway identity configuration"); err != nil {
+			return nil, err
+		}
+	}
 
 	issuerID, err := conv.PtrToNullUUID(payload.UserSessionIssuerID)
 	if err != nil {
@@ -403,6 +420,9 @@ func (s *Service) UpdateMetaMcpServer(ctx context.Context, payload *gen.UpdateMe
 	defer o11y.NoLogDefer(func() error { return dbtx.Rollback(ctx) })
 	if err := finalizeNetworkAccess.Finalize(ctx, dbtx); err != nil {
 		return nil, fmt.Errorf("finalize network access admission: %w", err)
+	}
+	if err := tombstone.LockPackageWrites(ctx, dbtx, *authCtx.ProjectID); err != nil {
+		return nil, fmt.Errorf("lock marketplace package writes: %w", err)
 	}
 	if err := admission.LockProject(ctx, dbtx, *authCtx.ProjectID); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "lock distribution admission").LogError(ctx, logger)
@@ -474,6 +494,11 @@ func (s *Service) UpdateMetaMcpServer(ctx context.Context, payload *gen.UpdateMe
 			}
 		}
 	}
+	if visibility != existing.Visibility || issuerID != existing.UserSessionIssuerID || payload.NetworkAccessMode != nil && networkaccess.Storage(mode) != existing.NetworkAccessMode {
+		if err := requireGatewayPackageWrite(ctx, dbtx, authCtx.ActiveOrganizationID, *authCtx.ProjectID, serverID); err != nil {
+			return nil, err
+		}
+	}
 	storedMode := networkaccess.Storage(mode)
 
 	updated, err := txRepo.UpdateMetaMCPServer(ctx, repo.UpdateMetaMCPServerParams{
@@ -535,6 +560,9 @@ func UpdateMetaMCPServerNetworkAccessModeInTransaction(ctx context.Context, tx p
 	if err := finalize.Finalize(ctx, tx); err != nil {
 		return repo.MetaMcpServer{}, fmt.Errorf("finalize network access admission: %w", err)
 	}
+	if err := tombstone.LockPackageWrites(ctx, tx, projectID); err != nil {
+		return repo.MetaMcpServer{}, fmt.Errorf("lock marketplace package writes: %w", err)
+	}
 	if err := admission.LockProject(ctx, tx, projectID); err != nil {
 		return repo.MetaMcpServer{}, fmt.Errorf("lock distribution admission: %w", err)
 	}
@@ -542,6 +570,11 @@ func UpdateMetaMCPServerNetworkAccessModeInTransaction(ctx context.Context, tx p
 	existing, err := queries.LockMetaMCPServer(ctx, repo.LockMetaMCPServerParams{ID: serverID, OrganizationID: organizationID, ProjectID: projectID})
 	if err != nil {
 		return repo.MetaMcpServer{}, fmt.Errorf("lock gateway: %w", err)
+	}
+	if networkaccess.Storage(mode) != existing.NetworkAccessMode {
+		if err := requireGatewayPackageWrite(ctx, tx, organizationID, projectID, serverID); err != nil {
+			return repo.MetaMcpServer{}, err
+		}
 	}
 	updated, err := queries.UpdateMetaMCPServerNetworkAccessMode(ctx, repo.UpdateMetaMCPServerNetworkAccessModeParams{NetworkAccessMode: networkaccess.Storage(mode), ID: serverID, OrganizationID: organizationID, ProjectID: projectID})
 	if err != nil {
@@ -611,6 +644,9 @@ func (s *Service) DeleteMetaMcpServer(ctx context.Context, payload *gen.DeleteMe
 	if err := authclientbackfill.LockEMAWriterScope(ctx, dbtx, authCtx.ActiveOrganizationID, []uuid.UUID{*authCtx.ProjectID}); err != nil {
 		return oops.E(oops.CodeUnexpected, err, "lock outbound client writer scope").LogError(ctx, logger)
 	}
+	if err := tombstone.LockPackageWrites(ctx, dbtx, *authCtx.ProjectID); err != nil {
+		return err //nolint:wrapcheck // oops errors pass through.
+	}
 	if err := admission.LockProject(ctx, dbtx, *authCtx.ProjectID); err != nil {
 		return oops.E(oops.CodeUnexpected, err, "lock distribution admission").LogError(ctx, logger)
 	}
@@ -676,6 +712,11 @@ func (s *Service) DeleteMetaMcpServer(ctx context.Context, payload *gen.DeleteMe
 	})
 	if err != nil {
 		return oops.E(oops.CodeUnexpected, err, "detach gateway from plugins").LogError(ctx, logger)
+	}
+	if len(detached) > 0 {
+		if err := configwrite.Require(ctx, dbtx, authCtx.ActiveOrganizationID, *authCtx.ProjectID); err != nil {
+			return err //nolint:wrapcheck // oops errors pass through.
+		}
 	}
 	for _, attachment := range detached {
 		if err := s.audit.LogPluginServerRemove(ctx, dbtx, audit.LogPluginServerRemoveEvent{
@@ -1016,6 +1057,15 @@ func (s *Service) RemoveMetaMcpMember(ctx context.Context, payload *gen.RemoveMe
 	// writer scope ahead of every row lock.
 	if err := authclientbackfill.LockEMAWriterScope(ctx, dbtx, authCtx.ActiveOrganizationID, []uuid.UUID{*authCtx.ProjectID}); err != nil {
 		return oops.E(oops.CodeUnexpected, err, "lock outbound client writer scope").LogError(ctx, logger)
+	}
+
+	if configwrite.Refusal(ctx) != nil {
+		if err := tombstone.LockPackageWrites(ctx, dbtx, *authCtx.ProjectID); err != nil {
+			return fmt.Errorf("lock marketplace package writes: %w", err)
+		}
+		if err := admission.LockProject(ctx, dbtx, *authCtx.ProjectID); err != nil {
+			return oops.E(oops.CodeUnexpected, err, "lock distribution admission")
+		}
 	}
 
 	existing, err := repo.New(dbtx).LockMetaMCPMember(ctx, repo.LockMetaMCPMemberParams{

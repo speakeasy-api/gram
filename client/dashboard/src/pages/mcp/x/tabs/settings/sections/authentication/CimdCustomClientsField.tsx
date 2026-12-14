@@ -306,6 +306,7 @@ export function CimdCustomClientsField({
               scope="project:write"
               resourceId={userSessionIssuer.projectId}
               level="component"
+              disallowSupport
               className="w-full"
             >
               {({ disabled }) =>

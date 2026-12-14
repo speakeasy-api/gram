@@ -4,6 +4,7 @@ package toolsets
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 
@@ -12,9 +13,9 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
+	"github.com/speakeasy-api/gram/server/internal/mcpservers/tombstone"
 	"github.com/speakeasy-api/gram/server/internal/mv"
 	"github.com/speakeasy-api/gram/server/internal/oops"
-	"github.com/speakeasy-api/gram/server/internal/plugins/roledelivery"
 	"github.com/speakeasy-api/gram/server/internal/shadowmcp/admission"
 	"github.com/speakeasy-api/gram/server/internal/toolsets/repo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -67,6 +68,9 @@ func ChangeToolsetToolsInTransaction(ctx context.Context, tx pgx.Tx, logger *slo
 		return ToolExposureResult{}, oops.E(oops.CodeBadRequest, nil, "a single call adds or removes tools, never both")
 	}
 
+	if err := tombstone.LockPackageWrites(ctx, tx, *actor.ProjectID); err != nil {
+		return ToolExposureResult{}, fmt.Errorf("lock marketplace package writes: %w", err)
+	}
 	if err := admission.LockProject(ctx, tx, *actor.ProjectID); err != nil {
 		return ToolExposureResult{}, oops.E(oops.CodeUnexpected, err, "lock project admission")
 	}
@@ -104,6 +108,10 @@ func ChangeToolsetToolsInTransaction(ctx context.Context, tx pgx.Tx, logger *slo
 	}
 	if len(applied) == 0 {
 		return result, nil
+	}
+
+	if err := requireToolsetPackageWrite(ctx, tx, actor, toolsetID); err != nil {
+		return ToolExposureResult{}, err
 	}
 
 	beforeView, err := mv.DescribeToolset(ctx, logger, tx, mv.ProjectID(*actor.ProjectID), mv.ToolsetSlug(locked.Slug), nil, nil)
@@ -148,7 +156,7 @@ func ChangeToolsetToolsInTransaction(ctx context.Context, tx pgx.Tx, logger *slo
 		return ToolExposureResult{}, oops.E(oops.CodeUnexpected, err, "failed to record the toolset tool change")
 	}
 
-	removed, err := roledelivery.ContentChanged(ctx, tx, actor.ActiveOrganizationID, *actor.ProjectID, toolsetID, nil)
+	removed, err := reconcileToolsetPluginContent(ctx, tx, actor, toolsetID)
 	if err != nil {
 		return ToolExposureResult{}, oops.E(oops.CodeUnexpected, err, "update automatic plugin distribution")
 	}

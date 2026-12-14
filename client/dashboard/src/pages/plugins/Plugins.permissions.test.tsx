@@ -11,6 +11,9 @@ const REFUSAL =
   'Plugin packages can\'t include server "Bad API" in plugin "Example plugin": it has no public address.';
 const state = vi.hoisted(() => ({
   writer: true,
+  supportSession: false,
+  connected: true,
+  configurationWriteAllowed: true,
   admin: false,
   read: false,
   loading: false,
@@ -45,7 +48,10 @@ vi.mock("@/hooks/useRBAC", () => ({
   }),
 }));
 vi.mock("@/contexts/Auth", () => ({
-  useSession: () => ({ session: "session-a" }),
+  useSession: () => ({
+    session: "session-a",
+    organizationOverride: state.supportSession,
+  }),
   useProject: () => ({ id: "project-a", slug: "project-a" }),
   useOrganization: () => ({ id: "org-a" }),
 }));
@@ -66,7 +72,8 @@ vi.mock("@gram/client/react-query/publishStatus", () => ({
     data: {
       configured: true,
       observabilityPublished: true,
-      connected: true,
+      connected: state.connected,
+      configurationWriteAllowed: state.configurationWriteAllowed,
       hasCollaborators: true,
       upToDate: false,
       repoOwner: "example",
@@ -182,6 +189,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   state.publishError = undefined;
   state.writer = true;
+  state.supportSession = false;
+  state.connected = true;
+  state.configurationWriteAllowed = true;
   state.admin = false;
   state.read = false;
   state.loading = false;
@@ -210,6 +220,21 @@ beforeEach(() => {
   });
 });
 describe("Plugins index authorization", () => {
+  it.each([false, true])(
+    "uses marketplace write eligibility for support plugin creation (allowed=%s)",
+    (allowed) => {
+      state.connected = false;
+      state.supportSession = true;
+      state.configurationWriteAllowed = allowed;
+      render(page());
+
+      expect(
+        Boolean(screen.queryByRole("button", { name: "Create plugin" })),
+      ).toBe(allowed);
+      expect(state.publish).not.toHaveBeenCalled();
+      expect(screen.getByText("A populated plugin card")).toBeTruthy();
+    },
+  );
   it("removes a rendered private install URL and marketplace settings after admin downgrade", async () => {
     state.admin = true;
     const view = render(page());

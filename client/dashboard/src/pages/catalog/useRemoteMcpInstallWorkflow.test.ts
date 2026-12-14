@@ -5,6 +5,8 @@ import { snowflakeRemoteTemplate } from "./snowflake-install";
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+const session = { organizationOverride: false };
+
 const mockCreatePolicy = vi.fn();
 const mockCreateServer = vi.fn();
 const mockDeleteServer = vi.fn();
@@ -69,6 +71,7 @@ vi.mock("@/contexts/Sdk", () => ({
 
 vi.mock("@/contexts/Auth", () => ({
   useIsPlatformAdmin: () => false,
+  useSession: () => session,
 }));
 
 vi.mock("@/contexts/Fetcher", () => ({
@@ -198,6 +201,7 @@ const DUPLICATE_SHADOW_REPLACEMENTS = [
 describe("useRemoteMcpInstallWorkflow", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    session.organizationOverride = false;
     mockUseRemoteMcpServers.mockReturnValue({
       data: undefined,
     } as ReturnType<typeof useRemoteMcpServers>);
@@ -1018,6 +1022,52 @@ describe("useRemoteMcpInstallWorkflow", () => {
       );
     },
   );
+
+  it("blocks guided identity setup before admission or resource creation during support", async () => {
+    session.organizationOverride = true;
+    const servers = [makeServer({ title: "My Server" })];
+    const beforeInstall = vi.fn().mockResolvedValue(true);
+    const initialConfiguration = { identityMode: "user" } as const;
+    const { result } = renderHook(() =>
+      useRemoteMcpInstallWorkflow({
+        servers,
+        beforeInstall,
+        initialConfiguration,
+      }),
+    );
+    const state = result.current;
+    if (state.phase !== "configure") throw new Error("unexpected phase");
+    expect(state.canInstall).toBe(false);
+    expect(state.installBlockedReason).toContain("Support sessions");
+    await act(async () => {
+      await state.startInstall();
+    });
+    expect(beforeInstall).not.toHaveBeenCalled();
+    expect(mockCreateServer).not.toHaveBeenCalled();
+    expect(mockMcpServersCreate).not.toHaveBeenCalled();
+  });
+
+  it("installs without identity setup during support", async () => {
+    session.organizationOverride = true;
+    const servers = [makeServer({ title: "My Server" })];
+    const initialConfiguration = { identityMode: "none" } as const;
+    const { result } = renderHook(() =>
+      useRemoteMcpInstallWorkflow({
+        servers,
+        initialConfiguration,
+      }),
+    );
+    const state = result.current;
+    if (state.phase !== "configure") throw new Error("unexpected phase");
+    expect(state.canInstall).toBe(true);
+    expect(state.installBlockedReason).toBeUndefined();
+    await act(async () => {
+      await state.startInstall();
+    });
+    expect(mockMcpServersCreate).toHaveBeenCalledOnce();
+    expect(result.current.phase).toBe("complete");
+    expect(mockCommitIdentity).not.toHaveBeenCalled();
+  });
 
   it("keeps the visible No Identity choice when probing requires authentication", async () => {
     mockProbeURL.mockResolvedValue({ outcome: "authentication_required" });

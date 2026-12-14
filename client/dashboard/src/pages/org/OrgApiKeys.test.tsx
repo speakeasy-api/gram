@@ -59,6 +59,7 @@ vi.mock("@/hooks/useFeatureFlag", () => ({
   }),
 }));
 vi.mock("@/contexts/Auth", () => ({
+  useSession: () => ({}),
   useOrganization: () => mocks.organization,
 }));
 vi.mock("@/components/require-scope", () => ({
