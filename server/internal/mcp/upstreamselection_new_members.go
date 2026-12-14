@@ -152,6 +152,11 @@ func (s *Service) newMemberChoice(ctx context.Context, organizationID string, us
 		return none, unresolved, !rows[0].UpstreamAuthPending, nil
 	}
 
+	attachmentIssuerID, err := s.attachmentIssuer(ctx, subject, userSessionIssuerID, member.id, member.projectID)
+	if err != nil {
+		return none, unresolved, false, err
+	}
+
 	represented := subject.Kind == urn.SessionSubjectKindUser || subject.Kind == urn.SessionSubjectKindAgent
 	var ready []uuid.UUID
 	var readyResolution authClientResolution
@@ -163,7 +168,7 @@ func (s *Service) newMemberChoice(ctx context.Context, organizationID string, us
 		if personal && !represented {
 			continue
 		}
-		res, err := s.resolveProposedAuthClientWithChallenges(ctx, organizationID, member.id, member.projectID, none, row.AuthClientID, subject)
+		res, err := s.resolveProposedAuthClientWithChallenges(ctx, organizationID, member.id, member.projectID, attachmentIssuerID, none, row.AuthClientID, subject)
 		if err != nil {
 			return none, unresolved, false, err
 		}
@@ -177,7 +182,7 @@ func (s *Service) newMemberChoice(ctx context.Context, organizationID string, us
 			continue
 		case clientType == authz.AuthClientTypeRemoteSession:
 			req := remotesessions.AuthClientTokenRequest{
-				ProjectID: member.projectID, OrganizationID: organizationID, UserSessionIssuerID: userSessionIssuerID,
+				ProjectID: member.projectID, OrganizationID: organizationID, UserSessionIssuerID: attachmentIssuerID,
 				Subject: subject, RegistrationID: row.RemoteSessionClientID.UUID, SkipUnusable: false, Attribution: remotesessions.RefreshAttribution{},
 			}
 			reconnect, err := s.remoteChallengeMgr.AuthClientNeedsReconnect(ctx, req)

@@ -672,15 +672,19 @@ func (s *Service) resolveChosenMemberTokens(ctx context.Context, attribution rem
 	// including named compatibility registrations. Without its token the member fails: an empty
 	// resolution would dial anonymously or chain another identity.
 	pinned, authorizerOwner := uuid.Nil, ""
+	issuerID := endpoint.UserSessionIssuerID
 	if member.authClient != nil {
 		pinned, authorizerOwner = member.authClient.attachedSession, member.authClient.authorizerOwner
+		if pinned != uuid.Nil {
+			issuerID = member.authClient.attachmentIssuerID
+		}
 	}
 	// The resolver checked every chosen registration
 	// against the member, which authorizes it without a sign-in link.
 	tokens, err := s.upstreamTokenSource().ResolveAuthClientAccessTokens(ctx, remotesessions.AuthClientTokenRequest{
 		ProjectID:           member.projectID,
 		OrganizationID:      endpoint.OrganizationID,
-		UserSessionIssuerID: endpoint.UserSessionIssuerID,
+		UserSessionIssuerID: issuerID,
 		Subject:             tokenSubject(ctx, subject, authorizerOwner),
 		RegistrationID:      member.chosenClientID.UUID,
 		SkipUnusable:        true,
@@ -763,14 +767,10 @@ func (c *memberChoices) apply(ctx context.Context, logger *slog.Logger, members 
 			if memberErrors[id] != nil {
 				continue
 			}
-			issuerID := c.selector.userSessionIssuerID
-			if c.onlyChosen && issuerID == uuid.Nil {
-				var issuerErr error
-				issuerID, issuerErr = c.selector.service.agentKeyMemberIssuer(ctx, id, projects[id])
-				if issuerErr != nil {
-					memberErrors[id] = issuerErr
-					continue
-				}
+			issuerID, issuerErr := c.selector.service.attachmentIssuer(ctx, c.subject, c.selector.userSessionIssuerID, id, projects[id])
+			if issuerErr != nil {
+				memberErrors[id] = issuerErr
+				continue
 			}
 			prepared, prepareErr := c.selector.service.checkAuthClientPermission(ctx, authClientPermitRequest{
 				OrganizationID: c.selector.organizationID, ProjectID: projects[id], ServerID: id, ClientID: res.clientID, ClientType: res.clientType, RegistrationID: res.choice.clientID,
@@ -1287,6 +1287,16 @@ func (s *Service) agentKeyMemberChoices(ctx context.Context, organizationID stri
 		mu:       sync.Mutex{},
 		byServer: map[uuid.UUID]*memberTokens{},
 	}, nil
+}
+
+// attachmentIssuer is the sign-in an agent's attachment for a server is keyed
+// by: the server's own, whichever endpoint or gateway admitted the agent. Any
+// other subject is served by its own connection and keeps admittedIssuerID.
+func (s *Service) attachmentIssuer(ctx context.Context, subject urn.SessionSubject, admittedIssuerID, serverID, projectID uuid.UUID) (uuid.UUID, error) {
+	if subject.Kind != urn.SessionSubjectKindAgent {
+		return admittedIssuerID, nil
+	}
+	return s.agentKeyMemberIssuer(ctx, serverID, projectID)
 }
 
 // agentKeyMemberIssuer supplies the same member sign-in scope to permission

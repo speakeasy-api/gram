@@ -127,6 +127,11 @@ type authClientResolution struct {
 	// that moves to another user's connection after the check serves nothing.
 	attachedSession uuid.UUID
 
+	// attachmentIssuerID is the sign-in attachedSession's attachment is keyed
+	// by, which token resolution must look it up with. It is set only with
+	// attachedSession.
+	attachmentIssuerID uuid.UUID
+
 	// authorizerOwner is the validated authorizer whose own connection an
 	// unattached agent key's permit was decided for; its tokens come from
 	// that user's connection.
@@ -316,7 +321,7 @@ func authClientRefusalKey(req authClientPermitRequest, authorization authz.Manda
 // gapResolution is a choice that cannot be used, for reason.
 func gapResolution(reason string) authClientResolution {
 	none := upstreamChoice{clientID: uuid.NullUUID{UUID: uuid.Nil, Valid: false}, remoteSessionIssuerID: uuid.NullUUID{UUID: uuid.Nil, Valid: false}}
-	return authClientResolution{outcome: authClientGap, reason: reason, clientID: uuid.Nil, clientType: "", serverName: "", tunneled: false, choice: none, headers: nil, noAuthChoice: false, saved: false, noAuthAllowed: false, attachedSession: uuid.Nil, authorizerOwner: "", connectionOwner: ""}
+	return authClientResolution{outcome: authClientGap, reason: reason, clientID: uuid.Nil, clientType: "", serverName: "", tunneled: false, choice: none, headers: nil, noAuthChoice: false, saved: false, noAuthAllowed: false, attachedSession: uuid.Nil, attachmentIssuerID: uuid.Nil, authorizerOwner: "", connectionOwner: ""}
 }
 
 // decideAuthClient resolves a recorded choice without side effects.
@@ -513,13 +518,14 @@ func (s *Service) resolveAuthClientChoiceForConsent(ctx context.Context, organiz
 // are not recorded as authorization checks, so viewing such a page adds no
 // failed checks the person did not trigger.
 func (s *Service) resolveProposedAuthClient(ctx context.Context, organizationID string, serverID, projectID uuid.UUID, registrationID, authClientID uuid.NullUUID, subject urn.SessionSubject) (authClientResolution, error) {
-	return s.resolveProposedAuthClientWithChallenges(authz.WithoutChallenges(ctx), organizationID, serverID, projectID, registrationID, authClientID, subject)
+	return s.resolveProposedAuthClientWithChallenges(authz.WithoutChallenges(ctx), organizationID, serverID, projectID, uuid.Nil, registrationID, authClientID, subject)
 }
 
 // resolveProposedAuthClientWithChallenges resolves a proposed choice for
 // serverID, recording a refusal as an authorization challenge unless ctx
-// says otherwise.
-func (s *Service) resolveProposedAuthClientWithChallenges(ctx context.Context, organizationID string, serverID, projectID uuid.UUID, registrationID, authClientID uuid.NullUUID, subject urn.SessionSubject) (authClientResolution, error) {
+// says otherwise. attachmentIssuerID is the sign-in an agent's attachment for the
+// server is keyed by; it is zero for a preview, which reads no attachment.
+func (s *Service) resolveProposedAuthClientWithChallenges(ctx context.Context, organizationID string, serverID, projectID, attachmentIssuerID uuid.UUID, registrationID, authClientID uuid.NullUUID, subject urn.SessionSubject) (authClientResolution, error) {
 	rows, err := upstreamclientsrepo.New(s.db).GetAuthClientSelection(ctx, upstreamclientsrepo.GetAuthClientSelectionParams{
 		ProposeAllClients: false,
 		Proposed:          true, ProposedNoAuth: false, ProposedRegistrationID: registrationID, ProposedAuthClientID: authClientID, CredentialKind: upstreamclients.CredentialKindUserSession, CredentialID: uuid.Nil, McpServerIds: []uuid.UUID{serverID}, OrganizationID: organizationID, TypedOnly: true,
@@ -539,7 +545,7 @@ func (s *Service) resolveProposedAuthClientWithChallenges(ctx context.Context, o
 		res.choice = upstreamChoice{clientID: row.RegistrationID, remoteSessionIssuerID: row.RegistrationIssuerID}
 	}
 
-	return s.prepareAuthClient(ctx, authClientPermitRequest{OrganizationID: organizationID, ProjectID: projectID, ServerID: serverID, ClientID: res.clientID, ClientType: res.clientType, RegistrationID: res.choice.clientID, CredentialKind: upstreamclients.CredentialKindUserSession, CredentialID: uuid.Nil, Subject: subject, UserSessionIssuerID: uuid.Nil, ConnectionOwner: "", AttachedConsent: authz.AttachedConnectionConsent{}}, res)
+	return s.prepareAuthClient(ctx, authClientPermitRequest{OrganizationID: organizationID, ProjectID: projectID, ServerID: serverID, ClientID: res.clientID, ClientType: res.clientType, RegistrationID: res.choice.clientID, CredentialKind: upstreamclients.CredentialKindUserSession, CredentialID: uuid.Nil, Subject: subject, UserSessionIssuerID: attachmentIssuerID, ConnectionOwner: "", AttachedConsent: authz.AttachedConnectionConsent{}}, res)
 }
 
 // resolveNoAuthChoice decides a no-auth choice for a server as a recorded one
@@ -595,7 +601,14 @@ func (s *Service) checkAuthClientPermission(ctx context.Context, permit authClie
 		permit.ConnectionOwner = connection.owner
 		permit.AttachedConsent = connection.consent
 		res.attachedSession = connection.attachedSession
+		res.attachmentIssuerID = uuid.Nil
+		if connection.attachedSession != uuid.Nil {
+			res.attachmentIssuerID = permit.UserSessionIssuerID
+		}
 		res.connectionOwner = connection.owner
+		// A recheck can find an attachment where an earlier check fell back to
+		// the key's authorizer, whose connection must then not be read.
+		res.authorizerOwner = ""
 		if connection.authorizer {
 			res.authorizerOwner = connection.owner
 		}
