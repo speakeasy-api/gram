@@ -47,34 +47,31 @@ ON CONFLICT (id) DO UPDATE
       whitelisted = EXCLUDED.whitelisted,
       scim_enabled = EXCLUDED.scim_enabled;
 
--- The seed stores OAuth client secrets and session tokens under the platform
--- key, so the org keeps both OAuth use cases in platform_key. Without a
--- transition row, its first OAuth write in a server with organization
--- encryption would start them in org_kms, and the seeded values would stop
--- opening. A row another state reached, such as one started by an OAuth write
--- since the last run, is forced back: the purge has deleted the values written
--- under it. Bumping the generation fences out any writer that decided under
--- the old state; a fresh row would restart at generation 1 and could pass that
--- fence. The seed records no audit event for this, unlike the transitions the
--- server makes, because it only ever changes the demo tenant.
--- name: OrgPinOAuthUseCasesToPlatformKey :exec
+-- Inserts the organization row prepareEncryption commits before the seed's
+-- transaction, with the values OrgUpsertMetadata writes. An existing row is
+-- left alone: the seed's transaction repairs it, so a failed run does not.
+-- name: OrgInsertMetadataIfMissing :exec
+INSERT INTO organization_metadata (id, name, slug, gram_account_type, whitelisted, scim_enabled)
+VALUES (@org_id::text, @org_name::text, @org_slug::text, 'enterprise', TRUE, TRUE)
+ON CONFLICT (id) DO NOTHING;
+
+-- Records platform_key for each OAuth use case the tenant has no transition
+-- for, so the product does not start one on the tenant's first OAuth write.
+-- Existing transitions, whatever their state, are left alone.
+-- name: OrgPinMissingOAuthTransitionsToPlatformKey :exec
 INSERT INTO organization_encryption_transitions (organization_id, use_case, state)
 SELECT @org_id::text, use_case, 'platform_key'
 FROM unnest(ARRAY['oauth-client-secrets', 'oauth-session-tokens']::text[]) AS use_case
-ON CONFLICT (organization_id, use_case) DO UPDATE
-SET state = 'platform_key',
-    generation = organization_encryption_transitions.generation + 1,
-    platform_copies_cleared_at = NULL,
-    state_changed_at = clock_timestamp(),
-    updated_at = clock_timestamp()
-WHERE organization_encryption_transitions.organization_id = @org_id::text
-  AND organization_encryption_transitions.state <> 'platform_key';
+ON CONFLICT (organization_id, use_case) DO NOTHING;
 
--- name: OrgCountOAuthTransitionsInPlatformKey :one
-SELECT count(*) FROM organization_encryption_transitions
+-- The purge deletes and the seed recreates every OAuth value the tenant
+-- holds, under ids it derives the same way each run, so a record of a value
+-- the backfill could not read would outlive the value and name its
+-- replacement. The next backfill records any value that is still unreadable.
+-- name: OrgDeleteOAuthUnreadableValueRecords :exec
+DELETE FROM organization_encryption_unreadable_values
 WHERE organization_id = @org_id::text
-  AND use_case IN ('oauth-client-secrets', 'oauth-session-tokens')
-  AND state = 'platform_key';
+  AND use_case IN ('oauth-client-secrets', 'oauth-session-tokens');
 
 -- name: OrgUpsertOnboarding :exec
 INSERT INTO organization_onboarding (organization_id, preset, mdm_vendor, mdm_vendor_name)

@@ -225,7 +225,8 @@ SELECT count(*) FROM remote_session_clients
 WHERE project_id = $1::uuid AND id = $2::uuid
   AND remote_session_issuer_id = $3::uuid
   AND grant_types = ARRAY['urn:ietf:params:oauth:grant-type:jwt-bearer']
-  AND client_secret_encrypted IS NULL AND deleted IS FALSE
+  AND client_secret_encrypted IS NULL AND client_secret_org_encrypted IS NULL
+  AND deleted IS FALSE
 `
 
 type PostflightIDChainingClientParams struct {
@@ -734,7 +735,7 @@ WHERE project_id = $1::uuid
   AND remote_session_issuer_id = $3::uuid
   AND credential_owner = 'self'
   AND token_endpoint_auth_method = 'client_secret_post'
-  AND client_secret_encrypted = 'DEMO-NOT-VALID-CIPHERTEXT'
+  AND (client_secret_encrypted IS NOT NULL OR client_secret_org_encrypted IS NOT NULL)
   AND grant_types = ARRAY['client_credentials']
   AND deleted IS FALSE
 `
@@ -745,7 +746,8 @@ type PostflightIDJamfSelfClientParams struct {
 	JamfIssuer uuid.UUID
 }
 
-// Its secret is the inert ciphertext.
+// It holds a secret. postflightEncryption checks that the transition state
+// can read it.
 func (q *Queries) PostflightIDJamfSelfClient(ctx context.Context, arg PostflightIDJamfSelfClientParams) (int64, error) {
 	row := q.db.QueryRow(ctx, postflightIDJamfSelfClient, arg.ProjectID, arg.JamfClient, arg.JamfIssuer)
 	var count int64
@@ -955,7 +957,7 @@ const postflightIDPerUserUpstreamSessions = `-- name: PostflightIDPerUserUpstrea
 SELECT count(*) FROM remote_sessions
 WHERE remote_session_client_id = $1::uuid
   AND deleted IS FALSE
-  AND access_token_encrypted <> ''
+  AND (access_token_encrypted <> '' OR access_token_org_encrypted <> '')
   AND (validation_status IS NULL
        OR validation_status IN ('valid', 'rejected_by_member', 'inactive', 'unknown'))
 `
@@ -1155,7 +1157,7 @@ WHERE b.organization_id = $2::text AND b.project_id = $3::uuid
   AND b.user_session_issuer_id = us.user_session_issuer_id
   AND rs.subject_urn = b.attached_by_subject_id
   AND b.attached_by_subject_id = rs.subject_urn
-  AND rs.access_token_encrypted <> ''
+  AND (rs.access_token_encrypted <> '' OR rs.access_token_org_encrypted <> '')
 `
 
 type PostflightIDSessionAttachmentsParams struct {

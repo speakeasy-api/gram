@@ -8,11 +8,11 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/speakeasy-api/gram/server/internal/aivendors"
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/demoseed/repo"
-	"github.com/speakeasy-api/gram/server/internal/encryption"
 )
 
 // seeder holds what every seed phase needs: the tenant, the transaction's
@@ -24,8 +24,9 @@ type seeder struct {
 	spec Spec
 	// catalog is the AI client catalog snapshot that names seeded connection apps.
 	catalog *aivendors.Snapshot
-	// enc is the environment's key, which seals the inert sessions' dummy token.
-	enc *encryption.Client
+	// enc stores the seeded client secrets and session tokens the way the
+	// product does.
+	enc Encryption
 	// assistantIssuer is the deployment's signing issuer origin, without a
 	// trailing slash. The seeded assistant trigger trust registration must
 	// name it, or runtime provisioning in the project cannot find or create
@@ -35,8 +36,11 @@ type seeder struct {
 	// client is a metadata document Speakeasy serves there, and sign-ins
 	// return to it.
 	serverURL *url.URL
-	q         *repo.Queries
-	logger    *slog.Logger
+	// tx is the seed's transaction, which the value stores in enc write
+	// through.
+	tx     pgx.Tx
+	q      *repo.Queries
+	logger *slog.Logger
 	// now is the Postgres transaction's now(), read once at the start of the
 	// run, so Go-computed timestamps agree with any now() a query still uses
 	// and ClickHouse rows line up with the Postgres ones. runAt can pin it

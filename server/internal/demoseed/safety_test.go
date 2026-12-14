@@ -17,6 +17,9 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/assets/assetstest"
 	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/demoseed/demoseedtest"
+	"github.com/speakeasy-api/gram/server/internal/orgencryption"
+	"github.com/speakeasy-api/gram/server/internal/orgencryption/orgencryptiontest"
+	orgrepo "github.com/speakeasy-api/gram/server/internal/orgencryption/repo"
 	platformtoolscore "github.com/speakeasy-api/gram/server/internal/platformtools/core"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 )
@@ -69,6 +72,12 @@ func TestDemoSeedSafety(t *testing.T) {
 
 	require.NoError(t, otherTenantSpec.Validate())
 
+	// Organization encryption as the server runs it, so the seed starts each
+	// tenant's OAuth use cases in org_kms. Its platform credential is shared
+	// by every tenant, so it belongs to the baseline.
+	keys := orgencryptiontest.New(t, db)
+	enc, _ := orgKeyEncryption(t, db, keys)
+
 	// Baseline BEFORE the fixture: everything the fixture adds on top of it is
 	// "another tenant's data", and its ids feed the leak check below.
 	require.NoError(t, catalogseed.EnsureCatalog(ctx, db))
@@ -77,7 +86,7 @@ func TestDemoSeedSafety(t *testing.T) {
 
 	// Provision the other tenant with the seed itself, including realistic MCP
 	// server dependents that the demo cleanup must not touch.
-	otherSeed, err := seedPostgres(ctx, logger, db, blob, testenv.NewEncryptionClient(t), testAssistantIssuerURL, testServerURL, otherTenantSpec, aivendors.CompiledSnapshot(), time.Time{})
+	otherSeed, err := seedPostgres(ctx, logger, db, blob, enc, testAssistantIssuerURL, testServerURL, otherTenantSpec, aivendors.CompiledSnapshot(), time.Time{})
 	require.NoError(t, err)
 	require.NoError(t, upstreamAuthReadiness(ctx, logger, db, otherTenantSpec.OrgID))
 	planted, err := repo.New(db).OrgPlantCustomDomainDependents(ctx, repo.OrgPlantCustomDomainDependentsParams{
@@ -138,6 +147,8 @@ func TestDemoSeedSafety(t *testing.T) {
 	for _, slug := range platformtoolscore.AssistantBuiltinToolsetSlugs(true) {
 		delete(fixtureUUIDs, platformtoolscore.PlatformToolsetID(slug).String())
 	}
+	// Every tenant's managed key names the one platform credential.
+	delete(fixtureUUIDs, keys.Keys.PlatformCredentialID.String())
 	chBefore, err := demoseedtest.SnapshotClickHouse(ctx, ch, constants.DemoOrganizationID, demoProjects)
 	require.NoError(t, err)
 
@@ -157,7 +168,17 @@ func TestDemoSeedSafety(t *testing.T) {
 	seedNow := time.Now()
 
 	// First real seed run.
-	require.NoError(t, runAt(ctx, logger, db, ch, blob, testenv.NewEncryptionClient(t), testAssistantIssuerURL, testServerURL, DefaultSpec(), seedNow))
+	require.NoError(t, runAt(ctx, logger, db, ch, blob, enc, testAssistantIssuerURL, testServerURL, DefaultSpec(), seedNow))
+	demoKeys := orgrepo.New(db)
+	demoConfig, err := demoKeys.GetOrganizationEncryptionConfig(ctx, constants.DemoOrganizationID)
+	require.NoError(t, err, "the first run provisions the demo organization's key")
+	wrapsAfter1 := listDataKeyWraps(ctx, t, db, constants.DemoOrganizationID, demoConfig.KekExternalKeyID)
+	require.NotEmpty(t, wrapsAfter1)
+	for _, useCase := range oauthUseCases {
+		transition, err := demoKeys.GetEncryptionTransition(ctx, orgrepo.GetEncryptionTransitionParams{OrganizationID: constants.DemoOrganizationID, UseCase: string(useCase)})
+		require.NoError(t, err, useCase)
+		require.Equal(t, string(orgencryption.TransitionStateOrgKMS), transition.State, useCase)
+	}
 
 	pgAfter1, err := demoseedtest.SnapshotPostgres(ctx, db)
 	require.NoError(t, err)
@@ -190,8 +211,13 @@ func TestDemoSeedSafety(t *testing.T) {
 	require.Equal(t, 1, milestoneCount,
 		"demo tamper fixture must plant one project-scoped onboarding milestone")
 
-	// Second real seed run.
-	require.NoError(t, runAt(ctx, logger, db, ch, blob, testenv.NewEncryptionClient(t), testAssistantIssuerURL, testServerURL, DefaultSpec(), seedNow))
+	// Second real seed run, as the deployed CronJob runs it: fresh stores with
+	// empty caches that open the existing key as their own identity and can
+	// create nothing.
+	require.NoError(t, runAt(ctx, logger, db, ch, blob, existingKeyEncryption(t, db, keys), testAssistantIssuerURL, testServerURL, DefaultSpec(), seedNow))
+	requireSeededValuesOpen(ctx, t, db, existingKeyEncryption(t, db, keys))
+	require.Equal(t, wrapsAfter1, listDataKeyWraps(ctx, t, db, constants.DemoOrganizationID, demoConfig.KekExternalKeyID),
+		"the reseed rewrapped or replaced the demo organization's data keys")
 
 	pgAfter2, err := demoseedtest.SnapshotPostgres(ctx, db)
 	require.NoError(t, err)
@@ -222,6 +248,13 @@ func TestDemoSeedSafety(t *testing.T) {
 		"demo reseed did not clean up the project-scoped onboarding milestone")
 	requireNoLeakIntoOtherTenants(t, addedRows(pgBefore, pgAfter2), fixtureUUIDs)
 	requireClickHouseOutsideUnchanged(t, chBefore, chAfter2)
+
+	// A reseed reuses the tenant's organization key, data keys and
+	// transitions: the daily rerun must never mint another KMS key.
+	for _, table := range []string{"organization_encryption_configs", "data_encryption_keys", "managed_encryption_keys", "external_keys", "gcp_kms_keys", "organization_encryption_transitions"} {
+		require.Equal(t, pgAfter1[table], pgAfter2[table],
+			"postgres table %s: the reseed created or changed organization keys or transitions", table)
+	}
 
 	// Idempotence + cleanup: every Postgres table holds exactly as many rows
 	// as after the first run (the tampered chat included would be +1).

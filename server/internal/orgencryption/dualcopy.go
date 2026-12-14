@@ -294,8 +294,8 @@ func (c *Cipher) Seal(ctx context.Context, d Decision, columns CopyColumns, plai
 // such a decision meets a value with only an organization-key copy, Open
 // reads the transition again from the process's pool and opens the value
 // under that state. Likewise, an org_kms decision for such a use case may be
-// cached from before the transition was reset to platform_key, as the demo
-// seed does. When it meets a value with only a platform-key copy, Open reads
+// cached from before the transition was reset to platform_key by hand. When
+// it meets a value with only a platform-key copy, Open reads
 // the transition again and opens the value under the new state only if the
 // generation moved on to a state that reads that copy.
 func (c *Cipher) Open(ctx context.Context, d Decision, columns CopyColumns, stored Copies) ([]byte, error) {

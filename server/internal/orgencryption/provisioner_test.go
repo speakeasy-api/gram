@@ -244,7 +244,7 @@ func TestCheck_SuspendsWhenTheKeyIsDisabledAndCompletesAfterGrace(t *testing.T) 
 	t.Parallel()
 
 	ti := newTestInstanceWithConfig(t, orgencryption.ProvisionerConfig{
-		Keys:                orgencryption.KeyConfig{KeyRing: "", PlatformCredentialID: uuid.Nil, PlatformServiceAccount: ""},
+		Keys:                orgencryption.KeyConfig{KeyRing: "", PlatformCredentialID: uuid.Nil, PlatformServiceAccount: "", OpenManagedKeysAsOwnIdentity: false},
 		SwitchGracePeriod:   time.Nanosecond,
 		ManagedKeyRetention: 0,
 	})

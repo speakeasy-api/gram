@@ -880,6 +880,57 @@ func (q *Queries) PostflightCountNetworkIngresses(ctx context.Context, orgID str
 	return count, err
 }
 
+const postflightCountOAuthValuesMissingStateCopies = `-- name: PostflightCountOAuthValuesMissingStateCopies :one
+WITH transitions AS (
+  SELECT use_case, state, platform_copies_cleared_at IS NOT NULL AS cleared
+  FROM organization_encryption_transitions
+  WHERE organization_id = $1::text
+    AND use_case IN ('oauth-client-secrets', 'oauth-session-tokens')
+), copies AS (
+  SELECT 'oauth-client-secrets'::text AS use_case,
+         NULLIF(client_secret_encrypted, '') AS platform_copy,
+         NULLIF(client_secret_org_encrypted, '') AS org_copy
+  FROM remote_session_clients
+  WHERE organization_id = $1::text
+  UNION ALL
+  SELECT 'oauth-session-tokens'::text,
+         NULLIF(access_token_encrypted, ''),
+         NULLIF(access_token_org_encrypted, '')
+  FROM remote_sessions
+  WHERE organization_id = $1::text
+  UNION ALL
+  SELECT 'oauth-session-tokens'::text,
+         NULLIF(refresh_token_encrypted, ''),
+         NULLIF(refresh_token_org_encrypted, '')
+  FROM remote_sessions
+  WHERE organization_id = $1::text
+)
+SELECT count(*)
+FROM copies AS c
+LEFT JOIN transitions AS t ON t.use_case = c.use_case
+WHERE (c.platform_copy IS NOT NULL OR c.org_copy IS NOT NULL)
+  AND CASE COALESCE(t.state, 'platform_key')
+    WHEN 'platform_key' THEN c.platform_copy IS NULL
+    WHEN 'dual_write' THEN c.platform_copy IS NULL OR c.org_copy IS NULL
+    ELSE c.org_copy IS NULL OR (COALESCE(t.cleared, FALSE) AND c.platform_copy IS NOT NULL)
+  END
+`
+
+// The tenant's OAuth values missing a copy their transition state writes, or
+// holding one it no longer keeps: in platform_key a value without a
+// platform-key copy, in dual_write a value missing either copy, and in org_kms
+// a value without an organization-key copy, or one that still holds a
+// platform-key copy after the platform-key copies were cleared. A use case without a transition row is in
+// platform_key. Empty ciphertexts store nothing. Values of rows without an
+// organization always stay on the platform key, so only the tenant's rows
+// count.
+func (q *Queries) PostflightCountOAuthValuesMissingStateCopies(ctx context.Context, orgID string) (int64, error) {
+	row := q.db.QueryRow(ctx, postflightCountOAuthValuesMissingStateCopies, orgID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const postflightCountOutdatedDeviceAgentStateReports = `-- name: PostflightCountOutdatedDeviceAgentStateReports :one
 SELECT count(*)
 FROM device_agent_state_reports r

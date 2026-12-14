@@ -105,15 +105,11 @@ func wireLocalEMA(ctx context.Context, logger *slog.Logger, tx pgx.Tx, opts Loca
 	clientID := opts.DevIDPClientID
 
 	spec := LocalSpec()
-	s := &seeder{spec: spec, catalog: nil, q: repo.New(tx), logger: logger, enc: opts.Encryption, assistantIssuer: "", serverURL: opts.ServerURL, now: time.Now(), signalSequences: nil}
+	s := &seeder{spec: spec, catalog: nil, tx: tx, q: repo.New(tx), logger: logger, enc: localEncryption(opts), assistantIssuer: "", serverURL: opts.ServerURL, now: time.Now(), signalSequences: nil}
 	q := s.q
 	org := spec.OrgID
 	proj := s.projectID()
 	serverURL := strings.TrimRight(opts.ServerURL.String(), "/")
-	secret, err := opts.Encryption.Encrypt([]byte(localEMAClientSecret))
-	if err != nil {
-		return fmt.Errorf("wire local ema: encrypt client secret: %w", err)
-	}
 
 	points := []struct {
 		what string
@@ -123,7 +119,7 @@ func wireLocalEMA(ctx context.Context, logger *slog.Logger, tx pgx.Tx, opts Loca
 			return q.LocalEMAPointIdentityProvider(ctx, repo.LocalEMAPointIdentityProviderParams{Issuer: identityProvider, Name: localEMAProviderName, ID: s.det("ema-idp"), OrganizationID: org})
 		}},
 		{"point the sign-in client", func() (int64, error) {
-			return q.LocalEMAPointIdentityProviderClient(ctx, repo.LocalEMAPointIdentityProviderClientParams{ClientID: clientID, ClientSecretEncrypted: secret, CallbackBaseUrl: serverURL, ID: s.det("ema-idp-client"), OrganizationID: org})
+			return q.LocalEMAPointIdentityProviderClient(ctx, repo.LocalEMAPointIdentityProviderClientParams{ClientID: clientID, CallbackBaseUrl: serverURL, ID: s.det("ema-idp-client"), OrganizationID: org})
 		}},
 	}
 	for _, step := range points {
@@ -134,6 +130,9 @@ func wireLocalEMA(ctx context.Context, logger *slog.Logger, tx pgx.Tx, opts Loca
 		if n == 0 {
 			return fmt.Errorf("wire local ema: %s matched no rows", step.what)
 		}
+	}
+	if err := s.setClientSecret(ctx, s.det("ema-idp-client"), uuid.NullUUID{UUID: uuid.Nil, Valid: false}, localEMAClientSecret); err != nil {
+		return fmt.Errorf("wire local ema: sign-in client: %w", err)
 	}
 
 	issuer := s.det("issuer-ema-tracker")
@@ -160,7 +159,10 @@ func wireLocalEMA(ctx context.Context, logger *slog.Logger, tx pgx.Tx, opts Loca
 			return q.LocalEMAInsertVendorIssuer(ctx, repo.LocalEMAInsertVendorIssuerParams{ID: vendor, ProjectID: proj, OrgID: org, Issuer: authServer, Scopes: scopes})
 		}},
 		{"insert the authorization server client", func() error {
-			return q.LocalEMAInsertVendorClient(ctx, repo.LocalEMAInsertVendorClientParams{ID: client, ProjectID: proj, OrgID: org, IssuerID: vendor, ClientID: clientID, ClientSecretEncrypted: secret, Scopes: scopes})
+			return q.LocalEMAInsertVendorClient(ctx, repo.LocalEMAInsertVendorClientParams{ID: client, ProjectID: proj, OrgID: org, IssuerID: vendor, ClientID: clientID, Scopes: scopes})
+		}},
+		{"store the authorization server client secret", func() error {
+			return s.setClientSecret(ctx, client, uuid.NullUUID{UUID: proj, Valid: true}, localEMAClientSecret)
 		}},
 		{"stamp the authorization server", func() error {
 			return q.ServersStampRemoteSessionIssuer(ctx, repo.ServersStampRemoteSessionIssuerParams{RemoteSessionIssuerID: vendor, McpServerID: server, ProjectID: proj})

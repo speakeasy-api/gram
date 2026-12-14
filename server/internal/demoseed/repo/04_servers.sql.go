@@ -211,8 +211,8 @@ type ServersInsertAttachmentClientParams struct {
 // mcp_servers.remote_session_issuer_id derivation above would come out NULL.
 // Reserved example endpoints and no refresh token keep this display fixture
 // from becoming a usable outbound credential while its dummy access token,
-// encrypted at seed time, reads as connected. A held re-check lease keeps the
-// idle re-check from presenting it anywhere.
+// stored through upstreamtokens, reads as connected. A held re-check lease
+// keeps the idle re-check from presenting it anywhere.
 func (q *Queries) ServersInsertAttachmentClient(ctx context.Context, arg ServersInsertAttachmentClientParams) error {
 	_, err := q.db.Exec(ctx, serversInsertAttachmentClient,
 		arg.ID,
@@ -223,10 +223,10 @@ func (q *Queries) ServersInsertAttachmentClient(ctx context.Context, arg Servers
 	return err
 }
 
-const serversInsertAttachmentSession = `-- name: ServersInsertAttachmentSession :exec
+const serversInsertAttachmentSession = `-- name: ServersInsertAttachmentSession :one
 INSERT INTO remote_sessions
   (id, subject_urn, user_session_issuer_id, remote_session_client_id, organization_id,
-   access_token_encrypted, access_expires_at, auto_refresh, scopes,
+   access_expires_at, auto_refresh, scopes,
    upstream_display_name, created_at, last_used_at, last_refresh_attempt_at)
 VALUES ($1::uuid,
         'user:' || $2::text, $3::uuid,
@@ -235,9 +235,10 @@ VALUES ($1::uuid,
          LEFT JOIN projects AS project ON project.id = client.project_id
          JOIN organization_metadata AS org ON org.id = COALESCE(project.organization_id, client.organization_id)
          WHERE client.id = $4::uuid),
-        $5::text, now() + $6::interval, false,
+        now() + $5::interval, false,
         ARRAY['releases:read'], 'Fictional release account',
         now() - interval '3 days', now() - interval '40 minutes', now() + interval '10 years')
+RETURNING organization_id
 `
 
 type ServersInsertAttachmentSessionParams struct {
@@ -245,20 +246,22 @@ type ServersInsertAttachmentSessionParams struct {
 	UserID                string
 	UserSessionIssuerID   uuid.UUID
 	RemoteSessionClientID uuid.UUID
-	AccessTokenEncrypted  string
 	ExpiresIn             pgtype.Interval
 }
 
-func (q *Queries) ServersInsertAttachmentSession(ctx context.Context, arg ServersInsertAttachmentSessionParams) error {
-	_, err := q.db.Exec(ctx, serversInsertAttachmentSession,
+// The seed stores the session's token through upstreamtokens, for the
+// organization this returns.
+func (q *Queries) ServersInsertAttachmentSession(ctx context.Context, arg ServersInsertAttachmentSessionParams) (pgtype.Text, error) {
+	row := q.db.QueryRow(ctx, serversInsertAttachmentSession,
 		arg.ID,
 		arg.UserID,
 		arg.UserSessionIssuerID,
 		arg.RemoteSessionClientID,
-		arg.AccessTokenEncrypted,
 		arg.ExpiresIn,
 	)
-	return err
+	var organization_id pgtype.Text
+	err := row.Scan(&organization_id)
+	return organization_id, err
 }
 
 const serversInsertAuthClient = `-- name: ServersInsertAuthClient :exec
@@ -642,7 +645,7 @@ type ServersInsertEMAIdentityProviderParams struct {
 // company identity provider. The shared workforce sign-in only trusts it for
 // inbound EMA, so the other servers' sign-in is unaffected. Speakeasy's own
 // issuer is not seeded: it needs a KMS signing key. Reserved example hosts
-// and invalid ciphertext keep every row inert. Locally, the Enterprise
+// and an inert client secret keep every row inert. Locally, the Enterprise
 // Sign-In (ID-JAG) Server signs in through it, and the local fixtures point
 // it at the dev-idp (local_ema.go). The servers are added after role
 // distribution, so plugins skip them.
@@ -654,10 +657,10 @@ func (q *Queries) ServersInsertEMAIdentityProvider(ctx context.Context, arg Serv
 const serversInsertEMAIdentityProviderClient = `-- name: ServersInsertEMAIdentityProviderClient :exec
 INSERT INTO remote_session_clients
   (id, project_id, organization_id, remote_session_issuer_id, client_id,
-   client_secret_encrypted, token_endpoint_auth_method, grant_types, scope)
+   token_endpoint_auth_method, grant_types, scope)
 VALUES
   ($1::uuid, NULL, $2::text, $3::uuid,
-   'demo-acme-identity-sign-in', 'DEMO-NOT-VALID-CIPHERTEXT',
+   'demo-acme-identity-sign-in',
    'client_secret_basic', ARRAY['authorization_code', 'refresh_token'],
    ARRAY['openid', 'profile', 'email'])
 `
@@ -669,7 +672,8 @@ type ServersInsertEMAIdentityProviderClientParams struct {
 }
 
 // Speakeasy's registration at the company provider. Only the local
-// Enterprise Sign-In issuer signs in through it.
+// Enterprise Sign-In issuer signs in through it. The seed stores its secret
+// through clientsecrets.
 func (q *Queries) ServersInsertEMAIdentityProviderClient(ctx context.Context, arg ServersInsertEMAIdentityProviderClientParams) error {
 	_, err := q.db.Exec(ctx, serversInsertEMAIdentityProviderClient, arg.ID, arg.OrgID, arg.RemoteSessionIssuerID)
 	return err
@@ -786,8 +790,8 @@ type ServersInsertEMAWikiRemoteMCPServerParams struct {
 // disabled and display-only in every org. The server has no sign-in of its
 // own: on the workforce issuer it would be that issuer's only consumer, and so
 // owed every client bound there. Its service has not accepted a provider yet,
-// and it carries a saved provider order. Reserved example hosts and invalid
-// ciphertext keep every row inert.
+// and it carries a saved provider order. Reserved example hosts and an inert
+// client secret keep every row inert.
 func (q *Queries) ServersInsertEMAWikiRemoteMCPServer(ctx context.Context, arg ServersInsertEMAWikiRemoteMCPServerParams) error {
 	_, err := q.db.Exec(ctx, serversInsertEMAWikiRemoteMCPServer, arg.ID, arg.ProjectID)
 	return err
@@ -796,11 +800,11 @@ func (q *Queries) ServersInsertEMAWikiRemoteMCPServer(ctx context.Context, arg S
 const serversInsertEMAWikiVendorClient = `-- name: ServersInsertEMAWikiVendorClient :exec
 INSERT INTO remote_session_clients
   (id, project_id, organization_id, remote_session_issuer_id, client_id,
-   client_secret_encrypted, token_endpoint_auth_method, grant_types, scope)
+   token_endpoint_auth_method, grant_types, scope)
 VALUES
   ($1::uuid, $2::uuid, $3::text,
    $4::uuid, 'demo-acme-wiki-client',
-   'DEMO-NOT-VALID-CIPHERTEXT', 'client_secret_basic',
+   'client_secret_basic',
    ARRAY['authorization_code', 'urn:ietf:params:oauth:grant-type:jwt-bearer'],
    ARRAY['pages:read'])
 `
@@ -812,6 +816,7 @@ type ServersInsertEMAWikiVendorClientParams struct {
 	IssuerID  uuid.UUID
 }
 
+// The seed stores the client's secret through clientsecrets.
 func (q *Queries) ServersInsertEMAWikiVendorClient(ctx context.Context, arg ServersInsertEMAWikiVendorClientParams) error {
 	_, err := q.db.Exec(ctx, serversInsertEMAWikiVendorClient,
 		arg.ID,
@@ -2417,10 +2422,10 @@ func (q *Queries) ServersInsertUserSessionIssuers(ctx context.Context, arg Serve
 	return err
 }
 
-const serversInsertValidatedSession = `-- name: ServersInsertValidatedSession :exec
+const serversInsertValidatedSession = `-- name: ServersInsertValidatedSession :one
 INSERT INTO remote_sessions
   (id, subject_urn, user_session_issuer_id, remote_session_client_id, organization_id,
-   access_token_encrypted, access_expires_at, auto_refresh, scopes,
+   access_expires_at, auto_refresh, scopes,
    grant_generation, last_validated_at, validation_status, created_at, last_used_at,
    last_refresh_attempt_at)
 VALUES ($1::uuid,
@@ -2430,11 +2435,12 @@ VALUES ($1::uuid,
          LEFT JOIN projects AS project ON project.id = client.project_id
          JOIN organization_metadata AS org ON org.id = COALESCE(project.organization_id, client.organization_id)
          WHERE client.id = $4::uuid),
-        $5::text, now() + interval '7 days', false,
-        ARRAY['notes:read'], $6::bigint,
-        CASE WHEN $7::text <> '' THEN now() - make_interval(hours => $8::int) END,
-        NULLIF($7::text, ''), now() - make_interval(days => $9::int),
-        now() - make_interval(hours => $8::int), now() + interval '10 years')
+        now() + interval '7 days', false,
+        ARRAY['notes:read'], $5::bigint,
+        CASE WHEN $6::text <> '' THEN now() - make_interval(hours => $7::int) END,
+        NULLIF($6::text, ''), now() - make_interval(days => $8::int),
+        now() - make_interval(hours => $7::int), now() + interval '10 years')
+RETURNING organization_id
 `
 
 type ServersInsertValidatedSessionParams struct {
@@ -2442,7 +2448,6 @@ type ServersInsertValidatedSessionParams struct {
 	UserID                string
 	UserSessionIssuerID   uuid.UUID
 	RemoteSessionClientID uuid.UUID
-	AccessTokenEncrypted  string
 	GrantGeneration       int64
 	Status                string
 	HoursAgo              int32
@@ -2451,24 +2456,26 @@ type ServersInsertValidatedSessionParams struct {
 
 // Outbound sessions on the Example OAuth server's CIMD client, one per last-validation outcome
 // plus one never validated, so the admin server health page shows every
-// validation state. Written with a dummy token and a held re-check lease; the
+// validation state. Written with a held re-check lease, and the seed stores a
+// dummy token through upstreamtokens, for the organization this returns; the
 // fixture servers phase (fixture_servers.go) swaps in MCP fixture tokens and
 // releases the lease. grant_generation above 1 records re-authorizations.
 // An empty status is the never-validated session (NULL status and
 // last_validated_at).
-func (q *Queries) ServersInsertValidatedSession(ctx context.Context, arg ServersInsertValidatedSessionParams) error {
-	_, err := q.db.Exec(ctx, serversInsertValidatedSession,
+func (q *Queries) ServersInsertValidatedSession(ctx context.Context, arg ServersInsertValidatedSessionParams) (pgtype.Text, error) {
+	row := q.db.QueryRow(ctx, serversInsertValidatedSession,
 		arg.ID,
 		arg.UserID,
 		arg.UserSessionIssuerID,
 		arg.RemoteSessionClientID,
-		arg.AccessTokenEncrypted,
 		arg.GrantGeneration,
 		arg.Status,
 		arg.HoursAgo,
 		arg.DaysAgo,
 	)
-	return err
+	var organization_id pgtype.Text
+	err := row.Scan(&organization_id)
+	return organization_id, err
 }
 
 const serversInsertVendorAppClient = `-- name: ServersInsertVendorAppClient :exec

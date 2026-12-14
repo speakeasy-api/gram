@@ -230,8 +230,8 @@ func (s *seeder) seedDeploymentConnections(ctx context.Context) error {
 	// form body, as Jamf documents. Access comes from the API Roles assigned in
 	// Jamf Pro, not from a requested scope. No MCP server is bound to it yet:
 	// the dashboard does not tell self clients apart, and a bound server would
-	// read as per-user identity. Reserved example host and an invalid
-	// ciphertext keep it from obtaining any credential.
+	// read as per-user identity. Reserved example host and an inert secret
+	// keep it from obtaining any credential.
 	jamfIssuer := s.det("remote-identity-provider-jamf-pro")
 	jamfHost := "https://" + s.spec.OrgSlug + ".jamfcloud.example"
 	if err := s.q.DeployInsertJamfIssuer(ctx, repo.DeployInsertJamfIssuerParams{
@@ -243,13 +243,17 @@ func (s *seeder) seedDeploymentConnections(ctx context.Context) error {
 	}); err != nil {
 		return fmt.Errorf("insert demo jamf pro issuer: %w", err)
 	}
+	jamfClient := s.det("remote-identity-client-jamf-pro")
 	if err := s.q.DeployInsertJamfClient(ctx, repo.DeployInsertJamfClientParams{
-		ID:                    s.det("remote-identity-client-jamf-pro"),
+		ID:                    jamfClient,
 		ProjectID:             proj,
 		OrganizationID:        org,
 		RemoteSessionIssuerID: jamfIssuer,
 	}); err != nil {
 		return fmt.Errorf("insert demo jamf pro client: %w", err)
+	}
+	if err := s.setClientSecret(ctx, jamfClient, uuid.NullUUID{UUID: proj, Valid: true}, demoInertClientSecret); err != nil {
+		return fmt.Errorf("demo jamf pro client: %w", err)
 	}
 
 	// Resolved from a Client ID Metadata Document, and the strongest posture

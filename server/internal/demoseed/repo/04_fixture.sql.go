@@ -309,46 +309,43 @@ func (q *Queries) FixtureSetRemoteHeaderValue(ctx context.Context, arg FixtureSe
 	return result.RowsAffected(), nil
 }
 
-const fixtureSetSessionTokens = `-- name: FixtureSetSessionTokens :execrows
+const fixtureSetSessionTokenMetadata = `-- name: FixtureSetSessionTokenMetadata :one
 UPDATE remote_sessions
-SET access_token_encrypted = $1::text,
-    access_expires_at = $2::timestamptz,
-    refresh_token_encrypted = $3::text,
-    refresh_expires_at = $4::timestamptz,
-    scopes = $5::text[],
+SET access_expires_at = $1::timestamptz,
+    refresh_expires_at = $2::timestamptz,
+    scopes = $3::text[],
     auto_refresh = TRUE,
-    upstream_email = $6::text,
-    resource = $7::text,
+    upstream_email = $4::text,
+    resource = $5::text,
     -- Sessions are inserted with a long re-check lease and a dummy token;
     -- these hold real fixture tokens that must refresh, so the lease is
     -- released.
     last_refresh_attempt_at = NULL,
     updated_at = clock_timestamp()
-WHERE id = $8::uuid AND remote_session_client_id = ANY($9::uuid[]) AND deleted IS FALSE
+WHERE id = $6::uuid AND remote_session_client_id = ANY($7::uuid[]) AND deleted IS FALSE
   AND EXISTS (
     SELECT 1 FROM remote_session_clients c
-    WHERE c.id = remote_sessions.remote_session_client_id AND c.project_id = $10::uuid
+    WHERE c.id = remote_sessions.remote_session_client_id AND c.project_id = $8::uuid
   )
+RETURNING organization_id
 `
 
-type FixtureSetSessionTokensParams struct {
-	AccessTokenEncrypted  string
-	AccessExpiresAt       pgtype.Timestamptz
-	RefreshTokenEncrypted string
-	RefreshExpiresAt      pgtype.Timestamptz
-	Scopes                []string
-	Email                 string
-	Resource              string
-	ID                    uuid.UUID
-	ClientIds             []uuid.UUID
-	ProjectID             uuid.UUID
+type FixtureSetSessionTokenMetadataParams struct {
+	AccessExpiresAt  pgtype.Timestamptz
+	RefreshExpiresAt pgtype.Timestamptz
+	Scopes           []string
+	Email            string
+	Resource         string
+	ID               uuid.UUID
+	ClientIds        []uuid.UUID
+	ProjectID        uuid.UUID
 }
 
-func (q *Queries) FixtureSetSessionTokens(ctx context.Context, arg FixtureSetSessionTokensParams) (int64, error) {
-	result, err := q.db.Exec(ctx, fixtureSetSessionTokens,
-		arg.AccessTokenEncrypted,
+// The seed stores the fixture tokens themselves through upstreamtokens, for
+// the organization this returns.
+func (q *Queries) FixtureSetSessionTokenMetadata(ctx context.Context, arg FixtureSetSessionTokenMetadataParams) (pgtype.Text, error) {
+	row := q.db.QueryRow(ctx, fixtureSetSessionTokenMetadata,
 		arg.AccessExpiresAt,
-		arg.RefreshTokenEncrypted,
 		arg.RefreshExpiresAt,
 		arg.Scopes,
 		arg.Email,
@@ -357,10 +354,9 @@ func (q *Queries) FixtureSetSessionTokens(ctx context.Context, arg FixtureSetSes
 		arg.ClientIds,
 		arg.ProjectID,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+	var organization_id pgtype.Text
+	err := row.Scan(&organization_id)
+	return organization_id, err
 }
 
 const fixtureUpsertEnvironment = `-- name: FixtureUpsertEnvironment :exec

@@ -95,7 +95,7 @@ func New(t *testing.T, conn *pgxpool.Pool) *Fixture {
 	t.Helper()
 
 	return NewWithConfig(t, conn, orgencryption.ProvisionerConfig{
-		Keys:                orgencryption.KeyConfig{KeyRing: "", PlatformCredentialID: uuid.Nil, PlatformServiceAccount: ""},
+		Keys:                orgencryption.KeyConfig{KeyRing: "", PlatformCredentialID: uuid.Nil, PlatformServiceAccount: "", OpenManagedKeysAsOwnIdentity: false},
 		SwitchGracePeriod:   0,
 		ManagedKeyRetention: 0,
 	})
@@ -110,9 +110,10 @@ func NewWithConfig(t *testing.T, conn *pgxpool.Pool, cfg orgencryption.Provision
 	kms := &KMS{LocalEncryptionClient: local, mu: sync.Mutex{}, decrypts: 0}
 
 	cfg.Keys = orgencryption.KeyConfig{
-		KeyRing:                KeyRing,
-		PlatformCredentialID:   CreatePlatformCredential(t, conn),
-		PlatformServiceAccount: PlatformServiceAccount(),
+		KeyRing:                      KeyRing,
+		PlatformCredentialID:         CreatePlatformCredential(t, conn),
+		PlatformServiceAccount:       PlatformServiceAccount(),
+		OpenManagedKeysAsOwnIdentity: false,
 	}
 
 	identity := gcpauth.NewIdentity(gcpauth.NewStubResolver())

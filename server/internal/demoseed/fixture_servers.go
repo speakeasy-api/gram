@@ -17,9 +17,10 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/demoseed/fixture/fixtureauth"
 	"github.com/speakeasy-api/gram/server/internal/demoseed/repo"
-	"github.com/speakeasy-api/gram/server/internal/encryption"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 )
 
 // LocalUpstreamOptions configures the local-only upstream wiring: the
@@ -32,9 +33,9 @@ type LocalUpstreamOptions struct {
 	// ServerURL is Speakeasy's own URL (GRAM_SERVER_URL). Nil skips the
 	// local upstream wiring.
 	ServerURL *url.URL
-	// Encryption encrypts the Enterprise Sign-In client secret the way
-	// Speakeasy stores it.
-	Encryption *encryption.Client
+	// ClientSecrets stores the Enterprise Sign-In client secret the way
+	// Speakeasy stores it. Required with ServerURL.
+	ClientSecrets *clientsecrets.Secrets
 	// DevIDPURL is the dev-idp's external URL (GRAM_DEVIDP_EXTERNAL_URL). With
 	// DevIDPClientID it makes the Enterprise Sign-In (ID-JAG) Server work
 	// (local_ema.go); empty leaves that server display-only.
@@ -178,28 +179,22 @@ func (s *seeder) seedFixtureServers(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("mint tokens: %w", err)
 		}
-		access, err := s.enc.Encrypt([]byte(pair.AccessToken))
-		if err != nil {
-			return fmt.Errorf("encrypt access token: %w", err)
-		}
-		refresh, err := s.enc.Encrypt([]byte(pair.RefreshToken))
-		if err != nil {
-			return fmt.Errorf("encrypt refresh token: %w", err)
-		}
-		n, err = q.FixtureSetSessionTokens(ctx, repo.FixtureSetSessionTokensParams{
-			AccessTokenEncrypted:  access,
-			AccessExpiresAt:       pgtype.Timestamptz{Time: pair.AccessExpiresAt, InfinityModifier: pgtype.Finite, Valid: true},
-			RefreshTokenEncrypted: refresh,
-			RefreshExpiresAt:      pgtype.Timestamptz{Time: pair.RefreshExpires, InfinityModifier: pgtype.Finite, Valid: true},
-			Scopes:                fixtureauth.DefaultScopes,
-			Email:                 email,
-			Resource:              resource,
-			ID:                    sess.ID,
-			ClientIds:             clients,
-			ProjectID:             proj,
+		sessionOrg, err := q.FixtureSetSessionTokenMetadata(ctx, repo.FixtureSetSessionTokenMetadataParams{
+			AccessExpiresAt:  pgtype.Timestamptz{Time: pair.AccessExpiresAt, InfinityModifier: pgtype.Finite, Valid: true},
+			RefreshExpiresAt: pgtype.Timestamptz{Time: pair.RefreshExpires, InfinityModifier: pgtype.Finite, Valid: true},
+			Scopes:           fixtureauth.DefaultScopes,
+			Email:            email,
+			Resource:         resource,
+			ID:               sess.ID,
+			ClientIds:        clients,
+			ProjectID:        proj,
 		})
-		if err := expect("store session tokens", n, err); err != nil {
-			return err
+		if err != nil {
+			return fmt.Errorf("store session token metadata: %w", err)
+		}
+		tokens := upstreamtokens.RemoteSessionTokens{AccessToken: pair.AccessToken, RefreshToken: pair.RefreshToken, KeepRefreshToken: false}
+		if err := s.setSessionTokens(ctx, sess.ID, sessionOrg, tokens); err != nil {
+			return fmt.Errorf("fixture session: %w", err)
 		}
 	}
 
@@ -239,11 +234,11 @@ func wireLocalUpstreams(ctx context.Context, logger *slog.Logger, tx pgx.Tx, opt
 		logger.InfoContext(ctx, "GRAM_SERVER_URL is not set; Enterprise Sign-In, Linear and Notion keep the shared seed's setup")
 		return nil
 	}
-	if opts.Encryption == nil {
-		return errors.New("wire local upstreams: an encryption client is required")
+	if opts.ClientSecrets == nil {
+		return errors.New("wire local upstreams: a client secret store is required")
 	}
 	spec := LocalSpec()
-	s := &seeder{spec: spec, catalog: nil, q: repo.New(tx), logger: logger, enc: opts.Encryption, assistantIssuer: "", serverURL: opts.ServerURL, now: time.Now(), signalSequences: nil}
+	s := &seeder{spec: spec, catalog: nil, tx: tx, q: repo.New(tx), logger: logger, enc: localEncryption(opts), assistantIssuer: "", serverURL: opts.ServerURL, now: time.Now(), signalSequences: nil}
 
 	// The Enterprise Sign-In (ID-JAG) Server: signed in through the dev-idp,
 	// it reaches the fixture's EMA endpoint with a token Speakeasy obtains by

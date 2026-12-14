@@ -108,11 +108,11 @@ WHERE rs.remote_session_client_id = ANY(@client_ids::uuid[])
   AND rs.access_expires_at > @now::timestamptz
 ORDER BY rs.id;
 
--- name: FixtureSetSessionTokens :execrows
+-- The seed stores the fixture tokens themselves through upstreamtokens, for
+-- the organization this returns.
+-- name: FixtureSetSessionTokenMetadata :one
 UPDATE remote_sessions
-SET access_token_encrypted = @access_token_encrypted::text,
-    access_expires_at = @access_expires_at::timestamptz,
-    refresh_token_encrypted = @refresh_token_encrypted::text,
+SET access_expires_at = @access_expires_at::timestamptz,
     refresh_expires_at = @refresh_expires_at::timestamptz,
     scopes = @scopes::text[],
     auto_refresh = TRUE,
@@ -127,7 +127,8 @@ WHERE id = @id::uuid AND remote_session_client_id = ANY(@client_ids::uuid[]) AND
   AND EXISTS (
     SELECT 1 FROM remote_session_clients c
     WHERE c.id = remote_sessions.remote_session_client_id AND c.project_id = @project_id::uuid
-  );
+  )
+RETURNING organization_id;
 
 -- The OpenAPI Server's external OAuth server: the fixture's.
 -- name: FixturePointExternalOAuth :execrows

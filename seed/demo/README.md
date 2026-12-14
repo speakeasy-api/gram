@@ -33,7 +33,7 @@ The shared seed writes two active release agents with one fictional human owner.
 Both reference the same exact outbound session through
 `principal_remote_session_bindings`; the requesting Example OAuth server session's issuer is
 linked to its outbound client. This is intentionally inert: `.invalid` issuer,
-invalid ciphertext, no refresh token, and auto-refresh off. No real credentials
+an inert placeholder access token, no refresh token, and auto-refresh off. No real credentials
 or external account IDs are included. Deterministic `gram-demo-attachment-*`
 IDs come from `seeder.det`, which namespaces them by `Spec.NameSeed`. Cleanup runs before
 any referenced parent deletes; postflight checks enforce two reachable
@@ -100,6 +100,63 @@ suffixed slug because the seeded row already holds `speakeasy`.
   db-sweeper CronJob as the template): the app IAM DB user has no CREATE
   grants — use the atlas/owner Postgres URL secret; and run the Cloud SQL
   proxy as an explicit sidecar with --quitquitquit so the Job completes.
+
+### Encrypted values
+
+The seed stores its OAuth client secrets and session tokens through
+`clientsecrets` and `upstreamtokens`, the code the server stores them with, so
+the seeded organization's values follow its organization encryption state
+(`platform_key`, `dual_write` or `org_kms`) like any other organization's. A
+postflight fails the run if any of them is not stored as that state writes
+it.
+
+- Before its transaction, the seed commits the organization row and asks both
+  stores whether they can write for it, which loads the data keys so sealing
+  does not wait on KMS. Locally and in tests, an organization without a
+  transition row starts each OAuth use case then, in `org_kms` on a fresh
+  database, which the seed's transaction could not do: it holds the
+  organization row the start locks.
+- Deployed (any environment but local and test), the seed only uses keys the
+  organization already has. It never creates a key or data key, never starts
+  or changes a transition, and opens the organization's Speakeasy-managed key
+  as its own service account instead of impersonating the organization
+  encryption service account, which reaches every organization's key. It
+  refuses customer-managed keys. Before writing, it records `platform_key`
+  for each OAuth use case the organization has no transition for, so the
+  product's first OAuth write for it (a session refresh, say) does not start
+  one under a new key the CronJob has no access to. It never changes an
+  existing transition. Before its transaction it only inserts a missing
+  organization row, so a run that fails there leaves existing metadata alone.
+- With `GRAM_ORG_ENCRYPTION_CREDENTIAL_ID` set, `gram demo-seed` refuses to run
+  unless `GRAM_ENVIRONMENT` is set explicitly (`mise.toml` sets `local`). Its
+  default, `local`, provisions keys with the in-process KMS stand-in, which
+  must never reach a deployment's database.
+- The purge never touches the organization's encryption configuration, keys or
+  transition rows, so a reseed reuses the same KMS key and data keys.
+  `TestDemoSeedSafety` fails if a reseed creates or changes them. The purge
+  does delete the organization's unreadable-value records for the OAuth use
+  cases, because it replaces the values they name.
+- Without `GRAM_ORG_ENCRYPTION_CREDENTIAL_ID`, `gram demo-seed` runs without
+  organization encryption in any environment: seeded organizations must then
+  be in `platform_key`, and one in another state fails the run.
+- The CronJob gets the server's `GRAM_ORG_ENCRYPTION_*` settings. Its service
+  account needs `roles/cloudkms.cryptoKeyDecrypter` on the demo
+  organization's managed key and nothing else in KMS: without it, a run for a
+  seeded organization outside `platform_key` fails closed. Grant it on that
+  one key (its resource name is in `gcp_kms_keys`), never on the key ring and
+  never as impersonation of the organization encryption service account.
+  Move the grant if the organization's key ever changes.
+- Enrolling the demo organization, when it already has a managed key (its
+  `organization_encryption_configs` row exists): grant decrypt on that key,
+  wait for the grant to apply, then enroll it from the product, which creates
+  its data keys.
+- Enrolling it when it has no key yet: enrolling creates the key, so the grant
+  cannot come first. Suspend the CronJob, enroll the organization, grant
+  decrypt on the new key, wait for the grant to apply, then resume the
+  CronJob. A run between enrolling and the grant fails closed.
+- The demo Jamf device integration credential is still a raw platform-key
+  placeholder. Store it through `devicecredentials` before enrolling the demo
+  organization in `device-integration-credentials`.
 
 ### Billing usage summaries
 

@@ -18,16 +18,6 @@ var guardExemptFiles = map[string]string{
 	// assistant_mcp_oauth_clients has its own client_secret_encrypted column,
 	// which moves to organization keys separately (AIM-970).
 	"../../assistants/queries.sql": "another table",
-
-	// The demo seed stores a placeholder that is not a real secret and never
-	// decrypts. Moving it onto Secrets is a follow-up.
-	"../../demoseed/queries/03_deployment.sql": "demo placeholder",
-	"../../demoseed/queries/04_servers.sql":    "demo placeholder",
-
-	// The local development seed writes a platform-key secret for the local
-	// identity chaining fixture, whose organization stays in platform_key.
-	// Moving it onto Secrets is part of the same follow-up.
-	"../../demoseed/queries/local.sql": "local development seed",
 }
 
 // fixtureCallersOutsideTests are non-test Go packages that exist to support

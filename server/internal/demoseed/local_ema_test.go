@@ -23,6 +23,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/assets/assetstest"
 	"github.com/speakeasy-api/gram/server/internal/demoseed/fixture/fixtureauth"
 	"github.com/speakeasy-api/gram/server/internal/encryption"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets/clientsecretstest"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 )
@@ -178,7 +179,7 @@ func TestProvisionLocalEMAOnFreshDevIDP(t *testing.T) {
 		t.Cleanup(devIDP.Close)
 
 		ok := provisionLocalEMA(ctx, testenv.NewLogger(t), LocalUpstreamOptions{
-			ServerURL: serverURL, Encryption: nil,
+			ServerURL: serverURL, ClientSecrets: nil,
 			DevIDPURL: devIDP.URL, DevIDPClientID: clientID, HTTPClient: devIDP.Client(),
 		}, dev)
 		require.True(t, ok)
@@ -230,7 +231,7 @@ func TestLocalFixturesWireEnterpriseSignIn(t *testing.T) {
 		DeveloperEmail: testDeveloperEmail,
 		Environment:    "local",
 		Upstreams: LocalUpstreamOptions{
-			ServerURL: serverURL, Encryption: enc,
+			ServerURL: serverURL, ClientSecrets: clientsecretstest.New(t, db, enc),
 			DevIDPURL: devIDP.URL, DevIDPClientID: clientID, HTTPClient: devIDP.Client(),
 		},
 	}

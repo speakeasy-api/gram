@@ -32,6 +32,15 @@ type KeyConfig struct {
 	// must impersonate. Managed KEKs grant it, and customers grant it on their
 	// own KEKs. A credential impersonating anything else is refused.
 	PlatformServiceAccount string
+
+	// OpenManagedKeysAsOwnIdentity opens managed KEKs as the process's own
+	// identity instead of impersonating PlatformServiceAccount, and refuses
+	// every customer-managed KEK. It is for a process granted decrypt on a
+	// single organization's managed KEK, such as the demo seed: impersonating
+	// PlatformServiceAccount would reach every organization's KEK. The key
+	// must still use the platform credential and sit in KeyRing. Only a
+	// Service takes it; a Provisioner refuses it.
+	OpenManagedKeysAsOwnIdentity bool
 }
 
 func (c KeyConfig) validate() error {
@@ -97,6 +106,10 @@ func (r *keyResolver) open(ctx context.Context, logger *slog.Logger, q *repo.Que
 		return nil, err
 	}
 
+	if r.cfg.OpenManagedKeysAsOwnIdentity {
+		return r.openAsOwnIdentity(ctx, row, resourceName)
+	}
+
 	credential, problem, detail, err := r.identity.ScreenStoredCredential(ctx, logger, gcpauth.StoredCredential{
 		Present:                   row.CredentialID.Valid,
 		ImpersonateServiceAccount: row.ImpersonateServiceAccount.String,
@@ -127,6 +140,28 @@ func (r *keyResolver) open(ctx context.Context, logger *slog.Logger, q *repo.Que
 	}
 
 	return &openKey{id: row.ID, resourceName: resourceName, managed: row.Managed, client: client, credential: credential}, nil
+}
+
+// openAsOwnIdentity opens a managed KEK with the process's own identity. A
+// customer-managed KEK is refused as a configuration problem of this process,
+// not of the organization, so it never suspends the organization.
+func (r *keyResolver) openAsOwnIdentity(ctx context.Context, row repo.GetEncryptionKeyForUseRow, resourceName string) (*openKey, error) {
+	if !row.Managed {
+		return nil, fmt.Errorf("%w: this process opens Speakeasy-managed keys only", ErrPlatformCredentialUnusable)
+	}
+
+	own := gcpauth.Credential{ImpersonateServiceAccount: "", WifPoolID: "", WifProviderID: "", WifProjectNumber: ""}
+	tokenSource, err := r.identity.TokenSource(ctx, own)
+	if err != nil {
+		return nil, fmt.Errorf("build key encryption key token source: %w", err)
+	}
+
+	client, err := r.clients(ctx, tokenSource)
+	if err != nil {
+		return nil, fmt.Errorf("build key encryption key kms client: %w", err)
+	}
+
+	return &openKey{id: row.ID, resourceName: resourceName, managed: row.Managed, client: client, credential: own}, nil
 }
 
 // checkKey enforces what makes a key usable as a KEK and returns its KMS

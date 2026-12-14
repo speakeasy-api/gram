@@ -55,7 +55,7 @@ func newTestInstance(t *testing.T) *testInstance {
 	t.Helper()
 
 	return newTestInstanceWithConfig(t, orgencryption.ProvisionerConfig{
-		Keys:                orgencryption.KeyConfig{KeyRing: "", PlatformCredentialID: uuid.Nil, PlatformServiceAccount: ""},
+		Keys:                orgencryption.KeyConfig{KeyRing: "", PlatformCredentialID: uuid.Nil, PlatformServiceAccount: "", OpenManagedKeysAsOwnIdentity: false},
 		SwitchGracePeriod:   0,
 		ManagedKeyRetention: 0,
 	})
@@ -67,7 +67,7 @@ func newTestInstanceWithoutRetention(t *testing.T) *testInstance {
 	t.Helper()
 
 	return newTestInstanceWithConfig(t, orgencryption.ProvisionerConfig{
-		Keys:                orgencryption.KeyConfig{KeyRing: "", PlatformCredentialID: uuid.Nil, PlatformServiceAccount: ""},
+		Keys:                orgencryption.KeyConfig{KeyRing: "", PlatformCredentialID: uuid.Nil, PlatformServiceAccount: "", OpenManagedKeysAsOwnIdentity: false},
 		SwitchGracePeriod:   0,
 		ManagedKeyRetention: time.Nanosecond,
 	})

@@ -134,7 +134,7 @@ func (s *seeder) postflightIdentity(ctx context.Context) error {
 		{func(ctx context.Context) (int64, error) {
 			return s.q.PostflightIDSelfClients(ctx, repo.PostflightIDSelfClientsParams{ProjectID: proj, OrgID: org})
 		}, 1, "demo seed postflight: expected 1 self outbound session client, found %d"},
-		// Its secret is the inert ciphertext.
+		// It holds a secret, which postflightEncryption checks is readable.
 		{func(ctx context.Context) (int64, error) {
 			return s.q.PostflightIDJamfSelfClient(ctx, repo.PostflightIDJamfSelfClientParams{
 				ProjectID:  proj,

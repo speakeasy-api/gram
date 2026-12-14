@@ -30,7 +30,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/demoseed/fixture/fixtureauth"
 	"github.com/speakeasy-api/gram/server/internal/demoseed/repo"
-	"github.com/speakeasy-api/gram/server/internal/encryption"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 )
 
@@ -49,13 +48,20 @@ const (
 // Run replaces the data for spec's tenant while holding the shared advisory
 // lock. The Postgres seed runs in one transaction, so a failed run leaves the
 // previous data in place; each statement in it gets its own statement
-// timeout. The tenant's typed auth fixtures and grants are written in that
-// transaction, and checked after it commits. The ClickHouse seed then deletes both source rows and
-// materialized-view targets before its inserts incrementally repopulate the
-// summaries.
+// timeout. Committed before it (prepareEncryption), and kept when it fails:
+// the tenant's organization row and, where the process starts transitions,
+// the first transitions of its OAuth use cases with the organization's
+// encryption configuration, data keys and audit events. The
+// tenant's typed auth fixtures and grants are written in that transaction,
+// and checked after it commits. The ClickHouse seed then deletes both source
+// rows and materialized-view targets before its inserts incrementally
+// repopulate the summaries.
+//
+// enc stores the seeded client secrets and session tokens the way the
+// product does, so they follow the tenant's organization encryption state.
 //
 // Pass DefaultSpec() for the shared production demo org.
-func Run(ctx context.Context, logger *slog.Logger, db *pgxpool.Pool, ch driver.Conn, blob assets.BlobStore, enc *encryption.Client, assistantIssuerURL, serverURL string, spec Spec) error {
+func Run(ctx context.Context, logger *slog.Logger, db *pgxpool.Pool, ch driver.Conn, blob assets.BlobStore, enc Encryption, assistantIssuerURL, serverURL string, spec Spec) error {
 	return runAt(ctx, logger, db, ch, blob, enc, assistantIssuerURL, serverURL, spec, time.Time{})
 }
 
@@ -63,7 +69,7 @@ func Run(ctx context.Context, logger *slog.Logger, db *pgxpool.Pool, ch driver.C
 // Postgres transaction time. The generated rows, and how many there are, are
 // a function of that clock, so two runs at the same clock produce the same
 // row set.
-func runAt(ctx context.Context, logger *slog.Logger, db *pgxpool.Pool, ch driver.Conn, blob assets.BlobStore, enc *encryption.Client, assistantIssuerURL, serverURL string, spec Spec, now time.Time) error {
+func runAt(ctx context.Context, logger *slog.Logger, db *pgxpool.Pool, ch driver.Conn, blob assets.BlobStore, enc Encryption, assistantIssuerURL, serverURL string, spec Spec, now time.Time) error {
 	logger = logger.With(attr.SlogComponent("demoseed"), attr.SlogOrganizationID(spec.OrgID))
 
 	if err := spec.Validate(); err != nil {
@@ -164,9 +170,9 @@ type txBeginner interface {
 // failed run leaves the previous data in place. It returns the seeder, whose
 // clock the ClickHouse seed reuses. A zero now takes the clock from the
 // transaction time.
-func seedPostgres(ctx context.Context, logger *slog.Logger, db txBeginner, blob assets.BlobStore, enc *encryption.Client, assistantIssuerURL, serverURL string, spec Spec, catalog *aivendors.Snapshot, now time.Time) (*seeder, error) {
-	if enc == nil {
-		return nil, errors.New("demo seed needs the environment's encryption key")
+func seedPostgres(ctx context.Context, logger *slog.Logger, db txBeginner, blob assets.BlobStore, enc Encryption, assistantIssuerURL, serverURL string, spec Spec, catalog *aivendors.Snapshot, now time.Time) (*seeder, error) {
+	if err := enc.validate(); err != nil {
+		return nil, err
 	}
 	assistantIssuer := strings.TrimRight(assistantIssuerURL, "/")
 	if assistantIssuer == "" {
@@ -176,8 +182,12 @@ func seedPostgres(ctx context.Context, logger *slog.Logger, db txBeginner, blob 
 	if err != nil {
 		return nil, err
 	}
-	s := &seeder{spec: spec, catalog: catalog, enc: enc, assistantIssuer: assistantIssuer, serverURL: server, q: nil, logger: logger, now: now, signalSequences: nil}
+	if err := prepareEncryption(ctx, db, enc, spec); err != nil {
+		return nil, err
+	}
+	s := &seeder{spec: spec, catalog: catalog, enc: enc, assistantIssuer: assistantIssuer, serverURL: server, tx: nil, q: nil, logger: logger, now: now, signalSequences: nil}
 	if err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		s.tx = tx
 		s.q = repo.New(tx)
 		if err := s.runPostgres(ctx); err != nil {
 			return err

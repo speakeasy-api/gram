@@ -422,11 +422,10 @@ func (q *Queries) DeployInsertHTTPTool(ctx context.Context, arg DeployInsertHTTP
 const deployInsertJamfClient = `-- name: DeployInsertJamfClient :exec
 INSERT INTO remote_session_clients
   (id, project_id, organization_id, remote_session_issuer_id, client_id,
-   client_secret_encrypted, token_endpoint_auth_method, grant_types, scope,
-   credential_owner)
+   token_endpoint_auth_method, grant_types, scope, credential_owner)
 VALUES
   ($1, $2::uuid, $3::text, $4,
-   'demo-jamf-pro-api-client', 'DEMO-NOT-VALID-CIPHERTEXT', 'client_secret_post',
+   'demo-jamf-pro-api-client', 'client_secret_post',
    ARRAY['client_credentials'], NULL, 'self')
 `
 
@@ -437,6 +436,7 @@ type DeployInsertJamfClientParams struct {
 	RemoteSessionIssuerID uuid.UUID
 }
 
+// The seed stores the client's secret through clientsecrets.
 func (q *Queries) DeployInsertJamfClient(ctx context.Context, arg DeployInsertJamfClientParams) error {
 	_, err := q.db.Exec(ctx, deployInsertJamfClient,
 		arg.ID,

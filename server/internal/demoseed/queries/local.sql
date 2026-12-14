@@ -175,16 +175,12 @@ SET issuer = @issuer::text,
     updated_at = clock_timestamp()
 WHERE id = @id::uuid AND organization_id = @organization_id::text AND project_id IS NULL AND deleted IS FALSE;
 
--- Speakeasy's registration at the dev-idp: its static login client, with the
--- checked-in local secret the dev-idp EMA app also holds.
+-- Speakeasy's registration at the dev-idp: its static login client. The
+-- local fixtures then store the checked-in local secret the dev-idp EMA app
+-- also holds through clientsecrets, which counts the new revision.
 -- name: LocalEMAPointIdentityProviderClient :execrows
 UPDATE remote_session_clients
 SET client_id = @client_id::text,
-    client_secret_encrypted = @client_secret_encrypted::text,
-    -- A replaced secret is a new revision, and the organization-key copy
-    -- would hold the previous secret.
-    client_secret_org_encrypted = NULL,
-    client_secret_generation = client_secret_generation + 1,
     token_endpoint_auth_method = 'client_secret_post',
     grant_types = ARRAY['authorization_code', 'refresh_token', 'urn:ietf:params:oauth:grant-type:token-exchange'],
     scope = ARRAY['openid', 'email', 'profile'],
@@ -246,14 +242,15 @@ VALUES
    ARRAY['urn:ietf:params:oauth:grant-profile:id-jag'],
    ARRAY['client_secret_post'], clock_timestamp());
 
+-- The local fixtures store the client's secret through clientsecrets.
 -- name: LocalEMAInsertVendorClient :exec
 INSERT INTO remote_session_clients
   (id, project_id, organization_id, remote_session_issuer_id, client_id,
-   client_secret_encrypted, token_endpoint_auth_method, grant_types, scope)
+   token_endpoint_auth_method, grant_types, scope)
 VALUES
   (@id::uuid, @project_id::uuid, @org_id::text,
    @issuer_id::uuid, @client_id::text,
-   @client_secret_encrypted::text, 'client_secret_post',
+   'client_secret_post',
    ARRAY['urn:ietf:params:oauth:grant-type:jwt-bearer'],
    @scopes::text[]);
 

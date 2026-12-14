@@ -383,7 +383,7 @@ func TestFirstWrite_OpenWithACachedOrgKMSDecisionReadsAResetState(t *testing.T) 
 	_, err = ti.cipher.Open(t.Context(), cached, oauthColumns, platformOnly)
 	require.ErrorIs(t, err, orgencryption.ErrUnreadable, "a platform-only copy is unreadable while the use case stays in org_kms")
 
-	// The transition is reset to platform_key, as the demo seed does.
+	// The transition is reset to platform_key by hand.
 	_, err = repo.New(ti.conn).UpdateEncryptionTransitionState(t.Context(), repo.UpdateEncryptionTransitionStateParams{
 		State:          string(orgencryption.TransitionStatePlatformKey),
 		OrganizationID: ti.orgID,

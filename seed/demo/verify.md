@@ -614,8 +614,8 @@ open their effective assignments; the dropdown always offers compact member sear
       fields as rendered UI.
     - The client must have no inbound session issuer binding and no MCP server
       that uses it. Do not bind it to a server to populate a page: its secret
-      is an invalid ciphertext, so any request would fail with the
-      administrator misconfiguration error.
+      is an inert placeholder and its token endpoint is a reserved `.example`
+      host, so any request would fail to reach a provider.
 
 30. **Enterprise Managed Authorization**
     - Open **Team → IDP and SSO → Identity providers**. In the demo org the

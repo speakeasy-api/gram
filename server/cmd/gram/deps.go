@@ -2077,23 +2077,9 @@ func newOrgEncryption(ctx context.Context, logger *slog.Logger, c *cli.Context, 
 		return orgEncryptionDeps{Service: nil, Provisioner: nil, Transitions: newOrgEncryptionTransitions(logger, db, auditLogger, nil), FirstWriteStarter: nil}, nil
 	}
 
-	credentialID, err := uuid.Parse(rawCredentialID)
+	keys, err := orgEncryptionKeyConfig(c)
 	if err != nil {
-		return orgEncryptionDeps{}, fmt.Errorf("parse organization encryption credential id: %w", err)
-	}
-
-	keyRing := strings.TrimSpace(c.String(orgEncryptionKMSKeyRingFlag))
-	if keyRing == "" {
-		if environment != "local" {
-			return orgEncryptionDeps{}, errors.New("organization encryption kms key ring is required when a credential is configured")
-		}
-		keyRing = orgEncryptionKMSKeyRingLocalDefault
-	}
-
-	keys := orgencryption.KeyConfig{
-		KeyRing:                keyRing,
-		PlatformCredentialID:   credentialID,
-		PlatformServiceAccount: strings.TrimSpace(c.String(orgEncryptionServiceAccountFlag)),
+		return orgEncryptionDeps{}, err
 	}
 
 	clients, provisioning, err := newKMSEncryptionClients(ctx, logger, c)
@@ -2128,6 +2114,30 @@ func newOrgEncryption(ctx context.Context, logger *slog.Logger, c *cli.Context, 
 		Provisioner:       provisioner,
 		Transitions:       transitions,
 		FirstWriteStarter: starter,
+	}, nil
+}
+
+// orgEncryptionKeyConfig reads the configured platform credential and key
+// ring. The caller has checked that a credential is configured.
+func orgEncryptionKeyConfig(c *cli.Context) (orgencryption.KeyConfig, error) {
+	credentialID, err := uuid.Parse(strings.TrimSpace(c.String(orgEncryptionCredentialIDFlag)))
+	if err != nil {
+		return orgencryption.KeyConfig{}, fmt.Errorf("parse organization encryption credential id: %w", err)
+	}
+
+	keyRing := strings.TrimSpace(c.String(orgEncryptionKMSKeyRingFlag))
+	if keyRing == "" {
+		if c.String("environment") != "local" {
+			return orgencryption.KeyConfig{}, errors.New("organization encryption kms key ring is required when a credential is configured")
+		}
+		keyRing = orgEncryptionKMSKeyRingLocalDefault
+	}
+
+	return orgencryption.KeyConfig{
+		KeyRing:                      keyRing,
+		PlatformCredentialID:         credentialID,
+		PlatformServiceAccount:       strings.TrimSpace(c.String(orgEncryptionServiceAccountFlag)),
+		OpenManagedKeysAsOwnIdentity: false,
 	}, nil
 }
 

@@ -12,6 +12,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/demoseed/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 )
 
 // serversUserSession is one live user session row; offsets are Postgres
@@ -462,13 +463,10 @@ func (s *seeder) seedServers(ctx context.Context) error {
 		}
 	}
 
-	// Sealed with this environment's key so the sessions read as connected
-	// until the fixture servers phase swaps in MCP fixture tokens; the
-	// expired history rows keep it.
-	dummyAccess, err := s.enc.Encrypt([]byte(demoInertAccessToken))
-	if err != nil {
-		return fmt.Errorf("seal demo access token: %w", err)
-	}
+	// Every session holds the dummy token, stored the way the product stores
+	// tokens, so it reads as connected until the fixture servers phase swaps
+	// in MCP fixture tokens; the expired history rows keep it.
+	dummyAccess := upstreamtokens.RemoteSessionTokens{AccessToken: demoInertAccessToken, RefreshToken: "", KeepRefreshToken: false}
 	for _, account := range []struct {
 		key     string
 		person  int
@@ -477,12 +475,15 @@ func (s *seeder) seedServers(ctx context.Context) error {
 		{key: "attachment-session", person: 1, expires: 7 * 24 * time.Hour},
 		{key: "attachment-session-expired", person: 2, expires: -time.Hour},
 	} {
-		if err := s.q.ServersInsertAttachmentSession(ctx, repo.ServersInsertAttachmentSessionParams{
-			AccessTokenEncrypted: dummyAccess,
-			ID:                   s.det(account.key), UserID: user(account.person), UserSessionIssuerID: s.det("issuer-linear"),
+		sessionOrg, err := s.q.ServersInsertAttachmentSession(ctx, repo.ServersInsertAttachmentSessionParams{
+			ID: s.det(account.key), UserID: user(account.person), UserSessionIssuerID: s.det("issuer-linear"),
 			RemoteSessionClientID: s.det("remote-identity-client-linear"), ExpiresIn: pgtype.Interval{Microseconds: account.expires.Microseconds(), Days: 0, Months: 0, Valid: true},
-		}); err != nil {
+		})
+		if err != nil {
 			return fmt.Errorf("insert demo attachment session: %w", err)
+		}
+		if err := s.setSessionTokens(ctx, s.det(account.key), sessionOrg, dummyAccess); err != nil {
+			return fmt.Errorf("demo attachment session: %w", err)
 		}
 	}
 
@@ -496,9 +497,9 @@ func (s *seeder) seedServers(ctx context.Context) error {
 		{n: 6, status: "unknown", grantGeneration: 1},
 	}
 	for _, v := range validated {
-		if err := s.q.ServersInsertValidatedSession(ctx, repo.ServersInsertValidatedSessionParams{
-			AccessTokenEncrypted:  dummyAccess,
-			ID:                    s.det("validated-session-" + strconv.Itoa(int(v.n))),
+		sessionID := s.det("validated-session-" + strconv.Itoa(int(v.n)))
+		sessionOrg, err := s.q.ServersInsertValidatedSession(ctx, repo.ServersInsertValidatedSessionParams{
+			ID:                    sessionID,
 			UserID:                user(int(v.n)),
 			UserSessionIssuerID:   s.det("issuer-linear"),
 			RemoteSessionClientID: s.det("remote-identity-client-linear"),
@@ -506,8 +507,12 @@ func (s *seeder) seedServers(ctx context.Context) error {
 			Status:                v.status,
 			HoursAgo:              v.n,
 			DaysAgo:               v.n + 2,
-		}); err != nil {
+		})
+		if err != nil {
 			return fmt.Errorf("insert demo validated remote session %d: %w", v.n, err)
+		}
+		if err := s.setSessionTokens(ctx, sessionID, sessionOrg, dummyAccess); err != nil {
+			return fmt.Errorf("demo validated remote session %d: %w", v.n, err)
 		}
 	}
 
@@ -781,6 +786,9 @@ func (s *seeder) seedServersEMA(ctx context.Context) error {
 	}); err != nil {
 		return fmt.Errorf("insert demo ema identity provider client: %w", err)
 	}
+	if err := s.setClientSecret(ctx, s.det("ema-idp-client"), uuid.NullUUID{UUID: uuid.Nil, Valid: false}, demoInertClientSecret); err != nil {
+		return fmt.Errorf("demo ema identity provider client: %w", err)
+	}
 	linked, err := s.q.ServersTrustEMAIdentityProviderForInboundEMA(ctx, repo.ServersTrustEMAIdentityProviderForInboundEMAParams{
 		EmaProvider:     s.det("ema-idp"),
 		WorkforceIssuer: workforce,
@@ -832,6 +840,9 @@ func (s *seeder) seedServersEMAWiki(ctx context.Context) error {
 		IssuerID:  s.det("ema-vendor-wiki"),
 	}); err != nil {
 		return fmt.Errorf("insert demo acme wiki vendor client: %w", err)
+	}
+	if err := s.setClientSecret(ctx, s.det("ema-client-wiki"), uuid.NullUUID{UUID: proj, Valid: true}, demoInertClientSecret); err != nil {
+		return fmt.Errorf("demo acme wiki vendor client: %w", err)
 	}
 	if err := s.q.ServersStampRemoteSessionIssuer(ctx, repo.ServersStampRemoteSessionIssuerParams{
 		RemoteSessionIssuerID: s.det("ema-vendor-wiki"),

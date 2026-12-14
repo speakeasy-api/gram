@@ -408,7 +408,7 @@ INSERT INTO mcp_endpoints (id, project_id, meta_mcp_server_id, mcp_server_id, sl
 -- company identity provider. The shared workforce sign-in only trusts it for
 -- inbound EMA, so the other servers' sign-in is unaffected. Speakeasy's own
 -- issuer is not seeded: it needs a KMS signing key. Reserved example hosts
--- and invalid ciphertext keep every row inert. Locally, the Enterprise
+-- and an inert client secret keep every row inert. Locally, the Enterprise
 -- Sign-In (ID-JAG) Server signs in through it, and the local fixtures point
 -- it at the dev-idp (local_ema.go). The servers are added after role
 -- distribution, so plugins skip them.
@@ -430,14 +430,15 @@ VALUES
    'Acme Identity');
 
 -- Speakeasy's registration at the company provider. Only the local
--- Enterprise Sign-In issuer signs in through it.
+-- Enterprise Sign-In issuer signs in through it. The seed stores its secret
+-- through clientsecrets.
 -- name: ServersInsertEMAIdentityProviderClient :exec
 INSERT INTO remote_session_clients
   (id, project_id, organization_id, remote_session_issuer_id, client_id,
-   client_secret_encrypted, token_endpoint_auth_method, grant_types, scope)
+   token_endpoint_auth_method, grant_types, scope)
 VALUES
   (@id::uuid, NULL, @org_id::text, @remote_session_issuer_id::uuid,
-   'demo-acme-identity-sign-in', 'DEMO-NOT-VALID-CIPHERTEXT',
+   'demo-acme-identity-sign-in',
    'client_secret_basic', ARRAY['authorization_code', 'refresh_token'],
    ARRAY['openid', 'profile', 'email']);
 
@@ -456,8 +457,8 @@ WHERE id = @workforce_issuer::uuid
 -- disabled and display-only in every org. The server has no sign-in of its
 -- own: on the workforce issuer it would be that issuer's only consumer, and so
 -- owed every client bound there. Its service has not accepted a provider yet,
--- and it carries a saved provider order. Reserved example hosts and invalid
--- ciphertext keep every row inert.
+-- and it carries a saved provider order. Reserved example hosts and an inert
+-- client secret keep every row inert.
 -- name: ServersInsertEMAWikiRemoteMCPServer :exec
 INSERT INTO remote_mcp_servers (id, project_id, name, slug, transport_type, url) VALUES
   (@id::uuid, @project_id::uuid, 'Acme Wiki', 'acme-wiki',
@@ -483,14 +484,15 @@ VALUES
    ARRAY['urn:ietf:params:oauth:grant-profile:id-jag'],
    ARRAY['client_secret_basic']);
 
+-- The seed stores the client's secret through clientsecrets.
 -- name: ServersInsertEMAWikiVendorClient :exec
 INSERT INTO remote_session_clients
   (id, project_id, organization_id, remote_session_issuer_id, client_id,
-   client_secret_encrypted, token_endpoint_auth_method, grant_types, scope)
+   token_endpoint_auth_method, grant_types, scope)
 VALUES
   (@id::uuid, @project_id::uuid, @org_id::text,
    @issuer_id::uuid, 'demo-acme-wiki-client',
-   'DEMO-NOT-VALID-CIPHERTEXT', 'client_secret_basic',
+   'client_secret_basic',
    ARRAY['authorization_code', 'urn:ietf:params:oauth:grant-type:jwt-bearer'],
    ARRAY['pages:read']);
 
@@ -573,8 +575,8 @@ VALUES
 -- mcp_servers.remote_session_issuer_id derivation above would come out NULL.
 -- Reserved example endpoints and no refresh token keep this display fixture
 -- from becoming a usable outbound credential while its dummy access token,
--- encrypted at seed time, reads as connected. A held re-check lease keeps the
--- idle re-check from presenting it anywhere.
+-- stored through upstreamtokens, reads as connected. A held re-check lease
+-- keeps the idle re-check from presenting it anywhere.
 -- name: ServersInsertAttachmentClient :exec
 INSERT INTO remote_session_clients
   (id, project_id, organization_id, remote_session_issuer_id, client_id,
@@ -585,10 +587,12 @@ VALUES (@id::uuid, @project_id::uuid, @org_id::text,
         -- No scope of its own: the resource pin decides once discovery is on.
         NULL, TRUE);
 
--- name: ServersInsertAttachmentSession :exec
+-- The seed stores the session's token through upstreamtokens, for the
+-- organization this returns.
+-- name: ServersInsertAttachmentSession :one
 INSERT INTO remote_sessions
   (id, subject_urn, user_session_issuer_id, remote_session_client_id, organization_id,
-   access_token_encrypted, access_expires_at, auto_refresh, scopes,
+   access_expires_at, auto_refresh, scopes,
    upstream_display_name, created_at, last_used_at, last_refresh_attempt_at)
 VALUES (@id::uuid,
         'user:' || @user_id::text, @user_session_issuer_id::uuid,
@@ -597,21 +601,23 @@ VALUES (@id::uuid,
          LEFT JOIN projects AS project ON project.id = client.project_id
          JOIN organization_metadata AS org ON org.id = COALESCE(project.organization_id, client.organization_id)
          WHERE client.id = @remote_session_client_id::uuid),
-        @access_token_encrypted::text, now() + @expires_in::interval, false,
+        now() + @expires_in::interval, false,
         ARRAY['releases:read'], 'Fictional release account',
-        now() - interval '3 days', now() - interval '40 minutes', now() + interval '10 years');
+        now() - interval '3 days', now() - interval '40 minutes', now() + interval '10 years')
+RETURNING organization_id;
 
 -- Outbound sessions on the Example OAuth server's CIMD client, one per last-validation outcome
 -- plus one never validated, so the admin server health page shows every
--- validation state. Written with a dummy token and a held re-check lease; the
+-- validation state. Written with a held re-check lease, and the seed stores a
+-- dummy token through upstreamtokens, for the organization this returns; the
 -- fixture servers phase (fixture_servers.go) swaps in MCP fixture tokens and
 -- releases the lease. grant_generation above 1 records re-authorizations.
 -- An empty status is the never-validated session (NULL status and
 -- last_validated_at).
--- name: ServersInsertValidatedSession :exec
+-- name: ServersInsertValidatedSession :one
 INSERT INTO remote_sessions
   (id, subject_urn, user_session_issuer_id, remote_session_client_id, organization_id,
-   access_token_encrypted, access_expires_at, auto_refresh, scopes,
+   access_expires_at, auto_refresh, scopes,
    grant_generation, last_validated_at, validation_status, created_at, last_used_at,
    last_refresh_attempt_at)
 VALUES (@id::uuid,
@@ -621,11 +627,12 @@ VALUES (@id::uuid,
          LEFT JOIN projects AS project ON project.id = client.project_id
          JOIN organization_metadata AS org ON org.id = COALESCE(project.organization_id, client.organization_id)
          WHERE client.id = @remote_session_client_id::uuid),
-        @access_token_encrypted::text, now() + interval '7 days', false,
+        now() + interval '7 days', false,
         ARRAY['notes:read'], @grant_generation::bigint,
         CASE WHEN @status::text <> '' THEN now() - make_interval(hours => @hours_ago::int) END,
         NULLIF(@status::text, ''), now() - make_interval(days => @days_ago::int),
-        now() - make_interval(hours => @hours_ago::int), now() + interval '10 years');
+        now() - make_interval(hours => @hours_ago::int), now() + interval '10 years')
+RETURNING organization_id;
 
 -- Many principals can reference one exact human-owned session. Reconnecting
 -- must never silently replace these references with a different session.

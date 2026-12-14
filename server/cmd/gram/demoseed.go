@@ -1,8 +1,10 @@
 package gram
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/url"
 	"os"
@@ -10,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/urfave/cli/v2"
 	"go.opentelemetry.io/otel"
 
@@ -21,6 +24,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcpauthz"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts/dailyoutcomes"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
+	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 	"github.com/speakeasy-api/gram/server/internal/staff"
 	slackapi "github.com/speakeasy-api/gram/server/internal/thirdparty/slack/api"
 )
@@ -66,7 +70,7 @@ func newDemoSeedCommand() *cli.Command {
 			},
 			&cli.StringFlag{
 				Name:    "encryption-key",
-				Usage:   "Key for App level AES encryption, which seals the demo sessions' dummy token and the local Slack test app token",
+				Usage:   "Key for App level AES encryption, the platform key the seeded OAuth values and the local Slack test app token are sealed with while their organization uses it",
 				EnvVars: []string{"GRAM_ENCRYPTION_KEY"},
 			},
 			&cli.StringFlag{
@@ -179,11 +183,29 @@ func newDemoSeedCommand() *cli.Command {
 				return fmt.Errorf("create encryption client (set GRAM_ENCRYPTION_KEY): %w", err)
 			}
 
+			// The seeded OAuth values are stored the way the server stores
+			// them, so they follow each seeded organization's organization
+			// encryption state. Built before any seed writes, so a failure
+			// here leaves the previous data in place.
+			orgEncryption, err := newDemoSeedOrgEncryption(ctx, logger, c, db)
+			if err != nil {
+				return fmt.Errorf("demo seed organization encryption: %w", err)
+			}
+			seedEncryption := demoseed.Encryption{
+				ClientSecrets:                      orgEncryption.ClientSecrets(logger, enc),
+				Tokens:                             orgEncryption.UpstreamTokens(logger, enc),
+				PinMissingTransitionsToPlatformKey: orgEncryption.FirstWriteStarter == nil,
+			}
+
 			if !c.Bool("local") {
-				if err := demoseed.Run(ctx, logger, db, ch, blob, enc, issuerURL, c.String("server-url"), demoseed.DefaultSpec()); err != nil {
+				if err := demoseed.Run(ctx, logger, db, ch, blob, seedEncryption, issuerURL, c.String("server-url"), demoseed.DefaultSpec()); err != nil {
 					return fmt.Errorf("apply seed: %w", err)
 				}
 				return nil
+			}
+
+			if upstreams.ServerURL != nil {
+				upstreams.ClientSecrets = seedEncryption.ClientSecrets
 			}
 
 			slack := demoseed.LocalSlackOptions{BotToken: "", SlackEmail: c.String("local-slack-email"), Credentials: nil, Slack: nil}
@@ -191,12 +213,7 @@ func newDemoSeedCommand() *cli.Command {
 				slack.BotToken = token
 				// The local server's organization encryption, so the fixture can
 				// reseed an organization enrolled in Slack workspace token
-				// encryption. Built before the tenant seed deletes the existing
-				// connection, so a failure here leaves that connection in place.
-				orgEncryption, err := newOrgEncryption(ctx, logger, c, db, newGCPIdentity(ctx, logger, c), newAuditLogger(), otel.GetMeterProvider())
-				if err != nil {
-					return fmt.Errorf("local seed organization encryption: %w", err)
-				}
+				// encryption.
 				slack.Credentials = orgEncryption.SlackDirectoryCredentials(logger, enc)
 				slack.Slack = slackapi.NewClient("", guardian.NewDefaultPolicy(otel.GetTracerProvider()).Client())
 			}
@@ -211,7 +228,7 @@ func newDemoSeedCommand() *cli.Command {
 			// one that lifts the BookDemo gate, so a demo-org failure
 			// (ClickHouse is the flaky half locally) leaves a usable
 			// environment behind.
-			if err := demoseed.Run(ctx, logger, db, ch, blob, enc, issuerURL, c.String("server-url"), demoseed.LocalSpec()); err != nil {
+			if err := demoseed.Run(ctx, logger, db, ch, blob, seedEncryption, issuerURL, c.String("server-url"), demoseed.LocalSpec()); err != nil {
 				return fmt.Errorf("apply seed: %w", err)
 			}
 
@@ -251,7 +268,7 @@ func newDemoSeedCommand() *cli.Command {
 				return fmt.Errorf("apply local fixtures: %w", err)
 			}
 
-			if err := demoseed.Run(ctx, logger, db, ch, blob, enc, issuerURL, c.String("server-url"), demoseed.DefaultSpec()); err != nil {
+			if err := demoseed.Run(ctx, logger, db, ch, blob, seedEncryption, issuerURL, c.String("server-url"), demoseed.DefaultSpec()); err != nil {
 				return fmt.Errorf("apply demo org seed: %w", err)
 			}
 
@@ -282,11 +299,66 @@ func newDemoSeedCommand() *cli.Command {
 	}
 }
 
+// newDemoSeedOrgEncryption builds the organization encryption the seed stores
+// OAuth values with. Without a platform credential it serves organizations in
+// platform_key only, in any environment, so the seed keeps running in a
+// deployment that has not configured organization encryption for it. A seeded
+// organization in any other state then fails the run closed: nothing is
+// stored under the platform key for it.
+//
+// With a platform credential the environment must be set explicitly. Local
+// and test seeds get the server's organization encryption, so a fresh
+// database starts its organizations in org_kms. Elsewhere the seed only uses
+// the keys organizations already have, opened as its own identity: it never
+// creates a key or a data key, never starts or changes a transition, and
+// never impersonates the platform service account, which reaches every
+// organization's key. Its service account then needs nothing beyond decrypt
+// on the seeded organization's managed key. An organization without
+// transition rows is written under the platform key, as in platform_key.
+func newDemoSeedOrgEncryption(ctx context.Context, logger *slog.Logger, c *cli.Context, db *pgxpool.Pool) (orgEncryptionDeps, error) {
+	readOnly := orgEncryptionDeps{Service: nil, Provisioner: nil, Transitions: newOrgEncryptionTransitions(logger, db, newAuditLogger(), nil), FirstWriteStarter: nil}
+	configured := strings.TrimSpace(c.String(orgEncryptionCredentialIDFlag)) != ""
+	if configured && !c.IsSet("environment") {
+		// The environment defaults to local, which provisions keys with the
+		// in-process KMS stand-in. With a deployment's settings and no
+		// environment, that would mint stand-in keys into its database.
+		return orgEncryptionDeps{}, errors.New("organization encryption is configured but GRAM_ENVIRONMENT is not: set it explicitly, to local for a local stack")
+	}
+	switch {
+	case !configured && !c.Bool(orgEncryptionDisabledFlag):
+		logger.WarnContext(ctx, "demo seed organization encryption is unavailable: no platform credential configured, so seeded organizations must be in platform_key")
+		return readOnly, nil
+	case !configured || slices.Contains(orgEncryptionOptionalEnvironments, c.String("environment")):
+		return newOrgEncryption(ctx, logger, c, db, newGCPIdentity(ctx, logger, c), newAuditLogger(), otel.GetMeterProvider())
+	case c.Bool(orgEncryptionDisabledFlag):
+		return orgEncryptionDeps{}, errors.New("organization encryption is disabled but a platform credential is configured: unset GRAM_ORG_ENCRYPTION_DISABLED or GRAM_ORG_ENCRYPTION_CREDENTIAL_ID")
+	}
+
+	keys, err := orgEncryptionKeyConfig(c)
+	if err != nil {
+		return orgEncryptionDeps{}, err
+	}
+	keys.OpenManagedKeysAsOwnIdentity = true
+
+	clients, _, err := newKMSEncryptionClients(ctx, logger, c)
+	if err != nil {
+		return orgEncryptionDeps{}, err
+	}
+	service, err := orgencryption.NewService(logger, db, newGCPIdentity(ctx, logger, c), clients, keys)
+	if err != nil {
+		return orgEncryptionDeps{}, fmt.Errorf("build organization encryption service: %w", err)
+	}
+
+	logger.InfoContext(ctx, "demo seed organization encryption is enabled: existing managed keys only, opened as the seed's own identity")
+	readOnly.Service = service
+	return readOnly, nil
+}
+
 // localUpstreamOptions reads the settings of the servers the local seed
 // wires through the developer's machine. Without a server URL they keep the
 // shared seed's setup.
 func localUpstreamOptions(c *cli.Context) (demoseed.LocalUpstreamOptions, error) {
-	opts := demoseed.LocalUpstreamOptions{ServerURL: nil, Encryption: nil, DevIDPURL: "", DevIDPClientID: "", HTTPClient: nil, Policy: nil, CacheDir: ""}
+	opts := demoseed.LocalUpstreamOptions{ServerURL: nil, ClientSecrets: nil, DevIDPURL: "", DevIDPClientID: "", HTTPClient: nil, Policy: nil, CacheDir: ""}
 	raw := c.String("server-url")
 	if raw == "" || raw == "unset" {
 		return opts, nil
@@ -295,12 +367,7 @@ func localUpstreamOptions(c *cli.Context) (demoseed.LocalUpstreamOptions, error)
 	if err != nil {
 		return opts, fmt.Errorf("GRAM_SERVER_URL: %w", err)
 	}
-	encryptionClient, err := encryption.New(c.String("encryption-key"))
-	if err != nil {
-		return opts, fmt.Errorf("create encryption client for the local upstreams: %w", err)
-	}
 	opts.ServerURL = serverURL
-	opts.Encryption = encryptionClient
 	devIDPURL, err := parseDevIDPURL(c.String("local-devidp-url"))
 	if err != nil {
 		return opts, fmt.Errorf("GRAM_DEVIDP_EXTERNAL_URL: %w", err)

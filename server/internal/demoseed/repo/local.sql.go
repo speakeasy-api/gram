@@ -242,25 +242,25 @@ func (q *Queries) LocalEMAInsertUserSessionIssuer(ctx context.Context, arg Local
 const localEMAInsertVendorClient = `-- name: LocalEMAInsertVendorClient :exec
 INSERT INTO remote_session_clients
   (id, project_id, organization_id, remote_session_issuer_id, client_id,
-   client_secret_encrypted, token_endpoint_auth_method, grant_types, scope)
+   token_endpoint_auth_method, grant_types, scope)
 VALUES
   ($1::uuid, $2::uuid, $3::text,
    $4::uuid, $5::text,
-   $6::text, 'client_secret_post',
+   'client_secret_post',
    ARRAY['urn:ietf:params:oauth:grant-type:jwt-bearer'],
-   $7::text[])
+   $6::text[])
 `
 
 type LocalEMAInsertVendorClientParams struct {
-	ID                    uuid.UUID
-	ProjectID             uuid.UUID
-	OrgID                 string
-	IssuerID              uuid.UUID
-	ClientID              string
-	ClientSecretEncrypted string
-	Scopes                []string
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+	OrgID     string
+	IssuerID  uuid.UUID
+	ClientID  string
+	Scopes    []string
 }
 
+// The local fixtures store the client's secret through clientsecrets.
 func (q *Queries) LocalEMAInsertVendorClient(ctx context.Context, arg LocalEMAInsertVendorClientParams) error {
 	_, err := q.db.Exec(ctx, localEMAInsertVendorClient,
 		arg.ID,
@@ -268,7 +268,6 @@ func (q *Queries) LocalEMAInsertVendorClient(ctx context.Context, arg LocalEMAIn
 		arg.OrgID,
 		arg.IssuerID,
 		arg.ClientID,
-		arg.ClientSecretEncrypted,
 		arg.Scopes,
 	)
 	return err
@@ -363,33 +362,27 @@ func (q *Queries) LocalEMAPointIdentityProvider(ctx context.Context, arg LocalEM
 const localEMAPointIdentityProviderClient = `-- name: LocalEMAPointIdentityProviderClient :execrows
 UPDATE remote_session_clients
 SET client_id = $1::text,
-    client_secret_encrypted = $2::text,
-    -- A replaced secret is a new revision, and the organization-key copy
-    -- would hold the previous secret.
-    client_secret_org_encrypted = NULL,
-    client_secret_generation = client_secret_generation + 1,
     token_endpoint_auth_method = 'client_secret_post',
     grant_types = ARRAY['authorization_code', 'refresh_token', 'urn:ietf:params:oauth:grant-type:token-exchange'],
     scope = ARRAY['openid', 'email', 'profile'],
-    callback_base_url = $3::text,
+    callback_base_url = $2::text,
     updated_at = clock_timestamp()
-WHERE id = $4::uuid AND organization_id = $5::text AND project_id IS NULL AND deleted IS FALSE
+WHERE id = $3::uuid AND organization_id = $4::text AND project_id IS NULL AND deleted IS FALSE
 `
 
 type LocalEMAPointIdentityProviderClientParams struct {
-	ClientID              string
-	ClientSecretEncrypted string
-	CallbackBaseUrl       string
-	ID                    uuid.UUID
-	OrganizationID        string
+	ClientID        string
+	CallbackBaseUrl string
+	ID              uuid.UUID
+	OrganizationID  string
 }
 
-// Speakeasy's registration at the dev-idp: its static login client, with the
-// checked-in local secret the dev-idp EMA app also holds.
+// Speakeasy's registration at the dev-idp: its static login client. The
+// local fixtures then store the checked-in local secret the dev-idp EMA app
+// also holds through clientsecrets, which counts the new revision.
 func (q *Queries) LocalEMAPointIdentityProviderClient(ctx context.Context, arg LocalEMAPointIdentityProviderClientParams) (int64, error) {
 	result, err := q.db.Exec(ctx, localEMAPointIdentityProviderClient,
 		arg.ClientID,
-		arg.ClientSecretEncrypted,
 		arg.CallbackBaseUrl,
 		arg.ID,
 		arg.OrganizationID,

@@ -184,3 +184,78 @@ func newOrgEncryptionCLIContext(t *testing.T, values map[string]string) *cli.Con
 
 	return cli.NewContext(cli.NewApp(), set, nil)
 }
+
+// A deployed demo seed only uses the keys organizations already have, so its
+// service account needs no right to create keys; local and test seeds start
+// organizations in org_kms like the server.
+func TestNewDemoSeedOrgEncryption(t *testing.T) {
+	t.Parallel()
+
+	configured := func(environment string) map[string]string {
+		return map[string]string{
+			"environment":                   environment,
+			orgEncryptionCredentialIDFlag:   testOrgEncryptionCredentialID,
+			orgEncryptionKMSKeyRingFlag:     testOrgEncryptionKeyRing,
+			orgEncryptionServiceAccountFlag: testOrgEncryptionServiceAccount,
+		}
+	}
+
+	for _, tc := range []struct {
+		name            string
+		values          map[string]string
+		wantService     bool
+		wantProvisioner bool
+	}{
+		{name: "prod without credential", values: map[string]string{"environment": "prod"}, wantService: false, wantProvisioner: false},
+		{name: "prod disabled", values: map[string]string{"environment": "prod", orgEncryptionDisabledFlag: "true"}, wantService: false, wantProvisioner: false},
+		{name: "prod with credential", values: configured("prod"), wantService: true, wantProvisioner: false},
+		{name: "dev with credential", values: configured("dev"), wantService: true, wantProvisioner: false},
+		{name: "test with credential", values: configured("test"), wantService: true, wantProvisioner: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			deps, err := newDemoSeedOrgEncryption(t.Context(), testenv.NewLogger(t), newOrgEncryptionCLIContext(t, tc.values), nil)
+			require.NoError(t, err)
+			require.NotNil(t, deps.Transitions)
+			require.Equal(t, tc.wantService, deps.Service != nil, "service")
+			require.Equal(t, tc.wantProvisioner, deps.Provisioner != nil, "provisioner")
+			require.Equal(t, tc.wantProvisioner, deps.FirstWriteStarter != nil, "first write starter")
+			if !tc.wantProvisioner {
+				_, err = deps.Transitions.Enroll(t.Context(), "org_test", orgencryption.UseCaseOAuthClientSecrets, orgencryption.SystemActor())
+				require.Error(t, err, "the seed cannot change transition state")
+			}
+		})
+	}
+}
+
+func TestNewDemoSeedOrgEncryptionRejectsDisabledWithCredential(t *testing.T) {
+	t.Parallel()
+
+	_, err := newDemoSeedOrgEncryption(t.Context(), testenv.NewLogger(t), newOrgEncryptionCLIContext(t, map[string]string{
+		"environment":                   "prod",
+		orgEncryptionDisabledFlag:       "true",
+		orgEncryptionCredentialIDFlag:   testOrgEncryptionCredentialID,
+		orgEncryptionKMSKeyRingFlag:     testOrgEncryptionKeyRing,
+		orgEncryptionServiceAccountFlag: testOrgEncryptionServiceAccount,
+	}), nil)
+	require.ErrorContains(t, err, "organization encryption is disabled but a platform credential is configured")
+}
+
+// The seed's environment defaults to local, which provisions keys with the
+// in-process KMS stand-in, so with a platform credential it must be set
+// explicitly rather than default into a deployment's database.
+func TestNewDemoSeedOrgEncryptionRequiresAnExplicitEnvironment(t *testing.T) {
+	t.Parallel()
+
+	_, err := newDemoSeedOrgEncryption(t.Context(), testenv.NewLogger(t), newOrgEncryptionCLIContext(t, map[string]string{
+		orgEncryptionCredentialIDFlag:   testOrgEncryptionCredentialID,
+		orgEncryptionKMSKeyRingFlag:     testOrgEncryptionKeyRing,
+		orgEncryptionServiceAccountFlag: testOrgEncryptionServiceAccount,
+	}), nil)
+	require.ErrorContains(t, err, "GRAM_ENVIRONMENT")
+
+	deps, err := newDemoSeedOrgEncryption(t.Context(), testenv.NewLogger(t), newOrgEncryptionCLIContext(t, map[string]string{}), nil)
+	require.NoError(t, err, "without a credential the seed serves platform_key in any environment")
+	require.Nil(t, deps.Service)
+}

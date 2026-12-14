@@ -22,12 +22,8 @@ func (s *seeder) postflight(ctx context.Context) error {
 		return fmt.Errorf("expected one illustrative custom domain, got %d", domains)
 	}
 
-	oauthTransitions, err := s.q.OrgCountOAuthTransitionsInPlatformKey(ctx, s.orgID())
-	if err != nil {
-		return fmt.Errorf("count oauth encryption transitions in platform_key: %w", err)
-	}
-	if oauthTransitions != 2 {
-		return fmt.Errorf("expected both oauth use cases in platform_key, got %d", oauthTransitions)
+	if err := s.postflightEncryption(ctx); err != nil {
+		return err
 	}
 
 	count, err := s.q.PostflightCountRegistryPromotionCandidates(ctx, repo.PostflightCountRegistryPromotionCandidatesParams{OrgID: s.orgID(), ProjectID: s.projectID()})
@@ -47,6 +43,23 @@ func (s *seeder) postflight(ctx context.Context) error {
 		return err
 	}
 	return s.postflightChannels(ctx)
+}
+
+// postflightEncryption fails the run when any of the tenant's OAuth values
+// is missing a copy its organization encryption transition state writes, or
+// holds a platform-key copy after the organization's were cleared, so the
+// seeded organization never holds values waiting for the backfill or values
+// nothing can read, whatever state it is in.
+func (s *seeder) postflightEncryption(ctx context.Context) error {
+	mismatched, err := s.q.PostflightCountOAuthValuesMissingStateCopies(ctx, s.orgID())
+	if err != nil {
+		return fmt.Errorf("count oauth values not stored as their transition state writes: %w", err)
+	}
+	if mismatched != 0 {
+		return fmt.Errorf("%d seeded oauth values are not stored as their transition state writes", mismatched)
+	}
+
+	return nil
 }
 
 // postflightCountCheck is one count query and the condition that fails it.

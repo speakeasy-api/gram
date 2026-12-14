@@ -117,6 +117,9 @@ func NewProvisioner(logger *slog.Logger, db *pgxpool.Pool, identity *gcpauth.Ide
 	if err := cfg.Keys.validate(); err != nil {
 		return nil, err
 	}
+	if cfg.Keys.OpenManagedKeysAsOwnIdentity {
+		return nil, errors.New("organization encryption provisioner must reach keys through the platform credential")
+	}
 	if cfg.SwitchGracePeriod <= 0 {
 		cfg.SwitchGracePeriod = DefaultSwitchGracePeriod
 	}

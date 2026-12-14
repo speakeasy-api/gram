@@ -7,7 +7,6 @@ import (
 	"context"
 	"net/url"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -16,8 +15,6 @@ import (
 
 	"github.com/speakeasy-api/gram/dev-idp/pkg/devidentity"
 	accessrepo "github.com/speakeasy-api/gram/server/internal/access/repo"
-	"github.com/speakeasy-api/gram/server/internal/aivendors"
-	"github.com/speakeasy-api/gram/server/internal/aivendors/catalogseed"
 	"github.com/speakeasy-api/gram/server/internal/assets"
 	"github.com/speakeasy-api/gram/server/internal/assets/assetstest"
 	"github.com/speakeasy-api/gram/server/internal/demoseed/demoseedtest"
@@ -80,10 +77,7 @@ func seedLocalPostgres(ctx context.Context, t *testing.T, db *pgxpool.Pool, spec
 
 func seedNativePostgres(ctx context.Context, t *testing.T, db *pgxpool.Pool, spec Spec) {
 	t.Helper()
-	logger := testenv.NewLogger(t)
-	require.NoError(t, catalogseed.EnsureCatalog(ctx, db))
-	_, err := seedPostgres(ctx, logger, db, assetstest.NewTestBlobStore(t), testenv.NewEncryptionClient(t), testAssistantIssuerURL, testServerURL, spec, aivendors.CompiledSnapshot(), time.Time{})
-	require.NoError(t, err)
+	seedPostgresWith(ctx, t, db, spec, platformKeyEncryption(t, db, testenv.NewEncryptionClient(t)))
 }
 
 // TestLocalFixturesAfterLogin covers the database a developer actually has

@@ -15,12 +15,7 @@ import (
 
 // guardExemptFiles are queries files that write a column named like a stored
 // token copy but are not covered by this guard, relative to this package.
-var guardExemptFiles = map[string]string{
-	// The demo seed stores placeholder tokens for the demo organization,
-	// which stays in platform_key. Moving it onto Tokens is a follow-up.
-	"../../../internal/demoseed/queries/04_fixture.sql": "demo placeholder",
-	"../../../internal/demoseed/queries/04_servers.sql": "demo placeholder",
-}
+var guardExemptFiles = map[string]string{}
 
 // tokenValues are the bare names of the values the use case holds. Each is
 // stored as <value>_encrypted and <value>_org_encrypted.

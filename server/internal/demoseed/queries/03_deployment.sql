@@ -101,14 +101,14 @@ VALUES
    'https://learn.jamf.com/r/en-US/jamf-pro-documentation-current/API_Roles_and_Clients',
    NULL);
 
+-- The seed stores the client's secret through clientsecrets.
 -- name: DeployInsertJamfClient :exec
 INSERT INTO remote_session_clients
   (id, project_id, organization_id, remote_session_issuer_id, client_id,
-   client_secret_encrypted, token_endpoint_auth_method, grant_types, scope,
-   credential_owner)
+   token_endpoint_auth_method, grant_types, scope, credential_owner)
 VALUES
   (@id, @project_id::uuid, @organization_id::text, @remote_session_issuer_id,
-   'demo-jamf-pro-api-client', 'DEMO-NOT-VALID-CIPHERTEXT', 'client_secret_post',
+   'demo-jamf-pro-api-client', 'client_secret_post',
    ARRAY['client_credentials'], NULL, 'self');
 
 -- name: DeployInsertCIMDClient :exec
