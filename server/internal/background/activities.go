@@ -69,6 +69,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcpapproval/researchagent"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts/dailyoutcomes"
+	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts/problemalerts"
 	"github.com/speakeasy-api/gram/server/internal/metering"
 	"github.com/speakeasy-api/gram/server/internal/oktaapplications"
 	"github.com/speakeasy-api/gram/server/internal/organizations/orgprovision"
@@ -155,6 +156,7 @@ type Activities struct {
 	promoteStagedTelemetry           *activities.PromoteStagedTelemetry
 	listStagedTelemetryProjects      *activities.ListStagedTelemetryProjects
 	mcpConnectionOutcomesDaily       *activities.MCPConnectionOutcomesDaily
+	mcpConnectionProblemAlerts       *activities.MCPConnectionProblemAlerts
 	generateChatTitle                *activities.GenerateChatTitle
 	memoryDigests                    *activities.MemoryDigests
 	processDeployment                *activities.ProcessDeployment
@@ -488,6 +490,7 @@ func NewActivities(
 		promoteStagedTelemetry:           activities.NewPromoteStagedTelemetry(logger, chConn, cacheAdapter, telemetryLogPublisher),
 		listStagedTelemetryProjects:      activities.NewListStagedTelemetryProjects(logger, chConn),
 		mcpConnectionOutcomesDaily:       activities.NewMCPConnectionOutcomesDaily(logger, meterProvider, db, chConn, staffOrg),
+		mcpConnectionProblemAlerts:       activities.NewMCPConnectionProblemAlerts(logger, db, chConn, connectionLogsEnabled(productFeatures)),
 		generateChatTitle:                activities.NewGenerateChatTitle(logger, db, chatClient, transcripts),
 		memoryDigests:                    activities.NewMemoryDigests(logger, db, chatClient),
 		processDeployment:                activities.NewProcessDeployment(logger, tracerProvider, meterProvider, guardianPolicy, db, features, assetStorage, billingRepo),
@@ -943,6 +946,24 @@ func (a *Activities) PlanMCPConnectionOutcomeDays(ctx context.Context, args acti
 
 func (a *Activities) BuildMCPConnectionOutcomesDay(ctx context.Context, args activities.BuildMCPConnectionOutcomesDayArgs) (*dailyoutcomes.Result, error) {
 	return a.mcpConnectionOutcomesDaily.Build(ctx, args) //nolint:wrapcheck // wrapped by the activity, and a non-retryable error must keep its type
+}
+
+func (a *Activities) ReportMCPConnectionProblems(ctx context.Context) (*problemalerts.Result, error) {
+	return a.mcpConnectionProblemAlerts.Do(ctx)
+}
+
+// connectionLogsEnabled is the logs check connection reads take. Without a feature client no organization reads as on.
+func connectionLogsEnabled(features *productfeatures.Client) func(context.Context, string) (bool, error) {
+	return func(ctx context.Context, organizationID string) (bool, error) {
+		if features == nil {
+			return false, nil
+		}
+		enabled, err := features.IsFeatureEnabled(ctx, organizationID, productfeatures.FeatureLogs)
+		if err != nil {
+			return false, fmt.Errorf("check logs enabled: %w", err)
+		}
+		return enabled, nil
+	}
 }
 
 func (a *Activities) SegmentChat(ctx context.Context, input resolution_activities.SegmentChatArgs) (*resolution_activities.SegmentChatOutput, error) {

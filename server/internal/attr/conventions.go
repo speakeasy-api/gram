@@ -975,6 +975,31 @@ const (
 	// TestEventIDKey is shared by every record one data export test sends, so a destination can find them.
 	TestEventIDKey = attribute.Key("speakeasy.test_event_id")
 
+	// ConnectionProblemRuleKey is the rule that listed a suspected connection problem, such as same_server.
+	ConnectionProblemRuleKey = attribute.Key("gram.connection.problem.rule")
+	// ConnectionProblemPartKey is the part of the connection a suspected problem is about.
+	ConnectionProblemPartKey = attribute.Key("gram.connection.problem.part")
+	// ConnectionProblemPeopleKey counts the people in a suspected connection problem.
+	ConnectionProblemPeopleKey = attribute.Key("gram.connection.problem.people")
+	// ConnectionProblemKeyKey identifies one suspected connection problem across reads, without naming a person.
+	ConnectionProblemKeyKey = attribute.Key("gram.connection.problem.key")
+	// ConnectionProblemScopeKey is what a suspected connection problem is about: server, service, app_version or person.
+	ConnectionProblemScopeKey = attribute.Key("gram.connection.problem.scope")
+	// ConnectionProblemAlertsCandidatesKey counts the projects a problem alerts run found with recent failures.
+	ConnectionProblemAlertsCandidatesKey = attribute.Key("gram.connection.problem_alerts.candidates")
+	// ConnectionProblemAlertsReadKey counts the projects a problem alerts run read.
+	ConnectionProblemAlertsReadKey = attribute.Key("gram.connection.problem_alerts.read")
+	// ConnectionProblemAlertsFailedKey counts the projects whose read failed in a problem alerts run.
+	ConnectionProblemAlertsFailedKey = attribute.Key("gram.connection.problem_alerts.failed")
+	// ConnectionProblemAlertsLeftOutKey counts the projects a problem alerts run did not start within its budget.
+	ConnectionProblemAlertsLeftOutKey = attribute.Key("gram.connection.problem_alerts.left_out")
+	// ConnectionProblemAlertsTruncatedKey reports more candidate projects than a problem alerts run reads.
+	ConnectionProblemAlertsTruncatedKey = attribute.Key("gram.connection.problem_alerts.truncated")
+	// ConnectionProblemAlertsLogsOffKey counts the projects a problem alerts run skipped because their organization's logs are off.
+	ConnectionProblemAlertsLogsOffKey = attribute.Key("gram.connection.problem_alerts.logs_off")
+	// ConnectionProblemAlertsReportedKey counts the problems a problem alerts run logged.
+	ConnectionProblemAlertsReportedKey = attribute.Key("gram.connection.problem_alerts.reported")
+
 	ConnectionDropCountsKey           = attribute.Key("gram.connection.drop_counts")
 	ConnectionDropReasonKey           = attribute.Key("gram.connection.drop_reason")
 	ConnectionOutcomeKey              = attribute.Key("gram.connection.outcome")
@@ -3679,6 +3704,47 @@ func ConnectionProvider(v string) attribute.KeyValue { return ConnectionProvider
 func ConnectionReason(v string) attribute.KeyValue   { return ConnectionReasonKey.String(v) }
 func ConnectionStep(v string) attribute.KeyValue     { return ConnectionStepKey.String(v) }
 func ConnectionWhoFixes(v string) attribute.KeyValue { return ConnectionWhoFixesKey.String(v) }
+
+func SlogConnectionReason(v string) slog.Attr { return slog.String(string(ConnectionReasonKey), v) }
+func SlogConnectionWhoFixes(v string) slog.Attr {
+	return slog.String(string(ConnectionWhoFixesKey), v)
+}
+func SlogConnectionProblemRule(v string) slog.Attr {
+	return slog.String(string(ConnectionProblemRuleKey), v)
+}
+func SlogConnectionProblemPart(v string) slog.Attr {
+	return slog.String(string(ConnectionProblemPartKey), v)
+}
+func SlogConnectionProblemPeople(v int) slog.Attr {
+	return slog.Int(string(ConnectionProblemPeopleKey), v)
+}
+func SlogConnectionProblemKey(v string) slog.Attr {
+	return slog.String(string(ConnectionProblemKeyKey), v)
+}
+func SlogConnectionProblemAlertsLogsOff(v int) slog.Attr {
+	return slog.Int(string(ConnectionProblemAlertsLogsOffKey), v)
+}
+func SlogConnectionProblemScope(v string) slog.Attr {
+	return slog.String(string(ConnectionProblemScopeKey), v)
+}
+func SlogConnectionProblemAlertsCandidates(v int) slog.Attr {
+	return slog.Int(string(ConnectionProblemAlertsCandidatesKey), v)
+}
+func SlogConnectionProblemAlertsRead(v int) slog.Attr {
+	return slog.Int(string(ConnectionProblemAlertsReadKey), v)
+}
+func SlogConnectionProblemAlertsFailed(v int) slog.Attr {
+	return slog.Int(string(ConnectionProblemAlertsFailedKey), v)
+}
+func SlogConnectionProblemAlertsLeftOut(v int) slog.Attr {
+	return slog.Int(string(ConnectionProblemAlertsLeftOutKey), v)
+}
+func SlogConnectionProblemAlertsTruncated(v bool) slog.Attr {
+	return slog.Bool(string(ConnectionProblemAlertsTruncatedKey), v)
+}
+func SlogConnectionProblemAlertsReported(v int) slog.Attr {
+	return slog.Int(string(ConnectionProblemAlertsReportedKey), v)
+}
 
 func ExtMcpConnectionAttemptID(v string) attribute.KeyValue {
 	return ExtMcpConnectionAttemptIDKey.String(v)
