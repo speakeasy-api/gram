@@ -164,3 +164,43 @@ func TestEffectiveAgent(t *testing.T) {
 	_, ok = EffectiveAgent(WithWorkloadAgent(userCtx, agent))
 	require.False(t, ok, "only a workload actor may act for a recorded agent")
 }
+
+func TestChatSessionAuthorizationProvenance(t *testing.T) {
+	t.Parallel()
+
+	require.False(t, HasChatSessionAuthorization(t.Context()))
+	require.Equal(t, ChatSessionProvenanceNone, ChatSessionProvenanceOf(t.Context()))
+	require.False(t, IsImpersonatedChatSession(t.Context()))
+	require.False(t, IsUnverifiedDashboardChatSession(t.Context()))
+
+	unmarked := SetAuthContext(t.Context(), &AuthContext{ActiveOrganizationID: "org"})
+	require.False(t, HasChatSessionAuthorization(unmarked))
+	require.Equal(t, ChatSessionProvenanceNone, ChatSessionProvenanceOf(unmarked))
+	require.False(t, IsImpersonatedChatSession(unmarked))
+	require.False(t, IsUnverifiedDashboardChatSession(unmarked))
+
+	marked := WithChatSessionAuthorization(unmarked)
+	require.True(t, HasChatSessionAuthorization(marked))
+	require.Equal(t, ChatSessionProvenanceNone, ChatSessionProvenanceOf(marked))
+	require.False(t, IsImpersonatedChatSession(marked))
+	require.False(t, IsUnverifiedDashboardChatSession(marked))
+	require.False(t, HasChatSessionAuthorization(unmarked))
+
+	ordinary := WithChatSessionProvenance(unmarked, ChatSessionProvenanceOrdinary)
+	require.True(t, HasChatSessionAuthorization(ordinary))
+	require.Equal(t, ChatSessionProvenanceOrdinary, ChatSessionProvenanceOf(ordinary))
+	require.False(t, IsImpersonatedChatSession(ordinary))
+	require.False(t, IsUnverifiedDashboardChatSession(ordinary))
+
+	impersonated := WithChatSessionProvenance(unmarked, ChatSessionProvenanceImpersonated)
+	require.True(t, HasChatSessionAuthorization(impersonated))
+	require.Equal(t, ChatSessionProvenanceImpersonated, ChatSessionProvenanceOf(impersonated))
+	require.True(t, IsImpersonatedChatSession(impersonated))
+	require.False(t, IsUnverifiedDashboardChatSession(impersonated))
+
+	unverified := WithChatSessionProvenance(unmarked, ChatSessionProvenanceUnverified)
+	require.True(t, HasChatSessionAuthorization(unverified))
+	require.Equal(t, ChatSessionProvenanceUnverified, ChatSessionProvenanceOf(unverified))
+	require.False(t, IsImpersonatedChatSession(unverified))
+	require.True(t, IsUnverifiedDashboardChatSession(unverified))
+}

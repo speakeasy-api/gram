@@ -468,7 +468,7 @@ func NewServeOpenAPIv3Endpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) 
 		sc := security.APIKeyScheme{
 			Name:           "apikey",
 			Scopes:         []string{"consumer", "producer", "chat", "hooks", "agent", "agent_user"},
-			RequiredScopes: []string{},
+			RequiredScopes: []string{"producer"},
 		}
 		var key string
 		if p.ApikeyToken != nil {
@@ -507,7 +507,7 @@ func NewServeFunctionEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) g
 		sc := security.APIKeyScheme{
 			Name:           "apikey",
 			Scopes:         []string{"consumer", "producer", "chat", "hooks", "agent", "agent_user"},
-			RequiredScopes: []string{},
+			RequiredScopes: []string{"producer"},
 		}
 		var key string
 		if p.ApikeyToken != nil {
@@ -688,7 +688,7 @@ func NewServeChatAttachmentEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyF
 		sc := security.APIKeyScheme{
 			Name:           "apikey",
 			Scopes:         []string{"consumer", "producer", "chat", "hooks", "agent", "agent_user"},
-			RequiredScopes: []string{},
+			RequiredScopes: []string{"producer"},
 		}
 		var key string
 		if p.ApikeyToken != nil {

@@ -90,17 +90,28 @@ func (s *Service) Create(ctx context.Context, p *gen.CreatePayload) (*gen.Create
 		sessionID = &sid
 	}
 
+	sessionProvenance := ""
+	if authCtx.APIKeyID == "" && authCtx.UserID != "" {
+		switch {
+		case contextvalues.IsLegacyImpersonatedSession(ctx) || contextvalues.IsSupportSession(ctx):
+			sessionProvenance = chatsessions.SessionProvenanceImpersonated
+		case contextvalues.HasValidatedGramSession(ctx) && sessionID != nil && *sessionID != "":
+			sessionProvenance = chatsessions.SessionProvenanceOrdinary
+		}
+	}
+
 	claims := chatsessions.ChatSessionClaims{
-		OrgID:            authCtx.ActiveOrganizationID,
-		ProjectID:        authCtx.ProjectID.String(),
-		OrganizationSlug: authCtx.OrganizationSlug,
-		ProjectSlug:      *authCtx.ProjectSlug,
-		ExternalUserID:   p.UserIdentifier,
-		APIKeyID:         authCtx.APIKeyID,
-		UserID:           authCtx.UserID,
-		SessionID:        sessionID,
-		AccountType:      authCtx.AccountType,
-		RegisteredClaims: jwt.RegisteredClaims{}, //nolint:exhaustruct_v5 // to be populated by chatSessionsManager
+		OrgID:             authCtx.ActiveOrganizationID,
+		ProjectID:         authCtx.ProjectID.String(),
+		OrganizationSlug:  authCtx.OrganizationSlug,
+		ProjectSlug:       *authCtx.ProjectSlug,
+		ExternalUserID:    p.UserIdentifier,
+		APIKeyID:          authCtx.APIKeyID,
+		UserID:            authCtx.UserID,
+		SessionID:         sessionID,
+		AccountType:       authCtx.AccountType,
+		SessionProvenance: sessionProvenance,
+		RegisteredClaims:  jwt.RegisteredClaims{}, //nolint:exhaustruct_v5 // to be populated by chatSessionsManager
 	}
 
 	token, _, err := s.chatSessionsManager.GenerateToken(

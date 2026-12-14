@@ -63,17 +63,12 @@ var keyRoutesWithoutCheck = map[string]string{
 	"otel.logs":      hooksIngestPerMethod,
 	"otel.metrics":   hooksIngestPerMethod,
 	"otel.traces":    hooksIngestPerMethod,
-
-	"assets.serveChatAttachment": assetsOrgOnly,
-	"assets.serveFunction":       assetsOrgOnly,
-	"assets.serveOpenAPIv3":      assetsOrgOnly,
 }
 
 const (
 	slugReadPerMethod    = "project:read is checked when the project slug is resolved, on a branch this service picks per method"
 	hooksIngestPerMethod = "org:hooks_ingest is checked in key authentication once the project slug is resolved, on a branch this service picks per method"
 	deviceAgentOwnUser   = "device agent: reads or writes only the data of the user the key acts for"
-	assetsOrgOnly        = "serves a stored asset by id; its RBAC check is tracked separately"
 )
 
 // route_inventory.txt lists every route with the credentials it accepts and

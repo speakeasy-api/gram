@@ -114,7 +114,9 @@ func unrestrictedCoverage(scopes []Scope) []ScopeCoverage {
 // sessions, independently of their RBAC grants. The demo organization contains
 // fabricated content and retains access; callers must still enforce normal RBAC.
 func CheckSensitiveContentAccess(ctx context.Context) error {
-	if !contextvalues.IsSupportSession(ctx) && !contextvalues.IsLegacyImpersonatedSession(ctx) {
+	if !contextvalues.IsSupportSession(ctx) &&
+		!contextvalues.IsLegacyImpersonatedSession(ctx) &&
+		!contextvalues.IsImpersonatedChatSession(ctx) {
 		return nil
 	}
 	authCtx, ok := contextvalues.GetAuthContext(ctx)

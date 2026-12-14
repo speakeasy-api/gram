@@ -1,6 +1,7 @@
 package authz_test
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -177,5 +178,40 @@ func TestRedactSessionTitle(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestCheckSensitiveContentAccess_ChatSessionProvenance(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name       string
+		orgID      string
+		provenance contextvalues.ChatSessionProvenance
+		wantDenied bool
+	}{
+		{name: "customer ordinary dashboard chat jwt", orgID: "org_customer", provenance: contextvalues.ChatSessionProvenanceOrdinary, wantDenied: false},
+		{name: "customer api-key chat jwt", orgID: "org_customer", provenance: contextvalues.ChatSessionProvenanceNone, wantDenied: false},
+		{name: "customer impersonated dashboard chat jwt", orgID: "org_customer", provenance: contextvalues.ChatSessionProvenanceImpersonated, wantDenied: true},
+		{name: "customer unverified dashboard chat jwt", orgID: "org_customer", provenance: contextvalues.ChatSessionProvenanceUnverified, wantDenied: false},
+		{name: "demo impersonated dashboard chat jwt", orgID: constants.DemoOrganizationID, provenance: contextvalues.ChatSessionProvenanceImpersonated, wantDenied: false},
+		{name: "demo unverified dashboard chat jwt", orgID: constants.DemoOrganizationID, provenance: contextvalues.ChatSessionProvenanceUnverified, wantDenied: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			base := contextvalues.SetAuthContext(t.Context(), &contextvalues.AuthContext{ActiveOrganizationID: tc.orgID})
+			var ctx context.Context
+			if tc.provenance == contextvalues.ChatSessionProvenanceNone {
+				ctx = contextvalues.WithChatSessionAuthorization(base)
+			} else {
+				ctx = contextvalues.WithChatSessionProvenance(base, tc.provenance)
+			}
+			err := authz.CheckSensitiveContentAccess(ctx)
+			if tc.wantDenied {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+		})
 	}
 }

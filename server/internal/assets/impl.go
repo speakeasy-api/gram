@@ -41,6 +41,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/auth/chatsessions"
 	"github.com/speakeasy-api/gram/server/internal/auth/sessions"
 	"github.com/speakeasy-api/gram/server/internal/authz"
+	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contentmac"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
@@ -167,12 +168,149 @@ func Attach(mux goahttp.Muxer, service *Service) {
 	adminsrv.Mount(mux, adminsrv.New(adminEndpoints, mux, goahttp.RequestDecoder, goahttp.ResponseEncoder, nil, nil))
 }
 
+type priorAuthFailureKey struct{}
+
+// withPriorAuthFailure records why a security scheme refused a credential that
+// the request supplied. Goa tries a route's alternative schemes in order and
+// returns the last error, so a later scheme whose credential is absent reports
+// this error instead of its own 401. A later scheme whose credential is present
+// is evaluated normally, and its own failure replaces the recorded error.
+func withPriorAuthFailure(ctx context.Context, err error) context.Context {
+	return context.WithValue(ctx, priorAuthFailureKey{}, err)
+}
+
+func priorAuthFailure(ctx context.Context) (error, bool) {
+	err, ok := ctx.Value(priorAuthFailureKey{}).(error)
+	return err, ok && err != nil
+}
+
+// hasAPIKeySchemeCredential reports whether the request supplied a credential
+// for schema. Project slug resolution runs only after another scheme admitted
+// the request, so its result always concerns a supplied credential.
+func hasAPIKeySchemeCredential(ctx context.Context, key string, schema *security.APIKeyScheme) bool {
+	if key != "" || schema == nil || schema.Name == constants.ProjectSlugSecuritySchema {
+		return true
+	}
+	if schema.Name == constants.SessionSecurityScheme {
+		cookieToken, ok := contextvalues.GetSessionTokenFromContext(ctx)
+		return ok && cookieToken != ""
+	}
+	return false
+}
+
 func (s *Service) APIKeyAuth(ctx context.Context, key string, schema *security.APIKeyScheme) (context.Context, error) {
-	return s.auth.Authorize(ctx, key, schema)
+	supplied := hasAPIKeySchemeCredential(ctx, key, schema)
+	if !supplied {
+		if priorErr, ok := priorAuthFailure(ctx); ok {
+			return ctx, priorErr
+		}
+	}
+
+	ctx, err := s.auth.Authorize(ctx, key, schema)
+	if err != nil {
+		if supplied {
+			return withPriorAuthFailure(ctx, err), err
+		}
+		return ctx, err
+	}
+	return ctx, nil
 }
 
 func (s *Service) JWTAuth(ctx context.Context, token string, schema *security.JWTScheme) (context.Context, error) {
-	return s.chatSessions.Authorize(ctx, token)
+	if token == "" {
+		if priorErr, ok := priorAuthFailure(ctx); ok {
+			return ctx, priorErr
+		}
+	}
+
+	ctx, err := s.chatSessions.Authorize(ctx, token)
+	if err != nil {
+		return ctx, err
+	}
+
+	ctx, err = s.authz.PrepareContext(ctx)
+	if err != nil {
+		var shareable *oops.ShareableError
+		if errors.As(err, &shareable) && shareable.Code != oops.CodeUnexpected {
+			return ctx, fmt.Errorf("chat session authorization: %w", err)
+		}
+		return ctx, oops.E(oops.CodeUnexpected, err, "load access grants").LogError(ctx, s.logger)
+	}
+	return ctx, nil
+}
+
+func isLegacyProducerAPIKey(ctx context.Context, authCtx *contextvalues.AuthContext) bool {
+	mode, ok := contextvalues.APIKeyAuthorization(ctx)
+	return ok &&
+		mode == contextvalues.APIKeyAuthorizationModeLegacy &&
+		authCtx.APIKeyID != "" &&
+		slices.Contains(authCtx.APIKeyScopes, auth.APIKeyScopeProducer.String())
+}
+
+func isPrincipalCredentialCaller(ctx context.Context) bool {
+	if _, ok := contextvalues.PrincipalCredentialAuthorization(ctx); ok {
+		return true
+	}
+	if mode, ok := contextvalues.APIKeyAuthorization(ctx); ok && mode == contextvalues.APIKeyAuthorizationModePrincipal {
+		return true
+	}
+	if actor, ok := contextvalues.AuthenticatedActor(ctx); ok && actor.Type == urn.PrincipalTypeWorkload {
+		return true
+	}
+	return false
+}
+
+// authorizeProjectAssetRead enforces project:read for RBAC-enforced callers
+// (browser sessions, principal-backed keys, and enforced acting surfaces) and
+// admits only producer-scoped API keys when RBAC is not enforced.
+func (s *Service) authorizeProjectAssetRead(ctx context.Context, authCtx *contextvalues.AuthContext, projectID uuid.UUID) error {
+	enforced, err := s.authz.ShouldEnforce(ctx)
+	if err != nil {
+		if _, ok := errors.AsType[*oops.ShareableError](err); ok {
+			return err
+		}
+		return oops.E(oops.CodeUnexpected, err, "check authorization enforcement").LogError(ctx, s.logger)
+	}
+	if enforced {
+		return s.authz.Require(ctx, authz.Project(authz.ProjectIDOf(projectID)).Read())
+	}
+	if isLegacyProducerAPIKey(ctx, authCtx) {
+		return nil
+	}
+	return oops.C(oops.CodeForbidden)
+}
+
+// authorizeChatAttachmentRead applies sensitive-content session restrictions
+// (including signed issuance provenance on dashboard-derived chat JWTs) and
+// enforces project:read for human sessions (and chat:read for principal
+// credentials, which cannot hold chat:read). When RBAC is not enforced, only
+// producer-scoped API keys and non-dashboard chat-session tokens are admitted.
+func (s *Service) authorizeChatAttachmentRead(ctx context.Context, authCtx *contextvalues.AuthContext, projectID uuid.UUID) error {
+	if err := authz.CheckSensitiveContentAccess(ctx); err != nil {
+		return fmt.Errorf("authorize chat attachment access: %w", err)
+	}
+	if contextvalues.IsUnverifiedDashboardChatSession(ctx) && authCtx.ActiveOrganizationID != constants.DemoOrganizationID {
+		return oops.C(oops.CodeForbidden)
+	}
+
+	enforced, err := s.authz.ShouldEnforce(ctx)
+	if err != nil {
+		if _, ok := errors.AsType[*oops.ShareableError](err); ok {
+			return err
+		}
+		return oops.E(oops.CodeUnexpected, err, "check authorization enforcement").LogError(ctx, s.logger)
+	}
+	if enforced {
+		if isPrincipalCredentialCaller(ctx) {
+			return s.authz.Require(ctx, authz.Chats(authz.ProjectIDOf(projectID)).Read())
+		}
+		return s.authz.Require(ctx, authz.Project(authz.ProjectIDOf(projectID)).Read())
+	}
+	if isLegacyProducerAPIKey(ctx, authCtx) ||
+		(contextvalues.HasChatSessionAuthorization(ctx) && (authCtx.APIKeyID != "" || authCtx.UserID == "")) {
+		return nil
+	}
+	return oops.C(oops.CodeForbidden)
 }
 
 func (s *Service) ListAssets(ctx context.Context, payload *gen.ListAssetsPayload) (*gen.ListAssetsResult, error) {
@@ -888,6 +1026,9 @@ func (s *Service) ServeOpenAPIv3(ctx context.Context, payload *gen.ServeOpenAPIv
 	if err := s.auth.CheckProjectAccess(ctx, s.logger, projectID); err != nil {
 		return nil, nil, err
 	}
+	if err := s.authorizeProjectAssetRead(ctx, authCtx, projectID); err != nil {
+		return nil, nil, err
+	}
 
 	logger := s.logger.With(
 		attr.SlogAssetID(assetID.String()),
@@ -1327,6 +1468,9 @@ func (s *Service) ServeFunction(ctx context.Context, payload *gen.ServeFunctionF
 	if err := s.auth.CheckProjectAccess(ctx, s.logger, projectID); err != nil {
 		return nil, nil, err
 	}
+	if err := s.authorizeProjectAssetRead(ctx, authCtx, projectID); err != nil {
+		return nil, nil, err
+	}
 
 	logger := s.logger.With(
 		attr.SlogAssetID(assetID.String()),
@@ -1674,6 +1818,9 @@ func (s *Service) ServeChatAttachment(ctx context.Context, payload *gen.ServeCha
 	if err := s.auth.CheckProjectAccess(ctx, s.logger, projectID); err != nil {
 		return nil, nil, err
 	}
+	if err := s.authorizeChatAttachmentRead(ctx, authCtx, projectID); err != nil {
+		return nil, nil, err
+	}
 
 	logger := s.logger.With(
 		attr.SlogAssetID(assetID.String()),
@@ -1748,6 +1895,9 @@ func (s *Service) CreateSignedChatAttachmentURL(ctx context.Context, payload *ge
 	}
 
 	if err := s.auth.CheckProjectAccess(ctx, s.logger, projectID); err != nil {
+		return nil, err
+	}
+	if err := s.authorizeChatAttachmentRead(ctx, authCtx, projectID); err != nil {
 		return nil, err
 	}
 

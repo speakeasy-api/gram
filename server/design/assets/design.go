@@ -158,7 +158,9 @@ var _ = Service("assets", func() {
 		Payload(ServeOpenAPIv3Form)
 		Result(ServeOpenAPIv3Result)
 
-		Security(security.ByKey)
+		Security(security.ByKey, func() {
+			Scope("producer")
+		})
 		Security(security.Session)
 
 		HTTP(func() {
@@ -189,7 +191,9 @@ var _ = Service("assets", func() {
 		Payload(ServeFunctionForm)
 		Result(ServeFunctionResult)
 
-		Security(security.ByKey)
+		Security(security.ByKey, func() {
+			Scope("producer")
+		})
 		Security(security.Session)
 
 		HTTP(func() {
@@ -271,7 +275,9 @@ var _ = Service("assets", func() {
 		Payload(ServeChatAttachmentForm)
 		Result(ServeChatAttachmentResult)
 
-		Security(security.ByKey)
+		Security(security.ByKey, func() {
+			Scope("producer")
+		})
 		Security(security.Session)
 		Security(security.ChatSessionsToken)
 

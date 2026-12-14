@@ -42,6 +42,25 @@ const (
 	APIKeyAuthorizationModePrincipal
 )
 
+// ChatSessionProvenance describes the signed issuance provenance of a
+// dashboard-derived chat session JWT.
+type ChatSessionProvenance uint8
+
+const (
+	// ChatSessionProvenanceNone applies to non-dashboard chat JWTs (API-key or
+	// anonymous embed tokens) and requests without chat-session auth.
+	ChatSessionProvenanceNone ChatSessionProvenance = iota
+	// ChatSessionProvenanceOrdinary marks a dashboard-derived chat JWT issued
+	// from a validated non-impersonated dashboard session.
+	ChatSessionProvenanceOrdinary
+	// ChatSessionProvenanceImpersonated marks a dashboard-derived chat JWT
+	// issued from a legacy impersonated or support dashboard session.
+	ChatSessionProvenanceImpersonated
+	// ChatSessionProvenanceUnverified marks a dashboard-derived chat JWT whose
+	// issuance provenance is absent or unrecognized.
+	ChatSessionProvenanceUnverified
+)
+
 type AuthContext struct {
 	ActiveOrganizationID  string
 	UserID                string
@@ -67,6 +86,8 @@ type AuthContext struct {
 	principalCredential       *PrincipalCredential
 	principalCredentialOwner  string
 	gramSessionValidated      bool
+	chatSessionAuthorized     bool
+	chatSessionProvenance     ChatSessionProvenance
 	consentBinding            *ConsentBindingAuthorization
 	supportSessionValidated   bool
 	legacySessionImpersonated bool
@@ -99,6 +120,61 @@ func WithValidatedGramSession(ctx context.Context, authCtx *AuthContext, legacyI
 func HasValidatedGramSession(ctx context.Context) bool {
 	authCtx, ok := GetAuthContext(ctx)
 	return ok && authCtx != nil && authCtx.gramSessionValidated
+}
+
+// WithChatSessionAuthorization records provenance established by
+// chatsessions.Manager.Authorize on the current auth context.
+func WithChatSessionAuthorization(ctx context.Context) context.Context {
+	authCtx, ok := GetAuthContext(ctx)
+	if !ok || authCtx == nil {
+		return ctx
+	}
+	validated := *authCtx
+	validated.chatSessionAuthorized = true
+	validated.chatSessionProvenance = ChatSessionProvenanceNone
+	return SetAuthContext(ctx, &validated)
+}
+
+// WithChatSessionProvenance records chat-session authorization together with
+// the dashboard-derived JWT's signed issuance provenance.
+func WithChatSessionProvenance(ctx context.Context, provenance ChatSessionProvenance) context.Context {
+	authCtx, ok := GetAuthContext(ctx)
+	if !ok || authCtx == nil {
+		return ctx
+	}
+	cloned := *authCtx
+	cloned.chatSessionAuthorized = true
+	cloned.chatSessionProvenance = provenance
+	return SetAuthContext(ctx, &cloned)
+}
+
+// HasChatSessionAuthorization reports whether chat-session JWT authentication
+// validated the request credential.
+func HasChatSessionAuthorization(ctx context.Context) bool {
+	authCtx, ok := GetAuthContext(ctx)
+	return ok && authCtx != nil && authCtx.chatSessionAuthorized
+}
+
+// ChatSessionProvenanceOf returns the recorded issuance provenance for a
+// chat-session JWT, or ChatSessionProvenanceNone when absent.
+func ChatSessionProvenanceOf(ctx context.Context) ChatSessionProvenance {
+	authCtx, ok := GetAuthContext(ctx)
+	if !ok || authCtx == nil || !authCtx.chatSessionAuthorized {
+		return ChatSessionProvenanceNone
+	}
+	return authCtx.chatSessionProvenance
+}
+
+// IsImpersonatedChatSession reports whether a chat session JWT carries
+// impersonation or support-session provenance from its parent dashboard session.
+func IsImpersonatedChatSession(ctx context.Context) bool {
+	return ChatSessionProvenanceOf(ctx) == ChatSessionProvenanceImpersonated
+}
+
+// IsUnverifiedDashboardChatSession reports whether a dashboard-derived chat
+// session JWT lacks verified issuance provenance.
+func IsUnverifiedDashboardChatSession(ctx context.Context) bool {
+	return ChatSessionProvenanceOf(ctx) == ChatSessionProvenanceUnverified
 }
 
 // WithLegacyAPIKeyAuthorization records the legacy authorization profile from

@@ -58,6 +58,7 @@ func TestChatSessionEpoch_AssetEndpoints(t *testing.T) {
 				OrgID: ac.ActiveOrganizationID, ProjectID: ac.ProjectID.String(),
 				OrganizationSlug: ac.OrganizationSlug, ProjectSlug: *ac.ProjectSlug,
 				UserID: userID, SessionID: &session.SessionID,
+				SessionProvenance: chatsessions.SessionProvenanceOrdinary,
 			}
 			token, _, err := ti.chatSessionsManager.GenerateToken(ctx, claims, "https://example.com", 3600)
 			require.NoError(t, err)

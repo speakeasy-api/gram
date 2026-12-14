@@ -9,6 +9,15 @@ import (
 	"github.com/google/uuid"
 )
 
+const (
+	// SessionProvenanceOrdinary marks a dashboard-derived chat JWT issued from
+	// a validated, non-impersonated dashboard session.
+	SessionProvenanceOrdinary = "ordinary"
+	// SessionProvenanceImpersonated marks a dashboard-derived chat JWT issued
+	// from a legacy impersonated or support dashboard session.
+	SessionProvenanceImpersonated = "impersonated"
+)
+
 // ChatSessionClaims represents the custom claims for a chat session JWT
 type ChatSessionClaims struct {
 	OrgID            string  `json:"org_id"`
@@ -26,6 +35,11 @@ type ChatSessionClaims struct {
 	// AccountType is the organization's billing tier (e.g. "enterprise").
 	// It is carried as session metadata and does not control RBAC enforcement.
 	AccountType string `json:"account_type,omitempty"`
+	// SessionProvenance records immutable issuance provenance for a
+	// dashboard-derived chat JWT (SessionProvenanceOrdinary or
+	// SessionProvenanceImpersonated). Absent on API-key tokens and tokens
+	// issued without provenance.
+	SessionProvenance string `json:"session_provenance,omitempty"`
 	jwt.RegisteredClaims
 }
 

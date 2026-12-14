@@ -302,15 +302,15 @@ analytics.dimensionValues | session+project | project:read (project slug), org:a
 analytics.query | session+project | project:read (project slug), org:admin, org:demo_admin_read, project:read
 analytics.signalDefinition | session+project | project:read (project slug), project:read
 analytics.signalFindings | session+project | project:read (project slug), project:read
-assets.createSignedChatAttachmentURL | key(producer)+project, session+project, chat_sessions_token+project | project:read (project slug)
+assets.createSignedChatAttachmentURL | key(producer)+project, session+project, chat_sessions_token+project | project:read (project slug), chat:read, project:read
 assets.fetchImageFromURL | key(producer)+project, session+project | project:read (project slug)
 assets.fetchOpenAPIv3FromURL | key(producer)+project, session+project | project:read (project slug)
 assets.listAssets | key(producer)+project, session+project | project:read (project slug)
-assets.serveChatAttachment | key(any), session, chat_sessions_token | none
+assets.serveChatAttachment | key(producer), session, chat_sessions_token | chat:read, project:read
 assets.serveChatAttachmentSigned | public | none
-assets.serveFunction | key(any), session | none
+assets.serveFunction | key(producer), session | project:read
 assets.serveImage | public | none
-assets.serveOpenAPIv3 | key(any), session | none
+assets.serveOpenAPIv3 | key(producer), session | project:read
 assets.uploadChatAttachment | key(producer)+project, session+project, chat_sessions_token+project | project:read (project slug)
 assets.uploadFunctions | key(producer)+project, session+project | project:read (project slug)
 assets.uploadImage | key(producer)+project, session+project | project:read (project slug)

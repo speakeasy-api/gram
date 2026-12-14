@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 
 	"github.com/speakeasy-api/gram/server/internal/assets"
@@ -58,6 +59,7 @@ type testInstance struct {
 	repo                *repo.Queries
 	sessionManager      *sessions.Manager
 	chatSessionsManager *chatsessions.Manager
+	redisClient         *redis.Client
 }
 
 func newTestAssetsService(t *testing.T) (context.Context, *testInstance) {
@@ -135,6 +137,7 @@ func newTestAssetsServiceWithKeys(t *testing.T, guardianPolicy *guardian.Policy,
 		repo:                repository,
 		sessionManager:      sessionManager,
 		chatSessionsManager: chatSessionsManager,
+		redisClient:         redisClient,
 	}
 }
 

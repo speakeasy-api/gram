@@ -24,6 +24,7 @@ import (
 	keysrepo "github.com/speakeasy-api/gram/server/internal/keys/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
+	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/speakeasy-api/gram/server/internal/wide"
 )
@@ -107,6 +108,55 @@ func TestAuthorizeProjectBoundKeyRejectsSiblingProjectSlugWithoutRepointing(t *t
 	require.True(t, ok)
 	require.Equal(t, projects[0].ID, *authCtx.ProjectID)
 	require.Nil(t, authCtx.ProjectSlug)
+}
+
+func TestCheckProjectAccessEnforcesProjectBinding(t *testing.T) {
+	t.Parallel()
+
+	ctx, instance, projects := newProjectAccessTest(t, "bound-project", "sibling-project")
+	logger := testenv.NewLogger(t)
+	boundKey := createTestAPIKey(t, ctx, instance, &projects[0].ID)
+	orgKey := createTestAPIKey(t, ctx, instance, nil)
+
+	boundCtx, err := instance.authorizer.Authorize(ctx, boundKey, apiKeyScheme)
+	require.NoError(t, err)
+
+	require.NoError(t, instance.authorizer.CheckProjectAccess(boundCtx, logger, projects[0].ID))
+
+	err = instance.authorizer.CheckProjectAccess(boundCtx, logger, projects[1].ID)
+	var oopsErr *oops.ShareableError
+	require.ErrorAs(t, err, &oopsErr)
+	require.Equal(t, oops.CodeForbidden, oopsErr.Code)
+
+	orgCtx, err := instance.authorizer.Authorize(ctx, orgKey, apiKeyScheme)
+	require.NoError(t, err)
+	require.NoError(t, instance.authorizer.CheckProjectAccess(orgCtx, logger, projects[0].ID))
+	require.NoError(t, instance.authorizer.CheckProjectAccess(orgCtx, logger, projects[1].ID))
+
+	// Chat-session token bound to projects[0] is refused for projects[1].
+	baseAuth, ok := contextvalues.GetAuthContext(orgCtx)
+	require.True(t, ok)
+	chatAuth := &contextvalues.AuthContext{
+		ActiveOrganizationID: baseAuth.ActiveOrganizationID,
+		UserID:               baseAuth.UserID,
+		ProjectID:            &projects[0].ID,
+	}
+	chatCtx := contextvalues.WithChatSessionAuthorization(contextvalues.SetAuthContext(t.Context(), chatAuth))
+	require.NoError(t, instance.authorizer.CheckProjectAccess(chatCtx, logger, projects[0].ID))
+	err = instance.authorizer.CheckProjectAccess(chatCtx, logger, projects[1].ID)
+	require.ErrorAs(t, err, &oopsErr)
+	require.Equal(t, oops.CodeForbidden, oopsErr.Code)
+
+	// Dashboard session carrying projects[0] as its active project is permitted
+	// to access projects[1] within the same organization.
+	sessionAuth := &contextvalues.AuthContext{
+		ActiveOrganizationID: baseAuth.ActiveOrganizationID,
+		UserID:               baseAuth.UserID,
+		ProjectID:            &projects[0].ID,
+	}
+	sessionCtx := contextvalues.WithValidatedGramSession(t.Context(), sessionAuth, false)
+	require.NoError(t, instance.authorizer.CheckProjectAccess(sessionCtx, logger, projects[0].ID))
+	require.NoError(t, instance.authorizer.CheckProjectAccess(sessionCtx, logger, projects[1].ID))
 }
 
 func TestAuthorizeOrganizationWideKeyAllowsProjectSlug(t *testing.T) {
@@ -377,7 +427,7 @@ func createTestAPIKey(t *testing.T, ctx context.Context, instance *testInstance,
 		OrganizationID:  userInfo.Organizations[0].ID,
 		ProjectID:       nullableProjectID,
 		CreatedByUserID: userInfo.UserID,
-		Name:            "project-access-key",
+		Name:            "project-access-key-" + uuid.NewString()[:8],
 		KeyPrefix:       key[:16],
 		KeyHash:         keyHash,
 		Scopes:          []string{"producer"},

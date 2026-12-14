@@ -190,3 +190,64 @@ func TestManagerAuthorize_MissingSessionEpochChecker(t *testing.T) {
 	require.ErrorAs(t, err, &shareable)
 	require.Equal(t, oops.CodeUnexpected, shareable.Code)
 }
+
+func TestManagerAuthorize_SessionProvenance(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	mgr, _, _ := newTestManager(t)
+
+	for _, tc := range []struct {
+		name           string
+		sessionID      *string
+		claim          string
+		wantProvenance contextvalues.ChatSessionProvenance
+	}{
+		{
+			name:           "ordinary signed provenance with session id",
+			sessionID:      new(uuid.NewString()),
+			claim:          chatsessions.SessionProvenanceOrdinary,
+			wantProvenance: contextvalues.ChatSessionProvenanceOrdinary,
+		},
+		{
+			name:           "ordinary signed provenance without session id is unverified",
+			sessionID:      nil,
+			claim:          chatsessions.SessionProvenanceOrdinary,
+			wantProvenance: contextvalues.ChatSessionProvenanceUnverified,
+		},
+		{
+			name:           "impersonated signed provenance",
+			sessionID:      new(uuid.NewString()),
+			claim:          chatsessions.SessionProvenanceImpersonated,
+			wantProvenance: contextvalues.ChatSessionProvenanceImpersonated,
+		},
+		{
+			name:           "missing provenance claim is unverified",
+			sessionID:      new(uuid.NewString()),
+			claim:          "",
+			wantProvenance: contextvalues.ChatSessionProvenanceUnverified,
+		},
+		{
+			name:           "unknown provenance claim is unverified",
+			sessionID:      new(uuid.NewString()),
+			claim:          "other",
+			wantProvenance: contextvalues.ChatSessionProvenanceUnverified,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			claims := testClaims()
+			claims.UserID = uuid.NewString()
+			claims.SessionID = tc.sessionID
+			claims.SessionProvenance = tc.claim
+
+			token, _, err := mgr.GenerateToken(ctx, claims, "https://example.com", 3600)
+			require.NoError(t, err)
+
+			authCtx, err := mgr.Authorize(ctx, token)
+			require.NoError(t, err)
+			require.Equal(t, tc.wantProvenance, contextvalues.ChatSessionProvenanceOf(authCtx))
+		})
+	}
+}

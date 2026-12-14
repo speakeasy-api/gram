@@ -20,5 +20,8 @@ func RefuseImpersonatedSession(ctx context.Context, action string) error {
 	if contextvalues.IsLegacyImpersonatedSession(ctx) {
 		return oops.E(oops.CodeForbidden, nil, "%s is not available while impersonating a user", action)
 	}
+	if contextvalues.IsImpersonatedChatSession(ctx) {
+		return oops.E(oops.CodeForbidden, nil, "%s is not available while impersonating a session", action)
+	}
 	return nil
 }

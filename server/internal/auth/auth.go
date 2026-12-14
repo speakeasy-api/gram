@@ -206,10 +206,27 @@ func (s *Auth) checkProjectAccess(ctx context.Context, logger *slog.Logger, proj
 	return ctx, nil
 }
 
+// isProjectBoundCredential reports whether authCtx.ProjectID carries a
+// credential-level project binding (an API key or chat-session token) rather
+// than a dashboard session's active project or Gram-Project header selection.
+func isProjectBoundCredential(ctx context.Context, authCtx *contextvalues.AuthContext) bool {
+	if _, ok := contextvalues.APIKeyAuthorization(ctx); ok {
+		return true
+	}
+	if authCtx.APIKeyID != "" {
+		return true
+	}
+	return contextvalues.HasChatSessionAuthorization(ctx)
+}
+
 func (s *Auth) CheckProjectAccess(ctx context.Context, logger *slog.Logger, projectID uuid.UUID) error {
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	if !ok {
+	if !ok || authCtx == nil {
 		return oops.E(oops.CodeUnauthorized, nil, "no session found")
+	}
+
+	if isProjectBoundCredential(ctx, authCtx) && authCtx.ProjectID != nil && *authCtx.ProjectID != projectID {
+		return oops.C(oops.CodeForbidden)
 	}
 
 	id, err := s.repo.PokeProjectByID(ctx, repo.PokeProjectByIDParams{

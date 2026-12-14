@@ -126,6 +126,29 @@ func TestRefuseImpersonatedSession(t *testing.T) {
 			wantCode:    oops.CodeForbidden,
 			wantContain: "API key creation is not available while impersonating an organization",
 		},
+		{
+			name: "chat session from an impersonated session refused",
+			buildCtx: func(ctx context.Context) context.Context {
+				ctx = contextvalues.SetAuthContext(ctx, &contextvalues.AuthContext{ActiveOrganizationID: "org_fixture", UserID: "user_fixture"})
+				return contextvalues.WithChatSessionProvenance(ctx, contextvalues.ChatSessionProvenanceImpersonated)
+			},
+			wantCode:    oops.CodeForbidden,
+			wantContain: "API key creation is not available while impersonating a session",
+		},
+		{
+			name: "chat session from an ordinary session allowed",
+			buildCtx: func(ctx context.Context) context.Context {
+				ctx = contextvalues.SetAuthContext(ctx, &contextvalues.AuthContext{ActiveOrganizationID: "org_fixture", UserID: "user_fixture"})
+				return contextvalues.WithChatSessionProvenance(ctx, contextvalues.ChatSessionProvenanceOrdinary)
+			},
+		},
+		{
+			name: "chat session with unverified provenance allowed",
+			buildCtx: func(ctx context.Context) context.Context {
+				ctx = contextvalues.SetAuthContext(ctx, &contextvalues.AuthContext{ActiveOrganizationID: "org_fixture", UserID: "user_fixture"})
+				return contextvalues.WithChatSessionProvenance(ctx, contextvalues.ChatSessionProvenanceUnverified)
+			},
+		},
 	}
 
 	for _, tt := range tests {

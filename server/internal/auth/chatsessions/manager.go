@@ -218,6 +218,18 @@ func (m *Manager) Authorize(ctx context.Context, token string) (context.Context,
 	default:
 		ctx = contextvalues.SetAuthContext(ctx, authCtx)
 	}
+	if authCtx.APIKeyID == "" && authCtx.UserID != "" {
+		provenance := contextvalues.ChatSessionProvenanceUnverified
+		switch {
+		case claims.SessionProvenance == SessionProvenanceImpersonated:
+			provenance = contextvalues.ChatSessionProvenanceImpersonated
+		case claims.SessionProvenance == SessionProvenanceOrdinary && claims.SessionID != nil && *claims.SessionID != "":
+			provenance = contextvalues.ChatSessionProvenanceOrdinary
+		}
+		ctx = contextvalues.WithChatSessionProvenance(ctx, provenance)
+	} else {
+		ctx = contextvalues.WithChatSessionAuthorization(ctx)
+	}
 	// A chat session token never passes through auth.Authorize, so the
 	// read-only demo's request gate runs here too.
 	ctx, err = authz.GateWritableRequest(ctx)
