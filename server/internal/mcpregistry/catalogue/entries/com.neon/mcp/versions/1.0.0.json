@@ -1,0 +1,24 @@
+{
+  "server": {
+    "name": "com.neon/mcp",
+    "title": "Neon",
+    "description": "Neon's hosted MCP server for projects, branches, databases, and SQL workflows.",
+    "version": "1.0.0",
+    "websiteUrl": "https://neon.com",
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://mcp.neon.tech/mcp"
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "documentationUrl": "https://www.speakeasy.com/docs/ai-control-plane/guides/neon",
+      "authDiscoveryStatus": "complete",
+      "authSetup": "dcr",
+      "supportsCimd": true,
+      "supportsDcr": true
+    }
+  }
+}
