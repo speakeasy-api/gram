@@ -87,9 +87,9 @@ func (s *Service) ListAttempts(ctx context.Context, payload *gen.ListAttemptsPay
 	for _, row := range rows {
 		ids.row(row)
 	}
-	n, err := s.resolve(ctx, c, ids)
+	n, err := resolve(ctx, s.db, c, ids)
 	if err != nil {
-		return nil, err
+		return nil, s.unexpected(ctx, err, "load names")
 	}
 	n = n.withoutNumbers()
 	result.LoggingEnabled = true
@@ -136,9 +136,9 @@ func (s *Service) GetAttemptCounts(ctx context.Context, payload *gen.GetAttemptC
 	for _, v := range counts.Facets[attemptlog.FacetPeople] {
 		ids.subject(v.Value)
 	}
-	n, err := s.resolve(ctx, c, ids)
+	n, err := resolve(ctx, s.db, c, ids)
 	if err != nil {
-		return nil, err
+		return nil, s.unexpected(ctx, err, "load names")
 	}
 	label := func(facet attemptlog.Facet) []*gen.ConnectionFacetValue {
 		values := counts.Facets[facet]
@@ -277,9 +277,9 @@ func (s *Service) GetAttempt(ctx context.Context, payload *gen.GetAttemptPayload
 	for _, step := range steps {
 		ids.server(step.MemberID)
 	}
-	n, err := s.resolve(ctx, c, ids)
+	n, err := resolve(ctx, s.db, c, ids)
 	if err != nil {
-		return nil, err
+		return nil, s.unexpected(ctx, err, "load names")
 	}
 	n = n.withoutNumbers()
 

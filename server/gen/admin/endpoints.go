@@ -83,6 +83,7 @@ type Endpoints struct {
 	GetMcpServerToolCalls                            goa.Endpoint
 	GetHookClients                                   goa.Endpoint
 	GetOrganizationHookFleet                         goa.Endpoint
+	ListEnterpriseConnectionProblems                 goa.Endpoint
 	ListRegistryPromotionCandidates                  goa.Endpoint
 	GetRegistryPromotionCandidate                    goa.Endpoint
 	PromoteRegistryCandidate                         goa.Endpoint
@@ -279,6 +280,7 @@ func NewEndpoints(s Service) *Endpoints {
 		GetMcpServerToolCalls:                            NewGetMcpServerToolCallsEndpoint(s, a.APIKeyAuth),
 		GetHookClients:                                   NewGetHookClientsEndpoint(s, a.APIKeyAuth),
 		GetOrganizationHookFleet:                         NewGetOrganizationHookFleetEndpoint(s, a.APIKeyAuth),
+		ListEnterpriseConnectionProblems:                 NewListEnterpriseConnectionProblemsEndpoint(s, a.APIKeyAuth),
 		ListRegistryPromotionCandidates:                  NewListRegistryPromotionCandidatesEndpoint(s, a.APIKeyAuth),
 		GetRegistryPromotionCandidate:                    NewGetRegistryPromotionCandidateEndpoint(s, a.APIKeyAuth),
 		PromoteRegistryCandidate:                         NewPromoteRegistryCandidateEndpoint(s, a.APIKeyAuth),
@@ -455,6 +457,7 @@ func (e *Endpoints) Use(m func(goa.Endpoint) goa.Endpoint) {
 	e.GetMcpServerToolCalls = m(e.GetMcpServerToolCalls)
 	e.GetHookClients = m(e.GetHookClients)
 	e.GetOrganizationHookFleet = m(e.GetOrganizationHookFleet)
+	e.ListEnterpriseConnectionProblems = m(e.ListEnterpriseConnectionProblems)
 	e.ListRegistryPromotionCandidates = m(e.ListRegistryPromotionCandidates)
 	e.GetRegistryPromotionCandidate = m(e.GetRegistryPromotionCandidate)
 	e.PromoteRegistryCandidate = m(e.PromoteRegistryCandidate)
@@ -2038,6 +2041,29 @@ func NewGetOrganizationHookFleetEndpoint(s Service, authAPIKeyFn security.AuthAP
 			return nil, err
 		}
 		return s.GetOrganizationHookFleet(ctx, p)
+	}
+}
+
+// NewListEnterpriseConnectionProblemsEndpoint returns an endpoint function
+// that calls the method "listEnterpriseConnectionProblems" of service "admin".
+func NewListEnterpriseConnectionProblemsEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*ListEnterpriseConnectionProblemsPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.ListEnterpriseConnectionProblems(ctx, p)
 	}
 }
 

@@ -259,6 +259,10 @@ type Service interface {
 	// endpoints its users' machines use, which machines have gone quiet, and how
 	// much traffic still reaches the legacy endpoints.
 	GetOrganizationHookFleet(context.Context, *GetOrganizationHookFleetPayload) (res *AdminHookFleetResult, err error)
+	// The suspected MCP connection problems listed now in every enterprise
+	// organization, read when asked. A read past its deadline returns the problems
+	// it read and says how many projects it could not read.
+	ListEnterpriseConnectionProblems(context.Context, *ListEnterpriseConnectionProblemsPayload) (res *AdminEnterpriseConnectionProblems, err error)
 	// List observed remote MCP candidates and durable promotion delivery status.
 	// Active excludes endpoints already in the catalogue; candidate includes all
 	// unpublished active entries. No source URLs or credentials are returned.
@@ -695,7 +699,7 @@ const ServiceName = "admin"
 // MethodNames lists the service method names as defined in the design. These
 // are the same values that are set in the endpoint request contexts under the
 // MethodKey key.
-var MethodNames = [171]string{"login", "callback", "logout", "getSession", "getOrganizationFeatures", "setOrganizationFeature", "getOrganizationChatAnalysisSettings", "setOrganizationChatAnalysisSettings", "triggerOrganizationChatAnalysis", "openOrganizationInDashboard", "getProject", "updateOrganization", "bulkUpdateAccountType", "disableOrganization", "enableOrganization", "resolveOrganizations", "bulkDisableOrganizations", "getOrganization", "listOrganizationMembers", "listOrganizationProjects", "listProjectMcpServers", "listOrganizationActivity", "listUsers", "listUserOrganizations", "listOrganizations", "extendTrial", "createOrganization", "rearmTrial", "getOrganizationStats", "repairInferenceKey", "getInferenceKeys", "setInferenceKeyMonthlyLimit", "getInferenceSpendHistory", "getPaygBillingSummary", "getStripeCustomer", "setStripeCustomer", "setAdoptionDashboardUrl", "getStripeSubscription", "cancelStripeSubscription", "resumeStripeSubscription", "markEnterpriseTrialConverted", "createGlobalIssuer", "getGlobalIssuerDuplicatePreflight", "listGlobalIssuers", "getGlobalIssuer", "updateGlobalIssuer", "deleteGlobalIssuer", "fetchGlobalIssuerMetadata", "refreshGlobalIssuerMetadata", "listGlobalIssuerConvergenceCandidates", "getGlobalIssuerMigratePreflight", "migrateToGlobalIssuer", "uploadPlatformImage", "serveImage", "startTrial", "changeTrialEndDate", "getMeterUsage", "getSpendBreakdown", "getSupportMatrix", "updateSupportMatrix", "getSupportCoverage", "describeMcpServerHealth", "setMcpServerScopePin", "getMcpServerToolCalls", "getHookClients", "getOrganizationHookFleet", "listRegistryPromotionCandidates", "getRegistryPromotionCandidate", "promoteRegistryCandidate", "curateRegistryPromotionCandidate", "retryRegistryPromotionDocs", "getRegistryOktaCandidates", "listRegistryOktaUnmapped", "listRegistryEntries", "getRegistryEntry", "createRegistryEntry", "saveRegistryEntry", "setRegistryEntryPublished", "listAIProducts", "getAIProduct", "createAIProduct", "updateAIProduct", "deleteAIProduct", "restoreAIProduct", "createAIProductDocument", "setAIProductDocumentEnabled", "deleteAIProductDocument", "reverifyAIProductDocument", "listCIMDClientCandidates", "getCIMDClientCandidate", "decideCIMDClientCandidate", "approveCIMDClientCandidate", "listOnboardingSteps", "getOnboardingStackOptions", "getOrganizationOnboardingStack", "setOrganizationOnboardingStack", "listOnboardingUseCases", "createOnboardingUseCase", "updateOnboardingUseCase", "deleteOnboardingUseCase", "listOnboardingPlaybooks", "createOnboardingPlaybook", "updateOnboardingPlaybook", "deleteOnboardingPlaybook", "cloneOnboardingPlaybook", "getOrganizationOnboardingPlaybook", "assignOrganizationOnboardingPlaybook", "listSignupOffers", "createSignupOffer", "updateSignupOffer", "getSelfServeStatus", "setSelfServeDisabled", "listPlatformMcpFeedback", "getStripeSubscriptionCandidate", "setStripeSubscription", "listCustomerUsage", "backfillMcpAuthGrants", "backfillMcpConnectGrants", "getSecretBackfills", "runMarketplaceTokenBackfill", "runRunnerKeyOrganizationBackfill", "getProjectRedeployPreview", "redeployProject", "searchAPIKeyRevocationTargets", "previewAPIKeyRevocation", "revokeAPIKeys", "previewIdleAPIKeyRevocation", "runIdleAPIKeyRevocation", "listCustomDomains", "deleteCustomDomain", "listPlatformExternalCredentials", "getGcpIamPlatformCredential", "createGcpIamPlatformCredential", "updateGcpIamPlatformCredential", "verifyGcpIamPlatformCredential", "deleteGcpIamPlatformCredential", "getMemoryEvalOptions", "listMemoryEvalRuns", "getMemoryEvalRun", "startMemoryEvalRun", "listAssistantOrganizations", "repairOrganizationAssistantAgentNames", "backfillOrganizationAssistantBuiltinGrants", "migrateOrganizationAssistantSlack", "listOrganizationAssistants", "migrateOrganizationAssistantIdentities", "migrateOrganizationAssistantsToKit", "getHooksRollout", "getHooksReleaseProgress", "setHooksRolloutDefault", "getOrganizationHooksRollout", "setOrganizationHooksRollout", "clearOrganizationHooksRollout", "listTailscaleOAuthMigration", "runTailscaleOAuthMigrationStep", "getOrganizationEncryption", "listOrganizationEncryptionTransitions", "enrollOrganizationEncryption", "rollbackOrganizationEncryption", "runOrganizationEncryption", "finalizeOrganizationEncryption", "listPluginRepositoryMigrations", "applyPluginRepositoryMigrations", "reprovisionPluginRepository", "listOrganizationUserSessionIssuers", "createOrganizationUserSessionIssuer", "renameOrganizationUserSessionIssuer", "getOrganizationUserSessionIssuerMigratePreflight", "migrateOrganizationUserSessionIssuer", "countOrganizationsWithoutUserSessionIssuer", "createDefaultUserSessionIssuers"}
+var MethodNames = [172]string{"login", "callback", "logout", "getSession", "getOrganizationFeatures", "setOrganizationFeature", "getOrganizationChatAnalysisSettings", "setOrganizationChatAnalysisSettings", "triggerOrganizationChatAnalysis", "openOrganizationInDashboard", "getProject", "updateOrganization", "bulkUpdateAccountType", "disableOrganization", "enableOrganization", "resolveOrganizations", "bulkDisableOrganizations", "getOrganization", "listOrganizationMembers", "listOrganizationProjects", "listProjectMcpServers", "listOrganizationActivity", "listUsers", "listUserOrganizations", "listOrganizations", "extendTrial", "createOrganization", "rearmTrial", "getOrganizationStats", "repairInferenceKey", "getInferenceKeys", "setInferenceKeyMonthlyLimit", "getInferenceSpendHistory", "getPaygBillingSummary", "getStripeCustomer", "setStripeCustomer", "setAdoptionDashboardUrl", "getStripeSubscription", "cancelStripeSubscription", "resumeStripeSubscription", "markEnterpriseTrialConverted", "createGlobalIssuer", "getGlobalIssuerDuplicatePreflight", "listGlobalIssuers", "getGlobalIssuer", "updateGlobalIssuer", "deleteGlobalIssuer", "fetchGlobalIssuerMetadata", "refreshGlobalIssuerMetadata", "listGlobalIssuerConvergenceCandidates", "getGlobalIssuerMigratePreflight", "migrateToGlobalIssuer", "uploadPlatformImage", "serveImage", "startTrial", "changeTrialEndDate", "getMeterUsage", "getSpendBreakdown", "getSupportMatrix", "updateSupportMatrix", "getSupportCoverage", "describeMcpServerHealth", "setMcpServerScopePin", "getMcpServerToolCalls", "getHookClients", "getOrganizationHookFleet", "listEnterpriseConnectionProblems", "listRegistryPromotionCandidates", "getRegistryPromotionCandidate", "promoteRegistryCandidate", "curateRegistryPromotionCandidate", "retryRegistryPromotionDocs", "getRegistryOktaCandidates", "listRegistryOktaUnmapped", "listRegistryEntries", "getRegistryEntry", "createRegistryEntry", "saveRegistryEntry", "setRegistryEntryPublished", "listAIProducts", "getAIProduct", "createAIProduct", "updateAIProduct", "deleteAIProduct", "restoreAIProduct", "createAIProductDocument", "setAIProductDocumentEnabled", "deleteAIProductDocument", "reverifyAIProductDocument", "listCIMDClientCandidates", "getCIMDClientCandidate", "decideCIMDClientCandidate", "approveCIMDClientCandidate", "listOnboardingSteps", "getOnboardingStackOptions", "getOrganizationOnboardingStack", "setOrganizationOnboardingStack", "listOnboardingUseCases", "createOnboardingUseCase", "updateOnboardingUseCase", "deleteOnboardingUseCase", "listOnboardingPlaybooks", "createOnboardingPlaybook", "updateOnboardingPlaybook", "deleteOnboardingPlaybook", "cloneOnboardingPlaybook", "getOrganizationOnboardingPlaybook", "assignOrganizationOnboardingPlaybook", "listSignupOffers", "createSignupOffer", "updateSignupOffer", "getSelfServeStatus", "setSelfServeDisabled", "listPlatformMcpFeedback", "getStripeSubscriptionCandidate", "setStripeSubscription", "listCustomerUsage", "backfillMcpAuthGrants", "backfillMcpConnectGrants", "getSecretBackfills", "runMarketplaceTokenBackfill", "runRunnerKeyOrganizationBackfill", "getProjectRedeployPreview", "redeployProject", "searchAPIKeyRevocationTargets", "previewAPIKeyRevocation", "revokeAPIKeys", "previewIdleAPIKeyRevocation", "runIdleAPIKeyRevocation", "listCustomDomains", "deleteCustomDomain", "listPlatformExternalCredentials", "getGcpIamPlatformCredential", "createGcpIamPlatformCredential", "updateGcpIamPlatformCredential", "verifyGcpIamPlatformCredential", "deleteGcpIamPlatformCredential", "getMemoryEvalOptions", "listMemoryEvalRuns", "getMemoryEvalRun", "startMemoryEvalRun", "listAssistantOrganizations", "repairOrganizationAssistantAgentNames", "backfillOrganizationAssistantBuiltinGrants", "migrateOrganizationAssistantSlack", "listOrganizationAssistants", "migrateOrganizationAssistantIdentities", "migrateOrganizationAssistantsToKit", "getHooksRollout", "getHooksReleaseProgress", "setHooksRolloutDefault", "getOrganizationHooksRollout", "setOrganizationHooksRollout", "clearOrganizationHooksRollout", "listTailscaleOAuthMigration", "runTailscaleOAuthMigrationStep", "getOrganizationEncryption", "listOrganizationEncryptionTransitions", "enrollOrganizationEncryption", "rollbackOrganizationEncryption", "runOrganizationEncryption", "finalizeOrganizationEncryption", "listPluginRepositoryMigrations", "applyPluginRepositoryMigrations", "reprovisionPluginRepository", "listOrganizationUserSessionIssuers", "createOrganizationUserSessionIssuer", "renameOrganizationUserSessionIssuer", "getOrganizationUserSessionIssuerMigratePreflight", "migrateOrganizationUserSessionIssuer", "countOrganizationsWithoutUserSessionIssuer", "createDefaultUserSessionIssuers"}
 
 // AdminAIProduct is the result type of the admin service getAIProduct method.
 type AdminAIProduct struct {
@@ -1164,6 +1168,23 @@ type AdminChatAnalysisTriggerResult struct {
 	ProjectsSignaled int
 }
 
+// The one live MCP server a problem is on.
+type AdminConnectionProblemServer struct {
+	// The mcp_servers row ID.
+	ID string
+	// Display name of the server.
+	Name string
+}
+
+// The global sign-in provider (remote_session_issuers row with no project or
+// organization) every failing server signs in to.
+type AdminConnectionProblemSignInProvider struct {
+	// The remote_session_issuers row ID.
+	ID string
+	// The issuer slug.
+	Slug string
+}
+
 // A live custom domain with its designated CNAME target and the DNS routing
 // method health checks last observed.
 type AdminCustomDomain struct {
@@ -1292,6 +1313,69 @@ type AdminDeviceAgentCell struct {
 	// Machines whose agent polled on this day, by the last version each reported
 	// that day.
 	Machines int64
+}
+
+// One suspected MCP connection problem, as the organization's dashboard lists
+// it now. People are counted, never named.
+type AdminEnterpriseConnectionProblem struct {
+	// The problem key staff alerting logs. Every one-person problem has the key
+	// one_person.
+	Key string
+	// The organization ID.
+	OrganizationID string
+	// The organization name.
+	OrganizationName string
+	// The organization slug.
+	OrganizationSlug string
+	// The project ID.
+	ProjectID string
+	// The project name.
+	ProjectName string
+	// The project slug.
+	ProjectSlug string
+	// The MCP server, when every failure is on one live server.
+	Server *AdminConnectionProblemServer
+	// True when the project's Overview can open the problem from its key, because
+	// it places the problem under one MCP sign-in. Always false for a one-person
+	// problem.
+	OpensInOverview bool
+	// The global sign-in provider, when the problem is signing in to the service
+	// and every failing server signs in to the same global provider, chosen as
+	// serving chooses it: from the server's client associations when its
+	// organization takes it from them, else from the server's own setting.
+	SignInProvider *AdminConnectionProblemSignInProvider
+	// What is wrong, in the words the dashboard uses.
+	Headline string
+	// Who has to act.
+	WhoFixes string
+	// How many people are failing.
+	PeopleCount int64
+	// When the problem started.
+	Since string
+	// True when the start is not recorded, so the problem may have started before
+	// since.
+	SinceAtLeast bool
+	// The latest failure.
+	LastFailedAt string
+}
+
+// AdminEnterpriseConnectionProblems is the result type of the admin service
+// listEnterpriseConnectionProblems method.
+type AdminEnterpriseConnectionProblems struct {
+	// When the list was read.
+	AsOf string
+	// The problems, newest first.
+	Problems []*AdminEnterpriseConnectionProblem
+	// Problems found past the most the list holds.
+	ProblemsNotShown int64
+	// Enterprise projects with a recent failed connection whose problems were read.
+	ProjectsRead int64
+	// Enterprise projects with a recent failed connection that were not checked:
+	// out of time, past the most a read covers, or a failed read.
+	ProjectsNotRead int64
+	// True when the list may be missing problems: projects were not read, too many
+	// projects had failures to check, or problems were not shown.
+	CutShort bool
 }
 
 // An organization that appears in any of the fleet health grids.
@@ -4524,6 +4608,12 @@ type ListCustomerUsagePayload struct {
 	Interval string
 }
 
+// ListEnterpriseConnectionProblemsPayload is the payload type of the admin
+// service listEnterpriseConnectionProblems method.
+type ListEnterpriseConnectionProblemsPayload struct {
+	AdminSessionToken *string
+}
+
 // ListExternalCredentialsResult is the result type of the admin service
 // listPlatformExternalCredentials method.
 type ListExternalCredentialsResult struct {
@@ -4978,6 +5068,12 @@ type MigrateToGlobalIssuerPayload struct {
 type OpenOrganizationInDashboardPayload struct {
 	AdminSessionToken *string
 	OrganizationID    string
+	// Opens this live project of the organization on its Overview instead of the
+	// organization's home.
+	ProjectID *string
+	// Opens this suspected connection problem on the project's Overview. Needs
+	// project_id.
+	ConnectionProblemKey *string
 }
 
 // PreviewAPIKeyRevocationPayload is the payload type of the admin service

@@ -179,8 +179,20 @@ export function getSession(): Promise<AdminSessionInfo> {
   return gramAdminFetch<AdminSessionInfo>("/admin/session.get");
 }
 
-export function organizationDashboardUrl(organizationId: string): string {
+// `target` opens a project of the organization on its Overview, with a
+// suspected connection problem open when it names one, instead of the home.
+// The server checks both and builds the destination itself.
+export function organizationDashboardUrl(
+  organizationId: string,
+  target?: { projectId: string; connectionProblemKey?: string },
+): string {
   const query = new URLSearchParams({ organization_id: organizationId });
+  if (target) {
+    query.set("project_id", target.projectId);
+    if (target.connectionProblemKey) {
+      query.set("connection_problem_key", target.connectionProblemKey);
+    }
+  }
   return `/admin/organization.open-dashboard?${query.toString()}`;
 }
 

@@ -88,6 +88,7 @@ import { adminListAssistantOrganizations } from "../funcs/adminListAssistantOrga
 import { adminListCIMDClientCandidates } from "../funcs/adminListCIMDClientCandidates.js";
 import { adminListCustomDomains } from "../funcs/adminListCustomDomains.js";
 import { adminListCustomerUsage } from "../funcs/adminListCustomerUsage.js";
+import { adminListEnterpriseConnectionProblems } from "../funcs/adminListEnterpriseConnectionProblems.js";
 import { adminListGlobalIssuerConvergenceCandidates } from "../funcs/adminListGlobalIssuerConvergenceCandidates.js";
 import { adminListGlobalIssuers } from "../funcs/adminListGlobalIssuers.js";
 import { adminListMemoryEvalRuns } from "../funcs/adminListMemoryEvalRuns.js";
@@ -191,6 +192,7 @@ import { AdminChatAnalysisTriggerResult } from "../models/components/adminchatan
 import { AdminCIMDClientCandidateDetail } from "../models/components/admincimdclientcandidatedetail.js";
 import { AdminCustomerUsageResponse } from "../models/components/admincustomerusageresponse.js";
 import { AdminDeleteCustomDomainResult } from "../models/components/admindeletecustomdomainresult.js";
+import { AdminEnterpriseConnectionProblems } from "../models/components/adminenterpriseconnectionproblems.js";
 import { AdminGetOrganizationUserSessionIssuerMigratePreflightRequestBody } from "../models/components/admingetorganizationusersessionissuermigratepreflightrequestbody.js";
 import { AdminHookClientsResult } from "../models/components/adminhookclientsresult.js";
 import { AdminHookFleetResult } from "../models/components/adminhookfleetresult.js";
@@ -821,6 +823,21 @@ export class Admin extends ClientSDK {
     return unwrapAsync(adminListCIMDClientCandidates(
       this,
       request,
+      options,
+    ));
+  }
+
+  /**
+   * listEnterpriseConnectionProblems admin
+   *
+   * @remarks
+   * The suspected MCP connection problems listed now in every enterprise organization, read when asked. A read past its deadline returns the problems it read and says how many projects it could not read.
+   */
+  async listEnterpriseConnectionProblems(
+    options?: RequestOptions,
+  ): Promise<AdminEnterpriseConnectionProblems> {
+    return unwrapAsync(adminListEnterpriseConnectionProblems(
+      this,
       options,
     ));
   }

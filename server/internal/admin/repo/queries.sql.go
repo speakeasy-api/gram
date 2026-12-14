@@ -1154,6 +1154,26 @@ func (q *Queries) AdminGetIssuerFixture(ctx context.Context, id uuid.UUID) (Admi
 	return i, err
 }
 
+const adminGetLiveProjectSlugInOrganization = `-- name: AdminGetLiveProjectSlugInOrganization :one
+SELECT slug FROM projects
+WHERE id = $1
+    AND organization_id = $2
+    AND deleted IS FALSE
+`
+
+type AdminGetLiveProjectSlugInOrganizationParams struct {
+	ProjectID      uuid.UUID
+	OrganizationID string
+}
+
+// The slug of the live project, only when it belongs to the organization.
+func (q *Queries) AdminGetLiveProjectSlugInOrganization(ctx context.Context, arg AdminGetLiveProjectSlugInOrganizationParams) (string, error) {
+	row := q.db.QueryRow(ctx, adminGetLiveProjectSlugInOrganization, arg.ProjectID, arg.OrganizationID)
+	var slug string
+	err := row.Scan(&slug)
+	return slug, err
+}
+
 const adminGetMCPServerSourceToolset = `-- name: AdminGetMCPServerSourceToolset :one
 SELECT t.slug, COALESCE(s.tool_variations_group_id, t.tool_variations_group_id, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS variations_group_id
 FROM mcp_servers s
@@ -1746,6 +1766,25 @@ func (q *Queries) AdminInsertPrincipalGrantFixture(ctx context.Context, arg Admi
 		arg.CreatedAt,
 	)
 	return err
+}
+
+const adminInsertSignInProviderFixture = `-- name: AdminInsertSignInProviderFixture :one
+INSERT INTO remote_session_issuers (slug, issuer, project_id)
+VALUES ($1, $2, $3)
+RETURNING id
+`
+
+type AdminInsertSignInProviderFixtureParams struct {
+	Slug      string
+	Issuer    string
+	ProjectID uuid.NullUUID
+}
+
+func (q *Queries) AdminInsertSignInProviderFixture(ctx context.Context, arg AdminInsertSignInProviderFixtureParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, adminInsertSignInProviderFixture, arg.Slug, arg.Issuer, arg.ProjectID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const adminListAIProductDocuments = `-- name: AdminListAIProductDocuments :many
@@ -2774,6 +2813,41 @@ func (q *Queries) AdminListEnvironmentSlackEntries(ctx context.Context, arg Admi
 	for rows.Next() {
 		var i AdminListEnvironmentSlackEntriesRow
 		if err := rows.Scan(&i.Name, &i.Value); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const adminListGlobalSignInProviders = `-- name: AdminListGlobalSignInProviders :many
+SELECT id, slug
+FROM remote_session_issuers
+WHERE id = ANY($1::uuid[])
+    AND project_id IS NULL
+    AND organization_id IS NULL
+    AND deleted IS FALSE
+`
+
+type AdminListGlobalSignInProvidersRow struct {
+	ID   uuid.UUID
+	Slug string
+}
+
+// The live global sign-in providers among the ids. A project's or organization's own is not listed.
+func (q *Queries) AdminListGlobalSignInProviders(ctx context.Context, ids []uuid.UUID) ([]AdminListGlobalSignInProvidersRow, error) {
+	rows, err := q.db.Query(ctx, adminListGlobalSignInProviders, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AdminListGlobalSignInProvidersRow
+	for rows.Next() {
+		var i AdminListGlobalSignInProvidersRow
+		if err := rows.Scan(&i.ID, &i.Slug); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -4119,6 +4193,66 @@ func (q *Queries) AdminListProjectsForOrganization(ctx context.Context, organiza
 	return items, nil
 }
 
+const adminListProjectsWithOrganizations = `-- name: AdminListProjectsWithOrganizations :many
+SELECT
+    p.id AS project_id,
+    p.name AS project_name,
+    p.slug AS project_slug,
+    om.id AS organization_id,
+    om.name AS organization_name,
+    om.slug AS organization_slug
+FROM projects AS p
+JOIN organization_metadata AS om ON om.id = p.organization_id
+WHERE p.id = ANY($1::uuid[])
+    AND p.organization_id = ANY($2::text[])
+    AND p.deleted IS FALSE
+    AND om.disabled_at IS NULL
+    AND om.gram_account_type = $3::text
+`
+
+type AdminListProjectsWithOrganizationsParams struct {
+	ProjectIds      []uuid.UUID
+	OrganizationIds []string
+	AccountType     string
+}
+
+type AdminListProjectsWithOrganizationsRow struct {
+	ProjectID        uuid.UUID
+	ProjectName      string
+	ProjectSlug      string
+	OrganizationID   string
+	OrganizationName string
+	OrganizationSlug string
+}
+
+// The live projects among the ids, each with its organization, matched on both ids, in enabled organizations of the account tier.
+func (q *Queries) AdminListProjectsWithOrganizations(ctx context.Context, arg AdminListProjectsWithOrganizationsParams) ([]AdminListProjectsWithOrganizationsRow, error) {
+	rows, err := q.db.Query(ctx, adminListProjectsWithOrganizations, arg.ProjectIds, arg.OrganizationIds, arg.AccountType)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AdminListProjectsWithOrganizationsRow
+	for rows.Next() {
+		var i AdminListProjectsWithOrganizationsRow
+		if err := rows.Scan(
+			&i.ProjectID,
+			&i.ProjectName,
+			&i.ProjectSlug,
+			&i.OrganizationID,
+			&i.OrganizationName,
+			&i.OrganizationSlug,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const adminListRegistryEntryFacts = `-- name: AdminListRegistryEntryFacts :many
 SELECT
     id AS registry_entry_id,
@@ -4186,6 +4320,47 @@ func (q *Queries) AdminListRegistryOktaMappings(ctx context.Context) ([]AdminLis
 	for rows.Next() {
 		var i AdminListRegistryOktaMappingsRow
 		if err := rows.Scan(&i.RegistryEntryID, &i.EntryName, &i.OinName); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const adminListServerSignInProviderColumns = `-- name: AdminListServerSignInProviderColumns :many
+SELECT
+    m.id AS server_id,
+    m.remote_session_issuer_id
+FROM mcp_servers AS m
+WHERE m.id = ANY($1::uuid[])
+    AND m.project_id = $2
+    AND m.deleted IS FALSE
+`
+
+type AdminListServerSignInProviderColumnsParams struct {
+	ServerIds []uuid.UUID
+	ProjectID uuid.UUID
+}
+
+type AdminListServerSignInProviderColumnsRow struct {
+	ServerID              uuid.UUID
+	RemoteSessionIssuerID uuid.NullUUID
+}
+
+// The sign-in provider column of the live MCP servers among the ids, in the project.
+func (q *Queries) AdminListServerSignInProviderColumns(ctx context.Context, arg AdminListServerSignInProviderColumnsParams) ([]AdminListServerSignInProviderColumnsRow, error) {
+	rows, err := q.db.Query(ctx, adminListServerSignInProviderColumns, arg.ServerIds, arg.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AdminListServerSignInProviderColumnsRow
+	for rows.Next() {
+		var i AdminListServerSignInProviderColumnsRow
+		if err := rows.Scan(&i.ServerID, &i.RemoteSessionIssuerID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -5306,6 +5481,20 @@ func (q *Queries) AdminSetOrganizationInternal(ctx context.Context, arg AdminSet
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const adminSetServerSignInProviderFixture = `-- name: AdminSetServerSignInProviderFixture :exec
+UPDATE mcp_servers SET remote_session_issuer_id = $1 WHERE id = $2
+`
+
+type AdminSetServerSignInProviderFixtureParams struct {
+	RemoteSessionIssuerID uuid.NullUUID
+	ID                    uuid.UUID
+}
+
+func (q *Queries) AdminSetServerSignInProviderFixture(ctx context.Context, arg AdminSetServerSignInProviderFixtureParams) error {
+	_, err := q.db.Exec(ctx, adminSetServerSignInProviderFixture, arg.RemoteSessionIssuerID, arg.ID)
+	return err
 }
 
 const adminSetStripeCustomer = `-- name: AdminSetStripeCustomer :one

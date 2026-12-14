@@ -284,6 +284,20 @@ export function loginChallengeQuery(
   return terms.join(" OR ");
 }
 
+// Every log line naming the server by its id, which the proxy, sign-in and
+// problem alert logs all carry. An id, not a slug or name, so the search holds
+// no customer-chosen text.
+export function serverLogsQuery(serverId: string): string {
+  return `@gram.mcp_server.id:${datadogPhrase(serverId)}`;
+}
+
+export function serverLogsUrl(
+  serverId: string,
+  range: { from: Date; to: Date },
+): string {
+  return loginChallengeUrl(serverLogsQuery(serverId), range);
+}
+
 export function loginChallengeUrl(
   query: string,
   range: { from: Date; to: Date },

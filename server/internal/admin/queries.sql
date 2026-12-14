@@ -529,6 +529,23 @@ SELECT EXISTS (
     WHERE id = @project_id AND organization_id = @organization_id AND deleted IS FALSE
 );
 
+-- name: AdminListProjectsWithOrganizations :many
+-- The live projects among the ids, each with its organization, matched on both ids, in enabled organizations of the account tier.
+SELECT
+    p.id AS project_id,
+    p.name AS project_name,
+    p.slug AS project_slug,
+    om.id AS organization_id,
+    om.name AS organization_name,
+    om.slug AS organization_slug
+FROM projects AS p
+JOIN organization_metadata AS om ON om.id = p.organization_id
+WHERE p.id = ANY(@project_ids::uuid[])
+    AND p.organization_id = ANY(@organization_ids::text[])
+    AND p.deleted IS FALSE
+    AND om.disabled_at IS NULL
+    AND om.gram_account_type = @account_type::text;
+
 -- name: AdminAuditProjectBelongsToOrganization :one
 -- Audit history remains readable after a project is soft-deleted.
 SELECT EXISTS (
@@ -2494,3 +2511,37 @@ WHERE o.disabled_at IS NULL
       AND issuer.project_id IS NULL
       AND issuer.deleted IS FALSE
   );
+
+-- name: AdminListServerSignInProviderColumns :many
+-- The sign-in provider column of the live MCP servers among the ids, in the project.
+SELECT
+    m.id AS server_id,
+    m.remote_session_issuer_id
+FROM mcp_servers AS m
+WHERE m.id = ANY(@server_ids::uuid[])
+    AND m.project_id = @project_id
+    AND m.deleted IS FALSE;
+
+-- name: AdminListGlobalSignInProviders :many
+-- The live global sign-in providers among the ids. A project's or organization's own is not listed.
+SELECT id, slug
+FROM remote_session_issuers
+WHERE id = ANY(@ids::uuid[])
+    AND project_id IS NULL
+    AND organization_id IS NULL
+    AND deleted IS FALSE;
+
+-- name: AdminInsertSignInProviderFixture :one
+INSERT INTO remote_session_issuers (slug, issuer, project_id)
+VALUES (@slug, @issuer, sqlc.narg('project_id'))
+RETURNING id;
+
+-- name: AdminSetServerSignInProviderFixture :exec
+UPDATE mcp_servers SET remote_session_issuer_id = @remote_session_issuer_id WHERE id = @id;
+
+-- name: AdminGetLiveProjectSlugInOrganization :one
+-- The slug of the live project, only when it belongs to the organization.
+SELECT slug FROM projects
+WHERE id = @project_id
+    AND organization_id = @organization_id
+    AND deleted IS FALSE;

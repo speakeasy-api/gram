@@ -2198,6 +2198,12 @@ func EncodeOpenOrganizationInDashboardRequest(encoder func(*http.Request) goahtt
 		}
 		values := req.URL.Query()
 		values.Add("organization_id", p.OrganizationID)
+		if p.ProjectID != nil {
+			values.Add("project_id", *p.ProjectID)
+		}
+		if p.ConnectionProblemKey != nil {
+			values.Add("connection_problem_key", *p.ConnectionProblemKey)
+		}
 		req.URL.RawQuery = values.Encode()
 		return nil
 	}
@@ -15982,6 +15988,239 @@ func DecodeGetOrganizationHookFleetResponse(decoder func(*http.Response) goahttp
 		default:
 			body, _ := io.ReadAll(resp.Body)
 			return nil, goahttp.ErrInvalidResponse("admin", "getOrganizationHookFleet", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildListEnterpriseConnectionProblemsRequest instantiates a HTTP request
+// object with method and path set to call the "admin" service
+// "listEnterpriseConnectionProblems" endpoint
+func (c *Client) BuildListEnterpriseConnectionProblemsRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: ListEnterpriseConnectionProblemsAdminPath()}
+	req, err := http.NewRequest("GET", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "listEnterpriseConnectionProblems", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeListEnterpriseConnectionProblemsRequest returns an encoder for
+// requests sent to the admin listEnterpriseConnectionProblems server.
+func EncodeListEnterpriseConnectionProblemsRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.ListEnterpriseConnectionProblemsPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "listEnterpriseConnectionProblems", "*admin.ListEnterpriseConnectionProblemsPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		return nil
+	}
+}
+
+// DecodeListEnterpriseConnectionProblemsResponse returns a decoder for
+// responses returned by the admin listEnterpriseConnectionProblems endpoint.
+// restoreBody controls whether the response body should be restored after
+// having been read.
+// DecodeListEnterpriseConnectionProblemsResponse may return the following
+// errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeListEnterpriseConnectionProblemsResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body ListEnterpriseConnectionProblemsResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listEnterpriseConnectionProblems", err)
+			}
+			err = ValidateListEnterpriseConnectionProblemsResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listEnterpriseConnectionProblems", err)
+			}
+			res := NewListEnterpriseConnectionProblemsAdminEnterpriseConnectionProblemsOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body ListEnterpriseConnectionProblemsUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listEnterpriseConnectionProblems", err)
+			}
+			err = ValidateListEnterpriseConnectionProblemsUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listEnterpriseConnectionProblems", err)
+			}
+			return nil, NewListEnterpriseConnectionProblemsUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body ListEnterpriseConnectionProblemsForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listEnterpriseConnectionProblems", err)
+			}
+			err = ValidateListEnterpriseConnectionProblemsForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listEnterpriseConnectionProblems", err)
+			}
+			return nil, NewListEnterpriseConnectionProblemsForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body ListEnterpriseConnectionProblemsBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listEnterpriseConnectionProblems", err)
+			}
+			err = ValidateListEnterpriseConnectionProblemsBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listEnterpriseConnectionProblems", err)
+			}
+			return nil, NewListEnterpriseConnectionProblemsBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body ListEnterpriseConnectionProblemsNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listEnterpriseConnectionProblems", err)
+			}
+			err = ValidateListEnterpriseConnectionProblemsNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listEnterpriseConnectionProblems", err)
+			}
+			return nil, NewListEnterpriseConnectionProblemsNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body ListEnterpriseConnectionProblemsConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listEnterpriseConnectionProblems", err)
+			}
+			err = ValidateListEnterpriseConnectionProblemsConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listEnterpriseConnectionProblems", err)
+			}
+			return nil, NewListEnterpriseConnectionProblemsConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body ListEnterpriseConnectionProblemsUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listEnterpriseConnectionProblems", err)
+			}
+			err = ValidateListEnterpriseConnectionProblemsUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listEnterpriseConnectionProblems", err)
+			}
+			return nil, NewListEnterpriseConnectionProblemsUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body ListEnterpriseConnectionProblemsInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listEnterpriseConnectionProblems", err)
+			}
+			err = ValidateListEnterpriseConnectionProblemsInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listEnterpriseConnectionProblems", err)
+			}
+			return nil, NewListEnterpriseConnectionProblemsInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body ListEnterpriseConnectionProblemsInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "listEnterpriseConnectionProblems", err)
+				}
+				err = ValidateListEnterpriseConnectionProblemsInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "listEnterpriseConnectionProblems", err)
+				}
+				return nil, NewListEnterpriseConnectionProblemsInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body ListEnterpriseConnectionProblemsUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "listEnterpriseConnectionProblems", err)
+				}
+				err = ValidateListEnterpriseConnectionProblemsUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "listEnterpriseConnectionProblems", err)
+				}
+				return nil, NewListEnterpriseConnectionProblemsUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "listEnterpriseConnectionProblems", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body ListEnterpriseConnectionProblemsGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listEnterpriseConnectionProblems", err)
+			}
+			err = ValidateListEnterpriseConnectionProblemsGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listEnterpriseConnectionProblems", err)
+			}
+			return nil, NewListEnterpriseConnectionProblemsGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "listEnterpriseConnectionProblems", resp.StatusCode, string(body))
 		}
 	}
 }
@@ -42366,6 +42605,66 @@ func unmarshalAdminHookFleetInstallResponseBodyToAdminAdminHookFleetInstall(v *A
 		Events:             *v.Events,
 		Errors:             *v.Errors,
 		Quiet:              *v.Quiet,
+	}
+
+	return res
+}
+
+// unmarshalAdminEnterpriseConnectionProblemResponseBodyToAdminAdminEnterpriseConnectionProblem
+// builds a value of type *admin.AdminEnterpriseConnectionProblem from a value
+// of type *AdminEnterpriseConnectionProblemResponseBody.
+func unmarshalAdminEnterpriseConnectionProblemResponseBodyToAdminAdminEnterpriseConnectionProblem(v *AdminEnterpriseConnectionProblemResponseBody) *admin.AdminEnterpriseConnectionProblem {
+	res := &admin.AdminEnterpriseConnectionProblem{
+		Key:              *v.Key,
+		OrganizationID:   *v.OrganizationID,
+		OrganizationName: *v.OrganizationName,
+		OrganizationSlug: *v.OrganizationSlug,
+		ProjectID:        *v.ProjectID,
+		ProjectName:      *v.ProjectName,
+		ProjectSlug:      *v.ProjectSlug,
+		OpensInOverview:  *v.OpensInOverview,
+		Headline:         *v.Headline,
+		WhoFixes:         *v.WhoFixes,
+		PeopleCount:      *v.PeopleCount,
+		Since:            *v.Since,
+		SinceAtLeast:     *v.SinceAtLeast,
+		LastFailedAt:     *v.LastFailedAt,
+	}
+	if v.Server != nil {
+		res.Server = unmarshalAdminConnectionProblemServerResponseBodyToAdminAdminConnectionProblemServer(v.Server)
+	}
+	if v.SignInProvider != nil {
+		res.SignInProvider = unmarshalAdminConnectionProblemSignInProviderResponseBodyToAdminAdminConnectionProblemSignInProvider(v.SignInProvider)
+	}
+
+	return res
+}
+
+// unmarshalAdminConnectionProblemServerResponseBodyToAdminAdminConnectionProblemServer
+// builds a value of type *admin.AdminConnectionProblemServer from a value of
+// type *AdminConnectionProblemServerResponseBody.
+func unmarshalAdminConnectionProblemServerResponseBodyToAdminAdminConnectionProblemServer(v *AdminConnectionProblemServerResponseBody) *admin.AdminConnectionProblemServer {
+	if v == nil {
+		return nil
+	}
+	res := &admin.AdminConnectionProblemServer{
+		ID:   *v.ID,
+		Name: *v.Name,
+	}
+
+	return res
+}
+
+// unmarshalAdminConnectionProblemSignInProviderResponseBodyToAdminAdminConnectionProblemSignInProvider
+// builds a value of type *admin.AdminConnectionProblemSignInProvider from a
+// value of type *AdminConnectionProblemSignInProviderResponseBody.
+func unmarshalAdminConnectionProblemSignInProviderResponseBodyToAdminAdminConnectionProblemSignInProvider(v *AdminConnectionProblemSignInProviderResponseBody) *admin.AdminConnectionProblemSignInProvider {
+	if v == nil {
+		return nil
+	}
+	res := &admin.AdminConnectionProblemSignInProvider{
+		ID:   *v.ID,
+		Slug: *v.Slug,
 	}
 
 	return res

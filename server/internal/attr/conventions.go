@@ -1000,6 +1000,8 @@ const (
 	ConnectionProblemAlertsLogsOffKey = attribute.Key("gram.connection.problem_alerts.logs_off")
 	// ConnectionProblemAlertsReportedKey counts the problems a problem alerts run logged.
 	ConnectionProblemAlertsReportedKey = attribute.Key("gram.connection.problem_alerts.reported")
+	// ConnectionProblemAlertsDurationMsKey is how long a read of the listed problems took, in milliseconds.
+	ConnectionProblemAlertsDurationMsKey = attribute.Key("gram.connection.problem_alerts.duration_ms")
 
 	ConnectionDropCountsKey           = attribute.Key("gram.connection.drop_counts")
 	ConnectionDropReasonKey           = attribute.Key("gram.connection.drop_reason")
@@ -3749,6 +3751,9 @@ func SlogConnectionProblemAlertsTruncated(v bool) slog.Attr {
 }
 func SlogConnectionProblemAlertsReported(v int) slog.Attr {
 	return slog.Int(string(ConnectionProblemAlertsReportedKey), v)
+}
+func SlogConnectionProblemAlertsDuration(v time.Duration) slog.Attr {
+	return slog.Int64(string(ConnectionProblemAlertsDurationMsKey), v.Milliseconds())
 }
 
 func ExtMcpConnectionAttemptID(v string) attribute.KeyValue {

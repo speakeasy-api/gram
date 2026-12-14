@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AiClientsRouteImport } from './routes/ai-clients'
 import { Route as ApiKeysRouteImport } from './routes/api-keys'
 import { Route as AssistantsRouteImport } from './routes/assistants'
+import { Route as ConnectionProblemsRouteImport } from './routes/connection-problems'
 import { Route as ConsolidationStationRouteImport } from './routes/consolidation-station'
 import { Route as CustomDomainsRouteImport } from './routes/custom-domains'
 import { Route as CustomerUsageRouteImport } from './routes/customer-usage'
@@ -94,6 +95,11 @@ const ApiKeysRoute = ApiKeysRouteImport.update({
 const AssistantsRoute = AssistantsRouteImport.update({
   id: '/assistants',
   path: '/assistants',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ConnectionProblemsRoute = ConnectionProblemsRouteImport.update({
+  id: '/connection-problems',
+  path: '/connection-problems',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ConsolidationStationRoute = ConsolidationStationRouteImport.update({
@@ -438,6 +444,7 @@ export interface FileRoutesByFullPath {
   '/ai-clients': typeof AiClientsRouteWithChildren
   '/api-keys': typeof ApiKeysRoute
   '/assistants': typeof AssistantsRoute
+  '/connection-problems': typeof ConnectionProblemsRoute
   '/consolidation-station': typeof ConsolidationStationRoute
   '/custom-domains': typeof CustomDomainsRoute
   '/customer-usage': typeof CustomerUsageRoute
@@ -505,6 +512,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/api-keys': typeof ApiKeysRoute
   '/assistants': typeof AssistantsRoute
+  '/connection-problems': typeof ConnectionProblemsRoute
   '/consolidation-station': typeof ConsolidationStationRoute
   '/custom-domains': typeof CustomDomainsRoute
   '/customer-usage': typeof CustomerUsageRoute
@@ -563,6 +571,7 @@ export interface FileRoutesById {
   '/ai-clients': typeof AiClientsRouteWithChildren
   '/api-keys': typeof ApiKeysRoute
   '/assistants': typeof AssistantsRoute
+  '/connection-problems': typeof ConnectionProblemsRoute
   '/consolidation-station': typeof ConsolidationStationRoute
   '/custom-domains': typeof CustomDomainsRoute
   '/customer-usage': typeof CustomerUsageRoute
@@ -633,6 +642,7 @@ export interface FileRouteTypes {
     | '/ai-clients'
     | '/api-keys'
     | '/assistants'
+    | '/connection-problems'
     | '/consolidation-station'
     | '/custom-domains'
     | '/customer-usage'
@@ -700,6 +710,7 @@ export interface FileRouteTypes {
     | '/'
     | '/api-keys'
     | '/assistants'
+    | '/connection-problems'
     | '/consolidation-station'
     | '/custom-domains'
     | '/customer-usage'
@@ -757,6 +768,7 @@ export interface FileRouteTypes {
     | '/ai-clients'
     | '/api-keys'
     | '/assistants'
+    | '/connection-problems'
     | '/consolidation-station'
     | '/custom-domains'
     | '/customer-usage'
@@ -826,6 +838,7 @@ export interface RootRouteChildren {
   AiClientsRoute: typeof AiClientsRouteWithChildren
   ApiKeysRoute: typeof ApiKeysRoute
   AssistantsRoute: typeof AssistantsRoute
+  ConnectionProblemsRoute: typeof ConnectionProblemsRoute
   ConsolidationStationRoute: typeof ConsolidationStationRoute
   CustomDomainsRoute: typeof CustomDomainsRoute
   CustomerUsageRoute: typeof CustomerUsageRoute
@@ -880,6 +893,13 @@ declare module '@tanstack/react-router' {
       path: '/assistants'
       fullPath: '/assistants'
       preLoaderRoute: typeof AssistantsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/connection-problems': {
+      id: '/connection-problems'
+      path: '/connection-problems'
+      fullPath: '/connection-problems'
+      preLoaderRoute: typeof ConnectionProblemsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/consolidation-station': {
@@ -1530,6 +1550,7 @@ const rootRouteChildren: RootRouteChildren = {
   AiClientsRoute: AiClientsRouteWithChildren,
   ApiKeysRoute: ApiKeysRoute,
   AssistantsRoute: AssistantsRoute,
+  ConnectionProblemsRoute: ConnectionProblemsRoute,
   ConsolidationStationRoute: ConsolidationStationRoute,
   CustomDomainsRoute: CustomDomainsRoute,
   CustomerUsageRoute: CustomerUsageRoute,

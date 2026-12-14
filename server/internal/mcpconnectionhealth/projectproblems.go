@@ -200,9 +200,9 @@ func (s *Service) projectProblems(ctx context.Context, c caller, recordedSince t
 	for _, p := range ps {
 		listedIDs(ids, p)
 	}
-	n, err := s.resolve(ctx, c, ids)
+	n, err := resolve(ctx, s.db, c, ids)
 	if err != nil {
-		return out, err
+		return out, s.unexpected(ctx, err, "load names")
 	}
 	si, err := s.signIns(ctx, c, g.Episodes())
 	if err != nil {
@@ -228,8 +228,7 @@ func (s *Service) projectProblems(ctx context.Context, c caller, recordedSince t
 			Fact:                view.Fact,
 			Filters:             view.Filters,
 		}
-		issuer, server := si.links(p)
-		if issuer != uuid.Nil && pages.onSignIn(issuer, p) {
+		if issuer, server := pages.overview(p); issuer != uuid.Nil {
 			item.UserSessionIssuerID = new(issuer.String())
 			if row, ok := si.servers[server]; ok && row.IssuerID == issuer && row.SessionsTab && pages.onServer(issuer, server, p) {
 				item.Server = &gen.SuspectedProblemServerLink{ID: server, Slug: conv.FromPGText[string](row.Slug), Name: n.serverName(server)}
@@ -303,6 +302,14 @@ type signInTable struct {
 
 // signIns loads the MCP sign-ins of the episodes' servers and recorded MCP sign-ins.
 func (s *Service) signIns(ctx context.Context, c caller, episodes []mcpconnectionattempts.FailingPerson) (signInTable, error) {
+	out, err := readSignIns(ctx, s.db, c, episodes)
+	if err != nil {
+		return out, s.unexpected(ctx, err, "load MCP sign-ins")
+	}
+	return out, nil
+}
+
+func readSignIns(ctx context.Context, db repo.DBTX, c caller, episodes []mcpconnectionattempts.FailingPerson) (signInTable, error) {
 	out := signInTable{owner: map[string]uuid.UUID{}, servers: map[string]repo.ListServerSignInsRow{}}
 	gateway := orggateway.ProjectGatewayID(c.organizationID, c.projectID).String()
 	ids := map[uuid.UUID]struct{}{}
@@ -315,9 +322,9 @@ func (s *Service) signIns(ctx context.Context, c caller, episodes []mcpconnectio
 			}
 		}
 	}
-	rows, err := repo.New(s.db).ListServerSignIns(ctx, repo.ListServerSignInsParams{ProjectID: uuid.NullUUID{UUID: c.projectID, Valid: true}, OrganizationID: c.organizationID, Ids: slices.Collect(maps.Keys(ids))})
+	rows, err := repo.New(db).ListServerSignIns(ctx, repo.ListServerSignInsParams{ProjectID: uuid.NullUUID{UUID: c.projectID, Valid: true}, OrganizationID: c.organizationID, Ids: slices.Collect(maps.Keys(ids))})
 	if err != nil {
-		return out, s.unexpected(ctx, err, "load MCP sign-ins of servers")
+		return out, fmt.Errorf("load MCP sign-ins of servers: %w", err)
 	}
 	for _, row := range rows {
 		out.owner[row.ID.String()] = row.IssuerID
@@ -327,9 +334,9 @@ func (s *Service) signIns(ctx context.Context, c caller, episodes []mcpconnectio
 	}
 	// The organization gateway's view of the project belongs to the organization's MCP sign-in, as its own list attributes it.
 	if onGateway {
-		issuer, _, err := orggateway.Resolve(ctx, usersessionsrepo.New(s.db), c.organizationID)
+		issuer, _, err := orggateway.Resolve(ctx, usersessionsrepo.New(db), c.organizationID)
 		if err != nil {
-			return out, s.unexpected(ctx, err, "resolve organization gateway issuer")
+			return out, fmt.Errorf("resolve organization gateway issuer: %w", err)
 		}
 		if issuer != uuid.Nil {
 			out.owner[gateway] = issuer
@@ -422,6 +429,33 @@ func (pl pageLists) shows(issuer uuid.UUID, filter string, keep func(problems.Pr
 	// An id names a scope and a way, not who is in it: the page's problem must be grouped from the same episodes.
 	q, ok := listed[p.ID]
 	return ok && q.SameAs(p)
+}
+
+// overview is the MCP sign-in the project's Overview links the problem to, with the server every
+// episode reached directly, or uuid.Nil when no single MCP sign-in's list has it.
+func (pl pageLists) overview(p problems.Problem) (uuid.UUID, string) {
+	issuer, server := pl.signIns.links(p)
+	if issuer == uuid.Nil || !pl.onSignIn(issuer, p) {
+		return uuid.Nil, ""
+	}
+	return issuer, server
+}
+
+// OverviewPlaces reports, for each of ps from the project's read g, whether the project's Overview
+// links it to one MCP sign-in, which is what lets a `?problem=` link open its panel there.
+func OverviewPlaces(ctx context.Context, db repo.DBTX, organizationID string, projectID uuid.UUID, g problems.Grouped, ps []problems.Problem) ([]bool, error) {
+	out := make([]bool, len(ps))
+	c := caller{organizationID: organizationID, projectID: projectID, ownSubjects: nil, peopleHidden: true, demo: false, problemKey: nil}
+	si, err := readSignIns(ctx, db, c, g.Episodes())
+	if err != nil {
+		return out, err
+	}
+	pages := pageLists{signIns: si, grouped: g, lists: map[uuid.UUID][]problems.Problem{}, listed: map[string]map[string]problems.Problem{}}
+	for i, p := range ps {
+		issuer, _ := pages.overview(p)
+		out[i] = issuer != uuid.Nil
+	}
+	return out, nil
 }
 
 // onSignIn checks the MCP sign-in's Overview for a sign-in problem, else its whole list.

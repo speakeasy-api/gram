@@ -2067,6 +2067,79 @@ paths:
             tags:
                 - admin
             x-speakeasy-name-override: listCIMDClientCandidates
+    /admin/connectionProblems.listEnterprise:
+        get:
+            description: The suspected MCP connection problems listed now in every enterprise organization, read when asked. A read past its deadline returns the problems it read and says how many projects it could not read.
+            operationId: adminListEnterpriseConnectionProblems
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/AdminEnterpriseConnectionProblems'
+                    description: OK response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+            security:
+                - admin_auth_header_Authorization: []
+            summary: listEnterpriseConnectionProblems admin
+            tags:
+                - admin
+            x-speakeasy-name-override: listEnterpriseConnectionProblems
+            x-speakeasy-react-hook:
+                name: AdminListEnterpriseConnectionProblems
     /admin/customDomains.delete:
         post:
             description: Deletes a custom domain owned by an organization, clearing a pending claim or removing a verified domain and dispatching cleanup reconciliation.
@@ -6364,6 +6437,22 @@ paths:
                   required: true
                   schema:
                     type: string
+                - name: project_id
+                  in: query
+                  description: Opens this live project of the organization on its Overview instead of the organization's home.
+                  allowEmptyValue: true
+                  schema:
+                    type: string
+                    description: Opens this live project of the organization on its Overview instead of the organization's home.
+                    format: uuid
+                - name: connection_problem_key
+                  in: query
+                  description: Opens this suspected connection problem on the project's Overview. Needs project_id.
+                  allowEmptyValue: true
+                  schema:
+                    type: string
+                    description: Opens this suspected connection problem on the project's Overview. Needs project_id.
+                    pattern: ^[0-9a-f]{32}$
             responses:
                 "303":
                     description: See Other response.
@@ -106340,6 +106429,32 @@ components:
                     format: int64
             required:
                 - projects_signaled
+        AdminConnectionProblemServer:
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: The mcp_servers row ID.
+                name:
+                    type: string
+                    description: Display name of the server.
+            description: The one live MCP server a problem is on.
+            required:
+                - id
+                - name
+        AdminConnectionProblemSignInProvider:
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: The remote_session_issuers row ID.
+                slug:
+                    type: string
+                    description: The issuer slug.
+            description: The global sign-in provider (remote_session_issuers row with no project or organization) every failing server signs in to.
+            required:
+                - id
+                - slug
         AdminCustomDomain:
             type: object
             properties:
@@ -106574,6 +106689,116 @@ components:
                 - day
                 - version
                 - machines
+        AdminEnterpriseConnectionProblem:
+            type: object
+            properties:
+                headline:
+                    type: string
+                    description: What is wrong, in the words the dashboard uses.
+                key:
+                    type: string
+                    description: The problem key staff alerting logs. Every one-person problem has the key one_person.
+                last_failed_at:
+                    type: string
+                    description: The latest failure.
+                    format: date-time
+                opens_in_overview:
+                    type: boolean
+                    description: True when the project's Overview can open the problem from its key, because it places the problem under one MCP sign-in. Always false for a one-person problem.
+                organization_id:
+                    type: string
+                    description: The organization ID.
+                organization_name:
+                    type: string
+                    description: The organization name.
+                organization_slug:
+                    type: string
+                    description: The organization slug.
+                people_count:
+                    type: integer
+                    description: How many people are failing.
+                    format: int64
+                project_id:
+                    type: string
+                    description: The project ID.
+                project_name:
+                    type: string
+                    description: The project name.
+                project_slug:
+                    type: string
+                    description: The project slug.
+                server:
+                    $ref: '#/components/schemas/AdminConnectionProblemServer'
+                sign_in_provider:
+                    $ref: '#/components/schemas/AdminConnectionProblemSignInProvider'
+                since:
+                    type: string
+                    description: When the problem started.
+                    format: date-time
+                since_at_least:
+                    type: boolean
+                    description: True when the start is not recorded, so the problem may have started before since.
+                who_fixes:
+                    type: string
+                    description: Who has to act.
+                    enum:
+                        - person
+                        - admin
+                        - provider
+                        - app
+                        - speakeasy
+                        - unknown
+            description: One suspected MCP connection problem, as the organization's dashboard lists it now. People are counted, never named.
+            required:
+                - key
+                - organization_id
+                - organization_name
+                - organization_slug
+                - project_id
+                - project_name
+                - project_slug
+                - opens_in_overview
+                - headline
+                - who_fixes
+                - people_count
+                - since
+                - since_at_least
+                - last_failed_at
+        AdminEnterpriseConnectionProblems:
+            type: object
+            properties:
+                as_of:
+                    type: string
+                    description: When the list was read.
+                    format: date-time
+                cut_short:
+                    type: boolean
+                    description: 'True when the list may be missing problems: projects were not read, too many projects had failures to check, or problems were not shown.'
+                problems:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/AdminEnterpriseConnectionProblem'
+                    description: The problems, newest first.
+                problems_not_shown:
+                    type: integer
+                    description: Problems found past the most the list holds.
+                    format: int64
+                projects_not_read:
+                    type: integer
+                    description: 'Enterprise projects with a recent failed connection that were not checked: out of time, past the most a read covers, or a failed read.'
+                    format: int64
+                projects_read:
+                    type: integer
+                    description: Enterprise projects with a recent failed connection whose problems were read.
+                    format: int64
+            description: The suspected MCP connection problems listed now in enterprise organizations, newest first. A read that runs out of time returns what it read.
+            required:
+                - as_of
+                - problems
+                - problems_not_shown
+                - projects_read
+                - projects_not_read
+                - cut_short
         AdminGetOrganizationUserSessionIssuerMigratePreflightRequestBody:
             type: object
             properties:

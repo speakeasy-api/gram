@@ -73,6 +73,7 @@ var routes = map[string]route{
 	"GET /admin/assistants.organizations":                                      {headers: []string{"Authorization"}, cookies: []string{"gram_admin"}},
 	"GET /admin/cimdClientCandidates.get":                                      {headers: []string{"Authorization"}, cookies: []string{"gram_admin"}},
 	"GET /admin/cimdClientCandidates.list":                                     {headers: []string{"Authorization"}, cookies: []string{"gram_admin"}},
+	"GET /admin/connectionProblems.listEnterprise":                             {headers: []string{"Authorization"}, cookies: []string{"gram_admin"}},
 	"GET /admin/customDomains.list":                                            {headers: []string{"Authorization"}, cookies: []string{"gram_admin"}},
 	"GET /admin/externalCredentials.getGcpIam":                                 {headers: []string{"Authorization"}, cookies: []string{"gram_admin"}},
 	"GET /admin/externalCredentials.list":                                      {headers: []string{"Authorization"}, cookies: []string{"gram_admin"}},

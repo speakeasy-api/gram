@@ -43,6 +43,16 @@ func (ti *testInstance) listProject(t *testing.T, ctx context.Context, limit *in
 	return res
 }
 
+// requireOverviewPlaces checks that OverviewPlaces, which staff links read, agrees with the project's one listed problem.
+func (ti *testInstance) requireOverviewPlaces(t *testing.T, ctx context.Context, want bool) {
+	t.Helper()
+	g, err := mcpconnectionhealth.GroupProjectProblems(ctx, ti.service, ti.org, ti.project)
+	require.NoError(t, err)
+	placed, err := mcpconnectionhealth.OverviewPlaces(ctx, ti.conn, ti.org, ti.project, g, g.Problems)
+	require.NoError(t, err)
+	require.Equal(t, []bool{want}, placed)
+}
+
 // mcpServer creates an MCP server in project proxying url, on the MCP sign-in issuer.
 func (ti *testInstance) mcpServer(t *testing.T, project, issuer uuid.UUID, slug, url string) uuid.UUID {
 	t.Helper()
@@ -352,6 +362,7 @@ func TestListProjectSuspectedProblems_LinksToPagesThatListIt(t *testing.T) {
 			require.Equal(t, gen.SuspectedProblemRule(tc.rule), p.Rule)
 			require.NotNil(t, p.UserSessionIssuerID)
 			require.Equal(t, w.issuer.String(), *p.UserSessionIssuerID)
+			ti.requireOverviewPlaces(t, ctx, true)
 			requireSameRow(t, p, ti.listFor(t, ctx, w.issuer), "the MCP sign-in lists it")
 			if w.server == uuid.Nil {
 				require.Nil(t, p.Server)
@@ -413,6 +424,7 @@ func TestListProjectSuspectedProblems_ListsWithoutALinkWhatNoPageLists(t *testin
 			require.Equal(t, gen.SuspectedProblemRule(tc.rule), res.Problems[0].Rule)
 			require.Nil(t, res.Problems[0].UserSessionIssuerID)
 			require.Nil(t, res.Problems[0].Server)
+			ti.requireOverviewPlaces(t, ctx, false)
 		})
 	}
 }

@@ -1888,13 +1888,30 @@ func DecodeOpenOrganizationInDashboardRequest(mux goahttp.Muxer, decoder func(*h
 	return func(r *http.Request) (*admin.OpenOrganizationInDashboardPayload, error) {
 		var payload *admin.OpenOrganizationInDashboardPayload
 		var (
-			organizationID    string
-			adminSessionToken *string
-			err               error
+			organizationID       string
+			projectID            *string
+			connectionProblemKey *string
+			adminSessionToken    *string
+			err                  error
 		)
-		organizationID = r.URL.Query().Get("organization_id")
+		qp := r.URL.Query()
+		organizationID = qp.Get("organization_id")
 		if organizationID == "" {
 			err = goa.MergeErrors(err, goa.MissingFieldError("organization_id", "query string"))
+		}
+		projectIDRaw := qp.Get("project_id")
+		if projectIDRaw != "" {
+			projectID = &projectIDRaw
+		}
+		if projectID != nil {
+			err = goa.MergeErrors(err, goa.ValidateFormat("project_id", *projectID, goa.FormatUUID))
+		}
+		connectionProblemKeyRaw := qp.Get("connection_problem_key")
+		if connectionProblemKeyRaw != "" {
+			connectionProblemKey = &connectionProblemKeyRaw
+		}
+		if connectionProblemKey != nil {
+			err = goa.MergeErrors(err, goa.ValidatePattern("connection_problem_key", *connectionProblemKey, "^[0-9a-f]{32}$"))
 		}
 		adminSessionTokenRaw := r.Header.Get("Authorization")
 		if adminSessionTokenRaw != "" {
@@ -1903,7 +1920,7 @@ func DecodeOpenOrganizationInDashboardRequest(mux goahttp.Muxer, decoder func(*h
 		if err != nil {
 			return payload, err
 		}
-		payload = NewOpenOrganizationInDashboardPayload(organizationID, adminSessionToken)
+		payload = NewOpenOrganizationInDashboardPayload(organizationID, projectID, connectionProblemKey, adminSessionToken)
 		if payload.AdminSessionToken != nil {
 			if strings.Contains(*payload.AdminSessionToken, " ") {
 				// Remove authorization scheme prefix (e.g. "Bearer")
@@ -14361,6 +14378,199 @@ func EncodeGetOrganizationHookFleetError(encoder func(context.Context, http.Resp
 				body = formatter(ctx, res)
 			} else {
 				body = NewGetOrganizationHookFleetGatewayErrorResponseBody(res)
+			}
+			w.Header().Set("goa-error", res.GoaErrorName())
+			w.WriteHeader(http.StatusBadGateway)
+			return enc.Encode(body)
+		default:
+			return encodeError(ctx, w, v)
+		}
+	}
+}
+
+// EncodeListEnterpriseConnectionProblemsResponse returns an encoder for
+// responses returned by the admin listEnterpriseConnectionProblems endpoint.
+func EncodeListEnterpriseConnectionProblemsResponse(encoder func(context.Context, http.ResponseWriter) goahttp.Encoder) func(context.Context, http.ResponseWriter, any) error {
+	return func(ctx context.Context, w http.ResponseWriter, v any) error {
+		res, _ := v.(*admin.AdminEnterpriseConnectionProblems)
+		enc := encoder(ctx, w)
+		body := NewListEnterpriseConnectionProblemsResponseBody(res)
+		w.WriteHeader(http.StatusOK)
+		return enc.Encode(body)
+	}
+}
+
+// DecodeListEnterpriseConnectionProblemsRequest returns a decoder for requests
+// sent to the admin listEnterpriseConnectionProblems endpoint.
+func DecodeListEnterpriseConnectionProblemsRequest(mux goahttp.Muxer, decoder func(*http.Request) goahttp.Decoder) func(*http.Request) (*admin.ListEnterpriseConnectionProblemsPayload, error) {
+	return func(r *http.Request) (*admin.ListEnterpriseConnectionProblemsPayload, error) {
+		var payload *admin.ListEnterpriseConnectionProblemsPayload
+		var (
+			adminSessionToken *string
+		)
+		adminSessionTokenRaw := r.Header.Get("Authorization")
+		if adminSessionTokenRaw != "" {
+			adminSessionToken = &adminSessionTokenRaw
+		}
+		payload = NewListEnterpriseConnectionProblemsPayload(adminSessionToken)
+		if payload.AdminSessionToken != nil {
+			if strings.Contains(*payload.AdminSessionToken, " ") {
+				// Remove authorization scheme prefix (e.g. "Bearer")
+				cred := strings.SplitN(*payload.AdminSessionToken, " ", 2)[1]
+				payload.AdminSessionToken = &cred
+			}
+		}
+
+		return payload, nil
+	}
+}
+
+// EncodeListEnterpriseConnectionProblemsError returns an encoder for errors
+// returned by the listEnterpriseConnectionProblems admin endpoint.
+func EncodeListEnterpriseConnectionProblemsError(encoder func(context.Context, http.ResponseWriter) goahttp.Encoder, formatter func(ctx context.Context, err error) goahttp.Statuser) func(context.Context, http.ResponseWriter, error) error {
+	encodeError := goahttp.ErrorEncoder(encoder, formatter)
+	return func(ctx context.Context, w http.ResponseWriter, v error) error {
+		var en goa.GoaErrorNamer
+		if !errors.As(v, &en) {
+			return encodeError(ctx, w, v)
+		}
+		switch en.GoaErrorName() {
+		case "unauthorized":
+			var res *goa.ServiceError
+			errors.As(v, &res)
+			ctx = context.WithValue(ctx, goahttp.ContentTypeKey, "application/json")
+			enc := encoder(ctx, w)
+			var body any
+			if formatter != nil {
+				body = formatter(ctx, res)
+			} else {
+				body = NewListEnterpriseConnectionProblemsUnauthorizedResponseBody(res)
+			}
+			w.Header().Set("goa-error", res.GoaErrorName())
+			w.WriteHeader(http.StatusUnauthorized)
+			return enc.Encode(body)
+		case "forbidden":
+			var res *goa.ServiceError
+			errors.As(v, &res)
+			ctx = context.WithValue(ctx, goahttp.ContentTypeKey, "application/json")
+			enc := encoder(ctx, w)
+			var body any
+			if formatter != nil {
+				body = formatter(ctx, res)
+			} else {
+				body = NewListEnterpriseConnectionProblemsForbiddenResponseBody(res)
+			}
+			w.Header().Set("goa-error", res.GoaErrorName())
+			w.WriteHeader(http.StatusForbidden)
+			return enc.Encode(body)
+		case "bad_request":
+			var res *goa.ServiceError
+			errors.As(v, &res)
+			ctx = context.WithValue(ctx, goahttp.ContentTypeKey, "application/json")
+			enc := encoder(ctx, w)
+			var body any
+			if formatter != nil {
+				body = formatter(ctx, res)
+			} else {
+				body = NewListEnterpriseConnectionProblemsBadRequestResponseBody(res)
+			}
+			w.Header().Set("goa-error", res.GoaErrorName())
+			w.WriteHeader(http.StatusBadRequest)
+			return enc.Encode(body)
+		case "not_found":
+			var res *goa.ServiceError
+			errors.As(v, &res)
+			ctx = context.WithValue(ctx, goahttp.ContentTypeKey, "application/json")
+			enc := encoder(ctx, w)
+			var body any
+			if formatter != nil {
+				body = formatter(ctx, res)
+			} else {
+				body = NewListEnterpriseConnectionProblemsNotFoundResponseBody(res)
+			}
+			w.Header().Set("goa-error", res.GoaErrorName())
+			w.WriteHeader(http.StatusNotFound)
+			return enc.Encode(body)
+		case "conflict":
+			var res *goa.ServiceError
+			errors.As(v, &res)
+			ctx = context.WithValue(ctx, goahttp.ContentTypeKey, "application/json")
+			enc := encoder(ctx, w)
+			var body any
+			if formatter != nil {
+				body = formatter(ctx, res)
+			} else {
+				body = NewListEnterpriseConnectionProblemsConflictResponseBody(res)
+			}
+			w.Header().Set("goa-error", res.GoaErrorName())
+			w.WriteHeader(http.StatusConflict)
+			return enc.Encode(body)
+		case "unsupported_media":
+			var res *goa.ServiceError
+			errors.As(v, &res)
+			ctx = context.WithValue(ctx, goahttp.ContentTypeKey, "application/json")
+			enc := encoder(ctx, w)
+			var body any
+			if formatter != nil {
+				body = formatter(ctx, res)
+			} else {
+				body = NewListEnterpriseConnectionProblemsUnsupportedMediaResponseBody(res)
+			}
+			w.Header().Set("goa-error", res.GoaErrorName())
+			w.WriteHeader(http.StatusUnsupportedMediaType)
+			return enc.Encode(body)
+		case "invalid":
+			var res *goa.ServiceError
+			errors.As(v, &res)
+			ctx = context.WithValue(ctx, goahttp.ContentTypeKey, "application/json")
+			enc := encoder(ctx, w)
+			var body any
+			if formatter != nil {
+				body = formatter(ctx, res)
+			} else {
+				body = NewListEnterpriseConnectionProblemsInvalidResponseBody(res)
+			}
+			w.Header().Set("goa-error", res.GoaErrorName())
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			return enc.Encode(body)
+		case "invariant_violation":
+			var res *goa.ServiceError
+			errors.As(v, &res)
+			ctx = context.WithValue(ctx, goahttp.ContentTypeKey, "application/json")
+			enc := encoder(ctx, w)
+			var body any
+			if formatter != nil {
+				body = formatter(ctx, res)
+			} else {
+				body = NewListEnterpriseConnectionProblemsInvariantViolationResponseBody(res)
+			}
+			w.Header().Set("goa-error", res.GoaErrorName())
+			w.WriteHeader(http.StatusInternalServerError)
+			return enc.Encode(body)
+		case "unexpected":
+			var res *goa.ServiceError
+			errors.As(v, &res)
+			ctx = context.WithValue(ctx, goahttp.ContentTypeKey, "application/json")
+			enc := encoder(ctx, w)
+			var body any
+			if formatter != nil {
+				body = formatter(ctx, res)
+			} else {
+				body = NewListEnterpriseConnectionProblemsUnexpectedResponseBody(res)
+			}
+			w.Header().Set("goa-error", res.GoaErrorName())
+			w.WriteHeader(http.StatusInternalServerError)
+			return enc.Encode(body)
+		case "gateway_error":
+			var res *goa.ServiceError
+			errors.As(v, &res)
+			ctx = context.WithValue(ctx, goahttp.ContentTypeKey, "application/json")
+			enc := encoder(ctx, w)
+			var body any
+			if formatter != nil {
+				body = formatter(ctx, res)
+			} else {
+				body = NewListEnterpriseConnectionProblemsGatewayErrorResponseBody(res)
 			}
 			w.Header().Set("goa-error", res.GoaErrorName())
 			w.WriteHeader(http.StatusBadGateway)
@@ -38162,6 +38372,66 @@ func marshalAdminAdminHookFleetInstallToAdminHookFleetInstallResponseBody(v *adm
 		Events:             v.Events,
 		Errors:             v.Errors,
 		Quiet:              v.Quiet,
+	}
+
+	return res
+}
+
+// marshalAdminAdminEnterpriseConnectionProblemToAdminEnterpriseConnectionProblemResponseBody
+// builds a value of type *AdminEnterpriseConnectionProblemResponseBody from a
+// value of type *admin.AdminEnterpriseConnectionProblem.
+func marshalAdminAdminEnterpriseConnectionProblemToAdminEnterpriseConnectionProblemResponseBody(v *admin.AdminEnterpriseConnectionProblem) *AdminEnterpriseConnectionProblemResponseBody {
+	res := &AdminEnterpriseConnectionProblemResponseBody{
+		Key:              v.Key,
+		OrganizationID:   v.OrganizationID,
+		OrganizationName: v.OrganizationName,
+		OrganizationSlug: v.OrganizationSlug,
+		ProjectID:        v.ProjectID,
+		ProjectName:      v.ProjectName,
+		ProjectSlug:      v.ProjectSlug,
+		OpensInOverview:  v.OpensInOverview,
+		Headline:         v.Headline,
+		WhoFixes:         v.WhoFixes,
+		PeopleCount:      v.PeopleCount,
+		Since:            v.Since,
+		SinceAtLeast:     v.SinceAtLeast,
+		LastFailedAt:     v.LastFailedAt,
+	}
+	if v.Server != nil {
+		res.Server = marshalAdminAdminConnectionProblemServerToAdminConnectionProblemServerResponseBody(v.Server)
+	}
+	if v.SignInProvider != nil {
+		res.SignInProvider = marshalAdminAdminConnectionProblemSignInProviderToAdminConnectionProblemSignInProviderResponseBody(v.SignInProvider)
+	}
+
+	return res
+}
+
+// marshalAdminAdminConnectionProblemServerToAdminConnectionProblemServerResponseBody
+// builds a value of type *AdminConnectionProblemServerResponseBody from a
+// value of type *admin.AdminConnectionProblemServer.
+func marshalAdminAdminConnectionProblemServerToAdminConnectionProblemServerResponseBody(v *admin.AdminConnectionProblemServer) *AdminConnectionProblemServerResponseBody {
+	if v == nil {
+		return nil
+	}
+	res := &AdminConnectionProblemServerResponseBody{
+		ID:   v.ID,
+		Name: v.Name,
+	}
+
+	return res
+}
+
+// marshalAdminAdminConnectionProblemSignInProviderToAdminConnectionProblemSignInProviderResponseBody
+// builds a value of type *AdminConnectionProblemSignInProviderResponseBody
+// from a value of type *admin.AdminConnectionProblemSignInProvider.
+func marshalAdminAdminConnectionProblemSignInProviderToAdminConnectionProblemSignInProviderResponseBody(v *admin.AdminConnectionProblemSignInProvider) *AdminConnectionProblemSignInProviderResponseBody {
+	if v == nil {
+		return nil
+	}
+	res := &AdminConnectionProblemSignInProviderResponseBody{
+		ID:   v.ID,
+		Slug: v.Slug,
 	}
 
 	return res

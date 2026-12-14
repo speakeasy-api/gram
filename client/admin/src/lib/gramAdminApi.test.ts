@@ -53,6 +53,22 @@ describe("toSearchParams", () => {
         "/admin/organization.open-dashboard?organization_id=org%2Fid+%26+value",
       );
     });
+
+    it("names a project, and a problem on it, for the server to check", () => {
+      expect(
+        organizationDashboardUrl("org-a", {
+          projectId: "project-a",
+          connectionProblemKey: "0123456789abcdef0123456789abcdef",
+        }),
+      ).toBe(
+        "/admin/organization.open-dashboard?organization_id=org-a&project_id=project-a&connection_problem_key=0123456789abcdef0123456789abcdef",
+      );
+      expect(
+        organizationDashboardUrl("org-a", { projectId: "project-a" }),
+      ).toBe(
+        "/admin/organization.open-dashboard?organization_id=org-a&project_id=project-a",
+      );
+    });
   });
 
   it("repeats the key for each item of an array", () => {

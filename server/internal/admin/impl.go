@@ -11,6 +11,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -80,11 +81,12 @@ type Service struct {
 	pluginRepositoryGitHub      *plugins.GitHubConfig
 	pluginRepositoryGitHubLimit *ratelimit.Limiter
 
-	catalogPromotion *catalogpromotion.Service
-	remoteMCPStaff   *remotemcp.Service
-	providerHealth   *mcpconnectionattempts.ProviderHealth
-	registry         *mcpregistry.Service
-	remoteSessions   *remotesessions.Service
+	catalogPromotion   *catalogpromotion.Service
+	remoteMCPStaff     *remotemcp.Service
+	providerHealth     *mcpconnectionattempts.ProviderHealth
+	connectionProblems *enterpriseProblemsReader
+	registry           *mcpregistry.Service
+	remoteSessions     *remotesessions.Service
 
 	// organizationIssuers runs the temporary Consolidation Station; nil, or
 	// organizationIssuersUnavailable set, outside prod/us.
@@ -358,7 +360,7 @@ func NewService(
 		encryptionClient,
 	)
 
-	return &Service{organizationGroups: nil, aiProductListLimit: 0, cimdCandidateListLimit: 0, cimdInspector: nil, pluginRepositoryGitHub: nil, orgEncryption: nil, applicationEncryption: nil, mcpSourceStorage: nil, catalogPromotion: nil, remoteMCPStaff: nil, providerHealth: nil, projectRedeployer: nil, idleKeyRevocation: nil, idleKeyRevocationRunning: sync.Mutex{}, assistantIdentities: nil, remoteSessions: nil, organizationIssuers: nil, organizationIssuersUnavailable: nil, organizationIssuerHosts: authserver.Hosts{ServerURL: "", AuthenticationHostBaseURL: "", PlatformHosts: nil}, tailscaleOAuthMigration: nil, secretBackfillPlatformKey: nil, assets: nil, gcpIdentity: nil, mcpServerURL: nil, workosEnvironmentID: "", stripeDashboardBase: "", registry: registry,
+	return &Service{organizationGroups: nil, aiProductListLimit: 0, cimdCandidateListLimit: 0, cimdInspector: nil, pluginRepositoryGitHub: nil, orgEncryption: nil, applicationEncryption: nil, mcpSourceStorage: nil, catalogPromotion: nil, remoteMCPStaff: nil, providerHealth: nil, connectionProblems: nil, projectRedeployer: nil, idleKeyRevocation: nil, idleKeyRevocationRunning: sync.Mutex{}, assistantIdentities: nil, remoteSessions: nil, organizationIssuers: nil, organizationIssuersUnavailable: nil, organizationIssuerHosts: authserver.Hosts{ServerURL: "", AuthenticationHostBaseURL: "", PlatformHosts: nil}, tailscaleOAuthMigration: nil, secretBackfillPlatformKey: nil, assets: nil, gcpIdentity: nil, mcpServerURL: nil, workosEnvironmentID: "", stripeDashboardBase: "", registry: registry,
 		pluginRepositoryGitHubLimit: newPluginRepositoryGitHubLimit(redisClient),
 
 		newOrganizationDefaultHost: pgtype.Text{String: "", Valid: false},
@@ -547,15 +549,55 @@ func (s *Service) OpenOrganizationInDashboard(ctx context.Context, payload *gen.
 	if organization.DisabledAt.Valid {
 		return nil, oops.C(oops.CodeNotFound)
 	}
+	redirect, err := s.dashboardRedirect(ctx, organization.ID, organization.Slug, payload.ProjectID, payload.ConnectionProblemKey)
+	if err != nil {
+		return nil, err
+	}
 	token, err := s.supportHandoffIssuer.Issue(ctx, organization.ID)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "issue support handoff").LogError(ctx, s.logger)
 	}
 	query := url.Values{}
 	query.Set("support_handoff", token)
-	query.Set("redirect", "/"+organization.Slug)
+	query.Set("redirect", redirect)
 	destination := url.URL{Scheme: s.dashboardURL.Scheme, Host: s.dashboardURL.Host, Path: "/rpc/auth.login", RawQuery: query.Encode()}
 	return &gen.AdminDashboardRedirect{Location: destination.String(), CacheControl: "no-store"}, nil
+}
+
+// connectionProblemKeyShape is a suspected problem's key: the first 16 bytes of a SHA-256, in lowercase hex.
+var connectionProblemKeyShape = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+// dashboardRedirect is where in the organization's dashboard to open: its home, a live project of
+// its own on the Overview, or that Overview with a suspected problem open. Built here from checked
+// values only; nothing the caller sends is placed in the path as given.
+func (s *Service) dashboardRedirect(ctx context.Context, organizationID, organizationSlug string, projectID, problemKey *string) (string, error) {
+	// The organization part is built as before targets existed, from its stored slug.
+	home := "/" + organizationSlug
+	if projectID == nil {
+		if problemKey != nil {
+			return "", oops.E(oops.CodeBadRequest, nil, "connection_problem_key needs project_id")
+		}
+		return home, nil
+	}
+	id, err := uuid.Parse(*projectID)
+	if err != nil {
+		return "", oops.E(oops.CodeBadRequest, err, "project_id must be a project ID")
+	}
+	if problemKey != nil && !connectionProblemKeyShape.MatchString(*problemKey) {
+		return "", oops.E(oops.CodeBadRequest, nil, "connection_problem_key must be a connection problem key")
+	}
+	slug, err := repo.New(s.db).AdminGetLiveProjectSlugInOrganization(ctx, repo.AdminGetLiveProjectSlugInOrganizationParams{ProjectID: id, OrganizationID: organizationID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", oops.C(oops.CodeNotFound)
+	}
+	if err != nil {
+		return "", oops.E(oops.CodeUnexpected, err, "load support target project").LogError(ctx, s.logger)
+	}
+	redirect := home + "/projects/" + url.PathEscape(slug)
+	if problemKey != nil {
+		redirect += "?" + url.Values{"problem": {*problemKey}}.Encode()
+	}
+	return redirect, nil
 }
 
 func Attach(mux goahttp.Muxer, service *Service) {

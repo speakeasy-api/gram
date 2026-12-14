@@ -30,6 +30,7 @@ import {
   BotIcon,
   PowerIcon,
   InboxIcon,
+  UnplugIcon,
 } from "lucide-react";
 
 import { McpIcon } from "@/components/ui/mcp-icon";
@@ -202,6 +203,13 @@ export const ADMIN_NAV_GROUPS = [
         keywords:
           "hook clients curl binary versions sessions inference device agents speakeasyd rollout",
         icon: ActivityIcon,
+      },
+      {
+        to: "/connection-problems",
+        label: "Connection problems",
+        keywords:
+          "mcp connection problems failing sign in enterprise customers health incidents",
+        icon: UnplugIcon,
       },
       {
         to: "/platform-mcp-feedback",

@@ -2,6 +2,7 @@ package mcpconnectionhealth
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"strconv"
@@ -118,16 +119,16 @@ func (c *collector) row(r attemptlog.Row) {
 }
 
 // resolve loads names from Postgres, scoped to the caller's organization and project.
-func (s *Service) resolve(ctx context.Context, c caller, ids *collector) (names, error) {
+func resolve(ctx context.Context, db repo.DBTX, c caller, ids *collector) (names, error) {
 	out := names{servers: map[string][]repo.ListServerNamesRow{}, people: map[string]person{}, providers: map[string]string{}, hidden: nil}
 	if c.peopleHidden {
 		out.hidden = &anonymous{labels: map[string]int{}, problemKey: c.problemKey, unnumbered: false}
 	}
-	queries := repo.New(s.db)
+	queries := repo.New(db)
 	if len(ids.servers) > 0 {
 		rows, err := queries.ListServerNames(ctx, repo.ListServerNamesParams{ProjectID: c.projectID, Ids: slices.Collect(maps.Keys(ids.servers)), OrganizationID: c.organizationID})
 		if err != nil {
-			return out, s.unexpected(ctx, err, "load server names")
+			return out, fmt.Errorf("load server names: %w", err)
 		}
 		for _, row := range rows {
 			out.servers[row.ID.String()] = append(out.servers[row.ID.String()], row)
@@ -146,7 +147,7 @@ func (s *Service) resolve(ctx context.Context, c caller, ids *collector) (names,
 	if len(ids.users) > 0 && out.hidden == nil {
 		rows, err := queries.ListMemberNames(ctx, repo.ListMemberNamesParams{OrganizationID: c.organizationID, Ids: slices.Collect(maps.Keys(ids.users))})
 		if err != nil {
-			return out, s.unexpected(ctx, err, "load people")
+			return out, fmt.Errorf("load people: %w", err)
 		}
 		for _, row := range rows {
 			out.people[row.ID] = person{name: row.DisplayName, email: row.Email}
@@ -155,7 +156,7 @@ func (s *Service) resolve(ctx context.Context, c caller, ids *collector) (names,
 	if len(ids.providers) > 0 {
 		rows, err := queries.ListSignInProviderNames(ctx, repo.ListSignInProviderNamesParams{ProjectID: uuid.NullUUID{UUID: c.projectID, Valid: true}, OrganizationID: c.organizationID, Ids: slices.Collect(maps.Keys(ids.providers))})
 		if err != nil {
-			return out, s.unexpected(ctx, err, "load sign-in providers")
+			return out, fmt.Errorf("load sign-in providers: %w", err)
 		}
 		for _, row := range rows {
 			out.providers[row.ID.String()] = signInProviderName(row.Name.String, row.Issuer)

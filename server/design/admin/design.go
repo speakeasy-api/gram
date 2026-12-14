@@ -683,11 +683,19 @@ var _ = Service("admin", func() {
 	})
 
 	Method("openOrganizationInDashboard", func() {
-		Payload(func() { security.AdminAuthPayload(); Attribute("organization_id", String); Required("organization_id") })
+		Payload(func() {
+			security.AdminAuthPayload()
+			Attribute("organization_id", String)
+			Attribute("project_id", String, "Opens this live project of the organization on its Overview instead of the organization's home.", func() { Format(FormatUUID) })
+			Attribute("connection_problem_key", String, "Opens this suspected connection problem on the project's Overview. Needs project_id.", func() { Pattern("^[0-9a-f]{32}$") })
+			Required("organization_id")
+		})
 		Result(AdminDashboardRedirect)
 		HTTP(func() {
 			POST("/admin/organization.open-dashboard")
 			Param("organization_id")
+			Param("project_id")
+			Param("connection_problem_key")
 			Response(StatusSeeOther, func() { Header("location:Location"); Header("cache_control:Cache-Control") })
 		})
 		Meta("openapi:operationId", "adminOpenOrganizationInDashboard")
@@ -1533,6 +1541,7 @@ var _ = Service("admin", func() {
 	mcpServerHealthMethods()
 	hookClientsMethods()
 	hookFleetMethods()
+	connectionProblemMethods()
 	registryDesign()
 	aiCatalogMethods()
 	aiCatalogWriteMethods()

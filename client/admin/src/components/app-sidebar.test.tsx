@@ -254,6 +254,7 @@ describe("AppSidebar", () => {
           { label: "Custom domains", href: "/custom-domains" },
           { label: "Organizational Memory evals", href: "/memory-evals" },
           { label: "Fleet health", href: "/fleet-health" },
+          { label: "Connection problems", href: "/connection-problems" },
           {
             label: "Platform MCP feedback",
             href: "/platform-mcp-feedback",

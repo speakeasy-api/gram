@@ -337,6 +337,11 @@ func GetOrganizationHookFleetAdminPath() string {
 	return "/admin/organizationHookFleet.get"
 }
 
+// ListEnterpriseConnectionProblemsAdminPath returns the URL path to the admin service listEnterpriseConnectionProblems HTTP endpoint.
+func ListEnterpriseConnectionProblemsAdminPath() string {
+	return "/admin/connectionProblems.listEnterprise"
+}
+
 // ListRegistryPromotionCandidatesAdminPath returns the URL path to the admin service listRegistryPromotionCandidates HTTP endpoint.
 func ListRegistryPromotionCandidatesAdminPath() string {
 	return "/admin/registry.promotionCandidates"

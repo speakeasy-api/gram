@@ -253,10 +253,31 @@ func BuildTriggerOrganizationChatAnalysisPayload(adminTriggerOrganizationChatAna
 
 // BuildOpenOrganizationInDashboardPayload builds the payload for the admin
 // openOrganizationInDashboard endpoint from CLI flags.
-func BuildOpenOrganizationInDashboardPayload(adminOpenOrganizationInDashboardOrganizationID string, adminOpenOrganizationInDashboardAdminSessionToken string) (*admin.OpenOrganizationInDashboardPayload, error) {
+func BuildOpenOrganizationInDashboardPayload(adminOpenOrganizationInDashboardOrganizationID string, adminOpenOrganizationInDashboardProjectID string, adminOpenOrganizationInDashboardConnectionProblemKey string, adminOpenOrganizationInDashboardAdminSessionToken string) (*admin.OpenOrganizationInDashboardPayload, error) {
+	var err error
 	var organizationID string
 	{
 		organizationID = adminOpenOrganizationInDashboardOrganizationID
+	}
+	var projectID *string
+	{
+		if adminOpenOrganizationInDashboardProjectID != "" {
+			projectID = &adminOpenOrganizationInDashboardProjectID
+			err = goa.MergeErrors(err, goa.ValidateFormat("project_id", *projectID, goa.FormatUUID))
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	var connectionProblemKey *string
+	{
+		if adminOpenOrganizationInDashboardConnectionProblemKey != "" {
+			connectionProblemKey = &adminOpenOrganizationInDashboardConnectionProblemKey
+			err = goa.MergeErrors(err, goa.ValidatePattern("connection_problem_key", *connectionProblemKey, "^[0-9a-f]{32}$"))
+			if err != nil {
+				return nil, err
+			}
+		}
 	}
 	var adminSessionToken *string
 	{
@@ -266,6 +287,8 @@ func BuildOpenOrganizationInDashboardPayload(adminOpenOrganizationInDashboardOrg
 	}
 	v := &admin.OpenOrganizationInDashboardPayload{}
 	v.OrganizationID = organizationID
+	v.ProjectID = projectID
+	v.ConnectionProblemKey = connectionProblemKey
 	v.AdminSessionToken = adminSessionToken
 
 	return v, nil
@@ -2512,6 +2535,21 @@ func BuildGetOrganizationHookFleetPayload(adminGetOrganizationHookFleetOrganizat
 	v := &admin.GetOrganizationHookFleetPayload{}
 	v.OrganizationID = organizationID
 	v.WindowDays = windowDays
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildListEnterpriseConnectionProblemsPayload builds the payload for the
+// admin listEnterpriseConnectionProblems endpoint from CLI flags.
+func BuildListEnterpriseConnectionProblemsPayload(adminListEnterpriseConnectionProblemsAdminSessionToken string) (*admin.ListEnterpriseConnectionProblemsPayload, error) {
+	var adminSessionToken *string
+	{
+		if adminListEnterpriseConnectionProblemsAdminSessionToken != "" {
+			adminSessionToken = &adminListEnterpriseConnectionProblemsAdminSessionToken
+		}
+	}
+	v := &admin.ListEnterpriseConnectionProblemsPayload{}
 	v.AdminSessionToken = adminSessionToken
 
 	return v, nil

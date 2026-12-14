@@ -136,6 +136,7 @@ admin.listAssistantOrganizations | admin_auth | none
 admin.listCIMDClientCandidates | admin_auth | none
 admin.listCustomDomains | admin_auth | none
 admin.listCustomerUsage | admin_auth | none
+admin.listEnterpriseConnectionProblems | admin_auth | none
 admin.listGlobalIssuerConvergenceCandidates | admin_auth | none
 admin.listGlobalIssuers | admin_auth | none
 admin.listMemoryEvalRuns | admin_auth | none

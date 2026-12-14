@@ -183,9 +183,9 @@ func (s *Service) GetPersonReport(ctx context.Context, q PersonQuery) (res *Pers
 	if !report.Self {
 		ids := newCollector()
 		ids.subject(subject.String())
-		n, err := s.resolve(ctx, c, ids)
+		n, err := resolve(ctx, s.db, c, ids)
 		if err != nil {
-			return nil, err
+			return nil, s.unexpected(ctx, err, "load names")
 		}
 		report.Person = n.person(subject.String(), true)
 	}
@@ -322,9 +322,9 @@ func (s *Service) readPersonConnections(ctx context.Context, c caller, report *P
 			}
 		}
 	}
-	n, err := s.resolve(ctx, c, ids)
+	n, err := resolve(ctx, s.db, c, ids)
 	if err != nil {
-		return err
+		return s.unexpected(ctx, err, "load names")
 	}
 	for id := range ids.servers {
 		if name := n.serverName(id.String()); name != nil {

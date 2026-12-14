@@ -280,6 +280,10 @@ type Client struct {
 	// the getOrganizationHookFleet endpoint.
 	GetOrganizationHookFleetDoer goahttp.Doer
 
+	// ListEnterpriseConnectionProblems Doer is the HTTP client used to make
+	// requests to the listEnterpriseConnectionProblems endpoint.
+	ListEnterpriseConnectionProblemsDoer goahttp.Doer
+
 	// ListRegistryPromotionCandidates Doer is the HTTP client used to make
 	// requests to the listRegistryPromotionCandidates endpoint.
 	ListRegistryPromotionCandidatesDoer goahttp.Doer
@@ -787,6 +791,7 @@ func NewClient(
 		GetMcpServerToolCallsDoer:                            doer,
 		GetHookClientsDoer:                                   doer,
 		GetOrganizationHookFleetDoer:                         doer,
+		ListEnterpriseConnectionProblemsDoer:                 doer,
 		ListRegistryPromotionCandidatesDoer:                  doer,
 		GetRegistryPromotionCandidateDoer:                    doer,
 		PromoteRegistryCandidateDoer:                         doer,
@@ -2484,6 +2489,30 @@ func (c *Client) GetOrganizationHookFleet() goa.Endpoint {
 		resp, err := c.GetOrganizationHookFleetDoer.Do(req)
 		if err != nil {
 			return nil, goahttp.ErrRequestError("admin", "getOrganizationHookFleet", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// ListEnterpriseConnectionProblems returns an endpoint that makes HTTP
+// requests to the admin service listEnterpriseConnectionProblems server.
+func (c *Client) ListEnterpriseConnectionProblems() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeListEnterpriseConnectionProblemsRequest(c.encoder)
+		decodeResponse = DecodeListEnterpriseConnectionProblemsResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildListEnterpriseConnectionProblemsRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.ListEnterpriseConnectionProblemsDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "listEnterpriseConnectionProblems", err)
 		}
 		return decodeResponse(resp)
 	}

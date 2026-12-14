@@ -2910,6 +2910,25 @@ type GetOrganizationHookFleetResponseBody struct {
 	Installs []*AdminHookFleetInstallResponseBody `form:"installs" json:"installs" xml:"installs"`
 }
 
+// ListEnterpriseConnectionProblemsResponseBody is the type of the "admin"
+// service "listEnterpriseConnectionProblems" endpoint HTTP response body.
+type ListEnterpriseConnectionProblemsResponseBody struct {
+	// When the list was read.
+	AsOf string `form:"as_of" json:"as_of" xml:"as_of"`
+	// The problems, newest first.
+	Problems []*AdminEnterpriseConnectionProblemResponseBody `form:"problems" json:"problems" xml:"problems"`
+	// Problems found past the most the list holds.
+	ProblemsNotShown int64 `form:"problems_not_shown" json:"problems_not_shown" xml:"problems_not_shown"`
+	// Enterprise projects with a recent failed connection whose problems were read.
+	ProjectsRead int64 `form:"projects_read" json:"projects_read" xml:"projects_read"`
+	// Enterprise projects with a recent failed connection that were not checked:
+	// out of time, past the most a read covers, or a failed read.
+	ProjectsNotRead int64 `form:"projects_not_read" json:"projects_not_read" xml:"projects_not_read"`
+	// True when the list may be missing problems: projects were not read, too many
+	// projects had failures to check, or problems were not shown.
+	CutShort bool `form:"cut_short" json:"cut_short" xml:"cut_short"`
+}
+
 // ListRegistryPromotionCandidatesResponseBody is the type of the "admin"
 // service "listRegistryPromotionCandidates" endpoint HTTP response body.
 type ListRegistryPromotionCandidatesResponseBody struct {
@@ -17711,6 +17730,196 @@ type GetOrganizationHookFleetUnexpectedResponseBody struct {
 // service "getOrganizationHookFleet" endpoint HTTP response body for the
 // "gateway_error" error.
 type GetOrganizationHookFleetGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListEnterpriseConnectionProblemsUnauthorizedResponseBody is the type of the
+// "admin" service "listEnterpriseConnectionProblems" endpoint HTTP response
+// body for the "unauthorized" error.
+type ListEnterpriseConnectionProblemsUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListEnterpriseConnectionProblemsForbiddenResponseBody is the type of the
+// "admin" service "listEnterpriseConnectionProblems" endpoint HTTP response
+// body for the "forbidden" error.
+type ListEnterpriseConnectionProblemsForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListEnterpriseConnectionProblemsBadRequestResponseBody is the type of the
+// "admin" service "listEnterpriseConnectionProblems" endpoint HTTP response
+// body for the "bad_request" error.
+type ListEnterpriseConnectionProblemsBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListEnterpriseConnectionProblemsNotFoundResponseBody is the type of the
+// "admin" service "listEnterpriseConnectionProblems" endpoint HTTP response
+// body for the "not_found" error.
+type ListEnterpriseConnectionProblemsNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListEnterpriseConnectionProblemsConflictResponseBody is the type of the
+// "admin" service "listEnterpriseConnectionProblems" endpoint HTTP response
+// body for the "conflict" error.
+type ListEnterpriseConnectionProblemsConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListEnterpriseConnectionProblemsUnsupportedMediaResponseBody is the type of
+// the "admin" service "listEnterpriseConnectionProblems" endpoint HTTP
+// response body for the "unsupported_media" error.
+type ListEnterpriseConnectionProblemsUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListEnterpriseConnectionProblemsInvalidResponseBody is the type of the
+// "admin" service "listEnterpriseConnectionProblems" endpoint HTTP response
+// body for the "invalid" error.
+type ListEnterpriseConnectionProblemsInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListEnterpriseConnectionProblemsInvariantViolationResponseBody is the type
+// of the "admin" service "listEnterpriseConnectionProblems" endpoint HTTP
+// response body for the "invariant_violation" error.
+type ListEnterpriseConnectionProblemsInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListEnterpriseConnectionProblemsUnexpectedResponseBody is the type of the
+// "admin" service "listEnterpriseConnectionProblems" endpoint HTTP response
+// body for the "unexpected" error.
+type ListEnterpriseConnectionProblemsUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListEnterpriseConnectionProblemsGatewayErrorResponseBody is the type of the
+// "admin" service "listEnterpriseConnectionProblems" endpoint HTTP response
+// body for the "gateway_error" error.
+type ListEnterpriseConnectionProblemsGatewayErrorResponseBody struct {
 	// Name is the name of this class of errors.
 	Name string `form:"name" json:"name" xml:"name"`
 	// ID is a unique identifier for this particular occurrence of the problem.
@@ -39060,6 +39269,68 @@ type AdminHookFleetInstallResponseBody struct {
 	Quiet bool `form:"quiet" json:"quiet" xml:"quiet"`
 }
 
+// AdminEnterpriseConnectionProblemResponseBody is used to define fields on
+// response body types.
+type AdminEnterpriseConnectionProblemResponseBody struct {
+	// The problem key staff alerting logs. Every one-person problem has the key
+	// one_person.
+	Key string `form:"key" json:"key" xml:"key"`
+	// The organization ID.
+	OrganizationID string `form:"organization_id" json:"organization_id" xml:"organization_id"`
+	// The organization name.
+	OrganizationName string `form:"organization_name" json:"organization_name" xml:"organization_name"`
+	// The organization slug.
+	OrganizationSlug string `form:"organization_slug" json:"organization_slug" xml:"organization_slug"`
+	// The project ID.
+	ProjectID string `form:"project_id" json:"project_id" xml:"project_id"`
+	// The project name.
+	ProjectName string `form:"project_name" json:"project_name" xml:"project_name"`
+	// The project slug.
+	ProjectSlug string `form:"project_slug" json:"project_slug" xml:"project_slug"`
+	// The MCP server, when every failure is on one live server.
+	Server *AdminConnectionProblemServerResponseBody `form:"server,omitempty" json:"server,omitempty" xml:"server,omitempty"`
+	// True when the project's Overview can open the problem from its key, because
+	// it places the problem under one MCP sign-in. Always false for a one-person
+	// problem.
+	OpensInOverview bool `form:"opens_in_overview" json:"opens_in_overview" xml:"opens_in_overview"`
+	// The global sign-in provider, when the problem is signing in to the service
+	// and every failing server signs in to the same global provider, chosen as
+	// serving chooses it: from the server's client associations when its
+	// organization takes it from them, else from the server's own setting.
+	SignInProvider *AdminConnectionProblemSignInProviderResponseBody `form:"sign_in_provider,omitempty" json:"sign_in_provider,omitempty" xml:"sign_in_provider,omitempty"`
+	// What is wrong, in the words the dashboard uses.
+	Headline string `form:"headline" json:"headline" xml:"headline"`
+	// Who has to act.
+	WhoFixes string `form:"who_fixes" json:"who_fixes" xml:"who_fixes"`
+	// How many people are failing.
+	PeopleCount int64 `form:"people_count" json:"people_count" xml:"people_count"`
+	// When the problem started.
+	Since string `form:"since" json:"since" xml:"since"`
+	// True when the start is not recorded, so the problem may have started before
+	// since.
+	SinceAtLeast bool `form:"since_at_least" json:"since_at_least" xml:"since_at_least"`
+	// The latest failure.
+	LastFailedAt string `form:"last_failed_at" json:"last_failed_at" xml:"last_failed_at"`
+}
+
+// AdminConnectionProblemServerResponseBody is used to define fields on
+// response body types.
+type AdminConnectionProblemServerResponseBody struct {
+	// The mcp_servers row ID.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Display name of the server.
+	Name string `form:"name" json:"name" xml:"name"`
+}
+
+// AdminConnectionProblemSignInProviderResponseBody is used to define fields on
+// response body types.
+type AdminConnectionProblemSignInProviderResponseBody struct {
+	// The remote_session_issuers row ID.
+	ID string `form:"id" json:"id" xml:"id"`
+	// The issuer slug.
+	Slug string `form:"slug" json:"slug" xml:"slug"`
+}
+
 // AdminRegistryPromotionCandidateResponseBody is used to define fields on
 // response body types.
 type AdminRegistryPromotionCandidateResponseBody struct {
@@ -42415,6 +42686,32 @@ func NewGetOrganizationHookFleetResponseBody(res *admin.AdminHookFleetResult) *G
 		}
 	} else {
 		body.Installs = []*AdminHookFleetInstallResponseBody{}
+	}
+	return body
+}
+
+// NewListEnterpriseConnectionProblemsResponseBody builds the HTTP response
+// body from the result of the "listEnterpriseConnectionProblems" endpoint of
+// the "admin" service.
+func NewListEnterpriseConnectionProblemsResponseBody(res *admin.AdminEnterpriseConnectionProblems) *ListEnterpriseConnectionProblemsResponseBody {
+	body := &ListEnterpriseConnectionProblemsResponseBody{
+		AsOf:             res.AsOf,
+		ProblemsNotShown: res.ProblemsNotShown,
+		ProjectsRead:     res.ProjectsRead,
+		ProjectsNotRead:  res.ProjectsNotRead,
+		CutShort:         res.CutShort,
+	}
+	if res.Problems != nil {
+		body.Problems = make([]*AdminEnterpriseConnectionProblemResponseBody, len(res.Problems))
+		for i, val := range res.Problems {
+			if val == nil {
+				body.Problems[i] = nil
+				continue
+			}
+			body.Problems[i] = marshalAdminAdminEnterpriseConnectionProblemToAdminEnterpriseConnectionProblemResponseBody(val)
+		}
+	} else {
+		body.Problems = []*AdminEnterpriseConnectionProblemResponseBody{}
 	}
 	return body
 }
@@ -55380,6 +55677,156 @@ func NewGetOrganizationHookFleetUnexpectedResponseBody(res *goa.ServiceError) *G
 // "admin" service.
 func NewGetOrganizationHookFleetGatewayErrorResponseBody(res *goa.ServiceError) *GetOrganizationHookFleetGatewayErrorResponseBody {
 	body := &GetOrganizationHookFleetGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListEnterpriseConnectionProblemsUnauthorizedResponseBody builds the HTTP
+// response body from the result of the "listEnterpriseConnectionProblems"
+// endpoint of the "admin" service.
+func NewListEnterpriseConnectionProblemsUnauthorizedResponseBody(res *goa.ServiceError) *ListEnterpriseConnectionProblemsUnauthorizedResponseBody {
+	body := &ListEnterpriseConnectionProblemsUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListEnterpriseConnectionProblemsForbiddenResponseBody builds the HTTP
+// response body from the result of the "listEnterpriseConnectionProblems"
+// endpoint of the "admin" service.
+func NewListEnterpriseConnectionProblemsForbiddenResponseBody(res *goa.ServiceError) *ListEnterpriseConnectionProblemsForbiddenResponseBody {
+	body := &ListEnterpriseConnectionProblemsForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListEnterpriseConnectionProblemsBadRequestResponseBody builds the HTTP
+// response body from the result of the "listEnterpriseConnectionProblems"
+// endpoint of the "admin" service.
+func NewListEnterpriseConnectionProblemsBadRequestResponseBody(res *goa.ServiceError) *ListEnterpriseConnectionProblemsBadRequestResponseBody {
+	body := &ListEnterpriseConnectionProblemsBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListEnterpriseConnectionProblemsNotFoundResponseBody builds the HTTP
+// response body from the result of the "listEnterpriseConnectionProblems"
+// endpoint of the "admin" service.
+func NewListEnterpriseConnectionProblemsNotFoundResponseBody(res *goa.ServiceError) *ListEnterpriseConnectionProblemsNotFoundResponseBody {
+	body := &ListEnterpriseConnectionProblemsNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListEnterpriseConnectionProblemsConflictResponseBody builds the HTTP
+// response body from the result of the "listEnterpriseConnectionProblems"
+// endpoint of the "admin" service.
+func NewListEnterpriseConnectionProblemsConflictResponseBody(res *goa.ServiceError) *ListEnterpriseConnectionProblemsConflictResponseBody {
+	body := &ListEnterpriseConnectionProblemsConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListEnterpriseConnectionProblemsUnsupportedMediaResponseBody builds the
+// HTTP response body from the result of the "listEnterpriseConnectionProblems"
+// endpoint of the "admin" service.
+func NewListEnterpriseConnectionProblemsUnsupportedMediaResponseBody(res *goa.ServiceError) *ListEnterpriseConnectionProblemsUnsupportedMediaResponseBody {
+	body := &ListEnterpriseConnectionProblemsUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListEnterpriseConnectionProblemsInvalidResponseBody builds the HTTP
+// response body from the result of the "listEnterpriseConnectionProblems"
+// endpoint of the "admin" service.
+func NewListEnterpriseConnectionProblemsInvalidResponseBody(res *goa.ServiceError) *ListEnterpriseConnectionProblemsInvalidResponseBody {
+	body := &ListEnterpriseConnectionProblemsInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListEnterpriseConnectionProblemsInvariantViolationResponseBody builds the
+// HTTP response body from the result of the "listEnterpriseConnectionProblems"
+// endpoint of the "admin" service.
+func NewListEnterpriseConnectionProblemsInvariantViolationResponseBody(res *goa.ServiceError) *ListEnterpriseConnectionProblemsInvariantViolationResponseBody {
+	body := &ListEnterpriseConnectionProblemsInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListEnterpriseConnectionProblemsUnexpectedResponseBody builds the HTTP
+// response body from the result of the "listEnterpriseConnectionProblems"
+// endpoint of the "admin" service.
+func NewListEnterpriseConnectionProblemsUnexpectedResponseBody(res *goa.ServiceError) *ListEnterpriseConnectionProblemsUnexpectedResponseBody {
+	body := &ListEnterpriseConnectionProblemsUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListEnterpriseConnectionProblemsGatewayErrorResponseBody builds the HTTP
+// response body from the result of the "listEnterpriseConnectionProblems"
+// endpoint of the "admin" service.
+func NewListEnterpriseConnectionProblemsGatewayErrorResponseBody(res *goa.ServiceError) *ListEnterpriseConnectionProblemsGatewayErrorResponseBody {
+	body := &ListEnterpriseConnectionProblemsGatewayErrorResponseBody{
 		Name:      res.Name,
 		ID:        res.ID,
 		Message:   res.Message,
@@ -71440,9 +71887,11 @@ func NewTriggerOrganizationChatAnalysisPayload(body *TriggerOrganizationChatAnal
 
 // NewOpenOrganizationInDashboardPayload builds a admin service
 // openOrganizationInDashboard endpoint payload.
-func NewOpenOrganizationInDashboardPayload(organizationID string, adminSessionToken *string) *admin.OpenOrganizationInDashboardPayload {
+func NewOpenOrganizationInDashboardPayload(organizationID string, projectID *string, connectionProblemKey *string, adminSessionToken *string) *admin.OpenOrganizationInDashboardPayload {
 	v := &admin.OpenOrganizationInDashboardPayload{}
 	v.OrganizationID = organizationID
+	v.ProjectID = projectID
+	v.ConnectionProblemKey = connectionProblemKey
 	v.AdminSessionToken = adminSessionToken
 
 	return v
@@ -72270,6 +72719,15 @@ func NewGetOrganizationHookFleetPayload(organizationID string, windowDays int, a
 	v := &admin.GetOrganizationHookFleetPayload{}
 	v.OrganizationID = organizationID
 	v.WindowDays = windowDays
+	v.AdminSessionToken = adminSessionToken
+
+	return v
+}
+
+// NewListEnterpriseConnectionProblemsPayload builds a admin service
+// listEnterpriseConnectionProblems endpoint payload.
+func NewListEnterpriseConnectionProblemsPayload(adminSessionToken *string) *admin.ListEnterpriseConnectionProblemsPayload {
+	v := &admin.ListEnterpriseConnectionProblemsPayload{}
 	v.AdminSessionToken = adminSessionToken
 
 	return v

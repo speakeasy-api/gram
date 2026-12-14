@@ -214,9 +214,9 @@ func (s *Service) ListSuspectedProblems(ctx context.Context, payload *gen.ListSu
 	for _, p := range l.problems {
 		listedIDs(ids, p)
 	}
-	n, err := s.resolve(ctx, c, ids)
+	n, err := resolve(ctx, s.db, c, ids)
 	if err != nil {
-		return nil, err
+		return nil, s.unexpected(ctx, err, "load names")
 	}
 	for _, p := range l.problems {
 		view, _ := problemView(n, p, l.serverID)
@@ -276,9 +276,9 @@ func (s *Service) problemDetail(ctx context.Context, c caller, p problems.Proble
 	ids := newCollector()
 	listedIDs(ids, p)
 	rows.collect(ids)
-	n, err := s.resolve(ctx, c, ids)
+	n, err := resolve(ctx, s.db, c, ids)
 	if err != nil {
-		return nil, err
+		return nil, s.unexpected(ctx, err, "load names")
 	}
 	view, widened := problemView(n, p, listedServer)
 	var reasons []attemptlog.FacetValue

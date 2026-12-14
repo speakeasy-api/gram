@@ -137,6 +137,7 @@ func NewRuntime(authenticator Authenticator, resourceURL string, reads ...Organi
 	serverHealthReader, _ := reader.(MCPServerHealthReader)
 	providerHealthReader, _ := reader.(ProviderHealthReader)
 	hookFleetReader, _ := reader.(HookFleetReader)
+	connectionProblemsReader, _ := reader.(ConnectionProblemsReader)
 	customDomainReader, _ := reader.(CustomDomainReader)
 	assistantReader, _ := reader.(AssistantReader)
 	memoryEvalReader, _ := reader.(MemoryEvalReader)
@@ -158,7 +159,7 @@ func NewRuntime(authenticator Authenticator, resourceURL string, reads ...Organi
 		}
 	}
 	runtime := &Runtime{catalogPromotions: promotions, catalogueVersions: versions, authenticator: authenticator, server: server, resourceURL: resourceURL}
-	registerContextTool(server, reader != nil, projectReader != nil, configurationReader != nil, activityReader != nil, reader != nil && filteredActivityReader != nil, usageReader != nil, coverageReader != nil, issuerReader != nil, matrixReader != nil, onboardingReader != nil, projectMCPReader != nil, billingDiagnosticsReader != nil, organizationStatsReader != nil, organizationMemberReader != nil, billingDetailReader != nil, registryReader != nil, projectReader != nil && serverHealthReader != nil, providerHealthReader != nil, hookFleetReader != nil, customDomainReader != nil, reader != nil && assistantReader != nil, memoryEvalReader != nil, hooksRolloutReader != nil, aiCatalogReader != nil, runtime)
+	registerContextTool(server, reader != nil, projectReader != nil, configurationReader != nil, activityReader != nil, reader != nil && filteredActivityReader != nil, usageReader != nil, coverageReader != nil, issuerReader != nil, matrixReader != nil, onboardingReader != nil, projectMCPReader != nil, billingDiagnosticsReader != nil, organizationStatsReader != nil, organizationMemberReader != nil, billingDetailReader != nil, registryReader != nil, projectReader != nil && serverHealthReader != nil, providerHealthReader != nil, connectionProblemsReader != nil, hookFleetReader != nil, customDomainReader != nil, reader != nil && assistantReader != nil, memoryEvalReader != nil, hooksRolloutReader != nil, aiCatalogReader != nil, runtime)
 	registerOrganizationTools(server, reader)
 	registerUserTools(server, userReader)
 	registerProjectTools(server, reader, projectReader)
@@ -190,6 +191,7 @@ func NewRuntime(authenticator Authenticator, resourceURL string, reads ...Organi
 	}
 	registerServerHealthTools(server, reader, projectReader, serverHealthReader, logger)
 	registerProviderHealthTools(server, providerHealthReader)
+	registerConnectionProblemTools(server, connectionProblemsReader)
 	registerHookFleetTools(server, reader, hookFleetReader)
 	registerCustomDomainTools(server, reader, customDomainReader)
 	registerAssistantTools(server, reader, assistantReader)

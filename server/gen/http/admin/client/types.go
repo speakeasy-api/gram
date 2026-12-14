@@ -2902,6 +2902,25 @@ type GetOrganizationHookFleetResponseBody struct {
 	Installs []*AdminHookFleetInstallResponseBody `form:"installs,omitempty" json:"installs,omitempty" xml:"installs,omitempty"`
 }
 
+// ListEnterpriseConnectionProblemsResponseBody is the type of the "admin"
+// service "listEnterpriseConnectionProblems" endpoint HTTP response body.
+type ListEnterpriseConnectionProblemsResponseBody struct {
+	// When the list was read.
+	AsOf *string `form:"as_of,omitempty" json:"as_of,omitempty" xml:"as_of,omitempty"`
+	// The problems, newest first.
+	Problems []*AdminEnterpriseConnectionProblemResponseBody `form:"problems,omitempty" json:"problems,omitempty" xml:"problems,omitempty"`
+	// Problems found past the most the list holds.
+	ProblemsNotShown *int64 `form:"problems_not_shown,omitempty" json:"problems_not_shown,omitempty" xml:"problems_not_shown,omitempty"`
+	// Enterprise projects with a recent failed connection whose problems were read.
+	ProjectsRead *int64 `form:"projects_read,omitempty" json:"projects_read,omitempty" xml:"projects_read,omitempty"`
+	// Enterprise projects with a recent failed connection that were not checked:
+	// out of time, past the most a read covers, or a failed read.
+	ProjectsNotRead *int64 `form:"projects_not_read,omitempty" json:"projects_not_read,omitempty" xml:"projects_not_read,omitempty"`
+	// True when the list may be missing problems: projects were not read, too many
+	// projects had failures to check, or problems were not shown.
+	CutShort *bool `form:"cut_short,omitempty" json:"cut_short,omitempty" xml:"cut_short,omitempty"`
+}
+
 // ListRegistryPromotionCandidatesResponseBody is the type of the "admin"
 // service "listRegistryPromotionCandidates" endpoint HTTP response body.
 type ListRegistryPromotionCandidatesResponseBody struct {
@@ -17703,6 +17722,196 @@ type GetOrganizationHookFleetUnexpectedResponseBody struct {
 // service "getOrganizationHookFleet" endpoint HTTP response body for the
 // "gateway_error" error.
 type GetOrganizationHookFleetGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListEnterpriseConnectionProblemsUnauthorizedResponseBody is the type of the
+// "admin" service "listEnterpriseConnectionProblems" endpoint HTTP response
+// body for the "unauthorized" error.
+type ListEnterpriseConnectionProblemsUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListEnterpriseConnectionProblemsForbiddenResponseBody is the type of the
+// "admin" service "listEnterpriseConnectionProblems" endpoint HTTP response
+// body for the "forbidden" error.
+type ListEnterpriseConnectionProblemsForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListEnterpriseConnectionProblemsBadRequestResponseBody is the type of the
+// "admin" service "listEnterpriseConnectionProblems" endpoint HTTP response
+// body for the "bad_request" error.
+type ListEnterpriseConnectionProblemsBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListEnterpriseConnectionProblemsNotFoundResponseBody is the type of the
+// "admin" service "listEnterpriseConnectionProblems" endpoint HTTP response
+// body for the "not_found" error.
+type ListEnterpriseConnectionProblemsNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListEnterpriseConnectionProblemsConflictResponseBody is the type of the
+// "admin" service "listEnterpriseConnectionProblems" endpoint HTTP response
+// body for the "conflict" error.
+type ListEnterpriseConnectionProblemsConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListEnterpriseConnectionProblemsUnsupportedMediaResponseBody is the type of
+// the "admin" service "listEnterpriseConnectionProblems" endpoint HTTP
+// response body for the "unsupported_media" error.
+type ListEnterpriseConnectionProblemsUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListEnterpriseConnectionProblemsInvalidResponseBody is the type of the
+// "admin" service "listEnterpriseConnectionProblems" endpoint HTTP response
+// body for the "invalid" error.
+type ListEnterpriseConnectionProblemsInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListEnterpriseConnectionProblemsInvariantViolationResponseBody is the type
+// of the "admin" service "listEnterpriseConnectionProblems" endpoint HTTP
+// response body for the "invariant_violation" error.
+type ListEnterpriseConnectionProblemsInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListEnterpriseConnectionProblemsUnexpectedResponseBody is the type of the
+// "admin" service "listEnterpriseConnectionProblems" endpoint HTTP response
+// body for the "unexpected" error.
+type ListEnterpriseConnectionProblemsUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListEnterpriseConnectionProblemsGatewayErrorResponseBody is the type of the
+// "admin" service "listEnterpriseConnectionProblems" endpoint HTTP response
+// body for the "gateway_error" error.
+type ListEnterpriseConnectionProblemsGatewayErrorResponseBody struct {
 	// Name is the name of this class of errors.
 	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
 	// ID is a unique identifier for this particular occurrence of the problem.
@@ -39072,6 +39281,68 @@ type AdminHookFleetInstallResponseBody struct {
 	Quiet *bool `form:"quiet,omitempty" json:"quiet,omitempty" xml:"quiet,omitempty"`
 }
 
+// AdminEnterpriseConnectionProblemResponseBody is used to define fields on
+// response body types.
+type AdminEnterpriseConnectionProblemResponseBody struct {
+	// The problem key staff alerting logs. Every one-person problem has the key
+	// one_person.
+	Key *string `form:"key,omitempty" json:"key,omitempty" xml:"key,omitempty"`
+	// The organization ID.
+	OrganizationID *string `form:"organization_id,omitempty" json:"organization_id,omitempty" xml:"organization_id,omitempty"`
+	// The organization name.
+	OrganizationName *string `form:"organization_name,omitempty" json:"organization_name,omitempty" xml:"organization_name,omitempty"`
+	// The organization slug.
+	OrganizationSlug *string `form:"organization_slug,omitempty" json:"organization_slug,omitempty" xml:"organization_slug,omitempty"`
+	// The project ID.
+	ProjectID *string `form:"project_id,omitempty" json:"project_id,omitempty" xml:"project_id,omitempty"`
+	// The project name.
+	ProjectName *string `form:"project_name,omitempty" json:"project_name,omitempty" xml:"project_name,omitempty"`
+	// The project slug.
+	ProjectSlug *string `form:"project_slug,omitempty" json:"project_slug,omitempty" xml:"project_slug,omitempty"`
+	// The MCP server, when every failure is on one live server.
+	Server *AdminConnectionProblemServerResponseBody `form:"server,omitempty" json:"server,omitempty" xml:"server,omitempty"`
+	// True when the project's Overview can open the problem from its key, because
+	// it places the problem under one MCP sign-in. Always false for a one-person
+	// problem.
+	OpensInOverview *bool `form:"opens_in_overview,omitempty" json:"opens_in_overview,omitempty" xml:"opens_in_overview,omitempty"`
+	// The global sign-in provider, when the problem is signing in to the service
+	// and every failing server signs in to the same global provider, chosen as
+	// serving chooses it: from the server's client associations when its
+	// organization takes it from them, else from the server's own setting.
+	SignInProvider *AdminConnectionProblemSignInProviderResponseBody `form:"sign_in_provider,omitempty" json:"sign_in_provider,omitempty" xml:"sign_in_provider,omitempty"`
+	// What is wrong, in the words the dashboard uses.
+	Headline *string `form:"headline,omitempty" json:"headline,omitempty" xml:"headline,omitempty"`
+	// Who has to act.
+	WhoFixes *string `form:"who_fixes,omitempty" json:"who_fixes,omitempty" xml:"who_fixes,omitempty"`
+	// How many people are failing.
+	PeopleCount *int64 `form:"people_count,omitempty" json:"people_count,omitempty" xml:"people_count,omitempty"`
+	// When the problem started.
+	Since *string `form:"since,omitempty" json:"since,omitempty" xml:"since,omitempty"`
+	// True when the start is not recorded, so the problem may have started before
+	// since.
+	SinceAtLeast *bool `form:"since_at_least,omitempty" json:"since_at_least,omitempty" xml:"since_at_least,omitempty"`
+	// The latest failure.
+	LastFailedAt *string `form:"last_failed_at,omitempty" json:"last_failed_at,omitempty" xml:"last_failed_at,omitempty"`
+}
+
+// AdminConnectionProblemServerResponseBody is used to define fields on
+// response body types.
+type AdminConnectionProblemServerResponseBody struct {
+	// The mcp_servers row ID.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Display name of the server.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+}
+
+// AdminConnectionProblemSignInProviderResponseBody is used to define fields on
+// response body types.
+type AdminConnectionProblemSignInProviderResponseBody struct {
+	// The remote_session_issuers row ID.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// The issuer slug.
+	Slug *string `form:"slug,omitempty" json:"slug,omitempty" xml:"slug,omitempty"`
+}
+
 // AdminRegistryPromotionCandidateResponseBody is used to define fields on
 // response body types.
 type AdminRegistryPromotionCandidateResponseBody struct {
@@ -53838,6 +54109,179 @@ func NewGetOrganizationHookFleetUnexpected(body *GetOrganizationHookFleetUnexpec
 // NewGetOrganizationHookFleetGatewayError builds a admin service
 // getOrganizationHookFleet endpoint gateway_error error.
 func NewGetOrganizationHookFleetGatewayError(body *GetOrganizationHookFleetGatewayErrorResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListEnterpriseConnectionProblemsAdminEnterpriseConnectionProblemsOK
+// builds a "admin" service "listEnterpriseConnectionProblems" endpoint result
+// from a HTTP "OK" response.
+func NewListEnterpriseConnectionProblemsAdminEnterpriseConnectionProblemsOK(body *ListEnterpriseConnectionProblemsResponseBody) *admin.AdminEnterpriseConnectionProblems {
+	v := &admin.AdminEnterpriseConnectionProblems{
+		AsOf:             *body.AsOf,
+		ProblemsNotShown: *body.ProblemsNotShown,
+		ProjectsRead:     *body.ProjectsRead,
+		ProjectsNotRead:  *body.ProjectsNotRead,
+		CutShort:         *body.CutShort,
+	}
+	v.Problems = make([]*admin.AdminEnterpriseConnectionProblem, len(body.Problems))
+	for i, val := range body.Problems {
+		if val == nil {
+			v.Problems[i] = nil
+			continue
+		}
+		v.Problems[i] = unmarshalAdminEnterpriseConnectionProblemResponseBodyToAdminAdminEnterpriseConnectionProblem(val)
+	}
+
+	return v
+}
+
+// NewListEnterpriseConnectionProblemsUnauthorized builds a admin service
+// listEnterpriseConnectionProblems endpoint unauthorized error.
+func NewListEnterpriseConnectionProblemsUnauthorized(body *ListEnterpriseConnectionProblemsUnauthorizedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListEnterpriseConnectionProblemsForbidden builds a admin service
+// listEnterpriseConnectionProblems endpoint forbidden error.
+func NewListEnterpriseConnectionProblemsForbidden(body *ListEnterpriseConnectionProblemsForbiddenResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListEnterpriseConnectionProblemsBadRequest builds a admin service
+// listEnterpriseConnectionProblems endpoint bad_request error.
+func NewListEnterpriseConnectionProblemsBadRequest(body *ListEnterpriseConnectionProblemsBadRequestResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListEnterpriseConnectionProblemsNotFound builds a admin service
+// listEnterpriseConnectionProblems endpoint not_found error.
+func NewListEnterpriseConnectionProblemsNotFound(body *ListEnterpriseConnectionProblemsNotFoundResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListEnterpriseConnectionProblemsConflict builds a admin service
+// listEnterpriseConnectionProblems endpoint conflict error.
+func NewListEnterpriseConnectionProblemsConflict(body *ListEnterpriseConnectionProblemsConflictResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListEnterpriseConnectionProblemsUnsupportedMedia builds a admin service
+// listEnterpriseConnectionProblems endpoint unsupported_media error.
+func NewListEnterpriseConnectionProblemsUnsupportedMedia(body *ListEnterpriseConnectionProblemsUnsupportedMediaResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListEnterpriseConnectionProblemsInvalid builds a admin service
+// listEnterpriseConnectionProblems endpoint invalid error.
+func NewListEnterpriseConnectionProblemsInvalid(body *ListEnterpriseConnectionProblemsInvalidResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListEnterpriseConnectionProblemsInvariantViolation builds a admin service
+// listEnterpriseConnectionProblems endpoint invariant_violation error.
+func NewListEnterpriseConnectionProblemsInvariantViolation(body *ListEnterpriseConnectionProblemsInvariantViolationResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListEnterpriseConnectionProblemsUnexpected builds a admin service
+// listEnterpriseConnectionProblems endpoint unexpected error.
+func NewListEnterpriseConnectionProblemsUnexpected(body *ListEnterpriseConnectionProblemsUnexpectedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListEnterpriseConnectionProblemsGatewayError builds a admin service
+// listEnterpriseConnectionProblems endpoint gateway_error error.
+func NewListEnterpriseConnectionProblemsGatewayError(body *ListEnterpriseConnectionProblemsGatewayErrorResponseBody) *goa.ServiceError {
 	v := &goa.ServiceError{
 		Name:      *body.Name,
 		ID:        *body.ID,
@@ -74920,6 +75364,40 @@ func ValidateGetOrganizationHookFleetResponseBody(body *GetOrganizationHookFleet
 	return
 }
 
+// ValidateListEnterpriseConnectionProblemsResponseBody runs the validations
+// defined on ListEnterpriseConnectionProblemsResponseBody
+func ValidateListEnterpriseConnectionProblemsResponseBody(body *ListEnterpriseConnectionProblemsResponseBody) (err error) {
+	if body.AsOf == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("as_of", "body"))
+	}
+	if body.Problems == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("problems", "body"))
+	}
+	if body.ProblemsNotShown == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("problems_not_shown", "body"))
+	}
+	if body.ProjectsRead == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("projects_read", "body"))
+	}
+	if body.ProjectsNotRead == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("projects_not_read", "body"))
+	}
+	if body.CutShort == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("cut_short", "body"))
+	}
+	if body.AsOf != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.as_of", *body.AsOf, goa.FormatDateTime))
+	}
+	for _, e := range body.Problems {
+		if e != nil {
+			if err2 := ValidateAdminEnterpriseConnectionProblemResponseBody(e); err2 != nil {
+				err = goa.MergeErrors(err, err2)
+			}
+		}
+	}
+	return
+}
+
 // ValidateListRegistryPromotionCandidatesResponseBody runs the validations
 // defined on ListRegistryPromotionCandidatesResponseBody
 func ValidateListRegistryPromotionCandidatesResponseBody(body *ListRegistryPromotionCandidatesResponseBody) (err error) {
@@ -94834,6 +95312,255 @@ func ValidateGetOrganizationHookFleetUnexpectedResponseBody(body *GetOrganizatio
 // ValidateGetOrganizationHookFleetGatewayErrorResponseBody runs the
 // validations defined on getOrganizationHookFleet_gateway_error_response_body
 func ValidateGetOrganizationHookFleetGatewayErrorResponseBody(body *GetOrganizationHookFleetGatewayErrorResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListEnterpriseConnectionProblemsUnauthorizedResponseBody runs the
+// validations defined on
+// listEnterpriseConnectionProblems_unauthorized_response_body
+func ValidateListEnterpriseConnectionProblemsUnauthorizedResponseBody(body *ListEnterpriseConnectionProblemsUnauthorizedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListEnterpriseConnectionProblemsForbiddenResponseBody runs the
+// validations defined on
+// listEnterpriseConnectionProblems_forbidden_response_body
+func ValidateListEnterpriseConnectionProblemsForbiddenResponseBody(body *ListEnterpriseConnectionProblemsForbiddenResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListEnterpriseConnectionProblemsBadRequestResponseBody runs the
+// validations defined on
+// listEnterpriseConnectionProblems_bad_request_response_body
+func ValidateListEnterpriseConnectionProblemsBadRequestResponseBody(body *ListEnterpriseConnectionProblemsBadRequestResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListEnterpriseConnectionProblemsNotFoundResponseBody runs the
+// validations defined on
+// listEnterpriseConnectionProblems_not_found_response_body
+func ValidateListEnterpriseConnectionProblemsNotFoundResponseBody(body *ListEnterpriseConnectionProblemsNotFoundResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListEnterpriseConnectionProblemsConflictResponseBody runs the
+// validations defined on
+// listEnterpriseConnectionProblems_conflict_response_body
+func ValidateListEnterpriseConnectionProblemsConflictResponseBody(body *ListEnterpriseConnectionProblemsConflictResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListEnterpriseConnectionProblemsUnsupportedMediaResponseBody runs
+// the validations defined on
+// listEnterpriseConnectionProblems_unsupported_media_response_body
+func ValidateListEnterpriseConnectionProblemsUnsupportedMediaResponseBody(body *ListEnterpriseConnectionProblemsUnsupportedMediaResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListEnterpriseConnectionProblemsInvalidResponseBody runs the
+// validations defined on listEnterpriseConnectionProblems_invalid_response_body
+func ValidateListEnterpriseConnectionProblemsInvalidResponseBody(body *ListEnterpriseConnectionProblemsInvalidResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListEnterpriseConnectionProblemsInvariantViolationResponseBody runs
+// the validations defined on
+// listEnterpriseConnectionProblems_invariant_violation_response_body
+func ValidateListEnterpriseConnectionProblemsInvariantViolationResponseBody(body *ListEnterpriseConnectionProblemsInvariantViolationResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListEnterpriseConnectionProblemsUnexpectedResponseBody runs the
+// validations defined on
+// listEnterpriseConnectionProblems_unexpected_response_body
+func ValidateListEnterpriseConnectionProblemsUnexpectedResponseBody(body *ListEnterpriseConnectionProblemsUnexpectedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListEnterpriseConnectionProblemsGatewayErrorResponseBody runs the
+// validations defined on
+// listEnterpriseConnectionProblems_gateway_error_response_body
+func ValidateListEnterpriseConnectionProblemsGatewayErrorResponseBody(body *ListEnterpriseConnectionProblemsGatewayErrorResponseBody) (err error) {
 	if body.Name == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
 	}
@@ -122789,6 +123516,99 @@ func ValidateAdminHookFleetInstallResponseBody(body *AdminHookFleetInstallRespon
 	}
 	if body.LastSeen != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.last_seen", *body.LastSeen, goa.FormatDateTime))
+	}
+	return
+}
+
+// ValidateAdminEnterpriseConnectionProblemResponseBody runs the validations
+// defined on AdminEnterpriseConnectionProblemResponseBody
+func ValidateAdminEnterpriseConnectionProblemResponseBody(body *AdminEnterpriseConnectionProblemResponseBody) (err error) {
+	if body.Key == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("key", "body"))
+	}
+	if body.OrganizationID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("organization_id", "body"))
+	}
+	if body.OrganizationName == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("organization_name", "body"))
+	}
+	if body.OrganizationSlug == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("organization_slug", "body"))
+	}
+	if body.ProjectID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("project_id", "body"))
+	}
+	if body.ProjectName == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("project_name", "body"))
+	}
+	if body.ProjectSlug == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("project_slug", "body"))
+	}
+	if body.OpensInOverview == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("opens_in_overview", "body"))
+	}
+	if body.Headline == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("headline", "body"))
+	}
+	if body.WhoFixes == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("who_fixes", "body"))
+	}
+	if body.PeopleCount == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("people_count", "body"))
+	}
+	if body.Since == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("since", "body"))
+	}
+	if body.SinceAtLeast == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("since_at_least", "body"))
+	}
+	if body.LastFailedAt == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("last_failed_at", "body"))
+	}
+	if body.Server != nil {
+		if err2 := ValidateAdminConnectionProblemServerResponseBody(body.Server); err2 != nil {
+			err = goa.MergeErrors(err, err2)
+		}
+	}
+	if body.SignInProvider != nil {
+		if err2 := ValidateAdminConnectionProblemSignInProviderResponseBody(body.SignInProvider); err2 != nil {
+			err = goa.MergeErrors(err, err2)
+		}
+	}
+	if body.WhoFixes != nil {
+		if !(*body.WhoFixes == "person" || *body.WhoFixes == "admin" || *body.WhoFixes == "provider" || *body.WhoFixes == "app" || *body.WhoFixes == "speakeasy" || *body.WhoFixes == "unknown") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.who_fixes", *body.WhoFixes, []any{"person", "admin", "provider", "app", "speakeasy", "unknown"}))
+		}
+	}
+	if body.Since != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.since", *body.Since, goa.FormatDateTime))
+	}
+	if body.LastFailedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.last_failed_at", *body.LastFailedAt, goa.FormatDateTime))
+	}
+	return
+}
+
+// ValidateAdminConnectionProblemServerResponseBody runs the validations
+// defined on AdminConnectionProblemServerResponseBody
+func ValidateAdminConnectionProblemServerResponseBody(body *AdminConnectionProblemServerResponseBody) (err error) {
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	return
+}
+
+// ValidateAdminConnectionProblemSignInProviderResponseBody runs the
+// validations defined on AdminConnectionProblemSignInProviderResponseBody
+func ValidateAdminConnectionProblemSignInProviderResponseBody(body *AdminConnectionProblemSignInProviderResponseBody) (err error) {
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Slug == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("slug", "body"))
 	}
 	return
 }

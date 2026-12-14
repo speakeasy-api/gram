@@ -118,6 +118,7 @@ trackedFiles:
   src/funcs/adminListCIMDClientCandidates.ts: {}
   src/funcs/adminListCustomDomains.ts: {}
   src/funcs/adminListCustomerUsage.ts: {}
+  src/funcs/adminListEnterpriseConnectionProblems.ts: {}
   src/funcs/adminListGlobalIssuerConvergenceCandidates.ts: {}
   src/funcs/adminListGlobalIssuers.ts: {}
   src/funcs/adminListMemoryEvalRuns.ts: {}
@@ -247,12 +248,16 @@ trackedFiles:
   src/models/components/admincimdclientcandidate.ts: {}
   src/models/components/admincimdclientcandidatedetail.ts: {}
   src/models/components/admincimdclientcandidatesighting.ts: {}
+  src/models/components/adminconnectionproblemserver.ts: {}
+  src/models/components/adminconnectionproblemsigninprovider.ts: {}
   src/models/components/admincustomdomain.ts: {}
   src/models/components/admincustomerusage.ts: {}
   src/models/components/admincustomerusageproductcost.ts: {}
   src/models/components/admincustomerusageresponse.ts: {}
   src/models/components/admindeletecustomdomainresult.ts: {}
   src/models/components/admindeviceagentcell.ts: {}
+  src/models/components/adminenterpriseconnectionproblem.ts: {}
+  src/models/components/adminenterpriseconnectionproblems.ts: {}
   src/models/components/admingetorganizationusersessionissuermigratepreflightrequestbody.ts: {}
   src/models/components/adminhookclientorganization.ts: {}
   src/models/components/adminhookclientsessioncell.ts: {}
@@ -708,6 +713,8 @@ trackedFiles:
   src/react-query/adminListCustomDomains.ts: {}
   src/react-query/adminListCustomerUsage.core.ts: {}
   src/react-query/adminListCustomerUsage.ts: {}
+  src/react-query/adminListEnterpriseConnectionProblems.core.ts: {}
+  src/react-query/adminListEnterpriseConnectionProblems.ts: {}
   src/react-query/adminListGlobalIssuerConvergenceCandidates.core.ts: {}
   src/react-query/adminListGlobalIssuerConvergenceCandidates.ts: {}
   src/react-query/adminListGlobalIssuers.core.ts: {}
@@ -1904,6 +1911,15 @@ examples:
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
         "500":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
+  adminListEnterpriseConnectionProblems:
+    speakeasy-default-admin-list-enterprise-connection-problems:
+      responses:
+        "200":
+          application/json: {"as_of": "2024-01-14T22:00:08.150Z", "cut_short": false, "problems": [{"headline": "<value>", "key": "<key>", "last_failed_at": "2025-11-01T13:57:53.657Z", "opens_in_overview": true, "organization_id": "<id>", "organization_name": "<value>", "organization_slug": "<value>", "people_count": 453788, "project_id": "<id>", "project_name": "<value>", "project_slug": "<value>", "since": "2024-08-18T18:43:43.518Z", "since_at_least": true, "who_fixes": "provider"}], "problems_not_shown": 423834, "projects_not_read": 976187, "projects_read": 393772}
+        "400":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+        "500":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
   adminListExternalMcpMigrationCandidates:
     speakeasy-default-admin-list-external-mcp-migration-candidates:
       responses:

@@ -1,6 +1,10 @@
 package mcpconnectionhealth
 
 import (
+	"context"
+
+	"github.com/google/uuid"
+	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts/problems"
 	"log/slog"
 	"time"
 
@@ -24,3 +28,8 @@ func SetAuthz(s *Service, engine *authz.Engine) { s.authz = engine }
 
 // SetProblemKeys replaces where the hidden problem key comes from.
 func SetProblemKeys(s *Service, derive mcpconnectionattempts.DeriveKey) { s.problemKeys = derive }
+
+// GroupProjectProblems is the project's read as its Overview groups it.
+func GroupProjectProblems(ctx context.Context, s *Service, organizationID string, projectID uuid.UUID) (problems.Grouped, error) {
+	return s.groupProblems(ctx, problems.ReadScope{OrganizationID: organizationID, ProjectID: projectID, WholeOrganization: false, IssuerID: uuid.Nil, IssuerServerIDs: nil}, time.Time{}, s.now())
+}
