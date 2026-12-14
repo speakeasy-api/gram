@@ -1,0 +1,22 @@
+{
+  "server": {
+    "name": "com.asana/mcp",
+    "title": "Asana",
+    "description": "Asana's hosted MCP server for projects, tasks, and collaboration.",
+    "version": "1.0.0",
+    "websiteUrl": "https://asana.com",
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://mcp.asana.com/v2/mcp"
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "documentationUrl": "https://www.speakeasy.com/docs/ai-control-plane/guides/asana",
+      "authDiscoveryStatus": "complete",
+      "authSetup": "manual"
+    }
+  }
+}
