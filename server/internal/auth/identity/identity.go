@@ -64,7 +64,8 @@ type AuthorizationURLParams struct {
 	// ScreenHint selects which AuthKit screen to land on, and only applies
 	// while provider is "authkit". Omitted when empty, which leaves the choice
 	// to AuthKit: it opens on the waitlist form while the waitlist is on. MCP
-	// connect flows set ScreenHintSignIn so they always open on sign-in.
+	// connect flows and sign-ins from a device agent, hooks plugin, or CLI set
+	// ScreenHintSignIn so they always open on sign-in.
 	ScreenHint string
 
 	// Prompt "login" forces the user to authenticate again rather than

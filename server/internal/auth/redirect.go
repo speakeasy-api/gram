@@ -104,3 +104,23 @@ func safeRedirectPath(raw string, allowedOrigin string) string {
 
 	return dest
 }
+
+// isCLIHandoffDestination reports whether a sanitized post-login destination
+// is the sign-in hand-off to a local client: the dashboard root carrying
+// from_cli=true and a cli_callback_url. The device agent, the hooks plugin,
+// and the CLI each open the dashboard there to collect a credential on a
+// loopback listener, and the dashboard recognizes the hand-off by the same
+// two parameters.
+func isCLIHandoffDestination(destination string) bool {
+	parsed, err := url.Parse(destination)
+	if err != nil || parsed.Path != "/" {
+		return false
+	}
+
+	query, err := url.ParseQuery(parsed.RawQuery)
+	if err != nil {
+		return false
+	}
+
+	return query.Get("from_cli") == "true" && query.Get("cli_callback_url") != ""
+}

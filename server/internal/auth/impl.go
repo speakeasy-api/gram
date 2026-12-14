@@ -1064,6 +1064,14 @@ func (s *Service) Login(ctx context.Context, payload *gen.LoginPayload) (res *ge
 		screenHint = "sign-up"
 	}
 
+	// A device agent, hooks plugin, or CLI sign-in is someone with an account
+	// connecting a machine. Left to choose, AuthKit opens on the waitlist form
+	// while the waitlist is on, which reads as a dead end from a "Sign in"
+	// button. A login that began on the sign-up page keeps the choice above.
+	if orgName == "" && isCLIHandoffDestination(destination) {
+		screenHint = identity.ScreenHintSignIn
+	}
+
 	authURL, err := s.identity.BuildAuthorizationURL(ctx, identity.AuthorizationURLParams{
 		CallbackURL:     callbackURL,
 		State:           state,

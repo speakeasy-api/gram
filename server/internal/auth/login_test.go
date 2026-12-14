@@ -560,6 +560,55 @@ func TestService_LoginEmailWithoutOrgNameDoesNotLookupWorkOSUser(t *testing.T) {
 	require.Equal(t, 0, fetcher.getUserByEmailCalls, "email without org_name is not a signup")
 }
 
+func TestService_LoginCLIHandoffOpensSignIn(t *testing.T) {
+	t.Parallel()
+
+	ctx, instance := newTestAuthService(t, defaultMockUserInfo())
+
+	// The dashboard sends its own address, so the redirect arrives absolute.
+	redirect := "http://localhost:3000/?from_cli=true&cli_callback_url=http%3A%2F%2F127.0.0.1%3A4567%2Fcallback&code_challenge=abc&code_challenge_method=S256"
+	result, err := instance.service.Login(ctx, &gen.LoginPayload{Redirect: &redirect})
+	require.NoError(t, err)
+
+	parsed, err := url.Parse(result.Location)
+	require.NoError(t, err)
+	require.Equal(t, identity.ScreenHintSignIn, parsed.Query().Get("screen_hint"), "a device or CLI sign-in must not open on the waitlist form")
+}
+
+func TestService_LoginDashboardRedirectLeavesScreenToProvider(t *testing.T) {
+	t.Parallel()
+
+	ctx, instance := newTestAuthService(t, defaultMockUserInfo())
+
+	redirect := "/acme/projects/default"
+	result, err := instance.service.Login(ctx, &gen.LoginPayload{Redirect: &redirect})
+	require.NoError(t, err)
+
+	parsed, err := url.Parse(result.Location)
+	require.NoError(t, err)
+	require.False(t, parsed.Query().Has("screen_hint"), "dashboard login keeps the identity provider's default screen")
+}
+
+func TestService_LoginSignupFromCLIHandoffKeepsSignUp(t *testing.T) {
+	t.Parallel()
+
+	orgName := "Acme Inc"
+	redirect := "/?from_cli=true&cli_callback_url=http%3A%2F%2F127.0.0.1%3A4567%2Fcallback"
+	fetcher := &mockWorkOSFetcher{
+		members:      map[string][]workos.Member{},
+		orgs:         map[string]*workos.Organization{},
+		usersByEmail: map[string]*workos.User{},
+	}
+	ctx, instance := newTestAuthServiceWithWorkOSClient(t, defaultMockUserInfo(), fetcher)
+
+	result, err := instance.service.Login(ctx, &gen.LoginPayload{OrgName: &orgName, Redirect: &redirect})
+	require.NoError(t, err)
+
+	parsed, err := url.Parse(result.Location)
+	require.NoError(t, err)
+	require.Equal(t, "sign-up", parsed.Query().Get("screen_hint"), "a login started on the sign-up page stays a sign-up")
+}
+
 // nonceFromLocation pulls the nonce out of the state param on an authorization
 // URL returned by Login.
 func nonceFromLocation(t *testing.T, location string) string {

@@ -107,3 +107,33 @@ func TestSafeRedirectPathWithoutOrigin(t *testing.T) {
 	require.Empty(t, safeRedirectPath("https://app.example.com/dashboard", ""))
 	require.Empty(t, safeRedirectPath("//app.example.com", ""))
 }
+
+func TestIsCLIHandoffDestination(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		destination string
+		want        bool
+	}{
+		{name: "device agent enrollment", destination: "/?from_cli=true&cli_callback_url=http%3A%2F%2F127.0.0.1%3A4567%2Fcallback&code_challenge=abc&code_challenge_method=S256", want: true},
+		{name: "hooks sign-in", destination: "/?from_cli=true&cli_callback_url=http%3A%2F%2F127.0.0.1%3A4567%2Fcallback%3Fstate%3Dabc&key_scope=hooks&callback_method=post", want: true},
+		{name: "fragment is ignored", destination: "/?from_cli=true&cli_callback_url=http%3A%2F%2Flocalhost%3A1234#top", want: true},
+		{name: "empty destination", destination: "", want: false},
+		{name: "dashboard root", destination: "/", want: false},
+		{name: "dashboard page", destination: "/acme/projects/default", want: false},
+		{name: "missing callback", destination: "/?from_cli=true", want: false},
+		{name: "empty callback", destination: "/?from_cli=true&cli_callback_url=", want: false},
+		{name: "from_cli is not true", destination: "/?from_cli=false&cli_callback_url=http%3A%2F%2Flocalhost%3A1234", want: false},
+		{name: "not the dashboard root", destination: "/acme?from_cli=true&cli_callback_url=http%3A%2F%2Flocalhost%3A1234", want: false},
+		{name: "unparseable query", destination: "/?from_cli=true&cli_callback_url=%zz", want: false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			require.Equal(t, tc.want, isCLIHandoffDestination(tc.destination))
+		})
+	}
+}
