@@ -778,11 +778,21 @@ func recognizedMemberVisibility(visibility string) bool {
 // member from every resource-scoped grant the dashboard writes (see
 // grantResourceIdForMcpServer).
 func memberConnectCheck(serverID uuid.UUID, toolsetID uuid.NullUUID, projectID uuid.UUID) authz.Check {
-	resourceID := serverID
+	return authz.MCPServer(authz.MCPServerIDOf(memberConnectResourceID(serverID, toolsetID)), authz.ProjectIDOf(projectID)).Connect()
+}
+
+// memberConnectResourceID is the resource a member's mcp:connect grant names:
+// the toolset for a toolset-backed server, the server otherwise.
+func memberConnectResourceID(serverID uuid.UUID, toolsetID uuid.NullUUID) uuid.UUID {
 	if toolsetID.Valid {
-		resourceID = toolsetID.UUID
+		return toolsetID.UUID
 	}
-	return authz.MCPServer(authz.MCPServerIDOf(resourceID), authz.ProjectIDOf(projectID)).Connect()
+	return serverID
+}
+
+// connectResourceID is the resource the member's mcp:connect grant names.
+func (m metaMember) connectResourceID() uuid.UUID {
+	return memberConnectResourceID(m.serverID, m.toolsetID)
 }
 
 // findNamedMember resolves the server a call names and records the one

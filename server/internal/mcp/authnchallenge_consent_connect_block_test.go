@@ -194,10 +194,10 @@ func TestConsentConnect_FirstPartyDirectPage(t *testing.T) {
 	require.ErrorContains(t, fx.ti.service.ServeConsentAction(httptest.NewRecorder(), req, fx.endpoint), "unknown Client")
 }
 
-// A stored gateway's page that can approve refuses a person without access to
-// the gateway before listing servers: the MCP client's page and a catalog
-// review. A page that approves nothing keeps the servers, which an older
-// token may still use: the connect-only page and one server's page.
+// A stored gateway's page that can approve refuses a person who may connect
+// to none of its servers before listing them: the MCP client's page and a
+// catalog review. A page that approves nothing keeps the servers, which an
+// older token may still use: the connect-only page and one server's page.
 func TestGatewayConsent_NoGatewayAccess(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -217,7 +217,7 @@ func TestGatewayConsent_NoGatewayAccess(t *testing.T) {
 			ctx, fx, metaServerID := seedMetaConsentEndpoint(t, "gw-no-access-"+uuid.NewString()[:8])
 			registerPageClient(t, ctx, fx)
 			slug := "member-" + uuid.NewString()[:8]
-			member := createMetaMember(t, ctx, fx.ti.conn, fx.projectID, metaServerID, slug, "https://member.example.com/mcp", uuid.NullUUID{}, 0)
+			member := createMetaMemberWithVisibility(t, ctx, fx.ti.conn, fx.projectID, metaServerID, slug, "https://member.example.com/mcp", uuid.NullUUID{}, 0, mcpservers.VisibilityPrivate)
 			_, err := fx.ti.conn.Exec(ctx, "DELETE FROM principal_grants WHERE organization_id = $1 AND principal_urn = $2", fx.orgID, urn.NewPrincipal(urn.PrincipalTypeUser, fx.subject.ID).String()) //nolint:glint // notestingrawsql: removes the gateway grant the fixture seeds
 			require.NoError(t, err)
 			state, err := fx.ti.authnChallengeCache.Get(ctx, "authnChallenge:"+fx.stateID)
@@ -245,6 +245,58 @@ func TestGatewayConsent_NoGatewayAccess(t *testing.T) {
 			require.NotContains(t, page, "data-connect-link")
 		})
 	}
+}
+
+// A stored gateway has no connection of its own: a person who may connect to
+// one of its servers can approve it without any grant on the gateway, and a
+// server they may not use is left off the page rather than refusing it.
+func TestGatewayConsent_StoredGatewayAdmitsThroughItsServers(t *testing.T) {
+	t.Parallel()
+	ctx, fx, metaServerID := seedMetaConsentEndpoint(t, "gw-member-access-"+uuid.NewString()[:8])
+	registerPageClient(t, ctx, fx)
+	reachableSlug := "reachable-" + uuid.NewString()[:8]
+	reachable := createMetaMemberWithVisibility(t, ctx, fx.ti.conn, fx.projectID, metaServerID, reachableSlug, "https://reachable.example.com/mcp", uuid.NullUUID{}, 0, mcpservers.VisibilityPrivate)
+	unreachableSlug := "unreachable-" + uuid.NewString()[:8]
+	createMetaMemberWithVisibility(t, ctx, fx.ti.conn, fx.projectID, metaServerID, unreachableSlug, "https://unreachable.example.com/mcp", uuid.NullUUID{}, 1, mcpservers.VisibilityPrivate)
+	principal := urn.NewPrincipal(urn.PrincipalTypeUser, fx.subject.ID)
+	_, err := fx.ti.conn.Exec(ctx, "DELETE FROM principal_grants WHERE organization_id = $1 AND principal_urn = $2", fx.orgID, principal.String()) //nolint:glint // notestingrawsql: removes the gateway grant the fixture seeds
+	require.NoError(t, err)
+	seedPrincipalMCPConnectGrant(t, ctx, fx.ti, fx.orgID, principal, reachable.mcpServerID)
+
+	status, page := renderPage(t, fx)
+
+	require.Equal(t, http.StatusOK, status, page)
+	require.NotContains(t, page, "You don't have access to")
+	require.Contains(t, page, `data-gateway-server="`+reachableSlug+`"`)
+	require.NotContains(t, page, `data-gateway-server="`+unreachableSlug+`"`)
+}
+
+// A stored gateway's hosted server is public, but the toolset behind it is
+// private and the person may not connect to it: that server admits nobody and
+// isn't listed, so the person is refused and asked to request access to the
+// gateway's servers, never Connect on the gateway itself.
+func TestGatewayConsent_StoredGatewayChecksAHostedServersToolset(t *testing.T) {
+	t.Parallel()
+	ctx, fx, metaServerID := seedMetaConsentEndpoint(t, "gw-private-toolset-"+uuid.NewString()[:8])
+	registerPageClient(t, ctx, fx)
+	hosted := seedHostedMetaMember(t, ctx, fx.ti, metaServerID, "Hosted", 0, mcpservers.VisibilityPublic)
+	testenv.SetHostedMCP(t, ctx, fx.ti.conn, fx.projectID, hosted.toolsetID, testenv.HostedMCP{Visibility: "private"})
+	_, err := fx.ti.conn.Exec(ctx, "DELETE FROM principal_grants WHERE organization_id = $1 AND principal_urn = $2", fx.orgID, urn.NewPrincipal(urn.PrincipalTypeUser, fx.subject.ID).String()) //nolint:glint // notestingrawsql: removes the gateway grant the fixture seeds
+	require.NoError(t, err)
+
+	status, page := renderPage(t, fx)
+
+	require.Equal(t, http.StatusForbidden, status, page)
+	require.Contains(t, page, "You don't have access to")
+	require.NotContains(t, page, `data-gateway-server="`+hosted.slug+`"`)
+	// The request is for Connect on the refused server's toolset, the grant
+	// that admits the person, never an empty resource that asks for every
+	// server.
+	require.Contains(t, page, "/request-access?")
+	require.Contains(t, page, "scope=mcp%3Aconnect")
+	require.Contains(t, page, "resource_id="+hosted.toolsetID.String())
+	require.NotContains(t, page, "resource_id="+metaServerID.String())
+	require.NotContains(t, page, "/access/challenges")
 }
 
 // A capture can't approve a server the person may no longer use, even while
@@ -317,7 +369,8 @@ func TestGatewayConsent_ApprovalAfterAccessIsRemovedIsRefused(t *testing.T) {
 	_, issuer, client := seedPrivateToolsetWithIssuer(t, ctx, ti)
 	slug := "approve-revoked-" + uuid.NewString()
 	gateway := createMetaMcpEndpoint(t, ctx, ti.conn, *auth.ProjectID, auth.ActiveOrganizationID, slug, issuer.ID)
-	seedMetaMemberWithUpstream(t, ctx, ti.conn, *auth.ProjectID, gateway.ID, "Source", "source", 1, newCatalogUpstream(t, 1).url)
+	source := seedMetaMemberWithUpstream(t, ctx, ti.conn, *auth.ProjectID, gateway.ID, "Source", "source", 1, newCatalogUpstream(t, 1).url)
+	require.NoError(t, testrepo.New(ti.conn).SetMCPServerVisibilityFixture(ctx, testrepo.SetMCPServerVisibilityFixtureParams{Visibility: mcpservers.VisibilityPrivate, ID: source, ProjectID: *auth.ProjectID}))
 	stateID, csrf := seedGatewayConsentChallenge(t, ctx, ti, issuer.ID, client, gateway.ID, slug)
 	inventory := gatewayInventoryFromPage(t, consentGetPageWithContext(t, ctx, ti, slug, stateID))
 	_, err := ti.conn.Exec(ctx, "DELETE FROM principal_grants WHERE organization_id = $1 AND principal_urn = $2", auth.ActiveOrganizationID, urn.NewPrincipal(urn.PrincipalTypeUser, mockidp.MockUserID).String()) //nolint:glint // notestingrawsql: removes the person's grants after the page captured the gateway

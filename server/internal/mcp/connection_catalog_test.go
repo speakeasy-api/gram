@@ -44,6 +44,7 @@ import (
 	remotesessionsrepo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/requestorigin"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
+	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/speakeasy-api/gram/server/internal/usersessions"
 	usersessionsrepo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
@@ -701,7 +702,8 @@ func TestGatewayConsentFailedReloadInvalidatesOldPage(t *testing.T) {
 	slug := "catalog-failed-reload-" + uuid.NewString()
 	gateway := createMetaMcpEndpoint(t, ctx, ti.conn, *auth.ProjectID, auth.ActiveOrganizationID, slug, issuer.ID)
 	upstream := newCatalogUpstream(t, 1)
-	seedMetaMemberWithUpstream(t, ctx, ti.conn, *auth.ProjectID, gateway.ID, "Source", "source", 1, upstream.url)
+	source := seedMetaMemberWithUpstream(t, ctx, ti.conn, *auth.ProjectID, gateway.ID, "Source", "source", 1, upstream.url)
+	require.NoError(t, testrepo.New(ti.conn).SetMCPServerVisibilityFixture(ctx, testrepo.SetMCPServerVisibilityFixtureParams{Visibility: mcpservers.VisibilityPrivate, ID: source, ProjectID: *auth.ProjectID}))
 	stateID, csrf := seedGatewayConsentChallenge(t, ctx, ti, issuer.ID, client, gateway.ID, slug)
 	first := gatewayInventoryFromPage(t, consentGetPageWithContext(t, ctx, ti, slug, stateID))
 	denied := authztest.WithExactGrants(t, ctx)
@@ -871,6 +873,8 @@ func TestConnectionCatalogHostedDiscoveryRechecksPermissionsWithoutTokens(t *tes
 	gateway := createMetaMcpEndpoint(t, ctx, ti.conn, *auth.ProjectID, auth.ActiveOrganizationID, slug, issuer.ID)
 	member := seedHostedMetaMember(t, ctx, ti, gateway.ID, "Hosted", 1, mcpservers.VisibilityPublic, "allowed", "denied")
 	setToolsetMcpPrivate(t, ctx, ti, member.toolsetID, *auth.ProjectID)
+	// Approving needs a server the person may connect to; the gateway admits nobody on its own.
+	seedPrincipalMCPConnectGrant(t, ctx, ti, auth.ActiveOrganizationID, urn.NewPrincipal(urn.PrincipalTypeUser, mockidp.MockUserID), member.toolsetID)
 	connection := approveGatewayCatalog(t, ctx, ti, issuer.ID, client, gateway.ID, slug, toolfilter.CatalogModeCached, metamcp.DiscoveryModeDirect, nil)
 	tokens := seedExpiredCatalogCredential(t, ctx, ti, issuer.ID, urn.NewUserSubject(mockidp.MockUserID))
 	selector := authz.NewSelector(authz.ScopeMCPConnect, member.toolsetID.String())
@@ -1119,7 +1123,8 @@ func TestGatewayConsentNoAccessRetainsRequestAccessLink(t *testing.T) {
 	slug := "catalog-no-access-" + uuid.NewString()
 	gateway := createMetaMcpEndpoint(t, ctx, ti.conn, *auth.ProjectID, auth.ActiveOrganizationID, slug, issuer.ID)
 	upstream := newCatalogUpstream(t, 1)
-	seedMetaMemberWithUpstream(t, ctx, ti.conn, *auth.ProjectID, gateway.ID, "Source", "source", 1, upstream.url)
+	source := seedMetaMemberWithUpstream(t, ctx, ti.conn, *auth.ProjectID, gateway.ID, "Source", "source", 1, upstream.url)
+	require.NoError(t, testrepo.New(ti.conn).SetMCPServerVisibilityFixture(ctx, testrepo.SetMCPServerVisibilityFixtureParams{Visibility: mcpservers.VisibilityPrivate, ID: source, ProjectID: *auth.ProjectID}))
 	stateID, _ := seedGatewayConsentChallenge(t, ctx, ti, issuer.ID, client, gateway.ID, slug)
 	denied := authztest.WithExactGrants(t, ctx)
 	req := httptest.NewRequest(http.MethodGet, "/mcp/"+slug+"/connect?state="+stateID, nil)

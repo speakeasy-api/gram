@@ -386,7 +386,7 @@ func TestServeConsentAction_MetaMCPConnectInvisibleMemberQualifiesNothing(t *tes
 	invisible := createMetaMemberWithVisibility(t, ctx, fx.ti.conn, fx.projectID, metaServerID, "aim87-invis-member", "https://invisible.example.com/mcp", conv.ToNullUUID(issuerID), 0, "private")
 	seedConsentAuthOffer(t, ctx, fx.ti, fx.orgID, fx.projectID, invisible.mcpServerID, clientID, "remote_session")
 
-	requireConnectRefused(t, fx, clientID, "a member the subject cannot see offers nothing, so nothing weaker may qualify the client")
+	requireConnectBackToPage(t, fx, clientID, "a member the subject cannot see offers nothing, so nothing weaker may qualify the client")
 }
 
 // Two members fronting one URL are one routing destination, so they collapse
@@ -428,7 +428,7 @@ func TestServeConsentAction_MetaMCPConnectExcludesMembersTheSubjectCannotConnect
 	private := createMetaMemberWithVisibility(t, ctx, fx.ti.conn, fx.projectID, metaServerID, "aim87-rbac-private", "https://private.example.com/mcp", conv.ToNullUUID(issuerID), 0, "private")
 	seedConsentAuthOffer(t, ctx, fx.ti, fx.orgID, fx.projectID, private.mcpServerID, clientID, "remote_session")
 
-	requireConnectRefused(t, fx, clientID, "an unreachable member must not claim the credential")
+	requireConnectBackToPage(t, fx, clientID, "an unreachable member must not claim the credential")
 
 	// A reachable member offering the same client does resolve, so the
 	// ungranted member neither claims the client nor makes it ambiguous.
@@ -457,7 +457,7 @@ func TestServeConsentAction_MetaMCPConnectResolvesAPrivateMemberTheSubjectCanCon
 	unreachable := createMetaMemberWithVisibility(t, ctx, fx.ti.conn, fx.projectID, metaServerID, "aim87-grant-unreachable", "https://ungranted.example.com/mcp", conv.ToNullUUID(issuerID), 1, "private")
 	seedConsentAuthOffer(t, ctx, fx.ti, fx.orgID, fx.projectID, unreachable.mcpServerID, clientID, "remote_session")
 
-	requireConnectRefused(t, fx, clientID, "neither member is reachable yet, so the grant below is what changes the answer")
+	requireConnectBackToPage(t, fx, clientID, "neither member is reachable yet, so the grant below is what changes the answer")
 
 	seedMetaMemberConnectGrant(t, ctx, fx.ti.conn, fx.orgID, reachable.mcpServerID)
 
@@ -644,6 +644,29 @@ func requireConnectRefused(t *testing.T, fx consentActionFixture, clientID uuid.
 	require.Empty(t, w.Header().Get("Location"), msg)
 }
 
+// requireConnectBackToPage asserts a connect from a person who reaches none
+// of the gateway's servers returns to the page, which says why, and starts no
+// sign-in: the gateway has no connection of its own to fall back on.
+func requireConnectBackToPage(t *testing.T, fx consentActionFixture, clientID uuid.UUID, msg string) {
+	t.Helper()
+
+	form := url.Values{}
+	form.Set("state", fx.stateID)
+	form.Set("csrf_token", "csrf-token")
+	form.Set("action", "connect")
+	form.Set("client_id", clientID.String())
+
+	req := httptest.NewRequest(http.MethodPost, "/mcp/"+fx.endpoint.Slug+"/connect/remote-session", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+
+	require.NoError(t, fx.ti.service.ServeConsentAction(w, req, fx.endpoint), msg)
+	require.Equal(t, http.StatusSeeOther, w.Code, msg)
+	loc, err := url.Parse(w.Header().Get("Location"))
+	require.NoError(t, err, msg)
+	requireBackToPage(t, fx, loc)
+}
+
 type queryFailureTracer struct {
 	query string
 	hits  *atomic.Int32
@@ -683,7 +706,8 @@ func TestServeConsentAction_MetaMCPConnectLookupErrorFailsClosed(t *testing.T) {
 	seedAuthorizedMetaConsentOffer(t, ctx, fx, member, clientID)
 
 	_ = requireConnectActionFailsClosed(t, fx, clientID, oops.CodeUnexpected)
-	require.EqualValues(t, 1, hits.Load(), "the injected fault must reach the member lookup")
+	// The access check and the client lookup each resolve the members.
+	require.Positive(t, hits.Load(), "the injected fault must reach the member lookup")
 }
 
 // A tunneled member with no recorded resource identifier still claims its

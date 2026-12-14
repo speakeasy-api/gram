@@ -1,11 +1,13 @@
 package mcp
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -64,7 +66,7 @@ type consentAccessDecision struct {
 	// refusal for the admin to review; nil when there is nothing to refuse.
 	requireConnect func() error
 
-	// members are an organization gateway's members this decision resolved, for the page to reuse.
+	// members are a gateway's members this decision resolved, for the page to reuse.
 	members []metaMember
 }
 
@@ -91,8 +93,11 @@ func (s *Service) decideConsentAccess(ctx context.Context, logger *slog.Logger, 
 		open.access = consentAccessBlocked
 		return open
 	}
-	if err == nil && endpoint.IsOrganizationGateway() {
-		return s.decideOrganizationGatewayAccess(ctx, logger, endpoint, authzCtx)
+	// A gateway has no connection of its own: a person connects to its
+	// servers. They may approve when they reach at least one of them, and the
+	// servers they can't reach are left out, as serving the gateway does.
+	if err == nil && endpoint.isGateway() {
+		return s.decideGatewayMemberAccess(ctx, logger, endpoint, authzCtx)
 	}
 	if err == nil {
 		authzCtx, err = s.authz.PrepareContext(authzCtx)
@@ -133,31 +138,110 @@ func (s *Service) decideConsentAccess(ctx context.Context, logger *slog.Logger, 
 	return refused
 }
 
-// decideOrganizationGatewayAccess refuses a person an organization or
-// project gateway only when it lists servers and they may connect to none.
-// The gateway has no grant of its own.
-func (s *Service) decideOrganizationGatewayAccess(ctx context.Context, logger *slog.Logger, endpoint *ResolvedMcpEndpoint, authzCtx context.Context) consentAccessDecision {
+// decideGatewayMemberAccess refuses a person a gateway only when it lists
+// servers and they may connect to none. A gateway has no grant of its own,
+// stored or derived: losing one server leaves the others reachable.
+func (s *Service) decideGatewayMemberAccess(ctx context.Context, logger *slog.Logger, endpoint *ResolvedMcpEndpoint, authzCtx context.Context) consentAccessDecision {
 	decision := openConsentAccess
-	// Listing the members it can reach names none of them, so it records no challenge.
-	memberCtx := withMandatoryAdmission(context.WithValue(authz.WithoutChallenges(authzCtx), hostedConsentPresentationKey{}, true))
-	_, members, denied, err := s.resolveEndpointMemberSnapshot(memberCtx, logger, mandatorySurfaceConsent, endpoint)
+	reach, err := s.consentGatewayReach(authzCtx, logger, endpoint)
 	if err != nil {
 		logger.WarnContext(ctx, "consent access check unavailable", attr.SlogError(err))
 		decision.access = consentAccessUnknown
 		return decision
 	}
-	if len(members) > 0 || len(denied) == 0 {
-		decision.members = members
+	if !reach.refusesPerson() {
+		decision.members = reach.reachable
 		return decision
 	}
 	decision.access = consentAccessRefused
 	if auth, ok := contextvalues.GetAuthContext(authzCtx); ok && auth != nil {
 		decision.requestAccessURL = mcpaccess.AuthorizationChallengesURL(s.platformBaseURL(authzCtx), auth.OrganizationSlug)
+		if !endpoint.IsOrganizationGateway() {
+			// Ask for the grant that would admit the person, under the
+			// gateway's name: never Connect on the gateway itself, which
+			// admits nobody, and never an empty resource, which requests
+			// every server.
+			decision.requestAccessURL = mcpaccess.RequestAccessURL(s.platformBaseURL(authzCtx), auth.OrganizationSlug, mcpaccess.RequestAccessURLParams{
+				Scope:        string(authz.ScopeMCPConnect),
+				ResourceID:   reach.firstRefused().connectResourceID().String(),
+				ResourceName: consentServerName(endpoint),
+			})
+		}
 	}
 	decision.requireConnect = func() error {
 		return oops.E(oops.CodeForbidden, authz.ErrDenied, "subject cannot access any gateway members")
 	}
 	return decision
+}
+
+// gatewayReach is which of a gateway's servers one person may connect to.
+type gatewayReach struct {
+	reachable []metaMember
+	refused   []metaMember
+}
+
+// refusesPerson reports a gateway that lists servers the person may connect
+// to none of. A gateway that lists none refuses nobody here.
+func (r gatewayReach) refusesPerson() bool {
+	return len(r.reachable) == 0 && len(r.refused) > 0
+}
+
+// firstRefused is the refused server the gateway lists first. Call it only
+// when refused is not empty.
+func (r gatewayReach) firstRefused() metaMember {
+	return slices.MinFunc(r.refused, func(a, b metaMember) int { return cmp.Compare(a.sortOrder, b.sortOrder) })
+}
+
+// consentGatewayReach resolves which of the gateway's servers the person
+// signing in may connect to. Listing them names none, so it records no
+// challenge.
+func (s *Service) consentGatewayReach(authzCtx context.Context, logger *slog.Logger, endpoint *ResolvedMcpEndpoint) (gatewayReach, error) {
+	memberCtx := withMandatoryAdmission(context.WithValue(authz.WithoutChallenges(authzCtx), hostedConsentPresentationKey{}, true))
+	memberCtx, members, refused, err := s.resolveEndpointMemberSnapshot(memberCtx, logger, mandatorySurfaceConsent, endpoint)
+	if err != nil {
+		return gatewayReach{}, err
+	}
+	reach := gatewayReach{reachable: members, refused: refused}
+	if endpoint.gatewayKind().derived() {
+		// A derived gateway's snapshot already checks the toolset behind a
+		// hosted server.
+		return reach, nil
+	}
+	// A stored gateway's snapshot admits a hosted server on the server's own
+	// visibility. Check the toolset behind it too, so a server whose private
+	// toolset the person may not connect to neither admits them nor lists.
+	shadow := s.newMandatoryShadow(memberCtx, endpoint.OrganizationID)
+	reach.reachable = make([]metaMember, 0, len(members))
+	for _, member := range members {
+		admitted, err := s.hostedToolsetAdmits(memberCtx, shadow, member)
+		if err != nil {
+			return gatewayReach{}, err
+		}
+		if admitted {
+			reach.reachable = append(reach.reachable, member)
+		} else {
+			reach.refused = append(reach.refused, member)
+		}
+	}
+	return reach, nil
+}
+
+// hostedToolsetAdmits reports whether the caller may connect to the toolset
+// behind a hosted member. Any other member, and a hosted one whose toolset
+// is not served, has no toolset to refuse it.
+func (s *Service) hostedToolsetAdmits(ctx context.Context, shadow *mandatoryShadow, member metaMember) (bool, error) {
+	if member.backend != metaMemberBackendHosted {
+		return true, nil
+	}
+	toolset, public, servable, err := s.servableMemberToolset(ctx, member)
+	if err != nil || !servable {
+		return err == nil, err
+	}
+	allowed, err := s.memberToolsetConnectAllowed(authz.WithoutChallenges(ctx), shadow, mandatorySurfaceConsent, true, &toolset, public)
+	if err != nil {
+		return false, fmt.Errorf("check member toolset connect: %w", err)
+	}
+	return allowed, nil
 }
 
 // consentApproves reports a consent page, or a request from one, that can

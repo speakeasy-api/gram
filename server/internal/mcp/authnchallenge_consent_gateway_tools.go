@@ -175,7 +175,6 @@ func (s *Service) enumerateGatewayConsentInventory(r *http.Request, endpoint *Re
 		return nil, nil, nil, oops.E(oops.CodeUnauthorized, nil, "anonymous subject cannot enumerate a private MCP server").LogWarn(ctx, logger)
 	}
 
-	organizationGateway := endpoint.IsOrganizationGateway()
 	sessionID := "consent:" + challengeState.ID
 	ctx, err := s.contextForSessionSubject(ctx, endpoint, subject, sessionID, challengeState.ClientID)
 	if err != nil {
@@ -193,14 +192,9 @@ func (s *Service) enumerateGatewayConsentInventory(r *http.Request, endpoint *Re
 			return nil, nil, nil, oops.E(oops.CodeUnexpected, err, "load access grants for consent inventory").LogError(ctx, logger)
 		}
 	}
-	// The organization gateway has no grant of its own: a subject may consent
-	// when it reaches at least one member, as its token exchange requires.
-	if s.authz != nil && private && !organizationGateway {
-		connectResourceID := endpoint.connectResourceID()
-		if err := s.authz.Require(ctx, authz.MCPServer(authz.MCPServerIDOf(connectResourceID), authz.ProjectIDOf(endpoint.ProjectID)).Connect()); err != nil {
-			return nil, nil, nil, fmt.Errorf("authorize consent inventory access: %w", mcpaccess.ServerPermissionDenied(err, s.requestAccessURL(ctx, connectResourceID.String(), consentServerName(endpoint))))
-		}
-	}
+	// A gateway has no connection of its own: each member is decided on its
+	// own below, and a page that approves refuses a subject who reaches none
+	// (decideConsentAccess), as the token exchange does.
 
 	gate := &metaGateContext{
 		caller:           emptyGatewayCaller(),
@@ -251,7 +245,7 @@ func (s *Service) enumerateGatewayConsentInventory(r *http.Request, endpoint *Re
 	}
 
 	members := view.members
-	if organizationGateway && len(members) == 0 {
+	if endpoint.IsOrganizationGateway() && len(members) == 0 {
 		return nil, nil, nil, fmt.Errorf("authorize consent inventory access: %w", mcpaccess.ServerPermissionDenied(oops.E(oops.CodeForbidden, authz.ErrDenied, "subject cannot access any gateway members"), ""))
 	}
 	memberAuth, err := s.gatewayConsentAuthChoices(ctx, r, endpoint, subject, members, view.cards)
