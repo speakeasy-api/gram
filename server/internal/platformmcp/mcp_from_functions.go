@@ -489,6 +489,11 @@ func classifyMCPFromFunctionsError(err error) error {
 	if errors.Is(err, mcpservers.ErrServerReferenceOutsideProject) {
 		return mcpFromFunctionsUnavailable(err)
 	}
+	// The tools' hosted calls load the environments linked to their sources,
+	// so creation refuses a caller without environment:read on them.
+	if shareable, ok := errors.AsType[*oops.ShareableError](err); ok && shareable.Code == oops.CodeForbidden {
+		return toolExposureAuthorizationError(err, authz.ScopeEnvironmentRead)
+	}
 	// A server slug's short uniqueness suffix can collide within a project;
 	// the management API reports that as a conflict, and so does this.
 	pgErr, isPG := errors.AsType[*pgconn.PgError](err)

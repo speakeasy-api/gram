@@ -523,7 +523,7 @@ func (s *Service) UpdateToolset(ctx context.Context, payload *gen.UpdateToolsetP
 		updateParams.ToolSelectionMode = *payload.ToolSelectionMode
 	}
 
-	err = s.createToolsetVersion(ctx, payload.ToolUrns, payload.ResourceUrns, existingToolset.ID, tr)
+	addedSources, err := s.createToolsetVersion(ctx, payload.ToolUrns, payload.ResourceUrns, existingToolset.ID, tr)
 	if err != nil {
 		return nil, err
 	}
@@ -531,6 +531,25 @@ func (s *Service) UpdateToolset(ctx context.Context, payload *gen.UpdateToolsetP
 	updatedToolset, err := tr.UpdateToolsetDetails(ctx, updateParams)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "error updating toolset").LogError(ctx, logger)
+	}
+
+	// Added tools and resources receive the values of every environment their
+	// hosted calls load, so adding them requires environment:read on each.
+	// Checked after the default environment update so the toolset's new
+	// default is the one that counts.
+	if len(addedSources) > 0 {
+		if err := envattach.AuthorizeToolsetContent(
+			ctx,
+			logger,
+			s.authz,
+			dbtx,
+			*authCtx.ProjectID,
+			existingToolset.ID,
+			addedSources,
+			authz.MCPServer(authz.MCPServerIDOf(existingToolset.ID), authz.ProjectIDOf(*authCtx.ProjectID)).Write(),
+		); err != nil {
+			return nil, err //nolint:wrapcheck // oops and authz errors pass through.
+		}
 	}
 	if err := hostedmcp.Sync(ctx, dbtx, s.audit, hostedActor(authCtx), updatedToolset); err != nil {
 		return nil, err //nolint:wrapcheck // oops errors pass through.
@@ -924,6 +943,13 @@ func (s *Service) CloneToolset(ctx context.Context, payload *gen.CloneToolsetPay
 		})
 		if err != nil {
 			logger.ErrorContext(ctx, "failed to create toolset version for clone", attr.SlogError(err))
+		} else if sources := versionSources(latestVersion); len(sources) > 0 {
+			// Hosted calls to the copied tools and resources load the
+			// environments linked to their sources, so copying them requires
+			// environment:read on each.
+			if err := envattach.AuthorizeToolsetContent(ctx, logger, s.authz, dbtx, *authCtx.ProjectID, clonedToolset.ID, sources, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
+				return nil, err //nolint:wrapcheck // oops and authz errors pass through.
+			}
 		}
 	}
 
@@ -1368,10 +1394,11 @@ func (s *Service) RemoveOAuthServer(ctx context.Context, payload *gen.RemoveOAut
 }
 
 // createToolsetVersion creates a toolset version using the tool URNs and resource URNs from the payload
-func (s *Service) createToolsetVersion(ctx context.Context, toolUrnStrings []string, resourceUrnStrings []string, toolsetID uuid.UUID, tr *repo.Queries) error {
+// and returns the sources of the tools and resources it adds.
+func (s *Service) createToolsetVersion(ctx context.Context, toolUrnStrings []string, resourceUrnStrings []string, toolsetID uuid.UUID, tr *repo.Queries) ([]envattach.ContentSource, error) {
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	if !ok || authCtx == nil || authCtx.ProjectID == nil {
-		return oops.C(oops.CodeUnauthorized)
+		return nil, oops.C(oops.CodeUnauthorized)
 	}
 	return createToolsetVersionInTransaction(ctx, s.logger.With(attr.SlogProjectID(authCtx.ProjectID.String())), tr, toolsetID, toolUrnStrings, resourceUrnStrings)
 }

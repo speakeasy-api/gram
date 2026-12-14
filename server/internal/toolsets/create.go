@@ -215,8 +215,17 @@ func CreateToolsetInTransaction(ctx context.Context, tx pgx.Tx, logger *slog.Log
 		}
 	}
 
-	if err := createToolsetVersionInTransaction(ctx, logger.With(attr.SlogProjectID(input.ProjectID.String())), tr, created.ID, input.ToolURNs, input.ResourceURNs); err != nil {
+	addedSources, err := createToolsetVersionInTransaction(ctx, logger.With(attr.SlogProjectID(input.ProjectID.String())), tr, created.ID, input.ToolURNs, input.ResourceURNs)
+	if err != nil {
 		return ToolsetCreateResult{}, err
+	}
+	// The new toolset is served right away, and hosted calls to its tools and
+	// resources load the environments linked to their sources, so seeding
+	// them requires environment:read on each.
+	if len(addedSources) > 0 {
+		if err := envattach.AuthorizeToolsetContent(ctx, logger, input.Authz, tx, input.ProjectID, created.ID, addedSources, addServer); err != nil {
+			return ToolsetCreateResult{}, err //nolint:wrapcheck // oops and authz errors pass through.
+		}
 	}
 
 	if err := auditLogger.LogToolsetCreate(ctx, tx, audit.LogToolsetCreateEvent{
@@ -326,13 +335,15 @@ func attachToDefaultPluginWithOutcome(ctx context.Context, dbtx pgx.Tx, logger *
 
 // createToolsetVersionInTransaction records a new version when the given URNs
 // differ from the latest one. A nil list for tools or resources inherits that
-// half from the latest version; an empty, non-nil list clears it.
-func createToolsetVersionInTransaction(ctx context.Context, logger *slog.Logger, tr *repo.Queries, toolsetID uuid.UUID, toolUrnStrings []string, resourceUrnStrings []string) error {
+// half from the latest version; an empty, non-nil list clears it. It returns
+// the sources of the tools and resources the new version exposes that the
+// latest one did not.
+func createToolsetVersionInTransaction(ctx context.Context, logger *slog.Logger, tr *repo.Queries, toolsetID uuid.UUID, toolUrnStrings []string, resourceUrnStrings []string) ([]envattach.ContentSource, error) {
 	logger = logger.With(attr.SlogToolsetID(toolsetID.String()))
 
 	// Only create a version if URNs are provided (indicating a change). Check nil (not len==0) so that toolsets can be made empty.
 	if toolUrnStrings == nil && resourceUrnStrings == nil {
-		return nil
+		return nil, nil
 	}
 
 	allToolUrns := []urn.Tool{}
@@ -372,8 +383,10 @@ func createToolsetVersionInTransaction(ctx context.Context, logger *slog.Logger,
 	}
 
 	if err == nil && sameToolURNs(latestVersion.ToolUrns, allToolUrns) && sameResourceURNs(latestVersion.ResourceUrns, allResourceUrns) {
-		return nil // No change needed
+		return nil, nil // No change needed
 	}
+
+	added := append(AddedToolSources(latestVersion.ToolUrns, allToolUrns), addedResourceSources(latestVersion.ResourceUrns, allResourceUrns)...)
 
 	if _, err := tr.CreateToolsetVersion(ctx, repo.CreateToolsetVersionParams{
 		ToolsetID:     toolsetID,
@@ -382,9 +395,46 @@ func createToolsetVersionInTransaction(ctx context.Context, logger *slog.Logger,
 		ResourceUrns:  allResourceUrns,
 		PredecessorID: predecessorID,
 	}); err != nil {
-		return oops.E(oops.CodeUnexpected, err, "failed to create toolset version").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "failed to create toolset version").LogError(ctx, logger)
 	}
-	return nil
+	return added, nil
+}
+
+// AddedToolSources returns the sources of the tools in next that existing
+// does not name.
+func AddedToolSources(existing, next []urn.Tool) []envattach.ContentSource {
+	set := make(map[string]struct{}, len(existing))
+	for _, value := range existing {
+		set[value.String()] = struct{}{}
+	}
+	var added []envattach.ContentSource
+	for _, value := range next {
+		if _, ok := set[value.String()]; !ok {
+			added = append(added, envattach.ContentSource{Kind: string(value.Kind), Slug: value.Source})
+		}
+	}
+	return added
+}
+
+// versionSources returns the sources of every tool and resource in version.
+func versionSources(version repo.ToolsetVersion) []envattach.ContentSource {
+	return append(AddedToolSources(nil, version.ToolUrns), addedResourceSources(nil, version.ResourceUrns)...)
+}
+
+// addedResourceSources returns the sources of the resources in next that
+// existing does not name.
+func addedResourceSources(existing, next []urn.Resource) []envattach.ContentSource {
+	set := make(map[string]struct{}, len(existing))
+	for _, value := range existing {
+		set[value.String()] = struct{}{}
+	}
+	var added []envattach.ContentSource
+	for _, value := range next {
+		if _, ok := set[value.String()]; !ok {
+			added = append(added, envattach.ContentSource{Kind: string(value.Kind), Slug: value.Source})
+		}
+	}
+	return added
 }
 
 func sameToolURNs(existing, next []urn.Tool) bool {

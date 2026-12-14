@@ -22,6 +22,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
+	"github.com/speakeasy-api/gram/server/internal/environments/envattach"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	platformrepo "github.com/speakeasy-api/gram/server/internal/platformmcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/plugins"
@@ -653,6 +654,15 @@ func (s *MCPToolExposureService) change(ctx context.Context, principal Principal
 			if err := s.requireKnownTools(ctx, txQueries, principal, project.ID, requested, row.ToolUrns); err != nil {
 				return toolExposureReceipt{}, err
 			}
+			// Added tools receive the values of every environment their hosted
+			// calls load, so adding them requires environment:read on each, as
+			// the dashboard's toolset update does. Tools already on the server
+			// add nothing and stay a no-op.
+			if operation == operationAddMCPTools {
+				if err := s.authorizeAddedToolEnvironments(ctx, tx, project.ID, mcpID, row.ToolsetID, requested, row.ToolUrns); err != nil {
+					return toolExposureReceipt{}, err
+				}
+			}
 			change := toolsets.ToolExposureChange{Add: requested}
 			if operation == operationRemoveMCPTools {
 				change = toolsets.ToolExposureChange{Remove: requested}
@@ -932,6 +942,33 @@ func (s *MCPToolExposureService) authorizeEveryAffectedServer(ctx context.Contex
 		}
 	}
 	return nil
+}
+
+// authorizeAddedToolEnvironments requires environment:read on every
+// environment a hosted call to the requested tools can load, when any of them
+// is not already exposed.
+func (s *MCPToolExposureService) authorizeAddedToolEnvironments(ctx context.Context, tx pgx.Tx, projectID, mcpID, toolsetID uuid.UUID, requested []urn.Tool, exposed []string) error {
+	current := make([]urn.Tool, 0, len(exposed))
+	for _, value := range exposed {
+		parsed, err := urn.ParseTool(value)
+		if err != nil {
+			continue
+		}
+		current = append(current, parsed)
+	}
+	added := toolsets.AddedToolSources(current, requested)
+	if len(added) == 0 {
+		return nil
+	}
+	err := envattach.AuthorizeToolsetContent(ctx, s.logger, s.engine, tx, projectID, toolsetID, added, authz.MCPServer(authz.MCPServerIDOf(mcpID), authz.ProjectIDOf(projectID)).Write())
+	if err == nil {
+		return nil
+	}
+	mapped := toolExposureAuthorizationError(err, authz.ScopeEnvironmentRead)
+	if _, ok := errors.AsType[*ExternalAuthorizationError](mapped); !ok {
+		return toolExposureUnavailable(err)
+	}
+	return mapped
 }
 
 // verifyAffectedServersUnmoved is the backstop under the lock ordering, not the

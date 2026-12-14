@@ -13,6 +13,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/environments/repo"
+	mcpmetadatarepo "github.com/speakeasy-api/gram/server/internal/mcpmetadata/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/toolconfig"
 )
@@ -202,4 +203,124 @@ func CanAttach(
 		return false, fmt.Errorf("authorize environment attachment: %w", err)
 	}
 	return decision.AllAllowed, nil
+}
+
+// ContentSource names the source of a tool or resource: its URN kind and
+// source slug. Hosted calls load the environment linked to it.
+type ContentSource struct {
+	Kind string
+	Slug string
+}
+
+// AuthorizeToolsetContent verifies that the caller may add tools or resources
+// from added to toolsetID. Hosted calls to them load stored values from every
+// environment the call can run with: the environment linked to each added
+// item's source, the toolset's linked environment, the MCP metadata default
+// environment of its server, the toolset's default environment, the
+// environment on each MCP server that serves it, and each environment an
+// assistant binds to those servers. When any such environment exists, this
+// requires enforced RBAC, every targetWrite check, and environment:read on
+// each of them. With none, it requires nothing beyond the caller's own target
+// check.
+func AuthorizeToolsetContent(
+	ctx context.Context,
+	logger *slog.Logger,
+	engine *authz.Engine,
+	db repo.DBTX,
+	projectID uuid.UUID,
+	toolsetID uuid.UUID,
+	added []ContentSource,
+	targetWrite ...authz.Check,
+) error {
+	log := safeLogger(logger)
+	if engine == nil {
+		return oops.E(oops.CodeUnexpected, nil, "authorization engine is required").LogError(ctx, log, attr.SlogProjectID(projectID.String()))
+	}
+	if len(targetWrite) == 0 {
+		return oops.E(oops.CodeUnexpected, nil, "target write check is required").LogError(ctx, log, attr.SlogProjectID(projectID.String()))
+	}
+
+	queries := repo.New(db)
+	envIDs := make([]uuid.UUID, 0, 4)
+	seen := make(map[uuid.UUID]struct{}, 4)
+	add := func(id uuid.UUID) {
+		if _, ok := seen[id]; ok {
+			return
+		}
+		seen[id] = struct{}{}
+		envIDs = append(envIDs, id)
+	}
+
+	seenSources := make(map[ContentSource]struct{}, len(added))
+	for _, source := range added {
+		if _, ok := seenSources[source]; ok {
+			continue
+		}
+		seenSources[source] = struct{}{}
+		sourceEnv, err := queries.GetEnvironmentForSource(ctx, repo.GetEnvironmentForSourceParams{
+			SourceKind: source.Kind,
+			SourceSlug: source.Slug,
+			ProjectID:  projectID,
+		})
+		switch {
+		case err == nil:
+			add(sourceEnv.ID)
+		case !errors.Is(err, pgx.ErrNoRows):
+			return oops.E(oops.CodeUnexpected, err, "fetch source environment").LogError(ctx, log, attr.SlogProjectID(projectID.String()))
+		}
+	}
+
+	linked, err := queries.GetEnvironmentForToolset(ctx, repo.GetEnvironmentForToolsetParams{
+		ToolsetID: toolsetID,
+		ProjectID: projectID,
+	})
+	switch {
+	case err == nil:
+		add(linked.ID)
+	case !errors.Is(err, pgx.ErrNoRows):
+		return oops.E(oops.CodeUnexpected, err, "fetch linked toolset environment").LogError(ctx, log, attr.SlogProjectID(projectID.String()))
+	}
+
+	metadata, err := mcpmetadatarepo.New(db).GetMetadataByBackendID(ctx, mcpmetadatarepo.GetMetadataByBackendIDParams{
+		ProjectID:      projectID,
+		BackendID:      toolsetID,
+		ToolsetBackend: true,
+	})
+	switch {
+	case err == nil:
+		if metadata.DefaultEnvironmentID.Valid {
+			add(metadata.DefaultEnvironmentID.UUID)
+		}
+	case !errors.Is(err, pgx.ErrNoRows):
+		return oops.E(oops.CodeUnexpected, err, "fetch MCP metadata environment").LogError(ctx, log, attr.SlogProjectID(projectID.String()))
+	}
+
+	serving, err := queries.ListServingEnvironmentIDsForToolset(ctx, repo.ListServingEnvironmentIDsForToolsetParams{
+		ToolsetID: toolsetID,
+		ProjectID: projectID,
+	})
+	if err != nil {
+		return oops.E(oops.CodeUnexpected, err, "list environments serving toolset").LogError(ctx, log, attr.SlogProjectID(projectID.String()))
+	}
+	for _, id := range serving {
+		add(id)
+	}
+
+	if len(envIDs) == 0 {
+		return nil
+	}
+
+	if err := RequireEnforced(ctx, logger, engine, projectID); err != nil {
+		return err
+	}
+
+	// targetWrite may be an authz.Either, which must be checked on its own.
+	if err := engine.Require(ctx, targetWrite...); err != nil {
+		return err
+	}
+	checks := make([]authz.Check, 0, len(envIDs))
+	for _, id := range envIDs {
+		checks = append(checks, authz.Environment(authz.EnvironmentIDOf(id), authz.ProjectIDOf(projectID)).Read())
+	}
+	return engine.Require(ctx, checks...)
 }
