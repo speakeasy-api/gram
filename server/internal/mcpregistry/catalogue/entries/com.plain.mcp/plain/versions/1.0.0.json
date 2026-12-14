@@ -1,0 +1,24 @@
+{
+  "server": {
+    "name": "com.plain.mcp/plain",
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+    "description": "Plain's hosted MCP server for customer support threads, customers, and help centers.",
+    "remotes": [
+      {
+        "url": "https://mcp.plain.com/mcp",
+        "type": "streamable-http"
+      }
+    ],
+    "title": "Plain",
+    "version": "1.0.0",
+    "websiteUrl": "https://plain.com"
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "authDiscoveryStatus": "complete",
+      "authSetup": "dcr",
+      "supportsCimd": true,
+      "supportsDcr": true
+    }
+  }
+}

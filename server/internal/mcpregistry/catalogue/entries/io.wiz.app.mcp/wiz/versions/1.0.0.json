@@ -1,0 +1,16 @@
+{
+  "server": {
+    "name": "io.wiz.app.mcp/wiz",
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+    "description": "Wiz's hosted MCP server for cloud security context and risk investigation.",
+    "remotes": [
+      {
+        "url": "https://mcp.app.wiz.io",
+        "type": "streamable-http"
+      }
+    ],
+    "title": "Wiz",
+    "version": "1.0.0",
+    "websiteUrl": "https://www.wiz.io"
+  }
+}

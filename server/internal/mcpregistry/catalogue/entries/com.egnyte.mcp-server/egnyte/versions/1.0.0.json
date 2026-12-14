@@ -1,0 +1,16 @@
+{
+  "server": {
+    "name": "com.egnyte.mcp-server/egnyte",
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+    "description": "Egnyte's hosted MCP server for searching and managing permitted files and folders.",
+    "remotes": [
+      {
+        "url": "https://mcp-server.egnyte.com/mcp",
+        "type": "streamable-http"
+      }
+    ],
+    "title": "Egnyte",
+    "version": "1.0.0",
+    "websiteUrl": "https://www.egnyte.com"
+  }
+}
