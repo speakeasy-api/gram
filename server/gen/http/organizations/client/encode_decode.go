@@ -752,6 +752,7 @@ func EncodeSendInviteRequest(encoder func(*http.Request) goahttp.Encoder) func(*
 // organizations sendInvite endpoint. restoreBody controls whether the response
 // body should be restored after having been read.
 // DecodeSendInviteResponse may return the following errors:
+//   - "rate_limit_exceeded" (type *goa.ServiceError): http.StatusTooManyRequests
 //   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
 //   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
 //   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
@@ -793,6 +794,20 @@ func DecodeSendInviteResponse(decoder func(*http.Response) goahttp.Decoder, rest
 			}
 			res := NewSendInviteOrganizationInvitationOK(&body)
 			return res, nil
+		case http.StatusTooManyRequests:
+			var (
+				body SendInviteRateLimitExceededResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("organizations", "sendInvite", err)
+			}
+			err = ValidateSendInviteRateLimitExceededResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("organizations", "sendInvite", err)
+			}
+			return nil, NewSendInviteRateLimitExceeded(&body)
 		case http.StatusUnauthorized:
 			var (
 				body SendInviteUnauthorizedResponseBody

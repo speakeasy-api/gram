@@ -15,7 +15,7 @@ import (
 func TestNewEmailService_DisabledAcceptsEmptyIDs(t *testing.T) {
 	t.Parallel()
 
-	svc, err := newEmailService(t.Context(), newEmailCLIContext(t, "", ""), testenv.NewLogger(t), nil)
+	svc, err := newEmailService(t.Context(), newEmailCLIContext(t, "", ""), testenv.NewLogger(t), nil, nil)
 	require.NoError(t, err)
 	require.NoError(t, svc.Send(t.Context(), "person@example.com", email.TeamInvite{
 		InviteLink:       "https://example.com/invite",
@@ -28,7 +28,7 @@ func TestNewEmailService_DisabledAcceptsEmptyIDs(t *testing.T) {
 func TestNewEmailService_EnabledValidatesIDs(t *testing.T) {
 	t.Parallel()
 
-	_, err := newEmailService(t.Context(), newEmailCLIContext(t, "test-key", ""), testenv.NewLogger(t), nil)
+	_, err := newEmailService(t.Context(), newEmailCLIContext(t, "test-key", ""), testenv.NewLogger(t), nil, nil)
 	require.ErrorIs(t, err, email.ErrEmptyTemplateIDs)
 }
 
@@ -63,7 +63,7 @@ func TestNewEmailService_ResendConfiguration(t *testing.T) {
 			for name, value := range map[string]string{"email-provider": tc.provider, "environment": tc.environment, "resend-api-key": tc.key, "email-from": tc.from, "email-reply-to": tc.replyTo} {
 				require.NoError(t, c.Set(name, value))
 			}
-			svc, err := newEmailService(t.Context(), c, testenv.NewLogger(t), nil)
+			svc, err := newEmailService(t.Context(), c, testenv.NewLogger(t), nil, nil)
 			if tc.wantError != "" {
 				require.ErrorContains(t, err, tc.wantError)
 			} else {
@@ -86,7 +86,7 @@ func TestNewEmailService_ResendIgnoresLegacyIDs(t *testing.T) {
 	} {
 		require.NoError(t, c.Set(name, value))
 	}
-	svc, err := newEmailService(t.Context(), c, testenv.NewLogger(t), policy)
+	svc, err := newEmailService(t.Context(), c, testenv.NewLogger(t), policy, nil)
 	require.NoError(t, err)
 	require.NotNil(t, svc)
 	// Construction must not send email or require legacy template IDs.

@@ -1780,14 +1780,27 @@ func (s *Service) RequestAccess(ctx context.Context, payload *gen.RequestAccessP
 	if err != nil {
 		return nil, oops.E(oops.CodeUnauthorized, err, "missing auth context").LogError(ctx, s.logger)
 	}
-	result, _, err := s.requestAccess(ctx, ac, payload, isMemberCaller(ctx, ac), false)
+	if !isMemberCaller(ctx, ac) {
+		return nil, oops.E(oops.CodeForbidden, nil, "access requests require a signed-in user session").LogWarn(ctx, s.logger)
+	}
+	// An approved request grants the requester access, and filing one emails
+	// the organization's administrators, so an impersonated session cannot
+	// file one.
+	if err := authz.RefuseImpersonatedSession(ctx, "requesting access"); err != nil {
+		return nil, err
+	}
+	result, _, err := s.requestAccess(ctx, ac, payload, false, false)
 	return result, err
 }
 
-// requestAccess stores the request when member is true and the rollout is on,
-// then emails the organization's administrators unless the request was
-// already pending. It reports whether a new request was stored.
-func (s *Service) requestAccess(ctx context.Context, ac *contextvalues.AuthContext, payload *gen.RequestAccessPayload, member, fromDevice bool) (*gen.RequestAccessResult, bool, error) {
+// requestAccess files a request for a caller who acts for a member: a
+// signed-in member, or a device agent's per-user key whose owner the agent
+// service has verified. It stores the request when the rollout is on, then
+// emails the organization's administrators unless the request was already
+// pending. With requireStored set, administrators are notified only about a
+// stored request. fromDevice marks a device agent caller. It reports whether a
+// new request was stored.
+func (s *Service) requestAccess(ctx context.Context, ac *contextvalues.AuthContext, payload *gen.RequestAccessPayload, requireStored, fromDevice bool) (*gen.RequestAccessResult, bool, error) {
 	logger := s.logger.With(
 		attr.SlogOrganizationID(ac.ActiveOrganizationID),
 		attr.SlogUserID(ac.UserID),
@@ -1812,7 +1825,7 @@ func (s *Service) requestAccess(ctx context.Context, ac *contextvalues.AuthConte
 		return nil, false, oops.E(oops.CodeUnexpected, err, "get organization info").LogError(ctx, logger)
 	}
 
-	stored, err := s.recordAccessRequest(ctx, ac, org.Name, payload, member, fromDevice)
+	stored, err := s.recordAccessRequest(ctx, ac, org.Name, payload, fromDevice)
 	if err != nil {
 		return nil, false, err
 	}
@@ -1824,6 +1837,8 @@ func (s *Service) requestAccess(ctx context.Context, ac *contextvalues.AuthConte
 		if !stored.created {
 			return &gen.RequestAccessResult{SentToCount: 0, Request: storedView}, false, nil
 		}
+	} else if requireStored {
+		return &gen.RequestAccessResult{SentToCount: 0, Request: nil}, false, nil
 	}
 
 	if !s.email.Enabled() {
@@ -1891,16 +1906,24 @@ func (s *Service) requestAccess(ctx context.Context, ac *contextvalues.AuthConte
 	}
 
 	// Send emails to all admins
+	emailCtx := email.WithOrganization(ctx, ac.ActiveOrganizationID)
 	sentCount := 0
 	for _, admin := range admins {
 		if admin.Email == "" {
 			continue
 		}
-		if err := s.email.Send(ctx, admin.Email, tmpl); err != nil {
+		if err := s.email.Send(emailCtx, admin.Email, tmpl); err != nil {
+			if errors.Is(err, email.ErrSendBudgetExceeded) {
+				logger.WarnContext(ctx, "access request email suppressed by send budget",
+					attr.SlogAccessRequestRecipientUserID(admin.ID),
+					attr.SlogAccessRequestScope(payload.Scope),
+				)
+				continue
+			}
 			// Log but don't fail the entire request if one email fails
 			logger.WarnContext(ctx, "failed to send access request email",
 				attr.SlogError(err),
-				attr.SlogAccessRequestRecipient(admin.Email),
+				attr.SlogAccessRequestRecipientUserID(admin.ID),
 			)
 			continue
 		}

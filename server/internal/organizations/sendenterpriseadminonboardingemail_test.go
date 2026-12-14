@@ -300,7 +300,7 @@ func TestService_SendEnterpriseAdminOnboardingEmail_StaffAndSupportSessionSuccee
 		require.Equal(t, "enterprise-admin-onboarding-test-id", got[0].TransactionalID)
 		require.Equal(t, recipient, got[0].Email)
 		require.Equal(t, map[string]string{"setup_link": res.SetupLink}, got[0].DataVariables)
-		require.True(t, got[0].AddToAudience)
+		require.False(t, got[0].AddToAudience)
 		require.NotEmpty(t, got[0].IdempotencyKey)
 		require.LessOrEqual(t, len(got[0].IdempotencyKey), 100)
 	})
@@ -614,7 +614,8 @@ func TestService_SendEnterpriseAdminOnboardingEmail_GatesEmailSendAndAudienceUpd
 		require.Empty(t, audienceClient.Updated())
 	}
 
-	// Deduplicated staff send dispatches once and updates audience once.
+	// Deduplicated staff send dispatches once and does not enroll the recipient
+	// in the mailing audience before acceptance.
 	runID := uuid.NewString()
 	recipient := fmt.Sprintf("audience-admin-%s@example.com", runID)
 	first, err := ti.service.SendEnterpriseAdminOnboardingEmail(staffCtx, &gen.SendEnterpriseAdminOnboardingEmailPayload{
@@ -624,17 +625,16 @@ func TestService_SendEnterpriseAdminOnboardingEmail_GatesEmailSendAndAudienceUpd
 	require.Equal(t, 1, first.SentCount)
 	require.Len(t, resendClient.Sent(), 1)
 	require.Equal(t, []string{recipient}, resendClient.Sent()[0].To)
-	require.Len(t, audienceClient.Updated(), 1)
-	require.Equal(t, recipient, audienceClient.Updated()[0].Email)
+	require.Empty(t, audienceClient.Updated())
 
-	// Repeated call triggers neither a second email nor a second audience upsert.
+	// Repeated call triggers neither a second email nor an audience upsert.
 	second, err := ti.service.SendEnterpriseAdminOnboardingEmail(staffCtx, &gen.SendEnterpriseAdminOnboardingEmailPayload{
 		Recipients: []string{recipient},
 	})
 	require.NoError(t, err)
 	require.Equal(t, 0, second.SentCount)
 	require.Len(t, resendClient.Sent(), 1)
-	require.Len(t, audienceClient.Updated(), 1)
+	require.Empty(t, audienceClient.Updated())
 }
 
 func TestService_SendEnterpriseAdminOnboardingEmail_DisabledSenderDoesNotSuppressLaterSend(t *testing.T) {

@@ -4,6 +4,7 @@ import (
 	"github.com/speakeasy-api/gram/server/design/security"
 	"github.com/speakeasy-api/gram/server/design/shared"
 	"github.com/speakeasy-api/gram/server/internal/constants"
+	"github.com/speakeasy-api/gram/server/internal/oops"
 	. "goa.design/goa/v3/dsl"
 )
 
@@ -88,10 +89,17 @@ var _ = Service("organizations", func() {
 
 		Result(OrganizationInvitation)
 
+		// Declared here rather than in shared.DeclareErrorResponses because only
+		// the email-budgeted invitation endpoint returns it.
+		Error(string(oops.CodeRateLimitExceeded), func() { Description(oops.CodeRateLimitExceeded.UserMessage()) })
+
 		HTTP(func() {
 			POST("/rpc/organizations.sendInvite")
 			security.SessionHeader()
 			Response(StatusOK)
+			Response(string(oops.CodeRateLimitExceeded), StatusTooManyRequests, func() {
+				ContentType("application/json")
+			})
 		})
 
 		Meta("openapi:operationId", "sendInvite")

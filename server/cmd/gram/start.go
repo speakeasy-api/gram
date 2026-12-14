@@ -905,7 +905,7 @@ func newStartCommand() *cli.Command {
 			}
 			aiProviderKeys := orgEncryption.AIProviderKeys(logger, encryptionClient)
 
-			emailService, err := newEmailService(ctx, c, logger, guardianPolicy)
+			emailService, err := newEmailService(ctx, c, logger, guardianPolicy, redisClient)
 			if err != nil {
 				return err
 			}
@@ -1786,6 +1786,7 @@ func newStartCommand() *cli.Command {
 			)
 			authService.SetTokenRevoker(chatSessionsManager, meterProvider)
 			authService.SetOrganizationCreationRecorder(orgprovision.NewCreationRecorder(meterProvider))
+			authService.SetAudienceEnroller(emailService)
 			auth.Attach(mux, authService)
 			// The support matrix is seeded here as well as in the admin server, since
 			// the step mirror needs its integration methods and either process may

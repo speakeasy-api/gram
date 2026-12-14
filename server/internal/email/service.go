@@ -5,10 +5,16 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/loops"
 )
+
+// audienceContactTimeout bounds best-effort Loops contact upserts so they
+// cannot stall request handlers.
+const audienceContactTimeout = 3 * time.Second
 
 // ErrEmptyRecipient is returned when Send is called without a recipient
 // address. It is a sentinel so tests and callers can distinguish input errors
@@ -23,9 +29,11 @@ var ErrUnregisteredTemplate = errors.New("email: template has no configured tran
 // Callers depend on this type instead of the underlying transport so we can
 // swap providers without touching feature code.
 type Service struct {
-	logger  *slog.Logger
-	send    func(context.Context, string, string, Template) error
-	enabled bool
+	logger   *slog.Logger
+	send     func(context.Context, string, string, Template) error
+	budget   *SendBudget
+	contacts loops.WorkflowClient
+	enabled  bool
 }
 
 // NewService returns an email Service backed by the supplied Loops client.
@@ -34,8 +42,10 @@ type Service struct {
 // API key configures real delivery; disabled services intentionally drop sends.
 func NewService(logger *slog.Logger, sender loops.Client, ids TemplateIDs, enabled bool) *Service {
 	return &Service{
-		logger:  logger.With(attr.SlogComponent("email")),
-		enabled: enabled,
+		logger:   logger.With(attr.SlogComponent("email")),
+		budget:   nil,
+		contacts: nil,
+		enabled:  enabled,
 		send: func(ctx context.Context, recipient, idempotencyKey string, template Template) error {
 			id := ids[template.Key()]
 			if id == "" {
@@ -50,6 +60,20 @@ func NewService(logger *slog.Logger, sender loops.Client, ids TemplateIDs, enabl
 			return nil
 		},
 	}
+}
+
+// WithSendBudget attaches a shared rolling-window send budget for
+// caller-triggered platform emails.
+func (s *Service) WithSendBudget(budget *SendBudget) *Service {
+	s.budget = budget
+	return s
+}
+
+// WithContacts attaches a Loops workflow client used to enroll accepted users
+// in the mailing audience.
+func (s *Service) WithContacts(contacts loops.WorkflowClient) *Service {
+	s.contacts = contacts
+	return s
 }
 
 // Enabled reports whether this service dispatches emails to its provider.
@@ -74,8 +98,48 @@ func (s *Service) SendIdempotent(ctx context.Context, recipient string, idempote
 		return nil
 	}
 
+	claim, skip, err := s.budget.claimIdempotency(ctx, s.logger, idempotencyKey, template)
+	if err != nil {
+		return err
+	}
+	if skip {
+		return nil
+	}
+
+	if err := s.budget.allow(ctx, s.logger, recipient, template); err != nil {
+		claim.release(ctx)
+		return err
+	}
+
 	if err := s.send(ctx, recipient, idempotencyKey, template); err != nil {
+		claim.release(ctx)
 		return fmt.Errorf("send email %q: %w", template.Key(), err)
 	}
+
+	claim.complete(ctx)
 	return nil
+}
+
+// AddToAudience upserts an accepted user in the mailing audience on a
+// best-effort basis. Errors are logged without recipient details and never
+// fail the caller.
+func (s *Service) AddToAudience(ctx context.Context, recipient, userID string) {
+	if s == nil || !s.enabled || s.contacts == nil {
+		return
+	}
+	normalized := conv.NormalizeEmail(recipient)
+	if normalized == "" {
+		return
+	}
+	contactCtx, cancel := context.WithTimeout(ctx, audienceContactTimeout)
+	defer cancel()
+	if err := s.contacts.UpdateContact(contactCtx, loops.UpdateContactInput{
+		Email:            normalized,
+		FirstName:        nil,
+		UserID:           userID,
+		CustomProperties: nil,
+	}); err != nil {
+		// Provider errors can contain recipient data; log the operation, not the body.
+		s.logger.WarnContext(ctx, "Loops contact upsert failed")
+	}
 }

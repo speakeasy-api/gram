@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
-	"time"
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/loops"
@@ -17,7 +16,7 @@ import (
 // a failed send (which could cause callers to send it again).
 func NewResendService(logger *slog.Logger, sender resend.Client, contacts loops.WorkflowClient, from, replyTo string, enabled bool) *Service {
 	logger = logger.With(attr.SlogComponent("email"))
-	return &Service{logger: logger, enabled: enabled, send: func(ctx context.Context, recipient, idempotencyKey string, template Template) error {
+	return &Service{logger: logger, budget: nil, contacts: contacts, enabled: enabled, send: func(ctx context.Context, recipient, idempotencyKey string, template Template) error {
 		selected, err := resendTemplate(template)
 		if err != nil {
 			return err
@@ -28,7 +27,7 @@ func NewResendService(logger *slog.Logger, sender resend.Client, contacts loops.
 		if template.AddToAudience() && contacts != nil {
 			// The shared HTTP client has no overall request timeout. Bound this
 			// best-effort follow-up after delivery has already succeeded.
-			contactCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+			contactCtx, cancel := context.WithTimeout(ctx, audienceContactTimeout)
 			defer cancel()
 			if err := contacts.UpdateContact(contactCtx, loops.UpdateContactInput{Email: recipient, FirstName: nil, UserID: "", CustomProperties: nil}); err != nil {
 				// Provider errors can contain recipient data; log the operation, not the body.

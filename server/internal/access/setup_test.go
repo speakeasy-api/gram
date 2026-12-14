@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 
 	accessrepo "github.com/speakeasy-api/gram/server/internal/access/repo"
@@ -99,12 +101,14 @@ func TestMain(m *testing.M) {
 }
 
 type testInstance struct {
-	service     *Service
-	conn        *pgxpool.Pool
-	chConn      clickhouse.Conn
-	roles       *MockRoleProvider
-	emailSender *recordingEmailSender
-	siteURL     *url.URL
+	service      *Service
+	conn         *pgxpool.Pool
+	chConn       clickhouse.Conn
+	redis        *redis.Client
+	roles        *MockRoleProvider
+	emailSender  *recordingEmailSender
+	emailService *email.Service
+	siteURL      *url.URL
 }
 
 func newTestAccessService(t *testing.T) (context.Context, *testInstance) {
@@ -141,9 +145,11 @@ func newTestAccessService(t *testing.T) (context.Context, *testInstance) {
 	authzEngine := authz.NewEngine(logger, conn, authztest.ChallengeLoggingAlwaysDisabled, workos.NewStubClient())
 	roleManager := NewRoleManager(logger, conn, roles, auditLogger, plugins.PublicationRequests{}, nil)
 	emailSender := &recordingEmailSender{mu: sync.Mutex{}, sent: nil, failSend: false}
+	budgetCfg := email.DefaultSendBudgetConfig()
+	budgetCfg.Namespace = "test-access-email-" + uuid.NewString()
 	emailService := email.NewService(logger, emailSender, email.NewTemplateIDs(map[string]string{
 		"access_request": "access-request-test-id",
-	}), true)
+	}), true).WithSendBudget(email.NewSendBudget(redisClient, budgetCfg))
 	siteURL, err := url.Parse("https://app.example.com")
 	require.NoError(t, err)
 	orgHosts := orghost.New(orghost.Config{
@@ -156,12 +162,14 @@ func newTestAccessService(t *testing.T) (context.Context, *testInstance) {
 	svc := NewService(aivendorstest.NewStore(), logger, tracerProvider, conn, chConn, chConn, sessionManager, roleManager, authzEngine, auditLogger, emailService, orgHosts, foldAlwaysOn{})
 
 	return ctx, &testInstance{
-		service:     svc,
-		conn:        conn,
-		chConn:      chConn,
-		roles:       roles,
-		emailSender: emailSender,
-		siteURL:     siteURL,
+		service:      svc,
+		conn:         conn,
+		chConn:       chConn,
+		redis:        redisClient,
+		roles:        roles,
+		emailSender:  emailSender,
+		emailService: emailService,
+		siteURL:      siteURL,
 	}
 }
 

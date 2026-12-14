@@ -169,6 +169,13 @@ type e2eInstance struct {
 
 func newE2EAuthService(t *testing.T, userInfo *MockUserInfo, fetcher *mockWorkOSFetcher) (context.Context, *e2eInstance) {
 	t.Helper()
+	return newE2EAuthServiceWithResolverCache(t, userInfo, fetcher, nil)
+}
+
+// newE2EAuthServiceWithResolverCache builds the end-to-end auth service with
+// wrapResolverCache applied to the identity resolver's cache, when non-nil.
+func newE2EAuthServiceWithResolverCache(t *testing.T, userInfo *MockUserInfo, fetcher *mockWorkOSFetcher, wrapResolverCache func(cache.Cache) cache.Cache) (context.Context, *e2eInstance) {
+	t.Helper()
 
 	ctx := authztest.WithAdminGrants(t.Context())
 	logger := testenv.NewLogger(t)
@@ -201,7 +208,11 @@ func newE2EAuthService(t *testing.T, userInfo *MockUserInfo, fetcher *mockWorkOS
 
 	authzProvisioner := authz.NewProvisioner(conn)
 	cacheSuffix := testenv.NewCacheSuffix(t, cache.Suffix("auth"))
-	resolver := identity.NewResolver(logger, tracerProvider, cache.NewRedisCacheAdapter(redisClient), mockServer.URL, "test-client-id", idpClient, wf, orgRepo.New(conn), usersRepo.New(conn), pylonClient, posthogClient, nil, cacheSuffix)
+	var resolverCache cache.Cache = cache.NewRedisCacheAdapter(redisClient)
+	if wrapResolverCache != nil {
+		resolverCache = wrapResolverCache(resolverCache)
+	}
+	resolver := identity.NewResolver(logger, tracerProvider, resolverCache, mockServer.URL, "test-client-id", idpClient, wf, orgRepo.New(conn), usersRepo.New(conn), pylonClient, posthogClient, nil, cacheSuffix)
 	resolver.SetNewOrganizationProvisioning(identity.NewOrganizationProvisioning{
 		SeedFeatures: productfeatures.SeedNewOrganizationDefaultsTx,
 		SeedAuthClientDefaults: func(ctx context.Context, tx pgx.Tx, organizationID string) error {

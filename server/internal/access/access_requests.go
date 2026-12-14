@@ -116,26 +116,20 @@ type storedAccessRequest struct {
 	created bool
 }
 
-// recordAccessRequest stores a pending request when the rollout is on for the
-// organization. It returns nil when requests are not stored: the rollout is
-// off, or the caller does not act for a member (any other API key, or an
-// agent), who keep the email-only behaviour. For members, a scope that cannot be given
-// temporarily is refused, since an approval could not grant it.
+// recordAccessRequest stores a pending request for a caller who acts for a
+// member when the rollout is on for the organization. It returns nil when the
+// rollout is off. A scope that cannot be given temporarily is refused, since
+// an approval could not grant it.
 //
-// member says whether the caller acts for a member: a signed-in member, or a
-// device agent's per-user key whose owner the agent service has verified.
 // fromDevice indicates the caller authenticated through the device agent
 // rather than an HTTP session, so project visibility checks load the member's
 // live grants from the database.
-func (s *Service) recordAccessRequest(ctx context.Context, ac *contextvalues.AuthContext, orgName string, payload *gen.RequestAccessPayload, member, fromDevice bool) (*storedAccessRequest, error) {
+func (s *Service) recordAccessRequest(ctx context.Context, ac *contextvalues.AuthContext, orgName string, payload *gen.RequestAccessPayload, fromDevice bool) (*storedAccessRequest, error) {
 	if !s.AccessRequestsEnabled(ctx, ac.ActiveOrganizationID, ac.OrganizationSlug) {
 		return nil, nil
 	}
 	logger := s.logger.With(attr.SlogOrganizationID(ac.ActiveOrganizationID), attr.SlogUserID(ac.UserID))
 
-	if !member {
-		return nil, nil
-	}
 	scope := authz.Scope(payload.Scope)
 	if err := ValidateTemporaryGrantScope(scope); err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "%s cannot be requested; ask an organization administrator to assign it", payload.Scope).LogError(ctx, logger)
@@ -996,9 +990,18 @@ func requestedWindowColumns(duration time.Duration, until time.Time) (pgtype.Int
 }
 
 // isMemberCaller reports a signed-in member acting for themselves: not an API
-// key and not an agent.
+// key, OAuth client, assistant, or non-user actor.
 func isMemberCaller(ctx context.Context, ac *contextvalues.AuthContext) bool {
-	if ac.UserID == "" || ac.APIKeyID != "" {
+	if ac.UserID == "" || ac.APIKeyID != "" || ac.APIKeyName != "" || len(ac.APIKeyScopes) != 0 || ac.OrgWidePluginHooksKey {
+		return false
+	}
+	if _, byKey := contextvalues.APIKeyAuthorization(ctx); byKey {
+		return false
+	}
+	if _, ok := contextvalues.GetAssistantPrincipal(ctx); ok {
+		return false
+	}
+	if _, ok := contextvalues.GetOAuthClientID(ctx); ok {
 		return false
 	}
 	if actor, ok := contextvalues.AuthenticatedActor(ctx); ok && actor.Type != urn.PrincipalTypeUser {

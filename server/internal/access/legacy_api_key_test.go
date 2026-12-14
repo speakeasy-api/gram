@@ -84,14 +84,17 @@ var legacyAPIKeyRefused = map[string]func(context.Context, *Service) error{
 		_, err := s.ResolveChallenge(ctx, &gen.ResolveChallengePayload{})
 		return err
 	},
+	"requestAccess": func(ctx context.Context, s *Service) error {
+		_, err := s.RequestAccess(ctx, &gen.RequestAccessPayload{Scope: "chat:read"})
+		return err
+	},
 }
 
-// legacyAPIKeyOpen lists the methods a legacy key still reaches: reads, and
-// the access request a key files for itself.
+// legacyAPIKeyOpen lists the read methods a legacy key reaches.
 var legacyAPIKeyOpen = []string{
 	"listRoles", "getRole", "listDirectoryRoleMappings", "previewDirectoryRoleSetup", "listDirectoryReviewItems",
 	"getDirectoryReviewSettings", "listScopes", "listMembers", "listGrants", "listResourceAudience",
-	"listAudienceOptions", "requestAccess", "listChallenges", "listChallengeBuckets",
+	"listAudienceOptions", "listChallenges", "listChallengeBuckets",
 }
 
 // sessionOnly lists the methods whose design accepts no API key.

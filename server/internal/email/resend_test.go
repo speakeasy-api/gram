@@ -90,10 +90,9 @@ func TestResendDeliveryAndAudience(t *testing.T) {
 		contactErr error
 		wantCalls  int
 	}{
-		{"invite audience", TeamInvite{}, nil, nil, 1},
-		{"onboarding audience", EnterpriseAdminOnboarding{}, nil, nil, 1},
+		{"invite skips audience before acceptance", TeamInvite{}, nil, nil, 0},
+		{"onboarding skips audience before acceptance", EnterpriseAdminOnboarding{}, nil, nil, 0},
 		{"failed send", TeamInvite{}, errors.New("send failed"), nil, 0},
-		{"contact failure stays successful", TeamInvite{}, nil, errors.New("contact failed"), 1},
 		{"no audience", WeeklyUsageSummary{}, nil, nil, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -116,14 +115,47 @@ func TestResendDeliveryAndAudience(t *testing.T) {
 				require.NoError(t, err)
 			}
 			require.Equal(t, tc.wantCalls, contacts.calls)
-			if contacts.calls > 0 {
-				require.Equal(t, "person@example.com", contacts.email)
-				require.True(t, contacts.hasDeadline, "best-effort contact upsert must have a deadline")
-				require.WithinDuration(t, time.Now(), contacts.deadline, 3*time.Second)
-				require.ErrorIs(t, contacts.contextErr(), context.Canceled)
-			}
 		})
 	}
+}
+
+func TestService_AddToAudience(t *testing.T) {
+	t.Parallel()
+
+	t.Run("enrolls normalized email with bounded context", func(t *testing.T) {
+		t.Parallel()
+
+		contacts := &contactRecorder{}
+		service := NewResendService(testenv.NewLogger(t), resend.NewNoop(), contacts, "platform@notifications.dev.speakeasy.com", "platform@speakeasy.com", true)
+		service.AddToAudience(t.Context(), "  Person@Example.COM ", "user_123")
+
+		require.Equal(t, 1, contacts.calls)
+		require.Equal(t, "person@example.com", contacts.email)
+		require.True(t, contacts.hasDeadline, "best-effort contact upsert must have a deadline")
+		require.WithinDuration(t, time.Now(), contacts.deadline, 3*time.Second)
+		require.ErrorIs(t, contacts.contextErr(), context.Canceled)
+	})
+
+	t.Run("disabled service skips audience upsert", func(t *testing.T) {
+		t.Parallel()
+
+		contacts := &contactRecorder{}
+		service := NewResendService(testenv.NewLogger(t), resend.NewNoop(), contacts, "", "", false)
+		service.AddToAudience(t.Context(), "person@example.com", "user_123")
+
+		require.Zero(t, contacts.calls)
+	})
+
+	t.Run("contact error is logged and swallowed", func(t *testing.T) {
+		t.Parallel()
+
+		contacts := &contactRecorder{err: errors.New("contact failed")}
+		service := NewService(testenv.NewLogger(t), loops.New(t.Context(), testenv.NewLogger(t), nil, ""), NewTemplateIDs(nil), true).
+			WithContacts(contacts)
+		service.AddToAudience(t.Context(), "person@example.com", "user_123")
+
+		require.Equal(t, 1, contacts.calls)
+	})
 }
 
 func TestResendDisabled(t *testing.T) {

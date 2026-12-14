@@ -3,7 +3,6 @@ package organizations
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"slices"
@@ -289,15 +288,14 @@ func (s *Service) UpdateSetupTask(ctx context.Context, payload *gen.UpdateSetupT
 		}
 	}
 
-	updated, err := repo.UpsertOrganizationSetupTask(ctx, orgrepo.UpsertOrganizationSetupTaskParams{
+	if _, err := repo.UpsertOrganizationSetupTask(ctx, orgrepo.UpsertOrganizationSetupTaskParams{
 		OrganizationID: stored.OrganizationID,
 		TaskKey:        stored.TaskKey,
 		Status:         stored.Status,
 		AssigneeUserID: stored.AssigneeUserID,
 		AssigneeEmail:  stored.AssigneeEmail,
 		HiddenAt:       stored.HiddenAt,
-	})
-	if err != nil {
+	}); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "update setup task").LogError(ctx, s.logger)
 	}
 
@@ -323,14 +321,14 @@ func (s *Service) UpdateSetupTask(ctx context.Context, payload *gen.UpdateSetupT
 		go func() {
 			emailCtx, cancel := context.WithTimeout(detached, 10*time.Second)
 			defer cancel()
-			s.sendSetupTaskAssignmentEmail(emailCtx, ac, organization, after, updated.UpdatedAt.Time)
+			s.sendSetupTaskAssignmentEmail(emailCtx, ac, organization, after)
 		}()
 	}
 
 	return after, nil
 }
 
-func (s *Service) sendSetupTaskAssignmentEmail(ctx context.Context, ac *contextvalues.AuthContext, organization orgrepo.OrganizationMetadatum, task *gen.SetupTask, assignmentTime time.Time) {
+func (s *Service) sendSetupTaskAssignmentEmail(ctx context.Context, ac *contextvalues.AuthContext, organization orgrepo.OrganizationMetadatum, task *gen.SetupTask) {
 	if s.email == nil || task == nil || task.Assignee == nil || strings.TrimSpace(task.Assignee.Email) == "" {
 		return
 	}
@@ -346,8 +344,7 @@ func (s *Service) sendSetupTaskAssignmentEmail(ctx context.Context, ac *contextv
 
 	recipient := conv.NormalizeEmail(task.Assignee.Email)
 	setupLink := fmt.Sprintf("%s/%s/setup?task=%s", strings.TrimRight(s.orgHosts.SiteURL(organization.DefaultHost).String(), "/"), organization.Slug, setupTaskLinkKey(task.Key))
-	idempotencyMaterial := fmt.Sprintf("%s\x00%s\x00%s\x00%s", ac.ActiveOrganizationID, task.Key, assignmentTime.UTC().Format(time.RFC3339Nano), recipient)
-	idempotencyKey := fmt.Sprintf("setup-task-assignment:%x", sha256.Sum256([]byte(idempotencyMaterial)))
+	idempotencyKey := "setup-task-assignment:" + email.RecipientIdempotencyKey(recipient, ac.ActiveOrganizationID, task.Key)
 	tmpl := email.SetupTaskAssignment{
 		AssignerName:     assignerName,
 		OrganizationName: organization.Name,
@@ -355,7 +352,11 @@ func (s *Service) sendSetupTaskAssignmentEmail(ctx context.Context, ac *contextv
 		TaskDescription:  task.Description,
 		SetupLink:        setupLink,
 	}
-	if err := s.email.SendIdempotent(ctx, recipient, idempotencyKey, tmpl); err != nil {
+	if err := s.email.SendIdempotent(email.WithOrganization(ctx, ac.ActiveOrganizationID), recipient, idempotencyKey, tmpl); err != nil {
+		if errors.Is(err, email.ErrSendBudgetExceeded) {
+			s.logger.WarnContext(ctx, "setup task assignment email suppressed by send budget", attr.SlogOrganizationID(ac.ActiveOrganizationID))
+			return
+		}
 		s.logger.ErrorContext(ctx, "failed to send setup task assignment email", attr.SlogError(err), attr.SlogOrganizationID(ac.ActiveOrganizationID))
 	}
 }

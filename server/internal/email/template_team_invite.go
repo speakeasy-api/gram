@@ -31,5 +31,5 @@ func (t TeamInvite) Variables() map[string]string {
 }
 
 func (TeamInvite) AddToAudience() bool {
-	return true
+	return false
 }

@@ -147,6 +147,12 @@ type AssistantsSubscriptionCancelScheduler interface {
 	ScheduleCancelAssistantsSubscription(ctx context.Context, subscriptionID string) error
 }
 
+// AudienceEnroller adds an accepted user to the mailing audience on a
+// best-effort basis.
+type AudienceEnroller interface {
+	AddToAudience(ctx context.Context, recipient, userID string)
+}
+
 type Service struct {
 	partnerPromotionCodeResolver PartnerPromotionCodeResolver
 
@@ -178,6 +184,7 @@ type Service struct {
 	tokens               signins.TokenRevoker
 	deliverer            *signins.Deliverer
 	orgCreations         *orgprovision.CreationRecorder
+	audience             AudienceEnroller
 
 	// siteOrigin is the dashboard's "scheme://host", derived from
 	// cfg.SignInRedirectURL. It is the one absolute origin a post-login redirect
@@ -246,6 +253,7 @@ func NewService(
 		tokens:               nil,
 		deliverer:            signins.NewDeliverer(logger, noop.NewMeterProvider(), db, nil, sessions, sessions),
 		orgCreations:         nil,
+		audience:             nil,
 		siteOrigin:           parseSiteOrigin(cfg.SignInRedirectURL),
 	}
 }
@@ -254,6 +262,12 @@ func NewService(
 // service creates. Unset records none.
 func (s *Service) SetOrganizationCreationRecorder(recorder *orgprovision.CreationRecorder) {
 	s.orgCreations = recorder
+}
+
+// SetAudienceEnroller attaches the best-effort mailing audience enroller called
+// after a pending organization invitation is accepted during sign-in.
+func (s *Service) SetAudienceEnroller(enroller AudienceEnroller) {
+	s.audience = enroller
 }
 
 func FormSignInRedirectURL(siteURL string) string {
@@ -861,8 +875,15 @@ func (s *Service) acceptPendingInvitationForMember(ctx context.Context, organiza
 		return fmt.Errorf("commit login invite acceptance transaction: %w", err)
 	}
 
-	if err := s.sessions.InvalidateUserInfoCache(ctx, gramUserID); err != nil {
-		return fmt.Errorf("invalidate user info cache: %w", err)
+	cacheErr := s.sessions.InvalidateUserInfoCache(ctx, gramUserID)
+
+	// Membership acceptance and role sync have persisted, so best-effort
+	// audience enrollment runs independently of user-info cache invalidation.
+	if s.audience != nil {
+		s.audience.AddToAudience(ctx, inviteeEmail, gramUserID)
+	}
+	if cacheErr != nil {
+		return fmt.Errorf("invalidate user info cache: %w", cacheErr)
 	}
 
 	// Reported only once the membership is durable. An invitation that was

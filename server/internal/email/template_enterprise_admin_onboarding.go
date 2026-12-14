@@ -20,5 +20,5 @@ func (t EnterpriseAdminOnboarding) Variables() map[string]string {
 }
 
 func (EnterpriseAdminOnboarding) AddToAudience() bool {
-	return true
+	return false
 }

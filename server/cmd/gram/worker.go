@@ -530,7 +530,7 @@ func newWorkerCommand() *cli.Command {
 			}
 			shutdownFuncs = append(shutdownFuncs, shutdown)
 
-			emailService, err := newEmailService(ctx, c, logger, guardianPolicy)
+			emailService, err := newEmailService(ctx, c, logger, guardianPolicy, redisClient)
 			if err != nil {
 				return err
 			}

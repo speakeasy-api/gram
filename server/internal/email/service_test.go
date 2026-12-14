@@ -50,7 +50,7 @@ func TestService_Send_TranslatesTemplateToLoopsInput(t *testing.T) {
 			"inviter_email":     "bob@example.com",
 			"organization_name": "Acme Corp",
 		},
-		AddToAudience: true,
+		AddToAudience: false,
 	}
 
 	sender.On("SendTransactional", mock.Anything, expected).Return(nil).Once()

@@ -164,7 +164,9 @@ var ErrAccessRequestsOff = errors.New("access requests are off for this organiza
 // per-user key belongs to. The agent service has already checked the key and
 // that the member may ask for the resource. The request is stored and
 // administrators are notified exactly as for a request from the dashboard.
-// It reports whether a new request was stored.
+// Administrators are notified only about a stored request, so a request filed
+// while access requests are off sends no email. It reports whether a new
+// request was stored.
 func (s *Service) RequestAccessFromDevice(ctx context.Context, ac *contextvalues.AuthContext, payload *gen.RequestAccessPayload) (OwnAccessRequest, bool, error) {
 	result, created, err := s.requestAccess(ctx, ac, payload, true, true)
 	if err != nil {

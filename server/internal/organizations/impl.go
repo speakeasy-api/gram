@@ -170,6 +170,7 @@ type HookEventReader interface {
 type EmailSender interface {
 	Send(context.Context, string, email.Template) error
 	SendIdempotent(context.Context, string, string, email.Template) error
+	AddToAudience(context.Context, string, string)
 }
 
 type Service struct {
@@ -443,23 +444,52 @@ func (s *Service) SendInvite(ctx context.Context, payload *gen.SendInvitePayload
 			orgName = org.Name
 		}
 
-		if err := s.email.Send(ctx, row.Email, email.TeamInvite{
+		if err := s.email.Send(email.WithOrganization(ctx, ac.ActiveOrganizationID), row.Email, email.TeamInvite{
 			InviteLink:       inviteLink,
 			OrganizationName: orgName,
 			InviterName:      inviterName,
 			InviterEmail:     inviterEmail,
 		}); err != nil {
-			span.RecordError(err)
-			span.AddEvent("invite.email_failed")
-			// Revoke the invite so the user can retry — the invitee never
-			// received the invite link so the invite is useless.
-			_ = orgrepo.New(s.db).RevokeInvitation(ctx, row.ID)
-			return nil, oops.E(oops.CodeUnexpected, err, "failed to send invite email").LogError(ctx, logger)
+			if errors.Is(err, email.ErrSendBudgetExceeded) {
+				span.AddEvent("invite.email_suppressed_by_budget")
+				// The invitee receives no link, so the invitation is revoked
+				// and the caller is told to retry later.
+				s.revokeUndeliveredInvite(ctx, logger, row.ID)
+				return nil, oops.E(oops.CodeRateLimitExceeded, err, "Too many invitation emails were sent recently. Try again later.").LogWarn(ctx, logger,
+					attr.SlogOrganizationInviteID(row.ID.String()),
+				)
+			} else {
+				span.RecordError(err)
+				span.AddEvent("invite.email_failed")
+				// Revoke the invite so the user can retry — the invitee never
+				// received the invite link so the invite is useless.
+				s.revokeUndeliveredInvite(ctx, logger, row.ID)
+				return nil, oops.E(oops.CodeUnexpected, err, "failed to send invite email").LogError(ctx, logger)
+			}
+		} else {
+			span.AddEvent("invite.email_sent")
 		}
-		span.AddEvent("invite.email_sent")
 	}
 
 	return dbInvitationToGen(&row, &ac.UserID), nil
+}
+
+// revokeUndeliveredInviteTimeout bounds revocation of an invitation whose
+// email was not sent.
+const revokeUndeliveredInviteTimeout = 5 * time.Second
+
+// revokeUndeliveredInvite revokes an invitation whose email was not sent, so a
+// retry does not conflict with its pending row. It runs under a bounded context
+// independent of the request, so a canceled request still frees the slot.
+func (s *Service) revokeUndeliveredInvite(ctx context.Context, logger *slog.Logger, inviteID uuid.UUID) {
+	revokeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), revokeUndeliveredInviteTimeout)
+	defer cancel()
+	if err := orgrepo.New(s.db).RevokeInvitation(revokeCtx, inviteID); err != nil {
+		logger.ErrorContext(ctx, "revoke undelivered invitation",
+			attr.SlogError(err),
+			attr.SlogOrganizationInviteID(inviteID.String()),
+		)
+	}
 }
 
 func (s *Service) ensureInviteEmailDomainAllowed(ctx context.Context, logger *slog.Logger, workosOrgID string, emailDomain string) error {
@@ -2154,6 +2184,9 @@ func (s *Service) acceptInvitation(ctx context.Context, inviteID uuid.UUID, orga
 	// reporting whether its trial started now or waits for a card.
 	if trial.offered {
 		s.capturePlatformAdminInviteTelemetry(ctx, inviteeEmail, org)
+	}
+	if s.email != nil {
+		s.email.AddToAudience(ctx, inviteeEmail, gramUserID)
 	}
 
 	return nil

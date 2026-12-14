@@ -556,7 +556,7 @@ const (
 	AccessRequestScopeKey               = attribute.Key("gram.access_request.scope")
 	AccessRequestAdminCountKey          = attribute.Key("gram.access_request.admin_count")
 	AccessRequestSentCountKey           = attribute.Key("gram.access_request.sent_count")
-	AccessRequestRecipientKey           = attribute.Key("gram.access_request.recipient")
+	AccessRequestRecipientUserIDKey     = attribute.Key("gram.access_request.recipient_user_id")
 	McpMethodKey                        = attribute.Key("gram.mcp.method")
 	// McpRequestedProtocolVersionKey is the MCP protocol revision a client
 	// asked for in its `initialize` request params, before any negotiation.
@@ -2922,9 +2922,11 @@ func SlogAccessRequestSentCount(v int) slog.Attr {
 	return slog.Int(string(AccessRequestSentCountKey), v)
 }
 
-func AccessRequestRecipient(v string) attribute.KeyValue { return AccessRequestRecipientKey.String(v) }
-func SlogAccessRequestRecipient(v string) slog.Attr {
-	return slog.String(string(AccessRequestRecipientKey), v)
+func AccessRequestRecipientUserID(v string) attribute.KeyValue {
+	return AccessRequestRecipientUserIDKey.String(v)
+}
+func SlogAccessRequestRecipientUserID(v string) slog.Attr {
+	return slog.String(string(AccessRequestRecipientUserIDKey), v)
 }
 
 func MetricName(v string) attribute.KeyValue { return MetricNameKey.String(v) }

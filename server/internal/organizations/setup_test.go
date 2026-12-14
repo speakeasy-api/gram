@@ -10,7 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
 	svix "github.com/svix/svix-webhooks/go"
 
 	accessrepo "github.com/speakeasy-api/gram/server/internal/access/repo"
@@ -160,14 +162,16 @@ func TestMain(m *testing.M) {
 }
 
 type testInstance struct {
-	service  *organizations.Service
-	conn     *pgxpool.Pool
-	orgs     *MockOrganizationProvider
-	loops    *MockLoopsClient
-	trial    *fakeTrialNotifier
-	posthog  *fakeOnboardingTelemetry
-	features *productfeatures.Client
-	svixSrv  *svixtest.MockServer
+	service      *organizations.Service
+	conn         *pgxpool.Pool
+	redis        *redis.Client
+	orgs         *MockOrganizationProvider
+	loops        *MockLoopsClient
+	emailService *email.Service
+	trial        *fakeTrialNotifier
+	posthog      *fakeOnboardingTelemetry
+	features     *productfeatures.Client
+	svixSrv      *svixtest.MockServer
 	// sessionManager is the service's session manager.
 	sessionManager *sessions.Manager
 }
@@ -324,6 +328,7 @@ func newTestOrganizationsServiceWithOptions(t *testing.T, featureStub orgFeature
 	return ctx, &testInstance{
 		service:        svc,
 		conn:           conn,
+		redis:          redisClient,
 		orgs:           orgs,
 		trial:          trialNotifier,
 		posthog:        posthog,
@@ -344,15 +349,20 @@ func newTestOrganizationsServiceWithEmailEnabled(t *testing.T, emailEnabled bool
 	t.Helper()
 
 	logger := testenv.NewLogger(t)
+	redisClient, err := infra.NewRedisClient(t, 0)
+	require.NoError(t, err)
 	loopsMock := newMockLoopsClient(t)
+	budgetCfg := email.DefaultSendBudgetConfig()
+	budgetCfg.Namespace = "test-org-email-" + uuid.NewString()
 	emailService := email.NewService(logger, loopsMock, email.NewTemplateIDs(map[string]string{
 		"team_invite":                 "team-invite-test-id",
 		"setup_task_assignment":       "setup-task-assignment-test-id",
 		"enterprise_admin_onboarding": "enterprise-admin-onboarding-test-id",
-	}), emailEnabled)
+	}), emailEnabled).WithSendBudget(email.NewSendBudget(redisClient, budgetCfg))
 
 	ctx, ti := newTestOrganizationsServiceWithEmailSender(t, logger, emailService)
 	ti.loops = loopsMock
+	ti.emailService = emailService
 	return ctx, ti
 }
 
@@ -399,6 +409,7 @@ func newTestOrganizationsServiceWithEmailSender(t *testing.T, logger *slog.Logge
 	return ctx, &testInstance{
 		service:        svc,
 		conn:           conn,
+		redis:          redisClient,
 		orgs:           orgs,
 		trial:          trialNotifier,
 		svixSrv:        svixSrv,

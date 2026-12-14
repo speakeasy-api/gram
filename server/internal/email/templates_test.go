@@ -79,7 +79,13 @@ func TestTeamInvite_MetadataAndVariables(t *testing.T) {
 		"inviter_email":     "alice@example.com",
 		"organization_name": "Example Inc",
 	}, tmpl.Variables())
-	require.True(t, tmpl.AddToAudience())
+	require.False(t, tmpl.AddToAudience())
+}
+
+func TestEnterpriseAdminOnboarding_AddToAudience(t *testing.T) {
+	t.Parallel()
+
+	require.False(t, EnterpriseAdminOnboarding{SetupLink: "https://example.com/setup"}.AddToAudience())
 }
 
 func TestParseTemplateIDs_InvalidJSON(t *testing.T) {

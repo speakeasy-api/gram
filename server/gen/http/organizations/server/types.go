@@ -857,6 +857,25 @@ type GetProjectGatewayGatewayErrorResponseBody struct {
 	Fault bool `form:"fault" json:"fault" xml:"fault"`
 }
 
+// SendInviteRateLimitExceededResponseBody is the type of the "organizations"
+// service "sendInvite" endpoint HTTP response body for the
+// "rate_limit_exceeded" error.
+type SendInviteRateLimitExceededResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
 // SendInviteUnauthorizedResponseBody is the type of the "organizations"
 // service "sendInvite" endpoint HTTP response body for the "unauthorized"
 // error.
@@ -4883,6 +4902,20 @@ func NewGetProjectGatewayUnexpectedResponseBody(res *goa.ServiceError) *GetProje
 // service.
 func NewGetProjectGatewayGatewayErrorResponseBody(res *goa.ServiceError) *GetProjectGatewayGatewayErrorResponseBody {
 	body := &GetProjectGatewayGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSendInviteRateLimitExceededResponseBody builds the HTTP response body
+// from the result of the "sendInvite" endpoint of the "organizations" service.
+func NewSendInviteRateLimitExceededResponseBody(res *goa.ServiceError) *SendInviteRateLimitExceededResponseBody {
+	body := &SendInviteRateLimitExceededResponseBody{
 		Name:      res.Name,
 		ID:        res.ID,
 		Message:   res.Message,
