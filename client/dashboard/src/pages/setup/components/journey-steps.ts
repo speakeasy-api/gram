@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useLayoutEffect } from "react";
+import { createContext, useContext, useLayoutEffect } from "react";
 
 export interface JourneyStep {
   index: number;
@@ -26,6 +26,9 @@ export interface JourneyView {
   setActiveIndex: (index: number) => void;
 }
 
+// Optional sections retain credentials while disabled without remaining in navigation.
+export const JourneyStepsEnabledContext = createContext(true);
+
 export const RegistryContext = createContext<JourneyStepsRegistry | null>(null);
 export const ViewContext = createContext<JourneyView>({
   steps: [],
@@ -36,20 +39,17 @@ export const ViewContext = createContext<JourneyView>({
 /** Called by a section to appear in the rail. A no-op outside a provider. */
 export function useRegisterJourneyStep(id: string, step: JourneyStep): void {
   const registry = useContext(RegistryContext);
+  const enabled = useContext(JourneyStepsEnabledContext);
   const { index, slug, title, complete, badge } = step;
 
   // A layout effect so the provider knows every section before the first
   // paint. With a passive effect the initial mount painted once with no steps
   // registered: every section hidden and the footer reading "Mark done".
   useLayoutEffect(() => {
-    if (!registry) return;
+    if (!registry || !enabled) return;
     registry.register(id, { index, slug, title, complete, badge });
-  }, [registry, id, index, slug, title, complete, badge]);
-
-  useEffect(() => {
-    if (!registry) return;
     return () => registry.unregister(id);
-  }, [registry, id]);
+  }, [registry, enabled, id, index, slug, title, complete, badge]);
 }
 
 /**

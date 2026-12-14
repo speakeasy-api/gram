@@ -11,6 +11,13 @@ const ids = (enabled: boolean) =>
   );
 
 describe("filterVisibleAIIntegrationProviders", () => {
+  it("keeps Cursor last with either Gemini visibility setting", () => {
+    for (const enabled of [false, true]) {
+      expect(ids(enabled).at(-1)).toBe("cursor");
+      expect(ids(enabled)[0]).toBe("anthropic_compliance");
+    }
+  });
+
   it("hides Gemini while its import flag is off", () => {
     expect(ids(false)).not.toContain("gemini_compliance");
     expect(ids(false)).toHaveLength(AI_INTEGRATION_PROVIDERS.length - 1);

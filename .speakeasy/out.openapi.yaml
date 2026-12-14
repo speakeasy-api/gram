@@ -51190,6 +51190,13 @@ paths:
             description: Include hidden tasks for platform administrators.
             type: boolean
         - allowEmptyValue: true
+          description: Return only this task. Eligible optional Claude Desktop capture remains accessible when hidden; other hidden tasks are staff-only.
+          in: query
+          name: task_key
+          schema:
+            description: Return only this task. Eligible optional Claude Desktop capture remains accessible when hidden; other hidden tasks are staff-only.
+            type: string
+        - allowEmptyValue: true
           description: Session header
           in: header
           name: Gram-Session
@@ -110811,7 +110818,7 @@ components:
           description: User-provided override for the marketplace name. Absent when no override is configured.
         observability_enabled:
           type: boolean
-          description: Whether this project's observability plugin is included in the published marketplace and installed by the device agent. Defaults to true when unset.
+          description: Whether this project's observability plugin is included in the published marketplace and installed by the device agent. New marketplaces require explicit opt-in; existing publications retain observability when already enabled.
       required:
         - default_name
         - effective_name
@@ -115685,6 +115692,9 @@ components:
           items:
             type: string
           description: GitHub usernames to add as collaborators on the repo.
+        include_paused_plugins:
+          type: boolean
+          description: Whether to publish pending edits of plugins with automatic sync paused. Defaults to true for manual sync; set false for observability setup or collaborator management.
     PublishPluginsResult:
       type: object
       properties:
@@ -115727,6 +115737,9 @@ components:
         marketplace_url:
           type: string
           description: Git-based Claude Code marketplace URL — the value to pass to `/plugin marketplace add` or set as the source URL in `extraKnownMarketplaces`. Present once a marketplace token has been minted, which happens automatically on the first publish.
+        observability_published:
+          type: boolean
+          description: Whether observability is enabled and the published marketplace carries the current hooks release and configuration. False when missing or deferred by the rollout.
         plugins:
           type: array
           items:
@@ -115753,6 +115766,7 @@ components:
       required:
         - configured
         - connected
+        - observability_published
     QueryFilter:
       type: object
       properties:

@@ -449,6 +449,7 @@ var _ = Service("plugins", func() {
 
 		Payload(func() {
 			Attribute("github_usernames", ArrayOf(String), "GitHub usernames to add as collaborators on the repo.")
+			Attribute("include_paused_plugins", Boolean, "Whether to publish pending edits of plugins with automatic sync paused. Defaults to true for manual sync; set false for observability setup or collaborator management.")
 			security.SessionPayload()
 			security.ProjectPayload()
 		})
@@ -722,8 +723,9 @@ var ListAudiencesResult = Type("ListAudiencesResult", func() {
 })
 
 var PublishStatusResult = Type("PublishStatusResult", func() {
-	Required("configured", "connected")
+	Required("configured", "connected", "observability_published")
 
+	Attribute("observability_published", Boolean, "Whether observability is enabled and the published marketplace carries the current hooks release and configuration. False when missing or deferred by the rollout.")
 	Attribute("configured", Boolean, "Whether GitHub publishing is configured on the server.")
 	Attribute("connected", Boolean, "Whether this project has a GitHub connection.")
 	Attribute("repo_owner", String, "GitHub repo owner, if connected.")
@@ -765,7 +767,7 @@ var MarketplaceSettingsResult = Type("MarketplaceSettingsResult", func() {
 	Attribute("marketplace_name", String, "User-provided override for the marketplace name. Absent when no override is configured.")
 	Attribute("default_name", String, "The default marketplace name used when no override is configured.")
 	Attribute("effective_name", String, "The marketplace name that will be used at publish time (override if set, otherwise default).")
-	Attribute("observability_enabled", Boolean, "Whether this project's observability plugin is included in the published marketplace and installed by the device agent. Defaults to true when unset.")
+	Attribute("observability_enabled", Boolean, "Whether this project's observability plugin is included in the published marketplace and installed by the device agent. New marketplaces require explicit opt-in; existing publications retain observability when already enabled.")
 })
 
 var UpdateMarketplaceSettingsResult = Type("UpdateMarketplaceSettingsResult", func() {

@@ -43,6 +43,25 @@ const claudeCodeSettingsJSON = (origin: string) => `{
   }
 }`;
 
+/** Native telemetry does not require publishing or installing a plugin. */
+export function getClaudeCodeTelemetryStep(
+  serverURL: string = getServerURL(),
+): PlatformSetupStep {
+  const server = new URL(serverURL, window.location.origin);
+  const { env } = JSON.parse(claudeCodeSettingsJSON(server.origin)) as {
+    env: Record<string, string>;
+  };
+  delete env.FORCE_AUTOUPDATE_PLUGINS;
+  return {
+    title: "Enable native Claude Code telemetry",
+    description:
+      "On Team or Enterprise, an Owner merges this env block into Claude.ai server-managed settings for eligible signed-in sessions. For personal setup, merge it into ~/.claude/settings.json. Preserve existing settings; higher-precedence policies can override them. Keep the API key private. Start a new session and verify logs, metrics, and beta traces separately. No marketplace or plugin is required.",
+    code: JSON.stringify({ env }, null, 2),
+    language: "json",
+    requiresApiKey: true,
+  };
+}
+
 // Every step carrying the settings block reminds the reader that the
 // marketplace keys must stay the marketplace.json name shown in the snippet.
 const claudeCodeMarketplaceNameNote = [` ${CLAUDE_CODE_EXACT_NAME_NOTE}`];
@@ -55,86 +74,111 @@ const coworkEgressFields = (egressHosts: string[]) =>
     value: host,
   }));
 
-// The Team and Enterprise Cowork rollout, split the way the setup wizard
-// splits it across cards: registering the plugins (Register Speakeasy's
-// plugins in Claude), the organization instruction and its check (Add Claude
-// organization instructions), and native monitoring (Set up Anthropic admin
-// controls). The Plugins page shows the same steps whole, in Owner order.
+// Distribution registers approved MCP plugins for Cowork, independently of
+// the optional session-capture plugin and its sandbox network requirements.
+const coworkMarketplaceSteps: PlatformSetupStep[] = [
+  {
+    title: "Open Organization settings on Claude.ai",
+    description:
+      "Sign in to claude.ai as an Owner or Primary Owner and navigate to Organization settings → Plugins & skills → Marketplaces → Add plugins → Sync from GitHub. Cowork syncs through its own GitHub App.",
+    helpLink: {
+      url: "https://claude.ai/",
+      linkLabel: "claude.ai",
+      sentence: "Sign in to {LINK} as an Owner or Primary Owner",
+    },
+  },
+  {
+    title: "Click Add plugins → Sync from GitHub",
+    description:
+      'Open the "Add plugins" dialog and pick "Sync from GitHub". The other two options (Anthropic sources, Upload .zip) aren\'t needed — your repo is the source of truth.',
+    screenshot: {
+      src: "/setup/claude-cowork-add-plugins.png",
+      alt: "Claude.ai Add plugins dialog with three options: Browse Anthropic sources, Sync from GitHub (highlighted), Upload a file",
+      caption: 'Pick "Sync from GitHub".',
+    },
+  },
+  {
+    title: "Install Claude's GitHub App, then select your repo",
+    description:
+      "Organization marketplaces on github.com require a private or internal repository. The importer needs accepted GitHub repository access and permission to grant the Claude GitHub App access; ask the repository owner if needed. Select the repo below. Organization members do not each need a GitHub invitation for this rollout.",
+    screenshot: {
+      src: "/setup/claude-cowork-sync-from-github.png",
+      alt: 'Claude.ai "Sync from GitHub" picker showing "No repositories found" and an "Install the Claude GitHub app" link at the bottom',
+      caption:
+        'If you see "No repositories found", install the Claude GitHub App on your repo via the link at the bottom.',
+    },
+    code: `{{GRAM_REPO_OWNER}}/{{GRAM_REPO_NAME}}`,
+    language: "text",
+    helpLink: {
+      url: "https://support.claude.com/en/articles/13837433-manage-claude-cowork-plugins-for-your-organization",
+      linkLabel: "Cowork setup guide",
+      sentence: "See the {LINK} for GitHub App installation details",
+    },
+  },
+];
+
+const coworkMcpAccessStep: PlatformSetupStep = {
+  title: "Set access for your MCP plugins",
+  description:
+    "Set Default access on your MCP server plugins: Required installs them for everyone; Installed by default lets people remove them.",
+};
+
+export function getCoworkDistributionSteps(): PlatformSetupStep[] {
+  return [
+    ...coworkMarketplaceSteps,
+    coworkMcpAccessStep,
+    {
+      title: "Verify MCP access with an organization member",
+      description:
+        "Ask a representative organization member to start a new Cowork session, confirm the approved MCP plugin is available, and call one of its approved tools. Verify that the call succeeds before continuing. Existing sessions may not pick up plugin access changes.",
+    },
+  ];
+}
+
+// Keep the observability walkthrough separate from the distribution helper:
+// these steps additionally install capture hooks and allow telemetry uploads.
 const coworkTeamStepGroups = (origin: string, egressHosts: string[]) => {
+  const observabilityPlugin: PlatformSetupStep = {
+    title: "Mark the observability plugin as Required",
+    description: [
+      "After the repo syncs, your plugins appear in a table on Claude.ai. Find ",
+      {
+        code: "{{GRAM_CLAUDE_PLUGIN_NAME}}",
+        fallback: "the observability plugin",
+      },
+      ` in the plugin list and set Default access → Required. That pre-installs it for org members and prevents disabling or removal. Required installation does not prove hook execution or event delivery; verify both in a new conversation. ${PERSONAL_ACCOUNT_GOVERNANCE_NOTE}`,
+    ],
+    screenshot: {
+      src: "/setup/claude-cowork-set-required.png",
+      alt: "Claude.ai plugin access dropdown showing four options (Available to install, Installed by default, Not available, Required) with Required selected",
+      caption:
+        'Open the Default access dropdown on the observability plugin row and select "Required".',
+    },
+  };
+  const observabilityEgress: PlatformSetupStep = {
+    title: "Allow Speakeasy in Claude's network egress settings",
+    description:
+      "Cowork runs plugins in a sandbox that reaches only the hosts your organization allows, so the plugin can't upload sessions to Speakeasy until its domains are allowed. As an Owner or Primary Owner, open Organization settings → Capabilities and turn on Code execution and file creation if it is off (the network egress controls stay hidden until it is on). Then turn on Allow network egress, keep Domain allowlist on Package managers only, and add each domain below under Additional allowed domains. Session uploads and the first-run hooks binary download both go to these hosts; no other domain is needed. All domains also works but opens the sandbox to the whole internet. Native OTEL monitoring allowlists its own collector; the plugin does not. On Claude Team, the organization instruction also needs Code execution and file creation.",
+    helpLink: {
+      url: "https://claude.ai/admin-settings/capabilities",
+      linkLabel: "Capabilities settings",
+      sentence: "Open {LINK} on Claude.ai",
+    },
+    fields: coworkEgressFields(egressHosts),
+    afterFields:
+      "Egress changes apply to new Cowork sessions only; a session that is already running keeps its old rules. With Allow network egress turned off, the sandbox reaches only Anthropic hosts and the native OTEL collector, so no sessions arrive.",
+  };
+  // Capture can be opened directly, without first distributing MCP servers.
+  const observabilityRegistration = [
+    ...coworkMarketplaceSteps,
+    observabilityPlugin,
+    observabilityEgress,
+  ];
   const registration: PlatformSetupStep[] = [
-    {
-      title: "Open Organization settings on Claude.ai",
-      description:
-        "Sign in to claude.ai as an Owner or Primary Owner and navigate to Organization settings → Plugins & skills → Marketplaces → Add plugins → Sync from GitHub. Cowork syncs through its own GitHub App.",
-      helpLink: {
-        url: "https://claude.ai/",
-        linkLabel: "claude.ai",
-        sentence: "Sign in to {LINK} as an Owner or Primary Owner",
-      },
-    },
-    {
-      title: "Click Add plugins → Sync from GitHub",
-      description:
-        'Open the "Add plugins" dialog and pick "Sync from GitHub". The other two options (Anthropic sources, Upload .zip) aren\'t needed — your repo is the source of truth.',
-      screenshot: {
-        src: "/setup/claude-cowork-add-plugins.png",
-        alt: "Claude.ai Add plugins dialog with three options: Browse Anthropic sources, Sync from GitHub (highlighted), Upload a file",
-        caption: 'Pick "Sync from GitHub".',
-      },
-    },
-    {
-      title: "Install Claude's GitHub App, then select your repo",
-      description:
-        "Organization marketplaces on github.com require a private or internal repository. The importer needs accepted GitHub repository access and permission to grant the Claude GitHub App access; ask the repository owner if needed. Select the repo below. Organization members do not each need a GitHub invitation for this rollout.",
-      screenshot: {
-        src: "/setup/claude-cowork-sync-from-github.png",
-        alt: 'Claude.ai "Sync from GitHub" picker showing "No repositories found" and an "Install the Claude GitHub app" link at the bottom',
-        caption:
-          'If you see "No repositories found", install the Claude GitHub App on your repo via the link at the bottom.',
-      },
-      code: `{{GRAM_REPO_OWNER}}/{{GRAM_REPO_NAME}}`,
-      language: "text",
-      helpLink: {
-        url: "https://support.claude.com/en/articles/13837433-manage-claude-cowork-plugins-for-your-organization",
-        linkLabel: "Cowork setup guide",
-        sentence: "See the {LINK} for GitHub App installation details",
-      },
-    },
-    {
-      title: "Mark the observability plugin as Required",
-      description: [
-        "After the repo syncs, your plugins appear in a table on Claude.ai. Find ",
-        {
-          code: "{{GRAM_CLAUDE_PLUGIN_NAME}}",
-          fallback: "the observability plugin",
-        },
-        ` in the plugin list and set Default access → Required. That pre-installs it for org members and prevents disabling or removal. Required installation does not prove hook execution or event delivery; verify both in a new conversation. ${PERSONAL_ACCOUNT_GOVERNANCE_NOTE}`,
-      ],
-      screenshot: {
-        src: "/setup/claude-cowork-set-required.png",
-        alt: "Claude.ai plugin access dropdown showing four options (Available to install, Installed by default, Not available, Required) with Required selected",
-        caption:
-          'Open the Default access dropdown on the observability plugin row and select "Required".',
-      },
-    },
-    {
-      title: "Set access for your MCP plugins",
-      description:
-        "Set Default access on your MCP server plugins: Required installs them for everyone; Installed by default lets people remove them.",
-    },
-    {
-      title: "Allow Speakeasy in Claude's network egress settings",
-      description:
-        "Cowork runs plugins in a sandbox that reaches only the hosts your organization allows, so the plugin can't upload sessions to Speakeasy until its domains are allowed. As an Owner or Primary Owner, open Organization settings → Capabilities and turn on Code execution and file creation if it is off (the network egress controls stay hidden until it is on). Then turn on Allow network egress, keep Domain allowlist on Package managers only, and add each domain below under Additional allowed domains. Session uploads and the first-run hooks binary download both go to these hosts; no other domain is needed. All domains also works but opens the sandbox to the whole internet. Native OTEL monitoring allowlists its own collector; the plugin does not. On Claude Team, the organization instruction also needs Code execution and file creation.",
-      helpLink: {
-        url: "https://claude.ai/admin-settings/capabilities",
-        linkLabel: "Capabilities settings",
-        sentence: "Open {LINK} on Claude.ai",
-      },
-      fields: coworkEgressFields(egressHosts),
-      afterFields:
-        "Egress changes apply to new Cowork sessions only; a session that is already running keeps its old rules. With Allow network egress turned off, the sandbox reaches only Anthropic hosts and the native OTEL collector, so no sessions arrive.",
-    },
+    ...coworkMarketplaceSteps,
+    observabilityPlugin,
+    coworkMcpAccessStep,
+    observabilityEgress,
   ];
   const instruction: PlatformSetupStep = {
     title: "Add the organization instruction",
@@ -184,9 +228,16 @@ const coworkTeamStepGroups = (origin: string, egressHosts: string[]) => {
   const verify: PlatformSetupStep = {
     title: "Verify in a new Cowork session",
     description:
-      "Start a new Cowork session and run a tool. Once Claude's reply finishes, the conversation appears in Agent Sessions. On Claude Team, also add the organization instruction from the Set up Claude Desktop card so every conversation runs in Cowork.",
+      "Start a new Cowork session and run a tool. Once Claude's reply finishes, the conversation appears in Agent Sessions. On Claude Team, also add the organization instruction from the Set up Claude Desktop observability card so every conversation runs in Cowork.",
   };
-  return { registration, instruction, monitoring, check, verify };
+  return {
+    registration,
+    observabilityRegistration,
+    instruction,
+    monitoring,
+    check,
+    verify,
+  };
 };
 
 // The Team and Enterprise Cowork rollout the Plugins and Organization Gateway

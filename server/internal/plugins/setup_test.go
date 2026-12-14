@@ -151,6 +151,14 @@ func newTestPluginsServiceWithOptions(t *testing.T, lockTimeout time.Duration, f
 		authz.Grant{Scope: authz.ScopeOrgAdmin, Selector: authz.NewSelector(authz.ScopeOrgAdmin, authCtx.ActiveOrganizationID)},
 	)
 
+	// Standalone observability download/rotation tests exercise an opted-in project.
+	_, err = pluginsrepo.New(conn).UpsertMarketplaceSettings(ctx, pluginsrepo.UpsertMarketplaceSettingsParams{
+		ProjectID:               *authCtx.ProjectID,
+		SetObservabilityEnabled: true,
+		ObservabilityEnabled:    pgtype.Bool{Bool: true, Valid: true},
+	})
+	require.NoError(t, err)
+
 	auditLogger := audit.NewLogger()
 
 	svc := plugins.NewService(logger, tracerProvider, conn, sessionManager, cache.NewRedisCacheAdapter(redisClient), authz.NewEngine(logger, conn, authztest.ChallengeLoggingAlwaysDisabled, workos.NewStubClient()), auditLogger, nil, "local", "https://app.getgram.ai", features, nil, staff.Organization{}, marketplacetokenstest.Tokens(t, conn))
@@ -226,6 +234,15 @@ func newTestPluginsServiceWithGitHubAndFeatures(t *testing.T, ghClient plugins.G
 		Org:            "test-org",
 		InstallationID: 12345,
 	}
+
+	// These fixtures exercise opted-in observability publishing. Fresh MCP-only
+	// publication tests remove this explicit setting before publishing.
+	_, err = pluginsrepo.New(conn).UpsertMarketplaceSettings(ctx, pluginsrepo.UpsertMarketplaceSettingsParams{
+		ProjectID:               *authCtx.ProjectID,
+		SetObservabilityEnabled: true,
+		ObservabilityEnabled:    pgtype.Bool{Bool: true, Valid: true},
+	})
+	require.NoError(t, err)
 
 	auditLogger := audit.NewLogger()
 

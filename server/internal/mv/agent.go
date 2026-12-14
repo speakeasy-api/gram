@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -174,20 +175,46 @@ func DeliveredAgentPluginRows(rows []repo.GetAgentPluginSetRow) []repo.GetAgentP
 	return delivered
 }
 
-// ObservabilityPluginRow returns the row whose observability plugin
-// BuildAgentPluginsView delivers first: the first row to claim its marketplace
-// name, among published rows, that has not disabled observability. Nil when the
-// view would deliver none. Callers that hand out the same plugin through
-// another channel use this so they never serve one devices don't receive.
+// ObservabilityPluginRow selects the first delivered marketplace with enabled
+// observability and evidence for its Claude package. The direct Claude download
+// must not infer package evidence from the shared legacy policy default. This
+// per-download check does not scope or withdraw the shared device-agent policy.
 func ObservabilityPluginRow(rows []repo.GetAgentPluginSetRow) *repo.GetAgentPluginSetRow {
 	var found *repo.GetAgentPluginSetRow
 	_ = walkAgentPluginRows(rows, func(row repo.GetAgentPluginSetRow, _ string, firstForName, _ bool) error {
-		if found == nil && firstForName && row.ObservabilityEnabled {
+		platforms := naming.PublishedHooksPlatforms(row.PublishedHooksConfig)
+		if found == nil && firstForName && row.ObservabilityEnabled && row.ObservabilityDownloadEnabled && (platforms == nil || slices.Contains(platforms, "claude")) {
 			found = &row
 		}
 		return nil
 	})
 	return found
+}
+
+// ObservabilityPluginVerificationRow permits verification of the first eligible
+// marketplace's ambiguous publication. It does not authorize downloads or keys.
+func ObservabilityPluginVerificationRow(rows []repo.GetAgentPluginSetRow) *repo.GetAgentPluginSetRow {
+	candidates := ObservabilityPluginVerificationRows(rows)
+	if len(candidates) == 0 {
+		return nil
+	}
+	return &candidates[0]
+}
+
+// ObservabilityPluginVerificationRows lists eligible marketplaces in delivery
+// order, preserving name collision ownership. Callers must supply authorized
+// rows and reapply strict download evidence after verification; eligibility
+// alone never authorizes an archive or key.
+func ObservabilityPluginVerificationRows(rows []repo.GetAgentPluginSetRow) []repo.GetAgentPluginSetRow {
+	var candidates []repo.GetAgentPluginSetRow
+	_ = walkAgentPluginRows(rows, func(row repo.GetAgentPluginSetRow, _ string, firstForName, _ bool) error {
+		platforms := naming.PublishedHooksPlatforms(row.PublishedHooksConfig)
+		if firstForName && row.ObservabilityEnabled && (platforms == nil || slices.Contains(platforms, "claude")) {
+			candidates = append(candidates, row)
+		}
+		return nil
+	})
+	return candidates
 }
 
 // walkAgentPluginRows visits each row with a published marketplace, stopping

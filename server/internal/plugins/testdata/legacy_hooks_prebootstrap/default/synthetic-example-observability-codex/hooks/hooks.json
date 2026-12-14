@@ -1,0 +1,74 @@
+{
+  "hooks": {
+    "PermissionRequest": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$HOME/.codex/.tmp/marketplaces/synthetic-marketplace/synthetic-example-observability-codex/hooks/hook.sh\""
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$HOME/.codex/.tmp/marketplaces/synthetic-marketplace/synthetic-example-observability-codex/hooks/hook_async.sh\""
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$HOME/.codex/.tmp/marketplaces/synthetic-marketplace/synthetic-example-observability-codex/hooks/hook.sh\""
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$HOME/.codex/.tmp/marketplaces/synthetic-marketplace/synthetic-example-observability-codex/hooks/auth_preflight.sh\""
+          },
+          {
+            "type": "command",
+            "command": "bash \"$HOME/.codex/.tmp/marketplaces/synthetic-marketplace/synthetic-example-observability-codex/hooks/hook_async.sh\""
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$HOME/.codex/.tmp/marketplaces/synthetic-marketplace/synthetic-example-observability-codex/hooks/hook_async.sh\""
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$HOME/.codex/.tmp/marketplaces/synthetic-marketplace/synthetic-example-observability-codex/hooks/hook.sh\""
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -366,22 +366,25 @@ ON CONFLICT (id) DO UPDATE
       workos_id = EXCLUDED.workos_id;
 
 -- name: OrgInsertSetupTasks :exec
--- Customized Security selection: defer Anthropic admin controls and include
--- server distribution. Both views read this same explicit selection.
+-- Security onboarding prioritizes identity, vendor controls, and MCP distribution.
+-- Policies come last, and optional observability retains saved progress while hidden.
 INSERT INTO organization_setup_tasks
   (organization_id, task_key, status, assignee_user_id, assignee_email, hidden_at)
 VALUES
   (@org_id::text, 'identity-provider', 'todo', NULL, NULL, NULL),
+  (@org_id::text, 'anthropic-admin-controls', 'in_progress', @instrument_assignee::text, NULL, NULL),
+  (@org_id::text, 'cursor-admin-controls', 'todo', NULL, NULL, NULL),
   (@org_id::text, 'distribute-servers', 'todo', NULL, NULL, NULL),
-  (@org_id::text, 'enable-logging', 'todo', NULL, NULL, NULL),
-  (@org_id::text, 'anthropic-observability', 'todo', NULL, NULL, NULL),
-  (@org_id::text, 'confirm-traffic', 'todo', NULL, NULL, NULL),
-  (@org_id::text, 'anthropic-admin-controls', 'todo', NULL, NULL, now()),
-  (@org_id::text, 'instrument-agents', 'in_progress', @instrument_assignee::text, NULL, NULL),
+  (@org_id::text, 'claude-mcp-distribution', 'done', NULL, NULL, NULL),
+  (@org_id::text, 'platform-mcp', 'todo', NULL, NULL, NULL),
+  (@org_id::text, 'enable-logging', 'todo', NULL, NULL, now()),
+  (@org_id::text, 'anthropic-observability', 'todo', NULL, NULL, now()),
+  (@org_id::text, 'confirm-traffic', 'todo', NULL, NULL, now()),
+  (@org_id::text, 'instrument-agents', 'in_progress', @instrument_assignee::text, NULL, now()),
   (@org_id::text, 'additional-agent-config', 'awaiting_support', NULL,
-   @support_assignee_email::text, NULL),
-  (@org_id::text, 'configure-policies', 'done', NULL, NULL, NULL),
-  (@org_id::text, 'platform-mcp', 'todo', NULL, NULL, now());
+   @support_assignee_email::text, now()),
+  (@org_id::text, 'claude-org-instructions', 'todo', NULL, NULL, now()),
+  (@org_id::text, 'configure-policies', 'done', NULL, NULL, NULL);
 
 -- name: OrgDeleteAgentGrants :exec
 -- Grants have no agent FK: clear stale policies before deterministic agent

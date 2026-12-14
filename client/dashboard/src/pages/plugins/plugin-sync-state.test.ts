@@ -4,7 +4,12 @@ import { describe, expect, it } from "vitest";
 import { pluginUpToDate } from "./plugin-sync-state";
 
 function status(overrides: Partial<PublishStatusResult>): PublishStatusResult {
-  return { configured: true, connected: true, ...overrides };
+  return {
+    configured: true,
+    observabilityPublished: false,
+    connected: true,
+    ...overrides,
+  };
 }
 
 describe("pluginUpToDate", () => {

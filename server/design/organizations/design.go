@@ -391,6 +391,7 @@ var _ = Service("organizations", func() {
 
 		Payload(func() {
 			Attribute("include_hidden", Boolean, "Include hidden tasks for platform administrators.")
+			Attribute("task_key", String, "Return only this task. Eligible optional Claude Desktop capture remains accessible when hidden; other hidden tasks are staff-only.")
 			security.SessionPayload()
 		})
 
@@ -399,6 +400,7 @@ var _ = Service("organizations", func() {
 		HTTP(func() {
 			GET("/rpc/organizations.listSetupTasks")
 			Param("include_hidden")
+			Param("task_key")
 			security.SessionHeader()
 			Response(StatusOK)
 		})

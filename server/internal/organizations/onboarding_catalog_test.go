@@ -27,7 +27,7 @@ func TestDefaultOnboardingSelectionHidesOptionalIntegrations(t *testing.T) {
 	t.Parallel()
 
 	for _, task := range setupTaskCatalog {
-		require.Equal(t, task.Key == "litellm" || task.Key == "private-network" || task.Key == "cursor-admin-controls", task.HiddenByDefault, task.Key)
+		require.Equal(t, slices.Contains([]string{"litellm", "private-network", "enable-logging", "anthropic-observability", "instrument-agents", "confirm-traffic", "additional-agent-config", "claude-org-instructions"}, task.Key), task.HiddenByDefault, task.Key)
 	}
 }
 
@@ -160,8 +160,8 @@ func TestOnboardingStepRecordsPlaceGroupsBeforeTheirCards(t *testing.T) {
 		require.Equal(t, setupTaskCompletionChildren, records[position[record.Parent]].Completion)
 	}
 	// A group is visible by default while any of its cards is.
-	require.False(t, records[position["agent-observability"]].HiddenByDefault)
-	require.False(t, records[position["claude-desktop"]].HiddenByDefault)
+	require.True(t, records[position["agent-observability"]].HiddenByDefault)
+	require.True(t, records[position["claude-desktop"]].HiddenByDefault)
 }
 
 // The catalog is the wizard's fallback order, so a prerequisite must come
@@ -179,4 +179,34 @@ func TestSetupTaskCatalogListsPrerequisitesFirst(t *testing.T) {
 			require.Less(t, position[prerequisite], position[card.Key], "card %q needs %q before it", card.Key, prerequisite)
 		}
 	}
+}
+
+func TestClaudeDistributionIsIndependentOfObservability(t *testing.T) {
+	t.Parallel()
+	registration := setupTaskDefinitionForKey("claude-plugin-registration")
+	require.Empty(t, registration.Parent)
+	require.Empty(t, registration.Prerequisites)
+	require.Equal(t, setupTaskCompletionManual, registration.Completion)
+	require.Equal(t, "Distribute MCP servers to Claude Desktop", registration.Title)
+	require.Equal(t, "claude-desktop", setupTaskDefinitionForKey("claude-org-instructions").Parent)
+	require.Empty(t, setupTaskDefinitionForKey("claude-org-instructions").Prerequisites, "capture does not depend on MCP distribution")
+	require.Equal(t, []string{"claude-plugin-registration", "claude-org-instructions"}, playbookCards([]string{"claude-desktop"}), "legacy group-only playbooks keep their former registration card")
+	require.NoError(t, validatePlaybookSteps(captureOnlyPlaybookSteps([]string{"claude-desktop"})), "new capture-only selections need no distribution")
+	require.Equal(t, []string{"claude-org-instructions"}, playbookCards(captureOnlyPlaybookSteps([]string{"claude-desktop"})))
+	require.NoError(t, validatePlaybookSteps([]string{"claude-desktop", "claude-plugin-registration"}), "independent tasks can be ordered either way")
+	require.NoError(t, validatePlaybookSteps([]string{"claude-plugin-registration", "claude-desktop"}))
+	require.NoError(t, validatePlaybookSteps([]string{"claude-plugin-registration"}))
+	for _, slugs := range [][]string{
+		{"claude-plugin-registration", "claude-org-instructions", "claude-desktop"},
+		{"claude-plugin-registration", "claude-desktop", "claude-org-instructions"},
+	} {
+		require.ErrorContains(t, validatePlaybookSteps(slugs), "listed twice after expanding groups")
+	}
+	require.Equal(t, []string{"claude-plugin-registration", "claude-org-instructions"}, playbookCards([]string{"claude-plugin-registration", "claude-desktop"}))
+}
+
+func TestSetupTaskCatalogEndsWithPolicies(t *testing.T) {
+	t.Parallel()
+	// Includes hidden observability cards: opting in must not put them after policies.
+	require.Equal(t, "configure-policies", setupTaskCatalog[len(setupTaskCatalog)-1].Key)
 }

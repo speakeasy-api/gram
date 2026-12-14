@@ -80,6 +80,8 @@ func (s *Service) resolveMarketplaceFreshness(
 	hooksCurrent := s.hooksPublishCurrent(ctx, organizationID, organizationSlug, conn, cfg, observabilityEnabled, infos)
 	if observabilityEnabled && hooksCurrent {
 		cfg.HooksOrgName, _ = hooksCarryPrefixes(conn.PublishedHooksConfig, cfg.OrgName)
+		cfg.publishedHooksPlatforms = naming.PublishedHooksPlatforms(conn.PublishedHooksConfig)
+		cfg.publishedHooksLayout = hooksLayout(conn.PublishedHooksConfig)
 	}
 	published, err := upgradeLegacyFingerprints(decodeMCPFingerprints(conn.PublishedMcpFingerprints), infos, cfg, observabilityEnabled)
 	if err != nil {
@@ -99,6 +101,8 @@ func (s *Service) resolveMarketplaceFreshness(
 	fingerprintCfg := cfg
 	if observabilityEnabled && hooksCurrent {
 		fingerprintCfg.HooksOrgName, _ = hooksCarryPrefixes(conn.PublishedHooksConfig, cfg.OrgName)
+		fingerprintCfg.publishedHooksPlatforms = naming.PublishedHooksPlatforms(conn.PublishedHooksConfig)
+		fingerprintCfg.publishedHooksLayout = hooksLayout(conn.PublishedHooksConfig)
 	}
 	automatic, err := publishMCPFingerprints(plan.Active, plan.Held, fingerprintCfg, observabilityEnabled)
 	if err != nil {
@@ -266,4 +270,12 @@ func heldEntriesCacheKey(projectID uuid.UUID, conn repo.PluginGithubConnection, 
 	}{PublishedAt: conn.UpdatedAt.Time.UnixNano(), Live: liveSlugs, Held: held})
 	digest := sha256.Sum256(state)
 	return fmt.Sprintf("plugins:held-entries:%s:%s", projectID, hex.EncodeToString(digest[:]))
+}
+
+// observabilityPublicationCurrent checks publication evidence, not automatic
+// publish freshness: an old subtree carried by the rollout can be fresh for
+// auto-sync while still lacking the release/configuration required by setup.
+func observabilityPublicationCurrent(conn repo.PluginGithubConnection, cfg GenerateConfig) bool {
+	return conv.FromPGTextOrEmpty[string](conn.PublishedHooksVersion) == hooksGeneratorVersion &&
+		storedHooksConfigHash(conn.PublishedHooksConfig) == hooksConfigHash(hooksConfigSnapshot(cfg))
 }

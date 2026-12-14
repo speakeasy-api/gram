@@ -192,6 +192,56 @@ describe("tenant onboarding", () => {
     }
     expect(api.update).not.toHaveBeenCalled();
   });
+  it("displays normalized capture-only selections without expanding the legacy group", async () => {
+    const capture = {
+      slug: "claude-org-instructions",
+      title: "Set up Claude Desktop observability",
+      parentSlug: "claude-desktop",
+    };
+    const registration = {
+      slug: "claude-plugin-registration",
+      title: "Distribute MCP servers to Claude Desktop",
+    };
+    api.steps.mockResolvedValue({
+      steps: [
+        { slug: "claude-desktop", title: "Legacy Claude Desktop group" },
+        capture,
+        registration,
+      ],
+    });
+    api.assignment.mockResolvedValue({
+      playbook: { ...owned, steps: [registration, capture] },
+    });
+    await render();
+    await screen.findByText(capture.title);
+    await edit();
+    expect(
+      screen.getByRole("button", { name: `Remove ${capture.title}` }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Remove claude-org-instructions" }),
+    ).toBeNull();
+    expect(
+      screen.queryByText(/Includes Set up Claude Desktop observability/),
+    ).toBeNull();
+    fireEvent.click(screen.getByRole("combobox", { name: "Add a step" }));
+    expect(
+      screen.queryByRole("option", { name: "Legacy Claude Desktop group" }),
+    ).toBeNull();
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Add a step" }), {
+      key: "Escape",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save wizard steps" }));
+    await screen.findByText("Onboarding saved.");
+    expect(api.update).toHaveBeenCalledExactlyOnceWith({
+      organizationId: "org_test",
+      playbookId: owned.id,
+      name: owned.name,
+      description: owned.description,
+      stepSlugs: [registration.slug, capture.slug],
+    });
+  });
+
   it("shows group children and stages ordered edits until save", async () => {
     api.assignment.mockResolvedValue({ playbook: owned });
     await render();

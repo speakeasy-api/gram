@@ -299,7 +299,9 @@ type MarketplaceSettingsResult struct {
 	// otherwise default).
 	EffectiveName string
 	// Whether this project's observability plugin is included in the published
-	// marketplace and installed by the device agent. Defaults to true when unset.
+	// marketplace and installed by the device agent. New marketplaces require
+	// explicit opt-in; existing publications retain observability when already
+	// enabled.
 	ObservabilityEnabled bool
 }
 
@@ -409,9 +411,13 @@ type PluginServer struct {
 // publishPlugins method.
 type PublishPluginsPayload struct {
 	// GitHub usernames to add as collaborators on the repo.
-	GithubUsernames  []string
-	SessionToken     *string
-	ProjectSlugInput *string
+	GithubUsernames []string
+	// Whether to publish pending edits of plugins with automatic sync paused.
+	// Defaults to true for manual sync; set false for observability setup or
+	// collaborator management.
+	IncludePausedPlugins *bool
+	SessionToken         *string
+	ProjectSlugInput     *string
 }
 
 // PublishPluginsResult is the result type of the plugins service
@@ -424,6 +430,10 @@ type PublishPluginsResult struct {
 // PublishStatusResult is the result type of the plugins service
 // getPublishStatus method.
 type PublishStatusResult struct {
+	// Whether observability is enabled and the published marketplace carries the
+	// current hooks release and configuration. False when missing or deferred by
+	// the rollout.
+	ObservabilityPublished bool
 	// Whether GitHub publishing is configured on the server.
 	Configured bool
 	// Whether this project has a GitHub connection.

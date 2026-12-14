@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	admingen "github.com/speakeasy-api/gram/server/gen/admin"
 	gen "github.com/speakeasy-api/gram/server/gen/organizations"
 	"github.com/speakeasy-api/gram/server/internal/admin"
@@ -401,4 +402,90 @@ func TestOnboardingGatewayPlaybookSelectsOnlyGatewayTasks(t *testing.T) {
 	require.False(t, listed.Tasks[1].Hidden)
 	require.Empty(t, listed.Tasks[1].BlockedBy)
 	require.False(t, listed.Tasks[1].CompletedByFact)
+}
+
+func TestOnboardingLegacyClaudePlaybookCanBeEditedPromotedAndAssigned(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestOrganizationsService(t)
+	seedOnboardingCatalog(t, ti)
+	ac, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	useCase, err := organizations.CreateOnboardingUseCase(ctx, ti.conn, "capture", "Capture", "")
+	require.NoError(t, err)
+	useCaseID := mustUUID(t, useCase.ID)
+	template, err := organizations.CreateOnboardingPlaybook(ctx, ti.conn, organizations.OnboardingPlaybookInput{
+		UseCaseID: &useCaseID, OrganizationID: nil, Name: "Capture", Description: "", IsDefault: false,
+		StepSlugs: []string{"claude-plugin-registration", "claude-desktop"},
+	})
+	require.NoError(t, err)
+	templateID := mustUUID(t, template.ID)
+	q := orgrepo.New(ti.conn)
+	legacy := []string{"claude-desktop"}
+	setPlaybookStepSlugs(ctx, t, q, templateID, legacy)
+	// Older stacks could record a vendor without a plan; the current form
+	// requires one, so plant the saved legacy shape directly.
+	require.NoError(t, q.UpsertOrganizationOnboardingStack(ctx, orgrepo.UpsertOrganizationOnboardingStackParams{
+		OrganizationID: ac.ActiveOrganizationID, MdmVendor: conv.ToPGText("none"), MdmVendorName: pgtype.Text{},
+	}))
+	require.NoError(t, q.InsertOrganizationOnboardingVendor(ctx, orgrepo.InsertOrganizationOnboardingVendorParams{
+		OrganizationID: ac.ActiveOrganizationID, Vendor: "Anthropic", PlanSlug: pgtype.Text{},
+	}))
+	actor := urn.NewPrincipal(urn.PrincipalTypeUser, "staff-test")
+	legacyAssigned, err := organizations.AssignOrganizationOnboardingPlaybook(ctx, ti.conn, audit.NewLogger(), ac.ActiveOrganizationID, &templateID, actor, nil)
+	require.NoError(t, err, "implicit registration makes the legacy group applicable without a recorded plan")
+	legacyAssignedID := mustUUID(t, legacyAssigned.Playbook.ID)
+	// These edits must preserve the retained group's meaning, not just an
+	// identical full list. A vendor-only stack also exercises applicability.
+	for _, selection := range [][]string{
+		{"claude-desktop", "identity-provider"},
+		{"identity-provider", "claude-desktop", "configure-policies"},
+		{"configure-policies", "claude-desktop", "identity-provider"},
+		{"claude-desktop", "configure-policies"},
+		{"claude-desktop"},
+	} {
+		_, err = organizations.UpdateOnboardingPlaybook(ctx, ti.conn, legacyAssignedID, &ac.ActiveOrganizationID, "Legacy edited", "", false, selection)
+		require.NoError(t, err)
+		require.Equal(t, selection, playbookStepSlugs(ctx, t, q, legacyAssignedID))
+		require.Contains(t, listedSetupTaskKeys(ctx, t, ti), "claude-plugin-registration", "retained legacy groups still expand to distribution")
+	}
+	for _, isDefault := range []bool{false, true} {
+		setPlaybookStepSlugs(ctx, t, q, templateID, legacy)
+		_, err = organizations.UpdateOnboardingPlaybook(ctx, ti.conn, templateID, nil, "Renamed", "", isDefault, legacy)
+		require.NoError(t, err)
+		require.Equal(t, legacy, playbookStepSlugs(ctx, t, q, templateID))
+	}
+	// The same newly selected group now means capture alone, unlike the saved row.
+	captureOnly, err := organizations.CreateOnboardingPlaybook(ctx, ti.conn, organizations.OnboardingPlaybookInput{
+		UseCaseID: &useCaseID, OrganizationID: nil, Name: "Capture only", Description: "", IsDefault: false, StepSlugs: legacy,
+	})
+	require.NoError(t, err)
+	captureID := mustUUID(t, captureOnly.ID)
+	require.Equal(t, []string{"claude-org-instructions"}, playbookStepSlugs(ctx, t, q, captureID))
+	_, err = organizations.AssignOrganizationOnboardingPlaybook(ctx, ti.conn, audit.NewLogger(), ac.ActiveOrganizationID, &captureID, actor, nil)
+	requireOopsCode(t, err, oops.CodeBadRequest)
+	setPlaybookStepSlugs(ctx, t, q, templateID, []string{"claude-plugin-registration", "claude-desktop"})
+	_, err = organizations.AssignOrganizationOnboardingPlaybook(ctx, ti.conn, audit.NewLogger(), ac.ActiveOrganizationID, &templateID, actor, nil)
+	requireOopsCode(t, err, oops.CodeBadRequest)
+	recordStack(ctx, t, ti, ac.ActiveOrganizationID, [2]string{"Anthropic", "anthropic-team"})
+	assigned, err := organizations.AssignOrganizationOnboardingPlaybook(ctx, ti.conn, audit.NewLogger(), ac.ActiveOrganizationID, &captureID, actor, nil)
+	require.NoError(t, err)
+	require.Equal(t, []string{"claude-org-instructions"}, playbookStepSlugs(ctx, t, q, mustUUID(t, assigned.Playbook.ID)))
+	keys := listedSetupTaskKeys(ctx, t, ti)
+	require.Contains(t, keys, "claude-org-instructions")
+	require.NotContains(t, keys, "claude-plugin-registration")
+	captureAssignedID := mustUUID(t, assigned.Playbook.ID)
+	for _, selection := range [][]string{
+		{"identity-provider", "claude-org-instructions"},
+		{"claude-org-instructions", "identity-provider"},
+		{"claude-org-instructions"},
+	} {
+		_, err = organizations.UpdateOnboardingPlaybook(ctx, ti.conn, captureAssignedID, &ac.ActiveOrganizationID, "Capture edited", "", false, selection)
+		require.NoError(t, err)
+		require.Equal(t, selection, playbookStepSlugs(ctx, t, q, captureAssignedID))
+		require.NotContains(t, listedSetupTaskKeys(ctx, t, ti), "claude-plugin-registration", "explicit capture-only rows remain independent")
+	}
+	// A later capture-only edit uses the same unambiguous stored representation.
+	_, err = organizations.UpdateOnboardingPlaybook(ctx, ti.conn, templateID, nil, "Capture only now", "", false, legacy)
+	require.NoError(t, err)
+	require.Equal(t, []string{"claude-org-instructions"}, playbookStepSlugs(ctx, t, q, templateID))
 }

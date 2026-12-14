@@ -29,6 +29,8 @@ describe("SetupTaskRedirect", () => {
   it.each([
     ["idp", "/org/setup?task=idp"],
     ["identity-provider", "/org/setup?task=idp"],
+    ["claude-instructions", "/org/setup?task=claude-instructions"],
+    ["claude-org-instructions", "/org/setup?task=claude-instructions"],
     ["wizard", "/org/setup"],
     ["nope", "/org/setup"],
   ])("sends setup/%s to %s", (slug, target) => {

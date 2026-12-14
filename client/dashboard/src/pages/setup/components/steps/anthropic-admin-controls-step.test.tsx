@@ -1,14 +1,53 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { JourneyStepsProvider } from "../journey-steps-provider";
+import { useJourneyView } from "../journey-steps";
+import { MemoryRouter } from "react-router";
+import { useState, type ReactNode } from "react";
+import {
+  cleanup,
+  fireEvent,
+  render as rtlRender,
+  screen,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AnthropicAdminControlsStep } from "./anthropic-admin-controls-step";
 
+function render(ui: ReactNode) {
+  return rtlRender(ui, { wrapper: MemoryRouter });
+}
+
+vi.mock("../publish-observability-section", () => ({
+  PublishObservabilitySection: () => (
+    <button
+      onClick={() => {
+        publishStatus.current = {
+          ...publishStatus.current,
+          data: { ...publishStatus.current.data, observabilityPublished: true },
+        };
+        for (const listener of publishStatus.listeners) listener();
+      }}
+    >
+      Enable and publish observability plugin
+    </button>
+  ),
+}));
+
+vi.mock("@gram/client/react-query/marketplaceSettings", () => ({
+  useMarketplaceSettings: () => ({
+    data: { effectiveName: "custom-marketplace" },
+  }),
+}));
+
 const keyMocks = vi.hoisted(() => ({
-  usePlatformApiKeys: vi.fn(() => ({
-    keys: {},
-    pending: {},
-    errors: {},
-    ensure: vi.fn(),
-  })),
+  reserveKey: vi.fn(() => "test-hooks-token"),
+  usePlatformApiKeys: vi.fn(() => {
+    const [token] = useState(() => keyMocks.reserveKey());
+    return {
+      keys: { claude: token, "claude-cowork": token },
+      pending: {},
+      errors: {},
+      ensure: vi.fn(),
+    };
+  }),
   flow: vi.fn(),
   stepList: vi.fn(),
 }));
@@ -17,15 +56,28 @@ vi.mock("../platform-setup-values", () => ({
 }));
 
 const publishStatus = vi.hoisted(() => ({
+  listeners: new Set<() => void>(),
   current: {
     data: { connected: false } as Record<string, unknown>,
     isLoading: false,
   },
 }));
 
-vi.mock("@gram/client/react-query/publishStatus", () => ({
-  usePublishStatus: () => publishStatus.current,
-}));
+vi.mock("@gram/client/react-query/publishStatus", async () => {
+  const { useSyncExternalStore } = await import("react");
+  return {
+    usePublishStatus: () =>
+      useSyncExternalStore(
+        (listener) => {
+          publishStatus.listeners.add(listener);
+          return () => {
+            publishStatus.listeners.delete(listener);
+          };
+        },
+        () => publishStatus.current,
+      ),
+  };
+});
 vi.mock("../enable-logging-section", () => ({
   EnableLoggingSection: () => <div>Enable logging section</div>,
 }));
@@ -109,13 +161,26 @@ vi.mock("../platform-step-list", () => ({
 afterEach(cleanup);
 
 beforeEach(() => {
+  keyMocks.usePlatformApiKeys.mockClear();
+  keyMocks.reserveKey.mockClear();
   keyMocks.flow.mockClear();
   keyMocks.stepList.mockClear();
   publishStatus.current = { data: { connected: false }, isLoading: false };
 });
 
 function renderStep() {
-  return render(<AnthropicAdminControlsStep onComplete={() => {}} />);
+  const view = render(<AnthropicAdminControlsStep onComplete={() => {}} />);
+  fireEvent.click(
+    screen.getByRole("checkbox", {
+      name: "Also set up optional Anthropic observability",
+    }),
+  );
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: "Enable and publish observability plugin",
+    }),
+  );
+  return view;
 }
 
 const published = {
@@ -124,8 +189,172 @@ const published = {
   marketplaceUrl: "https://app.example.com/marketplace/tok.git",
 };
 
+function JourneyProbe() {
+  const view = useJourneyView();
+  return (
+    <div>
+      <output data-testid="journey">
+        {view.steps.map((step) => step.slug).join(",")} active:
+        {view.activeIndex}
+      </output>
+      {view.steps.map((step) => (
+        <button key={step.slug} onClick={() => view.setActiveIndex(step.index)}>
+          Visit {step.slug}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 describe("AnthropicAdminControlsStep", () => {
-  it("covers Claude Code and Cowork monitoring, and leaves plugin registration to Set up Claude Desktop", () => {
+  it("keeps native telemetry independent while plugin instructions await explicit publication", () => {
+    publishStatus.current = { data: published, isLoading: false };
+    render(<AnthropicAdminControlsStep onComplete={() => {}} />);
+    fireEvent.click(
+      screen.getByRole("checkbox", {
+        name: "Also set up optional Anthropic observability",
+      }),
+    );
+    expect(
+      screen.getByText("claude steps: Enable native Claude Code telemetry"),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("claude-cowork steps: Enable OTEL export"),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Enable and publish the observability plugin above first.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText("Steps for claude")).toBeNull();
+  });
+
+  it("unregisters opted-out steps with the real journey provider and retains setup state", () => {
+    publishStatus.current = {
+      data: {
+        connected: true,
+        marketplaceUrl: "https://example.com/marketplace.git",
+      },
+      isLoading: false,
+    };
+    render(
+      <JourneyStepsProvider>
+        <JourneyProbe />
+        <AnthropicAdminControlsStep onComplete={() => {}} />
+      </JourneyStepsProvider>,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Visit connect-claude-code" }),
+    );
+    const toggle = screen.getByRole("checkbox", {
+      name: "Also set up optional Anthropic observability",
+    });
+    fireEvent.click(toggle);
+    expect(screen.getByTestId("journey").textContent).toContain(
+      "claude-code-observability",
+    );
+    // Publication is an explicit prerequisite, even on an MCP-only marketplace.
+    expect(document.body.textContent).toContain(
+      "Enable and publish the observability plugin above first.",
+    );
+    fireEvent.click(
+      screen.getByText("Enable and publish observability plugin"),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Visit claude-code-observability" }),
+    );
+    const connect = screen.getByRole("button", { name: "Connect claude" });
+    fireEvent.click(connect);
+    fireEvent.click(toggle);
+    expect(screen.getByTestId("journey").textContent).not.toContain(
+      "claude-code-observability",
+    );
+    expect(
+      screen.queryByRole("button", { name: "Visit claude-code-observability" }),
+    ).toBeNull();
+    expect(connect.isConnected).toBe(true);
+    fireEvent.click(toggle);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Visit claude-code-observability" }),
+    );
+    expect(screen.getByRole("button", { name: "Connect claude" })).toBe(
+      connect,
+    );
+    expect(screen.getByText("Complete")).toBeTruthy();
+  });
+
+  it("defaults to approved MCP rollout without mounting telemetry or API-key provisioning", () => {
+    publishStatus.current = { data: published, isLoading: false };
+    render(<AnthropicAdminControlsStep onComplete={() => {}} />);
+    expect(
+      screen.getByText(
+        /In enabledPlugins, enable only the approved MCP plugin IDs/,
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText(published.marketplaceUrl)).toBeTruthy();
+    expect(
+      screen
+        .getByRole("link", { name: "Set up Claude Desktop observability" })
+        .getAttribute("href"),
+    ).toBe("/?task=claude-instructions");
+    expect(keyMocks.usePlatformApiKeys).not.toHaveBeenCalled();
+    expect(keyMocks.flow).not.toHaveBeenCalled();
+    expect(keyMocks.stepList).not.toHaveBeenCalled();
+    expect(screen.queryByText("Enable logging section")).toBeNull();
+    expect(screen.queryByText(/Confirm traffic section:/)).toBeNull();
+    expect(
+      screen.queryByText(/One Hooks API key is generated automatically/),
+    ).toBeNull();
+    expect(screen.queryByText("Turn on Cowork monitoring")).toBeNull();
+    expect(
+      screen.getByText("Organization Gateway connector section"),
+    ).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(
+      /OTEL_EXPORTER|CLAUDE_CODE_ENABLE_TELEMETRY|speakeasy-hooks/,
+    );
+  });
+
+  it("keeps the lazy observability flow and its completed state across toggles", () => {
+    publishStatus.current = { data: published, isLoading: false };
+    renderStep();
+    const toggle = screen.getByRole("checkbox", {
+      name: "Also set up optional Anthropic observability",
+    });
+    const connect = screen.getByRole("button", { name: "Connect claude" });
+    fireEvent.click(connect);
+    fireEvent.click(toggle);
+    expect(screen.queryByRole("button", { name: "Connect claude" })).toBeNull();
+    expect(connect.isConnected).toBe(true);
+    fireEvent.click(toggle);
+    expect(screen.getByRole("button", { name: "Connect claude" })).toBe(
+      connect,
+    );
+    expect(screen.getByText("Complete")).toBeTruthy();
+    expect(keyMocks.reserveKey).toHaveBeenCalledOnce();
+  });
+
+  it("shows the effective custom marketplace name and release-and-return path without provisioning keys", () => {
+    publishStatus.current = { data: published, isLoading: false };
+    render(<AnthropicAdminControlsStep onComplete={() => {}} />);
+    expect(screen.getByText("custom-marketplace")).toBeTruthy();
+    expect(screen.getByText(/publish one, then return here/)).toBeTruthy();
+    expect(keyMocks.usePlatformApiKeys).not.toHaveBeenCalled();
+  });
+
+  it("does not gate admin completion on logging or traffic checks", () => {
+    const onComplete = vi.fn();
+    render(
+      <AnthropicAdminControlsStep
+        onComplete={() => {
+          onComplete();
+        }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Mark done" }));
+    expect(onComplete).toHaveBeenCalledOnce();
+  });
+
+  it("distinguishes admin rollout from standalone MCP distribution and optional observability", () => {
     publishStatus.current = { data: published, isLoading: false };
 
     renderStep();
@@ -146,20 +375,30 @@ describe("AnthropicAdminControlsStep", () => {
     ).toBeTruthy();
     expect(screen.getByText("Set up Anthropic admin controls")).toBeTruthy();
     expect(
-      screen.getByText(/have their own cards under Set up Claude Desktop/),
+      screen.getByText(
+        /Distribute MCP servers to Claude Desktop is a separate, manually completed task/,
+      ),
     ).toBeTruthy();
     expect(screen.getByText("Enable logging section")).toBeTruthy();
     expect(screen.getByText("Marketplace section")).toBeTruthy();
     expect(
       screen.getByText("Organization Gateway connector section"),
     ).toBeTruthy();
-    expect(screen.getAllByText("Optional")).toHaveLength(1);
+    expect(screen.getAllByText("Optional")).toHaveLength(3);
+    expect(
+      screen.getByText(
+        /Opting in reveals the existing telemetry and hooks configuration/,
+      ),
+    ).toBeTruthy();
+
     expect(
       screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent),
     ).toEqual([
       "Connect Claude Code",
-      "Turn on Cowork monitoring",
       "Add the Organization Gateway to Claude",
+      "Set up native Claude Code telemetry",
+      "Set up Claude Code observability",
+      "Turn on Cowork monitoring",
     ]);
 
     expect(screen.getByText("Steps for claude")).toBeTruthy();
@@ -221,7 +460,7 @@ describe("AnthropicAdminControlsStep", () => {
 
     expect(
       screen.getAllByText(/Publish the marketplace above first/),
-    ).toHaveLength(1);
+    ).toHaveLength(2);
     // Native monitoring doesn't read the marketplace.
     expect(
       screen.getByText("claude-cowork steps: Enable OTEL export"),
@@ -244,6 +483,53 @@ describe("AnthropicAdminControlsStep", () => {
 
     expect(
       screen.getAllByText(/Publish the marketplace above first/),
-    ).toHaveLength(1);
+    ).toHaveLength(2);
   });
 });
+
+// Remounts must use confirmed server publication, not a previous button click.
+it.each([true, false, undefined])(
+  "resumes anthropic publication state %s after remount",
+  (confirmed) => {
+    publishStatus.current = {
+      data: {
+        connected: true,
+        marketplaceUrl: "https://example.com/marketplace.git",
+        observabilityPublished: confirmed,
+      },
+      isLoading: false,
+    };
+    const mount = () => {
+      const view = render(
+        <JourneyStepsProvider>
+          <AnthropicAdminControlsStep onComplete={() => {}} />
+        </JourneyStepsProvider>,
+      );
+      fireEvent.click(
+        screen.getByRole("checkbox", {
+          name: "Also set up optional Anthropic observability",
+        }),
+      );
+      return view;
+    };
+    const first = mount();
+    first.unmount();
+    keyMocks.flow.mockClear();
+    mount();
+    if (confirmed) {
+      expect(screen.getByText("Steps for claude")).toBeTruthy();
+      expect(
+        screen.queryByText(
+          "Enable and publish the observability plugin above first.",
+        ),
+      ).toBeNull();
+    } else {
+      expect(
+        screen.getByText(
+          "Enable and publish the observability plugin above first.",
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByText("Steps for claude")).toBeNull();
+    }
+  },
+);

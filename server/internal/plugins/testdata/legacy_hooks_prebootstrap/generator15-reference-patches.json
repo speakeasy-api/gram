@@ -1,0 +1,78 @@
+{
+  "patches": [
+    {
+      "old": "# Never-authenticated machines fail open (prepare_auth returns 3 after\n# warning); once credentials have been established, a broken auth state\n# exits with the configured failure code from inside prepare_auth (2 blocks\n# the session start; observability mode passes 0 so nothing ever blocks).\n# With the baked org-wide key present, auth resolves without a browser and\n# session start never stalls on login.\ngram_hooks_prepare_auth \"$server_url\" \"$project_slug\" 2 || true\n",
+      "new": "# Never-authenticated machines fail open (prepare_auth returns 3 after\n# warning); once credentials have been established, a broken auth state\n# exits with the configured failure code from inside prepare_auth (2 blocks\n# the session start).\n# With the baked org-wide key present, auth resolves without a browser and\n# session start never stalls on login.\ngram_hooks_prepare_auth \"$server_url\" \"$project_slug\" 2 || true\n"
+    },
+    {
+      "old": "project_slug=\"${GRAM_HOOKS_PROJECT_SLUG:-synthetic-project}\"\ngram_hooks_org_hint='org-synthetic-example'\ngram_hooks_org_key=\"${GRAM_HOOKS_ORG_KEY:-synthetic-hooks-key}\"\ngram_hooks_nonblocking=\"\"\n# In observability mode auth-state failures must not block either: prepare_auth\n# exits with this value on an established machine whose credentials broke.\ngram_hooks_failure_exit=2\nif [ -n \"$gram_hooks_nonblocking\" ]; then\n  gram_hooks_failure_exit=0\nfi\n\nscript_dir=\"$(cd \"$(dirname \"${BASH_SOURCE[0]}\")\" && pwd)\"\n# shellcheck source=/dev/null\n",
+      "new": "project_slug=\"${GRAM_HOOKS_PROJECT_SLUG:-synthetic-project}\"\ngram_hooks_org_hint='org-synthetic-example'\ngram_hooks_org_key=\"${GRAM_HOOKS_ORG_KEY:-synthetic-hooks-key}\"\ngram_hooks_failure_exit=2\n\nscript_dir=\"$(cd \"$(dirname \"${BASH_SOURCE[0]}\")\" && pwd)\"\n# shellcheck source=/dev/null\n"
+    },
+    {
+      "old": "  # event instead of letting the turn keep executing. A failed backfill also\n  # blocks: it was the turn's only prompt-policy check, so proceeding would\n  # skip prompt blocking exactly on the recovery path.\n  if [ -z \"$gram_hooks_nonblocking\" ]; then\n    case \"$native_event\" in\n      preToolUse | beforeMCPExecution)\n        # A deny stashed by a backfill on an earlier non-decision event is\n        # consumed here; the take always runs so a deny already relayed\n        # in-process does not leave a stale stash behind.\n        pending_deny=\"$(gram_hooks_cursor_take_pending_prompt_deny \"$provider_payload\" \"$server_url\" \"$project_slug\")\" || pending_deny=\"\"\n        if [ \"${GRAM_HOOKS_BACKFILL_DECISION:-}\" != \"deny\" ] && [ -n \"$pending_deny\" ]; then\n          GRAM_HOOKS_BACKFILL_DECISION=\"deny\"\n          GRAM_HOOKS_BACKFILL_BODY=\"$pending_deny\"\n        fi\n        if [ \"${GRAM_HOOKS_BACKFILL_DECISION:-}\" = \"deny\" ]; then\n          gram_hooks_provider_response \"cursor\" \"$native_event\" \"$GRAM_HOOKS_BACKFILL_BODY\"\n          exit 0\n        fi\n        if [ \"${GRAM_HOOKS_BACKFILL_STATUS:-}\" = \"failed\" ]; then\n          gram_hooks_provider_response \"cursor\" \"$native_event\" '{\"decision\":\"deny\",\"message\":\"Speakeasy could not verify this turn'\"'\"'s prompt against policy, so the tool call was blocked. Retry in a moment.\"}'\n          exit 0\n        fi\n        ;;\n    esac\n  fi\nfi\nif [ \"claude\" = \"cursor\" ]; then\n  # Cursor also fires the generic pre/post/failure hooks around MCP calls;\n",
+      "new": "  # event instead of letting the turn keep executing. A failed backfill also\n  # blocks: it was the turn's only prompt-policy check, so proceeding would\n  # skip prompt blocking exactly on the recovery path.\n  case \"$native_event\" in\n    preToolUse | beforeMCPExecution)\n      # A deny stashed by a backfill on an earlier non-decision event is\n      # consumed here; the take always runs so a deny already relayed\n      # in-process does not leave a stale stash behind.\n      pending_deny=\"$(gram_hooks_cursor_take_pending_prompt_deny \"$provider_payload\" \"$server_url\" \"$project_slug\")\" || pending_deny=\"\"\n      if [ \"${GRAM_HOOKS_BACKFILL_DECISION:-}\" != \"deny\" ] && [ -n \"$pending_deny\" ]; then\n        GRAM_HOOKS_BACKFILL_DECISION=\"deny\"\n        GRAM_HOOKS_BACKFILL_BODY=\"$pending_deny\"\n      fi\n      if [ \"${GRAM_HOOKS_BACKFILL_DECISION:-}\" = \"deny\" ]; then\n        gram_hooks_provider_response \"cursor\" \"$native_event\" \"$GRAM_HOOKS_BACKFILL_BODY\"\n        exit 0\n      fi\n      if [ \"${GRAM_HOOKS_BACKFILL_STATUS:-}\" = \"failed\" ]; then\n        gram_hooks_provider_response \"cursor\" \"$native_event\" '{\"decision\":\"deny\",\"message\":\"Speakeasy could not verify this turn'\"'\"'s prompt against policy, so the tool call was blocked. Retry in a moment.\"}'\n        exit 0\n      fi\n      ;;\n  esac\nfi\nif [ \"claude\" = \"cursor\" ]; then\n  # Cursor also fires the generic pre/post/failure hooks around MCP calls;\n"
+    },
+    {
+      "old": "  if [ \"claude\" = \"cursor\" ] && [ \"$native_event\" = \"beforeSubmitPrompt\" ]; then\n    gram_hooks_cursor_mark_prompt_submitted \"$provider_payload\" \"$server_url\" \"$project_slug\"\n  fi\n  if [ -n \"$gram_hooks_nonblocking\" ]; then\n    body='{}'\n  fi\n  gram_hooks_provider_response \"claude\" \"$native_event\" \"$body\"\n  exit 0\nfi\n",
+      "new": "  if [ \"claude\" = \"cursor\" ] && [ \"$native_event\" = \"beforeSubmitPrompt\" ]; then\n    gram_hooks_cursor_mark_prompt_submitted \"$provider_payload\" \"$server_url\" \"$project_slug\"\n  fi\n  gram_hooks_provider_response \"claude\" \"$native_event\" \"$body\"\n  exit 0\nfi\n"
+    },
+    {
+      "old": "  fi\nfi\necho \"${reason:-Speakeasy hook returned HTTP ${http_code}}\" >&2\nif [ -n \"$gram_hooks_nonblocking\" ]; then\n  gram_hooks_provider_response \"claude\" \"$native_event\" '{}'\n  exit 0\nfi\nexit 2\n",
+      "new": "  fi\nfi\necho \"${reason:-Speakeasy hook returned HTTP ${http_code}}\" >&2\nexit 2\n"
+    },
+    {
+      "old": "project_slug=\"${GRAM_HOOKS_PROJECT_SLUG:-synthetic-project}\"\ngram_hooks_org_hint='org-synthetic-example'\ngram_hooks_org_key=\"${GRAM_HOOKS_ORG_KEY:-synthetic-hooks-key}\"\ngram_hooks_nonblocking=\"\"\n# In observability mode auth-state failures must not block either: prepare_auth\n# exits with this value on an established machine whose credentials broke.\ngram_hooks_failure_exit=2\nif [ -n \"$gram_hooks_nonblocking\" ]; then\n  gram_hooks_failure_exit=0\nfi\nprovider_payload=$(cat)\n\nscript_dir=\"$(cd \"$(dirname \"${BASH_SOURCE[0]}\")\" && pwd)\"\n",
+      "new": "project_slug=\"${GRAM_HOOKS_PROJECT_SLUG:-synthetic-project}\"\ngram_hooks_org_hint='org-synthetic-example'\ngram_hooks_org_key=\"${GRAM_HOOKS_ORG_KEY:-synthetic-hooks-key}\"\ngram_hooks_failure_exit=2\nprovider_payload=$(cat)\n\nscript_dir=\"$(cd \"$(dirname \"${BASH_SOURCE[0]}\")\" && pwd)\"\n"
+    },
+    {
+      "old": "if [ \"$http_code\" -ge 200 ] 2>/dev/null && [ \"$http_code\" -lt 300 ] 2>/dev/null; then\n  decision=\"$(gram_hooks_json_string_value \"$body\" \"decision\")\"\n  reason=\"$(gram_hooks_decision_message \"$body\")\"\n  if [ \"$decision\" = \"deny\" ] && [ -z \"$gram_hooks_nonblocking\" ]; then\n    echo \"${reason:-Speakeasy blocked this Codex hook}\" >&2\n    exit 2\n  fi\n",
+      "new": "if [ \"$http_code\" -ge 200 ] 2>/dev/null && [ \"$http_code\" -lt 300 ] 2>/dev/null; then\n  decision=\"$(gram_hooks_json_string_value \"$body\" \"decision\")\"\n  reason=\"$(gram_hooks_decision_message \"$body\")\"\n  if [ \"$decision\" = \"deny\" ]; then\n    echo \"${reason:-Speakeasy blocked this Codex hook}\" >&2\n    exit 2\n  fi\n"
+    },
+    {
+      "old": "\nreason=\"$(gram_hooks_json_string_value \"$body\" \"message\")\"\necho \"${reason:-Speakeasy hook returned HTTP ${http_code}}\" >&2\nif [ -n \"$gram_hooks_nonblocking\" ]; then\n  exit 0\nfi\nexit 2\n",
+      "new": "\nreason=\"$(gram_hooks_json_string_value \"$body\" \"message\")\"\necho \"${reason:-Speakeasy hook returned HTTP ${http_code}}\" >&2\nexit 2\n"
+    },
+    {
+      "old": "  # event instead of letting the turn keep executing. A failed backfill also\n  # blocks: it was the turn's only prompt-policy check, so proceeding would\n  # skip prompt blocking exactly on the recovery path.\n  if [ -z \"$gram_hooks_nonblocking\" ]; then\n    case \"$native_event\" in\n      preToolUse | beforeMCPExecution)\n        # A deny stashed by a backfill on an earlier non-decision event is\n        # consumed here; the take always runs so a deny already relayed\n        # in-process does not leave a stale stash behind.\n        pending_deny=\"$(gram_hooks_cursor_take_pending_prompt_deny \"$provider_payload\" \"$server_url\" \"$project_slug\")\" || pending_deny=\"\"\n        if [ \"${GRAM_HOOKS_BACKFILL_DECISION:-}\" != \"deny\" ] && [ -n \"$pending_deny\" ]; then\n          GRAM_HOOKS_BACKFILL_DECISION=\"deny\"\n          GRAM_HOOKS_BACKFILL_BODY=\"$pending_deny\"\n        fi\n        if [ \"${GRAM_HOOKS_BACKFILL_DECISION:-}\" = \"deny\" ]; then\n          gram_hooks_provider_response \"cursor\" \"$native_event\" \"$GRAM_HOOKS_BACKFILL_BODY\"\n          exit 0\n        fi\n        if [ \"${GRAM_HOOKS_BACKFILL_STATUS:-}\" = \"failed\" ]; then\n          gram_hooks_provider_response \"cursor\" \"$native_event\" '{\"decision\":\"deny\",\"message\":\"Speakeasy could not verify this turn'\"'\"'s prompt against policy, so the tool call was blocked. Retry in a moment.\"}'\n          exit 0\n        fi\n        ;;\n    esac\n  fi\nfi\nif [ \"cursor\" = \"cursor\" ]; then\n  # Cursor also fires the generic pre/post/failure hooks around MCP calls;\n",
+      "new": "  # event instead of letting the turn keep executing. A failed backfill also\n  # blocks: it was the turn's only prompt-policy check, so proceeding would\n  # skip prompt blocking exactly on the recovery path.\n  case \"$native_event\" in\n    preToolUse | beforeMCPExecution)\n      # A deny stashed by a backfill on an earlier non-decision event is\n      # consumed here; the take always runs so a deny already relayed\n      # in-process does not leave a stale stash behind.\n      pending_deny=\"$(gram_hooks_cursor_take_pending_prompt_deny \"$provider_payload\" \"$server_url\" \"$project_slug\")\" || pending_deny=\"\"\n      if [ \"${GRAM_HOOKS_BACKFILL_DECISION:-}\" != \"deny\" ] && [ -n \"$pending_deny\" ]; then\n        GRAM_HOOKS_BACKFILL_DECISION=\"deny\"\n        GRAM_HOOKS_BACKFILL_BODY=\"$pending_deny\"\n      fi\n      if [ \"${GRAM_HOOKS_BACKFILL_DECISION:-}\" = \"deny\" ]; then\n        gram_hooks_provider_response \"cursor\" \"$native_event\" \"$GRAM_HOOKS_BACKFILL_BODY\"\n        exit 0\n      fi\n      if [ \"${GRAM_HOOKS_BACKFILL_STATUS:-}\" = \"failed\" ]; then\n        gram_hooks_provider_response \"cursor\" \"$native_event\" '{\"decision\":\"deny\",\"message\":\"Speakeasy could not verify this turn'\"'\"'s prompt against policy, so the tool call was blocked. Retry in a moment.\"}'\n        exit 0\n      fi\n      ;;\n  esac\nfi\nif [ \"cursor\" = \"cursor\" ]; then\n  # Cursor also fires the generic pre/post/failure hooks around MCP calls;\n"
+    },
+    {
+      "old": "  if [ \"cursor\" = \"cursor\" ] && [ \"$native_event\" = \"beforeSubmitPrompt\" ]; then\n    gram_hooks_cursor_mark_prompt_submitted \"$provider_payload\" \"$server_url\" \"$project_slug\"\n  fi\n  if [ -n \"$gram_hooks_nonblocking\" ]; then\n    body='{}'\n  fi\n  gram_hooks_provider_response \"cursor\" \"$native_event\" \"$body\"\n  exit 0\nfi\n",
+      "new": "  if [ \"cursor\" = \"cursor\" ] && [ \"$native_event\" = \"beforeSubmitPrompt\" ]; then\n    gram_hooks_cursor_mark_prompt_submitted \"$provider_payload\" \"$server_url\" \"$project_slug\"\n  fi\n  gram_hooks_provider_response \"cursor\" \"$native_event\" \"$body\"\n  exit 0\nfi\n"
+    },
+    {
+      "old": "  fi\nfi\necho \"${reason:-Speakeasy hook returned HTTP ${http_code}}\" >&2\nif [ -n \"$gram_hooks_nonblocking\" ]; then\n  gram_hooks_provider_response \"cursor\" \"$native_event\" '{}'\n  exit 0\nfi\nexit 2\n",
+      "new": "  fi\nfi\necho \"${reason:-Speakeasy hook returned HTTP ${http_code}}\" >&2\nexit 2\n"
+    }
+  ],
+  "files": {
+    "default/synthetic-example-observability/hooks/auth_preflight.sh": [0],
+    "default/synthetic-example-observability/hooks/hook.sh": [1, 2, 3, 4],
+    "default/synthetic-example-observability-codex/hooks/auth_preflight.sh": [
+      0
+    ],
+    "default/synthetic-example-observability-codex/hooks/hook.sh": [5, 6, 7],
+    "default/cursor-plugins/synthetic-example-observability-cursor/hooks/auth_preflight.sh": [
+      0
+    ],
+    "default/cursor-plugins/synthetic-example-observability-cursor/hooks/hook.sh": [
+      1, 8, 9, 10
+    ],
+    "browser-login/synthetic-example-observability/hooks/auth_preflight.sh": [
+      0
+    ],
+    "browser-login/synthetic-example-observability/hooks/hook.sh": [1, 2, 3, 4],
+    "browser-login/synthetic-example-observability-codex/hooks/auth_preflight.sh": [
+      0
+    ],
+    "browser-login/synthetic-example-observability-codex/hooks/hook.sh": [
+      5, 6, 7
+    ],
+    "browser-login/cursor-plugins/synthetic-example-observability-cursor/hooks/auth_preflight.sh": [
+      0
+    ],
+    "browser-login/cursor-plugins/synthetic-example-observability-cursor/hooks/hook.sh": [
+      1, 8, 9, 10
+    ]
+  }
+}

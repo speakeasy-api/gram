@@ -628,14 +628,15 @@ function ResolveRepository({
           <div className="space-y-3">
             <h3 className="font-medium">
               {replacing
-                ? "Bind a verified repository"
+                ? "Verify the same repository"
                 : "Verify historical evidence"}
             </h3>
             {replacing && (
               <p className="text-muted-foreground text-sm">
                 Enter the same ID to record a rename or a GitHub App
-                reinstallation; publishing history is kept. A different ID needs
-                independent evidence and starts a fresh publish.
+                reinstallation; publishing history is kept. To use a different
+                repository, provision a new private repository below. Existing
+                repositories cannot inherit this marketplace URL.
               </p>
             )}
             <label className="block space-y-1 text-sm">

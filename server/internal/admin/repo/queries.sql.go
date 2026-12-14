@@ -4823,35 +4823,40 @@ func (q *Queries) AdminRepointSlackTriggerToAuthClient(ctx context.Context, arg 
 }
 
 const adminReprovisionPluginRepository = `-- name: AdminReprovisionPluginRepository :execrows
-UPDATE plugin_github_connections
+UPDATE plugin_github_connections c
 SET installation_id = $1,
     repo_owner = $2,
     repo_name = $3,
     published_fingerprint = NULL,
     published_mcp_fingerprints = NULL,
     published_hooks_version = NULL,
-    published_hooks_config = CASE
+    published_hooks_config = jsonb_build_object('hooks_verified_absent', true, 'observability_desired', $4::boolean) || CASE
       WHEN published_hooks_config ->> 'published_marketplace_name' <> ''
       THEN jsonb_build_object('published_marketplace_name', published_hooks_config ->> 'published_marketplace_name')
-      ELSE NULL
+      ELSE '{}'::jsonb
     END
-WHERE project_id = $4
+WHERE c.project_id = $5
 `
 
 type AdminReprovisionPluginRepositoryParams struct {
-	InstallationID int64
-	RepoOwner      string
-	RepoName       string
-	ProjectID      uuid.UUID
+	InstallationID       int64
+	RepoOwner            string
+	RepoName             string
+	ObservabilityDesired bool
+	ProjectID            uuid.UUID
 }
 
 // The install URL and encrypted credential columns stay untouched. Preserve
-// only the frozen marketplace identity, not the prior publication state.
+// the frozen marketplace identity and effective desired observability intent,
+// separately from evidence about the empty replacement repository.
+// The newly created repository is known empty, even when the source predates
+// fingerprints. Keep this evidence separate from the desired project choice.
 func (q *Queries) AdminReprovisionPluginRepository(ctx context.Context, arg AdminReprovisionPluginRepositoryParams) (int64, error) {
 	result, err := q.db.Exec(ctx, adminReprovisionPluginRepository,
 		arg.InstallationID,
 		arg.RepoOwner,
 		arg.RepoName,
+		arg.ObservabilityDesired,
 		arg.ProjectID,
 	)
 	if err != nil {

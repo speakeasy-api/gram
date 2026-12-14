@@ -5,7 +5,7 @@
 -- with a marketplace token: its hash, or until the marketplace token backfill
 -- moves it, the plaintext column), scoped so the device agent isn't flooded with every
 -- project: the org's default project always appears (marketplace + its
--- observability plugin when the project has not disabled it, synthesized in the
+-- observability plugin when the project opted in or historically published hooks, synthesized in the
 -- view layer) as the org-wide baseline, while a non-default project appears only
 -- when the caller has a matching assignment there. Plugins whose assignment principal_urn matches the
 -- caller's resolved principal set (email, user:<id>, user:all, role:<...>, or the
@@ -44,10 +44,29 @@ SELECT
   -- view emits so the name stays frozen.
   pgc.published_hooks_config,
   pms.marketplace_name AS marketplace_name_override,
-  -- NULL (no settings row, or the column unset) means enabled: observability
-  -- has always shipped with a published marketplace unless a project turns it
-  -- off. The view layer skips synthesizing the plugin when this is false.
-  COALESCE(pms.observability_enabled, TRUE) AS observability_enabled,
+  -- Preserve shared legacy policy for published, unmarked records. New
+  -- MCP-only publication records verified absence; opt-in alone is not proof.
+  -- Never infer publication from a generated hooks key.
+  (COALESCE(pms.observability_enabled,
+      pgc.published_hooks_config->'observability_desired' <> 'false'::jsonb, TRUE)
+    AND NOT COALESCE(pgc.published_hooks_config @> '{"hooks_verified_absent":true}'::jsonb, FALSE)
+    AND (COALESCE(pgc.published_hooks_version <> '', FALSE)
+      OR COALESCE(pgc.published_fingerprint <> '', FALSE)
+      OR COALESCE(pgc.marketplace_token_hash <> '', FALSE)
+      OR COALESCE(pgc.marketplace_token <> '', FALSE)))::boolean AS observability_enabled,
+  -- Downloads still require the pre-existing positive publication evidence.
+  (COALESCE(pms.observability_enabled,
+      pgc.published_hooks_config->'observability_desired' <> 'false'::jsonb, TRUE)
+    AND NOT COALESCE(pgc.published_hooks_config @> '{"hooks_verified_absent":true}'::jsonb, FALSE) AND (
+    COALESCE(pgc.published_hooks_version <> '', FALSE) OR (
+      (COALESCE(pgc.published_fingerprint <> '', FALSE)
+        OR COALESCE(pgc.marketplace_token_hash <> '', FALSE)
+        OR COALESCE(pgc.marketplace_token <> '', FALSE))
+      AND pgc.published_mcp_fingerprints IS NULL
+      AND pgc.published_hooks_version IS NULL
+      AND pgc.published_hooks_config IS NULL
+    )
+  ))::boolean AS observability_download_enabled,
   -- The org's default project (oldest by created_at, then id, over ALL
   -- non-deleted projects, not just published ones) keeps the bare org-derived
   -- marketplace name; others
@@ -648,3 +667,11 @@ SELECT
         AND cardinality(t.client_info_names) = 0
       )
   ) AS has_definition;
+
+-- name: SetPublishedHooksEvidenceFixture :exec
+-- Test fixture: models historical, absent, and verified publication evidence.
+UPDATE plugin_github_connections
+SET published_mcp_fingerprints = @mcp_fingerprints::jsonb,
+    published_hooks_version = @hooks_version::text,
+    published_hooks_config = @hooks_config::jsonb
+WHERE project_id = @project_id;

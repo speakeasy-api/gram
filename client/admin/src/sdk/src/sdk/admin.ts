@@ -2227,7 +2227,7 @@ export class Admin extends ClientSDK {
    * applyPluginRepositoryMigrations admin
    *
    * @remarks
-   * Verifies repository bindings and, unless dry_run is true, records them for the specified projects. An entry with replace_repository_id retires the project's current binding and records the verified repository in its place.
+   * Verifies repository bindings and, unless dry_run is true, records them for the specified projects. Attestation can backfill an unbound project or update the location of the same repository. A different repository cannot inherit the marketplace URL through attestation; use the separate reprovision operation to create a new private replacement.
    */
   async applyPluginRepositoryMigrations(
     request: ApplyPluginRepositoryMigrationsRequestBody,
@@ -2244,7 +2244,7 @@ export class Admin extends ClientSDK {
    * reprovisionPluginRepository admin
    *
    * @remarks
-   * Provisions a new private repository for one project as a separate recovery operation. Without replace_repository_id the project must be unbound; with it, the current binding is retired and replaced. Requires the organization to be cleared for the current hooks version.
+   * Provisions a new private repository for one project as a separate recovery operation. Without replace_repository_id the project must be unbound; with it, the current binding is retired and replaced. Existing repositories cannot be adopted as replacements through attestation. Requires the organization to be cleared for the current hooks version.
    */
   async reprovisionPluginRepository(
     request: ReprovisionPluginRepositoryRequestBody,

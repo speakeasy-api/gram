@@ -3778,13 +3778,13 @@ func TestGenerateReadmeKeysClaudeManagedSettingsByMarketplaceName(t *testing.T) 
 			name:            "default name with observability",
 			cfg:             GenerateConfig{OrgName: "Acme", ServerURL: "https://app.getgram.ai", HooksAPIKey: "gram_hooks_test", IsDefaultProject: true},
 			marketplaceName: "acme-speakeasy",
-			enabledPlugin:   ClaudeObservabilitySlug(GenerateConfig{OrgName: "Acme"}) + "@acme-speakeasy",
+			enabledPlugin:   "<plugin-slug>@acme-speakeasy",
 		},
 		{
 			name:            "override name with observability",
 			cfg:             GenerateConfig{OrgName: "Acme", ServerURL: "https://app.getgram.ai", HooksAPIKey: "gram_hooks_test", MarketplaceName: "custom-market"},
 			marketplaceName: "custom-market",
-			enabledPlugin:   ClaudeObservabilitySlug(GenerateConfig{OrgName: "Acme"}) + "@custom-market",
+			enabledPlugin:   "<plugin-slug>@custom-market",
 		},
 		{
 			name:            "project-scoped name without observability",
@@ -3824,6 +3824,23 @@ func TestGenerateReadmeKeysClaudeManagedSettingsByMarketplaceName(t *testing.T) 
 			}, settings["extraKnownMarketplaces"])
 			require.Equal(t, map[string]any{tc.enabledPlugin: true}, settings["enabledPlugins"])
 		})
+	}
+}
+
+func TestGenerateReadmeSeparatesDistributionFromObservability(t *testing.T) {
+	t.Parallel()
+	for _, hooksKey := range []string{"", "gram_hooks_test"} {
+		cfg := GenerateConfig{OrgName: "Example", HooksAPIKey: hooksKey}
+		readme := string(generateReadme(nil, cfg))
+		require.NotContains(t, readme, "> **Required:**")
+		require.Contains(t, readme, "Set access for the approved MCP server plugins")
+		require.Contains(t, readme, "no need to redirect every conversation into Cowork")
+		settings := claudeManagedSettingsFromReadme(t, readme)
+		require.Equal(t, map[string]any{"<plugin-slug>@" + resolveMarketplaceName(cfg): true}, settings["enabledPlugins"])
+		if hooksKey != "" {
+			require.Contains(t, readme, "MCP server plugins work independently")
+			require.Contains(t, readme, "This is not required for MCP distribution")
+		}
 	}
 }
 

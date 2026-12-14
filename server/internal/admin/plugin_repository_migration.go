@@ -269,7 +269,7 @@ func (s *Service) applyPluginRepositoryMigration(ctx context.Context, entry *gen
 		if existing.RepositoryID == repositoryID {
 			return "already_bound", "This project is already bound to the specified repository ID."
 		}
-		return "conflict", "This project already has a different repository binding. Replace it explicitly to change it."
+		return "conflict", "This project already has a different repository binding. Use Reprovision to create a new repository. No binding was changed."
 	}
 	connection, err := q.AdminGetPluginRepositoryMigration(ctx, projectID)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -301,12 +301,15 @@ func (s *Service) applyPluginRepositoryMigration(ctx context.Context, entry *gen
 		if existing.RepositoryID != replaceID {
 			return "conflict", "The project's current binding does not match the repository ID to replace. Refresh the inventory."
 		}
+		if existing.RepositoryID != repositoryID {
+			return "precondition_failed", "A different repository cannot inherit the marketplace URL. Use Reprovision to create a new repository. No binding was changed."
+		}
 		previous = &existing
 	} else if connection.InstallationID != config.InstallationID || !strings.EqualFold(connection.RepoOwner, config.Org) {
 		return "conflict", "The stored destination does not match the configured GitHub installation and owner."
 	}
 	// The same repository at a new location keeps its contents and publication
-	// state. Any other repository starts from an empty publication state.
+	// state. A different repository must be freshly created by Reprovision.
 	sameRepository := previous != nil && previous.RepositoryID == repositoryID
 	if !sameRepository {
 		if _, err := q.AdminFindPluginRepositoryID(ctx, repositoryID); err == nil {
@@ -315,15 +318,13 @@ func (s *Service) applyPluginRepositoryMigration(ctx context.Context, entry *gen
 			return s.pluginRepositoryMigrationUnavailable(ctx, err)
 		}
 	}
-	if previous != nil && !sameRepository && !plugins.HooksRolloutEligible(ctx, s.logger, s.db, s.staffOrg, connection.OrganizationID) {
-		return "precondition_failed", "The organization is not cleared for the current hooks version. A replacement repository receives current hooks on its first publish, so clear the organization in Hooks rollout first."
-	}
 	if err := s.chargePluginRepositoryGitHub(ctx, config.InstallationID); err != nil {
 		return "unavailable", err.Error()
 	}
 	// The input is the only source of the ID. Using an ID-scoped token ensures
 	// a name that was reused for a different repository cannot be verified.
-	if _, err := config.Client.ForRepository(ctx, config.InstallationID, repositoryID, owner, name); err != nil {
+	_, err = config.Client.ForRepository(ctx, config.InstallationID, repositoryID, owner, name)
+	if err != nil {
 		if pluginRepositoryRejected(err) {
 			logger.InfoContext(ctx, "GitHub rejected plugin repository binding", attr.SlogError(err))
 			return "conflict", "GitHub did not verify the repository identity, access, or privacy."
@@ -365,9 +366,7 @@ func (s *Service) applyPluginRepositoryMigration(ctx context.Context, entry *gen
 
 // writePluginRepositoryBinding records binding for its project. With a
 // previous binding for the same repository ID it moves that binding and the
-// connection in place. With a previous binding for another repository it
-// retires the old binding, which keeps its ID reserved, and resets the
-// connection's publication state for the replacement.
+// connection in place. Different-ID replacements must use Reprovision instead.
 func writePluginRepositoryBinding(ctx context.Context, q *repo.Queries, bindings *pluginsrepo.Queries, binding pluginsrepo.InsertPluginRepositoryBindingParams, previous *pluginsrepo.PluginRepositoryBinding) error {
 	expectOne := func(count int64, err error, what string) error {
 		if err != nil {
@@ -392,23 +391,24 @@ func writePluginRepositoryBinding(ctx context.Context, q *repo.Queries, bindings
 		return expectOne(count, err, "relocate repository connection")
 	}
 	if previous != nil {
-		count, err := q.AdminRetirePluginRepositoryBinding(ctx, repo.AdminRetirePluginRepositoryBindingParams{
-			ProjectID: binding.ProjectID, RepositoryID: previous.RepositoryID,
-		})
-		if err := expectOne(count, err, "retire repository binding"); err != nil {
-			return err
-		}
+		return errors.New("different repository binding requires Reprovision")
 	}
 	if err := bindings.InsertPluginRepositoryBinding(ctx, binding); err != nil {
 		return fmt.Errorf("insert repository binding: %w", err)
 	}
-	if previous == nil {
-		return nil
-	}
+	return nil
+}
+
+// Reprovision preserves resolved intent, never the legacy delivery default.
+func reprovisionPluginRepositoryConnection(ctx context.Context, q *repo.Queries, binding pluginsrepo.InsertPluginRepositoryBindingParams, desired bool) (int64, error) {
 	count, err := q.AdminReprovisionPluginRepository(ctx, repo.AdminReprovisionPluginRepositoryParams{
 		ProjectID: binding.ProjectID, RepoOwner: binding.RepoOwner, RepoName: binding.RepoName, InstallationID: binding.InstallationID,
+		ObservabilityDesired: desired,
 	})
-	return expectOne(count, err, "point connection at replacement repository")
+	if err != nil {
+		return 0, fmt.Errorf("reset replacement publication state: %w", err)
+	}
+	return count, nil
 }
 
 func lockPluginRepositoryMigrationConnection(ctx context.Context, q *repo.Queries, projectID uuid.UUID, connection repo.AdminGetPluginRepositoryMigrationRow) error {
@@ -530,16 +530,27 @@ func (s *Service) ReprovisionPluginRepository(ctx context.Context, payload *gen.
 	if previous == nil && (connection.InstallationID != config.InstallationID || !strings.EqualFold(connection.RepoOwner, config.Org)) {
 		return nil, oops.E(oops.CodeConflict, nil, "the stored destination does not match the configured GitHub installation and owner")
 	}
-	// A new repository has no hooks to carry, so its first publish would skip
-	// the rollout gate and install the current hooks version.
-	if !plugins.HooksRolloutEligible(ctx, s.logger, s.db, s.staffOrg, connection.OrganizationID) {
-		return nil, oops.E(oops.CodeFailedPrecondition, nil, "the organization is not cleared for the current hooks version; clear it in Hooks rollout before provisioning a new repository")
-	}
 	if err := lockPluginRepositoryMigrationConnection(ctx, q, projectID, connection); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, oops.E(oops.CodeConflict, nil, "the stored repository destination changed before recovery")
 		}
 		return nil, s.pluginRepositoryRecoveryFailure(ctx, oops.CodeUnexpected, err)
+	}
+	settings, err := bindings.GetMarketplaceSettings(ctx, projectID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, s.pluginRepositoryRecoveryFailure(ctx, oops.CodeUnexpected, err)
+	}
+	source, err := bindings.GetGitHubConnection(ctx, projectID)
+	if err != nil {
+		return nil, s.pluginRepositoryRecoveryFailure(ctx, oops.CodeUnexpected, err)
+	}
+	desired, err := plugins.RecoveryObservabilityIntent(settings.ObservabilityEnabled, source)
+	if err != nil || !desired.Valid {
+		return nil, oops.E(oops.CodeFailedPrecondition, err, "Choose whether to enable observability in this project's marketplace settings before reprovisioning the repository. Historical publication metadata does not establish that preference.")
+	}
+	// Only a hooks-enabled replacement needs current hooks rollout clearance.
+	if desired.Bool && !plugins.HooksRolloutEligible(ctx, s.logger, s.db, s.staffOrg, connection.OrganizationID) {
+		return nil, oops.E(oops.CodeFailedPrecondition, nil, "the organization is not cleared for the current hooks version; clear it in Hooks rollout before provisioning a new repository")
 	}
 	if err := s.chargePluginRepositoryGitHub(ctx, config.InstallationID); err != nil {
 		return nil, oops.E(oops.CodeUnavailable, err, "%s", err.Error())
@@ -583,9 +594,7 @@ func (s *Service) ReprovisionPluginRepository(ctx context.Context, payload *gen.
 	if err := bindings.InsertPluginRepositoryBinding(ctx, binding); err != nil {
 		return nil, s.pluginRepositoryRecoveryFailure(ctx, oops.CodeUnexpected, err)
 	}
-	count, err := q.AdminReprovisionPluginRepository(ctx, repo.AdminReprovisionPluginRepositoryParams{
-		ProjectID: projectID, RepoOwner: owner, RepoName: name, InstallationID: config.InstallationID,
-	})
+	count, err := reprovisionPluginRepositoryConnection(ctx, q, binding, desired.Bool)
 	if err != nil {
 		return nil, s.pluginRepositoryRecoveryFailure(ctx, oops.CodeUnexpected, err)
 	}

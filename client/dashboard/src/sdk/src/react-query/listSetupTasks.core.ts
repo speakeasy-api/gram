@@ -48,6 +48,7 @@ export function buildListSetupTasksQuery(
   return {
     queryKey: queryKeyListSetupTasks({
       includeHidden: request?.includeHidden,
+      taskKey: request?.taskKey,
       gramSession: request?.gramSession,
     }),
     queryFn: async function listSetupTasksQueryFn(
@@ -77,6 +78,7 @@ export function buildListSetupTasksQuery(
 export function queryKeyListSetupTasks(
   parameters: {
     includeHidden?: boolean | undefined;
+    taskKey?: string | undefined;
     gramSession?: string | undefined;
   },
 ): QueryKey {

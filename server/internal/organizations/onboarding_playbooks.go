@@ -241,10 +241,15 @@ func loadPlaybook(ctx context.Context, queries *repo.Queries, id uuid.UUID) (*ad
 }
 
 // playbookCards expands top-level slugs to the cards the wizard walks: a
-// group contributes its cards in catalog order.
+// group contributes its cards in catalog order. Legacy Claude Desktop groups
+// also retain the registration card that used to belong to that group. New
+// capture-only writes store the capture card explicitly instead.
 func playbookCards(topLevel []string) []string {
 	cards := make([]string, 0, len(topLevel))
 	for _, slug := range topLevel {
+		if slug == "claude-desktop" && !slices.Contains(topLevel, "claude-plugin-registration") {
+			cards = append(cards, "claude-plugin-registration")
+		}
 		if setupTaskGroupForKey(slug) != nil {
 			for _, card := range setupTaskCatalog {
 				if card.Parent == slug {
@@ -271,7 +276,7 @@ func validatePlaybookSteps(slugs []string) error {
 			return oops.E(oops.CodeBadRequest, nil, "step %q is listed twice", slug)
 		}
 		if card := setupTaskDefinitionForKey(slug); card != nil {
-			if card.Parent != "" {
+			if card.Parent != "" && card.Key != "claude-org-instructions" {
 				return oops.E(oops.CodeBadRequest, nil, "step %q sits under %q; list the group instead", slug, card.Parent)
 			}
 		} else if setupTaskGroupForKey(slug) == nil {
@@ -279,13 +284,19 @@ func validatePlaybookSteps(slugs []string) error {
 		}
 		position[slug] = index
 	}
+
 	topLevelOf := func(key string) string {
 		if card := setupTaskDefinitionForKey(key); card != nil && card.Parent != "" {
 			return card.Parent
 		}
 		return key
 	}
+	seenCards := make(map[string]bool)
 	for _, key := range playbookCards(slugs) {
+		if seenCards[key] {
+			return oops.E(oops.CodeBadRequest, nil, "step %q is listed twice after expanding groups", key)
+		}
+		seenCards[key] = true
 		card := setupTaskDefinitionForKey(key)
 		for _, prerequisite := range card.Prerequisites {
 			needed := topLevelOf(prerequisite)
@@ -317,9 +328,31 @@ func writePlaybookSteps(ctx context.Context, queries *repo.Queries, id uuid.UUID
 	return nil
 }
 
+// captureOnlyPlaybookSteps distinguishes a new capture-only selection from
+// historical group-only rows, whose group implicitly included distribution.
+// Store the existing capture card explicitly; do not reinterpret saved groups.
+func captureOnlyPlaybookSteps(slugs []string) []string {
+	if slices.Contains(slugs, "claude-desktop") && !slices.Contains(slugs, "claude-plugin-registration") {
+		slugs = slices.Clone(slugs)
+		for i, slug := range slugs {
+			if slug == "claude-desktop" {
+				slugs[i] = "claude-org-instructions"
+			}
+		}
+	}
+	return slugs
+}
+
 // CreateOnboardingPlaybook creates a playbook after checking its steps, and
 // for a custom playbook its organization's stack.
 func CreateOnboardingPlaybook(ctx context.Context, db *pgxpool.Pool, input OnboardingPlaybookInput) (*admingen.AdminOnboardingPlaybook, error) {
+	return createOnboardingPlaybook(ctx, db, input, false)
+}
+
+func createOnboardingPlaybook(ctx context.Context, db *pgxpool.Pool, input OnboardingPlaybookInput, preserveLegacy bool) (*admingen.AdminOnboardingPlaybook, error) {
+	if !preserveLegacy {
+		input.StepSlugs = captureOnlyPlaybookSteps(input.StepSlugs)
+	}
 	if err := validateOnboardingText(input.Name, input.Description); err != nil {
 		return nil, err
 	}
@@ -383,9 +416,6 @@ func UpdateOnboardingPlaybook(ctx context.Context, db *pgxpool.Pool, id uuid.UUI
 	if err := validateOnboardingText(name, description); err != nil {
 		return nil, err
 	}
-	if err := validatePlaybookSteps(stepSlugs); err != nil {
-		return nil, err
-	}
 	tx, err := db.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("begin update onboarding playbook: %w", err)
@@ -403,6 +433,20 @@ func UpdateOnboardingPlaybook(ctx context.Context, db *pgxpool.Pool, id uuid.UUI
 	if organizationID != nil && (current.OrganizationID == nil || *current.OrganizationID != *organizationID) {
 		return nil, oops.E(oops.CodeBadRequest, nil, "playbook does not belong to this organization")
 	}
+	// A retained legacy group keeps implicit distribution even when unrelated
+	// steps change. Only newly introduced group-only selections mean capture alone.
+	currentSlugs := make([]string, 0, len(current.Steps))
+	for _, step := range current.Steps {
+		currentSlugs = append(currentSlugs, step.Slug)
+	}
+	legacyGroup := slices.Contains(currentSlugs, "claude-desktop") && !slices.Contains(currentSlugs, "claude-plugin-registration")
+	if !legacyGroup {
+		stepSlugs = captureOnlyPlaybookSteps(stepSlugs)
+	}
+	if err := validatePlaybookSteps(stepSlugs); err != nil {
+		return nil, err
+	}
+
 	if isDefault && current.OrganizationID != nil {
 		return nil, oops.E(oops.CodeBadRequest, nil, "a custom playbook cannot be a use case's default")
 	}
@@ -465,10 +509,10 @@ func CloneOnboardingPlaybook(ctx context.Context, db *pgxpool.Pool, organization
 		slugs = append(slugs, step.Slug)
 	}
 	// The copy belongs to the organization, so it leaves the use case behind.
-	return CreateOnboardingPlaybook(ctx, db, OnboardingPlaybookInput{
+	return createOnboardingPlaybook(ctx, db, OnboardingPlaybookInput{
 		UseCaseID: nil, OrganizationID: &organizationID,
 		Name: conv.PtrValOr(name, source.Name), Description: source.Description, IsDefault: false, StepSlugs: slugs,
-	})
+	}, true)
 }
 
 // cardVerdict says whether an organization's recorded stack supports a card,
@@ -569,8 +613,11 @@ func stepApplicability(ctx context.Context, queries *repo.Queries, organizationI
 		if group := setupTaskGroupForKey(slug); group != nil {
 			applies := false
 			reasons := make([]string, 0)
+			// Membership depends on the complete selection: only a legacy group
+			// without explicit distribution includes registration implicitly.
 			for _, card := range setupTaskCatalog {
-				if card.Parent != slug {
+				legacyRegistration := slug == "claude-desktop" && card.Key == "claude-plugin-registration" && !slices.Contains(topLevel, card.Key)
+				if card.Parent != slug && !legacyRegistration {
 					continue
 				}
 				v := cardVerdicts[card.Key]

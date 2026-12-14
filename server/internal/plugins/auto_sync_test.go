@@ -798,6 +798,31 @@ func TestAutoSync_EvidenceWithoutRecordedFingerprintsShowsPausedPluginWaiting(t 
 	require.True(t, bySlug[paused.Slug].AwaitingManualSync)
 }
 
+// Capture setup can race another administrator's publish, and collaborator
+// management reuses the endpoint. Neither action is a manual plugin sync.
+func TestPluginsService_PublishPlugins_SetupAndCollaboratorsHoldPausedEdits(t *testing.T) {
+	t.Parallel()
+	ctx, f := newAutoSyncFixture(t, "setup-safe")
+	_, err := f.setAutoSync(ctx, f.paused, false)
+	require.NoError(t, err)
+	f.addServer(t, ctx, f.paused, "setup-paused-two", "Paused Two", 1)
+	enabled := true
+	_, err = f.ti.service.UpdateMarketplaceSettings(ctx, &gen.UpdateMarketplaceSettingsPayload{ObservabilityEnabled: &enabled})
+	require.NoError(t, err)
+	unchanged, err := f.ti.service.UpdateMarketplaceSettings(ctx, &gen.UpdateMarketplaceSettingsPayload{ObservabilityEnabled: &enabled})
+	require.NoError(t, err)
+	require.False(t, unchanged.Republished, "model a stale setup page after another administrator published")
+	for _, usernames := range [][]string{nil, {"setup-collaborator"}} {
+		_, err = f.ti.service.PublishPlugins(ctx, &gen.PublishPluginsPayload{IncludePausedPlugins: new(false), GithubUsernames: usernames})
+		require.NoError(t, err)
+		require.NotContains(t, string(f.mock.lastPushedFiles[f.paused.Slug+"/.mcp.json"]), "Paused Two")
+	}
+	require.Contains(t, f.mock.collaborators, "setup-collaborator")
+	_, err = f.ti.service.PublishPlugins(ctx, &gen.PublishPluginsPayload{})
+	require.NoError(t, err)
+	require.Contains(t, string(f.mock.lastPushedFiles[f.paused.Slug+"/.mcp.json"]), "Paused Two", "legacy clients retain manual sync semantics")
+}
+
 func TestAutoSync_PausedPluginSkippedEnvVarNoticeHeld(t *testing.T) {
 	t.Parallel()
 

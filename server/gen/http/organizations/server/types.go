@@ -7544,9 +7544,10 @@ func NewGenerateWorkOSAdminPortalLinkPayload(body *GenerateWorkOSAdminPortalLink
 
 // NewListSetupTasksPayload builds a organizations service listSetupTasks
 // endpoint payload.
-func NewListSetupTasksPayload(includeHidden *bool, sessionToken *string) *organizations.ListSetupTasksPayload {
+func NewListSetupTasksPayload(includeHidden *bool, taskKey *string, sessionToken *string) *organizations.ListSetupTasksPayload {
 	v := &organizations.ListSetupTasksPayload{}
 	v.IncludeHidden = includeHidden
+	v.TaskKey = taskKey
 	v.SessionToken = sessionToken
 
 	return v

@@ -91,6 +91,18 @@ beforeEach(() => {
 });
 
 describe("ConfirmTrafficSection", () => {
+  it("labels admin rollout traffic checks as optional", () => {
+    render(
+      <ConfirmTrafficSection
+        index={4}
+        optional
+        description="Optional event delivery check."
+      />,
+    );
+    expect(screen.getByText("Optional")).toBeTruthy();
+    expect(screen.getByText("Optional event delivery check.")).toBeTruthy();
+  });
+
   it("flips from waiting to confirmed once a matching event arrives", () => {
     const view = render(
       <ConfirmTrafficSection

@@ -397,7 +397,7 @@ func BuildGenerateWorkOSAdminPortalLinkPayload(organizationsGenerateWorkOSAdminP
 
 // BuildListSetupTasksPayload builds the payload for the organizations
 // listSetupTasks endpoint from CLI flags.
-func BuildListSetupTasksPayload(organizationsListSetupTasksIncludeHidden string, organizationsListSetupTasksSessionToken string) (*organizations.ListSetupTasksPayload, error) {
+func BuildListSetupTasksPayload(organizationsListSetupTasksIncludeHidden string, organizationsListSetupTasksTaskKey string, organizationsListSetupTasksSessionToken string) (*organizations.ListSetupTasksPayload, error) {
 	var err error
 	var includeHidden *bool
 	{
@@ -410,6 +410,12 @@ func BuildListSetupTasksPayload(organizationsListSetupTasksIncludeHidden string,
 			}
 		}
 	}
+	var taskKey *string
+	{
+		if organizationsListSetupTasksTaskKey != "" {
+			taskKey = &organizationsListSetupTasksTaskKey
+		}
+	}
 	var sessionToken *string
 	{
 		if organizationsListSetupTasksSessionToken != "" {
@@ -418,6 +424,7 @@ func BuildListSetupTasksPayload(organizationsListSetupTasksIncludeHidden string,
 	}
 	v := &organizations.ListSetupTasksPayload{}
 	v.IncludeHidden = includeHidden
+	v.TaskKey = taskKey
 	v.SessionToken = sessionToken
 
 	return v, nil

@@ -200,7 +200,10 @@ type ListInvitesResult struct {
 type ListSetupTasksPayload struct {
 	// Include hidden tasks for platform administrators.
 	IncludeHidden *bool
-	SessionToken  *string
+	// Return only this task. Eligible optional Claude Desktop capture remains
+	// accessible when hidden; other hidden tasks are staff-only.
+	TaskKey      *string
+	SessionToken *string
 }
 
 // ListSetupTasksResult is the result type of the organizations service

@@ -130,7 +130,12 @@ export function MarketplaceSection({
         onPublish={(githubUsernames) =>
           publishMutation.mutate({
             security: { sessionHeaderGramSession: "" },
-            request: { publishPluginsRequestBody: { githubUsernames } },
+            request: {
+              publishPluginsRequestBody: {
+                githubUsernames,
+                includePausedPlugins: false,
+              },
+            },
           })
         }
         isPending={publishMutation.isPending}
@@ -152,10 +157,11 @@ function PublishPrompt({ onPublish }: { onPublish: () => void }): JSX.Element {
         </p>
         <p className="text-muted-foreground mt-1 text-sm leading-relaxed">
           Speakeasy publishes a private repo that acts as your plugin
-          marketplace. It ships with the observability plugin and receives any
-          plugins you build later, so this only happens once per project. You
-          can add GitHub usernames, who become admins on the repo so they can
-          connect it to Cursor, Claude and other marketplaces.
+          marketplace for approved MCP plugins and optional observability.
+          Publishing does not require enabling conversation capture. You only
+          publish once per project and can update the plugins later. You can add
+          GitHub usernames, who become admins on the repo so they can connect it
+          to Cursor, Claude and other marketplaces.
         </p>
       </div>
       <Button variant="primary" size="sm" onClick={onPublish}>

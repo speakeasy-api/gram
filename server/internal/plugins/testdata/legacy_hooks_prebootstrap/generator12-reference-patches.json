@@ -1,0 +1,54 @@
+{
+  "patches": [
+    {
+      "old": "  # Transcript-derived MCP attribution (Claude Stop/SubagentStop/SessionEnd):\n  # the enrichment step attaches a ready-made JSON array; forward it verbatim.\n  local mcp_attribution_members=\"\"\n  local mcp_attribution\n  mcp_attribution=\"$(gram_hooks_json_value \"$payload\" \"mcp_attribution\")\"\n  case \"$mcp_attribution\" in\n    \\[*)\n      mcp_attribution_members=\"\\\"mcp_attribution\\\":$mcp_attribution\"\n      ;;\n  esac\n\n  data_members=$(gram_hooks_join_members \"$prompt\" \"$message_members\" \"$tool_members\" \"$mcp_members\" \"$usage_members\" \"$skill_name\" \"$notification_members\" \"$mcp_attribution_members\")\n",
+      "new": "  data_members=$(gram_hooks_join_members \"$prompt\" \"$message_members\" \"$tool_members\" \"$mcp_members\" \"$usage_members\" \"$skill_name\" \"$notification_members\")\n"
+    },
+    {
+      "old": "fi\nif type gram_hooks_enrich_claude_transcript_attribution >/dev/null 2>&1; then\n  provider_payload=\"$(gram_hooks_enrich_claude_transcript_attribution \"$provider_payload\")\"\n",
+      "new": ""
+    },
+    {
+      "old": "}\n\n# gram_hooks_claude_transcript_attribution_from reads a Claude session\n# transcript (JSONL) and prints a compact JSON array of per-request MCP\n# attribution entries. Assistant rows carry requestId plus the UNREDACTED\n# attributionMcpServer / attributionMcpTool names that Claude masks to\n# \"custom\" on its OTEL telemetry; the server joins these on request_id to\n# restore the redacted names on staged telemetry rows.\ngram_hooks_claude_transcript_attribution_from() {\n  local path=\"$1\"\n  [ -n \"$path\" ] && [ -r \"$path\" ] || return 0\n  # First pass streams the JSONL line-by-line (no slurp of a potentially\n  # large transcript); the second pass slurps only the tiny filtered set to\n  # dedupe by request id (the last row for a request wins, matching how the\n  # transcript finalizes attribution). Required fields must be non-empty\n  # strings and a malformed tool coerces to \"\" \u2014 Stop is a blocking hook, so\n  # one malformed transcript row must skip, not poison the ingest payload.\n  jq -c 'select(.type == \"assistant\"\n                and ((.requestId | type) == \"string\" and .requestId != \"\")\n                and ((.attributionMcpServer | type) == \"string\" and .attributionMcpServer != \"\"))\n         | {request_id: .requestId, mcp_server: .attributionMcpServer,\n            mcp_tool: (if (.attributionMcpTool | type) == \"string\" then .attributionMcpTool else \"\" end)}' \\\n    \"$path\" 2>/dev/null | jq -c -s 'group_by(.request_id) | map(last)' 2>/dev/null\n}\n\ngram_hooks_enrich_claude_transcript_attribution() {\n  local input=\"$1\"\n  if ! command -v jq >/dev/null 2>&1; then\n    printf '%s' \"$input\"\n    return\n  fi\n  local event path\n  event=$(printf '%s' \"$input\" | jq -r '.hook_event_name // empty' 2>/dev/null) || event=\"\"\n  case \"$event\" in\n    Stop|SessionEnd)\n      # Stop runs at every turn boundary; SessionEnd runs once at teardown.\n      # Claude writes a turn's final api_request attribution to the transcript\n      # a beat after Stop fires, so Stop reliably captures every request except\n      # that turn's last one. A later Stop re-reads the whole transcript and\n      # backfills the previous turn's straggler (extraction is idempotent), but\n      # a session's final turn has no next Stop \u2014 SessionEnd, firing after the\n      # transcript is finalized, is the backstop that recovers it.\n      path=$(printf '%s' \"$input\" | jq -r '.transcript_path // empty' 2>/dev/null) || path=\"\"\n      ;;\n    SubagentStop)\n      # Subagent transcripts live in separate files; the payload points at\n      # the subagent's own transcript.\n      path=$(printf '%s' \"$input\" | jq -r '.agent_transcript_path // .transcript_path // empty' 2>/dev/null) || path=\"\"\n      ;;\n    *)\n      printf '%s' \"$input\"\n      return\n      ;;\n  esac\n  local attribution\n  attribution=\"$(gram_hooks_claude_transcript_attribution_from \"$path\")\"\n  case \"$attribution\" in\n    \\[*)\n      ;;\n    *)\n      printf '%s' \"$input\"\n      return\n      ;;\n  esac\n  if [ \"$attribution\" = \"[]\" ]; then\n    printf '%s' \"$input\"\n    return\n  fi\n  printf '%s' \"$input\" | jq -c --argjson attribution \"$attribution\" '. + {mcp_attribution: $attribution}' 2>/dev/null || printf '%s' \"$input\"\n",
+      "new": ""
+    },
+    {
+      "old": "    claude:SubagentStop) printf 'usage.reported' ;;\n",
+      "new": ""
+    },
+    {
+      "old": "    \"SubagentStop\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"bash \\\"$CLAUDE_PLUGIN_ROOT/hooks/hook.sh\\\"\",\n            \"async\": true\n          }\n        ]\n      }\n    ],\n",
+      "new": ""
+    }
+  ],
+  "files": {
+    "default/cursor-plugins/synthetic-example-observability-cursor/hooks/hook.sh": [
+      0, 1
+    ],
+    "default/synthetic-example-observability/hooks/hook.sh": [2, 3, 0, 1],
+    "default/synthetic-example-observability/hooks/hooks.json": [4],
+    "default/synthetic-example-observability-codex/hooks/hook.sh": [0],
+    "observability-mode/cursor-plugins/synthetic-example-observability-cursor/hooks/hook.sh": [
+      0, 1
+    ],
+    "observability-mode/synthetic-example-observability/hooks/hook.sh": [
+      2, 3, 0, 1
+    ],
+    "observability-mode/synthetic-example-observability/hooks/hooks.json": [4],
+    "observability-mode/synthetic-example-observability-codex/hooks/hook.sh": [
+      0
+    ],
+    "observability-mode-browser-login/cursor-plugins/synthetic-example-observability-cursor/hooks/hook.sh": [
+      0, 1
+    ],
+    "observability-mode-browser-login/synthetic-example-observability/hooks/hook.sh": [
+      2, 3, 0, 1
+    ],
+    "observability-mode-browser-login/synthetic-example-observability/hooks/hooks.json": [
+      4
+    ],
+    "observability-mode-browser-login/synthetic-example-observability-codex/hooks/hook.sh": [
+      0
+    ]
+  }
+}

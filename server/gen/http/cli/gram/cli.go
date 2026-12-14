@@ -2369,6 +2369,7 @@ func ParseEndpoint(
 
 		organizationsListSetupTasksFlags             = flag.NewFlagSet("list-setup-tasks", flag.ExitOnError)
 		organizationsListSetupTasksIncludeHiddenFlag = organizationsListSetupTasksFlags.String("include-hidden", "", "")
+		organizationsListSetupTasksTaskKeyFlag       = organizationsListSetupTasksFlags.String("task-key", "", "")
 		organizationsListSetupTasksSessionTokenFlag  = organizationsListSetupTasksFlags.String("session-token", "", "")
 
 		organizationsUpdateSetupTaskFlags            = flag.NewFlagSet("update-setup-task", flag.ExitOnError)
@@ -12515,7 +12516,7 @@ func ParseEndpoint(
 				data, err = organizationsc.BuildGenerateWorkOSAdminPortalLinkPayload(*organizationsGenerateWorkOSAdminPortalLinkBodyFlag, *organizationsGenerateWorkOSAdminPortalLinkSessionTokenFlag)
 			case "list-setup-tasks":
 				endpoint = c.ListSetupTasks()
-				data, err = organizationsc.BuildListSetupTasksPayload(*organizationsListSetupTasksIncludeHiddenFlag, *organizationsListSetupTasksSessionTokenFlag)
+				data, err = organizationsc.BuildListSetupTasksPayload(*organizationsListSetupTasksIncludeHiddenFlag, *organizationsListSetupTasksTaskKeyFlag, *organizationsListSetupTasksSessionTokenFlag)
 			case "update-setup-task":
 				endpoint = c.UpdateSetupTask()
 				data, err = organizationsc.BuildUpdateSetupTaskPayload(*organizationsUpdateSetupTaskBodyFlag, *organizationsUpdateSetupTaskSessionTokenFlag)
@@ -24425,6 +24426,7 @@ func organizationsListSetupTasksUsage() {
 	// Header with flags
 	fmt.Fprintf(os.Stderr, "%s [flags] organizations list-setup-tasks", os.Args[0])
 	fmt.Fprint(os.Stderr, " -include-hidden BOOL")
+	fmt.Fprint(os.Stderr, " -task-key STRING")
 	fmt.Fprint(os.Stderr, " -session-token STRING")
 	fmt.Fprintln(os.Stderr)
 
@@ -24434,11 +24436,12 @@ func organizationsListSetupTasksUsage() {
 
 	// Flags list
 	fmt.Fprintln(os.Stderr, `    -include-hidden BOOL: `)
+	fmt.Fprintln(os.Stderr, `    -task-key STRING: `)
 	fmt.Fprintln(os.Stderr, `    -session-token STRING: `)
 
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, "Example:")
-	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "organizations list-setup-tasks --include-hidden false --session-token \"abc123\"")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "organizations list-setup-tasks --include-hidden false --task-key \"abc123\" --session-token \"abc123\"")
 }
 
 func organizationsUpdateSetupTaskUsage() {
@@ -25789,7 +25792,7 @@ func pluginsPublishPluginsUsage() {
 
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, "Example:")
-	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "plugins publish-plugins --body '{\n      \"github_usernames\": [\n         \"abc123\"\n      ]\n   }' --session-token \"abc123\" --project-slug-input \"abc123\"")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "plugins publish-plugins --body '{\n      \"github_usernames\": [\n         \"abc123\"\n      ],\n      \"include_paused_plugins\": false\n   }' --session-token \"abc123\" --project-slug-input \"abc123\"")
 }
 
 func pluginsGetMarketplaceSettingsUsage() {
@@ -35317,8 +35320,8 @@ func adminUsage() {
 	fmt.Fprintln(os.Stderr, `    run-organization-encryption: Starts a background run for one organization's use case: in dual_write it converts waiting values and verifies both copies, and in org_kms it finishes destroying the platform-key copies after finalize. Joins a run already in progress. Returns at once with the current state.`)
 	fmt.Fprintln(os.Stderr, `    finalize-organization-encryption: Moves one organization's use case from dual_write to org_kms, then starts a run that destroys its platform-key copies, including every unreadable value. Irreversible: rollback is no longer possible afterwards. Refused unless no value waits for an organization-key copy, every value is attributed to the organization, a clean verification ran since the last backfill, the use case spent the minimum time in dual_write, the confirmation matches, and the acknowledged unreadable count matches the count when finalize runs.`)
 	fmt.Fprintln(os.Stderr, `    list-plugin-repository-migrations: Lists plugin repositories across organizations for verified staff and reports whether each is bound to a trusted GitHub repository ID.`)
-	fmt.Fprintln(os.Stderr, `    apply-plugin-repository-migrations: Verifies repository bindings and, unless dry_run is true, records them for the specified projects. An entry with replace_repository_id retires the project's current binding and records the verified repository in its place.`)
-	fmt.Fprintln(os.Stderr, `    reprovision-plugin-repository: Provisions a new private repository for one project as a separate recovery operation. Without replace_repository_id the project must be unbound; with it, the current binding is retired and replaced. Requires the organization to be cleared for the current hooks version.`)
+	fmt.Fprintln(os.Stderr, `    apply-plugin-repository-migrations: Verifies repository bindings and, unless dry_run is true, records them for the specified projects. Attestation can backfill an unbound project or update the location of the same repository. A different repository cannot inherit the marketplace URL through attestation; use the separate reprovision operation to create a new private replacement.`)
+	fmt.Fprintln(os.Stderr, `    reprovision-plugin-repository: Provisions a new private repository for one project as a separate recovery operation. Without replace_repository_id the project must be unbound; with it, the current binding is retired and replaced. Existing repositories cannot be adopted as replacements through attestation. Requires the organization to be cleared for the current hooks version.`)
 	fmt.Fprintln(os.Stderr, `    list-organization-user-session-issuers: List an organization's user_session_issuers, organization-owned and project-specific, each with the number of live MCP servers attached to it, how many of those are hosted, and whether Platform MCP setup created it. Requires platform admin.`)
 	fmt.Fprintln(os.Stderr, `    create-organization-user-session-issuer: Create the first organization-owned user_session_issuer in the named organization, with the default session limits new MCP sign-ins get, as a shared authorization server on the server URL. Refused with 409 when the organization already has a live organization-owned issuer, whatever its slug; project-specific issuers do not count. Recorded in the organization's audit log with the staff member as the actor. Requires platform admin.`)
 	fmt.Fprintln(os.Stderr, `    rename-organization-user-session-issuer: Rename an organization-owned user_session_issuer in the named organization, exactly as organizationUserSessionIssuers.update does when given only a slug. The slug is not part of any issuer URL, so clients and tokens are unaffected. Recorded in the organization's audit log with the staff member as the actor. Requires platform admin.`)
@@ -38653,7 +38656,7 @@ func adminApplyPluginRepositoryMigrationsUsage() {
 
 	// Description
 	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, `Verifies repository bindings and, unless dry_run is true, records them for the specified projects. An entry with replace_repository_id retires the project's current binding and records the verified repository in its place.`)
+	fmt.Fprintln(os.Stderr, `Verifies repository bindings and, unless dry_run is true, records them for the specified projects. Attestation can backfill an unbound project or update the location of the same repository. A different repository cannot inherit the marketplace URL through attestation; use the separate reprovision operation to create a new private replacement.`)
 
 	// Flags list
 	fmt.Fprintln(os.Stderr, `    -body JSON: `)
@@ -38673,7 +38676,7 @@ func adminReprovisionPluginRepositoryUsage() {
 
 	// Description
 	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, `Provisions a new private repository for one project as a separate recovery operation. Without replace_repository_id the project must be unbound; with it, the current binding is retired and replaced. Requires the organization to be cleared for the current hooks version.`)
+	fmt.Fprintln(os.Stderr, `Provisions a new private repository for one project as a separate recovery operation. Without replace_repository_id the project must be unbound; with it, the current binding is retired and replaced. Existing repositories cannot be adopted as replacements through attestation. Requires the organization to be cleared for the current hooks version.`)
 
 	// Flags list
 	fmt.Fprintln(os.Stderr, `    -body JSON: `)

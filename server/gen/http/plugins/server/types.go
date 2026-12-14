@@ -105,6 +105,10 @@ type RotateObservabilityCredentialRequestBody struct {
 type PublishPluginsRequestBody struct {
 	// GitHub usernames to add as collaborators on the repo.
 	GithubUsernames []string `form:"github_usernames,omitempty" json:"github_usernames,omitempty" xml:"github_usernames,omitempty"`
+	// Whether to publish pending edits of plugins with automatic sync paused.
+	// Defaults to true for manual sync; set false for observability setup or
+	// collaborator management.
+	IncludePausedPlugins *bool `form:"include_paused_plugins,omitempty" json:"include_paused_plugins,omitempty" xml:"include_paused_plugins,omitempty"`
 }
 
 // UpdateMarketplaceSettingsRequestBody is the type of the "plugins" service
@@ -365,6 +369,10 @@ type RotateObservabilityCredentialResponseBody struct {
 // GetPublishStatusResponseBody is the type of the "plugins" service
 // "getPublishStatus" endpoint HTTP response body.
 type GetPublishStatusResponseBody struct {
+	// Whether observability is enabled and the published marketplace carries the
+	// current hooks release and configuration. False when missing or deferred by
+	// the rollout.
+	ObservabilityPublished bool `form:"observability_published" json:"observability_published" xml:"observability_published"`
 	// Whether GitHub publishing is configured on the server.
 	Configured bool `form:"configured" json:"configured" xml:"configured"`
 	// Whether this project has a GitHub connection.
@@ -446,7 +454,9 @@ type GetMarketplaceSettingsResponseBody struct {
 	// otherwise default).
 	EffectiveName string `form:"effective_name" json:"effective_name" xml:"effective_name"`
 	// Whether this project's observability plugin is included in the published
-	// marketplace and installed by the device agent. Defaults to true when unset.
+	// marketplace and installed by the device agent. New marketplaces require
+	// explicit opt-in; existing publications retain observability when already
+	// enabled.
 	ObservabilityEnabled bool `form:"observability_enabled" json:"observability_enabled" xml:"observability_enabled"`
 }
 
@@ -4793,7 +4803,9 @@ type MarketplaceSettingsResultResponseBody struct {
 	// otherwise default).
 	EffectiveName string `form:"effective_name" json:"effective_name" xml:"effective_name"`
 	// Whether this project's observability plugin is included in the published
-	// marketplace and installed by the device agent. Defaults to true when unset.
+	// marketplace and installed by the device agent. New marketplaces require
+	// explicit opt-in; existing publications retain observability when already
+	// enabled.
 	ObservabilityEnabled bool `form:"observability_enabled" json:"observability_enabled" xml:"observability_enabled"`
 }
 
@@ -5079,6 +5091,7 @@ func NewRotateObservabilityCredentialResponseBody(res *plugins.RotateObservabili
 // result of the "getPublishStatus" endpoint of the "plugins" service.
 func NewGetPublishStatusResponseBody(res *plugins.PublishStatusResult) *GetPublishStatusResponseBody {
 	body := &GetPublishStatusResponseBody{
+		ObservabilityPublished:     res.ObservabilityPublished,
 		Configured:                 res.Configured,
 		Connected:                  res.Connected,
 		RepoOwner:                  res.RepoOwner,
@@ -8661,7 +8674,9 @@ func NewGetPublishStatusPayload(sessionToken *string, projectSlugInput *string) 
 // NewPublishPluginsPayload builds a plugins service publishPlugins endpoint
 // payload.
 func NewPublishPluginsPayload(body *PublishPluginsRequestBody, sessionToken *string, projectSlugInput *string) *plugins.PublishPluginsPayload {
-	v := &plugins.PublishPluginsPayload{}
+	v := &plugins.PublishPluginsPayload{
+		IncludePausedPlugins: body.IncludePausedPlugins,
+	}
 	if body.GithubUsernames != nil {
 		v.GithubUsernames = make([]string, len(body.GithubUsernames))
 		for i, val := range body.GithubUsernames {

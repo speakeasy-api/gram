@@ -9,10 +9,12 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
 	gen "github.com/speakeasy-api/gram/server/gen/admin"
+	agentrepo "github.com/speakeasy-api/gram/server/internal/agent/repo"
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/hooksrollout"
@@ -429,7 +431,7 @@ func TestPluginRepositoryMigrationReprovision(t *testing.T) {
 	require.Equal(t, "sealed-token", tokenEncrypted)
 	require.Equal(t, "org-sealed-token", tokenOrgEncrypted)
 	require.True(t, cleared)
-	require.JSONEq(t, `{"published_marketplace_name":"stable-name"}`, hooksSnapshot)
+	require.JSONEq(t, `{"published_marketplace_name":"stable-name","hooks_verified_absent":true,"observability_desired":true}`, hooksSnapshot)
 	_, err = svc.ReprovisionPluginRepository(staff, payload)
 	requirePluginRepositoryError(t, err, oops.CodeConflict)
 	require.Len(t, github.created, 1)
@@ -568,6 +570,8 @@ func TestPluginRepositoryMigrationReplace(t *testing.T) {
 
 	// Same repository at a new installation and name keeps publication state.
 	{
+		before, err := bindings.GetGitHubConnection(ctx, org.projectID)
+		require.NoError(t, err)
 		renamed := entry("501", "501")
 		renamed.RepositoryName = new("Plugin-Replace-Renamed")
 		require.Equal(t, "verified", apply(true, renamed))
@@ -580,6 +584,11 @@ func TestPluginRepositoryMigrationReplace(t *testing.T) {
 		require.Equal(t, int64(501), binding.RepositoryID)
 		require.Equal(t, reinstalled, binding.InstallationID)
 		require.Equal(t, "plugin-replace-renamed", binding.RepoName)
+		after, err := bindings.GetGitHubConnection(ctx, org.projectID)
+		require.NoError(t, err)
+		before.InstallationID, before.RepoOwner, before.RepoName = reinstalled, "publisher", "plugin-replace-renamed"
+		before.UpdatedAt = after.UpdatedAt // Relocation updates only the destination and modification timestamp.
+		require.Equal(t, before, after, "same-ID relocation preserves every publication and credential field")
 		state := readPluginRepositoryConnection(t, ctx, db, org.projectID)
 		require.Equal(t, pluginRepositoryConnectionState{reinstalled, "publisher", "plugin-replace-renamed", "plugin-replace", true}, state)
 		destination, err := bindings.GetPluginPublishDestination(ctx, org.projectID)
@@ -589,55 +598,21 @@ func TestPluginRepositoryMigrationReplace(t *testing.T) {
 			`metadata -> 'previous' ->> 'installation_id' = $3 AND metadata ->> 'installation_id' = $4`, "345", "346"))
 	}
 
-	// Another repository requires hooks clearance and definitive verification.
-	{
-		calls := len(github.verified)
-		require.Equal(t, "precondition_failed", apply(false, entry("600", "501")))
-		require.Len(t, github.verified, calls, "the hooks gate is checked before GitHub")
-		clearPluginRepositoryHooks(t, ctx, db, org.id)
-
-		// A transient error never authorizes a rebind; a refusal is a conflict.
-		verifyErr = errors.New("GitHub unavailable")
-		require.Equal(t, "unavailable", apply(false, entry("600", "501")))
-		verifyErr = fmt.Errorf("scoped token: %w", ghclient.ErrRepositoryNotAccessible)
-		require.Equal(t, "conflict", apply(false, entry("600", "501")))
-		binding, err := bindings.GetPluginRepositoryBinding(ctx, org.projectID)
-		require.NoError(t, err)
-		require.Equal(t, int64(501), binding.RepositoryID)
-		verifyErr = nil
-
-		require.Equal(t, "bound", apply(false, entry("600", "501")))
-		binding, err = bindings.GetPluginRepositoryBinding(ctx, org.projectID)
-		require.NoError(t, err)
-		require.Equal(t, int64(600), binding.RepositoryID)
-		require.Equal(t, "plugin-replace-renamed", binding.RepoName)
-		state := readPluginRepositoryConnection(t, ctx, db, org.projectID)
-		require.Equal(t, "plugin-replace", state.tokenHash)
-		require.False(t, state.published, "a different repository starts from an empty publication state")
-
-		// The retired binding keeps its repository ID reserved.
-		var retired bool
-		err = db.QueryRow(ctx, "SELECT project_id IS NULL FROM plugin_repository_bindings WHERE repository_id = 501").Scan(&retired) //nolint:glint // notestingrawsql: retired bindings have no project and no read query.
-		require.NoError(t, err)
-		require.True(t, retired)
-		calls = len(github.verified)
-		result, err := svc.ApplyPluginRepositoryMigrations(staff, &gen.ApplyPluginRepositoryMigrationsPayload{Entries: []*gen.AdminPluginRepositoryMigrationEntry{
-			{ProjectID: other.projectID.String(), RepositoryID: "501", Evidence: "record"},
-		}})
-		require.NoError(t, err)
-		require.Equal(t, "conflict", result.Items[0].Status)
-		require.Len(t, github.verified, calls)
-	}
+	// A different repository must be freshly created by Reprovision.
+	calls := len(github.verified)
+	require.Equal(t, "precondition_failed", apply(false, entry("600", "501")))
+	require.Len(t, github.verified, calls)
+	clearPluginRepositoryHooks(t, ctx, db, org.id)
 
 	// Reprovision replaces only the expected binding.
 	{
-		_, err := svc.ReprovisionPluginRepository(staff, &gen.ReprovisionPluginRepositoryPayload{ProjectID: org.projectID.String(), Reason: "repository deleted", ReplaceRepositoryID: new("501")})
+		_, err := svc.ReprovisionPluginRepository(staff, &gen.ReprovisionPluginRepositoryPayload{ProjectID: org.projectID.String(), Reason: "repository deleted", ReplaceRepositoryID: new("600")})
 		requirePluginRepositoryError(t, err, oops.CodeConflict)
-		_, err = svc.ReprovisionPluginRepository(staff, &gen.ReprovisionPluginRepositoryPayload{ProjectID: other.projectID.String(), Reason: "repository deleted", ReplaceRepositoryID: new("600")})
+		_, err = svc.ReprovisionPluginRepository(staff, &gen.ReprovisionPluginRepositoryPayload{ProjectID: other.projectID.String(), Reason: "repository deleted", ReplaceRepositoryID: new("501")})
 		requirePluginRepositoryError(t, err, oops.CodeConflict)
 		require.Empty(t, github.created)
 
-		result, err := svc.ReprovisionPluginRepository(staff, &gen.ReprovisionPluginRepositoryPayload{ProjectID: org.projectID.String(), Reason: "repository deleted", ReplaceRepositoryID: new("600")})
+		result, err := svc.ReprovisionPluginRepository(staff, &gen.ReprovisionPluginRepositoryPayload{ProjectID: org.projectID.String(), Reason: "repository deleted", ReplaceRepositoryID: new("501")})
 		require.NoError(t, err)
 		require.Equal(t, "publish_needed", result.Status)
 		require.Len(t, github.created, 1)
@@ -650,7 +625,7 @@ func TestPluginRepositoryMigrationReplace(t *testing.T) {
 		require.Equal(t, created.name, state.name)
 		require.Equal(t, "plugin-replace", state.tokenHash, "the marketplace install token is preserved")
 		require.Equal(t, 1, countPluginRepositoryAudit(t, ctx, db, org.projectID, audit.ActionPluginRepositoryReplace,
-			`metadata -> 'previous' ->> 'repository_id' = $3 AND (metadata ->> 'provisioned')::boolean AND metadata ->> 'evidence' = $4`, "600", "repository deleted"))
+			`metadata -> 'previous' ->> 'repository_id' = $3 AND (metadata ->> 'provisioned')::boolean AND metadata ->> 'evidence' = $4`, "501", "repository deleted"))
 	}
 }
 
@@ -684,6 +659,214 @@ func TestPluginRepositoryMigrationIDs(t *testing.T) {
 			t.Parallel()
 			_, err := parsePluginRepositoryProjectID(tc.value)
 			require.Error(t, err)
+		})
+	}
+}
+
+func TestPluginRepositoryReprovisionPreFingerprintWithoutFrozenName(t *testing.T) {
+	t.Parallel()
+	for _, choice := range []string{"unset", "enabled", "disabled"} {
+		t.Run(choice, func(t *testing.T) {
+			t.Parallel()
+			ctx, svc, db := newTestAdminService(t)
+			staff := withPlatformCredentialStaff(ctx)
+			seedPlatformCredentialStaff(t, db, platformCredentialStaffEmail, true)
+			org := seedPluginRepositoryMigration(t, ctx, db, "old-no-name")
+			if choice != "disabled" {
+				clearPluginRepositoryHooks(t, ctx, db, org.id)
+			} else {
+				require.False(t, plugins.HooksRolloutEligible(ctx, svc.logger, db, svc.staffOrg, org.id), "opt-out recovery must also work during a hooks hold")
+			}
+			q := pluginsrepo.New(db)
+			require.NoError(t, q.SetPublicationMetadataFixture(ctx, pluginsrepo.SetPublicationMetadataFixtureParams{ProjectID: org.projectID}))
+			require.NoError(t, q.DeleteMarketplaceSettingsFixture(ctx, org.projectID))
+			setting := pgtype.Bool{}
+			if choice != "unset" {
+				setting = pgtype.Bool{Bool: choice == "enabled", Valid: true}
+				_, err := q.UpsertMarketplaceSettings(ctx, pluginsrepo.UpsertMarketplaceSettingsParams{ProjectID: org.projectID, SetObservabilityEnabled: true, ObservabilityEnabled: setting})
+				require.NoError(t, err)
+			}
+			var keysBefore int
+			require.NoError(t, db.QueryRow(ctx, //nolint:glint // notestingrawsql: verify recovery never creates credentials.
+				`SELECT count(*) FROM api_keys WHERE project_id = $1`, org.projectID).Scan(&keysBefore))
+			before, err := q.GetGitHubConnection(ctx, org.projectID)
+			require.NoError(t, err)
+			require.True(t, plugins.EffectiveObservabilityEnabled(pgtype.Bool{}, before), "a legitimate unmigrated historical publication remains recognized")
+			github := &migrationGitHub{verify: func(migrationGitHubRepository) error { return nil }}
+			svc.SetPluginRepositoryGitHub(&plugins.GitHubConfig{Client: github, Org: "Publisher", InstallationID: testPluginRepositoryInstallation})
+			result, err := svc.ReprovisionPluginRepository(staff, &gen.ReprovisionPluginRepositoryPayload{ProjectID: org.projectID.String(), Reason: "historical identity unavailable"})
+			if choice == "unset" {
+				requirePluginRepositoryError(t, err, oops.CodeFailedPrecondition)
+				require.Contains(t, err.Error(), "marketplace settings")
+				require.Empty(t, github.created)
+				require.Empty(t, github.verified)
+				after, readErr := q.GetGitHubConnection(ctx, org.projectID)
+				require.NoError(t, readErr)
+				require.Equal(t, before, after, "rejected recovery preserves every source field")
+				_, readErr = q.GetPluginRepositoryBinding(ctx, org.projectID)
+				require.ErrorIs(t, readErr, pgx.ErrNoRows)
+				// Explicit replacement must reject the same ambiguity without
+				// retiring the old binding or changing its publication state.
+				require.NoError(t, q.InsertPluginRepositoryBinding(ctx, pluginsrepo.InsertPluginRepositoryBindingParams{ProjectID: org.projectID, RepositoryID: 500, InstallationID: testPluginRepositoryInstallation, RepoOwner: "publisher", RepoName: before.RepoName}))
+				originalBinding, readErr := q.GetPluginRepositoryBinding(ctx, org.projectID)
+				require.NoError(t, readErr)
+				_, err = svc.ReprovisionPluginRepository(staff, &gen.ReprovisionPluginRepositoryPayload{ProjectID: org.projectID.String(), Reason: "historical identity unavailable", ReplaceRepositoryID: new("500")})
+				requirePluginRepositoryError(t, err, oops.CodeFailedPrecondition)
+				binding, readErr := q.GetPluginRepositoryBinding(ctx, org.projectID)
+				require.NoError(t, readErr)
+				require.Equal(t, originalBinding, binding)
+				after, readErr = q.GetGitHubConnection(ctx, org.projectID)
+				require.NoError(t, readErr)
+				require.Equal(t, before, after)
+				require.Empty(t, github.created)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, "publish_needed", result.Status)
+			var keysAfter int
+			require.NoError(t, db.QueryRow(ctx, //nolint:glint // notestingrawsql: compare all project credentials before and after recovery.
+				`SELECT count(*) FROM api_keys WHERE project_id = $1`, org.projectID).Scan(&keysAfter))
+			require.Equal(t, keysBefore, keysAfter)
+			after, err := q.GetGitHubConnection(ctx, org.projectID)
+			require.NoError(t, err)
+			require.Equal(t, before.MarketplaceTokenHash, after.MarketplaceTokenHash)
+			require.False(t, after.PublishedFingerprint.Valid)
+			require.Nil(t, after.PublishedMcpFingerprints)
+			require.False(t, after.PublishedHooksVersion.Valid)
+			require.JSONEq(t, fmt.Sprintf(`{"hooks_verified_absent":true,"observability_desired":%t}`, choice != "disabled"), string(after.PublishedHooksConfig))
+			desired, err := plugins.ResolveObservabilityEnabled(ctx, q, org.projectID, setting)
+			require.NoError(t, err)
+			require.Equal(t, choice != "disabled", desired, "explicit desired opt-in survives, but is not publication evidence")
+			settings, err := q.GetMarketplaceSettings(ctx, org.projectID)
+			require.NoError(t, err)
+			require.Equal(t, setting, settings.ObservabilityEnabled)
+			rows, err := agentrepo.New(db).GetAgentPluginSet(ctx, agentrepo.GetAgentPluginSetParams{OrganizationID: org.id})
+			require.NoError(t, err)
+			require.NotEmpty(t, rows)
+			for _, row := range rows {
+				require.False(t, row.ObservabilityEnabled, "the retained token must never advertise hooks absent from the replacement, even when desired=true")
+			}
+		})
+	}
+}
+
+func TestPluginRepositoryReplacementPreservesInheritedDesiredIntent(t *testing.T) {
+	t.Parallel()
+	for _, path := range []string{"reprovision", "attested-replacement"} {
+		t.Run(path, func(t *testing.T) {
+			t.Parallel()
+			for _, choice := range []string{"unset", "enabled", "disabled"} {
+				t.Run(choice, func(t *testing.T) {
+					t.Parallel()
+					ctx, svc, db := newTestAdminService(t)
+					staff := withPlatformCredentialStaff(ctx)
+					seedPlatformCredentialStaff(t, db, platformCredentialStaffEmail, true)
+					org := seedPluginRepositoryMigration(t, ctx, db, "inherited-intent")
+					clearPluginRepositoryHooks(t, ctx, db, org.id)
+					q := pluginsrepo.New(db)
+					require.NoError(t, q.DeleteMarketplaceSettingsFixture(ctx, org.projectID))
+					desired := pgtype.Bool{}
+					if choice != "unset" {
+						desired = pgtype.Bool{Bool: choice == "enabled", Valid: true}
+						_, err := q.UpsertMarketplaceSettings(ctx, pluginsrepo.UpsertMarketplaceSettingsParams{ProjectID: org.projectID, SetObservabilityEnabled: true, ObservabilityEnabled: desired})
+						require.NoError(t, err)
+					}
+					before, err := plugins.ResolveObservabilityEnabled(ctx, q, org.projectID, desired)
+					require.NoError(t, err)
+					require.Equal(t, choice != "disabled", before)
+					require.NoError(t, q.InsertPluginRepositoryBinding(ctx, pluginsrepo.InsertPluginRepositoryBindingParams{ProjectID: org.projectID, RepositoryID: 500, InstallationID: testPluginRepositoryInstallation, RepoOwner: "publisher", RepoName: "inherited-intent"}))
+					github := &migrationGitHub{verify: func(migrationGitHubRepository) error { return nil }}
+					svc.SetPluginRepositoryGitHub(&plugins.GitHubConfig{Client: github, Org: "Publisher", InstallationID: testPluginRepositoryInstallation})
+					original, err := q.GetGitHubConnection(ctx, org.projectID)
+					require.NoError(t, err)
+					if path == "reprovision" {
+						result, err := svc.ReprovisionPluginRepository(staff, &gen.ReprovisionPluginRepositoryPayload{ProjectID: org.projectID.String(), Reason: "repository removed", ReplaceRepositoryID: new("500")})
+						require.NoError(t, err)
+						require.Equal(t, "publish_needed", result.Status)
+					} else {
+						result, err := svc.ApplyPluginRepositoryMigrations(staff, &gen.ApplyPluginRepositoryMigrationsPayload{Entries: []*gen.AdminPluginRepositoryMigrationEntry{{ProjectID: org.projectID.String(), RepositoryID: "600", ReplaceRepositoryID: new("500"), Evidence: "verified replacement identity"}}})
+						require.NoError(t, err)
+						require.Len(t, result.Items, 1)
+						require.Equal(t, "precondition_failed", result.Items[0].Status)
+						require.Contains(t, result.Items[0].Message, "Reprovision")
+						stored, err := q.GetGitHubConnection(ctx, org.projectID)
+						require.NoError(t, err)
+						require.Equal(t, original, stored)
+						return
+					}
+					// The first replacement has no published hooks version; a second
+					// replacement must retain its persisted desired intent anyway.
+					_, err = svc.ReprovisionPluginRepository(staff, &gen.ReprovisionPluginRepositoryPayload{ProjectID: org.projectID.String(), Reason: "replacement also unavailable", ReplaceRepositoryID: new("777")})
+					require.NoError(t, err)
+					after, err := plugins.ResolveObservabilityEnabled(ctx, q, org.projectID, desired)
+					require.NoError(t, err)
+					require.Equal(t, before, after, "effective desired capture must survive fresh reprovisioning")
+					stored, err := q.GetGitHubConnection(ctx, org.projectID)
+					require.NoError(t, err)
+					require.False(t, stored.PublishedHooksVersion.Valid)
+					require.Contains(t, string(stored.PublishedHooksConfig), `"hooks_verified_absent": true`)
+					require.Contains(t, string(stored.PublishedHooksConfig), fmt.Sprintf(`"observability_desired": %t`, before))
+					rows, err := agentrepo.New(db).GetAgentPluginSet(ctx, agentrepo.GetAgentPluginSetParams{OrganizationID: org.id})
+					require.NoError(t, err)
+					require.NotEmpty(t, rows)
+					for _, row := range rows {
+						require.False(t, row.ObservabilityEnabled, "intent never proves packages exist in the replacement")
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestPluginRepositoryMigrationReplacementRequiresFreshCreation(t *testing.T) {
+	t.Parallel()
+	// Repository contents cannot establish freshness: even a successful empty-main
+	// read says nothing about other refs or history exposed by the retained URL.
+	// All cases must stop before GitHub; there is deliberately no content-read fake.
+	for _, tc := range []struct{ name string }{
+		{name: "populated hooks"},
+		{name: "other populated target"},
+		{name: "successful empty main can retain refs and history"},
+		{name: "ordinary uninitialized target"},
+		{name: "missing branch or inaccessible or empty"},
+		{name: "read failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, svc, db := newTestAdminService(t)
+			staff := withPlatformCredentialStaff(ctx)
+			seedPlatformCredentialStaff(t, db, platformCredentialStaffEmail, true)
+			org := seedPluginRepositoryMigration(t, ctx, db, "replacement-proof")
+			clearPluginRepositoryHooks(t, ctx, db, org.id)
+			q := pluginsrepo.New(db)
+			require.NoError(t, q.InsertPluginRepositoryBinding(ctx, pluginsrepo.InsertPluginRepositoryBindingParams{ProjectID: org.projectID, RepositoryID: 500, InstallationID: testPluginRepositoryInstallation, RepoOwner: "publisher", RepoName: "replacement-proof"}))
+			before, err := q.GetGitHubConnection(ctx, org.projectID)
+			require.NoError(t, err)
+			beforeBinding, err := q.GetPluginRepositoryBinding(ctx, org.projectID)
+			require.NoError(t, err)
+			github := &migrationGitHub{
+				verify: func(migrationGitHubRepository) error {
+					t.Fatal("different-ID attestation must be refused before contacting GitHub")
+					return nil
+				},
+			}
+			svc.SetPluginRepositoryGitHub(&plugins.GitHubConfig{Client: github, Org: "Publisher", InstallationID: testPluginRepositoryInstallation})
+			for _, dryRun := range []bool{true, false} {
+				result, err := svc.ApplyPluginRepositoryMigrations(staff, &gen.ApplyPluginRepositoryMigrationsPayload{DryRun: dryRun, Entries: []*gen.AdminPluginRepositoryMigrationEntry{{ProjectID: org.projectID.String(), RepositoryID: "600", ReplaceRepositoryID: new("500"), Evidence: "identity verified"}}})
+				require.NoError(t, err)
+				require.Len(t, result.Items, 1)
+				require.Equal(t, "precondition_failed", result.Items[0].Status)
+				require.Contains(t, result.Items[0].Message, "Reprovision")
+				after, err := q.GetGitHubConnection(ctx, org.projectID)
+				require.NoError(t, err)
+				require.Equal(t, before, after, "refusal preserves all publication metadata, frozen name, URL, token hashes and encrypted credentials")
+				afterBinding, err := q.GetPluginRepositoryBinding(ctx, org.projectID)
+				require.NoError(t, err)
+				require.Equal(t, beforeBinding, afterBinding, "refusal must not retire the source or activate the target")
+			}
+			require.Empty(t, github.verified)
+			require.Empty(t, github.created)
+			require.Equal(t, 0, countPluginRepositoryAudit(t, ctx, db, org.projectID, audit.ActionPluginRepositoryReplace, "TRUE"))
 		})
 	}
 }

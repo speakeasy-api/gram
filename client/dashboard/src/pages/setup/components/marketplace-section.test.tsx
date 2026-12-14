@@ -16,13 +16,14 @@ vi.mock("@gram/client/react-query/publishStatus", () => ({
 const publishHook = vi.hoisted(() => ({
   options: undefined as { onError?: (error: unknown) => void } | undefined,
   toastError: vi.fn(),
+  mutate: vi.fn(),
 }));
 vi.mock("@gram/client/react-query/publishPlugins", () => ({
   usePublishPluginsMutation: (options?: {
     onError?: (error: unknown) => void;
   }) => {
     publishHook.options = options;
-    return { mutate: vi.fn(), isPending: false };
+    return { mutate: publishHook.mutate, isPending: false };
   },
 }));
 vi.mock("sonner", () => ({
@@ -33,8 +34,23 @@ vi.mock("sonner", () => ({
 }));
 vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({}) }));
 vi.mock("@/pages/plugins/PublishDialog", () => ({
-  PublishDialog: ({ open, mode }: { open: boolean; mode: string }) =>
-    open ? <div>Publish dialog: {mode}</div> : null,
+  PublishDialog: ({
+    open,
+    mode,
+    onPublish,
+  }: {
+    open: boolean;
+    mode: string;
+    onPublish: (users: string[]) => void;
+  }) =>
+    open ? (
+      <div>
+        Publish dialog: {mode}
+        <button onClick={() => onPublish(["collaborator"])}>
+          Confirm sharing
+        </button>
+      </div>
+    ) : null,
 }));
 
 afterEach(cleanup);
@@ -204,5 +220,56 @@ describe("MarketplaceSection", () => {
       screen.getByRole("button", { name: "Manage collaborators" }),
     );
     expect(screen.getByText("Publish dialog: manage")).toBeTruthy();
+  });
+});
+
+it("presents MCP distribution independently of optional observability", () => {
+  render(
+    <MarketplaceSection
+      index={1}
+      description="Publish approved MCP plugins."
+    />,
+  );
+  expect(
+    screen.getByText(
+      /marketplace for approved MCP plugins and optional observability/,
+    ),
+  ).toBeTruthy();
+  expect(
+    screen.getByText(
+      /Publishing does not require enabling conversation capture/,
+    ),
+  ).toBeTruthy();
+  expect(screen.queryByText(/ships with the observability plugin/)).toBeNull();
+});
+
+it("adds collaborators without releasing paused MCP edits", () => {
+  publishStatus.current = {
+    data: {
+      connected: true,
+      marketplaceUrl: "https://example.com/marketplace.git",
+      hasCollaborators: false,
+    },
+    isLoading: false,
+  };
+  render(
+    <MarketplaceSection
+      index={1}
+      requiresCollaborators
+      description="Share capture plugin"
+    />,
+  );
+  fireEvent.click(
+    screen.getByRole("button", { name: /manage collaborators/i }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Confirm sharing" }));
+  expect(publishHook.mutate).toHaveBeenCalledWith({
+    security: { sessionHeaderGramSession: "" },
+    request: {
+      publishPluginsRequestBody: {
+        githubUsernames: ["collaborator"],
+        includePausedPlugins: false,
+      },
+    },
   });
 });

@@ -206,16 +206,17 @@ func TestClientGrantFailureMessage(t *testing.T) {
 		tokenURL func(t *testing.T) string
 		headers  map[string]string
 		options  []func(*guardian.Policy)
-		secret   []string
-		logged   string
-		want     string
-		code     mcpconnectionattempts.Code
+		// Port details include their separator: bare digits also occur in telemetry timestamps and IDs.
+		secret []string
+		logged string
+		want   string
+		code   mcpconnectionattempts.Code
 	}{
 		{
 			name:     "refused address",
 			tokenURL: func(*testing.T) string { return "https://192.0.2.10:8443/oauth/token" },
 			options:  []func(*guardian.Policy){guardian.WithBlockedCIDRBlocks("192.0.2.0/24")},
-			secret:   []string{"192.0.2.10", "8443"},
+			secret:   []string{"192.0.2.10", ":8443"},
 			want:     address,
 			code:     mcpconnectionattempts.CodeAddressNotAllowed,
 		},
@@ -224,7 +225,7 @@ func TestClientGrantFailureMessage(t *testing.T) {
 			tokenURL: func(*testing.T) string { return "https://" + tokenHost + "/unused" },
 			headers:  map[string]string{"Mcp-Machine-Client-Id": "caller-client", "Mcp-Machine-Client-Secret": "caller-secret", "Mcp-Machine-Token-Url": "https://192.0.2.10:8443/oauth/token"},
 			options:  []func(*guardian.Policy){guardian.WithBlockedCIDRBlocks("192.0.2.0/24")},
-			secret:   []string{"192.0.2.10", "8443", "caller-secret"},
+			secret:   []string{"192.0.2.10", ":8443", "caller-secret"},
 			logged:   "192.0.2.10",
 			want:     address,
 		},
@@ -232,7 +233,7 @@ func TestClientGrantFailureMessage(t *testing.T) {
 			name:     "missing host",
 			tokenURL: func(*testing.T) string { return "https://" + tokenHost + ":8443/oauth/token" },
 			options:  []func(*guardian.Policy){resolving(&net.DNSError{Err: "no such host", Name: tokenHost, Server: "198.51.100.53:53", IsNotFound: true})},
-			secret:   []string{tokenHost, "198.51.100.53", "8443"},
+			secret:   []string{tokenHost, "198.51.100.53", ":8443"},
 			want:     address,
 			code:     mcpconnectionattempts.CodeAddressNotFound,
 		},
@@ -240,7 +241,7 @@ func TestClientGrantFailureMessage(t *testing.T) {
 			name:     "temporary lookup failure",
 			tokenURL: func(*testing.T) string { return "https://" + tokenHost + ":8443/oauth/token" },
 			options:  []func(*guardian.Policy){resolving(&net.DNSError{Err: "server misbehaving", Name: tokenHost, Server: "198.51.100.53:53", IsTemporary: true})},
-			secret:   []string{tokenHost, "198.51.100.53", "8443"},
+			secret:   []string{tokenHost, "198.51.100.53", ":8443"},
 			want:     unavailable,
 			code:     mcpconnectionattempts.CodeRemoteSessionUnavailable,
 		},
@@ -248,7 +249,7 @@ func TestClientGrantFailureMessage(t *testing.T) {
 			name:     "lookup timeout",
 			tokenURL: func(*testing.T) string { return "https://" + tokenHost + ":8443/oauth/token" },
 			options:  []func(*guardian.Policy){resolving(&net.DNSError{Err: "i/o timeout", Name: tokenHost, Server: "198.51.100.53:53", IsTimeout: true})},
-			secret:   []string{tokenHost, "198.51.100.53", "8443"},
+			secret:   []string{tokenHost, "198.51.100.53", ":8443"},
 			want:     unavailable,
 			code:     mcpconnectionattempts.CodeRemoteSessionUnavailable,
 		},
@@ -267,7 +268,7 @@ func TestClientGrantFailureMessage(t *testing.T) {
 			tokenURL: func(*testing.T) string { return "https://" + tokenHost + "/unused" },
 			headers:  map[string]string{"Mcp-Machine-Client-Id": "caller-client", "Mcp-Machine-Client-Secret": "caller-secret", "Mcp-Machine-Token-Url": "https://" + tokenHost + ":8443/oauth/token"},
 			options:  []func(*guardian.Policy){resolving(&net.DNSError{Err: "server misbehaving", Name: tokenHost, Server: "198.51.100.53:53", IsTemporary: true})},
-			secret:   []string{tokenHost, "198.51.100.53", "8443", "caller-secret"},
+			secret:   []string{tokenHost, "198.51.100.53", ":8443", "caller-secret"},
 			logged:   tokenHost,
 			want:     unavailable,
 		},
@@ -321,7 +322,7 @@ func TestClientGrantFailureMessage(t *testing.T) {
 				t.Helper()
 				return answering(t, http.StatusInternalServerError, `stack-detail at 10.1.2.3:5432`)
 			},
-			secret: []string{"stack-detail", "10.1.2.3", "5432"},
+			secret: []string{"stack-detail", "10.1.2.3", ":5432"},
 			logged: "stack-detail",
 			want:   unavailable,
 			code:   mcpconnectionattempts.CodeRemoteSessionUnavailable,

@@ -11,7 +11,7 @@ import { toast } from "sonner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { RequireScope } from "@/components/require-scope";
-import { useOrganization } from "@/contexts/Auth";
+import { useOrganization, useUser } from "@/contexts/Auth";
 import {
   buildOrganizationSetupTasksQuery,
   invalidateOrganizationSetupTasks,
@@ -201,12 +201,30 @@ function SetupWizardInner(): JSX.Element {
   const navigate = useNavigate();
   const organization = useOrganization();
   const queryClient = useQueryClient();
-  // Hidden cards stay out of the walk.
+  // Capture is optional, but its explicit URL (including legacy redirects)
+  // must remain usable without changing the organization's required task list.
+  const user = useUser();
+  const linkKey = searchParams.get(TASK_PARAM) ?? "";
+  const legacyAssignment = linkKey === "claude-plugin-registration";
+  const linkedKey = setupTaskKeyForSlug(linkKey);
+  const optionalCapture =
+    legacyAssignment ||
+    linkedKey === "claude-org-instructions" ||
+    linkedKey === "claude-desktop";
   const client = useGramContext();
   const setupTasks = useQuery(
     buildOrganizationSetupTasksQuery(client, organization.id, false, {
       retry: false,
     }),
+  );
+  const captureTask = useQuery(
+    buildOrganizationSetupTasksQuery(
+      client,
+      organization.id,
+      false,
+      { retry: false, enabled: optionalCapture },
+      "claude-org-instructions",
+    ),
   );
   const updateTask = useUpdateSetupTaskMutation();
   // Complete and support await a round trip; a second click while the first
@@ -219,7 +237,44 @@ function SetupWizardInner(): JSX.Element {
 
   // The walk is over cards. A group has no card of its own: it names the
   // section its cards sit in, and its status follows theirs.
-  const listed = setupTasks.data?.tasks ?? [];
+  const visible = (setupTasks.data?.tasks ?? []).filter((task) => !task.hidden);
+  const optionalTask = optionalCapture
+    ? captureTask.data?.tasks.find(
+        (task) => task.key === "claude-org-instructions",
+      )
+    : undefined;
+  // Pre-split emails assigned capture using the registration key. Consult the
+  // retained assignment rather than opening unrelated distribution. This only
+  // chooses a card; the service still authorizes every mutation.
+  const assignedToUser = (task: SetupTask | undefined) =>
+    !!task?.assignee &&
+    (task.assignee.userId
+      ? task.assignee.userId === user.id
+      : task.assignee.email.toLowerCase() === user.email.toLowerCase());
+  const distribution = visible.find(
+    (task) => task.key === "claude-plugin-registration",
+  );
+  const requestedKey =
+    legacyAssignment && assignedToUser(optionalTask)
+      ? "claude-org-instructions"
+      : linkedKey;
+  const directCapture = requestedKey === "claude-org-instructions";
+  const distributionFallback =
+    requestedKey === "claude-desktop" ? distribution : undefined;
+  const policyIndex = visible.findIndex(
+    (task) => task.key === "configure-policies",
+  );
+  const optionalIndex = policyIndex < 0 ? visible.length : policyIndex;
+  const listed =
+    optionalTask &&
+    (!legacyAssignment || directCapture) &&
+    !visible.some((task) => task.key === optionalTask.key)
+      ? [
+          ...visible.slice(0, optionalIndex),
+          optionalTask,
+          ...visible.slice(optionalIndex),
+        ]
+      : visible;
   const tasks = listed.filter((task) => !task.group);
   const groups = new Map(
     listed.filter((task) => task.group).map((task) => [task.key, task]),
@@ -229,14 +284,21 @@ function SetupWizardInner(): JSX.Element {
   // that names nothing here — resume at the first card still open; every card
   // done lands on the last so the reader can see they are finished. A group's
   // name opens its first open card.
-  const requestedKey = setupTaskKeyForSlug(searchParams.get(TASK_PARAM) ?? "");
-  const requestedCards = groups.has(requestedKey ?? "")
-    ? tasks.filter((task) => task.parentKey === requestedKey)
-    : tasks.filter((task) => task.key === requestedKey);
+  const requestedCards =
+    groups.has(requestedKey ?? "") || requestedKey === "claude-desktop"
+      ? tasks.filter((task) => task.parentKey === requestedKey)
+      : tasks.filter((task) => task.key === requestedKey);
   const requested =
-    requestedCards.find((task) => task.status !== "done") ?? requestedCards[0];
+    requestedCards.find((task) => task.status !== "done") ??
+    requestedCards[0] ??
+    distributionFallback;
   const firstOpen = tasks.find((task) => task.status !== "done");
-  const current = requested ?? firstOpen ?? tasks[tasks.length - 1];
+  const current =
+    legacyAssignment && captureTask.isPending
+      ? undefined
+      : directCapture
+        ? optionalTask
+        : (requested ?? firstOpen ?? tasks[tasks.length - 1]);
   const prerequisiteMessage = current?.blockedBy.length
     ? `Complete these prerequisites first: ${current.blockedBy
         .map((key) => tasks.find((task) => task.key === key)?.title ?? key)
@@ -324,6 +386,15 @@ function SetupWizardInner(): JSX.Element {
     guarded(async () => {
       if (!current) return;
       if (current.completedByFact) return advance();
+      if (
+        current.key === "claude-org-instructions" &&
+        current.status !== "done"
+      ) {
+        toast.error(
+          "Capture a Cowork conversation before completing this task, or skip it for now.",
+        );
+        return;
+      }
       if (await setStatus("done", "Failed to complete setup task")) {
         toast.success(`${current.title} completed`);
         advance();
@@ -339,7 +410,16 @@ function SetupWizardInner(): JSX.Element {
     });
 
   let content: JSX.Element | null = null;
-  if (setupTasks.isError) {
+  // Refetch failures retain current-organization data. Keep the card mounted
+  // so its selected plan and inline evidence retry survive a failed check.
+  // An optional lookup needs the requested task, not just a cached empty list.
+  const queryError =
+    (setupTasks.isError && setupTasks.data === undefined) ||
+    (optionalCapture &&
+      captureTask.isError &&
+      !optionalTask &&
+      !distributionFallback);
+  if (queryError) {
     content = (
       <Alert variant="error">
         <div>
@@ -348,14 +428,43 @@ function SetupWizardInner(): JSX.Element {
           <Button
             className="mt-3"
             variant="secondary"
-            onClick={() => void setupTasks.refetch()}
+            onClick={() => {
+              void setupTasks.refetch();
+              if (optionalCapture) void captureTask.refetch();
+            }}
           >
             Retry
           </Button>
         </div>
       </Alert>
     );
-  } else if (setupTasks.isSuccess && !current) {
+  } else if (
+    !legacyAssignment &&
+    optionalCapture &&
+    captureTask.isSuccess &&
+    !optionalTask &&
+    !distributionFallback
+  ) {
+    content = (
+      <Alert variant="info">
+        <div>
+          <AlertTitle>Optional capture setup unavailable</AlertTitle>
+          <AlertDescription>
+            Claude Desktop capture is not available for this organization’s
+            current setup. Choose a required task from the rail or return to the
+            dashboard.
+          </AlertDescription>
+          <Button className="mt-3" variant="secondary" onClick={leave}>
+            Go to dashboard
+          </Button>
+        </div>
+      </Alert>
+    );
+  } else if (
+    (!optionalCapture || (legacyAssignment && captureTask.isSuccess)) &&
+    setupTasks.isSuccess &&
+    !current
+  ) {
     content = (
       <Alert variant="info">
         <div>
@@ -394,6 +503,16 @@ function SetupWizardInner(): JSX.Element {
         )}
         <SetupTaskContent
           taskKey={current.key}
+          completionConfirmed={
+            current.completedByFact ||
+            (current.key !== "claude-org-instructions" &&
+              current.status === "done")
+          }
+          onRefreshEvidence={() =>
+            invalidateOrganizationSetupTasks(queryClient, organization.id, {
+              throwOnError: true,
+            })
+          }
           onComplete={() => void complete()}
           onSupport={() => void requestSupport()}
           onClose={() => {
@@ -421,7 +540,9 @@ function SetupWizardInner(): JSX.Element {
               onPick={pick}
             />
           }
-          loading={setupTasks.isPending}
+          loading={
+            setupTasks.isPending || (optionalCapture && captureTask.isPending)
+          }
           skeletonRows={6}
         >
           {content}

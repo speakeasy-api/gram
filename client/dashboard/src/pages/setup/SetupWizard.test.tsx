@@ -42,10 +42,12 @@ vi.mock("./components/setup-task-content", () => ({
     taskKey,
     onComplete,
     onSupport,
+    onRefreshEvidence,
   }: {
     taskKey: string;
     onComplete: () => void;
     onSupport: () => void;
+    onRefreshEvidence: () => Promise<void>;
   }) => (
     <div>
       <p>Content for {taskKey}</p>
@@ -63,6 +65,7 @@ vi.mock("./components/setup-task-content", () => ({
           </StepSection>
         </>
       )}
+      <button onClick={() => void onRefreshEvidence()}>Refresh evidence</button>
       <button onClick={onComplete}>Complete</button>
       <button onClick={onSupport}>Get support</button>
     </div>
@@ -79,6 +82,7 @@ vi.mock("@gram/client/react-query/_context.js", () => ({
 }));
 vi.mock("@/contexts/Auth", () => ({
   useOrganization: () => ({ id: "org-one" }),
+  useUser: () => ({ id: "user-one", email: "admin@example.test" }),
 }));
 // setup-cards pulls in every step, which needs the real module's exports.
 vi.mock("@tanstack/react-query", async (importOriginal) => ({
@@ -225,6 +229,82 @@ describe("SetupWizard", () => {
     expect(mocks.setupQuery).toHaveBeenCalledWith("client", "org-one", false, {
       retry: false,
     });
+  });
+
+  it("leaves optional capture out of the default required walk", () => {
+    mocks.setupQuery.mockReturnValue(
+      loaded([
+        ...tasks,
+        task("claude-org-instructions", "Optional Cowork capture", "todo", {
+          hidden: true,
+        }),
+      ]),
+    );
+    render(<SetupWizard />);
+    expect(screen.queryByText("Optional Cowork capture")).toBeNull();
+    expect(mocks.setupQuery).toHaveBeenCalledWith("client", "org-one", false, {
+      retry: false,
+    });
+  });
+
+  it.each(["claude-instructions", "claude-org-instructions", "claude-desktop"])(
+    "opens hidden capture explicitly via %s without including other hidden cards",
+    (slug) => {
+      mocks.searchParams = new URLSearchParams(`task=${slug}`);
+      mocks.setupQuery.mockImplementation((...args: unknown[]) =>
+        args[4] === "claude-org-instructions"
+          ? loaded([
+              task(
+                "claude-org-instructions",
+                "Optional Cowork capture",
+                "todo",
+                { hidden: true, parentKey: "claude-desktop" },
+              ),
+            ])
+          : loaded([
+              ...tasks,
+              task("configure-policies", "Configure policies", "todo"),
+            ]),
+      );
+      render(<SetupWizard />);
+      expect(mocks.setupQuery).toHaveBeenCalledWith(
+        "client",
+        "org-one",
+        false,
+        {
+          retry: false,
+          enabled: true,
+        },
+        "claude-org-instructions",
+      );
+      expect(rail().textContent).toContain("Set up identity provider");
+      expect(rail().textContent).toContain("Set up Anthropic observability");
+      expect(
+        screen.getByText("Content for claude-org-instructions"),
+      ).toBeTruthy();
+      expect(screen.queryByText("Unrelated hidden card")).toBeNull();
+      expect(
+        rail().textContent!.indexOf("Optional Cowork capture"),
+      ).toBeLessThan(rail().textContent!.indexOf("Configure policies"));
+    },
+  );
+
+  it("shows unavailable instead of an unrelated task for an ineligible optional capture route", () => {
+    mocks.searchParams = new URLSearchParams("task=claude-instructions");
+    mocks.setupQuery.mockImplementation((...args: unknown[]) =>
+      args[4] === "claude-org-instructions" ? loaded([]) : loaded(tasks),
+    );
+    render(<SetupWizard />);
+    expect(screen.getByText("Optional capture setup unavailable")).toBeTruthy();
+    expect(
+      screen.queryByText("Content for anthropic-observability"),
+    ).toBeNull();
+    expect(
+      screen.queryByText("Content for claude-org-instructions"),
+    ).toBeNull();
+    expect(rail().textContent).toContain("Set up identity provider");
+    expect(rail().textContent).toContain("Set up Anthropic observability");
+    expect(screen.queryByRole("button", { name: "Complete" })).toBeNull();
   });
 
   it("nests the open card's own sub-steps under it in the rail", () => {
@@ -482,4 +562,156 @@ describe("SetupWizard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(refetch).toHaveBeenCalledOnce();
   });
+});
+
+it("refuses a new manual capture completion but keeps Skip as navigation only", async () => {
+  mocks.setupQuery.mockReturnValue(
+    loaded([
+      task("claude-org-instructions", "Capture Cowork conversations"),
+      task("configure-policies", "Configure policies"),
+    ]),
+  );
+  mocks.searchParams = new URLSearchParams("task=claude-instructions");
+  render(<SetupWizard />);
+  fireEvent.click(screen.getByRole("button", { name: "Complete" }));
+  await waitFor(() =>
+    expect(mocks.toastError).toHaveBeenCalledWith(
+      "Capture a Cowork conversation before completing this task, or skip it for now.",
+    ),
+  );
+  expect(mocks.update).not.toHaveBeenCalled();
+  expect(mocks.setSearchParams).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Skip task" }));
+  expect(mocks.setSearchParams).toHaveBeenCalledOnce();
+  expect(mocks.update).not.toHaveBeenCalled();
+});
+it.each(["fact", "legacy"])(
+  "allows confirmed %s capture completion",
+  async (kind) => {
+    mocks.setupQuery.mockReturnValue(
+      loaded([
+        task(
+          "claude-org-instructions",
+          "Capture Cowork conversations",
+          "done",
+          { completedByFact: kind === "fact" },
+        ),
+        task("configure-policies", "Configure policies"),
+      ]),
+    );
+    mocks.searchParams = new URLSearchParams("task=claude-instructions");
+    render(<SetupWizard />);
+    fireEvent.click(screen.getByRole("button", { name: "Complete" }));
+    await waitFor(() => expect(mocks.setSearchParams).toHaveBeenCalledOnce());
+    if (kind === "fact") expect(mocks.update).not.toHaveBeenCalled();
+  },
+);
+
+it("refreshes organization setup queries and unlocks capture only after observing new evidence", async () => {
+  const capture = task(
+    "claude-org-instructions",
+    "Capture Cowork conversations",
+  );
+  const remaining = task("configure-policies", "Configure policies");
+  mocks.setupQuery.mockReturnValue(loaded([capture, remaining]));
+  mocks.searchParams = new URLSearchParams("task=claude-instructions");
+  const { rerender } = render(<SetupWizard />);
+
+  fireEvent.click(screen.getByRole("button", { name: "Refresh evidence" }));
+  await waitFor(() =>
+    expect(mocks.invalidate).toHaveBeenCalledWith({}, "org-one", {
+      throwOnError: true,
+    }),
+  );
+  // A successful refresh alone is not evidence of ingestion.
+  fireEvent.click(screen.getByRole("button", { name: "Complete" }));
+  expect(mocks.update).not.toHaveBeenCalled();
+  expect(mocks.setSearchParams).not.toHaveBeenCalled();
+  await waitFor(() =>
+    expect(
+      screen
+        .getByRole("button", { name: "Skip task" })
+        .hasAttribute("disabled"),
+    ).toBe(false),
+  );
+
+  mocks.setupQuery.mockReturnValue(
+    loaded([{ ...capture, status: "done", completedByFact: true }, remaining]),
+  );
+  rerender(<SetupWizard />);
+  fireEvent.click(screen.getByRole("button", { name: "Complete" }));
+  await waitFor(() => expect(mocks.setSearchParams).toHaveBeenCalledOnce());
+  expect(mocks.update).not.toHaveBeenCalled();
+});
+
+it.each([
+  "claude-plugin-registration",
+  "claude-mcp-distribution",
+  "claude-plugins",
+])(
+  "resolves assignment link %s without confusing capture and distribution",
+  (slug) => {
+    mocks.searchParams = new URLSearchParams(`task=${slug}`);
+    const capture = task(
+      "claude-org-instructions",
+      "Optional capture",
+      "in_progress",
+      {
+        hidden: true,
+        parentKey: "claude-desktop",
+        assignee: {
+          userId: "user-one",
+          email: "admin@example.test",
+        },
+      },
+    );
+    mocks.setupQuery.mockImplementation((...args: unknown[]) =>
+      args[4] === "claude-org-instructions"
+        ? loaded([capture])
+        : loaded([
+            task(
+              "claude-plugin-registration",
+              "Distribute MCP servers",
+              "in_progress",
+              { assignee: capture.assignee },
+            ),
+          ]),
+    );
+    render(<SetupWizard />);
+    expect(
+      screen.getByText(
+        `Content for ${slug === "claude-plugin-registration" ? "claude-org-instructions" : "claude-plugin-registration"}`,
+      ),
+    ).toBeTruthy();
+  },
+);
+
+it("does not reinterpret a legacy link using another member's capture assignment", () => {
+  mocks.searchParams = new URLSearchParams("task=claude-plugin-registration");
+  mocks.setupQuery.mockImplementation((...args: unknown[]) =>
+    args[4] === "claude-org-instructions"
+      ? loaded([
+          task("claude-org-instructions", "Optional capture", "in_progress", {
+            hidden: true,
+            parentKey: "claude-desktop",
+            assignee: {
+              userId: "another-user",
+              email: "other@example.test",
+            },
+          }),
+        ])
+      : loaded([task("claude-plugin-registration", "Distribute MCP servers")]),
+  );
+  render(<SetupWizard />);
+  expect(
+    screen.getByText("Content for claude-plugin-registration"),
+  ).toBeTruthy();
+  expect(screen.queryByText("Optional capture")).toBeNull();
+});
+
+it("shows an empty state when neither legacy assignment is available", () => {
+  mocks.searchParams = new URLSearchParams("task=claude-plugin-registration");
+  mocks.setupQuery.mockReturnValue(loaded([]));
+  render(<SetupWizard />);
+  expect(screen.getByText("Nothing to set up")).toBeTruthy();
 });

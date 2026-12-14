@@ -16,6 +16,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/auth"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	keysrepo "github.com/speakeasy-api/gram/server/internal/keys/repo"
+	pluginsrepo "github.com/speakeasy-api/gram/server/internal/plugins/repo"
 )
 
 func downloadClaudeWebPlugin(t *testing.T, ctx context.Context, ti *testInstance) (map[string][]byte, string) {
@@ -147,4 +148,20 @@ func TestClaudeWebObservabilityPlugin_RemintSparesLookalikeNames(t *testing.T) {
 
 	_, err = keysrepo.New(ti.conn).GetAPIKeyByKeyHash(ctx, lookalike.KeyHash)
 	require.NoError(t, err, "a user-chosen name is never revoked")
+}
+
+func TestClaudeWebObservabilityPlugin_RequiresProjectOptIn(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestPluginsService(t)
+	ac, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	require.NoError(t, pluginsrepo.New(ti.conn).DeleteMarketplaceSettingsFixture(ctx, *ac.ProjectID))
+	before, err := keysrepo.New(ti.conn).ListAPIKeysByOrganization(ctx, ac.ActiveOrganizationID)
+	require.NoError(t, err)
+	archive, err := ti.service.ClaudeWebObservabilityPlugin(ctx, ac.ActiveOrganizationID, ac.OrganizationSlug, *ac.ProjectID, *ac.ProjectSlug, ac.UserID)
+	require.Error(t, err)
+	require.Nil(t, archive)
+	after, err := keysrepo.New(ti.conn).ListAPIKeysByOrganization(ctx, ac.ActiveOrganizationID)
+	require.NoError(t, err)
+	require.Len(t, after, len(before), "an MCP-only download must not mint a scoped Hooks key")
 }

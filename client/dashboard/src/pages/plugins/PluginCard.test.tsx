@@ -182,6 +182,7 @@ describe("PluginCard sync status", () => {
   // not up to date, but this plugin is.
   const heldElsewhere: PublishStatusResult = {
     configured: true,
+    observabilityPublished: false,
     connected: true,
     upToDate: false,
     automaticSyncPending: false,
@@ -209,7 +210,12 @@ describe("PluginCard sync status", () => {
     renderCard(
       true,
       {},
-      { configured: true, connected: true, upToDate: false },
+      {
+        configured: true,
+        observabilityPublished: false,
+        connected: true,
+        upToDate: false,
+      },
     );
     expect(screen.getByText("Needs syncing")).toBeTruthy();
   });

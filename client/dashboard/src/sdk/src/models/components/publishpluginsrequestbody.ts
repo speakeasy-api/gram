@@ -10,11 +10,16 @@ export type PublishPluginsRequestBody = {
    * GitHub usernames to add as collaborators on the repo.
    */
   githubUsernames?: Array<string> | undefined;
+  /**
+   * Whether to publish pending edits of plugins with automatic sync paused. Defaults to true for manual sync; set false for observability setup or collaborator management.
+   */
+  includePausedPlugins?: boolean | undefined;
 };
 
 /** @internal */
 export type PublishPluginsRequestBody$Outbound = {
   github_usernames?: Array<string> | undefined;
+  include_paused_plugins?: boolean | undefined;
 };
 
 /** @internal */
@@ -24,10 +29,12 @@ export const PublishPluginsRequestBody$outboundSchema: z.ZodMiniType<
 > = z.pipe(
   z.object({
     githubUsernames: z.optional(z.array(z.string())),
+    includePausedPlugins: z.optional(z.boolean()),
   }),
   z.transform((v) => {
     return remap$(v, {
       githubUsernames: "github_usernames",
+      includePausedPlugins: "include_paused_plugins",
     });
   }),
 );

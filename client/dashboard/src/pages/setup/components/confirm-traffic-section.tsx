@@ -84,6 +84,7 @@ function DetectedClients({
 
 interface ConfirmTrafficSectionProps {
   index: number;
+  optional?: boolean;
   onConfirmed?: (confirmed: boolean) => void;
   /** What the admin should do to make an event show up. */
   description: string;
@@ -108,6 +109,7 @@ interface ConfirmTrafficSectionProps {
 // own.
 export function ConfirmTrafficSection({
   index,
+  optional = false,
   description,
   callout,
   matchesSource,
@@ -161,6 +163,7 @@ export function ConfirmTrafficSection({
       index={index}
       slug="confirm-traffic"
       title="Confirm traffic"
+      badge={optional ? "Optional" : undefined}
       description={description}
       complete={hasEvents}
       aside={<TrafficBadge hasEvents={hasEvents} />}

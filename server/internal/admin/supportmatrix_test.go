@@ -105,6 +105,21 @@ func TestSupportMatrixHTTP(t *testing.T) {
 	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
 }
 
+func TestSupportMatrixCoworkCapturePlans(t *testing.T) {
+	t.Parallel()
+	var catalog gen.SupportMatrix
+	require.NoError(t, json.Unmarshal(supportCatalog, &catalog))
+	for _, method := range catalog.Methods {
+		if method.ID != "cowork-org-instructions" {
+			continue
+		}
+		require.Contains(t, method.Plans, "Team and Enterprise plans: direct Cowork conversation capture")
+		require.Contains(t, method.Plans, "organization redirect instructions apply to Team only")
+		return
+	}
+	t.Fatal("Cowork capture method missing from support catalog")
+}
+
 func TestValidateSupportDraftUnicodeText(t *testing.T) {
 	t.Parallel()
 	var catalog gen.SupportMatrix

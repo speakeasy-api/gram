@@ -639,7 +639,10 @@ describe("plugin detail permission boundary", () => {
     state.pluginWrite = true;
     renderAdmin("overview");
     fireEvent.click(screen.getByRole("button", { name: "Sync" }));
-    expect(publish).toHaveBeenCalled();
+    expect(publish).toHaveBeenCalledWith({
+      security: { sessionHeaderGramSession: "" },
+      request: { publishPluginsRequestBody: { githubUsernames: [] } },
+    });
     for (const query of Object.values(assignments))
       expect(query).not.toHaveBeenCalled();
   });
@@ -700,3 +703,35 @@ describe("plugin detail permission boundary", () => {
 vi.mock("@/components/sources/SourceCard", () => ({
   SourceMcpIcon: () => null,
 }));
+
+// Exercise the separate manage callback even when captured before its dialog opens.
+const collaborators = vi.hoisted(() => ({
+  submit: undefined as ((users: string[]) => void) | undefined,
+}));
+vi.mock("./PublishDialog", () => ({
+  PublishDialog: ({
+    mode,
+    onPublish,
+  }: {
+    mode?: string;
+    onPublish: (users: string[]) => void;
+  }) => {
+    if (mode === "manage") collaborators.submit = onPublish;
+    return null;
+  },
+}));
+it("adds collaborators without releasing paused drafts", () => {
+  state.pluginWrite = true;
+  renderAdmin("overview");
+  expect(collaborators.submit).toBeDefined();
+  act(() => collaborators.submit?.(["example-user"]));
+  expect(publish).toHaveBeenCalledExactlyOnceWith({
+    security: { sessionHeaderGramSession: "" },
+    request: {
+      publishPluginsRequestBody: {
+        githubUsernames: ["example-user"],
+        includePausedPlugins: false,
+      },
+    },
+  });
+});

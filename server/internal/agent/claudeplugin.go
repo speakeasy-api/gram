@@ -24,6 +24,12 @@ type ClaudeObservabilityPlugins interface {
 	ClaudeWebObservabilityPlugin(ctx context.Context, orgID, orgSlug string, projectID uuid.UUID, projectSlug, userID string) ([]byte, error)
 }
 
+// claudeObservabilityVerifier is an internal preflight, not a polling or wire
+// contract. It may record repository evidence but must not mint a key.
+type claudeObservabilityVerifier interface {
+	VerifyClaudeObservabilityDownload(context.Context, string, uuid.UUID, []string) error
+}
+
 // WithClaudeObservabilityPlugins sets the renderer behind
 // getClaudeObservabilityPlugin. Nil reports the plugin as unavailable.
 func (s *Service) WithClaudeObservabilityPlugins(renderer ClaudeObservabilityPlugins) *Service {
@@ -67,6 +73,37 @@ func (s *Service) GetClaudeObservabilityPlugin(ctx context.Context, payload *gen
 	})
 	if err != nil {
 		return nil, nil, oops.E(oops.CodeUnexpected, err, "error listing agent plugins").LogError(ctx, s.logger)
+	}
+	if verifier, ok := s.claudePlugins.(claudeObservabilityVerifier); ok && mv.ObservabilityPluginRow(rows) == nil {
+		var verificationErr error
+		// Bound attempts to the initially authorized candidates. Before each
+		// attempt, recheck current assignments, opt-in and name ownership.
+		for _, candidate := range mv.ObservabilityPluginVerificationRows(rows) {
+			eligible := slices.ContainsFunc(mv.ObservabilityPluginVerificationRows(rows), func(row repo.GetAgentPluginSetRow) bool {
+				return row.ProjectID == candidate.ProjectID && !row.ObservabilityDownloadEnabled
+			})
+			if !eligible {
+				continue
+			}
+			if err := verifier.VerifyClaudeObservabilityDownload(ctx, organizationID, candidate.ProjectID, principals); err != nil && verificationErr == nil {
+				verificationErr = fmt.Errorf("verify Claude observability download: %w", err)
+			}
+			// Even a failed preflight may update evidence (including verified
+			// absence). Only the current authorized strict selector can render.
+			rows, err = s.repo.GetAgentPluginSet(ctx, repo.GetAgentPluginSetParams{OrganizationID: organizationID, PrincipalUrns: principals})
+			if err != nil {
+				return nil, nil, oops.E(oops.CodeUnexpected, err, "error listing verified agent plugins")
+			}
+			if mv.ObservabilityPluginRow(rows) != nil {
+				break
+			}
+			if verificationErr == nil {
+				verificationErr = oops.E(oops.CodeFailedPrecondition, nil, "The published Claude observability package could not be verified. Retry the download or ask an administrator to verify the published integration.")
+			}
+		}
+		if mv.ObservabilityPluginRow(rows) == nil && verificationErr != nil {
+			return nil, nil, verificationErr
+		}
 	}
 	row := mv.ObservabilityPluginRow(rows)
 	if row == nil || s.claudePlugins == nil {

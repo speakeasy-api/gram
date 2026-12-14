@@ -9,6 +9,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/auth"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	keysrepo "github.com/speakeasy-api/gram/server/internal/keys/repo"
+	"github.com/speakeasy-api/gram/server/internal/oops"
 )
 
 // claudeWebHooksKeyPurpose names the keys baked into plugins members upload to
@@ -28,6 +29,13 @@ func (s *Service) ClaudeWebObservabilityPlugin(ctx context.Context, orgID, orgSl
 		return nil, err
 	}
 
+	enabled, err := s.projectObservabilityEnabled(ctx, projectID)
+	if err != nil {
+		return nil, fmt.Errorf("resolve observability setting: %w", err)
+	}
+	if !enabled {
+		return nil, oops.E(oops.CodeNotFound, nil, "this project has no observability plugin")
+	}
 	publishedHooksConfig, err := s.publishedHooksConfig(ctx, projectID)
 	if err != nil {
 		return nil, fmt.Errorf("read published hooks config: %w", err)

@@ -8981,7 +8981,7 @@ paths:
         name: AdminListPluginRepositoryMigrations
   /admin/plugin-repository-migrations/apply:
     post:
-      description: Verifies repository bindings and, unless dry_run is true, records them for the specified projects. An entry with replace_repository_id retires the project's current binding and records the verified repository in its place.
+      description: Verifies repository bindings and, unless dry_run is true, records them for the specified projects. Attestation can backfill an unbound project or update the location of the same repository. A different repository cannot inherit the marketplace URL through attestation; use the separate reprovision operation to create a new private replacement.
       operationId: adminApplyPluginRepositoryMigrations
       requestBody:
         content:
@@ -9064,7 +9064,7 @@ paths:
         name: AdminApplyPluginRepositoryMigrations
   /admin/plugin-repository-migrations/reprovision:
     post:
-      description: Provisions a new private repository for one project as a separate recovery operation. Without replace_repository_id the project must be unbound; with it, the current binding is retired and replaced. Requires the organization to be cleared for the current hooks version.
+      description: Provisions a new private repository for one project as a separate recovery operation. Without replace_repository_id the project must be unbound; with it, the current binding is retired and replaced. Existing repositories cannot be adopted as replacements through attestation. Requires the organization to be cleared for the current hooks version.
       operationId: adminReprovisionPluginRepository
       requestBody:
         content:
@@ -17719,7 +17719,7 @@ components:
           format: uuid
         replace_repository_id:
           type: string
-          description: Replace an existing binding. Set to the repository ID the project is currently bound to; the entry is refused unless it matches. Omit to bind an unbound project.
+          description: Expected currently bound repository ID when verifying a rename or GitHub App reinstallation of the same repository. Different-ID replacement requires the separate reprovision operation. Omit to bind an unbound project.
           pattern: ^[0-9]+$
         repository_id:
           type: string
@@ -17727,7 +17727,7 @@ components:
           pattern: ^[0-9]+$
         repository_name:
           type: string
-          description: Current name of the repository to verify, under the configured owner. Only allowed with replace_repository_id; defaults to the recorded name.
+          description: Current name of the same repository to verify, under the configured owner. Only allowed with replace_repository_id; defaults to the recorded name. This cannot adopt a different repository.
           pattern: ^[A-Za-z0-9._-]+$
           maxLength: 100
       required:

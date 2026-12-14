@@ -3446,11 +3446,13 @@ func DecodeListSetupTasksRequest(mux goahttp.Muxer, decoder func(*http.Request) 
 		var payload *organizations.ListSetupTasksPayload
 		var (
 			includeHidden *bool
+			taskKey       *string
 			sessionToken  *string
 			err           error
 		)
+		qp := r.URL.Query()
 		{
-			includeHiddenRaw := r.URL.Query().Get("include_hidden")
+			includeHiddenRaw := qp.Get("include_hidden")
 			if includeHiddenRaw != "" {
 				v, err2 := strconv.ParseBool(includeHiddenRaw)
 				if err2 != nil {
@@ -3459,6 +3461,10 @@ func DecodeListSetupTasksRequest(mux goahttp.Muxer, decoder func(*http.Request) 
 				includeHidden = &v
 			}
 		}
+		taskKeyRaw := qp.Get("task_key")
+		if taskKeyRaw != "" {
+			taskKey = &taskKeyRaw
+		}
 		sessionTokenRaw := r.Header.Get("Gram-Session")
 		if sessionTokenRaw != "" {
 			sessionToken = &sessionTokenRaw
@@ -3466,7 +3472,7 @@ func DecodeListSetupTasksRequest(mux goahttp.Muxer, decoder func(*http.Request) 
 		if err != nil {
 			return payload, err
 		}
-		payload = NewListSetupTasksPayload(includeHidden, sessionToken)
+		payload = NewListSetupTasksPayload(includeHidden, taskKey, sessionToken)
 		if payload.SessionToken != nil {
 			if strings.Contains(*payload.SessionToken, " ") {
 				// Remove authorization scheme prefix (e.g. "Bearer")

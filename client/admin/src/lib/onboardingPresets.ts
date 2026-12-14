@@ -4,13 +4,12 @@ export const onboardingPresets = [
     id: "anthropic-enterprise",
     name: "Anthropic Enterprise Rollout",
     description:
-      "Connect identity and logging, then configure Claude administration, capture Claude Desktop conversations, observability, and initial security policies.",
+      "Connect identity and configure Claude administration, then distribute approved MCP servers to Claude Desktop. Finish with initial security policies. Add observability separately when needed.",
     stepSlugs: [
       "identity-provider",
-      "enable-logging",
       "anthropic-admin-controls",
-      "claude-desktop",
-      "anthropic-observability",
+      "distribute-servers",
+      "claude-plugin-registration",
       "configure-policies",
     ],
   },
@@ -18,7 +17,7 @@ export const onboardingPresets = [
     id: "coding-agent-observability",
     name: "Coding-Agent Observability",
     description:
-      "Connect identity and logging, instrument coding agents, confirm traffic, and configure initial security policies.",
+      "Connect identity, enable logging, instrument coding agents, and confirm traffic. Configure initial security policies last.",
     stepSlugs: [
       "identity-provider",
       "enable-logging",
@@ -30,12 +29,11 @@ export const onboardingPresets = [
     id: "managed-mcp-distribution",
     name: "Managed MCP Distribution",
     description:
-      "Connect identity and logging, configure initial security policies, then publish and distribute approved MCP servers through a marketplace.",
+      "Connect identity, then publish and distribute approved MCP servers through a marketplace without requiring observability setup. Configure initial security policies last.",
     stepSlugs: [
       "identity-provider",
-      "enable-logging",
-      "configure-policies",
       "distribute-servers",
+      "configure-policies",
     ],
   },
 ] as const;

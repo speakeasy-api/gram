@@ -46,42 +46,15 @@ func TestService_ListSetupTasksHidesCardsTheStackRulesOut(t *testing.T) {
 	ac, ok := contextvalues.GetAuthContext(ctx)
 	require.True(t, ok)
 
-	everyDefaultCard := []string{
-		"identity-provider", "enable-logging", "anthropic-observability",
-		"agent-observability", "instrument-agents", "confirm-traffic", "additional-agent-config",
-		"distribute-servers",
-		"claude-desktop", "claude-plugin-registration", "claude-org-instructions",
-		"platform-mcp", "anthropic-admin-controls", "configure-policies",
-	}
-
-	// Without a recorded stack nothing is hidden: an unknown stack is not an
-	// unsupported one.
+	everyDefaultCard := []string{"identity-provider", "anthropic-admin-controls", "cursor-admin-controls", "distribute-servers", "claude-plugin-registration", "platform-mcp", "configure-policies"}
+	// An unknown stack does not rule out either vendor's core controls.
 	require.Equal(t, everyDefaultCard, listedSetupTaskKeys(ctx, t, ti))
-
-	// Cursor and OpenAI lose the Anthropic cards, including Set up Claude
-	// Desktop, and keep MCP distribution, which the device agent delivers on
-	// any stack.
 	recordStack(ctx, t, ti, ac.ActiveOrganizationID, [2]string{"Cursor", "cursor-teams"}, [2]string{"OpenAI", "openai-enterprise"})
-	require.Equal(t, []string{
-		"identity-provider", "enable-logging",
-		"agent-observability", "instrument-agents", "confirm-traffic", "additional-agent-config",
-		"distribute-servers", "platform-mcp",
-		"configure-policies",
-	}, listedSetupTaskKeys(ctx, t, ti))
-
-	// Copilot alone also loses the provider integrations: none of their APIs
-	// belongs to GitHub.
+	require.Equal(t, []string{"identity-provider", "cursor-admin-controls", "distribute-servers", "platform-mcp", "configure-policies"}, listedSetupTaskKeys(ctx, t, ti))
 	recordStack(ctx, t, ti, ac.ActiveOrganizationID, [2]string{"GitHub", "github-copilot-business"})
-	require.Equal(t, []string{
-		"identity-provider", "enable-logging",
-		"agent-observability", "instrument-agents", "confirm-traffic",
-		"distribute-servers", "platform-mcp",
-		"configure-policies",
-	}, listedSetupTaskKeys(ctx, t, ti))
-
-	// Anthropic alone supports every card shown by default.
+	require.Equal(t, []string{"identity-provider", "distribute-servers", "platform-mcp", "configure-policies"}, listedSetupTaskKeys(ctx, t, ti))
 	recordStack(ctx, t, ti, ac.ActiveOrganizationID, [2]string{"Anthropic", "anthropic-team"})
-	require.Equal(t, everyDefaultCard, listedSetupTaskKeys(ctx, t, ti))
+	require.Equal(t, []string{"identity-provider", "anthropic-admin-controls", "distribute-servers", "claude-plugin-registration", "platform-mcp", "configure-policies"}, listedSetupTaskKeys(ctx, t, ti))
 }
 
 func TestService_ListSetupTasksShowsTheCursorCardOnlyToCursorStacks(t *testing.T) {
@@ -95,7 +68,7 @@ func TestService_ListSetupTasksShowsTheCursorCardOnlyToCursorStacks(t *testing.T
 	platformAuth.IsAdmin = true
 	platformCtx := contextvalues.SetAuthContext(ctx, &platformAuth)
 
-	// Staff turn the optional Cursor card on.
+	// A saved selection remains subject to stack applicability.
 	visible := false
 	_, err := ti.service.UpdateSetupTask(platformCtx, &gen.UpdateSetupTaskPayload{TaskKey: "cursor-admin-controls", Hidden: &visible})
 	require.NoError(t, err)

@@ -118,6 +118,10 @@ describe("organization navigation registration", () => {
         .filter(({ id }) => !denied.some((action) => action.id === id))
         .map(({ id }) => id),
     ).toEqual(["nav-org-billing-setup", "nav-org-billing-payment-method"]);
+    // Full-screen onboarding and per-card redirects are not launcher resources.
+    for (const id of ["nav-org-setup", "nav-org-setupTask"]) {
+      expect(allowed.some((action) => action.id === id)).toBe(false);
+    }
     // Tabs of a parent page stay out unless the route opts in.
     for (const id of [
       "nav-org-access-members",

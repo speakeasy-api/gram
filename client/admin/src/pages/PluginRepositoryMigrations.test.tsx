@@ -251,7 +251,7 @@ describe("plugin repository migrations", () => {
     });
   });
 
-  it("replaces a bound project's binding only with the expected current ID", async () => {
+  it("keeps same-ID verification separate from fresh repository replacement", async () => {
     await open();
     expect(
       screen.queryByRole("button", {
@@ -266,6 +266,14 @@ describe("plugin repository migrations", () => {
     const replace = within(
       await screen.findByRole("region", { name: "Replace repository binding" }),
     );
+    expect(
+      replace.getByRole("heading", { name: "Verify the same repository" }),
+    ).toBeTruthy();
+    expect(
+      replace.getByText(
+        /Existing repositories cannot inherit this marketplace URL/,
+      ),
+    ).toBeTruthy();
     fireEvent.change(replace.getByLabelText("GitHub repository ID"), {
       target: { value: "4321" },
     });

@@ -1385,11 +1385,14 @@ SELECT
         WHERE organization_features.organization_id = @organization_id
           AND organization_features.feature_name IN ('logs', 'tool_io_logs', 'session_capture')
           AND organization_features.deleted IS FALSE
-    )::boolean AS logging_enabled,
-    -- Any message stored from a Claude transcript upload (Cowork sessions
-    -- shipped on Stop) in one of the organization's projects. Served by the
-    -- partial chat_messages_claude_transcript_project_idx.
-    EXISTS (
+    )::boolean AS logging_enabled
+FROM organization_metadata
+WHERE organization_metadata.id = @organization_id;
+
+-- name: HasClaudeCaptureEvidence :one
+SELECT
+    -- Keep transcript uploads separate so their partial index remains usable.
+    COALESCE((EXISTS (
         SELECT 1
         FROM chat_messages
         WHERE chat_messages.origin = 'claude-transcript'
@@ -1399,9 +1402,27 @@ SELECT
               WHERE projects.organization_id = @organization_id
                 AND projects.deleted IS FALSE
           )
-    ) AS claude_transcript_captured
-FROM organization_metadata
-WHERE organization_metadata.id = @organization_id;
+    ) OR EXISTS (
+        SELECT 1
+        FROM chat_messages
+        WHERE chat_messages.source = 'cowork'
+          AND chat_messages.origin IS NULL
+          AND chat_messages.role = 'assistant'
+          AND chat_messages.external_message_id LIKE 'claude-reply:%'
+          AND chat_messages.tool_call_id IS NULL
+          -- Canonical assistant.responded ingestion trims and rejects blank
+          -- text, generates this reply ID, and never attaches tool calls.
+          -- Trust that identity for historical NULL metadata only; known zero
+          -- content or nonzero tool counts must still reject current writes.
+          AND (chat_messages.content_bytes > 0 OR chat_messages.content_bytes IS NULL)
+          AND (chat_messages.tool_call_count = 0 OR chat_messages.tool_call_count IS NULL)
+          AND chat_messages.project_id IN (
+              SELECT projects.id
+              FROM projects
+              WHERE projects.organization_id = @organization_id
+                AND projects.deleted IS FALSE
+          )
+    )), FALSE)::boolean AS claude_transcript_captured;
 
 -- name: GetOrganizationOnboardingSelection :many
 SELECT onboarding.preset AS onboarding_preset, task.task_key, task.hidden_at
@@ -1765,3 +1786,24 @@ SELECT 'tailscale_partner_gateway'::text AS signup_flow
 FROM organization_promotion_applications
 WHERE organization_id = @organization_id::text
 LIMIT 1;
+
+-- name: InsertSetupTaskTranscriptFixture :exec
+WITH project AS (
+    INSERT INTO projects (name, slug, organization_id)
+    VALUES ('Capture test', 'capture-test', @organization_id::text)
+    RETURNING id
+), chat AS (
+    INSERT INTO chats (project_id, organization_id)
+    SELECT id, @organization_id::text FROM project
+    RETURNING id, project_id
+)
+INSERT INTO chat_messages (chat_id, project_id, role, content, origin)
+SELECT id, project_id, 'user', 'Test conversation', 'claude-transcript' FROM chat;
+
+-- Model encrypted or historical metadata without reading protected fields.
+-- name: SetSetupTaskReplyMetadataFixture :exec
+UPDATE chat_messages
+SET content = '', tool_calls = NULL,
+    content_bytes = sqlc.narg(content_bytes)::integer,
+    tool_call_count = sqlc.narg(tool_call_count)::integer
+WHERE project_id = @project_id AND id = @id;

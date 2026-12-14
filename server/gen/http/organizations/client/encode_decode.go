@@ -3953,6 +3953,9 @@ func EncodeListSetupTasksRequest(encoder func(*http.Request) goahttp.Encoder) fu
 		if p.IncludeHidden != nil {
 			values.Add("include_hidden", fmt.Sprintf("%v", *p.IncludeHidden))
 		}
+		if p.TaskKey != nil {
+			values.Add("task_key", *p.TaskKey)
+		}
 		req.URL.RawQuery = values.Encode()
 		return nil
 	}

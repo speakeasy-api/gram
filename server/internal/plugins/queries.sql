@@ -1110,6 +1110,10 @@ WHERE c.installation_id = @installation_id
 -- slot can be reused by the project that now legitimately claims it.
 DELETE FROM plugin_github_connections WHERE project_id = @project_id;
 
+-- name: DeleteMarketplaceSettingsFixture :exec
+-- Restore pre-settings state to test first publication and legacy defaults.
+DELETE FROM project_marketplace_settings WHERE project_id = @project_id;
+
 -- name: GetMarketplaceSettings :one
 SELECT *
 FROM project_marketplace_settings
@@ -1152,7 +1156,7 @@ RETURNING *;
 -- set_* flag is true and otherwise keeps the stored value, so a name-only and an
 -- observability-only update running concurrently can't clobber each other. A
 -- NULL marketplace_name clears the override and falls back to the server-side
--- default; a NULL observability_enabled keeps the historical default (enabled).
+-- default; NULL observability_enabled inherits whether hooks were published.
 INSERT INTO project_marketplace_settings (project_id, marketplace_name, observability_enabled)
 VALUES (
   @project_id,
@@ -1599,3 +1603,35 @@ WHERE assignment.plugin_id = @plugin_id
   AND assignment.organization_id = @organization_id
   AND plugin.project_id = @project_id
 ORDER BY assignment.principal_urn;
+
+-- name: SetPublicationMetadataFixture :exec
+-- Test fixture: models historical and modern publication metadata shapes.
+UPDATE plugin_github_connections
+SET published_fingerprint = sqlc.narg(fingerprint),
+    published_mcp_fingerprints = sqlc.narg(mcp_fingerprints),
+    published_hooks_version = sqlc.narg(hooks_version),
+    published_hooks_config = sqlc.narg(hooks_config)
+WHERE project_id = @project_id;
+
+-- name: RecordVerifiedLegacyHooks :one
+-- Record authoritative repository evidence without changing last-published time.
+-- Compare the snapshot after GitHub I/O, including the explicit project choice,
+-- so concurrent publication/settings updates cannot be overwritten.
+UPDATE plugin_github_connections c
+SET published_hooks_version = CASE WHEN @has_hooks::boolean AND @expected_hooks_version::text = '' THEN 'legacy' ELSE published_hooks_version END,
+    published_hooks_config = @verified_hooks_config::jsonb
+WHERE c.id = @connection_id
+  AND c.project_id = @project_id
+  AND c.updated_at = @expected_updated_at
+  AND (c.published_hooks_config IS DISTINCT FROM @verified_hooks_config::jsonb
+       OR (@has_hooks::boolean AND @expected_hooks_version::text = ''))
+  AND c.published_hooks_config IS NOT DISTINCT FROM @expected_hooks_config::jsonb
+  AND c.published_mcp_fingerprints IS NOT DISTINCT FROM @expected_mcp_fingerprints::jsonb
+  AND COALESCE(c.published_hooks_version, '') = @expected_hooks_version::text
+  AND (SELECT s.observability_enabled FROM project_marketplace_settings s WHERE s.project_id = c.project_id)
+      IS NOT DISTINCT FROM sqlc.narg(expected_observability_enabled)::boolean
+  AND sqlc.narg(expected_observability_enabled)::boolean IS DISTINCT FROM FALSE
+  AND EXISTS (SELECT 1 FROM plugin_repository_bindings b
+    WHERE b.project_id = c.project_id AND b.id = sqlc.arg(expected_binding_id)::uuid AND b.repository_id = sqlc.arg(expected_repository_id)::bigint
+      AND b.installation_id=c.installation_id AND lower(b.repo_owner)=lower(c.repo_owner) AND lower(b.repo_name)=lower(c.repo_name))
+RETURNING c.*;

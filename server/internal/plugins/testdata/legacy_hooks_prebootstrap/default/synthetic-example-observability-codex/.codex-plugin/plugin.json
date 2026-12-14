@@ -1,0 +1,10 @@
+{
+  "name": "synthetic-example-observability-codex",
+  "version": "0.13.1700000000",
+  "description": "Speakeasy observability hooks for Synthetic Example. Install this plugin to forward tool events to your team's Speakeasy dashboard.",
+  "hooks": "./hooks/hooks.json",
+  "interface": {
+    "displayName": "Observability (Codex)",
+    "shortDescription": "Speakeasy observability hooks"
+  }
+}

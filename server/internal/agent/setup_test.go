@@ -203,6 +203,13 @@ func publishMarketplace(t *testing.T, ctx context.Context, conn *pgxpool.Pool, p
 		RepoName:       "plugins-" + token, // unique per (installation, owner, repo)
 	})
 	require.NoError(t, err)
+	// Most delivery tests model an already opted-in marketplace.
+	_, err = pluginsrepo.New(conn).UpsertMarketplaceSettings(ctx, pluginsrepo.UpsertMarketplaceSettingsParams{
+		ProjectID:               projectID,
+		SetObservabilityEnabled: true,
+		ObservabilityEnabled:    pgtype.Bool{Bool: true, Valid: true},
+	})
+	require.NoError(t, err)
 	if token != "" {
 		marketplacetokenstest.Plant(t, conn, projectID, token)
 	}

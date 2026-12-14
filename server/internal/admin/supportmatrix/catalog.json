@@ -480,7 +480,7 @@
       "id": "cowork-org-instructions",
       "name": "Cowork organization instructions",
       "vendor": "Anthropic",
-      "plans": "Team plans: supported; Enterprise plans: unsupported (uses the Compliance API and inference hooks); Personal accounts: unsupported",
+      "plans": "Team and Enterprise plans: direct Cowork conversation capture via the observability plugin; organization redirect instructions apply to Team only; Personal accounts: unsupported",
       "facts": {
         "org": {
           "status": "na",

@@ -7,9 +7,13 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	gen "github.com/speakeasy-api/gram/server/gen/organizations"
+	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/organizations"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
+	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
 // retiredDistributionSteps are the steps an older build mirrored before the
@@ -115,4 +119,43 @@ func TestSyncOnboardingStepsMovesPlaybooksOffRetiredSteps(t *testing.T) {
 	// A repointed playbook still validates, so staff can save it as it is.
 	_, err = organizations.UpdateOnboardingPlaybook(ctx, ti.conn, playbookIDs[0], nil, cases[0].name, "", false, cases[0].after)
 	require.NoError(t, err)
+}
+
+// Splitting distribution out of the Claude group must not drop it from old
+// templates or assigned copies, nor reset saved registration progress.
+func TestSyncOnboardingStepsPreservesLegacyClaudePlaybooks(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestOrganizationsService(t)
+	seedOnboardingCatalog(t, ti)
+	ac, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	recordStack(ctx, t, ti, ac.ActiveOrganizationID, [2]string{"Anthropic", "anthropic-enterprise"})
+	useCase, err := organizations.CreateOnboardingUseCase(ctx, ti.conn, "claude-legacy", "Claude", "")
+	require.NoError(t, err)
+	template, err := organizations.CreateOnboardingPlaybook(ctx, ti.conn, organizations.OnboardingPlaybookInput{
+		UseCaseID: conv.PtrEmpty(mustUUID(t, useCase.ID)), Name: "Claude", StepSlugs: []string{"claude-plugin-registration", "claude-desktop"},
+	})
+	require.NoError(t, err)
+	q := orgrepo.New(ti.conn)
+	setPlaybookStepSlugs(ctx, t, q, mustUUID(t, template.ID), []string{"claude-desktop"})
+	cloned, err := organizations.CloneOnboardingPlaybook(ctx, ti.conn, ac.ActiveOrganizationID, mustUUID(t, template.ID), nil)
+	require.NoError(t, err)
+	require.Equal(t, []string{"claude-desktop"}, playbookStepSlugs(ctx, t, q, mustUUID(t, cloned.ID)), "cloning preserves historical implicit distribution")
+
+	templateID := mustUUID(t, template.ID)
+	actor := urn.NewPrincipal(urn.PrincipalTypeUser, "staff-test")
+	_, err = organizations.AssignOrganizationOnboardingPlaybook(ctx, ti.conn, audit.NewLogger(), ac.ActiveOrganizationID, &templateID, actor, nil)
+	require.NoError(t, err)
+	done := "done"
+	_, err = ti.service.UpdateSetupTask(ctx, &gen.UpdateSetupTaskPayload{TaskKey: "claude-plugin-registration", Status: &done})
+	require.NoError(t, err)
+	require.NoError(t, organizations.SyncOnboardingSteps(ctx, ti.conn))
+	require.NoError(t, organizations.SyncOnboardingSteps(ctx, ti.conn))
+	require.Equal(t, []string{"claude-desktop"}, playbookStepSlugs(ctx, t, q, templateID), "saved template remains unchanged")
+	result, err := ti.service.ListSetupTasks(ctx, &gen.ListSetupTasksPayload{})
+	require.NoError(t, err)
+	require.Equal(t, []string{"claude-plugin-registration", "claude-desktop", "claude-org-instructions"}, listedSetupTaskKeys(ctx, t, ti))
+	require.Equal(t, "done", setupTask(result.Tasks, "claude-plugin-registration").Status)
+	require.False(t, setupTask(result.Tasks, "claude-plugin-registration").CompletedByFact)
+	require.Empty(t, setupTask(result.Tasks, "claude-org-instructions").BlockedBy)
 }

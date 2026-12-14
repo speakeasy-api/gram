@@ -25,9 +25,20 @@ WHERE organization_id = @org_id::text;
 -- name: PostflightSecurityOnboardingInvalid :one
 SELECT (
   (SELECT preset FROM organization_onboarding WHERE organization_id = @org_id::text) IS DISTINCT FROM 'security'
-  OR (SELECT count(*) FROM organization_setup_tasks WHERE organization_id = @org_id::text AND hidden_at IS NULL) <> 8
+  OR (SELECT count(*) FROM organization_setup_tasks WHERE organization_id = @org_id::text AND hidden_at IS NULL) <> 7
   OR EXISTS (SELECT 1 FROM organization_setup_tasks WHERE organization_id = @org_id::text
-    AND ((task_key IN ('anthropic-admin-controls', 'platform-mcp')) IS DISTINCT FROM (hidden_at IS NOT NULL)))
+    AND ((task_key IN ('enable-logging', 'anthropic-observability', 'instrument-agents',
+      'confirm-traffic', 'additional-agent-config', 'claude-org-instructions')) IS DISTINCT FROM (hidden_at IS NOT NULL)))
+  OR NOT EXISTS (SELECT 1 FROM organization_setup_tasks WHERE organization_id = @org_id::text
+    AND task_key = 'cursor-admin-controls' AND hidden_at IS NULL)
+  OR NOT EXISTS (SELECT 1 FROM organization_setup_tasks WHERE organization_id = @org_id::text
+    AND task_key = 'claude-mcp-distribution' AND status = 'done')
+  OR NOT EXISTS (SELECT 1 FROM organization_setup_tasks WHERE organization_id = @org_id::text
+    AND task_key = 'anthropic-admin-controls' AND status = 'in_progress' AND assignee_user_id IS NOT NULL)
+  OR NOT EXISTS (SELECT 1 FROM organization_setup_tasks WHERE organization_id = @org_id::text
+    AND task_key = 'instrument-agents' AND status = 'in_progress' AND assignee_user_id IS NOT NULL)
+  OR NOT EXISTS (SELECT 1 FROM organization_setup_tasks WHERE organization_id = @org_id::text
+    AND task_key = 'additional-agent-config' AND status = 'awaiting_support' AND assignee_email IS NOT NULL)
 )::boolean AS invalid;
 
 -- name: PostflightOnboardingStackInvalid :one

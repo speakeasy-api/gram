@@ -968,16 +968,19 @@ INSERT INTO organization_setup_tasks
   (organization_id, task_key, status, assignee_user_id, assignee_email, hidden_at)
 VALUES
   ($1::text, 'identity-provider', 'todo', NULL, NULL, NULL),
+  ($1::text, 'anthropic-admin-controls', 'in_progress', $2::text, NULL, NULL),
+  ($1::text, 'cursor-admin-controls', 'todo', NULL, NULL, NULL),
   ($1::text, 'distribute-servers', 'todo', NULL, NULL, NULL),
-  ($1::text, 'enable-logging', 'todo', NULL, NULL, NULL),
-  ($1::text, 'anthropic-observability', 'todo', NULL, NULL, NULL),
-  ($1::text, 'confirm-traffic', 'todo', NULL, NULL, NULL),
-  ($1::text, 'anthropic-admin-controls', 'todo', NULL, NULL, now()),
-  ($1::text, 'instrument-agents', 'in_progress', $2::text, NULL, NULL),
+  ($1::text, 'claude-mcp-distribution', 'done', NULL, NULL, NULL),
+  ($1::text, 'platform-mcp', 'todo', NULL, NULL, NULL),
+  ($1::text, 'enable-logging', 'todo', NULL, NULL, now()),
+  ($1::text, 'anthropic-observability', 'todo', NULL, NULL, now()),
+  ($1::text, 'confirm-traffic', 'todo', NULL, NULL, now()),
+  ($1::text, 'instrument-agents', 'in_progress', $2::text, NULL, now()),
   ($1::text, 'additional-agent-config', 'awaiting_support', NULL,
-   $3::text, NULL),
-  ($1::text, 'configure-policies', 'done', NULL, NULL, NULL),
-  ($1::text, 'platform-mcp', 'todo', NULL, NULL, now())
+   $3::text, now()),
+  ($1::text, 'claude-org-instructions', 'todo', NULL, NULL, now()),
+  ($1::text, 'configure-policies', 'done', NULL, NULL, NULL)
 `
 
 type OrgInsertSetupTasksParams struct {
@@ -986,8 +989,8 @@ type OrgInsertSetupTasksParams struct {
 	SupportAssigneeEmail string
 }
 
-// Customized Security selection: defer Anthropic admin controls and include
-// server distribution. Both views read this same explicit selection.
+// Security onboarding prioritizes identity, vendor controls, and MCP distribution.
+// Policies come last, and optional observability retains saved progress while hidden.
 func (q *Queries) OrgInsertSetupTasks(ctx context.Context, arg OrgInsertSetupTasksParams) error {
 	_, err := q.db.Exec(ctx, orgInsertSetupTasks, arg.OrgID, arg.InstrumentAssignee, arg.SupportAssigneeEmail)
 	return err

@@ -54,6 +54,10 @@ export type PublishStatusResult = {
    */
   marketplaceUrl?: string | undefined;
   /**
+   * Whether observability is enabled and the published marketplace carries the current hooks release and configuration. False when missing or deferred by the rollout.
+   */
+  observabilityPublished: boolean;
+  /**
    * Each live plugin's own freshness. Absent when up_to_date is absent.
    */
   plugins?: Array<PluginPublishStatus> | undefined;
@@ -101,6 +105,7 @@ export const PublishStatusResult$inboundSchema: z.ZodMiniType<
     ),
     live_version: z.optional(z.string()),
     marketplace_url: z.optional(z.string()),
+    observability_published: z.boolean(),
     plugins: z.optional(z.array(PluginPublishStatus$inboundSchema)),
     repo_name: z.optional(z.string()),
     repo_owner: z.optional(z.string()),
@@ -119,6 +124,7 @@ export const PublishStatusResult$inboundSchema: z.ZodMiniType<
       "last_published_at": "lastPublishedAt",
       "live_version": "liveVersion",
       "marketplace_url": "marketplaceUrl",
+      "observability_published": "observabilityPublished",
       "repo_name": "repoName",
       "repo_owner": "repoOwner",
       "repo_url": "repoUrl",

@@ -15,6 +15,10 @@ export type ListSetupTasksRequest = {
    */
   includeHidden?: boolean | undefined;
   /**
+   * Return only this task. Eligible optional Claude Desktop capture remains accessible when hidden; other hidden tasks are staff-only.
+   */
+  taskKey?: string | undefined;
+  /**
    * Session header
    */
   gramSession?: string | undefined;
@@ -51,6 +55,7 @@ export function listSetupTasksSecurityToJSON(
 /** @internal */
 export type ListSetupTasksRequest$Outbound = {
   include_hidden?: boolean | undefined;
+  task_key?: string | undefined;
   "Gram-Session"?: string | undefined;
 };
 
@@ -61,11 +66,13 @@ export const ListSetupTasksRequest$outboundSchema: z.ZodMiniType<
 > = z.pipe(
   z.object({
     includeHidden: z.optional(z.boolean()),
+    taskKey: z.optional(z.string()),
     gramSession: z.optional(z.string()),
   }),
   z.transform((v) => {
     return remap$(v, {
       includeHidden: "include_hidden",
+      taskKey: "task_key",
       gramSession: "Gram-Session",
     });
   }),

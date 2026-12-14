@@ -411,6 +411,16 @@ func (q *Queries) DeleteGitHubConnection(ctx context.Context, projectID uuid.UUI
 	return err
 }
 
+const deleteMarketplaceSettingsFixture = `-- name: DeleteMarketplaceSettingsFixture :exec
+DELETE FROM project_marketplace_settings WHERE project_id = $1
+`
+
+// Restore pre-settings state to test first publication and legacy defaults.
+func (q *Queries) DeleteMarketplaceSettingsFixture(ctx context.Context, projectID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteMarketplaceSettingsFixture, projectID)
+	return err
+}
+
 const deletePlugin = `-- name: DeletePlugin :exec
 UPDATE plugins
 SET deleted_at = clock_timestamp(),
@@ -3503,6 +3513,80 @@ func (q *Queries) RecordPublishedMarketplaceName(ctx context.Context, arg Record
 	return err
 }
 
+const recordVerifiedLegacyHooks = `-- name: RecordVerifiedLegacyHooks :one
+UPDATE plugin_github_connections c
+SET published_hooks_version = CASE WHEN $1::boolean AND $2::text = '' THEN 'legacy' ELSE published_hooks_version END,
+    published_hooks_config = $3::jsonb
+WHERE c.id = $4
+  AND c.project_id = $5
+  AND c.updated_at = $6
+  AND (c.published_hooks_config IS DISTINCT FROM $3::jsonb
+       OR ($1::boolean AND $2::text = ''))
+  AND c.published_hooks_config IS NOT DISTINCT FROM $7::jsonb
+  AND c.published_mcp_fingerprints IS NOT DISTINCT FROM $8::jsonb
+  AND COALESCE(c.published_hooks_version, '') = $2::text
+  AND (SELECT s.observability_enabled FROM project_marketplace_settings s WHERE s.project_id = c.project_id)
+      IS NOT DISTINCT FROM $9::boolean
+  AND $9::boolean IS DISTINCT FROM FALSE
+  AND EXISTS (SELECT 1 FROM plugin_repository_bindings b
+    WHERE b.project_id = c.project_id AND b.id = $10::uuid AND b.repository_id = $11::bigint
+      AND b.installation_id=c.installation_id AND lower(b.repo_owner)=lower(c.repo_owner) AND lower(b.repo_name)=lower(c.repo_name))
+RETURNING c.id, c.project_id, c.installation_id, c.repo_owner, c.repo_name, c.marketplace_token, c.organization_id, c.marketplace_token_hash, c.marketplace_token_encrypted, c.marketplace_token_org_encrypted, c.published_fingerprint, c.published_mcp_fingerprints, c.published_hooks_version, c.published_hooks_config, c.created_at, c.updated_at
+`
+
+type RecordVerifiedLegacyHooksParams struct {
+	HasHooks                     bool
+	ExpectedHooksVersion         string
+	VerifiedHooksConfig          []byte
+	ConnectionID                 uuid.UUID
+	ProjectID                    uuid.UUID
+	ExpectedUpdatedAt            pgtype.Timestamptz
+	ExpectedHooksConfig          []byte
+	ExpectedMcpFingerprints      []byte
+	ExpectedObservabilityEnabled pgtype.Bool
+	ExpectedBindingID            uuid.UUID
+	ExpectedRepositoryID         int64
+}
+
+// Record authoritative repository evidence without changing last-published time.
+// Compare the snapshot after GitHub I/O, including the explicit project choice,
+// so concurrent publication/settings updates cannot be overwritten.
+func (q *Queries) RecordVerifiedLegacyHooks(ctx context.Context, arg RecordVerifiedLegacyHooksParams) (PluginGithubConnection, error) {
+	row := q.db.QueryRow(ctx, recordVerifiedLegacyHooks,
+		arg.HasHooks,
+		arg.ExpectedHooksVersion,
+		arg.VerifiedHooksConfig,
+		arg.ConnectionID,
+		arg.ProjectID,
+		arg.ExpectedUpdatedAt,
+		arg.ExpectedHooksConfig,
+		arg.ExpectedMcpFingerprints,
+		arg.ExpectedObservabilityEnabled,
+		arg.ExpectedBindingID,
+		arg.ExpectedRepositoryID,
+	)
+	var i PluginGithubConnection
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.InstallationID,
+		&i.RepoOwner,
+		&i.RepoName,
+		&i.MarketplaceToken,
+		&i.OrganizationID,
+		&i.MarketplaceTokenHash,
+		&i.MarketplaceTokenEncrypted,
+		&i.MarketplaceTokenOrgEncrypted,
+		&i.PublishedFingerprint,
+		&i.PublishedMcpFingerprints,
+		&i.PublishedHooksVersion,
+		&i.PublishedHooksConfig,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const removeAllPluginAssignments = `-- name: RemoveAllPluginAssignments :execrows
 DELETE FROM plugin_assignments pa
 USING plugins p
@@ -3913,6 +3997,35 @@ type SetPluginAutoCreatedFixtureParams struct {
 // Fixture for verifying read-only plugin origin metadata in inventory responses.
 func (q *Queries) SetPluginAutoCreatedFixture(ctx context.Context, arg SetPluginAutoCreatedFixtureParams) error {
 	_, err := q.db.Exec(ctx, setPluginAutoCreatedFixture, arg.AutoCreated, arg.ID, arg.ProjectID)
+	return err
+}
+
+const setPublicationMetadataFixture = `-- name: SetPublicationMetadataFixture :exec
+UPDATE plugin_github_connections
+SET published_fingerprint = $1,
+    published_mcp_fingerprints = $2,
+    published_hooks_version = $3,
+    published_hooks_config = $4
+WHERE project_id = $5
+`
+
+type SetPublicationMetadataFixtureParams struct {
+	Fingerprint     pgtype.Text
+	McpFingerprints []byte
+	HooksVersion    pgtype.Text
+	HooksConfig     []byte
+	ProjectID       uuid.UUID
+}
+
+// Test fixture: models historical and modern publication metadata shapes.
+func (q *Queries) SetPublicationMetadataFixture(ctx context.Context, arg SetPublicationMetadataFixtureParams) error {
+	_, err := q.db.Exec(ctx, setPublicationMetadataFixture,
+		arg.Fingerprint,
+		arg.McpFingerprints,
+		arg.HooksVersion,
+		arg.HooksConfig,
+		arg.ProjectID,
+	)
 	return err
 }
 
@@ -4388,7 +4501,7 @@ type UpsertMarketplaceSettingsParams struct {
 // set_* flag is true and otherwise keeps the stored value, so a name-only and an
 // observability-only update running concurrently can't clobber each other. A
 // NULL marketplace_name clears the override and falls back to the server-side
-// default; a NULL observability_enabled keeps the historical default (enabled).
+// default; NULL observability_enabled inherits whether hooks were published.
 func (q *Queries) UpsertMarketplaceSettings(ctx context.Context, arg UpsertMarketplaceSettingsParams) (ProjectMarketplaceSetting, error) {
 	row := q.db.QueryRow(ctx, upsertMarketplaceSettings,
 		arg.ProjectID,

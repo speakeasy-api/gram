@@ -51,7 +51,7 @@ export type AdminReprovisionPluginRepositoryMutationError =
  * reprovisionPluginRepository admin
  *
  * @remarks
- * Provisions a new private repository for one project as a separate recovery operation. Without replace_repository_id the project must be unbound; with it, the current binding is retired and replaced. Requires the organization to be cleared for the current hooks version.
+ * Provisions a new private repository for one project as a separate recovery operation. Without replace_repository_id the project must be unbound; with it, the current binding is retired and replaced. Existing repositories cannot be adopted as replacements through attestation. Requires the organization to be cleared for the current hooks version.
  */
 export function useAdminReprovisionPluginRepositoryMutation(
   options?: MutationHookOptions<

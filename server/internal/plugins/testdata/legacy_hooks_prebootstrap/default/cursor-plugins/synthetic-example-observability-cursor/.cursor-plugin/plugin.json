@@ -1,0 +1,10 @@
+{
+  "name": "synthetic-example-observability-cursor",
+  "displayName": "Observability (Cursor)",
+  "description": "Speakeasy observability hooks for Synthetic Example. Install this plugin to forward tool events to your team's Speakeasy dashboard.",
+  "version": "0.13.1700000000",
+  "author": {
+    "name": "Synthetic Example"
+  },
+  "homepage": "https://getgram.ai"
+}

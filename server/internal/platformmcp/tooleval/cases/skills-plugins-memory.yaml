@@ -399,3 +399,8 @@
   expect: [get_my_vibe_observability_install]
   args:
     project_slug: default
+- id: plugin-vibe-observability-opt-in
+  prompt: We only publish MCP plugins and have not opted into observability. Can you check whether this project can download the Mistral Vibe hooks ZIP and tell me how to opt in if needed?
+  expect: [get_my_vibe_observability_install]
+  args:
+    project_slug: default

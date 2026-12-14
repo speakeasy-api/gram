@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { InstallInstructionsDialog } from "./InstallInstructionsDialog";
 import { TooltipProvider } from "@/components/ui/Tooltip";
@@ -12,6 +18,10 @@ vi.mock("@gram/client/react-query/marketplaceSettings", () => ({
 }));
 vi.mock("@gram/client/react-query/plugins", () => ({
   usePlugins: () => ({ data: { plugins: [] } }),
+}));
+const installerFetch = vi.hoisted(() => vi.fn<typeof fetch>());
+vi.mock("@/contexts/Fetcher", () => ({
+  useFetcher: () => ({ fetch: installerFetch }),
 }));
 const access = vi.hoisted(() => ({ canWritePlugin: false }));
 vi.mock("@/hooks/usePluginWriteAccess", () => ({
@@ -30,13 +40,14 @@ vi.mock("@gram/client/react-query/publishStatus", () => ({
 const publishHook = vi.hoisted(() => ({
   options: undefined as { onError?: (error: unknown) => void } | undefined,
   toastError: vi.fn(),
+  mutate: vi.fn<(...args: unknown[]) => void>(),
 }));
 vi.mock("@gram/client/react-query/publishPlugins", () => ({
   usePublishPluginsMutation: (options?: {
     onError?: (error: unknown) => void;
   }) => {
     publishHook.options = options;
-    return { mutate: vi.fn<() => void>(), isPending: false };
+    return { mutate: publishHook.mutate, isPending: false };
   },
 }));
 vi.mock("sonner", () => ({
@@ -54,8 +65,11 @@ vi.mock("@/components/code", () => ({
 
 afterEach(() => {
   cleanup();
+  installerFetch.mockReset();
+  vi.restoreAllMocks();
   access.canWritePlugin = false;
   publishHook.toastError.mockClear();
+  publishHook.mutate.mockClear();
 });
 
 function bodyText(): string {
@@ -382,6 +396,84 @@ describe("installation instructions", () => {
         expect(text).toContain("ZIP recipients and Claude Code users");
         expect(text).toContain("do not each need to be GitHub collaborators");
       }
+    },
+  );
+});
+
+it("adds install collaborators without releasing paused drafts", () => {
+  access.canWritePlugin = true;
+  openProvider("opencode");
+  fireEvent.click(screen.getByRole("button", { name: "Add collaborators" }));
+  const input = screen.getByRole("combobox", { name: "GitHub Usernames" });
+  fireEvent.change(input, { target: { value: "example-user" } });
+  fireEvent.submit(input.closest("form")!);
+  expect(publishHook.mutate).toHaveBeenCalledExactlyOnceWith({
+    security: { sessionHeaderGramSession: "" },
+    request: {
+      publishPluginsRequestBody: {
+        githubUsernames: ["example-user"],
+        includePausedPlugins: false,
+      },
+    },
+  });
+});
+
+describe("Codex quick installer", () => {
+  it.each(["rejection", "network failure"])(
+    "shows safe manual guidance on %s and permits retry",
+    async (failure) => {
+      if (failure === "rejection") {
+        installerFetch.mockResolvedValueOnce(
+          new Response("<script>untrusted error</script>", { status: 400 }),
+        );
+      } else {
+        installerFetch.mockRejectedValueOnce(
+          new Error("private network details"),
+        );
+      }
+      installerFetch.mockResolvedValueOnce(
+        new Response("#!/bin/sh", {
+          headers: {
+            "Content-Disposition": 'attachment; filename="install.sh"',
+          },
+        }),
+      );
+      const createURL = vi
+        .spyOn(URL, "createObjectURL")
+        .mockReturnValue("blob:installer");
+      const revokeURL = vi
+        .spyOn(URL, "revokeObjectURL")
+        .mockImplementation(() => {});
+      const download = vi
+        .spyOn(HTMLAnchorElement.prototype, "click")
+        .mockImplementation(() => {});
+      openProvider("Codex");
+      const button = screen.getByRole("button", {
+        name: "Download Install Script",
+      });
+      fireEvent.click(button);
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toContain("Manual setup below");
+      expect(alert.textContent).toContain("Settings → Hooks");
+      expect(document.body.textContent).not.toContain("untrusted error");
+      expect(document.body.textContent).not.toContain(
+        "private network details",
+      );
+      expect(document.querySelector("script")).toBeNull();
+      expect(bodyText()).toContain("codex plugin marketplace add");
+      expect(createURL).not.toHaveBeenCalled();
+      expect(button.hasAttribute("disabled")).toBe(false);
+      fireEvent.click(button);
+      await waitFor(() => expect(download).toHaveBeenCalledOnce());
+      expect(installerFetch).toHaveBeenCalledTimes(2);
+      expect(installerFetch).toHaveBeenLastCalledWith(
+        "/rpc/plugins.downloadCodexInstallScript",
+        {},
+      );
+      expect(createURL).toHaveBeenCalledOnce();
+      expect(revokeURL).toHaveBeenCalledWith("blob:installer");
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(button.hasAttribute("disabled")).toBe(false);
     },
   );
 });

@@ -97,6 +97,13 @@ function bundleOn() {
 }
 
 describe("EnableLoggingSection", () => {
+  it("labels admin rollout logging as optional without enabling capture", () => {
+    render(<EnableLoggingSection index={3} optional />);
+    expect(screen.getByText("Optional")).toBeTruthy();
+    expect(screen.getByText(/not required for the admin rollout/)).toBeTruthy();
+    expect(mocks.features.data?.sessionCaptureEnabled).toBe(false);
+  });
+
   it("stays incomplete until the whole bundle is on", () => {
     render(<EnableLoggingSection index={1} />);
 

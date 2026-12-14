@@ -616,13 +616,16 @@ type Service interface {
 	// reports whether each is bound to a trusted GitHub repository ID.
 	ListPluginRepositoryMigrations(context.Context, *ListPluginRepositoryMigrationsPayload) (res *AdminPluginRepositoryMigrationList, err error)
 	// Verifies repository bindings and, unless dry_run is true, records them for
-	// the specified projects. An entry with replace_repository_id retires the
-	// project's current binding and records the verified repository in its place.
+	// the specified projects. Attestation can backfill an unbound project or
+	// update the location of the same repository. A different repository cannot
+	// inherit the marketplace URL through attestation; use the separate
+	// reprovision operation to create a new private replacement.
 	ApplyPluginRepositoryMigrations(context.Context, *ApplyPluginRepositoryMigrationsPayload) (res *AdminPluginRepositoryMigrationApplyResult, err error)
 	// Provisions a new private repository for one project as a separate recovery
 	// operation. Without replace_repository_id the project must be unbound; with
-	// it, the current binding is retired and replaced. Requires the organization
-	// to be cleared for the current hooks version.
+	// it, the current binding is retired and replaced. Existing repositories
+	// cannot be adopted as replacements through attestation. Requires the
+	// organization to be cleared for the current hooks version.
 	ReprovisionPluginRepository(context.Context, *ReprovisionPluginRepositoryPayload) (res *AdminPluginRepositoryReprovisionResult, err error)
 	// List an organization's user_session_issuers, organization-owned and
 	// project-specific, each with the number of live MCP servers attached to it,
@@ -2761,12 +2764,13 @@ type AdminPluginRepositoryMigrationEntry struct {
 	// Reference to trusted historical evidence that identifies this repository for
 	// the project.
 	Evidence string
-	// Replace an existing binding. Set to the repository ID the project is
-	// currently bound to; the entry is refused unless it matches. Omit to bind an
-	// unbound project.
+	// Expected currently bound repository ID when verifying a rename or GitHub App
+	// reinstallation of the same repository. Different-ID replacement requires the
+	// separate reprovision operation. Omit to bind an unbound project.
 	ReplaceRepositoryID *string
-	// Current name of the repository to verify, under the configured owner. Only
-	// allowed with replace_repository_id; defaults to the recorded name.
+	// Current name of the same repository to verify, under the configured owner.
+	// Only allowed with replace_repository_id; defaults to the recorded name. This
+	// cannot adopt a different repository.
 	RepositoryName *string
 }
 

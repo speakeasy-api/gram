@@ -257,3 +257,50 @@ func requireOopsCode(t *testing.T, err error, code oops.Code) {
 	require.ErrorAs(t, err, &oopsErr)
 	require.Equal(t, code, oopsErr.Code)
 }
+
+func TestService_UpdateSetupTaskCaptureRequiresTranscriptEvidence(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestOrganizationsService(t)
+	ac, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	payload := &gen.UpdateSetupTaskPayload{TaskKey: "claude-org-instructions", Status: conv.PtrEmpty("done")}
+	result, err := ti.service.UpdateSetupTask(ctx, payload)
+	require.Nil(t, result)
+	requireOopsCode(t, err, oops.CodeBadRequest)
+	_, err = orgrepo.New(ti.conn).GetOrganizationSetupTask(ctx, orgrepo.GetOrganizationSetupTaskParams{OrganizationID: ac.ActiveOrganizationID, TaskKey: payload.TaskKey})
+	require.ErrorIs(t, err, pgx.ErrNoRows, "refused completion must not persist a done row")
+	for _, status := range []string{"in_progress", "awaiting_support", "todo"} {
+		result, err = ti.service.UpdateSetupTask(ctx, &gen.UpdateSetupTaskPayload{TaskKey: payload.TaskKey, Status: &status})
+		require.NoError(t, err)
+		require.Equal(t, status, result.Status)
+	}
+	// A stored Claude transcript in this organization supplies the completion fact.
+	err = orgrepo.New(ti.conn).InsertSetupTaskTranscriptFixture(ctx, ac.ActiveOrganizationID)
+	require.NoError(t, err)
+	result, err = ti.service.UpdateSetupTask(ctx, payload)
+	require.NoError(t, err)
+	require.True(t, result.CompletedByFact)
+	require.Equal(t, "done", result.Status)
+}
+
+func TestService_UpdateSetupTaskRequiresEvidenceForHistoricalCaptureDone(t *testing.T) {
+	t.Parallel()
+	for _, key := range []string{"claude-plugin-registration", "claude-org-instructions"} {
+		t.Run(key, func(t *testing.T) {
+			t.Parallel()
+			ctx, ti := newTestOrganizationsService(t)
+			ac, ok := contextvalues.GetAuthContext(ctx)
+			require.True(t, ok)
+			_, err := orgrepo.New(ti.conn).UpsertOrganizationSetupTask(ctx, orgrepo.UpsertOrganizationSetupTaskParams{
+				OrganizationID: ac.ActiveOrganizationID, TaskKey: key, Status: "done",
+			})
+			require.NoError(t, err)
+			result, err := ti.service.UpdateSetupTask(ctx, &gen.UpdateSetupTaskPayload{TaskKey: "claude-org-instructions", Status: conv.PtrEmpty("done")})
+			require.Nil(t, result)
+			requireOopsCode(t, err, oops.CodeBadRequest)
+			result, err = ti.service.UpdateSetupTask(ctx, &gen.UpdateSetupTaskPayload{TaskKey: "claude-org-instructions", Status: conv.PtrEmpty("in_progress")})
+			require.NoError(t, err)
+			require.Equal(t, "in_progress", result.Status)
+		})
+	}
+}

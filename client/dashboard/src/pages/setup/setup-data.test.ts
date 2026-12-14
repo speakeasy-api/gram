@@ -5,7 +5,9 @@ import { CLAUDE_ORG_INSTRUCTION } from "@/lib/claude-org-instruction";
 import { DASHBOARD_CONFIG_META_NAME } from "@/lib/dashboard-config-html";
 import {
   getAgentPlatforms,
+  getClaudeCodeTelemetryStep,
   getCoworkTeamSteps,
+  getCoworkDistributionSteps,
   platformSteps,
 } from "./setup-data";
 
@@ -21,6 +23,19 @@ document.head.appendChild(dashboardConfig);
 const AGENT_PLATFORMS = getAgentPlatforms("https://app.getgram.ai");
 
 describe("getAgentPlatforms", () => {
+  it("provides native Claude Code telemetry without marketplace or plugin settings", () => {
+    const step = getClaudeCodeTelemetryStep("https://example.com/rpc");
+    const settings = JSON.parse(step.code!);
+    expect(settings.env.OTEL_EXPORTER_OTLP_ENDPOINT).toBe(
+      "https://example.com/otel",
+    );
+    expect(settings.env.CLAUDE_CODE_ENABLE_TELEMETRY).toBe("1");
+    expect(settings.env.FORCE_AUTOUPDATE_PLUGINS).toBeUndefined();
+    expect(settings.extraKnownMarketplaces).toBeUndefined();
+    expect(settings.enabledPlugins).toBeUndefined();
+    expect(step.requiresApiKey).toBe(true);
+  });
+
   it("does not offer OpenClaw as a setup platform", () => {
     // The other-platforms card is the device agent's rollout and the agent
     // does not cover OpenClaw, so listing it offered a walkthrough nothing
@@ -440,5 +455,49 @@ describe("getAgentPlatforms", () => {
         )
         ?.fields?.map((field) => field.value),
     ).toEqual(["ai.speakeasy.com", "app.getgram.ai"]);
+  });
+});
+
+describe("Cowork MCP distribution", () => {
+  it("registers approved MCP plugins without observability prerequisites", () => {
+    const steps = getCoworkDistributionSteps();
+    expect(steps.map(({ title }) => title)).toEqual([
+      "Open Organization settings on Claude.ai",
+      "Click Add plugins → Sync from GitHub",
+      "Install Claude's GitHub App, then select your repo",
+      "Set access for your MCP plugins",
+      "Verify MCP access with an organization member",
+    ]);
+    const copy = JSON.stringify(steps);
+    expect(copy).toContain("Required installs them for everyone");
+    expect(copy).toContain("start a new Cowork session");
+    expect(copy).toContain("call one of its approved tools");
+    expect(copy).not.toMatch(
+      /observability|egress|OTEL|session check-in|GRAM_CLAUDE_PLUGIN_NAME/,
+    );
+    expect(steps.every((step) => !step.requiresApiKey)).toBe(true);
+  });
+
+  it("keeps capture registration and telemetry egress in the observability helper", () => {
+    const { observabilityRegistration } = getCoworkTeamSteps(
+      "https://app.getgram.ai",
+    );
+    expect(observabilityRegistration.map(({ title }) => title)).toEqual([
+      "Open Organization settings on Claude.ai",
+      "Click Add plugins → Sync from GitHub",
+      "Install Claude's GitHub App, then select your repo",
+      "Mark the observability plugin as Required",
+      "Allow Speakeasy in Claude's network egress settings",
+    ]);
+    expect(JSON.stringify(observabilityRegistration)).toContain(
+      "{{GRAM_CLAUDE_PLUGIN_NAME}}",
+    );
+    expect(observabilityRegistration[4]?.fields).toEqual([
+      { label: "Additional allowed domains", value: "app.getgram.ai" },
+      { label: "Additional allowed domains", value: "ai.speakeasy.com" },
+    ]);
+    expect(observabilityRegistration).not.toContainEqual(
+      getCoworkDistributionSteps().at(-1),
+    );
   });
 });

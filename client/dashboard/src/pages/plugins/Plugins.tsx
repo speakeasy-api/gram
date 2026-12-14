@@ -283,7 +283,10 @@ function PluginsContent({
       publishMutate({
         security: { sessionHeaderGramSession: "" },
         request: {
-          publishPluginsRequestBody: { githubUsernames },
+          publishPluginsRequestBody: {
+            githubUsernames,
+            includePausedPlugins: false,
+          },
         },
       });
     },

@@ -2322,20 +2322,23 @@ WHERE repository_id = @repository_id;
 
 -- name: AdminReprovisionPluginRepository :execrows
 -- The install URL and encrypted credential columns stay untouched. Preserve
--- only the frozen marketplace identity, not the prior publication state.
-UPDATE plugin_github_connections
+-- the frozen marketplace identity and effective desired observability intent,
+-- separately from evidence about the empty replacement repository.
+-- The newly created repository is known empty, even when the source predates
+-- fingerprints. Keep this evidence separate from the desired project choice.
+UPDATE plugin_github_connections c
 SET installation_id = @installation_id,
     repo_owner = @repo_owner,
     repo_name = @repo_name,
     published_fingerprint = NULL,
     published_mcp_fingerprints = NULL,
     published_hooks_version = NULL,
-    published_hooks_config = CASE
+    published_hooks_config = jsonb_build_object('hooks_verified_absent', true, 'observability_desired', @observability_desired::boolean) || CASE
       WHEN published_hooks_config ->> 'published_marketplace_name' <> ''
       THEN jsonb_build_object('published_marketplace_name', published_hooks_config ->> 'published_marketplace_name')
-      ELSE NULL
+      ELSE '{}'::jsonb
     END
-WHERE project_id = @project_id;
+WHERE c.project_id = @project_id;
 
 -- name: AdminRetirePluginRepositoryBinding :execrows
 -- Detach a binding from its project without deleting it. The retired row keeps

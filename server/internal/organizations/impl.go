@@ -1433,7 +1433,7 @@ func (s *Service) handleSetupCallback(w http.ResponseWriter, r *http.Request) {
 	workosOrgID := conv.FromPGTextOrEmpty[string](org.WorkosID)
 	orgSlug := org.Slug
 
-	tasks, err := projectSetupTasks(ctx, orgrepo.New(s.db), org.ID)
+	tasks, err := projectSetupTasks(ctx, orgrepo.New(s.db), org.ID, false)
 	if err != nil {
 		s.logger.ErrorContext(ctx, "setup callback: project setup tasks", attr.SlogError(err))
 		span.SetStatus(codes.Error, "project setup tasks failed")

@@ -528,6 +528,7 @@ function CodexInstallContent({
 }) {
   const { fetch: authFetch } = useFetcher();
   const [isDownloading, setIsDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
 
   const repoUrl = `https://github.com/${repoOwner}/${repoName}`;
   const addCommand = `codex plugin marketplace add ${repoUrl}`;
@@ -540,12 +541,18 @@ function CodexInstallContent({
 
   const handleDownloadInstallScript = async () => {
     setIsDownloading(true);
+    setDownloadError(null);
     try {
       const resp = await authFetch(
         "/rpc/plugins.downloadCodexInstallScript",
         {},
       );
-      if (!resp.ok) return;
+      if (!resp.ok) {
+        setDownloadError(
+          "Quick install is unavailable for this package. Try again, or use Manual setup below, then review and enable its hooks in Codex Settings → Hooks.",
+        );
+        return;
+      }
       const blob = await resp.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -556,6 +563,10 @@ function CodexInstallContent({
           ?.match(/filename="(.+)"/)?.[1] ?? "gram-codex-install.sh";
       a.click();
       URL.revokeObjectURL(url);
+    } catch {
+      setDownloadError(
+        "Could not download the install script. Try again, or use Manual setup below, then review and enable its hooks in Codex Settings → Hooks.",
+      );
     } finally {
       setIsDownloading(false);
     }
@@ -588,6 +599,11 @@ function CodexInstallContent({
           <Download className="size-4" />
           {isDownloading ? "Downloading…" : "Download Install Script"}
         </Button>
+        {downloadError ? (
+          <p role="alert" className="text-destructive mt-2 text-sm">
+            {downloadError}
+          </p>
+        ) : null}
         <p className="text-muted-foreground mt-2 text-xs">
           Then run:{" "}
           <code className="bg-muted px-1 py-0.5">
@@ -729,7 +745,12 @@ function MarketplaceRepoAccess(): JSX.Element {
         onPublish={(githubUsernames) =>
           publish.mutate({
             security: { sessionHeaderGramSession: "" },
-            request: { publishPluginsRequestBody: { githubUsernames } },
+            request: {
+              publishPluginsRequestBody: {
+                githubUsernames,
+                includePausedPlugins: false,
+              },
+            },
           })
         }
       />

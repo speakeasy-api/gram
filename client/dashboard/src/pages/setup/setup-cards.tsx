@@ -17,6 +17,9 @@ import { PlatformMCPSetupStep } from "./components/steps/platform-mcp-setup-step
 import { PrivateNetworkSetupStep } from "./components/steps/private-network-setup-step";
 
 export interface SetupCardProps {
+  /** Server evidence or previously saved completion permits the final action. */
+  completionConfirmed?: boolean;
+  onRefreshEvidence?: () => Promise<void>;
   projectSlug?: string;
   /** The card's own Continue / Mark done control was used. */
   onComplete: () => void;
@@ -75,15 +78,19 @@ export const SETUP_CARDS: Record<string, SetupCard> = {
     ),
   },
   "claude-plugin-registration": {
-    slug: "claude-plugins",
+    slug: "claude-mcp-distribution",
     Step: ({ onComplete }) => (
       <ClaudePluginRegistrationStep onComplete={onComplete} />
     ),
   },
   "claude-org-instructions": {
     slug: "claude-instructions",
-    Step: ({ onComplete }) => (
-      <ClaudeOrgInstructionsStep onComplete={onComplete} />
+    Step: ({ onComplete, completionConfirmed, onRefreshEvidence }) => (
+      <ClaudeOrgInstructionsStep
+        onComplete={onComplete}
+        completionConfirmed={completionConfirmed}
+        onRefreshEvidence={onRefreshEvidence}
+      />
     ),
   },
   "cursor-admin-controls": {
@@ -165,6 +172,7 @@ export function setupTaskSlug(taskKey: string): string {
  * retired cards and groups, so older links resolve.
  */
 export function setupTaskKeyForSlug(slug: string): string | undefined {
+  if (slug === "claude-plugins") return "claude-plugin-registration";
   const card = Object.entries(SETUP_CARDS).find(([, c]) => c.slug === slug);
   if (card) return card[0];
   const group = Object.entries(SETUP_GROUP_SLUGS).find(([, s]) => s === slug);

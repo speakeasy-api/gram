@@ -3,6 +3,7 @@ package mv_test
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -57,17 +58,18 @@ func marketplaceRow(orgSlug, orgName, projectSlug string, isDefault bool, token 
 	projectID := uuid.New()
 	testTokens.Store(projectID, token)
 	return repo.GetAgentPluginSetRow{
-		ProjectID:            projectID,
-		ProjectSlug:          projectSlug,
-		OrganizationSlug:     orgSlug,
-		OrganizationName:     orgName,
-		MarketplaceTokenHash: pgtype.Text{String: "hash-of-" + token, Valid: token != ""},
-		MarketplaceUpdatedAt: pgtype.Timestamptz{Time: now, Valid: true},
-		ObservabilityEnabled: true,
-		IsDefaultProject:     isDefault,
-		PluginID:             uuid.NullUUID{},
-		PluginSlug:           pgtype.Text{},
-		PluginUpdatedAt:      pgtype.Timestamptz{},
+		ProjectID:                    projectID,
+		ProjectSlug:                  projectSlug,
+		OrganizationSlug:             orgSlug,
+		OrganizationName:             orgName,
+		MarketplaceTokenHash:         pgtype.Text{String: "hash-of-" + token, Valid: token != ""},
+		MarketplaceUpdatedAt:         pgtype.Timestamptz{Time: now, Valid: true},
+		ObservabilityEnabled:         true,
+		ObservabilityDownloadEnabled: true,
+		IsDefaultProject:             isDefault,
+		PluginID:                     uuid.NullUUID{},
+		PluginSlug:                   pgtype.Text{},
+		PluginUpdatedAt:              pgtype.Timestamptz{},
 	}
 }
 
@@ -477,4 +479,66 @@ func TestBuildAgentPluginsView_ServesAPlaintextTokenAndKeepsItsETagOnceHashed(t 
 	require.Len(t, before.Marketplaces, 1, "a connection the backfill has not moved is still served")
 	require.Equal(t, before.Marketplaces, after.Marketplaces)
 	require.Equal(t, before.Etag, after.Etag, "moving a token out of the plaintext column must not make every device re-sync")
+}
+
+// Publication evidence is internal: recording a historical provider subset must
+// not withdraw an existing shared policy entry or change its wire contract.
+func TestBuildAgentPluginsViewHistoricalEvidencePreservesPolicy(t *testing.T) {
+	t.Parallel()
+	row := marketplaceRow("example", "Example", "default", true, "test-token", time.Now())
+	row.PublishedHooksConfig = []byte(`{"org_name":"Historical Example"}`)
+	before := build(t, []repo.GetAgentPluginSetRow{row}, nil)
+	require.Len(t, before.Plugins, 1)
+	row.PublishedHooksConfig = []byte(`{"org_name":"Historical Example","hooks_published_platforms":["claude","cursor","codex"]}`)
+	after := build(t, []repo.GetAgentPluginSetRow{row}, nil)
+	require.Equal(t, before, after, "proof of existing artifacts must not uninstall managed hooks")
+	require.NotNil(t, mv.ObservabilityPluginRow([]repo.GetAgentPluginSetRow{row}))
+	_, scoped := reflect.TypeFor[gen.AgentPlugin]().FieldByName("Platforms")
+	require.False(t, scoped, "no unsupported device-agent protocol extension")
+}
+
+func TestObservabilityPluginRowLegacyPolicyDoesNotAuthorizeDownload(t *testing.T) {
+	t.Parallel()
+	row := marketplaceRow("example", "Example", "default", true, "token", time.Now())
+	row.ObservabilityDownloadEnabled = false
+	result := build(t, []repo.GetAgentPluginSetRow{row}, nil)
+	require.Len(t, result.Plugins, 1, "unmarked historical policy retains its shared entry")
+	require.Nil(t, mv.ObservabilityPluginRow([]repo.GetAgentPluginSetRow{row}), "policy default is not download evidence")
+}
+
+func TestObservabilityPluginVerificationRowKeepsFirstMarketplace(t *testing.T) {
+	t.Parallel()
+	first := marketplaceRow("example", "Example", "default", true, "token-a", time.Now())
+	first.ObservabilityDownloadEnabled = false
+	second := marketplaceRow("example", "Example", "other", false, "token-b", time.Now())
+	rows := []repo.GetAgentPluginSetRow{first, second}
+	candidate := mv.ObservabilityPluginVerificationRow(rows)
+	require.NotNil(t, candidate)
+	require.Equal(t, first.ProjectID, candidate.ProjectID, "verify the ambiguous first choice, not a later proven choice")
+	first.ObservabilityEnabled = false
+	second.IsDefaultProject = true // Same marketplace name: a disabled owner still wins.
+	require.Nil(t, mv.ObservabilityPluginVerificationRow([]repo.GetAgentPluginSetRow{first, second}))
+	first.ObservabilityEnabled = true
+	first.PublishedHooksConfig = []byte(`{"hooks_published_platforms":["cursor","codex"]}`)
+	require.Nil(t, mv.ObservabilityPluginVerificationRow([]repo.GetAgentPluginSetRow{first}), "known Claude absence does not trigger proof I/O")
+}
+
+func TestObservabilityPluginVerificationRowsPreservesEligibility(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	first := marketplaceRow("example", "Example", "default", true, "token-a", now)
+	first.ObservabilityDownloadEnabled = false
+	collision := marketplaceRow("example", "Example", "collision", true, "token-b", now)
+	later := marketplaceRow("example", "Example", "later", false, "token-c", now)
+	later.ObservabilityDownloadEnabled = false
+	absent := marketplaceRow("example", "Example", "absent", false, "token-d", now)
+	absent.PublishedHooksConfig = []byte(`{"hooks_published_platforms":["cursor"]}`)
+	disabled := marketplaceRow("example", "Example", "disabled", false, "token-e", now)
+	disabled.ObservabilityEnabled = false
+	unpublished := marketplaceRow("example", "Example", "unpublished", false, "", now)
+	got := mv.ObservabilityPluginVerificationRows([]repo.GetAgentPluginSetRow{first, collision, later, absent, disabled, unpublished})
+	require.Equal(t, []repo.GetAgentPluginSetRow{first, later}, got)
+	first.ObservabilityEnabled = false
+	got = mv.ObservabilityPluginVerificationRows([]repo.GetAgentPluginSetRow{first, collision, later})
+	require.Equal(t, []repo.GetAgentPluginSetRow{later}, got, "disabled collision owner cannot expose a later same-named project")
 }

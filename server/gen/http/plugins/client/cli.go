@@ -663,7 +663,7 @@ func BuildPublishPluginsPayload(pluginsPublishPluginsBody string, pluginsPublish
 	{
 		err = json.Unmarshal([]byte(pluginsPublishPluginsBody), &body)
 		if err != nil {
-			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"github_usernames\": [\n         \"abc123\"\n      ]\n   }'")
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"github_usernames\": [\n         \"abc123\"\n      ],\n      \"include_paused_plugins\": false\n   }'")
 		}
 	}
 	var sessionToken *string
@@ -678,7 +678,9 @@ func BuildPublishPluginsPayload(pluginsPublishPluginsBody string, pluginsPublish
 			projectSlugInput = &pluginsPublishPluginsProjectSlugInput
 		}
 	}
-	v := &plugins.PublishPluginsPayload{}
+	v := &plugins.PublishPluginsPayload{
+		IncludePausedPlugins: body.IncludePausedPlugins,
+	}
 	if body.GithubUsernames != nil {
 		v.GithubUsernames = make([]string, len(body.GithubUsernames))
 		for i, val := range body.GithubUsernames {

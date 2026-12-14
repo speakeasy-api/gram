@@ -212,3 +212,20 @@ func TestService_UpdateSetupTaskAssignmentEmailUsesOrganizationDefaultHost(t *te
 	require.NoError(t, err)
 	waitForAssignmentEmail(t, sent)
 }
+
+func TestService_UpdateSetupTaskDistributionAssignmentUsesDistinctLink(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestOrganizationsServiceWithEmail(t)
+	ac, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	sent := make(chan struct{})
+	ti.loops.On("SendTransactional", mock.Anything, mock.MatchedBy(func(input loops.SendTransactionalInput) bool {
+		return strings.HasSuffix(input.DataVariables["setup_link"], "/setup?task=claude-mcp-distribution")
+	})).Run(func(mock.Arguments) { close(sent) }).Return(nil).Once()
+	_, err := ti.service.UpdateSetupTask(ctx, &gen.UpdateSetupTaskPayload{
+		TaskKey:  "claude-plugin-registration",
+		Assignee: &gen.SetupTaskAssigneeInput{UserID: &ac.UserID},
+	})
+	require.NoError(t, err)
+	waitForAssignmentEmail(t, sent)
+}

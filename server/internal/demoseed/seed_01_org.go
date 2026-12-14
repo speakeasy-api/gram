@@ -435,9 +435,8 @@ func (s *seeder) orgFeaturesAndUsers(ctx context.Context) error {
 		}
 	}
 
-	// Customized Security selection: defer Anthropic admin controls and
-	// include server distribution. Both views read this same explicit
-	// selection.
+	// Security onboarding includes vendor controls and independent Claude Desktop
+	// distribution. Optional observability keeps its saved progress while hidden.
 	if err := s.q.OrgInsertSetupTasks(ctx, repo.OrgInsertSetupTasksParams{
 		OrgID:                org,
 		InstrumentAssignee:   s.userID("priya"),

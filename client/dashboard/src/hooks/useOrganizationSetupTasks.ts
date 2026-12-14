@@ -1,5 +1,5 @@
 import type { GramCore } from "@gram/client/core.js";
-import type { QueryClient } from "@tanstack/react-query";
+import type { InvalidateOptions, QueryClient } from "@tanstack/react-query";
 import type { QueryHookOptions } from "@gram/client/react-query/_types.js";
 import {
   buildListSetupTasksQuery,
@@ -12,6 +12,7 @@ export function buildOrganizationSetupTasksQuery(
   organizationId: string,
   includeHidden: boolean,
   options?: QueryHookOptions<ListSetupTasksQueryData, ListSetupTasksQueryError>,
+  taskKey?: string,
 ): ReturnType<typeof buildListSetupTasksQuery> &
   Pick<
     QueryHookOptions<ListSetupTasksQueryData, ListSetupTasksQueryError>,
@@ -20,7 +21,7 @@ export function buildOrganizationSetupTasksQuery(
   const queryOptions = { throwOnError: false, ...options };
   const query = buildListSetupTasksQuery(
     client,
-    { includeHidden, gramSession: "" },
+    { includeHidden, gramSession: "", ...(taskKey ? { taskKey } : {}) },
     { sessionHeaderGramSession: "" },
     queryOptions,
   );
@@ -35,16 +36,20 @@ export function buildOrganizationSetupTasksQuery(
 export function invalidateOrganizationSetupTasks(
   client: QueryClient,
   organizationId: string,
+  options?: InvalidateOptions,
 ): Promise<void> {
-  return client.invalidateQueries({
-    queryKey: ["@gram/client", "organizations", "listSetupTasks"],
-    predicate: (query) =>
-      query.queryKey.some(
-        (part) =>
-          typeof part === "object" &&
-          part !== null &&
-          "organizationId" in part &&
-          part.organizationId === organizationId,
-      ),
-  });
+  return client.invalidateQueries(
+    {
+      queryKey: ["@gram/client", "organizations", "listSetupTasks"],
+      predicate: (query) =>
+        query.queryKey.some(
+          (part) =>
+            typeof part === "object" &&
+            part !== null &&
+            "organizationId" in part &&
+            part.organizationId === organizationId,
+        ),
+    },
+    options,
+  );
 }

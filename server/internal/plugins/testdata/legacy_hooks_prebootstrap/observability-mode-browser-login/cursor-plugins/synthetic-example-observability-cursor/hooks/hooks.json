@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "hooks": {
+    "afterAgentResponse": [
+      {
+        "command": "bash \"$CURSOR_PLUGIN_ROOT/hooks/hook.sh\""
+      }
+    ],
+    "afterAgentThought": [
+      {
+        "command": "bash \"$CURSOR_PLUGIN_ROOT/hooks/hook.sh\""
+      }
+    ],
+    "afterMCPExecution": [
+      {
+        "command": "bash \"$CURSOR_PLUGIN_ROOT/hooks/hook.sh\""
+      }
+    ],
+    "beforeMCPExecution": [
+      {
+        "command": "bash \"$CURSOR_PLUGIN_ROOT/hooks/hook.sh\""
+      }
+    ],
+    "beforeSubmitPrompt": [
+      {
+        "command": "bash \"$CURSOR_PLUGIN_ROOT/hooks/hook.sh\""
+      }
+    ],
+    "postToolUse": [
+      {
+        "command": "bash \"$CURSOR_PLUGIN_ROOT/hooks/hook.sh\""
+      }
+    ],
+    "postToolUseFailure": [
+      {
+        "command": "bash \"$CURSOR_PLUGIN_ROOT/hooks/hook.sh\""
+      }
+    ],
+    "preToolUse": [
+      {
+        "command": "bash \"$CURSOR_PLUGIN_ROOT/hooks/hook.sh\""
+      }
+    ],
+    "sessionStart": [
+      {
+        "command": "bash \"$CURSOR_PLUGIN_ROOT/hooks/auth_preflight.sh\"",
+        "timeout": 330
+      },
+      {
+        "command": "bash \"$CURSOR_PLUGIN_ROOT/hooks/hook.sh\""
+      }
+    ],
+    "stop": [
+      {
+        "command": "bash \"$CURSOR_PLUGIN_ROOT/hooks/hook.sh\""
+      }
+    ]
+  }
+}

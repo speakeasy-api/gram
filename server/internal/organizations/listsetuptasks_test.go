@@ -26,50 +26,17 @@ func TestService_ListSetupTasksProjectsCatalog(t *testing.T) {
 	result, err := ti.service.ListSetupTasks(ctx, &gen.ListSetupTasksPayload{})
 	require.NoError(t, err)
 
-	// New boards show every card except optional integration setup. A group
-	// precedes its cards.
-	keys := make([]string, 0, len(result.Tasks))
+	// Default boards contain only core governance and distribution tasks.
+	require.Equal(t, []string{"identity-provider", "anthropic-admin-controls", "cursor-admin-controls", "distribute-servers", "claude-plugin-registration", "platform-mcp", "configure-policies"}, listedSetupTaskKeys(ctx, t, ti))
 	for _, task := range result.Tasks {
-		keys = append(keys, task.Key)
+		require.Nil(t, task.ParentKey)
+		require.False(t, task.Group)
+		require.Empty(t, task.BlockedBy)
+		require.Equal(t, "todo", task.Status)
+		require.False(t, task.Hidden)
 	}
-	require.Equal(t, []string{
-		"identity-provider", "enable-logging", "anthropic-observability",
-		"agent-observability", "instrument-agents", "confirm-traffic", "additional-agent-config",
-		"distribute-servers",
-		"claude-desktop", "claude-plugin-registration", "claude-org-instructions",
-		"platform-mcp", "anthropic-admin-controls", "configure-policies",
-	}, keys)
-	require.Nil(t, setupTask(result.Tasks, "litellm"))
-	require.Nil(t, setupTask(result.Tasks, "private-network"))
-	distribute := setupTask(result.Tasks, "distribute-servers")
-	require.Nil(t, distribute.ParentKey, "Distribute MCP servers is a top-level card")
-	require.Equal(t, "Distribute MCP servers", distribute.Title)
-	for _, task := range result.Tasks {
-		switch task.Key {
-		case "confirm-traffic":
-			require.Equal(t, []string{"instrument-agents"}, task.BlockedBy)
-		case "claude-org-instructions":
-			require.Equal(t, []string{"claude-plugin-registration"}, task.BlockedBy)
-		default:
-			require.Empty(t, task.BlockedBy, task.Key)
-		}
-		require.Equal(t, "todo", task.Status, task.Key)
-		require.False(t, task.Hidden, task.Key)
-	}
-	observe := setupTask(result.Tasks, "agent-observability")
-	require.NotNil(t, observe)
-	require.True(t, observe.Group)
-	require.Nil(t, observe.ParentKey)
-	require.Nil(t, observe.Assignee)
-	require.False(t, observe.CompletedByFact)
-	instrument := setupTask(result.Tasks, "instrument-agents")
-	require.NotNil(t, instrument)
-	require.NotNil(t, instrument.ParentKey)
-	require.Equal(t, "agent-observability", *instrument.ParentKey)
-	require.False(t, setupTask(result.Tasks, "identity-provider").Group)
-	require.Nil(t, setupTask(result.Tasks, "identity-provider").ParentKey)
-	require.False(t, setupTask(result.Tasks, "identity-provider").CompletedByFact)
-	require.False(t, setupTask(result.Tasks, "instrument-agents").CompletedByFact)
+	require.Nil(t, setupTask(result.Tasks, "agent-observability"))
+	require.Nil(t, setupTask(result.Tasks, "claude-desktop"))
 }
 
 // A platform admin asking for hidden tasks gets the whole catalog, with the
@@ -90,10 +57,8 @@ func TestService_ListSetupTasksRevealsDefaultHiddenToPlatformAdmin(t *testing.T)
 	require.Len(t, result.Tasks, 17)
 	require.Equal(t, "configure-policies", result.Tasks[len(result.Tasks)-1].Key)
 	require.True(t, setupTask(result.Tasks, "litellm").Hidden)
-	for _, task := range result.Tasks {
-		if task.Key != "litellm" && task.Key != "private-network" && task.Key != "cursor-admin-controls" {
-			require.False(t, task.Hidden, task.Key)
-		}
+	for _, key := range []string{"enable-logging", "anthropic-observability", "agent-observability", "instrument-agents", "confirm-traffic", "claude-desktop", "claude-org-instructions", "additional-agent-config"} {
+		require.True(t, setupTask(result.Tasks, key).Hidden, key)
 	}
 	keys := make([]string, 0, len(result.Tasks))
 	for _, task := range result.Tasks {
@@ -107,7 +72,7 @@ func TestService_ListSetupTasksRevealsDefaultHiddenToPlatformAdmin(t *testing.T)
 		"anthropic-admin-controls", "cursor-admin-controls", "configure-policies",
 	}, keys)
 	require.True(t, setupTask(result.Tasks, "private-network").Hidden)
-	require.True(t, setupTask(result.Tasks, "cursor-admin-controls").Hidden)
+	require.False(t, setupTask(result.Tasks, "cursor-admin-controls").Hidden)
 	require.Empty(t, setupTask(result.Tasks, "distribute-servers").BlockedBy, "the card publishes the marketplace itself")
 }
 
@@ -134,7 +99,6 @@ func TestService_ListSetupTasksAppliesCompletionFactsWithoutWriting(t *testing.T
 	require.NoError(t, err)
 	require.Equal(t, "done", setupTask(result.Tasks, "identity-provider").Status)
 	require.True(t, setupTask(result.Tasks, "identity-provider").CompletedByFact)
-	require.False(t, setupTask(result.Tasks, "instrument-agents").CompletedByFact)
 
 	rows, err := orgrepo.New(ti.conn).ListOrganizationSetupTasks(ctx, authCtx.ActiveOrganizationID)
 	require.NoError(t, err)
@@ -150,7 +114,7 @@ func TestService_ListSetupTasksResolvesEmailAssigneeAndScopesOrganization(t *tes
 	require.NotNil(t, authCtx.Email)
 	upperEmail := "  " + *authCtx.Email + "  "
 	_, err := ti.service.UpdateSetupTask(ctx, &gen.UpdateSetupTaskPayload{
-		TaskKey: "instrument-agents", Assignee: &gen.SetupTaskAssigneeInput{UserID: nil, Email: &upperEmail},
+		TaskKey: "distribute-servers", Assignee: &gen.SetupTaskAssigneeInput{UserID: nil, Email: &upperEmail},
 	})
 	require.NoError(t, err)
 
@@ -162,11 +126,11 @@ func TestService_ListSetupTasksResolvesEmailAssigneeAndScopesOrganization(t *tes
 	otherCtx = authztest.WithExactGrants(t, otherCtx, authz.NewGrant(authz.ScopeOrgRead, otherOrgID))
 	otherResult, err := ti.service.ListSetupTasks(otherCtx, &gen.ListSetupTasksPayload{})
 	require.NoError(t, err)
-	require.Nil(t, setupTask(otherResult.Tasks, "instrument-agents").Assignee)
+	require.Nil(t, setupTask(otherResult.Tasks, "distribute-servers").Assignee)
 
 	result, err := ti.service.ListSetupTasks(ctx, &gen.ListSetupTasksPayload{})
 	require.NoError(t, err)
-	assignee := setupTask(result.Tasks, "instrument-agents").Assignee
+	assignee := setupTask(result.Tasks, "distribute-servers").Assignee
 	require.NotNil(t, assignee)
 	require.Equal(t, authCtx.UserID, *assignee.UserID)
 	require.Equal(t, conv.NormalizeEmail(*authCtx.Email), assignee.Email)
@@ -182,17 +146,17 @@ func TestService_ListSetupTasksHiddenTaskPlatformVisibility(t *testing.T) {
 	platformAuth.IsAdmin = true
 	platformCtx := contextvalues.SetAuthContext(ctx, &platformAuth)
 	hidden := true
-	_, err := ti.service.UpdateSetupTask(platformCtx, &gen.UpdateSetupTaskPayload{TaskKey: "instrument-agents", Hidden: &hidden})
+	_, err := ti.service.UpdateSetupTask(platformCtx, &gen.UpdateSetupTaskPayload{TaskKey: "distribute-servers", Hidden: &hidden})
 	require.NoError(t, err)
 
 	includeHidden := true
 	platformResult, err := ti.service.ListSetupTasks(platformCtx, &gen.ListSetupTasksPayload{IncludeHidden: &includeHidden})
 	require.NoError(t, err)
-	require.True(t, setupTask(platformResult.Tasks, "instrument-agents").Hidden)
+	require.True(t, setupTask(platformResult.Tasks, "distribute-servers").Hidden)
 
 	normalResult, err := ti.service.ListSetupTasks(ctx, &gen.ListSetupTasksPayload{IncludeHidden: &includeHidden})
 	require.NoError(t, err)
-	require.Nil(t, setupTask(normalResult.Tasks, "instrument-agents"))
+	require.Nil(t, setupTask(normalResult.Tasks, "distribute-servers"))
 }
 
 // Restoring a default-hidden task has to actually reveal it: the board offers
@@ -326,7 +290,6 @@ func TestService_ListSetupTasksPreservesBranchCompletionFactsWithoutWriting(t *t
 	require.Equal(t, "todo", setupTask(result.Tasks, "distribute-servers").Status)
 	require.False(t, setupTask(result.Tasks, "distribute-servers").CompletedByFact)
 	require.Equal(t, "done", setupTask(result.Tasks, "identity-provider").Status)
-	require.False(t, setupTask(result.Tasks, "instrument-agents").CompletedByFact)
 	require.True(t, setupTask(result.Tasks, "identity-provider").CompletedByFact)
 
 	rows, err := orgrepo.New(ti.conn).ListOrganizationSetupTasks(ctx, authCtx.ActiveOrganizationID)
@@ -343,7 +306,9 @@ func TestService_ListSetupTasksReopenedPrerequisiteBlocksProgressedDependent(t *
 	platformAuth := *authCtx
 	platformAuth.IsAdmin = true
 	ctx = contextvalues.SetAuthContext(ctx, &platformAuth)
-	_, err := ti.service.UpdateSetupTask(ctx, &gen.UpdateSetupTaskPayload{TaskKey: "confirm-traffic", Hidden: new(false)})
+	_, err := ti.service.UpdateSetupTask(ctx, &gen.UpdateSetupTaskPayload{TaskKey: "instrument-agents", Hidden: new(false)})
+	require.NoError(t, err)
+	_, err = ti.service.UpdateSetupTask(ctx, &gen.UpdateSetupTaskPayload{TaskKey: "confirm-traffic", Hidden: new(false)})
 	require.NoError(t, err)
 	done := "done"
 	_, err = ti.service.UpdateSetupTask(ctx, &gen.UpdateSetupTaskPayload{TaskKey: "instrument-agents", Status: &done})
@@ -390,7 +355,7 @@ func TestService_ListSetupTasksHiddenPrerequisiteAndPlatformVisibility(t *testin
 	require.Nil(t, setupTask(normalResult.Tasks, "instrument-agents"))
 }
 
-// Every key supported by either journey must still accept manual completion.
+// Manual-completable keys from both journeys remain supported; capture needs facts.
 func TestService_UpdateSetupTaskCompletesMergedCatalog(t *testing.T) {
 	t.Parallel()
 
@@ -401,7 +366,7 @@ func TestService_UpdateSetupTaskCompletesMergedCatalog(t *testing.T) {
 		"identity-provider", "anthropic-observability", "anthropic-admin-controls", "cursor-admin-controls",
 		"instrument-agents", "litellm", "additional-agent-config", "confirm-traffic",
 		"distribute-servers", "configure-policies", "platform-mcp", "private-network",
-		"claude-plugin-registration", "claude-org-instructions",
+		"claude-plugin-registration",
 	} {
 		task, err := ti.service.UpdateSetupTask(ctx, &gen.UpdateSetupTaskPayload{TaskKey: key, Status: &done})
 		require.NoError(t, err, key)
@@ -411,10 +376,13 @@ func TestService_UpdateSetupTaskCompletesMergedCatalog(t *testing.T) {
 
 	result, err := ti.service.ListSetupTasks(ctx, &gen.ListSetupTasksPayload{})
 	require.NoError(t, err)
-	require.Len(t, result.Tasks, 14)
+	require.Len(t, result.Tasks, 7)
 	for _, task := range result.Tasks {
 		require.Equal(t, "done", task.Status, task.Key)
 	}
+	// Capture cannot be marked by hand before a conversation supplies evidence.
+	_, err = ti.service.UpdateSetupTask(ctx, &gen.UpdateSetupTaskPayload{TaskKey: "claude-org-instructions", Status: &done})
+	requireOopsCode(t, err, oops.CodeBadRequest)
 	// Groups cannot be marked by hand; their cards decide.
 	_, err = ti.service.UpdateSetupTask(ctx, &gen.UpdateSetupTaskPayload{TaskKey: "agent-observability", Status: &done})
 	requireOopsCode(t, err, oops.CodeBadRequest)

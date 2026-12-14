@@ -20,7 +20,11 @@ function renderOpenCard(publishStatus: PublishStatusResult): void {
 
 describe("MarketplaceCard sync copy", () => {
   it("keeps unavailable freshness distinct from an up-to-date marketplace", () => {
-    renderOpenCard({ configured: true, connected: true });
+    renderOpenCard({
+      configured: true,
+      observabilityPublished: false,
+      connected: true,
+    });
     expect(screen.getByText("Sync status unavailable")).toBeTruthy();
     expect(screen.queryByText("Up to date")).toBeNull();
     expect(screen.queryByText("Marketplace set up")).toBeNull();
@@ -33,7 +37,12 @@ describe("MarketplaceCard sync copy", () => {
   });
 
   it("shows up to date only for confirmed current freshness", () => {
-    renderOpenCard({ configured: true, connected: true, upToDate: true });
+    renderOpenCard({
+      configured: true,
+      observabilityPublished: false,
+      connected: true,
+      upToDate: true,
+    });
     expect(screen.getByText("Up to date")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Sync changes" })).toBeNull();
   });
@@ -41,6 +50,7 @@ describe("MarketplaceCard sync copy", () => {
   it("does not promise an automatic sync when only plugins with auto sync off are waiting", () => {
     renderOpenCard({
       configured: true,
+      observabilityPublished: false,
       connected: true,
       upToDate: false,
       automaticSyncPending: false,
@@ -57,6 +67,7 @@ describe("MarketplaceCard sync copy", () => {
   it("says changes sync automatically while an automatic publish is pending", () => {
     renderOpenCard({
       configured: true,
+      observabilityPublished: false,
       connected: true,
       upToDate: false,
       automaticSyncPending: true,

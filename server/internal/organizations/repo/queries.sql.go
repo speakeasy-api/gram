@@ -1520,31 +1520,16 @@ SELECT
         WHERE organization_features.organization_id = $1
           AND organization_features.feature_name IN ('logs', 'tool_io_logs', 'session_capture')
           AND organization_features.deleted IS FALSE
-    )::boolean AS logging_enabled,
-    -- Any message stored from a Claude transcript upload (Cowork sessions
-    -- shipped on Stop) in one of the organization's projects. Served by the
-    -- partial chat_messages_claude_transcript_project_idx.
-    EXISTS (
-        SELECT 1
-        FROM chat_messages
-        WHERE chat_messages.origin = 'claude-transcript'
-          AND chat_messages.project_id IN (
-              SELECT projects.id
-              FROM projects
-              WHERE projects.organization_id = $1
-                AND projects.deleted IS FALSE
-          )
-    ) AS claude_transcript_captured
+    )::boolean AS logging_enabled
 FROM organization_metadata
 WHERE organization_metadata.id = $1
 `
 
 type GetSetupTaskCompletionFactsRow struct {
-	SsoConfigured            bool
-	DsyncConfigured          bool
-	DomainVerified           bool
-	LoggingEnabled           bool
-	ClaudeTranscriptCaptured bool
+	SsoConfigured   bool
+	DsyncConfigured bool
+	DomainVerified  bool
+	LoggingEnabled  bool
 }
 
 func (q *Queries) GetSetupTaskCompletionFacts(ctx context.Context, organizationID string) (GetSetupTaskCompletionFactsRow, error) {
@@ -1555,7 +1540,6 @@ func (q *Queries) GetSetupTaskCompletionFacts(ctx context.Context, organizationI
 		&i.DsyncConfigured,
 		&i.DomainVerified,
 		&i.LoggingEnabled,
-		&i.ClaudeTranscriptCaptured,
 	)
 	return i, err
 }
@@ -1597,6 +1581,49 @@ func (q *Queries) HasActiveOrganizationUser(ctx context.Context, arg HasActiveOr
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const hasClaudeCaptureEvidence = `-- name: HasClaudeCaptureEvidence :one
+SELECT
+    -- Keep transcript uploads separate so their partial index remains usable.
+    COALESCE((EXISTS (
+        SELECT 1
+        FROM chat_messages
+        WHERE chat_messages.origin = 'claude-transcript'
+          AND chat_messages.project_id IN (
+              SELECT projects.id
+              FROM projects
+              WHERE projects.organization_id = $1
+                AND projects.deleted IS FALSE
+          )
+    ) OR EXISTS (
+        SELECT 1
+        FROM chat_messages
+        WHERE chat_messages.source = 'cowork'
+          AND chat_messages.origin IS NULL
+          AND chat_messages.role = 'assistant'
+          AND chat_messages.external_message_id LIKE 'claude-reply:%'
+          AND chat_messages.tool_call_id IS NULL
+          -- Canonical assistant.responded ingestion trims and rejects blank
+          -- text, generates this reply ID, and never attaches tool calls.
+          -- Trust that identity for historical NULL metadata only; known zero
+          -- content or nonzero tool counts must still reject current writes.
+          AND (chat_messages.content_bytes > 0 OR chat_messages.content_bytes IS NULL)
+          AND (chat_messages.tool_call_count = 0 OR chat_messages.tool_call_count IS NULL)
+          AND chat_messages.project_id IN (
+              SELECT projects.id
+              FROM projects
+              WHERE projects.organization_id = $1
+                AND projects.deleted IS FALSE
+          )
+    )), FALSE)::boolean AS claude_transcript_captured
+`
+
+func (q *Queries) HasClaudeCaptureEvidence(ctx context.Context, organizationID string) (bool, error) {
+	row := q.db.QueryRow(ctx, hasClaudeCaptureEvidence, organizationID)
+	var claude_transcript_captured bool
+	err := row.Scan(&claude_transcript_captured)
+	return claude_transcript_captured, err
 }
 
 const hasOrganizationUserRelationship = `-- name: HasOrganizationUserRelationship :one
@@ -1743,6 +1770,25 @@ type InsertOrganizationOnboardingVendorParams struct {
 
 func (q *Queries) InsertOrganizationOnboardingVendor(ctx context.Context, arg InsertOrganizationOnboardingVendorParams) error {
 	_, err := q.db.Exec(ctx, insertOrganizationOnboardingVendor, arg.OrganizationID, arg.Vendor, arg.PlanSlug)
+	return err
+}
+
+const insertSetupTaskTranscriptFixture = `-- name: InsertSetupTaskTranscriptFixture :exec
+WITH project AS (
+    INSERT INTO projects (name, slug, organization_id)
+    VALUES ('Capture test', 'capture-test', $1::text)
+    RETURNING id
+), chat AS (
+    INSERT INTO chats (project_id, organization_id)
+    SELECT id, $1::text FROM project
+    RETURNING id, project_id
+)
+INSERT INTO chat_messages (chat_id, project_id, role, content, origin)
+SELECT id, project_id, 'user', 'Test conversation', 'claude-transcript' FROM chat
+`
+
+func (q *Queries) InsertSetupTaskTranscriptFixture(ctx context.Context, organizationID string) error {
+	_, err := q.db.Exec(ctx, insertSetupTaskTranscriptFixture, organizationID)
 	return err
 }
 
@@ -3666,6 +3712,32 @@ type SetSSOEnabledParams struct {
 // connection.activated or connection.deactivated/deleted event is processed.
 func (q *Queries) SetSSOEnabled(ctx context.Context, arg SetSSOEnabledParams) error {
 	_, err := q.db.Exec(ctx, setSSOEnabled, arg.Enabled, arg.WorkosLastEventID, arg.WorkosID)
+	return err
+}
+
+const setSetupTaskReplyMetadataFixture = `-- name: SetSetupTaskReplyMetadataFixture :exec
+UPDATE chat_messages
+SET content = '', tool_calls = NULL,
+    content_bytes = $1::integer,
+    tool_call_count = $2::integer
+WHERE project_id = $3 AND id = $4
+`
+
+type SetSetupTaskReplyMetadataFixtureParams struct {
+	ContentBytes  pgtype.Int4
+	ToolCallCount pgtype.Int4
+	ProjectID     uuid.NullUUID
+	ID            uuid.UUID
+}
+
+// Model encrypted or historical metadata without reading protected fields.
+func (q *Queries) SetSetupTaskReplyMetadataFixture(ctx context.Context, arg SetSetupTaskReplyMetadataFixtureParams) error {
+	_, err := q.db.Exec(ctx, setSetupTaskReplyMetadataFixture,
+		arg.ContentBytes,
+		arg.ToolCallCount,
+		arg.ProjectID,
+		arg.ID,
+	)
 	return err
 }
 

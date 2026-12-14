@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "hooks": {
+    "afterAgentResponse": [
+      {
+        "command": "bash \"$CURSOR_PLUGIN_ROOT/hook.sh\""
+      }
+    ],
+    "afterAgentThought": [
+      {
+        "command": "bash \"$CURSOR_PLUGIN_ROOT/hook.sh\""
+      }
+    ],
+    "afterMCPExecution": [
+      {
+        "command": "bash \"$CURSOR_PLUGIN_ROOT/hook.sh\""
+      }
+    ],
+    "beforeMCPExecution": [
+      {
+        "command": "bash \"$CURSOR_PLUGIN_ROOT/hook.sh\""
+      }
+    ],
+    "beforeSubmitPrompt": [
+      {
+        "command": "bash \"$CURSOR_PLUGIN_ROOT/hook.sh\""
+      }
+    ],
+    "postToolUse": [
+      {
+        "command": "bash \"$CURSOR_PLUGIN_ROOT/hook.sh\""
+      }
+    ],
+    "postToolUseFailure": [
+      {
+        "command": "bash \"$CURSOR_PLUGIN_ROOT/hook.sh\""
+      }
+    ],
+    "preToolUse": [
+      {
+        "command": "bash \"$CURSOR_PLUGIN_ROOT/hook.sh\""
+      }
+    ],
+    "stop": [
+      {
+        "command": "bash \"$CURSOR_PLUGIN_ROOT/hook.sh\""
+      }
+    ]
+  }
+}

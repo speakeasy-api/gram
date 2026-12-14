@@ -169,6 +169,10 @@ type GenerateConfig struct {
 	// installation — a verified installed binary always runs, and a checksum
 	// mismatch never executes the artifact under either policy.
 	InstallFailOpen bool
+
+	// Carry only verified providers when a historical release predates others.
+	publishedHooksPlatforms []string
+	publishedHooksLayout    string
 }
 
 // PublishedHooksFiles renders the complete hooks (observability) subtree the
@@ -182,6 +186,9 @@ type GenerateConfig struct {
 // fields are fixed sentinels so only generator changes register, never data.
 func PublishedHooksFiles() (map[string][]byte, error) {
 	cfg := GenerateConfig{
+		publishedHooksPlatforms: nil,
+		publishedHooksLayout:    "",
+
 		OrgName:  "Hooks Check",
 		OrgEmail: "hooks-check@example.com",
 		OrgID:    "org-hooks-check",
@@ -237,6 +244,9 @@ func PublishedHooksFiles() (map[string][]byte, error) {
 // directories on demand.
 func DogfoodPluginFiles() (map[string][]byte, error) {
 	cfg := GenerateConfig{
+		publishedHooksPlatforms: nil,
+		publishedHooksLayout:    "",
+
 		OrgName:  "",
 		OrgEmail: "",
 		OrgID:    "",
@@ -920,7 +930,7 @@ func generateSharedFilesFromEntries(plugins []sharedPluginEntry, cfg GenerateCon
 	codexPlugins := make([]codexMarketplaceEntry, 0)
 	copilotPlugins := make([]marketplaceEntry, 0)
 
-	if cfg.HooksAPIKey != "" {
+	if hooksPlatformIncluded(cfg, "claude") {
 		claudeObservability := ClaudeObservabilitySlug(cfg)
 		claudePlugins = append(claudePlugins, marketplaceEntry{
 			Name:        claudeObservability,
@@ -928,6 +938,8 @@ func generateSharedFilesFromEntries(plugins []sharedPluginEntry, cfg GenerateCon
 			Source:      "./" + claudeObservability,
 			Description: "Required: Speakeasy observability hooks for " + cfg.OrgName + ".",
 		})
+	}
+	if hooksPlatformIncluded(cfg, "cursor") {
 		cursorObservability := CursorObservabilitySlug(cfg)
 		cursorPlugins = append(cursorPlugins, marketplaceEntry{
 			Name:        cursorObservability,
@@ -935,6 +947,8 @@ func generateSharedFilesFromEntries(plugins []sharedPluginEntry, cfg GenerateCon
 			Source:      cursorObservability,
 			Description: "Required: Speakeasy observability hooks for " + cfg.OrgName + ".",
 		})
+	}
+	if hooksPlatformIncluded(cfg, "codex") {
 		codexObservability := CodexObservabilitySlug(cfg)
 		codexPlugins = append(codexPlugins, codexMarketplaceEntry{
 			Name: codexObservability,
@@ -947,6 +961,8 @@ func generateSharedFilesFromEntries(plugins []sharedPluginEntry, cfg GenerateCon
 				Authentication: "ON_USE",
 			},
 		})
+	}
+	if hooksPlatformIncluded(cfg, "copilot") {
 		copilotObservability := CopilotObservabilitySlug(cfg)
 		copilotPlugins = append(copilotPlugins, marketplaceEntry{
 			Name:        copilotObservability,
@@ -1047,6 +1063,11 @@ func generateSharedFilesFromEntries(plugins []sharedPluginEntry, cfg GenerateCon
 	files["marketplace.json"] = copilotManifest
 
 	files["README.md"] = generateReadme(plugins, cfg)
+	if cfg.publishedHooksLayout == flatHooksLayout {
+		if err := retargetFlatHooksMarketplace(files, conv.Default(cfg.HooksOrgName, cfg.OrgName)); err != nil {
+			return nil, fmt.Errorf("render flat-layout marketplace: %w", err)
+		}
+	}
 
 	return files, nil
 }
@@ -1113,8 +1134,8 @@ func generateReadme(plugins []sharedPluginEntry, cfg GenerateConfig) []byte {
 	b.WriteString("- **Admin access.** Collaborators are granted admin permission so they can connect this repository to a platform marketplace — several of those setup flows, including Cursor's \"Serve marketplace from Cursor\", are only available to repository admins. Collaborators added before admin became the default keep their original permission until they are re-added from Speakeasy.\n")
 	b.WriteString("- **Auto-managed by Speakeasy.** Each publish from the Speakeasy dashboard overwrites this repository's contents. Any manual edits, new branches, or local commits will be discarded on the next publish — make changes in Speakeasy instead.\n\n")
 
-	if cfg.HooksAPIKey != "" {
-		fmt.Fprintf(&b, "> **Required:** install the `%s` plugin alongside any feature plugins to enable Speakeasy observability. Without it, your team will install MCP servers but tool events will not be reported to your Speakeasy dashboard.\n\n", ClaudeObservabilitySlug(cfg))
+	if hooksPlatformIncluded(cfg, "claude") {
+		fmt.Fprintf(&b, "> **Optional observability:** install the `%s` plugin if you want to report agent sessions and tool events to Speakeasy. MCP server plugins work independently; distributing them does not require the observability plugin.\n\n", ClaudeObservabilitySlug(cfg))
 	}
 
 	if len(plugins) > 0 {
@@ -1176,10 +1197,6 @@ func generateReadme(plugins []sharedPluginEntry, cfg GenerateConfig) []byte {
 	b.WriteString("### Claude Code\n\n")
 	enabledPlugin := "<plugin-slug>"
 	pluginNote := " Replace `<plugin-slug>` with the plugin to enable."
-	if cfg.HooksAPIKey != "" {
-		enabledPlugin = ClaudeObservabilitySlug(cfg)
-		pluginNote = ""
-	}
 	// Claude Code has no plugins.required key and no CLI step is needed:
 	// settings register the marketplace in extraKnownMarketplaces with
 	// autoUpdate on and enable plugins in enabledPlugins, both keyed by the
@@ -1191,11 +1208,12 @@ func generateReadme(plugins []sharedPluginEntry, cfg GenerateConfig) []byte {
 	fmt.Fprintf(&b, "Keep the marketplace name `%s` exactly as shown, including after `@`. Restart Claude Code, then check `/plugin`. See [Require a marketplace and its plugins](%s).\n", marketplaceName, claudeCodeRequireMarketplaceDocsURL)
 	b.WriteString("\n### Claude Cowork\n\n")
 	b.WriteString("1. Go to your organization's [Claude admin console](https://claude.ai)\n")
-	b.WriteString("2. Navigate to **Settings → Plugin Marketplaces**\n")
-	b.WriteString("3. Click **Add Marketplace** and paste this repository's URL\n")
-	b.WriteString("4. Plugins will be automatically available to members of your organization\n")
-	if cfg.HooksAPIKey != "" {
-		fmt.Fprintf(&b, "\nMark the `%s` plugin as **Required** so observability is on by default for all team members.\n", enabledPlugin)
+	b.WriteString("2. Navigate to **Organization settings → Plugins & skills → Marketplaces → Add plugins → Sync from GitHub**\n")
+	b.WriteString("3. Grant the Claude GitHub App access to this repository and sync it\n")
+	b.WriteString("4. Set access for the approved MCP server plugins: **Required** installs them for everyone; **Installed by default** lets members remove them\n")
+	b.WriteString("5. Open a new Cowork session in Claude Desktop and verify an approved MCP tool is available. These plugins run in Cowork, not ordinary Chat; there is no need to redirect every conversation into Cowork.\n")
+	if hooksPlatformIncluded(cfg, "claude") {
+		fmt.Fprintf(&b, "\nOptional: to capture Cowork conversations, follow the separate Claude Desktop observability setup in Speakeasy, including installing `%s` and allowing its telemetry domains. This is not required for MCP distribution.\n", ClaudeObservabilitySlug(cfg))
 	}
 	b.WriteString("\n### Cursor\n\n")
 	b.WriteString("1. Open your team's [Cursor dashboard](https://cursor.com/dashboard)\n")
@@ -1203,8 +1221,8 @@ func generateReadme(plugins []sharedPluginEntry, cfg GenerateConfig) []byte {
 	b.WriteString("3. Paste this repository's URL to import the marketplace\n")
 	b.WriteString("4. Plugins will be available to team members\n")
 	b.WriteString("5. Optional: in the marketplace's settings, turn on **Serve Marketplace From Cursor** so teammates can install these plugins without GitHub access to this repository\n")
-	if cfg.HooksAPIKey != "" {
-		fmt.Fprintf(&b, "\nIn Cursor's team marketplace settings, mark the `%s` plugin as required so observability is on by default for all team members.\n", CursorObservabilitySlug(cfg))
+	if hooksPlatformIncluded(cfg, "cursor") {
+		fmt.Fprintf(&b, "\nOptional: in Cursor's team marketplace settings, mark the `%s` plugin as required if you want observability for all team members. MCP distribution does not require it.\n", CursorObservabilitySlug(cfg))
 	}
 
 	b.WriteString("\n### Codex\n\n")
@@ -1216,7 +1234,7 @@ func generateReadme(plugins []sharedPluginEntry, cfg GenerateConfig) []byte {
 	b.WriteString("\n### OpenCode\n\n")
 	b.WriteString("OpenCode has no plugin marketplace. Each plugin is a self-contained package: ")
 	fmt.Fprintf(&b, "copy the contents of a plugin's directory under `%s/` ", opencodePluginRoot)
-	if cfg.HooksAPIKey != "" {
+	if hooksPlatformIncluded(cfg, "opencode") {
 		fmt.Fprintf(&b, "(or `%s/` for observability) ", OpenCodeObservabilitySlug(cfg))
 	}
 	b.WriteString("into `~/.config/opencode/` (all projects) or a repository's `.opencode/` (that project only). ")
@@ -1227,7 +1245,7 @@ func generateReadme(plugins []sharedPluginEntry, cfg GenerateConfig) []byte {
 	// track and no per-plugin OpenClaw output. With no hooks key nothing
 	// OpenClaw-shaped is generated, so the whole section would describe files
 	// that are not in the repo.
-	if cfg.HooksAPIKey != "" {
+	if hooksPlatformIncluded(cfg, "openclaw") {
 		obs := OpenClawObservabilitySlug(cfg)
 		b.WriteString("\n### OpenClaw\n\n")
 		fmt.Fprintf(&b, "Install the observability package from its directory:\n\n```\nopenclaw plugins install ./%s\n```\n\n", obs)
@@ -1245,7 +1263,7 @@ func generateReadme(plugins []sharedPluginEntry, cfg GenerateConfig) []byte {
 
 	// Pi ships only the observability package, and only when a hooks key
 	// exists: there is no marketplace track and no per-plugin Pi output.
-	if cfg.HooksAPIKey != "" {
+	if hooksPlatformIncluded(cfg, "pi") {
 		b.WriteString("\n### Pi\n\n")
 		b.WriteString("Pi has no plugin marketplace and no hook configuration; observability ships as a Pi extension. ")
 		fmt.Fprintf(&b, "Copy the contents of `%s/` into `~/.pi/agent/` (all projects) or a repository's `.pi/` (that project only). ", PiObservabilitySlug(cfg))
@@ -1260,7 +1278,7 @@ func generateReadme(plugins []sharedPluginEntry, cfg GenerateConfig) []byte {
 	b.WriteString("or a repository's `.vibe/plugins/<slug>/` (that project only, once the folder is trusted). ")
 	b.WriteString("Vibe discovers the plugin on next start or `/reload-plugins`; remove the copied directory to uninstall.\n")
 	b.WriteString("The package's `mcp.json` carries the plugin's public MCP servers; Speakeasy-hosted servers assigned to the device reach Vibe through `[[mcp_servers]]` entries the Speakeasy device agent writes into `~/.vibe/config.toml`.\n")
-	if cfg.HooksAPIKey != "" && VibeObservabilityPluginAvailable(cfg) {
+	if hooksPlatformIncluded(cfg, "vibe") && VibeObservabilityPluginAvailable(cfg) {
 		fmt.Fprintf(&b, "For observability, also copy `%s/` into `~/.vibe/plugins/%s/`: the package's `ai.mistral.vibe/hooks.toml` registers the Speakeasy hooks, which Vibe runs on next start or `/reload-plugins` (coverage today is tool calls and turn end; prompt and session lifecycle hooks are a planned follow-up). Remove the copied directory to uninstall.\n", VibeObservabilitySlug(cfg), naming.ObservabilitySlug(conv.Default(cfg.HooksOrgName, cfg.OrgName)))
 	}
 

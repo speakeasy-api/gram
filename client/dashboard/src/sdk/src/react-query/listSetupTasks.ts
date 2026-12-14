@@ -109,6 +109,7 @@ export function setListSetupTasksData(
   queryKeyBase: [
     parameters: {
       includeHidden?: boolean | undefined;
+      taskKey?: string | undefined;
       gramSession?: string | undefined;
     },
   ],
@@ -124,6 +125,7 @@ export function invalidateListSetupTasks(
   queryKeyBase: TupleToPrefixes<
     [parameters: {
       includeHidden?: boolean | undefined;
+      taskKey?: string | undefined;
       gramSession?: string | undefined;
     }]
   >,

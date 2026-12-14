@@ -75,6 +75,9 @@ func LocalPlatformMCPFiles(serverURL, marketplaceRepoURL, version string) (map[s
 
 func platformMCPMarketplaceFiles(serverURL, marketplaceRepoURL, version string, mode platformMCPMarketplaceMode) (map[string][]byte, error) {
 	cfg := GenerateConfig{
+		publishedHooksPlatforms: nil,
+		publishedHooksLayout:    "",
+
 		OrgName:          publicMarketplaceDisplayName,
 		OrgEmail:         publicMarketplaceOwnerEmail,
 		OrgID:            "",

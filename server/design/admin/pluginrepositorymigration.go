@@ -29,8 +29,8 @@ var AdminPluginRepositoryMigrationEntry = Type("AdminPluginRepositoryMigrationEn
 	Attribute("project_id", String, "Project ID.", func() { Format(FormatUUID) })
 	Attribute("repository_id", String, "The historically verified GitHub repository ID as a decimal string.", func() { Pattern(`^[0-9]+$`) })
 	Attribute("evidence", String, "Reference to trusted historical evidence that identifies this repository for the project.", func() { Pattern(`\S`) })
-	Attribute("replace_repository_id", String, "Replace an existing binding. Set to the repository ID the project is currently bound to; the entry is refused unless it matches. Omit to bind an unbound project.", func() { Pattern(`^[0-9]+$`) })
-	Attribute("repository_name", String, "Current name of the repository to verify, under the configured owner. Only allowed with replace_repository_id; defaults to the recorded name.", func() {
+	Attribute("replace_repository_id", String, "Expected currently bound repository ID when verifying a rename or GitHub App reinstallation of the same repository. Different-ID replacement requires the separate reprovision operation. Omit to bind an unbound project.", func() { Pattern(`^[0-9]+$`) })
+	Attribute("repository_name", String, "Current name of the same repository to verify, under the configured owner. Only allowed with replace_repository_id; defaults to the recorded name. This cannot adopt a different repository.", func() {
 		Pattern(`^[A-Za-z0-9._-]+$`)
 		MaxLength(100)
 	})
@@ -85,7 +85,7 @@ func pluginRepositoryMigrationMethods() {
 	})
 
 	Method("applyPluginRepositoryMigrations", func() {
-		Description("Verifies repository bindings and, unless dry_run is true, records them for the specified projects. An entry with replace_repository_id retires the project's current binding and records the verified repository in its place.")
+		Description("Verifies repository bindings and, unless dry_run is true, records them for the specified projects. Attestation can backfill an unbound project or update the location of the same repository. A different repository cannot inherit the marketplace URL through attestation; use the separate reprovision operation to create a new private replacement.")
 		Payload(func() {
 			security.AdminAuthPayload()
 			Meta("openapi:typename", "ApplyPluginRepositoryMigrationsRequestBody")
@@ -106,7 +106,7 @@ func pluginRepositoryMigrationMethods() {
 	})
 
 	Method("reprovisionPluginRepository", func() {
-		Description("Provisions a new private repository for one project as a separate recovery operation. Without replace_repository_id the project must be unbound; with it, the current binding is retired and replaced. Requires the organization to be cleared for the current hooks version.")
+		Description("Provisions a new private repository for one project as a separate recovery operation. Without replace_repository_id the project must be unbound; with it, the current binding is retired and replaced. Existing repositories cannot be adopted as replacements through attestation. Requires the organization to be cleared for the current hooks version.")
 		Payload(func() {
 			security.AdminAuthPayload()
 			Meta("openapi:typename", "ReprovisionPluginRepositoryRequestBody")

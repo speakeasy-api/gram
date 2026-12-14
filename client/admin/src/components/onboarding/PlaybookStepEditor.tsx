@@ -30,16 +30,46 @@ export function PlaybookStepEditor({
   disabled?: boolean;
 }): JSX.Element {
   const topLevel = steps.filter((step) => !step.parentSlug);
-  const bySlug = new Map(topLevel.map((step) => [step.slug, step]));
-  const cardsOf = (slug: string) =>
-    steps.filter((step) => step.parentSlug === slug).map((step) => step.title);
-  const available = topLevel.filter((step) => !value.includes(step.slug));
+  // Stored selections may contain a normalized capture-only child. Display it
+  // faithfully without offering unrelated group children as new selections.
+  const bySlug = new Map(steps.map((step) => [step.slug, step]));
+  const cardsOf = (slug: string) => {
+    const cards = steps
+      .filter((step) => step.parentSlug === slug)
+      .map((step) => step.title);
+    // Legacy group-only playbooks implicitly include distribution on the server.
+    if (
+      slug === "claude-desktop" &&
+      !value.includes("claude-plugin-registration")
+    ) {
+      const registration = bySlug.get("claude-plugin-registration");
+      if (registration) cards.unshift(registration.title);
+    }
+    return cards;
+  };
+  const available = topLevel.filter(
+    (step) =>
+      !value.includes(step.slug) &&
+      !value.some((slug) => bySlug.get(slug)?.parentSlug === step.slug),
+  );
+  // Mirror captureOnlyPlaybookSteps on every edit, not just additions. Existing
+  // untouched legacy groups retain their implicit distribution preview.
+  const change = (next: string[]) =>
+    onChange(
+      next.includes("claude-plugin-registration") ||
+        (value.includes("claude-desktop") &&
+          !value.includes("claude-plugin-registration"))
+        ? next
+        : next.map((slug) =>
+            slug === "claude-desktop" ? "claude-org-instructions" : slug,
+          ),
+    );
   const move = (index: number, delta: number) => {
     const next = [...value];
     const target = index + delta;
     if (target < 0 || target >= next.length) return;
     [next[index], next[target]] = [next[target]!, next[index]!];
-    onChange(next);
+    change(next);
   };
 
   return (
@@ -94,7 +124,7 @@ export function PlaybookStepEditor({
                     size="icon"
                     aria-label={`Remove ${step?.title ?? slug}`}
                     disabled={disabled}
-                    onClick={() => onChange(value.filter((s) => s !== slug))}
+                    onClick={() => change(value.filter((s) => s !== slug))}
                   >
                     <X />
                   </Button>
@@ -106,7 +136,7 @@ export function PlaybookStepEditor({
       )}
       <Select
         value=""
-        onValueChange={(slug) => onChange([...value, slug])}
+        onValueChange={(slug) => change([...value, slug])}
         disabled={disabled || available.length === 0}
       >
         <SelectTrigger aria-label="Add a step" className="w-72">

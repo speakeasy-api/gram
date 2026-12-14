@@ -20,6 +20,7 @@ import (
 // is reported as not eligible (fail closed).
 func HooksRolloutEligible(ctx context.Context, logger *slog.Logger, db *pgxpool.Pool, staffOrg staff.Organization, organizationID string) bool {
 	s := &Service{
+		legacyHooksPassive:    newLegacyHooksPassive(),
 		tracer:                nil,
 		logger:                logger,
 		db:                    nil,

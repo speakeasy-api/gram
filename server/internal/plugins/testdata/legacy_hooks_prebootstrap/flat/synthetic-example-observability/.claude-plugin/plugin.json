@@ -1,0 +1,10 @@
+{
+  "name": "synthetic-example-observability",
+  "description": "Gram observability hooks for Synthetic Example. Install this plugin to forward tool events to your team's Gram dashboard. # brand-ok: literal historical fixture 02712dc3df",
+  "version": "0.1.0",
+  "author": {
+    "name": "Synthetic Example",
+    "url": "https://getgram.ai"
+  },
+  "homepage": "https://getgram.ai"
+}

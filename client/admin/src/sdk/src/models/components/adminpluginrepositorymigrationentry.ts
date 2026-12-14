@@ -15,7 +15,7 @@ export type AdminPluginRepositoryMigrationEntry = {
    */
   projectId: string;
   /**
-   * Replace an existing binding. Set to the repository ID the project is currently bound to; the entry is refused unless it matches. Omit to bind an unbound project.
+   * Expected currently bound repository ID when verifying a rename or GitHub App reinstallation of the same repository. Different-ID replacement requires the separate reprovision operation. Omit to bind an unbound project.
    */
   replaceRepositoryId?: string | undefined;
   /**
@@ -23,7 +23,7 @@ export type AdminPluginRepositoryMigrationEntry = {
    */
   repositoryId: string;
   /**
-   * Current name of the repository to verify, under the configured owner. Only allowed with replace_repository_id; defaults to the recorded name.
+   * Current name of the same repository to verify, under the configured owner. Only allowed with replace_repository_id; defaults to the recorded name. This cannot adopt a different repository.
    */
   repositoryName?: string | undefined;
 };

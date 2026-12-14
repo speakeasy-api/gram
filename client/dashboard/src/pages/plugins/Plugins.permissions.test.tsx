@@ -65,6 +65,7 @@ vi.mock("@gram/client/react-query/publishStatus", () => ({
   usePublishStatusSuspense: () => ({
     data: {
       configured: true,
+      observabilityPublished: true,
       connected: true,
       hasCollaborators: true,
       upToDate: false,
@@ -77,6 +78,7 @@ vi.mock("@gram/client/react-query/publishStatus", () => ({
   usePublishStatus: () => ({
     data: {
       configured: true,
+      observabilityPublished: true,
       connected: true,
       hasCollaborators: true,
       upToDate: false,
@@ -141,7 +143,20 @@ vi.mock("@/components/filters", async (original) => ({
   ...(await original<typeof import("@/components/filters")>()),
   useFilterState: () => ({ values: { servers: [] } }),
 }));
-vi.mock("./PublishDialog", () => ({ PublishDialog: () => null }));
+vi.mock("./PublishDialog", () => ({
+  PublishDialog: ({
+    open,
+    onPublish,
+  }: {
+    open: boolean;
+    onPublish: (users: string[]) => void;
+  }) =>
+    open ? (
+      <button onClick={() => onPublish(["example-user"])}>
+        Confirm collaborators
+      </button>
+    ) : null,
+}));
 vi.mock("../setup/components/platform-instrumentation-sheet", () => ({
   PlatformInstrumentationSheet: () => null,
 }));
@@ -255,7 +270,10 @@ describe("Plugins index authorization", () => {
     ).toBeNull();
     expect(screen.getByText("A populated plugin card")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Sync plugins" }));
-    expect(state.publish).toHaveBeenCalled();
+    expect(state.publish).toHaveBeenCalledWith({
+      security: { sessionHeaderGramSession: "" },
+      request: { publishPluginsRequestBody: { githubUsernames: [] } },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Create plugin" }));
     expect(screen.getByRole("heading", { name: "Create Plugin" })).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Name"), {
@@ -390,3 +408,24 @@ describe("Plugins index authorization", () => {
 vi.mock("@gram/client/react-query/plugin", () => ({
   usePlugin: () => ({ data: undefined }),
 }));
+
+it("adds collaborators without releasing paused drafts", () => {
+  state.admin = true;
+  render(page());
+  fireEvent.click(
+    screen.getByRole("button", { name: "Toggle project marketplace details" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Manage collaborators" }));
+  fireEvent.click(
+    screen.getByRole("button", { name: "Confirm collaborators" }),
+  );
+  expect(state.publish).toHaveBeenCalledExactlyOnceWith({
+    security: { sessionHeaderGramSession: "" },
+    request: {
+      publishPluginsRequestBody: {
+        githubUsernames: ["example-user"],
+        includePausedPlugins: false,
+      },
+    },
+  });
+});

@@ -164,6 +164,8 @@ func NewGitHubConfig(in GitHubConfigInput) (*GitHubConfig, error) {
 }
 
 type Service struct {
+	legacyHooksPassive legacyHooksPassive
+
 	tracer    trace.Tracer
 	logger    *slog.Logger
 	db        *pgxpool.Pool
@@ -231,17 +233,18 @@ func NewService(
 	logger = logger.With(attr.SlogComponent("plugins"))
 
 	return &Service{
-		tracer:    tracerProvider.Tracer("github.com/speakeasy-api/gram/server/internal/plugins"),
-		logger:    logger,
-		db:        db,
-		repo:      repo.New(db),
-		auth:      auth.New(logger, db, sessions, authzEngine),
-		authz:     authzEngine,
-		audit:     auditLogger,
-		cache:     cacheImpl,
-		github:    github,
-		serverURL: serverURL,
-		keyPrefix: auth.APIKeyPrefix(env),
+		legacyHooksPassive: newLegacyHooksPassive(),
+		tracer:             tracerProvider.Tracer("github.com/speakeasy-api/gram/server/internal/plugins"),
+		logger:             logger,
+		db:                 db,
+		repo:               repo.New(db),
+		auth:               auth.New(logger, db, sessions, authzEngine),
+		authz:              authzEngine,
+		audit:              auditLogger,
+		cache:              cacheImpl,
+		github:             github,
+		serverURL:          serverURL,
+		keyPrefix:          auth.APIKeyPrefix(env),
 		// hooksPins and features gate human/dashboard-initiated hook-output
 		// changes (marketplace rename via UpdateMarketplaceSettings,
 		// browser-login toggle via productfeatures) on the phased hooks rollout,
@@ -276,19 +279,20 @@ func NewPublisher(
 	logger = logger.With(attr.SlogComponent("plugins"))
 
 	return &Service{
-		tracer:    nil,
-		logger:    logger,
-		db:        db,
-		repo:      repo.New(db),
-		auth:      nil,
-		authz:     nil,
-		audit:     auditLogger,
-		cache:     nil,
-		github:    github,
-		serverURL: serverURL,
-		keyPrefix: auth.APIKeyPrefix(env),
-		hooksPins: hooksrollout.NewStore(db),
-		features:  features,
+		legacyHooksPassive: newLegacyHooksPassive(),
+		tracer:             nil,
+		logger:             logger,
+		db:                 db,
+		repo:               repo.New(db),
+		auth:               nil,
+		authz:              nil,
+		audit:              auditLogger,
+		cache:              nil,
+		github:             github,
+		serverURL:          serverURL,
+		keyPrefix:          auth.APIKeyPrefix(env),
+		hooksPins:          hooksrollout.NewStore(db),
+		features:           features,
 		// The publisher runs the publish workflow itself; it never signals one.
 		publisher:             nil,
 		publicationRequests:   PublicationRequests{Enabled: false},
@@ -1680,6 +1684,34 @@ func (s *Service) DownloadCodexInstallScript(ctx context.Context, payload *gen.D
 		return nil, nil, oops.E(oops.CodeBadRequest, nil, "observability plugin is disabled for this project")
 	}
 
+	conn, err = s.reconcileLegacyHooks(ctx, *ac.ProjectID, ac.ActiveOrganizationID, conn, legacyHooksCheck{rename: false, orgSlug: "", flatProof: nil})
+	if err != nil {
+		return nil, nil, err
+	}
+	// Approvals are generated only for the current publication contract, not
+	// arbitrary held releases, including the pre-bootstrap version 13 publisher
+	// whose historical layout may have been recovered during reconciliation.
+	// An absent layout is normal for current publications; a verified bootstrap
+	// layout is also supported, but unknown or historical layouts are not.
+	// Refuse before opening marketplace credentials or creating a download key.
+	layout := hooksLayout(conn.PublishedHooksConfig)
+	if conv.FromPGTextOrEmpty[string](conn.PublishedHooksVersion) != hooksGeneratorVersion || (layout != "" && layout != "bootstrap") {
+		return nil, nil, oops.E(oops.CodeBadRequest, nil, "The quick installer does not support this historical Codex package. Install the Codex plugin manually from the published marketplace, then review and enable its hooks in Codex Settings → Hooks. Existing managed installations are unchanged.")
+	}
+
+	// Codex hashes the published hook command bytes. A live policy toggle may
+	// not have been published yet, so never derive approvals from that flag.
+	var publishedPolicy struct {
+		InstallFailOpen *bool `json:"install_fail_open"`
+	}
+	if err := json.Unmarshal(conn.PublishedHooksConfig, &publishedPolicy); err != nil || publishedPolicy.InstallFailOpen == nil {
+		return nil, nil, oops.E(oops.CodeBadRequest, nil, "The quick installer cannot verify this published Codex package's install-failure setting. Install the Codex plugin manually from the published marketplace, then review and enable its hooks in Codex Settings → Hooks. Existing managed installations are unchanged.")
+	}
+
+	if !publishedHooksPlatform(conn, "codex") {
+		return nil, nil, oops.E(oops.CodeBadRequest, nil, "The Codex observability package is not published. Publish the marketplace before downloading its installer.")
+	}
+
 	token, err := s.marketplaceTokens.Open(ctx, s.db, marketplacetokens.FromConnection(conn))
 	if err != nil {
 		return nil, nil, marketplacetokens.OpenError(ctx, s.logger, err, ac.ActiveOrganizationID)
@@ -1692,6 +1724,7 @@ func (s *Service) DownloadCodexInstallScript(ctx context.Context, payload *gen.D
 	}
 
 	cfg := s.generateConfig(ctx, ac.ActiveOrganizationID, ac.OrganizationSlug, conv.PtrValOr(ac.ProjectSlug, ""), *ac.ProjectID, s.projectServerURL(ctx, *ac.ProjectID), conn.PublishedHooksConfig)
+	cfg.InstallFailOpen = *publishedPolicy.InstallFailOpen
 	cfg.HooksAPIKey = candidate.fullKey
 	// The script's plugin key and hook approvals must name the codex plugin as
 	// it exists in the published repo, which a rollout-gated carry may have
@@ -1821,6 +1854,7 @@ func (s *Service) GetPublishStatus(ctx context.Context, payload *gen.GetPublishS
 	}
 
 	result := &gen.PublishStatusResult{
+		ObservabilityPublished:     false,
 		Configured:                 s.github != nil,
 		Connected:                  false,
 		RepoOwner:                  nil,
@@ -1851,6 +1885,13 @@ func (s *Service) GetPublishStatus(ctx context.Context, payload *gen.GetPublishS
 		// mislead. Such a project reads as not connected; publishing explains
 		// that the repository needs migration.
 		if err == nil && destination.Bound {
+			reconciled, reconcileErr := s.reconcileLegacyHooksPassive(ctx, *ac.ProjectID, ac.ActiveOrganizationID, conn)
+			legacyVerificationFailed := reconcileErr != nil
+			if reconcileErr != nil {
+				s.logger.WarnContext(ctx, "legacy hooks verification unresolved during status read", attr.SlogProjectID(ac.ProjectID.String()), attr.SlogError(reconcileErr))
+			} else {
+				conn = reconciled
+			}
 			result.Connected = true
 			result.RepoOwner = &conn.RepoOwner
 			result.RepoName = &conn.RepoName
@@ -1862,6 +1903,9 @@ func (s *Service) GetPublishStatus(ctx context.Context, payload *gen.GetPublishS
 			// directories when a rename happened while the rollout gate carried
 			// the hooks subtree.
 			slugCfg := GenerateConfig{
+				publishedHooksPlatforms: nil,
+				publishedHooksLayout:    "",
+
 				OrgName:          s.resolveOrganizationName(ctx, ac.ActiveOrganizationID, ac.OrganizationSlug),
 				OrgEmail:         "",
 				OrgID:            "",
@@ -1883,9 +1927,25 @@ func (s *Service) GetPublishStatus(ctx context.Context, payload *gen.GetPublishS
 				return nil, oops.E(oops.CodeUnexpected, err, "read observability plugin setting").LogError(ctx, s.logger)
 			}
 			if observabilityEnabled {
-				result.ClaudeObservabilityPlugin = conv.PtrEmpty(ClaudeObservabilitySlug(slugCfg))
-				result.CodexObservabilityPlugin = conv.PtrEmpty(CodexObservabilitySlug(slugCfg))
-				result.CursorObservabilityPlugin = conv.PtrEmpty(CursorObservabilitySlug(slugCfg))
+				project, err := projectsrepo.New(s.db).GetProjectWithOrganizationMetadata(ctx, *ac.ProjectID)
+				if err != nil {
+					return nil, oops.E(oops.CodeUnexpected, err, "read observability publication context").LogError(ctx, s.logger)
+				}
+				projectSlug := project.Slug
+				if ac.ProjectSlug != nil {
+					projectSlug = *ac.ProjectSlug
+				}
+				cfg := s.generateConfig(ctx, ac.ActiveOrganizationID, ac.OrganizationSlug, projectSlug, *ac.ProjectID, s.organizationServerURL(project.DefaultHost), conn.PublishedHooksConfig)
+				result.ObservabilityPublished = observabilityPublicationCurrent(conn, cfg)
+				if !legacyVerificationFailed && publishedHooksPlatform(conn, "claude") {
+					result.ClaudeObservabilityPlugin = conv.PtrEmpty(ClaudeObservabilitySlug(slugCfg))
+				}
+				if !legacyVerificationFailed && publishedHooksPlatform(conn, "codex") {
+					result.CodexObservabilityPlugin = conv.PtrEmpty(CodexObservabilitySlug(slugCfg))
+				}
+				if !legacyVerificationFailed && publishedHooksPlatform(conn, "cursor") {
+					result.CursorObservabilityPlugin = conv.PtrEmpty(CursorObservabilitySlug(slugCfg))
+				}
 				// The ZIP download depends only on the pin and the org name,
 				// not on the marketplace repo, so availability is reported
 				// on VibeObservabilityPluginAvailable alone. The slug is
@@ -1896,7 +1956,7 @@ func (s *Service) GetPublishStatus(ctx context.Context, payload *gen.GetPublishS
 				// signal here.
 				vibeStatus := VibeObservabilityStatusFor(slugCfg, conv.FromPGTextOrEmpty[string](conn.PublishedHooksVersion))
 				result.VibeObservabilityAvailable = &vibeStatus.Available
-				if vibeStatus.Published {
+				if vibeStatus.Published && publishedHooksPlatform(conn, "vibe") {
 					result.VibeObservabilityPlugin = conv.PtrEmpty(vibeStatus.Plugin)
 				}
 			}
@@ -1919,10 +1979,12 @@ func (s *Service) GetPublishStatus(ctx context.Context, payload *gen.GetPublishS
 				lastPublishedAt := formatTime(conn.UpdatedAt)
 				result.LastPublishedAt = &lastPublishedAt
 			}
-			if freshness := s.publishFreshness(ctx, ac, conn, observabilityEnabled); freshness != nil {
-				result.UpToDate = new(freshness.UpToDate())
-				result.AutomaticSyncPending = new(freshness.AutomaticPublishPending)
-				result.Plugins = publishStatusPlugins(*freshness)
+			if !legacyVerificationFailed {
+				if freshness := s.publishFreshness(ctx, ac, conn, observabilityEnabled); freshness != nil {
+					result.UpToDate = new(freshness.UpToDate())
+					result.AutomaticSyncPending = new(freshness.AutomaticPublishPending)
+					result.Plugins = publishStatusPlugins(*freshness)
+				}
 			}
 			result.LiveVersion = s.cachedLiveManifestVersion(ctx, ac, conn)
 
@@ -2211,9 +2273,9 @@ func (s *Service) PublishPlugins(ctx context.Context, payload *gen.PublishPlugin
 		// by the rollout inside publishProject — clicking Publish cannot force a
 		// hooks upgrade onto an org the rollout hasn't cleared.
 		SkipIfUnchanged: false,
-		// The manual sync is the one publish that sends the pending changes of
-		// plugins whose auto sync is off.
-		IncludePausedPlugins: true,
+		// Only manual sync includes pending edits of paused plugins. Setup and
+		// collaborator actions explicitly opt out, even with a stale status read.
+		IncludePausedPlugins: payload.IncludePausedPlugins == nil || *payload.IncludePausedPlugins,
 		RotateHooksKey:       false,
 		HooksKeyCandidate:    nil,
 	})
@@ -2554,6 +2616,14 @@ func (s *Service) publishProject(ctx context.Context, input publishProjectInput)
 		return nil, oops.E(oops.CodeConflict, ErrGitHubRepoConflict, "no verified binding for the plugin repository").LogWarn(ctx, s.logger)
 	}
 	existing := destination.PluginGithubConnection
+	var flatProof flatCredentialReference
+	approvedHooksUpgrade := s.approvedHooksReplacement(ctx, existing, input.OrganizationID, input.OrganizationSlug, pluginInfos)
+	if hasConnection && !approvedHooksUpgrade {
+		existing, err = s.reconcileLegacyHooks(ctx, input.ProjectID, input.OrganizationID, existing, legacyHooksCheck{rename: false, orgSlug: "", flatProof: &flatProof})
+		if err != nil {
+			return nil, err
+		}
+	}
 	publishedMCPFingerprints := decodeMCPFingerprints(existing.PublishedMcpFingerprints)
 	// A verified replacement can already have a connection row without any
 	// published files to carry. Treat it as an initial publication for generation,
@@ -2561,6 +2631,10 @@ func (s *Service) publishProject(ctx context.Context, input publishProjectInput)
 	firstPublish := len(publishedMCPFingerprints) == 0 &&
 		conv.FromPGTextOrEmpty[string](existing.PublishedFingerprint) == "" &&
 		conv.FromPGTextOrEmpty[string](existing.PublishedHooksVersion) == ""
+
+	// MCP distribution may precede observability. Only an existing hooks
+	// publication is an upgrade subject to the hooks rollout/carry gate.
+	firstHooksPublish := conv.FromPGTextOrEmpty[string](existing.PublishedHooksVersion) == ""
 
 	// The stored snapshot carries the marketplace name the repo was last
 	// published under, so cfg.MarketplaceName stays frozen across org renames,
@@ -2619,8 +2693,9 @@ func (s *Service) publishProject(ctx context.Context, input publishProjectInput)
 	// hooksRolloutEligible. When an org isn't eligible we carry its already-
 	// published hooks verbatim (both version AND config), because regenerating
 	// always lands on the current generator version and would advance it past the
-	// gate. A first publish always gets the current values — there is no prior
-	// hooks subtree to carry, so the gate only ever holds back UPGRADES.
+	// gate. A first hooks publication gets the current values even if MCP is
+	// already published: there is no prior hooks subtree to carry. The gate
+	// only holds back upgrades to existing hooks publications.
 	targetHooksVersion := hooksGeneratorVersion
 	targetHooksConfigJSON := currentHooksConfigJSON
 	targetHooksConfigHash := currentHooksConfigHash
@@ -2631,7 +2706,17 @@ func (s *Service) publishProject(ctx context.Context, input publishProjectInput)
 	if hooksCollision && (firstPublish || naming.PublishedHooksOrgName(existing.PublishedHooksConfig) == "" || hooksPackagesCollide(pluginInfos, naming.PublishedHooksOrgName(existing.PublishedHooksConfig))) {
 		return nil, oops.E(oops.CodeFailedPrecondition, nil, "Observability package directories conflict with a plugin. Resolve the plugin slug conflict before publishing.")
 	}
-	if !firstPublish && (hooksCollision || !s.hooksRolloutEligible(ctx, input.OrganizationID, input.OrganizationSlug)) {
+	if !firstHooksPublish && (hooksCollision || !s.hooksRolloutEligible(ctx, input.OrganizationID, input.OrganizationSlug)) {
+		// A pin change, failed pin read or newly conflicting slug can turn
+		// a planned upgrade into a carry. Restore the skipped proof before
+		// deriving fingerprints or accepting an unchanged publication.
+		if approvedHooksUpgrade && observabilityEnabled {
+			existing, err = s.reconcileLegacyHooks(ctx, input.ProjectID, input.OrganizationID, existing, legacyHooksCheck{rename: false, orgSlug: "", flatProof: &flatProof})
+			if err != nil {
+				return nil, err
+			}
+			publishedHooksConfigHash = storedHooksConfigHash(existing.PublishedHooksConfig)
+		}
 		targetHooksVersion = conv.FromPGTextOrEmpty[string](existing.PublishedHooksVersion)
 		targetHooksConfigJSON = existing.PublishedHooksConfig
 		targetHooksConfigHash = publishedHooksConfigHash
@@ -2649,11 +2734,11 @@ func (s *Service) publishProject(ctx context.Context, input publishProjectInput)
 		// Omit the hooks subtree entirely. An empty published version is the
 		// disabled project's target so later unchanged publishes skip, and
 		// re-enabling looks like a first hooks publish. The stored config then
-		// holds only the recorded marketplace name, so config never decides a
+		// records authoritative absence and the marketplace name. Config never decides a
 		// disabled project's hooks change: a leftover published hooks version is
 		// what marks a subtree still to remove.
 		targetHooksVersion = ""
-		targetHooksConfigJSON = nil
+		targetHooksConfigJSON = []byte(`{"hooks_verified_absent":true}`)
 		targetHooksConfigHash = publishedHooksConfigHash
 		hooksConfigDeferred = false
 	}
@@ -2664,7 +2749,7 @@ func (s *Service) publishProject(ctx context.Context, input publishProjectInput)
 	// otherwise push an uncleared version onto the org. A held-back rotation
 	// leaves the published credential in place and is reported as deferred.
 	if input.RotateHooksKey {
-		if !firstPublish && observabilityEnabled && !hooksCollision && targetHooksVersion == hooksGeneratorVersion {
+		if !firstHooksPublish && observabilityEnabled && !hooksCollision && targetHooksVersion == hooksGeneratorVersion {
 			rotateHooks = true
 		} else {
 			// Publish nothing. This call exists only to carry a new credential
@@ -2699,14 +2784,28 @@ func (s *Service) publishProject(ctx context.Context, input publishProjectInput)
 	carryHooksOrgName, hooksPrefixes := hooksCarryPrefixes(targetHooksConfigJSON, cfg.OrgName)
 	planCfg := cfg
 	if carryHooks {
+		// Reconciliation may legitimately skip proof after an opt-out.
+		// An earlier enabled snapshot cannot authorize carrying that package.
+		if hooksLayout(targetHooksConfigJSON) == flatHooksLayout && flatProof.keyHash == "" {
+			return nil, oops.E(oops.CodeConflict, nil, "Marketplace observability changed during publication. Retry the operation.")
+		}
+		// Generators 12, 14, 15 and 16 predate layout/platform metadata and shipped
+		// only Claude, Cursor and Codex. Select that historical contract rather
+		// than requiring roots introduced later. carryHooksSubtree still proves
+		// every artifact against the frozen renderer before anything is pushed.
+		if (targetHooksVersion == "12" || targetHooksVersion == "14" || targetHooksVersion == "15" || targetHooksVersion == "16") && hooksLayout(targetHooksConfigJSON) == "" {
+			targetHooksConfigJSON, err = verifiedHooksSnapshot(targetHooksConfigJSON, carryHooksOrgName, input.OrganizationID, preBootstrapHooksLayout, []string{"claude", "cursor", "codex"}, true)
+			if err != nil {
+				return nil, fmt.Errorf("select historical hooks carry contract: %w", err)
+			}
+		}
+		cfg.publishedHooksPlatforms = naming.PublishedHooksPlatforms(targetHooksConfigJSON)
+		cfg.publishedHooksLayout = hooksLayout(targetHooksConfigJSON)
+		planCfg.publishedHooksPlatforms = cfg.publishedHooksPlatforms
+		planCfg.publishedHooksLayout = cfg.publishedHooksLayout
 		planCfg.HooksOrgName = carryHooksOrgName
 	}
 	plan := allPluginsActive(pluginInfos)
-	// A first publish to an existing connection follows a staff replacement of
-	// the repository, which clears the published fingerprints. Holding paused
-	// plugins would read every one of them as never published and drop it from
-	// the new marketplace, so this publish includes them as a manual sync does.
-	replacementPublish := hasConnection && firstPublish
 	// Fingerprints stored before the files-v2 encoding still describe an
 	// unchanged plugin; compare against their upgraded values so such a plugin
 	// is neither held for a manual sync nor read as changed.
@@ -2714,7 +2813,18 @@ func (s *Service) publishProject(ctx context.Context, input publishProjectInput)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "upgrade stored mcp fingerprints").LogError(ctx, s.logger)
 	}
-	if !input.IncludePausedPlugins && !replacementPublish {
+	// Recovery has no fingerprints from which to carry paused packages. Only
+	// an intentional manual sync may publish their drafts into the new repo.
+	if !input.IncludePausedPlugins && hasConnection && firstPublish {
+		paused, err := s.repo.ListAutoSyncPausedPluginSlugs(ctx, input.ProjectID)
+		if err != nil {
+			return nil, fmt.Errorf("read paused plugins for repository recovery: %w", err)
+		}
+		if len(paused) > 0 {
+			return nil, oops.E(oops.CodeFailedPrecondition, nil, "Repository recovery cannot preserve paused plugin packages without publication fingerprints. Run an intentional manual sync to recover the marketplace.")
+		}
+	}
+	if !input.IncludePausedPlugins {
 		plan, err = s.planPausedPlugins(ctx, input.ProjectID, repoOwner, repoName, pluginInfos, publishedMCPFingerprints, planCfg, observabilityEnabled)
 		if err != nil {
 			return nil, err
@@ -2907,9 +3017,23 @@ func (s *Service) publishProject(ctx context.Context, input publishProjectInput)
 	carriedHooks := false
 	if carryHooks {
 		_, carriedHooks = carryHooksSubtree(files, existingFiles, targetHooksConfigJSON, cfg.OrgName)
+		if !carriedHooks && (hooksLayout(targetHooksConfigJSON) != "" || targetHooksVersion != hooksGeneratorVersion) {
+			return nil, oops.E(oops.CodeFailedPrecondition, nil, "Cannot preserve the verified historical observability package because its published artifacts are unavailable or incomplete. No packages were changed.")
+		}
+		if carriedHooks && hooksLayout(targetHooksConfigJSON) == preBootstrapHooksLayout {
+			if err := retargetPreBootstrapMarketplace(files, targetHooksConfigJSON, carryHooksOrgName, cfg.MarketplaceName); err != nil {
+				return nil, oops.E(oops.CodeFailedPrecondition, err, "Cannot preserve the historical Codex package across this marketplace rename. No packages were changed.")
+			}
+		}
 		if hooksCollision && !carriedHooks {
 			return nil, oops.E(oops.CodeFailedPrecondition, nil, "Cannot preserve observability packages during a slug conflict because their published files are unavailable. Resolve the plugin slug conflict before publishing.")
 		}
+	}
+	if carriedHooks && targetHooksVersion == "" {
+		// Pre-split hooks have no recorded generator version. Keep a non-empty
+		// legacy marker when writing split metadata so the next publish still
+		// recognizes this carried subtree as an existing opt-in.
+		targetHooksVersion = "legacy"
 	}
 	if observabilityEnabled && !carriedHooks {
 		if hooksCandidate == nil {
@@ -2938,6 +3062,16 @@ func (s *Service) publishProject(ctx context.Context, input publishProjectInput)
 				attr.SlogOrganizationID(input.OrganizationID))
 		}
 		targetHooksVersion = hooksGeneratorVersion
+		platforms := []string{"claude", "cursor", "codex", "opencode", "copilot", "openclaw", "pi"}
+		if VibeObservabilityPluginAvailable(cfg) {
+			platforms = append(platforms, "vibe")
+		}
+		currentHooksConfigJSON, err = verifiedHooksSnapshot(currentHooksConfigJSON, cfg.OrgName, cfg.OrgID, "bootstrap", platforms, true)
+		if err != nil {
+			return nil, fmt.Errorf("record generated hooks platforms: %w", err)
+		}
+		cfg.publishedHooksPlatforms = nil
+		cfg.publishedHooksLayout = ""
 		targetHooksConfigJSON = currentHooksConfigJSON
 		hooksConfigDeferred = false
 	}
@@ -3072,6 +3206,9 @@ func (s *Service) publishProject(ctx context.Context, input publishProjectInput)
 // (required and optional) carryHooksSubtree reads under it.
 func hooksCarryPrefixes(publishedConfig []byte, currentOrgName string) (string, []string) {
 	orgName := conv.Default(naming.PublishedHooksOrgName(publishedConfig), currentOrgName)
+	if hooksLayout(publishedConfig) == flatHooksLayout {
+		return orgName, []string{naming.ObservabilitySlug(orgName) + "/", naming.ObservabilitySlug(orgName) + "-cursor/"}
+	}
 	return orgName, allHooksSubtreePrefixes(orgName)
 }
 
@@ -3086,6 +3223,41 @@ func carryHooksSubtree(dst, existing map[string][]byte, publishedConfig []byte, 
 		return "", false
 	}
 	orgName, _ := hooksCarryPrefixes(publishedConfig, currentOrgName)
+	if hooksLayout(publishedConfig) == flatHooksLayout {
+		if !completeRecordedFlatHooksArtifacts(existing, publishedConfig, orgName) {
+			return "", false
+		}
+		for p, content := range existing {
+			if strings.HasPrefix(p, naming.ObservabilitySlug(orgName)+"/") || strings.HasPrefix(p, naming.ObservabilitySlug(orgName)+"-cursor/") {
+				dst[p] = content
+			}
+		}
+		return orgName, true
+	}
+	if hooksLayout(publishedConfig) == preBootstrapHooksLayout {
+		var identity struct {
+			OrgID string `json:"org_id"`
+		}
+		if json.Unmarshal(publishedConfig, &identity) != nil || !completePreBootstrapHooksArtifacts(existing, orgName, identity.OrgID) {
+			return "", false
+		}
+		for _, prefix := range []string{naming.ObservabilitySlug(orgName) + "/", cursorPluginRoot + "/" + naming.ObservabilitySlug(orgName) + "-cursor/", naming.ObservabilitySlug(orgName) + "-codex/"} {
+			found := false
+			for p, content := range existing {
+				if strings.HasPrefix(p, prefix) {
+					dst[p] = content
+					found = true
+				}
+			}
+			if !found {
+				return "", false
+			}
+		}
+		return orgName, true
+	}
+	if hooksLayout(publishedConfig) == "bootstrap" && !completeRecordedBootstrapHooksArtifacts(existing, publishedConfig, orgName) {
+		return "", false
+	}
 	staged := make(map[string][]byte)
 	for _, prefix := range hooksSubtreePrefixes(orgName) {
 		found := false
@@ -3128,16 +3300,28 @@ func (s *Service) GetMarketplaceSettings(ctx context.Context, payload *gen.GetMa
 	}
 
 	var override string
-	observabilityEnabled := true
 	settings, err := s.repo.GetMarketplaceSettings(ctx, *ac.ProjectID)
 	switch {
 	case err == nil:
 		override = conv.FromPGTextOrEmpty[string](settings.MarketplaceName)
-		observabilityEnabled = observabilitySettingEnabled(settings.ObservabilityEnabled)
 	case errors.Is(err, pgx.ErrNoRows):
-		// No row yet — leave override empty so the effective name is the default
-		// and observability stays on.
+		// Missing and NULL settings both use the publication-derived default.
 	default:
+		return nil, oops.E(oops.CodeUnexpected, err, "get marketplace settings").LogError(ctx, s.logger)
+	}
+	if !settings.ObservabilityEnabled.Valid || settings.ObservabilityEnabled.Bool {
+		connection, connErr := s.repo.GetGitHubConnection(ctx, *ac.ProjectID)
+		if connErr != nil && !errors.Is(connErr, pgx.ErrNoRows) {
+			return nil, fmt.Errorf("read legacy hooks connection: %w", connErr)
+		}
+		if connErr == nil {
+			if _, err := s.reconcileLegacyHooksPassive(ctx, *ac.ProjectID, ac.ActiveOrganizationID, connection); err != nil {
+				s.logger.WarnContext(ctx, "legacy hooks verification unresolved during settings read", attr.SlogProjectID(ac.ProjectID.String()), attr.SlogError(err))
+			}
+		}
+	}
+	observabilityEnabled, err := ResolveObservabilityEnabled(ctx, s.repo, *ac.ProjectID, settings.ObservabilityEnabled)
+	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "get marketplace settings").LogError(ctx, s.logger)
 	}
 
@@ -3187,6 +3371,22 @@ func (s *Service) UpdateMarketplaceSettings(ctx context.Context, payload *gen.Up
 		return nil, oops.E(oops.CodeUnexpected, err, "get project").LogError(ctx, s.logger)
 	}
 
+	// A name-only save may forget the frozen name inside the transaction below.
+	// Verify ambiguous publication state first, outside the transaction, so that
+	// dropping the name cannot erase the guard protecting still-working hooks.
+	// An explicit opt-out never needs inheritance proof and must remain usable.
+	if payload.MarketplaceName != nil && (payload.ObservabilityEnabled == nil || *payload.ObservabilityEnabled) {
+		connection, connErr := s.repo.GetGitHubConnection(ctx, *ac.ProjectID)
+		if connErr != nil && !errors.Is(connErr, pgx.ErrNoRows) {
+			return nil, fmt.Errorf("read legacy publication before marketplace rename: %w", connErr)
+		}
+		if connErr == nil {
+			if _, err := s.reconcileLegacyHooks(ctx, *ac.ProjectID, ac.ActiveOrganizationID, connection, legacyHooksCheck{rename: true, orgSlug: ac.OrganizationSlug, flatProof: nil}); err != nil {
+				return nil, err
+			}
+		}
+	}
+
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "begin transaction").LogError(ctx, s.logger)
@@ -3202,7 +3402,11 @@ func (s *Service) UpdateMarketplaceSettings(ctx context.Context, payload *gen.Up
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "lock marketplace settings").LogError(ctx, s.logger)
 	}
-	before := marketplaceSettingsSnapshot(current)
+	beforeEnabled, err := ResolveObservabilityEnabled(ctx, txRepo, *ac.ProjectID, current.ObservabilityEnabled)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "resolve current observability setting").LogError(ctx, s.logger)
+	}
+	before := marketplaceSettingsSnapshot(current, beforeEnabled)
 
 	settings, err := txRepo.UpsertMarketplaceSettings(ctx, repo.UpsertMarketplaceSettingsParams{
 		ProjectID:               *ac.ProjectID,
@@ -3234,7 +3438,11 @@ func (s *Service) UpdateMarketplaceSettings(ctx context.Context, payload *gen.Up
 
 	// A re-save that lands on the values already stored is not a change: an
 	// audit entry whose snapshots match would read as one.
-	after := marketplaceSettingsSnapshot(settings)
+	observabilityEnabled, err := ResolveObservabilityEnabled(ctx, txRepo, *ac.ProjectID, settings.ObservabilityEnabled)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "resolve updated observability setting").LogError(ctx, s.logger)
+	}
+	after := marketplaceSettingsSnapshot(settings, observabilityEnabled)
 	settingsChanged := !marketplaceSettingsEqual(before, after)
 	if settingsChanged {
 		if err := s.audit.LogPluginMarketplaceSettingsUpdate(ctx, tx, audit.LogPluginMarketplaceSettingsUpdateEvent{
@@ -3257,7 +3465,6 @@ func (s *Service) UpdateMarketplaceSettings(ctx context.Context, payload *gen.Up
 	}
 
 	override := conv.FromPGTextOrEmpty[string](settings.MarketplaceName)
-	observabilityEnabled := observabilitySettingEnabled(settings.ObservabilityEnabled)
 
 	// Republish only when GitHub is configured AND a connection already exists
 	// for this project. A first-time publish goes through PublishPlugins so the
@@ -3330,10 +3537,10 @@ func (s *Service) UpdateMarketplaceSettings(ctx context.Context, payload *gen.Up
 
 // marketplaceSettingsSnapshot renders a settings row for an audit entry,
 // resolving the unset columns to the defaults the rest of the service applies.
-func marketplaceSettingsSnapshot(row repo.ProjectMarketplaceSetting) audit.MarketplaceSettingsSnapshot {
+func marketplaceSettingsSnapshot(row repo.ProjectMarketplaceSetting, observabilityEnabled bool) audit.MarketplaceSettingsSnapshot {
 	return audit.MarketplaceSettingsSnapshot{
 		MarketplaceName:      conv.PtrEmpty(conv.FromPGTextOrEmpty[string](row.MarketplaceName)),
-		ObservabilityEnabled: observabilitySettingEnabled(row.ObservabilityEnabled),
+		ObservabilityEnabled: observabilityEnabled,
 	}
 }
 
@@ -3344,27 +3551,55 @@ func marketplaceSettingsEqual(a, b audit.MarketplaceSettingsSnapshot) bool {
 		a.ObservabilityEnabled == b.ObservabilityEnabled
 }
 
-// observabilitySettingEnabled reports whether a persisted observability
-// setting is on. NULL (no row, or the column unset) is the historical default:
-// the plugin ships.
-func observabilitySettingEnabled(b pgtype.Bool) bool {
-	return !b.Valid || b.Bool
-}
-
-// projectObservabilityEnabled reports whether the project ships the
-// observability plugin. A missing settings row is the historical default
-// (enabled); every other read failure is propagated rather than defaulted, so a
-// database outage can't silently re-publish a plugin a project turned off.
+// projectObservabilityEnabled reports whether the project ships observability.
+// Both missing settings and NULL observability values require opt-in unless
+// hooks were previously published. Explicit settings always win.
 func (s *Service) projectObservabilityEnabled(ctx context.Context, projectID uuid.UUID) (bool, error) {
 	settings, err := s.repo.GetMarketplaceSettings(ctx, projectID)
-	switch {
-	case err == nil:
-		return observabilitySettingEnabled(settings.ObservabilityEnabled), nil
-	case errors.Is(err, pgx.ErrNoRows):
-		return true, nil
-	default:
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return false, fmt.Errorf("get marketplace settings: %w", err)
 	}
+	return ResolveObservabilityEnabled(ctx, s.repo, projectID, settings.ObservabilityEnabled)
+}
+
+// ResolveObservabilityEnabled also accepts a transaction-bound repository so
+// settings updates and their audit snapshots resolve the same effective value.
+func ResolveObservabilityEnabled(ctx context.Context, queries *repo.Queries, projectID uuid.UUID, setting pgtype.Bool) (bool, error) {
+	if setting.Valid {
+		return setting.Bool, nil
+	}
+	connection, err := queries.GetGitHubConnection(ctx, projectID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("get published observability setting: %w", err)
+	}
+	return EffectiveObservabilityEnabled(setting, connection), nil
+}
+
+// EffectiveObservabilityEnabled resolves desired intent, not download readiness.
+// Explicit choice and inherited intent win; verified absence opts fresh MCP-only
+// publications out, while unmarked published records retain the legacy default.
+func EffectiveObservabilityEnabled(setting pgtype.Bool, connection repo.PluginGithubConnection) bool {
+	if setting.Valid {
+		return setting.Bool
+	}
+	var intent struct {
+		Desired *bool `json:"observability_desired"`
+		Absent  bool  `json:"hooks_verified_absent"`
+	}
+	if json.Unmarshal(connection.PublishedHooksConfig, &intent) == nil && intent.Desired != nil {
+		return *intent.Desired
+	}
+	if intent.Absent {
+		return false
+	}
+	// Unmarked published records retain the historical default, including
+	// split metadata that cannot distinguish a legacy carry from removal.
+	// Fresh MCP-only publication records verified absence atomically.
+	return conv.FromPGTextOrEmpty[string](connection.PublishedHooksVersion) != "" ||
+		conv.FromPGTextOrEmpty[string](connection.PublishedFingerprint) != "" || marketplacetokens.FromConnection(connection).Has()
 }
 
 // resolveMarketplaceNames returns a project's default marketplace name (the
@@ -4050,6 +4285,9 @@ func (s *Service) resolveAgentPluginCompatibility(ctx context.Context, projectID
 // projectServerURL, so server_url matches the plugins' MCP addresses.
 func (s *Service) generateConfig(ctx context.Context, orgID, orgSlug, projectSlug string, projectID uuid.UUID, serverURL string, publishedHooksConfig []byte) GenerateConfig {
 	cfg := GenerateConfig{
+		publishedHooksPlatforms: nil,
+		publishedHooksLayout:    "",
+
 		OrgName:         orgSlug,
 		OrgEmail:        "",
 		OrgID:           orgID,

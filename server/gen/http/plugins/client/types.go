@@ -105,6 +105,10 @@ type RotateObservabilityCredentialRequestBody struct {
 type PublishPluginsRequestBody struct {
 	// GitHub usernames to add as collaborators on the repo.
 	GithubUsernames []string `form:"github_usernames,omitempty" json:"github_usernames,omitempty" xml:"github_usernames,omitempty"`
+	// Whether to publish pending edits of plugins with automatic sync paused.
+	// Defaults to true for manual sync; set false for observability setup or
+	// collaborator management.
+	IncludePausedPlugins *bool `form:"include_paused_plugins,omitempty" json:"include_paused_plugins,omitempty" xml:"include_paused_plugins,omitempty"`
 }
 
 // UpdateMarketplaceSettingsRequestBody is the type of the "plugins" service
@@ -365,6 +369,10 @@ type RotateObservabilityCredentialResponseBody struct {
 // GetPublishStatusResponseBody is the type of the "plugins" service
 // "getPublishStatus" endpoint HTTP response body.
 type GetPublishStatusResponseBody struct {
+	// Whether observability is enabled and the published marketplace carries the
+	// current hooks release and configuration. False when missing or deferred by
+	// the rollout.
+	ObservabilityPublished *bool `form:"observability_published,omitempty" json:"observability_published,omitempty" xml:"observability_published,omitempty"`
 	// Whether GitHub publishing is configured on the server.
 	Configured *bool `form:"configured,omitempty" json:"configured,omitempty" xml:"configured,omitempty"`
 	// Whether this project has a GitHub connection.
@@ -446,7 +454,9 @@ type GetMarketplaceSettingsResponseBody struct {
 	// otherwise default).
 	EffectiveName *string `form:"effective_name,omitempty" json:"effective_name,omitempty" xml:"effective_name,omitempty"`
 	// Whether this project's observability plugin is included in the published
-	// marketplace and installed by the device agent. Defaults to true when unset.
+	// marketplace and installed by the device agent. New marketplaces require
+	// explicit opt-in; existing publications retain observability when already
+	// enabled.
 	ObservabilityEnabled *bool `form:"observability_enabled,omitempty" json:"observability_enabled,omitempty" xml:"observability_enabled,omitempty"`
 }
 
@@ -4793,7 +4803,9 @@ type MarketplaceSettingsResultResponseBody struct {
 	// otherwise default).
 	EffectiveName *string `form:"effective_name,omitempty" json:"effective_name,omitempty" xml:"effective_name,omitempty"`
 	// Whether this project's observability plugin is included in the published
-	// marketplace and installed by the device agent. Defaults to true when unset.
+	// marketplace and installed by the device agent. New marketplaces require
+	// explicit opt-in; existing publications retain observability when already
+	// enabled.
 	ObservabilityEnabled *bool `form:"observability_enabled,omitempty" json:"observability_enabled,omitempty" xml:"observability_enabled,omitempty"`
 }
 
@@ -4914,7 +4926,9 @@ func NewRotateObservabilityCredentialRequestBody(p *plugins.RotateObservabilityC
 // NewPublishPluginsRequestBody builds the HTTP request body from the payload
 // of the "publishPlugins" endpoint of the "plugins" service.
 func NewPublishPluginsRequestBody(p *plugins.PublishPluginsPayload) *PublishPluginsRequestBody {
-	body := &PublishPluginsRequestBody{}
+	body := &PublishPluginsRequestBody{
+		IncludePausedPlugins: p.IncludePausedPlugins,
+	}
 	if p.GithubUsernames != nil {
 		body.GithubUsernames = make([]string, len(p.GithubUsernames))
 		for i, val := range p.GithubUsernames {
@@ -7921,6 +7935,7 @@ func NewDownloadCodexInstallScriptUnavailable(body *DownloadCodexInstallScriptUn
 // "getPublishStatus" endpoint result from a HTTP "OK" response.
 func NewGetPublishStatusPublishStatusResultOK(body *GetPublishStatusResponseBody) *plugins.PublishStatusResult {
 	v := &plugins.PublishStatusResult{
+		ObservabilityPublished:     *body.ObservabilityPublished,
 		Configured:                 *body.Configured,
 		Connected:                  *body.Connected,
 		RepoOwner:                  body.RepoOwner,
@@ -9069,6 +9084,9 @@ func ValidateGetPublishStatusResponseBody(body *GetPublishStatusResponseBody) (e
 	}
 	if body.Connected == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("connected", "body"))
+	}
+	if body.ObservabilityPublished == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("observability_published", "body"))
 	}
 	for _, e := range body.Plugins {
 		if e != nil {

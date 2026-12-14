@@ -10,15 +10,14 @@ import { StepSection } from "./step-section";
 
 interface EnableLoggingSectionProps {
   index: number;
+  optional?: boolean;
 }
 
-// Turning logging on is the precondition for every card that goes on to
-// confirm traffic: with the bundle off, an instrumented agent still sends
-// nothing to look at. Like publishing the marketplace, it is a prerequisite
-// rather than an outcome of its own, so it opens each card that needs it
-// instead of being a card admins have to find first.
+// Logging is needed to inspect captured traffic, not to distribute MCP plugins.
+// Admin rollout cards can present this as an optional observability step.
 export function EnableLoggingSection({
   index,
+  optional = false,
 }: EnableLoggingSectionProps): JSX.Element {
   const organization = useOrganization();
   const orgRoutes = useOrgRoutes();
@@ -45,7 +44,12 @@ export function EnableLoggingSection({
       index={index}
       slug="enable-logging"
       title="Enable logging"
-      description="Record tool calls, I/O, and agent sessions. Nothing below can show traffic until this is on."
+      badge={optional ? "Optional" : undefined}
+      description={
+        optional
+          ? "Optional observability: record tool calls, I/O, and agent sessions. This is not required for the admin rollout."
+          : "Record tool calls, I/O, and agent sessions. Nothing below can show traffic until this is on."
+      }
       complete={enabled}
     >
       <div className="space-y-4">

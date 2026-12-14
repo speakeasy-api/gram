@@ -40,7 +40,7 @@ import { Result } from "../types/fp.js";
  * applyPluginRepositoryMigrations admin
  *
  * @remarks
- * Verifies repository bindings and, unless dry_run is true, records them for the specified projects. An entry with replace_repository_id retires the project's current binding and records the verified repository in its place.
+ * Verifies repository bindings and, unless dry_run is true, records them for the specified projects. Attestation can backfill an unbound project or update the location of the same repository. A different repository cannot inherit the marketplace URL through attestation; use the separate reprovision operation to create a new private replacement.
  */
 export function adminApplyPluginRepositoryMigrations(
   client: GramCore,

@@ -108,6 +108,7 @@ async function $do(
 
   const query = encodeFormQuery({
     "include_hidden": payload?.include_hidden,
+    "task_key": payload?.task_key,
   });
 
   const headers = new Headers(compactMap({

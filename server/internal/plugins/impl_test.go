@@ -71,10 +71,11 @@ type mockGitHubPublisher struct {
 	lastFetchedFiles map[string][]byte
 	// repoFiles, when set, is returned by GetRepoFiles; otherwise it falls back
 	// to lastPushedFiles so a second publish carries the first publish's files.
-	repoFiles       map[string][]byte
-	createRepoErr   error
-	pushFilesErr    error
-	getRepoFilesErr error
+	repoFiles        map[string][]byte
+	createRepoErr    error
+	pushFilesErr     error
+	getRepoFilesErr  error
+	getRepoFilesHook func()
 }
 
 func distributeTestSkill(t *testing.T, ctx context.Context, ti *testInstance, pluginID, name string) {
@@ -183,6 +184,9 @@ func (m *mockGitHubPublisher) GetRepoFiles(_ context.Context, _ int64, _, _, _ s
 		}
 	}
 	m.lastFetchedFiles = fetched
+	if m.getRepoFilesHook != nil {
+		m.getRepoFilesHook()
+	}
 	return fetched, nil
 }
 
@@ -1211,14 +1215,17 @@ func TestPluginsService_DownloadCodexInstallScriptConfiguresOTELSignals(t *testi
 	require.NotNil(t, authCtx.ProjectID)
 	require.NotNil(t, authCtx.ProjectSlug)
 
-	_, err := pluginsrepo.New(ti.conn).UpsertGitHubConnection(ctx, pluginsrepo.UpsertGitHubConnectionParams{
+	hooksVersion, err := plugins.CurrentHooksGeneratorVersion()
+	require.NoError(t, err)
+	// Model a successfully published package, not merely desired opt-in.
+	_, err = pluginsrepo.New(ti.conn).UpsertGitHubConnection(ctx, pluginsrepo.UpsertGitHubConnectionParams{
 		ProjectID:                *authCtx.ProjectID,
 		InstallationID:           12345,
 		RepoOwner:                "test-owner",
 		RepoName:                 "test-marketplace",
 		PublishedMcpFingerprints: []byte(`{}`),
-		PublishedHooksVersion:    pgtype.Text{},
-		PublishedHooksConfig:     nil,
+		PublishedHooksVersion:    pgtype.Text{String: fmt.Sprintf("%d", hooksVersion), Valid: true},
+		PublishedHooksConfig:     []byte(`{"install_fail_open":false}`),
 	})
 	require.NoError(t, err)
 	require.NoError(t, pluginsrepo.New(ti.conn).InsertPluginRepositoryBinding(ctx, pluginsrepo.InsertPluginRepositoryBindingParams{

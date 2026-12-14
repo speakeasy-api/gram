@@ -155,7 +155,9 @@ func TestPublishFirstProvisioningDoesNotHoldDatabaseTransaction(t *testing.T) {
 	defer cancel()
 	_, err = ti.service.PublishPlugins(waitCtx, &gen.PublishPluginsPayload{})
 	require.ErrorIs(t, err, context.DeadlineExceeded)
-	require.EqualValues(t, 1, ti.conn.Stat().AcquiredConns())
+	// Cancellation may discard/reset the waiter's pool connection asynchronously.
+	// Only the blocked publisher may retain a connection after cleanup completes.
+	require.Eventually(t, func() bool { return ti.conn.Stat().AcquiredConns() == 1 }, 5*time.Second, 10*time.Millisecond)
 	release()
 	require.ErrorIs(t, <-done, pushErr)
 }
@@ -228,7 +230,7 @@ func TestPublishRegeneratesOnVerifiedReplacement(t *testing.T) {
 		`UPDATE plugin_repository_bindings SET repo_name = $2, repository_id = $3 WHERE project_id = $1`, f.projectID, replacement, replacementID)
 	require.NoError(t, err)
 	_, err = f.ti.conn.Exec(ctx, //nolint:glint // notestingrawsql: simulate the state reset performed by staff recovery without invoking the admin service.
-		`UPDATE plugin_github_connections SET repo_name = $2, published_fingerprint = NULL, published_mcp_fingerprints = NULL, published_hooks_version = NULL, published_hooks_config = NULL WHERE project_id = $1`, f.projectID, replacement)
+		`UPDATE plugin_github_connections SET repo_name = $2, published_fingerprint = NULL, published_mcp_fingerprints = NULL, published_hooks_version = NULL, published_hooks_config = '{"hooks_verified_absent":true,"observability_desired":true}'::jsonb WHERE project_id = $1`, f.projectID, replacement)
 	require.NoError(t, err)
 	f.mock.createRepoNames = nil
 	f.mock.getRepoFilesCalled = false
@@ -382,7 +384,7 @@ func TestPublishFirstBindingIsAudited(t *testing.T) {
 	require.EqualValues(t, 1, count)
 }
 
-func TestPublishAfterReplacementIncludesPausedPlugins(t *testing.T) {
+func TestPublishAfterReplacementRequiresManualSyncForPausedPlugins(t *testing.T) {
 	t.Parallel()
 	ctx, f := newAutoSyncFixture(t, "replaced")
 	_, err := f.setAutoSync(ctx, f.paused, false)
@@ -392,12 +394,19 @@ func TestPublishAfterReplacementIncludesPausedPlugins(t *testing.T) {
 		`UPDATE plugin_repository_bindings SET repo_name = $2, repository_id = $3 WHERE project_id = $1`, f.projectID, replacement, mockGitHubRepositoryIDs.Add(1))
 	require.NoError(t, err)
 	_, err = f.ti.conn.Exec(ctx, //nolint:glint // notestingrawsql: simulate the state reset performed by staff recovery without invoking the admin service.
-		`UPDATE plugin_github_connections SET repo_name = $2, published_fingerprint = NULL, published_mcp_fingerprints = NULL, published_hooks_version = NULL, published_hooks_config = NULL WHERE project_id = $1`, f.projectID, replacement)
+		`UPDATE plugin_github_connections SET repo_name = $2, published_fingerprint = NULL, published_mcp_fingerprints = NULL, published_hooks_version = NULL, published_hooks_config = '{"hooks_verified_absent":true,"observability_desired":true}'::jsonb WHERE project_id = $1`, f.projectID, replacement)
 	require.NoError(t, err)
 	f.mock.lastPushedFiles = nil
 
-	result := f.automaticPublish(t, ctx)
-	require.False(t, result.Skipped)
+	f.addServer(t, ctx, f.paused, "replacement-paused-draft", "Unreleased paused draft", 1)
+	for _, usernames := range [][]string{nil, {"example-collaborator"}} {
+		_, err = f.ti.service.PublishPlugins(ctx, &gen.PublishPluginsPayload{IncludePausedPlugins: new(false), GithubUsernames: usernames})
+		requireFailedPrecondition(t, err, "intentional manual sync")
+		require.Empty(t, f.mock.lastPushedFiles, "setup and collaborator actions must not recover paused drafts")
+	}
+	_, err = f.ti.service.PublishPlugins(ctx, &gen.PublishPluginsPayload{})
+	require.NoError(t, err)
+	require.Contains(t, string(f.mock.lastPushedFiles[f.paused.Slug+"/.mcp.json"]), "Unreleased paused draft")
 	require.NotEmpty(t, pluginFilesOf(f.mock.lastPushedFiles, f.paused.Slug), "a paused plugin must not drop out of the replacement repository")
 	require.NotEmpty(t, pluginFilesOf(f.mock.lastPushedFiles, f.active.Slug))
 	stored := f.storedFingerprints(t, ctx)

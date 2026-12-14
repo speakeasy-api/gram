@@ -394,7 +394,12 @@ function PluginDetailContent({
       publishModeRef.current = "manage";
       publishMutate({
         security: { sessionHeaderGramSession: "" },
-        request: { publishPluginsRequestBody: { githubUsernames } },
+        request: {
+          publishPluginsRequestBody: {
+            githubUsernames,
+            includePausedPlugins: false,
+          },
+        },
       });
     },
     [canPublish, publishMutate],

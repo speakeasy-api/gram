@@ -53,8 +53,8 @@ type setupTaskDefinition struct {
 	Title         string
 	Description   string
 	Prerequisites []string
-	// HiddenByDefault preserves legacy selection until staff explicitly save
-	// visibility. New tasks must not expand untouched organizations' boards.
+	// HiddenByDefault keeps optional tasks off the default board. Persisted
+	// visibility and explicit playbook selections override this default.
 	HiddenByDefault bool
 
 	// Parent is the setupTaskGroups key this card sits under, or empty for a
@@ -87,7 +87,7 @@ type setupTaskGroup struct {
 // in the wizard where its first card does.
 var setupTaskGroups = []setupTaskGroup{
 	{Key: "agent-observability", Title: "Set up agent observability", Description: "Connect coding agents to Speakeasy hook telemetry and confirm traffic arrives."},
-	{Key: "claude-desktop", Title: "Set up Claude Desktop", Description: "Register Speakeasy's plugins in Claude.ai and move every conversation into Cowork, where they run."},
+	{Key: "claude-desktop", Title: "Set up Claude Desktop observability", Description: "Capture Claude Desktop conversations through the observability plugin in Cowork."},
 }
 
 // setupTaskCatalog lists every setup card in wizard order. To add a card:
@@ -100,34 +100,24 @@ var setupTaskGroups = []setupTaskGroup{
 // Tests on both sides fail if the catalog, SETUP_CARDS, groups, and presets
 // disagree. The catalog is mirrored into onboarding_steps at start-up.
 var setupTaskCatalog = []setupTaskDefinition{
-	// Identity
+	// Core setup: identity, vendor controls, then approved MCP distribution.
 	{Key: "identity-provider", Title: "Set up identity provider", Description: "Verify a domain, connect single sign-on, and sync people and groups from the identity provider.", Prerequisites: nil, HiddenByDefault: false, Parent: "", Methods: nil, Plans: nil, Completion: setupTaskCompletionFact},
-	// Observe
-	{Key: "enable-logging", Title: "Enable logging", Description: "Record tool calls, I/O, and agent sessions.", Prerequisites: nil, HiddenByDefault: false, Parent: "", Methods: nil, Plans: nil, Completion: setupTaskCompletionFact},
-	{Key: "anthropic-observability", Title: "Set up Anthropic observability", Description: "Turn on Anthropic inference hooks in Claude.ai so Claude conversations reach Speakeasy, and confirm traffic arrives.", Prerequisites: nil, HiddenByDefault: false, Parent: "", Methods: []string{"inference"}, Plans: nil, Completion: setupTaskCompletionManual},
-	{Key: "instrument-agents", Title: "Set up observability in other platforms", Description: "Install the device agent so Claude Code, Cursor, OpenAI Codex, and other coding agents get the observability plugin and distributed MCP servers, and confirm traffic arrives.", Prerequisites: nil, HiddenByDefault: false, Parent: "agent-observability", Methods: nil, Plans: nil, Completion: setupTaskCompletionManual},
-	{Key: "confirm-traffic", Title: "Confirm traffic", Description: "Verify that instrumented agents are sending hook events.", Prerequisites: []string{"instrument-agents"}, HiddenByDefault: false, Parent: "agent-observability", Methods: nil, Plans: nil, Completion: setupTaskCompletionManual},
-	{Key: "litellm", Title: "Set up LiteLLM", Description: "Point a LiteLLM proxy at Speakeasy so its traffic is scanned by risk policies and lands in observability, and confirm traffic arrives.", Prerequisites: nil, HiddenByDefault: true, Parent: "", Methods: []string{"litellm"}, Plans: nil, Completion: setupTaskCompletionManual},
-	{Key: "additional-agent-config", Title: "Configure integrations", Description: "Import usage, spend, and conversations from the Anthropic, Cursor, and OpenAI admin and compliance APIs.", Prerequisites: nil, HiddenByDefault: false, Parent: "", Methods: []string{"anthropic-api", "cursor-api", "openai-api", "conversations"}, Plans: nil, Completion: setupTaskCompletionManual},
-	// Distribute. The card publishes the plugin marketplace inline, as every
-	// card that needs it does, so there is no separate marketplace card. The
-	// device agent installs plugins from the same marketplace, so it applies
-	// to every stack the device agent covers, not only to Anthropic's admin
-	// plugin distribution.
+	{Key: "anthropic-admin-controls", Title: "Set up Anthropic admin controls", Description: "Configure Claude.ai server-managed settings and organization controls for Claude Code and Cowork.", Prerequisites: nil, HiddenByDefault: false, Parent: "", Methods: []string{"settings", "otel"}, Plans: nil, Completion: setupTaskCompletionManual},
+	{Key: "cursor-admin-controls", Title: "Set up Cursor admin controls", Description: "Publish the plugin marketplace and import it as a Cursor team marketplace.", Prerequisites: nil, HiddenByDefault: false, Parent: "", Methods: []string{"cursor-marketplace"}, Plans: nil, Completion: setupTaskCompletionManual},
 	{Key: "distribute-servers", Title: "Distribute MCP servers", Description: "Publish the plugin marketplace and distribute approved MCP servers through it.", Prerequisites: nil, HiddenByDefault: false, Parent: "", Methods: []string{"device", "plugins"}, Plans: nil, Completion: setupTaskCompletionManual},
-	// Claude Desktop runs only plugins registered on the Claude organization,
-	// and only inside Cowork. The organization instruction moves every
-	// conversation into Cowork. Both cards complete once a Cowork transcript
-	// arrives, and either can still be marked done by hand. Like the other
-	// cards that need the marketplace, the registration card publishes it
-	// inline, so a playbook can walk it without distributing servers.
-	{Key: "claude-plugin-registration", Title: "Register Speakeasy's plugins in Claude", Description: "Sync the plugin marketplace in Claude.ai, mark the observability plugin Required, and allow Speakeasy in Claude's network egress settings.", Prerequisites: nil, HiddenByDefault: false, Parent: "claude-desktop", Methods: []string{"plugins"}, Plans: nil, Completion: setupTaskCompletionFact},
-	{Key: "claude-org-instructions", Title: "Add Claude organization instructions", Description: "Add an organization instruction in Claude.ai that moves every conversation into Cowork, where the observability plugin captures it.", Prerequisites: []string{"claude-plugin-registration"}, HiddenByDefault: false, Parent: "claude-desktop", Methods: []string{"cowork-org-instructions"}, Plans: []string{"anthropic-team"}, Completion: setupTaskCompletionFact},
+	{Key: "claude-plugin-registration", Title: "Distribute MCP servers to Claude Desktop", Description: "Sync the plugin marketplace in Claude.ai and make approved MCP servers available in Claude Desktop.", Prerequisites: nil, HiddenByDefault: false, Parent: "", Methods: []string{"plugins"}, Plans: nil, Completion: setupTaskCompletionManual},
 	{Key: "platform-mcp", Title: "Set up Platform MCP", Description: "Connect Platform MCP and distribute its catalog.", Prerequisites: nil, HiddenByDefault: false, Parent: "", Methods: nil, Plans: nil, Completion: setupTaskCompletionManual},
+	// Optional observability and advanced integrations. Explicit playbooks and
+	// saved visibility continue to select these cards.
+	{Key: "enable-logging", Title: "Enable logging", Description: "Record tool calls, I/O, and agent sessions.", Prerequisites: nil, HiddenByDefault: true, Parent: "", Methods: nil, Plans: nil, Completion: setupTaskCompletionFact},
+	{Key: "anthropic-observability", Title: "Set up Anthropic observability", Description: "Turn on Anthropic inference hooks in Claude.ai so Claude conversations reach Speakeasy, and confirm traffic arrives.", Prerequisites: nil, HiddenByDefault: true, Parent: "", Methods: []string{"inference"}, Plans: nil, Completion: setupTaskCompletionManual},
+	{Key: "instrument-agents", Title: "Set up observability in other platforms", Description: "Install the device agent so Claude Code, Cursor, OpenAI Codex, and other coding agents get the observability plugin and distributed MCP servers, and confirm traffic arrives.", Prerequisites: nil, HiddenByDefault: true, Parent: "agent-observability", Methods: nil, Plans: nil, Completion: setupTaskCompletionManual},
+	{Key: "confirm-traffic", Title: "Confirm traffic", Description: "Verify that instrumented agents are sending hook events.", Prerequisites: []string{"instrument-agents"}, HiddenByDefault: true, Parent: "agent-observability", Methods: nil, Plans: nil, Completion: setupTaskCompletionManual},
+	{Key: "claude-org-instructions", Title: "Add Claude organization instructions", Description: "Enable the Claude Desktop observability plugin and network access for conversation capture. On Team, add organization instructions that move conversations into Cowork.", Prerequisites: nil, HiddenByDefault: true, Parent: "claude-desktop", Methods: []string{"cowork-org-instructions"}, Plans: []string{"anthropic-team", "anthropic-enterprise"}, Completion: setupTaskCompletionFact},
+	{Key: "additional-agent-config", Title: "Configure integrations", Description: "Import usage, spend, and conversations from the Anthropic, Cursor, and OpenAI admin and compliance APIs.", Prerequisites: nil, HiddenByDefault: true, Parent: "", Methods: []string{"anthropic-api", "cursor-api", "openai-api", "conversations"}, Plans: nil, Completion: setupTaskCompletionManual},
+	{Key: "litellm", Title: "Set up LiteLLM", Description: "Point a LiteLLM proxy at Speakeasy so its traffic is scanned by risk policies and lands in observability, and confirm traffic arrives.", Prerequisites: nil, HiddenByDefault: true, Parent: "", Methods: []string{"litellm"}, Plans: nil, Completion: setupTaskCompletionManual},
 	{Key: "private-network", Title: "Set up private network access", Description: "Connect Tailscale in organization settings to serve MCP endpoints privately. Enter credentials only in the dashboard, never in an agent conversation.", Prerequisites: nil, HiddenByDefault: true, Parent: "", Methods: nil, Plans: nil, Completion: setupTaskCompletionManual},
-	// Secure
-	{Key: "anthropic-admin-controls", Title: "Set up Anthropic admin controls", Description: "Connect Claude Code through Claude.ai server-managed settings, turn on Claude Cowork's native monitoring, optionally add the Organization Gateway, and confirm traffic arrives.", Prerequisites: nil, HiddenByDefault: false, Parent: "", Methods: []string{"settings", "otel"}, Plans: nil, Completion: setupTaskCompletionManual},
-	{Key: "cursor-admin-controls", Title: "Set up Cursor admin controls", Description: "Publish the plugin marketplace, import it as a Cursor team marketplace, and confirm traffic arrives.", Prerequisites: nil, HiddenByDefault: true, Parent: "", Methods: []string{"cursor-marketplace"}, Plans: nil, Completion: setupTaskCompletionManual},
+	// Policy setup comes last, after optional observability and integrations.
 	{Key: "configure-policies", Title: "Configure policies", Description: "Choose the organization's initial risk policies.", Prerequisites: nil, HiddenByDefault: false, Parent: "", Methods: nil, Plans: nil, Completion: setupTaskCompletionManual},
 }
 
@@ -148,14 +138,27 @@ func (s *Service) ListSetupTasks(ctx context.Context, payload *gen.ListSetupTask
 	}
 
 	repo := orgrepo.New(s.db)
-	tasks, err := projectSetupTasks(ctx, repo, ac.ActiveOrganizationID)
+	includeHidden := payload.IncludeHidden != nil && *payload.IncludeHidden && ac.IsAdmin
+	optionalCapture := false
+	if payload.TaskKey != nil && *payload.TaskKey == "claude-org-instructions" {
+		// An exact optional-task lookup is not permission to list hidden tasks.
+		// Recheck stack eligibility independently of persisted/playbook visibility.
+		verdicts, _, err := cardApplicability(ctx, repo, ac.ActiveOrganizationID, []string{*payload.TaskKey})
+		if err != nil {
+			return nil, oops.E(oops.CodeUnexpected, err, "judge optional setup task")
+		}
+		optionalCapture = verdicts[*payload.TaskKey].applies
+	}
+	tasks, err := projectSetupTasks(ctx, repo, ac.ActiveOrganizationID, includeHidden || optionalCapture)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "project setup tasks").LogError(ctx, s.logger)
 	}
-	includeHidden := payload.IncludeHidden != nil && *payload.IncludeHidden && ac.IsAdmin
-	if !includeHidden {
-		tasks = slices.DeleteFunc(tasks, func(task *gen.SetupTask) bool { return task.Hidden })
-	}
+	tasks = slices.DeleteFunc(tasks, func(task *gen.SetupTask) bool {
+		if payload.TaskKey != nil && task.Key != *payload.TaskKey {
+			return true
+		}
+		return task.Hidden && !includeHidden && !optionalCapture
+	})
 
 	return &gen.ListSetupTasksResult{Tasks: tasks}, nil
 }
@@ -206,7 +209,7 @@ func (s *Service) UpdateSetupTask(ctx context.Context, payload *gen.UpdateSetupT
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "lock organization setup tasks").LogError(ctx, s.logger)
 	}
-	beforeTasks, err := projectSetupTasks(ctx, repo, ac.ActiveOrganizationID)
+	beforeTasks, err := projectSetupTasks(ctx, repo, ac.ActiveOrganizationID, payload.TaskKey == "claude-org-instructions")
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "project setup tasks before update").LogError(ctx, s.logger)
 	}
@@ -228,11 +231,16 @@ func (s *Service) UpdateSetupTask(ctx context.Context, payload *gen.UpdateSetupT
 		return nil, oops.E(oops.CodeBadRequest, nil, "blocked setup tasks must remain todo").LogError(ctx, s.logger)
 	}
 
+	if payload.TaskKey == "claude-org-instructions" && payload.Status != nil &&
+		*payload.Status == setupTaskStatusDone && before.Status != setupTaskStatusDone && !before.CompletedByFact {
+		return nil, oops.E(oops.CodeBadRequest, nil, "capture a Cowork conversation before completing this setup task").LogError(ctx, s.logger)
+	}
+
 	emptyText := pgtype.Text{String: "", Valid: false}
 	emptyTime := pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false}
 	stored := orgrepo.OrganizationSetupTask{
 		OrganizationID: ac.ActiveOrganizationID,
-		TaskKey:        payload.TaskKey,
+		TaskKey:        setupTaskStateKey(payload.TaskKey),
 		Status:         setupTaskStatusTodo,
 		AssigneeUserID: emptyText,
 		AssigneeEmail:  emptyText,
@@ -240,7 +248,14 @@ func (s *Service) UpdateSetupTask(ctx context.Context, payload *gen.UpdateSetupT
 		CreatedAt:      emptyTime,
 		UpdatedAt:      emptyTime,
 	}
-	row, err := repo.GetOrganizationSetupTask(ctx, orgrepo.GetOrganizationSetupTaskParams{OrganizationID: ac.ActiveOrganizationID, TaskKey: payload.TaskKey})
+	row, err := repo.GetOrganizationSetupTask(ctx, orgrepo.GetOrganizationSetupTaskParams{OrganizationID: ac.ActiveOrganizationID, TaskKey: setupTaskStateKey(payload.TaskKey)})
+	if errors.Is(err, pgx.ErrNoRows) && payload.TaskKey == "claude-org-instructions" {
+		// Copy legacy capture setup progress on its first edit, leaving the
+		// historical record intact and MCP distribution independent.
+		row, err = repo.GetOrganizationSetupTask(ctx, orgrepo.GetOrganizationSetupTaskParams{OrganizationID: ac.ActiveOrganizationID, TaskKey: "claude-plugin-registration"})
+		row = legacyCaptureSetupState(row)
+		row.TaskKey = payload.TaskKey
+	}
 	if err == nil {
 		stored = row
 	} else if !errors.Is(err, pgx.ErrNoRows) {
@@ -286,7 +301,7 @@ func (s *Service) UpdateSetupTask(ctx context.Context, payload *gen.UpdateSetupT
 		return nil, oops.E(oops.CodeUnexpected, err, "update setup task").LogError(ctx, s.logger)
 	}
 
-	afterTasks, err := projectSetupTasks(ctx, repo, ac.ActiveOrganizationID)
+	afterTasks, err := projectSetupTasks(ctx, repo, ac.ActiveOrganizationID, payload.TaskKey == "claude-org-instructions")
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "project setup tasks after update").LogError(ctx, s.logger)
 	}
@@ -330,7 +345,7 @@ func (s *Service) sendSetupTaskAssignmentEmail(ctx context.Context, ac *contextv
 	}
 
 	recipient := conv.NormalizeEmail(task.Assignee.Email)
-	setupLink := fmt.Sprintf("%s/%s/setup?task=%s", strings.TrimRight(s.orgHosts.SiteURL(organization.DefaultHost).String(), "/"), organization.Slug, task.Key)
+	setupLink := fmt.Sprintf("%s/%s/setup?task=%s", strings.TrimRight(s.orgHosts.SiteURL(organization.DefaultHost).String(), "/"), organization.Slug, setupTaskLinkKey(task.Key))
 	idempotencyMaterial := fmt.Sprintf("%s\x00%s\x00%s\x00%s", ac.ActiveOrganizationID, task.Key, assignmentTime.UTC().Format(time.RFC3339Nano), recipient)
 	idempotencyKey := fmt.Sprintf("setup-task-assignment:%x", sha256.Sum256([]byte(idempotencyMaterial)))
 	tmpl := email.SetupTaskAssignment{
@@ -345,6 +360,33 @@ func (s *Service) sendSetupTaskAssignmentEmail(ctx context.Context, ac *contextv
 	}
 }
 
+// setupTaskLinkKey distinguishes new distribution emails from pre-split capture
+// assignment links, which used the public registration key.
+func setupTaskLinkKey(key string) string {
+	if key == "claude-plugin-registration" {
+		return "claude-mcp-distribution"
+	}
+	return key
+}
+
+// setupTaskStateKey keeps the public registration slug stable while giving MCP
+// distribution its own progress record. Legacy registration state belongs to capture.
+func setupTaskStateKey(key string) string {
+	if key == "claude-plugin-registration" {
+		return "claude-mcp-distribution"
+	}
+	return key
+}
+
+// legacyCaptureSetupState preserves setup progress without mistaking completed
+// registration for a captured conversation.
+func legacyCaptureSetupState(state orgrepo.OrganizationSetupTask) orgrepo.OrganizationSetupTask {
+	if state.Status == setupTaskStatusDone {
+		state.Status = setupTaskStatusInProgress
+	}
+	return state
+}
+
 func sameSetupTaskAssignee(before, after *gen.SetupTaskAssignee) bool {
 	if before == nil || after == nil {
 		return before == nil && after == nil
@@ -355,7 +397,7 @@ func sameSetupTaskAssignee(before, after *gen.SetupTaskAssignee) bool {
 	return conv.NormalizeEmail(before.Email) == conv.NormalizeEmail(after.Email)
 }
 
-func projectSetupTasks(ctx context.Context, repo *orgrepo.Queries, organizationID string) ([]*gen.SetupTask, error) {
+func projectSetupTasks(ctx context.Context, repo *orgrepo.Queries, organizationID string, includeHiddenCapture bool) ([]*gen.SetupTask, error) {
 	rows, err := repo.ListOrganizationSetupTasks(ctx, organizationID)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "list setup task state")
@@ -426,7 +468,13 @@ func projectSetupTasks(ctx context.Context, repo *orgrepo.Queries, organizationI
 
 	tasks := make([]*gen.SetupTask, 0, len(setupTaskCatalog))
 	for _, definition := range setupTaskCatalog {
-		state, persisted := stateByKey[definition.Key]
+		state, persisted := stateByKey[setupTaskStateKey(definition.Key)]
+		// Preserve historical setup progress without treating registration as
+		// evidence that a conversation was captured.
+		if !persisted && definition.Key == "claude-org-instructions" {
+			state, persisted = stateByKey["claude-plugin-registration"]
+			state = legacyCaptureSetupState(state)
+		}
 		status := setupTaskStatusTodo
 		// Persisted visibility overrides the catalog default in both directions.
 		hidden := definition.HiddenByDefault
@@ -443,13 +491,29 @@ func projectSetupTasks(ctx context.Context, repo *orgrepo.Queries, organizationI
 			hidden = true
 		}
 		completedByFact := definition.Completion == setupTaskCompletionFact && setupTaskFact(definition.Key, facts)
+		// Avoid probing organization-wide message history for hidden capture
+		// unless this request actually needs the hidden card.
+		if definition.Key == "claude-org-instructions" && (!hidden || includeHiddenCapture) {
+			completedByFact, err = repo.HasClaudeCaptureEvidence(ctx, organizationID)
+			if err != nil {
+				return nil, oops.E(oops.CodeUnexpected, err, "check Claude capture evidence")
+			}
+		}
 		if completedByFact {
 			status = setupTaskStatusDone
+		} else if definition.Key == "claude-org-instructions" && status == setupTaskStatusDone {
+			// Historical manual completion is not transcript evidence, even when
+			// saved under the explicit capture key. Preserve the stored row;
+			// genuine observed capture still completes above.
+			status = setupTaskStatusInProgress
 		}
 		tasks = append(tasks, &gen.SetupTask{Key: definition.Key, Title: definition.Title, Description: definition.Description, Status: status, CompletedByFact: completedByFact, Assignee: assignee, BlockedBy: []string{}, Hidden: hidden, ParentKey: conv.PtrEmpty(definition.Parent), Group: false})
 	}
 
 	for index, definition := range setupTaskCatalog {
+		if tasks[index].CompletedByFact {
+			continue
+		}
 		for _, prerequisite := range definition.Prerequisites {
 			prerequisiteTask := setupTaskByKey(tasks, prerequisite)
 			if prerequisiteTask != nil && !prerequisiteTask.Hidden && prerequisiteTask.Status != setupTaskStatusDone {
@@ -518,12 +582,6 @@ func setupTaskFact(key string, facts orgrepo.GetSetupTaskCompletionFactsRow) boo
 		return facts.SsoConfigured && facts.DsyncConfigured
 	case "enable-logging":
 		return facts.LoggingEnabled
-	case "claude-plugin-registration", "claude-org-instructions":
-		// A Cowork transcript only arrives once the plugin is registered in
-		// Claude.ai, egress allows Speakeasy, and Claude moved a conversation
-		// into Cowork, so it proves both cards. Completing the registration
-		// card too keeps the instruction card from waiting on its prerequisite.
-		return facts.ClaudeTranscriptCaptured
 	default:
 		return false
 	}
@@ -690,5 +748,5 @@ func (s *Service) SubmitOnboardingSurvey(ctx context.Context, payload *gen.Submi
 	if _, err := AssignOrganizationOnboardingPlaybook(ctx, s.db, s.audit, ac.ActiveOrganizationID, &playbook.ID, actor, ac.Email); err != nil {
 		return nil, fmt.Errorf("save onboarding survey result: %w", err)
 	}
-	return s.ListSetupTasks(ctx, &gen.ListSetupTasksPayload{IncludeHidden: nil, SessionToken: payload.SessionToken})
+	return s.ListSetupTasks(ctx, &gen.ListSetupTasksPayload{IncludeHidden: nil, TaskKey: nil, SessionToken: payload.SessionToken})
 }

@@ -275,6 +275,10 @@ func TestMarketplaceName_ProjectSlugChangeKeepsPublishedName(t *testing.T) {
 
 	project := createNewerProject(t, ctx, ti.conn, "freeze-beta")
 	ctx = withProject(t, ctx, project.ID, project.Slug)
+	// This fixture verifies installed observability scripts as well as MCP names.
+	enabled := true
+	_, optInErr := ti.service.UpdateMarketplaceSettings(ctx, &gen.UpdateMarketplaceSettingsPayload{ObservabilityEnabled: &enabled})
+	require.NoError(t, optInErr)
 	orgID, pluginID := marketplaceRenameFixture(t, ctx, ti, "Freeze Slug Change")
 	assignToOrganization(t, ctx, ti.conn, orgID, pluginID)
 
@@ -302,6 +306,10 @@ func TestMarketplaceName_DefaultProjectDeletionKeepsPublishedName(t *testing.T) 
 
 	project := createNewerProject(t, ctx, ti.conn, "freeze-beta")
 	ctx = withProject(t, ctx, project.ID, project.Slug)
+	// This fixture verifies installed observability scripts as well as MCP names.
+	enabled := true
+	_, optInErr := ti.service.UpdateMarketplaceSettings(ctx, &gen.UpdateMarketplaceSettingsPayload{ObservabilityEnabled: &enabled})
+	require.NoError(t, optInErr)
 	orgID, _ := marketplaceRenameFixture(t, ctx, ti, "Freeze Default Change")
 	orgName := organizationName(t, ctx, ti.conn, orgID)
 	published := naming.MarketplaceName(orgName, "freeze-beta", false)

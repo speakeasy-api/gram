@@ -22,7 +22,7 @@ export type MarketplaceSettingsResult = {
    */
   marketplaceName?: string | undefined;
   /**
-   * Whether this project's observability plugin is included in the published marketplace and installed by the device agent. Defaults to true when unset.
+   * Whether this project's observability plugin is included in the published marketplace and installed by the device agent. New marketplaces require explicit opt-in; existing publications retain observability when already enabled.
    */
   observabilityEnabled: boolean;
 };

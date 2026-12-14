@@ -40023,12 +40023,13 @@ type AdminPluginRepositoryMigrationEntryRequestBody struct {
 	// Reference to trusted historical evidence that identifies this repository for
 	// the project.
 	Evidence string `form:"evidence" json:"evidence" xml:"evidence"`
-	// Replace an existing binding. Set to the repository ID the project is
-	// currently bound to; the entry is refused unless it matches. Omit to bind an
-	// unbound project.
+	// Expected currently bound repository ID when verifying a rename or GitHub App
+	// reinstallation of the same repository. Different-ID replacement requires the
+	// separate reprovision operation. Omit to bind an unbound project.
 	ReplaceRepositoryID *string `form:"replace_repository_id,omitempty" json:"replace_repository_id,omitempty" xml:"replace_repository_id,omitempty"`
-	// Current name of the repository to verify, under the configured owner. Only
-	// allowed with replace_repository_id; defaults to the recorded name.
+	// Current name of the same repository to verify, under the configured owner.
+	// Only allowed with replace_repository_id; defaults to the recorded name. This
+	// cannot adopt a different repository.
 	RepositoryName *string `form:"repository_name,omitempty" json:"repository_name,omitempty" xml:"repository_name,omitempty"`
 }
 
