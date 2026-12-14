@@ -194,14 +194,52 @@ Linear before releasing any guide. Never start a second draft on a timeout.
 
 ### Intake rollout and rollback
 
-- Apply the intake migration before any image whose generated queries read it.
+**Before enabling delivery**
+
+- [ ] Credential owner: confirm the Linear key is non-empty, has the permissions
+      above and can access the target team and project. Record the Secret Manager
+      name only. A GitHub Actions catalogue audit key does not configure workers.
+- [ ] Factory owner: confirm the team, project and agent user IDs for
+      `GRAM_CATALOG_INTAKE_LINEAR_TEAM_ID`, `GRAM_CATALOG_INTAKE_LINEAR_PROJECT_ID`
+      and `GRAM_CATALOG_INTAKE_LINEAR_DELEGATE_ID`. The last two are optional for
+      filing an issue, but required here for project routing and factory pickup.
+- [ ] Guide owner: inventory all unfinished guides still owned by promotion,
+      not just `docs_not_configured` failures. Include approvals without an
+      intake UUID and guides already attempted or queued. Check published
+      guides, request issues and open PRs. Keep the GitHub token available
+      until each guide is reconciled or has a named owner and a manual plan
+      to finish it. Do not bulk retry old approvals.
+- [ ] Release owner: confirm access to the shared Temporal namespace and identify
+      all workers polling the queue. Use worker-only secret references, never
+      shared environment settings. Stage delivery paused. After a credential
+      rotation, verify secret sync and restart workers to pick up the new values.
+
+**Cutover**
+
+- Apply `20261211233224_catalogue-promotion-intake.sql` before any image whose
+  generated queries read it. Verify the applied version, not just migration CI.
 - Pause the shared Temporal delivery schedule and drain running jobs before
   enabling intake. Older workers do not honour reservations and their local
   guide pause may still allow Linear writes.
 - Pause approvals during the API cutover or reconcile approvals without an
   intake UUID afterwards. Existing approvals are not automatically backfilled.
-- Resume only after every worker supports reservations and has consistent
-  configuration. Verify one ticket and one guide owner, not two guide requests.
+- With delivery paused, verify the API rollout and catalogue sync. Recheck
+  guide ownership and review every approval with an `intake_issue_id` but no
+  `intake_filed_at`, including delayed retries. Approvals made without Linear
+  credentials can already have UUIDs. Once configured, the worker automatically
+  selects up to 50 due approvals per run, oldest first, regardless of guide
+  status. Keep delivery paused until every pending dispatch is safe for the
+  configured team, project and delegate.
+- Check the image and configuration references on every worker, not token
+  values. Once all support reservations, clear the worker pause, wait for the
+  rollout to finish and recheck the queue before resuming the schedule.
+- Verify one new staff-approved promotion with an unattempted, unqueued guide
+  (`docs_attempts = 0`, `docs_queued_at IS NULL`). Track its `intake_issue_id`
+  across runs until processed. A backlog can delay it beyond the first run.
+  Confirm `intake_filed_at` is set and `docs_outcome = 'factory'`. The stored
+  issue URL must point to one ticket in the expected team and project that
+  assigns the guide to the factory for the correct slug. Verify the delegate
+  starts work and check the following run for duplicate tickets or requests.
 - Before rollback, pause and drain again. Keep the columns. Reconcile outstanding
   UUIDs and guide assignments before resuming workers that ignore reservations.
 
