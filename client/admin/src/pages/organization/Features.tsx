@@ -150,10 +150,10 @@ const PRODUCT_FEATURES = {
     where: "Dashboard Gateway settings",
   },
   // reason: a security choice that belongs to the customer's org admins, not
-  // staff; they set it through productFeatures.set
+  // staff; managed in dashboard Network Access settings
   public_secret_servers_blocked: {
     kind: "omitted",
-    where: "Organization admins, via productFeatures.set",
+    where: "Dashboard Network Access settings",
   },
 } satisfies Record<FeatureName, ProductFeatureDecision>;
 

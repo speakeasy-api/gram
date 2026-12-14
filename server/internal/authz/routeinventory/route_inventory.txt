@@ -589,6 +589,7 @@ mcpServers.getMcpServer | session+project, key(producer)+project | project:read 
 mcpServers.getMcpServerUsageImpact | session+project, key(producer)+project | project:read (project slug), mcp:write
 mcpServers.listMcpServers | session+project, key(producer)+project | project:read (project slug), mcp:read
 mcpServers.listMcpServersForOrg | session | mcp:read, org:read
+mcpServers.listPublicSecretServers | session | org:admin
 mcpServers.listToolFilters | session+project, key(producer)+project | project:read (project slug), mcp:read
 mcpServers.listToolMetadata | session+project, key(producer)+project | project:read (project slug), mcp:read
 mcpServers.setSetupGuideCompleted | session+project, key(producer)+project | project:read (project slug), mcp:write

@@ -105,6 +105,9 @@ vi.mock("@/components/page-templates", async (importOriginal) => {
 vi.mock("./PrivateNetworkSection", () => ({
   PrivateNetworkSection: () => null,
 }));
+vi.mock("./PublicSecretServersSection", () => ({
+  PublicSecretServersSection: () => null,
+}));
 
 const target = "abcdefgh23.domains.example.net";
 

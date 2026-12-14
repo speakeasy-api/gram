@@ -55228,6 +55228,101 @@ paths:
             x-speakeasy-name-override: listForOrg
             x-speakeasy-react-hook:
                 name: ListMcpServersForOrg
+    /rpc/mcpServers.listPublicSecretServers:
+        get:
+            description: List the organization's public MCP servers that use stored secrets. While the organization setting "Block public MCP servers that use stored secrets" is on, people outside the organization can no longer use these servers' tools, resources or requests that need those secrets. Requires organization admin of the requested organization, which must be the session's active organization.
+            operationId: listPublicSecretServers
+            parameters:
+                - allowEmptyValue: true
+                  description: Organization whose servers to list. Must be the session's active organization, so the list always matches the organization whose setting is being changed.
+                  in: query
+                  name: organization_id
+                  required: true
+                  schema:
+                    description: Organization whose servers to list. Must be the session's active organization, so the list always matches the organization whose setting is being changed.
+                    type: string
+                - allowEmptyValue: true
+                  description: Session header
+                  in: header
+                  name: Gram-Session
+                  schema:
+                    description: Session header
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ListPublicSecretServersResult'
+                    description: OK response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+                "503":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unavailable: service temporarily unavailable'
+            security:
+                - session_header_Gram-Session: []
+            summary: listPublicSecretServers mcpServers
+            tags:
+                - mcpServers
+            x-speakeasy-name-override: listPublicSecretServers
+            x-speakeasy-react-hook:
+                name: PublicSecretServers
     /rpc/mcpServers.listToolFilters:
         get:
             description: List the tool filter scopes (tags) available on an MCP server and the tools under each, including tools excluded from all filters. Exactly one of id or slug must be provided. Read-only; reflects the explicit tool variations group resolved from the chain (mcp_servers then toolsets), deriving effective tags with the same logic as the runtime ?tags= filter. Returns filtering disabled when no explicit group is set.
@@ -128555,6 +128650,17 @@ components:
                     description: The created prompt template
             required:
                 - templates
+        ListPublicSecretServersResult:
+            type: object
+            properties:
+                servers:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/PublicSecretServer'
+                    description: The servers, ordered by project name and then by server name.
+            description: Public MCP servers that use stored secrets.
+            required:
+                - servers
         ListRemoteSessionClientsResult:
             type: object
             properties:
@@ -135300,6 +135406,36 @@ components:
             required:
                 - code
                 - message
+        PublicSecretServer:
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: The MCP server ID.
+                    format: uuid
+                name:
+                    type: string
+                    description: The MCP server's display name.
+                project_id:
+                    type: string
+                    description: The ID of the project the server belongs to.
+                    format: uuid
+                project_name:
+                    type: string
+                    description: The name of the project the server belongs to.
+                project_slug:
+                    type: string
+                    description: The slug of the project the server belongs to.
+                slug:
+                    type: string
+                    description: The MCP server's slug, when it has one.
+            description: 'A public MCP server that uses stored secrets: in its environments, or in a remote MCP server''s headers.'
+            required:
+                - id
+                - name
+                - project_id
+                - project_slug
+                - project_name
         PublishPluginsRequestBody:
             type: object
             properties:

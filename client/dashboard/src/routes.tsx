@@ -1163,6 +1163,13 @@ const ORG_ROUTE_STRUCTURE = {
     title: "Custom Domain",
     url: "domains",
     icon: "globe",
+    // The page also holds the public MCP servers setting.
+    keywords: [
+      "network access",
+      "public mcp servers",
+      "stored secrets",
+      "block public servers",
+    ],
   },
   logs: {
     title: "Logging & Telemetry",

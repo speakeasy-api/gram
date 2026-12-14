@@ -42,6 +42,7 @@ import { FeatureRequestModal } from "@/components/FeatureRequestModal";
 import { HumanizeDateTime } from "@/lib/dates";
 import { Input } from "@/components/ui/Input";
 import { PrivateNetworkSection } from "./PrivateNetworkSection";
+import { PublicSecretServersSection } from "./PublicSecretServersSection";
 import {
   CustomDomainDnsRecords,
   RecommendedDnsUpdateAlert,
@@ -1261,6 +1262,7 @@ function OrgDomainsInner() {
           )
         )}
       </SettingsSection>
+      <PublicSecretServersSection />
 
       <Dialog
         open={isDeleteDomainDialogOpen}

@@ -249,6 +249,26 @@ func BuildListMcpServersForOrgPayload(mcpServersListMcpServersForOrgSessionToken
 	return v, nil
 }
 
+// BuildListPublicSecretServersPayload builds the payload for the mcpServers
+// listPublicSecretServers endpoint from CLI flags.
+func BuildListPublicSecretServersPayload(mcpServersListPublicSecretServersOrganizationID string, mcpServersListPublicSecretServersSessionToken string) (*mcpservers.ListPublicSecretServersPayload, error) {
+	var organizationID string
+	{
+		organizationID = mcpServersListPublicSecretServersOrganizationID
+	}
+	var sessionToken *string
+	{
+		if mcpServersListPublicSecretServersSessionToken != "" {
+			sessionToken = &mcpServersListPublicSecretServersSessionToken
+		}
+	}
+	v := &mcpservers.ListPublicSecretServersPayload{}
+	v.OrganizationID = organizationID
+	v.SessionToken = sessionToken
+
+	return v, nil
+}
+
 // BuildUpdateMcpServerPayload builds the payload for the mcpServers
 // updateMcpServer endpoint from CLI flags.
 func BuildUpdateMcpServerPayload(mcpServersUpdateMcpServerBody string, mcpServersUpdateMcpServerSessionToken string, mcpServersUpdateMcpServerApikeyToken string, mcpServersUpdateMcpServerProjectSlugInput string) (*mcpservers.UpdateMcpServerPayload, error) {

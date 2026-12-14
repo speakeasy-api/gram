@@ -70,6 +70,31 @@ describe("organization navigation registration", () => {
     expect(result.current.pathname).toBe("/org/billing/payment-method");
   });
 
+  it("finds the page holding the public MCP servers setting by the words admins search for", () => {
+    const { result } = renderHook(
+      () => {
+        const routes = withOrgPages(useOrgRoutes());
+        const location = useLocation();
+        return {
+          actions: orgRoutesToNavActions(routes, false, grant(["org:read"])),
+          pathname: location.pathname,
+        };
+      },
+      { wrapper },
+    );
+
+    const action = result.current.actions.find(
+      ({ id }) => id === "nav-org-domains",
+    );
+    expect(action?.keywords).toEqual(
+      expect.arrayContaining(["public mcp servers", "stored secrets"]),
+    );
+    act(() => {
+      action!.onSelect();
+    });
+    expect(result.current.pathname).toBe("/org/domains");
+  });
+
   it("requires ordinary billing route access and does not expand unrelated nested routes", () => {
     const { result } = renderHook(() => withOrgPages(useOrgRoutes()), {
       wrapper,

@@ -166,7 +166,7 @@ func UsageCommands() []string {
 		"mcp-feedback (get-settings|update-settings|list)",
 		"mcp-metadata (get-mcp-metadata|set-mcp-metadata|export-mcp-metadata)",
 		"registry-discovery (discover-servers|discover-versions|discover-version)",
-		"mcp-servers (create-mcp-server|get-mcp-server|list-mcp-servers|list-mcp-servers-for-org|update-mcp-server|set-setup-guide-completed|list-tool-filters|set-tool-metadata-batch|add-tool-metadata-batch|list-tool-metadata|set-tool-metadata|delete-tool-metadata|delete-mcp-server|get-mcp-server-usage-impact)",
+		"mcp-servers (create-mcp-server|get-mcp-server|list-mcp-servers|list-mcp-servers-for-org|list-public-secret-servers|update-mcp-server|set-setup-guide-completed|list-tool-filters|set-tool-metadata-batch|add-tool-metadata-batch|list-tool-metadata|set-tool-metadata|delete-tool-metadata|delete-mcp-server|get-mcp-server-usage-impact)",
 		"meta-mcp (create-meta-mcp-server|get-meta-mcp-server|list-meta-mcp-servers|list-meta-mcp-servers-for-org|update-meta-mcp-server|delete-meta-mcp-server|list-meta-mcp-members|add-meta-mcp-member|update-meta-mcp-member|remove-meta-mcp-member)",
 		"network-ingress (get-ingress|create-ingress|update-ingress|rotate-credentials|get-delete-impact|delete-ingress|check-health)",
 		"okta-resource-connections (list|confirm|reset)",
@@ -2125,6 +2125,10 @@ func ParseEndpoint(
 
 		mcpServersListMcpServersForOrgFlags            = flag.NewFlagSet("list-mcp-servers-for-org", flag.ExitOnError)
 		mcpServersListMcpServersForOrgSessionTokenFlag = mcpServersListMcpServersForOrgFlags.String("session-token", "", "")
+
+		mcpServersListPublicSecretServersFlags              = flag.NewFlagSet("list-public-secret-servers", flag.ExitOnError)
+		mcpServersListPublicSecretServersOrganizationIDFlag = mcpServersListPublicSecretServersFlags.String("organization-id", "REQUIRED", "")
+		mcpServersListPublicSecretServersSessionTokenFlag   = mcpServersListPublicSecretServersFlags.String("session-token", "", "")
 
 		mcpServersUpdateMcpServerFlags                = flag.NewFlagSet("update-mcp-server", flag.ExitOnError)
 		mcpServersUpdateMcpServerBodyFlag             = mcpServersUpdateMcpServerFlags.String("body", "REQUIRED", "")
@@ -6420,6 +6424,7 @@ func ParseEndpoint(
 	mcpServersGetMcpServerFlags.Usage = mcpServersGetMcpServerUsage
 	mcpServersListMcpServersFlags.Usage = mcpServersListMcpServersUsage
 	mcpServersListMcpServersForOrgFlags.Usage = mcpServersListMcpServersForOrgUsage
+	mcpServersListPublicSecretServersFlags.Usage = mcpServersListPublicSecretServersUsage
 	mcpServersUpdateMcpServerFlags.Usage = mcpServersUpdateMcpServerUsage
 	mcpServersSetSetupGuideCompletedFlags.Usage = mcpServersSetSetupGuideCompletedUsage
 	mcpServersListToolFiltersFlags.Usage = mcpServersListToolFiltersUsage
@@ -8688,6 +8693,9 @@ func ParseEndpoint(
 
 			case "list-mcp-servers-for-org":
 				epf = mcpServersListMcpServersForOrgFlags
+
+			case "list-public-secret-servers":
+				epf = mcpServersListPublicSecretServersFlags
 
 			case "update-mcp-server":
 				epf = mcpServersUpdateMcpServerFlags
@@ -12332,6 +12340,9 @@ func ParseEndpoint(
 			case "list-mcp-servers-for-org":
 				endpoint = c.ListMcpServersForOrg()
 				data, err = mcpserversc.BuildListMcpServersForOrgPayload(*mcpServersListMcpServersForOrgSessionTokenFlag)
+			case "list-public-secret-servers":
+				endpoint = c.ListPublicSecretServers()
+				data, err = mcpserversc.BuildListPublicSecretServersPayload(*mcpServersListPublicSecretServersOrganizationIDFlag, *mcpServersListPublicSecretServersSessionTokenFlag)
 			case "update-mcp-server":
 				endpoint = c.UpdateMcpServer()
 				data, err = mcpserversc.BuildUpdateMcpServerPayload(*mcpServersUpdateMcpServerBodyFlag, *mcpServersUpdateMcpServerSessionTokenFlag, *mcpServersUpdateMcpServerApikeyTokenFlag, *mcpServersUpdateMcpServerProjectSlugInputFlag)
@@ -23129,6 +23140,7 @@ func mcpServersUsage() {
 	fmt.Fprintln(os.Stderr, `    get-mcp-server: Get an MCP server by ID, slug, or backing toolset ID. Exactly one selector must be provided. Toolset lookup prefers enabled servers, then the canonical wrapper, then the oldest server.`)
 	fmt.Fprintln(os.Stderr, `    list-mcp-servers: List MCP servers for a project. Accepts optional remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, or unproxied_mcp_server_id filters to scope the result to a single backend; at most one filter may be supplied since the backends are mutually exclusive.`)
 	fmt.Fprintln(os.Stderr, `    list-mcp-servers-for-org: List all MCP servers across the organization`)
+	fmt.Fprintln(os.Stderr, `    list-public-secret-servers: List the organization's public MCP servers that use stored secrets. While the organization setting "Block public MCP servers that use stored secrets" is on, people outside the organization can no longer use these servers' tools, resources or requests that need those secrets. Requires organization admin of the requested organization, which must be the session's active organization.`)
 	fmt.Fprintln(os.Stderr, `    update-mcp-server: Update an MCP server. This is a full-record replace for the optional UUID references: fields omitted from the request become null on the stored record. name is an exception — omitting it leaves the existing display name unchanged, while providing it requires a non-empty value and recomputes the server-side slug. The id and visibility fields are required; exactly one of remote_mcp_server_id, tunneled_mcp_server_id, or toolset_id must be provided.`)
 	fmt.Fprintln(os.Stderr, `    set-setup-guide-completed: Mark the provider's manual setup guide for an MCP server as done, or clear that mark. Marking it done again keeps the original completion time. Requires the same access as updateMcpServer.`)
 	fmt.Fprintln(os.Stderr, `    list-tool-filters: List the tool filter scopes (tags) available on an MCP server and the tools under each, including tools excluded from all filters. Exactly one of id or slug must be provided. Read-only; reflects the explicit tool variations group resolved from the chain (mcp_servers then toolsets), deriving effective tags with the same logic as the runtime ?tags= filter. Returns filtering disabled when no explicit group is set.`)
@@ -23241,6 +23253,26 @@ func mcpServersListMcpServersForOrgUsage() {
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, "Example:")
 	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "mcp-servers list-mcp-servers-for-org --session-token \"abc123\"")
+}
+
+func mcpServersListPublicSecretServersUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] mcp-servers list-public-secret-servers", os.Args[0])
+	fmt.Fprint(os.Stderr, " -organization-id STRING")
+	fmt.Fprint(os.Stderr, " -session-token STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `List the organization's public MCP servers that use stored secrets. While the organization setting "Block public MCP servers that use stored secrets" is on, people outside the organization can no longer use these servers' tools, resources or requests that need those secrets. Requires organization admin of the requested organization, which must be the session's active organization.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -organization-id STRING: `)
+	fmt.Fprintln(os.Stderr, `    -session-token STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "mcp-servers list-public-secret-servers --organization-id \"abc123\" --session-token \"abc123\"")
 }
 
 func mcpServersUpdateMcpServerUsage() {

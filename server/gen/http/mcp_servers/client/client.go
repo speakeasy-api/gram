@@ -33,6 +33,10 @@ type Client struct {
 	// listMcpServersForOrg endpoint.
 	ListMcpServersForOrgDoer goahttp.Doer
 
+	// ListPublicSecretServers Doer is the HTTP client used to make requests to the
+	// listPublicSecretServers endpoint.
+	ListPublicSecretServersDoer goahttp.Doer
+
 	// UpdateMcpServer Doer is the HTTP client used to make requests to the
 	// updateMcpServer endpoint.
 	UpdateMcpServerDoer goahttp.Doer
@@ -97,6 +101,7 @@ func NewClient(
 		GetMcpServerDoer:            doer,
 		ListMcpServersDoer:          doer,
 		ListMcpServersForOrgDoer:    doer,
+		ListPublicSecretServersDoer: doer,
 		UpdateMcpServerDoer:         doer,
 		SetSetupGuideCompletedDoer:  doer,
 		ListToolFiltersDoer:         doer,
@@ -206,6 +211,30 @@ func (c *Client) ListMcpServersForOrg() goa.Endpoint {
 		resp, err := c.ListMcpServersForOrgDoer.Do(req)
 		if err != nil {
 			return nil, goahttp.ErrRequestError("mcpServers", "listMcpServersForOrg", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// ListPublicSecretServers returns an endpoint that makes HTTP requests to the
+// mcpServers service listPublicSecretServers server.
+func (c *Client) ListPublicSecretServers() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeListPublicSecretServersRequest(c.encoder)
+		decodeResponse = DecodeListPublicSecretServersResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildListPublicSecretServersRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.ListPublicSecretServersDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("mcpServers", "listPublicSecretServers", err)
 		}
 		return decodeResponse(resp)
 	}

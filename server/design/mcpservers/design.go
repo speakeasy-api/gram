@@ -151,6 +151,33 @@ var _ = Service("mcpServers", func() {
 		Meta("openapi:extension:x-speakeasy-react-hook", `{"name": "ListMcpServersForOrg"}`)
 	})
 
+	Method("listPublicSecretServers", func() {
+		Description("List the organization's public MCP servers that use stored secrets. While the organization setting \"Block public MCP servers that use stored secrets\" is on, people outside the organization can no longer use these servers' tools, resources or requests that need those secrets. Requires organization admin of the requested organization, which must be the session's active organization.")
+
+		// Session-only and organization-wide, like listMcpServersForOrg: the
+		// organization settings page has no project selector.
+		Security(security.Session)
+
+		Payload(func() {
+			Attribute("organization_id", String, "Organization whose servers to list. Must be the session's active organization, so the list always matches the organization whose setting is being changed.")
+			Required("organization_id")
+			security.SessionPayload()
+		})
+
+		Result(ListPublicSecretServersResult)
+
+		HTTP(func() {
+			GET("/rpc/mcpServers.listPublicSecretServers")
+			Param("organization_id")
+			security.SessionHeader()
+			Response(StatusOK)
+		})
+
+		Meta("openapi:operationId", "listPublicSecretServers")
+		Meta("openapi:extension:x-speakeasy-name-override", "listPublicSecretServers")
+		Meta("openapi:extension:x-speakeasy-react-hook", `{"name": "PublicSecretServers"}`)
+	})
+
 	Method("updateMcpServer", func() {
 		Description("Update an MCP server. This is a full-record replace for the optional UUID references: fields omitted from the request become null on the stored record. name is an exception — omitting it leaves the existing display name unchanged, while providing it requires a non-empty value and recomputes the server-side slug. The id and visibility fields are required; exactly one of remote_mcp_server_id, tunneled_mcp_server_id, or toolset_id must be provided.")
 
@@ -645,6 +672,30 @@ var ListMcpServersResult = Type("ListMcpServersResult", func() {
 
 	Attribute("mcp_servers", ArrayOf(McpServer))
 	Required("mcp_servers")
+})
+
+var PublicSecretServer = Type("PublicSecretServer", func() {
+	Description("A public MCP server that uses stored secrets: in its environments, or in a remote MCP server's headers.")
+
+	Attribute("id", String, "The MCP server ID.", func() {
+		Format(FormatUUID)
+	})
+	Attribute("name", String, "The MCP server's display name.")
+	Attribute("slug", String, "The MCP server's slug, when it has one.")
+	Attribute("project_id", String, "The ID of the project the server belongs to.", func() {
+		Format(FormatUUID)
+	})
+	Attribute("project_slug", String, "The slug of the project the server belongs to.")
+	Attribute("project_name", String, "The name of the project the server belongs to.")
+
+	Required("id", "name", "project_id", "project_slug", "project_name")
+})
+
+var ListPublicSecretServersResult = Type("ListPublicSecretServersResult", func() {
+	Description("Public MCP servers that use stored secrets.")
+
+	Attribute("servers", ArrayOf(PublicSecretServer), "The servers, ordered by project name and then by server name.")
+	Required("servers")
 })
 
 // toolMetadataAnnotationHints declares the shared MCP tool annotation hint

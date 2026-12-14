@@ -10,6 +10,7 @@ import { mcpServersGet } from "../funcs/mcpServersGet.js";
 import { mcpServersGetUsageImpact } from "../funcs/mcpServersGetUsageImpact.js";
 import { mcpServersList } from "../funcs/mcpServersList.js";
 import { mcpServersListForOrg } from "../funcs/mcpServersListForOrg.js";
+import { mcpServersListPublicSecretServers } from "../funcs/mcpServersListPublicSecretServers.js";
 import { mcpServersListToolFilters } from "../funcs/mcpServersListToolFilters.js";
 import { mcpServersListToolMetadata } from "../funcs/mcpServersListToolMetadata.js";
 import { mcpServersSetSetupGuideCompleted } from "../funcs/mcpServersSetSetupGuideCompleted.js";
@@ -19,6 +20,7 @@ import { mcpServersUpdate } from "../funcs/mcpServersUpdate.js";
 import { ClientSDK, RequestOptions } from "../lib/sdks.js";
 import { AddToolMetadataBatchResult } from "../models/components/addtoolmetadatabatchresult.js";
 import { ListMcpServersResult } from "../models/components/listmcpserversresult.js";
+import { ListPublicSecretServersResult } from "../models/components/listpublicsecretserversresult.js";
 import { ListToolFiltersResult } from "../models/components/listtoolfiltersresult.js";
 import { ListToolMetadataResult } from "../models/components/listtoolmetadataresult.js";
 import { McpServer } from "../models/components/mcpserver.js";
@@ -65,6 +67,10 @@ import {
   ListMcpServerToolMetadataRequest,
   ListMcpServerToolMetadataSecurity,
 } from "../models/operations/listmcpservertoolmetadata.js";
+import {
+  ListPublicSecretServersRequest,
+  ListPublicSecretServersSecurity,
+} from "../models/operations/listpublicsecretservers.js";
 import {
   SetMcpServerSetupGuideCompletedRequest,
   SetMcpServerSetupGuideCompletedSecurity,
@@ -229,6 +235,25 @@ export class McpServers extends ClientSDK {
     options?: RequestOptions,
   ): Promise<ListMcpServersResult> {
     return unwrapAsync(mcpServersListForOrg(
+      this,
+      request,
+      security,
+      options,
+    ));
+  }
+
+  /**
+   * listPublicSecretServers mcpServers
+   *
+   * @remarks
+   * List the organization's public MCP servers that use stored secrets. While the organization setting "Block public MCP servers that use stored secrets" is on, people outside the organization can no longer use these servers' tools, resources or requests that need those secrets. Requires organization admin of the requested organization, which must be the session's active organization.
+   */
+  async listPublicSecretServers(
+    request: ListPublicSecretServersRequest,
+    security?: ListPublicSecretServersSecurity | undefined,
+    options?: RequestOptions,
+  ): Promise<ListPublicSecretServersResult> {
+    return unwrapAsync(mcpServersListPublicSecretServers(
       this,
       request,
       security,

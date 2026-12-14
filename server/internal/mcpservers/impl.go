@@ -749,6 +749,47 @@ func (s *Service) ListMcpServersForOrg(ctx context.Context, payload *gen.ListMcp
 	return &gen.ListMcpServersResult{McpServers: views}, nil
 }
 
+// ListPublicSecretServers lists the organization's public MCP servers that use
+// stored secrets, for the organization setting that blocks them. Only
+// organization admins may read it. It names no secrets: an admin may not read
+// the projects' environments.
+//
+// The caller names the organization whose setting it is about to change. A
+// session whose active organization has since changed is refused rather than
+// answered for the other organization, so the confirmation can never describe
+// a different organization than the one it changes.
+func (s *Service) ListPublicSecretServers(ctx context.Context, payload *gen.ListPublicSecretServersPayload) (*gen.ListPublicSecretServersResult, error) {
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	if !ok || authCtx == nil {
+		return nil, oops.C(oops.CodeUnauthorized)
+	}
+	if payload.OrganizationID != authCtx.ActiveOrganizationID {
+		return nil, oops.E(oops.CodeConflict, nil, "this page is for another organization than your session's. Reload the page and try again")
+	}
+
+	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).Admin()); err != nil {
+		return nil, err
+	}
+
+	servers, err := publicsecrets.ListPublicServers(ctx, s.db, authCtx.ActiveOrganizationID)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "list public MCP servers that use stored secrets").LogError(ctx, s.logger, attr.SlogOrganizationID(authCtx.ActiveOrganizationID))
+	}
+
+	views := make([]*gen.PublicSecretServer, 0, len(servers))
+	for _, server := range servers {
+		views = append(views, &gen.PublicSecretServer{
+			ID:          server.ID.String(),
+			Name:        server.Name,
+			Slug:        conv.PtrEmpty(server.Slug),
+			ProjectID:   server.ProjectID.String(),
+			ProjectSlug: server.ProjectSlug,
+			ProjectName: server.ProjectName,
+		})
+	}
+	return &gen.ListPublicSecretServersResult{Servers: views}, nil
+}
+
 func (s *Service) UpdateMcpServer(ctx context.Context, payload *gen.UpdateMcpServerPayload) (*types.McpServer, error) {
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	if !ok || authCtx == nil || authCtx.ProjectID == nil {

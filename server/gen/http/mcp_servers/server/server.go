@@ -23,6 +23,7 @@ type Server struct {
 	GetMcpServer            http.Handler
 	ListMcpServers          http.Handler
 	ListMcpServersForOrg    http.Handler
+	ListPublicSecretServers http.Handler
 	UpdateMcpServer         http.Handler
 	SetSetupGuideCompleted  http.Handler
 	ListToolFilters         http.Handler
@@ -66,6 +67,7 @@ func New(
 			{"GetMcpServer", "GET", "/rpc/mcpServers.get"},
 			{"ListMcpServers", "GET", "/rpc/mcpServers.list"},
 			{"ListMcpServersForOrg", "GET", "/rpc/mcpServers.listForOrg"},
+			{"ListPublicSecretServers", "GET", "/rpc/mcpServers.listPublicSecretServers"},
 			{"UpdateMcpServer", "POST", "/rpc/mcpServers.update"},
 			{"SetSetupGuideCompleted", "POST", "/rpc/mcpServers.setSetupGuideCompleted"},
 			{"ListToolFilters", "GET", "/rpc/mcpServers.listToolFilters"},
@@ -81,6 +83,7 @@ func New(
 		GetMcpServer:            NewGetMcpServerHandler(e.GetMcpServer, mux, decoder, encoder, errhandler, formatter),
 		ListMcpServers:          NewListMcpServersHandler(e.ListMcpServers, mux, decoder, encoder, errhandler, formatter),
 		ListMcpServersForOrg:    NewListMcpServersForOrgHandler(e.ListMcpServersForOrg, mux, decoder, encoder, errhandler, formatter),
+		ListPublicSecretServers: NewListPublicSecretServersHandler(e.ListPublicSecretServers, mux, decoder, encoder, errhandler, formatter),
 		UpdateMcpServer:         NewUpdateMcpServerHandler(e.UpdateMcpServer, mux, decoder, encoder, errhandler, formatter),
 		SetSetupGuideCompleted:  NewSetSetupGuideCompletedHandler(e.SetSetupGuideCompleted, mux, decoder, encoder, errhandler, formatter),
 		ListToolFilters:         NewListToolFiltersHandler(e.ListToolFilters, mux, decoder, encoder, errhandler, formatter),
@@ -103,6 +106,7 @@ func (s *Server) Use(m func(http.Handler) http.Handler) {
 	s.GetMcpServer = m(s.GetMcpServer)
 	s.ListMcpServers = m(s.ListMcpServers)
 	s.ListMcpServersForOrg = m(s.ListMcpServersForOrg)
+	s.ListPublicSecretServers = m(s.ListPublicSecretServers)
 	s.UpdateMcpServer = m(s.UpdateMcpServer)
 	s.SetSetupGuideCompleted = m(s.SetSetupGuideCompleted)
 	s.ListToolFilters = m(s.ListToolFilters)
@@ -124,6 +128,7 @@ func Mount(mux goahttp.Muxer, h *Server) {
 	MountGetMcpServerHandler(mux, h.GetMcpServer)
 	MountListMcpServersHandler(mux, h.ListMcpServers)
 	MountListMcpServersForOrgHandler(mux, h.ListMcpServersForOrg)
+	MountListPublicSecretServersHandler(mux, h.ListPublicSecretServers)
 	MountUpdateMcpServerHandler(mux, h.UpdateMcpServer)
 	MountSetSetupGuideCompletedHandler(mux, h.SetSetupGuideCompleted)
 	MountListToolFiltersHandler(mux, h.ListToolFilters)
@@ -330,6 +335,60 @@ func NewListMcpServersForOrgHandler(
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
 		ctx = context.WithValue(ctx, goa.MethodKey, "listMcpServersForOrg")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "mcpServers")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountListPublicSecretServersHandler configures the mux to serve the
+// "mcpServers" service "listPublicSecretServers" endpoint.
+func MountListPublicSecretServersHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("GET", "/rpc/mcpServers.listPublicSecretServers", f)
+}
+
+// NewListPublicSecretServersHandler creates a HTTP handler which loads the
+// HTTP request and calls the "mcpServers" service "listPublicSecretServers"
+// endpoint.
+func NewListPublicSecretServersHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeListPublicSecretServersRequest(mux, decoder)
+		encodeResponse = EncodeListPublicSecretServersResponse(encoder)
+		encodeError    = EncodeListPublicSecretServersError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "listPublicSecretServers")
 		ctx = context.WithValue(ctx, goa.ServiceKey, "mcpServers")
 		payload, err := decodeRequest(r)
 		if err != nil {

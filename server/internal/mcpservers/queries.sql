@@ -201,6 +201,35 @@ WHERE p.organization_id = @organization_id
   )
 ORDER BY m.created_at DESC;
 
+-- name: ListPublicMCPServersWithProjectsByOrganizationID :many
+-- List an organization's public MCP servers, each with its project's slug and
+-- name, for the setting that blocks public servers from using stored secrets.
+-- Same live-row rules as ListMCPServersByOrganizationID.
+SELECT
+  m.id,
+  m.name,
+  m.slug,
+  m.project_id,
+  m.toolset_id,
+  m.remote_mcp_server_id,
+  p.slug AS project_slug,
+  p.name AS project_name
+FROM mcp_servers AS m
+JOIN projects AS p ON p.id = m.project_id
+WHERE p.organization_id = @organization_id
+  AND m.visibility = 'public'
+  AND m.deleted IS FALSE
+  AND p.deleted IS FALSE
+  AND m.builtin_backend IS NULL
+  AND (
+    m.toolset_id IS NULL
+    OR EXISTS (
+      SELECT 1 FROM toolsets t
+      WHERE t.id = m.toolset_id AND t.project_id = m.project_id AND t.deleted IS FALSE
+    )
+  )
+ORDER BY m.created_at DESC;
+
 -- name: ListMCPServersByProjectIDLimited :many
 SELECT id, project_id, name, slug, environment_id, user_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, tool_variations_group_id, visibility, network_access_mode, created_at, updated_at, deleted_at, deleted
 FROM mcp_servers

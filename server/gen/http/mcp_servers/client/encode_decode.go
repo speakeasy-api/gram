@@ -1054,6 +1054,255 @@ func DecodeListMcpServersForOrgResponse(decoder func(*http.Response) goahttp.Dec
 	}
 }
 
+// BuildListPublicSecretServersRequest instantiates a HTTP request object with
+// method and path set to call the "mcpServers" service
+// "listPublicSecretServers" endpoint
+func (c *Client) BuildListPublicSecretServersRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: ListPublicSecretServersMcpServersPath()}
+	req, err := http.NewRequest("GET", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("mcpServers", "listPublicSecretServers", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeListPublicSecretServersRequest returns an encoder for requests sent to
+// the mcpServers listPublicSecretServers server.
+func EncodeListPublicSecretServersRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*mcpservers.ListPublicSecretServersPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("mcpServers", "listPublicSecretServers", "*mcpservers.ListPublicSecretServersPayload", v)
+		}
+		if p.SessionToken != nil {
+			head := *p.SessionToken
+			req.Header.Set("Gram-Session", head)
+		}
+		values := req.URL.Query()
+		values.Add("organization_id", p.OrganizationID)
+		req.URL.RawQuery = values.Encode()
+		return nil
+	}
+}
+
+// DecodeListPublicSecretServersResponse returns a decoder for responses
+// returned by the mcpServers listPublicSecretServers endpoint. restoreBody
+// controls whether the response body should be restored after having been read.
+// DecodeListPublicSecretServersResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - "unavailable" (type *goa.ServiceError): http.StatusServiceUnavailable
+//   - error: internal error
+func DecodeListPublicSecretServersResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body ListPublicSecretServersResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("mcpServers", "listPublicSecretServers", err)
+			}
+			err = ValidateListPublicSecretServersResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("mcpServers", "listPublicSecretServers", err)
+			}
+			res := NewListPublicSecretServersResultOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body ListPublicSecretServersUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("mcpServers", "listPublicSecretServers", err)
+			}
+			err = ValidateListPublicSecretServersUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("mcpServers", "listPublicSecretServers", err)
+			}
+			return nil, NewListPublicSecretServersUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body ListPublicSecretServersForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("mcpServers", "listPublicSecretServers", err)
+			}
+			err = ValidateListPublicSecretServersForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("mcpServers", "listPublicSecretServers", err)
+			}
+			return nil, NewListPublicSecretServersForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body ListPublicSecretServersBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("mcpServers", "listPublicSecretServers", err)
+			}
+			err = ValidateListPublicSecretServersBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("mcpServers", "listPublicSecretServers", err)
+			}
+			return nil, NewListPublicSecretServersBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body ListPublicSecretServersNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("mcpServers", "listPublicSecretServers", err)
+			}
+			err = ValidateListPublicSecretServersNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("mcpServers", "listPublicSecretServers", err)
+			}
+			return nil, NewListPublicSecretServersNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body ListPublicSecretServersConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("mcpServers", "listPublicSecretServers", err)
+			}
+			err = ValidateListPublicSecretServersConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("mcpServers", "listPublicSecretServers", err)
+			}
+			return nil, NewListPublicSecretServersConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body ListPublicSecretServersUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("mcpServers", "listPublicSecretServers", err)
+			}
+			err = ValidateListPublicSecretServersUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("mcpServers", "listPublicSecretServers", err)
+			}
+			return nil, NewListPublicSecretServersUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body ListPublicSecretServersInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("mcpServers", "listPublicSecretServers", err)
+			}
+			err = ValidateListPublicSecretServersInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("mcpServers", "listPublicSecretServers", err)
+			}
+			return nil, NewListPublicSecretServersInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body ListPublicSecretServersInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("mcpServers", "listPublicSecretServers", err)
+				}
+				err = ValidateListPublicSecretServersInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("mcpServers", "listPublicSecretServers", err)
+				}
+				return nil, NewListPublicSecretServersInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body ListPublicSecretServersUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("mcpServers", "listPublicSecretServers", err)
+				}
+				err = ValidateListPublicSecretServersUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("mcpServers", "listPublicSecretServers", err)
+				}
+				return nil, NewListPublicSecretServersUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("mcpServers", "listPublicSecretServers", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body ListPublicSecretServersGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("mcpServers", "listPublicSecretServers", err)
+			}
+			err = ValidateListPublicSecretServersGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("mcpServers", "listPublicSecretServers", err)
+			}
+			return nil, NewListPublicSecretServersGatewayError(&body)
+		case http.StatusServiceUnavailable:
+			var (
+				body ListPublicSecretServersUnavailableResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("mcpServers", "listPublicSecretServers", err)
+			}
+			err = ValidateListPublicSecretServersUnavailableResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("mcpServers", "listPublicSecretServers", err)
+			}
+			return nil, NewListPublicSecretServersUnavailable(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("mcpServers", "listPublicSecretServers", resp.StatusCode, string(body))
+		}
+	}
+}
+
 // BuildUpdateMcpServerRequest instantiates a HTTP request object with method
 // and path set to call the "mcpServers" service "updateMcpServer" endpoint
 func (c *Client) BuildUpdateMcpServerRequest(ctx context.Context, v any) (*http.Request, error) {
@@ -3657,6 +3906,22 @@ func unmarshalMcpServerResponseBodyToTypesMcpServer(v *McpServerResponseBody) *t
 	}
 	if v.Toolset != nil {
 		res.Toolset = unmarshalMcpServerToolsetSummaryResponseBodyToTypesMcpServerToolsetSummary(v.Toolset)
+	}
+
+	return res
+}
+
+// unmarshalPublicSecretServerResponseBodyToMcpserversPublicSecretServer builds
+// a value of type *mcpservers.PublicSecretServer from a value of type
+// *PublicSecretServerResponseBody.
+func unmarshalPublicSecretServerResponseBodyToMcpserversPublicSecretServer(v *PublicSecretServerResponseBody) *mcpservers.PublicSecretServer {
+	res := &mcpservers.PublicSecretServer{
+		ID:          *v.ID,
+		Name:        *v.Name,
+		Slug:        v.Slug,
+		ProjectID:   *v.ProjectID,
+		ProjectSlug: *v.ProjectSlug,
+		ProjectName: *v.ProjectName,
 	}
 
 	return res

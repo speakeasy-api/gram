@@ -304,6 +304,7 @@ var routes = map[string]route{
 	"GET /rpc/mcpServers.getUsageImpact":                                       {headers: []string{"Gram-Key", "Gram-Session"}, cookies: []string{"gram_session"}},
 	"GET /rpc/mcpServers.list":                                                 {headers: []string{"Gram-Key", "Gram-Session"}, cookies: []string{"gram_session"}},
 	"GET /rpc/mcpServers.listForOrg":                                           {headers: []string{"Gram-Session"}, cookies: []string{"gram_session"}},
+	"GET /rpc/mcpServers.listPublicSecretServers":                              {headers: []string{"Gram-Session"}, cookies: []string{"gram_session"}},
 	"GET /rpc/mcpServers.listToolFilters":                                      {headers: []string{"Gram-Key", "Gram-Session"}, cookies: []string{"gram_session"}},
 	"GET /rpc/mcpServers.listToolMetadata":                                     {headers: []string{"Gram-Key", "Gram-Session"}, cookies: []string{"gram_session"}},
 	"GET /rpc/metaMcp.get":                                                     {headers: []string{"Gram-Key", "Gram-Session"}, cookies: []string{"gram_session"}},

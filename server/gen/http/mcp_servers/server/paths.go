@@ -27,6 +27,11 @@ func ListMcpServersForOrgMcpServersPath() string {
 	return "/rpc/mcpServers.listForOrg"
 }
 
+// ListPublicSecretServersMcpServersPath returns the URL path to the mcpServers service listPublicSecretServers HTTP endpoint.
+func ListPublicSecretServersMcpServersPath() string {
+	return "/rpc/mcpServers.listPublicSecretServers"
+}
+
 // UpdateMcpServerMcpServersPath returns the URL path to the mcpServers service updateMcpServer HTTP endpoint.
 func UpdateMcpServerMcpServersPath() string {
 	return "/rpc/mcpServers.update"

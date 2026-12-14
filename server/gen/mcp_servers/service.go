@@ -31,6 +31,13 @@ type Service interface {
 	ListMcpServers(context.Context, *ListMcpServersPayload) (res *ListMcpServersResult, err error)
 	// List all MCP servers across the organization
 	ListMcpServersForOrg(context.Context, *ListMcpServersForOrgPayload) (res *ListMcpServersResult, err error)
+	// List the organization's public MCP servers that use stored secrets. While
+	// the organization setting "Block public MCP servers that use stored secrets"
+	// is on, people outside the organization can no longer use these servers'
+	// tools, resources or requests that need those secrets. Requires organization
+	// admin of the requested organization, which must be the session's active
+	// organization.
+	ListPublicSecretServers(context.Context, *ListPublicSecretServersPayload) (res *ListPublicSecretServersResult, err error)
 	// Update an MCP server. This is a full-record replace for the optional UUID
 	// references: fields omitted from the request become null on the stored
 	// record. name is an exception — omitting it leaves the existing display name
@@ -100,7 +107,7 @@ const ServiceName = "mcpServers"
 // MethodNames lists the service method names as defined in the design. These
 // are the same values that are set in the endpoint request contexts under the
 // MethodKey key.
-var MethodNames = [14]string{"createMcpServer", "getMcpServer", "listMcpServers", "listMcpServersForOrg", "updateMcpServer", "setSetupGuideCompleted", "listToolFilters", "setToolMetadataBatch", "addToolMetadataBatch", "listToolMetadata", "setToolMetadata", "deleteToolMetadata", "deleteMcpServer", "getMcpServerUsageImpact"}
+var MethodNames = [15]string{"createMcpServer", "getMcpServer", "listMcpServers", "listMcpServersForOrg", "listPublicSecretServers", "updateMcpServer", "setSetupGuideCompleted", "listToolFilters", "setToolMetadataBatch", "addToolMetadataBatch", "listToolMetadata", "setToolMetadata", "deleteToolMetadata", "deleteMcpServer", "getMcpServerUsageImpact"}
 
 // AddToolMetadataBatchPayload is the payload type of the mcpServers service
 // addToolMetadataBatch method.
@@ -235,6 +242,23 @@ type ListMcpServersResult struct {
 	McpServers []*types.McpServer
 }
 
+// ListPublicSecretServersPayload is the payload type of the mcpServers service
+// listPublicSecretServers method.
+type ListPublicSecretServersPayload struct {
+	// Organization whose servers to list. Must be the session's active
+	// organization, so the list always matches the organization whose setting is
+	// being changed.
+	OrganizationID string
+	SessionToken   *string
+}
+
+// ListPublicSecretServersResult is the result type of the mcpServers service
+// listPublicSecretServers method.
+type ListPublicSecretServersResult struct {
+	// The servers, ordered by project name and then by server name.
+	Servers []*PublicSecretServer
+}
+
 // ListToolFiltersPayload is the payload type of the mcpServers service
 // listToolFilters method.
 type ListToolFiltersPayload struct {
@@ -265,6 +289,23 @@ type ListToolMetadataPayload struct {
 type ListToolMetadataResult struct {
 	// The stored tool metadata for the MCP server
 	Tools []*types.ToolMetadata
+}
+
+// A public MCP server that uses stored secrets: in its environments, or in a
+// remote MCP server's headers.
+type PublicSecretServer struct {
+	// The MCP server ID.
+	ID string
+	// The MCP server's display name.
+	Name string
+	// The MCP server's slug, when it has one.
+	Slug *string
+	// The ID of the project the server belongs to.
+	ProjectID string
+	// The slug of the project the server belongs to.
+	ProjectSlug string
+	// The name of the project the server belongs to.
+	ProjectName string
 }
 
 // SetSetupGuideCompletedPayload is the payload type of the mcpServers service

@@ -20,6 +20,7 @@ type Endpoints struct {
 	GetMcpServer            goa.Endpoint
 	ListMcpServers          goa.Endpoint
 	ListMcpServersForOrg    goa.Endpoint
+	ListPublicSecretServers goa.Endpoint
 	UpdateMcpServer         goa.Endpoint
 	SetSetupGuideCompleted  goa.Endpoint
 	ListToolFilters         goa.Endpoint
@@ -41,6 +42,7 @@ func NewEndpoints(s Service) *Endpoints {
 		GetMcpServer:            NewGetMcpServerEndpoint(s, a.APIKeyAuth),
 		ListMcpServers:          NewListMcpServersEndpoint(s, a.APIKeyAuth),
 		ListMcpServersForOrg:    NewListMcpServersForOrgEndpoint(s, a.APIKeyAuth),
+		ListPublicSecretServers: NewListPublicSecretServersEndpoint(s, a.APIKeyAuth),
 		UpdateMcpServer:         NewUpdateMcpServerEndpoint(s, a.APIKeyAuth),
 		SetSetupGuideCompleted:  NewSetSetupGuideCompletedEndpoint(s, a.APIKeyAuth),
 		ListToolFilters:         NewListToolFiltersEndpoint(s, a.APIKeyAuth),
@@ -60,6 +62,7 @@ func (e *Endpoints) Use(m func(goa.Endpoint) goa.Endpoint) {
 	e.GetMcpServer = m(e.GetMcpServer)
 	e.ListMcpServers = m(e.ListMcpServers)
 	e.ListMcpServersForOrg = m(e.ListMcpServersForOrg)
+	e.ListPublicSecretServers = m(e.ListPublicSecretServers)
 	e.UpdateMcpServer = m(e.UpdateMcpServer)
 	e.SetSetupGuideCompleted = m(e.SetSetupGuideCompleted)
 	e.ListToolFilters = m(e.ListToolFilters)
@@ -269,6 +272,29 @@ func NewListMcpServersForOrgEndpoint(s Service, authAPIKeyFn security.AuthAPIKey
 			return nil, err
 		}
 		return s.ListMcpServersForOrg(ctx, p)
+	}
+}
+
+// NewListPublicSecretServersEndpoint returns an endpoint function that calls
+// the method "listPublicSecretServers" of service "mcpServers".
+func NewListPublicSecretServersEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*ListPublicSecretServersPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "session",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.SessionToken != nil {
+			key = *p.SessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.ListPublicSecretServers(ctx, p)
 	}
 }
 

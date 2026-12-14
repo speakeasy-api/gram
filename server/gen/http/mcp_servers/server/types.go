@@ -263,6 +263,13 @@ type ListMcpServersForOrgResponseBody struct {
 	McpServers []*McpServerResponseBody `form:"mcp_servers" json:"mcp_servers" xml:"mcp_servers"`
 }
 
+// ListPublicSecretServersResponseBody is the type of the "mcpServers" service
+// "listPublicSecretServers" endpoint HTTP response body.
+type ListPublicSecretServersResponseBody struct {
+	// The servers, ordered by project name and then by server name.
+	Servers []*PublicSecretServerResponseBody `form:"servers" json:"servers" xml:"servers"`
+}
+
 // UpdateMcpServerResponseBody is the type of the "mcpServers" service
 // "updateMcpServer" endpoint HTTP response body.
 type UpdateMcpServerResponseBody struct {
@@ -1285,6 +1292,215 @@ type ListMcpServersForOrgGatewayErrorResponseBody struct {
 // service "listMcpServersForOrg" endpoint HTTP response body for the
 // "unavailable" error.
 type ListMcpServersForOrgUnavailableResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListPublicSecretServersUnauthorizedResponseBody is the type of the
+// "mcpServers" service "listPublicSecretServers" endpoint HTTP response body
+// for the "unauthorized" error.
+type ListPublicSecretServersUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListPublicSecretServersForbiddenResponseBody is the type of the "mcpServers"
+// service "listPublicSecretServers" endpoint HTTP response body for the
+// "forbidden" error.
+type ListPublicSecretServersForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListPublicSecretServersBadRequestResponseBody is the type of the
+// "mcpServers" service "listPublicSecretServers" endpoint HTTP response body
+// for the "bad_request" error.
+type ListPublicSecretServersBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListPublicSecretServersNotFoundResponseBody is the type of the "mcpServers"
+// service "listPublicSecretServers" endpoint HTTP response body for the
+// "not_found" error.
+type ListPublicSecretServersNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListPublicSecretServersConflictResponseBody is the type of the "mcpServers"
+// service "listPublicSecretServers" endpoint HTTP response body for the
+// "conflict" error.
+type ListPublicSecretServersConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListPublicSecretServersUnsupportedMediaResponseBody is the type of the
+// "mcpServers" service "listPublicSecretServers" endpoint HTTP response body
+// for the "unsupported_media" error.
+type ListPublicSecretServersUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListPublicSecretServersInvalidResponseBody is the type of the "mcpServers"
+// service "listPublicSecretServers" endpoint HTTP response body for the
+// "invalid" error.
+type ListPublicSecretServersInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListPublicSecretServersInvariantViolationResponseBody is the type of the
+// "mcpServers" service "listPublicSecretServers" endpoint HTTP response body
+// for the "invariant_violation" error.
+type ListPublicSecretServersInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListPublicSecretServersUnexpectedResponseBody is the type of the
+// "mcpServers" service "listPublicSecretServers" endpoint HTTP response body
+// for the "unexpected" error.
+type ListPublicSecretServersUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListPublicSecretServersGatewayErrorResponseBody is the type of the
+// "mcpServers" service "listPublicSecretServers" endpoint HTTP response body
+// for the "gateway_error" error.
+type ListPublicSecretServersGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListPublicSecretServersUnavailableResponseBody is the type of the
+// "mcpServers" service "listPublicSecretServers" endpoint HTTP response body
+// for the "unavailable" error.
+type ListPublicSecretServersUnavailableResponseBody struct {
 	// Name is the name of this class of errors.
 	Name string `form:"name" json:"name" xml:"name"`
 	// ID is a unique identifier for this particular occurrence of the problem.
@@ -3457,6 +3673,23 @@ type McpServerResponseBody struct {
 	UpdatedAt string `form:"updated_at" json:"updated_at" xml:"updated_at"`
 }
 
+// PublicSecretServerResponseBody is used to define fields on response body
+// types.
+type PublicSecretServerResponseBody struct {
+	// The MCP server ID.
+	ID string `form:"id" json:"id" xml:"id"`
+	// The MCP server's display name.
+	Name string `form:"name" json:"name" xml:"name"`
+	// The MCP server's slug, when it has one.
+	Slug *string `form:"slug,omitempty" json:"slug,omitempty" xml:"slug,omitempty"`
+	// The ID of the project the server belongs to.
+	ProjectID string `form:"project_id" json:"project_id" xml:"project_id"`
+	// The slug of the project the server belongs to.
+	ProjectSlug string `form:"project_slug" json:"project_slug" xml:"project_slug"`
+	// The name of the project the server belongs to.
+	ProjectName string `form:"project_name" json:"project_name" xml:"project_name"`
+}
+
 // ToolFilterScopeResponseBody is used to define fields on response body types.
 type ToolFilterScopeResponseBody struct {
 	// The filter tag
@@ -3644,6 +3877,26 @@ func NewListMcpServersForOrgResponseBody(res *mcpservers.ListMcpServersResult) *
 		}
 	} else {
 		body.McpServers = []*McpServerResponseBody{}
+	}
+	return body
+}
+
+// NewListPublicSecretServersResponseBody builds the HTTP response body from
+// the result of the "listPublicSecretServers" endpoint of the "mcpServers"
+// service.
+func NewListPublicSecretServersResponseBody(res *mcpservers.ListPublicSecretServersResult) *ListPublicSecretServersResponseBody {
+	body := &ListPublicSecretServersResponseBody{}
+	if res.Servers != nil {
+		body.Servers = make([]*PublicSecretServerResponseBody, len(res.Servers))
+		for i, val := range res.Servers {
+			if val == nil {
+				body.Servers[i] = nil
+				continue
+			}
+			body.Servers[i] = marshalMcpserversPublicSecretServerToPublicSecretServerResponseBody(val)
+		}
+	} else {
+		body.Servers = []*PublicSecretServerResponseBody{}
 	}
 	return body
 }
@@ -4475,6 +4728,171 @@ func NewListMcpServersForOrgGatewayErrorResponseBody(res *goa.ServiceError) *Lis
 // service.
 func NewListMcpServersForOrgUnavailableResponseBody(res *goa.ServiceError) *ListMcpServersForOrgUnavailableResponseBody {
 	body := &ListMcpServersForOrgUnavailableResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListPublicSecretServersUnauthorizedResponseBody builds the HTTP response
+// body from the result of the "listPublicSecretServers" endpoint of the
+// "mcpServers" service.
+func NewListPublicSecretServersUnauthorizedResponseBody(res *goa.ServiceError) *ListPublicSecretServersUnauthorizedResponseBody {
+	body := &ListPublicSecretServersUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListPublicSecretServersForbiddenResponseBody builds the HTTP response
+// body from the result of the "listPublicSecretServers" endpoint of the
+// "mcpServers" service.
+func NewListPublicSecretServersForbiddenResponseBody(res *goa.ServiceError) *ListPublicSecretServersForbiddenResponseBody {
+	body := &ListPublicSecretServersForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListPublicSecretServersBadRequestResponseBody builds the HTTP response
+// body from the result of the "listPublicSecretServers" endpoint of the
+// "mcpServers" service.
+func NewListPublicSecretServersBadRequestResponseBody(res *goa.ServiceError) *ListPublicSecretServersBadRequestResponseBody {
+	body := &ListPublicSecretServersBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListPublicSecretServersNotFoundResponseBody builds the HTTP response body
+// from the result of the "listPublicSecretServers" endpoint of the
+// "mcpServers" service.
+func NewListPublicSecretServersNotFoundResponseBody(res *goa.ServiceError) *ListPublicSecretServersNotFoundResponseBody {
+	body := &ListPublicSecretServersNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListPublicSecretServersConflictResponseBody builds the HTTP response body
+// from the result of the "listPublicSecretServers" endpoint of the
+// "mcpServers" service.
+func NewListPublicSecretServersConflictResponseBody(res *goa.ServiceError) *ListPublicSecretServersConflictResponseBody {
+	body := &ListPublicSecretServersConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListPublicSecretServersUnsupportedMediaResponseBody builds the HTTP
+// response body from the result of the "listPublicSecretServers" endpoint of
+// the "mcpServers" service.
+func NewListPublicSecretServersUnsupportedMediaResponseBody(res *goa.ServiceError) *ListPublicSecretServersUnsupportedMediaResponseBody {
+	body := &ListPublicSecretServersUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListPublicSecretServersInvalidResponseBody builds the HTTP response body
+// from the result of the "listPublicSecretServers" endpoint of the
+// "mcpServers" service.
+func NewListPublicSecretServersInvalidResponseBody(res *goa.ServiceError) *ListPublicSecretServersInvalidResponseBody {
+	body := &ListPublicSecretServersInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListPublicSecretServersInvariantViolationResponseBody builds the HTTP
+// response body from the result of the "listPublicSecretServers" endpoint of
+// the "mcpServers" service.
+func NewListPublicSecretServersInvariantViolationResponseBody(res *goa.ServiceError) *ListPublicSecretServersInvariantViolationResponseBody {
+	body := &ListPublicSecretServersInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListPublicSecretServersUnexpectedResponseBody builds the HTTP response
+// body from the result of the "listPublicSecretServers" endpoint of the
+// "mcpServers" service.
+func NewListPublicSecretServersUnexpectedResponseBody(res *goa.ServiceError) *ListPublicSecretServersUnexpectedResponseBody {
+	body := &ListPublicSecretServersUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListPublicSecretServersGatewayErrorResponseBody builds the HTTP response
+// body from the result of the "listPublicSecretServers" endpoint of the
+// "mcpServers" service.
+func NewListPublicSecretServersGatewayErrorResponseBody(res *goa.ServiceError) *ListPublicSecretServersGatewayErrorResponseBody {
+	body := &ListPublicSecretServersGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListPublicSecretServersUnavailableResponseBody builds the HTTP response
+// body from the result of the "listPublicSecretServers" endpoint of the
+// "mcpServers" service.
+func NewListPublicSecretServersUnavailableResponseBody(res *goa.ServiceError) *ListPublicSecretServersUnavailableResponseBody {
+	body := &ListPublicSecretServersUnavailableResponseBody{
 		Name:      res.Name,
 		ID:        res.ID,
 		Message:   res.Message,
@@ -6157,6 +6575,16 @@ func NewListMcpServersPayload(remoteMcpServerID *string, tunneledMcpServerID *st
 // listMcpServersForOrg endpoint payload.
 func NewListMcpServersForOrgPayload(sessionToken *string) *mcpservers.ListMcpServersForOrgPayload {
 	v := &mcpservers.ListMcpServersForOrgPayload{}
+	v.SessionToken = sessionToken
+
+	return v
+}
+
+// NewListPublicSecretServersPayload builds a mcpServers service
+// listPublicSecretServers endpoint payload.
+func NewListPublicSecretServersPayload(organizationID string, sessionToken *string) *mcpservers.ListPublicSecretServersPayload {
+	v := &mcpservers.ListPublicSecretServersPayload{}
+	v.OrganizationID = organizationID
 	v.SessionToken = sessionToken
 
 	return v
