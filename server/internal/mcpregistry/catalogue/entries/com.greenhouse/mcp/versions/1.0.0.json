@@ -1,0 +1,25 @@
+{
+  "server": {
+    "name": "com.greenhouse/mcp",
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+    "description": "Greenhouse's hosted MCP server for recruiting and hiring workflows.",
+    "remotes": [
+      {
+        "url": "https://mcp.greenhouse.io/mcp",
+        "type": "streamable-http"
+      }
+    ],
+    "title": "Greenhouse",
+    "version": "1.0.0",
+    "websiteUrl": "https://www.greenhouse.com"
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "authDiscoveryStatus": "complete",
+      "authSetup": "dcr",
+      "documentationUrl": "https://support.greenhouse.io/hc/en-us/articles/52096319906971-Set-up-Greenhouse-MCP-with-supported-AI-tools",
+      "supportsCimd": true,
+      "supportsDcr": true
+    }
+  }
+}

@@ -32,6 +32,7 @@ const setupProviderEntries: Partial<Record<SetupProvider, readonly string[]>> =
     github: ["com.github/mcp"],
     salesforce: ["com.salesforce/hosted-mcp"],
     clay: ["com.clay/mcp"],
+    greenhouse: ["com.greenhouse/mcp"],
     lattice: ["com.latticehq/mcp"],
     airtable: ["com.airtable/mcp"],
   };
@@ -96,6 +97,8 @@ export function setupProviderForUrl(
       return "airtable";
     if (url.origin === "https://api.clay.com" && url.pathname === "/v3/mcp")
       return "clay";
+    if (url.origin === "https://mcp.greenhouse.io" && url.pathname === "/mcp")
+      return "greenhouse";
     if (url.origin === "https://api.latticehq.com" && url.pathname === "/mcp")
       return "lattice";
     if (salesforceSelectionForUrl(value)) return "salesforce";

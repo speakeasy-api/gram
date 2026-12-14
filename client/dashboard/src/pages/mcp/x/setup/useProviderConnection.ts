@@ -64,6 +64,9 @@ import { invalidateAllMcpServers } from "@gram/client/react-query/mcpServers";
 import { invalidateAllUserSessionIssuers } from "@gram/client/react-query/userSessionIssuers";
 import { invalidateAllRemoteSessionClient } from "@gram/client/react-query/remoteSessionClient";
 
+const usesAutomaticRegistration = (provider: State["provider"]) =>
+  provider === "clay" || provider === "greenhouse" || provider === "airtable";
+
 const sameScopes = (
   left: readonly string[] | undefined,
   right: readonly string[],
@@ -112,6 +115,12 @@ const providers = {
     authorizationEndpoint: "https://app.clay.com/oauth/authorize",
     tokenEndpoint: "https://api.clay.com/oauth/token",
   },
+  greenhouse: {
+    name: "Greenhouse",
+    issuer: "https://auth.greenhouse.io",
+    authorizationEndpoint: "https://auth.greenhouse.io/authorize",
+    tokenEndpoint: "https://auth.greenhouse.io/token",
+  },
   lattice: {
     name: "Lattice",
     issuer: "https://api-auth.latticehq.com",
@@ -139,6 +148,7 @@ function selectedProviderConnection(
     case "github":
     case "slack":
     case "clay":
+    case "greenhouse":
     case "lattice":
       return null;
   }
@@ -174,6 +184,7 @@ function providerOAuthConfig(
     case "github":
     case "slack":
     case "clay":
+    case "greenhouse":
     case "lattice":
       return providers[s.provider];
   }
@@ -193,6 +204,8 @@ function providerScopes(provider: State["provider"], access: string): string[] {
     case "github":
     case "clay":
       return [];
+    case "greenhouse":
+      return ["greenhouse:mcp_client"];
     case "lattice":
       return latticeScopes;
   }
@@ -207,6 +220,7 @@ function providerTokenMethods(provider: State["provider"]): string[] {
       return ["none", "client_secret_basic"];
     case "lattice":
     case "clay":
+    case "greenhouse":
       return ["none"];
     case "github":
     case "slack":
@@ -233,6 +247,7 @@ function sourceValues(
     case "github":
     case "slack":
     case "clay":
+    case "greenhouse":
     case "lattice":
       return {};
   }
@@ -417,7 +432,7 @@ export function useProviderConnection(
   const configuration = useServerClientConfiguration(
     server.id,
     config.issuer,
-    providerKey === "clay" || providerKey === "airtable",
+    usesAutomaticRegistration(providerKey),
   );
   const loadConfiguration = configuration.refetch;
   const status = {
@@ -975,24 +990,34 @@ export function useProviderConnection(
     if (activeSave.current !== null) return;
     // Automatic registration is owned by the install and credential flows.
     // These wizards only reuse a matching enabled client; they never create one.
-    if ((providerKey === "clay" || providerKey === "airtable") && !s.saved) {
+    if (usesAutomaticRegistration(providerKey) && !s.saved) {
       const airtableCimd =
         providerKey === "airtable" && !!status.data?.client.clientIdMetadataUri;
-      fail(
-        "save",
+      const message =
         providerKey === "clay"
           ? "Clay automatic registration is not ready. Open identity settings and turn on the matching Clay credential, or add one with Dynamic Client Registration (DCR), then return to Setup."
-          : airtableCimd
-            ? "This Airtable credential uses a Client ID Metadata Document (CIMD), which Airtable may reject. In Settings, open Sign-in > Credentials, turn off this CIMD credential, and turn on a matching DCR credential or add one with Each person’s own account > New from scratch > Dynamic Client Registration (DCR). Then return to Setup."
-            : "Airtable registration is not ready. In Settings, open Sign-in > Credentials and turn on a matching DCR credential, or add one with Each person’s own account > New from scratch > Dynamic Client Registration (DCR), then return to Setup.",
-        "settings",
-      );
+          : providerKey === "airtable"
+            ? airtableCimd
+              ? "This Airtable credential uses a Client ID Metadata Document (CIMD), which Airtable may reject. In Settings, open Sign-in > Credentials, turn off this CIMD credential, and turn on a matching DCR credential or add one with Each person’s own account > New from scratch > Dynamic Client Registration (DCR). Then return to Setup."
+              : "Airtable registration is not ready. In Settings, open Sign-in > Credentials and turn on a matching DCR credential, or add one with Each person’s own account > New from scratch > Dynamic Client Registration (DCR), then return to Setup."
+            : "Greenhouse automatic setup is not ready. Open identity settings and turn on the matching Greenhouse credential. If none exists, add a credential there, then return to Setup.";
+      fail("save", message, "settings");
       return;
     }
     const run = generation.current;
     if (s.saved && !s.values.clientId && !s.values.clientSecret) {
-      if (providerKey === "clay" || providerKey === "airtable") {
-        const current = await sdk.mcpServers.get({ id: server.id });
+      if (usesAutomaticRegistration(providerKey)) {
+        let current;
+        try {
+          current = await sdk.mcpServers.get({ id: server.id });
+        } catch {
+          if (generation.current === run)
+            fail(
+              "save",
+              `Couldn’t check ${name} server availability. Select Continue to try again.`,
+            );
+          return;
+        }
         if (generation.current !== run) return;
         if (current.visibility === "disabled") {
           fail(
@@ -1393,7 +1418,8 @@ export function useProviderConnection(
     if (
       s.step === "credentials" ||
       ((providerKey === "clay" || providerKey === "airtable") &&
-        s.step === "access")
+        s.step === "access") ||
+      (providerKey === "greenhouse" && s.step === "client")
     )
       await save();
     else dispatch({ type: "next" });

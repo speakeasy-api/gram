@@ -12,6 +12,12 @@ export const setupPlanCopy = {
     requirements:
       "You’ll need a Clay workspace admin to allow dynamically registered MCP clients—or a teammate who can check the setting. Each person signs in with their own Clay account.",
   },
+  greenhouse: {
+    introduction:
+      "We’ll walk you through adding Speakeasy as an MCP client in Greenhouse, signing in, and testing the connection.",
+    requirements:
+      "You’ll need a Greenhouse Site Admin to add the client and manage its scopes—or a teammate who can help. Greenhouse MCP is available on Core, Plus, and Pro tiers.",
+  },
   lattice: {
     introduction:
       "We’ll walk you through adding an MCP server in Lattice, entering its Client ID here, and testing the connection.",
@@ -108,9 +114,15 @@ export const scopesFor = (s: { values: { access: string } }): string[] =>
 
 export function taskTitle(s: State): string {
   if (
-    ["salesforce", "snowflake", "okta", "clay", "lattice", "airtable"].includes(
-      s.provider,
-    )
+    [
+      "salesforce",
+      "snowflake",
+      "okta",
+      "clay",
+      "greenhouse",
+      "lattice",
+      "airtable",
+    ].includes(s.provider)
   )
     return (
       steps(s).find((step) => step.id === s.step)?.title ?? "Salesforce setup"

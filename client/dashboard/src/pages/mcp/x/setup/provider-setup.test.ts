@@ -846,6 +846,22 @@ describe("Airtable guided setup routing", () => {
   });
 });
 
+describe("Greenhouse guided setup routing", () => {
+  it("matches the catalogue entry and only the exact official endpoint", () => {
+    expect(setupProviderForEntry("com.greenhouse/mcp")).toBe("greenhouse");
+    expect(setupProviderForUrl("https://mcp.greenhouse.io/mcp")).toBe(
+      "greenhouse",
+    );
+    for (const url of [
+      "https://mcp.greenhouse.io/mcp/",
+      "https://mcp.greenhouse.io/other",
+      "https://mcp.greenhouse.io/mcp?scope=read",
+      "https://evil.example/mcp.greenhouse.io/mcp",
+    ])
+      expect(setupProviderForUrl(url)).toBeNull();
+  });
+});
+
 describe("Clay guided setup routing", () => {
   it("matches the catalogue entry and only the exact official endpoint", () => {
     expect(setupProviderForEntry("com.clay/mcp")).toBe("clay");

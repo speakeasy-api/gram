@@ -2655,6 +2655,145 @@ it.each(["web", "native"])(
   },
 );
 
+describe("Greenhouse automatic registration", () => {
+  it("hydrates the automatic client with the discovered issuer and scope", async () => {
+    mocks.associations.mockResolvedValue({
+      associations: [
+        {
+          issuerUrl: "https://auth.greenhouse.io",
+          remoteSessionClientId: "greenhouse-client",
+          serverCount: 1,
+        },
+      ],
+    });
+    mocks.authentication.mockResolvedValue({
+      clients: [
+        {
+          enabled: true,
+          remoteSessionClientId: "greenhouse-client",
+        },
+      ],
+    });
+    mocks.client.mockResolvedValue({
+      id: "greenhouse-client",
+      clientId: "registered-client",
+      tokenEndpointAuthMethod: "none",
+      scope: ["greenhouse:mcp_client"],
+      callbackUrl: "https://platform.example/callback",
+    });
+    const { result } = mount("greenhouse", { step: "client" });
+
+    await waitFor(() => expect(result.current.state.saved).toBe(true));
+    act(() => result.current.next());
+    await waitFor(() => expect(result.current.state.step).toBe("test"));
+    expect(mocks.commit).not.toHaveBeenCalled();
+  });
+
+  it("recovers an incomplete install after its disabled credential is turned on", async () => {
+    mocks.associations.mockResolvedValue({
+      associations: [
+        {
+          issuerUrl: "https://auth.greenhouse.io",
+          remoteSessionClientId: "greenhouse-client",
+          serverCount: 1,
+        },
+      ],
+    });
+    mocks.authentication.mockResolvedValue({
+      clients: [
+        {
+          enabled: false,
+          remoteSessionClientId: "greenhouse-client",
+        },
+      ],
+    });
+    mocks.client.mockResolvedValue({
+      id: "greenhouse-client",
+      clientId: "registered-client",
+      tokenEndpointAuthMethod: "none",
+      scope: ["greenhouse:mcp_client"],
+      callbackUrl: "https://platform.example/callback",
+    });
+    const incomplete = mount("greenhouse", { step: "client" });
+
+    await waitFor(() => expect(incomplete.result.current.loading).toBe(false));
+    expect(incomplete.result.current.state.saved).toBe(false);
+    act(() => incomplete.result.current.next());
+    await waitFor(() =>
+      expect(incomplete.result.current.recovery).toBe("settings"),
+    );
+    expect(incomplete.result.current.state.step).toBe("client");
+    expect(mocks.commit).not.toHaveBeenCalled();
+
+    incomplete.unmount();
+    mocks.authentication.mockResolvedValue({
+      clients: [
+        {
+          enabled: true,
+          remoteSessionClientId: "greenhouse-client",
+        },
+      ],
+    });
+    const resumed = mount("greenhouse", { step: "client" });
+
+    await waitFor(() => expect(resumed.result.current.state.saved).toBe(true));
+    act(() => resumed.result.current.next());
+    await waitFor(() => expect(resumed.result.current.state.step).toBe("test"));
+    expect(mocks.commit).not.toHaveBeenCalled();
+  });
+
+  it("explains how to recover when automatic setup did not create a credential", async () => {
+    const { result } = mount("greenhouse", { step: "client" });
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    act(() => result.current.next());
+
+    await waitFor(() =>
+      expect(result.current.error).toMatch(/add a credential/i),
+    );
+    expect(result.current.state.step).toBe("client");
+    expect(result.current.recovery).toBe("settings");
+    expect(mocks.commit).not.toHaveBeenCalled();
+  });
+
+  it("reports an availability check failure and allows retry", async () => {
+    mocks.associations.mockResolvedValue({
+      associations: [
+        {
+          issuerUrl: "https://auth.greenhouse.io",
+          remoteSessionClientId: "greenhouse-client",
+          serverCount: 1,
+        },
+      ],
+    });
+    mocks.authentication.mockResolvedValue({
+      clients: [
+        {
+          enabled: true,
+          remoteSessionClientId: "greenhouse-client",
+        },
+      ],
+    });
+    mocks.client.mockResolvedValue({
+      id: "greenhouse-client",
+      clientId: "registered-client",
+      tokenEndpointAuthMethod: "none",
+      scope: ["greenhouse:mcp_client"],
+    });
+    const { result } = mount("greenhouse", { step: "client" });
+
+    await waitFor(() => expect(result.current.state.saved).toBe(true));
+    mocks.server.mockRejectedValueOnce(new Error("Network unavailable"));
+    act(() => result.current.next());
+
+    await waitFor(() => expect(result.current.error).toMatch(/try again/i));
+    expect(result.current.state.step).toBe("client");
+
+    act(() => result.current.next());
+    await waitFor(() => expect(result.current.state.step).toBe("test"));
+  });
+});
+
 describe("Airtable DCR recovery", () => {
   function setCredential({
     enabled = true,

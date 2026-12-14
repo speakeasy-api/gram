@@ -6,6 +6,9 @@ import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { names, ready } from "./state";
 import { Correction } from "./shared";
+const usesAutomaticRegistration = (provider: string) =>
+  provider === "clay" || provider === "greenhouse" || provider === "airtable";
+
 function LiveConnectionError() {
   const { s, live } = useSetup();
   return (
@@ -63,6 +66,15 @@ function LiveConnectionError() {
             Third-party integrations and update the integration’s selected
             resources. Ask a base owner for access only if you cannot select the
             base or interface, then retry the test.
+          </p>
+        </>
+      )}
+      {s.provider === "greenhouse" && (
+        <>
+          <Correction step="client">Review Greenhouse client access</Correction>
+          <p>
+            Ask a Site Admin to confirm the client, redirect URL pattern, and
+            scopes in Dev Center, then sign in again.
           </p>
         </>
       )}
@@ -132,8 +144,7 @@ function LiveConnectionError() {
 export function ConnectionTask(): JSX.Element {
   const { s, dispatch, live } = useSetup();
   const available = ready(s);
-  const automaticRegistration =
-    s.provider === "clay" || s.provider === "airtable";
+  const automaticRegistration = usesAutomaticRegistration(s.provider);
   type Row = {
     label: string;
     done: boolean;

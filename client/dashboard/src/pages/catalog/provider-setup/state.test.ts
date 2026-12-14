@@ -333,6 +333,18 @@ it.each(["warehouse", "users", "toolTitle", "creatorRole"] as const)(
   },
 );
 
+describe("Greenhouse setup state", () => {
+  it("requires client approval before the existing connection test", () => {
+    const state = initialState("greenhouse");
+    expect(steps(state)).toEqual([
+      { id: "begin", title: "Setup plan" },
+      { id: "client", title: "Add MCP client" },
+      { id: "test", title: "Connect and test" },
+    ]);
+    expect(reduce(state, { type: "next" }).step).toBe("client");
+  });
+});
+
 describe("Clay setup state", () => {
   it("uses policy, sign-in, and connection testing without credential entry", () => {
     const state = initialState("clay");

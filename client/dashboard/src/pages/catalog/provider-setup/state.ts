@@ -18,6 +18,7 @@ export type Provider =
   | "snowflake"
   | "okta"
   | "clay"
+  | "greenhouse"
   | "lattice"
   | "airtable";
 export const names = {
@@ -27,6 +28,7 @@ export const names = {
   snowflake: "Snowflake",
   okta: "Okta",
   clay: "Clay",
+  greenhouse: "Greenhouse",
   lattice: "Lattice",
   airtable: "Airtable",
 };
@@ -106,6 +108,12 @@ export function steps(s: State): { id: string; title: string }[] {
     return [
       { id: "begin", title: "Setup plan" },
       { id: "access", title: "Allow MCP clients" },
+      { id: "test", title: "Connect and test" },
+    ];
+  if (s.provider === "greenhouse")
+    return [
+      { id: "begin", title: "Setup plan" },
+      { id: "client", title: "Add MCP client" },
       { id: "test", title: "Connect and test" },
     ];
   if (s.provider === "lattice")

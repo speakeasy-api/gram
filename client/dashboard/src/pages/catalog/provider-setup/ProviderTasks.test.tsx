@@ -905,6 +905,43 @@ it.each(["web", "native"])(
   },
 );
 
+describe("Greenhouse setup tasks", () => {
+  it("uses the generated callback URL in an exact redirect pattern", () => {
+    const state = { ...initialState("greenhouse"), step: "client" };
+    const dispatch = vi.fn<() => void>();
+    render(
+      <SetupContext
+        value={{ s: state, dispatch, live: connectionFixture(dispatch) }}
+      >
+        <ProviderTask serverName="Greenhouse" />
+      </SetupContext>,
+    );
+    expect(
+      screen.getByText(/sets up the OAuth client automatically/),
+    ).toBeTruthy();
+    expect(screen.getByText(/Site Admin must allow this client/)).toBeTruthy();
+    expect(screen.queryByText(/dynamic client registration after/)).toBeNull();
+    expect(screen.getByText("Dev Center → MCP Access → Clients")).toBeTruthy();
+    expect(
+      screen.getByText(/These settings apply across the organization/),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(/You do not need to change any scopes/),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Keep write scopes off/)).toBeNull();
+    expect(
+      screen.getByDisplayValue("^https://current\\.example/callback$"),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole("link", { name: "Open Greenhouse setup instructions" })
+        .getAttribute("href"),
+    ).toBe(
+      "https://support.greenhouse.io/hc/en-us/articles/52096319906971-Set-up-Greenhouse-MCP-with-supported-AI-tools",
+    );
+  });
+});
+
 describe("Clay setup tasks", () => {
   it("guides an admin through the dynamic client policy without claiming automation", () => {
     const state = { ...initialState("clay"), step: "access" };

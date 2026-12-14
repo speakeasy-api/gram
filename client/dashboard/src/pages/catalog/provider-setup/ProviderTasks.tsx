@@ -86,7 +86,13 @@ function Plan() {
   );
 }
 function credentialInstructions(
-  provider: "slack" | "github" | "salesforce" | "lattice" | "airtable",
+  provider:
+    | "slack"
+    | "github"
+    | "greenhouse"
+    | "salesforce"
+    | "lattice"
+    | "airtable",
   existing: boolean,
 ): ReactNode[] {
   if (provider === "airtable") return [];
@@ -291,6 +297,83 @@ function ClayTask() {
           Do not repeatedly create credentials.
         </p>
       </Section>
+    </>
+  );
+}
+
+function exactRedirectPattern(callbackUrl: string): string {
+  return `^${callbackUrl.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`;
+}
+
+function GreenhouseTask() {
+  const { s, live } = useSetup();
+  const callbackQuery = useNewRemoteSessionClientCallbackUrl(
+    undefined,
+    undefined,
+    { throwOnError: false },
+  );
+  const callbackUrl = s.saved
+    ? live.callbackUrl
+    : callbackQuery.data?.callbackUrl;
+  const redirectPattern = callbackUrl
+    ? exactRedirectPattern(callbackUrl)
+    : undefined;
+
+  return (
+    <>
+      <p className="mb-6">
+        Speakeasy sets up the OAuth client automatically. Before anyone signs
+        in, a Greenhouse Site Admin must allow this client and its redirect URL
+        pattern.
+      </p>
+      <ExternalAction
+        title="Open Greenhouse setup instructions"
+        label="Open Greenhouse setup instructions"
+        href="https://support.greenhouse.io/hc/en-us/articles/52096319906971-Set-up-Greenhouse-MCP-with-supported-AI-tools"
+      >
+        <p>
+          Open the official instructions, then configure the client in
+          Greenhouse.
+        </p>
+      </ExternalAction>
+      <InProvider
+        actions={[
+          <>
+            As a Site Admin, open{" "}
+            <strong>Dev Center → MCP Access → Clients</strong>.
+          </>,
+          <>
+            Add a client for <strong>Speakeasy</strong> and use the exact-match
+            redirect URL pattern shown below.
+          </>,
+          <>
+            Review your organization&apos;s existing scopes in{" "}
+            <strong>Dev Center → MCP Access</strong>. These settings apply
+            across the organization, so changing them can affect other MCP
+            clients. You do not need to change any scopes to use{" "}
+            <strong>Test connection</strong>.
+          </>,
+        ]}
+      />
+      <Section title="Register the redirect URL pattern">
+        <p className="mb-4">
+          Copy this generated pattern into Greenhouse. It is anchored to the
+          callback URL supplied by this setup flow.
+        </p>
+        {redirectPattern ? (
+          <CopyValue label="Redirect URL pattern" value={redirectPattern} />
+        ) : (
+          <CallbackUrlStatus
+            label="redirect URL pattern"
+            isError={callbackQuery.isError}
+            retry={() => callbackQuery.refetch()}
+          />
+        )}
+      </Section>
+      <Note>
+        Each person signs in with their own Greenhouse account. A Site Admin
+        controls which scopes the client can request in Greenhouse.
+      </Note>
     </>
   );
 }
@@ -643,6 +726,7 @@ export function ProviderTask({
   if (s.provider === "salesforce") return <SalesforceTask />;
   if (s.provider === "github") return <GitHubTask />;
   if (s.provider === "clay") return <ClayTask />;
+  if (s.provider === "greenhouse") return <GreenhouseTask />;
   if (s.provider === "lattice") return <LatticeTask />;
   return <SlackTask serverName={serverName} />;
 }
