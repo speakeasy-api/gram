@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.opentelemetry.io/otel/trace"
 	goahttp "goa.design/goa/v3/http"
@@ -23,25 +22,20 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/auth"
 	"github.com/speakeasy-api/gram/server/internal/auth/sessions"
 	"github.com/speakeasy-api/gram/server/internal/authz"
-	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
-	"github.com/speakeasy-api/gram/server/internal/externalmcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/middleware"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 )
 
 type Service struct {
-	tracer    trace.Tracer
-	logger    *slog.Logger
-	db        *pgxpool.Pool
-	repo      *repo.Queries
-	auth      *auth.Auth
-	authz     *authz.Engine
-	sessions  *sessions.Manager
-	cacheImpl cache.Cache
-	catalog   *CatalogService
+	tracer  trace.Tracer
+	logger  *slog.Logger
+	db      *pgxpool.Pool
+	auth    *auth.Auth
+	authz   *authz.Engine
+	catalog *CatalogService
 	// callbackOrigins resolves new-client redirect URIs shown in setup guides.
 	callbackOrigins remotesessions.CallbackOrigins
 }
@@ -49,18 +43,15 @@ type Service struct {
 var _ gen.Service = (*Service)(nil)
 var _ gen.Auther = (*Service)(nil)
 
-func NewService(logger *slog.Logger, tracerProvider trace.TracerProvider, db *pgxpool.Pool, sessions *sessions.Manager, cacheImpl cache.Cache, catalog *CatalogService, authzEngine *authz.Engine, callbackOrigin *url.URL) *Service {
+func NewService(logger *slog.Logger, tracerProvider trace.TracerProvider, db *pgxpool.Pool, sessions *sessions.Manager, catalog *CatalogService, authzEngine *authz.Engine, callbackOrigin *url.URL) *Service {
 	logger = logger.With(attr.SlogComponent("external_mcp"))
 
 	return &Service{
 		tracer:          tracerProvider.Tracer("github.com/speakeasy-api/gram/server/internal/externalmcp"),
 		logger:          logger,
 		db:              db,
-		repo:            repo.New(db),
 		auth:            auth.New(logger, db, sessions, authzEngine),
 		authz:           authzEngine,
-		sessions:        sessions,
-		cacheImpl:       cacheImpl,
 		catalog:         catalog,
 		callbackOrigins: remotesessions.DefaultCallbackOrigins(callbackOrigin),
 	}
@@ -78,78 +69,6 @@ func Attach(mux goahttp.Muxer, service *Service) {
 
 func (s *Service) APIKeyAuth(ctx context.Context, key string, schema *security.APIKeyScheme) (context.Context, error) {
 	return s.auth.Authorize(ctx, key, schema)
-}
-
-func (s *Service) ClearCache(ctx context.Context, payload *gen.ClearCachePayload) error {
-	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	if !ok || authCtx == nil || authCtx.SessionID == nil {
-		return oops.C(oops.CodeUnauthorized)
-	}
-
-	userInfo, _, err := s.sessions.GetUserInfo(ctx, authCtx.UserID)
-	if err != nil {
-		return oops.E(oops.CodeUnexpected, err, "fetch user info").LogError(ctx, s.logger)
-	}
-	if userInfo == nil || !userInfo.Admin {
-		return oops.C(oops.CodeForbidden)
-	}
-
-	registryID, err := uuid.Parse(payload.RegistryID)
-	if err != nil {
-		return oops.E(oops.CodeBadRequest, err, "invalid registry_id").LogError(ctx, s.logger)
-	}
-
-	registry, err := s.repo.GetMCPRegistryByID(ctx, registryID)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return oops.C(oops.CodeNotFound)
-		}
-		return oops.E(oops.CodeUnexpected, err, "get registry").LogError(ctx, s.logger)
-	}
-
-	if err := s.clearRegistryCache(ctx, registry.Url); err != nil {
-		return oops.E(oops.CodeUnexpected, err, "clear registry cache").LogError(ctx, s.logger)
-	}
-
-	s.logger.InfoContext(ctx, "registry cache cleared",
-		attr.SlogMCPRegistryID(registryID.String()),
-		attr.SlogMCPRegistryURL(registry.Url),
-	)
-
-	return nil
-}
-
-func (s *Service) ListRegistries(ctx context.Context, payload *gen.ListRegistriesPayload) (*gen.ListRegistriesResult, error) {
-	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	if !ok || authCtx == nil || authCtx.SessionID == nil {
-		return nil, oops.C(oops.CodeUnauthorized)
-	}
-
-	userInfo, _, err := s.sessions.GetUserInfo(ctx, authCtx.UserID)
-	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "fetch user info").LogError(ctx, s.logger)
-	}
-	if userInfo == nil || !userInfo.Admin {
-		return nil, oops.C(oops.CodeForbidden)
-	}
-
-	registries, err := s.repo.ListMCPRegistries(ctx)
-	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "list registries").LogError(ctx, s.logger)
-	}
-
-	result := make([]*types.MCPRegistry, 0, len(registries))
-	for _, r := range registries {
-		result = append(result, &types.MCPRegistry{
-			ID:   r.ID.String(),
-			Name: r.Name,
-			URL:  r.Url,
-		})
-	}
-
-	return &gen.ListRegistriesResult{
-		Registries: result,
-	}, nil
 }
 
 func (s *Service) ListCatalog(ctx context.Context, payload *gen.ListCatalogPayload) (*gen.ListCatalogResult, error) {
@@ -297,14 +216,6 @@ type serverDetailsResult struct {
 	Description string
 	Version     string
 	Remotes     []*types.ExternalMCPRemote
-}
-
-// clearRegistryCache preserves invalidation of both generic registry cache namespaces.
-func (s *Service) clearRegistryCache(ctx context.Context, registryURL string) error {
-	var client RegistryClient
-	client.listCache = cache.NewTypedObjectCache[CachedListServers](s.logger, s.cacheImpl, cache.SuffixNone)
-	client.detailsCache = cache.NewTypedObjectCache[CachedServerDetailsResponse](s.logger, s.cacheImpl, cache.SuffixNone)
-	return client.ClearCache(ctx, registryURL)
 }
 
 func decodeDashboardDetails(body []byte) (*serverDetailsResult, error) {

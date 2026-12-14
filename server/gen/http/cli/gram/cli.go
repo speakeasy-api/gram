@@ -148,7 +148,7 @@ func UsageCommands() []string {
 		"environments (create-environment|list-environments|update-environment|clone-environment|delete-environment|set-source-environment-link|delete-source-environment-link|get-source-environment|set-toolset-environment-link|delete-toolset-environment-link|get-toolset-environment)",
 		"external-credentials (create-aws-iam-credential|update-aws-iam-credential|create-gcp-iam-credential|update-gcp-iam-credential|list-external-credentials|list-aws-iam-credentials|list-gcp-iam-credentials|get-aws-iam-credential|get-gcp-iam-credential|verify-gcp-iam-credential|get-gcp-setup-info|delete-aws-iam-credential|delete-gcp-iam-credential)",
 		"external-keys (create-aws-kms-key|update-aws-kms-key|create-gcp-kms-key|update-gcp-kms-key|list-external-keys|list-aws-kms-keys|list-gcp-kms-keys|get-aws-kms-key|get-gcp-kms-key|verify-gcp-kms-key|delete-aws-kms-key|delete-gcp-kms-key)",
-		"mcp-registries (clear-cache|list-registries|list-catalog|get-server-details|get-setup-docs)",
+		"mcp-registries (list-catalog|get-server-details|get-setup-docs)",
 		"functions get-signed-asset-url",
 		"hidden-mcp-servers (list|hide|unhide)",
 		"hooks-server-names (list|upsert|delete)",
@@ -1567,17 +1567,6 @@ func ParseEndpoint(
 		externalKeysDeleteGcpKmsKeySessionTokenFlag = externalKeysDeleteGcpKmsKeyFlags.String("session-token", "", "")
 
 		mcpRegistriesFlags = flag.NewFlagSet("mcp-registries", flag.ContinueOnError)
-
-		mcpRegistriesClearCacheFlags                = flag.NewFlagSet("clear-cache", flag.ExitOnError)
-		mcpRegistriesClearCacheRegistryIDFlag       = mcpRegistriesClearCacheFlags.String("registry-id", "REQUIRED", "")
-		mcpRegistriesClearCacheSessionTokenFlag     = mcpRegistriesClearCacheFlags.String("session-token", "", "")
-		mcpRegistriesClearCacheApikeyTokenFlag      = mcpRegistriesClearCacheFlags.String("apikey-token", "", "")
-		mcpRegistriesClearCacheProjectSlugInputFlag = mcpRegistriesClearCacheFlags.String("project-slug-input", "", "")
-
-		mcpRegistriesListRegistriesFlags                = flag.NewFlagSet("list-registries", flag.ExitOnError)
-		mcpRegistriesListRegistriesSessionTokenFlag     = mcpRegistriesListRegistriesFlags.String("session-token", "", "")
-		mcpRegistriesListRegistriesApikeyTokenFlag      = mcpRegistriesListRegistriesFlags.String("apikey-token", "", "")
-		mcpRegistriesListRegistriesProjectSlugInputFlag = mcpRegistriesListRegistriesFlags.String("project-slug-input", "", "")
 
 		mcpRegistriesListCatalogFlags                = flag.NewFlagSet("list-catalog", flag.ExitOnError)
 		mcpRegistriesListCatalogRegistryIDFlag       = mcpRegistriesListCatalogFlags.String("registry-id", "", "")
@@ -6300,8 +6289,6 @@ func ParseEndpoint(
 	externalKeysDeleteGcpKmsKeyFlags.Usage = externalKeysDeleteGcpKmsKeyUsage
 
 	mcpRegistriesFlags.Usage = mcpRegistriesUsage
-	mcpRegistriesClearCacheFlags.Usage = mcpRegistriesClearCacheUsage
-	mcpRegistriesListRegistriesFlags.Usage = mcpRegistriesListRegistriesUsage
 	mcpRegistriesListCatalogFlags.Usage = mcpRegistriesListCatalogUsage
 	mcpRegistriesGetServerDetailsFlags.Usage = mcpRegistriesGetServerDetailsUsage
 	mcpRegistriesGetSetupDocsFlags.Usage = mcpRegistriesGetSetupDocsUsage
@@ -8345,12 +8332,6 @@ func ParseEndpoint(
 
 		case "mcp-registries":
 			switch epn {
-			case "clear-cache":
-				epf = mcpRegistriesClearCacheFlags
-
-			case "list-registries":
-				epf = mcpRegistriesListRegistriesFlags
-
 			case "list-catalog":
 				epf = mcpRegistriesListCatalogFlags
 
@@ -11994,12 +11975,6 @@ func ParseEndpoint(
 		case "mcp-registries":
 			c := mcpregistriesc.NewClient(scheme, host, doer, enc, dec, restore)
 			switch epn {
-			case "clear-cache":
-				endpoint = c.ClearCache()
-				data, err = mcpregistriesc.BuildClearCachePayload(*mcpRegistriesClearCacheRegistryIDFlag, *mcpRegistriesClearCacheSessionTokenFlag, *mcpRegistriesClearCacheApikeyTokenFlag, *mcpRegistriesClearCacheProjectSlugInputFlag)
-			case "list-registries":
-				endpoint = c.ListRegistries()
-				data, err = mcpregistriesc.BuildListRegistriesPayload(*mcpRegistriesListRegistriesSessionTokenFlag, *mcpRegistriesListRegistriesApikeyTokenFlag, *mcpRegistriesListRegistriesProjectSlugInputFlag)
 			case "list-catalog":
 				endpoint = c.ListCatalog()
 				data, err = mcpregistriesc.BuildListCatalogPayload(*mcpRegistriesListCatalogRegistryIDFlag, *mcpRegistriesListCatalogSearchFlag, *mcpRegistriesListCatalogCursorFlag, *mcpRegistriesListCatalogSessionTokenFlag, *mcpRegistriesListCatalogApikeyTokenFlag, *mcpRegistriesListCatalogProjectSlugInputFlag)
@@ -20799,8 +20774,6 @@ func mcpRegistriesUsage() {
 	fmt.Fprintln(os.Stderr, `External MCP registry operations`)
 	fmt.Fprintf(os.Stderr, "Usage:\n    %s [globalflags] mcp-registries COMMAND [flags]\n\n", os.Args[0])
 	fmt.Fprintln(os.Stderr, "COMMAND:")
-	fmt.Fprintln(os.Stderr, `    clear-cache: Clear the registry cache for a specific registry (admin only)`)
-	fmt.Fprintln(os.Stderr, `    list-registries: List all MCP registries (admin only)`)
 	fmt.Fprintln(os.Stderr, `    list-catalog: List available MCP servers from configured registries`)
 	fmt.Fprintln(os.Stderr, `    get-server-details: Get detailed information about an MCP server including remotes`)
 	fmt.Fprintln(os.Stderr, `    get-setup-docs: Get the published setup documentation for the resource behind an MCP server, located by endpoint URL and/or registry identifier`)
@@ -20808,52 +20781,6 @@ func mcpRegistriesUsage() {
 	fmt.Fprintln(os.Stderr, "Additional help:")
 	fmt.Fprintf(os.Stderr, "    %s mcp-registries COMMAND --help\n", os.Args[0])
 }
-func mcpRegistriesClearCacheUsage() {
-	// Header with flags
-	fmt.Fprintf(os.Stderr, "%s [flags] mcp-registries clear-cache", os.Args[0])
-	fmt.Fprint(os.Stderr, " -registry-id STRING")
-	fmt.Fprint(os.Stderr, " -session-token STRING")
-	fmt.Fprint(os.Stderr, " -apikey-token STRING")
-	fmt.Fprint(os.Stderr, " -project-slug-input STRING")
-	fmt.Fprintln(os.Stderr)
-
-	// Description
-	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, `Clear the registry cache for a specific registry (admin only)`)
-
-	// Flags list
-	fmt.Fprintln(os.Stderr, `    -registry-id STRING: `)
-	fmt.Fprintln(os.Stderr, `    -session-token STRING: `)
-	fmt.Fprintln(os.Stderr, `    -apikey-token STRING: `)
-	fmt.Fprintln(os.Stderr, `    -project-slug-input STRING: `)
-
-	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, "Example:")
-	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "mcp-registries clear-cache --registry-id \"550e8400-e29b-41d4-a716-446655440000\" --session-token \"abc123\" --apikey-token \"abc123\" --project-slug-input \"abc123\"")
-}
-
-func mcpRegistriesListRegistriesUsage() {
-	// Header with flags
-	fmt.Fprintf(os.Stderr, "%s [flags] mcp-registries list-registries", os.Args[0])
-	fmt.Fprint(os.Stderr, " -session-token STRING")
-	fmt.Fprint(os.Stderr, " -apikey-token STRING")
-	fmt.Fprint(os.Stderr, " -project-slug-input STRING")
-	fmt.Fprintln(os.Stderr)
-
-	// Description
-	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, `List all MCP registries (admin only)`)
-
-	// Flags list
-	fmt.Fprintln(os.Stderr, `    -session-token STRING: `)
-	fmt.Fprintln(os.Stderr, `    -apikey-token STRING: `)
-	fmt.Fprintln(os.Stderr, `    -project-slug-input STRING: `)
-
-	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, "Example:")
-	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "mcp-registries list-registries --session-token \"abc123\" --apikey-token \"abc123\" --project-slug-input \"abc123\"")
-}
-
 func mcpRegistriesListCatalogUsage() {
 	// Header with flags
 	fmt.Fprintf(os.Stderr, "%s [flags] mcp-registries list-catalog", os.Args[0])

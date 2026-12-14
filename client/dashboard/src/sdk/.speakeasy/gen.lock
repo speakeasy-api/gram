@@ -440,11 +440,9 @@ trackedFiles:
   src/funcs/mcpMetadataExport.ts: {}
   src/funcs/mcpMetadataGet.ts: {}
   src/funcs/mcpMetadataSet.ts: {}
-  src/funcs/mcpRegistriesClearCache.ts: {}
   src/funcs/mcpRegistriesGetServerDetails.ts: {}
   src/funcs/mcpRegistriesGetSetupDocs.ts: {}
   src/funcs/mcpRegistriesListCatalog.ts: {}
-  src/funcs/mcpRegistriesListRegistries.ts: {}
   src/funcs/mcpServersAddToolMetadataBatch.ts: {}
   src/funcs/mcpServersCreate.ts: {}
   src/funcs/mcpServersDelete.ts: {}
@@ -1644,7 +1642,6 @@ trackedFiles:
   src/models/components/listprojectsuspectedproblemsrequestbody.ts: {}
   src/models/components/listprojectsuspectedproblemsresult.ts: {}
   src/models/components/listprompttemplatesresult.ts: {}
-  src/models/components/listregistriesresponsebody.ts: {}
   src/models/components/listremotesessionclientsresult.ts: {}
   src/models/components/listremotesessionissuersresult.ts: {}
   src/models/components/listremotesessionsresult.ts: {}
@@ -1745,7 +1742,6 @@ trackedFiles:
   src/models/components/mcpfeedbacktoolcount.ts: {}
   src/models/components/mcpmetadata.ts: {}
   src/models/components/mcpnetworktrafficpoint.ts: {}
-  src/models/components/mcpregistry.ts: {}
   src/models/components/mcpserver.ts: {}
   src/models/components/mcpserveractivity.ts: {}
   src/models/components/mcpserverauthentication.ts: {}
@@ -2470,7 +2466,6 @@ trackedFiles:
   src/models/operations/checkdomainhealth.ts: {}
   src/models/operations/checkmcpendpointslugavailability.ts: {}
   src/models/operations/checknetworkingresshealth.ts: {}
-  src/models/operations/clearmcpregistrycache.ts: {}
   src/models/operations/cliauthauthorize.ts: {}
   src/models/operations/cloneenvironment.ts: {}
   src/models/operations/clonetoolset.ts: {}
@@ -2934,7 +2929,6 @@ trackedFiles:
   src/models/operations/listmcpfeedback.ts: {}
   src/models/operations/listmcpplatformtoolsets.ts: {}
   src/models/operations/listmcpprojectsuspectedproblems.ts: {}
-  src/models/operations/listmcpregistries.ts: {}
   src/models/operations/listmcpserverauthclientchoices.ts: {}
   src/models/operations/listmcpservers.ts: {}
   src/models/operations/listmcpserversfororg.ts: {}
@@ -3922,8 +3916,6 @@ trackedFiles:
   src/react-query/listJsonWebKeys.ts: {}
   src/react-query/listMCPCatalog.core.ts: {}
   src/react-query/listMCPCatalog.ts: {}
-  src/react-query/listMCPRegistries.core.ts: {}
-  src/react-query/listMCPRegistries.ts: {}
   src/react-query/listMcpApprovalRequests.core.ts: {}
   src/react-query/listMcpApprovalRequests.ts: {}
   src/react-query/listMcpServerToolFilters.core.ts: {}
@@ -3984,7 +3976,6 @@ trackedFiles:
   src/react-query/mcpFeedbackSettings.ts: {}
   src/react-query/mcpMetadataSet.ts: {}
   src/react-query/mcpProjectSuspectedProblems.ts: {}
-  src/react-query/mcpRegistriesClearCache.ts: {}
   src/react-query/mcpRegistriesGetServerDetails.core.ts: {}
   src/react-query/mcpRegistriesGetServerDetails.ts: {}
   src/react-query/mcpServerAuthClientChoices.core.ts: {}

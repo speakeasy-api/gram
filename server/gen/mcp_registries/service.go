@@ -17,10 +17,6 @@ import (
 
 // External MCP registry operations
 type Service interface {
-	// Clear the registry cache for a specific registry (admin only)
-	ClearCache(context.Context, *ClearCachePayload) (err error)
-	// List all MCP registries (admin only)
-	ListRegistries(context.Context, *ListRegistriesPayload) (res *ListRegistriesResult, err error)
 	// List available MCP servers from configured registries
 	ListCatalog(context.Context, *ListCatalogPayload) (res *ListCatalogResult, err error)
 	// Get detailed information about an MCP server including remotes
@@ -50,17 +46,7 @@ const ServiceName = "mcpRegistries"
 // MethodNames lists the service method names as defined in the design. These
 // are the same values that are set in the endpoint request contexts under the
 // MethodKey key.
-var MethodNames = [5]string{"clearCache", "listRegistries", "listCatalog", "getServerDetails", "getSetupDocs"}
-
-// ClearCachePayload is the payload type of the mcpRegistries service
-// clearCache method.
-type ClearCachePayload struct {
-	// The registry to clear cache for
-	RegistryID       string
-	SessionToken     *string
-	ApikeyToken      *string
-	ProjectSlugInput *string
-}
+var MethodNames = [3]string{"listCatalog", "getServerDetails", "getSetupDocs"}
 
 // GetServerDetailsPayload is the payload type of the mcpRegistries service
 // getServerDetails method.
@@ -116,21 +102,6 @@ type ListCatalogResult struct {
 	Servers []*types.ExternalMCPServerEntry
 	// Pagination cursor for the next page
 	NextCursor *string
-}
-
-// ListRegistriesPayload is the payload type of the mcpRegistries service
-// listRegistries method.
-type ListRegistriesPayload struct {
-	SessionToken     *string
-	ApikeyToken      *string
-	ProjectSlugInput *string
-}
-
-// ListRegistriesResult is the result type of the mcpRegistries service
-// listRegistries method.
-type ListRegistriesResult struct {
-	// List of MCP registries
-	Registries []*types.MCPRegistry
 }
 
 // MakeUnauthorized builds a goa.ServiceError from an error.

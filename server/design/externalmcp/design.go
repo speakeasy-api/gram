@@ -15,60 +15,6 @@ var _ = Service("mcpRegistries", func() {
 	})
 	shared.DeclareErrorResponses()
 
-	Method("clearCache", func() {
-		Description("Clear the registry cache for a specific registry (admin only)")
-
-		Payload(func() {
-			Attribute("registry_id", String, "The registry to clear cache for", func() {
-				Format(FormatUUID)
-			})
-			Required("registry_id")
-
-			security.SessionPayload()
-			security.ByKeyPayload()
-			security.ProjectPayload()
-		})
-
-		HTTP(func() {
-			DELETE("/rpc/mcpRegistries.clearCache")
-			security.SessionHeader()
-			security.ByKeyHeader()
-			security.ProjectHeader()
-			Param("registry_id")
-			Response(StatusNoContent)
-		})
-
-		Meta("openapi:operationId", "clearMCPRegistryCache")
-		Meta("openapi:extension:x-speakeasy-name-override", "clearCache")
-	})
-
-	Method("listRegistries", func() {
-		Description("List all MCP registries (admin only)")
-
-		Payload(func() {
-			security.SessionPayload()
-			security.ByKeyPayload()
-			security.ProjectPayload()
-		})
-
-		Result(func() {
-			Attribute("registries", ArrayOf(MCPRegistry), "List of MCP registries")
-			Required("registries")
-		})
-
-		HTTP(func() {
-			GET("/rpc/mcpRegistries.listRegistries")
-			security.SessionHeader()
-			security.ByKeyHeader()
-			security.ProjectHeader()
-			Response(StatusOK)
-		})
-
-		Meta("openapi:operationId", "listMCPRegistries")
-		Meta("openapi:extension:x-speakeasy-name-override", "listRegistries")
-		Meta("openapi:extension:x-speakeasy-react-hook", `{"name": "ListMCPRegistries"}`)
-	})
-
 	Method("listCatalog", func() {
 		Description("List available MCP servers from configured registries")
 
@@ -249,20 +195,6 @@ var ExternalMCPServerEntry = Type("ExternalMCPServerEntry", func() {
 	// These computed fields are required by existing clients. New capability fields
 	// remain optional so clients can also read responses from older servers.
 	Required("registry_specifier", "version", "description", "supports_dcr")
-})
-
-var MCPRegistry = Type("MCPRegistry", func() {
-	Meta("struct:pkg:path", "types")
-
-	Description("An MCP registry")
-
-	Attribute("id", String, "Registry ID", func() {
-		Format(FormatUUID)
-	})
-	Attribute("name", String, "Display name for the registry")
-	Attribute("url", String, "URL of the registry")
-
-	Required("id", "name", "url")
 })
 
 var MCPSetupGuide = Type("MCPSetupGuide", func() {

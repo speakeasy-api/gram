@@ -108,18 +108,11 @@ type RegistryCatalog struct {
 	descriptors map[string]registryCatalogDescriptor
 }
 
-type CatalogDescriptorLoader func(ctx context.Context) ([]CatalogDescriptor, error)
 type RegistryCatalogSourceLoader func(ctx context.Context) ([]RegistryCatalogSource, error)
 
 type DynamicRegistryCatalog struct {
 	identity    *externalmcp.CatalogService
-	client      *externalmcp.RegistryClient
-	load        CatalogDescriptorLoader
 	loadSources RegistryCatalogSourceLoader
-}
-
-func NewDynamicRegistryCatalog(client *externalmcp.RegistryClient, load CatalogDescriptorLoader) *DynamicRegistryCatalog {
-	return &DynamicRegistryCatalog{client: client, load: load}
 }
 
 func NewDynamicRegistryCatalogSources(load RegistryCatalogSourceLoader) *DynamicRegistryCatalog {
@@ -146,25 +139,14 @@ func (c *DynamicRegistryCatalog) current(ctx context.Context) (*RegistryCatalog,
 	if c == nil {
 		return nil, ErrCatalogUnavailable
 	}
-	if c.loadSources != nil {
-		sources, err := c.loadSources(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("load platform mcp catalog sources: %w", err)
-		}
-		return NewRegistryCatalogSources(sources), nil
-	}
-	if c.client == nil || c.load == nil {
+	if c.loadSources == nil {
 		return nil, ErrCatalogUnavailable
 	}
-	descriptors, err := c.load(ctx)
+	sources, err := c.loadSources(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("load platform mcp catalog descriptors: %w", err)
+		return nil, fmt.Errorf("load platform mcp catalog sources: %w", err)
 	}
-	return NewRegistryCatalog(c.client, descriptors), nil
-}
-
-func NewRegistryCatalog(client *externalmcp.RegistryClient, descriptors []CatalogDescriptor) *RegistryCatalog {
-	return NewRegistryCatalogSources([]RegistryCatalogSource{{Client: client, Descriptors: descriptors}})
+	return NewRegistryCatalogSources(sources), nil
 }
 
 // BrowserCatalogDescriptor maps one configured browser-catalogue registry to a
