@@ -18,7 +18,7 @@ import { useEffect, useRef, useState } from "react";
 
 const TITLE = "Enable logging and session capture";
 const DESCRIPTION =
-  "Turns on Enable Logs, Record Tool I/O, and Agent Session Capture. Tool calls, request and response bodies, and agent session prompts are recorded.";
+  "Turns on Enable MCP tool logs, Record Tool I/O, and Agent Session Capture. Records tool calls, inputs, and outputs from the MCP Gateway and coding-agent hooks, plus agent session prompts and responses.";
 
 /** Features flipped together by the setup onboarding toggle. */
 const LOGGING_BUNDLE_FEATURES = [
@@ -41,7 +41,7 @@ interface EnableLoggingAndSessionCaptureSettingProps {
 
 /**
  * Setup-only switch that enables or disables the logging bundle used on
- * Organization → Logging & Telemetry: Enable Logs, Record Tool I/O, and
+ * Organization → Logging & Telemetry: Enable MCP tool logs, Record Tool I/O, and
  * Agent Session Capture.
  */
 export function EnableLoggingAndSessionCaptureSetting({

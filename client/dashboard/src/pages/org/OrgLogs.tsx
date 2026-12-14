@@ -145,7 +145,8 @@ function OrgLogsInner({
       description={ENABLE_LOGS_PAGE_DESCRIPTION}
     >
       <LogDataRetentionBanner />
-      <div className="border-border bg-card border p-4">
+      <section className="border-border bg-card border p-4">
+        <h2 className="mb-4 text-base font-semibold">MCP Gateway</h2>
         <Stack gap={4}>
           <EnableLogsSetting
             onEnabledChange={(enabled) => {
@@ -156,9 +157,6 @@ function OrgLogsInner({
           />
 
           <div className="border-border border-t" />
-
-          <SkillContentUploadSetting />
-          {featuresData && <div className="border-border border-t" />}
 
           <Stack direction="horizontal" justify="space-between" align="center">
             <Stack gap={1}>
@@ -172,8 +170,8 @@ function OrgLogsInner({
                 variant="body"
                 className="text-muted-foreground ml-6 text-sm"
               >
-                Store tool inputs and outputs. May expose sensitive data in
-                logs.
+                Store tool inputs and outputs from the MCP Gateway and
+                coding-agent hooks. Logs may contain sensitive data.
               </Text>
             </Stack>
             {featuresData && (
@@ -187,8 +185,14 @@ function OrgLogsInner({
               </RequireScope>
             )}
           </Stack>
+        </Stack>
+      </section>
 
-          <div className="border-border border-t" />
+      <section className="border-border bg-card border p-4">
+        <h2 className="mb-4 text-base font-semibold">Observability</h2>
+        <Stack gap={4}>
+          <SkillContentUploadSetting />
+          {featuresData && <div className="border-border border-t" />}
 
           <Stack direction="horizontal" justify="space-between" align="center">
             <Stack gap={1}>
@@ -280,7 +284,7 @@ function OrgLogsInner({
             )}
           </Stack>
         </Stack>
-      </div>
+      </section>
     </SettingsPage>
   );
 }

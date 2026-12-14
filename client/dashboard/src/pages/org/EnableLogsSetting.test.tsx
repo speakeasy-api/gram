@@ -121,7 +121,9 @@ describe("EnableLogsSetting", () => {
       expect.anything(),
     );
 
-    fireEvent.click(screen.getByRole("switch", { name: "Enable logs" }));
+    fireEvent.click(
+      screen.getByRole("switch", { name: "Enable MCP tool logs" }),
+    );
 
     await waitFor(() => {
       expect(testState.mutateAsync).toHaveBeenCalledWith({
@@ -140,7 +142,9 @@ describe("EnableLogsSetting", () => {
     testState.data = { logsEnabled: true, toolIoLogsEnabled: true };
 
     render(<EnableLogsSetting />);
-    fireEvent.click(screen.getByRole("switch", { name: "Enable logs" }));
+    fireEvent.click(
+      screen.getByRole("switch", { name: "Enable MCP tool logs" }),
+    );
 
     await waitFor(() => {
       expect(testState.mutateAsync).toHaveBeenCalledTimes(2);
@@ -196,7 +200,9 @@ describe("EnableLogsSetting", () => {
         }}
       />,
     );
-    fireEvent.click(screen.getByRole("switch", { name: "Enable logs" }));
+    fireEvent.click(
+      screen.getByRole("switch", { name: "Enable MCP tool logs" }),
+    );
 
     await waitFor(() => {
       expect(onPendingChange).toHaveBeenCalledWith(true);
@@ -325,6 +331,8 @@ describe("EnableLogsSetting", () => {
 
     render(<EnableLogsSetting />);
 
-    expect(screen.queryByRole("switch", { name: "Enable logs" })).toBeNull();
+    expect(
+      screen.queryByRole("switch", { name: "Enable MCP tool logs" }),
+    ).toBeNull();
   });
 });

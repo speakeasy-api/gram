@@ -16,8 +16,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import { FileText } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-const ENABLE_LOGS_TITLE = "Enable Logs";
-const ENABLE_LOGS_DESCRIPTION = "Record tool call traces and telemetry data";
+const ENABLE_LOGS_TITLE = "Enable MCP tool logs";
+const ENABLE_LOGS_DESCRIPTION =
+  "Record MCP Gateway traces and coding-agent hook events. Turning this off also blocks access to telemetry across the organization.";
 export const ENABLE_LOGS_PAGE_DESCRIPTION =
   "Configure logging and telemetry settings for all your tool capture. When enabled, tool calls and traces are recorded for debugging and analytics. These power the insights and logs page on the platform.";
 
@@ -27,7 +28,7 @@ interface EnableLogsSettingProps {
 }
 
 /**
- * The organization "Enable Logs" switch from Logging & Telemetry.
+ * The organization "Enable MCP tool logs" switch from Logging & Telemetry.
  */
 export function EnableLogsSetting({
   onEnabledChange,
@@ -161,7 +162,7 @@ function EnableLogsSettingInner({
           checked={effectiveLogsEnabled}
           onCheckedChange={handleSetLogs}
           disabled={isSaving || mutation.isPending}
-          aria-label="Enable logs"
+          aria-label={ENABLE_LOGS_TITLE}
         />
       </RequireScope>
     </Stack>
