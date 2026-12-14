@@ -552,6 +552,7 @@ const (
 	CustomDomainHealthIssueKey          = attribute.Key("gram.custom_domain.health.issue")
 	CustomDomainDNSRoutingMethodKey     = attribute.Key("gram.custom_domain.dns.routing_method")
 	CustomDomainNotifyRecipientCountKey = attribute.Key("gram.custom_domain.notify.recipient_count")
+	CustomDomainLegacyReconcileCountKey = attribute.Key("gram.custom_domain.legacy_reconcile_count")
 	AccessRequestIDKey                  = attribute.Key("gram.access_request.id")
 	AccessRequestScopeKey               = attribute.Key("gram.access_request.scope")
 	AccessRequestAdminCountKey          = attribute.Key("gram.access_request.admin_count")
@@ -2925,6 +2926,10 @@ func CustomDomainNotifyRecipientCount(v int) attribute.KeyValue {
 
 func SlogCustomDomainNotifyRecipientCount(v int) slog.Attr {
 	return slog.Int(string(CustomDomainNotifyRecipientCountKey), v)
+}
+
+func SlogCustomDomainLegacyReconcileCount(v int) slog.Attr {
+	return slog.Int(string(CustomDomainLegacyReconcileCountKey), v)
 }
 
 func AccessRequestID(v string) attribute.KeyValue { return AccessRequestIDKey.String(v) }

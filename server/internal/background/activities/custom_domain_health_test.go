@@ -852,3 +852,78 @@ func TestCustomDomainHealthCheckPerDomainTargetsAreAdvisory(t *testing.T) {
 		})
 	}
 }
+
+func TestFindOrphanCustomDomainResourcesSkipsIngressesPendingLegacyCutover(t *testing.T) {
+	t.Parallel()
+
+	const migratedDomain = "migrated.example.com"
+	const unactivatedDomain = "verified-inactive.example.com"
+	conn, err := infra.CloneTestDatabase(t, "custom_domain_orphan_cutover")
+	require.NoError(t, err)
+	repository := customdomainsrepo.New(conn)
+
+	// An activated domain bound to its hashed name whose legacy Ingresses the
+	// sweep's reconcile has not removed yet.
+	migratedName, err := k8s.SanitizeDomainForK8sName(migratedDomain)
+	require.NoError(t, err)
+	createActivatedCustomDomainResource(t, repository, "test-organization", migratedDomain, migratedName, k8s.ProvisionerKindIngress)
+	legacyNames, err := k8s.LegacyIngressNamesForDomain(migratedDomain)
+	require.NoError(t, err)
+
+	// A verified domain whose reconcile applied the hashed binding but has not
+	// activated it yet.
+	inactive, err := repository.CreateCustomDomain(t.Context(), customdomainsrepo.CreateCustomDomainParams{
+		OrganizationID:  "test-organization-inactive",
+		Domain:          unactivatedDomain,
+		IngressName:     pgtype.Text{String: "", Valid: false},
+		CertSecretName:  pgtype.Text{String: "", Valid: false},
+		ProvisionerKind: string(k8s.ProvisionerKindIngress),
+		IpAllowlist:     []string{},
+	})
+	require.NoError(t, err)
+	_, err = repository.SetCustomDomainVerified(t.Context(), inactive.ID)
+	require.NoError(t, err)
+	inactiveName, err := k8s.SanitizeDomainForK8sName(unactivatedDomain)
+	require.NoError(t, err)
+
+	resources := []k8s.ManagedCustomDomainResource{
+		{Kind: k8s.ProvisionerKindIngress, Name: migratedName, Domain: migratedDomain},
+		{Kind: k8s.ProvisionerKindIngress, Name: inactiveName, Domain: unactivatedDomain},
+		// A legacy name under another hostname is still an orphan.
+		{Kind: k8s.ProvisionerKindIngress, Name: legacyNames[len(legacyNames)-1], Domain: "orphan.example.com"},
+	}
+	for _, name := range legacyNames {
+		resources = append(resources, k8s.ManagedCustomDomainResource{Kind: k8s.ProvisionerKindIngress, Name: name, Domain: migratedDomain})
+	}
+	stub := &stubInfrastructureChecker{provisioner: nil, resources: resources}
+	checker := activities.NewCustomDomainHealth(testenv.NewLogger(t), conn, stub, "custom-domain.example.com", nil, "", noopEmailService(t), nil)
+
+	err = checker.FindOrphanResources(t.Context())
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "1 orphaned custom domain resources")
+	require.Contains(t, err.Error(), "orphan.example.com")
+}
+
+func TestFindOrphanCustomDomainResourcesFlagsStaleRootOfActivatedHashedBinding(t *testing.T) {
+	t.Parallel()
+
+	const domainName = "hashed-no-root.example.com"
+	conn, err := infra.CloneTestDatabase(t, "custom_domain_orphan_hashed_root")
+	require.NoError(t, err)
+	hashedName, err := k8s.SanitizeDomainForK8sName(domainName)
+	require.NoError(t, err)
+	createActivatedCustomDomainResource(t, customdomainsrepo.New(conn), "test-organization", domainName, hashedName, k8s.ProvisionerKindIngress)
+	rootName, err := k8s.RootIngressName(hashedName)
+	require.NoError(t, err)
+
+	stub := &stubInfrastructureChecker{provisioner: nil, resources: []k8s.ManagedCustomDomainResource{
+		{Kind: k8s.ProvisionerKindIngress, Name: hashedName, Domain: domainName},
+		{Kind: k8s.ProvisionerKindIngress, Name: rootName, Domain: domainName},
+	}}
+	checker := activities.NewCustomDomainHealth(testenv.NewLogger(t), conn, stub, "custom-domain.example.com", nil, "", noopEmailService(t), nil)
+
+	err = checker.FindOrphanResources(t.Context())
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "1 orphaned custom domain resources")
+	require.Contains(t, err.Error(), rootName)
+}

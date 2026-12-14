@@ -28,6 +28,14 @@ const (
 
 	customDomainHealthRunTimeout = 30 * time.Minute
 	customDomainNotifyRunTimeout = 15 * time.Minute
+
+	// customDomainLegacySweepChangeID marks the health sweep that reconciles
+	// verified domains which still have legacy unhashed-name Ingresses.
+	customDomainLegacySweepChangeID = "custom-domain-legacy-sweep"
+
+	// customDomainLegacySweepTimeout covers one reconcile dispatch per affected
+	// domain; each dispatch has its own 10 second bound.
+	customDomainLegacySweepTimeout = 5 * time.Minute
 )
 
 type CustomDomainHealthCheckParams struct {
@@ -162,10 +170,29 @@ func CustomDomainHealthSweepWorkflow(ctx workflow.Context, params CustomDomainHe
 		}
 
 		if len(targets) < int(customDomainHealthPageSize) {
-			if err := workflow.ExecuteActivity(ctx, a.FindOrphanCustomDomainResources).Get(ctx, nil); err != nil {
-				return fmt.Errorf("find orphan custom domain resources: %w", err)
+			// Reconcile verified domains that still have legacy unhashed-name
+			// Ingresses before the orphan scan. A sweep failure does not skip
+			// the orphan scan; both errors are returned.
+			var legacyErr error
+			if workflow.GetVersion(ctx, customDomainLegacySweepChangeID, workflow.DefaultVersion, 1) == 1 {
+				legacyCtx := workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
+					StartToCloseTimeout: customDomainLegacySweepTimeout,
+					RetryPolicy: &temporal.RetryPolicy{
+						MaximumAttempts:    3,
+						InitialInterval:    5 * time.Second,
+						BackoffCoefficient: 2,
+						MaximumInterval:    30 * time.Second,
+					},
+				})
+				var legacy activities.SweepLegacyCustomDomainResourcesResult
+				if err := workflow.ExecuteActivity(legacyCtx, a.SweepLegacyCustomDomainResources).Get(legacyCtx, &legacy); err != nil {
+					legacyErr = fmt.Errorf("sweep legacy custom domain resources: %w", err)
+				}
 			}
-			return nil
+			if err := workflow.ExecuteActivity(ctx, a.FindOrphanCustomDomainResources).Get(ctx, nil); err != nil {
+				return errors.Join(legacyErr, fmt.Errorf("find orphan custom domain resources: %w", err))
+			}
+			return legacyErr
 		}
 		afterID = targets[len(targets)-1].ID
 		if workflow.GetInfo(ctx).GetContinueAsNewSuggested() {

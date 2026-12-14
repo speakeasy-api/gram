@@ -4,12 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/speakeasy-api/gram/server/internal/chat/transcriptstore"
-	"github.com/speakeasy-api/gram/server/internal/usersessions/authserver"
 	"log/slog"
 	"net/netip"
 	"net/url"
 	"time"
+
+	"github.com/speakeasy-api/gram/server/internal/chat/transcriptstore"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/authserver"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/google/uuid"
@@ -455,10 +456,16 @@ func NewActivities(
 	var customDomainIngressOpts []activities.CustomDomainIngressOption
 	if temporalEnv != nil {
 		reconcileClient := &CustomDomainRegistrationClient{TemporalEnv: temporalEnv}
-		customDomainIngressOpts = append(customDomainIngressOpts, activities.WithReconcileDispatcher(func(ctx context.Context, customDomainID uuid.UUID) error {
-			_, err := reconcileClient.ExecuteCustomDomainReconcile(ctx, customDomainID)
-			return err
-		}))
+		customDomainIngressOpts = append(customDomainIngressOpts,
+			activities.WithReconcileDispatcher(func(ctx context.Context, customDomainID uuid.UUID) error {
+				_, err := reconcileClient.ExecuteCustomDomainReconcile(ctx, customDomainID)
+				return err
+			}),
+			activities.WithSweepReconcileDispatcher(func(ctx context.Context, customDomainID uuid.UUID) error {
+				_, err := reconcileClient.SignalCustomDomainReconcileWithin(ctx, customDomainID)
+				return err
+			}),
+		)
 	}
 
 	return &Activities{
@@ -780,6 +787,14 @@ func (a *Activities) FindOrphanCustomDomainResources(ctx context.Context) error 
 		return fmt.Errorf("find orphan custom domain resources: %w", err)
 	}
 	return nil
+}
+
+func (a *Activities) SweepLegacyCustomDomainResources(ctx context.Context) (activities.SweepLegacyCustomDomainResourcesResult, error) {
+	result, err := a.customDomainIngress.SweepLegacyResources(ctx)
+	if err != nil {
+		return result, fmt.Errorf("sweep legacy custom domain resources: %w", err)
+	}
+	return result, nil
 }
 
 func (a *Activities) CollectPlatformUsageMetrics(ctx context.Context) ([]activities.PlatformUsageMetrics, error) {

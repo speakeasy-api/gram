@@ -128,3 +128,56 @@ func TestCustomDomainUnhealthyNotifyWorkflowRetriesDelivery(t *testing.T) {
 	require.NoError(t, env.GetWorkflowError())
 	require.Equal(t, 2, notificationCalls)
 }
+
+func TestCustomDomainHealthSweepWorkflowSweepsLegacyResourcesBeforeOrphanScan(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name      string
+		legacyErr error
+	}{
+		{name: "legacy_sweep_succeeds", legacyErr: nil},
+		{name: "legacy_sweep_fails_orphan_scan_still_runs", legacyErr: errors.New("list managed ingresses failed")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var suite testsuite.WorkflowTestSuite
+			env := suite.NewTestWorkflowEnvironment()
+			var order []string
+			env.RegisterActivityWithOptions(
+				func(context.Context, activities.ListCustomDomainsForHealthCheckArgs) ([]activities.CustomDomainHealthCheckTarget, error) {
+					return nil, nil
+				},
+				activity.RegisterOptions{Name: "ListCustomDomainsForHealthCheck"},
+			)
+			env.RegisterActivityWithOptions(
+				func(context.Context) (activities.SweepLegacyCustomDomainResourcesResult, error) {
+					order = append(order, "legacy")
+					return activities.SweepLegacyCustomDomainResourcesResult{Dispatched: 1}, tc.legacyErr
+				},
+				activity.RegisterOptions{Name: "SweepLegacyCustomDomainResources"},
+			)
+			env.RegisterActivityWithOptions(
+				func(context.Context) error {
+					order = append(order, "orphans")
+					return nil
+				},
+				activity.RegisterOptions{Name: "FindOrphanCustomDomainResources"},
+			)
+
+			env.ExecuteWorkflow(CustomDomainHealthSweepWorkflow, CustomDomainHealthSweepParams{AfterID: uuid.Nil, CheckDate: "2026-07-21"})
+
+			require.True(t, env.IsWorkflowCompleted())
+			if tc.legacyErr != nil {
+				require.Error(t, env.GetWorkflowError())
+				require.Contains(t, env.GetWorkflowError().Error(), "sweep legacy custom domain resources")
+				require.Equal(t, "legacy", order[0])
+				require.Equal(t, "orphans", order[len(order)-1])
+				return
+			}
+			require.NoError(t, env.GetWorkflowError())
+			require.Equal(t, []string{"legacy", "orphans"}, order)
+		})
+	}
+}

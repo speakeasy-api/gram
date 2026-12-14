@@ -740,6 +740,7 @@ func NewTemporalWorker(
 	temporalWorker.RegisterActivity(activities.CheckCustomDomainHealth)
 	temporalWorker.RegisterActivity(activities.NotifyCustomDomainUnhealthy)
 	temporalWorker.RegisterActivity(activities.FindOrphanCustomDomainResources)
+	temporalWorker.RegisterActivity(activities.SweepLegacyCustomDomainResources)
 	temporalWorker.RegisterActivity(activities.CollectOpenRouterCreditsMetrics)
 	temporalWorker.RegisterActivity(activities.CollectOpenRouterDailySpend)
 	temporalWorker.RegisterActivity(activities.SettleStripeInvoiceAllocations)

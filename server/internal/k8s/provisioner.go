@@ -124,6 +124,33 @@ type CustomDomainProvisioner interface {
 	Delete(ctx context.Context, resourceName, secretName string, owner ResourceOwner) error
 }
 
+// LegacyBindingCandidate is a live verified custom domain whose Kubernetes
+// resources may still include legacy unhashed-name Ingresses.
+type LegacyBindingCandidate struct {
+	// CustomDomainID identifies the custom_domains row.
+	CustomDomainID uuid.UUID
+
+	// Domain is the custom domain hostname.
+	Domain string
+
+	// ResourceName is the stored primary resource name, or empty when the row
+	// has none.
+	ResourceName string
+
+	// PredecessorIDs lists tombstoned rows for the same hostname, as passed to
+	// Apply in RouteConfig.PredecessorIDs.
+	PredecessorIDs []uuid.UUID
+}
+
+// LegacyResourceFinder is implemented by provisioners that can report which
+// custom domains still have legacy unhashed-name resources that a reconcile
+// would remove.
+type LegacyResourceFinder interface {
+	FindLegacyResourceOwners(ctx context.Context, bindings []LegacyBindingCandidate) ([]uuid.UUID, error)
+}
+
+var _ LegacyResourceFinder = (*IngressProvisioner)(nil)
+
 // ProvisionerFactory creates a CustomDomainProvisioner for the given kind.
 // *KubernetesClients implements this interface; tests can inject a stub.
 type ProvisionerFactory interface {

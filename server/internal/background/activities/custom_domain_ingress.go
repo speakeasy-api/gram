@@ -1,10 +1,12 @@
 package activities
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -15,6 +17,7 @@ import (
 	customdomainsRepo "github.com/speakeasy-api/gram/server/internal/customdomains/repo"
 	"github.com/speakeasy-api/gram/server/internal/k8s"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"go.temporal.io/sdk/activity"
 )
 
 type CustomDomainIngressAction string
@@ -32,6 +35,7 @@ type CustomDomainIngress struct {
 	logger             *slog.Logger
 	provisionerFactory k8s.ProvisionerFactory
 	reconcileDispatch  func(ctx context.Context, customDomainID uuid.UUID) error
+	sweepDispatch      func(ctx context.Context, customDomainID uuid.UUID) error
 	setupSleep         time.Duration
 }
 
@@ -53,6 +57,15 @@ func WithReconcileDispatcher(fn func(ctx context.Context, customDomainID uuid.UU
 	}
 }
 
+// WithSweepReconcileDispatcher wires the callback the legacy resource sweep
+// uses to schedule a custom domain's reconcile workflow. It must stop when its
+// context ends. Without it the sweep uses the WithReconcileDispatcher callback.
+func WithSweepReconcileDispatcher(fn func(ctx context.Context, customDomainID uuid.UUID) error) CustomDomainIngressOption {
+	return func(c *CustomDomainIngress) {
+		c.sweepDispatch = fn
+	}
+}
+
 func NewCustomDomainIngress(logger *slog.Logger, db *pgxpool.Pool, k8sClient k8s.ProvisionerFactory, opts ...CustomDomainIngressOption) *CustomDomainIngress {
 	c := &CustomDomainIngress{
 		db:                 db,
@@ -60,6 +73,7 @@ func NewCustomDomainIngress(logger *slog.Logger, db *pgxpool.Pool, k8sClient k8s
 		logger:             logger,
 		provisionerFactory: k8sClient,
 		reconcileDispatch:  nil,
+		sweepDispatch:      nil,
 		setupSleep:         120 * time.Second,
 	}
 	for _, opt := range opts {
@@ -467,4 +481,133 @@ func (c *CustomDomainIngress) liveOwnerCheck(customDomainID uuid.UUID, organizat
 		}
 		return nil
 	}
+}
+
+// legacySweepPageSize bounds each page of the legacy resource sweep query.
+const legacySweepPageSize int32 = 500
+
+// SweepLegacyCustomDomainResourcesResult reports how many custom domains the
+// legacy resource sweep scheduled for reconciliation.
+type SweepLegacyCustomDomainResourcesResult struct {
+	Dispatched int
+}
+
+// legacySweepCheckpoint is the legacy sweep's activity heartbeat. Cursor is
+// the last domain ID the sweep attempted; Failed lists attempted IDs whose
+// dispatch failed and that a retry dispatches again.
+type legacySweepCheckpoint struct {
+	Cursor uuid.UUID
+	Failed []uuid.UUID
+}
+
+// SweepLegacyResources schedules a reconcile for every live verified custom
+// domain that still has a legacy unhashed-name Ingress which Apply would
+// remove. Reconcile otherwise runs only after a user action, so a domain that
+// nobody edits would keep its legacy Ingresses and the IP allowlist they
+// carry. The reconcile runs in the domain-scoped workflow, which serializes it
+// with other changes to the domain.
+//
+// Each attempt reads the managed Ingresses once and dispatches in ID order.
+// After each dispatch it records a checkpoint heartbeat, so a retry dispatches
+// the failed IDs again and resumes the scan after the last attempted ID. A
+// dispatch failure for one domain does not stop the others; the failures are
+// returned joined. The sweep stops when ctx ends.
+func (c *CustomDomainIngress) SweepLegacyResources(ctx context.Context) (SweepLegacyCustomDomainResourcesResult, error) {
+	var result SweepLegacyCustomDomainResourcesResult
+	dispatch := c.sweepDispatch
+	if dispatch == nil {
+		dispatch = c.reconcileDispatch
+	}
+	if dispatch == nil {
+		return result, nil
+	}
+	finder, ok := c.provisionerFactory.Provisioner(k8s.ProvisionerKindIngress).(k8s.LegacyResourceFinder)
+	if !ok {
+		return result, nil
+	}
+
+	var candidates []k8s.LegacyBindingCandidate
+	afterID := uuid.Nil
+	for {
+		rows, err := c.domains.ListVerifiedCustomDomainsForLegacySweep(ctx, customdomainsRepo.ListVerifiedCustomDomainsForLegacySweepParams{
+			AfterID:   afterID,
+			PageLimit: legacySweepPageSize,
+		})
+		if err != nil {
+			return result, fmt.Errorf("list verified custom domains for legacy sweep: %w", err)
+		}
+		for _, row := range rows {
+			candidates = append(candidates, k8s.LegacyBindingCandidate{
+				CustomDomainID: row.ID,
+				Domain:         row.Domain,
+				ResourceName:   row.ResourceName,
+				PredecessorIDs: row.PredecessorIds,
+			})
+		}
+		if len(rows) < int(legacySweepPageSize) {
+			break
+		}
+		afterID = rows[len(rows)-1].ID
+	}
+
+	owners, err := finder.FindLegacyResourceOwners(ctx, candidates)
+	if err != nil {
+		return result, fmt.Errorf("find custom domains with legacy resources: %w", err)
+	}
+	slices.SortFunc(owners, compareUUID)
+
+	previous := legacySweepProgress(ctx)
+	checkpoint := legacySweepCheckpoint{Cursor: previous.Cursor, Failed: nil}
+	var queue []uuid.UUID
+	for _, id := range owners {
+		if compareUUID(id, previous.Cursor) > 0 || slices.Contains(previous.Failed, id) {
+			queue = append(queue, id)
+		}
+	}
+
+	var dispatchErrs error
+	for _, id := range queue {
+		if err := ctx.Err(); err != nil {
+			return result, errors.Join(dispatchErrs, fmt.Errorf("sweep legacy custom domain resources: %w", err))
+		}
+		if err := dispatch(ctx, id); err != nil {
+			dispatchErrs = errors.Join(dispatchErrs, fmt.Errorf("dispatch reconcile for custom domain %s: %w", id, err))
+			checkpoint.Failed = append(checkpoint.Failed, id)
+		} else {
+			result.Dispatched++
+		}
+		if compareUUID(id, checkpoint.Cursor) > 0 {
+			checkpoint.Cursor = id
+		}
+		if activity.IsActivity(ctx) {
+			activity.RecordHeartbeat(ctx, checkpoint)
+		}
+	}
+
+	if result.Dispatched > 0 {
+		c.logger.InfoContext(ctx, "scheduled reconcile for custom domains with legacy ingresses",
+			attr.SlogCustomDomainLegacyReconcileCount(result.Dispatched),
+		)
+	}
+	if dispatchErrs != nil {
+		return result, dispatchErrs
+	}
+	return result, nil
+}
+
+func compareUUID(a, b uuid.UUID) int {
+	return bytes.Compare(a[:], b[:])
+}
+
+// legacySweepProgress returns the checkpoint a previous attempt of this
+// activity recorded, or an empty one.
+func legacySweepProgress(ctx context.Context) legacySweepCheckpoint {
+	var checkpoint legacySweepCheckpoint
+	if !activity.IsActivity(ctx) || !activity.HasHeartbeatDetails(ctx) {
+		return checkpoint
+	}
+	if err := activity.GetHeartbeatDetails(ctx, &checkpoint); err != nil {
+		return legacySweepCheckpoint{Cursor: uuid.Nil, Failed: nil}
+	}
+	return checkpoint
 }

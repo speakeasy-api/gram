@@ -27,7 +27,6 @@ const (
 	legacyTestWellKnownRoot = "legacy-example-com-wellknown-root"
 	legacyTestSecret        = "legacy-example-com-tls"
 	legacyTestAllowlist     = "10.0.0.0/8"
-	allowlistAnnotationKey  = "nginx.ingress.kubernetes.io/whitelist-source-range"
 )
 
 type legacyFixture struct {
@@ -83,8 +82,38 @@ func seedLegacyResources(t *testing.T, p CustomDomainProvisioner, cs *fake.Clien
 	certificate.SetOwnerReferences([]metav1.OwnerReference{{APIVersion: networkingv1.SchemeGroupVersion.String(), Kind: "Ingress", Name: legacyTestPrimary, UID: fixture.primaryUID}})
 	provisioner, ok := p.(*IngressProvisioner)
 	require.True(t, ok)
-	provisioner.dynamicClient = newGuardedCertificateClient(t, certificate)
+	provisioner.dynamicClient = newGuardedCertificateClient(t, certificate, newReadyHashedCertificate(t))
 	return fixture
+}
+
+// newReadyHashedCertificate returns an issued Certificate for the hashed
+// binding of legacyTestDomain, so Apply treats the hashed binding as serving.
+func newReadyHashedCertificate(t *testing.T) *unstructured.Unstructured {
+	t.Helper()
+	hashedSecret, err := TLSSecretNameForDomain(legacyTestDomain)
+	require.NoError(t, err)
+	now := time.Now().UTC()
+	return &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "cert-manager.io/v1", "kind": "Certificate",
+		"metadata": map[string]any{"name": hashedSecret, "namespace": ingressTestNamespace},
+		"spec":     map[string]any{"secretName": hashedSecret, "dnsNames": []any{legacyTestDomain}},
+		"status": map[string]any{
+			"notBefore":  now.Add(-time.Hour).Format(time.RFC3339),
+			"notAfter":   now.Add(24 * time.Hour).Format(time.RFC3339),
+			"conditions": []any{map[string]any{"type": "Ready", "status": "True"}},
+		},
+	}}
+}
+
+// removeHashedCertificate leaves the hashed binding without an issued
+// certificate, as during the cutover before cert-manager issues it.
+func removeHashedCertificate(t *testing.T, p CustomDomainProvisioner) {
+	t.Helper()
+	hashedSecret, err := TLSSecretNameForDomain(legacyTestDomain)
+	require.NoError(t, err)
+	provisioner, ok := p.(*IngressProvisioner)
+	require.True(t, ok)
+	require.NoError(t, provisioner.dynamicClient.Resource(certificateGVR).Namespace(ingressTestNamespace).Delete(t.Context(), hashedSecret, metav1.DeleteOptions{}))
 }
 
 func requireIngressGone(t *testing.T, cs *fake.Clientset, name string) {

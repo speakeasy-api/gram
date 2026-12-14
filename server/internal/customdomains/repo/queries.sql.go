@@ -1117,6 +1117,73 @@ func (q *Queries) ListEligibleRootMcpServersForOrganization(ctx context.Context,
 	return items, nil
 }
 
+const listVerifiedCustomDomainsForLegacySweep = `-- name: ListVerifiedCustomDomainsForLegacySweep :many
+SELECT
+    d.id,
+    d.domain,
+    COALESCE(d.ingress_name, '')::text AS resource_name,
+    d.activated,
+    ARRAY(
+        SELECT p.id
+        FROM custom_domains AS p
+        WHERE p.domain = d.domain
+          AND p.deleted IS TRUE
+        ORDER BY p.id
+    )::uuid[] AS predecessor_ids
+FROM custom_domains AS d
+WHERE d.deleted IS FALSE
+  AND d.verified IS TRUE
+  AND d.provisioner_kind = 'ingress'
+  AND d.id > $1
+ORDER BY d.id
+LIMIT $2
+`
+
+type ListVerifiedCustomDomainsForLegacySweepParams struct {
+	AfterID   uuid.UUID
+	PageLimit int32
+}
+
+type ListVerifiedCustomDomainsForLegacySweepRow struct {
+	ID             uuid.UUID
+	Domain         string
+	ResourceName   string
+	Activated      bool
+	PredecessorIds []uuid.UUID
+}
+
+// Internal system-wide legacy resource sweep. Intentionally spans all
+// organizations; not reachable from user-facing handlers. Returns live verified
+// Ingress rows; the caller keeps those bound to the hostname-derived name or to
+// no stored name.
+// predecessor_ids lists the tombstoned rows for the same hostname, matching
+// ListDeletedCustomDomainIDsByDomain, which reconcile passes to Apply.
+func (q *Queries) ListVerifiedCustomDomainsForLegacySweep(ctx context.Context, arg ListVerifiedCustomDomainsForLegacySweepParams) ([]ListVerifiedCustomDomainsForLegacySweepRow, error) {
+	rows, err := q.db.Query(ctx, listVerifiedCustomDomainsForLegacySweep, arg.AfterID, arg.PageLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListVerifiedCustomDomainsForLegacySweepRow
+	for rows.Next() {
+		var i ListVerifiedCustomDomainsForLegacySweepRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Domain,
+			&i.ResourceName,
+			&i.Activated,
+			&i.PredecessorIds,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockCompetingUnverifiedCustomDomains = `-- name: LockCompetingUnverifiedCustomDomains :many
 SELECT id, organization_id, domain, verified, activated, ingress_name, cert_secret_name, provisioner_kind, ip_allowlist, openai_apps_challenge_token, health_status, health_issue, health_checked_at, unhealthy_since, certificate_expires_at, consecutive_failures, dns_target_token, dns_routing_method, dns_configuration_status, dns_checked_at, dns_authorization_verified_at, dns_authorization_checked_at, created_at, updated_at, deleted_at, deleted
 FROM custom_domains

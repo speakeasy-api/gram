@@ -322,6 +322,33 @@ WHERE activated IS TRUE
 ORDER BY id
 LIMIT @page_limit;
 
+-- name: ListVerifiedCustomDomainsForLegacySweep :many
+-- Internal system-wide legacy resource sweep. Intentionally spans all
+-- organizations; not reachable from user-facing handlers. Returns live verified
+-- Ingress rows; the caller keeps those bound to the hostname-derived name or to
+-- no stored name.
+-- predecessor_ids lists the tombstoned rows for the same hostname, matching
+-- ListDeletedCustomDomainIDsByDomain, which reconcile passes to Apply.
+SELECT
+    d.id,
+    d.domain,
+    COALESCE(d.ingress_name, '')::text AS resource_name,
+    d.activated,
+    ARRAY(
+        SELECT p.id
+        FROM custom_domains AS p
+        WHERE p.domain = d.domain
+          AND p.deleted IS TRUE
+        ORDER BY p.id
+    )::uuid[] AS predecessor_ids
+FROM custom_domains AS d
+WHERE d.deleted IS FALSE
+  AND d.verified IS TRUE
+  AND d.provisioner_kind = 'ingress'
+  AND d.id > @after_id
+ORDER BY d.id
+LIMIT @page_limit;
+
 -- name: ListActivatedCustomDomainResources :many
 -- Internal system-wide orphan sweep. Intentionally spans all organizations;
 -- not reachable from user-facing handlers. Keep the root-mapping predicate in

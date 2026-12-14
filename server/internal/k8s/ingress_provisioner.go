@@ -26,6 +26,10 @@ import (
 // same uploads the server's own request body limit does.
 var ingressProxyBodySize = fmt.Sprintf("%dm", constants.MaxRequestBodyBytes/constants.MiB)
 
+// allowlistAnnotationKey restricts an Ingress's inbound traffic to the listed
+// source ranges.
+const allowlistAnnotationKey = "nginx.ingress.kubernetes.io/whitelist-source-range"
+
 type IngressProvisioner struct {
 	clientset            kubernetes.Interface
 	dynamicClient        dynamic.Interface
@@ -118,12 +122,25 @@ func (p *IngressProvisioner) Apply(ctx context.Context, config RouteConfig) (Set
 	}
 
 	// A binding at the hostname-derived name, stored or newly derived, also
-	// owns the domain's legacy unhashed-name Ingresses.
+	// owns the domain's legacy unhashed-name Ingresses. The legacy primary is
+	// removed only once the binding's own certificate is issued, so HTTPS on
+	// the hostname keeps a valid certificate during the cutover. Until then it
+	// stays with the desired IP allowlist and the legacy auxiliary routes are
+	// removed; a later reconcile removes it.
 	if derivedName, err := SanitizeDomainForK8sName(normalizedDomain); err == nil && k8sName == derivedName {
 		if err := verifyLiveOwnerForApply(ctx, k8sName, config); err != nil {
 			return SetupResult{}, err
 		}
-		if err := p.removeLegacyResources(ctx, config.Domain, owner, k8sName); err != nil {
+		serving, err := p.certificateServing(ctx, secretName, normalizedDomain, k8sName)
+		if err != nil {
+			return SetupResult{}, err
+		}
+		if serving {
+			err = p.removeLegacyResources(ctx, config.Domain, owner, k8sName)
+		} else {
+			err = p.stageLegacyResources(ctx, config.Domain, owner, k8sName, config.IPAllowlist)
+		}
+		if err != nil {
 			return SetupResult{}, err
 		}
 	}
@@ -363,23 +380,16 @@ func (p *IngressProvisioner) removeLegacyResources(ctx context.Context, domain s
 	if owner.CustomDomainID == uuid.Nil {
 		return nil
 	}
-	legacyName, _ := legacyResourceNamesForDomain(domain)
-	if legacyName == "" || legacyName == boundName {
-		return nil
+	names, err := legacyIngressNames(domain, boundName)
+	if err != nil || len(names) == 0 {
+		return err
 	}
-	rootName, err := RootIngressName(legacyName)
-	if err != nil {
-		return fmt.Errorf("build legacy root ingress name: %w", err)
-	}
-	wellKnownRootName, err := WellKnownRootIngressName(legacyName)
-	if err != nil {
-		return fmt.Errorf("build legacy well-known root ingress name: %w", err)
-	}
+	legacyName := names[len(names)-1]
 	// Each route is independent: attempt every delete so a held Ingress does
 	// not keep the others serving, and return the joined errors for retry.
 	var errs error
 	var removed []*networkingv1.Ingress
-	for _, name := range []string{wellKnownRootName, rootName, legacyName} {
+	for _, name := range names {
 		ingress, err := p.removeLegacyIngress(ctx, name, owner, name == legacyName, removed)
 		if ingress != nil {
 			removed = append(removed, ingress)
@@ -387,6 +397,101 @@ func (p *IngressProvisioner) removeLegacyResources(ctx context.Context, domain s
 		errs = errors.Join(errs, err)
 	}
 	return errs
+}
+
+// certificateServing reports whether the cert-manager Certificate for
+// secretName holds a current certificate for domain that survives legacy
+// cleanup: Ready for its current generation, inside its validity window,
+// covering the hostname, not terminating, and owned by no Ingress other than
+// boundName. A Certificate owned by another Ingress, such as a legacy primary
+// that references the same Secret, is removed with that Ingress.
+func (p *IngressProvisioner) certificateServing(ctx context.Context, secretName, domain, boundName string) (bool, error) {
+	if p.dynamicClient == nil {
+		return false, fmt.Errorf("certificate client is unavailable")
+	}
+	certificate, err := p.dynamicClient.Resource(certificateGVR).Namespace(p.namespace).Get(ctx, secretName, metav1.GetOptions{})
+	if err != nil {
+		if k8serrors.IsNotFound(err) {
+			return false, nil
+		}
+		return false, fmt.Errorf("get certificate %s: %w", secretName, err)
+	}
+	if certificate.GetDeletionTimestamp() != nil {
+		return false, nil
+	}
+	for _, ref := range certificate.GetOwnerReferences() {
+		if ref.Kind == "Ingress" && ref.Name != boundName {
+			return false, nil
+		}
+	}
+	status, err := readCertificateStatus(certificate)
+	if err != nil {
+		return false, err
+	}
+	now := time.Now()
+	return status.ready &&
+		status.secretName == secretName &&
+		status.notAfter != nil && now.Before(*status.notAfter) &&
+		(status.notBefore == nil || !now.Before(*status.notBefore)) &&
+		certificateCoversHost(status.dnsNames, domain), nil
+}
+
+// stageLegacyResources runs while the hashed binding's certificate is not yet
+// issued. It removes the legacy root and well-known root Ingresses, whose
+// routes the hashed binding now serves, and keeps the legacy primary, whose
+// certificate the hostname still serves, with ipAllowlist applied. Both steps
+// are attempted and their errors are combined.
+func (p *IngressProvisioner) stageLegacyResources(ctx context.Context, domain string, owner ResourceOwner, boundName string, ipAllowlist []string) error {
+	if owner.CustomDomainID == uuid.Nil {
+		return nil
+	}
+	names, err := legacyIngressNames(domain, boundName)
+	if err != nil || len(names) == 0 {
+		return err
+	}
+	legacyName := names[len(names)-1]
+	var errs error
+	for _, name := range names[:len(names)-1] {
+		_, err := p.removeLegacyIngress(ctx, name, owner, false, nil)
+		errs = errors.Join(errs, err)
+	}
+	return errors.Join(errs, p.restrictLegacyPrimary(ctx, legacyName, owner, ipAllowlist))
+}
+
+// restrictLegacyPrimary sets the legacy primary Ingress's IP allowlist to
+// ipAllowlist, so routes it still serves follow the domain's current
+// restriction. An empty list removes the restriction. The update is
+// conditional on the ResourceVersion that passed the ownership check.
+func (p *IngressProvisioner) restrictLegacyPrimary(ctx context.Context, name string, owner ResourceOwner, ipAllowlist []string) error {
+	existing, err := p.getLegacyIngressForCleanup(ctx, name, owner)
+	if err != nil || existing == nil {
+		return err
+	}
+	if existing.DeletionTimestamp != nil {
+		return nil
+	}
+	current, restricted := existing.Annotations[allowlistAnnotationKey]
+	desired := strings.Join(ipAllowlist, ",")
+	if (len(ipAllowlist) == 0 && !restricted) || (len(ipAllowlist) > 0 && restricted && current == desired) {
+		return nil
+	}
+	updated := existing.DeepCopy()
+	if updated.Annotations == nil {
+		updated.Annotations = map[string]string{}
+	}
+	if len(ipAllowlist) > 0 {
+		updated.Annotations[allowlistAnnotationKey] = desired
+	} else {
+		delete(updated.Annotations, allowlistAnnotationKey)
+	}
+	if _, err := p.clientset.NetworkingV1().Ingresses(p.namespace).Update(ctx, updated, metav1.UpdateOptions{}); err != nil {
+		return fmt.Errorf("update legacy ingress %s allowlist: %w", name, err)
+	}
+	p.logger.InfoContext(ctx, "legacy custom domain ingress kept until the new certificate is issued",
+		attr.SlogIngressName(name),
+		attr.SlogURLDomain(owner.Domain),
+	)
+	return nil
 }
 
 // removeLegacyIngress deletes one legacy-named Ingress that belongs to owner.
@@ -405,6 +510,21 @@ func (p *IngressProvisioner) removeLegacyIngress(ctx context.Context, name strin
 	}
 	if err := p.removeVerifiedIngress(ctx, existing); err != nil {
 		return nil, err
+	}
+	if primary {
+		// Like Delete, legacy cleanup never touches Secrets. Removing the
+		// primary removes the ingress-shim Certificate it owns; a Secret owned by
+		// that Certificate is then garbage-collected.
+		for _, tls := range existing.Spec.TLS {
+			if tls.SecretName == "" {
+				continue
+			}
+			p.logger.InfoContext(ctx, "legacy custom domain ingress removed; its tls secret is not touched",
+				attr.SlogSecretName(tls.SecretName),
+				attr.SlogIngressName(existing.Name),
+				attr.SlogURLDomain(owner.Domain),
+			)
+		}
 	}
 	return existing, p.requireIngressGone(ctx, existing)
 }
@@ -433,11 +553,7 @@ func (p *IngressProvisioner) getLegacyIngressForCleanup(ctx context.Context, nam
 		}
 		return nil, fmt.Errorf("get legacy ingress %s: %w", name, err)
 	}
-	ownershipErr := verifyIngressOwnership(existing, owner, true)
-	if ownershipErr == nil && strings.TrimSpace(existing.Annotations[customDomainIDAnnotationKey]) == "" && !ingressHasHostRule(existing, owner.Domain) {
-		ownershipErr = fmt.Errorf("%w: legacy ingress %s has no custom domain id annotation and no rule for %q", ErrResourceOwnershipConflict, name, owner.Domain)
-	}
-	if ownershipErr != nil {
+	if ownershipErr := verifyLegacyIngressOwnership(existing, owner); ownershipErr != nil {
 		p.logger.WarnContext(ctx, "keeping legacy ingress that does not belong to this custom domain",
 			attr.SlogIngressName(name),
 			attr.SlogURLDomain(owner.Domain),
@@ -446,6 +562,107 @@ func (p *IngressProvisioner) getLegacyIngressForCleanup(ctx context.Context, nam
 		return nil, nil
 	}
 	return existing, nil
+}
+
+// verifyLegacyIngressOwnership accepts a legacy-named Ingress that carries
+// owner's custom domain ID annotation, or carries no ID annotation and has a
+// rule whose host is exactly owner's domain.
+func verifyLegacyIngressOwnership(existing *networkingv1.Ingress, owner ResourceOwner) error {
+	if err := verifyIngressOwnership(existing, owner, true); err != nil {
+		return err
+	}
+	if strings.TrimSpace(existing.Annotations[customDomainIDAnnotationKey]) == "" && !ingressHasHostRule(existing, owner.Domain) {
+		return fmt.Errorf("%w: legacy ingress %s has no custom domain id annotation and no rule for %q", ErrResourceOwnershipConflict, existing.Name, owner.Domain)
+	}
+	return nil
+}
+
+// legacyIngressNames returns the unhashed primary, root and well-known root
+// Ingress names domain used before resource names carried a hostname digest,
+// or nil when they cannot differ from boundName.
+func legacyIngressNames(domain, boundName string) ([]string, error) {
+	legacyName, _ := legacyResourceNamesForDomain(domain)
+	if legacyName == "" || legacyName == boundName {
+		return nil, nil
+	}
+	rootName, err := RootIngressName(legacyName)
+	if err != nil {
+		return nil, fmt.Errorf("build legacy root ingress name: %w", err)
+	}
+	wellKnownRootName, err := WellKnownRootIngressName(legacyName)
+	if err != nil {
+		return nil, fmt.Errorf("build legacy well-known root ingress name: %w", err)
+	}
+	return []string{wellKnownRootName, rootName, legacyName}, nil
+}
+
+// LegacyIngressNamesForDomain returns the legacy unhashed primary, root and
+// well-known root Ingress names of domain that differ from its hostname-derived
+// primary name.
+func LegacyIngressNamesForDomain(domain string) ([]string, error) {
+	derivedName, err := SanitizeDomainForK8sName(domain)
+	if err != nil {
+		return nil, err
+	}
+	return legacyIngressNames(domain, derivedName)
+}
+
+// FindLegacyResourceOwners returns the IDs of the bindings that still have a
+// legacy unhashed-name Ingress which Apply would remove: the binding is at the
+// hostname-derived name (stored or not yet stored), and the Ingress passes the
+// same ownership check as the cleanup, including the binding's tombstoned
+// predecessors for the hostname. Ingresses that are already terminating
+// are skipped. It lists the managed Ingresses once and never writes.
+func (p *IngressProvisioner) FindLegacyResourceOwners(ctx context.Context, bindings []LegacyBindingCandidate) ([]uuid.UUID, error) {
+	if len(bindings) == 0 {
+		return nil, nil
+	}
+	list, err := p.clientset.NetworkingV1().Ingresses(p.namespace).List(ctx, metav1.ListOptions{
+		LabelSelector: managedByLabelKey + "=" + managedByLabelValue,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list managed ingresses: %w", err)
+	}
+	byName := make(map[string]*networkingv1.Ingress, len(list.Items))
+	for i := range list.Items {
+		byName[list.Items[i].Name] = &list.Items[i]
+	}
+
+	var owners []uuid.UUID
+	for _, binding := range bindings {
+		if binding.CustomDomainID == uuid.Nil {
+			continue
+		}
+		normalizedDomain, err := normalizeDomainForK8sName(binding.Domain)
+		if err != nil {
+			continue
+		}
+		derivedName, err := SanitizeDomainForK8sName(normalizedDomain)
+		if err != nil {
+			continue
+		}
+		// A row bound to any other stored name (for example, its legacy name)
+		// keeps that binding on Apply, so Apply removes nothing.
+		if binding.ResourceName != "" && binding.ResourceName != derivedName {
+			continue
+		}
+		names, err := legacyIngressNames(binding.Domain, derivedName)
+		if err != nil {
+			return nil, err
+		}
+		owner := ResourceOwner{CustomDomainID: binding.CustomDomainID, Domain: normalizedDomain, predecessorIDs: binding.PredecessorIDs}
+		for _, name := range names {
+			ingress, ok := byName[name]
+			if !ok || ingress.DeletionTimestamp != nil {
+				continue
+			}
+			if verifyLegacyIngressOwnership(ingress, owner) == nil {
+				owners = append(owners, binding.CustomDomainID)
+				break
+			}
+		}
+	}
+	return owners, nil
 }
 
 func ingressHasHostRule(ingress *networkingv1.Ingress, domain string) bool {
@@ -842,7 +1059,7 @@ func (p *IngressProvisioner) buildIngress(config RouteConfig, normalizedDomain s
 	// An empty list omits the annotation entirely, which removes any prior
 	// restriction since Update replaces the whole object.
 	if len(config.IPAllowlist) > 0 {
-		annotations["nginx.ingress.kubernetes.io/whitelist-source-range"] = strings.Join(config.IPAllowlist, ",")
+		annotations[allowlistAnnotationKey] = strings.Join(config.IPAllowlist, ",")
 	}
 
 	ingress := &networkingv1.Ingress{
@@ -950,7 +1167,7 @@ func (p *IngressProvisioner) buildRootIngress(name, domain string, customDomainI
 	}
 	addOwnershipAnnotations(annotations, domain, customDomainID)
 	if len(ipAllowlist) > 0 {
-		annotations["nginx.ingress.kubernetes.io/whitelist-source-range"] = strings.Join(ipAllowlist, ",")
+		annotations[allowlistAnnotationKey] = strings.Join(ipAllowlist, ",")
 	}
 
 	return &networkingv1.Ingress{
@@ -1003,7 +1220,7 @@ func (p *IngressProvisioner) buildWellKnownRootIngress(name, domain string, cust
 	}
 	addOwnershipAnnotations(annotations, domain, customDomainID)
 	if len(ipAllowlist) > 0 {
-		annotations["nginx.ingress.kubernetes.io/whitelist-source-range"] = strings.Join(ipAllowlist, ",")
+		annotations[allowlistAnnotationKey] = strings.Join(ipAllowlist, ",")
 	}
 
 	return &networkingv1.Ingress{

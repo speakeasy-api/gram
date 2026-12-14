@@ -371,9 +371,21 @@ func (c *CustomDomainHealth) FindOrphanResources(ctx context.Context) error {
 		}] = struct{}{}
 	}
 
+	cutover, err := c.cutoverResources(ctx, repository)
+	if err != nil {
+		return err
+	}
+
 	var orphans []string
 	for _, resource := range resources {
 		if _, ok := active[resource]; ok {
+			continue
+		}
+		if _, ok := cutover[resource]; ok {
+			c.logger.WarnContext(ctx, "custom domain ingress pending legacy cutover",
+				attr.SlogURLDomain(resource.Domain),
+				attr.SlogResourceName(fmt.Sprintf("%s/%s", resource.Kind, resource.Name)),
+			)
 			continue
 		}
 		c.logger.ErrorContext(ctx, "orphaned custom domain resource: labeled as gram-managed but no live custom domain row",
@@ -386,6 +398,54 @@ func (c *CustomDomainHealth) FindOrphanResources(ctx context.Context) error {
 		return fmt.Errorf("found %d orphaned custom domain resources: %s", len(orphans), strings.Join(orphans, ", "))
 	}
 	return nil
+}
+
+// cutoverResources returns the Ingresses that a live verified Ingress domain
+// can hold while the legacy sweep's reconcile moves it to its hostname-derived
+// binding: the hashed primary, root and well-known root Ingresses while the
+// binding is not activated, and the legacy unhashed ones before their removal. The orphan
+// scan logs them instead of reporting them as orphans.
+func (c *CustomDomainHealth) cutoverResources(ctx context.Context, repository *customdomainsrepo.Queries) (map[k8s.ManagedCustomDomainResource]struct{}, error) {
+	resources := map[k8s.ManagedCustomDomainResource]struct{}{}
+	afterID := uuid.Nil
+	for {
+		rows, err := repository.ListVerifiedCustomDomainsForLegacySweep(ctx, customdomainsrepo.ListVerifiedCustomDomainsForLegacySweepParams{
+			AfterID:   afterID,
+			PageLimit: 500,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("list verified custom domains for orphan reconciliation: %w", err)
+		}
+		for _, row := range rows {
+			derivedName, err := k8s.SanitizeDomainForK8sName(row.Domain)
+			if err != nil || (row.ResourceName != "" && row.ResourceName != derivedName) {
+				continue
+			}
+			legacyNames, err := k8s.LegacyIngressNamesForDomain(row.Domain)
+			if err != nil {
+				continue
+			}
+			names := legacyNames
+			// An activated binding's hashed Ingresses are covered by the active
+			// resource check, including its root mapping.
+			if !row.Activated {
+				names = append(names, derivedName)
+				if rootName, err := k8s.RootIngressName(derivedName); err == nil {
+					names = append(names, rootName)
+				}
+				if wellKnownRootName, err := k8s.WellKnownRootIngressName(derivedName); err == nil {
+					names = append(names, wellKnownRootName)
+				}
+			}
+			for _, name := range names {
+				resources[k8s.ManagedCustomDomainResource{Kind: k8s.ProvisionerKindIngress, Name: name, Domain: row.Domain}] = struct{}{}
+			}
+		}
+		if len(rows) < 500 {
+			return resources, nil
+		}
+		afterID = rows[len(rows)-1].ID
+	}
 }
 
 // Infrastructure errors retry until the final attempt, which persists check_failed.

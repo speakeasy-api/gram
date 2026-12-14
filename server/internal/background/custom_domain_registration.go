@@ -146,9 +146,20 @@ func customDomainReconcileSignal(params CustomDomainReconcileParams) string {
 // workflow, starting it when no run is active. Signals arriving during Apply
 // cause a follow-up pass against the latest committed database state.
 func (c *CustomDomainRegistrationClient) ExecuteCustomDomainReconcile(ctx context.Context, customDomainID uuid.UUID) (client.WorkflowRun, error) {
+	return c.signalCustomDomainReconcile(context.WithoutCancel(ctx), customDomainID)
+}
+
+// SignalCustomDomainReconcileWithin is ExecuteCustomDomainReconcile bound to
+// ctx: the signal is abandoned when ctx ends. Background sweeps use it so an
+// expired activity attempt sends nothing more.
+func (c *CustomDomainRegistrationClient) SignalCustomDomainReconcileWithin(ctx context.Context, customDomainID uuid.UUID) (client.WorkflowRun, error) {
+	return c.signalCustomDomainReconcile(ctx, customDomainID)
+}
+
+func (c *CustomDomainRegistrationClient) signalCustomDomainReconcile(ctx context.Context, customDomainID uuid.UUID) (client.WorkflowRun, error) {
 	params := CustomDomainReconcileParams{CustomDomainID: customDomainID}
 	id := CustomDomainReconcileWorkflowID(customDomainID)
-	signalCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	signalCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
 	run, err := c.TemporalEnv.Client().SignalWithStartWorkflow(
