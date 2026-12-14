@@ -821,6 +821,31 @@ describe("guided setup by catalogue entry", () => {
   });
 });
 
+describe("Airtable guided setup routing", () => {
+  it("matches the Add flow entry and only the official endpoint", () => {
+    expect(setupProviderForEntry("com.airtable/mcp")).toBe("airtable");
+    expect(setupProviderForUrl("https://mcp.airtable.com/mcp")).toBe(
+      "airtable",
+    );
+    expect(setupProviderForUrl("https://mcp.airtable.com/mcp/")).toBe(
+      "airtable",
+    );
+    for (const url of [
+      "https://mcp.airtable.com/other",
+      "https://mcp.airtable.com/mcp?x=1",
+      "http://mcp.airtable.com/mcp",
+      "https://evil.example/mcp.airtable.com/mcp",
+    ])
+      expect(setupProviderForUrl(url)).toBeNull();
+  });
+
+  it("keeps progress isolated from other providers", () => {
+    const airtable = providerProgressKey("airtable", "u", "o", "p", "s");
+    const slack = providerProgressKey("slack", "u", "o", "p", "s");
+    expect(airtable).not.toBe(slack);
+  });
+});
+
 describe("Clay guided setup routing", () => {
   it("matches the catalogue entry and only the exact official endpoint", () => {
     expect(setupProviderForEntry("com.clay/mcp")).toBe("clay");

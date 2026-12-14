@@ -21,6 +21,7 @@ import { Text } from "@/components/ui/Text";
 import { useProjectSlugForRequests, useSdkClient } from "@/contexts/Sdk";
 import { useProject } from "@/contexts/Auth";
 import { useMcpServerAuthenticationReadiness } from "@/hooks/useMcpServerAuthenticationReadiness";
+import { supportsAutomaticOAuth } from "@/pages/catalog/hooks/serverMetadata";
 import { useRBAC } from "@/hooks/useRBAC";
 import {
   invalidateMcpServerQueries,
@@ -134,11 +135,13 @@ export function CatalogOfficialSheet({
     !rbacLoading && hasScope("project:write", project.id);
   const agentCredential = useAgentCredentialFields();
 
-  // The URL check knows whether the upstream asks for OAuth even when the
-  // catalog does not say how Speakeasy registers with it.
+  // Prefer catalogue classification when it has provider-specific knowledge.
+  // The URL check covers entries whose authentication metadata is unknown.
+  const automaticOAuth = supportsAutomaticOAuth(entry);
   const advertisesOAuth =
-    probe?.outcome === "authentication_required" &&
-    !!probe.protectedResourceMetadataUrl;
+    automaticOAuth ||
+    (probe?.outcome === "authentication_required" &&
+      !!probe.protectedResourceMetadataUrl);
   const entryTitle = entry.title || shadowName;
 
   // Only the endpoint people already use is installed. Both inputs stay
@@ -306,7 +309,7 @@ export function CatalogOfficialSheet({
   const identityMode = config?.identityMode ?? "none";
   const identitySummary =
     identityMode === "user"
-      ? advertisesOAuth && !entry.supportsDcr && !entry.supportsCimd
+      ? advertisesOAuth && !automaticOAuth
         ? "Each person signs in as themselves. Its provider needs a client you register, which you enter next."
         : "Each person signs in as themselves."
       : identityMode === "agent"

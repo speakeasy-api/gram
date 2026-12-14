@@ -19,6 +19,7 @@ import type {
   McpServerVisibility,
 } from "@gram/client/models/components/mcpserver.js";
 import type { RemoteMcpServer } from "@gram/client/models/components/remotemcpserver.js";
+import { isAirtableRemote } from "@/pages/catalog/provider-setup/airtable";
 
 export type RemoteMcpCreationIdentity = "user" | "agent" | "none";
 
@@ -35,6 +36,12 @@ type ConfigureCreatedIdentityInput = {
   serviceAccountClient?: ServiceAccountClientSpec;
   options?: RequestOptions;
 };
+
+function preferredRegistrationMethod(
+  remoteMcpServer: Pick<RemoteMcpServer, "catalogueEntry" | "url">,
+): "dcr" | undefined {
+  return isAirtableRemote(remoteMcpServer) ? "dcr" : undefined;
+}
 
 export type ConfigureCreatedIdentityResult =
   | {
@@ -186,6 +193,7 @@ export async function configureCreatedRemoteMcpIdentity({
         commitServerIdentityConfigurationForm: {
           mcpServerId: mcpServer.id,
           providerId: provider?.id,
+          registrationMethod: preferredRegistrationMethod(remoteMcpServer),
           createProvider:
             provider || !draft
               ? undefined

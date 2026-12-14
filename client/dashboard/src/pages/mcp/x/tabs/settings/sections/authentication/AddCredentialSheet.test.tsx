@@ -1580,6 +1580,28 @@ describe("AddCredentialSheet", () => {
       expect(mocks.fetchMetadata).not.toHaveBeenCalled();
     });
 
+    it("prefers DCR over CIMD when the detected issuer is Airtable", async () => {
+      const airtable = {
+        id: "airtable",
+        issuer: "https://airtable.com/oauth2/v1",
+        name: "Airtable",
+        authorizationEndpoint: "https://airtable.com/oauth2/v1/authorize",
+        tokenEndpoint: "https://airtable.com/oauth2/v1/token",
+        registrationEndpoint: "https://airtable.com/oauth2/v1/register",
+        clientIdMetadataDocumentSupported: true,
+      };
+      mocks.clientPages = [];
+      mocks.pickableIssuers = [airtable];
+      advertise(airtable.issuer);
+      mocks.getIssuer.mockResolvedValue(airtable);
+      renderSheet();
+      choosePersonal();
+
+      expect(
+        await screen.findByText("Dynamic Client Registration (DCR)"),
+      ).toBeTruthy();
+    });
+
     it("adds it on save when the project does not have it yet", async () => {
       mocks.clientPages = [];
       advertise("https://auth.example.com");

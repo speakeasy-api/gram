@@ -48,6 +48,7 @@ beforeEach(() => {
     authorizationEndpoint: "https://id.example.com/authorize",
     tokenEndpoint: "https://id.example.com/token",
     registrationEndpoint: "https://id.example.com/register",
+    clientIdMetadataDocumentSupported: true,
     tokenEndpointAuthMethodsSupported: ["client_secret_basic"],
     authorizationGrantProfilesSupported: [
       "urn:ietf:params:oauth:grant-profile:id-jag",
@@ -65,6 +66,56 @@ beforeEach(() => {
 });
 
 describe("configureCreatedRemoteMcpIdentity", () => {
+  it("forces DCR for Airtable catalogue installs", async () => {
+    const result = await configureCreatedRemoteMcpIdentity({
+      client,
+      remoteMcpServer: {
+        ...remoteServer(),
+        catalogueEntry: "com.airtable/mcp",
+        url: "https://mcp.airtable.com/mcp",
+      },
+      mcpServer: mcpServer(),
+      identityMode: "user",
+    });
+
+    expect(result.status).toBe("configured");
+    expect(
+      mocks.commit.mock.calls[0]![0].commitServerIdentityConfigurationForm,
+    ).toEqual(expect.objectContaining({ registrationMethod: "dcr" }));
+  });
+
+  it("forces DCR for Airtable's hosted URL without a catalogue entry", async () => {
+    const result = await configureCreatedRemoteMcpIdentity({
+      client,
+      remoteMcpServer: {
+        ...remoteServer(),
+        catalogueEntry: undefined,
+        url: "https://mcp.airtable.com/mcp",
+      },
+      mcpServer: mcpServer(),
+      identityMode: "user",
+    });
+
+    expect(result.status).toBe("configured");
+    expect(
+      mocks.commit.mock.calls[0]![0].commitServerIdentityConfigurationForm,
+    ).toEqual(expect.objectContaining({ registrationMethod: "dcr" }));
+  });
+
+  it("keeps the default registration choice for other dual-capability providers", async () => {
+    const result = await configureCreatedRemoteMcpIdentity({
+      client,
+      remoteMcpServer: remoteServer(),
+      mcpServer: mcpServer(),
+      identityMode: "user",
+    });
+
+    expect(result.status).toBe("configured");
+    expect(
+      mocks.commit.mock.calls[0]![0].commitServerIdentityConfigurationForm,
+    ).toEqual(expect.objectContaining({ registrationMethod: undefined }));
+  });
+
   it("enables No Identity without creating credentials", async () => {
     const result = await configureCreatedRemoteMcpIdentity({
       client,

@@ -49,6 +49,23 @@ function LiveConnectionError() {
           </details>
         </>
       )}
+      {s.provider === "airtable" && (
+        <>
+          <Correction step="access">Review Airtable access</Correction>
+          <p>
+            If Airtable says the integration is blocked, ask an admin to
+            allowlist the Client ID shown in the access step. Then select Sign
+            in again and retry the connection test.
+          </p>
+          <p>
+            If sign-in succeeds but a base is missing, the integration is not
+            blocked. In your Airtable user profile, open Integrations →
+            Third-party integrations and update the integration’s selected
+            resources. Ask a base owner for access only if you cannot select the
+            base or interface, then retry the test.
+          </p>
+        </>
+      )}
       {s.provider === "clay" && (
         <>
           <Correction step="access">Review Clay’s MCP client policy</Correction>
@@ -115,6 +132,8 @@ function LiveConnectionError() {
 export function ConnectionTask(): JSX.Element {
   const { s, dispatch, live } = useSetup();
   const available = ready(s);
+  const automaticRegistration =
+    s.provider === "clay" || s.provider === "airtable";
   type Row = {
     label: string;
     done: boolean;
@@ -129,20 +148,32 @@ export function ConnectionTask(): JSX.Element {
   };
   const rows: Row[] = [
     {
-      label:
-        s.provider === "clay" ? "Automatic registration" : "App credentials",
+      label: automaticRegistration
+        ? "Automatic registration"
+        : "App credentials",
       done: s.saved,
-      status: s.provider === "clay" ? "Ready" : "Saved",
-      action:
-        s.provider === "clay"
-          ? "Waiting for registration"
-          : "Enter credentials",
-      available: s.provider !== "clay",
-      step: s.provider === "clay" ? undefined : "credentials",
-      hint:
-        s.provider === "clay"
-          ? "The catalogue install registers the client automatically."
-          : undefined,
+      status: automaticRegistration ? "Ready" : "Saved",
+      action: automaticRegistration
+        ? "Waiting for registration"
+        : "Enter credentials",
+      available: !automaticRegistration,
+      step: automaticRegistration ? undefined : "credentials",
+      hint: automaticRegistration
+        ? "The catalogue install registers the client automatically."
+        : undefined,
+      error:
+        automaticRegistration && !s.saved ? (
+          <>
+            <p>
+              No enabled {names[s.provider]} credential is ready. Open identity
+              settings to enable a matching credential or add one, then return
+              to Setup.
+            </p>
+            <Link to={live.settingsHref ?? "../settings#authentication"}>
+              Open identity settings
+            </Link>
+          </>
+        ) : undefined,
     },
     {
       label: `${names[s.provider]} sign-in`,

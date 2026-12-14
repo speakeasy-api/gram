@@ -31,6 +31,7 @@ import {
   narrowTokenEndpointAuthMethod,
 } from "./issuerFormUtils";
 import { useSignInChoices } from "./useSignInChoices";
+import { AIRTABLE_ISSUER } from "@/pages/catalog/provider-setup/airtable";
 
 export type PersonalSignInSource = "scratch" | "existing";
 
@@ -204,10 +205,16 @@ export function usePersonalSignInDraft({
     issuer?.clientIdMetadataDocumentSupported ??
     pendingIssuer?.clientIdMetadataDocumentSupported
   );
-  const clientTypes = useMemo(
-    () => availableClientTypes({ dcrAvailable, cimdAvailable }),
-    [dcrAvailable, cimdAvailable],
-  );
+  const detectedIssuer = issuer?.issuer ?? pendingIssuer?.issuer;
+  const clientTypes = useMemo(() => {
+    const types: ClientType[] = availableClientTypes({
+      dcrAvailable,
+      cimdAvailable,
+    });
+    if (detectedIssuer !== AIRTABLE_ISSUER || !types.includes("dcr"))
+      return types;
+    return ["dcr" as ClientType, ...types.filter((type) => type !== "dcr")];
+  }, [dcrAvailable, cimdAvailable, detectedIssuer]);
   const clientType: ClientType =
     clientTypePick && clientTypes.includes(clientTypePick)
       ? clientTypePick

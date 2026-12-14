@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { initialState } from "./state";
 import { SetupContext } from "./setup-context";
 import { ConnectionTask } from "./ConnectionTask";
+import { MemoryRouter } from "react-router";
 
 afterEach(cleanup);
 it("returns Okta connection failures to the selected correction step", async () => {
@@ -207,22 +208,56 @@ it.each([
   screen.getByText(copy);
 });
 
-it("shows Clay automatic registration, browser sign-in, and connection testing", () => {
-  const state = initialState("clay");
+it("links to identity settings when Airtable registration is not ready on the test step", () => {
   const dispatch = vi.fn<() => void>();
   render(
-    <SetupContext
-      value={{
-        s: { ...state, saved: true },
-        dispatch,
-        live: connectionFixture(dispatch),
-      }}
-    >
-      <ConnectionTask />
-    </SetupContext>,
+    <MemoryRouter>
+      <SetupContext
+        value={{
+          s: { ...initialState("airtable"), step: "test", saved: false },
+          dispatch,
+          live: connectionFixture(dispatch),
+        }}
+      >
+        <ConnectionTask />
+      </SetupContext>
+    </MemoryRouter>,
   );
-  expect(screen.getByText("Automatic registration")).toBeTruthy();
-  expect(screen.getByText("Clay sign-in")).toBeTruthy();
-  expect(screen.getByText("Connection test")).toBeTruthy();
-  expect(screen.queryByText("App credentials")).toBeNull();
+
+  expect(
+    screen.getByText(/No enabled Airtable credential is ready/i),
+  ).toBeTruthy();
+  expect(
+    screen
+      .getByRole("link", { name: "Open identity settings" })
+      .getAttribute("href"),
+  ).toBe("/settings#authentication");
 });
+
+it.each(["clay", "airtable"] as const)(
+  "shows %s automatic registration, browser sign-in, and connection testing",
+  (provider) => {
+    const state = initialState(provider);
+    const dispatch = vi.fn<() => void>();
+    render(
+      <SetupContext
+        value={{
+          s: { ...state, saved: true },
+          dispatch,
+          live: connectionFixture(dispatch),
+        }}
+      >
+        <ConnectionTask />
+      </SetupContext>,
+    );
+    expect(screen.getByText("Automatic registration")).toBeTruthy();
+    expect(
+      screen.getByText(
+        provider === "clay" ? "Clay sign-in" : "Airtable sign-in",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText("Connection test")).toBeTruthy();
+    expect(screen.queryByText("App credentials")).toBeNull();
+    expect(screen.queryByText("Enter credentials")).toBeNull();
+  },
+);

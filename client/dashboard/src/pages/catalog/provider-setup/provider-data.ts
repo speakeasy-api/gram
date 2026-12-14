@@ -1,5 +1,11 @@
 import { steps, type State } from "./state";
 export const setupPlanCopy = {
+  airtable: {
+    introduction:
+      "We’ll check whether an admin needs to allow the integration, sign in to Airtable, and test the connection.",
+    requirements:
+      "You’ll need an Airtable admin if your organization restricts third-party integrations. Each person signs in with their own Airtable account, and their existing base and interface permissions apply.",
+  },
   clay: {
     introduction:
       "We’ll check Clay’s MCP client policy, use automatic registration, sign in, and test the connection.",
@@ -102,7 +108,9 @@ export const scopesFor = (s: { values: { access: string } }): string[] =>
 
 export function taskTitle(s: State): string {
   if (
-    ["salesforce", "snowflake", "okta", "clay", "lattice"].includes(s.provider)
+    ["salesforce", "snowflake", "okta", "clay", "lattice", "airtable"].includes(
+      s.provider,
+    )
   )
     return (
       steps(s).find((step) => step.id === s.step)?.title ?? "Salesforce setup"

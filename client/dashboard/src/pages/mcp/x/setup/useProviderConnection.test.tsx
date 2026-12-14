@@ -2655,6 +2655,144 @@ it.each(["web", "native"])(
   },
 );
 
+describe("Airtable DCR recovery", () => {
+  function setCredential({
+    enabled = true,
+    cimd = false,
+  }: { enabled?: boolean; cimd?: boolean } = {}) {
+    mocks.associations.mockResolvedValue({
+      associations: [
+        {
+          issuerUrl: "https://airtable.com/oauth2/v1",
+          remoteSessionClientId: "airtable-client",
+          serverCount: 1,
+        },
+      ],
+    });
+    mocks.authentication.mockResolvedValue({
+      clients: [{ enabled, remoteSessionClientId: "airtable-client" }],
+    });
+    mocks.client.mockResolvedValue({
+      id: "airtable-client",
+      clientId: cimd
+        ? "https://platform.example/cimd/airtable"
+        : "registered-airtable-client",
+      clientIdMetadataUri: cimd
+        ? "https://platform.example/cimd/airtable"
+        : undefined,
+      tokenEndpointAuthMethod: "none",
+      scope: [],
+      callbackUrl: "https://platform.example/callback",
+    });
+  }
+
+  it("rechecks Settings and reuses an enabled DCR credential without registering again", async () => {
+    const { result, rerender } = mount("airtable", { step: "access" });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    act(() => result.current.next());
+    await waitFor(() => expect(result.current.recovery).toBe("settings"));
+    expect(result.current.state.step).toBe("access");
+
+    setCredential();
+    rerender({
+      mcpServer: { ...server, updatedAt: new Date("2026-12-12T06:00:00Z") },
+    });
+    await waitFor(() => expect(result.current.state.saved).toBe(true));
+    expect(result.current.savedClientId).toBe("registered-airtable-client");
+
+    act(() => result.current.next());
+    await waitFor(() => expect(result.current.state.step).toBe("test"));
+    expect(mocks.commit).not.toHaveBeenCalled();
+  });
+
+  it("rejects an existing CIMD credential instead of showing its URL as the allowlist ID", async () => {
+    setCredential({ cimd: true });
+    const { result } = mount("airtable", { step: "access" });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    expect(result.current.state.saved).toBe(false);
+    expect(result.current.savedClientId).toBeUndefined();
+    act(() => result.current.next());
+    await waitFor(() => expect(result.current.recovery).toBe("settings"));
+    expect(result.current.error).toMatch(/uses a Client ID Metadata Document/);
+    expect(result.current.error).toMatch(/Dynamic Client Registration/);
+    expect(mocks.commit).not.toHaveBeenCalled();
+  });
+
+  it("uses the replacement DCR credential after the older CIMD credential is turned off", async () => {
+    mocks.associations.mockResolvedValue({
+      associations: [
+        {
+          issuerUrl: "https://airtable.com/oauth2/v1",
+          remoteSessionClientId: "older-cimd",
+          serverCount: 1,
+        },
+        {
+          issuerUrl: "https://airtable.com/oauth2/v1",
+          remoteSessionClientId: "replacement-dcr",
+          serverCount: 1,
+        },
+      ],
+    });
+    mocks.authentication.mockResolvedValue({
+      clients: [
+        { enabled: true, remoteSessionClientId: "older-cimd" },
+        { enabled: true, remoteSessionClientId: "replacement-dcr" },
+      ],
+    });
+    mocks.client.mockImplementation(async ({ id }: { id: string }) =>
+      id === "older-cimd"
+        ? {
+            id,
+            clientId: "https://platform.example/cimd/airtable",
+            clientIdMetadataUri: "https://platform.example/cimd/airtable",
+            tokenEndpointAuthMethod: "none",
+            scope: [],
+            callbackUrl: "https://platform.example/callback",
+          }
+        : {
+            id,
+            clientId: "registered-airtable-client",
+            tokenEndpointAuthMethod: "none",
+            scope: [],
+            callbackUrl: "https://platform.example/callback",
+          },
+    );
+    const { result } = mount("airtable", { step: "access" });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    act(() => result.current.next());
+    await waitFor(() => expect(result.current.recovery).toBe("settings"));
+    expect(result.current.error).toMatch(/turn off this CIMD credential/i);
+
+    mocks.authentication.mockResolvedValue({
+      clients: [
+        { enabled: false, remoteSessionClientId: "older-cimd" },
+        { enabled: true, remoteSessionClientId: "replacement-dcr" },
+      ],
+    });
+    act(() => result.current.retryLoad());
+
+    await waitFor(() => expect(result.current.state.saved).toBe(true));
+    expect(result.current.savedClientId).toBe("registered-airtable-client");
+    expect(mocks.commit).not.toHaveBeenCalled();
+  });
+
+  it("requires an admin to enable the server before offering sign-in", async () => {
+    setCredential();
+    mocks.server.mockResolvedValue({ ...server, visibility: "disabled" });
+    const { result } = mount("airtable", { step: "access" });
+    await waitFor(() => expect(result.current.state.saved).toBe(true));
+
+    act(() => result.current.next());
+    await waitFor(() => expect(result.current.recovery).toBe("availability"));
+    expect(result.current.error).toMatch(/set Availability to Enabled/);
+    expect(result.current.state.step).toBe("access");
+    expect(mocks.commit).not.toHaveBeenCalled();
+  });
+});
+
 describe("Clay automatic registration", () => {
   it("hydrates and reuses a matching configured credential without committing a new client", async () => {
     mocks.associations.mockResolvedValue({

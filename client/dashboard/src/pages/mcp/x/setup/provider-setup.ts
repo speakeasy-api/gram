@@ -33,6 +33,7 @@ const setupProviderEntries: Partial<Record<SetupProvider, readonly string[]>> =
     salesforce: ["com.salesforce/hosted-mcp"],
     clay: ["com.clay/mcp"],
     lattice: ["com.latticehq/mcp"],
+    airtable: ["com.airtable/mcp"],
   };
 
 /** The guided setup that serves a catalogue entry, if any. */
@@ -91,6 +92,8 @@ export function setupProviderForUrl(
       return "slack";
     if (url.origin === "https://api.githubcopilot.com" && path === "/mcp")
       return "github";
+    if (url.origin === "https://mcp.airtable.com" && path === "/mcp")
+      return "airtable";
     if (url.origin === "https://api.clay.com" && url.pathname === "/v3/mcp")
       return "clay";
     if (url.origin === "https://api.latticehq.com" && url.pathname === "/mcp")

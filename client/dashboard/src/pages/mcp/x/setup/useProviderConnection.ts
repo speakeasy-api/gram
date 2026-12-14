@@ -88,6 +88,12 @@ function recoveryFor(result: {
 }
 
 const providers = {
+  airtable: {
+    name: "Airtable",
+    issuer: "https://airtable.com/oauth2/v1",
+    authorizationEndpoint: "https://airtable.com/oauth2/v1/authorize",
+    tokenEndpoint: "https://airtable.com/oauth2/v1/token",
+  },
   github: {
     name: "GitHub",
     issuer: "https://github.com/login/oauth",
@@ -129,6 +135,7 @@ function selectedProviderConnection(
       return snowflakeConnection(values);
     case "salesforce":
       return salesforceConnection(values);
+    case "airtable":
     case "github":
     case "slack":
     case "clay":
@@ -163,6 +170,7 @@ function providerOAuthConfig(
         authorizationEndpoint: "https://snowflake.invalid/oauth/authorize",
         tokenEndpoint: "https://snowflake.invalid/oauth/token-request",
       };
+    case "airtable":
     case "github":
     case "slack":
     case "clay":
@@ -181,6 +189,7 @@ function providerScopes(provider: State["provider"], access: string): string[] {
       return salesforceScopes();
     case "snowflake":
       return ["session:role:all"];
+    case "airtable":
     case "github":
     case "clay":
       return [];
@@ -194,6 +203,8 @@ function providerTokenMethods(provider: State["provider"]): string[] {
       return ["none", "client_secret_basic"];
     case "salesforce":
       return ["none", "client_secret_post"];
+    case "airtable":
+      return ["none", "client_secret_basic"];
     case "lattice":
     case "clay":
       return ["none"];
@@ -218,6 +229,7 @@ function sourceValues(
         ...salesforceSelectionForUrl(source.url),
         instanceUrl: source.instanceUrl ?? "",
       };
+    case "airtable":
     case "github":
     case "slack":
     case "clay":
@@ -405,7 +417,7 @@ export function useProviderConnection(
   const configuration = useServerClientConfiguration(
     server.id,
     config.issuer,
-    providerKey === "clay",
+    providerKey === "clay" || providerKey === "airtable",
   );
   const loadConfiguration = configuration.refetch;
   const status = {
@@ -450,7 +462,13 @@ export function useProviderConnection(
         type: "connection",
         authorized: false,
         tested: false,
-        ...(!status.data ? { saved: false } : {}),
+        ...(providerKey === "airtable"
+          ? {
+              saved: !!status.data && !status.data.client.clientIdMetadataUri,
+            }
+          : !status.data
+            ? { saved: false }
+            : {}),
         ...(providerKey === "snowflake" &&
         status.data &&
         !sameScopes(status.data.client.scope, requestedScopes)
@@ -514,11 +532,13 @@ export function useProviderConnection(
       dispatch({
         type: "connection",
         saved:
-          !["snowflake", "okta"].includes(providerKey) ||
-          (!scopeMismatch &&
-            (providerKey !== "okta" ||
-              status.data.client.tokenEndpointAuthMethod ===
-                oktaConnection(s.values)?.authMethod)),
+          (providerKey !== "airtable" ||
+            !status.data.client.clientIdMetadataUri) &&
+          (!["snowflake", "okta"].includes(providerKey) ||
+            (!scopeMismatch &&
+              (providerKey !== "okta" ||
+                status.data.client.tokenEndpointAuthMethod ===
+                  oktaConnection(s.values)?.authMethod))),
         authorized: false,
         tested: false,
         configChanged:
@@ -953,25 +973,31 @@ export function useProviderConnection(
 
   const save = async () => {
     if (activeSave.current !== null) return;
-    // Clay registration is owned by the standard DCR install flow. This wizard
-    // only reuses a matching enabled client; it never creates one itself.
-    if (providerKey === "clay" && !s.saved) {
+    // Automatic registration is owned by the install and credential flows.
+    // These wizards only reuse a matching enabled client; they never create one.
+    if ((providerKey === "clay" || providerKey === "airtable") && !s.saved) {
+      const airtableCimd =
+        providerKey === "airtable" && !!status.data?.client.clientIdMetadataUri;
       fail(
         "save",
-        "Clay automatic registration is not ready. Open identity settings and turn on the matching Clay credential, or add one with Dynamic Client Registration (DCR), then return to Setup.",
+        providerKey === "clay"
+          ? "Clay automatic registration is not ready. Open identity settings and turn on the matching Clay credential, or add one with Dynamic Client Registration (DCR), then return to Setup."
+          : airtableCimd
+            ? "This Airtable credential uses a Client ID Metadata Document (CIMD), which Airtable may reject. In Settings, open Sign-in > Credentials, turn off this CIMD credential, and turn on a matching DCR credential or add one with Each person’s own account > New from scratch > Dynamic Client Registration (DCR). Then return to Setup."
+            : "Airtable registration is not ready. In Settings, open Sign-in > Credentials and turn on a matching DCR credential, or add one with Each person’s own account > New from scratch > Dynamic Client Registration (DCR), then return to Setup.",
         "settings",
       );
       return;
     }
     const run = generation.current;
     if (s.saved && !s.values.clientId && !s.values.clientSecret) {
-      if (providerKey === "clay") {
+      if (providerKey === "clay" || providerKey === "airtable") {
         const current = await sdk.mcpServers.get({ id: server.id });
         if (generation.current !== run) return;
         if (current.visibility === "disabled") {
           fail(
             "save",
-            "The Clay credential is ready, but this server is disabled. In Settings, open General, set Availability to Enabled, and save before signing in.",
+            `The ${name} credential is ready, but this server is disabled. In Settings, open General, set Availability to Enabled, and save before signing in.`,
             "availability",
           );
           return;
@@ -1366,7 +1392,8 @@ export function useProviderConnection(
     }
     if (
       s.step === "credentials" ||
-      (providerKey === "clay" && s.step === "access")
+      ((providerKey === "clay" || providerKey === "airtable") &&
+        s.step === "access")
     )
       await save();
     else dispatch({ type: "next" });
@@ -1398,7 +1425,10 @@ export function useProviderConnection(
     toolCount,
     loading: status.isLoading || status.isError,
     callbackUrl: status.data?.client.callbackUrl,
-    savedClientId: status.data?.client.clientId,
+    savedClientId:
+      providerKey === "airtable" && status.data?.client.clientIdMetadataUri
+        ? undefined
+        : status.data?.client.clientId,
     savedTokenEndpointAuthMethod: status.data?.client.tokenEndpointAuthMethod,
   };
 }

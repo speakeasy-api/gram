@@ -18,7 +18,8 @@ export type Provider =
   | "snowflake"
   | "okta"
   | "clay"
-  | "lattice";
+  | "lattice"
+  | "airtable";
 export const names = {
   slack: "Slack",
   github: "GitHub",
@@ -27,6 +28,7 @@ export const names = {
   okta: "Okta",
   clay: "Clay",
   lattice: "Lattice",
+  airtable: "Airtable",
 };
 const defaultValues = {
   org: "",
@@ -94,6 +96,12 @@ export function initialState(provider: Provider): State {
   };
 }
 export function steps(s: State): { id: string; title: string }[] {
+  if (s.provider === "airtable")
+    return [
+      { id: "begin", title: "Setup plan" },
+      { id: "access", title: "Allow the integration" },
+      { id: "test", title: "Connect and test" },
+    ];
   if (s.provider === "clay")
     return [
       { id: "begin", title: "Setup plan" },

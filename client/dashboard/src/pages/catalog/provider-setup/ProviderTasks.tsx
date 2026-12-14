@@ -1,3 +1,4 @@
+import { AirtableTask } from "./AirtableTask";
 import { OktaTask, OktaCredentialInstructions } from "./OktaTask";
 import { SalesforceTask } from "./SalesforceTask";
 import {
@@ -85,9 +86,10 @@ function Plan() {
   );
 }
 function credentialInstructions(
-  provider: "slack" | "github" | "salesforce" | "lattice",
+  provider: "slack" | "github" | "salesforce" | "lattice" | "airtable",
   existing: boolean,
 ): ReactNode[] {
+  if (provider === "airtable") return [];
   if (provider === "lattice")
     return [
       <>
@@ -635,6 +637,7 @@ export function ProviderTask({
   const { s } = useSetup();
   if (s.step === "begin") return <Plan />;
   if (s.step === "credentials") return <Credentials />;
+  if (s.provider === "airtable") return <AirtableTask />;
   if (s.provider === "okta") return <OktaTask />;
   if (s.provider === "snowflake") return <SnowflakeTask />;
   if (s.provider === "salesforce") return <SalesforceTask />;

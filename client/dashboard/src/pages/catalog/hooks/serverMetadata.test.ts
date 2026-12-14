@@ -52,6 +52,12 @@ describe("requiresManualSetup", () => {
     ).toBe(true);
   });
 
+  it("treats Airtable as automatic despite its origin-scoped resource metadata", () => {
+    const airtable = server("com.airtable/mcp", false);
+    expect(serverSetupType(airtable)).toBe("auto");
+    expect(extractAuthType(airtable)).toBe("oauth");
+  });
+
   it("recognizes CIMD and explicit no-auth endpoints as automatic", () => {
     const cimd = { ...server("cimd/server", false), supportsCimd: true };
     expect(serverSetupType(cimd)).toBe("auto");

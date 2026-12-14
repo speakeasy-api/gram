@@ -222,6 +222,20 @@ describe("CatalogOfficialSheet", () => {
   });
   afterEach(cleanup);
 
+  it("uses provider-specific automatic OAuth classification for Airtable", () => {
+    renderSheet({
+      ...entry,
+      registrySpecifier: "com.airtable/mcp",
+      supportsDcr: false,
+      supportsCimd: false,
+    });
+
+    expect(
+      screen.getByText("Each person signs in as themselves."),
+    ).toBeTruthy();
+    expect(screen.queryByText(/client you register/)).toBeNull();
+  });
+
   it("installs only the endpoint people use, then links it", async () => {
     const view = renderSheet();
     expect(screen.getByText("Add from the catalog")).toBeTruthy();

@@ -12,9 +12,14 @@ export interface ParsedServerMetadata {
   updatedAt?: Date;
 }
 
-/** Automatic OAuth setup still verifies the live issuer during installation. */
+/**
+ * Automatic OAuth setup still verifies the live issuer during installation.
+ * Airtable is explicit because its origin-scoped resource metadata cannot be
+ * projected onto the exact /mcp catalogue remote.
+ */
 export function supportsAutomaticOAuth(server: CatalogServer): boolean {
   return (
+    server.registrySpecifier === "com.airtable/mcp" ||
     server.supportsDcr ||
     server.supportsCimd === true ||
     server.authSetup === "dcr" ||

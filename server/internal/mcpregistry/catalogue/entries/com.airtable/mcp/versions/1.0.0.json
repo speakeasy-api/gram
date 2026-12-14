@@ -1,0 +1,20 @@
+{
+  "server": {
+    "name": "com.airtable/mcp",
+    "title": "Airtable",
+    "description": "Airtable's hosted MCP server for bases, records, comments, and schemas.",
+    "version": "1.0.0",
+    "websiteUrl": "https://airtable.com",
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://mcp.airtable.com/mcp"
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "documentationUrl": "https://support.airtable.com/articles/9897799762-using-the-airtable-mcp-server"
+    }
+  }
+}
