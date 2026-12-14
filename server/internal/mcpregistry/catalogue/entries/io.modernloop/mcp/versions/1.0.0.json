@@ -1,0 +1,27 @@
+{
+  "server": {
+    "name": "io.modernloop/mcp",
+    "title": "ModernLoop",
+    "description": "ModernLoop's hosted MCP server for recruiting and interview scheduling workflows.",
+    "version": "1.0.0",
+    "websiteUrl": "https://www.modernloop.com",
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://api.modernloop.io/mcp/readonly"
+      },
+      {
+        "type": "streamable-http",
+        "url": "https://api.modernloop.io/mcp"
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "documentationUrl": "https://docs.modernloop.io/mcp/setup",
+      "authDiscoveryStatus": "complete",
+      "authSetup": "dcr",
+      "supportsDcr": true
+    }
+  }
+}

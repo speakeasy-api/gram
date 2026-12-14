@@ -76,6 +76,7 @@ export function catalogHeadersForRemoteUrl(
   return [];
 }
 
+const MODERNLOOP_READ_ONLY_URL = "https://api.modernloop.io/mcp/readonly";
 const POSTMAN_US_MINIMAL_URL = "https://mcp.postman.com/minimal";
 
 /** Return endpoint URLs that should be preselected for a multi-remote server. */
@@ -89,10 +90,15 @@ export function getDefaultRemoteUrls(
   );
 }
 
-/** Limit automatic Postman installs to its smallest toolset. */
+/** Limit automatic installs to the least-privileged known endpoint. */
 export function getAutomaticRemotes(
   remotes: ExternalMCPRemote[],
 ): ExternalMCPRemote[] {
+  const modernLoopReadOnly = remotes.find(
+    (remote) => remote.url === MODERNLOOP_READ_ONLY_URL,
+  );
+  if (modernLoopReadOnly) return [modernLoopReadOnly];
+
   const postmanMinimal = remotes.find(
     (remote) => remote.url === POSTMAN_US_MINIMAL_URL,
   );
@@ -238,6 +244,21 @@ export function getRemoteDisplayInfo(url: string): {
     const environment = pathParts.includes("sandbox")
       ? "Sandbox"
       : "Production";
+    if (parsedUrl.origin === "https://api.modernloop.io") {
+      if (parsedUrl.pathname === "/mcp/readonly") {
+        return {
+          name: "Read-only",
+          description: "Read access to ModernLoop recruiting data",
+        };
+      }
+      if (parsedUrl.pathname === "/mcp") {
+        return {
+          name: "Write-capable",
+          description: "Read and write access to ModernLoop recruiting data",
+        };
+      }
+    }
+
     if (parsedUrl.origin === "https://mcp.postman.com") {
       if (endpoint === "minimal") {
         return {

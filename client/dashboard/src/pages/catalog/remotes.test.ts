@@ -6,6 +6,7 @@ import {
   collectibleHeaders,
   dedupeRemotesByUrl,
   filterToHttpRemotes,
+  getAutomaticRemotes,
   getDefaultRemoteUrls,
   isFigmaCatalogServer,
   normalizeRemoteUrl,
@@ -241,6 +242,30 @@ describe("catalogHeadersForRemoteUrl", () => {
         "https://other.example/mcp",
       ),
     ).toEqual([]);
+  });
+});
+
+describe("ModernLoop endpoint choices", () => {
+  it("selects only Read-only for automatic installs", () => {
+    const readOnly = remote("https://api.modernloop.io/mcp/readonly");
+    const writeCapable = remote("https://api.modernloop.io/mcp");
+
+    expect(getAutomaticRemotes([readOnly, writeCapable])).toEqual([readOnly]);
+  });
+
+  it.each([
+    [
+      "https://api.modernloop.io/mcp/readonly",
+      "Read-only",
+      "Read access to ModernLoop recruiting data",
+    ],
+    [
+      "https://api.modernloop.io/mcp",
+      "Write-capable",
+      "Read and write access to ModernLoop recruiting data",
+    ],
+  ])("labels %s by access level", (url, name, description) => {
+    expect(getRemoteDisplayInfo(url)).toEqual({ name, description });
   });
 });
 
