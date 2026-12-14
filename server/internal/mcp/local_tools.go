@@ -11,7 +11,7 @@ import (
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
-	"github.com/speakeasy-api/gram/server/internal/externalmcp"
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcprequests"
 	"github.com/speakeasy-api/gram/server/internal/mcpjsonrpc"
 	"github.com/speakeasy-api/gram/server/internal/oops"
@@ -138,11 +138,11 @@ func (s *Service) hostedLocalTools(ctx context.Context, logger *slog.Logger, org
 // localToolListEntry is a local tool as a hosted tools/list lists it.
 func localToolListEntry(tool localTool) *toolListEntry {
 	definition := tool.definition
-	var annotations *externalmcp.ToolAnnotations
+	var annotations *conv.ToolAnnotations
 	if definition.Annotations != nil {
 		idempotent := definition.Annotations.IdempotentHint
 		readOnly := definition.Annotations.ReadOnlyHint
-		annotations = &externalmcp.ToolAnnotations{
+		annotations = &conv.ToolAnnotations{
 			Title:           definition.Annotations.Title,
 			ReadOnlyHint:    &readOnly,
 			DestructiveHint: definition.Annotations.DestructiveHint,

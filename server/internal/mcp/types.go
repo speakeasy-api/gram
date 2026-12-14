@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 
 	"github.com/google/uuid"
-	"github.com/speakeasy-api/gram/server/internal/externalmcp"
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcpversions"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 )
@@ -50,7 +50,7 @@ type ToolListEntry struct {
 	Name        string
 	Description string
 	InputSchema json.RawMessage
-	Annotations *externalmcp.ToolAnnotations
+	Annotations *conv.ToolAnnotations
 	Meta        map[string]any
 }
 

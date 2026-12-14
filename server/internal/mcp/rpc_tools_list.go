@@ -15,7 +15,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
-	"github.com/speakeasy-api/gram/server/internal/externalmcp"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcprequests"
 	"github.com/speakeasy-api/gram/server/internal/mcp/toolfilter"
 	"github.com/speakeasy-api/gram/server/internal/mv"
@@ -33,15 +32,15 @@ type toolsListResultTools struct {
 }
 
 type toolListEntry struct {
-	Title        string                       `json:"title,omitempty"`
-	OutputSchema json.RawMessage              `json:"outputSchema,omitempty"`
-	Icons        json.RawMessage              `json:"icons,omitempty"`
-	Execution    json.RawMessage              `json:"execution,omitempty"`
-	Name         string                       `json:"name"`
-	Description  string                       `json:"description"`
-	InputSchema  json.RawMessage              `json:"inputSchema,omitempty,omitzero"`
-	Annotations  *externalmcp.ToolAnnotations `json:"annotations,omitempty"`
-	Meta         map[string]any               `json:"_meta,omitempty"`
+	Title        string                `json:"title,omitempty"`
+	OutputSchema json.RawMessage       `json:"outputSchema,omitempty"`
+	Icons        json.RawMessage       `json:"icons,omitempty"`
+	Execution    json.RawMessage       `json:"execution,omitempty"`
+	Name         string                `json:"name"`
+	Description  string                `json:"description"`
+	InputSchema  json.RawMessage       `json:"inputSchema,omitempty,omitzero"`
+	Annotations  *conv.ToolAnnotations `json:"annotations,omitempty"`
+	Meta         map[string]any        `json:"_meta,omitempty"`
 }
 
 func handleToolsList(
@@ -233,27 +232,13 @@ func toolToListEntry(tool *types.Tool) *toolListEntry {
 		Name:        toolEntry.Name,
 		Description: toolEntry.Description,
 		InputSchema: toolEntry.InputSchema,
-		Annotations: convertConvAnnotations(toolEntry.Annotations),
+		Annotations: toolEntry.Annotations,
 		Meta:        toolEntry.Meta,
 	}
 }
 
-// convertConvAnnotations converts conv.ToolAnnotations to externalmcp.ToolAnnotations.
-func convertConvAnnotations(c *conv.ToolAnnotations) *externalmcp.ToolAnnotations {
-	if c == nil {
-		return nil
-	}
-	return &externalmcp.ToolAnnotations{
-		Title:           c.Title,
-		ReadOnlyHint:    c.ReadOnlyHint,
-		DestructiveHint: c.DestructiveHint,
-		IdempotentHint:  c.IdempotentHint,
-		OpenWorldHint:   c.OpenWorldHint,
-	}
-}
-
 // dispositionFromAnnotations derives a disposition string from tool annotations.
-func dispositionFromAnnotations(a *externalmcp.ToolAnnotations) string {
+func dispositionFromAnnotations(a *conv.ToolAnnotations) string {
 	if a == nil {
 		disposition, _ := authz.DispositionFromHints(nil, nil, nil, nil)
 		return disposition

@@ -32,7 +32,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
-	"github.com/speakeasy-api/gram/server/internal/externalmcp"
 	"github.com/speakeasy-api/gram/server/internal/mcp/httpheaders"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcpmetrics"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcprequests"
@@ -518,7 +517,7 @@ func (s *Service) listMetaServerTools(ctx context.Context, logger *slog.Logger, 
 		// member tool not annotated read-only, so it is read-only too.
 		switch tool.Name {
 		case metamcp.ToolListServers, metamcp.ToolDescribeServer, metamcp.ToolDescribeTools, metamcp.ToolExecuteReadOnlyTool, metamcp.ToolConnectionStatus:
-			tools[len(tools)-1].Annotations = &externalmcp.ToolAnnotations{
+			tools[len(tools)-1].Annotations = &conv.ToolAnnotations{
 				Title:           "",
 				ReadOnlyHint:    new(true),
 				DestructiveHint: nil,
