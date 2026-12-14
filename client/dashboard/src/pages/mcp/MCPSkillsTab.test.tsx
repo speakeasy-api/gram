@@ -240,9 +240,13 @@ describe("MCPSkillsTab", () => {
     expect(row("Skill 2")).toMatch(/Never/);
   });
 
-  it("hides add and remove from readers who can't change the server", () => {
+  it("disables add and hides remove for readers who can't change the server", () => {
     renderTab();
-    expect(screen.queryByText("Add skill")).toBeNull();
+    expect(
+      screen
+        .getByRole("button", { name: "Add skill" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
     expect(screen.queryByLabelText("Remove Skill 1 from Billing")).toBeNull();
   });
 

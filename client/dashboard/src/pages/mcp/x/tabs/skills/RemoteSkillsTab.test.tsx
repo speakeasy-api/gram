@@ -20,6 +20,14 @@ const state = vi.hoisted(() => ({
   picker: vi.fn(),
 }));
 
+// The request button looks up the viewer's pending access requests when the
+// rollout is on.
+vi.mock("@gram/client/react-query/accessRequests.js", () => ({
+  useAccessRequests: () => ({
+    data: { requests: [] },
+    refetch: () => Promise.resolve(),
+  }),
+}));
 vi.mock("@/components/page-layout", () => {
   const Section = ({ children }: { children: ReactNode }) => (
     <section>{children}</section>
@@ -33,6 +41,7 @@ vi.mock("@/components/page-layout", () => {
         CTA: Section,
       }),
     },
+    useInPageFrame: () => true,
   };
 });
 vi.mock("@/hooks/useFeatureFlag", () => ({
@@ -42,6 +51,15 @@ vi.mock("@/contexts/Auth", () => ({
   useSession: () => ({ session: "session-a" }),
   useProject: () => ({ id: "project-a", slug: "project-a" }),
   useOrganization: () => ({ id: "org-a" }),
+}));
+vi.mock("@/hooks/useScopeCatalogue", () => ({
+  useScopeCatalogue: () => ({
+    catalogue: new Map(),
+    tasks: [],
+    isLoading: false,
+    isError: false,
+    refetch: () => {},
+  }),
 }));
 vi.mock("@/hooks/useRBAC", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/hooks/useRBAC")>();
@@ -222,9 +240,13 @@ describe("RemoteSkillsTab", () => {
     expect(screen.getByTestId("picker").textContent).toBe("remote-a");
   });
 
-  it("hides add and remove without MCP write on the server", () => {
+  it("disables add and hides remove without MCP write on the server", () => {
     renderTab();
-    expect(screen.queryByText("Add skill")).toBeNull();
+    expect(
+      screen
+        .getByRole("button", { name: "Add skill" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
     expect(screen.queryByLabelText("Remove Skill 1 from Ticketing")).toBeNull();
   });
 });

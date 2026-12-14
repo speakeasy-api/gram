@@ -27,7 +27,10 @@ import { type ReactNode, useMemo, useState } from "react";
 import { Link, Navigate } from "react-router";
 import { toast } from "sonner";
 import { SkillDistributionVersionBadge } from "./skill-badges";
-import { useCanWriteSkillLinkTarget } from "./use-skill-link-write-access";
+import {
+  skillLinkWriteCheck,
+  useCanWriteSkillLinkTarget,
+} from "./use-skill-link-write-access";
 import {
   type SkillLinkTarget,
   skillLinksFilter,
@@ -175,18 +178,33 @@ export function ServedSkillsSection({
     );
   };
 
+  // Writers get the picker. Readers who can't change this target still see
+  // the button, disabled with the reason, so it doesn't vanish without a word.
   const canAdd = canWrite && canReadAllSkills;
-  const addControl = canAdd ? (
-    <Button
-      size="sm"
-      disabled={!isLinksLoaded}
-      onClick={() => setIsPickerOpen(true)}
+  const writeCheck = skillLinkWriteCheck(target, project.id, {
+    grantResourceId,
+  });
+  const addControl = canReadAllSkills ? (
+    <RequireScope
+      scope={writeCheck.scope}
+      resourceId={writeCheck.resourceId}
+      projectId={writeCheck.projectId}
+      level="component"
+      reason={`You need permission to manage ${surfaceName} to add skills.`}
     >
-      <Button.LeftIcon>
-        <Icon name="plus" className="h-4 w-4" />
-      </Button.LeftIcon>
-      <Button.Text>Add skill</Button.Text>
-    </Button>
+      {({ disabled }) => (
+        <Button
+          size="sm"
+          disabled={disabled || !isLinksLoaded}
+          onClick={() => setIsPickerOpen(true)}
+        >
+          <Button.LeftIcon>
+            <Icon name="plus" className="h-4 w-4" />
+          </Button.LeftIcon>
+          <Button.Text>Add skill</Button.Text>
+        </Button>
+      )}
+    </RequireScope>
   ) : null;
 
   const columns = servedSkillColumns({
