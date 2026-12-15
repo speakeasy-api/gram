@@ -364,7 +364,9 @@ func newPrivateIngressRuntime(ctx context.Context, c *cli.Context, logger *slog.
 	challengeManager := remoteSessionDeps.Challenges
 	tunnelCollector, stopTunnelMetrics := newTunnelMetrics(ctx, logger, broker)
 	r.cleanup = append(r.cleanup, stopTunnelMetrics)
+	entryPoints := ratelimit.NewEntryPoints(redisClient, meterProvider, logger)
 	mcpService, err := newMCPService(c, mcpServiceDependencies{
+		EntryPoints:      entryPoints,
 		Connections:      connectionRecorder,
 		AICatalog:        aiCatalog,
 		CallerAssertions: callerAssertions,

@@ -7,7 +7,11 @@ package ratelimit
 import (
 	"context"
 	"fmt"
+	"log/slog"
+	"sync"
 	"time"
+
+	"golang.org/x/time/rate"
 )
 
 // keyPrefix namespaces every bucket so rate-limit state can never collide with
@@ -74,16 +78,76 @@ type Limiter struct {
 	name    string
 	rate    Rate
 	metrics *metrics
+
+	// keyFunc derives the bucket key for Check; nil means Check never limits.
+	keyFunc KeyFunc
+
+	// logger receives Check's refusal, outage, and wiring logs.
+	logger *slog.Logger
+
+	// refusalLogs, outageLogs, and unresolvedLogs cap each kind of Check log
+	// line per process, so a flood or an outage cannot flood the logs. The
+	// decision metric still counts every request.
+	refusalLogs    *rate.Limiter
+	outageLogs     *rate.Limiter
+	unresolvedLogs *rate.Limiter
+
+	// missingKeyFunc logs a Limiter wired without WithKey once.
+	missingKeyFunc sync.Once
+
+	// refusalMessage is the public message of Check's refusals; empty means
+	// the rate_limit_exceeded default.
+	refusalMessage string
+}
+
+// discardLogger receives log lines a cap suppressed.
+var discardLogger = slog.New(slog.DiscardHandler)
+
+// checkLogInterval is how often each kind of Check log line may be written per
+// limiter and process.
+const checkLogInterval = time.Second
+
+func newCheckLogLimiter() *rate.Limiter {
+	return rate.NewLimiter(rate.Every(checkLogInterval), 1)
 }
 
 // Option configures a Limiter.
 type Option func(*Limiter)
 
+// WithRefusalMessage sets the public message of Check's refusals.
+func WithRefusalMessage(message string) Option {
+	return func(l *Limiter) {
+		l.refusalMessage = message
+	}
+}
+
+// WithLogger sets the logger Check writes to. Without it, or with a nil
+// logger, Check's logs are discarded.
+func WithLogger(logger *slog.Logger) Option {
+	return func(l *Limiter) {
+		if logger != nil {
+			l.logger = logger
+		}
+	}
+}
+
 // New binds name and rate to store. name namespaces the backing keys so
 // unrelated limiters never share a bucket. Construction is infallible; an
 // invalid rate surfaces as an error from Allow, not here.
 func New(store Store, name string, rate Rate, opts ...Option) *Limiter {
-	l := &Limiter{store: store, name: name, rate: rate, metrics: nil}
+	l := &Limiter{
+		store:          store,
+		name:           name,
+		rate:           rate,
+		metrics:        nil,
+		keyFunc:        nil,
+		logger:         slog.New(slog.DiscardHandler),
+		refusalLogs:    newCheckLogLimiter(),
+		outageLogs:     newCheckLogLimiter(),
+		unresolvedLogs: newCheckLogLimiter(),
+		missingKeyFunc: sync.Once{},
+		refusalMessage: "",
+	}
 	for _, opt := range opts {
 		opt(l)
 	}

@@ -16,6 +16,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/assistantidentity"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/oauthwire"
+	"github.com/speakeasy-api/gram/server/internal/ratelimit"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/clientcred"
 	usersessions_repo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
@@ -132,10 +133,10 @@ func (s *Service) handleAssistantClientCredentialsGrant(ctx context.Context, w h
 				return reject("unauthorized_client", what, detail)
 			case workloadGrantRateLimited:
 				t.Refuse(ctx, what, detail)
-				w.Header().Set("Retry-After", retryAfterSeconds(refusal.retryAfter))
+				w.Header().Set("Retry-After", ratelimit.RetryAfterSeconds(refusal.retryAfter))
 				return writeTokenError(ctx, w, logger, http.StatusTooManyRequests, "temporarily_unavailable", "workload token issuance unavailable")
 			case workloadGrantUnavailable:
-				w.Header().Set("Retry-After", retryAfterSeconds(refusal.retryAfter))
+				w.Header().Set("Retry-After", ratelimit.RetryAfterSeconds(refusal.retryAfter))
 			}
 		} else if errors.Is(err, pgx.ErrNoRows) {
 			return reject("unauthorized_client", mcpconnectionattempts.CodeSubjectNotAdmitted, mcpconnectionattempts.Detail("assistant_not_found"))

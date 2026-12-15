@@ -1296,7 +1296,9 @@ func newStartCommand() *cli.Command {
 			)
 			tunnelCollector, stopTunnelMetrics := newTunnelMetrics(ctx, logger, psbroker)
 			tunnelMetricsShutdown = stopTunnelMetrics
+			entryPoints := ratelimit.NewEntryPoints(redisClient, meterProvider, logger)
 			mcpService, err := newMCPService(c, mcpServiceDependencies{
+				EntryPoints:      entryPoints,
 				Connections:      connectionRecorder,
 				AICatalog:        aiCatalog,
 				CallerAssertions: callerAssertions,

@@ -638,3 +638,13 @@ func TestNewClientRefusesASecondSwitchForTheSameInstance(t *testing.T) {
 	_, err = NewClient(t.Context(), logger, &redis.Options{Addr: current.Addr()}, DefaultRole, Target{Addr: next.Addr(), Password: ""})
 	require.ErrorContains(t, err, "already follows this instance")
 }
+
+func TestHasWaitBudget(t *testing.T) {
+	t.Parallel()
+
+	require.False(t, HasWaitBudget(t.Context()))
+	ctx, cancel := WithWaitBudget(t.Context(), time.Second, time.Minute)
+	defer cancel()
+	require.True(t, HasWaitBudget(ctx))
+	require.False(t, HasWaitBudget(context.WithoutCancel(ctx)), "a detached context has no deadline")
+}

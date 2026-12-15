@@ -10,9 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"math"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/go-jose/go-jose/v4/jwt"
@@ -955,10 +953,10 @@ func (s *Service) writeWorkloadGrantRefusal(ctx context.Context, w http.Response
 		}
 		return writeTokenError(ctx, w, logger, http.StatusBadRequest, oautherr.CodeInvalidGrant, description)
 	case workloadGrantRateLimited:
-		w.Header().Set("Retry-After", retryAfterSeconds(refusal.retryAfter))
+		w.Header().Set("Retry-After", ratelimit.RetryAfterSeconds(refusal.retryAfter))
 		return writeTokenError(ctx, w, logger, http.StatusTooManyRequests, oautherr.CodeTemporarilyUnavailable, "too many requests; retry later")
 	case workloadGrantUnavailable:
-		w.Header().Set("Retry-After", retryAfterSeconds(refusal.retryAfter))
+		w.Header().Set("Retry-After", ratelimit.RetryAfterSeconds(refusal.retryAfter))
 		return writeTokenError(ctx, w, logger, http.StatusServiceUnavailable, oautherr.CodeTemporarilyUnavailable, "the token endpoint is temporarily unavailable")
 	default:
 		return oops.E(oops.CodeUnexpected, err, "unknown workload grant outcome").LogError(ctx, logger)
@@ -997,12 +995,6 @@ func (s *Service) requireGatewayWorkloadMember(ctx context.Context, logger *slog
 		}
 	}
 	return ctx, servers, nil
-}
-
-// retryAfterSeconds renders a Retry-After delay in whole seconds, never less
-// than one.
-func retryAfterSeconds(d time.Duration) string {
-	return strconv.Itoa(max(1, int(math.Ceil(d.Seconds()))))
 }
 
 // recheckWorkloadGrantAuthorization evaluates the freshly loaded authority without

@@ -17,8 +17,8 @@ import (
 )
 
 // TestHandleRegister_RateLimitedPerCallerAddress pins that one caller address
-// can register at most the burst of registrationRate clients at once. A
-// refusal carries Retry-After and does not touch other addresses.
+// can register at most the burst of ratelimit.ClientRegistrationRate clients
+// at once. A refusal carries Retry-After and does not touch other addresses.
 func TestHandleRegister_RateLimitedPerCallerAddress(t *testing.T) {
 	t.Parallel()
 

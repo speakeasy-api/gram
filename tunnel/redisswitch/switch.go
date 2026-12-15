@@ -499,6 +499,15 @@ func WithWaitBudget(ctx context.Context, unreadable, overall time.Duration) (con
 	return context.WithTimeout(ctx, overall)
 }
 
+// HasWaitBudget reports whether ctx carries a WithWaitBudget bound. A context
+// detached with context.WithoutCancel keeps the marker but loses the overall
+// deadline, so it has no budget.
+func HasWaitBudget(ctx context.Context) bool {
+	_, marked := ctx.Value(unreadableDeadlineKey{}).(time.Time)
+	_, bounded := ctx.Deadline()
+	return marked && bounded
+}
+
 // wait blocks while the switch is holding, for at most maxWait.
 func (s *Switch) wait(ctx context.Context) error {
 	deadline := time.NewTimer(maxWait)

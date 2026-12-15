@@ -63,15 +63,6 @@ type dcrRegistrationResponse struct {
 	JWKSURI                 string          `json:"jwks_uri,omitempty"`
 }
 
-// registrationRate bounds how many clients one caller address can register,
-// across every issuer. Each registration stores a row that never expires, and
-// the endpoint takes no credentials, so without a bound one caller can fill an
-// issuer with clients. A client registers once per install: an hour of
-// registrations for a whole issuer is under 20 at the 99th percentile, so 60
-// an hour leaves room for an office behind one address. The burst of 30 covers
-// a team that connects at the same moment.
-var registrationRate = ratelimit.Rate{Tokens: 60, Interval: time.Hour, Burst: 30}
-
 // registrationIssuerRate bounds aggregate work and row creation for one
 // issuer, even when callers change addresses or use different route aliases.
 // It leaves headroom above the observed issuer p99 of under 20 per hour and
@@ -91,15 +82,6 @@ func newRegistrationIssuerLimiter(redisClient *redis.Client, meterProvider metri
 		return nil
 	}
 	return ratelimit.New(ratelimit.NewRedisStore(redisClient), "dcr_registration_issuer", registrationIssuerRate, ratelimit.WithMetrics(meterProvider))
-}
-
-// newRegistrationLimiter returns nil without Redis. The issuer budget is
-// required independently of this caller-address budget.
-func newRegistrationLimiter(redisClient *redis.Client, meterProvider metric.MeterProvider) *ratelimit.Limiter {
-	if redisClient == nil {
-		return nil
-	}
-	return ratelimit.New(ratelimit.NewRedisStore(redisClient), "dcr_registration", registrationRate, ratelimit.WithMetrics(meterProvider))
 }
 
 // HandleRegister is the chi handler at `POST /mcp/{mcpSlug}/register`.
@@ -153,6 +135,9 @@ type registrationTarget struct {
 
 	// attachmentScope is the owner kind of that issuer.
 	attachmentScope dcr.IssuerAttachmentScope
+
+	// organizationID owns the issuer; empty when it has none.
+	organizationID string
 
 	// allowedRedirectHosts is the issuer's redirect host policy. Empty means
 	// any host the redirect URI rules otherwise allow.
@@ -211,6 +196,7 @@ func (s *Service) ServeRegister(w http.ResponseWriter, r *http.Request, endpoint
 	return s.serveRegister(w, r, registrationTarget{
 		issuerID:             endpoint.UserSessionIssuerID,
 		attachmentScope:      endpoint.issuerAttachmentScope,
+		organizationID:       endpoint.OrganizationID,
 		allowedRedirectHosts: endpoint.allowedRedirectHosts,
 		dcrAdmissionModeRaw:  endpoint.dcrAdmissionModeRaw,
 		issuerPolicyLoaded:   endpoint.issuerStamped,
@@ -300,18 +286,27 @@ func (s *Service) serveRegister(w http.ResponseWriter, r *http.Request, target r
 	var callerRetryAfter time.Duration
 	// Check the caller budget first so an over-limit caller cannot spend an
 	// issuer's tokens. If this check fails quickly, the issuer budget still applies.
-	if key, ok := callerAddressLimitKey(ctx); ok && s.registrationLimiter != nil {
-		switch res, err := s.registrationLimiter.Allow(budgetCtx, key); {
-		case err != nil:
-			logger.WarnContext(ctx, "caller registration rate limiter unavailable", attr.SlogError(err))
-		case !res.Allowed:
-			w.Header().Set("Retry-After", retryAfterSeconds(res.RetryAfter))
-			return oops.E(oops.CodeRateLimitExceeded, nil, "too many client registrations from this address").LogWarn(ctx, recordOutcome(dcr.OutcomeRateLimited, dcr.ReasonNone, ""))
-		case res.Remaining == 0:
-			// A successful charge does not report the time until the next
-			// token. One refill interval is a safe upper bound.
-			callerRetryAfter = registrationRate.Interval / time.Duration(registrationRate.Tokens)
-		}
+	callerAttrs := []slog.Attr{
+		attr.SlogUserSessionIssuerID(target.issuerID.String()),
+		attr.SlogInboundSessionIssuerAttachmentScope(target.attachmentScope),
+		attr.SlogHTTPRequestHeaderUserAgent(r.UserAgent()),
+	}
+	if target.organizationID != "" {
+		callerAttrs = append(callerAttrs, attr.SlogOrganizationID(target.organizationID))
+	}
+	callerRes, callerErr := s.registrationLimiter.Check(budgetCtx, callerAttrs...)
+	if limited, ok := errors.AsType[*ratelimit.LimitedError](callerErr); ok {
+		// Check logged the refusal, capped, under the error id the caller
+		// receives; the outcome is still counted for every refusal.
+		recordOutcome(dcr.OutcomeRateLimited, dcr.ReasonNone, "")
+		w.Header().Set("Retry-After", ratelimit.RetryAfterSeconds(limited.RetryAfter))
+		return limited
+	}
+	// Any other Check error fails open, like a store outage.
+	if callerRes.Charged && callerRes.Remaining == 0 {
+		// A successful charge does not report the time until the next
+		// token. One refill interval is a safe upper bound.
+		callerRetryAfter = ratelimit.ClientRegistrationRate.Interval / time.Duration(ratelimit.ClientRegistrationRate.Tokens)
 	}
 
 	// All aliases resolve to the same issuer ID before they get here. Charge
@@ -330,7 +325,7 @@ func (s *Service) serveRegister(w http.ResponseWriter, r *http.Request, target r
 		return oops.E(oops.CodeUnavailable, limitErr, "client registration is temporarily unavailable").LogError(ctx, recordFailure())
 	}
 	if !res.Allowed {
-		w.Header().Set("Retry-After", retryAfterSeconds(max(res.RetryAfter, callerRetryAfter)))
+		w.Header().Set("Retry-After", ratelimit.RetryAfterSeconds(max(res.RetryAfter, callerRetryAfter)))
 		return oops.E(oops.CodeRateLimitExceeded, nil, "too many client registrations for this issuer").LogWarn(ctx, recordOutcome(dcr.OutcomeRateLimited, dcr.ReasonNone, ""))
 	}
 

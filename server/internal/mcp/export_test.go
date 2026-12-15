@@ -51,7 +51,7 @@ import (
 func (s *Service) SetRegistrationBudgetRedis(t *testing.T, client *redis.Client) {
 	t.Helper()
 	meter := testenv.NewMeterProvider(t)
-	s.registrationLimiter = newRegistrationLimiter(client, meter)
+	s.registrationLimiter = ratelimit.NewEntryPoints(client, meter, testenv.NewLogger(t)).ClientRegistration
 	s.registrationIssuerLimiter = newRegistrationIssuerLimiter(client, meter)
 }
 

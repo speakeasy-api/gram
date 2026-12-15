@@ -751,6 +751,7 @@ func TestRegister_CountsARedirectHostRefusalAsDenied(t *testing.T) {
 
 // A caller over the registration rate limit is counted once as rate limited,
 // not also as an error, and its refusal names the issuer it was refused for.
+// The outcome is on the metric; the refusal line is the limiter's.
 func TestRegister_CountsARateLimitedRegistrationOnce(t *testing.T) {
 	t.Parallel()
 
@@ -787,8 +788,40 @@ func TestRegister_CountsARateLimitedRegistrationOnce(t *testing.T) {
 	record := requireOneLog(t, o.logs, "too many client registrations from this address")
 	require.Equal(t, issuer.ID.String(), record["gram.user_session_issuer.id"])
 	require.Equal(t, "project", record["gram.inbound_session_issuer.attachment_scope"])
-	require.Equal(t, "rate_limited", record["gram.dcr.registration_outcome"])
 	require.NotContains(t, record, "gram.dcr.registration_reason")
+}
+
+// A burst of refusals for one caller writes one capped refusal line, under the
+// error id the first refused caller received, and counts every refusal.
+func TestRegister_CapsCallerRefusalLogs(t *testing.T) {
+	t.Parallel()
+
+	ctx, o := newObservedRegisterService(t, &mockIdentityResolver{hasAccessOK: true})
+	toolset, _, _ := seedPrivateToolsetWithIssuer(t, ctx, o.ti)
+	callerCtx := requestip.WithContext(ctx, requestip.Result{Addr: randomCallerAddr(t), Source: requestip.SourceHeader})
+
+	// Malformed bodies spend the caller's burst without creating clients.
+	const burst = 30
+	for range burst {
+		w := o.registerAt(t, callerCtx, toolset.McpSlug.String, "application/json", strings.NewReader("{"))
+		require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+	}
+	first := o.registerAt(t, callerCtx, toolset.McpSlug.String, "application/json", strings.NewReader(validRegistrationBody))
+	second := o.registerAt(t, callerCtx, toolset.McpSlug.String, "application/json", strings.NewReader(validRegistrationBody))
+	for _, w := range []*httptest.ResponseRecorder{first, second} {
+		require.Equal(t, http.StatusTooManyRequests, w.Code, w.Body.String())
+		require.NotEmpty(t, w.Header().Get("Retry-After"))
+		require.Contains(t, w.Body.String(), "too many client registrations from this address")
+	}
+
+	var firstBody struct {
+		ID string `json:"id"`
+	}
+	require.NoError(t, json.Unmarshal(first.Body.Bytes(), &firstBody))
+	warnings := logRecords(t, o.logs, "too many client registrations from this address")
+	require.Len(t, warnings, 1, o.logs.String())
+	require.Equal(t, firstBody.ID, warnings[0]["error.id"])
+	require.Equal(t, int64(2), collectCounterPoints(t, o.reader, instrumentDCRRegistrations)[registrationPoint("rate_limited", "", "project", "")])
 }
 
 func TestRegister_SharesIssuerBudgetAcrossAliases(t *testing.T) {

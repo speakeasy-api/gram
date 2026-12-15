@@ -148,6 +148,7 @@ func (s *Service) HandleSharedRegister(w http.ResponseWriter, r *http.Request) e
 	return s.serveRegister(w, r, registrationTarget{
 		issuerID:             issuer.authorizationServer.issuerID,
 		attachmentScope:      issuer.attachmentScope,
+		organizationID:       issuer.organizationID,
 		allowedRedirectHosts: issuer.allowedRedirectHosts,
 		dcrAdmissionModeRaw:  issuer.dcrAdmissionModeRaw,
 		// sharedIssuerForRequest always reads the issuer row.

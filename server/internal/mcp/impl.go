@@ -631,6 +631,7 @@ func NewService(aiCatalog *aivendors.Store,
 	tunnelGatewayCIDRs []string,
 	callerAssertions *mcpauthz.Issuer,
 	redisClient *redis.Client,
+	clientRegistrationLimiter *ratelimit.Limiter,
 	tunnelPublicConfig TunnelPublicConfig,
 	metaRuntimeConfig MetaRuntimeConfig,
 	codeExecutor codemode.Executor,
@@ -826,7 +827,7 @@ func NewService(aiCatalog *aivendors.Store,
 		tunnelPublic:           newTunnelPublicRuntime(redisClient, meterProvider, metrics, tunnelPublicConfig),
 		metaRuntime:            metaRuntimeConfig.withDefaults(),
 
-		registrationLimiter:       newRegistrationLimiter(redisClient, meterProvider),
+		registrationLimiter:       clientRegistrationLimiter,
 		registrationIssuerLimiter: newRegistrationIssuerLimiter(redisClient, meterProvider),
 	}
 	if remoteChallengeMgr != nil {

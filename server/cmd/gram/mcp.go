@@ -413,7 +413,9 @@ func runMCPServer(c *cli.Context, shutdown *mcpServerShutdown) error {
 	shutdown.funcs[pubsubShutdown] = func(ctx context.Context) error {
 		return errors.Join(stopTunnelMetrics(ctx), stopClient(ctx))
 	}
+	entryPoints := ratelimit.NewEntryPoints(redisClient, meterProvider, logger)
 	mcpService, err := newMCPService(c, mcpServiceDependencies{
+		EntryPoints:      entryPoints,
 		Connections:      connectionRecorder,
 		AICatalog:        aiCatalog,
 		CallerAssertions: callerAssertions,
