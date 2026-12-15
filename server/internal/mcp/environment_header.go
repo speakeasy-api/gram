@@ -30,6 +30,35 @@ type headerEnvironment struct {
 	id uuid.UUID
 }
 
+// environmentHeaderRefusal is why a Gram-Environment header selection outside
+// the attached set was refused. The value is the reason on the refusal's log
+// line.
+type environmentHeaderRefusal string
+
+const (
+	// environmentHeaderRefusalAuthzUnavailable means the service has no
+	// authorization engine, so no selection outside the attached set can be
+	// checked.
+	environmentHeaderRefusalAuthzUnavailable environmentHeaderRefusal = "authz_unavailable"
+
+	// environmentHeaderRefusalCallerOutsideEnforcement means RBAC does not
+	// enforce the caller, as with an API key of consumer, chat or producer
+	// scope, so the caller cannot hold environment:read and may select only
+	// attached environments.
+	environmentHeaderRefusalCallerOutsideEnforcement environmentHeaderRefusal = "caller_outside_rbac_enforcement"
+
+	// environmentHeaderRefusalReadDenied means the caller was refused
+	// environment:read on the selection, whether no grant covers it or a
+	// block on the environment overrides one. It also covers a slug that
+	// names no environment when the caller cannot read the project's
+	// environments.
+	environmentHeaderRefusalReadDenied environmentHeaderRefusal = "environment_read_denied"
+
+	// environmentHeaderRefusalNotFound means the caller may read the project's
+	// environments and the selection names none of them.
+	environmentHeaderRefusalNotFound environmentHeaderRefusal = "environment_not_found"
+)
+
 // resolveHeaderEnvironment resolves the environment selected by the
 // Gram-Environment request header for an authenticated hosted MCP request.
 //
@@ -41,9 +70,13 @@ type headerEnvironment struct {
 // via environments.ResolveReadableEnvironment; callers outside RBAC
 // enforcement are refused with CodeForbidden for both existing and unknown
 // slugs.
+//
+// Every refusal is logged with its reason. A caller that cannot read the
+// project's environments gets the same response whichever rule refused it.
 func (s *Service) resolveHeaderEnvironment(
 	ctx context.Context,
 	toolset *toolsetsrepo.Toolset,
+	mcpSlug string,
 	cfg *hostedServing,
 	defaultEnvironment string,
 	headerValue string,
@@ -64,6 +97,7 @@ func (s *Service) resolveHeaderEnvironment(
 	}
 
 	if s.authz == nil {
+		s.logHeaderEnvironmentRefusal(ctx, toolset, mcpSlug, cfg, requestedSlug, environmentHeaderRefusalAuthzUnavailable)
 		return headerEnvironment{}, oops.C(oops.CodeForbidden)
 	}
 
@@ -84,21 +118,70 @@ func (s *Service) resolveHeaderEnvironment(
 		return headerEnvironment{}, err
 	}
 	if !enforced {
+		s.logHeaderEnvironmentRefusal(ctx, toolset, mcpSlug, cfg, requestedSlug, environmentHeaderRefusalCallerOutsideEnforcement)
 		return headerEnvironment{}, oops.C(oops.CodeForbidden)
 	}
 
 	if requestedSlug == "" {
 		if authErr := s.authz.Require(ctx, authz.Environments(authz.ProjectIDOf(toolset.ProjectID)).Read()); authErr != nil {
+			s.logHeaderEnvironmentRefusal(ctx, toolset, mcpSlug, cfg, requestedSlug, environmentHeaderRefusalReadDenied)
 			return headerEnvironment{}, authErr
 		}
+		s.logHeaderEnvironmentRefusal(ctx, toolset, mcpSlug, cfg, requestedSlug, environmentHeaderRefusalNotFound)
 		return headerEnvironment{}, oops.E(oops.CodeNotFound, nil, "environment not found")
 	}
 
 	env, err := environments.ResolveReadableEnvironment(ctx, s.logger, s.authz, s.db, toolset.ProjectID, toolconfig.Slug(requestedSlug))
 	if err != nil {
+		// Any other code is a failed lookup, which is logged where it fails.
+		if shareable, ok := errors.AsType[*oops.ShareableError](err); ok {
+			if shareable.Code == oops.CodeForbidden {
+				s.logHeaderEnvironmentRefusal(ctx, toolset, mcpSlug, cfg, requestedSlug, environmentHeaderRefusalReadDenied)
+			}
+			if shareable.Code == oops.CodeNotFound {
+				s.logHeaderEnvironmentRefusal(ctx, toolset, mcpSlug, cfg, requestedSlug, environmentHeaderRefusalNotFound)
+			}
+		}
 		return headerEnvironment{}, err
 	}
 	return headerEnvironment{slug: env.Slug, id: env.ID}, nil
+}
+
+// logHeaderEnvironmentRefusal records why a header selection was refused. It
+// names the selected environment only when the selection is a live environment
+// in the toolset's project, the one an operator would attach to the server or
+// grant environment:read on. The header value is caller-chosen, so any other
+// value stays out of the log: a credential sent in the header by mistake would
+// otherwise be recoverable from it.
+func (s *Service) logHeaderEnvironmentRefusal(
+	ctx context.Context,
+	toolset *toolsetsrepo.Toolset,
+	mcpSlug string,
+	cfg *hostedServing,
+	requestedSlug string,
+	reason environmentHeaderRefusal,
+) {
+	attrs := []any{
+		attr.SlogReason(string(reason)),
+		attr.SlogProjectID(toolset.ProjectID.String()),
+		attr.SlogToolsetID(toolset.ID.String()),
+		attr.SlogToolsetMCPSlug(mcpSlug),
+	}
+	if cfg.mcpServerID != nil {
+		attrs = append(attrs, attr.SlogMcpServerID(cfg.mcpServerID.String()))
+	}
+
+	if requestedSlug != "" {
+		selected, err := environmentsrepo.New(s.db).GetEnvironmentBySlug(ctx, environmentsrepo.GetEnvironmentBySlugParams{
+			Slug:      requestedSlug,
+			ProjectID: toolset.ProjectID,
+		})
+		if err == nil {
+			attrs = append(attrs, attr.SlogEnvironmentID(selected.ID.String()), attr.SlogEnvironmentSlug(selected.Slug))
+		}
+	}
+
+	s.logger.WarnContext(ctx, "mcp environment header refused", attrs...)
 }
 
 // attachedHeaderEnvironment reports whether requestedSlug names an environment

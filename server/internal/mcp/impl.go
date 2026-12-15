@@ -1566,7 +1566,7 @@ func (s *Service) serveToolsetResolved(w http.ResponseWriter, r *http.Request, t
 		defaultEnvironment := conv.PtrValOr(conv.FromPGText[string](toolset.DefaultEnvironmentSlug), "")
 		selectedEnvironment = defaultEnvironment
 		if passedEnv := r.Header.Get("Gram-Environment"); passedEnv != "" {
-			resolvedEnvironment, err := s.resolveHeaderEnvironment(ctx, toolset, cfg, defaultEnvironment, passedEnv)
+			resolvedEnvironment, err := s.resolveHeaderEnvironment(ctx, toolset, mcpSlug, cfg, defaultEnvironment, passedEnv)
 			if err != nil {
 				return err
 			}
