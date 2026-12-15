@@ -111,29 +111,93 @@ func (r *Reader) log(ctx context.Context, p Project, fromAssociations bool) {
 			attr.SlogConnectionProblemFirstFailureAt(problem.Since, problem.SinceStart == mcpconnectionattempts.StartEarliestSeen),
 			attr.SlogConnectionProblemLastFailureAt(problem.LastFailedAt),
 		}
-		var details []string
-		if provider := oneLine(providers[i].Slug); provider != "" {
+		var details, notes []string
+		provider := oneLine(providers[i].Slug)
+		if provider != "" {
 			attrs = append(attrs, attr.SlogConnectionProblemSignInProvider(provider))
 			details = append(details, "provider now: "+provider)
 		}
 		if apps := appNames(problem); len(apps) > 0 {
 			attrs = append(attrs, attr.SlogConnectionProblemApps(apps))
 			details = append(details, strings.Join(apps, ", "))
+			notes = append(notes, "Apps: "+strings.Join(apps, ", "))
 		}
+		if provider != "" {
+			notes = append(notes, "provider now: "+literal(provider))
+		}
+		title := []string{orgSlug, projectSlug}
+		var success time.Time
 		if server != "" {
 			serverSlug := cmp.Or(oneLine(words[i].ServerSlug), server)
 			where += " / " + serverSlug
+			title = append(title, serverSlug)
 			attrs = append(attrs, attr.SlogMcpServerID(server), attr.SlogMcpServerSlug(serverSlug))
-			if success := lastSuccess(problem); !success.IsZero() {
+			if success = lastSuccess(problem); !success.IsZero() {
 				attrs = append(attrs, attr.SlogConnectionProblemLastSuccessAt(success))
 				details = append(details, "last success "+success.UTC().Format(attr.ConnectionProblemTimeLayout))
 			}
 		}
-		attrs = append(attrs, attr.SlogConnectionProblemWhere(oneLine(where)))
+		attrs = append(attrs,
+			attr.SlogConnectionProblemWhere(oneLine(where)),
+			attr.SlogConnectionProblemTitle(printable(literal(strings.Join(title, " · ")))),
+			attr.SlogConnectionProblemText(printable(cmp.Or(words[i].AlertText, words[i].Headline+"."))),
+			attr.SlogConnectionProblemTimes(times(problem, success)),
+		)
 		if len(details) > 0 {
 			attrs = append(attrs, attr.SlogConnectionProblemDetails(oneLine(strings.Join(details, " · "))))
 		}
+		if len(notes) > 0 {
+			attrs = append(attrs, attr.SlogConnectionProblemContext(printable(strings.Join(notes, " · "))))
+		}
 		r.logger.InfoContext(ctx, Message, attrs...)
+	}
+}
+
+// literal marks slugs as code, so Slack shows them as written; a backtick is dropped so it cannot end the mark.
+func literal(s string) string {
+	s = strings.ReplaceAll(oneLine(s), "`", "")
+	if s == "" {
+		return ""
+	}
+	return "`" + s + "`"
+}
+
+// slackEscaper escapes what Slack reads as markup: the alert prints these values raw, and an
+// issuer host an organization sets can hold "<!channel>".
+var slackEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
+
+// printable keeps a value to its line and escapes it for Slack, for the attributes the alert prints raw.
+func printable(s string) string {
+	return slackEscaper.Replace(oneLine(s))
+}
+
+// times is when the problem started, last failed and its server last answered, short: a date only
+// where the day changes, and a year on every date when they span more than one UTC year. A zero
+// success is left out.
+func times(p problems.Problem, success time.Time) string {
+	since, last := p.Since.UTC(), p.LastFailedAt.UTC()
+	years := since.Year() != last.Year() || (!success.IsZero() && success.UTC().Year() != last.Year())
+	first := "Since " + shortTime(since, time.Time{}, years) + " UTC"
+	if p.SinceStart == mcpconnectionattempts.StartEarliestSeen {
+		first += " or earlier"
+	}
+	out := []string{first, "last failure " + shortTime(last, since, years)}
+	if !success.IsZero() {
+		out = append(out, "last success "+shortTime(success, last, years))
+	}
+	return strings.Join(out, " · ")
+}
+
+// shortTime writes t to the minute in UTC, without its date when it falls on after's day, with its year when years.
+func shortTime(t, after time.Time, years bool) string {
+	t, after = t.UTC(), after.UTC()
+	switch {
+	case !after.IsZero() && t.Year() == after.Year() && t.YearDay() == after.YearDay():
+		return t.Format("15:04")
+	case years:
+		return t.Format("Jan 2 2006 15:04")
+	default:
+		return t.Format("Jan 2 15:04")
 	}
 }
 

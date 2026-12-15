@@ -78,6 +78,9 @@ func TestLog_NamesTheServerProviderAppsAndLastSuccess(t *testing.T) {
 	server, provider := f.liveServer(org, project, "linear-"+uuid.NewString()[:8], "Linear")
 	since, last, answered := f.at.Add(-3*time.Hour), f.at.Add(-time.Hour), f.at.Add(-30*time.Minute)
 	two := signInProblem(server, since, last, answered, mcpconnectionattempts.FamilyClaudeCode, mcpconnectionattempts.FamilyCursor)
+	for i := range two.Episodes {
+		two.Episodes[i].Reason = mcpconnectionattempts.CodeProviderRejected.String()
+	}
 	three := signInProblem(server, since, last, time.Time{}, mcpconnectionattempts.FamilyClaudeCode, mcpconnectionattempts.FamilyCursor, mcpconnectionattempts.FamilyCodexCLI)
 	three.SinceStart = mcpconnectionattempts.StartEarliestSeen
 	spread := signInProblem(server, since, last, answered, mcpconnectionattempts.FamilyClaudeCode)
@@ -111,15 +114,26 @@ func TestLog_NamesTheServerProviderAppsAndLastSuccess(t *testing.T) {
 	require.True(t, ok)
 	require.Contains(t, summary, slug, "named by slug")
 	require.NotContains(t, summary, "Linear", "never by its display name")
+	require.Equal(t, "`acme · default · "+slug+"`", line[string(attr.ConnectionProblemTitleKey)], "slugs as code, the project kept")
+	rejected, ok := mcpconnectionattempts.MeaningOf(mcpconnectionattempts.CodeProviderRejected.String())
+	require.True(t, ok)
+	require.Equal(t, "2 people can't connect to this server. Connecting to the service fails. "+rejected.WhatHappenedForAdmin+" Advice to people: "+rejected.WhatToDo, line[string(attr.ConnectionProblemTextKey)], "the title names the server; everyone shares one reason on it")
+	require.Equal(t, "Apps: Claude Code, Cursor · provider now: `"+provider+"`", line[string(attr.ConnectionProblemContextKey)])
+	clock := `(?:[A-Z][a-z]{2} \d{1,2} (?:\d{4} )?)?\d{2}:\d{2}`
+	require.Regexp(t, `^Since [A-Z][a-z]{2} \d{1,2} (?:\d{4} )?\d{2}:\d{2} UTC · last failure `+clock+` · last success `+clock+`$`, line[string(attr.ConnectionProblemTimesKey)])
 
 	line = byKey[three.ID]
+	require.Equal(t, "3 people can't connect to this server. Connecting to the service fails. Point of contact: "+mcpconnectionattempts.WhoProvider.Contact()+".", line[string(attr.ConnectionProblemTextKey)], "no reason was recorded, so no cause and no advice")
 	require.NotContains(t, line, string(attr.ConnectionProblemAppsKey), "three apps say nothing about which is at fault")
 	require.NotContains(t, line, string(attr.ConnectionProblemLastSuccessAtKey), "never answered")
 	require.Equal(t, "provider now: "+provider, line[string(attr.ConnectionProblemDetailsKey)])
+	require.Equal(t, "provider now: `"+provider+"`", line[string(attr.ConnectionProblemContextKey)])
+	require.Regexp(t, `^Since .+ UTC or earlier · last failure `+clock+`$`, line[string(attr.ConnectionProblemTimesKey)])
 	require.Equal(t, since.UTC().Format(attr.ConnectionProblemTimeLayout)+" or earlier", line[string(attr.ConnectionProblemFirstFailureAtKey)], "its start was not read")
 
 	line = byKey[spread.ID]
 	require.Equal(t, "acme / default", line[string(attr.ConnectionProblemWhereKey)], "on more than one server")
+	require.Equal(t, "`acme · default`", line[string(attr.ConnectionProblemTitleKey)], "on more than one server")
 	require.NotContains(t, line, string(attr.McpServerSlugKey))
 	require.NotContains(t, line, string(attr.ConnectionProblemLastSuccessAtKey))
 
@@ -152,7 +166,10 @@ func TestLog_WritesTheLineWhenNamesCannotBeRead(t *testing.T) {
 	require.Equal(t, server.String(), line[string(attr.McpServerSlugKey)])
 	require.Equal(t, org+" / "+project.String()+" / "+server.String(), line[string(attr.ConnectionProblemWhereKey)])
 	require.NotEmpty(t, line[string(attr.ConnectionProblemSummaryKey)], "worded generically")
-	for _, absent := range []string{string(attr.ConnectionProblemSignInProviderKey), string(attr.ConnectionProblemAppsKey), string(attr.ConnectionProblemDetailsKey)} {
+	require.Equal(t, "`"+org+" · "+project.String()+" · "+server.String()+"`", line[string(attr.ConnectionProblemTitleKey)])
+	require.NotEmpty(t, line[string(attr.ConnectionProblemTextKey)])
+	require.NotEmpty(t, line[string(attr.ConnectionProblemTimesKey)])
+	for _, absent := range []string{string(attr.ConnectionProblemSignInProviderKey), string(attr.ConnectionProblemAppsKey), string(attr.ConnectionProblemDetailsKey), string(attr.ConnectionProblemContextKey)} {
 		require.NotContains(t, line, absent)
 	}
 }
@@ -180,10 +197,39 @@ func TestLog_NeverWritesTheServerDisplayName(t *testing.T) {
 	for _, part := range []string{"Pay", "<!channel>", "`now`", "example.com", "_x_"} {
 		require.NotContains(t, string(raw), part)
 	}
-	for _, k := range []attribute.Key{attr.ConnectionProblemSummaryKey, attr.ConnectionProblemWhereKey, attr.ConnectionProblemDetailsKey} {
+	require.Contains(t, got[0][string(attr.ConnectionProblemTitleKey)], slug)
+	for _, k := range []attribute.Key{attr.ConnectionProblemSummaryKey, attr.ConnectionProblemWhereKey, attr.ConnectionProblemDetailsKey, attr.ConnectionProblemTitleKey, attr.ConnectionProblemTextKey, attr.ConnectionProblemTimesKey, attr.ConnectionProblemContextKey} {
 		value, ok := got[0][string(k)].(string)
 		require.True(t, ok, k)
 		require.NotContains(t, value, "\n", k)
+	}
+}
+
+// The alert prints these lines raw: a sign-in host an organization sets cannot mention a channel or add a link.
+func TestLog_EscapesSlackMarkupInPrintedLines(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	org, project := f.project("enterprise", true)
+	one, _ := f.liveServer(org, project, "first-"+uuid.NewString()[:8], "First")
+	other, _ := f.liveServer(org, project, "second-"+uuid.NewString()[:8], "Second")
+	problem := signInProblem(one, f.at.Add(-2*time.Hour), f.at.Add(-time.Hour), time.Time{}, mcpconnectionattempts.FamilyClaudeCode)
+	problem.Episodes = append(problem.Episodes, signInProblem(other, f.at.Add(-2*time.Hour), f.at.Add(-time.Hour), time.Time{}, mcpconnectionattempts.FamilyCursor).Episodes...)
+	problem.Rule, problem.Scope = problems.RuleSameService, problems.Scope{Kind: problems.ScopeService, Key: "https://<!channel>&<https://example.com|x>"}
+
+	f.logProject(t.Context(), problemalerts.Project{
+		OrganizationID: org, OrganizationSlug: "acme", ProjectID: project, ProjectSlug: "default", AccountType: "enterprise",
+		Problems: []problems.Problem{problem}, Grouped: problems.Grouped{Problems: nil},
+	})
+	got := f.reported(org)
+	require.Len(t, got, 1)
+	text, ok := got[0][string(attr.ConnectionProblemTextKey)].(string)
+	require.True(t, ok)
+	require.Contains(t, text, "&lt;!channel&gt;", "escaped, still readable")
+	for _, k := range []attribute.Key{attr.ConnectionProblemTitleKey, attr.ConnectionProblemTextKey, attr.ConnectionProblemTimesKey, attr.ConnectionProblemContextKey} {
+		if value, ok := got[0][string(k)].(string); ok {
+			require.NotContains(t, value, "<", k)
+			require.NotContains(t, value, ">", k)
+		}
 	}
 }
 

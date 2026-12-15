@@ -1003,6 +1003,14 @@ const (
 	ConnectionProblemSignInProviderKey = attribute.Key("gram.connection.problem.sign_in_provider")
 	// ConnectionProblemAppsKey are the names of the apps of a suspected connection problem, when it has at most two.
 	ConnectionProblemAppsKey = attribute.Key("gram.connection.problem.apps")
+	// ConnectionProblemTitleKey is the first line of a suspected connection problem's alert: organization and MCP server slugs, else project slug.
+	ConnectionProblemTitleKey = attribute.Key("gram.connection.problem.title")
+	// ConnectionProblemTextKey is a suspected connection problem's summary, cause and who fixes it, as alert sentences.
+	ConnectionProblemTextKey = attribute.Key("gram.connection.problem.text")
+	// ConnectionProblemTimesKey joins a suspected connection problem's first and last failure and last success, short, for alerts.
+	ConnectionProblemTimesKey = attribute.Key("gram.connection.problem.times")
+	// ConnectionProblemContextKey joins a suspected connection problem's labelled apps and sign-in provider, for alerts.
+	ConnectionProblemContextKey = attribute.Key("gram.connection.problem.context")
 	// ConnectionProblemAlertsCandidatesKey counts the projects a problem alerts run found with recent failures.
 	ConnectionProblemAlertsCandidatesKey = attribute.Key("gram.connection.problem_alerts.candidates")
 	// ConnectionProblemAlertsReadKey counts the projects a problem alerts run read.
@@ -3762,6 +3770,18 @@ func SlogConnectionProblemWhere(v string) slog.Attr {
 }
 func SlogConnectionProblemDetails(v string) slog.Attr {
 	return slog.String(string(ConnectionProblemDetailsKey), v)
+}
+func SlogConnectionProblemTitle(v string) slog.Attr {
+	return slog.String(string(ConnectionProblemTitleKey), v)
+}
+func SlogConnectionProblemText(v string) slog.Attr {
+	return slog.String(string(ConnectionProblemTextKey), v)
+}
+func SlogConnectionProblemTimes(v string) slog.Attr {
+	return slog.String(string(ConnectionProblemTimesKey), v)
+}
+func SlogConnectionProblemContext(v string) slog.Attr {
+	return slog.String(string(ConnectionProblemContextKey), v)
 }
 
 // ConnectionProblemTimeLayout is how suspected connection problem times are written, to the minute, for alert messages.

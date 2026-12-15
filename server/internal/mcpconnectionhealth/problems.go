@@ -502,7 +502,7 @@ func problemView(n names, p problems.Problem, serverID string) (*gen.SuspectedPr
 		PeopleCount:         int64(p.People),
 		PeopleOnServerCount: nil,
 		Headline:            headline(n, p, scope.Name),
-		Fact:                fact(n, p),
+		Fact:                fact(n, p, false),
 		Filters:             filters,
 	}
 	if serverID != "" {

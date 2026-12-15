@@ -238,8 +238,9 @@ func TestCatalog_EveryCodeHasAMeaningPeopleCanRead(t *testing.T) {
 			require.LessOrEqual(t, len(meaning.WhatHappened), maxMessageBytes)
 			require.LessOrEqual(t, len(meaning.WhatToDo), maxMessageBytes)
 			require.NotEmpty(t, meaning.WhoFixes.WhoToAsk(), "says who to ask")
+			require.NotEmpty(t, meaning.WhoFixes.Contact(), "names a contact")
 			require.NotEmpty(t, meaning.result.String())
-			for _, text := range []string{meaning.WhatHappened, meaning.WhatToDo} {
+			for _, text := range []string{meaning.WhatHappened, meaning.WhatToDo, meaning.WhoFixes.Contact()} {
 				for word := range strings.SplitSeq(jargon, "|") {
 					require.NotContains(t, strings.ToLower(text), word)
 				}

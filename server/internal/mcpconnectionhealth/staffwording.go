@@ -20,6 +20,8 @@ type StaffProblem struct {
 // StaffWording is a problem in the dashboard's words, with people hidden.
 type StaffWording struct {
 	Headline string
+	// AlertText is the headline, fact and advice for a staff alert, with names literal. Only worded by slug.
+	AlertText string
 	// ServerName names the problem's live MCP server, empty when it has none.
 	ServerName string
 	// ServerSlug is the slug of the problem's live MCP server, empty when it has none or no slug.
@@ -40,18 +42,37 @@ func WordForStaff(ctx context.Context, db repo.DBTX, organizationID string, proj
 	if err != nil {
 		n = names{servers: map[string][]repo.ListServerNamesRow{}, people: map[string]person{}, providers: map[string]string{}, hidden: &anonymous{labels: map[string]int{}, problemKey: nil, unnumbered: false}}
 	}
-	worded := n
+	worded, literally := n, n
 	if bySlug {
 		worded.servers = namedBySlug(n.servers, organizationID, projectID)
+		literally.servers = namedLiterally(worded.servers, organizationID, projectID)
 	}
 	out := make([]StaffWording, len(ps))
 	for i, p := range ps {
 		out[i].Headline = headline(worded, p.Problem, scopeName(worded, p.Problem))
+		if bySlug {
+			out[i].AlertText = alertText(literally, p.Problem, p.ServerID != "")
+		}
 		if row, ok := n.lookup(p.ServerID, "mcp"); ok && row.Kind == "mcp" {
 			out[i].ServerName, out[i].ServerSlug = row.Name, row.Slug
 		}
 	}
 	return out, err
+}
+
+// namedLiterally marks every server name as literal, except the Organization and Project Gateways'.
+func namedLiterally(servers map[string][]repo.ListServerNamesRow, organizationID string, projectID uuid.UUID) map[string][]repo.ListServerNamesRow {
+	ours := map[uuid.UUID]bool{orggateway.GatewayID(organizationID): true, orggateway.ProjectGatewayID(organizationID, projectID): true}
+	out := make(map[string][]repo.ListServerNamesRow, len(servers))
+	for id, rows := range servers {
+		for _, row := range rows {
+			if !ours[row.ID] {
+				row.Name = literal(row.Name)
+			}
+			out[id] = append(out[id], row)
+		}
+	}
+	return out
 }
 
 // namedBySlug names every server row by its slug, else its id. The Organization and Project

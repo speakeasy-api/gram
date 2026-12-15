@@ -54,6 +54,26 @@ func (w WhoFixes) WhoToAsk() string {
 	}
 }
 
+// Contact names the party to start with, for staff: who owns the fix, not what fixes it.
+func (w WhoFixes) Contact() string {
+	switch w {
+	case WhoPerson:
+		return "each person"
+	case WhoAdmin:
+		return "an organization admin"
+	case WhoProvider:
+		return "the service provider, through an organization admin"
+	case WhoApp:
+		return "the team that makes the AI app"
+	case WhoSpeakeasy:
+		return "Speakeasy support"
+	case WhoNobody:
+		return ""
+	default:
+		return ""
+	}
+}
+
 // Step names a stage of an attempt. Counts are comparable only within a step.
 type Step struct{ name string }
 

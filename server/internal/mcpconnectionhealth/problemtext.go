@@ -102,8 +102,10 @@ func headline(n names, p problems.Problem, scope string) string {
 	return fill(headlines[p.Rule][part], "{people}", fmt.Sprintf("%d people", p.People), "{scope}", scope, "{place}", place)
 }
 
-// fact states what failed in plain words, using the catalog's own sentences.
-func fact(n names, p problems.Problem) string {
+// fact states what failed in plain words, using the catalog's own sentences. For an alert it names
+// a service literally and always states that requests fail, so the failing stage is never left to
+// the catalog's sentence alone.
+func fact(n names, p problems.Problem, alert bool) string {
 	if stoppedConnections(p) {
 		return strings.Join(append(sharedAppFact(p, false), fill(factStopped, "{server}", scopeServer(n, p), "{days}", strconv.Itoa(int(problems.RecentUse/(24*time.Hour)))), AdminLookAdvice), " ")
 	}
@@ -125,6 +127,9 @@ func fact(n names, p problems.Problem) string {
 	switch {
 	case p.Rule == problems.RuleSameService:
 		service = hostOf(p.Scope.Key)
+		if alert {
+			service = literal(service)
+		}
 		server, several = "servers using "+service, "the servers using "+service
 	case servers > 1 && named:
 		server = "these servers"
@@ -133,14 +138,7 @@ func fact(n names, p problems.Problem) string {
 	case named:
 		server = "this server"
 	}
-	// The catalog's administrator sentence is about one attempt on one server. Its
-	// person-facing sentence speaks to the person, so the fact line never uses it.
-	reason := sharedReason(p)
-	meaning, _ := mcpconnectionattempts.MeaningOf(reason)
-	adminSentence := ""
-	if reason != "" && servers == 1 {
-		adminSentence = meaning.WhatHappenedForAdmin
-	}
+	adminSentence := adminCause(p)
 	switch {
 	case p.Part == mcpconnectionattempts.PartAppSignIn && !slices.ContainsFunc(p.Episodes, func(e mcpconnectionattempts.FailingPerson) bool { return !problems.MissingConnection(e) }):
 		if adminSentence == "" {
@@ -162,6 +160,9 @@ func fact(n names, p problems.Problem) string {
 		out = append(out, fill(serviceFact(p), "{service}", service, "{server}", server))
 	// What a server returned is not proof it is down: say what was recorded.
 	case adminSentence != "":
+		if alert {
+			out = append(out, fill(factRequestsFail, "{server}", server))
+		}
 		out = append(out, adminSentence)
 		adminSentence = ""
 	default:
@@ -185,6 +186,64 @@ func fact(n names, p problems.Problem) string {
 		}
 	}
 	return strings.Join(out, " ")
+}
+
+// alertText words a problem for a staff alert: the headline, the fact and advice. Names are literal,
+// and a problem on the alert's one server calls it "this server", since the alert's title names it.
+func alertText(n names, p problems.Problem, onServer bool) string {
+	scope := scopeName(n, p)
+	switch {
+	case p.Scope.Kind == problems.ScopeServer && onServer:
+		scope = "this server"
+	case p.Scope.Kind == problems.ScopeService:
+		scope = literal(scope)
+	}
+	out := []string{headline(n, p, scope) + ".", fact(n, p, true)}
+	if advice := alertAdvice(p); advice != "" {
+		out = append(out, advice)
+	}
+	return strings.Join(slices.DeleteFunc(out, func(s string) bool { return s == "" }), " ")
+}
+
+// alertAdvice is what the catalog tells everyone sharing one reason to do, else who to start with.
+// Connections that stopped after recent use get none: their fact already asks an admin to look.
+func alertAdvice(p problems.Problem) string {
+	if stoppedConnections(p) {
+		return ""
+	}
+	if len(p.Episodes) > 0 {
+		if meaning, ok := mcpconnectionattempts.MeaningOf(sharedReason(p)); ok && meaning.WhatToDo != "" {
+			return "Advice to people: " + meaning.WhatToDo
+		}
+	}
+	if contact := p.WhoFixes.Contact(); contact != "" {
+		return "Point of contact: " + contact + "."
+	}
+	return ""
+}
+
+// literal marks a name as code, so a chat renders it as written; a backtick is dropped so it cannot end the mark.
+func literal(s string) string {
+	s = strings.ReplaceAll(s, "`", "")
+	if s == "" {
+		return ""
+	}
+	return "`" + s + "`"
+}
+
+// adminCause is the catalog's administrator sentence for the reason every person shares, empty when
+// they differ or fail on more than one server: the sentence is about one attempt on one server. Its
+// person-facing sentence speaks to the person, so neither the fact line nor staff use it.
+func adminCause(p problems.Problem) string {
+	if len(p.Episodes) == 0 || problemServers(p) != 1 {
+		return ""
+	}
+	reason := sharedReason(p)
+	if reason == "" {
+		return ""
+	}
+	meaning, _ := mcpconnectionattempts.MeaningOf(reason)
+	return meaning.WhatHappenedForAdmin
 }
 
 // serviceFact names the step the service failures were recorded on: signing in, a

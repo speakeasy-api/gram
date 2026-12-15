@@ -516,3 +516,86 @@ func TestProblemViews_SayWhetherSinceIsAStart(t *testing.T) {
 	view, _ = problemView(n, p, "")
 	require.Equal(t, gen.SuspectedProblemStart("first_failure"), *view.SinceStart)
 }
+
+// Staff read the catalog's cause only when everyone shares one reason on one server, as the fact line does.
+func TestAdminCause_OnlyForOneSharedReasonOnOneServer(t *testing.T) {
+	t.Parallel()
+	episode := func(server string, reason mcpconnectionattempts.Code) mcpconnectionattempts.FailingPerson {
+		return mcpconnectionattempts.FailingPerson{Episode: mcpconnectionattempts.Episode{ServerKind: "mcp", ServerID: server, Reason: reason.String()}}
+	}
+	rejected, ok := mcpconnectionattempts.MeaningOf(mcpconnectionattempts.CodeProviderRejected.String())
+	require.True(t, ok)
+	one, other := uuid.NewString(), uuid.NewString()
+
+	require.Equal(t, rejected.WhatHappenedForAdmin, adminCause(problems.Problem{Episodes: []mcpconnectionattempts.FailingPerson{episode(one, mcpconnectionattempts.CodeProviderRejected), episode(one, mcpconnectionattempts.CodeProviderRejected)}}))
+	require.Empty(t, adminCause(problems.Problem{Episodes: []mcpconnectionattempts.FailingPerson{episode(one, mcpconnectionattempts.CodeExpired), episode(one, mcpconnectionattempts.CodeProviderRejected)}}), "reasons differ")
+	require.Empty(t, adminCause(problems.Problem{Episodes: []mcpconnectionattempts.FailingPerson{episode(one, mcpconnectionattempts.CodeProviderRejected), episode(other, mcpconnectionattempts.CodeProviderRejected)}}), "two servers")
+	require.Empty(t, adminCause(problems.Problem{}), "no episodes")
+}
+
+// A staff alert states where a problem fails, gives the catalog's advice for a shared reason and
+// otherwise names a contact, and keeps the dashboard's word on connections that stopped after use.
+func TestAlertText_StageAdviceAndContact(t *testing.T) {
+	t.Parallel()
+	wiki := uuid.New()
+	n := names{servers: map[string][]repo.ListServerNamesRow{wiki.String(): {{ID: wiki, Name: "`_wiki_`", Kind: "mcp"}}}, people: map[string]person{}}
+	ep := func(subject string, step mcpconnectionattempts.Step, reason mcpconnectionattempts.Code) mcpconnectionattempts.FailingPerson {
+		return mcpconnectionattempts.FailingPerson{Episode: mcpconnectionattempts.Episode{SubjectURN: subject, ServerKind: "mcp", ServerID: wiki.String(), Step: step.String(), Reason: reason.String(), OpeningReason: reason.String()}}
+	}
+	onWiki := func(part mcpconnectionattempts.Part, who mcpconnectionattempts.WhoFixes, episodes ...mcpconnectionattempts.FailingPerson) problems.Problem {
+		return problems.Problem{Rule: problems.RuleSameServer, Scope: problems.Scope{Kind: problems.ScopeServer, Key: wiki.String()}, Part: part, WhoFixes: who, People: len(episodes), Episodes: episodes}
+	}
+	meaning := func(code mcpconnectionattempts.Code) mcpconnectionattempts.Meaning {
+		m, ok := mcpconnectionattempts.MeaningOf(code.String())
+		require.True(t, ok)
+		return m
+	}
+	unreachable := meaning(mcpconnectionattempts.CodeProviderUnreachable)
+
+	signIn := alertText(n, onWiki(mcpconnectionattempts.PartServiceSignIn, unreachable.WhoFixes,
+		ep("user:a", mcpconnectionattempts.StepProviderToken, mcpconnectionattempts.CodeProviderUnreachable), ep("user:b", mcpconnectionattempts.StepProviderToken, mcpconnectionattempts.CodeProviderUnreachable)), true)
+	request := alertText(n, onWiki(mcpconnectionattempts.PartServer, unreachable.WhoFixes,
+		ep("user:a", mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeProviderUnreachable), ep("user:b", mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeProviderUnreachable)), true)
+	require.Contains(t, signIn, "Signing in to the service fails.")
+	require.Contains(t, request, "Requests to this server are failing. "+unreachable.WhatHappenedForAdmin)
+	require.NotEqual(t, signIn, request, "the stage tells the two apart")
+	require.True(t, strings.HasPrefix(request, "2 people can't connect to this server. "), "the alert's title names the server")
+
+	limited := alertText(n, onWiki(mcpconnectionattempts.PartServer, mcpconnectionattempts.WhoProvider,
+		ep("user:a", mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeProviderRateLimited), ep("user:b", mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeProviderRateLimited)), true)
+	require.True(t, strings.HasSuffix(limited, " Advice to people: "+meaning(mcpconnectionattempts.CodeProviderRateLimited).WhatToDo), limited)
+	require.NotContains(t, limited, "Point of contact")
+
+	mixed := alertText(n, onWiki(mcpconnectionattempts.PartServer, mcpconnectionattempts.WhoProvider,
+		ep("user:a", mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeProviderRateLimited), ep("user:b", mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeProviderUnreachable)), true)
+	require.True(t, strings.HasSuffix(mixed, " Point of contact: "+mcpconnectionattempts.WhoProvider.Contact()+"."), mixed)
+	require.NotContains(t, mixed, "Advice to people")
+
+	stopped := onWiki(mcpconnectionattempts.PartAppSignIn, mcpconnectionattempts.WhoPerson,
+		ep("user:a", mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.CodeInvalidRemoteSession), ep("user:b", mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.CodeInvalidRemoteSession))
+	require.True(t, stoppedConnections(stopped))
+	stoppedText := alertText(n, stopped, true)
+	require.True(t, strings.HasSuffix(stoppedText, AdminLookAdvice), stoppedText)
+	require.NotContains(t, stoppedText, "Point of contact")
+	require.NotContains(t, stoppedText, "Advice to people")
+	require.Contains(t, stoppedText, "`_wiki_`", "the fact names the server as code")
+
+	elsewhere := alertText(n, onWiki(mcpconnectionattempts.PartServer, mcpconnectionattempts.WhoProvider, ep("user:a", mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeProviderUnreachable)), false)
+	require.True(t, strings.HasPrefix(elsewhere, "1 people can't connect to `_wiki_`. "), "without the server in the title, it is named")
+
+	service := alertText(n, problems.Problem{Rule: problems.RuleSameService, Scope: problems.Scope{Kind: problems.ScopeService, Key: "https://auth.example.com"}, Part: mcpconnectionattempts.PartServiceSignIn, WhoFixes: mcpconnectionattempts.WhoProvider, People: 1,
+		Episodes: []mcpconnectionattempts.FailingPerson{ep("user:a", mcpconnectionattempts.StepProviderToken, mcpconnectionattempts.CodeProviderUnreachable)}}, false)
+	require.Contains(t, service, "`auth.example.com`", "a host is code")
+}
+
+// The dashboard's fact line is unchanged by the alert's: it leaves the stage to the catalog's sentence.
+func TestFact_DashboardKeepsTheCatalogSentenceAlone(t *testing.T) {
+	t.Parallel()
+	wiki := uuid.New()
+	n := names{servers: map[string][]repo.ListServerNamesRow{wiki.String(): {{ID: wiki, Name: "Wiki", Kind: "mcp"}}}, people: map[string]person{}}
+	e := mcpconnectionattempts.FailingPerson{Episode: mcpconnectionattempts.Episode{SubjectURN: "user:a", ServerKind: "mcp", ServerID: wiki.String(), Step: mcpconnectionattempts.StepMCPRequest.String(), Reason: mcpconnectionattempts.CodeProviderUnreachable.String()}}
+	p := problems.Problem{Rule: problems.RuleSameServer, Scope: problems.Scope{Kind: problems.ScopeServer, Key: wiki.String()}, Part: mcpconnectionattempts.PartServer, People: 1, Episodes: []mcpconnectionattempts.FailingPerson{e}}
+	m, _ := mcpconnectionattempts.MeaningOf(mcpconnectionattempts.CodeProviderUnreachable.String())
+	require.Equal(t, m.WhatHappenedForAdmin, fact(n, p, false))
+	require.Equal(t, "Requests to this server are failing. "+m.WhatHappenedForAdmin, fact(n, p, true))
+}
