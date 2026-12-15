@@ -1,0 +1,25 @@
+{
+  "server": {
+    "name": "com.workos/mcp",
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+    "description": "WorkOS's hosted MCP server for organizations, users, and SSO connections.",
+    "remotes": [
+      {
+        "url": "https://mcp.workos.com/mcp",
+        "type": "streamable-http"
+      }
+    ],
+    "title": "WorkOS",
+    "version": "2.0.0",
+    "websiteUrl": "https://workos.com"
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "documentationUrl": "https://workos.com/docs/mcp",
+      "authDiscoveryStatus": "complete",
+      "authSetup": "dcr",
+      "supportsCimd": true,
+      "supportsDcr": true
+    }
+  }
+}
