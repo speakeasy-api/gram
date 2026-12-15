@@ -226,6 +226,17 @@ func FromPGTimestamptz(t pgtype.Timestamptz) string {
 	return t.Time.UTC().Format(time.RFC3339)
 }
 
+// PtrFromPGTimestamptz converts a pgtype.Timestamptz to a UTC *time.Time. If
+// the value is not valid, it returns nil.
+func PtrFromPGTimestamptz(t pgtype.Timestamptz) *time.Time {
+	if !t.Valid {
+		return nil
+	}
+
+	value := t.Time.UTC()
+	return &value
+}
+
 // PtrToPGInterval converts a *time.Duration to a pgtype.Interval. If the
 // pointer is nil, the result has Valid set to false (which becomes SQL NULL).
 func PtrToPGInterval(d *time.Duration) pgtype.Interval {

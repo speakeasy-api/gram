@@ -1634,4 +1634,5 @@ var _ = Service("admin", func() {
 	organizationEncryptionMethods()
 	pluginRepositoryMigrationMethods()
 	organizationUserSessionIssuerMethods()
+	dcrRolloutMethods()
 })

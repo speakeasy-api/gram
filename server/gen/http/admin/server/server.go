@@ -193,6 +193,9 @@ type Server struct {
 	MigrateOrganizationUserSessionIssuer             http.Handler
 	CountOrganizationsWithoutUserSessionIssuer       http.Handler
 	CreateDefaultUserSessionIssuers                  http.Handler
+	GetOrganizationDcrUsage                          http.Handler
+	PreviewDcrAdmissionChange                        http.Handler
+	SetDcrAdmissionMode                              http.Handler
 }
 
 // MountPoint holds information about the mounted endpoints.
@@ -394,6 +397,9 @@ func New(
 			{"MigrateOrganizationUserSessionIssuer", "POST", "/admin/user-session-issuers.migrateOrganizationIssuer"},
 			{"CountOrganizationsWithoutUserSessionIssuer", "GET", "/admin/user-session-issuers.countOrganizationsWithoutIssuer"},
 			{"CreateDefaultUserSessionIssuers", "POST", "/admin/user-session-issuers.createDefaultIssuers"},
+			{"GetOrganizationDcrUsage", "GET", "/admin/organization.dcrUsage"},
+			{"PreviewDcrAdmissionChange", "GET", "/admin/organization.dcrAdmissionPreview"},
+			{"SetDcrAdmissionMode", "POST", "/admin/organization.setDcrAdmissionMode"},
 		},
 		Login:                                            NewLoginHandler(e.Login, mux, decoder, encoder, errhandler, formatter),
 		Callback:                                         NewCallbackHandler(e.Callback, mux, decoder, encoder, errhandler, formatter),
@@ -567,6 +573,9 @@ func New(
 		MigrateOrganizationUserSessionIssuer:             NewMigrateOrganizationUserSessionIssuerHandler(e.MigrateOrganizationUserSessionIssuer, mux, decoder, encoder, errhandler, formatter),
 		CountOrganizationsWithoutUserSessionIssuer:       NewCountOrganizationsWithoutUserSessionIssuerHandler(e.CountOrganizationsWithoutUserSessionIssuer, mux, decoder, encoder, errhandler, formatter),
 		CreateDefaultUserSessionIssuers:                  NewCreateDefaultUserSessionIssuersHandler(e.CreateDefaultUserSessionIssuers, mux, decoder, encoder, errhandler, formatter),
+		GetOrganizationDcrUsage:                          NewGetOrganizationDcrUsageHandler(e.GetOrganizationDcrUsage, mux, decoder, encoder, errhandler, formatter),
+		PreviewDcrAdmissionChange:                        NewPreviewDcrAdmissionChangeHandler(e.PreviewDcrAdmissionChange, mux, decoder, encoder, errhandler, formatter),
+		SetDcrAdmissionMode:                              NewSetDcrAdmissionModeHandler(e.SetDcrAdmissionMode, mux, decoder, encoder, errhandler, formatter),
 	}
 }
 
@@ -747,6 +756,9 @@ func (s *Server) Use(m func(http.Handler) http.Handler) {
 	s.MigrateOrganizationUserSessionIssuer = m(s.MigrateOrganizationUserSessionIssuer)
 	s.CountOrganizationsWithoutUserSessionIssuer = m(s.CountOrganizationsWithoutUserSessionIssuer)
 	s.CreateDefaultUserSessionIssuers = m(s.CreateDefaultUserSessionIssuers)
+	s.GetOrganizationDcrUsage = m(s.GetOrganizationDcrUsage)
+	s.PreviewDcrAdmissionChange = m(s.PreviewDcrAdmissionChange)
+	s.SetDcrAdmissionMode = m(s.SetDcrAdmissionMode)
 }
 
 // MethodNames returns the methods served.
@@ -926,6 +938,9 @@ func Mount(mux goahttp.Muxer, h *Server) {
 	MountMigrateOrganizationUserSessionIssuerHandler(mux, h.MigrateOrganizationUserSessionIssuer)
 	MountCountOrganizationsWithoutUserSessionIssuerHandler(mux, h.CountOrganizationsWithoutUserSessionIssuer)
 	MountCreateDefaultUserSessionIssuersHandler(mux, h.CreateDefaultUserSessionIssuers)
+	MountGetOrganizationDcrUsageHandler(mux, h.GetOrganizationDcrUsage)
+	MountPreviewDcrAdmissionChangeHandler(mux, h.PreviewDcrAdmissionChange)
+	MountSetDcrAdmissionModeHandler(mux, h.SetDcrAdmissionMode)
 }
 
 // Mount configures the mux to serve the admin endpoints.
@@ -10161,6 +10176,167 @@ func NewCreateDefaultUserSessionIssuersHandler(
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
 		ctx = context.WithValue(ctx, goa.MethodKey, "createDefaultUserSessionIssuers")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountGetOrganizationDcrUsageHandler configures the mux to serve the "admin"
+// service "getOrganizationDcrUsage" endpoint.
+func MountGetOrganizationDcrUsageHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("GET", "/admin/organization.dcrUsage", f)
+}
+
+// NewGetOrganizationDcrUsageHandler creates a HTTP handler which loads the
+// HTTP request and calls the "admin" service "getOrganizationDcrUsage"
+// endpoint.
+func NewGetOrganizationDcrUsageHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeGetOrganizationDcrUsageRequest(mux, decoder)
+		encodeResponse = EncodeGetOrganizationDcrUsageResponse(encoder)
+		encodeError    = EncodeGetOrganizationDcrUsageError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "getOrganizationDcrUsage")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountPreviewDcrAdmissionChangeHandler configures the mux to serve the
+// "admin" service "previewDcrAdmissionChange" endpoint.
+func MountPreviewDcrAdmissionChangeHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("GET", "/admin/organization.dcrAdmissionPreview", f)
+}
+
+// NewPreviewDcrAdmissionChangeHandler creates a HTTP handler which loads the
+// HTTP request and calls the "admin" service "previewDcrAdmissionChange"
+// endpoint.
+func NewPreviewDcrAdmissionChangeHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodePreviewDcrAdmissionChangeRequest(mux, decoder)
+		encodeResponse = EncodePreviewDcrAdmissionChangeResponse(encoder)
+		encodeError    = EncodePreviewDcrAdmissionChangeError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "previewDcrAdmissionChange")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountSetDcrAdmissionModeHandler configures the mux to serve the "admin"
+// service "setDcrAdmissionMode" endpoint.
+func MountSetDcrAdmissionModeHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/admin/organization.setDcrAdmissionMode", f)
+}
+
+// NewSetDcrAdmissionModeHandler creates a HTTP handler which loads the HTTP
+// request and calls the "admin" service "setDcrAdmissionMode" endpoint.
+func NewSetDcrAdmissionModeHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeSetDcrAdmissionModeRequest(mux, decoder)
+		encodeResponse = EncodeSetDcrAdmissionModeResponse(encoder)
+		encodeError    = EncodeSetDcrAdmissionModeError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "setDcrAdmissionMode")
 		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
 		payload, err := decodeRequest(r)
 		if err != nil {

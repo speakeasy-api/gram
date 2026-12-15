@@ -1086,6 +1086,19 @@ type CreateDefaultUserSessionIssuersRequestBody struct {
 	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty" xml:"cursor,omitempty"`
 }
 
+// SetDcrAdmissionModeRequestBody is the type of the "admin" service
+// "setDcrAdmissionMode" endpoint HTTP request body.
+type SetDcrAdmissionModeRequestBody struct {
+	// Exact organization ID.
+	OrganizationID *string `form:"organization_id,omitempty" json:"organization_id,omitempty" xml:"organization_id,omitempty"`
+	// Exact MCP sign-in ID. Omit to cover every MCP sign-in the organization owns.
+	IssuerID *string `form:"issuer_id,omitempty" json:"issuer_id,omitempty" xml:"issuer_id,omitempty"`
+	// DCR admission mode to store.
+	DcrMode *string `form:"dcr_mode,omitempty" json:"dcr_mode,omitempty" xml:"dcr_mode,omitempty"`
+	// fingerprint from previewDcrAdmissionChange.
+	ExpectedFingerprint *string `form:"expected_fingerprint,omitempty" json:"expected_fingerprint,omitempty" xml:"expected_fingerprint,omitempty"`
+}
+
 // GetSessionResponseBody is the type of the "admin" service "getSession"
 // endpoint HTTP response body.
 type GetSessionResponseBody struct {
@@ -5092,6 +5105,52 @@ type CreateDefaultUserSessionIssuersResponseBody struct {
 	// Cursor for the next batch; empty when this batch reached the last
 	// organization.
 	NextCursor *string `form:"next_cursor,omitempty" json:"next_cursor,omitempty" xml:"next_cursor,omitempty"`
+}
+
+// GetOrganizationDcrUsageResponseBody is the type of the "admin" service
+// "getOrganizationDcrUsage" endpoint HTTP response body.
+type GetOrganizationDcrUsageResponseBody struct {
+	// Organization reported on.
+	OrganizationID string `form:"organization_id" json:"organization_id" xml:"organization_id"`
+	// When the report was read.
+	GeneratedAt string `form:"generated_at" json:"generated_at" xml:"generated_at"`
+	// Start of the 30-day activity and registration window.
+	WindowStart string `form:"window_start" json:"window_start" xml:"window_start"`
+	// The organization's live MCP sign-ins, ordered by ID.
+	Issuers []*AdminDcrUsageIssuerResponseBody `form:"issuers" json:"issuers" xml:"issuers"`
+	// The organization has more MCP sign-ins than one report covers.
+	IssuersTruncated bool `form:"issuers_truncated" json:"issuers_truncated" xml:"issuers_truncated"`
+	// The client rows read reached their cap, so the last MCP sign-ins' client
+	// counts, activity and warnings may be incomplete.
+	ClientsTruncated bool `form:"clients_truncated" json:"clients_truncated" xml:"clients_truncated"`
+}
+
+// PreviewDcrAdmissionChangeResponseBody is the type of the "admin" service
+// "previewDcrAdmissionChange" endpoint HTTP response body.
+type PreviewDcrAdmissionChangeResponseBody struct {
+	// Organization that owns the MCP sign-ins.
+	OrganizationID string `form:"organization_id" json:"organization_id" xml:"organization_id"`
+	// DCR admission mode the change stores.
+	DcrMode string `form:"dcr_mode" json:"dcr_mode" xml:"dcr_mode"`
+	// Covered MCP sign-ins, ordered by ID.
+	Issuers []*AdminDcrAdmissionIssuerChangeResponseBody `form:"issuers" json:"issuers" xml:"issuers"`
+	// Identifies the mode and the exact MCP sign-ins and stored modes the preview
+	// read. Send it back as expected_fingerprint.
+	Fingerprint string `form:"fingerprint" json:"fingerprint" xml:"fingerprint"`
+}
+
+// SetDcrAdmissionModeResponseBody is the type of the "admin" service
+// "setDcrAdmissionMode" endpoint HTTP response body.
+type SetDcrAdmissionModeResponseBody struct {
+	// Organization that owns the MCP sign-ins.
+	OrganizationID string `form:"organization_id" json:"organization_id" xml:"organization_id"`
+	// DCR admission mode the change stores.
+	DcrMode string `form:"dcr_mode" json:"dcr_mode" xml:"dcr_mode"`
+	// Covered MCP sign-ins, ordered by ID.
+	Issuers []*AdminDcrAdmissionIssuerChangeResponseBody `form:"issuers" json:"issuers" xml:"issuers"`
+	// Identifies the mode and the exact MCP sign-ins and stored modes the preview
+	// read. Send it back as expected_fingerprint.
+	Fingerprint string `form:"fingerprint" json:"fingerprint" xml:"fingerprint"`
 }
 
 // LoginUnauthorizedResponseBody is the type of the "admin" service "login"
@@ -38215,6 +38274,571 @@ type CreateDefaultUserSessionIssuersGatewayErrorResponseBody struct {
 	Fault bool `form:"fault" json:"fault" xml:"fault"`
 }
 
+// GetOrganizationDcrUsageUnauthorizedResponseBody is the type of the "admin"
+// service "getOrganizationDcrUsage" endpoint HTTP response body for the
+// "unauthorized" error.
+type GetOrganizationDcrUsageUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetOrganizationDcrUsageForbiddenResponseBody is the type of the "admin"
+// service "getOrganizationDcrUsage" endpoint HTTP response body for the
+// "forbidden" error.
+type GetOrganizationDcrUsageForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetOrganizationDcrUsageBadRequestResponseBody is the type of the "admin"
+// service "getOrganizationDcrUsage" endpoint HTTP response body for the
+// "bad_request" error.
+type GetOrganizationDcrUsageBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetOrganizationDcrUsageNotFoundResponseBody is the type of the "admin"
+// service "getOrganizationDcrUsage" endpoint HTTP response body for the
+// "not_found" error.
+type GetOrganizationDcrUsageNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetOrganizationDcrUsageConflictResponseBody is the type of the "admin"
+// service "getOrganizationDcrUsage" endpoint HTTP response body for the
+// "conflict" error.
+type GetOrganizationDcrUsageConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetOrganizationDcrUsageUnsupportedMediaResponseBody is the type of the
+// "admin" service "getOrganizationDcrUsage" endpoint HTTP response body for
+// the "unsupported_media" error.
+type GetOrganizationDcrUsageUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetOrganizationDcrUsageInvalidResponseBody is the type of the "admin"
+// service "getOrganizationDcrUsage" endpoint HTTP response body for the
+// "invalid" error.
+type GetOrganizationDcrUsageInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetOrganizationDcrUsageInvariantViolationResponseBody is the type of the
+// "admin" service "getOrganizationDcrUsage" endpoint HTTP response body for
+// the "invariant_violation" error.
+type GetOrganizationDcrUsageInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetOrganizationDcrUsageUnexpectedResponseBody is the type of the "admin"
+// service "getOrganizationDcrUsage" endpoint HTTP response body for the
+// "unexpected" error.
+type GetOrganizationDcrUsageUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetOrganizationDcrUsageGatewayErrorResponseBody is the type of the "admin"
+// service "getOrganizationDcrUsage" endpoint HTTP response body for the
+// "gateway_error" error.
+type GetOrganizationDcrUsageGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// PreviewDcrAdmissionChangeUnauthorizedResponseBody is the type of the "admin"
+// service "previewDcrAdmissionChange" endpoint HTTP response body for the
+// "unauthorized" error.
+type PreviewDcrAdmissionChangeUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// PreviewDcrAdmissionChangeForbiddenResponseBody is the type of the "admin"
+// service "previewDcrAdmissionChange" endpoint HTTP response body for the
+// "forbidden" error.
+type PreviewDcrAdmissionChangeForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// PreviewDcrAdmissionChangeBadRequestResponseBody is the type of the "admin"
+// service "previewDcrAdmissionChange" endpoint HTTP response body for the
+// "bad_request" error.
+type PreviewDcrAdmissionChangeBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// PreviewDcrAdmissionChangeNotFoundResponseBody is the type of the "admin"
+// service "previewDcrAdmissionChange" endpoint HTTP response body for the
+// "not_found" error.
+type PreviewDcrAdmissionChangeNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// PreviewDcrAdmissionChangeConflictResponseBody is the type of the "admin"
+// service "previewDcrAdmissionChange" endpoint HTTP response body for the
+// "conflict" error.
+type PreviewDcrAdmissionChangeConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// PreviewDcrAdmissionChangeUnsupportedMediaResponseBody is the type of the
+// "admin" service "previewDcrAdmissionChange" endpoint HTTP response body for
+// the "unsupported_media" error.
+type PreviewDcrAdmissionChangeUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// PreviewDcrAdmissionChangeInvalidResponseBody is the type of the "admin"
+// service "previewDcrAdmissionChange" endpoint HTTP response body for the
+// "invalid" error.
+type PreviewDcrAdmissionChangeInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// PreviewDcrAdmissionChangeInvariantViolationResponseBody is the type of the
+// "admin" service "previewDcrAdmissionChange" endpoint HTTP response body for
+// the "invariant_violation" error.
+type PreviewDcrAdmissionChangeInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// PreviewDcrAdmissionChangeUnexpectedResponseBody is the type of the "admin"
+// service "previewDcrAdmissionChange" endpoint HTTP response body for the
+// "unexpected" error.
+type PreviewDcrAdmissionChangeUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// PreviewDcrAdmissionChangeGatewayErrorResponseBody is the type of the "admin"
+// service "previewDcrAdmissionChange" endpoint HTTP response body for the
+// "gateway_error" error.
+type PreviewDcrAdmissionChangeGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SetDcrAdmissionModeUnauthorizedResponseBody is the type of the "admin"
+// service "setDcrAdmissionMode" endpoint HTTP response body for the
+// "unauthorized" error.
+type SetDcrAdmissionModeUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SetDcrAdmissionModeForbiddenResponseBody is the type of the "admin" service
+// "setDcrAdmissionMode" endpoint HTTP response body for the "forbidden" error.
+type SetDcrAdmissionModeForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SetDcrAdmissionModeBadRequestResponseBody is the type of the "admin" service
+// "setDcrAdmissionMode" endpoint HTTP response body for the "bad_request"
+// error.
+type SetDcrAdmissionModeBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SetDcrAdmissionModeNotFoundResponseBody is the type of the "admin" service
+// "setDcrAdmissionMode" endpoint HTTP response body for the "not_found" error.
+type SetDcrAdmissionModeNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SetDcrAdmissionModeConflictResponseBody is the type of the "admin" service
+// "setDcrAdmissionMode" endpoint HTTP response body for the "conflict" error.
+type SetDcrAdmissionModeConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SetDcrAdmissionModeUnsupportedMediaResponseBody is the type of the "admin"
+// service "setDcrAdmissionMode" endpoint HTTP response body for the
+// "unsupported_media" error.
+type SetDcrAdmissionModeUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SetDcrAdmissionModeInvalidResponseBody is the type of the "admin" service
+// "setDcrAdmissionMode" endpoint HTTP response body for the "invalid" error.
+type SetDcrAdmissionModeInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SetDcrAdmissionModeInvariantViolationResponseBody is the type of the "admin"
+// service "setDcrAdmissionMode" endpoint HTTP response body for the
+// "invariant_violation" error.
+type SetDcrAdmissionModeInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SetDcrAdmissionModeUnexpectedResponseBody is the type of the "admin" service
+// "setDcrAdmissionMode" endpoint HTTP response body for the "unexpected" error.
+type SetDcrAdmissionModeUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SetDcrAdmissionModeGatewayErrorResponseBody is the type of the "admin"
+// service "setDcrAdmissionMode" endpoint HTTP response body for the
+// "gateway_error" error.
+type SetDcrAdmissionModeGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
 // AdminTrialCardSharingOrganizationResponseBody is used to define fields on
 // response body types.
 type AdminTrialCardSharingOrganizationResponseBody struct {
@@ -40648,6 +41272,122 @@ type DefaultUserSessionIssuerFailureResponseBody struct {
 	OrganizationID string `form:"organization_id" json:"organization_id" xml:"organization_id"`
 	// Why it failed.
 	Error string `form:"error" json:"error" xml:"error"`
+}
+
+// AdminDcrUsageIssuerResponseBody is used to define fields on response body
+// types.
+type AdminDcrUsageIssuerResponseBody struct {
+	// MCP sign-in ID.
+	ID string `form:"id" json:"id" xml:"id"`
+	// MCP sign-in slug, unique only within its owner.
+	Slug string `form:"slug" json:"slug" xml:"slug"`
+	// Whether a project or the organization owns the MCP sign-in.
+	Owner string `form:"owner" json:"owner" xml:"owner"`
+	// Owning project. Absent for organization MCP sign-ins.
+	ProjectID *string `form:"project_id,omitempty" json:"project_id,omitempty" xml:"project_id,omitempty"`
+	// Owning project's name.
+	ProjectName *string `form:"project_name,omitempty" json:"project_name,omitempty" xml:"project_name,omitempty"`
+	// Owning project's slug.
+	ProjectSlug *string `form:"project_slug,omitempty" json:"project_slug,omitempty" xml:"project_slug,omitempty"`
+	// Stored DCR admission mode. Absent when never set.
+	DcrModeStored *string `form:"dcr_mode_stored,omitempty" json:"dcr_mode_stored,omitempty" xml:"dcr_mode_stored,omitempty"`
+	// DCR admission mode in force.
+	DcrMode string `form:"dcr_mode" json:"dcr_mode" xml:"dcr_mode"`
+	// The stored DCR mode is outside the enum and resolves to enabled.
+	DcrModeUnrecognized bool `form:"dcr_mode_unrecognized" json:"dcr_mode_unrecognized" xml:"dcr_mode_unrecognized"`
+	// Stored CIMD admission mode. Absent when never set.
+	CimdModeStored *string `form:"cimd_mode_stored,omitempty" json:"cimd_mode_stored,omitempty" xml:"cimd_mode_stored,omitempty"`
+	// CIMD admission mode in force.
+	CimdMode string `form:"cimd_mode" json:"cimd_mode" xml:"cimd_mode"`
+	// The stored CIMD mode is outside the enum and resolves to disabled.
+	CimdModeUnrecognized bool `form:"cimd_mode_unrecognized" json:"cimd_mode_unrecognized" xml:"cimd_mode_unrecognized"`
+	// Custom client ID metadata document URLs the MCP sign-in admits.
+	CustomCimdClientCount int `form:"custom_cimd_client_count" json:"custom_cimd_client_count" xml:"custom_cimd_client_count"`
+	// Live clients by kind.
+	Clients *AdminDcrClientCountsResponseBody `form:"clients" json:"clients" xml:"clients"`
+	// Live clients by kind with a session created or used in the window.
+	ActiveClients *AdminDcrClientCountsResponseBody `form:"active_clients" json:"active_clients" xml:"active_clients"`
+	// Most recent creation or use of a live session by any client. Absent when no
+	// client has a live session.
+	LastActivityAt *string `form:"last_activity_at,omitempty" json:"last_activity_at,omitempty" xml:"last_activity_at,omitempty"`
+	// Clients registered through DCR in the window, including ones deleted since.
+	DcrRegistrationsInWindow int `form:"dcr_registrations_in_window" json:"dcr_registrations_in_window" xml:"dcr_registrations_in_window"`
+	// Clients by kind and name, most active first.
+	ClientGroups []*AdminDcrClientGroupResponseBody `form:"client_groups" json:"client_groups" xml:"client_groups"`
+	// More client groups exist than are listed. The counts still cover all of them.
+	ClientGroupsTruncated bool `form:"client_groups_truncated" json:"client_groups_truncated" xml:"client_groups_truncated"`
+	// Reasons disabling DCR here would leave new clients no automatic way to
+	// register, and stored modes outside their enums. Existing clients keep
+	// working either way, and staff can still create clients manually.
+	Warnings []string `form:"warnings" json:"warnings" xml:"warnings"`
+}
+
+// AdminDcrClientCountsResponseBody is used to define fields on response body
+// types.
+type AdminDcrClientCountsResponseBody struct {
+	// Clients registered through Dynamic Client Registration.
+	Dcr int `form:"dcr" json:"dcr" xml:"dcr"`
+	// Clients an operator created through the management API. Operator clients
+	// created before 2026-11-20 are counted as DCR.
+	Operator int `form:"operator" json:"operator" xml:"operator"`
+	// Clients resolved from a client ID metadata document.
+	Cimd int `form:"cimd" json:"cimd" xml:"cimd"`
+	// Clients Speakeasy provisions for itself: the dashboard Inspect client and
+	// assistant workload clients.
+	FirstParty int `form:"first_party" json:"first_party" xml:"first_party"`
+}
+
+// AdminDcrClientGroupResponseBody is used to define fields on response body
+// types.
+type AdminDcrClientGroupResponseBody struct {
+	// How these clients came to exist.
+	Kind string `form:"kind" json:"kind" xml:"kind"`
+	// Self-asserted client name. Untrusted third-party text.
+	Name string `form:"name" json:"name" xml:"name"`
+	// Live clients in the group.
+	Clients int `form:"clients" json:"clients" xml:"clients"`
+	// Clients with a session created or used in the window.
+	ActiveClients int `form:"active_clients" json:"active_clients" xml:"active_clients"`
+	// Most recent creation or use of a live session. Absent when no client in the
+	// group has a live session.
+	LastActivityAt *string `form:"last_activity_at,omitempty" json:"last_activity_at,omitempty" xml:"last_activity_at,omitempty"`
+	// AI client catalog product the name identifies. Absent when it identifies
+	// none or the group does not use DCR.
+	ProductID *string `form:"product_id,omitempty" json:"product_id,omitempty" xml:"product_id,omitempty"`
+	// Whether this DCR client's product could sign in with a client ID metadata
+	// document instead: catalog (enabled catalog document), custom_url (one of the
+	// MCP sign-in's custom URLs), not_in_catalog, unidentified (check by hand), or
+	// not_applicable for clients that do not use DCR.
+	CimdCoverage string `form:"cimd_coverage" json:"cimd_coverage" xml:"cimd_coverage"`
+}
+
+// AdminDcrAdmissionIssuerChangeResponseBody is used to define fields on
+// response body types.
+type AdminDcrAdmissionIssuerChangeResponseBody struct {
+	// MCP sign-in ID.
+	ID string `form:"id" json:"id" xml:"id"`
+	// MCP sign-in slug.
+	Slug string `form:"slug" json:"slug" xml:"slug"`
+	// Whether a project or the organization owns the MCP sign-in.
+	Owner string `form:"owner" json:"owner" xml:"owner"`
+	// Owning project. Absent for organization MCP sign-ins.
+	ProjectID *string `form:"project_id,omitempty" json:"project_id,omitempty" xml:"project_id,omitempty"`
+	// Owning project's name.
+	ProjectName *string `form:"project_name,omitempty" json:"project_name,omitempty" xml:"project_name,omitempty"`
+	// Owning project's slug, which unlike its name is unique in the organization.
+	ProjectSlug *string `form:"project_slug,omitempty" json:"project_slug,omitempty" xml:"project_slug,omitempty"`
+	// Stored mode before the change. Absent when never set.
+	BeforeStored *string `form:"before_stored,omitempty" json:"before_stored,omitempty" xml:"before_stored,omitempty"`
+	// Mode in force before the change.
+	Before string `form:"before" json:"before" xml:"before"`
+	// Mode stored and in force after the change.
+	After string `form:"after" json:"after" xml:"after"`
+	// Whether the stored value changes. Enabling an MCP sign-in whose mode is
+	// unset changes nothing, since unset already resolves to enabled.
+	Changed bool `form:"changed" json:"changed" xml:"changed"`
+	// Reasons the change would leave new clients no automatic way to register. Set
+	// only by a change that disables DCR.
+	Warnings []string `form:"warnings" json:"warnings" xml:"warnings"`
 }
 
 // SupportDraftRequestBody is used to define fields on request body types.
@@ -45769,6 +46509,78 @@ func NewCreateDefaultUserSessionIssuersResponseBody(res *admin.CreateDefaultUser
 		}
 	} else {
 		body.Failures = []*DefaultUserSessionIssuerFailureResponseBody{}
+	}
+	return body
+}
+
+// NewGetOrganizationDcrUsageResponseBody builds the HTTP response body from
+// the result of the "getOrganizationDcrUsage" endpoint of the "admin" service.
+func NewGetOrganizationDcrUsageResponseBody(res *admin.AdminDcrUsageReport) *GetOrganizationDcrUsageResponseBody {
+	body := &GetOrganizationDcrUsageResponseBody{
+		OrganizationID:   res.OrganizationID,
+		GeneratedAt:      res.GeneratedAt,
+		WindowStart:      res.WindowStart,
+		IssuersTruncated: res.IssuersTruncated,
+		ClientsTruncated: res.ClientsTruncated,
+	}
+	if res.Issuers != nil {
+		body.Issuers = make([]*AdminDcrUsageIssuerResponseBody, len(res.Issuers))
+		for i, val := range res.Issuers {
+			if val == nil {
+				body.Issuers[i] = nil
+				continue
+			}
+			body.Issuers[i] = marshalAdminAdminDcrUsageIssuerToAdminDcrUsageIssuerResponseBody(val)
+		}
+	} else {
+		body.Issuers = []*AdminDcrUsageIssuerResponseBody{}
+	}
+	return body
+}
+
+// NewPreviewDcrAdmissionChangeResponseBody builds the HTTP response body from
+// the result of the "previewDcrAdmissionChange" endpoint of the "admin"
+// service.
+func NewPreviewDcrAdmissionChangeResponseBody(res *admin.AdminDcrAdmissionChange) *PreviewDcrAdmissionChangeResponseBody {
+	body := &PreviewDcrAdmissionChangeResponseBody{
+		OrganizationID: res.OrganizationID,
+		DcrMode:        string(res.DcrMode),
+		Fingerprint:    res.Fingerprint,
+	}
+	if res.Issuers != nil {
+		body.Issuers = make([]*AdminDcrAdmissionIssuerChangeResponseBody, len(res.Issuers))
+		for i, val := range res.Issuers {
+			if val == nil {
+				body.Issuers[i] = nil
+				continue
+			}
+			body.Issuers[i] = marshalAdminAdminDcrAdmissionIssuerChangeToAdminDcrAdmissionIssuerChangeResponseBody(val)
+		}
+	} else {
+		body.Issuers = []*AdminDcrAdmissionIssuerChangeResponseBody{}
+	}
+	return body
+}
+
+// NewSetDcrAdmissionModeResponseBody builds the HTTP response body from the
+// result of the "setDcrAdmissionMode" endpoint of the "admin" service.
+func NewSetDcrAdmissionModeResponseBody(res *admin.AdminDcrAdmissionChange) *SetDcrAdmissionModeResponseBody {
+	body := &SetDcrAdmissionModeResponseBody{
+		OrganizationID: res.OrganizationID,
+		DcrMode:        string(res.DcrMode),
+		Fingerprint:    res.Fingerprint,
+	}
+	if res.Issuers != nil {
+		body.Issuers = make([]*AdminDcrAdmissionIssuerChangeResponseBody, len(res.Issuers))
+		for i, val := range res.Issuers {
+			if val == nil {
+				body.Issuers[i] = nil
+				continue
+			}
+			body.Issuers[i] = marshalAdminAdminDcrAdmissionIssuerChangeToAdminDcrAdmissionIssuerChangeResponseBody(val)
+		}
+	} else {
+		body.Issuers = []*AdminDcrAdmissionIssuerChangeResponseBody{}
 	}
 	return body
 }
@@ -71790,6 +72602,448 @@ func NewCreateDefaultUserSessionIssuersGatewayErrorResponseBody(res *goa.Service
 	return body
 }
 
+// NewGetOrganizationDcrUsageUnauthorizedResponseBody builds the HTTP response
+// body from the result of the "getOrganizationDcrUsage" endpoint of the
+// "admin" service.
+func NewGetOrganizationDcrUsageUnauthorizedResponseBody(res *goa.ServiceError) *GetOrganizationDcrUsageUnauthorizedResponseBody {
+	body := &GetOrganizationDcrUsageUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetOrganizationDcrUsageForbiddenResponseBody builds the HTTP response
+// body from the result of the "getOrganizationDcrUsage" endpoint of the
+// "admin" service.
+func NewGetOrganizationDcrUsageForbiddenResponseBody(res *goa.ServiceError) *GetOrganizationDcrUsageForbiddenResponseBody {
+	body := &GetOrganizationDcrUsageForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetOrganizationDcrUsageBadRequestResponseBody builds the HTTP response
+// body from the result of the "getOrganizationDcrUsage" endpoint of the
+// "admin" service.
+func NewGetOrganizationDcrUsageBadRequestResponseBody(res *goa.ServiceError) *GetOrganizationDcrUsageBadRequestResponseBody {
+	body := &GetOrganizationDcrUsageBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetOrganizationDcrUsageNotFoundResponseBody builds the HTTP response body
+// from the result of the "getOrganizationDcrUsage" endpoint of the "admin"
+// service.
+func NewGetOrganizationDcrUsageNotFoundResponseBody(res *goa.ServiceError) *GetOrganizationDcrUsageNotFoundResponseBody {
+	body := &GetOrganizationDcrUsageNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetOrganizationDcrUsageConflictResponseBody builds the HTTP response body
+// from the result of the "getOrganizationDcrUsage" endpoint of the "admin"
+// service.
+func NewGetOrganizationDcrUsageConflictResponseBody(res *goa.ServiceError) *GetOrganizationDcrUsageConflictResponseBody {
+	body := &GetOrganizationDcrUsageConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetOrganizationDcrUsageUnsupportedMediaResponseBody builds the HTTP
+// response body from the result of the "getOrganizationDcrUsage" endpoint of
+// the "admin" service.
+func NewGetOrganizationDcrUsageUnsupportedMediaResponseBody(res *goa.ServiceError) *GetOrganizationDcrUsageUnsupportedMediaResponseBody {
+	body := &GetOrganizationDcrUsageUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetOrganizationDcrUsageInvalidResponseBody builds the HTTP response body
+// from the result of the "getOrganizationDcrUsage" endpoint of the "admin"
+// service.
+func NewGetOrganizationDcrUsageInvalidResponseBody(res *goa.ServiceError) *GetOrganizationDcrUsageInvalidResponseBody {
+	body := &GetOrganizationDcrUsageInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetOrganizationDcrUsageInvariantViolationResponseBody builds the HTTP
+// response body from the result of the "getOrganizationDcrUsage" endpoint of
+// the "admin" service.
+func NewGetOrganizationDcrUsageInvariantViolationResponseBody(res *goa.ServiceError) *GetOrganizationDcrUsageInvariantViolationResponseBody {
+	body := &GetOrganizationDcrUsageInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetOrganizationDcrUsageUnexpectedResponseBody builds the HTTP response
+// body from the result of the "getOrganizationDcrUsage" endpoint of the
+// "admin" service.
+func NewGetOrganizationDcrUsageUnexpectedResponseBody(res *goa.ServiceError) *GetOrganizationDcrUsageUnexpectedResponseBody {
+	body := &GetOrganizationDcrUsageUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetOrganizationDcrUsageGatewayErrorResponseBody builds the HTTP response
+// body from the result of the "getOrganizationDcrUsage" endpoint of the
+// "admin" service.
+func NewGetOrganizationDcrUsageGatewayErrorResponseBody(res *goa.ServiceError) *GetOrganizationDcrUsageGatewayErrorResponseBody {
+	body := &GetOrganizationDcrUsageGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewPreviewDcrAdmissionChangeUnauthorizedResponseBody builds the HTTP
+// response body from the result of the "previewDcrAdmissionChange" endpoint of
+// the "admin" service.
+func NewPreviewDcrAdmissionChangeUnauthorizedResponseBody(res *goa.ServiceError) *PreviewDcrAdmissionChangeUnauthorizedResponseBody {
+	body := &PreviewDcrAdmissionChangeUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewPreviewDcrAdmissionChangeForbiddenResponseBody builds the HTTP response
+// body from the result of the "previewDcrAdmissionChange" endpoint of the
+// "admin" service.
+func NewPreviewDcrAdmissionChangeForbiddenResponseBody(res *goa.ServiceError) *PreviewDcrAdmissionChangeForbiddenResponseBody {
+	body := &PreviewDcrAdmissionChangeForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewPreviewDcrAdmissionChangeBadRequestResponseBody builds the HTTP response
+// body from the result of the "previewDcrAdmissionChange" endpoint of the
+// "admin" service.
+func NewPreviewDcrAdmissionChangeBadRequestResponseBody(res *goa.ServiceError) *PreviewDcrAdmissionChangeBadRequestResponseBody {
+	body := &PreviewDcrAdmissionChangeBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewPreviewDcrAdmissionChangeNotFoundResponseBody builds the HTTP response
+// body from the result of the "previewDcrAdmissionChange" endpoint of the
+// "admin" service.
+func NewPreviewDcrAdmissionChangeNotFoundResponseBody(res *goa.ServiceError) *PreviewDcrAdmissionChangeNotFoundResponseBody {
+	body := &PreviewDcrAdmissionChangeNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewPreviewDcrAdmissionChangeConflictResponseBody builds the HTTP response
+// body from the result of the "previewDcrAdmissionChange" endpoint of the
+// "admin" service.
+func NewPreviewDcrAdmissionChangeConflictResponseBody(res *goa.ServiceError) *PreviewDcrAdmissionChangeConflictResponseBody {
+	body := &PreviewDcrAdmissionChangeConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewPreviewDcrAdmissionChangeUnsupportedMediaResponseBody builds the HTTP
+// response body from the result of the "previewDcrAdmissionChange" endpoint of
+// the "admin" service.
+func NewPreviewDcrAdmissionChangeUnsupportedMediaResponseBody(res *goa.ServiceError) *PreviewDcrAdmissionChangeUnsupportedMediaResponseBody {
+	body := &PreviewDcrAdmissionChangeUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewPreviewDcrAdmissionChangeInvalidResponseBody builds the HTTP response
+// body from the result of the "previewDcrAdmissionChange" endpoint of the
+// "admin" service.
+func NewPreviewDcrAdmissionChangeInvalidResponseBody(res *goa.ServiceError) *PreviewDcrAdmissionChangeInvalidResponseBody {
+	body := &PreviewDcrAdmissionChangeInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewPreviewDcrAdmissionChangeInvariantViolationResponseBody builds the HTTP
+// response body from the result of the "previewDcrAdmissionChange" endpoint of
+// the "admin" service.
+func NewPreviewDcrAdmissionChangeInvariantViolationResponseBody(res *goa.ServiceError) *PreviewDcrAdmissionChangeInvariantViolationResponseBody {
+	body := &PreviewDcrAdmissionChangeInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewPreviewDcrAdmissionChangeUnexpectedResponseBody builds the HTTP response
+// body from the result of the "previewDcrAdmissionChange" endpoint of the
+// "admin" service.
+func NewPreviewDcrAdmissionChangeUnexpectedResponseBody(res *goa.ServiceError) *PreviewDcrAdmissionChangeUnexpectedResponseBody {
+	body := &PreviewDcrAdmissionChangeUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewPreviewDcrAdmissionChangeGatewayErrorResponseBody builds the HTTP
+// response body from the result of the "previewDcrAdmissionChange" endpoint of
+// the "admin" service.
+func NewPreviewDcrAdmissionChangeGatewayErrorResponseBody(res *goa.ServiceError) *PreviewDcrAdmissionChangeGatewayErrorResponseBody {
+	body := &PreviewDcrAdmissionChangeGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSetDcrAdmissionModeUnauthorizedResponseBody builds the HTTP response body
+// from the result of the "setDcrAdmissionMode" endpoint of the "admin" service.
+func NewSetDcrAdmissionModeUnauthorizedResponseBody(res *goa.ServiceError) *SetDcrAdmissionModeUnauthorizedResponseBody {
+	body := &SetDcrAdmissionModeUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSetDcrAdmissionModeForbiddenResponseBody builds the HTTP response body
+// from the result of the "setDcrAdmissionMode" endpoint of the "admin" service.
+func NewSetDcrAdmissionModeForbiddenResponseBody(res *goa.ServiceError) *SetDcrAdmissionModeForbiddenResponseBody {
+	body := &SetDcrAdmissionModeForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSetDcrAdmissionModeBadRequestResponseBody builds the HTTP response body
+// from the result of the "setDcrAdmissionMode" endpoint of the "admin" service.
+func NewSetDcrAdmissionModeBadRequestResponseBody(res *goa.ServiceError) *SetDcrAdmissionModeBadRequestResponseBody {
+	body := &SetDcrAdmissionModeBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSetDcrAdmissionModeNotFoundResponseBody builds the HTTP response body
+// from the result of the "setDcrAdmissionMode" endpoint of the "admin" service.
+func NewSetDcrAdmissionModeNotFoundResponseBody(res *goa.ServiceError) *SetDcrAdmissionModeNotFoundResponseBody {
+	body := &SetDcrAdmissionModeNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSetDcrAdmissionModeConflictResponseBody builds the HTTP response body
+// from the result of the "setDcrAdmissionMode" endpoint of the "admin" service.
+func NewSetDcrAdmissionModeConflictResponseBody(res *goa.ServiceError) *SetDcrAdmissionModeConflictResponseBody {
+	body := &SetDcrAdmissionModeConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSetDcrAdmissionModeUnsupportedMediaResponseBody builds the HTTP response
+// body from the result of the "setDcrAdmissionMode" endpoint of the "admin"
+// service.
+func NewSetDcrAdmissionModeUnsupportedMediaResponseBody(res *goa.ServiceError) *SetDcrAdmissionModeUnsupportedMediaResponseBody {
+	body := &SetDcrAdmissionModeUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSetDcrAdmissionModeInvalidResponseBody builds the HTTP response body from
+// the result of the "setDcrAdmissionMode" endpoint of the "admin" service.
+func NewSetDcrAdmissionModeInvalidResponseBody(res *goa.ServiceError) *SetDcrAdmissionModeInvalidResponseBody {
+	body := &SetDcrAdmissionModeInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSetDcrAdmissionModeInvariantViolationResponseBody builds the HTTP
+// response body from the result of the "setDcrAdmissionMode" endpoint of the
+// "admin" service.
+func NewSetDcrAdmissionModeInvariantViolationResponseBody(res *goa.ServiceError) *SetDcrAdmissionModeInvariantViolationResponseBody {
+	body := &SetDcrAdmissionModeInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSetDcrAdmissionModeUnexpectedResponseBody builds the HTTP response body
+// from the result of the "setDcrAdmissionMode" endpoint of the "admin" service.
+func NewSetDcrAdmissionModeUnexpectedResponseBody(res *goa.ServiceError) *SetDcrAdmissionModeUnexpectedResponseBody {
+	body := &SetDcrAdmissionModeUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSetDcrAdmissionModeGatewayErrorResponseBody builds the HTTP response body
+// from the result of the "setDcrAdmissionMode" endpoint of the "admin" service.
+func NewSetDcrAdmissionModeGatewayErrorResponseBody(res *goa.ServiceError) *SetDcrAdmissionModeGatewayErrorResponseBody {
+	body := &SetDcrAdmissionModeGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
 // NewLoginPayload builds a admin service login endpoint payload.
 func NewLoginPayload(returnTo *string, prompt *string) *admin.LoginPayload {
 	v := &admin.LoginPayload{}
@@ -74041,6 +75295,42 @@ func NewCreateDefaultUserSessionIssuersPayload(body *CreateDefaultUserSessionIss
 	return v
 }
 
+// NewGetOrganizationDcrUsagePayload builds a admin service
+// getOrganizationDcrUsage endpoint payload.
+func NewGetOrganizationDcrUsagePayload(organizationID string, adminSessionToken *string) *admin.GetOrganizationDcrUsagePayload {
+	v := &admin.GetOrganizationDcrUsagePayload{}
+	v.OrganizationID = organizationID
+	v.AdminSessionToken = adminSessionToken
+
+	return v
+}
+
+// NewPreviewDcrAdmissionChangePayload builds a admin service
+// previewDcrAdmissionChange endpoint payload.
+func NewPreviewDcrAdmissionChangePayload(organizationID string, issuerID *string, dcrMode string, adminSessionToken *string) *admin.PreviewDcrAdmissionChangePayload {
+	v := &admin.PreviewDcrAdmissionChangePayload{}
+	v.OrganizationID = organizationID
+	v.IssuerID = issuerID
+	v.DcrMode = admin.AdminDcrAdmissionMode(dcrMode)
+	v.AdminSessionToken = adminSessionToken
+
+	return v
+}
+
+// NewSetDcrAdmissionModePayload builds a admin service setDcrAdmissionMode
+// endpoint payload.
+func NewSetDcrAdmissionModePayload(body *SetDcrAdmissionModeRequestBody, adminSessionToken *string) *admin.SetDcrAdmissionModePayload {
+	v := &admin.SetDcrAdmissionModePayload{
+		OrganizationID:      *body.OrganizationID,
+		IssuerID:            body.IssuerID,
+		DcrMode:             admin.AdminDcrAdmissionMode(*body.DcrMode),
+		ExpectedFingerprint: *body.ExpectedFingerprint,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v
+}
+
 // ValidateSetOrganizationFeatureRequestBody runs the validations defined on
 // SetOrganizationFeatureRequestBody
 func ValidateSetOrganizationFeatureRequestBody(body *SetOrganizationFeatureRequestBody) (err error) {
@@ -75815,6 +77105,29 @@ func ValidateMigrateOrganizationUserSessionIssuerRequestBody(body *MigrateOrgani
 	}
 	if body.TargetID != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.target_id", *body.TargetID, goa.FormatUUID))
+	}
+	return
+}
+
+// ValidateSetDcrAdmissionModeRequestBody runs the validations defined on
+// SetDcrAdmissionModeRequestBody
+func ValidateSetDcrAdmissionModeRequestBody(body *SetDcrAdmissionModeRequestBody) (err error) {
+	if body.OrganizationID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("organization_id", "body"))
+	}
+	if body.DcrMode == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("dcr_mode", "body"))
+	}
+	if body.ExpectedFingerprint == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("expected_fingerprint", "body"))
+	}
+	if body.IssuerID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.issuer_id", *body.IssuerID, goa.FormatUUID))
+	}
+	if body.DcrMode != nil {
+		if !(*body.DcrMode == "enabled" || *body.DcrMode == "disabled") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.dcr_mode", *body.DcrMode, []any{"enabled", "disabled"}))
+		}
 	}
 	return
 }

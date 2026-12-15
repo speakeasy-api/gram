@@ -60,6 +60,7 @@ import { adminGetMeterUsage } from "../funcs/adminGetMeterUsage.js";
 import { adminGetOnboardingStackOptions } from "../funcs/adminGetOnboardingStackOptions.js";
 import { adminGetOrganization } from "../funcs/adminGetOrganization.js";
 import { adminGetOrganizationChatAnalysisSettings } from "../funcs/adminGetOrganizationChatAnalysisSettings.js";
+import { adminGetOrganizationDcrUsage } from "../funcs/adminGetOrganizationDcrUsage.js";
 import { adminGetOrganizationEncryption } from "../funcs/adminGetOrganizationEncryption.js";
 import { adminGetOrganizationFeatures } from "../funcs/adminGetOrganizationFeatures.js";
 import { adminGetOrganizationHookFleet } from "../funcs/adminGetOrganizationHookFleet.js";
@@ -121,6 +122,7 @@ import { adminMigrateOrganizationAssistantsToKit } from "../funcs/adminMigrateOr
 import { adminMigrateOrganizationUserSessionIssuer } from "../funcs/adminMigrateOrganizationUserSessionIssuer.js";
 import { adminMigrateToGlobalIssuer } from "../funcs/adminMigrateToGlobalIssuer.js";
 import { adminPreviewAPIKeyRevocation } from "../funcs/adminPreviewAPIKeyRevocation.js";
+import { adminPreviewDcrAdmissionChange } from "../funcs/adminPreviewDcrAdmissionChange.js";
 import { adminPreviewIdleAPIKeyRevocation } from "../funcs/adminPreviewIdleAPIKeyRevocation.js";
 import { adminPromoteRegistryCandidate } from "../funcs/adminPromoteRegistryCandidate.js";
 import { adminRearmTrial } from "../funcs/adminRearmTrial.js";
@@ -147,6 +149,7 @@ import { adminSearchAPIKeyRevocationTargets } from "../funcs/adminSearchAPIKeyRe
 import { adminServeImage } from "../funcs/adminServeImage.js";
 import { adminSetAdoptionDashboardUrl } from "../funcs/adminSetAdoptionDashboardUrl.js";
 import { adminSetAIProductDocumentEnabled } from "../funcs/adminSetAIProductDocumentEnabled.js";
+import { adminSetDcrAdmissionMode } from "../funcs/adminSetDcrAdmissionMode.js";
 import { adminSetHooksRolloutDefault } from "../funcs/adminSetHooksRolloutDefault.js";
 import { adminSetInferenceKeyMonthlyLimit } from "../funcs/adminSetInferenceKeyMonthlyLimit.js";
 import { adminSetMcpServerScopePin } from "../funcs/adminSetMcpServerScopePin.js";
@@ -191,6 +194,8 @@ import { AdminChatAnalysisSettings } from "../models/components/adminchatanalysi
 import { AdminChatAnalysisTriggerResult } from "../models/components/adminchatanalysistriggerresult.js";
 import { AdminCIMDClientCandidateDetail } from "../models/components/admincimdclientcandidatedetail.js";
 import { AdminCustomerUsageResponse } from "../models/components/admincustomerusageresponse.js";
+import { AdminDcrAdmissionChange } from "../models/components/admindcradmissionchange.js";
+import { AdminDcrUsageReport } from "../models/components/admindcrusagereport.js";
 import { AdminDeleteCustomDomainResult } from "../models/components/admindeletecustomdomainresult.js";
 import { AdminEnterpriseConnectionProblems } from "../models/components/adminenterpriseconnectionproblems.js";
 import { AdminGetOrganizationUserSessionIssuerMigratePreflightRequestBody } from "../models/components/admingetorganizationusersessionissuermigratepreflightrequestbody.js";
@@ -339,6 +344,7 @@ import { RunTailscaleOAuthMigrationStepRequestBody } from "../models/components/
 import { SaveRegistryEntryRequestBody } from "../models/components/saveregistryentryrequestbody.js";
 import { SetAdoptionDashboardURLRequestBody } from "../models/components/setadoptiondashboardurlrequestbody.js";
 import { SetAIProductDocumentEnabledRequestBody } from "../models/components/setaiproductdocumentenabledrequestbody.js";
+import { SetDcrAdmissionModeRequestBody } from "../models/components/setdcradmissionmoderequestbody.js";
 import { SetHooksRolloutDefaultRequestBody } from "../models/components/sethooksrolloutdefaultrequestbody.js";
 import { SetInferenceKeyMonthlyLimitRequestBody } from "../models/components/setinferencekeymonthlylimitrequestbody.js";
 import { SetMcpServerScopePinRequestBody } from "../models/components/setmcpserverscopepinrequestbody.js";
@@ -381,6 +387,7 @@ import { AdminGetMemoryEvalRunRequest } from "../models/operations/admingetmemor
 import { AdminGetMeterUsageRequest } from "../models/operations/admingetmeterusage.js";
 import { AdminGetOrganizationRequest } from "../models/operations/admingetorganization.js";
 import { AdminGetOrganizationChatAnalysisSettingsRequest } from "../models/operations/admingetorganizationchatanalysissettings.js";
+import { AdminGetOrganizationDcrUsageRequest } from "../models/operations/admingetorganizationdcrusage.js";
 import { AdminGetOrganizationEncryptionRequest } from "../models/operations/admingetorganizationencryption.js";
 import { AdminGetOrganizationFeaturesRequest } from "../models/operations/admingetorganizationfeatures.js";
 import { AdminGetOrganizationHookFleetRequest } from "../models/operations/admingetorganizationhookfleet.js";
@@ -438,6 +445,7 @@ import { AdminListRegistryEntriesRequest } from "../models/operations/adminlistr
 import { AdminListRegistryPromotionCandidatesRequest } from "../models/operations/adminlistregistrypromotioncandidates.js";
 import { AdminListUserOrganizationsRequest } from "../models/operations/adminlistuserorganizations.js";
 import { AdminListUsersRequest } from "../models/operations/adminlistusers.js";
+import { AdminPreviewDcrAdmissionChangeRequest } from "../models/operations/adminpreviewdcradmissionchange.js";
 import { AdminSearchAPIKeyRevocationTargetsRequest } from "../models/operations/adminsearchapikeyrevocationtargets.js";
 import {
   AdminServeImageRequest,
@@ -1470,6 +1478,40 @@ export class Admin extends ClientSDK {
   }
 
   /**
+   * previewDcrAdmissionChange admin
+   *
+   * @remarks
+   * Preview setting the DCR admission mode of one exact MCP sign-in, or of every MCP sign-in an organization owns. Changes nothing. Returns each MCP sign-in's before and after values and a fingerprint for setDcrAdmissionMode.
+   */
+  async previewDcrAdmissionChange(
+    request: AdminPreviewDcrAdmissionChangeRequest,
+    options?: RequestOptions,
+  ): Promise<AdminDcrAdmissionChange> {
+    return unwrapAsync(adminPreviewDcrAdmissionChange(
+      this,
+      request,
+      options,
+    ));
+  }
+
+  /**
+   * getOrganizationDcrUsage admin
+   *
+   * @remarks
+   * Report an organization's Dynamic Client Registration usage: for each MCP sign-in it owns directly or through its projects, the stored and resolved DCR and CIMD admission modes, active clients by kind over the last 30 days, client names with counts, DCR registrations, and reasons disabling DCR would leave new clients no automatic way to register.
+   */
+  async getOrganizationDcrUsage(
+    request: AdminGetOrganizationDcrUsageRequest,
+    options?: RequestOptions,
+  ): Promise<AdminDcrUsageReport> {
+    return unwrapAsync(adminGetOrganizationDcrUsage(
+      this,
+      request,
+      options,
+    ));
+  }
+
+  /**
    * disableOrganization admin
    *
    * @remarks
@@ -1831,6 +1873,23 @@ export class Admin extends ClientSDK {
     options?: RequestOptions,
   ): Promise<AdminOrganization> {
     return unwrapAsync(adminSetAdoptionDashboardUrl(
+      this,
+      request,
+      options,
+    ));
+  }
+
+  /**
+   * setDcrAdmissionMode admin
+   *
+   * @remarks
+   * Set the DCR admission mode of one exact MCP sign-in, or of every MCP sign-in an organization owns, as previewed. Refused when the MCP sign-ins or their stored modes changed since the preview. Each changed MCP sign-in records an update in the organization's audit log with the staff member as the actor. Disabling DCR refuses new registrations; clients already registered keep working. Reverse it by setting enabled.
+   */
+  async setDcrAdmissionMode(
+    request: SetDcrAdmissionModeRequestBody,
+    options?: RequestOptions,
+  ): Promise<AdminDcrAdmissionChange> {
+    return unwrapAsync(adminSetDcrAdmissionMode(
       this,
       request,
       options,

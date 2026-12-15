@@ -5164,6 +5164,189 @@ paths:
                                 $ref: '#/components/schemas/Error'
             security:
                 - admin_auth_header_Authorization: []
+    /admin/organization.dcrAdmissionPreview:
+        get:
+            description: Preview setting the DCR admission mode of one exact MCP sign-in, or of every MCP sign-in an organization owns. Changes nothing. Returns each MCP sign-in's before and after values and a fingerprint for setDcrAdmissionMode.
+            operationId: adminPreviewDcrAdmissionChange
+            parameters:
+                - allowEmptyValue: true
+                  description: Exact organization ID.
+                  in: query
+                  name: organization_id
+                  required: true
+                  schema:
+                    description: Exact organization ID.
+                    type: string
+                - allowEmptyValue: true
+                  description: Exact MCP sign-in ID. Omit to cover every MCP sign-in the organization owns.
+                  in: query
+                  name: issuer_id
+                  schema:
+                    description: Exact MCP sign-in ID. Omit to cover every MCP sign-in the organization owns.
+                    format: uuid
+                    type: string
+                - allowEmptyValue: true
+                  description: DCR admission mode to store.
+                  in: query
+                  name: dcr_mode
+                  required: true
+                  schema:
+                    description: Dynamic Client Registration admission mode.
+                    enum:
+                        - enabled
+                        - disabled
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/AdminDcrAdmissionChange'
+                    description: OK response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+            security:
+                - admin_auth_header_Authorization: []
+            summary: previewDcrAdmissionChange admin
+            tags:
+                - admin
+            x-speakeasy-name-override: previewDcrAdmissionChange
+            x-speakeasy-react-hook:
+                name: AdminPreviewDcrAdmissionChange
+    /admin/organization.dcrUsage:
+        get:
+            description: 'Report an organization''s Dynamic Client Registration usage: for each MCP sign-in it owns directly or through its projects, the stored and resolved DCR and CIMD admission modes, active clients by kind over the last 30 days, client names with counts, DCR registrations, and reasons disabling DCR would leave new clients no automatic way to register.'
+            operationId: adminGetOrganizationDcrUsage
+            parameters:
+                - allowEmptyValue: true
+                  description: Exact organization ID.
+                  in: query
+                  name: organization_id
+                  required: true
+                  schema:
+                    description: Exact organization ID.
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/AdminDcrUsageReport'
+                    description: OK response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+            security:
+                - admin_auth_header_Authorization: []
+            summary: getOrganizationDcrUsage admin
+            tags:
+                - admin
+            x-speakeasy-name-override: getOrganizationDcrUsage
+            x-speakeasy-react-hook:
+                name: AdminGetOrganizationDcrUsage
     /admin/organization.disable:
         post:
             tags:
@@ -6995,6 +7178,85 @@ paths:
             tags:
                 - admin
             x-speakeasy-name-override: setAdoptionDashboardUrl
+    /admin/organization.setDcrAdmissionMode:
+        post:
+            description: Set the DCR admission mode of one exact MCP sign-in, or of every MCP sign-in an organization owns, as previewed. Refused when the MCP sign-ins or their stored modes changed since the preview. Each changed MCP sign-in records an update in the organization's audit log with the staff member as the actor. Disabling DCR refuses new registrations; clients already registered keep working. Reverse it by setting enabled.
+            operationId: adminSetDcrAdmissionMode
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/SetDcrAdmissionModeRequestBody'
+                required: true
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/AdminDcrAdmissionChange'
+                    description: OK response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+            security:
+                - admin_auth_header_Authorization: []
+            summary: setDcrAdmissionMode admin
+            tags:
+                - admin
+            x-speakeasy-name-override: setDcrAdmissionMode
+            x-speakeasy-react-hook:
+                name: AdminSetDcrAdmissionMode
     /admin/organization.setHooksRollout:
         post:
             tags:
@@ -106592,6 +106854,302 @@ components:
             required:
                 - location
                 - cache_control
+        AdminDcrAdmissionChange:
+            type: object
+            properties:
+                dcr_mode:
+                    type: string
+                    description: Dynamic Client Registration admission mode.
+                    enum:
+                        - enabled
+                        - disabled
+                fingerprint:
+                    type: string
+                    description: Identifies the mode and the exact MCP sign-ins and stored modes the preview read. Send it back as expected_fingerprint.
+                issuers:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/AdminDcrAdmissionIssuerChange'
+                    description: Covered MCP sign-ins, ordered by ID.
+                organization_id:
+                    type: string
+                    description: Organization that owns the MCP sign-ins.
+            description: A DCR admission mode change's effect on every MCP sign-in it covers.
+            required:
+                - organization_id
+                - dcr_mode
+                - issuers
+                - fingerprint
+        AdminDcrAdmissionIssuerChange:
+            type: object
+            properties:
+                after:
+                    type: string
+                    description: Dynamic Client Registration admission mode.
+                    enum:
+                        - enabled
+                        - disabled
+                before:
+                    type: string
+                    description: Dynamic Client Registration admission mode.
+                    enum:
+                        - enabled
+                        - disabled
+                before_stored:
+                    type: string
+                    description: Stored mode before the change. Absent when never set.
+                changed:
+                    type: boolean
+                    description: Whether the stored value changes. Enabling an MCP sign-in whose mode is unset changes nothing, since unset already resolves to enabled.
+                id:
+                    type: string
+                    description: MCP sign-in ID.
+                    format: uuid
+                owner:
+                    type: string
+                    description: Whether a project or the organization owns an MCP sign-in.
+                    enum:
+                        - project
+                        - organization
+                project_id:
+                    type: string
+                    description: Owning project. Absent for organization MCP sign-ins.
+                    format: uuid
+                project_name:
+                    type: string
+                    description: Owning project's name.
+                project_slug:
+                    type: string
+                    description: Owning project's slug, which unlike its name is unique in the organization.
+                slug:
+                    type: string
+                    description: MCP sign-in slug.
+                warnings:
+                    type: array
+                    items:
+                        type: string
+                        description: A reason disabling DCR would leave new clients no automatic way to register, or a stored mode outside its enum.
+                        enum:
+                            - cimd_disabled
+                            - presets_catalog_gap
+                            - dcr_mode_unrecognized
+                            - cimd_mode_unrecognized
+                    description: Reasons the change would leave new clients no automatic way to register. Set only by a change that disables DCR.
+            description: One MCP sign-in's DCR admission mode before and after a change.
+            required:
+                - id
+                - slug
+                - owner
+                - before
+                - after
+                - changed
+                - warnings
+        AdminDcrClientCounts:
+            type: object
+            properties:
+                cimd:
+                    type: integer
+                    description: Clients resolved from a client ID metadata document.
+                    format: int64
+                dcr:
+                    type: integer
+                    description: Clients registered through Dynamic Client Registration.
+                    format: int64
+                first_party:
+                    type: integer
+                    description: 'Clients Speakeasy provisions for itself: the dashboard Inspect client and assistant workload clients.'
+                    format: int64
+                operator:
+                    type: integer
+                    description: Clients an operator created through the management API. Operator clients created before 2026-11-20 are counted as DCR.
+                    format: int64
+            description: Inbound session clients counted by how they came to exist.
+            required:
+                - dcr
+                - operator
+                - cimd
+                - first_party
+        AdminDcrClientGroup:
+            type: object
+            properties:
+                active_clients:
+                    type: integer
+                    description: Clients with a session created or used in the window.
+                    format: int64
+                cimd_coverage:
+                    type: string
+                    description: Whether a DCR client's product could sign in with a client ID metadata document instead.
+                    enum:
+                        - not_applicable
+                        - catalog
+                        - custom_url
+                        - not_in_catalog
+                        - unidentified
+                clients:
+                    type: integer
+                    description: Live clients in the group.
+                    format: int64
+                kind:
+                    type: string
+                    description: How an inbound session client came to exist.
+                    enum:
+                        - dcr
+                        - operator
+                        - cimd
+                        - first_party
+                last_activity_at:
+                    type: string
+                    description: Most recent creation or use of a live session. Absent when no client in the group has a live session.
+                    format: date-time
+                name:
+                    type: string
+                    description: Self-asserted client name. Untrusted third-party text.
+                product_id:
+                    type: string
+                    description: AI client catalog product the name identifies. Absent when it identifies none or the group does not use DCR.
+            description: Live clients of one kind sharing one name on an MCP sign-in.
+            required:
+                - kind
+                - name
+                - clients
+                - active_clients
+                - cimd_coverage
+        AdminDcrUsageIssuer:
+            type: object
+            properties:
+                active_clients:
+                    $ref: '#/components/schemas/AdminDcrClientCounts'
+                cimd_mode:
+                    type: string
+                    description: Client ID metadata document admission mode.
+                    enum:
+                        - disabled
+                        - presets
+                        - reporting
+                        - open
+                cimd_mode_stored:
+                    type: string
+                    description: Stored CIMD admission mode. Absent when never set.
+                cimd_mode_unrecognized:
+                    type: boolean
+                    description: The stored CIMD mode is outside the enum and resolves to disabled.
+                client_groups:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/AdminDcrClientGroup'
+                    description: Clients by kind and name, most active first.
+                client_groups_truncated:
+                    type: boolean
+                    description: More client groups exist than are listed. The counts still cover all of them.
+                clients:
+                    $ref: '#/components/schemas/AdminDcrClientCounts'
+                custom_cimd_client_count:
+                    type: integer
+                    description: Custom client ID metadata document URLs the MCP sign-in admits.
+                    format: int64
+                dcr_mode:
+                    type: string
+                    description: Dynamic Client Registration admission mode.
+                    enum:
+                        - enabled
+                        - disabled
+                dcr_mode_stored:
+                    type: string
+                    description: Stored DCR admission mode. Absent when never set.
+                dcr_mode_unrecognized:
+                    type: boolean
+                    description: The stored DCR mode is outside the enum and resolves to enabled.
+                dcr_registrations_in_window:
+                    type: integer
+                    description: Clients registered through DCR in the window, including ones deleted since.
+                    format: int64
+                id:
+                    type: string
+                    description: MCP sign-in ID.
+                    format: uuid
+                last_activity_at:
+                    type: string
+                    description: Most recent creation or use of a live session by any client. Absent when no client has a live session.
+                    format: date-time
+                owner:
+                    type: string
+                    description: Whether a project or the organization owns an MCP sign-in.
+                    enum:
+                        - project
+                        - organization
+                project_id:
+                    type: string
+                    description: Owning project. Absent for organization MCP sign-ins.
+                    format: uuid
+                project_name:
+                    type: string
+                    description: Owning project's name.
+                project_slug:
+                    type: string
+                    description: Owning project's slug.
+                slug:
+                    type: string
+                    description: MCP sign-in slug, unique only within its owner.
+                warnings:
+                    type: array
+                    items:
+                        type: string
+                        description: A reason disabling DCR would leave new clients no automatic way to register, or a stored mode outside its enum.
+                        enum:
+                            - cimd_disabled
+                            - presets_catalog_gap
+                            - dcr_mode_unrecognized
+                            - cimd_mode_unrecognized
+                    description: Reasons disabling DCR here would leave new clients no automatic way to register, and stored modes outside their enums. Existing clients keep working either way, and staff can still create clients manually.
+            description: One MCP sign-in's Dynamic Client Registration usage.
+            required:
+                - id
+                - slug
+                - owner
+                - dcr_mode
+                - dcr_mode_unrecognized
+                - cimd_mode
+                - cimd_mode_unrecognized
+                - custom_cimd_client_count
+                - clients
+                - active_clients
+                - dcr_registrations_in_window
+                - client_groups
+                - client_groups_truncated
+                - warnings
+        AdminDcrUsageReport:
+            type: object
+            properties:
+                clients_truncated:
+                    type: boolean
+                    description: The client rows read reached their cap, so the last MCP sign-ins' client counts, activity and warnings may be incomplete.
+                generated_at:
+                    type: string
+                    description: When the report was read.
+                    format: date-time
+                issuers:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/AdminDcrUsageIssuer'
+                    description: The organization's live MCP sign-ins, ordered by ID.
+                issuers_truncated:
+                    type: boolean
+                    description: The organization has more MCP sign-ins than one report covers.
+                organization_id:
+                    type: string
+                    description: Organization reported on.
+                window_start:
+                    type: string
+                    description: Start of the 30-day activity and registration window.
+                    format: date-time
+            description: An organization's Dynamic Client Registration usage, for each MCP sign-in it owns directly or through its projects.
+            required:
+                - organization_id
+                - generated_at
+                - window_start
+                - issuers
+                - issuers_truncated
+                - clients_truncated
         AdminDeleteCustomDomainResult:
             type: object
             properties:
@@ -142107,6 +142665,29 @@ components:
                     minimum: 0
             required:
                 - billing_cycle_anchor_day
+        SetDcrAdmissionModeRequestBody:
+            type: object
+            properties:
+                dcr_mode:
+                    type: string
+                    description: DCR admission mode to store.
+                    enum:
+                        - enabled
+                        - disabled
+                expected_fingerprint:
+                    type: string
+                    description: fingerprint from previewDcrAdmissionChange.
+                issuer_id:
+                    type: string
+                    description: Exact MCP sign-in ID. Omit to cover every MCP sign-in the organization owns.
+                    format: uuid
+                organization_id:
+                    type: string
+                    description: Exact organization ID.
+            required:
+                - organization_id
+                - dcr_mode
+                - expected_fingerprint
         SetDirectoryRoleMappingForm:
             type: object
             properties:

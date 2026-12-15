@@ -8841,6 +8841,25 @@ func (q *Queries) SetUserSessionClientCIMDFetchedAtFixture(ctx context.Context, 
 	return err
 }
 
+const setUserSessionClientIssuedAtFixture = `-- name: SetUserSessionClientIssuedAtFixture :exec
+UPDATE user_session_clients
+SET client_id_issued_at = $1, deleted_at = $2::timestamptz
+WHERE id = $3
+`
+
+type SetUserSessionClientIssuedAtFixtureParams struct {
+	IssuedAt  pgtype.Timestamptz
+	DeletedAt pgtype.Timestamptz
+	ID        uuid.UUID
+}
+
+// Backdates an inbound session client's registration, and soft-deletes it when
+// deleted_at is set.
+func (q *Queries) SetUserSessionClientIssuedAtFixture(ctx context.Context, arg SetUserSessionClientIssuedAtFixtureParams) error {
+	_, err := q.db.Exec(ctx, setUserSessionClientIssuedAtFixture, arg.IssuedAt, arg.DeletedAt, arg.ID)
+	return err
+}
+
 const setUserSessionClientProjectFixture = `-- name: SetUserSessionClientProjectFixture :exec
 UPDATE user_session_clients
 SET project_id = $1::uuid
@@ -8997,6 +9016,21 @@ func (q *Queries) SetUserSessionIssuerUseAuthenticationHostFixture(ctx context.C
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const setUserSessionLastUsedAtFixture = `-- name: SetUserSessionLastUsedAtFixture :exec
+UPDATE user_sessions SET last_used_at = $1 WHERE id = $2
+`
+
+type SetUserSessionLastUsedAtFixtureParams struct {
+	LastUsedAt pgtype.Timestamptz
+	ID         uuid.UUID
+}
+
+// Records an inbound session's last use at an exact time.
+func (q *Queries) SetUserSessionLastUsedAtFixture(ctx context.Context, arg SetUserSessionLastUsedAtFixtureParams) error {
+	_, err := q.db.Exec(ctx, setUserSessionLastUsedAtFixture, arg.LastUsedAt, arg.ID)
+	return err
 }
 
 const setUserSessionTenancyFixture = `-- name: SetUserSessionTenancyFixture :exec

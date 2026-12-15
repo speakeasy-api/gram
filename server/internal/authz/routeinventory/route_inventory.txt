@@ -108,6 +108,7 @@ admin.getMeterUsage | admin_auth | none
 admin.getOnboardingStackOptions | admin_auth | none
 admin.getOrganization | admin_auth | none
 admin.getOrganizationChatAnalysisSettings | admin_auth | none
+admin.getOrganizationDcrUsage | admin_auth | none
 admin.getOrganizationEncryption | admin_auth | none
 admin.getOrganizationFeatures | admin_auth | none
 admin.getOrganizationHookFleet | admin_auth | none
@@ -171,6 +172,7 @@ admin.migrateOrganizationUserSessionIssuer | admin_auth | none
 admin.migrateToGlobalIssuer | admin_auth | none
 admin.openOrganizationInDashboard | admin_auth | none
 admin.previewAPIKeyRevocation | admin_auth | none
+admin.previewDcrAdmissionChange | admin_auth | none
 admin.previewIdleAPIKeyRevocation | admin_auth | none
 admin.promoteRegistryCandidate | admin_auth | none
 admin.rearmTrial | admin_auth | none
@@ -197,6 +199,7 @@ admin.searchAPIKeyRevocationTargets | admin_auth | none
 admin.serveImage | public | none
 admin.setAIProductDocumentEnabled | admin_auth | none
 admin.setAdoptionDashboardUrl | admin_auth | none
+admin.setDcrAdmissionMode | admin_auth | none
 admin.setHooksRolloutDefault | admin_auth | none
 admin.setInferenceKeyMonthlyLimit | admin_auth | none
 admin.setMcpServerScopePin | admin_auth | none

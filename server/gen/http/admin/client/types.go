@@ -1086,6 +1086,19 @@ type CreateDefaultUserSessionIssuersRequestBody struct {
 	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty" xml:"cursor,omitempty"`
 }
 
+// SetDcrAdmissionModeRequestBody is the type of the "admin" service
+// "setDcrAdmissionMode" endpoint HTTP request body.
+type SetDcrAdmissionModeRequestBody struct {
+	// Exact organization ID.
+	OrganizationID string `form:"organization_id" json:"organization_id" xml:"organization_id"`
+	// Exact MCP sign-in ID. Omit to cover every MCP sign-in the organization owns.
+	IssuerID *string `form:"issuer_id,omitempty" json:"issuer_id,omitempty" xml:"issuer_id,omitempty"`
+	// DCR admission mode to store.
+	DcrMode string `form:"dcr_mode" json:"dcr_mode" xml:"dcr_mode"`
+	// fingerprint from previewDcrAdmissionChange.
+	ExpectedFingerprint string `form:"expected_fingerprint" json:"expected_fingerprint" xml:"expected_fingerprint"`
+}
+
 // GetSessionResponseBody is the type of the "admin" service "getSession"
 // endpoint HTTP response body.
 type GetSessionResponseBody struct {
@@ -5084,6 +5097,52 @@ type CreateDefaultUserSessionIssuersResponseBody struct {
 	// Cursor for the next batch; empty when this batch reached the last
 	// organization.
 	NextCursor *string `form:"next_cursor,omitempty" json:"next_cursor,omitempty" xml:"next_cursor,omitempty"`
+}
+
+// GetOrganizationDcrUsageResponseBody is the type of the "admin" service
+// "getOrganizationDcrUsage" endpoint HTTP response body.
+type GetOrganizationDcrUsageResponseBody struct {
+	// Organization reported on.
+	OrganizationID *string `form:"organization_id,omitempty" json:"organization_id,omitempty" xml:"organization_id,omitempty"`
+	// When the report was read.
+	GeneratedAt *string `form:"generated_at,omitempty" json:"generated_at,omitempty" xml:"generated_at,omitempty"`
+	// Start of the 30-day activity and registration window.
+	WindowStart *string `form:"window_start,omitempty" json:"window_start,omitempty" xml:"window_start,omitempty"`
+	// The organization's live MCP sign-ins, ordered by ID.
+	Issuers []*AdminDcrUsageIssuerResponseBody `form:"issuers,omitempty" json:"issuers,omitempty" xml:"issuers,omitempty"`
+	// The organization has more MCP sign-ins than one report covers.
+	IssuersTruncated *bool `form:"issuers_truncated,omitempty" json:"issuers_truncated,omitempty" xml:"issuers_truncated,omitempty"`
+	// The client rows read reached their cap, so the last MCP sign-ins' client
+	// counts, activity and warnings may be incomplete.
+	ClientsTruncated *bool `form:"clients_truncated,omitempty" json:"clients_truncated,omitempty" xml:"clients_truncated,omitempty"`
+}
+
+// PreviewDcrAdmissionChangeResponseBody is the type of the "admin" service
+// "previewDcrAdmissionChange" endpoint HTTP response body.
+type PreviewDcrAdmissionChangeResponseBody struct {
+	// Organization that owns the MCP sign-ins.
+	OrganizationID *string `form:"organization_id,omitempty" json:"organization_id,omitempty" xml:"organization_id,omitempty"`
+	// DCR admission mode the change stores.
+	DcrMode *string `form:"dcr_mode,omitempty" json:"dcr_mode,omitempty" xml:"dcr_mode,omitempty"`
+	// Covered MCP sign-ins, ordered by ID.
+	Issuers []*AdminDcrAdmissionIssuerChangeResponseBody `form:"issuers,omitempty" json:"issuers,omitempty" xml:"issuers,omitempty"`
+	// Identifies the mode and the exact MCP sign-ins and stored modes the preview
+	// read. Send it back as expected_fingerprint.
+	Fingerprint *string `form:"fingerprint,omitempty" json:"fingerprint,omitempty" xml:"fingerprint,omitempty"`
+}
+
+// SetDcrAdmissionModeResponseBody is the type of the "admin" service
+// "setDcrAdmissionMode" endpoint HTTP response body.
+type SetDcrAdmissionModeResponseBody struct {
+	// Organization that owns the MCP sign-ins.
+	OrganizationID *string `form:"organization_id,omitempty" json:"organization_id,omitempty" xml:"organization_id,omitempty"`
+	// DCR admission mode the change stores.
+	DcrMode *string `form:"dcr_mode,omitempty" json:"dcr_mode,omitempty" xml:"dcr_mode,omitempty"`
+	// Covered MCP sign-ins, ordered by ID.
+	Issuers []*AdminDcrAdmissionIssuerChangeResponseBody `form:"issuers,omitempty" json:"issuers,omitempty" xml:"issuers,omitempty"`
+	// Identifies the mode and the exact MCP sign-ins and stored modes the preview
+	// read. Send it back as expected_fingerprint.
+	Fingerprint *string `form:"fingerprint,omitempty" json:"fingerprint,omitempty" xml:"fingerprint,omitempty"`
 }
 
 // LoginUnauthorizedResponseBody is the type of the "admin" service "login"
@@ -38207,6 +38266,571 @@ type CreateDefaultUserSessionIssuersGatewayErrorResponseBody struct {
 	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
 }
 
+// GetOrganizationDcrUsageUnauthorizedResponseBody is the type of the "admin"
+// service "getOrganizationDcrUsage" endpoint HTTP response body for the
+// "unauthorized" error.
+type GetOrganizationDcrUsageUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetOrganizationDcrUsageForbiddenResponseBody is the type of the "admin"
+// service "getOrganizationDcrUsage" endpoint HTTP response body for the
+// "forbidden" error.
+type GetOrganizationDcrUsageForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetOrganizationDcrUsageBadRequestResponseBody is the type of the "admin"
+// service "getOrganizationDcrUsage" endpoint HTTP response body for the
+// "bad_request" error.
+type GetOrganizationDcrUsageBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetOrganizationDcrUsageNotFoundResponseBody is the type of the "admin"
+// service "getOrganizationDcrUsage" endpoint HTTP response body for the
+// "not_found" error.
+type GetOrganizationDcrUsageNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetOrganizationDcrUsageConflictResponseBody is the type of the "admin"
+// service "getOrganizationDcrUsage" endpoint HTTP response body for the
+// "conflict" error.
+type GetOrganizationDcrUsageConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetOrganizationDcrUsageUnsupportedMediaResponseBody is the type of the
+// "admin" service "getOrganizationDcrUsage" endpoint HTTP response body for
+// the "unsupported_media" error.
+type GetOrganizationDcrUsageUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetOrganizationDcrUsageInvalidResponseBody is the type of the "admin"
+// service "getOrganizationDcrUsage" endpoint HTTP response body for the
+// "invalid" error.
+type GetOrganizationDcrUsageInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetOrganizationDcrUsageInvariantViolationResponseBody is the type of the
+// "admin" service "getOrganizationDcrUsage" endpoint HTTP response body for
+// the "invariant_violation" error.
+type GetOrganizationDcrUsageInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetOrganizationDcrUsageUnexpectedResponseBody is the type of the "admin"
+// service "getOrganizationDcrUsage" endpoint HTTP response body for the
+// "unexpected" error.
+type GetOrganizationDcrUsageUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetOrganizationDcrUsageGatewayErrorResponseBody is the type of the "admin"
+// service "getOrganizationDcrUsage" endpoint HTTP response body for the
+// "gateway_error" error.
+type GetOrganizationDcrUsageGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// PreviewDcrAdmissionChangeUnauthorizedResponseBody is the type of the "admin"
+// service "previewDcrAdmissionChange" endpoint HTTP response body for the
+// "unauthorized" error.
+type PreviewDcrAdmissionChangeUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// PreviewDcrAdmissionChangeForbiddenResponseBody is the type of the "admin"
+// service "previewDcrAdmissionChange" endpoint HTTP response body for the
+// "forbidden" error.
+type PreviewDcrAdmissionChangeForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// PreviewDcrAdmissionChangeBadRequestResponseBody is the type of the "admin"
+// service "previewDcrAdmissionChange" endpoint HTTP response body for the
+// "bad_request" error.
+type PreviewDcrAdmissionChangeBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// PreviewDcrAdmissionChangeNotFoundResponseBody is the type of the "admin"
+// service "previewDcrAdmissionChange" endpoint HTTP response body for the
+// "not_found" error.
+type PreviewDcrAdmissionChangeNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// PreviewDcrAdmissionChangeConflictResponseBody is the type of the "admin"
+// service "previewDcrAdmissionChange" endpoint HTTP response body for the
+// "conflict" error.
+type PreviewDcrAdmissionChangeConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// PreviewDcrAdmissionChangeUnsupportedMediaResponseBody is the type of the
+// "admin" service "previewDcrAdmissionChange" endpoint HTTP response body for
+// the "unsupported_media" error.
+type PreviewDcrAdmissionChangeUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// PreviewDcrAdmissionChangeInvalidResponseBody is the type of the "admin"
+// service "previewDcrAdmissionChange" endpoint HTTP response body for the
+// "invalid" error.
+type PreviewDcrAdmissionChangeInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// PreviewDcrAdmissionChangeInvariantViolationResponseBody is the type of the
+// "admin" service "previewDcrAdmissionChange" endpoint HTTP response body for
+// the "invariant_violation" error.
+type PreviewDcrAdmissionChangeInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// PreviewDcrAdmissionChangeUnexpectedResponseBody is the type of the "admin"
+// service "previewDcrAdmissionChange" endpoint HTTP response body for the
+// "unexpected" error.
+type PreviewDcrAdmissionChangeUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// PreviewDcrAdmissionChangeGatewayErrorResponseBody is the type of the "admin"
+// service "previewDcrAdmissionChange" endpoint HTTP response body for the
+// "gateway_error" error.
+type PreviewDcrAdmissionChangeGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetDcrAdmissionModeUnauthorizedResponseBody is the type of the "admin"
+// service "setDcrAdmissionMode" endpoint HTTP response body for the
+// "unauthorized" error.
+type SetDcrAdmissionModeUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetDcrAdmissionModeForbiddenResponseBody is the type of the "admin" service
+// "setDcrAdmissionMode" endpoint HTTP response body for the "forbidden" error.
+type SetDcrAdmissionModeForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetDcrAdmissionModeBadRequestResponseBody is the type of the "admin" service
+// "setDcrAdmissionMode" endpoint HTTP response body for the "bad_request"
+// error.
+type SetDcrAdmissionModeBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetDcrAdmissionModeNotFoundResponseBody is the type of the "admin" service
+// "setDcrAdmissionMode" endpoint HTTP response body for the "not_found" error.
+type SetDcrAdmissionModeNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetDcrAdmissionModeConflictResponseBody is the type of the "admin" service
+// "setDcrAdmissionMode" endpoint HTTP response body for the "conflict" error.
+type SetDcrAdmissionModeConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetDcrAdmissionModeUnsupportedMediaResponseBody is the type of the "admin"
+// service "setDcrAdmissionMode" endpoint HTTP response body for the
+// "unsupported_media" error.
+type SetDcrAdmissionModeUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetDcrAdmissionModeInvalidResponseBody is the type of the "admin" service
+// "setDcrAdmissionMode" endpoint HTTP response body for the "invalid" error.
+type SetDcrAdmissionModeInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetDcrAdmissionModeInvariantViolationResponseBody is the type of the "admin"
+// service "setDcrAdmissionMode" endpoint HTTP response body for the
+// "invariant_violation" error.
+type SetDcrAdmissionModeInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetDcrAdmissionModeUnexpectedResponseBody is the type of the "admin" service
+// "setDcrAdmissionMode" endpoint HTTP response body for the "unexpected" error.
+type SetDcrAdmissionModeUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetDcrAdmissionModeGatewayErrorResponseBody is the type of the "admin"
+// service "setDcrAdmissionMode" endpoint HTTP response body for the
+// "gateway_error" error.
+type SetDcrAdmissionModeGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
 // AdminTrialCardSharingOrganizationResponseBody is used to define fields on
 // response body types.
 type AdminTrialCardSharingOrganizationResponseBody struct {
@@ -40717,6 +41341,122 @@ type DefaultUserSessionIssuerFailureResponseBody struct {
 	Error *string `form:"error,omitempty" json:"error,omitempty" xml:"error,omitempty"`
 }
 
+// AdminDcrUsageIssuerResponseBody is used to define fields on response body
+// types.
+type AdminDcrUsageIssuerResponseBody struct {
+	// MCP sign-in ID.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// MCP sign-in slug, unique only within its owner.
+	Slug *string `form:"slug,omitempty" json:"slug,omitempty" xml:"slug,omitempty"`
+	// Whether a project or the organization owns the MCP sign-in.
+	Owner *string `form:"owner,omitempty" json:"owner,omitempty" xml:"owner,omitempty"`
+	// Owning project. Absent for organization MCP sign-ins.
+	ProjectID *string `form:"project_id,omitempty" json:"project_id,omitempty" xml:"project_id,omitempty"`
+	// Owning project's name.
+	ProjectName *string `form:"project_name,omitempty" json:"project_name,omitempty" xml:"project_name,omitempty"`
+	// Owning project's slug.
+	ProjectSlug *string `form:"project_slug,omitempty" json:"project_slug,omitempty" xml:"project_slug,omitempty"`
+	// Stored DCR admission mode. Absent when never set.
+	DcrModeStored *string `form:"dcr_mode_stored,omitempty" json:"dcr_mode_stored,omitempty" xml:"dcr_mode_stored,omitempty"`
+	// DCR admission mode in force.
+	DcrMode *string `form:"dcr_mode,omitempty" json:"dcr_mode,omitempty" xml:"dcr_mode,omitempty"`
+	// The stored DCR mode is outside the enum and resolves to enabled.
+	DcrModeUnrecognized *bool `form:"dcr_mode_unrecognized,omitempty" json:"dcr_mode_unrecognized,omitempty" xml:"dcr_mode_unrecognized,omitempty"`
+	// Stored CIMD admission mode. Absent when never set.
+	CimdModeStored *string `form:"cimd_mode_stored,omitempty" json:"cimd_mode_stored,omitempty" xml:"cimd_mode_stored,omitempty"`
+	// CIMD admission mode in force.
+	CimdMode *string `form:"cimd_mode,omitempty" json:"cimd_mode,omitempty" xml:"cimd_mode,omitempty"`
+	// The stored CIMD mode is outside the enum and resolves to disabled.
+	CimdModeUnrecognized *bool `form:"cimd_mode_unrecognized,omitempty" json:"cimd_mode_unrecognized,omitempty" xml:"cimd_mode_unrecognized,omitempty"`
+	// Custom client ID metadata document URLs the MCP sign-in admits.
+	CustomCimdClientCount *int `form:"custom_cimd_client_count,omitempty" json:"custom_cimd_client_count,omitempty" xml:"custom_cimd_client_count,omitempty"`
+	// Live clients by kind.
+	Clients *AdminDcrClientCountsResponseBody `form:"clients,omitempty" json:"clients,omitempty" xml:"clients,omitempty"`
+	// Live clients by kind with a session created or used in the window.
+	ActiveClients *AdminDcrClientCountsResponseBody `form:"active_clients,omitempty" json:"active_clients,omitempty" xml:"active_clients,omitempty"`
+	// Most recent creation or use of a live session by any client. Absent when no
+	// client has a live session.
+	LastActivityAt *string `form:"last_activity_at,omitempty" json:"last_activity_at,omitempty" xml:"last_activity_at,omitempty"`
+	// Clients registered through DCR in the window, including ones deleted since.
+	DcrRegistrationsInWindow *int `form:"dcr_registrations_in_window,omitempty" json:"dcr_registrations_in_window,omitempty" xml:"dcr_registrations_in_window,omitempty"`
+	// Clients by kind and name, most active first.
+	ClientGroups []*AdminDcrClientGroupResponseBody `form:"client_groups,omitempty" json:"client_groups,omitempty" xml:"client_groups,omitempty"`
+	// More client groups exist than are listed. The counts still cover all of them.
+	ClientGroupsTruncated *bool `form:"client_groups_truncated,omitempty" json:"client_groups_truncated,omitempty" xml:"client_groups_truncated,omitempty"`
+	// Reasons disabling DCR here would leave new clients no automatic way to
+	// register, and stored modes outside their enums. Existing clients keep
+	// working either way, and staff can still create clients manually.
+	Warnings []string `form:"warnings,omitempty" json:"warnings,omitempty" xml:"warnings,omitempty"`
+}
+
+// AdminDcrClientCountsResponseBody is used to define fields on response body
+// types.
+type AdminDcrClientCountsResponseBody struct {
+	// Clients registered through Dynamic Client Registration.
+	Dcr *int `form:"dcr,omitempty" json:"dcr,omitempty" xml:"dcr,omitempty"`
+	// Clients an operator created through the management API. Operator clients
+	// created before 2026-11-20 are counted as DCR.
+	Operator *int `form:"operator,omitempty" json:"operator,omitempty" xml:"operator,omitempty"`
+	// Clients resolved from a client ID metadata document.
+	Cimd *int `form:"cimd,omitempty" json:"cimd,omitempty" xml:"cimd,omitempty"`
+	// Clients Speakeasy provisions for itself: the dashboard Inspect client and
+	// assistant workload clients.
+	FirstParty *int `form:"first_party,omitempty" json:"first_party,omitempty" xml:"first_party,omitempty"`
+}
+
+// AdminDcrClientGroupResponseBody is used to define fields on response body
+// types.
+type AdminDcrClientGroupResponseBody struct {
+	// How these clients came to exist.
+	Kind *string `form:"kind,omitempty" json:"kind,omitempty" xml:"kind,omitempty"`
+	// Self-asserted client name. Untrusted third-party text.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// Live clients in the group.
+	Clients *int `form:"clients,omitempty" json:"clients,omitempty" xml:"clients,omitempty"`
+	// Clients with a session created or used in the window.
+	ActiveClients *int `form:"active_clients,omitempty" json:"active_clients,omitempty" xml:"active_clients,omitempty"`
+	// Most recent creation or use of a live session. Absent when no client in the
+	// group has a live session.
+	LastActivityAt *string `form:"last_activity_at,omitempty" json:"last_activity_at,omitempty" xml:"last_activity_at,omitempty"`
+	// AI client catalog product the name identifies. Absent when it identifies
+	// none or the group does not use DCR.
+	ProductID *string `form:"product_id,omitempty" json:"product_id,omitempty" xml:"product_id,omitempty"`
+	// Whether this DCR client's product could sign in with a client ID metadata
+	// document instead: catalog (enabled catalog document), custom_url (one of the
+	// MCP sign-in's custom URLs), not_in_catalog, unidentified (check by hand), or
+	// not_applicable for clients that do not use DCR.
+	CimdCoverage *string `form:"cimd_coverage,omitempty" json:"cimd_coverage,omitempty" xml:"cimd_coverage,omitempty"`
+}
+
+// AdminDcrAdmissionIssuerChangeResponseBody is used to define fields on
+// response body types.
+type AdminDcrAdmissionIssuerChangeResponseBody struct {
+	// MCP sign-in ID.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// MCP sign-in slug.
+	Slug *string `form:"slug,omitempty" json:"slug,omitempty" xml:"slug,omitempty"`
+	// Whether a project or the organization owns the MCP sign-in.
+	Owner *string `form:"owner,omitempty" json:"owner,omitempty" xml:"owner,omitempty"`
+	// Owning project. Absent for organization MCP sign-ins.
+	ProjectID *string `form:"project_id,omitempty" json:"project_id,omitempty" xml:"project_id,omitempty"`
+	// Owning project's name.
+	ProjectName *string `form:"project_name,omitempty" json:"project_name,omitempty" xml:"project_name,omitempty"`
+	// Owning project's slug, which unlike its name is unique in the organization.
+	ProjectSlug *string `form:"project_slug,omitempty" json:"project_slug,omitempty" xml:"project_slug,omitempty"`
+	// Stored mode before the change. Absent when never set.
+	BeforeStored *string `form:"before_stored,omitempty" json:"before_stored,omitempty" xml:"before_stored,omitempty"`
+	// Mode in force before the change.
+	Before *string `form:"before,omitempty" json:"before,omitempty" xml:"before,omitempty"`
+	// Mode stored and in force after the change.
+	After *string `form:"after,omitempty" json:"after,omitempty" xml:"after,omitempty"`
+	// Whether the stored value changes. Enabling an MCP sign-in whose mode is
+	// unset changes nothing, since unset already resolves to enabled.
+	Changed *bool `form:"changed,omitempty" json:"changed,omitempty" xml:"changed,omitempty"`
+	// Reasons the change would leave new clients no automatic way to register. Set
+	// only by a change that disables DCR.
+	Warnings []string `form:"warnings,omitempty" json:"warnings,omitempty" xml:"warnings,omitempty"`
+}
+
 // NewSetOrganizationFeatureRequestBody builds the HTTP request body from the
 // payload of the "setOrganizationFeature" endpoint of the "admin" service.
 func NewSetOrganizationFeatureRequestBody(p *admin.SetOrganizationFeaturePayload) *SetOrganizationFeatureRequestBody {
@@ -42057,6 +42797,18 @@ func NewMigrateOrganizationUserSessionIssuerRequestBody(p *admin.MigrateOrganiza
 func NewCreateDefaultUserSessionIssuersRequestBody(p *admin.CreateDefaultUserSessionIssuersPayload) *CreateDefaultUserSessionIssuersRequestBody {
 	body := &CreateDefaultUserSessionIssuersRequestBody{
 		Cursor: p.Cursor,
+	}
+	return body
+}
+
+// NewSetDcrAdmissionModeRequestBody builds the HTTP request body from the
+// payload of the "setDcrAdmissionMode" endpoint of the "admin" service.
+func NewSetDcrAdmissionModeRequestBody(p *admin.SetDcrAdmissionModePayload) *SetDcrAdmissionModeRequestBody {
+	body := &SetDcrAdmissionModeRequestBody{
+		OrganizationID:      p.OrganizationID,
+		IssuerID:            p.IssuerID,
+		DcrMode:             string(p.DcrMode),
+		ExpectedFingerprint: p.ExpectedFingerprint,
 	}
 	return body
 }
@@ -73124,6 +73876,519 @@ func NewCreateDefaultUserSessionIssuersGatewayError(body *CreateDefaultUserSessi
 	return v
 }
 
+// NewGetOrganizationDcrUsageAdminDcrUsageReportOK builds a "admin" service
+// "getOrganizationDcrUsage" endpoint result from a HTTP "OK" response.
+func NewGetOrganizationDcrUsageAdminDcrUsageReportOK(body *GetOrganizationDcrUsageResponseBody) *admin.AdminDcrUsageReport {
+	v := &admin.AdminDcrUsageReport{
+		OrganizationID:   *body.OrganizationID,
+		GeneratedAt:      *body.GeneratedAt,
+		WindowStart:      *body.WindowStart,
+		IssuersTruncated: *body.IssuersTruncated,
+		ClientsTruncated: *body.ClientsTruncated,
+	}
+	v.Issuers = make([]*admin.AdminDcrUsageIssuer, len(body.Issuers))
+	for i, val := range body.Issuers {
+		if val == nil {
+			v.Issuers[i] = nil
+			continue
+		}
+		v.Issuers[i] = unmarshalAdminDcrUsageIssuerResponseBodyToAdminAdminDcrUsageIssuer(val)
+	}
+
+	return v
+}
+
+// NewGetOrganizationDcrUsageUnauthorized builds a admin service
+// getOrganizationDcrUsage endpoint unauthorized error.
+func NewGetOrganizationDcrUsageUnauthorized(body *GetOrganizationDcrUsageUnauthorizedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetOrganizationDcrUsageForbidden builds a admin service
+// getOrganizationDcrUsage endpoint forbidden error.
+func NewGetOrganizationDcrUsageForbidden(body *GetOrganizationDcrUsageForbiddenResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetOrganizationDcrUsageBadRequest builds a admin service
+// getOrganizationDcrUsage endpoint bad_request error.
+func NewGetOrganizationDcrUsageBadRequest(body *GetOrganizationDcrUsageBadRequestResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetOrganizationDcrUsageNotFound builds a admin service
+// getOrganizationDcrUsage endpoint not_found error.
+func NewGetOrganizationDcrUsageNotFound(body *GetOrganizationDcrUsageNotFoundResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetOrganizationDcrUsageConflict builds a admin service
+// getOrganizationDcrUsage endpoint conflict error.
+func NewGetOrganizationDcrUsageConflict(body *GetOrganizationDcrUsageConflictResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetOrganizationDcrUsageUnsupportedMedia builds a admin service
+// getOrganizationDcrUsage endpoint unsupported_media error.
+func NewGetOrganizationDcrUsageUnsupportedMedia(body *GetOrganizationDcrUsageUnsupportedMediaResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetOrganizationDcrUsageInvalid builds a admin service
+// getOrganizationDcrUsage endpoint invalid error.
+func NewGetOrganizationDcrUsageInvalid(body *GetOrganizationDcrUsageInvalidResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetOrganizationDcrUsageInvariantViolation builds a admin service
+// getOrganizationDcrUsage endpoint invariant_violation error.
+func NewGetOrganizationDcrUsageInvariantViolation(body *GetOrganizationDcrUsageInvariantViolationResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetOrganizationDcrUsageUnexpected builds a admin service
+// getOrganizationDcrUsage endpoint unexpected error.
+func NewGetOrganizationDcrUsageUnexpected(body *GetOrganizationDcrUsageUnexpectedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetOrganizationDcrUsageGatewayError builds a admin service
+// getOrganizationDcrUsage endpoint gateway_error error.
+func NewGetOrganizationDcrUsageGatewayError(body *GetOrganizationDcrUsageGatewayErrorResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewPreviewDcrAdmissionChangeAdminDcrAdmissionChangeOK builds a "admin"
+// service "previewDcrAdmissionChange" endpoint result from a HTTP "OK"
+// response.
+func NewPreviewDcrAdmissionChangeAdminDcrAdmissionChangeOK(body *PreviewDcrAdmissionChangeResponseBody) *admin.AdminDcrAdmissionChange {
+	v := &admin.AdminDcrAdmissionChange{
+		OrganizationID: *body.OrganizationID,
+		DcrMode:        admin.AdminDcrAdmissionMode(*body.DcrMode),
+		Fingerprint:    *body.Fingerprint,
+	}
+	v.Issuers = make([]*admin.AdminDcrAdmissionIssuerChange, len(body.Issuers))
+	for i, val := range body.Issuers {
+		if val == nil {
+			v.Issuers[i] = nil
+			continue
+		}
+		v.Issuers[i] = unmarshalAdminDcrAdmissionIssuerChangeResponseBodyToAdminAdminDcrAdmissionIssuerChange(val)
+	}
+
+	return v
+}
+
+// NewPreviewDcrAdmissionChangeUnauthorized builds a admin service
+// previewDcrAdmissionChange endpoint unauthorized error.
+func NewPreviewDcrAdmissionChangeUnauthorized(body *PreviewDcrAdmissionChangeUnauthorizedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewPreviewDcrAdmissionChangeForbidden builds a admin service
+// previewDcrAdmissionChange endpoint forbidden error.
+func NewPreviewDcrAdmissionChangeForbidden(body *PreviewDcrAdmissionChangeForbiddenResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewPreviewDcrAdmissionChangeBadRequest builds a admin service
+// previewDcrAdmissionChange endpoint bad_request error.
+func NewPreviewDcrAdmissionChangeBadRequest(body *PreviewDcrAdmissionChangeBadRequestResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewPreviewDcrAdmissionChangeNotFound builds a admin service
+// previewDcrAdmissionChange endpoint not_found error.
+func NewPreviewDcrAdmissionChangeNotFound(body *PreviewDcrAdmissionChangeNotFoundResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewPreviewDcrAdmissionChangeConflict builds a admin service
+// previewDcrAdmissionChange endpoint conflict error.
+func NewPreviewDcrAdmissionChangeConflict(body *PreviewDcrAdmissionChangeConflictResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewPreviewDcrAdmissionChangeUnsupportedMedia builds a admin service
+// previewDcrAdmissionChange endpoint unsupported_media error.
+func NewPreviewDcrAdmissionChangeUnsupportedMedia(body *PreviewDcrAdmissionChangeUnsupportedMediaResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewPreviewDcrAdmissionChangeInvalid builds a admin service
+// previewDcrAdmissionChange endpoint invalid error.
+func NewPreviewDcrAdmissionChangeInvalid(body *PreviewDcrAdmissionChangeInvalidResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewPreviewDcrAdmissionChangeInvariantViolation builds a admin service
+// previewDcrAdmissionChange endpoint invariant_violation error.
+func NewPreviewDcrAdmissionChangeInvariantViolation(body *PreviewDcrAdmissionChangeInvariantViolationResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewPreviewDcrAdmissionChangeUnexpected builds a admin service
+// previewDcrAdmissionChange endpoint unexpected error.
+func NewPreviewDcrAdmissionChangeUnexpected(body *PreviewDcrAdmissionChangeUnexpectedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewPreviewDcrAdmissionChangeGatewayError builds a admin service
+// previewDcrAdmissionChange endpoint gateway_error error.
+func NewPreviewDcrAdmissionChangeGatewayError(body *PreviewDcrAdmissionChangeGatewayErrorResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetDcrAdmissionModeAdminDcrAdmissionChangeOK builds a "admin" service
+// "setDcrAdmissionMode" endpoint result from a HTTP "OK" response.
+func NewSetDcrAdmissionModeAdminDcrAdmissionChangeOK(body *SetDcrAdmissionModeResponseBody) *admin.AdminDcrAdmissionChange {
+	v := &admin.AdminDcrAdmissionChange{
+		OrganizationID: *body.OrganizationID,
+		DcrMode:        admin.AdminDcrAdmissionMode(*body.DcrMode),
+		Fingerprint:    *body.Fingerprint,
+	}
+	v.Issuers = make([]*admin.AdminDcrAdmissionIssuerChange, len(body.Issuers))
+	for i, val := range body.Issuers {
+		if val == nil {
+			v.Issuers[i] = nil
+			continue
+		}
+		v.Issuers[i] = unmarshalAdminDcrAdmissionIssuerChangeResponseBodyToAdminAdminDcrAdmissionIssuerChange(val)
+	}
+
+	return v
+}
+
+// NewSetDcrAdmissionModeUnauthorized builds a admin service
+// setDcrAdmissionMode endpoint unauthorized error.
+func NewSetDcrAdmissionModeUnauthorized(body *SetDcrAdmissionModeUnauthorizedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetDcrAdmissionModeForbidden builds a admin service setDcrAdmissionMode
+// endpoint forbidden error.
+func NewSetDcrAdmissionModeForbidden(body *SetDcrAdmissionModeForbiddenResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetDcrAdmissionModeBadRequest builds a admin service setDcrAdmissionMode
+// endpoint bad_request error.
+func NewSetDcrAdmissionModeBadRequest(body *SetDcrAdmissionModeBadRequestResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetDcrAdmissionModeNotFound builds a admin service setDcrAdmissionMode
+// endpoint not_found error.
+func NewSetDcrAdmissionModeNotFound(body *SetDcrAdmissionModeNotFoundResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetDcrAdmissionModeConflict builds a admin service setDcrAdmissionMode
+// endpoint conflict error.
+func NewSetDcrAdmissionModeConflict(body *SetDcrAdmissionModeConflictResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetDcrAdmissionModeUnsupportedMedia builds a admin service
+// setDcrAdmissionMode endpoint unsupported_media error.
+func NewSetDcrAdmissionModeUnsupportedMedia(body *SetDcrAdmissionModeUnsupportedMediaResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetDcrAdmissionModeInvalid builds a admin service setDcrAdmissionMode
+// endpoint invalid error.
+func NewSetDcrAdmissionModeInvalid(body *SetDcrAdmissionModeInvalidResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetDcrAdmissionModeInvariantViolation builds a admin service
+// setDcrAdmissionMode endpoint invariant_violation error.
+func NewSetDcrAdmissionModeInvariantViolation(body *SetDcrAdmissionModeInvariantViolationResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetDcrAdmissionModeUnexpected builds a admin service setDcrAdmissionMode
+// endpoint unexpected error.
+func NewSetDcrAdmissionModeUnexpected(body *SetDcrAdmissionModeUnexpectedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetDcrAdmissionModeGatewayError builds a admin service
+// setDcrAdmissionMode endpoint gateway_error error.
+func NewSetDcrAdmissionModeGatewayError(body *SetDcrAdmissionModeGatewayErrorResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
 // ValidateGetSessionResponseBody runs the validations defined on
 // GetSessionResponseBody
 func ValidateGetSessionResponseBody(body *GetSessionResponseBody) (err error) {
@@ -78878,6 +80143,103 @@ func ValidateCreateDefaultUserSessionIssuersResponseBody(body *CreateDefaultUser
 	for _, e := range body.Failures {
 		if e != nil {
 			if err2 := ValidateDefaultUserSessionIssuerFailureResponseBody(e); err2 != nil {
+				err = goa.MergeErrors(err, err2)
+			}
+		}
+	}
+	return
+}
+
+// ValidateGetOrganizationDcrUsageResponseBody runs the validations defined on
+// GetOrganizationDcrUsageResponseBody
+func ValidateGetOrganizationDcrUsageResponseBody(body *GetOrganizationDcrUsageResponseBody) (err error) {
+	if body.OrganizationID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("organization_id", "body"))
+	}
+	if body.GeneratedAt == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("generated_at", "body"))
+	}
+	if body.WindowStart == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("window_start", "body"))
+	}
+	if body.Issuers == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("issuers", "body"))
+	}
+	if body.IssuersTruncated == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("issuers_truncated", "body"))
+	}
+	if body.ClientsTruncated == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("clients_truncated", "body"))
+	}
+	if body.GeneratedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.generated_at", *body.GeneratedAt, goa.FormatDateTime))
+	}
+	if body.WindowStart != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.window_start", *body.WindowStart, goa.FormatDateTime))
+	}
+	for _, e := range body.Issuers {
+		if e != nil {
+			if err2 := ValidateAdminDcrUsageIssuerResponseBody(e); err2 != nil {
+				err = goa.MergeErrors(err, err2)
+			}
+		}
+	}
+	return
+}
+
+// ValidatePreviewDcrAdmissionChangeResponseBody runs the validations defined
+// on PreviewDcrAdmissionChangeResponseBody
+func ValidatePreviewDcrAdmissionChangeResponseBody(body *PreviewDcrAdmissionChangeResponseBody) (err error) {
+	if body.OrganizationID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("organization_id", "body"))
+	}
+	if body.DcrMode == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("dcr_mode", "body"))
+	}
+	if body.Issuers == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("issuers", "body"))
+	}
+	if body.Fingerprint == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fingerprint", "body"))
+	}
+	if body.DcrMode != nil {
+		if !(*body.DcrMode == "enabled" || *body.DcrMode == "disabled") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.dcr_mode", *body.DcrMode, []any{"enabled", "disabled"}))
+		}
+	}
+	for _, e := range body.Issuers {
+		if e != nil {
+			if err2 := ValidateAdminDcrAdmissionIssuerChangeResponseBody(e); err2 != nil {
+				err = goa.MergeErrors(err, err2)
+			}
+		}
+	}
+	return
+}
+
+// ValidateSetDcrAdmissionModeResponseBody runs the validations defined on
+// SetDcrAdmissionModeResponseBody
+func ValidateSetDcrAdmissionModeResponseBody(body *SetDcrAdmissionModeResponseBody) (err error) {
+	if body.OrganizationID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("organization_id", "body"))
+	}
+	if body.DcrMode == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("dcr_mode", "body"))
+	}
+	if body.Issuers == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("issuers", "body"))
+	}
+	if body.Fingerprint == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fingerprint", "body"))
+	}
+	if body.DcrMode != nil {
+		if !(*body.DcrMode == "enabled" || *body.DcrMode == "disabled") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.dcr_mode", *body.DcrMode, []any{"enabled", "disabled"}))
+		}
+	}
+	for _, e := range body.Issuers {
+		if e != nil {
+			if err2 := ValidateAdminDcrAdmissionIssuerChangeResponseBody(e); err2 != nil {
 				err = goa.MergeErrors(err, err2)
 			}
 		}
@@ -121809,6 +123171,730 @@ func ValidateCreateDefaultUserSessionIssuersGatewayErrorResponseBody(body *Creat
 	return
 }
 
+// ValidateGetOrganizationDcrUsageUnauthorizedResponseBody runs the validations
+// defined on getOrganizationDcrUsage_unauthorized_response_body
+func ValidateGetOrganizationDcrUsageUnauthorizedResponseBody(body *GetOrganizationDcrUsageUnauthorizedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetOrganizationDcrUsageForbiddenResponseBody runs the validations
+// defined on getOrganizationDcrUsage_forbidden_response_body
+func ValidateGetOrganizationDcrUsageForbiddenResponseBody(body *GetOrganizationDcrUsageForbiddenResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetOrganizationDcrUsageBadRequestResponseBody runs the validations
+// defined on getOrganizationDcrUsage_bad_request_response_body
+func ValidateGetOrganizationDcrUsageBadRequestResponseBody(body *GetOrganizationDcrUsageBadRequestResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetOrganizationDcrUsageNotFoundResponseBody runs the validations
+// defined on getOrganizationDcrUsage_not_found_response_body
+func ValidateGetOrganizationDcrUsageNotFoundResponseBody(body *GetOrganizationDcrUsageNotFoundResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetOrganizationDcrUsageConflictResponseBody runs the validations
+// defined on getOrganizationDcrUsage_conflict_response_body
+func ValidateGetOrganizationDcrUsageConflictResponseBody(body *GetOrganizationDcrUsageConflictResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetOrganizationDcrUsageUnsupportedMediaResponseBody runs the
+// validations defined on
+// getOrganizationDcrUsage_unsupported_media_response_body
+func ValidateGetOrganizationDcrUsageUnsupportedMediaResponseBody(body *GetOrganizationDcrUsageUnsupportedMediaResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetOrganizationDcrUsageInvalidResponseBody runs the validations
+// defined on getOrganizationDcrUsage_invalid_response_body
+func ValidateGetOrganizationDcrUsageInvalidResponseBody(body *GetOrganizationDcrUsageInvalidResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetOrganizationDcrUsageInvariantViolationResponseBody runs the
+// validations defined on
+// getOrganizationDcrUsage_invariant_violation_response_body
+func ValidateGetOrganizationDcrUsageInvariantViolationResponseBody(body *GetOrganizationDcrUsageInvariantViolationResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetOrganizationDcrUsageUnexpectedResponseBody runs the validations
+// defined on getOrganizationDcrUsage_unexpected_response_body
+func ValidateGetOrganizationDcrUsageUnexpectedResponseBody(body *GetOrganizationDcrUsageUnexpectedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetOrganizationDcrUsageGatewayErrorResponseBody runs the validations
+// defined on getOrganizationDcrUsage_gateway_error_response_body
+func ValidateGetOrganizationDcrUsageGatewayErrorResponseBody(body *GetOrganizationDcrUsageGatewayErrorResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidatePreviewDcrAdmissionChangeUnauthorizedResponseBody runs the
+// validations defined on previewDcrAdmissionChange_unauthorized_response_body
+func ValidatePreviewDcrAdmissionChangeUnauthorizedResponseBody(body *PreviewDcrAdmissionChangeUnauthorizedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidatePreviewDcrAdmissionChangeForbiddenResponseBody runs the validations
+// defined on previewDcrAdmissionChange_forbidden_response_body
+func ValidatePreviewDcrAdmissionChangeForbiddenResponseBody(body *PreviewDcrAdmissionChangeForbiddenResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidatePreviewDcrAdmissionChangeBadRequestResponseBody runs the validations
+// defined on previewDcrAdmissionChange_bad_request_response_body
+func ValidatePreviewDcrAdmissionChangeBadRequestResponseBody(body *PreviewDcrAdmissionChangeBadRequestResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidatePreviewDcrAdmissionChangeNotFoundResponseBody runs the validations
+// defined on previewDcrAdmissionChange_not_found_response_body
+func ValidatePreviewDcrAdmissionChangeNotFoundResponseBody(body *PreviewDcrAdmissionChangeNotFoundResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidatePreviewDcrAdmissionChangeConflictResponseBody runs the validations
+// defined on previewDcrAdmissionChange_conflict_response_body
+func ValidatePreviewDcrAdmissionChangeConflictResponseBody(body *PreviewDcrAdmissionChangeConflictResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidatePreviewDcrAdmissionChangeUnsupportedMediaResponseBody runs the
+// validations defined on
+// previewDcrAdmissionChange_unsupported_media_response_body
+func ValidatePreviewDcrAdmissionChangeUnsupportedMediaResponseBody(body *PreviewDcrAdmissionChangeUnsupportedMediaResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidatePreviewDcrAdmissionChangeInvalidResponseBody runs the validations
+// defined on previewDcrAdmissionChange_invalid_response_body
+func ValidatePreviewDcrAdmissionChangeInvalidResponseBody(body *PreviewDcrAdmissionChangeInvalidResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidatePreviewDcrAdmissionChangeInvariantViolationResponseBody runs the
+// validations defined on
+// previewDcrAdmissionChange_invariant_violation_response_body
+func ValidatePreviewDcrAdmissionChangeInvariantViolationResponseBody(body *PreviewDcrAdmissionChangeInvariantViolationResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidatePreviewDcrAdmissionChangeUnexpectedResponseBody runs the validations
+// defined on previewDcrAdmissionChange_unexpected_response_body
+func ValidatePreviewDcrAdmissionChangeUnexpectedResponseBody(body *PreviewDcrAdmissionChangeUnexpectedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidatePreviewDcrAdmissionChangeGatewayErrorResponseBody runs the
+// validations defined on previewDcrAdmissionChange_gateway_error_response_body
+func ValidatePreviewDcrAdmissionChangeGatewayErrorResponseBody(body *PreviewDcrAdmissionChangeGatewayErrorResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetDcrAdmissionModeUnauthorizedResponseBody runs the validations
+// defined on setDcrAdmissionMode_unauthorized_response_body
+func ValidateSetDcrAdmissionModeUnauthorizedResponseBody(body *SetDcrAdmissionModeUnauthorizedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetDcrAdmissionModeForbiddenResponseBody runs the validations
+// defined on setDcrAdmissionMode_forbidden_response_body
+func ValidateSetDcrAdmissionModeForbiddenResponseBody(body *SetDcrAdmissionModeForbiddenResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetDcrAdmissionModeBadRequestResponseBody runs the validations
+// defined on setDcrAdmissionMode_bad_request_response_body
+func ValidateSetDcrAdmissionModeBadRequestResponseBody(body *SetDcrAdmissionModeBadRequestResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetDcrAdmissionModeNotFoundResponseBody runs the validations defined
+// on setDcrAdmissionMode_not_found_response_body
+func ValidateSetDcrAdmissionModeNotFoundResponseBody(body *SetDcrAdmissionModeNotFoundResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetDcrAdmissionModeConflictResponseBody runs the validations defined
+// on setDcrAdmissionMode_conflict_response_body
+func ValidateSetDcrAdmissionModeConflictResponseBody(body *SetDcrAdmissionModeConflictResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetDcrAdmissionModeUnsupportedMediaResponseBody runs the validations
+// defined on setDcrAdmissionMode_unsupported_media_response_body
+func ValidateSetDcrAdmissionModeUnsupportedMediaResponseBody(body *SetDcrAdmissionModeUnsupportedMediaResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetDcrAdmissionModeInvalidResponseBody runs the validations defined
+// on setDcrAdmissionMode_invalid_response_body
+func ValidateSetDcrAdmissionModeInvalidResponseBody(body *SetDcrAdmissionModeInvalidResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetDcrAdmissionModeInvariantViolationResponseBody runs the
+// validations defined on setDcrAdmissionMode_invariant_violation_response_body
+func ValidateSetDcrAdmissionModeInvariantViolationResponseBody(body *SetDcrAdmissionModeInvariantViolationResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetDcrAdmissionModeUnexpectedResponseBody runs the validations
+// defined on setDcrAdmissionMode_unexpected_response_body
+func ValidateSetDcrAdmissionModeUnexpectedResponseBody(body *SetDcrAdmissionModeUnexpectedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetDcrAdmissionModeGatewayErrorResponseBody runs the validations
+// defined on setDcrAdmissionMode_gateway_error_response_body
+func ValidateSetDcrAdmissionModeGatewayErrorResponseBody(body *SetDcrAdmissionModeGatewayErrorResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
 // ValidateAdminTrialCardSharingOrganizationResponseBody runs the validations
 // defined on AdminTrialCardSharingOrganizationResponseBody
 func ValidateAdminTrialCardSharingOrganizationResponseBody(body *AdminTrialCardSharingOrganizationResponseBody) (err error) {
@@ -125730,6 +127816,205 @@ func ValidateDefaultUserSessionIssuerFailureResponseBody(body *DefaultUserSessio
 	}
 	if body.Error == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("error", "body"))
+	}
+	return
+}
+
+// ValidateAdminDcrUsageIssuerResponseBody runs the validations defined on
+// AdminDcrUsageIssuerResponseBody
+func ValidateAdminDcrUsageIssuerResponseBody(body *AdminDcrUsageIssuerResponseBody) (err error) {
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Slug == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("slug", "body"))
+	}
+	if body.Owner == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("owner", "body"))
+	}
+	if body.DcrMode == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("dcr_mode", "body"))
+	}
+	if body.DcrModeUnrecognized == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("dcr_mode_unrecognized", "body"))
+	}
+	if body.CimdMode == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("cimd_mode", "body"))
+	}
+	if body.CimdModeUnrecognized == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("cimd_mode_unrecognized", "body"))
+	}
+	if body.CustomCimdClientCount == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("custom_cimd_client_count", "body"))
+	}
+	if body.Clients == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("clients", "body"))
+	}
+	if body.ActiveClients == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("active_clients", "body"))
+	}
+	if body.DcrRegistrationsInWindow == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("dcr_registrations_in_window", "body"))
+	}
+	if body.ClientGroups == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("client_groups", "body"))
+	}
+	if body.ClientGroupsTruncated == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("client_groups_truncated", "body"))
+	}
+	if body.Warnings == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("warnings", "body"))
+	}
+	if body.ID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", *body.ID, goa.FormatUUID))
+	}
+	if body.Owner != nil {
+		if !(*body.Owner == "project" || *body.Owner == "organization") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.owner", *body.Owner, []any{"project", "organization"}))
+		}
+	}
+	if body.ProjectID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.project_id", *body.ProjectID, goa.FormatUUID))
+	}
+	if body.DcrMode != nil {
+		if !(*body.DcrMode == "enabled" || *body.DcrMode == "disabled") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.dcr_mode", *body.DcrMode, []any{"enabled", "disabled"}))
+		}
+	}
+	if body.CimdMode != nil {
+		if !(*body.CimdMode == "disabled" || *body.CimdMode == "presets" || *body.CimdMode == "reporting" || *body.CimdMode == "open") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.cimd_mode", *body.CimdMode, []any{"disabled", "presets", "reporting", "open"}))
+		}
+	}
+	if body.Clients != nil {
+		if err2 := ValidateAdminDcrClientCountsResponseBody(body.Clients); err2 != nil {
+			err = goa.MergeErrors(err, err2)
+		}
+	}
+	if body.ActiveClients != nil {
+		if err2 := ValidateAdminDcrClientCountsResponseBody(body.ActiveClients); err2 != nil {
+			err = goa.MergeErrors(err, err2)
+		}
+	}
+	if body.LastActivityAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.last_activity_at", *body.LastActivityAt, goa.FormatDateTime))
+	}
+	for _, e := range body.ClientGroups {
+		if e != nil {
+			if err2 := ValidateAdminDcrClientGroupResponseBody(e); err2 != nil {
+				err = goa.MergeErrors(err, err2)
+			}
+		}
+	}
+	for _, e := range body.Warnings {
+		if !(e == "cimd_disabled" || e == "presets_catalog_gap" || e == "dcr_mode_unrecognized" || e == "cimd_mode_unrecognized") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.warnings[*]", e, []any{"cimd_disabled", "presets_catalog_gap", "dcr_mode_unrecognized", "cimd_mode_unrecognized"}))
+		}
+	}
+	return
+}
+
+// ValidateAdminDcrClientCountsResponseBody runs the validations defined on
+// AdminDcrClientCountsResponseBody
+func ValidateAdminDcrClientCountsResponseBody(body *AdminDcrClientCountsResponseBody) (err error) {
+	if body.Dcr == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("dcr", "body"))
+	}
+	if body.Operator == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("operator", "body"))
+	}
+	if body.Cimd == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("cimd", "body"))
+	}
+	if body.FirstParty == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("first_party", "body"))
+	}
+	return
+}
+
+// ValidateAdminDcrClientGroupResponseBody runs the validations defined on
+// AdminDcrClientGroupResponseBody
+func ValidateAdminDcrClientGroupResponseBody(body *AdminDcrClientGroupResponseBody) (err error) {
+	if body.Kind == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("kind", "body"))
+	}
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.Clients == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("clients", "body"))
+	}
+	if body.ActiveClients == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("active_clients", "body"))
+	}
+	if body.CimdCoverage == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("cimd_coverage", "body"))
+	}
+	if body.Kind != nil {
+		if !(*body.Kind == "dcr" || *body.Kind == "operator" || *body.Kind == "cimd" || *body.Kind == "first_party") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.kind", *body.Kind, []any{"dcr", "operator", "cimd", "first_party"}))
+		}
+	}
+	if body.LastActivityAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.last_activity_at", *body.LastActivityAt, goa.FormatDateTime))
+	}
+	if body.CimdCoverage != nil {
+		if !(*body.CimdCoverage == "not_applicable" || *body.CimdCoverage == "catalog" || *body.CimdCoverage == "custom_url" || *body.CimdCoverage == "not_in_catalog" || *body.CimdCoverage == "unidentified") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.cimd_coverage", *body.CimdCoverage, []any{"not_applicable", "catalog", "custom_url", "not_in_catalog", "unidentified"}))
+		}
+	}
+	return
+}
+
+// ValidateAdminDcrAdmissionIssuerChangeResponseBody runs the validations
+// defined on AdminDcrAdmissionIssuerChangeResponseBody
+func ValidateAdminDcrAdmissionIssuerChangeResponseBody(body *AdminDcrAdmissionIssuerChangeResponseBody) (err error) {
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Slug == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("slug", "body"))
+	}
+	if body.Owner == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("owner", "body"))
+	}
+	if body.Before == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("before", "body"))
+	}
+	if body.After == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("after", "body"))
+	}
+	if body.Changed == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("changed", "body"))
+	}
+	if body.Warnings == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("warnings", "body"))
+	}
+	if body.ID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", *body.ID, goa.FormatUUID))
+	}
+	if body.Owner != nil {
+		if !(*body.Owner == "project" || *body.Owner == "organization") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.owner", *body.Owner, []any{"project", "organization"}))
+		}
+	}
+	if body.ProjectID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.project_id", *body.ProjectID, goa.FormatUUID))
+	}
+	if body.Before != nil {
+		if !(*body.Before == "enabled" || *body.Before == "disabled") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.before", *body.Before, []any{"enabled", "disabled"}))
+		}
+	}
+	if body.After != nil {
+		if !(*body.After == "enabled" || *body.After == "disabled") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.after", *body.After, []any{"enabled", "disabled"}))
+		}
+	}
+	for _, e := range body.Warnings {
+		if !(e == "cimd_disabled" || e == "presets_catalog_gap" || e == "dcr_mode_unrecognized" || e == "cimd_mode_unrecognized") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.warnings[*]", e, []any{"cimd_disabled", "presets_catalog_gap", "dcr_mode_unrecognized", "cimd_mode_unrecognized"}))
+		}
 	}
 	return
 }

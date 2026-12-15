@@ -866,3 +866,18 @@ func CountOrganizationsWithoutUserSessionIssuerAdminPath() string {
 func CreateDefaultUserSessionIssuersAdminPath() string {
 	return "/admin/user-session-issuers.createDefaultIssuers"
 }
+
+// GetOrganizationDcrUsageAdminPath returns the URL path to the admin service getOrganizationDcrUsage HTTP endpoint.
+func GetOrganizationDcrUsageAdminPath() string {
+	return "/admin/organization.dcrUsage"
+}
+
+// PreviewDcrAdmissionChangeAdminPath returns the URL path to the admin service previewDcrAdmissionChange HTTP endpoint.
+func PreviewDcrAdmissionChangeAdminPath() string {
+	return "/admin/organization.dcrAdmissionPreview"
+}
+
+// SetDcrAdmissionModeAdminPath returns the URL path to the admin service setDcrAdmissionMode HTTP endpoint.
+func SetDcrAdmissionModeAdminPath() string {
+	return "/admin/organization.setDcrAdmissionMode"
+}

@@ -16,6 +16,7 @@ import {
   GlobeIcon,
   GitForkIcon,
   HistoryIcon,
+  KeyRoundIcon,
   SearchIcon,
   ServerIcon,
   SlidersHorizontalIcon,
@@ -123,6 +124,13 @@ const RECORD_PAGES = [
     icon: LockKeyholeIcon,
     keywords:
       "kms keys platform key dual write finalize enroll backfill rollback roll back",
+  },
+  {
+    to: "/organizations/$idOrSlug/mcp-sign-in/client-registration",
+    label: "MCP Sign-in",
+    icon: KeyRoundIcon,
+    keywords:
+      "mcp sign-in user session issuer dcr dynamic client registration cimd admission disable",
   },
 ] as const;
 

@@ -211,7 +211,7 @@ func UsageCommands() []string {
 		"user-session-issuers-cimd-clients (list-presets|create-user-session-issuer-cimd-client|verify-url|list-user-session-issuer-cimd-clients|get-user-session-issuer-cimd-client|delete-user-session-issuer-cimd-client)",
 		"user-session-issuers (create-user-session-issuer|update-user-session-issuer|list-user-session-issuers|get-user-session-issuer|get-attach-impact|delete-user-session-issuer)",
 		"organization-user-session-issuers (create-issuer|list-issuers|get-issuer|update-issuer|list-mcp-servers|get-authentication-host-impact|set-authentication-host|get-authorization-server-mode-impact|set-authorization-server-mode|get-issuer-delete-preflight|delete-issuer|move-issuer|get-issuer-migrate-preflight|migrate-issuer|create-cimd-client|list-cimd-clients|get-cimd-client|delete-cimd-client)",
-		"admin (login|callback|logout|get-session|get-organization-features|set-organization-feature|get-organization-chat-analysis-settings|set-organization-chat-analysis-settings|trigger-organization-chat-analysis|open-organization-in-dashboard|get-project|update-organization|bulk-update-account-type|disable-organization|enable-organization|resolve-organizations|bulk-disable-organizations|get-organization|list-organization-members|list-organization-projects|list-project-mcp-servers|list-organization-activity|list-users|list-user-organizations|list-organizations|extend-trial|create-organization|rearm-trial|get-organization-stats|repair-inference-key|get-inference-keys|set-inference-key-monthly-limit|get-inference-spend-history|get-payg-billing-summary|get-stripe-customer|set-stripe-customer|set-adoption-dashboard-url|get-stripe-subscription|cancel-stripe-subscription|resume-stripe-subscription|mark-enterprise-trial-converted|create-global-issuer|get-global-issuer-duplicate-preflight|list-global-issuers|get-global-issuer|update-global-issuer|delete-global-issuer|fetch-global-issuer-metadata|refresh-global-issuer-metadata|list-global-issuer-convergence-candidates|get-global-issuer-migrate-preflight|migrate-to-global-issuer|upload-platform-image|serve-image|start-trial|change-trial-end-date|get-meter-usage|get-spend-breakdown|get-support-matrix|update-support-matrix|get-support-coverage|describe-mcp-server-health|set-mcp-server-scope-pin|get-mcp-server-tool-calls|get-hook-clients|get-organization-hook-fleet|list-enterprise-connection-problems|list-registry-promotion-candidates|get-registry-promotion-candidate|promote-registry-candidate|curate-registry-promotion-candidate|retry-registry-promotion-docs|get-registry-okta-candidates|list-registry-okta-unmapped|list-registry-entries|get-registry-entry|create-registry-entry|save-registry-entry|set-registry-entry-published|list-ai-products|get-ai-product|create-ai-product|update-ai-product|delete-ai-product|restore-ai-product|create-ai-product-document|set-ai-product-document-enabled|delete-ai-product-document|reverify-ai-product-document|list-cimd-client-candidates|get-cimd-client-candidate|decide-cimd-client-candidate|approve-cimd-client-candidate|list-onboarding-steps|get-onboarding-stack-options|get-organization-onboarding-stack|set-organization-onboarding-stack|list-onboarding-use-cases|create-onboarding-use-case|update-onboarding-use-case|delete-onboarding-use-case|list-onboarding-playbooks|create-onboarding-playbook|update-onboarding-playbook|delete-onboarding-playbook|clone-onboarding-playbook|get-organization-onboarding-playbook|assign-organization-onboarding-playbook|list-signup-offers|create-signup-offer|update-signup-offer|get-self-serve-status|set-self-serve-disabled|list-platform-mcp-feedback|get-stripe-subscription-candidate|set-stripe-subscription|list-customer-usage|backfill-mcp-auth-grants|backfill-mcp-connect-grants|get-secret-backfills|run-marketplace-token-backfill|run-runner-key-organization-backfill|get-project-redeploy-preview|redeploy-project|search-api-key-revocation-targets|preview-api-key-revocation|revoke-api-keys|preview-idle-api-key-revocation|run-idle-api-key-revocation|list-custom-domains|delete-custom-domain|list-platform-external-credentials|get-gcp-iam-platform-credential|create-gcp-iam-platform-credential|update-gcp-iam-platform-credential|verify-gcp-iam-platform-credential|delete-gcp-iam-platform-credential|get-memory-eval-options|list-memory-eval-runs|get-memory-eval-run|start-memory-eval-run|list-assistant-organizations|repair-organization-assistant-agent-names|backfill-organization-assistant-builtin-grants|migrate-organization-assistant-slack|list-organization-assistants|migrate-organization-assistant-identities|migrate-organization-assistants-to-kit|get-hooks-rollout|get-hooks-release-progress|set-hooks-rollout-default|get-organization-hooks-rollout|set-organization-hooks-rollout|clear-organization-hooks-rollout|list-tailscaleoauth-migration|run-tailscaleoauth-migration-step|get-organization-encryption|list-organization-encryption-transitions|enroll-organization-encryption|rollback-organization-encryption|run-organization-encryption|finalize-organization-encryption|list-plugin-repository-migrations|apply-plugin-repository-migrations|reprovision-plugin-repository|list-organization-user-session-issuers|create-organization-user-session-issuer|rename-organization-user-session-issuer|get-organization-user-session-issuer-migrate-preflight|migrate-organization-user-session-issuer|count-organizations-without-user-session-issuer|create-default-user-session-issuers)",
+		"admin (login|callback|logout|get-session|get-organization-features|set-organization-feature|get-organization-chat-analysis-settings|set-organization-chat-analysis-settings|trigger-organization-chat-analysis|open-organization-in-dashboard|get-project|update-organization|bulk-update-account-type|disable-organization|enable-organization|resolve-organizations|bulk-disable-organizations|get-organization|list-organization-members|list-organization-projects|list-project-mcp-servers|list-organization-activity|list-users|list-user-organizations|list-organizations|extend-trial|create-organization|rearm-trial|get-organization-stats|repair-inference-key|get-inference-keys|set-inference-key-monthly-limit|get-inference-spend-history|get-payg-billing-summary|get-stripe-customer|set-stripe-customer|set-adoption-dashboard-url|get-stripe-subscription|cancel-stripe-subscription|resume-stripe-subscription|mark-enterprise-trial-converted|create-global-issuer|get-global-issuer-duplicate-preflight|list-global-issuers|get-global-issuer|update-global-issuer|delete-global-issuer|fetch-global-issuer-metadata|refresh-global-issuer-metadata|list-global-issuer-convergence-candidates|get-global-issuer-migrate-preflight|migrate-to-global-issuer|upload-platform-image|serve-image|start-trial|change-trial-end-date|get-meter-usage|get-spend-breakdown|get-support-matrix|update-support-matrix|get-support-coverage|describe-mcp-server-health|set-mcp-server-scope-pin|get-mcp-server-tool-calls|get-hook-clients|get-organization-hook-fleet|list-enterprise-connection-problems|list-registry-promotion-candidates|get-registry-promotion-candidate|promote-registry-candidate|curate-registry-promotion-candidate|retry-registry-promotion-docs|get-registry-okta-candidates|list-registry-okta-unmapped|list-registry-entries|get-registry-entry|create-registry-entry|save-registry-entry|set-registry-entry-published|list-ai-products|get-ai-product|create-ai-product|update-ai-product|delete-ai-product|restore-ai-product|create-ai-product-document|set-ai-product-document-enabled|delete-ai-product-document|reverify-ai-product-document|list-cimd-client-candidates|get-cimd-client-candidate|decide-cimd-client-candidate|approve-cimd-client-candidate|list-onboarding-steps|get-onboarding-stack-options|get-organization-onboarding-stack|set-organization-onboarding-stack|list-onboarding-use-cases|create-onboarding-use-case|update-onboarding-use-case|delete-onboarding-use-case|list-onboarding-playbooks|create-onboarding-playbook|update-onboarding-playbook|delete-onboarding-playbook|clone-onboarding-playbook|get-organization-onboarding-playbook|assign-organization-onboarding-playbook|list-signup-offers|create-signup-offer|update-signup-offer|get-self-serve-status|set-self-serve-disabled|list-platform-mcp-feedback|get-stripe-subscription-candidate|set-stripe-subscription|list-customer-usage|backfill-mcp-auth-grants|backfill-mcp-connect-grants|get-secret-backfills|run-marketplace-token-backfill|run-runner-key-organization-backfill|get-project-redeploy-preview|redeploy-project|search-api-key-revocation-targets|preview-api-key-revocation|revoke-api-keys|preview-idle-api-key-revocation|run-idle-api-key-revocation|list-custom-domains|delete-custom-domain|list-platform-external-credentials|get-gcp-iam-platform-credential|create-gcp-iam-platform-credential|update-gcp-iam-platform-credential|verify-gcp-iam-platform-credential|delete-gcp-iam-platform-credential|get-memory-eval-options|list-memory-eval-runs|get-memory-eval-run|start-memory-eval-run|list-assistant-organizations|repair-organization-assistant-agent-names|backfill-organization-assistant-builtin-grants|migrate-organization-assistant-slack|list-organization-assistants|migrate-organization-assistant-identities|migrate-organization-assistants-to-kit|get-hooks-rollout|get-hooks-release-progress|set-hooks-rollout-default|get-organization-hooks-rollout|set-organization-hooks-rollout|clear-organization-hooks-rollout|list-tailscaleoauth-migration|run-tailscaleoauth-migration-step|get-organization-encryption|list-organization-encryption-transitions|enroll-organization-encryption|rollback-organization-encryption|run-organization-encryption|finalize-organization-encryption|list-plugin-repository-migrations|apply-plugin-repository-migrations|reprovision-plugin-repository|list-organization-user-session-issuers|create-organization-user-session-issuer|rename-organization-user-session-issuer|get-organization-user-session-issuer-migrate-preflight|migrate-organization-user-session-issuer|count-organizations-without-user-session-issuer|create-default-user-session-issuers|get-organization-dcr-usage|preview-dcr-admission-change|set-dcr-admission-mode)",
 		"user-sessions (list-user-sessions|list-facets|mint-user-session|revoke-user-session)",
 		"gateway-sessions (list-gateway-sessions|list-gateway-session-facets)",
 		"widgets (list-widgets|get-widget|create-widget|update-widget|duplicate-widget|delete-widget)",
@@ -5559,6 +5559,20 @@ func ParseEndpoint(
 		adminCreateDefaultUserSessionIssuersBodyFlag              = adminCreateDefaultUserSessionIssuersFlags.String("body", "REQUIRED", "")
 		adminCreateDefaultUserSessionIssuersAdminSessionTokenFlag = adminCreateDefaultUserSessionIssuersFlags.String("admin-session-token", "", "")
 
+		adminGetOrganizationDcrUsageFlags                 = flag.NewFlagSet("get-organization-dcr-usage", flag.ExitOnError)
+		adminGetOrganizationDcrUsageOrganizationIDFlag    = adminGetOrganizationDcrUsageFlags.String("organization-id", "REQUIRED", "")
+		adminGetOrganizationDcrUsageAdminSessionTokenFlag = adminGetOrganizationDcrUsageFlags.String("admin-session-token", "", "")
+
+		adminPreviewDcrAdmissionChangeFlags                 = flag.NewFlagSet("preview-dcr-admission-change", flag.ExitOnError)
+		adminPreviewDcrAdmissionChangeOrganizationIDFlag    = adminPreviewDcrAdmissionChangeFlags.String("organization-id", "REQUIRED", "")
+		adminPreviewDcrAdmissionChangeIssuerIDFlag          = adminPreviewDcrAdmissionChangeFlags.String("issuer-id", "", "")
+		adminPreviewDcrAdmissionChangeDcrModeFlag           = adminPreviewDcrAdmissionChangeFlags.String("dcr-mode", "REQUIRED", "")
+		adminPreviewDcrAdmissionChangeAdminSessionTokenFlag = adminPreviewDcrAdmissionChangeFlags.String("admin-session-token", "", "")
+
+		adminSetDcrAdmissionModeFlags                 = flag.NewFlagSet("set-dcr-admission-mode", flag.ExitOnError)
+		adminSetDcrAdmissionModeBodyFlag              = adminSetDcrAdmissionModeFlags.String("body", "REQUIRED", "")
+		adminSetDcrAdmissionModeAdminSessionTokenFlag = adminSetDcrAdmissionModeFlags.String("admin-session-token", "", "")
+
 		userSessionsFlags = flag.NewFlagSet("user-sessions", flag.ContinueOnError)
 
 		userSessionsListUserSessionsFlags                   = flag.NewFlagSet("list-user-sessions", flag.ExitOnError)
@@ -7177,6 +7191,9 @@ func ParseEndpoint(
 	adminMigrateOrganizationUserSessionIssuerFlags.Usage = adminMigrateOrganizationUserSessionIssuerUsage
 	adminCountOrganizationsWithoutUserSessionIssuerFlags.Usage = adminCountOrganizationsWithoutUserSessionIssuerUsage
 	adminCreateDefaultUserSessionIssuersFlags.Usage = adminCreateDefaultUserSessionIssuersUsage
+	adminGetOrganizationDcrUsageFlags.Usage = adminGetOrganizationDcrUsageUsage
+	adminPreviewDcrAdmissionChangeFlags.Usage = adminPreviewDcrAdmissionChangeUsage
+	adminSetDcrAdmissionModeFlags.Usage = adminSetDcrAdmissionModeUsage
 
 	userSessionsFlags.Usage = userSessionsUsage
 	userSessionsListUserSessionsFlags.Usage = userSessionsListUserSessionsUsage
@@ -10843,6 +10860,15 @@ func ParseEndpoint(
 
 			case "create-default-user-session-issuers":
 				epf = adminCreateDefaultUserSessionIssuersFlags
+
+			case "get-organization-dcr-usage":
+				epf = adminGetOrganizationDcrUsageFlags
+
+			case "preview-dcr-admission-change":
+				epf = adminPreviewDcrAdmissionChangeFlags
+
+			case "set-dcr-admission-mode":
+				epf = adminSetDcrAdmissionModeFlags
 
 			}
 
@@ -14513,6 +14539,15 @@ func ParseEndpoint(
 			case "create-default-user-session-issuers":
 				endpoint = c.CreateDefaultUserSessionIssuers()
 				data, err = adminc.BuildCreateDefaultUserSessionIssuersPayload(*adminCreateDefaultUserSessionIssuersBodyFlag, *adminCreateDefaultUserSessionIssuersAdminSessionTokenFlag)
+			case "get-organization-dcr-usage":
+				endpoint = c.GetOrganizationDcrUsage()
+				data, err = adminc.BuildGetOrganizationDcrUsagePayload(*adminGetOrganizationDcrUsageOrganizationIDFlag, *adminGetOrganizationDcrUsageAdminSessionTokenFlag)
+			case "preview-dcr-admission-change":
+				endpoint = c.PreviewDcrAdmissionChange()
+				data, err = adminc.BuildPreviewDcrAdmissionChangePayload(*adminPreviewDcrAdmissionChangeOrganizationIDFlag, *adminPreviewDcrAdmissionChangeIssuerIDFlag, *adminPreviewDcrAdmissionChangeDcrModeFlag, *adminPreviewDcrAdmissionChangeAdminSessionTokenFlag)
+			case "set-dcr-admission-mode":
+				endpoint = c.SetDcrAdmissionMode()
+				data, err = adminc.BuildSetDcrAdmissionModePayload(*adminSetDcrAdmissionModeBodyFlag, *adminSetDcrAdmissionModeAdminSessionTokenFlag)
 			}
 		case "user-sessions":
 			c := usersessionsc.NewClient(scheme, host, doer, enc, dec, restore)
@@ -35377,6 +35412,9 @@ func adminUsage() {
 	fmt.Fprintln(os.Stderr, `    migrate-organization-user-session-issuer: Consolidate a source user_session_issuer onto a target issuer in the named organization, exactly as organizationUserSessionIssuers.migrate does: clients, sessions, attachments, and remote-session credentials move and the source is soft-deleted. Refused while the preflight reports a blocker, or when its warnings fingerprint is not confirmed. Recorded in the organization's audit log with the staff member as the actor. Requires platform admin.`)
 	fmt.Fprintln(os.Stderr, `    count-organizations-without-user-session-issuer: Count the active organizations with no live organization-owned user_session_issuer. Requires platform admin.`)
 	fmt.Fprintln(os.Stderr, `    create-default-user-session-issuers: Give the next batch of active organizations with no live organization-owned user_session_issuer, in id order after the cursor, a default one, exactly as a new organization gets: slug default, the default session limits, a shared authorization server on the server URL. An organization that gained an organization-owned issuer meanwhile is skipped, so running it again is safe. Each creation is recorded in that organization's audit log with the staff member as the actor. Requires platform admin.`)
+	fmt.Fprintln(os.Stderr, `    get-organization-dcr-usage: Report an organization's Dynamic Client Registration usage: for each MCP sign-in it owns directly or through its projects, the stored and resolved DCR and CIMD admission modes, active clients by kind over the last 30 days, client names with counts, DCR registrations, and reasons disabling DCR would leave new clients no automatic way to register.`)
+	fmt.Fprintln(os.Stderr, `    preview-dcr-admission-change: Preview setting the DCR admission mode of one exact MCP sign-in, or of every MCP sign-in an organization owns. Changes nothing. Returns each MCP sign-in's before and after values and a fingerprint for setDcrAdmissionMode.`)
+	fmt.Fprintln(os.Stderr, `    set-dcr-admission-mode: Set the DCR admission mode of one exact MCP sign-in, or of every MCP sign-in an organization owns, as previewed. Refused when the MCP sign-ins or their stored modes changed since the preview. Each changed MCP sign-in records an update in the organization's audit log with the staff member as the actor. Disabling DCR refuses new registrations; clients already registered keep working. Reverse it by setting enabled.`)
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, "Additional help:")
 	fmt.Fprintf(os.Stderr, "    %s admin COMMAND --help\n", os.Args[0])
@@ -38917,6 +38955,70 @@ func adminCreateDefaultUserSessionIssuersUsage() {
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, "Example:")
 	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "admin create-default-user-session-issuers --body '{\n      \"cursor\": \"abc123\"\n   }' --admin-session-token \"abc123\"")
+}
+
+func adminGetOrganizationDcrUsageUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] admin get-organization-dcr-usage", os.Args[0])
+	fmt.Fprint(os.Stderr, " -organization-id STRING")
+	fmt.Fprint(os.Stderr, " -admin-session-token STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `Report an organization's Dynamic Client Registration usage: for each MCP sign-in it owns directly or through its projects, the stored and resolved DCR and CIMD admission modes, active clients by kind over the last 30 days, client names with counts, DCR registrations, and reasons disabling DCR would leave new clients no automatic way to register.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -organization-id STRING: `)
+	fmt.Fprintln(os.Stderr, `    -admin-session-token STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "admin get-organization-dcr-usage --organization-id \"abc123\" --admin-session-token \"abc123\"")
+}
+
+func adminPreviewDcrAdmissionChangeUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] admin preview-dcr-admission-change", os.Args[0])
+	fmt.Fprint(os.Stderr, " -organization-id STRING")
+	fmt.Fprint(os.Stderr, " -issuer-id STRING")
+	fmt.Fprint(os.Stderr, " -dcr-mode STRING")
+	fmt.Fprint(os.Stderr, " -admin-session-token STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `Preview setting the DCR admission mode of one exact MCP sign-in, or of every MCP sign-in an organization owns. Changes nothing. Returns each MCP sign-in's before and after values and a fingerprint for setDcrAdmissionMode.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -organization-id STRING: `)
+	fmt.Fprintln(os.Stderr, `    -issuer-id STRING: `)
+	fmt.Fprintln(os.Stderr, `    -dcr-mode STRING: `)
+	fmt.Fprintln(os.Stderr, `    -admin-session-token STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "admin preview-dcr-admission-change --organization-id \"abc123\" --issuer-id \"550e8400-e29b-41d4-a716-446655440000\" --dcr-mode \"disabled\" --admin-session-token \"abc123\"")
+}
+
+func adminSetDcrAdmissionModeUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] admin set-dcr-admission-mode", os.Args[0])
+	fmt.Fprint(os.Stderr, " -body JSON")
+	fmt.Fprint(os.Stderr, " -admin-session-token STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `Set the DCR admission mode of one exact MCP sign-in, or of every MCP sign-in an organization owns, as previewed. Refused when the MCP sign-ins or their stored modes changed since the preview. Each changed MCP sign-in records an update in the organization's audit log with the staff member as the actor. Disabling DCR refuses new registrations; clients already registered keep working. Reverse it by setting enabled.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -body JSON: `)
+	fmt.Fprintln(os.Stderr, `    -admin-session-token STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "admin set-dcr-admission-mode --body '{\n      \"dcr_mode\": \"disabled\",\n      \"expected_fingerprint\": \"abc123\",\n      \"issuer_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"organization_id\": \"abc123\"\n   }' --admin-session-token \"abc123\"")
 }
 
 // userSessionsUsage displays the usage of the user-sessions command and its

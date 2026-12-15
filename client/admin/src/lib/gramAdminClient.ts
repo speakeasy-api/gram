@@ -76,6 +76,11 @@ import type { AdminOrganizationEncryptionFinalizeResult } from "@gram/admin-clie
 import type { AdminOrganizationEncryptionTransitionList } from "@gram/admin-client/models/components/adminorganizationencryptiontransitionlist";
 import type { AdminOrganizationEncryptionUseCase } from "@gram/admin-client/models/components/adminorganizationencryptionusecase";
 import type { AdminListOrganizationEncryptionTransitionsRequest } from "@gram/admin-client/models/operations/adminlistorganizationencryptiontransitions";
+import { buildAdminGetOrganizationDcrUsageQuery } from "@gram/admin-client/react-query/adminGetOrganizationDcrUsage.core";
+import { buildAdminPreviewDcrAdmissionChangeQuery } from "@gram/admin-client/react-query/adminPreviewDcrAdmissionChange.core";
+import { buildAdminSetDcrAdmissionModeMutation } from "@gram/admin-client/react-query/adminSetDcrAdmissionMode";
+import type { AdminDcrAdmissionChange } from "@gram/admin-client/models/components/admindcradmissionchange";
+import type { AdminDcrUsageReport } from "@gram/admin-client/models/components/admindcrusagereport";
 import { buildAdminGetInferenceKeysQuery } from "@gram/admin-client/react-query/adminGetInferenceKeys.core";
 import type { AdminInferenceKeyRepairResult } from "@gram/admin-client/models/components/admininferencekeyrepairresult";
 import { buildAdminRepairInferenceKeyMutation } from "@gram/admin-client/react-query/adminRepairInferenceKey";
@@ -1582,5 +1587,72 @@ export function reverifyAIProductDocument(
     unwrapAsync(
       adminReverifyAIProductDocument(redirectingClient, { id }, NO_RETRY),
     ),
+  );
+}
+
+/** A DCR admission mode change: one exact MCP sign-in, or every MCP sign-in in the organization when `issuerId` is absent. */
+export type DcrAdmissionChangeRequest = {
+  organizationId: string;
+  issuerId?: string | undefined;
+  dcrMode: "enabled" | "disabled";
+};
+
+export function organizationDcrUsageQuery(
+  organizationID: string,
+): UseQueryOptions<AdminDcrUsageReport> {
+  const generated = buildAdminGetOrganizationDcrUsageQuery(
+    redirectingClient,
+    { organizationId: organizationID },
+    { retries: { strategy: "none" } },
+  );
+  return queryOptions({
+    ...generated,
+    queryFn: (context) => redirecting(generated.queryFn(context)),
+    retry: false,
+  });
+}
+
+// The query key every DCR usage report shares, for invalidating them after a
+// change.
+export const organizationDcrUsageKeyPrefix =
+  buildAdminGetOrganizationDcrUsageQuery(redirectingClient, {
+    organizationId: "",
+  }).queryKey.slice(0, 3);
+
+export function dcrAdmissionPreviewQuery(
+  request: DcrAdmissionChangeRequest,
+): UseQueryOptions<AdminDcrAdmissionChange> {
+  const generated = buildAdminPreviewDcrAdmissionChangeQuery(
+    redirectingClient,
+    request,
+    { retries: { strategy: "none" } },
+  );
+  return queryOptions({
+    ...generated,
+    queryFn: (context) => redirecting(generated.queryFn(context)),
+    retry: false,
+    // A preview is a snapshot to confirm against: it is read fresh when the
+    // dialog opens and then held, so returning to the tab or reconnecting
+    // cannot swap the fingerprint being confirmed for one staff never saw.
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+}
+
+const generatedSetDcrAdmissionModeMutation =
+  buildAdminSetDcrAdmissionModeMutation(redirectingClient, {
+    retries: { strategy: "none" },
+  });
+
+export function setDcrAdmissionMode(
+  request: DcrAdmissionChangeRequest,
+  expectedFingerprint: string,
+): Promise<AdminDcrAdmissionChange> {
+  return redirecting(
+    generatedSetDcrAdmissionModeMutation.mutationFn({
+      request: { ...request, expectedFingerprint },
+    }),
   );
 }

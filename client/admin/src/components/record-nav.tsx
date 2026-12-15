@@ -8,6 +8,7 @@ import {
   FolderIcon,
   GlobeIcon,
   HistoryIcon,
+  KeyRoundIcon,
   LayoutGridIcon,
   LockKeyholeIcon,
   ServerIcon,
@@ -145,6 +146,12 @@ export function RecordNav({
   const onEncryption = !!matchRoute({
     to: "/organizations/$idOrSlug/encryption",
     params: { idOrSlug },
+  });
+  // Lit for every MCP sign-in view, not only the one the link opens.
+  const onMcpSignIn = !!matchRoute({
+    to: "/organizations/$idOrSlug/mcp-sign-in",
+    params: { idOrSlug },
+    fuzzy: true,
   });
 
   return (
@@ -405,6 +412,23 @@ export function RecordNav({
                 >
                   <LockKeyholeIcon />
                   <span>Encryption</span>
+                </Link>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                asChild
+                isActive={onMcpSignIn}
+                tooltip="MCP Sign-in"
+              >
+                <Link
+                  to="/organizations/$idOrSlug/mcp-sign-in/client-registration"
+                  params={{ idOrSlug }}
+                  {...currentProps(onMcpSignIn)}
+                >
+                  <KeyRoundIcon />
+                  <span>MCP Sign-in</span>
                 </Link>
               </SidebarMenuButton>
             </SidebarMenuItem>

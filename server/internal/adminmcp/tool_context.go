@@ -17,7 +17,7 @@ type AdminContext struct {
 	WriteOperations []WriteOperation `json:"available_write_operations"`
 }
 
-func registerContextTool(server *mcp.Server, organizationReadsAvailable, projectReadsAvailable, configurationReadsAvailable, activityReadsAvailable, auditReadsAvailable, usageReadsAvailable, coverageReadsAvailable, issuerReadsAvailable, matrixReadsAvailable, onboardingReadsAvailable, projectMCPReadsAvailable, billingDiagnosticsAvailable, organizationStatsAvailable, organizationMembersAvailable, billingDetailsAvailable, registryAvailable, serverHealthAvailable, providerHealthAvailable, connectionProblemsAvailable, hookFleetAvailable, customDomainsAvailable, assistantsAvailable, memoryEvalsAvailable, hooksRolloutAvailable, aiCatalogAvailable bool, runtime *Runtime) {
+func registerContextTool(server *mcp.Server, organizationReadsAvailable, projectReadsAvailable, configurationReadsAvailable, activityReadsAvailable, auditReadsAvailable, usageReadsAvailable, coverageReadsAvailable, issuerReadsAvailable, matrixReadsAvailable, onboardingReadsAvailable, projectMCPReadsAvailable, billingDiagnosticsAvailable, organizationStatsAvailable, organizationMembersAvailable, billingDetailsAvailable, registryAvailable, serverHealthAvailable, providerHealthAvailable, connectionProblemsAvailable, hookFleetAvailable, customDomainsAvailable, assistantsAvailable, memoryEvalsAvailable, hooksRolloutAvailable, aiCatalogAvailable, dcrRolloutAvailable bool, runtime *Runtime) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "get_admin_context",
 		Title:       "Get Staff Admin Context",
@@ -103,6 +103,9 @@ func registerContextTool(server *mcp.Server, organizationReadsAvailable, project
 		}
 		if aiCatalogAvailable {
 			workflows = append(workflows, "inspect AI client catalog products with their documents, and the review queue of CIMD clients no catalog document covers")
+		}
+		if dcrRolloutAvailable {
+			workflows = append(workflows, "inspect an organization's Dynamic Client Registration usage per MCP sign-in, and preview a DCR admission mode change")
 		}
 		operations := []WriteOperation{}
 		if slices.Contains(principal.Scopes, ScopeWrite) && runtime.writes != nil && runtime.writes.writes.Enabled {

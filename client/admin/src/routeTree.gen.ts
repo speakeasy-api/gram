@@ -67,6 +67,7 @@ import { Route as OrganizationsIdOrSlugEncryptionRouteImport } from './routes/or
 import { Route as OrganizationsIdOrSlugFeaturesRouteImport } from './routes/organizations.$idOrSlug.features'
 import { Route as OrganizationsIdOrSlugHooksRouteImport } from './routes/organizations.$idOrSlug.hooks'
 import { Route as OrganizationsIdOrSlugMcpServersRouteImport } from './routes/organizations.$idOrSlug.mcp-servers'
+import { Route as OrganizationsIdOrSlugMcpSignInRouteImport } from './routes/organizations.$idOrSlug.mcp-sign-in'
 import { Route as OrganizationsIdOrSlugMembersRouteImport } from './routes/organizations.$idOrSlug.members'
 import { Route as OrganizationsIdOrSlugOnboardingRouteImport } from './routes/organizations.$idOrSlug.onboarding'
 import { Route as RemoteSessionIssuersIssuerIdIndexRouteImport } from './routes/remote-session-issuers.$issuerId.index'
@@ -74,6 +75,8 @@ import { Route as RemoteSessionIssuersIssuerIdConvergenceRouteImport } from './r
 import { Route as RemoteSessionIssuersIssuerIdSettingsRouteImport } from './routes/remote-session-issuers.$issuerId.settings'
 import { Route as OrganizationsIdOrSlugMcpServersIndexRouteImport } from './routes/organizations.$idOrSlug.mcp-servers.index'
 import { Route as OrganizationsIdOrSlugMcpServersServerIdRouteImport } from './routes/organizations.$idOrSlug.mcp-servers.$serverId'
+import { Route as OrganizationsIdOrSlugMcpSignInIndexRouteImport } from './routes/organizations.$idOrSlug.mcp-sign-in.index'
+import { Route as OrganizationsIdOrSlugMcpSignInClientRegistrationRouteImport } from './routes/organizations.$idOrSlug.mcp-sign-in.client-registration'
 import { Route as OrganizationsIdOrSlugProjectsIndexRouteImport } from './routes/organizations.$idOrSlug.projects.index'
 import { Route as OrganizationsIdOrSlugProjectsProjectIdOrSlugRouteImport } from './routes/organizations.$idOrSlug.projects.$projectIdOrSlug'
 
@@ -384,6 +387,12 @@ const OrganizationsIdOrSlugMcpServersRoute =
     path: '/mcp-servers',
     getParentRoute: () => OrganizationsIdOrSlugRoute,
   } as any)
+const OrganizationsIdOrSlugMcpSignInRoute =
+  OrganizationsIdOrSlugMcpSignInRouteImport.update({
+    id: '/mcp-sign-in',
+    path: '/mcp-sign-in',
+    getParentRoute: () => OrganizationsIdOrSlugRoute,
+  } as any)
 const OrganizationsIdOrSlugMembersRoute =
   OrganizationsIdOrSlugMembersRouteImport.update({
     id: '/members',
@@ -425,6 +434,18 @@ const OrganizationsIdOrSlugMcpServersServerIdRoute =
     id: '/$serverId',
     path: '/$serverId',
     getParentRoute: () => OrganizationsIdOrSlugMcpServersRoute,
+  } as any)
+const OrganizationsIdOrSlugMcpSignInIndexRoute =
+  OrganizationsIdOrSlugMcpSignInIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => OrganizationsIdOrSlugMcpSignInRoute,
+  } as any)
+const OrganizationsIdOrSlugMcpSignInClientRegistrationRoute =
+  OrganizationsIdOrSlugMcpSignInClientRegistrationRouteImport.update({
+    id: '/client-registration',
+    path: '/client-registration',
+    getParentRoute: () => OrganizationsIdOrSlugMcpSignInRoute,
   } as any)
 const OrganizationsIdOrSlugProjectsIndexRoute =
   OrganizationsIdOrSlugProjectsIndexRouteImport.update({
@@ -495,6 +516,7 @@ export interface FileRoutesByFullPath {
   '/organizations/$idOrSlug/features': typeof OrganizationsIdOrSlugFeaturesRoute
   '/organizations/$idOrSlug/hooks': typeof OrganizationsIdOrSlugHooksRoute
   '/organizations/$idOrSlug/mcp-servers': typeof OrganizationsIdOrSlugMcpServersRouteWithChildren
+  '/organizations/$idOrSlug/mcp-sign-in': typeof OrganizationsIdOrSlugMcpSignInRouteWithChildren
   '/organizations/$idOrSlug/members': typeof OrganizationsIdOrSlugMembersRoute
   '/organizations/$idOrSlug/onboarding': typeof OrganizationsIdOrSlugOnboardingRoute
   '/remote-session-issuers/$issuerId/convergence': typeof RemoteSessionIssuersIssuerIdConvergenceRoute
@@ -504,8 +526,10 @@ export interface FileRoutesByFullPath {
   '/organizations/$idOrSlug/': typeof OrganizationsIdOrSlugIndexRoute
   '/remote-session-issuers/$issuerId/': typeof RemoteSessionIssuersIssuerIdIndexRoute
   '/organizations/$idOrSlug/mcp-servers/$serverId': typeof OrganizationsIdOrSlugMcpServersServerIdRoute
+  '/organizations/$idOrSlug/mcp-sign-in/client-registration': typeof OrganizationsIdOrSlugMcpSignInClientRegistrationRoute
   '/organizations/$idOrSlug/projects/$projectIdOrSlug': typeof OrganizationsIdOrSlugProjectsProjectIdOrSlugRoute
   '/organizations/$idOrSlug/mcp-servers/': typeof OrganizationsIdOrSlugMcpServersIndexRoute
+  '/organizations/$idOrSlug/mcp-sign-in/': typeof OrganizationsIdOrSlugMcpSignInIndexRoute
   '/organizations/$idOrSlug/projects/': typeof OrganizationsIdOrSlugProjectsIndexRoute
 }
 export interface FileRoutesByTo {
@@ -561,8 +585,10 @@ export interface FileRoutesByTo {
   '/organizations/$idOrSlug': typeof OrganizationsIdOrSlugIndexRoute
   '/remote-session-issuers/$issuerId': typeof RemoteSessionIssuersIssuerIdIndexRoute
   '/organizations/$idOrSlug/mcp-servers/$serverId': typeof OrganizationsIdOrSlugMcpServersServerIdRoute
+  '/organizations/$idOrSlug/mcp-sign-in/client-registration': typeof OrganizationsIdOrSlugMcpSignInClientRegistrationRoute
   '/organizations/$idOrSlug/projects/$projectIdOrSlug': typeof OrganizationsIdOrSlugProjectsProjectIdOrSlugRoute
   '/organizations/$idOrSlug/mcp-servers': typeof OrganizationsIdOrSlugMcpServersIndexRoute
+  '/organizations/$idOrSlug/mcp-sign-in': typeof OrganizationsIdOrSlugMcpSignInIndexRoute
   '/organizations/$idOrSlug/projects': typeof OrganizationsIdOrSlugProjectsIndexRoute
 }
 export interface FileRoutesById {
@@ -622,6 +648,7 @@ export interface FileRoutesById {
   '/organizations/$idOrSlug/features': typeof OrganizationsIdOrSlugFeaturesRoute
   '/organizations/$idOrSlug/hooks': typeof OrganizationsIdOrSlugHooksRoute
   '/organizations/$idOrSlug/mcp-servers': typeof OrganizationsIdOrSlugMcpServersRouteWithChildren
+  '/organizations/$idOrSlug/mcp-sign-in': typeof OrganizationsIdOrSlugMcpSignInRouteWithChildren
   '/organizations/$idOrSlug/members': typeof OrganizationsIdOrSlugMembersRoute
   '/organizations/$idOrSlug/onboarding': typeof OrganizationsIdOrSlugOnboardingRoute
   '/remote-session-issuers/$issuerId/convergence': typeof RemoteSessionIssuersIssuerIdConvergenceRoute
@@ -631,8 +658,10 @@ export interface FileRoutesById {
   '/organizations/$idOrSlug/': typeof OrganizationsIdOrSlugIndexRoute
   '/remote-session-issuers/$issuerId/': typeof RemoteSessionIssuersIssuerIdIndexRoute
   '/organizations/$idOrSlug/mcp-servers/$serverId': typeof OrganizationsIdOrSlugMcpServersServerIdRoute
+  '/organizations/$idOrSlug/mcp-sign-in/client-registration': typeof OrganizationsIdOrSlugMcpSignInClientRegistrationRoute
   '/organizations/$idOrSlug/projects/$projectIdOrSlug': typeof OrganizationsIdOrSlugProjectsProjectIdOrSlugRoute
   '/organizations/$idOrSlug/mcp-servers/': typeof OrganizationsIdOrSlugMcpServersIndexRoute
+  '/organizations/$idOrSlug/mcp-sign-in/': typeof OrganizationsIdOrSlugMcpSignInIndexRoute
   '/organizations/$idOrSlug/projects/': typeof OrganizationsIdOrSlugProjectsIndexRoute
 }
 export interface FileRouteTypes {
@@ -693,6 +722,7 @@ export interface FileRouteTypes {
     | '/organizations/$idOrSlug/features'
     | '/organizations/$idOrSlug/hooks'
     | '/organizations/$idOrSlug/mcp-servers'
+    | '/organizations/$idOrSlug/mcp-sign-in'
     | '/organizations/$idOrSlug/members'
     | '/organizations/$idOrSlug/onboarding'
     | '/remote-session-issuers/$issuerId/convergence'
@@ -702,8 +732,10 @@ export interface FileRouteTypes {
     | '/organizations/$idOrSlug/'
     | '/remote-session-issuers/$issuerId/'
     | '/organizations/$idOrSlug/mcp-servers/$serverId'
+    | '/organizations/$idOrSlug/mcp-sign-in/client-registration'
     | '/organizations/$idOrSlug/projects/$projectIdOrSlug'
     | '/organizations/$idOrSlug/mcp-servers/'
+    | '/organizations/$idOrSlug/mcp-sign-in/'
     | '/organizations/$idOrSlug/projects/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -759,8 +791,10 @@ export interface FileRouteTypes {
     | '/organizations/$idOrSlug'
     | '/remote-session-issuers/$issuerId'
     | '/organizations/$idOrSlug/mcp-servers/$serverId'
+    | '/organizations/$idOrSlug/mcp-sign-in/client-registration'
     | '/organizations/$idOrSlug/projects/$projectIdOrSlug'
     | '/organizations/$idOrSlug/mcp-servers'
+    | '/organizations/$idOrSlug/mcp-sign-in'
     | '/organizations/$idOrSlug/projects'
   id:
     | '__root__'
@@ -819,6 +853,7 @@ export interface FileRouteTypes {
     | '/organizations/$idOrSlug/features'
     | '/organizations/$idOrSlug/hooks'
     | '/organizations/$idOrSlug/mcp-servers'
+    | '/organizations/$idOrSlug/mcp-sign-in'
     | '/organizations/$idOrSlug/members'
     | '/organizations/$idOrSlug/onboarding'
     | '/remote-session-issuers/$issuerId/convergence'
@@ -828,8 +863,10 @@ export interface FileRouteTypes {
     | '/organizations/$idOrSlug/'
     | '/remote-session-issuers/$issuerId/'
     | '/organizations/$idOrSlug/mcp-servers/$serverId'
+    | '/organizations/$idOrSlug/mcp-sign-in/client-registration'
     | '/organizations/$idOrSlug/projects/$projectIdOrSlug'
     | '/organizations/$idOrSlug/mcp-servers/'
+    | '/organizations/$idOrSlug/mcp-sign-in/'
     | '/organizations/$idOrSlug/projects/'
   fileRoutesById: FileRoutesById
 }
@@ -1273,6 +1310,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrganizationsIdOrSlugMcpServersRouteImport
       parentRoute: typeof OrganizationsIdOrSlugRoute
     }
+    '/organizations/$idOrSlug/mcp-sign-in': {
+      id: '/organizations/$idOrSlug/mcp-sign-in'
+      path: '/mcp-sign-in'
+      fullPath: '/organizations/$idOrSlug/mcp-sign-in'
+      preLoaderRoute: typeof OrganizationsIdOrSlugMcpSignInRouteImport
+      parentRoute: typeof OrganizationsIdOrSlugRoute
+    }
     '/organizations/$idOrSlug/members': {
       id: '/organizations/$idOrSlug/members'
       path: '/members'
@@ -1321,6 +1365,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/organizations/$idOrSlug/mcp-servers/$serverId'
       preLoaderRoute: typeof OrganizationsIdOrSlugMcpServersServerIdRouteImport
       parentRoute: typeof OrganizationsIdOrSlugMcpServersRoute
+    }
+    '/organizations/$idOrSlug/mcp-sign-in/': {
+      id: '/organizations/$idOrSlug/mcp-sign-in/'
+      path: '/'
+      fullPath: '/organizations/$idOrSlug/mcp-sign-in/'
+      preLoaderRoute: typeof OrganizationsIdOrSlugMcpSignInIndexRouteImport
+      parentRoute: typeof OrganizationsIdOrSlugMcpSignInRoute
+    }
+    '/organizations/$idOrSlug/mcp-sign-in/client-registration': {
+      id: '/organizations/$idOrSlug/mcp-sign-in/client-registration'
+      path: '/client-registration'
+      fullPath: '/organizations/$idOrSlug/mcp-sign-in/client-registration'
+      preLoaderRoute: typeof OrganizationsIdOrSlugMcpSignInClientRegistrationRouteImport
+      parentRoute: typeof OrganizationsIdOrSlugMcpSignInRoute
     }
     '/organizations/$idOrSlug/projects/': {
       id: '/organizations/$idOrSlug/projects/'
@@ -1400,6 +1458,24 @@ const OrganizationsIdOrSlugMcpServersRouteWithChildren =
     OrganizationsIdOrSlugMcpServersRouteChildren,
   )
 
+interface OrganizationsIdOrSlugMcpSignInRouteChildren {
+  OrganizationsIdOrSlugMcpSignInClientRegistrationRoute: typeof OrganizationsIdOrSlugMcpSignInClientRegistrationRoute
+  OrganizationsIdOrSlugMcpSignInIndexRoute: typeof OrganizationsIdOrSlugMcpSignInIndexRoute
+}
+
+const OrganizationsIdOrSlugMcpSignInRouteChildren: OrganizationsIdOrSlugMcpSignInRouteChildren =
+  {
+    OrganizationsIdOrSlugMcpSignInClientRegistrationRoute:
+      OrganizationsIdOrSlugMcpSignInClientRegistrationRoute,
+    OrganizationsIdOrSlugMcpSignInIndexRoute:
+      OrganizationsIdOrSlugMcpSignInIndexRoute,
+  }
+
+const OrganizationsIdOrSlugMcpSignInRouteWithChildren =
+  OrganizationsIdOrSlugMcpSignInRoute._addFileChildren(
+    OrganizationsIdOrSlugMcpSignInRouteChildren,
+  )
+
 interface OrganizationsIdOrSlugRouteChildren {
   OrganizationsIdOrSlugActivityRoute: typeof OrganizationsIdOrSlugActivityRoute
   OrganizationsIdOrSlugAssistantsRoute: typeof OrganizationsIdOrSlugAssistantsRoute
@@ -1410,6 +1486,7 @@ interface OrganizationsIdOrSlugRouteChildren {
   OrganizationsIdOrSlugFeaturesRoute: typeof OrganizationsIdOrSlugFeaturesRoute
   OrganizationsIdOrSlugHooksRoute: typeof OrganizationsIdOrSlugHooksRoute
   OrganizationsIdOrSlugMcpServersRoute: typeof OrganizationsIdOrSlugMcpServersRouteWithChildren
+  OrganizationsIdOrSlugMcpSignInRoute: typeof OrganizationsIdOrSlugMcpSignInRouteWithChildren
   OrganizationsIdOrSlugMembersRoute: typeof OrganizationsIdOrSlugMembersRoute
   OrganizationsIdOrSlugOnboardingRoute: typeof OrganizationsIdOrSlugOnboardingRoute
   OrganizationsIdOrSlugIndexRoute: typeof OrganizationsIdOrSlugIndexRoute
@@ -1429,6 +1506,8 @@ const OrganizationsIdOrSlugRouteChildren: OrganizationsIdOrSlugRouteChildren = {
   OrganizationsIdOrSlugHooksRoute: OrganizationsIdOrSlugHooksRoute,
   OrganizationsIdOrSlugMcpServersRoute:
     OrganizationsIdOrSlugMcpServersRouteWithChildren,
+  OrganizationsIdOrSlugMcpSignInRoute:
+    OrganizationsIdOrSlugMcpSignInRouteWithChildren,
   OrganizationsIdOrSlugMembersRoute: OrganizationsIdOrSlugMembersRoute,
   OrganizationsIdOrSlugOnboardingRoute: OrganizationsIdOrSlugOnboardingRoute,
   OrganizationsIdOrSlugIndexRoute: OrganizationsIdOrSlugIndexRoute,

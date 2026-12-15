@@ -4471,3 +4471,185 @@ WHERE issuer.id = ANY(@issuer_ids::uuid[])
     OR (issuer.project_id IS NOT NULL AND issuer_project.organization_id = @organization_id::text AND issuer_project.deleted IS FALSE)
   )
   AND issuer.deleted IS FALSE;
+
+-- name: ListDCRRolloutIssuers :many
+-- Every live inbound session issuer an organization owns, directly or through
+-- one of its live projects, for the staff DCR rollout report and its admission
+-- change, or only issuer_id when set. Ordered by id, the order the change locks
+-- them in.
+SELECT
+    issuer.id,
+    issuer.project_id,
+    issuer_project.name AS project_name,
+    issuer_project.slug AS project_slug,
+    issuer.slug,
+    issuer.client_id_metadata_admission_mode,
+    issuer.dynamic_client_registration_admission_mode,
+    issuer.updated_at
+FROM user_session_issuers AS issuer
+LEFT JOIN projects AS issuer_project ON issuer_project.id = issuer.project_id
+WHERE issuer.deleted IS FALSE
+  AND (sqlc.narg('issuer_id')::uuid IS NULL OR issuer.id = sqlc.narg('issuer_id')::uuid)
+  AND (
+    (issuer.project_id IS NULL AND issuer.organization_id = @organization_id::text)
+    OR (issuer.project_id IS NOT NULL AND issuer_project.organization_id = @organization_id::text AND issuer_project.deleted IS FALSE)
+  )
+ORDER BY issuer.id
+LIMIT @limit_value;
+
+-- name: ListDCRRolloutClientGroups :many
+-- Live inbound session clients of the given issuers, grouped by issuer,
+-- registration kind and client name. A CIMD client is recognised by its
+-- metadata URL. First-party clients are the dashboard Inspect client and
+-- assistant workload clients. An operator-created client has the
+-- user-session-client:create audit entry that its creation writes; a client
+-- registered through /register writes none.
+--
+-- Activity reads live sessions only, through the partial client index, as the
+-- CIMD candidate backfill does, so last activity is the latest among live
+-- sessions. A refreshed session stays live, so this misses only sessions
+-- revoked inside the window, and their clients are already registered, so DCR
+-- admission does not affect them.
+--
+-- Client names are self-asserted and unbounded through /register, so groups
+-- are keyed by the full name and only the returned name is cut to 256
+-- characters. Each issuer returns its groups_per_issuer most active
+-- groups plus every active DCR group, which the lockout check reads, and every
+-- row carries its issuer's totals so the counts cover groups left out.
+WITH clients AS (
+    SELECT
+        client.user_session_issuer_id,
+        client.client_name AS full_name,
+        CASE
+            WHEN client.client_id_metadata_uri IS NOT NULL THEN 'cimd'
+            WHEN client.client_id = @first_party_client_id::text
+              OR client.assistant_runtime_id IS NOT NULL
+              OR client.assistant_trigger_workload_binding_id IS NOT NULL THEN 'first_party'
+            WHEN EXISTS (
+                SELECT 1
+                FROM audit_logs AS entry
+                WHERE entry.organization_id = @organization_id::text
+                  AND entry.subject_type = @client_subject_type::text
+                  AND entry.subject_id = client.id::text
+                  AND entry.action = @operator_create_action::text
+            ) THEN 'operator'
+            ELSE 'dcr'
+        END AS kind,
+        activity.last_activity_at
+    FROM user_session_clients AS client
+    JOIN user_session_issuers AS issuer ON issuer.id = client.user_session_issuer_id
+    LEFT JOIN projects AS issuer_project ON issuer_project.id = issuer.project_id
+    LEFT JOIN LATERAL (
+        SELECT MAX(GREATEST(session.created_at, COALESCE(session.last_used_at, session.created_at))) AS last_activity_at
+        FROM user_sessions AS session
+        WHERE session.user_session_client_id = client.id
+          AND session.deleted IS FALSE
+    ) AS activity ON TRUE
+    WHERE client.user_session_issuer_id = ANY(@issuer_ids::uuid[])
+      AND client.deleted IS FALSE
+      AND (
+        (issuer.project_id IS NULL AND issuer.organization_id = @organization_id::text)
+        OR (issuer.project_id IS NOT NULL AND issuer_project.organization_id = @organization_id::text)
+      )
+),
+grouped AS (
+    SELECT
+        user_session_issuer_id,
+        kind,
+        left(full_name, 256) AS client_name,
+        char_length(full_name) > 256 AS name_truncated,
+        md5(full_name) AS name_key,
+        COUNT(*) AS clients,
+        COUNT(*) FILTER (WHERE last_activity_at >= @window_start::timestamptz) AS active_clients,
+        MAX(last_activity_at) AS last_activity_at
+    FROM clients
+    GROUP BY user_session_issuer_id, kind, full_name
+),
+ranked AS (
+    SELECT
+        grouped.*,
+        ROW_NUMBER() OVER (PARTITION BY user_session_issuer_id ORDER BY active_clients DESC, clients DESC, client_name, name_key, kind) AS issuer_rank,
+        COUNT(*) OVER (PARTITION BY user_session_issuer_id) AS issuer_groups,
+        COALESCE(SUM(clients) FILTER (WHERE kind = 'dcr') OVER (PARTITION BY user_session_issuer_id), 0) AS issuer_dcr_clients,
+        COALESCE(SUM(clients) FILTER (WHERE kind = 'operator') OVER (PARTITION BY user_session_issuer_id), 0) AS issuer_operator_clients,
+        COALESCE(SUM(clients) FILTER (WHERE kind = 'cimd') OVER (PARTITION BY user_session_issuer_id), 0) AS issuer_cimd_clients,
+        COALESCE(SUM(clients) FILTER (WHERE kind = 'first_party') OVER (PARTITION BY user_session_issuer_id), 0) AS issuer_first_party_clients,
+        COALESCE(SUM(active_clients) FILTER (WHERE kind = 'dcr') OVER (PARTITION BY user_session_issuer_id), 0) AS issuer_active_dcr_clients,
+        COALESCE(SUM(active_clients) FILTER (WHERE kind = 'operator') OVER (PARTITION BY user_session_issuer_id), 0) AS issuer_active_operator_clients,
+        COALESCE(SUM(active_clients) FILTER (WHERE kind = 'cimd') OVER (PARTITION BY user_session_issuer_id), 0) AS issuer_active_cimd_clients,
+        COALESCE(SUM(active_clients) FILTER (WHERE kind = 'first_party') OVER (PARTITION BY user_session_issuer_id), 0) AS issuer_active_first_party_clients,
+        MAX(last_activity_at) OVER (PARTITION BY user_session_issuer_id) AS issuer_last_activity_at
+    FROM grouped
+)
+SELECT
+    user_session_issuer_id,
+    kind::text AS kind,
+    client_name::text AS client_name,
+    name_truncated::boolean AS name_truncated,
+    clients::bigint AS clients,
+    active_clients::bigint AS active_clients,
+    last_activity_at::timestamptz AS last_activity_at,
+    issuer_rank::bigint AS issuer_rank,
+    issuer_groups::bigint AS issuer_groups,
+    issuer_dcr_clients::bigint AS issuer_dcr_clients,
+    issuer_operator_clients::bigint AS issuer_operator_clients,
+    issuer_cimd_clients::bigint AS issuer_cimd_clients,
+    issuer_first_party_clients::bigint AS issuer_first_party_clients,
+    issuer_active_dcr_clients::bigint AS issuer_active_dcr_clients,
+    issuer_active_operator_clients::bigint AS issuer_active_operator_clients,
+    issuer_active_cimd_clients::bigint AS issuer_active_cimd_clients,
+    issuer_active_first_party_clients::bigint AS issuer_active_first_party_clients,
+    issuer_last_activity_at::timestamptz AS issuer_last_activity_at
+FROM ranked
+WHERE issuer_rank <= @groups_per_issuer::bigint
+   OR (kind = 'dcr' AND active_clients > 0)
+ORDER BY user_session_issuer_id, issuer_rank
+LIMIT @limit_value;
+
+-- name: CountDCRRolloutRegistrations :many
+-- Clients registered through /register on the given issuers since
+-- window_start, deleted ones included so a client removed since still counts
+-- as a registration. The kind rules match ListDCRRolloutClientGroups.
+SELECT
+    client.user_session_issuer_id,
+    COUNT(*)::bigint AS registrations
+FROM user_session_clients AS client
+JOIN user_session_issuers AS issuer ON issuer.id = client.user_session_issuer_id
+LEFT JOIN projects AS issuer_project ON issuer_project.id = issuer.project_id
+WHERE client.user_session_issuer_id = ANY(@issuer_ids::uuid[])
+  AND client.client_id_issued_at >= @window_start::timestamptz
+  AND client.client_id_metadata_uri IS NULL
+  AND client.client_id <> @first_party_client_id::text
+  AND client.assistant_runtime_id IS NULL
+  AND client.assistant_trigger_workload_binding_id IS NULL
+  AND NOT EXISTS (
+    SELECT 1
+    FROM audit_logs AS entry
+    WHERE entry.organization_id = @organization_id::text
+      AND entry.subject_type = @client_subject_type::text
+      AND entry.subject_id = client.id::text
+      AND entry.action = @operator_create_action::text
+  )
+  AND (
+    (issuer.project_id IS NULL AND issuer.organization_id = @organization_id::text)
+    OR (issuer.project_id IS NOT NULL AND issuer_project.organization_id = @organization_id::text)
+  )
+GROUP BY client.user_session_issuer_id;
+
+-- name: ListDCRRolloutCustomCIMDClients :many
+-- The custom client ID metadata document URLs the given issuers admit, for the
+-- staff DCR rollout report's catalog coverage check.
+SELECT
+    custom.user_session_issuer_id,
+    custom.client_id_metadata_uri
+FROM user_session_issuer_cimd_clients AS custom
+JOIN user_session_issuers AS issuer ON issuer.id = custom.user_session_issuer_id
+LEFT JOIN projects AS issuer_project ON issuer_project.id = issuer.project_id
+WHERE custom.user_session_issuer_id = ANY(@issuer_ids::uuid[])
+  AND custom.deleted IS FALSE
+  AND (
+    (issuer.project_id IS NULL AND issuer.organization_id = @organization_id::text)
+    OR (issuer.project_id IS NOT NULL AND issuer_project.organization_id = @organization_id::text)
+  )
+ORDER BY custom.user_session_issuer_id, custom.id
+LIMIT @limit_value;

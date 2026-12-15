@@ -20,6 +20,13 @@ const (
 	ActionUserSessionClientCIMDRefresh        Action = "user-session-client:cimd-refresh"
 )
 
+// UserSessionClientSubjectType is the subject_type of every user session
+// client entry, for readers that match entries in SQL, such as the staff DCR
+// rollout report telling operator-created clients from registered ones.
+func UserSessionClientSubjectType() string {
+	return string(subjectTypeUserSessionClient)
+}
+
 // LogUserSessionClientCreateEvent records an operator registering a client
 // through the management API, as opposed to a client registering itself over
 // DCR. The actor is the record of who registered it.

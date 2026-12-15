@@ -705,6 +705,18 @@ type Client struct {
 	// requests to the createDefaultUserSessionIssuers endpoint.
 	CreateDefaultUserSessionIssuersDoer goahttp.Doer
 
+	// GetOrganizationDcrUsage Doer is the HTTP client used to make requests to the
+	// getOrganizationDcrUsage endpoint.
+	GetOrganizationDcrUsageDoer goahttp.Doer
+
+	// PreviewDcrAdmissionChange Doer is the HTTP client used to make requests to
+	// the previewDcrAdmissionChange endpoint.
+	PreviewDcrAdmissionChangeDoer goahttp.Doer
+
+	// SetDcrAdmissionMode Doer is the HTTP client used to make requests to the
+	// setDcrAdmissionMode endpoint.
+	SetDcrAdmissionModeDoer goahttp.Doer
+
 	// RestoreResponseBody controls whether the response bodies are reset after
 	// decoding so they can be read again.
 	RestoreResponseBody bool
@@ -897,6 +909,9 @@ func NewClient(
 		MigrateOrganizationUserSessionIssuerDoer:             doer,
 		CountOrganizationsWithoutUserSessionIssuerDoer:       doer,
 		CreateDefaultUserSessionIssuersDoer:                  doer,
+		GetOrganizationDcrUsageDoer:                          doer,
+		PreviewDcrAdmissionChangeDoer:                        doer,
+		SetDcrAdmissionModeDoer:                              doer,
 		RestoreResponseBody:                                  restoreBody,
 		scheme:                                               scheme,
 		host:                                                 host,
@@ -5036,6 +5051,78 @@ func (c *Client) CreateDefaultUserSessionIssuers() goa.Endpoint {
 		resp, err := c.CreateDefaultUserSessionIssuersDoer.Do(req)
 		if err != nil {
 			return nil, goahttp.ErrRequestError("admin", "createDefaultUserSessionIssuers", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// GetOrganizationDcrUsage returns an endpoint that makes HTTP requests to the
+// admin service getOrganizationDcrUsage server.
+func (c *Client) GetOrganizationDcrUsage() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeGetOrganizationDcrUsageRequest(c.encoder)
+		decodeResponse = DecodeGetOrganizationDcrUsageResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildGetOrganizationDcrUsageRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.GetOrganizationDcrUsageDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "getOrganizationDcrUsage", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// PreviewDcrAdmissionChange returns an endpoint that makes HTTP requests to
+// the admin service previewDcrAdmissionChange server.
+func (c *Client) PreviewDcrAdmissionChange() goa.Endpoint {
+	var (
+		encodeRequest  = EncodePreviewDcrAdmissionChangeRequest(c.encoder)
+		decodeResponse = DecodePreviewDcrAdmissionChangeResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildPreviewDcrAdmissionChangeRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.PreviewDcrAdmissionChangeDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "previewDcrAdmissionChange", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// SetDcrAdmissionMode returns an endpoint that makes HTTP requests to the
+// admin service setDcrAdmissionMode server.
+func (c *Client) SetDcrAdmissionMode() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeSetDcrAdmissionModeRequest(c.encoder)
+		decodeResponse = DecodeSetDcrAdmissionModeResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildSetDcrAdmissionModeRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.SetDcrAdmissionModeDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "setDcrAdmissionMode", err)
 		}
 		return decodeResponse(resp)
 	}

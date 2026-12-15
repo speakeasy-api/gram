@@ -90,6 +90,7 @@ trackedFiles:
   src/funcs/adminGetOnboardingStackOptions.ts: {}
   src/funcs/adminGetOrganization.ts: {}
   src/funcs/adminGetOrganizationChatAnalysisSettings.ts: {}
+  src/funcs/adminGetOrganizationDcrUsage.ts: {}
   src/funcs/adminGetOrganizationEncryption.ts: {}
   src/funcs/adminGetOrganizationFeatures.ts: {}
   src/funcs/adminGetOrganizationHookFleet.ts: {}
@@ -151,6 +152,7 @@ trackedFiles:
   src/funcs/adminMigrateOrganizationUserSessionIssuer.ts: {}
   src/funcs/adminMigrateToGlobalIssuer.ts: {}
   src/funcs/adminPreviewAPIKeyRevocation.ts: {}
+  src/funcs/adminPreviewDcrAdmissionChange.ts: {}
   src/funcs/adminPreviewIdleAPIKeyRevocation.ts: {}
   src/funcs/adminPromoteRegistryCandidate.ts: {}
   src/funcs/adminRearmTrial.ts: {}
@@ -177,6 +179,7 @@ trackedFiles:
   src/funcs/adminServeImage.ts: {}
   src/funcs/adminSetAIProductDocumentEnabled.ts: {}
   src/funcs/adminSetAdoptionDashboardUrl.ts: {}
+  src/funcs/adminSetDcrAdmissionMode.ts: {}
   src/funcs/adminSetHooksRolloutDefault.ts: {}
   src/funcs/adminSetInferenceKeyMonthlyLimit.ts: {}
   src/funcs/adminSetMcpServerScopePin.ts: {}
@@ -254,6 +257,12 @@ trackedFiles:
   src/models/components/admincustomerusage.ts: {}
   src/models/components/admincustomerusageproductcost.ts: {}
   src/models/components/admincustomerusageresponse.ts: {}
+  src/models/components/admindcradmissionchange.ts: {}
+  src/models/components/admindcradmissionissuerchange.ts: {}
+  src/models/components/admindcrclientcounts.ts: {}
+  src/models/components/admindcrclientgroup.ts: {}
+  src/models/components/admindcrusageissuer.ts: {}
+  src/models/components/admindcrusagereport.ts: {}
   src/models/components/admindeletecustomdomainresult.ts: {}
   src/models/components/admindeviceagentcell.ts: {}
   src/models/components/adminenterpriseconnectionproblem.ts: {}
@@ -489,6 +498,7 @@ trackedFiles:
   src/models/components/saveregistryentryrequestbody.ts: {}
   src/models/components/setadoptiondashboardurlrequestbody.ts: {}
   src/models/components/setaiproductdocumentenabledrequestbody.ts: {}
+  src/models/components/setdcradmissionmoderequestbody.ts: {}
   src/models/components/sethooksrolloutdefaultrequestbody.ts: {}
   src/models/components/setinferencekeymonthlylimitrequestbody.ts: {}
   src/models/components/setmcpserverscopepinrequestbody.ts: {}
@@ -552,6 +562,7 @@ trackedFiles:
   src/models/operations/admingetmeterusage.ts: {}
   src/models/operations/admingetorganization.ts: {}
   src/models/operations/admingetorganizationchatanalysissettings.ts: {}
+  src/models/operations/admingetorganizationdcrusage.ts: {}
   src/models/operations/admingetorganizationencryption.ts: {}
   src/models/operations/admingetorganizationfeatures.ts: {}
   src/models/operations/admingetorganizationhookfleet.ts: {}
@@ -591,6 +602,7 @@ trackedFiles:
   src/models/operations/adminlistregistrypromotioncandidates.ts: {}
   src/models/operations/adminlistuserorganizations.ts: {}
   src/models/operations/adminlistusers.ts: {}
+  src/models/operations/adminpreviewdcradmissionchange.ts: {}
   src/models/operations/adminsearchapikeyrevocationtargets.ts: {}
   src/models/operations/adminserveimage.ts: {}
   src/react-query/_context.tsx: {}
@@ -665,6 +677,8 @@ trackedFiles:
   src/react-query/adminGetOrganization.ts: {}
   src/react-query/adminGetOrganizationChatAnalysisSettings.core.ts: {}
   src/react-query/adminGetOrganizationChatAnalysisSettings.ts: {}
+  src/react-query/adminGetOrganizationDcrUsage.core.ts: {}
+  src/react-query/adminGetOrganizationDcrUsage.ts: {}
   src/react-query/adminGetOrganizationEncryption.core.ts: {}
   src/react-query/adminGetOrganizationEncryption.ts: {}
   src/react-query/adminGetOrganizationHookFleet.core.ts: {}
@@ -779,6 +793,8 @@ trackedFiles:
   src/react-query/adminOrganizationOnboardingStack.core.ts: {}
   src/react-query/adminOrganizationOnboardingStack.ts: {}
   src/react-query/adminPreviewAPIKeyRevocation.ts: {}
+  src/react-query/adminPreviewDcrAdmissionChange.core.ts: {}
+  src/react-query/adminPreviewDcrAdmissionChange.ts: {}
   src/react-query/adminPreviewIdleAPIKeyRevocation.core.ts: {}
   src/react-query/adminPreviewIdleAPIKeyRevocation.ts: {}
   src/react-query/adminPromoteRegistryCandidate.ts: {}
@@ -808,6 +824,7 @@ trackedFiles:
   src/react-query/adminServeImage.ts: {}
   src/react-query/adminSetAIProductDocumentEnabled.ts: {}
   src/react-query/adminSetAdoptionDashboardUrl.ts: {}
+  src/react-query/adminSetDcrAdmissionMode.ts: {}
   src/react-query/adminSetHooksRolloutDefault.ts: {}
   src/react-query/adminSetInferenceKeyMonthlyLimit.ts: {}
   src/react-query/adminSetMcpServerScopePin.ts: {}
@@ -1581,6 +1598,18 @@ examples:
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
         "500":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+  adminGetOrganizationDcrUsage:
+    speakeasy-default-admin-get-organization-dcr-usage:
+      parameters:
+        query:
+          organization_id: "<id>"
+      responses:
+        "200":
+          application/json: {"clients_truncated": true, "generated_at": "2026-03-13T21:54:33.294Z", "issuers": [], "issuers_truncated": true, "organization_id": "<id>", "window_start": "2024-03-30T11:54:27.326Z"}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
   adminGetOrganizationEncryption:
     speakeasy-default-admin-get-organization-encryption:
       parameters:
@@ -2313,6 +2342,19 @@ examples:
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
         "500":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
+  adminPreviewDcrAdmissionChange:
+    speakeasy-default-admin-preview-dcr-admission-change:
+      parameters:
+        query:
+          organization_id: "<id>"
+          dcr_mode: "disabled"
+      responses:
+        "200":
+          application/json: {"dcr_mode": "enabled", "fingerprint": "<value>", "issuers": [], "organization_id": "<id>"}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
   adminPreviewExternalMcpMigration:
     speakeasy-default-admin-preview-external-mcp-migration:
       requestBody:
@@ -2620,6 +2662,17 @@ examples:
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
         "500":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
+  adminSetDcrAdmissionMode:
+    speakeasy-default-admin-set-dcr-admission-mode:
+      requestBody:
+        application/json: {"dcr_mode": "enabled", "expected_fingerprint": "<value>", "organization_id": "<id>"}
+      responses:
+        "200":
+          application/json: {"dcr_mode": "disabled", "fingerprint": "<value>", "issuers": [{"after": "disabled", "before": "enabled", "changed": true, "id": "d31fabd7-b26e-4f09-848a-4d85d94bd930", "owner": "organization", "slug": "<value>", "warnings": []}], "organization_id": "<id>"}
+        "400":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+        "500":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
   adminSetHooksRolloutDefault:
     speakeasy-default-admin-set-hooks-rollout-default:
       requestBody:

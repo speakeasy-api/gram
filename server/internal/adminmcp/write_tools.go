@@ -346,6 +346,7 @@ func AttachWrites(runtime *Runtime, oauth *StaffOAuth, deps WriteDependencies, w
 		OperationBackfillAssistantBuiltinGrants:       &assistantBuiltinGrantsBackfillWriter{runner: runner, audit: auditLogger, writes: writes},
 		OperationMigrateAssistantsToKit:               &assistantKitMigrationWriter{runner: runner, audit: auditLogger, writes: writes, now: time.Now},
 		OperationDeleteCustomDomain:                   &customDomainDeleteWriter{runner: runner, audit: auditLogger, lifecycle: deps.CustomDomainLifecycle, publicationRequests: deps.PublicationRequests, writes: writes},
+		OperationSetDCRAdmissionMode:                  &dcrAdmissionWriter{runner: runner, audit: auditLogger, writes: writes},
 	}}
 	if deps.ProjectRedeployer != nil {
 		tools.writers[OperationRedeployProject] = &projectRedeployWriter{runner: runner, redeployer: deps.ProjectRedeployer, writes: writes, now: time.Now}

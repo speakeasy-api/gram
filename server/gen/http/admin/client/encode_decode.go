@@ -41286,6 +41286,713 @@ func DecodeCreateDefaultUserSessionIssuersResponse(decoder func(*http.Response) 
 	}
 }
 
+// BuildGetOrganizationDcrUsageRequest instantiates a HTTP request object with
+// method and path set to call the "admin" service "getOrganizationDcrUsage"
+// endpoint
+func (c *Client) BuildGetOrganizationDcrUsageRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: GetOrganizationDcrUsageAdminPath()}
+	req, err := http.NewRequest("GET", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "getOrganizationDcrUsage", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeGetOrganizationDcrUsageRequest returns an encoder for requests sent to
+// the admin getOrganizationDcrUsage server.
+func EncodeGetOrganizationDcrUsageRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.GetOrganizationDcrUsagePayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "getOrganizationDcrUsage", "*admin.GetOrganizationDcrUsagePayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		values := req.URL.Query()
+		values.Add("organization_id", p.OrganizationID)
+		req.URL.RawQuery = values.Encode()
+		return nil
+	}
+}
+
+// DecodeGetOrganizationDcrUsageResponse returns a decoder for responses
+// returned by the admin getOrganizationDcrUsage endpoint. restoreBody controls
+// whether the response body should be restored after having been read.
+// DecodeGetOrganizationDcrUsageResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeGetOrganizationDcrUsageResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body GetOrganizationDcrUsageResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getOrganizationDcrUsage", err)
+			}
+			err = ValidateGetOrganizationDcrUsageResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getOrganizationDcrUsage", err)
+			}
+			res := NewGetOrganizationDcrUsageAdminDcrUsageReportOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body GetOrganizationDcrUsageUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getOrganizationDcrUsage", err)
+			}
+			err = ValidateGetOrganizationDcrUsageUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getOrganizationDcrUsage", err)
+			}
+			return nil, NewGetOrganizationDcrUsageUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body GetOrganizationDcrUsageForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getOrganizationDcrUsage", err)
+			}
+			err = ValidateGetOrganizationDcrUsageForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getOrganizationDcrUsage", err)
+			}
+			return nil, NewGetOrganizationDcrUsageForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body GetOrganizationDcrUsageBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getOrganizationDcrUsage", err)
+			}
+			err = ValidateGetOrganizationDcrUsageBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getOrganizationDcrUsage", err)
+			}
+			return nil, NewGetOrganizationDcrUsageBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body GetOrganizationDcrUsageNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getOrganizationDcrUsage", err)
+			}
+			err = ValidateGetOrganizationDcrUsageNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getOrganizationDcrUsage", err)
+			}
+			return nil, NewGetOrganizationDcrUsageNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body GetOrganizationDcrUsageConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getOrganizationDcrUsage", err)
+			}
+			err = ValidateGetOrganizationDcrUsageConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getOrganizationDcrUsage", err)
+			}
+			return nil, NewGetOrganizationDcrUsageConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body GetOrganizationDcrUsageUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getOrganizationDcrUsage", err)
+			}
+			err = ValidateGetOrganizationDcrUsageUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getOrganizationDcrUsage", err)
+			}
+			return nil, NewGetOrganizationDcrUsageUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body GetOrganizationDcrUsageInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getOrganizationDcrUsage", err)
+			}
+			err = ValidateGetOrganizationDcrUsageInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getOrganizationDcrUsage", err)
+			}
+			return nil, NewGetOrganizationDcrUsageInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body GetOrganizationDcrUsageInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "getOrganizationDcrUsage", err)
+				}
+				err = ValidateGetOrganizationDcrUsageInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "getOrganizationDcrUsage", err)
+				}
+				return nil, NewGetOrganizationDcrUsageInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body GetOrganizationDcrUsageUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "getOrganizationDcrUsage", err)
+				}
+				err = ValidateGetOrganizationDcrUsageUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "getOrganizationDcrUsage", err)
+				}
+				return nil, NewGetOrganizationDcrUsageUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "getOrganizationDcrUsage", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body GetOrganizationDcrUsageGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getOrganizationDcrUsage", err)
+			}
+			err = ValidateGetOrganizationDcrUsageGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getOrganizationDcrUsage", err)
+			}
+			return nil, NewGetOrganizationDcrUsageGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "getOrganizationDcrUsage", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildPreviewDcrAdmissionChangeRequest instantiates a HTTP request object
+// with method and path set to call the "admin" service
+// "previewDcrAdmissionChange" endpoint
+func (c *Client) BuildPreviewDcrAdmissionChangeRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: PreviewDcrAdmissionChangeAdminPath()}
+	req, err := http.NewRequest("GET", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "previewDcrAdmissionChange", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodePreviewDcrAdmissionChangeRequest returns an encoder for requests sent
+// to the admin previewDcrAdmissionChange server.
+func EncodePreviewDcrAdmissionChangeRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.PreviewDcrAdmissionChangePayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "previewDcrAdmissionChange", "*admin.PreviewDcrAdmissionChangePayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		values := req.URL.Query()
+		values.Add("organization_id", p.OrganizationID)
+		if p.IssuerID != nil {
+			values.Add("issuer_id", *p.IssuerID)
+		}
+		values.Add("dcr_mode", string(p.DcrMode))
+		req.URL.RawQuery = values.Encode()
+		return nil
+	}
+}
+
+// DecodePreviewDcrAdmissionChangeResponse returns a decoder for responses
+// returned by the admin previewDcrAdmissionChange endpoint. restoreBody
+// controls whether the response body should be restored after having been read.
+// DecodePreviewDcrAdmissionChangeResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodePreviewDcrAdmissionChangeResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body PreviewDcrAdmissionChangeResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "previewDcrAdmissionChange", err)
+			}
+			err = ValidatePreviewDcrAdmissionChangeResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "previewDcrAdmissionChange", err)
+			}
+			res := NewPreviewDcrAdmissionChangeAdminDcrAdmissionChangeOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body PreviewDcrAdmissionChangeUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "previewDcrAdmissionChange", err)
+			}
+			err = ValidatePreviewDcrAdmissionChangeUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "previewDcrAdmissionChange", err)
+			}
+			return nil, NewPreviewDcrAdmissionChangeUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body PreviewDcrAdmissionChangeForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "previewDcrAdmissionChange", err)
+			}
+			err = ValidatePreviewDcrAdmissionChangeForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "previewDcrAdmissionChange", err)
+			}
+			return nil, NewPreviewDcrAdmissionChangeForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body PreviewDcrAdmissionChangeBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "previewDcrAdmissionChange", err)
+			}
+			err = ValidatePreviewDcrAdmissionChangeBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "previewDcrAdmissionChange", err)
+			}
+			return nil, NewPreviewDcrAdmissionChangeBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body PreviewDcrAdmissionChangeNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "previewDcrAdmissionChange", err)
+			}
+			err = ValidatePreviewDcrAdmissionChangeNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "previewDcrAdmissionChange", err)
+			}
+			return nil, NewPreviewDcrAdmissionChangeNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body PreviewDcrAdmissionChangeConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "previewDcrAdmissionChange", err)
+			}
+			err = ValidatePreviewDcrAdmissionChangeConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "previewDcrAdmissionChange", err)
+			}
+			return nil, NewPreviewDcrAdmissionChangeConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body PreviewDcrAdmissionChangeUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "previewDcrAdmissionChange", err)
+			}
+			err = ValidatePreviewDcrAdmissionChangeUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "previewDcrAdmissionChange", err)
+			}
+			return nil, NewPreviewDcrAdmissionChangeUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body PreviewDcrAdmissionChangeInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "previewDcrAdmissionChange", err)
+			}
+			err = ValidatePreviewDcrAdmissionChangeInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "previewDcrAdmissionChange", err)
+			}
+			return nil, NewPreviewDcrAdmissionChangeInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body PreviewDcrAdmissionChangeInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "previewDcrAdmissionChange", err)
+				}
+				err = ValidatePreviewDcrAdmissionChangeInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "previewDcrAdmissionChange", err)
+				}
+				return nil, NewPreviewDcrAdmissionChangeInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body PreviewDcrAdmissionChangeUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "previewDcrAdmissionChange", err)
+				}
+				err = ValidatePreviewDcrAdmissionChangeUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "previewDcrAdmissionChange", err)
+				}
+				return nil, NewPreviewDcrAdmissionChangeUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "previewDcrAdmissionChange", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body PreviewDcrAdmissionChangeGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "previewDcrAdmissionChange", err)
+			}
+			err = ValidatePreviewDcrAdmissionChangeGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "previewDcrAdmissionChange", err)
+			}
+			return nil, NewPreviewDcrAdmissionChangeGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "previewDcrAdmissionChange", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildSetDcrAdmissionModeRequest instantiates a HTTP request object with
+// method and path set to call the "admin" service "setDcrAdmissionMode"
+// endpoint
+func (c *Client) BuildSetDcrAdmissionModeRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: SetDcrAdmissionModeAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "setDcrAdmissionMode", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeSetDcrAdmissionModeRequest returns an encoder for requests sent to the
+// admin setDcrAdmissionMode server.
+func EncodeSetDcrAdmissionModeRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.SetDcrAdmissionModePayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "setDcrAdmissionMode", "*admin.SetDcrAdmissionModePayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewSetDcrAdmissionModeRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "setDcrAdmissionMode", err)
+		}
+		return nil
+	}
+}
+
+// DecodeSetDcrAdmissionModeResponse returns a decoder for responses returned
+// by the admin setDcrAdmissionMode endpoint. restoreBody controls whether the
+// response body should be restored after having been read.
+// DecodeSetDcrAdmissionModeResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeSetDcrAdmissionModeResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body SetDcrAdmissionModeResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setDcrAdmissionMode", err)
+			}
+			err = ValidateSetDcrAdmissionModeResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setDcrAdmissionMode", err)
+			}
+			res := NewSetDcrAdmissionModeAdminDcrAdmissionChangeOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body SetDcrAdmissionModeUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setDcrAdmissionMode", err)
+			}
+			err = ValidateSetDcrAdmissionModeUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setDcrAdmissionMode", err)
+			}
+			return nil, NewSetDcrAdmissionModeUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body SetDcrAdmissionModeForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setDcrAdmissionMode", err)
+			}
+			err = ValidateSetDcrAdmissionModeForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setDcrAdmissionMode", err)
+			}
+			return nil, NewSetDcrAdmissionModeForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body SetDcrAdmissionModeBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setDcrAdmissionMode", err)
+			}
+			err = ValidateSetDcrAdmissionModeBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setDcrAdmissionMode", err)
+			}
+			return nil, NewSetDcrAdmissionModeBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body SetDcrAdmissionModeNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setDcrAdmissionMode", err)
+			}
+			err = ValidateSetDcrAdmissionModeNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setDcrAdmissionMode", err)
+			}
+			return nil, NewSetDcrAdmissionModeNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body SetDcrAdmissionModeConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setDcrAdmissionMode", err)
+			}
+			err = ValidateSetDcrAdmissionModeConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setDcrAdmissionMode", err)
+			}
+			return nil, NewSetDcrAdmissionModeConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body SetDcrAdmissionModeUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setDcrAdmissionMode", err)
+			}
+			err = ValidateSetDcrAdmissionModeUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setDcrAdmissionMode", err)
+			}
+			return nil, NewSetDcrAdmissionModeUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body SetDcrAdmissionModeInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setDcrAdmissionMode", err)
+			}
+			err = ValidateSetDcrAdmissionModeInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setDcrAdmissionMode", err)
+			}
+			return nil, NewSetDcrAdmissionModeInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body SetDcrAdmissionModeInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "setDcrAdmissionMode", err)
+				}
+				err = ValidateSetDcrAdmissionModeInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "setDcrAdmissionMode", err)
+				}
+				return nil, NewSetDcrAdmissionModeInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body SetDcrAdmissionModeUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "setDcrAdmissionMode", err)
+				}
+				err = ValidateSetDcrAdmissionModeUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "setDcrAdmissionMode", err)
+				}
+				return nil, NewSetDcrAdmissionModeUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "setDcrAdmissionMode", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body SetDcrAdmissionModeGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setDcrAdmissionMode", err)
+			}
+			err = ValidateSetDcrAdmissionModeGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setDcrAdmissionMode", err)
+			}
+			return nil, NewSetDcrAdmissionModeGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "setDcrAdmissionMode", resp.StatusCode, string(body))
+		}
+	}
+}
+
 // unmarshalAdminTrialCardSharingOrganizationResponseBodyToAdminAdminTrialCardSharingOrganization
 // builds a value of type *admin.AdminTrialCardSharingOrganization from a value
 // of type *AdminTrialCardSharingOrganizationResponseBody.
@@ -44132,6 +44839,101 @@ func unmarshalDefaultUserSessionIssuerFailureResponseBodyToAdminDefaultUserSessi
 	res := &admin.DefaultUserSessionIssuerFailure{
 		OrganizationID: *v.OrganizationID,
 		Error:          *v.Error,
+	}
+
+	return res
+}
+
+// unmarshalAdminDcrUsageIssuerResponseBodyToAdminAdminDcrUsageIssuer builds a
+// value of type *admin.AdminDcrUsageIssuer from a value of type
+// *AdminDcrUsageIssuerResponseBody.
+func unmarshalAdminDcrUsageIssuerResponseBodyToAdminAdminDcrUsageIssuer(v *AdminDcrUsageIssuerResponseBody) *admin.AdminDcrUsageIssuer {
+	res := &admin.AdminDcrUsageIssuer{
+		ID:                       *v.ID,
+		Slug:                     *v.Slug,
+		Owner:                    admin.AdminDcrIssuerOwner(*v.Owner),
+		ProjectID:                v.ProjectID,
+		ProjectName:              v.ProjectName,
+		ProjectSlug:              v.ProjectSlug,
+		DcrModeStored:            v.DcrModeStored,
+		DcrMode:                  admin.AdminDcrAdmissionMode(*v.DcrMode),
+		DcrModeUnrecognized:      *v.DcrModeUnrecognized,
+		CimdModeStored:           v.CimdModeStored,
+		CimdMode:                 admin.AdminCimdAdmissionMode(*v.CimdMode),
+		CimdModeUnrecognized:     *v.CimdModeUnrecognized,
+		CustomCimdClientCount:    *v.CustomCimdClientCount,
+		LastActivityAt:           v.LastActivityAt,
+		DcrRegistrationsInWindow: *v.DcrRegistrationsInWindow,
+		ClientGroupsTruncated:    *v.ClientGroupsTruncated,
+	}
+	res.Clients = unmarshalAdminDcrClientCountsResponseBodyToAdminAdminDcrClientCounts(v.Clients)
+	res.ActiveClients = unmarshalAdminDcrClientCountsResponseBodyToAdminAdminDcrClientCounts(v.ActiveClients)
+	res.ClientGroups = make([]*admin.AdminDcrClientGroup, len(v.ClientGroups))
+	for i, val := range v.ClientGroups {
+		if val == nil {
+			res.ClientGroups[i] = nil
+			continue
+		}
+		res.ClientGroups[i] = unmarshalAdminDcrClientGroupResponseBodyToAdminAdminDcrClientGroup(val)
+	}
+	res.Warnings = make([]admin.AdminDcrWarning, len(v.Warnings))
+	for i, val := range v.Warnings {
+		res.Warnings[i] = admin.AdminDcrWarning(val)
+	}
+
+	return res
+}
+
+// unmarshalAdminDcrClientCountsResponseBodyToAdminAdminDcrClientCounts builds
+// a value of type *admin.AdminDcrClientCounts from a value of type
+// *AdminDcrClientCountsResponseBody.
+func unmarshalAdminDcrClientCountsResponseBodyToAdminAdminDcrClientCounts(v *AdminDcrClientCountsResponseBody) *admin.AdminDcrClientCounts {
+	res := &admin.AdminDcrClientCounts{
+		Dcr:        *v.Dcr,
+		Operator:   *v.Operator,
+		Cimd:       *v.Cimd,
+		FirstParty: *v.FirstParty,
+	}
+
+	return res
+}
+
+// unmarshalAdminDcrClientGroupResponseBodyToAdminAdminDcrClientGroup builds a
+// value of type *admin.AdminDcrClientGroup from a value of type
+// *AdminDcrClientGroupResponseBody.
+func unmarshalAdminDcrClientGroupResponseBodyToAdminAdminDcrClientGroup(v *AdminDcrClientGroupResponseBody) *admin.AdminDcrClientGroup {
+	res := &admin.AdminDcrClientGroup{
+		Kind:           admin.AdminDcrClientKind(*v.Kind),
+		Name:           *v.Name,
+		Clients:        *v.Clients,
+		ActiveClients:  *v.ActiveClients,
+		LastActivityAt: v.LastActivityAt,
+		ProductID:      v.ProductID,
+		CimdCoverage:   admin.AdminDcrCimdCoverage(*v.CimdCoverage),
+	}
+
+	return res
+}
+
+// unmarshalAdminDcrAdmissionIssuerChangeResponseBodyToAdminAdminDcrAdmissionIssuerChange
+// builds a value of type *admin.AdminDcrAdmissionIssuerChange from a value of
+// type *AdminDcrAdmissionIssuerChangeResponseBody.
+func unmarshalAdminDcrAdmissionIssuerChangeResponseBodyToAdminAdminDcrAdmissionIssuerChange(v *AdminDcrAdmissionIssuerChangeResponseBody) *admin.AdminDcrAdmissionIssuerChange {
+	res := &admin.AdminDcrAdmissionIssuerChange{
+		ID:           *v.ID,
+		Slug:         *v.Slug,
+		Owner:        admin.AdminDcrIssuerOwner(*v.Owner),
+		ProjectID:    v.ProjectID,
+		ProjectName:  v.ProjectName,
+		ProjectSlug:  v.ProjectSlug,
+		BeforeStored: v.BeforeStored,
+		Before:       admin.AdminDcrAdmissionMode(*v.Before),
+		After:        admin.AdminDcrAdmissionMode(*v.After),
+		Changed:      *v.Changed,
+	}
+	res.Warnings = make([]admin.AdminDcrWarning, len(v.Warnings))
+	for i, val := range v.Warnings {
+		res.Warnings[i] = admin.AdminDcrWarning(val)
 	}
 
 	return res

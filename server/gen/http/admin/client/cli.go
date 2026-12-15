@@ -6008,3 +6008,103 @@ func BuildCreateDefaultUserSessionIssuersPayload(adminCreateDefaultUserSessionIs
 
 	return v, nil
 }
+
+// BuildGetOrganizationDcrUsagePayload builds the payload for the admin
+// getOrganizationDcrUsage endpoint from CLI flags.
+func BuildGetOrganizationDcrUsagePayload(adminGetOrganizationDcrUsageOrganizationID string, adminGetOrganizationDcrUsageAdminSessionToken string) (*admin.GetOrganizationDcrUsagePayload, error) {
+	var organizationID string
+	{
+		organizationID = adminGetOrganizationDcrUsageOrganizationID
+	}
+	var adminSessionToken *string
+	{
+		if adminGetOrganizationDcrUsageAdminSessionToken != "" {
+			adminSessionToken = &adminGetOrganizationDcrUsageAdminSessionToken
+		}
+	}
+	v := &admin.GetOrganizationDcrUsagePayload{}
+	v.OrganizationID = organizationID
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildPreviewDcrAdmissionChangePayload builds the payload for the admin
+// previewDcrAdmissionChange endpoint from CLI flags.
+func BuildPreviewDcrAdmissionChangePayload(adminPreviewDcrAdmissionChangeOrganizationID string, adminPreviewDcrAdmissionChangeIssuerID string, adminPreviewDcrAdmissionChangeDcrMode string, adminPreviewDcrAdmissionChangeAdminSessionToken string) (*admin.PreviewDcrAdmissionChangePayload, error) {
+	var err error
+	var organizationID string
+	{
+		organizationID = adminPreviewDcrAdmissionChangeOrganizationID
+	}
+	var issuerID *string
+	{
+		if adminPreviewDcrAdmissionChangeIssuerID != "" {
+			issuerID = &adminPreviewDcrAdmissionChangeIssuerID
+			err = goa.MergeErrors(err, goa.ValidateFormat("issuer_id", *issuerID, goa.FormatUUID))
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	var dcrMode string
+	{
+		dcrMode = adminPreviewDcrAdmissionChangeDcrMode
+		if !(dcrMode == "enabled" || dcrMode == "disabled") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("dcr_mode", dcrMode, []any{"enabled", "disabled"}))
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminPreviewDcrAdmissionChangeAdminSessionToken != "" {
+			adminSessionToken = &adminPreviewDcrAdmissionChangeAdminSessionToken
+		}
+	}
+	v := &admin.PreviewDcrAdmissionChangePayload{}
+	v.OrganizationID = organizationID
+	v.IssuerID = issuerID
+	v.DcrMode = admin.AdminDcrAdmissionMode(dcrMode)
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildSetDcrAdmissionModePayload builds the payload for the admin
+// setDcrAdmissionMode endpoint from CLI flags.
+func BuildSetDcrAdmissionModePayload(adminSetDcrAdmissionModeBody string, adminSetDcrAdmissionModeAdminSessionToken string) (*admin.SetDcrAdmissionModePayload, error) {
+	var err error
+	var body SetDcrAdmissionModeRequestBody
+	{
+		err = json.Unmarshal([]byte(adminSetDcrAdmissionModeBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"dcr_mode\": \"disabled\",\n      \"expected_fingerprint\": \"abc123\",\n      \"issuer_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"organization_id\": \"abc123\"\n   }'")
+		}
+		if body.IssuerID != nil {
+			err = goa.MergeErrors(err, goa.ValidateFormat("body.issuer_id", *body.IssuerID, goa.FormatUUID))
+		}
+		if !(body.DcrMode == "enabled" || body.DcrMode == "disabled") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.dcr_mode", body.DcrMode, []any{"enabled", "disabled"}))
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminSetDcrAdmissionModeAdminSessionToken != "" {
+			adminSessionToken = &adminSetDcrAdmissionModeAdminSessionToken
+		}
+	}
+	v := &admin.SetDcrAdmissionModePayload{
+		OrganizationID:      body.OrganizationID,
+		IssuerID:            body.IssuerID,
+		DcrMode:             admin.AdminDcrAdmissionMode(body.DcrMode),
+		ExpectedFingerprint: body.ExpectedFingerprint,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}

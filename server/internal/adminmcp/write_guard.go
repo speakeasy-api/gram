@@ -50,6 +50,9 @@ const (
 	// OperationMoveCatalogueVersionInstalls moves exact remote MCP servers in
 	// one project from one catalogue entry version to another.
 	OperationMoveCatalogueVersionInstalls WriteOperation = "move_catalogue_version_installs"
+	// OperationSetDCRAdmissionMode sets the DCR admission mode of one exact MCP
+	// sign-in or of every MCP sign-in in one organization.
+	OperationSetDCRAdmissionMode WriteOperation = "set_dcr_admission_mode"
 )
 
 // AllWriteOperations lists every write operation, in a stable order.
@@ -82,6 +85,7 @@ var AllWriteOperations = []WriteOperation{
 	OperationChangeAICatalogDocument,
 	OperationReviewCIMDClientCandidate,
 	OperationMoveCatalogueVersionInstalls,
+	OperationSetDCRAdmissionMode,
 }
 
 func (op WriteOperation) known() bool {

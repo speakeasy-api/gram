@@ -677,6 +677,23 @@ type Service interface {
 	// Each creation is recorded in that organization's audit log with the staff
 	// member as the actor. Requires platform admin.
 	CreateDefaultUserSessionIssuers(context.Context, *CreateDefaultUserSessionIssuersPayload) (res *CreateDefaultUserSessionIssuersResult, err error)
+	// Report an organization's Dynamic Client Registration usage: for each MCP
+	// sign-in it owns directly or through its projects, the stored and resolved
+	// DCR and CIMD admission modes, active clients by kind over the last 30 days,
+	// client names with counts, DCR registrations, and reasons disabling DCR would
+	// leave new clients no automatic way to register.
+	GetOrganizationDcrUsage(context.Context, *GetOrganizationDcrUsagePayload) (res *AdminDcrUsageReport, err error)
+	// Preview setting the DCR admission mode of one exact MCP sign-in, or of every
+	// MCP sign-in an organization owns. Changes nothing. Returns each MCP
+	// sign-in's before and after values and a fingerprint for setDcrAdmissionMode.
+	PreviewDcrAdmissionChange(context.Context, *PreviewDcrAdmissionChangePayload) (res *AdminDcrAdmissionChange, err error)
+	// Set the DCR admission mode of one exact MCP sign-in, or of every MCP sign-in
+	// an organization owns, as previewed. Refused when the MCP sign-ins or their
+	// stored modes changed since the preview. Each changed MCP sign-in records an
+	// update in the organization's audit log with the staff member as the actor.
+	// Disabling DCR refuses new registrations; clients already registered keep
+	// working. Reverse it by setting enabled.
+	SetDcrAdmissionMode(context.Context, *SetDcrAdmissionModePayload) (res *AdminDcrAdmissionChange, err error)
 }
 
 // Auther defines the authorization functions to be implemented by the service.
@@ -699,7 +716,7 @@ const ServiceName = "admin"
 // MethodNames lists the service method names as defined in the design. These
 // are the same values that are set in the endpoint request contexts under the
 // MethodKey key.
-var MethodNames = [172]string{"login", "callback", "logout", "getSession", "getOrganizationFeatures", "setOrganizationFeature", "getOrganizationChatAnalysisSettings", "setOrganizationChatAnalysisSettings", "triggerOrganizationChatAnalysis", "openOrganizationInDashboard", "getProject", "updateOrganization", "bulkUpdateAccountType", "disableOrganization", "enableOrganization", "resolveOrganizations", "bulkDisableOrganizations", "getOrganization", "listOrganizationMembers", "listOrganizationProjects", "listProjectMcpServers", "listOrganizationActivity", "listUsers", "listUserOrganizations", "listOrganizations", "extendTrial", "createOrganization", "rearmTrial", "getOrganizationStats", "repairInferenceKey", "getInferenceKeys", "setInferenceKeyMonthlyLimit", "getInferenceSpendHistory", "getPaygBillingSummary", "getStripeCustomer", "setStripeCustomer", "setAdoptionDashboardUrl", "getStripeSubscription", "cancelStripeSubscription", "resumeStripeSubscription", "markEnterpriseTrialConverted", "createGlobalIssuer", "getGlobalIssuerDuplicatePreflight", "listGlobalIssuers", "getGlobalIssuer", "updateGlobalIssuer", "deleteGlobalIssuer", "fetchGlobalIssuerMetadata", "refreshGlobalIssuerMetadata", "listGlobalIssuerConvergenceCandidates", "getGlobalIssuerMigratePreflight", "migrateToGlobalIssuer", "uploadPlatformImage", "serveImage", "startTrial", "changeTrialEndDate", "getMeterUsage", "getSpendBreakdown", "getSupportMatrix", "updateSupportMatrix", "getSupportCoverage", "describeMcpServerHealth", "setMcpServerScopePin", "getMcpServerToolCalls", "getHookClients", "getOrganizationHookFleet", "listEnterpriseConnectionProblems", "listRegistryPromotionCandidates", "getRegistryPromotionCandidate", "promoteRegistryCandidate", "curateRegistryPromotionCandidate", "retryRegistryPromotionDocs", "getRegistryOktaCandidates", "listRegistryOktaUnmapped", "listRegistryEntries", "getRegistryEntry", "createRegistryEntry", "saveRegistryEntry", "setRegistryEntryPublished", "listAIProducts", "getAIProduct", "createAIProduct", "updateAIProduct", "deleteAIProduct", "restoreAIProduct", "createAIProductDocument", "setAIProductDocumentEnabled", "deleteAIProductDocument", "reverifyAIProductDocument", "listCIMDClientCandidates", "getCIMDClientCandidate", "decideCIMDClientCandidate", "approveCIMDClientCandidate", "listOnboardingSteps", "getOnboardingStackOptions", "getOrganizationOnboardingStack", "setOrganizationOnboardingStack", "listOnboardingUseCases", "createOnboardingUseCase", "updateOnboardingUseCase", "deleteOnboardingUseCase", "listOnboardingPlaybooks", "createOnboardingPlaybook", "updateOnboardingPlaybook", "deleteOnboardingPlaybook", "cloneOnboardingPlaybook", "getOrganizationOnboardingPlaybook", "assignOrganizationOnboardingPlaybook", "listSignupOffers", "createSignupOffer", "updateSignupOffer", "getSelfServeStatus", "setSelfServeDisabled", "listPlatformMcpFeedback", "getStripeSubscriptionCandidate", "setStripeSubscription", "listCustomerUsage", "backfillMcpAuthGrants", "backfillMcpConnectGrants", "getSecretBackfills", "runMarketplaceTokenBackfill", "runRunnerKeyOrganizationBackfill", "getProjectRedeployPreview", "redeployProject", "searchAPIKeyRevocationTargets", "previewAPIKeyRevocation", "revokeAPIKeys", "previewIdleAPIKeyRevocation", "runIdleAPIKeyRevocation", "listCustomDomains", "deleteCustomDomain", "listPlatformExternalCredentials", "getGcpIamPlatformCredential", "createGcpIamPlatformCredential", "updateGcpIamPlatformCredential", "verifyGcpIamPlatformCredential", "deleteGcpIamPlatformCredential", "getMemoryEvalOptions", "listMemoryEvalRuns", "getMemoryEvalRun", "startMemoryEvalRun", "listAssistantOrganizations", "repairOrganizationAssistantAgentNames", "backfillOrganizationAssistantBuiltinGrants", "migrateOrganizationAssistantSlack", "listOrganizationAssistants", "migrateOrganizationAssistantIdentities", "migrateOrganizationAssistantsToKit", "getHooksRollout", "getHooksReleaseProgress", "setHooksRolloutDefault", "getOrganizationHooksRollout", "setOrganizationHooksRollout", "clearOrganizationHooksRollout", "listTailscaleOAuthMigration", "runTailscaleOAuthMigrationStep", "getOrganizationEncryption", "listOrganizationEncryptionTransitions", "enrollOrganizationEncryption", "rollbackOrganizationEncryption", "runOrganizationEncryption", "finalizeOrganizationEncryption", "listPluginRepositoryMigrations", "applyPluginRepositoryMigrations", "reprovisionPluginRepository", "listOrganizationUserSessionIssuers", "createOrganizationUserSessionIssuer", "renameOrganizationUserSessionIssuer", "getOrganizationUserSessionIssuerMigratePreflight", "migrateOrganizationUserSessionIssuer", "countOrganizationsWithoutUserSessionIssuer", "createDefaultUserSessionIssuers"}
+var MethodNames = [175]string{"login", "callback", "logout", "getSession", "getOrganizationFeatures", "setOrganizationFeature", "getOrganizationChatAnalysisSettings", "setOrganizationChatAnalysisSettings", "triggerOrganizationChatAnalysis", "openOrganizationInDashboard", "getProject", "updateOrganization", "bulkUpdateAccountType", "disableOrganization", "enableOrganization", "resolveOrganizations", "bulkDisableOrganizations", "getOrganization", "listOrganizationMembers", "listOrganizationProjects", "listProjectMcpServers", "listOrganizationActivity", "listUsers", "listUserOrganizations", "listOrganizations", "extendTrial", "createOrganization", "rearmTrial", "getOrganizationStats", "repairInferenceKey", "getInferenceKeys", "setInferenceKeyMonthlyLimit", "getInferenceSpendHistory", "getPaygBillingSummary", "getStripeCustomer", "setStripeCustomer", "setAdoptionDashboardUrl", "getStripeSubscription", "cancelStripeSubscription", "resumeStripeSubscription", "markEnterpriseTrialConverted", "createGlobalIssuer", "getGlobalIssuerDuplicatePreflight", "listGlobalIssuers", "getGlobalIssuer", "updateGlobalIssuer", "deleteGlobalIssuer", "fetchGlobalIssuerMetadata", "refreshGlobalIssuerMetadata", "listGlobalIssuerConvergenceCandidates", "getGlobalIssuerMigratePreflight", "migrateToGlobalIssuer", "uploadPlatformImage", "serveImage", "startTrial", "changeTrialEndDate", "getMeterUsage", "getSpendBreakdown", "getSupportMatrix", "updateSupportMatrix", "getSupportCoverage", "describeMcpServerHealth", "setMcpServerScopePin", "getMcpServerToolCalls", "getHookClients", "getOrganizationHookFleet", "listEnterpriseConnectionProblems", "listRegistryPromotionCandidates", "getRegistryPromotionCandidate", "promoteRegistryCandidate", "curateRegistryPromotionCandidate", "retryRegistryPromotionDocs", "getRegistryOktaCandidates", "listRegistryOktaUnmapped", "listRegistryEntries", "getRegistryEntry", "createRegistryEntry", "saveRegistryEntry", "setRegistryEntryPublished", "listAIProducts", "getAIProduct", "createAIProduct", "updateAIProduct", "deleteAIProduct", "restoreAIProduct", "createAIProductDocument", "setAIProductDocumentEnabled", "deleteAIProductDocument", "reverifyAIProductDocument", "listCIMDClientCandidates", "getCIMDClientCandidate", "decideCIMDClientCandidate", "approveCIMDClientCandidate", "listOnboardingSteps", "getOnboardingStackOptions", "getOrganizationOnboardingStack", "setOrganizationOnboardingStack", "listOnboardingUseCases", "createOnboardingUseCase", "updateOnboardingUseCase", "deleteOnboardingUseCase", "listOnboardingPlaybooks", "createOnboardingPlaybook", "updateOnboardingPlaybook", "deleteOnboardingPlaybook", "cloneOnboardingPlaybook", "getOrganizationOnboardingPlaybook", "assignOrganizationOnboardingPlaybook", "listSignupOffers", "createSignupOffer", "updateSignupOffer", "getSelfServeStatus", "setSelfServeDisabled", "listPlatformMcpFeedback", "getStripeSubscriptionCandidate", "setStripeSubscription", "listCustomerUsage", "backfillMcpAuthGrants", "backfillMcpConnectGrants", "getSecretBackfills", "runMarketplaceTokenBackfill", "runRunnerKeyOrganizationBackfill", "getProjectRedeployPreview", "redeployProject", "searchAPIKeyRevocationTargets", "previewAPIKeyRevocation", "revokeAPIKeys", "previewIdleAPIKeyRevocation", "runIdleAPIKeyRevocation", "listCustomDomains", "deleteCustomDomain", "listPlatformExternalCredentials", "getGcpIamPlatformCredential", "createGcpIamPlatformCredential", "updateGcpIamPlatformCredential", "verifyGcpIamPlatformCredential", "deleteGcpIamPlatformCredential", "getMemoryEvalOptions", "listMemoryEvalRuns", "getMemoryEvalRun", "startMemoryEvalRun", "listAssistantOrganizations", "repairOrganizationAssistantAgentNames", "backfillOrganizationAssistantBuiltinGrants", "migrateOrganizationAssistantSlack", "listOrganizationAssistants", "migrateOrganizationAssistantIdentities", "migrateOrganizationAssistantsToKit", "getHooksRollout", "getHooksReleaseProgress", "setHooksRolloutDefault", "getOrganizationHooksRollout", "setOrganizationHooksRollout", "clearOrganizationHooksRollout", "listTailscaleOAuthMigration", "runTailscaleOAuthMigrationStep", "getOrganizationEncryption", "listOrganizationEncryptionTransitions", "enrollOrganizationEncryption", "rollbackOrganizationEncryption", "runOrganizationEncryption", "finalizeOrganizationEncryption", "listPluginRepositoryMigrations", "applyPluginRepositoryMigrations", "reprovisionPluginRepository", "listOrganizationUserSessionIssuers", "createOrganizationUserSessionIssuer", "renameOrganizationUserSessionIssuer", "getOrganizationUserSessionIssuerMigratePreflight", "migrateOrganizationUserSessionIssuer", "countOrganizationsWithoutUserSessionIssuer", "createDefaultUserSessionIssuers", "getOrganizationDcrUsage", "previewDcrAdmissionChange", "setDcrAdmissionMode"}
 
 // AdminAIProduct is the result type of the admin service getAIProduct method.
 type AdminAIProduct struct {
@@ -1168,6 +1185,9 @@ type AdminChatAnalysisTriggerResult struct {
 	ProjectsSignaled int
 }
 
+// Client ID metadata document admission mode.
+type AdminCimdAdmissionMode string
+
 // The one live MCP server a problem is on.
 type AdminConnectionProblemServer struct {
 	// The mcp_servers row ID.
@@ -1282,6 +1302,167 @@ type AdminDashboardRedirect struct {
 	Location     string
 	CacheControl string
 }
+
+// AdminDcrAdmissionChange is the result type of the admin service
+// previewDcrAdmissionChange method.
+type AdminDcrAdmissionChange struct {
+	// Organization that owns the MCP sign-ins.
+	OrganizationID string
+	// DCR admission mode the change stores.
+	DcrMode AdminDcrAdmissionMode
+	// Covered MCP sign-ins, ordered by ID.
+	Issuers []*AdminDcrAdmissionIssuerChange
+	// Identifies the mode and the exact MCP sign-ins and stored modes the preview
+	// read. Send it back as expected_fingerprint.
+	Fingerprint string
+}
+
+// One MCP sign-in's DCR admission mode before and after a change.
+type AdminDcrAdmissionIssuerChange struct {
+	// MCP sign-in ID.
+	ID string
+	// MCP sign-in slug.
+	Slug string
+	// Whether a project or the organization owns the MCP sign-in.
+	Owner AdminDcrIssuerOwner
+	// Owning project. Absent for organization MCP sign-ins.
+	ProjectID *string
+	// Owning project's name.
+	ProjectName *string
+	// Owning project's slug, which unlike its name is unique in the organization.
+	ProjectSlug *string
+	// Stored mode before the change. Absent when never set.
+	BeforeStored *string
+	// Mode in force before the change.
+	Before AdminDcrAdmissionMode
+	// Mode stored and in force after the change.
+	After AdminDcrAdmissionMode
+	// Whether the stored value changes. Enabling an MCP sign-in whose mode is
+	// unset changes nothing, since unset already resolves to enabled.
+	Changed bool
+	// Reasons the change would leave new clients no automatic way to register. Set
+	// only by a change that disables DCR.
+	Warnings []AdminDcrWarning
+}
+
+// Dynamic Client Registration admission mode.
+type AdminDcrAdmissionMode string
+
+// Whether a DCR client's product could sign in with a client ID metadata
+// document instead.
+type AdminDcrCimdCoverage string
+
+// Inbound session clients counted by how they came to exist.
+type AdminDcrClientCounts struct {
+	// Clients registered through Dynamic Client Registration.
+	Dcr int
+	// Clients an operator created through the management API. Operator clients
+	// created before 2026-11-20 are counted as DCR.
+	Operator int
+	// Clients resolved from a client ID metadata document.
+	Cimd int
+	// Clients Speakeasy provisions for itself: the dashboard Inspect client and
+	// assistant workload clients.
+	FirstParty int
+}
+
+// Live clients of one kind sharing one name on an MCP sign-in.
+type AdminDcrClientGroup struct {
+	// How these clients came to exist.
+	Kind AdminDcrClientKind
+	// Self-asserted client name. Untrusted third-party text.
+	Name string
+	// Live clients in the group.
+	Clients int
+	// Clients with a session created or used in the window.
+	ActiveClients int
+	// Most recent creation or use of a live session. Absent when no client in the
+	// group has a live session.
+	LastActivityAt *string
+	// AI client catalog product the name identifies. Absent when it identifies
+	// none or the group does not use DCR.
+	ProductID *string
+	// Whether this DCR client's product could sign in with a client ID metadata
+	// document instead: catalog (enabled catalog document), custom_url (one of the
+	// MCP sign-in's custom URLs), not_in_catalog, unidentified (check by hand), or
+	// not_applicable for clients that do not use DCR.
+	CimdCoverage AdminDcrCimdCoverage
+}
+
+// How an inbound session client came to exist.
+type AdminDcrClientKind string
+
+// Whether a project or the organization owns an MCP sign-in.
+type AdminDcrIssuerOwner string
+
+// One MCP sign-in's Dynamic Client Registration usage.
+type AdminDcrUsageIssuer struct {
+	// MCP sign-in ID.
+	ID string
+	// MCP sign-in slug, unique only within its owner.
+	Slug string
+	// Whether a project or the organization owns the MCP sign-in.
+	Owner AdminDcrIssuerOwner
+	// Owning project. Absent for organization MCP sign-ins.
+	ProjectID *string
+	// Owning project's name.
+	ProjectName *string
+	// Owning project's slug.
+	ProjectSlug *string
+	// Stored DCR admission mode. Absent when never set.
+	DcrModeStored *string
+	// DCR admission mode in force.
+	DcrMode AdminDcrAdmissionMode
+	// The stored DCR mode is outside the enum and resolves to enabled.
+	DcrModeUnrecognized bool
+	// Stored CIMD admission mode. Absent when never set.
+	CimdModeStored *string
+	// CIMD admission mode in force.
+	CimdMode AdminCimdAdmissionMode
+	// The stored CIMD mode is outside the enum and resolves to disabled.
+	CimdModeUnrecognized bool
+	// Custom client ID metadata document URLs the MCP sign-in admits.
+	CustomCimdClientCount int
+	// Live clients by kind.
+	Clients *AdminDcrClientCounts
+	// Live clients by kind with a session created or used in the window.
+	ActiveClients *AdminDcrClientCounts
+	// Most recent creation or use of a live session by any client. Absent when no
+	// client has a live session.
+	LastActivityAt *string
+	// Clients registered through DCR in the window, including ones deleted since.
+	DcrRegistrationsInWindow int
+	// Clients by kind and name, most active first.
+	ClientGroups []*AdminDcrClientGroup
+	// More client groups exist than are listed. The counts still cover all of them.
+	ClientGroupsTruncated bool
+	// Reasons disabling DCR here would leave new clients no automatic way to
+	// register, and stored modes outside their enums. Existing clients keep
+	// working either way, and staff can still create clients manually.
+	Warnings []AdminDcrWarning
+}
+
+// AdminDcrUsageReport is the result type of the admin service
+// getOrganizationDcrUsage method.
+type AdminDcrUsageReport struct {
+	// Organization reported on.
+	OrganizationID string
+	// When the report was read.
+	GeneratedAt string
+	// Start of the 30-day activity and registration window.
+	WindowStart string
+	// The organization's live MCP sign-ins, ordered by ID.
+	Issuers []*AdminDcrUsageIssuer
+	// The organization has more MCP sign-ins than one report covers.
+	IssuersTruncated bool
+	// The client rows read reached their cap, so the last MCP sign-ins' client
+	// counts, activity and warnings may be incomplete.
+	ClientsTruncated bool
+}
+
+// A reason disabling DCR would leave new clients no automatic way to register,
+// or a stored mode outside its enum.
+type AdminDcrWarning string
 
 // AdminDeleteCustomDomainResult is the result type of the admin service
 // deleteCustomDomain method.
@@ -4257,6 +4438,14 @@ type GetOrganizationChatAnalysisSettingsPayload struct {
 	OrganizationID    string
 }
 
+// GetOrganizationDcrUsagePayload is the payload type of the admin service
+// getOrganizationDcrUsage method.
+type GetOrganizationDcrUsagePayload struct {
+	AdminSessionToken *string
+	// Exact organization ID.
+	OrganizationID string
+}
+
 // GetOrganizationEncryptionPayload is the payload type of the admin service
 // getOrganizationEncryption method.
 type GetOrganizationEncryptionPayload struct {
@@ -5089,6 +5278,18 @@ type PreviewAPIKeyRevocationPayload struct {
 	Values []string
 }
 
+// PreviewDcrAdmissionChangePayload is the payload type of the admin service
+// previewDcrAdmissionChange method.
+type PreviewDcrAdmissionChangePayload struct {
+	AdminSessionToken *string
+	// Exact organization ID.
+	OrganizationID string
+	// Exact MCP sign-in ID. Omit to cover every MCP sign-in the organization owns.
+	IssuerID *string
+	// DCR admission mode to store.
+	DcrMode AdminDcrAdmissionMode
+}
+
 // PreviewIdleAPIKeyRevocationPayload is the payload type of the admin service
 // previewIdleAPIKeyRevocation method.
 type PreviewIdleAPIKeyRevocationPayload struct {
@@ -5447,6 +5648,20 @@ type SetAdoptionDashboardURLPayload struct {
 	OrganizationID    string
 	// An https URL, or empty to clear the link.
 	AdoptionDashboardURL *string
+}
+
+// SetDcrAdmissionModePayload is the payload type of the admin service
+// setDcrAdmissionMode method.
+type SetDcrAdmissionModePayload struct {
+	AdminSessionToken *string
+	// Exact organization ID.
+	OrganizationID string
+	// Exact MCP sign-in ID. Omit to cover every MCP sign-in the organization owns.
+	IssuerID *string
+	// DCR admission mode to store.
+	DcrMode AdminDcrAdmissionMode
+	// fingerprint from previewDcrAdmissionChange.
+	ExpectedFingerprint string
 }
 
 // SetHooksRolloutDefaultPayload is the payload type of the admin service

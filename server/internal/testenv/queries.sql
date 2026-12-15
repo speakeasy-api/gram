@@ -3082,3 +3082,14 @@ FROM user_session_issuers AS iss
 WHERE iss.id = @user_session_issuer_id
 RETURNING id;
 
+
+-- name: SetUserSessionClientIssuedAtFixture :exec
+-- Backdates an inbound session client's registration, and soft-deletes it when
+-- deleted_at is set.
+UPDATE user_session_clients
+SET client_id_issued_at = @issued_at, deleted_at = sqlc.narg('deleted_at')::timestamptz
+WHERE id = @id;
+
+-- name: SetUserSessionLastUsedAtFixture :exec
+-- Records an inbound session's last use at an exact time.
+UPDATE user_sessions SET last_used_at = @last_used_at WHERE id = @id;

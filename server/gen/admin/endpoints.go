@@ -189,6 +189,9 @@ type Endpoints struct {
 	MigrateOrganizationUserSessionIssuer             goa.Endpoint
 	CountOrganizationsWithoutUserSessionIssuer       goa.Endpoint
 	CreateDefaultUserSessionIssuers                  goa.Endpoint
+	GetOrganizationDcrUsage                          goa.Endpoint
+	PreviewDcrAdmissionChange                        goa.Endpoint
+	SetDcrAdmissionMode                              goa.Endpoint
 }
 
 // UploadPlatformImageRequestData holds both the payload and the HTTP request
@@ -386,6 +389,9 @@ func NewEndpoints(s Service) *Endpoints {
 		MigrateOrganizationUserSessionIssuer:             NewMigrateOrganizationUserSessionIssuerEndpoint(s, a.APIKeyAuth),
 		CountOrganizationsWithoutUserSessionIssuer:       NewCountOrganizationsWithoutUserSessionIssuerEndpoint(s, a.APIKeyAuth),
 		CreateDefaultUserSessionIssuers:                  NewCreateDefaultUserSessionIssuersEndpoint(s, a.APIKeyAuth),
+		GetOrganizationDcrUsage:                          NewGetOrganizationDcrUsageEndpoint(s, a.APIKeyAuth),
+		PreviewDcrAdmissionChange:                        NewPreviewDcrAdmissionChangeEndpoint(s, a.APIKeyAuth),
+		SetDcrAdmissionMode:                              NewSetDcrAdmissionModeEndpoint(s, a.APIKeyAuth),
 	}
 }
 
@@ -563,6 +569,9 @@ func (e *Endpoints) Use(m func(goa.Endpoint) goa.Endpoint) {
 	e.MigrateOrganizationUserSessionIssuer = m(e.MigrateOrganizationUserSessionIssuer)
 	e.CountOrganizationsWithoutUserSessionIssuer = m(e.CountOrganizationsWithoutUserSessionIssuer)
 	e.CreateDefaultUserSessionIssuers = m(e.CreateDefaultUserSessionIssuers)
+	e.GetOrganizationDcrUsage = m(e.GetOrganizationDcrUsage)
+	e.PreviewDcrAdmissionChange = m(e.PreviewDcrAdmissionChange)
+	e.SetDcrAdmissionMode = m(e.SetDcrAdmissionMode)
 }
 
 // NewLoginEndpoint returns an endpoint function that calls the method "login"
@@ -4491,5 +4500,74 @@ func NewCreateDefaultUserSessionIssuersEndpoint(s Service, authAPIKeyFn security
 			return nil, err
 		}
 		return s.CreateDefaultUserSessionIssuers(ctx, p)
+	}
+}
+
+// NewGetOrganizationDcrUsageEndpoint returns an endpoint function that calls
+// the method "getOrganizationDcrUsage" of service "admin".
+func NewGetOrganizationDcrUsageEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*GetOrganizationDcrUsagePayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.GetOrganizationDcrUsage(ctx, p)
+	}
+}
+
+// NewPreviewDcrAdmissionChangeEndpoint returns an endpoint function that calls
+// the method "previewDcrAdmissionChange" of service "admin".
+func NewPreviewDcrAdmissionChangeEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*PreviewDcrAdmissionChangePayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.PreviewDcrAdmissionChange(ctx, p)
+	}
+}
+
+// NewSetDcrAdmissionModeEndpoint returns an endpoint function that calls the
+// method "setDcrAdmissionMode" of service "admin".
+func NewSetDcrAdmissionModeEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*SetDcrAdmissionModePayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.SetDcrAdmissionMode(ctx, p)
 	}
 }
