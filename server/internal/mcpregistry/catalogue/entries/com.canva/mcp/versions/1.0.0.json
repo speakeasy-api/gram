@@ -20,7 +20,7 @@
   },
   "_meta": {
     "com.speakeasy.ai/catalog": {
-      "documentationUrl": "https://www.canva.dev/docs/apps/mcp-server/",
+      "documentationUrl": "https://www.canva.dev/docs/apps/mcp/",
       "supportsDcr": true
     },
     "com.speakeasy.ai/okta": {
