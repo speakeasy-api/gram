@@ -143,6 +143,7 @@ func (s *Service) updateHostedEndpointInTx(ctx context.Context, dbtx pgx.Tx, log
 		// The scope is the endpoint's own domain or the organization's verified one, so a
 		// soft-deleted domain must not block a move within it.
 		available, err := CheckSlugAvailable(ctx, dbtx, SlugAvailabilityCheck{
+			ProjectID:                *authCtx.ProjectID,
 			Slug:                     slug,
 			CustomDomainID:           customDomainID,
 			OrganizationID:           authCtx.ActiveOrganizationID,

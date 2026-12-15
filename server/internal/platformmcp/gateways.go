@@ -430,7 +430,11 @@ func (s *GatewayService) createDefaultAddress(ctx context.Context, tx pgx.Tx, pr
 	for _, derived := range gatewayAddressSlugs(gateway.Name, len(prefix)) {
 		candidate := prefix + derived
 		if err := mcpendpoints.ValidateSlugOwnership(ctx, tx, candidate, uuid.NullUUID{}, principal.OrganizationID, organizationSlug); err == nil {
-			available, err := mcpendpoints.CheckSlugAvailable(ctx, tx, mcpendpoints.SlugAvailabilityCheck{Slug: candidate, OrganizationID: principal.OrganizationID})
+			available, err := mcpendpoints.CheckSlugAvailable(ctx, tx, mcpendpoints.SlugAvailabilityCheck{
+				ProjectID:      projectID,
+				Slug:           candidate,
+				OrganizationID: principal.OrganizationID,
+			})
 			if err != nil {
 				return fmt.Errorf("check gateway address: %w", err)
 			}

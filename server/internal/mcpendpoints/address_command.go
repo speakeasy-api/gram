@@ -114,7 +114,10 @@ func (s *Service) CreateMcpEndpointInTransaction(ctx context.Context, tx pgx.Tx,
 		return nil, oops.E(oops.CodeUnexpected, err, "lock mcp endpoint slug scope")
 	}
 	available, err := CheckSlugAvailable(ctx, tx, SlugAvailabilityCheck{
-		Slug: input.Slug, CustomDomainID: input.CustomDomainID, OrganizationID: authCtx.ActiveOrganizationID,
+		ProjectID:      *authCtx.ProjectID,
+		Slug:           input.Slug,
+		CustomDomainID: input.CustomDomainID,
+		OrganizationID: authCtx.ActiveOrganizationID,
 	})
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "check mcp endpoint slug availability")
@@ -271,7 +274,9 @@ func (s *Service) UpdateMcpEndpointAddressInTransaction(ctx context.Context, tx 
 			return nil, nil, oops.E(oops.CodeUnexpected, err, "lock mcp endpoint slug scope")
 		}
 		available, err := CheckSlugAvailable(ctx, tx, SlugAvailabilityCheck{
-			Slug: input.Slug, CustomDomainID: input.CustomDomainID,
+			ProjectID:      *authCtx.ProjectID,
+			Slug:           input.Slug,
+			CustomDomainID: input.CustomDomainID,
 			OrganizationID: authCtx.ActiveOrganizationID,
 		})
 		if err != nil {

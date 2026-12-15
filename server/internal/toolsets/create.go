@@ -278,6 +278,7 @@ func ensureGeneratedMcpSlug(ctx context.Context, dbtx pgx.Tx, logger *slog.Logge
 				return "", oops.E(oops.CodeUnexpected, err, "lock mcp slug scope").LogError(ctx, logger)
 			}
 			available, err := mcpendpoints.CheckSlugAvailable(ctx, dbtx, mcpendpoints.SlugAvailabilityCheck{
+				ProjectID:                projectID,
 				Slug:                     slug,
 				CustomDomainID:           uuid.NullUUID{UUID: uuid.Nil, Valid: false},
 				OrganizationID:           orgID,

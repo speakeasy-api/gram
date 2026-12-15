@@ -156,7 +156,7 @@ RETURNING *;
 -- name: CheckEndpointSlugAvailability :one
 -- True when no live mcp_endpoints.slug holds the slug in the namespace
 -- (platform when custom_domain_id is NULL, else that domain).
--- Not project-scoped, mirroring the partial unique index. Unless
+-- The last project to delete a platform address retains it. Unless
 -- skip_domain_check, a supplied domain must be live and owned by
 -- organization_id or the result is false (blocks probing foreign domains).
 SELECT (
@@ -175,6 +175,17 @@ SELECT (
   WHERE e.slug = @slug
     AND e.custom_domain_id IS NOT DISTINCT FROM sqlc.narg('custom_domain_id')::uuid
     AND e.deleted IS FALSE
+) AND (
+  sqlc.narg('custom_domain_id')::uuid IS NOT NULL
+  OR COALESCE((
+    SELECT e.project_id = @project_id::uuid
+    FROM mcp_endpoints e
+    WHERE e.slug = @slug
+      AND e.custom_domain_id IS NULL
+      AND e.deleted IS TRUE
+    ORDER BY e.deleted_at DESC, e.id DESC
+    LIMIT 1
+  ), TRUE)
 );
 
 -- name: LockSlugScope :exec

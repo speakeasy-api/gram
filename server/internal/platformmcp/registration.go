@@ -899,7 +899,7 @@ func (s *RegistrationStore) createPrivateRegistrationComponents(ctx context.Cont
 		}
 	}
 	if !readableFound {
-		endpointSlug, err = claimFallbackRegistrationEndpointSlug(ctx, tx, registration.OrganizationID, organization.Slug, suffix)
+		endpointSlug, err = claimFallbackRegistrationEndpointSlug(ctx, tx, project.ID, registration.OrganizationID, organization.Slug, suffix)
 		if err != nil {
 			return platformrepo.PlatformMcpCatalogRegistration{}, err
 		}
@@ -916,9 +916,6 @@ func (s *RegistrationStore) createPrivateRegistrationComponents(ctx context.Cont
 	if err != nil {
 		return platformrepo.PlatformMcpCatalogRegistration{}, fmt.Errorf("create platform mcp server: %w", err)
 	}
-	// A readable slug was locked and checked by claimReadableRegistrationSlug.
-	// The fallback embeds the 64-bit random registration suffix, so it cannot
-	// land on an existing endpoint slug and needs no lock or probe.
 	// The source's credential headers and the new server's reach decide the
 	// typed auth clients it offers, recorded here rather than left to the
 	// offline backfill.
@@ -970,11 +967,9 @@ func platformMCPEndpointSlug(organizationSlug, suffix string) string {
 
 // claimFallbackRegistrationEndpointSlug picks an organization-owned fallback
 // platform endpoint slug that stays within maxMCPEndpointSlugLength without
-// truncating organizationSlug. When the standard "-platform-mcp-endpoint-"
-// form fits and passes ownership validation it is returned directly; otherwise
-// a single-segment suffix sized to the remaining character budget is locked
-// and checked for availability across bounded retries.
-func claimFallbackRegistrationEndpointSlug(ctx context.Context, tx pgx.Tx, organizationID, organizationSlug, suffix string) (string, error) {
+// truncating organizationSlug. Try the standard form first, then shorter
+// candidates under the same ownership, locking and availability checks.
+func claimFallbackRegistrationEndpointSlug(ctx context.Context, tx pgx.Tx, projectID uuid.UUID, organizationID, organizationSlug, suffix string) (string, error) {
 	orgLen := utf8.RuneCountInString(organizationSlug)
 	remaining := maxMCPEndpointSlugLength - orgLen - 1
 	if remaining < 1 {
@@ -984,12 +979,12 @@ func claimFallbackRegistrationEndpointSlug(ctx context.Context, tx pgx.Tx, organ
 	standardSuffix := "-platform-mcp-endpoint-" + suffix
 	if orgLen+len(standardSuffix) <= maxMCPEndpointSlugLength {
 		candidate := organizationSlug + standardSuffix
-		err := mcpendpoints.ValidateSlugOwnership(ctx, tx, candidate, uuid.NullUUID{}, organizationID, organizationSlug)
-		switch {
-		case err == nil:
+		claimed, err := tryClaimFallbackEndpointSlug(ctx, tx, projectID, organizationID, organizationSlug, candidate)
+		if err != nil {
+			return "", err
+		}
+		if claimed {
 			return candidate, nil
-		case !mcpendpoints.IsSlugOwnershipError(err):
-			return "", fmt.Errorf("validate platform mcp endpoint slug: %w", err)
 		}
 	}
 
@@ -1006,7 +1001,7 @@ func claimFallbackRegistrationEndpointSlug(ctx context.Context, tx pgx.Tx, organ
 		}
 		for _, part := range candidates {
 			candidate := organizationSlug + "-" + part
-			claimed, err := tryClaimFallbackEndpointSlug(ctx, tx, organizationID, organizationSlug, candidate)
+			claimed, err := tryClaimFallbackEndpointSlug(ctx, tx, projectID, organizationID, organizationSlug, candidate)
 			if err != nil {
 				return "", err
 			}
@@ -1027,7 +1022,7 @@ func claimFallbackRegistrationEndpointSlug(ctx context.Context, tx pgx.Tx, organ
 			part = generated
 		}
 		candidate := organizationSlug + "-" + part
-		claimed, err := tryClaimFallbackEndpointSlug(ctx, tx, organizationID, organizationSlug, candidate)
+		claimed, err := tryClaimFallbackEndpointSlug(ctx, tx, projectID, organizationID, organizationSlug, candidate)
 		if err != nil {
 			return "", err
 		}
@@ -1038,7 +1033,7 @@ func claimFallbackRegistrationEndpointSlug(ctx context.Context, tx pgx.Tx, organ
 	return "", fmt.Errorf("could not allocate a fallback platform mcp endpoint slug for organization %q", organizationSlug)
 }
 
-func tryClaimFallbackEndpointSlug(ctx context.Context, tx pgx.Tx, organizationID, organizationSlug, candidate string) (bool, error) {
+func tryClaimFallbackEndpointSlug(ctx context.Context, tx pgx.Tx, projectID uuid.UUID, organizationID, organizationSlug, candidate string) (bool, error) {
 	if err := mcpendpoints.ValidateSlugOwnership(ctx, tx, candidate, uuid.NullUUID{}, organizationID, organizationSlug); err != nil {
 		if mcpendpoints.IsSlugOwnershipError(err) {
 			return false, nil
@@ -1053,6 +1048,7 @@ func tryClaimFallbackEndpointSlug(ctx context.Context, tx pgx.Tx, organizationID
 		return false, nil
 	}
 	available, err := mcpendpoints.CheckSlugAvailable(ctx, tx, mcpendpoints.SlugAvailabilityCheck{
+		ProjectID:                projectID,
 		Slug:                     candidate,
 		CustomDomainID:           uuid.NullUUID{},
 		OrganizationID:           organizationID,
@@ -1143,6 +1139,7 @@ func readableRegistrationSlugFree(ctx context.Context, tx pgx.Tx, projectID uuid
 		return false, nil
 	}
 	available, err := mcpendpoints.CheckSlugAvailable(ctx, tx, mcpendpoints.SlugAvailabilityCheck{
+		ProjectID:                projectID,
 		Slug:                     endpointSlug,
 		CustomDomainID:           uuid.NullUUID{},
 		OrganizationID:           organizationID,

@@ -401,3 +401,49 @@ func TestTransactionalEndpointCommands_ResolveOwnerByLongestOrgSlugPrefix(t *tes
 	requireOopsCode(t, err, oops.CodeInvalid)
 	require.NoError(t, tx.Rollback(acmeCtx))
 }
+
+func TestDeletedPlatformSlugReservedForProject(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestService(t)
+	owner, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	slug := types.McpEndpointSlug(owner.OrganizationSlug + "-reserved")
+	serverID := seedMcpServer(t, ctx, ti.conn, *owner.ProjectID)
+	create := func(c context.Context, id uuid.UUID) (*types.McpEndpoint, error) {
+		return ti.service.CreateMcpEndpoint(c, &gen.CreateMcpEndpointPayload{
+			Slug: slug, McpServerID: conv.PtrEmpty(id.String()),
+		})
+	}
+	check := func(c context.Context, want bool) {
+		t.Helper()
+		available, err := ti.service.CheckMcpEndpointSlugAvailability(c, &gen.CheckMcpEndpointSlugAvailabilityPayload{Slug: slug})
+		require.NoError(t, err)
+		require.Equal(t, want, available)
+	}
+
+	created, err := create(ctx, serverID)
+	require.NoError(t, err)
+	check(ctx, false)
+	require.NoError(t, ti.service.DeleteMcpEndpoint(ctx, &gen.DeleteMcpEndpointPayload{ID: created.ID}))
+
+	sibling, err := projectsrepo.New(ti.conn).CreateProject(ctx, projectsrepo.CreateProjectParams{
+		OrganizationID: owner.ActiveOrganizationID, Name: "Sibling", Slug: "sibling",
+	})
+	require.NoError(t, err)
+	siblingAuth := *owner
+	siblingAuth.ProjectID = &sibling.ID
+	siblingAuth.ProjectSlug = &sibling.Slug
+	siblingCtx := contextvalues.SetAuthContext(ctx, &siblingAuth)
+	check(siblingCtx, false)
+	_, err = create(siblingCtx, seedMcpServer(t, ctx, ti.conn, sibling.ID))
+	requireOopsCode(t, err, oops.CodeConflict)
+
+	foreignCtx, foreign := seedSlugTenant(t, ctx, ti.conn, "foreign")
+	check(foreignCtx, false)
+	_, err = create(foreignCtx, foreign.serverID)
+	requireOopsCode(t, err, oops.CodeInvalid)
+
+	check(ctx, true)
+	_, err = create(ctx, serverID)
+	require.NoError(t, err)
+}

@@ -1561,7 +1561,7 @@ func TestClaimFallbackRegistrationEndpointSlugSingleCharFindsZero(t *testing.T) 
 	}
 
 	tx := testenv.BeginTx(t, ctx, conn)
-	slug, err := claimFallbackRegistrationEndpointSlug(ctx, tx, principal.OrganizationID, orgSlug, "a123456789abcdef")
+	slug, err := claimFallbackRegistrationEndpointSlug(ctx, tx, project.ID, principal.OrganizationID, orgSlug, "a123456789abcdef")
 	require.NoError(t, err)
 	require.Equal(t, orgSlug+"-0", slug)
 	require.NoError(t, tx.Rollback(ctx))
@@ -1642,4 +1642,39 @@ func TestLifecycleMetadataRenamesAfterIssuerConsolidation(t *testing.T) {
 	replayed, err := metadata.Update(ctx, principal, input)
 	require.NoError(t, err)
 	require.True(t, replayed.Receipt.Replayed)
+}
+
+func TestClaimFallbackRegistrationEndpointSlugRespectsLastDeletion(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	conn, err := platformMCPInfra.CloneTestDatabase(t, "platform_mcp_registration_deleted_slug")
+	require.NoError(t, err)
+	principal, project := seedRegistrationLifecycle(t, ctx, conn)
+	orgSlug := projectOrganizationSlug(ctx, conn, principal.OrganizationID)
+	sibling, err := projectsrepo.New(conn).CreateProject(ctx, projectsrepo.CreateProjectParams{
+		OrganizationID: principal.OrganizationID, Name: "Sibling", Slug: "sibling",
+	})
+	require.NoError(t, err)
+
+	const suffix = "a123456789abcdef"
+	standard := orgSlug + "-platform-mcp-endpoint-" + suffix
+	endpoints := mcpendpointsrepo.New(conn)
+	// Before reservations, the same address could pass through several projects.
+	for _, id := range []uuid.UUID{project.ID, sibling.ID} {
+		serverID := seedAgentAccessServer(t, conn, id, "Previous holder")
+		endpoint, err := endpoints.CreateMCPEndpoint(ctx, mcpendpointsrepo.CreateMCPEndpointParams{
+			ProjectID: id, McpServerID: uuid.NullUUID{UUID: serverID, Valid: true}, Slug: standard,
+		})
+		require.NoError(t, err)
+		_, err = endpoints.DeleteMCPEndpoint(ctx, mcpendpointsrepo.DeleteMCPEndpointParams{ID: endpoint.ID, ProjectID: id})
+		require.NoError(t, err)
+	}
+
+	tx := testenv.BeginTx(t, ctx, conn)
+	slug, err := claimFallbackRegistrationEndpointSlug(ctx, tx, project.ID, principal.OrganizationID, orgSlug, suffix)
+	require.NoError(t, err)
+	require.Equal(t, orgSlug+"-"+suffix, slug)
+	slug, err = claimFallbackRegistrationEndpointSlug(ctx, tx, sibling.ID, principal.OrganizationID, orgSlug, suffix)
+	require.NoError(t, err)
+	require.Equal(t, standard, slug)
 }

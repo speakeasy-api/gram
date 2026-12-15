@@ -13,6 +13,9 @@ import (
 // see CheckEndpointSlugAvailability in queries.sql for the semantics of each
 // field.
 type SlugAvailabilityCheck struct {
+	// ProjectID identifies the project claiming a deleted platform address.
+	ProjectID uuid.UUID
+
 	// Slug is the candidate address slug, already lowercased by the caller.
 	Slug string
 
@@ -35,6 +38,7 @@ type SlugAvailabilityCheck struct {
 // LockSlugScope first, in the same transaction.
 func CheckSlugAvailable(ctx context.Context, db repo.DBTX, check SlugAvailabilityCheck) (bool, error) {
 	available, err := repo.New(db).CheckEndpointSlugAvailability(ctx, repo.CheckEndpointSlugAvailabilityParams{
+		ProjectID:       check.ProjectID,
 		Slug:            check.Slug,
 		CustomDomainID:  check.CustomDomainID,
 		OrganizationID:  check.OrganizationID,

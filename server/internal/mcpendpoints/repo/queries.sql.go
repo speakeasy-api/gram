@@ -29,6 +29,17 @@ SELECT (
   WHERE e.slug = $4
     AND e.custom_domain_id IS NOT DISTINCT FROM $2::uuid
     AND e.deleted IS FALSE
+) AND (
+  $2::uuid IS NOT NULL
+  OR COALESCE((
+    SELECT e.project_id = $5::uuid
+    FROM mcp_endpoints e
+    WHERE e.slug = $4
+      AND e.custom_domain_id IS NULL
+      AND e.deleted IS TRUE
+    ORDER BY e.deleted_at DESC, e.id DESC
+    LIMIT 1
+  ), TRUE)
 )
 `
 
@@ -37,11 +48,12 @@ type CheckEndpointSlugAvailabilityParams struct {
 	CustomDomainID  uuid.NullUUID
 	OrganizationID  string
 	Slug            string
+	ProjectID       uuid.UUID
 }
 
 // True when no live mcp_endpoints.slug holds the slug in the namespace
 // (platform when custom_domain_id is NULL, else that domain).
-// Not project-scoped, mirroring the partial unique index. Unless
+// The last project to delete a platform address retains it. Unless
 // skip_domain_check, a supplied domain must be live and owned by
 // organization_id or the result is false (blocks probing foreign domains).
 func (q *Queries) CheckEndpointSlugAvailability(ctx context.Context, arg CheckEndpointSlugAvailabilityParams) (pgtype.Bool, error) {
@@ -50,6 +62,7 @@ func (q *Queries) CheckEndpointSlugAvailability(ctx context.Context, arg CheckEn
 		arg.CustomDomainID,
 		arg.OrganizationID,
 		arg.Slug,
+		arg.ProjectID,
 	)
 	var column_1 pgtype.Bool
 	err := row.Scan(&column_1)

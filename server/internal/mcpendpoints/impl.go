@@ -216,6 +216,7 @@ func (s *Service) CreateMcpEndpoint(ctx context.Context, payload *gen.CreateMcpE
 		return nil, oops.E(oops.CodeUnexpected, err, "lock mcp endpoint slug scope").LogError(ctx, logger)
 	}
 	available, err := CheckSlugAvailable(ctx, dbtx, SlugAvailabilityCheck{
+		ProjectID:                *authCtx.ProjectID,
 		Slug:                     slug,
 		CustomDomainID:           customDomainID,
 		OrganizationID:           authCtx.ActiveOrganizationID,
@@ -695,6 +696,7 @@ func (s *Service) UpdateMcpEndpoint(ctx context.Context, payload *gen.UpdateMcpE
 			return nil, oops.E(oops.CodeUnexpected, err, "lock mcp endpoint slug scope").LogError(ctx, logger)
 		}
 		available, err := CheckSlugAvailable(ctx, dbtx, SlugAvailabilityCheck{
+			ProjectID:                *authCtx.ProjectID,
 			Slug:                     slug,
 			CustomDomainID:           customDomainID,
 			OrganizationID:           authCtx.ActiveOrganizationID,
@@ -813,6 +815,7 @@ func (s *Service) CheckMcpEndpointSlugAvailability(ctx context.Context, payload 
 	// A foreign or unknown domain reads as "unavailable" so slugs can't be
 	// probed under domains the caller doesn't own.
 	available, err := CheckSlugAvailable(ctx, s.db, SlugAvailabilityCheck{
+		ProjectID:                *authCtx.ProjectID,
 		Slug:                     string(payload.Slug),
 		CustomDomainID:           customDomainID,
 		OrganizationID:           authCtx.ActiveOrganizationID,

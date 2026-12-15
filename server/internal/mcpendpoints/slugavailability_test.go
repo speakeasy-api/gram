@@ -90,6 +90,7 @@ func TestCheckSlugAvailable_EndpointHoldsItsSlug(t *testing.T) {
 	require.NoError(t, err)
 
 	available, err := mcpendpoints.CheckSlugAvailable(ctx, ti.conn, mcpendpoints.SlugAvailabilityCheck{
+		ProjectID:      *authCtx.ProjectID,
 		Slug:           slug,
 		CustomDomainID: uuid.NullUUID{UUID: uuid.Nil, Valid: false},
 		OrganizationID: authCtx.ActiveOrganizationID,
