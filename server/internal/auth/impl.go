@@ -387,6 +387,11 @@ func (s *Service) APIKeyAuth(ctx context.Context, key string, schema *security.A
 	}
 	ctx, err = s.authz.PrepareContext(ctx)
 	if err != nil {
+		// Keep a refusal (a disabled organization, a blocked user) as the
+		// caller's 401 or 403 rather than reporting it as a server error.
+		if shareable, ok := errors.AsType[*oops.ShareableError](err); ok && shareable.Code != oops.CodeUnexpected {
+			return ctx, fmt.Errorf("session admission: %w", err)
+		}
 		return ctx, oops.E(oops.CodeUnexpected, err, "load access grants").LogError(ctx, s.logger)
 	}
 	return ctx, nil

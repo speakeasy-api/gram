@@ -564,13 +564,8 @@ func (k *ByKey) KeyBasedAuth(ctx context.Context, key string, requiredScopes []s
 		return ctx, err
 	}
 
-	if !principalBacked {
-		// Only an admitted request counts as use: the stale-key reaper reads
-		// last use, so a denied request must not keep a key alive. LiteLLM keys
-		// are touched only after project-header authorization succeeds, which
-		// keeps rejected project mismatches out of customer-visible last use.
-		k.touchAPIKey(ctx, apiKey.ID, apiKey.Name, apiKey.OrganizationID)
-	}
+	// Use is recorded by TouchAdmittedAPIKey once the whole request is
+	// admitted, never here: a later check can still refuse the key.
 
 	var projectID *uuid.UUID
 	if apiKey.ProjectID.Valid {
@@ -689,12 +684,18 @@ func (k *ByKey) touchAPIKey(ctx context.Context, id uuid.UUID, name, organizatio
 	}
 }
 
-// TouchPrincipalAPIKey records use only after principal-backed parent admission
-// has succeeded. Rejected profiles and inactive parents are not counted as use.
-func (k *ByKey) TouchPrincipalAPIKey(ctx context.Context) {
-	mode, ok := contextvalues.APIKeyAuthorization(ctx)
+// TouchAdmittedAPIKey records an API key's use once the request is admitted:
+// after the key's own checks, the route's post-authentication check and
+// authorization have all passed. Only an admitted request counts as use: the
+// stale-key reaper reads last use, so a refused request (missing scopes, a
+// disabled organization, a blocked user, a route that does not take this kind
+// of key, a rejected principal profile) must not keep a key alive. LiteLLM keys
+// are touched only after project-header authorization succeeds, which keeps
+// rejected project mismatches out of customer-visible last use.
+func (k *ByKey) TouchAdmittedAPIKey(ctx context.Context) {
+	_, ok := contextvalues.APIKeyAuthorization(ctx)
 	authCtx, hasAuth := contextvalues.GetAuthContext(ctx)
-	if !ok || mode != contextvalues.APIKeyAuthorizationModePrincipal || !hasAuth || authCtx == nil {
+	if !ok || !hasAuth || authCtx == nil {
 		return
 	}
 	id, err := uuid.Parse(authCtx.APIKeyID)

@@ -159,9 +159,11 @@ func TestKeysService_ListKeys(t *testing.T) {
 		require.NotNil(t, keyBeforeAuth)
 		require.Nil(t, keyBeforeAuth.LastAccessedAt)
 
-		// Authenticate using the key (this should update LastAccessedAt)
-		_, err = ti.keyAuth.KeyBasedAuth(ctx, *createdKey.Key, []string{"consumer"})
+		// Authenticate using the key, then record its use as an admitted
+		// request does (this should update LastAccessedAt)
+		authedCtx, err := ti.keyAuth.KeyBasedAuth(ctx, *createdKey.Key, []string{"consumer"})
 		require.NoError(t, err)
+		ti.keyAuth.TouchAdmittedAPIKey(authedCtx)
 
 		// Now LastAccessedAt should be populated
 		result, err = ti.service.ListKeys(ctx, &gen.ListKeysPayload{

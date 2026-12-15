@@ -52,9 +52,10 @@ func TestLegacyChatAdmission_DisabledOrganization(t *testing.T) {
 	assertAdmission(true)
 	_, err = adminrepo.New(ti.conn).AdminDisableOrganization(ctx, ti.orgID)
 	require.NoError(t, err)
-	// Admission uses bounded cached authority until refresh. A fresh manager
-	// exercises the cold denial without adding a public cache-clock seam.
-	assertAdmission(true)
+	// Authorization reads the organization on every request, so a disable
+	// applies at once even while the token's cached authority is still warm.
+	assertAdmission(false)
+	// A fresh manager exercises the cold denial too.
 	manager = chatsessions.NewManager(testenv.NewLogger(t), ti.conn, redisClient, "test-secret", ti.sessions)
 	ti.service.TestingSetChatSessions(manager)
 	assertAdmission(false)

@@ -118,7 +118,7 @@ func (s *Auth) authorize(
 		return ctx, err
 	}
 	if scheme.Name == constants.KeySecurityScheme {
-		s.keys.TouchPrincipalAPIKey(ctx)
+		s.keys.TouchAdmittedAPIKey(ctx)
 	}
 
 	// After resolving Gram-Project, require the caller holds project:read on

@@ -823,7 +823,9 @@ func TestConnectionCatalogProtocolLoadCost(t *testing.T) {
 				require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 				// Initialize reads the record once to name only approved servers.
 				require.Equal(t, int32(1), counted.loads.Load(), "initialize reads the catalog once and ping not at all")
-				require.LessOrEqual(t, ti.conn.Stat().AcquireCount()-before, int64(20), "protocol setup DB work is independent of the catalog size")
+				// 21 includes the per-request disabled-organization read in
+				// authz.PrepareContext: fixed, not catalog-sized.
+				require.LessOrEqual(t, ti.conn.Stat().AcquireCount()-before, int64(21), "protocol setup DB work is independent of the catalog size")
 			}
 			counted.loads.Store(0)
 			beforeDB := ti.conn.Stat().AcquireCount()
