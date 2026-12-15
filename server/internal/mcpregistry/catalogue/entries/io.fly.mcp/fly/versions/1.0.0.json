@@ -1,0 +1,24 @@
+{
+  "server": {
+    "name": "io.fly.mcp/fly",
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+    "title": "Fly.io",
+    "description": "Fly's hosted MCP server for managing apps, Machines, Managed Postgres, and Sprites.",
+    "version": "1.0.0",
+    "websiteUrl": "https://fly.io",
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://mcp.fly.io"
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "documentationUrl": "https://docs.fly.io/model-context-protocol/setup-agent",
+      "authDiscoveryStatus": "complete",
+      "authSetup": "dcr",
+      "supportsDcr": true
+    }
+  }
+}
