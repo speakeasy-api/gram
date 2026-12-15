@@ -2,6 +2,7 @@ package jsonschema
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"regexp"
@@ -28,11 +29,29 @@ func (e ValidationError) Error() string {
 	return string(e)
 }
 
-// newCompiler creates a jsonschema compiler with lenient regex handling. It
-// allows PCRE patterns that are incompatible with Go's RE2 engine to pass
-// through, while still rejecting genuinely invalid regex patterns.
+// errExternalSchemaRef is the error for every reference that points outside
+// the schema document. It carries no detail about the target on purpose.
+var errExternalSchemaRef = errors.New("external schema references are not supported")
+
+// refusingLoader rejects every URL. The library default is a file loader, so a
+// caller-supplied schema with a "$ref" to a file URL (or a relative "$ref",
+// which resolves against schemaResourceURI) would make the server open local
+// files. Only the resource added with AddResource and the metaschemas embedded
+// in the library resolve; both are served before the loader runs.
+type refusingLoader struct{}
+
+func (refusingLoader) Load(string) (any, error) {
+	return nil, errExternalSchemaRef
+}
+
+// newCompiler creates a jsonschema compiler that never loads external
+// resources and has lenient regex handling. It allows PCRE patterns that are
+// incompatible with Go's RE2 engine to pass through, while still rejecting
+// genuinely invalid regex patterns.
 func newCompiler() *jsonschema.Compiler {
 	compiler := jsonschema.NewCompiler()
+
+	compiler.UseLoader(refusingLoader{})
 
 	compiler.UseRegexpEngine(func(pattern string) (jsonschema.Regexp, error) {
 		re, err := regexp.Compile(pattern)

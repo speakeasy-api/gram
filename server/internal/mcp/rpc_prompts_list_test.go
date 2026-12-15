@@ -2,6 +2,10 @@ package mcp
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -130,4 +134,39 @@ func TestParsePromptArgumentsFromJSONSchema(t *testing.T) {
 		}
 		require.Equal(t, 2, requiredCount)
 	})
+}
+
+func TestParsePromptArgumentsFromJSONSchema_RefusesExternalRefs(t *testing.T) {
+	t.Parallel()
+
+	logger := testenv.NewLogger(t)
+
+	file := filepath.Join(t.TempDir(), "secret.json")
+	require.NoError(t, os.WriteFile(file, []byte(`{"type": "string"}`), 0o600))
+
+	tests := []struct {
+		name string
+		ref  string
+	}{
+		{name: "absolute file ref", ref: "file://" + file},
+		{name: "relative ref", ref: strings.TrimPrefix(file, "/")},
+		{name: "http ref", ref: "http://127.0.0.1:1/schema.json"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			schema := fmt.Sprintf(`{
+				"type": "object",
+				"properties": {
+					"name": {"type": "string"},
+					"leak": {"$ref": %q}
+				}
+			}`, tt.ref)
+
+			args := parsePromptArgumentsFromJSONSchema(schema, logger, t.Context())
+			require.Empty(t, args)
+		})
+	}
 }

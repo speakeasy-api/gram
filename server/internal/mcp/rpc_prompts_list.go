@@ -1,17 +1,16 @@
 package mcp
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"log/slog"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/santhosh-tekuri/jsonschema/v6"
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/conv"
+	"github.com/speakeasy-api/gram/server/internal/jsonschema"
 	"github.com/speakeasy-api/gram/server/internal/mv"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/platformtools"
@@ -35,17 +34,7 @@ type promptsListEntry struct {
 
 func parsePromptArgumentsFromJSONSchema(schemaStr string, logger *slog.Logger, ctx context.Context) []promptArgument {
 	args := make([]promptArgument, 0)
-	compiler := jsonschema.NewCompiler()
-	rawSchema, err := jsonschema.UnmarshalJSON(bytes.NewReader([]byte(schemaStr)))
-	if err != nil {
-		logger.ErrorContext(ctx, "failed to add prompt arguments schema resource", attr.SlogError(err))
-		return args
-	}
-	if err := compiler.AddResource("file:///schema.json", rawSchema); err != nil {
-		logger.ErrorContext(ctx, "failed to add prompt arguments schema resource", attr.SlogError(err))
-		return args
-	}
-	schema, err := compiler.Compile("file:///schema.json")
+	schema, err := jsonschema.CompileSchema([]byte(schemaStr))
 	if err != nil {
 		logger.ErrorContext(ctx, "failed to compile prompt arguments schema", attr.SlogError(err))
 		return args
