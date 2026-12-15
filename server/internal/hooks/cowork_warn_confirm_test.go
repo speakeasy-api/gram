@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	gen "github.com/speakeasy-api/gram/server/gen/hooks"
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/audit/audittest"
+	"github.com/speakeasy-api/gram/server/internal/contentmac/contentmactest"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/risk"
@@ -30,29 +32,41 @@ type dbChallengeScanner struct {
 }
 
 func (s *dbChallengeScanner) ScanForEnforcement(_ context.Context, req risk.RealtimeScanRequest) (*risk.ScanResult, error) {
-	sum := sha256.Sum256([]byte(req.Text))
 	message := "%{match} looks like sensitive information."
-	return &risk.ScanResult{
-		Action:          "warn",
-		PolicyID:        s.policyID.String(),
-		PolicyName:      "Government IDs (warn)",
-		Description:     "matched US_SSN",
-		Entity:          "US_SSN",
-		MatchedValue:    "618-27-4093",
-		UserMessage:     &message,
-		CallFingerprint: hex.EncodeToString(sum[:]),
-	}, nil
+	result := &risk.ScanResult{
+		Action:       "warn",
+		PolicyID:     s.policyID.String(),
+		PolicyName:   "Government IDs (warn)",
+		Description:  "matched US_SSN",
+		Entity:       "US_SSN",
+		MatchedValue: "618-27-4093",
+		UserMessage:  &message,
+	}
+	if err := result.FingerprintCall(contentmactest.Keyring{}, req.Provenance.OrganizationID, req.Text); err != nil {
+		return nil, fmt.Errorf("fingerprint call: %w", err)
+	}
+	return result, nil
 }
 
-func (s *dbChallengeScanner) HasAcknowledgedChallenge(ctx context.Context, projectID uuid.UUID, userID, _, toolName, callFingerprint string) bool {
+func (s *dbChallengeScanner) HasAcknowledgedChallenge(ctx context.Context, projectID uuid.UUID, userID, _, toolName string, callFingerprints []string) bool {
 	_, err := s.repo.GetActiveRiskPolicyAck(ctx, riskRepo.GetActiveRiskPolicyAckParams{
-		ProjectID:       projectID,
-		UserID:          userID,
-		RiskPolicyID:    s.policyID,
-		ToolName:        conv.ToPGTextEmpty(toolName),
-		CallFingerprint: pgtype.Text{String: callFingerprint, Valid: true},
+		ProjectID:        projectID,
+		UserID:           userID,
+		RiskPolicyID:     s.policyID,
+		ToolName:         conv.ToPGTextEmpty(toolName),
+		CallFingerprints: callFingerprints,
 	})
 	return err == nil
+}
+
+// coworkPromptFingerprint is the challenge fingerprint the scanner stores for a
+// Cowork prompt in organizationID.
+func coworkPromptFingerprint(t *testing.T, organizationID, prompt string) string {
+	t.Helper()
+	result := &risk.ScanResult{}
+	require.NoError(t, result.FingerprintCall(contentmactest.Keyring{}, organizationID, prompt))
+	require.NoError(t, result.UseCoworkPromptFingerprint(prompt))
+	return result.CallFingerprint
 }
 
 func (s *dbChallengeScanner) RecordPolicyChallenge(ctx context.Context, organizationID string, projectID uuid.UUID, userID, _, toolName, policyName, entity, _, callFingerprint string) {
@@ -147,7 +161,7 @@ func TestIngest_CoworkPromptWarnLeadsWithShortLink(t *testing.T) {
 		RiskPolicyID:    scanner.policyID,
 		UserID:          authCtx.UserID,
 		ToolName:        pgtype.Text{String: "", Valid: false},
-		CallFingerprint: pgtype.Text{String: risk.CoworkPromptCallFingerprint(sentAt(36)), Valid: true},
+		CallFingerprint: pgtype.Text{String: coworkPromptFingerprint(t, authCtx.ActiveOrganizationID, sentAt(36)), Valid: true},
 		PolicyName:      pgtype.Text{String: "Government IDs (warn)", Valid: true},
 		ExpiresAt:       pgtype.Timestamptz{Time: time.Now().Add(time.Minute), Valid: true},
 	})
@@ -155,6 +169,24 @@ func TestIngest_CoworkPromptWarnLeadsWithShortLink(t *testing.T) {
 
 	require.Equal(t, "allow", send(sentAt(37)).Decision, "the retry a minute later matches the approved prompt")
 	require.Equal(t, "deny", send(sentAt(37)+" and 472-81-3365").Decision, "a different prompt is challenged on its own")
+
+	// An acknowledgement stored before fingerprints were keyed still matches.
+	legacyPrompt := sentAt(40) + " and 305-44-1298"
+	masked := strings.Replace(legacyPrompt, "Message sent at Thu 2026-11-12 13:40 local time.", "Message sent at <time>.", 1)
+	legacySum := sha256.Sum256([]byte(masked))
+	_, err = riskRepo.New(ti.conn).MarkRiskPolicyChallengeAcknowledged(ctx, riskRepo.MarkRiskPolicyChallengeAcknowledgedParams{
+		ID:              uuid.New(),
+		OrganizationID:  authCtx.ActiveOrganizationID,
+		ProjectID:       *authCtx.ProjectID,
+		RiskPolicyID:    scanner.policyID,
+		UserID:          authCtx.UserID,
+		ToolName:        pgtype.Text{String: "", Valid: false},
+		CallFingerprint: pgtype.Text{String: hex.EncodeToString(legacySum[:]), Valid: true},
+		PolicyName:      pgtype.Text{String: "Government IDs (warn)", Valid: true},
+		ExpiresAt:       pgtype.Timestamptz{Time: time.Now().Add(time.Minute), Valid: true},
+	})
+	require.NoError(t, err)
+	require.Equal(t, "allow", send(legacyPrompt).Decision, "the legacy acknowledgement still lets the retry through")
 }
 
 // TestIngest_CoworkToolWarnAsksAndConfirms: in Cowork a warned tool call is

@@ -1284,10 +1284,11 @@ func newStartCommand() *cli.Command {
 			if err != nil {
 				return fmt.Errorf("create risk scanner: %w", err)
 			}
+			riskScanner.SetCallKeys(riskFingerprinter)
 			policyBypass := risk.NewPolicyBypassEvaluator(logger, db)
 			toolDispositionCache := mcpservers.NewToolDispositionCache(logger, db, cache.NewRedisCacheAdapter(redisClient))
 			mcpFindingEvidence := risk.NewMCPFindingEvidenceStore(db, encryptionClient)
-			approvalService := approval.NewService(logger, db, serverURL, auditLogger)
+			approvalService := approval.NewService(logger, db, serverURL, auditLogger, riskFingerprinter)
 			mcpPolicyEvaluator := mcpriskscan.NewPolicyEvaluator(
 				logger,
 				tracerProvider,

@@ -278,7 +278,7 @@ func (s *recordingCursorRiskScanner) HasEnabledShadowMCPPolicy(_ context.Context
 	return false, nil
 }
 
-func (s *recordingCursorRiskScanner) HasAcknowledgedChallenge(_ context.Context, _ uuid.UUID, _, _, _, _ string) bool {
+func (s *recordingCursorRiskScanner) HasAcknowledgedChallenge(_ context.Context, _ uuid.UUID, _, _, _ string, _ []string) bool {
 	return false
 }
 

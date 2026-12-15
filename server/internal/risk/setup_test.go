@@ -26,6 +26,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/auth/sessions"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/authztest"
+	"github.com/speakeasy-api/gram/server/internal/contentmac/contentmactest"
 	riskrepo "github.com/speakeasy-api/gram/server/internal/risk/repo"
 	"github.com/speakeasy-api/gram/server/internal/scanners/customruleanalyzer"
 
@@ -307,7 +308,7 @@ func newTestRiskService(t *testing.T, configure ...func(*testInstance)) (context
 		return ti.reconcileShadowMCPPolicyURLs(ctx, db, input)
 	}, func(ctx context.Context, projectID uuid.UUID, canonicalURLs []string) ([]string, error) {
 		return ti.shadowMCPInventoryURLLookup(ctx, projectID, canonicalURLs)
-	}, ti.findingEvidence, chrepo.New(chConn), ti.assetStorage, metering.NewRiskRecorder(ti.riskPublisher), ti.platformToolsets, approval.NewService(logger, ti.conn, testenv.DefaultSiteURL(t), auditLogger))
+	}, ti.findingEvidence, chrepo.New(chConn), ti.assetStorage, metering.NewRiskRecorder(ti.riskPublisher), ti.platformToolsets, approval.NewService(logger, ti.conn, testenv.DefaultSiteURL(t), auditLogger, contentmactest.Keyring{}))
 
 	return ctx, ti
 }

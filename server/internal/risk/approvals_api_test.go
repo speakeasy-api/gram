@@ -14,6 +14,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/constants"
+	"github.com/speakeasy-api/gram/server/internal/contentmac/contentmactest"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/oops"
@@ -48,7 +49,7 @@ func pendingAgentApproval(t *testing.T, ctx context.Context, ti *testInstance, p
 	require.True(t, ok)
 	row, err := riskrepo.New(ti.conn).GetRiskPolicy(ctx, riskrepo.GetRiskPolicyParams{ID: uuid.MustParse(policyID), ProjectID: *authCtx.ProjectID})
 	require.NoError(t, err)
-	service := approval.NewService(testenv.NewLogger(t), ti.conn, testenv.DefaultSiteURL(t), audit.NewLogger())
+	service := approval.NewService(testenv.NewLogger(t), ti.conn, testenv.DefaultSiteURL(t), audit.NewLogger(), contentmactest.Keyring{})
 	outcome, err := service.HoldCall(ctx, approval.HoldInput{
 		Policies:        []policycore.Policy{policycore.Project(row, nil)},
 		OrganizationID:  authCtx.ActiveOrganizationID,

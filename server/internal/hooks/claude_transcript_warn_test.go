@@ -24,6 +24,8 @@ type transcriptWarnScanner struct {
 	stubResultScanner
 	action   string
 	requests []risk.RealtimeScanRequest
+	// unkeyed fingerprints the result with no keyring, as a server without one would.
+	unkeyed bool
 }
 
 func (s *transcriptWarnScanner) ScanForEnforcement(_ context.Context, req risk.RealtimeScanRequest) (*risk.ScanResult, error) {
@@ -32,7 +34,7 @@ func (s *transcriptWarnScanner) ScanForEnforcement(_ context.Context, req risk.R
 		return nil, nil
 	}
 	userMessage := "%{match} looks like sensitive information."
-	return &risk.ScanResult{
+	result := &risk.ScanResult{
 		Action:       s.action,
 		PolicyID:     "policy-1",
 		PolicyName:   "Example PII policy",
@@ -41,7 +43,11 @@ func (s *transcriptWarnScanner) ScanForEnforcement(_ context.Context, req risk.R
 		UserMessage:  &userMessage,
 		MatchedValue: "SENSITIVE_TEST_CONTENT",
 		Entity:       "EXAMPLE",
-	}, nil
+	}
+	if s.unkeyed {
+		_ = result.FingerprintCall(nil, req.Provenance.OrganizationID, req.Text)
+	}
+	return result, nil
 }
 
 func transcriptPromptLine(id string, at time.Time, text string) string {
@@ -63,7 +69,7 @@ func newTranscriptWarnHandler(t *testing.T, action string) (http.Handler, *trans
 	ctx, ti := newTestHooksService(t)
 	ti.service.auth = &ahpTestAuthorizer{authCtx: hookAuthContext(t, ctx)}
 	ti.service.productFeatures = alwaysEnabledFeatures{}
-	scanner := &transcriptWarnScanner{stubResultScanner: stubResultScanner{}, action: action, requests: nil}
+	scanner := &transcriptWarnScanner{stubResultScanner: stubResultScanner{}, action: action, requests: nil, unkeyed: false}
 	ti.service.riskScanner = scanner
 	return ti.service.ahpAuthenticate(http.HandlerFunc(ti.service.serveTranscript)), scanner
 }
@@ -100,6 +106,18 @@ func TestClaudeTranscriptReturnsWarnForRecentPrompt(t *testing.T) {
 	require.Equal(t, int64(0), res.Stored)
 	require.Empty(t, res.Warnings)
 	require.Len(t, scanner.requests, 2)
+}
+
+// The prompt was already sent and nothing is offered for acknowledgement, so
+// the warning is shown even when the call cannot be fingerprinted.
+func TestClaudeTranscriptWarnsWithoutKeyring(t *testing.T) {
+	t.Parallel()
+	h, scanner := newTranscriptWarnHandler(t, "warn")
+	scanner.unkeyed = true
+	lines := []string{transcriptPromptLine("u-hit", time.Now(), "row: SENSITIVE_TEST_CONTENT")}
+
+	res := transcriptWarnings(t, h, claudeTranscriptUploadBody(uuid.NewString(), lines))
+	require.Len(t, res.Warnings, 1)
 }
 
 func TestClaudeTranscriptSkipsOldPrompts(t *testing.T) {

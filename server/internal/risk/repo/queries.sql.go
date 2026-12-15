@@ -1071,7 +1071,10 @@ WHERE project_id = $1
   AND user_id = $2
   AND risk_policy_id = $3
   AND tool_name IS NOT DISTINCT FROM $4::text
-  AND call_fingerprint IS NOT DISTINCT FROM $5::text
+  AND CASE
+      WHEN CARDINALITY($5::text[]) = 0 THEN call_fingerprint IS NULL
+      ELSE call_fingerprint = ANY($5::text[])
+    END
   AND status = 'acknowledged'
   AND expires_at IS NOT NULL
   AND expires_at > clock_timestamp()
@@ -1079,25 +1082,27 @@ WHERE project_id = $1
 `
 
 type GetActiveRiskPolicyAckParams struct {
-	ProjectID       uuid.UUID
-	UserID          string
-	RiskPolicyID    uuid.UUID
-	ToolName        pgtype.Text
-	CallFingerprint pgtype.Text
+	ProjectID        uuid.UUID
+	UserID           string
+	RiskPolicyID     uuid.UUID
+	ToolName         pgtype.Text
+	CallFingerprints []string
 }
 
 // Hook-time gate: is there a live acknowledgement for this concrete call
 // (user, policy, tool, call_fingerprint)? The agent retries with NO token, so
 // this table lookup — not the cache token — is what allows the retry through.
 // Scoped by call_fingerprint so only an identical retry clears, not any
-// same-tool call under the policy.
+// same-tool call under the policy. call_fingerprints holds every value one call
+// can match (keyed under each pepper version, plus the legacy unkeyed digest);
+// an empty list matches only rows recorded without a fingerprint.
 func (q *Queries) GetActiveRiskPolicyAck(ctx context.Context, arg GetActiveRiskPolicyAckParams) (RiskPolicyChallenge, error) {
 	row := q.db.QueryRow(ctx, getActiveRiskPolicyAck,
 		arg.ProjectID,
 		arg.UserID,
 		arg.RiskPolicyID,
 		arg.ToolName,
-		arg.CallFingerprint,
+		arg.CallFingerprints,
 	)
 	var i RiskPolicyChallenge
 	err := row.Scan(

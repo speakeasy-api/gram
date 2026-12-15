@@ -35,6 +35,15 @@ func toChallengeToolName(toolName string) pgtype.Text {
 	return pgtype.Text{String: toolName, Valid: true}
 }
 
+// challengeFingerprints is the ack lookup's list for one stored fingerprint.
+// An empty fingerprint is an empty list, which matches only rows without one.
+func challengeFingerprints(v string) []string {
+	if v == "" {
+		return []string{}
+	}
+	return []string{v}
+}
+
 func toChallengeText(v string) pgtype.Text {
 	if v == "" {
 		return pgtype.Text{String: "", Valid: false}
@@ -43,11 +52,12 @@ func toChallengeText(v string) pgtype.Text {
 }
 
 // HasAcknowledgedChallenge reports whether a live acknowledgement exists for
-// this (user, policy, tool). The agent retries a warn-challenged call with NO
-// token, so this DB lookup — not the ack link's cache token — is what lets the
-// retry through. Fail-closed: any error (including an unreachable DB) returns
-// false so a warn never silently allows on infra failure.
-func (s *Scanner) HasAcknowledgedChallenge(ctx context.Context, projectID uuid.UUID, userID, policyID, toolName, callFingerprint string) bool {
+// this (user, policy, tool) and any of callFingerprints. The agent retries a
+// warn-challenged call with NO token, so this DB lookup — not the ack link's
+// cache token — is what lets the retry through. Fail-closed: any error
+// (including an unreachable DB) returns false so a warn never silently allows on
+// infra failure.
+func (s *Scanner) HasAcknowledgedChallenge(ctx context.Context, projectID uuid.UUID, userID, policyID, toolName string, callFingerprints []string) bool {
 	pid, err := uuid.Parse(policyID)
 	if err != nil {
 		return false
@@ -56,11 +66,11 @@ func (s *Scanner) HasAcknowledgedChallenge(ctx context.Context, projectID uuid.U
 		return false
 	}
 	_, err = s.repo.GetActiveRiskPolicyAck(ctx, repo.GetActiveRiskPolicyAckParams{
-		ProjectID:       projectID,
-		UserID:          userID,
-		RiskPolicyID:    pid,
-		ToolName:        toChallengeToolName(toolName),
-		CallFingerprint: toChallengeText(callFingerprint),
+		ProjectID:        projectID,
+		UserID:           userID,
+		RiskPolicyID:     pid,
+		ToolName:         toChallengeToolName(toolName),
+		CallFingerprints: nonNilStrings(callFingerprints),
 	})
 	if err != nil {
 		if !errors.Is(err, pgx.ErrNoRows) {
@@ -232,11 +242,11 @@ func (s *Service) GetRiskPolicyChallenge(ctx context.Context, payload *gen.GetRi
 	if projectID, perr := uuid.Parse(record.ProjectID); perr == nil {
 		if policyID, perr2 := uuid.Parse(record.RiskPolicyID); perr2 == nil {
 			if _, gerr := repo.New(s.db).GetActiveRiskPolicyAck(ctx, repo.GetActiveRiskPolicyAckParams{
-				ProjectID:       projectID,
-				UserID:          record.UserID,
-				RiskPolicyID:    policyID,
-				ToolName:        toChallengeToolName(ptrValOr(record.ToolName)),
-				CallFingerprint: toChallengeText(record.CallFingerprint),
+				ProjectID:        projectID,
+				UserID:           record.UserID,
+				RiskPolicyID:     policyID,
+				ToolName:         toChallengeToolName(ptrValOr(record.ToolName)),
+				CallFingerprints: challengeFingerprints(record.CallFingerprint),
 			}); gerr == nil {
 				acknowledged = true
 			}

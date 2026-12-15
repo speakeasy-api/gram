@@ -51,6 +51,29 @@ DO UPDATE
 SET updated_at = clock_timestamp()
 RETURNING *;
 
+-- name: TouchOpenApprovalForCall :one
+-- Finds the open request of a held call under any of its fingerprints, so a
+-- retry lands on a request stored under an older fingerprint form instead of
+-- opening a second one.
+UPDATE risk_policy_approvals
+SET updated_at = clock_timestamp()
+WHERE id = (
+    SELECT a.id
+    FROM risk_policy_approvals a
+    WHERE a.project_id = @project_id
+      AND a.risk_policy_id = @risk_policy_id
+      AND a.requester_urn = @requester_urn
+      AND a.tool_name = @tool_name
+      AND a.call_fingerprint = ANY(@call_fingerprints::text[])
+      AND a.status IN ('blocked', 'pending')
+      AND a.deleted IS FALSE
+    ORDER BY a.created_at
+    LIMIT 1
+  )
+  AND status IN ('blocked', 'pending')
+  AND deleted IS FALSE
+RETURNING *;
+
 -- name: ExpireLapsedOpenApproval :exec
 -- Closes a held call's open request whose window has passed, so a retry of
 -- the same call starts a new request instead of landing on the lapsed one.
@@ -62,7 +85,7 @@ WHERE organization_id = @organization_id
   AND risk_policy_id = @risk_policy_id
   AND requester_urn = @requester_urn
   AND tool_name = @tool_name
-  AND call_fingerprint = @call_fingerprint
+  AND call_fingerprint = ANY(@call_fingerprints::text[])
   AND status IN ('blocked', 'pending')
   AND expires_at IS NOT NULL
   AND expires_at <= clock_timestamp()
@@ -84,7 +107,7 @@ WHERE id = (
       AND a.risk_policy_id = @risk_policy_id
       AND a.requester_urn = @requester_urn
       AND a.tool_name = @tool_name
-      AND a.call_fingerprint = @call_fingerprint
+      AND a.call_fingerprint = ANY(@call_fingerprints::text[])
       AND a.status = 'approved'
       AND a.deleted IS FALSE
       AND (a.expires_at IS NULL OR a.expires_at > clock_timestamp())

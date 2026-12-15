@@ -18,6 +18,7 @@ import (
 	accessrepo "github.com/speakeasy-api/gram/server/internal/access/repo"
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/authz"
+	"github.com/speakeasy-api/gram/server/internal/contentmac/contentmactest"
 	"github.com/speakeasy-api/gram/server/internal/feature"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
@@ -79,7 +80,7 @@ func newHomeFixture(t *testing.T) homeFixture {
 
 	serverURL, err := url.Parse("https://speakeasy.test")
 	require.NoError(t, err)
-	approvals := approval.NewService(testenv.NewLogger(t), db, serverURL, audit.NewLogger())
+	approvals := approval.NewService(testenv.NewLogger(t), db, serverURL, audit.NewLogger(), contentmactest.Keyring{})
 	agentURN := urn.NewPrincipal(urn.PrincipalTypeAgent, uuid.NewString()).String()
 	outcome, err := approvals.HoldCall(ctx, approval.HoldInput{
 		Policies: []policycore.Policy{policycore.Project(policyRow, nil)}, OrganizationID: homeTestOrg, ProjectID: project.ID,

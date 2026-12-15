@@ -25,7 +25,7 @@ WHERE id = (
       AND a.risk_policy_id = $3
       AND a.requester_urn = $4
       AND a.tool_name = $5
-      AND a.call_fingerprint = $6
+      AND a.call_fingerprint = ANY($6::text[])
       AND a.status = 'approved'
       AND a.deleted IS FALSE
       AND (a.expires_at IS NULL OR a.expires_at > clock_timestamp())
@@ -40,12 +40,12 @@ RETURNING id, organization_id, project_id, risk_policy_id, policy_version, token
 `
 
 type ConsumeApprovedApprovalParams struct {
-	OrganizationID  string
-	ProjectID       uuid.UUID
-	RiskPolicyID    uuid.UUID
-	RequesterUrn    string
-	ToolName        string
-	CallFingerprint string
+	OrganizationID   string
+	ProjectID        uuid.UUID
+	RiskPolicyID     uuid.UUID
+	RequesterUrn     string
+	ToolName         string
+	CallFingerprints []string
 }
 
 // Uses an exact-once approval for a retry of the same call by the same
@@ -58,7 +58,7 @@ func (q *Queries) ConsumeApprovedApproval(ctx context.Context, arg ConsumeApprov
 		arg.RiskPolicyID,
 		arg.RequesterUrn,
 		arg.ToolName,
-		arg.CallFingerprint,
+		arg.CallFingerprints,
 	)
 	var i RiskPolicyApproval
 	err := row.Scan(
@@ -189,7 +189,7 @@ WHERE organization_id = $1
   AND risk_policy_id = $3
   AND requester_urn = $4
   AND tool_name = $5
-  AND call_fingerprint = $6
+  AND call_fingerprint = ANY($6::text[])
   AND status IN ('blocked', 'pending')
   AND expires_at IS NOT NULL
   AND expires_at <= clock_timestamp()
@@ -197,12 +197,12 @@ WHERE organization_id = $1
 `
 
 type ExpireLapsedOpenApprovalParams struct {
-	OrganizationID  string
-	ProjectID       uuid.UUID
-	RiskPolicyID    uuid.UUID
-	RequesterUrn    string
-	ToolName        string
-	CallFingerprint string
+	OrganizationID   string
+	ProjectID        uuid.UUID
+	RiskPolicyID     uuid.UUID
+	RequesterUrn     string
+	ToolName         string
+	CallFingerprints []string
 }
 
 // Closes a held call's open request whose window has passed, so a retry of
@@ -214,7 +214,7 @@ func (q *Queries) ExpireLapsedOpenApproval(ctx context.Context, arg ExpireLapsed
 		arg.RiskPolicyID,
 		arg.RequesterUrn,
 		arg.ToolName,
-		arg.CallFingerprint,
+		arg.CallFingerprints,
 	)
 	return err
 }
@@ -820,6 +820,85 @@ func (q *Queries) MarkApprovalRequested(ctx context.Context, arg MarkApprovalReq
 		arg.OrganizationID,
 		arg.ProjectID,
 		arg.ID,
+	)
+	var i RiskPolicyApproval
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.ProjectID,
+		&i.RiskPolicyID,
+		&i.PolicyVersion,
+		&i.Token,
+		&i.RequesterUrn,
+		&i.RequesterUserID,
+		&i.Surface,
+		&i.SourceAdapter,
+		&i.SessionID,
+		&i.ChatID,
+		&i.ToolsetID,
+		&i.McpServerID,
+		&i.ServerUrl,
+		&i.ToolName,
+		&i.CallFingerprint,
+		&i.ArgumentsPreview,
+		&i.Reason,
+		&i.Status,
+		&i.RequestedScope,
+		&i.GrantedScope,
+		&i.DecidedByUrn,
+		&i.DecidedVia,
+		&i.DecisionNote,
+		&i.RequestedAt,
+		&i.DecidedAt,
+		&i.ExpiresAt,
+		&i.ConsumedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+		&i.Deleted,
+	)
+	return i, err
+}
+
+const touchOpenApprovalForCall = `-- name: TouchOpenApprovalForCall :one
+UPDATE risk_policy_approvals
+SET updated_at = clock_timestamp()
+WHERE id = (
+    SELECT a.id
+    FROM risk_policy_approvals a
+    WHERE a.project_id = $1
+      AND a.risk_policy_id = $2
+      AND a.requester_urn = $3
+      AND a.tool_name = $4
+      AND a.call_fingerprint = ANY($5::text[])
+      AND a.status IN ('blocked', 'pending')
+      AND a.deleted IS FALSE
+    ORDER BY a.created_at
+    LIMIT 1
+  )
+  AND status IN ('blocked', 'pending')
+  AND deleted IS FALSE
+RETURNING id, organization_id, project_id, risk_policy_id, policy_version, token, requester_urn, requester_user_id, surface, source_adapter, session_id, chat_id, toolset_id, mcp_server_id, server_url, tool_name, call_fingerprint, arguments_preview, reason, status, requested_scope, granted_scope, decided_by_urn, decided_via, decision_note, requested_at, decided_at, expires_at, consumed_at, created_at, updated_at, deleted_at, deleted
+`
+
+type TouchOpenApprovalForCallParams struct {
+	ProjectID        uuid.UUID
+	RiskPolicyID     uuid.UUID
+	RequesterUrn     string
+	ToolName         string
+	CallFingerprints []string
+}
+
+// Finds the open request of a held call under any of its fingerprints, so a
+// retry lands on a request stored under an older fingerprint form instead of
+// opening a second one.
+func (q *Queries) TouchOpenApprovalForCall(ctx context.Context, arg TouchOpenApprovalForCallParams) (RiskPolicyApproval, error) {
+	row := q.db.QueryRow(ctx, touchOpenApprovalForCall,
+		arg.ProjectID,
+		arg.RiskPolicyID,
+		arg.RequesterUrn,
+		arg.ToolName,
+		arg.CallFingerprints,
 	)
 	var i RiskPolicyApproval
 	err := row.Scan(

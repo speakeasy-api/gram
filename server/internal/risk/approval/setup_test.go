@@ -17,6 +17,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/billing"
 	"github.com/speakeasy-api/gram/server/internal/cache"
+	"github.com/speakeasy-api/gram/server/internal/contentmac/contentmactest"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
@@ -74,7 +75,7 @@ func newFixture(t *testing.T) fixture {
 	serverURL, err := url.Parse("https://speakeasy.test")
 	require.NoError(t, err)
 	f := fixture{
-		service:        NewService(logger, conn, serverURL, audit.NewLogger()),
+		service:        NewService(logger, conn, serverURL, audit.NewLogger(), contentmactest.Keyring{}),
 		db:             conn,
 		organizationID: authCtx.ActiveOrganizationID,
 		projectID:      *authCtx.ProjectID,

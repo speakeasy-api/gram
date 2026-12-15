@@ -61,6 +61,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/rag"
 	"github.com/speakeasy-api/gram/server/internal/ratelimit"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
+	"github.com/speakeasy-api/gram/server/internal/risk"
 	"github.com/speakeasy-api/gram/server/internal/risk/approval"
 	"github.com/speakeasy-api/gram/server/internal/shadowmcp"
 	tm "github.com/speakeasy-api/gram/server/internal/telemetry"
@@ -365,7 +366,15 @@ func runMCPServer(c *cli.Context, shutdown *mcpServerShutdown) error {
 	memoryService := memory.NewMemoryService(logger, tracerProvider, meterProvider, db, completions, auditLogger)
 	ragService := rag.NewToolsetVectorStore(logger, tracerProvider, db, completions)
 	shadowMCPClient := shadowmcp.NewClient(logger, db, cacheImpl, serverURL).WithFeatureFlags(featureFlags)
-	approvalService := approval.NewService(logger, db, serverURL, auditLogger)
+	// An unusable keyring keeps the gateway serving: held calls fail closed and
+	// warnings become plain blocks, as with no keyring at all.
+	riskFingerprinter, err := parseOptionalPepperKeyRing(ctx, logger, c.String("risk-fingerprint-pepper-keyring"))
+	if err != nil {
+		logger.ErrorContext(ctx, "risk fingerprint pepper keyring is unusable; approval-gated calls and warnings will be blocked", attr.SlogError(err))
+		var disabled risk.Fingerprinter
+		riskFingerprinter = disabled
+	}
+	approvalService := approval.NewService(logger, db, serverURL, auditLogger, riskFingerprinter)
 	mcpRiskEvaluator, mcpRiskScanner, err := newMCPRiskEvaluator(
 		c, logger, tracerProvider, meterProvider, db, enc, redisClient, featureFlags, enforcementDispatcher, completions, guardianPolicy, openRouter, orEndpoints, publishers, shadowMCPClient, toolIOLogsEnabled,
 		approvalService, transcripts,
@@ -373,6 +382,7 @@ func runMCPServer(c *cli.Context, shutdown *mcpServerShutdown) error {
 	if err != nil {
 		return err
 	}
+	mcpRiskScanner.SetCallKeys(riskFingerprinter)
 	drainRisk = func(ctx context.Context) error {
 		return errors.Join(mcpRiskEvaluator.Drain(ctx), mcpRiskScanner.Shutdown(ctx))
 	}

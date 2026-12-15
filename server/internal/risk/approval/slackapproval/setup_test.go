@@ -22,6 +22,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/billing"
 	"github.com/speakeasy-api/gram/server/internal/cache"
+	"github.com/speakeasy-api/gram/server/internal/contentmac/contentmactest"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
@@ -101,7 +102,7 @@ func newFixture(t *testing.T) *fixture {
 	require.NoError(t, err)
 	siteURL, err := url.Parse("https://app.speakeasy.test")
 	require.NoError(t, err)
-	approvals := approval.NewService(logger, conn, serverURL, audit.NewLogger())
+	approvals := approval.NewService(logger, conn, serverURL, audit.NewLogger(), contentmactest.Keyring{})
 	cards := slackapproval.NewCards(conn, approvals, orghost.New(orghost.Config{ServerURL: serverURL, SiteURL: siteURL, PlatformHosts: nil, LegacyDefaultHost: nil, NewOrganizationDefaultHost: nil}))
 	slack := newFakeSlack(t)
 	workspaces := &fakeWorkspaces{workspaces: []slackdirectoryconnections.MessagingWorkspace{{ConnectionID: uuid.New(), TeamID: testTeamID, Token: testBotToken}}}

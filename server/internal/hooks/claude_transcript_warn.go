@@ -115,7 +115,7 @@ func (s *Service) claudeTranscriptWarnings(ctx context.Context, authCtx *context
 			)
 			return warnings
 		}
-		if !result.IsWarnChallenge() || seen[result.PolicyID] {
+		if !result.IsWarnNotice() || seen[result.PolicyID] {
 			continue
 		}
 		seen[result.PolicyID] = true

@@ -2,8 +2,6 @@ package risk
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -27,6 +25,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	ra "github.com/speakeasy-api/gram/server/internal/background/activities/risk_analysis"
+	"github.com/speakeasy-api/gram/server/internal/contentmac"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/judgemessage"
@@ -63,11 +62,13 @@ type RiskScanner interface {
 	// schemas.
 	HasEnabledShadowMCPPolicy(ctx context.Context, projectID uuid.UUID) (bool, error)
 	// HasAcknowledgedChallenge reports whether a live acknowledgement exists for
-	// a warn (challenge) policy match by this (user, policy, tool, callFingerprint).
+	// a warn (challenge) policy match by this (user, policy, tool, call fingerprint).
 	// The hooks layer calls this before denying a warn match: true means the user
 	// already acknowledged THIS concrete call and the identical retry should be
 	// allowed. Fail-closed.
-	HasAcknowledgedChallenge(ctx context.Context, projectID uuid.UUID, userID, policyID, toolName, callFingerprint string) bool
+	// callFingerprints lists every stored value that matches the call (see
+	// ScanResult.CallFingerprintMatches).
+	HasAcknowledgedChallenge(ctx context.Context, projectID uuid.UUID, userID, policyID, toolName string, callFingerprints []string) bool
 	// RecordPolicyChallenge upserts the challenged-state row for a warn match so
 	// the challenge is auditable and linkable. Keyed per concrete call via
 	// callFingerprint. Log-safe: never receives the raw matched value. Best-effort.
@@ -148,12 +149,17 @@ type ScanResult struct {
 	MatchedValue string
 	Entity       string
 
-	// CallFingerprint is a SHA-256 (hex) of the exact scanned input (the tool-
-	// call arguments / prompt text). It scopes a warn acknowledgement to THIS
-	// concrete call: the challenge row and the ack are keyed on it, so
+	// CallFingerprint is a per-organization HMAC of the exact scanned input
+	// (the tool-call arguments / prompt text). It scopes a warn acknowledgement
+	// to THIS concrete call: the challenge row and the ack are keyed on it, so
 	// acknowledging one command clears only an identical retry, not every call
-	// of the same tool under the same policy. Not sensitive (a one-way digest).
+	// of the same tool under the same policy. Keyed so a stored value cannot
+	// confirm a guessed input.
 	CallFingerprint string
+
+	// callMatch holds what CallFingerprintMatches returns and what
+	// UseCoworkPromptFingerprint needs to re-key the call.
+	callMatch *callMatch
 
 	// DeadLetterReason is non-empty when the "match" is a scanner dead-letter
 	// sentinel (the analyzer failed after exhausting retries, e.g. rule
@@ -177,30 +183,20 @@ func (r *ScanResult) AnalysisUnavailable() bool {
 // challenge (deny plus an acknowledgement link). A fail-closed sentinel on a
 // warn policy is never challengeable: an analyzer outage is not something
 // the user can acknowledge, so it degrades to a plain deny.
-func (r *ScanResult) IsWarnChallenge() bool {
+// IsWarnNotice reports a warn match that can be shown to the user as
+// information. Unlike IsWarnChallenge it does not need a keyed fingerprint,
+// because nothing is offered for acknowledgement.
+func (r *ScanResult) IsWarnNotice() bool {
 	return r != nil && r.Action == "warn" && !r.AnalysisUnavailable()
 }
 
-// callFingerprint is the stable per-call key for a warn acknowledgement: a hex
-// SHA-256 of the exact scanned text. An identical retry hashes the same; any
-// different command/prompt hashes differently and is challenged again.
-func callFingerprint(text string) string {
-	sum := sha256.Sum256([]byte(text))
-	return hex.EncodeToString(sum[:])
+func (r *ScanResult) IsWarnChallenge() bool {
+	return r != nil && r.Action == "warn" && !r.AnalysisUnavailable() && !r.callFingerprintUnavailable()
 }
 
 // coworkSendTime matches the sentence Claude's apps add to a prompt's
 // reminder naming the minute the message was sent.
 var coworkSendTime = regexp.MustCompile(`Message sent at [^<\n]*? local time\.`)
-
-// CoworkPromptCallFingerprint is callFingerprint for a prompt typed in Claude
-// Cowork. Cowork puts the minute the message was sent in a reminder before
-// the prompt, so that one sentence is masked: the same prompt sent again a
-// minute later must still match its challenge. Everything else, reminders
-// included, still counts.
-func CoworkPromptCallFingerprint(prompt string) string {
-	return callFingerprint(coworkSendTime.ReplaceAllString(prompt, "Message sent at <time>."))
-}
 
 const (
 	meterRiskLLMPolicyEvaluations = "risk.llm.policy_evaluations"
@@ -355,6 +351,7 @@ type Scanner struct {
 	metrics               *scannerMetrics
 	celEng                *celenv.Engine
 	recommended           ra.RecommendedSet
+	callKeys              contentmac.Keyring
 }
 
 // NewScanner creates a RiskScanner. piiScanner may be nil if Presidio
@@ -456,6 +453,7 @@ func newScanner(
 		metrics:               newScannerMetrics(meterProvider, logger),
 		celEng:                celEng,
 		recommended:           recommended,
+		callKeys:              nil,
 	}, nil
 }
 
@@ -771,7 +769,7 @@ func (s *Scanner) scanForEnforcement(
 	}
 	if hit := warnWinner.Load(); hit != nil {
 		// Scope the challenge/ack to this concrete call.
-		hit.CallFingerprint = callFingerprint(text)
+		s.setCallFingerprint(ctx, hit, organizationID, text)
 		// Distinct outcome from "blocked" so challenge hits are tracked
 		// separately in dashboards/metrics and don't inflate the block count.
 		s.recordScan(ctx, projectID.String(), "warned", time.Since(start))
@@ -1012,6 +1010,7 @@ func (s *Scanner) scanPolicyEnforce(ctx context.Context, policy repo.RiskPolicy,
 			MatchedValue:     finding.Match,
 			Entity:           finding.RuleID,
 			CallFingerprint:  "",
+			callMatch:        nil,
 			DeadLetterReason: finding.DeadLetterReason,
 		}, nil
 	}
@@ -1126,6 +1125,7 @@ func (s *Scanner) scanPolicyEnforce(ctx context.Context, policy repo.RiskPolicy,
 					MatchedValue:     "",
 					Entity:           findings[0].RuleID,
 					CallFingerprint:  "",
+					callMatch:        nil,
 					DeadLetterReason: "",
 				}, nil
 			}
@@ -1148,6 +1148,7 @@ func (s *Scanner) scanPolicyEnforce(ctx context.Context, policy repo.RiskPolicy,
 					MatchedValue:     "",
 					Entity:           "",
 					CallFingerprint:  "",
+					callMatch:        nil,
 					DeadLetterReason: sentinel.DeadLetterReason,
 				}
 			}
@@ -1198,6 +1199,7 @@ func (s *Scanner) scanPolicyEnforce(ctx context.Context, policy repo.RiskPolicy,
 					MatchedValue:     findings[0].Match,
 					Entity:           findings[0].RuleID,
 					CallFingerprint:  "",
+					callMatch:        nil,
 					DeadLetterReason: "",
 				}, nil
 			}
@@ -1267,6 +1269,7 @@ func (s *Scanner) scanPolicyEnforce(ctx context.Context, policy repo.RiskPolicy,
 						MatchedValue:     f.Match,
 						Entity:           f.RuleID,
 						CallFingerprint:  "",
+						callMatch:        nil,
 						DeadLetterReason: f.DeadLetterReason,
 					}
 					if f.DeadLetterReason != "" {
@@ -1315,6 +1318,7 @@ func (s *Scanner) scanPolicyEnforce(ctx context.Context, policy repo.RiskPolicy,
 					MatchedValue:     findings[0].Match,
 					Entity:           findings[0].RuleID,
 					CallFingerprint:  "",
+					callMatch:        nil,
 					DeadLetterReason: "",
 				}, nil
 			}
@@ -1341,6 +1345,7 @@ func (s *Scanner) scanPolicyEnforce(ctx context.Context, policy repo.RiskPolicy,
 			MatchedValue:     denyFindings[0].Match,
 			Entity:           denyFindings[0].RuleID,
 			CallFingerprint:  "",
+			callMatch:        nil,
 			DeadLetterReason: "",
 		}, nil
 	}
@@ -1419,6 +1424,7 @@ func (s *Scanner) scanPromptPolicy(ctx context.Context, policy repo.RiskPolicy, 
 		MatchedValue:     finding.Match,
 		Entity:           finding.RuleID,
 		CallFingerprint:  "",
+		callMatch:        nil,
 		DeadLetterReason: "",
 	}, nil
 }

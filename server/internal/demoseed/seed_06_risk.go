@@ -443,7 +443,6 @@ func approvalWindowMinutes(status string) int32 {
 func (s *seeder) seedToolApprovals(ctx context.Context) error {
 	agent := "agent:" + s.det("managed-agent-1").String()
 	approver := "user:" + s.userID("lucas")
-	slackServer := s.det("mcpserver-slack").String()
 	requests := []struct {
 		key        string
 		args       map[string]any
@@ -460,10 +459,9 @@ func (s *seeder) seedToolApprovals(ctx context.Context) error {
 	}
 	for _, r := range requests {
 		args := riskJSON(r.args)
-		fingerprint, err := approval.CallFingerprint(slackServer, "send_message", args)
-		if err != nil {
-			return fmt.Errorf("fingerprint demo approval %s: %w", r.key, err)
-		}
+		// The seed has no pepper keyring, and no retry ever has to match these
+		// calls, so a fixed per-row value stands in for the keyed fingerprint.
+		fingerprint := "demo:" + r.key
 		sum := sha256.Sum256([]byte(s.name(r.key + "-token")))
 		params := repo.RiskInsertApprovalParams{
 			ID:               s.det(r.key),

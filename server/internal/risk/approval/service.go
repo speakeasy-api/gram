@@ -32,6 +32,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/authz"
+	"github.com/speakeasy-api/gram/server/internal/contentmac"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/mcpidentity"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
@@ -143,17 +144,24 @@ type Service struct {
 	db        *pgxpool.Pool
 	serverURL *url.URL
 	audit     *audit.Logger
+	callKeys  contentmac.Hasher
 	now       func() time.Time
 }
 
+// callFingerprintPurpose separates call fingerprint keys from every other
+// content MAC purpose.
+const callFingerprintPurpose = "risk/approval-call"
+
 // NewService creates an approval service. serverURL is the public base URL
-// that request instructions point agents at.
-func NewService(logger *slog.Logger, db *pgxpool.Pool, serverURL *url.URL, auditLogger *audit.Logger) *Service {
+// that request instructions point agents at. callKeys keys call fingerprints
+// per organization; without it, held calls fail closed.
+func NewService(logger *slog.Logger, db *pgxpool.Pool, serverURL *url.URL, auditLogger *audit.Logger, callKeys contentmac.Keyring) *Service {
 	return &Service{
 		logger:    logger.With(attr.SlogComponent("risk_approval")),
 		db:        db,
 		serverURL: serverURL,
 		audit:     auditLogger,
+		callKeys:  contentmac.New(callKeys, callFingerprintPurpose),
 		now:       time.Now,
 	}
 }
@@ -254,7 +262,7 @@ func (s *Service) HoldCall(ctx context.Context, call HoldInput) (HoldOutcome, er
 	if len(call.Policies) == 0 {
 		return HoldOutcome{Allowed: true, Token: "", UserMessage: "", Policy: nil}, nil
 	}
-	fingerprint, err := CallFingerprint(call.ServerID, call.ToolName, call.Arguments)
+	fingerprint, matches, err := s.callFingerprints(call)
 	if err != nil {
 		return HoldOutcome{}, fmt.Errorf("fingerprint call: %w", err)
 	}
@@ -262,23 +270,44 @@ func (s *Service) HoldCall(ctx context.Context, call HoldInput) (HoldOutcome, er
 	queries := repo.New(s.db)
 	for _, policy := range call.Policies {
 		if err := queries.ExpireLapsedOpenApproval(ctx, repo.ExpireLapsedOpenApprovalParams{
-			OrganizationID:  call.OrganizationID,
-			ProjectID:       call.ProjectID,
-			RiskPolicyID:    policy.ID,
-			RequesterUrn:    call.RequesterURN,
-			ToolName:        call.ToolName,
-			CallFingerprint: fingerprint,
+			OrganizationID:   call.OrganizationID,
+			ProjectID:        call.ProjectID,
+			RiskPolicyID:     policy.ID,
+			RequesterUrn:     call.RequesterURN,
+			ToolName:         call.ToolName,
+			CallFingerprints: matches,
 		}); err != nil {
 			return HoldOutcome{}, fmt.Errorf("expire lapsed approval: %w", err)
 		}
 	}
 
-	missing, err := s.consumeAll(ctx, call, fingerprint)
+	missing, err := s.consumeAll(ctx, call, matches)
 	if err != nil {
 		return HoldOutcome{}, err
 	}
 	if missing == nil {
 		return HoldOutcome{Allowed: true, Token: "", UserMessage: "", Policy: nil}, nil
+	}
+
+	// A request stored under an older fingerprint form is still this call's
+	// open request: reuse it rather than open a second one.
+	open, err := queries.TouchOpenApprovalForCall(ctx, repo.TouchOpenApprovalForCallParams{
+		ProjectID:        call.ProjectID,
+		RiskPolicyID:     missing.ID,
+		RequesterUrn:     call.RequesterURN,
+		ToolName:         call.ToolName,
+		CallFingerprints: matches,
+	})
+	switch {
+	case err == nil:
+		return HoldOutcome{
+			Allowed:     false,
+			Token:       open.Token,
+			UserMessage: s.holdMessage(missing.Name, call.ToolName, open),
+			Policy:      missing,
+		}, nil
+	case !errors.Is(err, pgx.ErrNoRows):
+		return HoldOutcome{}, fmt.Errorf("find open request: %w", err)
 	}
 
 	token, err := NewToken()
@@ -317,7 +346,7 @@ func (s *Service) HoldCall(ctx context.Context, call HoldInput) (HoldOutcome, er
 
 // consumeAll uses one approval per policy in a single transaction. It returns
 // the first policy without an approval, in which case nothing is used up.
-func (s *Service) consumeAll(ctx context.Context, call HoldInput, fingerprint string) (*policycore.Policy, error) {
+func (s *Service) consumeAll(ctx context.Context, call HoldInput, fingerprints []string) (*policycore.Policy, error) {
 	dbtx, err := s.db.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("begin approval release: %w", err)
@@ -329,12 +358,12 @@ func (s *Service) consumeAll(ctx context.Context, call HoldInput, fingerprint st
 	for i := range call.Policies {
 		policy := &call.Policies[i]
 		consumed, err := queries.ConsumeApprovedApproval(ctx, repo.ConsumeApprovedApprovalParams{
-			OrganizationID:  call.OrganizationID,
-			ProjectID:       call.ProjectID,
-			RiskPolicyID:    policy.ID,
-			RequesterUrn:    call.RequesterURN,
-			ToolName:        call.ToolName,
-			CallFingerprint: fingerprint,
+			OrganizationID:   call.OrganizationID,
+			ProjectID:        call.ProjectID,
+			RiskPolicyID:     policy.ID,
+			RequesterUrn:     call.RequesterURN,
+			ToolName:         call.ToolName,
+			CallFingerprints: fingerprints,
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return policy, nil
@@ -727,22 +756,35 @@ type scopeDocument struct {
 	Kind string `json:"kind"`
 }
 
-// CallFingerprint is the SHA-256 (hex) of the server, the tool and the
-// canonical JSON of the arguments. Two calls get the same fingerprint exactly
-// when they target the same tool with the same arguments, whatever the key
-// order or whitespace.
-func CallFingerprint(serverID, toolName string, arguments []byte) (string, error) {
-	canonical, err := canonicalJSON(arguments)
+// callFingerprints returns the fingerprint to store for a held call and every
+// stored value that matches it. The fingerprint is a per-organization HMAC of
+// the server, the tool and the canonical JSON of the arguments, so two calls
+// match exactly when they target the same tool with the same arguments,
+// whatever the key order or whitespace. Matches add the hash under older pepper
+// versions and the legacy unkeyed digest, which rows held before DNO-1665 carry
+// until they are cleared.
+func (s *Service) callFingerprints(call HoldInput) (string, []string, error) {
+	canonical, err := canonicalJSON(call.Arguments)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
+	matches, err := s.callKeys.SumAll(call.OrganizationID, call.ServerID, call.ToolName, string(canonical))
+	if err != nil {
+		return "", nil, fmt.Errorf("key call fingerprint: %w", err)
+	}
+	return matches[0], append(matches, legacyCallFingerprint(call.ServerID, call.ToolName, canonical)), nil
+}
+
+// legacyCallFingerprint is the unkeyed SHA-256 (hex) that held calls stored
+// before DNO-1665. It is only compared, never stored.
+func legacyCallFingerprint(serverID, toolName string, canonical []byte) string {
 	sum := sha256.New()
 	sum.Write([]byte(serverID))
 	sum.Write([]byte{0})
 	sum.Write([]byte(toolName))
 	sum.Write([]byte{0})
 	sum.Write(canonical)
-	return hex.EncodeToString(sum.Sum(nil)), nil
+	return hex.EncodeToString(sum.Sum(nil))
 }
 
 // canonicalJSON re-encodes JSON with sorted object keys and no insignificant

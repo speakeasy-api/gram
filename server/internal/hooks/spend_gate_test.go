@@ -38,7 +38,7 @@ func (s *recordingRiskScanner) HasEnabledShadowMCPPolicy(_ context.Context, _ uu
 	return false, nil
 }
 
-func (s *recordingRiskScanner) HasAcknowledgedChallenge(_ context.Context, _ uuid.UUID, _, _, _, _ string) bool {
+func (s *recordingRiskScanner) HasAcknowledgedChallenge(_ context.Context, _ uuid.UUID, _, _, _ string, _ []string) bool {
 	return false
 }
 

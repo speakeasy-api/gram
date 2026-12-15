@@ -584,14 +584,19 @@ RETURNING *;
 -- (user, policy, tool, call_fingerprint)? The agent retries with NO token, so
 -- this table lookup — not the cache token — is what allows the retry through.
 -- Scoped by call_fingerprint so only an identical retry clears, not any
--- same-tool call under the policy.
+-- same-tool call under the policy. call_fingerprints holds every value one call
+-- can match (keyed under each pepper version, plus the legacy unkeyed digest);
+-- an empty list matches only rows recorded without a fingerprint.
 SELECT *
 FROM risk_policy_challenges
 WHERE project_id = @project_id
   AND user_id = @user_id
   AND risk_policy_id = @risk_policy_id
   AND tool_name IS NOT DISTINCT FROM sqlc.narg(tool_name)::text
-  AND call_fingerprint IS NOT DISTINCT FROM sqlc.narg(call_fingerprint)::text
+  AND CASE
+      WHEN CARDINALITY(@call_fingerprints::text[]) = 0 THEN call_fingerprint IS NULL
+      ELSE call_fingerprint = ANY(@call_fingerprints::text[])
+    END
   AND status = 'acknowledged'
   AND expires_at IS NOT NULL
   AND expires_at > clock_timestamp()

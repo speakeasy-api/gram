@@ -75,7 +75,7 @@ func (s *recordingScanner) HasEnabledShadowMCPPolicy(_ context.Context, _ uuid.U
 	return false, nil
 }
 
-func (s *recordingScanner) HasAcknowledgedChallenge(_ context.Context, _ uuid.UUID, _, _, _, _ string) bool {
+func (s *recordingScanner) HasAcknowledgedChallenge(_ context.Context, _ uuid.UUID, _, _, _ string, _ []string) bool {
 	s.acknowledgementHit = true
 	return false
 }

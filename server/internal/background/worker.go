@@ -921,7 +921,7 @@ func NewTemporalWorker(
 		temporalWorker.RegisterActivity(slackDirectory.SyncSlackDirectory)
 		temporalWorker.RegisterActivity(slackDirectory.ListDueSlackDirectories)
 		if opts.ServerURL != nil {
-			approvals := approval.NewService(logger, opts.DB, opts.ServerURL, opts.AuditLogger)
+			approvals := approval.NewService(logger, opts.DB, opts.ServerURL, opts.AuditLogger, opts.RiskFingerprinter)
 			cards := slackapproval.NewCards(opts.DB, approvals, opts.OrgHosts)
 			notifier := slackapproval.NewNotifier(logger, cards, slackDirectory.sync, slackapi.NewClient("", opts.GuardianPolicy.PooledClient()))
 			riskApprovalSlack := &riskApprovalSlackActivities{logger: logger, notifier: notifier}

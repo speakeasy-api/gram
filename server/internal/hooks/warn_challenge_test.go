@@ -34,7 +34,7 @@ func (s *stubResultScanner) HasEnabledShadowMCPPolicy(_ context.Context, _ uuid.
 	return false, nil
 }
 
-func (s *stubResultScanner) HasAcknowledgedChallenge(_ context.Context, _ uuid.UUID, _, _, _, _ string) bool {
+func (s *stubResultScanner) HasAcknowledgedChallenge(_ context.Context, _ uuid.UUID, _, _, _ string, _ []string) bool {
 	return s.acknowledged
 }
 

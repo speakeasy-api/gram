@@ -254,7 +254,7 @@ func (s *Service) warnAcknowledged(ctx context.Context, ev hookevents.Event, sca
 	if s.riskScanner == nil || scanResult == nil {
 		return false
 	}
-	return s.riskScanner.HasAcknowledgedChallenge(ctx, ev.Context.ProjectID, ev.Context.User.ID, scanResult.PolicyID, toolName, scanResult.CallFingerprint)
+	return s.riskScanner.HasAcknowledgedChallenge(ctx, ev.Context.ProjectID, ev.Context.User.ID, scanResult.PolicyID, toolName, scanResult.CallFingerprintMatches())
 }
 
 // warnDenyReason records the challenge and returns two framings of the deny:

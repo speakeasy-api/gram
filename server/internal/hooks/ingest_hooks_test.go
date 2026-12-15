@@ -108,7 +108,7 @@ func (s ingestUserScopedShadowMCPScanner) HasEnabledShadowMCPPolicy(_ context.Co
 	return true, nil
 }
 
-func (s ingestUserScopedShadowMCPScanner) HasAcknowledgedChallenge(_ context.Context, _ uuid.UUID, _, _, _, _ string) bool {
+func (s ingestUserScopedShadowMCPScanner) HasAcknowledgedChallenge(_ context.Context, _ uuid.UUID, _, _, _ string, _ []string) bool {
 	return false
 }
 
