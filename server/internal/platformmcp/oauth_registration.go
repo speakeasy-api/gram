@@ -19,6 +19,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oautherr"
 	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 	platformoauth "github.com/speakeasy-api/gram/server/internal/platformmcp/oauth"
+	"github.com/speakeasy-api/gram/server/internal/ratelimit"
 	"github.com/speakeasy-api/gram/server/internal/requestorigin"
 	"github.com/speakeasy-api/gram/server/internal/usersessions"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/dcr"
@@ -58,6 +59,10 @@ const (
 	// endpoint, so the response carries access_denied and this says why and
 	// what works instead.
 	registrationDisabledDescription = "this server does not accept dynamic client registration; connect with a client that supports client ID metadata documents"
+
+	// registrationRateLimitedDescription is the error_description of a
+	// registration refused by the per-address limit.
+	registrationRateLimitedDescription = "too many client registrations from this address"
 )
 
 // RegisterHandler implements RFC 7591 Dynamic Client Registration, subject to
@@ -125,6 +130,20 @@ func (s *OAuthHTTP) RegisterHandler() http.Handler {
 			}
 			writeOAuthError(w, http.StatusForbidden, oautherr.CodeAccessDenied, registrationDisabledDescription)
 			recordOutcome(dcr.OutcomeDeniedDisabled, dcr.ReasonDisabled, "").InfoContext(ctx, "platform mcp client registration refused")
+			return
+		}
+
+		// Charged before the body is read, in the bucket every client
+		// registration endpoint shares. It follows the admission check only
+		// because that check is a constant; a lookup there would come after it.
+		_, limitErr := s.registrationLimiter.Check(ctx, attr.SlogHTTPRequestHeaderUserAgent(truncateLogValue(r.UserAgent())))
+		if limited, ok := errors.AsType[*ratelimit.LimitedError](limitErr); ok {
+			if r.ProtoMajor == 1 {
+				w.Header().Set("Connection", "close")
+			}
+			w.Header().Set("Retry-After", ratelimit.RetryAfterSeconds(limited.RetryAfter))
+			writeOAuthError(w, http.StatusTooManyRequests, oautherr.CodeTemporarilyUnavailable, registrationRateLimitedDescription)
+			recordOutcome(dcr.OutcomeRateLimited, dcr.ReasonNone, "").InfoContext(ctx, "platform mcp client registration refused")
 			return
 		}
 

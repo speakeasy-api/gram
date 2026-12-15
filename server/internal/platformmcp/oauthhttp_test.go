@@ -542,9 +542,16 @@ func testStore(t *testing.T, service *OAuthHTTP) *platformoauth.InMemoryStore {
 
 func newTestOAuthHTTP(t *testing.T) *OAuthHTTP {
 	t.Helper()
+	service, err := NewOAuthHTTP(newTestOAuthHTTPConfig(t))
+	require.NoError(t, err)
+	return service
+}
+
+func newTestOAuthHTTPConfig(t *testing.T) OAuthHTTPConfig {
+	t.Helper()
 	base, err := url.Parse("https://gram.example")
 	require.NoError(t, err)
-	service, err := NewOAuthHTTP(OAuthHTTPConfig{
+	return OAuthHTTPConfig{
 		AICatalog:     aivendorstest.NewStore(),
 		BaseURL:       base,
 		Cache:         &memoryCache{values: map[string]any{}},
@@ -555,9 +562,7 @@ func newTestOAuthHTTP(t *testing.T) *OAuthHTTP {
 		Organizations: testOrganizationSelector{organizations: []OrganizationOption{{ID: "org-1", Name: "Organization one"}}},
 		Signer:        sessiontokens.NewSigner("test-key"),
 		Encryption:    testEncryption(t),
-	})
-	require.NoError(t, err)
-	return service
+	}
 }
 
 func testEncryption(t *testing.T) *encryption.Client {

@@ -31,6 +31,7 @@ import (
 	organizationsrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
+	"github.com/speakeasy-api/gram/server/internal/ratelimit"
 	"github.com/speakeasy-api/gram/server/internal/requestorigin"
 	"github.com/speakeasy-api/gram/server/internal/sessiontokens"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -55,6 +56,9 @@ type channelsConfig struct {
 	// Without it creating a new Channels message fails.
 	// Nil in a process without organization encryption, where posting fails.
 	MessageBodies *messagebodies.Bodies
+
+	// RegistrationLimiter is the process's client registration limiter.
+	RegistrationLimiter *ratelimit.Limiter
 }
 
 type channelsTokenAuthenticator interface {
@@ -366,11 +370,12 @@ func configureChannels(ctx context.Context, config channelsConfig) error {
 	}
 	admission := channelsAdmission{db: config.DB, engine: config.Authz, features: config.Features}
 	oauth, err := authn.New(authn.Config{
-		BaseURL:      config.ServerURL,
-		DashboardURL: config.DashboardURL,
-		Logger:       config.Logger,
-		DB:           config.DB,
-		Signer:       sessiontokens.NewSigner(config.JWTSigningKey),
+		BaseURL:             config.ServerURL,
+		DashboardURL:        config.DashboardURL,
+		Logger:              config.Logger,
+		DB:                  config.DB,
+		Signer:              sessiontokens.NewSigner(config.JWTSigningKey),
+		RegistrationLimiter: config.RegistrationLimiter,
 		AuthenticateBrowser: func(r *http.Request) (context.Context, error) {
 			if config.Sessions == nil {
 				return r.Context(), errors.New("channels browser authentication unavailable")

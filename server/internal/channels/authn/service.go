@@ -26,6 +26,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/channels/authn/repo"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
+	"github.com/speakeasy-api/gram/server/internal/ratelimit"
 	"github.com/speakeasy-api/gram/server/internal/sessiontokens"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/cimd"
@@ -55,6 +56,9 @@ type Config struct {
 	Signer              *sessiontokens.Signer
 	AuthenticateBrowser func(*http.Request) (context.Context, error)
 	Admit               func(context.Context, Identity) (context.Context, error)
+	// RegistrationLimiter is the process's client registration limiter,
+	// shared with every other registration endpoint. Nil leaves it unlimited.
+	RegistrationLimiter *ratelimit.Limiter
 }
 type clientMetadataResolver interface {
 	Resolve(context.Context, string, cimd.CacheState) (*cimd.CacheResult, error)
@@ -107,7 +111,7 @@ func (s *Service) Attach(mux interface {
 }) {
 	mux.Handle("GET", "/.well-known/oauth-protected-resource/channels/{orgSlug}/{projectSlug}/mcp", s.wrap(s.protectedResource))
 	mux.Handle("GET", "/.well-known/oauth-authorization-server/channels/oauth", s.wrap(s.metadata))
-	mux.Handle("POST", "/channels/oauth/register", s.wrap(s.register))
+	mux.Handle("POST", "/channels/oauth/register", s.wrap(ratelimit.Middleware(s.config.RegistrationLimiter, registrationLimited)(http.HandlerFunc(s.register)).ServeHTTP))
 	mux.Handle("GET", "/channels/oauth/authorize", s.wrap(s.authorize))
 	mux.Handle("POST", "/channels/oauth/authorize", s.wrap(s.consent))
 	mux.Handle("POST", "/channels/oauth/token", s.wrap(s.token))
@@ -146,6 +150,13 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 func oauthError(w http.ResponseWriter, status int, code string) {
 	writeJSON(w, status, map[string]string{"error": code})
+}
+func registrationLimited(w http.ResponseWriter, r *http.Request, _ *ratelimit.LimitedError) {
+	// HTTP/1 would otherwise drain the unread body before sending the 429.
+	if r.ProtoMajor == 1 {
+		w.Header().Set("Connection", "close")
+	}
+	oauthError(w, http.StatusTooManyRequests, "temporarily_unavailable")
 }
 func randomToken() string {
 	b := make([]byte, 32)

@@ -318,6 +318,10 @@ type OAuthHTTP struct {
 	// registration path that constant turns off.
 	dcrAdmissionMode dcr.Mode
 
+	// registrationLimiter paces client registration per caller address. It
+	// shares its bucket with every other registration endpoint; nil allows all.
+	registrationLimiter *ratelimit.Limiter
+
 	// idpCallbackBaseURL hosts the identity provider callback. The identity
 	// provider stores the callback URL, so it stays pinned when the server
 	// URL moves.
@@ -348,6 +352,9 @@ type OAuthHTTPConfig struct {
 	// IDPCallbackBaseURL is the pinned origin of the identity provider
 	// callback. Nil uses BaseURL.
 	IDPCallbackBaseURL *url.URL
+	// RegistrationLimiter is the process's client registration limiter.
+	// Nil leaves registration unlimited.
+	RegistrationLimiter *ratelimit.Limiter
 }
 
 func NewOAuthHTTP(config OAuthHTTPConfig) (*OAuthHTTP, error) {
@@ -396,7 +403,8 @@ func NewOAuthHTTP(config OAuthHTTPConfig) (*OAuthHTTP, error) {
 		cimd:          resolver,
 		cimdAdmission: admission.NewMetrics(meterProvider, logger),
 
-		dcrAdmissionMode: platformDCRAdmissionMode,
+		dcrAdmissionMode:    platformDCRAdmissionMode,
+		registrationLimiter: config.RegistrationLimiter,
 
 		idpCallbackBaseURL: &idpCallbackBaseURL,
 	}, nil

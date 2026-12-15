@@ -106,6 +106,8 @@ type platformMCPConfig struct {
 	Redis           *redis.Client
 	ServerURL       *url.URL
 	DashboardURL    *url.URL
+	// RegistrationLimiter is the process's client registration limiter.
+	RegistrationLimiter *ratelimit.Limiter
 	// DashboardInspectClientID and DashboardInspectRedirectURIs are the
 	// built-in Inspect client's current callbacks, reported in redirect host
 	// inventories in place of its persisted registration.
@@ -764,9 +766,10 @@ func configurePlatformMCP(ctx context.Context, config platformMCPConfig) (Assist
 		// Backs the inbound CIMD document fetcher's SSRF protection. Dynamic
 		// client registration is refused, so without it the authorization
 		// server admits no new clients.
-		GuardianPolicy:     config.GuardianPolicy,
-		MeterProvider:      config.MeterProvider,
-		IDPCallbackBaseURL: config.OutboundCallbackOrigin,
+		GuardianPolicy:      config.GuardianPolicy,
+		MeterProvider:       config.MeterProvider,
+		IDPCallbackBaseURL:  config.OutboundCallbackOrigin,
+		RegistrationLimiter: config.RegistrationLimiter,
 	})
 	if err != nil {
 		return AssistantSurface{}, fmt.Errorf("create platform mcp oauth service: %w", err)

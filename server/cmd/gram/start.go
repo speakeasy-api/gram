@@ -2104,7 +2104,8 @@ func newStartCommand() *cli.Command {
 				Logger: logger, Mux: mux, DB: db, ServerURL: serverURL, DashboardURL: siteURL,
 				Authz: authzEngine, Sessions: sessionManager, AuditLogger: auditLogger,
 				Features: featureFlags, JWTSigningKey: c.String(usersessions.JWTSigningKeyFlag), resolveTarget: nil,
-				MessageBodies: newChannelsMessageBodies(orgEncryption),
+				MessageBodies:       newChannelsMessageBodies(orgEncryption),
+				RegistrationLimiter: entryPoints.ClientRegistration,
 			}
 			if err := configureChannels(ctx, channelsCfg); err != nil {
 				return err
@@ -2128,6 +2129,7 @@ func newStartCommand() *cli.Command {
 				MeterProvider:                meterProvider,
 				TracerProvider:               tracerProvider,
 				Mux:                          mux,
+				RegistrationLimiter:          entryPoints.ClientRegistration,
 				DB:                           db,
 				Redis:                        redisClient,
 				ServerURL:                    serverURL,
