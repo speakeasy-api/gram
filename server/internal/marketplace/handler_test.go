@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -38,6 +39,14 @@ func (*fixedResolver) Resolve(_ context.Context, token string) (Upstream, error)
 		Repo:        "test-plugins",
 		AccessToken: "github-token",
 	}, nil
+}
+
+// resolverFunc resolves a token with the function itself, for tests that need
+// resolution to fail in a particular way.
+type resolverFunc func(context.Context, string) (Upstream, error)
+
+func (f resolverFunc) Resolve(ctx context.Context, token string) (Upstream, error) {
+	return f(ctx, token)
 }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -197,6 +206,90 @@ func TestProxyTransportErrorIsNotExternal(t *testing.T) {
 
 	require.Equal(t, http.StatusBadGateway, rec.Code)
 	require.Empty(t, rec.Header().Get(constants.HeaderProxiedResponse))
+}
+
+// A git client that disconnects cancels the request context and the upstream
+// request running under it. That is not our fault, so it is not an error log.
+func TestClientDisconnectDuringUpstreamRequestIsNotLoggedAsError(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		cancel()
+		return nil, req.Context().Err()
+	})}
+	var logs bytes.Buffer
+	server := NewServer(&fixedResolver{}, client, slog.New(slog.NewJSONHandler(&logs, nil)))
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, RoutePrefix+strings.Repeat("a", 43)+".git/info/refs?service=git-upload-pack", nil).WithContext(ctx)
+	server.Routes().ServeHTTP(rec, req)
+
+	require.Contains(t, logs.String(), `"level":"INFO"`)
+	require.Contains(t, logs.String(), `"reason":"client_disconnected"`)
+	require.NotContains(t, logs.String(), `"level":"ERROR"`)
+}
+
+// The same disconnect can land earlier, while the token is still being resolved.
+func TestClientDisconnectDuringTokenResolutionIsNotLoggedAsError(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	resolver := resolverFunc(func(ctx context.Context, _ string) (Upstream, error) {
+		cancel()
+		return Upstream{}, fmt.Errorf("verify marketplace repository binding: %w", ctx.Err())
+	})
+	var logs bytes.Buffer
+	server := NewServer(resolver, githubAnswers(http.StatusOK), slog.New(slog.NewJSONHandler(&logs, nil)))
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, RoutePrefix+strings.Repeat("a", 43)+".git/git-upload-pack", strings.NewReader("")).WithContext(ctx)
+	server.Routes().ServeHTTP(rec, req)
+
+	require.Contains(t, logs.String(), `"level":"INFO"`)
+	require.Contains(t, logs.String(), `"reason":"client_disconnected"`)
+	require.NotContains(t, logs.String(), `"level":"ERROR"`)
+}
+
+// A cancellation while the git client is still connected came from our side,
+// so it stays an error log.
+func TestCancellationWithConnectedClientIsLoggedAsError(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name     string
+		resolver Resolver
+		client   *http.Client
+	}{
+		{
+			name: "token resolution",
+			resolver: resolverFunc(func(context.Context, string) (Upstream, error) {
+				return Upstream{}, fmt.Errorf("verify marketplace repository binding: %w", context.Canceled)
+			}),
+			client: githubAnswers(http.StatusOK),
+		},
+		{
+			name:     "upstream request",
+			resolver: &fixedResolver{},
+			client: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+				return nil, context.Canceled
+			})},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var logs bytes.Buffer
+			server := NewServer(tt.resolver, tt.client, slog.New(slog.NewJSONHandler(&logs, nil)))
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodGet, RoutePrefix+strings.Repeat("a", 43)+".git/info/refs?service=git-upload-pack", nil)
+			server.Routes().ServeHTTP(rec, req)
+
+			require.Contains(t, logs.String(), `"level":"ERROR"`)
+			require.NotContains(t, logs.String(), `"reason":"client_disconnected"`)
+		})
+	}
 }
 
 func TestUploadPackRequestIsReplayable(t *testing.T) {

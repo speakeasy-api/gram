@@ -2,6 +2,7 @@ package marketplace
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -26,6 +27,11 @@ const RoutePrefix = "/marketplace/"
 // githubUnavailableReason is the log reason for a request GitHub failed, so
 // GitHub outages can be tracked apart from our own failures.
 const githubUnavailableReason = "github_upstream_unavailable"
+
+// clientDisconnectedReason is the log reason for a request whose git client
+// went away before it was answered, so disconnects can be counted apart from
+// failures.
+const clientDisconnectedReason = "client_disconnected"
 
 // Upload-pack requests contain ref negotiation data rather than packfiles.
 // Bounding and buffering them lets net/http replay the read-only POST if an
@@ -206,7 +212,11 @@ func (s *Server) proxyToGitHub(
 
 	resp, err := s.httpClient.Do(upstreamReq)
 	if err != nil {
-		s.logger.ErrorContext(ctx, "upstream request", attr.SlogError(err))
+		if clientDisconnected(r, err) {
+			s.logger.InfoContext(ctx, "upstream request", attr.SlogError(err), attr.SlogReason(clientDisconnectedReason))
+		} else {
+			s.logger.ErrorContext(ctx, "upstream request", attr.SlogError(err))
+		}
 		http.Error(w, "upstream unavailable", http.StatusBadGateway)
 		return
 	}
@@ -248,8 +258,20 @@ func (s *Server) errorResponse(w http.ResponseWriter, r *http.Request, err error
 		githubUnavailable(w)
 		return
 	}
-	s.logger.ErrorContext(r.Context(), "resolve token", attr.SlogError(err))
+	if clientDisconnected(r, err) {
+		s.logger.InfoContext(r.Context(), "resolve token", attr.SlogError(err), attr.SlogReason(clientDisconnectedReason))
+	} else {
+		s.logger.ErrorContext(r.Context(), "resolve token", attr.SlogError(err))
+	}
 	http.Error(w, "internal error", http.StatusInternalServerError)
+}
+
+// clientDisconnected reports whether err is the git client going away: net/http
+// canceled the request context, and the work running under it failed with that
+// cancellation. A cancellation while the request context is still live came
+// from our side and is a fault.
+func clientDisconnected(r *http.Request, err error) bool {
+	return errors.Is(err, context.Canceled) && errors.Is(r.Context().Err(), context.Canceled)
 }
 
 // githubUnavailable answers a request GitHub failed. The request log marks the
