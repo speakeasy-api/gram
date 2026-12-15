@@ -45,7 +45,7 @@ const (
 // flags choose where each server's sign-in provider is taken from, as serving takes it.
 func (r *Reader) Run(ctx context.Context, now time.Time, flags feature.Provider) (Result, error) {
 	res, err := r.Read(ctx, now, Scan{Tier: "", Budget: Budget, StartBy: time.Time{}}, func(ctx context.Context, p Project) error {
-		r.log(ctx, p, feature.UpstreamIssuerFromAssociations(ctx, flags, p.OrganizationID))
+		r.log(ctx, p, feature.UpstreamIssuerFromAssociations(ctx, flags, p.OrganizationID), now)
 		return nil
 	})
 	if err != nil {
@@ -71,7 +71,8 @@ func (r *Reader) Run(ctx context.Context, now time.Time, flags feature.Provider)
 
 // log writes one line per problem the project lists. What cannot be read is left off the
 // line, never the line: a missing slug is written as its id, so every line groups.
-func (r *Reader) log(ctx context.Context, p Project, fromAssociations bool) {
+// now is the run's time, which the alert's duration counts to.
+func (r *Reader) log(ctx context.Context, p Project, fromAssociations bool, now time.Time) {
 	if len(p.Problems) == 0 {
 		return
 	}
@@ -111,26 +112,37 @@ func (r *Reader) log(ctx context.Context, p Project, fromAssociations bool) {
 			attr.SlogConnectionProblemFirstFailureAt(problem.Since, problem.SinceStart == mcpconnectionattempts.StartEarliestSeen),
 			attr.SlogConnectionProblemLastFailureAt(problem.LastFailedAt),
 		}
-		var details, notes []string
+		var details []string
 		provider := oneLine(providers[i].Slug)
 		if provider != "" {
 			attrs = append(attrs, attr.SlogConnectionProblemSignInProvider(provider))
 			details = append(details, "provider now: "+provider)
 		}
-		if apps := appNames(problem); len(apps) > 0 {
+		title := []string{cmp.Or(words[i].AlertHeadline, words[i].Headline), "project " + literal(projectSlug)}
+		if words[i].AlertServers != "" {
+			title = append(title, words[i].AlertServers)
+		}
+		apps := appNames(problem)
+		switch {
+		case problem.Rule == problems.RuleSameAppVersion && len(apps) == 1 && apps[0] == attemptlog.AppName(problem.SharedApp.Family):
+			// The headline names this one app and its version.
+		case len(apps) == 1:
+			title = append(title, "all on "+apps[0])
+		case len(apps) > 1:
+			title = append(title, "on "+strings.Join(apps, ", "))
+		}
+		if len(apps) > 0 {
 			attrs = append(attrs, attr.SlogConnectionProblemApps(apps))
 			details = append(details, strings.Join(apps, ", "))
-			notes = append(notes, "Apps: "+strings.Join(apps, ", "))
 		}
+		fix := []string{cmp.Or(words[i].AlertFix, "Fix: unclear")}
 		if provider != "" {
-			notes = append(notes, "provider now: "+literal(provider))
+			fix = append(fix, "sign-in provider "+literal(provider))
 		}
-		title := []string{orgSlug, projectSlug}
 		var success time.Time
 		if server != "" {
 			serverSlug := cmp.Or(oneLine(words[i].ServerSlug), server)
 			where += " / " + serverSlug
-			title = append(title, serverSlug)
 			attrs = append(attrs, attr.SlogMcpServerID(server), attr.SlogMcpServerSlug(serverSlug))
 			if success = lastSuccess(problem); !success.IsZero() {
 				attrs = append(attrs, attr.SlogConnectionProblemLastSuccessAt(success))
@@ -139,15 +151,13 @@ func (r *Reader) log(ctx context.Context, p Project, fromAssociations bool) {
 		}
 		attrs = append(attrs,
 			attr.SlogConnectionProblemWhere(oneLine(where)),
-			attr.SlogConnectionProblemTitle(printable(literal(strings.Join(title, " · ")))),
-			attr.SlogConnectionProblemText(printable(cmp.Or(words[i].AlertText, words[i].Headline+"."))),
-			attr.SlogConnectionProblemTimes(times(problem, success)),
+			attr.SlogConnectionProblemTitle(printable(strings.Join(title, " · "))),
+			attr.SlogConnectionProblemText(printable(cmp.Or(words[i].AlertCause, "Cause: unknown."))),
+			attr.SlogConnectionProblemTimes(times(problem, success, now)),
+			attr.SlogConnectionProblemContext(printable(strings.Join(fix, " · "))),
 		)
 		if len(details) > 0 {
 			attrs = append(attrs, attr.SlogConnectionProblemDetails(oneLine(strings.Join(details, " · "))))
-		}
-		if len(notes) > 0 {
-			attrs = append(attrs, attr.SlogConnectionProblemContext(printable(strings.Join(notes, " · "))))
 		}
 		r.logger.InfoContext(ctx, Message, attrs...)
 	}
@@ -171,21 +181,36 @@ func printable(s string) string {
 	return slackEscaper.Replace(oneLine(s))
 }
 
-// times is when the problem started, last failed and its server last answered, short: a date only
-// where the day changes, and a year on every date when they span more than one UTC year. A zero
-// success is left out.
-func times(p problems.Problem, success time.Time) string {
+// times is when the problem started and how long ago, when it last failed, and the server's last
+// recorded direct answer to anyone. Left out when no answer is recorded. A date is written only where the day changes, and
+// a year on every date when they span more than one UTC year.
+func times(p problems.Problem, success, now time.Time) string {
 	since, last := p.Since.UTC(), p.LastFailedAt.UTC()
 	years := since.Year() != last.Year() || (!success.IsZero() && success.UTC().Year() != last.Year())
 	first := "Since " + shortTime(since, time.Time{}, years) + " UTC"
+	age := duration(now.Sub(since))
 	if p.SinceStart == mcpconnectionattempts.StartEarliestSeen {
 		first += " or earlier"
+		age += "+"
 	}
+	first += " (" + age + ")"
 	out := []string{first, "last failure " + shortTime(last, since, years)}
 	if !success.IsZero() {
-		out = append(out, "last success "+shortTime(success, last, years))
+		out = append(out, "server last answered anyone "+shortTime(success, last, years))
 	}
 	return strings.Join(out, " · ")
+}
+
+// duration is how long, compact: minutes under an hour, hours under two days, else days.
+func duration(d time.Duration) string {
+	switch {
+	case d < time.Hour:
+		return fmt.Sprintf("%dm", max(int(d/time.Minute), 0))
+	case d < 48*time.Hour:
+		return fmt.Sprintf("%dh", int(d/time.Hour))
+	default:
+		return fmt.Sprintf("%dd", int(d/(24*time.Hour)))
+	}
 }
 
 // shortTime writes t to the minute in UTC, without its date when it falls on after's day, with its year when years.

@@ -20,8 +20,10 @@ type StaffProblem struct {
 // StaffWording is a problem in the dashboard's words, with people hidden.
 type StaffWording struct {
 	Headline string
-	// AlertText is the headline, fact and advice for a staff alert, with names literal. Only worded by slug.
-	AlertText string
+	// AlertHeadline, AlertCause and AlertFix are a staff alert's lines, with names literal. Only worded by slug.
+	AlertHeadline, AlertCause, AlertFix string
+	// AlertServers names the problem's servers when AlertHeadline does not, as "on `a`". Only worded by slug.
+	AlertServers string
 	// ServerName names the problem's live MCP server, empty when it has none.
 	ServerName string
 	// ServerSlug is the slug of the problem's live MCP server, empty when it has none or no slug.
@@ -51,7 +53,8 @@ func WordForStaff(ctx context.Context, db repo.DBTX, organizationID string, proj
 	for i, p := range ps {
 		out[i].Headline = headline(worded, p.Problem, scopeName(worded, p.Problem))
 		if bySlug {
-			out[i].AlertText = alertText(literally, p.Problem, p.ServerID != "")
+			out[i].AlertHeadline, out[i].AlertCause, out[i].AlertFix = alertHeadline(literally, p.Problem), alertCause(p.Problem), alertFix(p.Problem)
+			out[i].AlertServers = alertServers(literally, p.Problem, out[i].AlertHeadline, p.ServerID)
 		}
 		if row, ok := n.lookup(p.ServerID, "mcp"); ok && row.Kind == "mcp" {
 			out[i].ServerName, out[i].ServerSlug = row.Name, row.Slug

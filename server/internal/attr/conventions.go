@@ -1003,13 +1003,13 @@ const (
 	ConnectionProblemSignInProviderKey = attribute.Key("gram.connection.problem.sign_in_provider")
 	// ConnectionProblemAppsKey are the names of the apps of a suspected connection problem, when it has at most two.
 	ConnectionProblemAppsKey = attribute.Key("gram.connection.problem.apps")
-	// ConnectionProblemTitleKey is the first line of a suspected connection problem's alert: organization and MCP server slugs, else project slug.
+	// ConnectionProblemTitleKey is the first line of a suspected connection problem's alert: the headline, the project, the servers when the headline does not name them, and the apps.
 	ConnectionProblemTitleKey = attribute.Key("gram.connection.problem.title")
-	// ConnectionProblemTextKey is a suspected connection problem's summary, cause and who fixes it, as alert sentences.
+	// ConnectionProblemTextKey is a suspected connection problem's "Cause:" alert line: the step that fails and the catalog's cause.
 	ConnectionProblemTextKey = attribute.Key("gram.connection.problem.text")
-	// ConnectionProblemTimesKey joins a suspected connection problem's first and last failure and last success, short, for alerts.
+	// ConnectionProblemTimesKey is a suspected connection problem's times alert line: since when and how long, the last failure, and the server's last recorded direct answer to anyone.
 	ConnectionProblemTimesKey = attribute.Key("gram.connection.problem.times")
-	// ConnectionProblemContextKey joins a suspected connection problem's labelled apps and sign-in provider, for alerts.
+	// ConnectionProblemContextKey is a suspected connection problem's "Fix:" alert line: who owns the fix, the catalog's advice for a shared reason, and the sign-in provider.
 	ConnectionProblemContextKey = attribute.Key("gram.connection.problem.context")
 	// ConnectionProblemAlertsCandidatesKey counts the projects a problem alerts run found with recent failures.
 	ConnectionProblemAlertsCandidatesKey = attribute.Key("gram.connection.problem_alerts.candidates")

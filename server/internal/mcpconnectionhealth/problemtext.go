@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts/attemptlog"
@@ -102,10 +104,8 @@ func headline(n names, p problems.Problem, scope string) string {
 	return fill(headlines[p.Rule][part], "{people}", fmt.Sprintf("%d people", p.People), "{scope}", scope, "{place}", place)
 }
 
-// fact states what failed in plain words, using the catalog's own sentences. For an alert it names
-// a service literally and always states that requests fail, so the failing stage is never left to
-// the catalog's sentence alone.
-func fact(n names, p problems.Problem, alert bool) string {
+// fact states what failed in plain words, using the catalog's own sentences.
+func fact(n names, p problems.Problem) string {
 	if stoppedConnections(p) {
 		return strings.Join(append(sharedAppFact(p, false), fill(factStopped, "{server}", scopeServer(n, p), "{days}", strconv.Itoa(int(problems.RecentUse/(24*time.Hour)))), AdminLookAdvice), " ")
 	}
@@ -127,9 +127,6 @@ func fact(n names, p problems.Problem, alert bool) string {
 	switch {
 	case p.Rule == problems.RuleSameService:
 		service = hostOf(p.Scope.Key)
-		if alert {
-			service = literal(service)
-		}
 		server, several = "servers using "+service, "the servers using "+service
 	case servers > 1 && named:
 		server = "these servers"
@@ -139,16 +136,16 @@ func fact(n names, p problems.Problem, alert bool) string {
 		server = "this server"
 	}
 	adminSentence := adminCause(p)
-	switch {
-	case p.Part == mcpconnectionattempts.PartAppSignIn && !slices.ContainsFunc(p.Episodes, func(e mcpconnectionattempts.FailingPerson) bool { return !problems.MissingConnection(e) }):
+	switch stageOf(p) {
+	case stageNoConnection:
 		if adminSentence == "" {
 			out = append(out, factNoConnection)
 		}
-	case p.Part == mcpconnectionattempts.PartAppSignIn && slices.ContainsFunc(p.Episodes, problems.MissingConnection):
+	case stageAppOrConnect:
 		out = append(out, factAppOrConnect)
-	case p.Part == mcpconnectionattempts.PartAppSignIn:
+	case stageAppSignIn:
 		out = append(out, factAppSignIn)
-	case allSavedCredential(p):
+	case stageServerAccess:
 		switch {
 		case adminSentence != "":
 			out = append(out, adminSentence)
@@ -156,17 +153,16 @@ func fact(n names, p problems.Problem, alert bool) string {
 		default:
 			out = append(out, fill(factSavedSignIn, "{service}", service))
 		}
-	case p.Part == mcpconnectionattempts.PartServiceSignIn && serviceFact(p) != "":
+	case stageServiceSignIn, stageRefused, stageServiceFails:
 		out = append(out, fill(serviceFact(p), "{service}", service, "{server}", server))
 	// What a server returned is not proof it is down: say what was recorded.
-	case adminSentence != "":
-		if alert {
+	case stageRequests:
+		if adminSentence == "" {
 			out = append(out, fill(factRequestsFail, "{server}", server))
+		} else {
+			out = append(out, adminSentence)
+			adminSentence = ""
 		}
-		out = append(out, adminSentence)
-		adminSentence = ""
-	default:
-		out = append(out, fill(factRequestsFail, "{server}", server))
 	}
 	if adminSentence != "" {
 		out = append(out, adminSentence)
@@ -188,38 +184,156 @@ func fact(n names, p problems.Problem, alert bool) string {
 	return strings.Join(out, " ")
 }
 
-// alertText words a problem for a staff alert: the headline, the fact and advice. Names are literal,
-// and a problem on the alert's one server calls it "this server", since the alert's title names it.
-func alertText(n names, p problems.Problem, onServer bool) string {
-	scope := scopeName(n, p)
-	switch {
-	case p.Scope.Kind == problems.ScopeServer && onServer:
-		scope = "this server"
-	case p.Scope.Kind == problems.ScopeService:
-		scope = literal(scope)
-	}
-	out := []string{headline(n, p, scope) + ".", fact(n, p, true)}
-	if advice := alertAdvice(p); advice != "" {
-		out = append(out, advice)
-	}
-	return strings.Join(slices.DeleteFunc(out, func(s string) bool { return s == "" }), " ")
-}
+// stage is the step a problem's people fail at, as the fact line words it.
+type stage int
 
-// alertAdvice is what the catalog tells everyone sharing one reason to do, else who to start with.
-// Connections that stopped after recent use get none: their fact already asks an admin to look.
-func alertAdvice(p problems.Problem) string {
-	if stoppedConnections(p) {
-		return ""
-	}
-	if len(p.Episodes) > 0 {
-		if meaning, ok := mcpconnectionattempts.MeaningOf(sharedReason(p)); ok && meaning.WhatToDo != "" {
-			return "Advice to people: " + meaning.WhatToDo
+const (
+	stageNoConnection stage = iota
+	stageAppOrConnect
+	stageAppSignIn
+	stageServerAccess
+	stageServiceSignIn
+	stageRefused
+	stageServiceFails
+	stageRequests
+)
+
+// stageOf is the step the fact line states for the problem.
+func stageOf(p problems.Problem) stage {
+	switch {
+	case p.Part == mcpconnectionattempts.PartAppSignIn && !slices.ContainsFunc(p.Episodes, func(e mcpconnectionattempts.FailingPerson) bool { return !problems.MissingConnection(e) }):
+		return stageNoConnection
+	case p.Part == mcpconnectionattempts.PartAppSignIn && slices.ContainsFunc(p.Episodes, problems.MissingConnection):
+		return stageAppOrConnect
+	case p.Part == mcpconnectionattempts.PartAppSignIn:
+		return stageAppSignIn
+	case allSavedCredential(p):
+		return stageServerAccess
+	case p.Part == mcpconnectionattempts.PartServiceSignIn:
+		switch serviceFact(p) {
+		case factServiceSignIn:
+			return stageServiceSignIn
+		case factRefused:
+			return stageRefused
+		case factServiceFails:
+			return stageServiceFails
 		}
 	}
-	if contact := p.WhoFixes.Contact(); contact != "" {
-		return "Point of contact: " + contact + "."
+	return stageRequests
+}
+
+// alertStages are the fact line's steps as short clauses, for a staff alert's cause.
+var alertStages = map[stage]string{
+	stageNoConnection:  "no usable account connection",
+	stageAppOrConnect:  "the app's sign-in to Speakeasy fails, or there is no usable account connection",
+	stageAppSignIn:     "the app's sign-in to Speakeasy fails",
+	stageServerAccess:  "the server's access to the service fails",
+	stageServiceSignIn: "sign-in to the service fails",
+	stageRefused:       "requests are refused",
+	stageServiceFails:  "connecting to the service fails",
+	stageRequests:      "requests are failing",
+}
+
+// alertStopped is factStopped in one sentence, for a staff alert's cause.
+const alertStopped = "their calls worked in the {days} days before, and now some find no usable account connection."
+
+// alertHeadline is the headline for a staff alert, with names literal.
+func alertHeadline(n names, p problems.Problem) string {
+	scope := scopeName(n, p)
+	if p.Scope.Kind == problems.ScopeService {
+		scope = literal(scope)
 	}
-	return ""
+	h := headline(n, p, scope)
+	if p.People == 1 {
+		h = strings.Replace(h, "1 people", "1 person", 1)
+	}
+	return h
+}
+
+// alertServers names the problem's servers, "on `a`", when the headline does not: by id when
+// one server's name cannot be read. Empty when it has none, or its scope is a server the headline names.
+func alertServers(n names, p problems.Problem, headline, serverID string) string {
+	if p.Scope.Kind == problems.ScopeServer {
+		if serverID != "" && strings.Contains(headline, "an MCP server") {
+			return "on " + literal(serverID)
+		}
+		return ""
+	}
+	phrase := serversPhrase(n, p)
+	if phrase == "an MCP server" && serverID != "" {
+		phrase = literal(serverID)
+	}
+	if phrase == "" || strings.Contains(headline, phrase) {
+		return ""
+	}
+	return "on " + phrase
+}
+
+// alertCause is the step that fails, then the catalog's cause under the fact line's rule, or that reasons differ.
+func alertCause(p problems.Problem) string {
+	if stoppedConnections(p) {
+		return "Cause: " + fill(alertStopped, "{days}", strconv.Itoa(int(problems.RecentUse/(24*time.Hour))))
+	}
+	out := "Cause: " + alertStages[stageOf(p)] + "."
+	if slices.ContainsFunc(p.Episodes, func(e mcpconnectionattempts.FailingPerson) bool { return e.Reason != p.Episodes[0].Reason }) {
+		return out + " Mixed reasons."
+	}
+	if cause := adminCause(p); cause != "" {
+		return out + " " + firstSentence(cause) + "."
+	}
+	return out
+}
+
+// alertFix is who owns the fix: the catalog's advice when everyone shares one reason,
+// unclear when reasons point at different owners, and an admin's look for connections that stopped.
+func alertFix(p problems.Problem) string {
+	if stoppedConnections(p) {
+		return "Fix: their admin should look"
+	}
+	var owners []mcpconnectionattempts.WhoFixes
+	for _, e := range p.Episodes {
+		if meaning, ok := mcpconnectionattempts.MeaningOf(e.Reason); ok && !slices.Contains(owners, meaning.WhoFixes) {
+			owners = append(owners, meaning.WhoFixes)
+		}
+	}
+	owner := p.WhoFixes.Contact()
+	switch {
+	case len(owners) > 1:
+		return "Fix: unclear, mixed reasons"
+	case owner == "":
+		return "Fix: unclear"
+	}
+	if len(p.Episodes) > 0 {
+		if meaning, ok := mcpconnectionattempts.MeaningOf(sharedReason(p)); ok {
+			if advice := steps(meaning.WhatToDo); advice != "" {
+				owner += " (" + advice + ")"
+			}
+		}
+	}
+	return "Fix: " + owner
+}
+
+// firstSentence is the first sentence of a catalog text, without its stop.
+func firstSentence(text string) string {
+	first, _, _ := strings.Cut(text, ". ")
+	return strings.TrimSuffix(strings.TrimSpace(first), ".")
+}
+
+// steps is the catalog's advice as one clause: each sentence lower-cased, joined by "; ", no stop.
+func steps(todo string) string {
+	var out []string
+	for sentence := range strings.SplitSeq(strings.TrimSpace(todo), ". ") {
+		sentence = strings.TrimSuffix(strings.TrimSpace(sentence), ".")
+		if sentence == "" {
+			continue
+		}
+		if !strings.HasPrefix(sentence, "Speakeasy") {
+			r, size := utf8.DecodeRuneInString(sentence)
+			sentence = string(unicode.ToLower(r)) + sentence[size:]
+		}
+		out = append(out, sentence)
+	}
+	return strings.Join(out, "; ")
 }
 
 // literal marks a name as code, so a chat renders it as written; a backtick is dropped so it cannot end the mark.

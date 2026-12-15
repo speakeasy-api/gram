@@ -533,59 +533,157 @@ func TestAdminCause_OnlyForOneSharedReasonOnOneServer(t *testing.T) {
 	require.Empty(t, adminCause(problems.Problem{}), "no episodes")
 }
 
-// A staff alert states where a problem fails, gives the catalog's advice for a shared reason and
-// otherwise names a contact, and keeps the dashboard's word on connections that stopped after use.
-func TestAlertText_StageAdviceAndContact(t *testing.T) {
+// A staff alert's lines: the headline with literal names and a bold count, the step that fails with
+// the catalog's cause under the fact line's rule, and who owns the fix.
+func TestAlertLines_EachStageOwnerAndShape(t *testing.T) {
 	t.Parallel()
 	wiki := uuid.New()
-	n := names{servers: map[string][]repo.ListServerNamesRow{wiki.String(): {{ID: wiki, Name: "`_wiki_`", Kind: "mcp"}}}, people: map[string]person{}}
-	ep := func(subject string, step mcpconnectionattempts.Step, reason mcpconnectionattempts.Code) mcpconnectionattempts.FailingPerson {
-		return mcpconnectionattempts.FailingPerson{Episode: mcpconnectionattempts.Episode{SubjectURN: subject, ServerKind: "mcp", ServerID: wiki.String(), Step: step.String(), Reason: reason.String(), OpeningReason: reason.String()}}
+	n := names{
+		servers: map[string][]repo.ListServerNamesRow{wiki.String(): {{ID: wiki, Name: "`wiki`", Kind: "mcp"}}},
+		people:  map[string]person{}, providers: map[string]string{},
+		hidden: &anonymous{labels: map[string]int{}, problemKey: nil, unnumbered: false},
+	}
+	ep := func(server uuid.UUID, step mcpconnectionattempts.Step, reason mcpconnectionattempts.Code) mcpconnectionattempts.FailingPerson {
+		return mcpconnectionattempts.FailingPerson{Episode: mcpconnectionattempts.Episode{SubjectURN: "user:" + uuid.NewString(), ServerKind: "mcp", ServerID: server.String(), Step: step.String(), Reason: reason.String(), OpeningReason: reason.String()}}
 	}
 	onWiki := func(part mcpconnectionattempts.Part, who mcpconnectionattempts.WhoFixes, episodes ...mcpconnectionattempts.FailingPerson) problems.Problem {
 		return problems.Problem{Rule: problems.RuleSameServer, Scope: problems.Scope{Kind: problems.ScopeServer, Key: wiki.String()}, Part: part, WhoFixes: who, People: len(episodes), Episodes: episodes}
 	}
-	meaning := func(code mcpconnectionattempts.Code) mcpconnectionattempts.Meaning {
-		m, ok := mcpconnectionattempts.MeaningOf(code.String())
-		require.True(t, ok)
-		return m
+	token, request, inbound := mcpconnectionattempts.StepProviderToken, mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.StepInboundToken
+	unreachable, rejected, limited := mcpconnectionattempts.CodeProviderUnreachable, mcpconnectionattempts.CodeProviderRejected, mcpconnectionattempts.CodeProviderRateLimited
+	unreachableCause := "Speakeasy could not reach the service or the server, or it did not answer in time."
+
+	cases := []struct {
+		name                          string
+		problem                       problems.Problem
+		headline, servers, cause, fix string
+	}{
+		{
+			name:     "service sign-in, one shared reason",
+			problem:  onWiki(mcpconnectionattempts.PartServiceSignIn, mcpconnectionattempts.WhoProvider, ep(wiki, token, unreachable), ep(wiki, token, unreachable)),
+			headline: "2 people can't connect to `wiki`",
+			cause:    "Cause: sign-in to the service fails. " + unreachableCause,
+			fix:      "Fix: the service provider, via their admin (wait a few minutes and try again)",
+		},
+		{
+			name:     "requests refused, each person reconnects",
+			problem:  onWiki(mcpconnectionattempts.PartServiceSignIn, mcpconnectionattempts.WhoPerson, ep(wiki, request, rejected), ep(wiki, request, rejected), ep(wiki, request, rejected)),
+			headline: "3 people can't connect to `wiki`",
+			cause:    "Cause: requests are refused. The server or the service rejected the person's saved access.",
+			fix:      "Fix: each person (reconnect; if it keeps happening, ask your admin)",
+		},
+		{
+			name:     "requests failing at the server",
+			problem:  onWiki(mcpconnectionattempts.PartServer, mcpconnectionattempts.WhoProvider, ep(wiki, request, unreachable), ep(wiki, request, unreachable)),
+			headline: "2 people can't connect to `wiki`",
+			cause:    "Cause: requests are failing. " + unreachableCause,
+			fix:      "Fix: the service provider, via their admin (wait a few minutes and try again)",
+		},
+		{
+			name:     "mixed reasons, one owner",
+			problem:  onWiki(mcpconnectionattempts.PartServer, mcpconnectionattempts.WhoProvider, ep(wiki, request, limited), ep(wiki, request, unreachable)),
+			headline: "2 people can't connect to `wiki`",
+			cause:    "Cause: requests are failing. Mixed reasons.",
+			fix:      "Fix: the service provider, via their admin",
+		},
+		{
+			name:     "mixed reasons and owners",
+			problem:  onWiki(mcpconnectionattempts.PartServiceSignIn, mcpconnectionattempts.WhoProvider, ep(wiki, request, rejected), ep(wiki, request, unreachable)),
+			headline: "2 people can't connect to `wiki`",
+			cause:    "Cause: requests are failing. Mixed reasons.",
+			fix:      "Fix: unclear, mixed reasons",
+		},
+		{
+			name:     "stopped after recent use",
+			problem:  onWiki(mcpconnectionattempts.PartAppSignIn, mcpconnectionattempts.WhoPerson, ep(wiki, inbound, mcpconnectionattempts.CodeInvalidRemoteSession), ep(wiki, inbound, mcpconnectionattempts.CodeInvalidRemoteSession)),
+			headline: "Connections to `wiki` stopped working for 2 people",
+			cause:    "Cause: their calls worked in the 7 days before, and now some find no usable account connection.",
+			fix:      "Fix: their admin should look",
+		},
+		{
+			name:     "the app's sign-in to Speakeasy",
+			problem:  onWiki(mcpconnectionattempts.PartAppSignIn, mcpconnectionattempts.WhoPerson, ep(wiki, request, mcpconnectionattempts.CodeInvalidBearerToken), ep(wiki, request, mcpconnectionattempts.CodeInvalidBearerToken)),
+			headline: "2 people can't sign in to `wiki`",
+			cause:    "Cause: the app's sign-in to Speakeasy fails. This server could not accept the sign-in the app presented.",
+			fix:      "Fix: each person (connect to the server again)",
+		},
+		{
+			name:     "a saved credential",
+			problem:  onWiki(mcpconnectionattempts.PartServiceSignIn, mcpconnectionattempts.WhoAdmin, ep(wiki, request, mcpconnectionattempts.CodeStaticKeyRejected), ep(wiki, request, mcpconnectionattempts.CodeStaticKeyRejected)),
+			headline: "2 people can't connect to `wiki`",
+			cause:    "Cause: the server's access to the service fails. The server, or the API one of its tools calls, rejected the credential saved for it.",
+			fix:      "Fix: their admin (update the key for this server)",
+		},
+		{
+			name: "a service across servers",
+			problem: problems.Problem{Rule: problems.RuleSameService, Scope: problems.Scope{Kind: problems.ScopeService, Key: "https://auth.example.com"}, Part: mcpconnectionattempts.PartServiceSignIn, WhoFixes: mcpconnectionattempts.WhoProvider, People: 2,
+				Episodes: []mcpconnectionattempts.FailingPerson{ep(wiki, token, unreachable), ep(uuid.New(), token, unreachable)}},
+			headline: "2 people can't connect to `auth.example.com`",
+			servers:  "on `wiki` and 1 other MCP server",
+			cause:    "Cause: sign-in to the service fails.",
+			fix:      "Fix: the service provider, via their admin (wait a few minutes and try again)",
+		},
+		{
+			name: "one person names the server once",
+			problem: problems.Problem{Rule: problems.RuleOnePerson, Scope: problems.Scope{Kind: problems.ScopePerson, Key: "user:a"}, Part: mcpconnectionattempts.PartServer, WhoFixes: mcpconnectionattempts.WhoProvider, People: 1,
+				Episodes: []mcpconnectionattempts.FailingPerson{ep(wiki, request, unreachable)}},
+			headline: "One person can't connect to `wiki`",
+			cause:    "Cause: requests are failing. " + unreachableCause,
+			fix:      "Fix: the service provider, via their admin (wait a few minutes and try again)",
+		},
+		{
+			name: "one app version on one server names the server",
+			problem: problems.Problem{Rule: problems.RuleSameAppVersion, Scope: problems.Scope{Kind: problems.ScopeAppVersion, Key: mcpconnectionattempts.FamilyCursor + "@2.0.1"}, Part: mcpconnectionattempts.PartAppSignIn, WhoFixes: mcpconnectionattempts.WhoPerson, People: 2,
+				Episodes: []mcpconnectionattempts.FailingPerson{ep(wiki, request, mcpconnectionattempts.CodeInvalidBearerToken), ep(wiki, request, mcpconnectionattempts.CodeInvalidBearerToken)}, SharedApp: problems.App{Family: mcpconnectionattempts.FamilyCursor, Version: "2.0.1"}},
+			headline: "2 people on Cursor 2.0.1 can't sign in",
+			servers:  "on `wiki`",
+			cause:    "Cause: the app's sign-in to Speakeasy fails. This server could not accept the sign-in the app presented.",
+			fix:      "Fix: each person (connect to the server again)",
+		},
+		{
+			name:     "an admin's shared reason keeps the whole next step",
+			problem:  onWiki(mcpconnectionattempts.PartServer, mcpconnectionattempts.WhoAdmin, ep(wiki, request, mcpconnectionattempts.CodeTunnelAtCapacity), ep(wiki, request, mcpconnectionattempts.CodeTunnelAtCapacity)),
+			headline: "2 people can't connect to `wiki`",
+			cause:    "Cause: requests are failing. The private connection's tunnel was too busy to take the request.",
+			fix:      "Fix: their admin (try again shortly; if it keeps happening, check the tunnel capacity)",
+		},
+		{
+			name:     "no reason recorded",
+			problem:  onWiki(mcpconnectionattempts.PartServer, mcpconnectionattempts.WhoNobody, mcpconnectionattempts.FailingPerson{Episode: mcpconnectionattempts.Episode{SubjectURN: "user:a", ServerKind: "mcp", ServerID: wiki.String()}}),
+			headline: "1 person can't connect to `wiki`",
+			cause:    "Cause: requests are failing.",
+			fix:      "Fix: unclear",
+		},
 	}
-	unreachable := meaning(mcpconnectionattempts.CodeProviderUnreachable)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, tc.headline, alertHeadline(n, tc.problem))
+			require.Equal(t, tc.servers, alertServers(n, tc.problem, tc.headline, ""))
+			require.Equal(t, tc.cause, alertCause(tc.problem))
+			require.Equal(t, tc.fix, alertFix(tc.problem))
+		})
+	}
+}
 
-	signIn := alertText(n, onWiki(mcpconnectionattempts.PartServiceSignIn, unreachable.WhoFixes,
-		ep("user:a", mcpconnectionattempts.StepProviderToken, mcpconnectionattempts.CodeProviderUnreachable), ep("user:b", mcpconnectionattempts.StepProviderToken, mcpconnectionattempts.CodeProviderUnreachable)), true)
-	request := alertText(n, onWiki(mcpconnectionattempts.PartServer, unreachable.WhoFixes,
-		ep("user:a", mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeProviderUnreachable), ep("user:b", mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeProviderUnreachable)), true)
-	require.Contains(t, signIn, "Signing in to the service fails.")
-	require.Contains(t, request, "Requests to this server are failing. "+unreachable.WhatHappenedForAdmin)
-	require.NotEqual(t, signIn, request, "the stage tells the two apart")
-	require.True(t, strings.HasPrefix(request, "2 people can't connect to this server. "), "the alert's title names the server")
-
-	limited := alertText(n, onWiki(mcpconnectionattempts.PartServer, mcpconnectionattempts.WhoProvider,
-		ep("user:a", mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeProviderRateLimited), ep("user:b", mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeProviderRateLimited)), true)
-	require.True(t, strings.HasSuffix(limited, " Advice to people: "+meaning(mcpconnectionattempts.CodeProviderRateLimited).WhatToDo), limited)
-	require.NotContains(t, limited, "Point of contact")
-
-	mixed := alertText(n, onWiki(mcpconnectionattempts.PartServer, mcpconnectionattempts.WhoProvider,
-		ep("user:a", mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeProviderRateLimited), ep("user:b", mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeProviderUnreachable)), true)
-	require.True(t, strings.HasSuffix(mixed, " Point of contact: "+mcpconnectionattempts.WhoProvider.Contact()+"."), mixed)
-	require.NotContains(t, mixed, "Advice to people")
-
-	stopped := onWiki(mcpconnectionattempts.PartAppSignIn, mcpconnectionattempts.WhoPerson,
-		ep("user:a", mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.CodeInvalidRemoteSession), ep("user:b", mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.CodeInvalidRemoteSession))
-	require.True(t, stoppedConnections(stopped))
-	stoppedText := alertText(n, stopped, true)
-	require.True(t, strings.HasSuffix(stoppedText, AdminLookAdvice), stoppedText)
-	require.NotContains(t, stoppedText, "Point of contact")
-	require.NotContains(t, stoppedText, "Advice to people")
-	require.Contains(t, stoppedText, "`_wiki_`", "the fact names the server as code")
-
-	elsewhere := alertText(n, onWiki(mcpconnectionattempts.PartServer, mcpconnectionattempts.WhoProvider, ep("user:a", mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeProviderUnreachable)), false)
-	require.True(t, strings.HasPrefix(elsewhere, "1 people can't connect to `_wiki_`. "), "without the server in the title, it is named")
-
-	service := alertText(n, problems.Problem{Rule: problems.RuleSameService, Scope: problems.Scope{Kind: problems.ScopeService, Key: "https://auth.example.com"}, Part: mcpconnectionattempts.PartServiceSignIn, WhoFixes: mcpconnectionattempts.WhoProvider, People: 1,
-		Episodes: []mcpconnectionattempts.FailingPerson{ep("user:a", mcpconnectionattempts.StepProviderToken, mcpconnectionattempts.CodeProviderUnreachable)}}, false)
-	require.Contains(t, service, "`auth.example.com`", "a host is code")
+// Every reason's cause line stays short: the step and at most one sentence of the catalog's cause.
+func TestAlertCause_StaysShortForEveryReason(t *testing.T) {
+	t.Parallel()
+	server := uuid.New()
+	longest := ""
+	for _, code := range mcpconnectionattempts.Codes() {
+		for _, step := range []mcpconnectionattempts.Step{mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.StepProviderToken, mcpconnectionattempts.StepInboundToken} {
+			for _, part := range []mcpconnectionattempts.Part{mcpconnectionattempts.PartServer, mcpconnectionattempts.PartServiceSignIn, mcpconnectionattempts.PartAppSignIn} {
+				e := mcpconnectionattempts.FailingPerson{Episode: mcpconnectionattempts.Episode{SubjectURN: "user:a", ServerKind: "mcp", ServerID: server.String(), Step: step.String(), Reason: code}}
+				cause := alertCause(problems.Problem{Rule: problems.RuleSameServer, Scope: problems.Scope{Kind: problems.ScopeServer, Key: server.String()}, Part: part, People: 1, Episodes: []mcpconnectionattempts.FailingPerson{e}})
+				require.LessOrEqual(t, strings.Count(cause, ". ")+1, 2, cause)
+				if len(cause) > len(longest) {
+					longest = cause
+				}
+			}
+		}
+	}
+	require.LessOrEqual(t, len(longest), 200, longest)
 }
 
 // The dashboard's fact line is unchanged by the alert's: it leaves the stage to the catalog's sentence.
@@ -596,6 +694,6 @@ func TestFact_DashboardKeepsTheCatalogSentenceAlone(t *testing.T) {
 	e := mcpconnectionattempts.FailingPerson{Episode: mcpconnectionattempts.Episode{SubjectURN: "user:a", ServerKind: "mcp", ServerID: wiki.String(), Step: mcpconnectionattempts.StepMCPRequest.String(), Reason: mcpconnectionattempts.CodeProviderUnreachable.String()}}
 	p := problems.Problem{Rule: problems.RuleSameServer, Scope: problems.Scope{Kind: problems.ScopeServer, Key: wiki.String()}, Part: mcpconnectionattempts.PartServer, People: 1, Episodes: []mcpconnectionattempts.FailingPerson{e}}
 	m, _ := mcpconnectionattempts.MeaningOf(mcpconnectionattempts.CodeProviderUnreachable.String())
-	require.Equal(t, m.WhatHappenedForAdmin, fact(n, p, false))
-	require.Equal(t, "Requests to this server are failing. "+m.WhatHappenedForAdmin, fact(n, p, true))
+	require.Equal(t, m.WhatHappenedForAdmin, fact(n, p))
+	require.Equal(t, "1 people can't connect to Wiki", headline(n, p, scopeName(n, p)))
 }

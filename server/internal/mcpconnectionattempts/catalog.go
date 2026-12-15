@@ -54,19 +54,19 @@ func (w WhoFixes) WhoToAsk() string {
 	}
 }
 
-// Contact names the party to start with, for staff: who owns the fix, not what fixes it.
+// Contact names who owns the fix in a few words, for staff alerts: who to start with, not what fixes it.
 func (w WhoFixes) Contact() string {
 	switch w {
 	case WhoPerson:
 		return "each person"
 	case WhoAdmin:
-		return "an organization admin"
+		return "their admin"
 	case WhoProvider:
-		return "the service provider, through an organization admin"
+		return "the service provider, via their admin"
 	case WhoApp:
-		return "the team that makes the AI app"
+		return "the app's maker"
 	case WhoSpeakeasy:
-		return "Speakeasy support"
+		return "Speakeasy"
 	case WhoNobody:
 		return ""
 	default:
