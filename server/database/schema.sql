@@ -7067,6 +7067,13 @@ ON remote_sessions (updated_at, id)
 WHERE deleted IS FALSE
   AND (refresh_token_encrypted IS NOT NULL OR refresh_token_org_encrypted IS NOT NULL)
   AND auto_refresh IS TRUE;
+-- The keepalive claim without the auto_refresh condition: automatic refresh is
+-- always on (AIM-1242), so ClaimDueRemoteSessionRefreshCandidates no longer
+-- filters on auto_refresh and cannot use the two indexes above.
+CREATE INDEX IF NOT EXISTS remote_sessions_refresh_keepalive_due_v3_idx
+ON remote_sessions (updated_at, id)
+WHERE deleted IS FALSE
+  AND (refresh_token_encrypted IS NOT NULL OR refresh_token_org_encrypted IS NOT NULL);
 CREATE INDEX IF NOT EXISTS remote_sessions_recheck_due_v2_idx
 ON remote_sessions ((COALESCE(last_validated_at, created_at)), id)
 WHERE deleted IS FALSE
