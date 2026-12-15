@@ -390,6 +390,31 @@ func (q *Queries) DeleteMCPServerToolMetadata(ctx context.Context, arg DeleteMCP
 	return i, err
 }
 
+const getMCPServerBackingToolset = `-- name: GetMCPServerBackingToolset :one
+SELECT t.id AS toolset_id
+FROM mcp_servers AS s
+LEFT JOIN toolsets AS t
+  ON t.id = s.toolset_id
+ AND t.project_id = s.project_id
+ AND t.deleted IS FALSE
+WHERE s.id = $1 AND s.project_id = $2 AND s.deleted IS FALSE
+`
+
+type GetMCPServerBackingToolsetParams struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+}
+
+// The toolset that backs a live MCP server in the project, when that toolset
+// is live and in the same project. NULL for a server with no backing toolset,
+// or one whose toolset is deleted or belongs to another project.
+func (q *Queries) GetMCPServerBackingToolset(ctx context.Context, arg GetMCPServerBackingToolsetParams) (uuid.NullUUID, error) {
+	row := q.db.QueryRow(ctx, getMCPServerBackingToolset, arg.ID, arg.ProjectID)
+	var toolset_id uuid.NullUUID
+	err := row.Scan(&toolset_id)
+	return toolset_id, err
+}
+
 const getMCPServerByIDAndOrganizationID = `-- name: GetMCPServerByIDAndOrganizationID :one
 SELECT m.id, m.project_id, m.name, m.slug, m.environment_id, m.user_session_issuer_id, m.remote_session_issuer_id, m.remote_mcp_server_id, m.tunneled_mcp_server_id, m.toolset_id, m.unproxied_mcp_server_id, m.builtin_backend, m.tool_variations_group_id, m.visibility, m.network_access_mode, m.requires_upstream_auth, m.setup_guide_completed_at, m.skills_audience, m.created_at, m.updated_at, m.deleted_at, m.deleted
 FROM mcp_servers AS m

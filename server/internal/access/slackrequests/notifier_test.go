@@ -143,12 +143,16 @@ func (d *fakeDecider) DecideAccessRequestAs(_ context.Context, input access.Deci
 type fakeResponder struct {
 	mu      sync.Mutex
 	replies []slackdm.ResponseMessage
+	// ctxErrs records the reply context's error at each reply. A reply sent
+	// on an ended context never reaches Slack.
+	ctxErrs []error
 }
 
-func (r *fakeResponder) Respond(_ context.Context, _ string, message slackdm.ResponseMessage) error {
+func (r *fakeResponder) Respond(ctx context.Context, _ string, message slackdm.ResponseMessage) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.replies = append(r.replies, message)
+	r.ctxErrs = append(r.ctxErrs, ctx.Err())
 	return nil
 }
 
@@ -178,7 +182,7 @@ func newClickFixture(t *testing.T) *clickFixture {
 	require.NoError(t, err)
 	message := f.messages(t, target)[0]
 	decider := &fakeDecider{f: f, t: t, mu: sync.Mutex{}, inputs: nil, err: nil}
-	responder := &fakeResponder{mu: sync.Mutex{}, replies: nil}
+	responder := &fakeResponder{mu: sync.Mutex{}, replies: nil, ctxErrs: nil}
 	return &clickFixture{
 		fixture:   f,
 		target:    target,

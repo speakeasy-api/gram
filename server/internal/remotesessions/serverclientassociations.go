@@ -20,6 +20,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
+	"github.com/speakeasy-api/gram/server/internal/mcpservers/serveraccess"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
 	upstreamclientsrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/repo"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
@@ -46,10 +47,35 @@ func (s *Service) ListServerClientAssociations(ctx context.Context, payload *gen
 	if err != nil || serverID == uuid.Nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid mcp_server_id").LogWarn(ctx, logger)
 	}
-	if err := s.authz.Require(ctx, authz.MCPServer(authz.MCPServerIDOf(serverID), authz.ProjectIDOf(*authCtx.ProjectID)).Read()); err != nil {
+	// Read on the server or on the toolset that backs it, the rule the hosted
+	// "No upstream authentication" action uses, so a writer of the backing
+	// toolset sees the registrations that action depends on. The check runs
+	// before the transaction, so no connection is held while it is decided.
+	readCheck, checked, err := serveraccess.ServerOrToolsetCheck(ctx, s.db, *authCtx.ProjectID, serverID, authz.MCPServerRef.Read)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "build MCP server read check").LogError(ctx, logger)
+	}
+	if err := s.authz.Require(ctx, readCheck); err != nil {
 		return nil, err
 	}
-	server, err := mcpserversrepo.New(s.db).GetMCPServerByIDAndProjectID(ctx, mcpserversrepo.GetMCPServerByIDAndProjectIDParams{
+
+	// One snapshot answers which toolset backs the server and what the server
+	// shows. A server whose backing differs from the one the check named is
+	// refused, so a server rebound after the check is never listed under the
+	// check its former toolset passed.
+	dbtx, err := s.db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly, DeferrableMode: pgx.NotDeferrable, BeginQuery: "", CommitQuery: ""})
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "begin transaction").LogError(ctx, logger)
+	}
+	defer o11y.NoLogDefer(func() error { return dbtx.Rollback(ctx) })
+	_, current, err := serveraccess.ServerOrToolsetCheck(ctx, dbtx, *authCtx.ProjectID, serverID, authz.MCPServerRef.Read)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "read MCP server backing").LogError(ctx, logger)
+	}
+	if current != checked {
+		return nil, oops.E(oops.CodeConflict, nil, "This server's toolset changed. Reload and try again.").LogWarn(ctx, logger)
+	}
+	server, err := mcpserversrepo.New(dbtx).GetMCPServerByIDAndProjectID(ctx, mcpserversrepo.GetMCPServerByIDAndProjectIDParams{
 		ID:        serverID,
 		ProjectID: *authCtx.ProjectID,
 	})
@@ -62,7 +88,7 @@ func (s *Service) ListServerClientAssociations(ctx context.Context, payload *gen
 
 	requiredClientIDs := []string{}
 	if server.UserSessionIssuerID.Valid {
-		q := repo.New(s.db)
+		q := repo.New(dbtx)
 		bound, err := q.ListRemoteSessionClientsForUserSessionIssuer(ctx, repo.ListRemoteSessionClientsForUserSessionIssuerParams{
 			UserSessionIssuerID: server.UserSessionIssuerID.UUID,
 			ProjectID:           conv.ToNullUUID(*authCtx.ProjectID),
@@ -83,7 +109,7 @@ func (s *Service) ListServerClientAssociations(ctx context.Context, payload *gen
 		requiredClientIDs = uuidStrings(required)
 	}
 
-	rows, err := upstreamclientsrepo.New(s.db).ListMCPServerRemoteSessionClients(ctx, upstreamclientsrepo.ListMCPServerRemoteSessionClientsParams{
+	rows, err := upstreamclientsrepo.New(dbtx).ListMCPServerRemoteSessionClients(ctx, upstreamclientsrepo.ListMCPServerRemoteSessionClientsParams{
 		McpServerID: serverID,
 		ProjectID:   *authCtx.ProjectID,
 	})

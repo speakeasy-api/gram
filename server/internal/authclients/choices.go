@@ -40,6 +40,9 @@ func (s *Service) ListMcpServerAuthClientChoices(ctx context.Context, payload *g
 		}
 		return nil, oops.E(oops.CodeUnexpected, err, "get mcp server").LogError(ctx, logger)
 	}
+	// The same check agent-key issuance applies when it records a choice
+	// (keys.recordAgentKeyAuthClientChoices), so a listed choice can be
+	// recorded. Hosted servers offer no auth clients.
 	if err := s.authz.Require(ctx, authz.MCPServer(authz.MCPServerIDOf(server.ID), authz.ProjectIDOf(server.ProjectID)).Connect()); err != nil {
 		return nil, err
 	}

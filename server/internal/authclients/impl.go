@@ -31,6 +31,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/encryption"
+	"github.com/speakeasy-api/gram/server/internal/mcpservers/serveraccess"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/visibility"
 	"github.com/speakeasy-api/gram/server/internal/middleware"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
@@ -347,7 +348,7 @@ func (s *Service) SetMcpServerUpstreamAuthRequirement(ctx context.Context, paylo
 		if payload.RequiresUpstreamAuth {
 			return nil, oops.E(oops.CodeBadRequest, nil, "Assign a Client to require authentication for this hosted server.").LogWarn(ctx, logger)
 		}
-		return s.setHostedNoUpstream(ctx, logger, authCtx, server.ProjectID, server.ID, server.ToolsetID.UUID)
+		return s.setHostedNoUpstream(ctx, logger, authCtx, server.ProjectID, server.ID)
 	}
 
 	// The requested requirement is ignored: whether the upstream needs
@@ -376,6 +377,20 @@ func (s *Service) require(ctx context.Context, permission func(authz.OrgRef) aut
 	}
 
 	return authCtx, logger, nil
+}
+
+// requireServer requires one permission on an MCP server that this service
+// manages, by serveraccess.ServerOrToolsetCheck. It returns the backing
+// toolset the check named, if any.
+func (s *Service) requireServer(ctx context.Context, logger *slog.Logger, projectID, serverID uuid.UUID, permission func(authz.MCPServerRef) authz.Check) (uuid.NullUUID, error) {
+	check, toolsetID, err := serveraccess.ServerOrToolsetCheck(ctx, s.db, projectID, serverID, permission)
+	if err != nil {
+		return uuid.NullUUID{UUID: uuid.Nil, Valid: false}, oops.E(oops.CodeUnexpected, err, "build mcp server check").LogError(ctx, logger)
+	}
+	if err := s.authz.Require(ctx, check); err != nil {
+		return uuid.NullUUID{UUID: uuid.Nil, Valid: false}, err
+	}
+	return toolsetID, nil
 }
 
 func (s *Service) serverAuthentication(ctx context.Context, queries *repo.Queries, organizationID string, server repo.ListOrganizationMCPServersByIDRow, logger *slog.Logger) (*types.McpServerAuthentication, error) {

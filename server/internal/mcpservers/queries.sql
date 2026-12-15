@@ -90,6 +90,18 @@ WHERE ms.toolset_id = @toolset_id::uuid
 ORDER BY ms.created_at, ms.id
 LIMIT 2;
 
+-- name: GetMCPServerBackingToolset :one
+-- The toolset that backs a live MCP server in the project, when that toolset
+-- is live and in the same project. NULL for a server with no backing toolset,
+-- or one whose toolset is deleted or belongs to another project.
+SELECT t.id AS toolset_id
+FROM mcp_servers AS s
+LEFT JOIN toolsets AS t
+  ON t.id = s.toolset_id
+ AND t.project_id = s.project_id
+ AND t.deleted IS FALSE
+WHERE s.id = @id AND s.project_id = @project_id AND s.deleted IS FALSE;
+
 -- name: LockMCPServerByIDAndProjectID :one
 SELECT *
 FROM mcp_servers

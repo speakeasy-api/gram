@@ -23,10 +23,18 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/slackdm"
 )
 
-// clickTimeout bounds deciding a click and replying to it. The click is
-// acknowledged first, and Slack takes replies through response_url for 30
+// clickTimeout bounds deciding a click and reloading the request. The click
+// is acknowledged first, and Slack takes replies through response_url for 30
 // minutes, so this only has to stop a stuck click from running forever.
 const clickTimeout = time.Minute
+
+// reconcileTimeout bounds reading a timed-out click's request again.
+const reconcileTimeout = 10 * time.Second
+
+// replyTimeout bounds sending the reply. It starts when the decision and any
+// reconciliation end, so a click whose decision, reload or reconciliation
+// used up its own deadline still replies.
+const replyTimeout = 15 * time.Second
 
 // Decider decides access requests. access.Service re-checks that the decider
 // is an organization administrator and not the requester.
@@ -43,6 +51,7 @@ type Interactions struct {
 	responder     slackdm.Responder
 	signingSecret string
 	now           func() time.Time
+	clickTimeout  time.Duration
 }
 
 // NewInteractions builds the click handler. signingSecret is the Slack app's
@@ -56,6 +65,7 @@ func NewInteractions(logger *slog.Logger, cards *Cards, decider Decider, respond
 		responder:     responder,
 		signingSecret: signingSecret,
 		now:           time.Now,
+		clickTimeout:  clickTimeout,
 	}
 }
 
@@ -147,27 +157,37 @@ func (h *Interactions) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.logger.WarnContext(ctx, "acknowledge Slack interaction early", attr.SlogError(err))
 	}
 	// Slack may close the connection once it has the 200; the decision and
-	// the reply still have to finish.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), clickTimeout)
-	defer cancel()
-	reply := h.handleClick(ctx, payload, action.ActionID, action.Value)
+	// the reply still have to finish. The reply gets its own deadline, so a
+	// click whose decision or reload timed out still replies.
+	detached := context.WithoutCancel(ctx)
+	clickCtx, cancelClick := context.WithTimeout(detached, h.clickTimeout)
+	reply, click := h.handleClick(clickCtx, payload, action.ActionID, action.Value)
+	timedOut := clickCtx.Err() != nil
+	cancelClick()
+	if timedOut && click != nil {
+		reconcileCtx, cancelReconcile := context.WithTimeout(detached, reconcileTimeout)
+		reply = h.reconcileTimedOut(reconcileCtx, *click)
+		cancelReconcile()
+	}
+	ctx, cancelReply := context.WithTimeout(detached, replyTimeout)
+	defer cancelReply()
 	if err := h.responder.Respond(ctx, payload.ResponseURL, reply); err != nil {
 		h.logger.WarnContext(ctx, "reply to Slack interaction", attr.SlogSlackTeamID(payload.Team.ID), attr.SlogError(err))
 	}
 }
 
-func (h *Interactions) handleClick(ctx context.Context, payload clickPayload, actionID, value string) slackdm.ResponseMessage {
+func (h *Interactions) handleClick(ctx context.Context, payload clickPayload, actionID, value string) (slackdm.ResponseMessage, *resolvedClick) {
 	found, err := repo.New(h.db).GetAccessRequestMessageBySlackMessage(ctx, repo.GetAccessRequestMessageBySlackMessageParams{
 		SlackTeamID:    conv.ToPGText(payload.Team.ID),
 		SlackChannelID: conv.ToPGText(payload.Container.ChannelID),
 		SlackMessageTs: conv.ToPGText(payload.Container.MessageTS),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return slackdm.Ephemeral("This access request is no longer available.")
+		return slackdm.Ephemeral("This access request is no longer available."), nil
 	}
 	if err != nil {
 		h.logger.ErrorContext(ctx, "look up access request DM", attr.SlogError(err))
-		return slackdm.Ephemeral("Something went wrong. Try again, or decide in Speakeasy.")
+		return slackdm.Ephemeral("Something went wrong. Try again, or decide in Speakeasy."), nil
 	}
 	message := found.AccessRequestMessage
 	requestID, err := uuid.Parse(value)
@@ -180,16 +200,17 @@ func (h *Interactions) handleClick(ctx context.Context, payload clickPayload, ac
 	// comes from that Slack user and names the request the DM was sent for.
 	if !ok || message.Kind != kindDM || message.SlackUserID.String != payload.User.ID || message.AccessRequestID != requestID {
 		h.logger.WarnContext(ctx, "reject Slack click from another user", attr.SlogSlackTeamID(payload.Team.ID))
-		return slackdm.Ephemeral("Only the administrator this message was sent to can decide here.")
+		return slackdm.Ephemeral("Only the administrator this message was sent to can decide here."), nil
 	}
 	target := Target{OrganizationID: message.OrganizationID, RequestID: message.AccessRequestID}
 	logger := h.logger.With(attr.SlogOrganizationID(message.OrganizationID), attr.SlogUserID(message.RecipientUserID))
+	click := &resolvedClick{target: target, logger: logger, recipientUserID: message.RecipientUserID}
 
 	// A request that has left pending is shown as it stands, whatever the
 	// menu says, so a stale card never keeps its details or buttons.
 	current, err := h.cards.request(ctx, target)
 	if err == nil && access.EffectiveAccessRequestStatus(current.AccessRequest, h.now()) != access.AccessRequestStatusPending {
-		return h.replaceWithCurrent(ctx, logger, target, message.RecipientUserID)
+		return h.replaceWithCurrent(ctx, logger, target, message.RecipientUserID), click
 	}
 
 	approve := actionID == actionAllow
@@ -197,7 +218,7 @@ func (h *Interactions) handleClick(ctx context.Context, payload clickPayload, ac
 	switch {
 	case window == endOfDayKey:
 		if endOfDay.Sub(h.now()) < access.MinEndOfDayLead {
-			return slackdm.Ephemeral("This request's end of day has passed or is too close. Pick a duration instead.")
+			return slackdm.Ephemeral("This request's end of day has passed or is too close. Pick a duration instead."), click
 		}
 		deadline = endOfDay
 	case approve:
@@ -216,22 +237,48 @@ func (h *Interactions) handleClick(ctx context.Context, payload clickPayload, ac
 	var shareable *oops.ShareableError
 	switch {
 	case errors.Is(err, access.ErrAccessRequestSelfDecision):
-		return slackdm.Ephemeral("You made this request, so another administrator has to decide it.")
+		return slackdm.Ephemeral("You made this request, so another administrator has to decide it."), click
 	case errors.Is(err, access.ErrAccessRequestNotAdmin):
-		return slackdm.Ephemeral("You are no longer an organization administrator, so you cannot decide this request.")
+		return slackdm.Ephemeral("You are no longer an organization administrator, so you cannot decide this request."), click
 	case errors.Is(err, access.ErrAccessRequestNotFound):
-		return slackdm.Ephemeral("This access request no longer exists.")
+		return slackdm.Ephemeral("This access request no longer exists."), click
 	case errors.Is(err, access.ErrAccessRequestNotPending):
-		return h.replaceWithCurrent(ctx, logger, target, message.RecipientUserID)
+		return h.replaceWithCurrent(ctx, logger, target, message.RecipientUserID), click
 	case errors.As(err, &shareable) && shareable.Code != oops.CodeUnexpected:
 		// A refusal the temporary grant rules give, such as access the
 		// requester already holds: tell the clicker why.
-		return slackdm.Ephemeral("This request could not be approved: " + shareable.Error() + ". Decide it in Speakeasy instead.")
+		return slackdm.Ephemeral("This request could not be approved: " + shareable.Error() + ". Decide it in Speakeasy instead."), click
 	case err != nil:
 		logger.ErrorContext(ctx, "decide access request from Slack", attr.SlogError(err))
+		return slackdm.Ephemeral("Something went wrong. Try again, or decide in Speakeasy."), click
+	}
+	return h.replaceWithCurrent(ctx, logger, target, message.RecipientUserID), click
+}
+
+// resolvedClick is a click that passed the checks naming its request and the
+// administrator it may decide for.
+type resolvedClick struct {
+	target          Target
+	logger          *slog.Logger
+	recipientUserID string
+}
+
+// reconcileTimedOut chooses the reply for a click whose decision or reload
+// ran out of time. The decision may have committed even though the click did
+// not learn of it, so the request is read again first. A request that has
+// left pending is shown as it stands. Otherwise the reply is an ephemeral
+// note and the card stays as it is: a pending request keeps working buttons,
+// and the notifier updates the card when the request is decided.
+func (h *Interactions) reconcileTimedOut(ctx context.Context, click resolvedClick) slackdm.ResponseMessage {
+	current, err := h.cards.request(ctx, click.target)
+	if err != nil {
+		click.logger.ErrorContext(ctx, "reload access request after a timed-out Slack click", attr.SlogError(err))
+		return slackdm.Ephemeral("This took too long. Check the request in Speakeasy before trying again.")
+	}
+	if access.EffectiveAccessRequestStatus(current.AccessRequest, h.now()) == access.AccessRequestStatusPending {
 		return slackdm.Ephemeral("Something went wrong. Try again, or decide in Speakeasy.")
 	}
-	return h.replaceWithCurrent(ctx, logger, target, message.RecipientUserID)
+	return h.replaceWithCurrent(ctx, click.logger, click.target, click.recipientUserID)
 }
 
 // replaceWithCurrent shows the request as it stands, or a closed card when

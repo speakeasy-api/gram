@@ -14,21 +14,19 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
+	"github.com/speakeasy-api/gram/server/internal/mcpservers/serveraccess"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
 // setHostedNoUpstream records that a hosted server needs no upstream
-// authentication. The caller needs mcp:write on the server, named by its own
-// id or by the toolset it serves, the id MCP management grants and approved
-// access requests use for a hosted server. A block on either id refuses.
-func (s *Service) setHostedNoUpstream(ctx context.Context, logger *slog.Logger, auth *contextvalues.AuthContext, projectID, serverID, toolsetID uuid.UUID) (*types.McpServerAuthentication, error) {
-	project := authz.ProjectIDOf(projectID)
-	if err := s.authz.Require(ctx, authz.Either(
-		authz.MCPServer(authz.MCPServerIDOf(serverID), project).Write(),
-		authz.MCPServer(authz.MCPServerIDOf(toolsetID), project).Write(),
-	)); err != nil {
+// authentication. The caller needs mcp:write on the server by the rule
+// serveraccess.ServerOrToolsetCheck evaluates: on the server's own id or on
+// the toolset that backs it, with no effective block on either.
+func (s *Service) setHostedNoUpstream(ctx context.Context, logger *slog.Logger, auth *contextvalues.AuthContext, projectID, serverID uuid.UUID) (*types.McpServerAuthentication, error) {
+	toolsetID, err := s.requireServer(ctx, logger, projectID, serverID, authz.MCPServerRef.Write)
+	if err != nil {
 		return nil, err
 	}
 	tx, err := s.db.Begin(ctx)
@@ -44,10 +42,15 @@ func (s *Service) setHostedNoUpstream(ctx context.Context, logger *slog.Logger, 
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "lock hosted server").LogError(ctx, logger)
 	}
-	// The permission was checked against the toolset read before the lock. A
-	// server that serves a different toolset, or none, at the lock is refused
-	// rather than written under that check.
-	if !server.ToolsetID.Valid || server.ToolsetID.UUID != toolsetID {
+	// The permission check read the server's backing before the lock. Read it
+	// again under the lock: a server whose backing changed in between,
+	// including gaining or losing an eligible toolset, is refused rather than
+	// written under a check that did not name its current toolset.
+	_, locked, err := serveraccess.ServerOrToolsetCheck(ctx, tx, projectID, serverID, authz.MCPServerRef.Write)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "read hosted server backing").LogError(ctx, logger)
+	}
+	if locked != toolsetID || !server.ToolsetID.Valid {
 		return nil, oops.E(oops.CodeConflict, nil, "This server's toolset changed. Reload settings and try again.").LogWarn(ctx, logger)
 	}
 	if err := setHostedNoUpstream(ctx, tx, auth.ActiveOrganizationID, projectID, serverID); err != nil {
