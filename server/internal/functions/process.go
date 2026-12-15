@@ -232,6 +232,10 @@ func (p *ToolExtractor) Do(
 		return nil, oops.E(oops.CodeBadRequest, oops.Permanent(err), "%s: error parsing manifest file", slug).LogError(ctx, logger, attrError)
 	}
 
+	if err := validateManifestV0VariableNameGrammar(manifest.V0); err != nil {
+		return nil, oops.E(oops.CodeBadRequest, oops.Permanent(err), "%s: manifest.json declares invalid variable names: %s", slug, err.Error()).LogError(ctx, logger, attrError)
+	}
+
 	dbtx, err := p.db.Begin(ctx)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "%s: error opening database transaction", slug).LogError(ctx, p.logger, attrError)

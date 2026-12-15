@@ -244,8 +244,13 @@ type operationTask[O any, P any] struct {
 	// securitySchemes holds the document's supported security schemes keyed
 	// by their name in components.securitySchemes.
 	securitySchemes map[string]*repo.CreateHTTPSecurityParams
-	serverEnvVar    string
-	defaultServer   *string
+	// skippedSecuritySchemes holds the document's security schemes that were
+	// skipped because their key or a variable name derived from them is
+	// outside constants.VariableNamePattern, keyed by their name in
+	// components.securitySchemes.
+	skippedSecuritySchemes map[string]skippedSecurityScheme
+	serverEnvVar           string
+	defaultServer          *string
 }
 
 type operationMetadata[T any] struct {

@@ -33,6 +33,7 @@ import (
 
 	"github.com/speakeasy-api/gram/server/gen/types"
 	"github.com/speakeasy-api/gram/server/internal/attr"
+	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/deployments/repo"
 	"github.com/speakeasy-api/gram/server/internal/inv"
@@ -276,7 +277,7 @@ func extractDocumentSpeakeasy(
 		return nil, fmt.Errorf("%w: %w", errSerializeGlobalSecurity, err)
 	}
 
-	securitySchemes, securitySchemeErrors := extractSecuritySchemesSpeakeasy(ctx, logger, docInfo, doc, task)
+	securitySchemes, skippedSecuritySchemes, securitySchemeErrors := extractSecuritySchemesSpeakeasy(ctx, logger, docInfo, doc, task)
 
 	globalServerEnvVar := strcase.ToSNAKE(string(docInfo.Slug) + "_SERVER_URL")
 	globalDefaultServer := extractDefaultServerSpeakeasy(ctx, logger, docInfo, doc.GetServers())
@@ -420,16 +421,17 @@ func extractDocumentSpeakeasy(
 						openapi.Operation,
 						openapi.ReferencedParameter,
 					]{
-						extractTask:      task,
-						method:           item.method,
-						path:             item.path,
-						opID:             item.opID,
-						operation:        item.operation,
-						sharedParameters: item.sharedParameters,
-						globalSecurity:   globalSecurity,
-						securitySchemes:  securitySchemes,
-						serverEnvVar:     globalServerEnvVar,
-						defaultServer:    globalDefaultServer,
+						extractTask:            task,
+						method:                 item.method,
+						path:                   item.path,
+						opID:                   item.opID,
+						operation:              item.operation,
+						sharedParameters:       item.sharedParameters,
+						globalSecurity:         globalSecurity,
+						securitySchemes:        securitySchemes,
+						skippedSecuritySchemes: skippedSecuritySchemes,
+						serverEnvVar:           globalServerEnvVar,
+						defaultServer:          globalDefaultServer,
 					}
 
 					def, events, err := extractToolDefSpeakeasy(
@@ -629,20 +631,43 @@ func operationOptsOutOfSecurity(op *openapi.Operation) bool {
 // belong to the gateway for an operation with the serialized security
 // requirements security: the reserved headers and the parameters that its API
 // key security schemes place credentials in.
-func gatewayOwnedParameters(security []byte, schemes map[string]*repo.CreateHTTPSecurityParams) (*toolparams.GatewayOwned, error) {
+func gatewayOwnedParameters(security []byte, schemes map[string]*repo.CreateHTTPSecurityParams, skipped map[string]skippedSecurityScheme) (*toolparams.GatewayOwned, error) {
 	owned := toolparams.NewGatewayOwned()
 	keys, _, err := toolsecurity.ParseHTTPToolSecurityKeys(security)
 	if err != nil {
 		return nil, fmt.Errorf("parse security requirements: %w", err)
 	}
 	for _, key := range keys {
-		scheme := schemes[key]
-		if scheme == nil || scheme.Type.String != "apiKey" {
+		if scheme := schemes[key]; scheme != nil && scheme.Type.String == "apiKey" {
+			owned.AddAPIKey(scheme.InPlacement.String, scheme.Name.String)
 			continue
 		}
-		owned.AddAPIKey(scheme.InPlacement.String, scheme.Name.String)
+		if scheme, ok := skipped[key]; ok && scheme.apiKeyName != "" {
+			owned.AddAPIKey(scheme.apiKeyIn, scheme.apiKeyName)
+		}
 	}
 	return owned, nil
+}
+
+// skippedSecurityScheme is a security scheme skipped because its key, or a
+// variable name derived from it, is outside constants.VariableNamePattern.
+type skippedSecurityScheme struct {
+	// apiKeyIn is where an apiKey scheme carries its credential. It is empty
+	// for other scheme types.
+	apiKeyIn string
+
+	// apiKeyName is the parameter that carries an apiKey scheme's credential.
+	// It is empty for other scheme types.
+	apiKeyName string
+}
+
+// newSkippedSecurityScheme records the credential carrier of a skipped
+// scheme, so operations still treat that parameter as a credential.
+func newSkippedSecurityScheme(sec *openapi.SecurityScheme) skippedSecurityScheme {
+	if sec.GetType() != openapi.SecuritySchemeTypeAPIKey {
+		return skippedSecurityScheme{apiKeyIn: "", apiKeyName: ""}
+	}
+	return skippedSecurityScheme{apiKeyIn: sec.GetIn().String(), apiKeyName: sec.GetName()}
 }
 
 func serializeSecuritySpeakeasy(security []*openapi.SecurityRequirement) ([]byte, error) {
@@ -674,14 +699,58 @@ func serializeSecuritySpeakeasy(security []*openapi.SecurityRequirement) ([]byte
 	return bs, nil
 }
 
-func extractSecuritySchemesSpeakeasy(ctx context.Context, logger *slog.Logger, docInfo *types.OpenAPIv3DeploymentAsset, doc *openapi.OpenAPI, task ToolExtractorTask) (map[string]*repo.CreateHTTPSecurityParams, []error) {
+// withoutSkippedSecuritySchemes removes from a serialized security
+// requirement list every alternative that needs a skipped scheme, so a tool
+// never carries a requirement it has no credentials for. When every
+// alternative needs a skipped scheme, the operation is skipped instead. A list
+// with no alternatives, or no skipped schemes, is returned unchanged.
+func withoutSkippedSecuritySchemes(security []byte, skipped map[string]skippedSecurityScheme) ([]byte, error) {
+	if len(skipped) == 0 || len(security) == 0 {
+		return security, nil
+	}
+
+	var alternatives []map[string][]string
+	if err := json.Unmarshal(security, &alternatives); err != nil {
+		return nil, fmt.Errorf("read operation security: %w", err)
+	}
+	if len(alternatives) == 0 {
+		return security, nil
+	}
+
+	kept := slices.DeleteFunc(slices.Clone(alternatives), func(alternative map[string][]string) bool {
+		for key := range alternative {
+			if _, ok := skipped[key]; ok {
+				return true
+			}
+		}
+		return false
+	})
+	if len(kept) == len(alternatives) {
+		return security, nil
+	}
+	if len(kept) == 0 {
+		return nil, tagError("security-scheme-skipped", "every security requirement of the operation needs a skipped security scheme")
+	}
+
+	bs, err := json.Marshal(kept)
+	if err != nil {
+		return nil, fmt.Errorf("write operation security: %w", err)
+	}
+	return bs, nil
+}
+
+// extractSecuritySchemesSpeakeasy converts the document's security schemes.
+// It also returns the schemes skipped because their key or a variable name
+// derived from it is outside constants.VariableNamePattern.
+func extractSecuritySchemesSpeakeasy(ctx context.Context, logger *slog.Logger, docInfo *types.OpenAPIv3DeploymentAsset, doc *openapi.OpenAPI, task ToolExtractorTask) (map[string]*repo.CreateHTTPSecurityParams, map[string]skippedSecurityScheme, []error) {
 	slug := string(task.DocInfo.Slug)
 
 	if doc.Components == nil || doc.Components.SecuritySchemes == nil || doc.Components.SecuritySchemes.Len() == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	var errs []error
+	skippedKeys := make(map[string]skippedSecurityScheme)
 
 	res := make(map[string]*repo.CreateHTTPSecurityParams)
 	for key, s := range doc.GetComponents().GetSecuritySchemes().All() {
@@ -698,6 +767,17 @@ func extractSecuritySchemesSpeakeasy(ctx context.Context, logger *slog.Logger, d
 		sec := s.GetObject()
 
 		line, col := sec.GetRootNodeLine(), sec.GetRootNodeColumn()
+
+		// The key names the scheme in tool security requirements and is part
+		// of every variable name derived from it. A key outside the variable
+		// name grammar skips the scheme: the rest of the document still
+		// deploys, operations drop the security alternatives that need it, and
+		// the deployment logs name the skipped scheme.
+		if !constants.VariableNamePatternRE.MatchString(key) {
+			skippedKeys[key] = newSkippedSecurityScheme(sec)
+			errs = append(errs, fmt.Errorf("%q (%d:%d) skipping security scheme: key %s", key, line, col, constants.VariableNameMessage))
+			continue
+		}
 
 		var envvars []string
 		var oauthTypes []string
@@ -760,6 +840,12 @@ func extractSecuritySchemesSpeakeasy(ctx context.Context, logger *slog.Logger, d
 			continue
 		}
 
+		if invalid := slices.DeleteFunc(slices.Clone(envvars), constants.VariableNamePatternRE.MatchString); len(invalid) > 0 {
+			skippedKeys[key] = newSkippedSecurityScheme(sec)
+			errs = append(errs, fmt.Errorf("%s (%d:%d) skipping security scheme: variable names %q %s", key, line, col, invalid, constants.VariableNameMessage))
+			continue
+		}
+
 		res[key] = &repo.CreateHTTPSecurityParams{
 			Key:                 key,
 			DeploymentID:        task.DeploymentID,
@@ -779,7 +865,7 @@ func extractSecuritySchemesSpeakeasy(ctx context.Context, logger *slog.Logger, d
 		}
 	}
 
-	return res, errs
+	return res, skippedKeys, errs
 }
 
 func extractDefaultServerSpeakeasy(ctx context.Context, logger *slog.Logger, docInfo *types.OpenAPIv3DeploymentAsset, servers []*openapi.Server) *string {
@@ -910,9 +996,17 @@ func extractToolDefSpeakeasy(ctx context.Context, logger *slog.Logger, doc *open
 	// and the carriers of the operation's API key security schemes) are left
 	// out of the tool input schema and parameter settings: the gateway supplies
 	// or refuses them, so callers are never asked for them.
-	owned, err := gatewayOwnedParameters(security, task.securitySchemes)
+	// The carriers come from every alternative the document declares,
+	// including the ones dropped below, so a credential parameter of a
+	// dropped alternative never becomes a tool input.
+	owned, err := gatewayOwnedParameters(security, task.securitySchemes, task.skippedSecuritySchemes)
 	if err != nil {
 		return empty, deploymentEvents, fmt.Errorf("error reading operation security: %w", err)
+	}
+
+	security, err = withoutSkippedSecuritySchemes(security, task.skippedSecuritySchemes)
+	if err != nil {
+		return empty, deploymentEvents, err
 	}
 
 	headerParams := orderedmap.New[string, *openapi.Parameter]()

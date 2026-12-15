@@ -4,6 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/jsonschema"
@@ -141,6 +145,83 @@ func validateManifestVariableNames(variables map[string]*ManifestVariableAttribu
 		}
 	}
 	return
+}
+
+const (
+	// maxReportedVariableNameViolations bounds how many invalid variable
+	// names one manifest rejection lists. The rest are counted, so the
+	// diagnostic stays small however many names a manifest declares.
+	maxReportedVariableNameViolations = 10
+
+	// maxReportedNameBytes bounds each tool, resource or variable name quoted
+	// in the diagnostic. Valid names are at most 255 bytes; 64 bytes is
+	// enough to find the offending name in the manifest.
+	maxReportedNameBytes = 64
+)
+
+// validateManifestV0VariableNameGrammar checks every variable name the
+// manifest declares, on tools, auth inputs and resources, against
+// constants.VariableNamePattern. Any name outside it fails the whole
+// manifest. The error names the first maxReportedVariableNameViolations
+// offending variables and where each is declared, and counts the rest.
+func validateManifestV0VariableNameGrammar(manifest *ManifestV0) error {
+	var reported []string
+	total := 0
+	check := func(owner func() string, name string) {
+		if constants.VariableNamePatternRE.MatchString(name) {
+			return
+		}
+		total++
+		if len(reported) < maxReportedVariableNameViolations {
+			reported = append(reported, fmt.Sprintf("%s: variable name %q", owner(), truncateReportedName(name)))
+		}
+	}
+
+	for idx, tool := range manifest.Tools {
+		owner := func() string { return fmt.Sprintf("tool %d (%q)", idx, truncateReportedName(tool.Name)) }
+		for _, name := range slices.Sorted(maps.Keys(tool.Variables)) {
+			check(owner, name)
+		}
+		if tool.AuthInput != nil {
+			check(func() string { return owner() + " auth input" }, tool.AuthInput.Variable)
+		}
+	}
+
+	for idx, resource := range manifest.Resources {
+		owner := func() string { return fmt.Sprintf("resource %d (%q)", idx, truncateReportedName(resource.Name)) }
+		for _, name := range slices.Sorted(maps.Keys(resource.Variables)) {
+			check(owner, name)
+		}
+	}
+
+	if total == 0 {
+		return nil
+	}
+
+	var msg strings.Builder
+	fmt.Fprintf(&msg, "every variable name %s", constants.VariableNameMessage)
+	for _, line := range reported {
+		msg.WriteString("\n")
+		msg.WriteString(line)
+	}
+	if omitted := total - len(reported); omitted > 0 {
+		fmt.Fprintf(&msg, "\nand %d more invalid variable names", omitted)
+	}
+
+	return errors.New(msg.String())
+}
+
+// truncateReportedName shortens a manifest name to maxReportedNameBytes for
+// a diagnostic, without splitting a UTF-8 sequence.
+func truncateReportedName(name string) string {
+	if len(name) <= maxReportedNameBytes {
+		return name
+	}
+	cut := maxReportedNameBytes
+	for cut > 0 && !utf8.RuneStart(name[cut]) {
+		cut--
+	}
+	return name[:cut] + "..."
 }
 
 func reservedVariableNameError(name string) error {

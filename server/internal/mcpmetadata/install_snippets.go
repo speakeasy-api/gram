@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/speakeasy-api/gram/server/gen/types"
+	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/mcp/httpheaders"
 	"github.com/speakeasy-api/gram/server/internal/toolconfig"
 )
@@ -20,18 +21,6 @@ import (
 // variable name written into an install snippet: a POSIX shell name of at
 // most 128 characters, well above any real environment variable name.
 var envVariableNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
-
-// maxVariableNameLength bounds a stored variable name. Deployed names join
-// a source slug and a security scheme key, so they run longer than a typical
-// environment variable name; 255 characters leaves room for both.
-const maxVariableNameLength = 255
-
-// variableNamePattern is the grammar for a user-provided variable name: the
-// OpenAPI component key character set (letters, digits, dot, dash and
-// underscore), which covers every deployed variable name and function
-// variable key. Each character is valid in an HTTP header name, and none is
-// special to a shell, JSON or TOML.
-var variableNamePattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,255}$`)
 
 // maxHeaderDisplayNameLength bounds a header display name. It is well above
 // any real header name.
@@ -69,10 +58,10 @@ func isHTTPToken(s string) bool {
 }
 
 // validateVariableName checks a user-provided variable name against
-// variableNamePattern.
+// constants.VariableNamePattern.
 func validateVariableName(variableName string) error {
-	if !variableNamePattern.MatchString(variableName) {
-		return fmt.Errorf("variable name %q must contain only letters, digits, dots, dashes and underscores, and be 1 to %d characters", variableName, maxVariableNameLength)
+	if !constants.VariableNamePatternRE.MatchString(variableName) {
+		return fmt.Errorf("variable name %q %s", variableName, constants.VariableNameMessage)
 	}
 	return nil
 }
