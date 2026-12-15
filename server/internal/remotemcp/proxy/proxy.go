@@ -399,6 +399,10 @@ type Proxy struct {
 	// JudgeListingAnswers refuses a tool listing's 429, 5xx or non-MCP answer with an [UpstreamAnswerError].
 	JudgeListingAnswers bool
 
+	// KeepRateLimitStatus answers a rate-limited request with the server's 429 instead of
+	// [rateLimitedAnswerStatus], for an in-process caller that backs off on the status itself.
+	KeepRateLimitStatus bool
+
 	// RequestFailureInterceptors run once for a forwarded request other than
 	// "tools/call" that the remote MCP server answered with a non-2xx status.
 	// See [RequestFailureInterceptor].
@@ -1139,6 +1143,22 @@ func (p *Proxy) Post(w http.ResponseWriter, r *http.Request) (err error) {
 	if err != nil && shutdowndrain.Interrupted(forwardCtx) {
 		return answerInterrupted(upstreamResp)
 	}
+	// A rate limiter in front of the server often answers in plain text, which the app can
+	// neither read nor tie to its request.
+	if judgeAnswer && rateLimitedAnswer(upstreamStatus, bodyBytes, msg, err) {
+		p.Logger.WarnContext(ctx, "remote mcp server rate limited a request without an MCP response",
+			attr.SlogComponent("remotemcp.proxy"),
+			attr.SlogHTTPResponseStatusCode(upstreamStatus))
+		answer := newRateLimitedAnswer(upstreamResp, bodyBytes)
+		if toolsCallForwarded && r.Context().Err() != nil {
+			// A call the user canceled did not fail, as in the tool call's deferred report.
+			toolsCallForwarded = false
+		} else {
+			recordAnswer(answer)
+		}
+		responseBytes = p.writeRateLimitedAnswer(ctx, w, span, userReqID, answer)
+		return nil
+	}
 	if judgeAnswer && notMCPAnswer(upstreamStatus, upstreamSent, bodyBytes, msg, err) {
 		p.Logger.WarnContext(ctx, "remote mcp server answered a request with something other than an MCP response",
 			attr.SlogComponent("remotemcp.proxy"),
@@ -1168,7 +1188,7 @@ func (p *Proxy) Post(w http.ResponseWriter, r *http.Request) (err error) {
 		//     debugging.
 		//
 		//   - Everything else (no id — a notification with no reply slot; or a
-		//     non-2xx status that already signals the error) keeps the verbatim
+		//     non-2xx status, except a plain 429 owed a reply, answered above) keeps the verbatim
 		//     relay, mirroring the SSE relay path's treatment of undecodable
 		//     events. This preserves the bare-heartbeat-scalar behavior. msg is
 		//     nil, so interceptors are skipped and bodyBytes is written through

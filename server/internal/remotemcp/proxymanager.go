@@ -553,6 +553,7 @@ func (f *ProxyManager) BuildTarget(
 		ToolsCallFailureInterceptors:  connections.withFailures([]proxy.ToolsCallFailureInterceptor{clickHouseLogInterceptor}),
 		ToolsCallRefusalInterceptors:  connections.refusals(),
 		JudgeListingAnswers:           connections.judgesListings(),
+		KeepRateLimitStatus:           false,
 		RequestFailureInterceptors:    connections.requestFailures(),
 		RequestServedInterceptors:     connections.requestsServed(),
 		ToolsListRequestInterceptors:  nil,

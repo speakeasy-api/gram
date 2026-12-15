@@ -157,7 +157,7 @@ func TestRequestConnections_HealthyAnswersRecordNothing(t *testing.T) {
 }
 
 // A 429 or 5xx is read on every method as on a tool call: the provider fixes it, and the
-// app still gets the server's status.
+// app still gets the server's status, except a 429 it could not read.
 func TestRequestConnections_ErrorStatusOnEveryMethod(t *testing.T) {
 	t.Parallel()
 
@@ -177,7 +177,12 @@ func TestRequestConnections_ErrorStatusOnEveryMethod(t *testing.T) {
 
 				rec := mcpconnectionattemptstest.New(t)
 				rr := serveRequest(t, recordingConnections(rec, "token"), answeringUpstream(t, status.code, "text/html", webPage), method.body)
-				require.Equal(t, status.code, rr.Code, "the app gets the server's status")
+				appStatus := status.code
+				if status.code == http.StatusTooManyRequests {
+					// A 429 the app cannot read is answered as a JSON-RPC error on a 200.
+					appStatus = http.StatusOK
+				}
+				require.Equal(t, appStatus, rr.Code, "the app gets the server's status")
 
 				row := rec.RequireEnded(mcpconnectionattempts.StepMCPRequest, status.want)
 				require.Len(t, rec.Rows(), 1)

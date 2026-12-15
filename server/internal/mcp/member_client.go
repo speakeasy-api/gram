@@ -211,6 +211,8 @@ func (rt *memberRoundTripper) RoundTrip(req *http.Request) (*http.Response, erro
 	if capture, ok := ctx.Value(memberToolResultKey{}).(*memberToolResult); ok {
 		p.ToolsCallResponseInterceptors = append(p.ToolsCallResponseInterceptors, capture)
 	}
+	// The gateway retries a rate-limited member after its Retry-After, so it needs the 429.
+	p.KeepRateLimitStatus = true
 	if rpc.Method == "tools/call" {
 		attempt.mu.Lock()
 		attempt.sentCall = true
