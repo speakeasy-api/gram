@@ -5,6 +5,7 @@ import (
 
 	"github.com/speakeasy-api/gram/server/design/security"
 	"github.com/speakeasy-api/gram/server/design/shared"
+	"github.com/speakeasy-api/gram/server/internal/oops"
 )
 
 var Trial = Type("Trial", func() {
@@ -249,10 +250,16 @@ var _ = Service("auth", func() {
 			Required("org_name")
 		})
 
+		// Organization creation is limited per caller address.
+		Error(string(oops.CodeRateLimitExceeded), func() { Description(oops.CodeRateLimitExceeded.UserMessage()) })
+
 		HTTP(func() {
 			POST("/rpc/auth.register")
 			security.SessionHeader()
 			Response(StatusOK)
+			Response(string(oops.CodeRateLimitExceeded), StatusTooManyRequests, func() {
+				ContentType("application/json")
+			})
 		})
 
 		Meta("openapi:operationId", "register")

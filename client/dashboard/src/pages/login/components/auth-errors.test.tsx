@@ -58,6 +58,10 @@ describe("SigninErrorNotice", () => {
       "pending_invitation",
       "You have a pending invitation to a Speakeasy organization. Accept it from your invitation email, then sign in again.",
     ],
+    [
+      "organization_creation_limited",
+      "Too many attempts to create an organization. Try again later.",
+    ],
   ])("explains the sign-in failure %s", (code, message) => {
     const params = new URLSearchParams({
       signin_error: code,

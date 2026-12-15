@@ -15,7 +15,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 	"github.com/workos/workos-go/v6/pkg/usermanagement"
 
@@ -138,6 +140,14 @@ type testInstance struct {
 	nonceStore       cache.Cache
 	trialNotifier    *fakeTrialNotifier
 	growthEvents     *recordingGrowthClient
+
+	// workos records WorkOS writes; set only by
+	// newTestAuthServiceForOrganizationProvisioning.
+	workos *mockWorkOSFetcher
+
+	// redis and cacheSuffix locate this instance's cached sessions.
+	redis       *redis.Client
+	cacheSuffix cache.Suffix
 }
 
 // MockUserInfo represents the user info used by the mock OIDC server
@@ -343,6 +353,8 @@ func newTestAuthServiceWithWorkOSClient(t *testing.T, userInfo *MockUserInfo, wo
 	result.authorizer = auth.New(logger, conn, sessionManager, authzEngine)
 	result.trialNotifier = trialNotifier
 	result.growthEvents = growthEvents
+	result.redis = redisClient
+	result.cacheSuffix = cacheSuffix
 
 	return ctx, result
 }
@@ -350,10 +362,12 @@ func newTestAuthServiceWithWorkOSClient(t *testing.T, userInfo *MockUserInfo, wo
 func newTestAuthServiceForOrganizationProvisioning(t *testing.T, userInfo *MockUserInfo, configure ...func(*auth.AuthConfigurations)) (context.Context, *testInstance) {
 	t.Helper()
 
-	ctx, result := newTestAuthServiceWithWorkOSClient(t, userInfo, &mockWorkOSFetcher{
+	fetcher := &mockWorkOSFetcher{
 		members: map[string][]workos.Member{},
 		orgs:    map[string]*workos.Organization{},
-	}, configure...)
+	}
+	ctx, result := newTestAuthServiceWithWorkOSClient(t, userInfo, fetcher, configure...)
+	result.workos = fetcher
 	require.NoError(t, result.createTestUser(ctx, userInfo))
 	require.NoError(t, userRepo.New(result.conn).OverwriteUserWorkosID(ctx, userRepo.OverwriteUserWorkosIDParams{
 		ID:       userInfo.UserID,
@@ -426,6 +440,9 @@ func newTestAuthServiceResult(_ *testing.T, svc *auth.Service, conn *pgxpool.Poo
 		nonceStore:       nonceStore,
 		trialNotifier:    nil,
 		growthEvents:     nil,
+		workos:           nil,
+		redis:            nil,
+		cacheSuffix:      "",
 	}
 }
 
@@ -445,7 +462,7 @@ func (ti *testInstance) seedNonce(ctx context.Context, t *testing.T, nonce strin
 // The returned context includes the nonce binding so validateAuthNonce passes.
 func (ti *testInstance) stateWithNonce(ctx context.Context, t *testing.T, redirectURL string) (context.Context, string) {
 	t.Helper()
-	nonce := fmt.Sprintf("test-nonce-%d", time.Now().UnixNano())
+	nonce := "test-nonce-" + uuid.NewString()
 	ti.seedNonce(ctx, t, nonce)
 	state := map[string]string{
 		"final_destination_url": redirectURL,

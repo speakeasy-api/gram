@@ -13,6 +13,8 @@ const authErrorMessages: Record<string, string> = {
     "Self-serve signup is temporarily unavailable. Contact sales@speakeasy.com to get started.",
   pending_invitation:
     "You have a pending invitation to a Speakeasy organization. Accept it from your invitation email, then sign in again.",
+  organization_creation_limited:
+    "Too many attempts to create an organization. Try again later.",
   // A session transfer between Speakeasy hosts failed and sent the browser here.
   transfer_session_expired:
     "Your previous sign-in is no longer available. Please sign in again.",

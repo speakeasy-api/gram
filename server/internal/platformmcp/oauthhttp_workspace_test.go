@@ -2,9 +2,12 @@ package platformmcp
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"strings"
 	"sync"
@@ -16,7 +19,10 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/auth"
 	"github.com/speakeasy-api/gram/server/internal/auth/identity"
 	platformoauth "github.com/speakeasy-api/gram/server/internal/platformmcp/oauth"
+	"github.com/speakeasy-api/gram/server/internal/ratelimit"
+	"github.com/speakeasy-api/gram/server/internal/requestip"
 	"github.com/speakeasy-api/gram/server/internal/signins"
+	"github.com/speakeasy-api/gram/server/internal/testenv"
 )
 
 // workspaceTestState backs both the organization selector and the workspace
@@ -28,6 +34,7 @@ type workspaceTestState struct {
 	provisioned   []string
 	invitations   []WorkspaceInvitation
 	joined        []string
+	provisionErr  error
 }
 
 func (s *workspaceTestState) EligibleOrganizations(context.Context, string) ([]OrganizationOption, error) {
@@ -43,6 +50,9 @@ func (s *workspaceTestState) SuggestedWorkspaceName(context.Context, string) (st
 func (s *workspaceTestState) ProvisionWorkspace(_ context.Context, userID, name, clientName string) (OrganizationOption, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.provisionErr != nil {
+		return OrganizationOption{}, s.provisionErr
+	}
 	// Mirrors the auth service, which refuses only when a pending invitation
 	// comes from an organization whose verified domain matches the user's email.
 	if verified, _ := splitVerifiedDomainInvitations(s.invitations); len(verified) > 0 {
@@ -419,6 +429,41 @@ func TestOAuthHTTPJoinWorkspaceRefusalReturnsToClient(t *testing.T) {
 	require.Equal(t, "access_denied", redirect.Query().Get("error"))
 	require.Equal(t, "client-state", redirect.Query().Get("state"))
 	require.Empty(t, workspaces.joined)
+}
+
+func TestOAuthHTTPCreateWorkspaceRateLimitedReturnsToClient(t *testing.T) {
+	t.Parallel()
+
+	redisClient, err := platformMCPInfra.NewRedisClient(t, 0)
+	require.NoError(t, err)
+	limiter := ratelimit.NewEntryPoints(redisClient, testenv.NewMeterProvider(t), testenv.NewLogger(t)).OrganizationCreation
+	// A random documentation-range /64, so parallel runs never share a bucket.
+	caller := [16]byte{0x20, 0x01, 0x0d, 0xb8}
+	_, _ = rand.Read(caller[4:8])
+	callerCtx := requestip.WithContext(t.Context(), requestip.Result{Addr: netip.AddrFrom16(caller), Source: requestip.SourceHeader})
+	var refusal error
+	for range ratelimit.OrganizationCreationRate.Burst + 1 {
+		if _, refusal = limiter.Check(callerCtx); refusal != nil {
+			break
+		}
+	}
+	require.ErrorAs(t, refusal, new(*ratelimit.LimitedError))
+
+	service := newTestOAuthHTTP(t)
+	workspaces := &workspaceTestState{provisionErr: fmt.Errorf("provision workspace: %w", refusal)}
+	service.organizations = workspaces
+	service.workspaces = workspaces
+	state := startWorkspaceFlow(t, service)
+	csrf := formValue(t, getSelection(service, state).Body.String(), "csrf_token")
+
+	response := postWorkspace(service, url.Values{"state": {state}, "csrf_token": {csrf}, "workspace_name": {"Acme Inc"}})
+	require.Equal(t, http.StatusFound, response.Code)
+	redirect, err := url.Parse(response.Header().Get("Location"))
+	require.NoError(t, err)
+	require.Equal(t, "temporarily_unavailable", redirect.Query().Get("error"))
+	require.Equal(t, ratelimit.OrganizationCreationRefusal, redirect.Query().Get("error_description"))
+	require.Equal(t, "client-state", redirect.Query().Get("state"))
+	require.Zero(t, workspaces.provisionedCount())
 }
 
 func TestOAuthHTTPCreateWorkspaceRejectsInvalidState(t *testing.T) {

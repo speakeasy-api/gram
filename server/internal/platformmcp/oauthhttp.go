@@ -41,6 +41,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/organizations/orgcap"
 	"github.com/speakeasy-api/gram/server/internal/organizations/orgprovision"
 	platformoauth "github.com/speakeasy-api/gram/server/internal/platformmcp/oauth"
+	"github.com/speakeasy-api/gram/server/internal/ratelimit"
 	"github.com/speakeasy-api/gram/server/internal/sessiontokens"
 	"github.com/speakeasy-api/gram/server/internal/signins"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -955,6 +956,9 @@ func (s *OAuthHTTP) CreateWorkspaceHandler() http.Handler {
 		}
 		organization, err := s.workspaces.ProvisionWorkspace(r.Context(), userID, submitted, client.Name)
 		switch {
+		case errors.As(err, new(*ratelimit.LimitedError)):
+			redirectOAuthError(w, r, challenge.RedirectURI, challenge.State, &oauthwire.Error{Code: oautherr.CodeTemporarilyUnavailable, Description: ratelimit.OrganizationCreationRefusal})
+			return
 		case errors.Is(err, auth.ErrSelfServeDisabled):
 			redirectOAuthError(w, r, challenge.RedirectURI, challenge.State, &oauthwire.Error{Code: "access_denied", Description: "Self-serve signup is temporarily unavailable. Contact sales@speakeasy.com to get started."})
 			return

@@ -27,6 +27,11 @@ const (
 	// clientRegistrationRefusal is the public message of a client
 	// registration refused for its caller address.
 	clientRegistrationRefusal = "too many client registrations from this address"
+
+	// OrganizationCreationRefusal is the public message of an organization
+	// creation refused by the OrganizationCreation limiter. It does not say
+	// what the limit is keyed on.
+	OrganizationCreationRefusal = "Too many attempts to create an organization. Try again later."
 )
 
 // Each Rate is a GCRA bucket: a caller may spend Burst at once, then one
@@ -83,6 +88,6 @@ func NewEntryPoints(redisClient *redis.Client, meterProvider metric.MeterProvide
 		ClientRegistration:   limiter(ClientRegistrationName, ClientRegistrationRate, ByCallerIP, WithRefusalMessage(clientRegistrationRefusal)),
 		Authorize:            limiter(AuthorizeName, AuthorizeRate, ByResolvedCallerIP),
 		DashboardLogin:       limiter(DashboardLoginName, DashboardLoginRate, ByResolvedCallerIP),
-		OrganizationCreation: limiter(OrganizationCreationName, OrganizationCreationRate, ByResolvedCallerIP),
+		OrganizationCreation: limiter(OrganizationCreationName, OrganizationCreationRate, ByResolvedCallerIP, WithRefusalMessage(OrganizationCreationRefusal)),
 	}
 }

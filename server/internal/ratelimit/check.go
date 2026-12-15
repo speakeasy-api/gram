@@ -97,8 +97,9 @@ func callerAddr(ctx context.Context) (addr netip.Addr, resolved, public bool) {
 // LimitedError is Check's refusal. It wraps an oops rate_limit_exceeded error,
 // so a plain handler returning it through the oops handlers answers 429. The
 // handler does not set Retry-After: a plain handler reads RetryAfter with
-// errors.As and sets it. Goa endpoints cannot set it from a returned error,
-// since MapErrors drops it; mount Middleware on the route instead.
+// errors.As and sets it. A Goa endpoint cannot set it from a returned error,
+// since MapErrors drops it: wrap its handler with WithRetryAfterHeader and
+// call SetRetryAfter, or mount Middleware on the route.
 type LimitedError struct {
 	// Name is the limiter that refused the request.
 	Name string

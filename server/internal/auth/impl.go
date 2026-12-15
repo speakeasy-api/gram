@@ -55,6 +55,7 @@ import (
 	orgRepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	"github.com/speakeasy-api/gram/server/internal/orghost"
 	projectsRepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
+	"github.com/speakeasy-api/gram/server/internal/ratelimit"
 	"github.com/speakeasy-api/gram/server/internal/requestorigin"
 	"github.com/speakeasy-api/gram/server/internal/roledistribution/requests"
 	"github.com/speakeasy-api/gram/server/internal/supporthandoff"
@@ -122,6 +123,9 @@ const (
 	// authErrPendingInvitation tells a user with a verified-domain organization
 	// invitation to accept that invitation instead of creating an organization.
 	authErrPendingInvitation authErr = "pending_invitation"
+	// authErrOrganizationCreationLimited tells a new user that too many
+	// organizations were created from their network address.
+	authErrOrganizationCreationLimited authErr = "organization_creation_limited"
 )
 
 type AuthConfigurations struct {
@@ -185,6 +189,10 @@ type Service struct {
 	deliverer            *signins.Deliverer
 	orgCreations         *orgprovision.CreationRecorder
 	audience             AudienceEnroller
+
+	// orgCreationLimiter limits self-serve organization creation per caller
+	// address. Nil limits nothing.
+	orgCreationLimiter *ratelimit.Limiter
 
 	// siteOrigin is the dashboard's "scheme://host", derived from
 	// cfg.SignInRedirectURL. It is the one absolute origin a post-login redirect
@@ -254,6 +262,7 @@ func NewService(
 		deliverer:            signins.NewDeliverer(logger, noop.NewMeterProvider(), db, nil, sessions, sessions),
 		orgCreations:         nil,
 		audience:             nil,
+		orgCreationLimiter:   nil,
 		siteOrigin:           parseSiteOrigin(cfg.SignInRedirectURL),
 	}
 }
@@ -262,6 +271,12 @@ func NewService(
 // service creates. Unset records none.
 func (s *Service) SetOrganizationCreationRecorder(recorder *orgprovision.CreationRecorder) {
 	s.orgCreations = recorder
+}
+
+// SetOrganizationCreationLimiter limits self-serve organization creation per
+// caller address. Unset limits nothing.
+func (s *Service) SetOrganizationCreationLimiter(limiter *ratelimit.Limiter) {
+	s.orgCreationLimiter = limiter
 }
 
 // SetAudienceEnroller attaches the best-effort mailing audience enroller called
@@ -298,6 +313,10 @@ func Attach(mux goahttp.Muxer, service *Service) {
 	// Wrap TransferIn: give it the browser's per-transfer nonce cookies, whose
 	// names Goa cannot know ahead of the request.
 	server.TransferIn = transferCookieMiddleware(server.TransferIn)
+
+	// Wrap Register: let a rate-limit refusal set Retry-After, which Goa's
+	// error encoding cannot carry.
+	server.Register = ratelimit.WithRetryAfterHeader(server.Register)
 
 	srv.Mount(mux, server)
 }
@@ -375,7 +394,7 @@ func (s *Service) Callback(ctx context.Context, payload *gen.CallbackPayload) (r
 		if intent != nil && intent.PartnerCode != "" {
 			return s.redirectPartnerSignupError(ctx, payload, code, err, intent)
 		}
-		if code == authErrSelfServeDisabled {
+		if code == authErrSelfServeDisabled || code == authErrOrganizationCreationLimited {
 			logger.WarnContext(ctx, "signin refused", attr.SlogError(err), attr.SlogReason(string(code)))
 		} else {
 			logger.ErrorContext(ctx, "signin error", attr.SlogError(err), attr.SlogReason(string(code)))
@@ -589,6 +608,9 @@ func (s *Service) Callback(ctx context.Context, payload *gen.CallbackPayload) (r
 			if errors.Is(err, ErrUserHasPendingInvitation) {
 				return s.redirectPartnerSignupError(ctx, payload, authErrPendingInvitation, err, intent)
 			}
+			if _, limited := errors.AsType[*ratelimit.LimitedError](err); limited {
+				return s.redirectPartnerSignupError(ctx, payload, authErrOrganizationCreationLimited, err, intent)
+			}
 			if err != nil {
 				return s.redirectPartnerSignupError(ctx, payload, authErrInit, err, intent)
 			}
@@ -623,6 +645,15 @@ func (s *Service) Callback(ctx context.Context, payload *gen.CallbackPayload) (r
 			}
 			if errors.Is(err, ErrUserHasPendingInvitation) {
 				return redirectWithError(authErrPendingInvitation, err)
+			}
+			if _, limited := errors.AsType[*ratelimit.LimitedError](err); limited {
+				// Keep the destination, so signing in again after the refill
+				// still reaches assistants provisioning.
+				result, err := redirectWithError(authErrOrganizationCreationLimited, err)
+				if dest := s.destinationFromState(payload); dest != "" && result != nil {
+					result.Location += "&" + url.Values{"redirect": {dest}}.Encode()
+				}
+				return result, err
 			}
 			if err != nil {
 				return redirectWithError(authErrInit, err)
@@ -1668,6 +1699,11 @@ func (s *Service) provisionOrgForUser(ctx context.Context, userID, orgName strin
 		return empty, fmt.Errorf("find unique slug: %w", err)
 	}
 
+	// Charged immediately before WorkOS creation: every earlier refusal and lookup, partner code resolution included, creates nothing.
+	if _, err := s.orgCreationLimiter.Check(ctx, attr.SlogOrganizationCreatedSource(opts.CreationSource)); err != nil {
+		return empty, fmt.Errorf("check organization creation limit: %w", err)
+	}
+
 	// Provision the WorkOS org first, then derive a deterministic UUIDv5 org ID from the WorkOS ID.
 	provisionedOrg, err := s.identity.ProvisionOrgInWorkOS(ctx, orgName, userID)
 	if err != nil {
@@ -1728,6 +1764,10 @@ func (s *Service) Register(ctx context.Context, payload *gen.RegisterPayload) (e
 		}
 		if errors.Is(err, orgcap.ErrUserHasOrganization) {
 			return oops.E(oops.CodeConflict, err, "user already has an organization").LogWarn(ctx, s.logger)
+		}
+		if limited, ok := errors.AsType[*ratelimit.LimitedError](err); ok {
+			ratelimit.SetRetryAfter(ctx, limited.RetryAfter)
+			return limited
 		}
 		if oops.IsClientFault(err) {
 			return err
@@ -1935,7 +1975,7 @@ func (s *Service) persistProvisionedOrganization(
 // /register — making that split persist would mean storing the flow origin on
 // the session, which is not worth it for this path.
 func (s *Service) redirectSignupError(ctx context.Context, payload *gen.CallbackPayload, code authErr, err error) (*gen.CallbackResult, error) {
-	if code == authErrSelfServeDisabled || code == authErrPendingInvitation {
+	if code == authErrSelfServeDisabled || code == authErrPendingInvitation || code == authErrOrganizationCreationLimited {
 		s.logger.WarnContext(ctx, "signup refused", attr.SlogError(err), attr.SlogReason(string(code)))
 	} else {
 		s.logger.ErrorContext(ctx, "signup failed", attr.SlogError(err), attr.SlogReason(string(code)))

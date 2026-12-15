@@ -1794,6 +1794,7 @@ func newStartCommand() *cli.Command {
 			authService.SetTokenRevoker(chatSessionsManager, meterProvider)
 			authService.SetOrganizationCreationRecorder(orgprovision.NewCreationRecorder(meterProvider))
 			authService.SetAudienceEnroller(emailService)
+			authService.SetOrganizationCreationLimiter(entryPoints.OrganizationCreation)
 			auth.Attach(mux, authService)
 			// The support matrix is seeded here as well as in the admin server, since
 			// the step mirror needs its integration methods and either process may
