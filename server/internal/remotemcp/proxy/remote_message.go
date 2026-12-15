@@ -70,6 +70,10 @@ type RemoteMessage struct {
 	// flag and is a silent no-op against the wire — the framework can't
 	// know whether a raw mutation was intentional or accidental.
 	dirty bool
+
+	// recovered is true when a response editor replaced the remote server's
+	// error with a result, so the relay answers with a success status.
+	recovered bool
 }
 
 // materializedBytes re-marshals Message to wire bytes and returns them when

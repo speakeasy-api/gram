@@ -452,6 +452,16 @@ type Proxy struct {
 	// originating request ID is seen. Responses to non-resources/list
 	// requests skip this loop entirely.
 	ResourcesListResponseInterceptors []ResourcesListResponseInterceptor
+
+	// LocalAnswerers may answer a single-message request in place of the
+	// remote MCP server, after every request interceptor and policy check has
+	// passed. A request none of them answers is forwarded.
+	LocalAnswerers []LocalAnswerer
+
+	// ResponseEditors may replace the result of the remote MCP server's
+	// response to the user's request, on the JSON path and on the matching
+	// response event of an SSE stream, after the typed response interceptors.
+	ResponseEditors []ResponseEditor
 }
 
 // Delete forwards an inbound DELETE to the remote MCP server. In MCP's
@@ -568,7 +578,7 @@ func (p *Proxy) Get(w http.ResponseWriter, r *http.Request) (err error) {
 
 		streamStart := time.Now()
 		relay := &sseRelay{bytes: 0, responseRelayed: atomic.Bool{}, resumable: false, method: "", served: false, age: age, waitingSince: time.Time{}}
-		streamErr := p.relaySSEStream(ctx, w, r, upstreamReq, upstreamResp, jsonrpc.ID{}, relay, nil, nil, nil, nil, nil, label)
+		streamErr := p.relaySSEStream(ctx, w, r, upstreamReq, upstreamResp, jsonrpc.ID{}, relay, nil, nil, nil, nil, nil, nil, label)
 		responseBytes = relay.bytes
 		reason := streamEndReason(r, upstreamResp.Body, streamErr)
 		defer func() {
@@ -760,6 +770,21 @@ func (p *Proxy) Post(w http.ResponseWriter, r *http.Request) (err error) {
 			})
 			return nil
 		}
+	}
+
+	// A request Speakeasy answers itself never reaches the remote server, so
+	// the typed per-RPC chain, which meters and limits what is forwarded
+	// (resources/read usage caps among it), does not apply to it.
+	userRPC := singleUserRPC(userReq)
+	if response, answered, err := p.answerLocally(ctx, userRPC); err != nil {
+		return p.dispatchInterceptorError(ctx, w, span, userReqID, err, &responseBytes)
+	} else if answered {
+		n, writeErr := writeLocalAnswer(w, response)
+		responseBytes = n
+		if decoded, decodeErr := jsonrpc.DecodeMessage(response); decodeErr == nil {
+			observeReply(ctx, decoded, userReqID, userRPC.Method, false)
+		}
+		return writeErr
 	}
 
 	// Typed per-RPC dispatch runs after the generic chain, method preflight,
@@ -1032,7 +1057,7 @@ func (p *Proxy) Post(w http.ResponseWriter, r *http.Request) (err error) {
 		defer stopAge()
 
 		streamStart := time.Now()
-		streamErr := p.relaySSEStream(ctx, w, r, upstreamReq, upstreamResp, userReqID, relay, initializeReq, toolsCallReq, toolsListReq, resourcesReadReq, resourcesListReq, label)
+		streamErr := p.relaySSEStream(ctx, w, r, upstreamReq, upstreamResp, userReqID, relay, userRPC, initializeReq, toolsCallReq, toolsListReq, resourcesReadReq, resourcesListReq, label)
 		responseBytes = relay.bytes
 		responseRelayed := relay.responseRelayed.Load()
 		reason := streamEndReason(r, upstreamResp.Body, streamErr)
@@ -1224,6 +1249,7 @@ func (p *Proxy) Post(w http.ResponseWriter, r *http.Request) (err error) {
 			RemoteHTTPResponse: upstreamResp,
 			Message:            msg,
 			dirty:              false,
+			recovered:          false,
 		}
 
 		if err := p.runRemoteMessageInterceptors(ctx, remoteMsg); err != nil {
@@ -1281,6 +1307,14 @@ func (p *Proxy) Post(w http.ResponseWriter, r *http.Request) (err error) {
 		// results that never decoded into a typed view. A strict proxy
 		// still rejects an undecodable tools/list result below; labelling
 		// it first wastes a splice but never relays it.
+		if err := p.runResponseEditors(ctx, userRPC, remoteMsg); err != nil {
+			return p.dispatchInterceptorError(ctx, w, span, userReqID, err, &responseBytes)
+		}
+		if remoteMsg.recovered && (upstreamResp.StatusCode < 200 || upstreamResp.StatusCode >= 300) {
+			upstreamResp.StatusCode = http.StatusOK
+			upstreamResp.Status = "200 OK"
+		}
+
 		interceptorMutated := remoteMsg.dirty
 		if err := applyCacheLabel(remoteMsg, label); err != nil {
 			return p.dispatchInterceptorError(ctx, w, span, userReqID, err, &responseBytes)
@@ -1549,6 +1583,7 @@ func (p *Proxy) relaySSEStream(
 	upstreamResp *http.Response,
 	responseID jsonrpc.ID,
 	result *sseRelay,
+	userRPC *jsonrpc.Request,
 	initializeReq *InitializeRequest,
 	toolsCallReq *ToolsCallRequest,
 	toolsListReq *ToolsListRequest,
@@ -1653,6 +1688,7 @@ func (p *Proxy) relaySSEStream(
 				RemoteHTTPResponse: upstreamResp,
 				Message:            msg,
 				dirty:              false,
+				recovered:          false,
 			}
 
 			if err := p.runRemoteMessageInterceptors(ctx, remoteMsg); err != nil {
@@ -1713,6 +1749,9 @@ func (p *Proxy) relaySSEStream(
 			// Label every response event, not only the terminal one: a request
 			// is owed one response, and neither undecodable requests nor GET
 			// streams have a terminal id to match. Rejection wins.
+			if rejectionErr == nil {
+				rejectionErr = p.runResponseEditors(ctx, userRPC, remoteMsg)
+			}
 			if rejectionErr == nil {
 				interceptorMutated = remoteMsg.dirty
 				if err := applyCacheLabel(remoteMsg, label); err != nil {

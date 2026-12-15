@@ -301,7 +301,7 @@ export default function MCPServerDetails(): JSX.Element | null {
           )
         );
       case "skills":
-        // Hosted servers list their own links; remote-backed servers list
+        // Hosted servers list their own links; remote and tunneled servers list
         // theirs with a note on how agents load them. The routes check the
         // flag before the scope, and any other server lands on the overview.
         return (

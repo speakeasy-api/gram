@@ -127,6 +127,7 @@ const remote = {
   id: "remote-a",
   name: "Ticketing",
   remoteMcpServerId: "upstream-a",
+  visibility: "private" as const,
 };
 
 function link(id: string, overrides: Record<string, unknown> = {}) {
@@ -223,10 +224,13 @@ describe("RemoteSkillsTab", () => {
     );
   });
 
-  it("says linked skills reach agents through gateways, not the server URL", () => {
+  it("says linked skills are served at the server URL and through gateways", () => {
     renderTab();
-    expect(screen.getByText(/own skills pass through/)).toBeDefined();
+    expect(screen.getByText(/remote server's own skills/)).toBeDefined();
     expect(screen.getByText(/through gateways that include/)).toBeDefined();
+    expect(
+      screen.getByText(/Gateways serve only the skills added here/),
+    ).toBeDefined();
   });
 
   it("lets writers of the server's own row add and remove skills", () => {
@@ -264,7 +268,7 @@ describe("RemoteSkillsTabRoute", () => {
     expect(state.links).not.toHaveBeenCalled();
   });
 
-  it("redirects a server that isn't remote-backed", () => {
+  it("redirects a server that is neither remote nor tunneled", () => {
     renderTab(
       <RemoteSkillsTabRoute
         mcpServer={{ ...remote, remoteMcpServerId: undefined }}
@@ -282,5 +286,39 @@ describe("RemoteSkillsTabRoute", () => {
       <RemoteSkillsTabRoute mcpServer={remote} mcpServerSlug="ticketing" />,
     );
     expect(screen.getByText("Skill 1")).toBeDefined();
+  });
+
+  it("renders the tab for a tunneled server", () => {
+    renderTab(
+      <RemoteSkillsTabRoute
+        mcpServer={{
+          ...remote,
+          remoteMcpServerId: undefined,
+          tunneledMcpServerId: "tunnel-a",
+        }}
+        mcpServerSlug="ticketing"
+      />,
+    );
+    expect(screen.queryByTestId("navigate")).toBeNull();
+    expect(screen.getByText("Skill 1")).toBeDefined();
+    expect(screen.getByText(/tunneled server's own skills/)).toBeDefined();
+  });
+
+  it("says a public tunnel serves linked skills through gateways only", () => {
+    renderTab(
+      <RemoteSkillsTabRoute
+        mcpServer={{
+          ...remote,
+          remoteMcpServerId: undefined,
+          tunneledMcpServerId: "tunnel-a",
+          visibility: "public",
+        }}
+        mcpServerSlug="ticketing"
+      />,
+    );
+    expect(
+      screen.getByText(/served only through gateways that include it/),
+    ).toBeDefined();
+    expect(screen.queryByText(/served at this server's URL/)).toBeNull();
   });
 });

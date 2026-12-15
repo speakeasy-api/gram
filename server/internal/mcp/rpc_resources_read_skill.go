@@ -78,7 +78,27 @@ func readServedSkill(
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "failed to read skill").LogError(ctx, logger)
 	}
+	return answerSkillRead(ctx, logger, resolver, metrics, telemLogger, clientInfoStore, payload, scope, req, entry, resource, now, surface, identity)
+}
 
+// answerSkillRead renders an already resolved read of a served skill's file
+// and records it, as readServedSkill describes.
+func answerSkillRead(
+	ctx context.Context,
+	logger *slog.Logger,
+	resolver *mcpskills.Resolver,
+	metrics *mcpmetrics.Metrics,
+	telemLogger *tm.Logger,
+	clientInfoStore sessionClientInfoStore,
+	payload *mcpInputs,
+	scope mcpskills.Scope,
+	req *rawRequest,
+	entry *mcpskills.Entry,
+	resource mcpskills.Resource,
+	now time.Time,
+	surface mcpmetrics.Surface,
+	identity serverInfo,
+) (json.RawMessage, error) {
 	// Whether the URI resolves at all depends on the caller's organization
 	// membership, so the content is private to the caller.
 	bs, err := marshalSkillRead(ctx, logger, req.ID, resource, identity)

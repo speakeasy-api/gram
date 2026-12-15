@@ -54,6 +54,13 @@ const (
 // with the same invalid-params error, so callers need not tell them apart.
 var ErrSkillNotFound = errors.New("no skill is served at this URI")
 
+// ErrSkillFileNotFound accompanies [ErrSkillNotFound] when a supporting-file
+// URI names a skill this surface serves to the caller, while the served
+// version has no file at that path. A surface fronting an upstream uses it to
+// reject the missing file locally instead of forwarding a shadowed or stale
+// skill file URI upstream.
+var ErrSkillFileNotFound = errors.New("served skill has no file at this URI")
+
 // Scope identifies the surface and caller a resolution serves.
 type Scope struct {
 	// OrganizationID is the organization that owns the surface. Only links
@@ -340,7 +347,7 @@ func (r *Resolver) Read(ctx context.Context, scope Scope, uri string) (*Entry, R
 
 	file, ok := entry.file(filePath)
 	if !ok {
-		return nil, resource, fmt.Errorf("%w: %s", ErrSkillNotFound, uri)
+		return nil, resource, fmt.Errorf("%w: %w: %s", ErrSkillNotFound, ErrSkillFileNotFound, uri)
 	}
 	row, err := repo.New(r.db).GetServedSkillFile(ctx, repo.GetServedSkillFileParams{
 		ProjectID:      entry.ProjectID,
@@ -349,7 +356,7 @@ func (r *Resolver) Read(ctx context.Context, scope Scope, uri string) (*Entry, R
 		Path:           file.Path,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, resource, fmt.Errorf("%w: %s", ErrSkillNotFound, uri)
+		return nil, resource, fmt.Errorf("%w: %w: %s", ErrSkillNotFound, ErrSkillFileNotFound, uri)
 	}
 	if err != nil {
 		return nil, resource, fmt.Errorf("get served skill file: %w", err)

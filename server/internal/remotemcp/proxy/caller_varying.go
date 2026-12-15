@@ -54,16 +54,21 @@ func (p *Proxy) callerUniform() bool {
 // the last of duplicate members while an upstream may honour the first.
 func (p *Proxy) requestCacheLabel(r *http.Request, req *UserRequest) cacheLabel {
 	// The methods whose results carry MCP 2026-07-28 cache hints, and whether
-	// an attached Speakeasy filter can reshape each.
+	// an attached Speakeasy filter or editor can reshape each.
+	edited := len(p.ResponseEditors) > 0
+	locallyAnswered := len(p.LocalAnswerers) > 0
 	methods := []struct {
 		name     string
 		filtered bool
 	}{
+		{name: mcpversions.MethodServerDiscover, filtered: edited},
 		{name: mcpversions.MethodToolsList, filtered: len(p.ToolsListResponseInterceptors) > 0},
 		{name: mcpversions.MethodResourcesList, filtered: len(p.ResourcesListResponseInterceptors) > 0},
 		{name: mcpversions.MethodResourcesTemplatesList, filtered: false},
 		{name: mcpversions.MethodPromptsList, filtered: false},
 		{name: mcpversions.MethodResourcesRead, filtered: false},
+		{name: mcpversions.MethodSkillsList, filtered: edited},
+		{name: mcpversions.MethodSkillsGet, filtered: edited || locallyAnswered},
 	}
 
 	var requested, filtered bool

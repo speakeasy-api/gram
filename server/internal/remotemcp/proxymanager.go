@@ -541,6 +541,10 @@ func (f *ProxyManager) BuildTarget(
 		// which records before the method switch can refuse a request.
 		UserRequestObservationInterceptors: userRequestObservationInterceptors,
 		UserRequestInterceptors:            userRequestInterceptors,
+		// Speakeasy-served additions (linked skills) are attached by the
+		// caller after the proxy is built.
+		LocalAnswerers:  nil,
+		ResponseEditors: nil,
 		InitializeRequestInterceptors: []proxy.InitializeRequestInterceptor{
 			NewInitializePostHogEventInterceptor(f.posthog, identity, logger),
 		},

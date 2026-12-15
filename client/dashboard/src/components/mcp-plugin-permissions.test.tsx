@@ -415,7 +415,7 @@ describe("MCP plugin permission boundaries", () => {
   );
 });
 
-describe("remote MCP server Skills tab", () => {
+describe("remote and tunneled MCP server Skills tab", () => {
   const remote = {
     id: "server-a",
     name: "Server",
@@ -430,6 +430,18 @@ describe("remote MCP server Skills tab", () => {
     expect(screen.getByText("Skills")).toBeTruthy();
   });
 
+  it("shows for a tunneled server with the flag on and project skill read", () => {
+    state.skillsOverMcp = true;
+    state.mcpServer = {
+      id: "server-a",
+      name: "Server",
+      tunneledMcpServerId: "t-1",
+    };
+    state.grants = [{ scope: "skill:read" }];
+    render(<DetailChrome />, { wrapper: MemoryRouter });
+    expect(screen.getByText("Skills")).toBeTruthy();
+  });
+
   it.each([
     {
       case: "flag off",
@@ -438,9 +450,9 @@ describe("remote MCP server Skills tab", () => {
       grants: [{ scope: "skill:read" }],
     },
     {
-      case: "server not remote-backed",
+      case: "unproxied server",
       flag: true,
-      server: { id: "server-a", name: "Server", tunneledMcpServerId: "t-1" },
+      server: { id: "server-a", name: "Server", unproxiedMcpServerId: "u-1" },
       grants: [{ scope: "skill:read" }],
     },
     { case: "no skill read", flag: true, server: remote, grants: [] },

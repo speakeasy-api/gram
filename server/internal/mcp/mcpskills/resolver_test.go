@@ -497,9 +497,11 @@ func TestResolverServesSupportingFiles(t *testing.T) {
 
 	_, _, err = f.resolver.Read(ctx, f.scope(), mcpskills.SkillFileURI(f.projectSlug, "pdf", "references/MISSING.md"))
 	require.ErrorIs(t, err, mcpskills.ErrSkillNotFound)
+	require.ErrorIs(t, err, mcpskills.ErrSkillFileNotFound)
 
 	_, _, err = f.resolver.Read(ctx, f.scopeFor(mcpskills.OrganizationGatewayTarget()), mcpskills.SkillFileURI(f.projectSlug, "pdf", "references/FORMS.md"))
 	require.ErrorIs(t, err, mcpskills.ErrSkillNotFound, "a supporting file is served only where its skill is")
+	require.NotErrorIs(t, err, mcpskills.ErrSkillFileNotFound, "an unlinked skill is not owned by the surface")
 }
 
 func TestResolverServesFilesOfTheResolvedVersion(t *testing.T) {

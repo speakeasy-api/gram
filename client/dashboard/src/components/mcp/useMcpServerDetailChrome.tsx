@@ -305,10 +305,10 @@ export function useMcpServerDetailChrome(): McpDetailChrome | null {
     hasScope("org:read", organization.id) &&
     hasScope("mcp:read", grantResourceId);
   // Same check as the Skills tab routes: skill read on this project. Only
-  // hosted and remote-backed servers have the tab.
+  // hosted, remote-backed and tunneled servers have the tab.
   const canViewSkills =
     skillsOverMcp &&
-    (hosted || isRemoteBacked) &&
+    (hosted || isRemoteBacked || isTunneledBacked) &&
     hasScope("skill:read", project.id, project.id);
 
   // Guardrails police traffic that passes through Speakeasy, so unproxied servers

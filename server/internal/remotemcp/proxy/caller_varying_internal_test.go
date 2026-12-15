@@ -27,7 +27,8 @@ func remoteResponse(result string) *RemoteMessage {
 			Result: json.RawMessage(result),
 			Error:  nil,
 		},
-		dirty: false,
+		dirty:     false,
+		recovered: false,
 	}
 }
 
@@ -203,6 +204,7 @@ func TestApplyCacheLabelLeavesMessagesWithoutObjectResult(t *testing.T) {
 				RemoteHTTPResponse: nil,
 				Message:            tc.msg,
 				dirty:              false,
+				recovered:          false,
 			}
 			before, err := jsonrpc.EncodeMessage(tc.msg)
 			require.NoError(t, err)
@@ -260,6 +262,7 @@ func TestRequestCacheLabelByMethod(t *testing.T) {
 		body string
 		want cacheLabel
 	}{
+		{name: mcpversions.MethodServerDiscover, body: `{"jsonrpc":"2.0","id":1,"method":"server/discover"}`, want: cacheLabelPrivate},
 		{name: mcpversions.MethodToolsList, body: `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, want: cacheLabelPrivate},
 		{name: mcpversions.MethodResourcesList, body: `{"jsonrpc":"2.0","id":1,"method":"resources/list","params":{}}`, want: cacheLabelPrivate},
 		{name: "tools/list with undecodable params", body: `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"cursor":123}}`, want: cacheLabelPrivate},
@@ -267,10 +270,13 @@ func TestRequestCacheLabelByMethod(t *testing.T) {
 		{name: mcpversions.MethodResourcesTemplatesList, body: `{"jsonrpc":"2.0","id":1,"method":"resources/templates/list"}`, want: cacheLabelPrivate},
 		{name: mcpversions.MethodPromptsList, body: `{"jsonrpc":"2.0","id":1,"method":"prompts/list"}`, want: cacheLabelPrivate},
 		{name: mcpversions.MethodResourcesRead, body: `{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"file:///a"}}`, want: cacheLabelPrivate},
+		{name: mcpversions.MethodSkillsList, body: `{"jsonrpc":"2.0","id":1,"method":"skills/list"}`, want: cacheLabelPrivate},
+		{name: mcpversions.MethodSkillsGet, body: `{"jsonrpc":"2.0","id":1,"method":"skills/get","params":{"uri":"skill://a/b/SKILL.md"}}`, want: cacheLabelPrivate},
 		{name: "initialize", body: `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`, want: cacheLabelUpstream},
 		{name: "tools/list hidden by a later duplicate method", body: `{"jsonrpc":"2.0","id":1,"method":"tools/list","method":"ping"}`, want: cacheLabelPrivate},
 		{name: "resources/list hidden by a later duplicate method", body: `{"jsonrpc":"2.0","id":1,"method":"resources/list","method":"ping"}`, want: cacheLabelPrivate},
 		{name: "prompts/list hidden by a later duplicate method", body: `{"jsonrpc":"2.0","id":1,"method":"prompts/list","method":"ping"}`, want: cacheLabelPrivate},
+		{name: "skills/list hidden by a later duplicate method", body: `{"jsonrpc":"2.0","id":1,"method":"skills/list","method":"ping"}`, want: cacheLabelPrivate},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -293,6 +299,13 @@ func TestRequestCacheLabelZeroesTTLForFilteredMethod(t *testing.T) {
 	require.Equal(t, cacheLabelPrivateZeroTTL, p.requestCacheLabel(postRequest(t), userRequestOf(t, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)))
 	require.Equal(t, cacheLabelPrivateZeroTTL, p.requestCacheLabel(postRequest(t), userRequestOf(t, `{"jsonrpc":"2.0","id":1,"method":"tools/list","method":"prompts/list"}`)))
 	require.Equal(t, cacheLabelPrivate, p.requestCacheLabel(postRequest(t), userRequestOf(t, `{"jsonrpc":"2.0","id":1,"method":"resources/list"}`)))
+
+	edited := &Proxy{ResponseEditors: []ResponseEditor{nil}}
+	require.Equal(t, cacheLabelPrivateZeroTTL, edited.requestCacheLabel(postRequest(t), userRequestOf(t, `{"jsonrpc":"2.0","id":1,"method":"server/discover"}`)))
+	require.Equal(t, cacheLabelPrivateZeroTTL, edited.requestCacheLabel(postRequest(t), userRequestOf(t, `{"jsonrpc":"2.0","id":1,"method":"skills/list"}`)))
+	require.Equal(t, cacheLabelPrivateZeroTTL, edited.requestCacheLabel(postRequest(t), userRequestOf(t, `{"jsonrpc":"2.0","id":1,"method":"skills/get","params":{"uri":"skill://a/b/SKILL.md"}}`)))
+	require.Equal(t, cacheLabelPrivate, edited.requestCacheLabel(postRequest(t), userRequestOf(t, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)))
+	require.Equal(t, cacheLabelPrivate, edited.requestCacheLabel(postRequest(t), userRequestOf(t, `{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"file:///a"}}`)))
 }
 
 func TestCallerUniform(t *testing.T) {
