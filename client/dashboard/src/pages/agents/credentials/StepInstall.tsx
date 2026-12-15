@@ -398,6 +398,45 @@ export function StepInstall({
           </PanelTab>
 
           <PanelTab value="grokbot">
+            <section
+              aria-labelledby="grokbot-connectors-heading"
+              className="space-y-2"
+            >
+              <Text
+                as="h3"
+                variant="subheading"
+                id="grokbot-connectors-heading"
+              >
+                Personal bots and team bots
+              </Text>
+              <Text muted small>
+                Your personal bots in Grokbot share one set of connectors, so
+                you cannot connect multiple personal bots with separate agent
+                identities.
+              </Text>
+              <Text muted small>
+                Each team bot gets its own set of connectors, so you can track
+                its activity and control its permissions as a separate agent
+                identity. To give a bot its own identity,{" "}
+                <a
+                  href="https://docs.grok.com/grok-bot/create-a-team-bot#share-it"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-foreground underline underline-offset-4"
+                >
+                  promote it to a team bot
+                </a>{" "}
+                before connecting it. Team bots require a Grokbot Team or
+                Enterprise plan and at least one teammate. Bots running on your
+                computer stay personal; create a cloud team bot instead.
+              </Text>
+              <Text muted small>
+                People you share the bot with may use the gateway through its
+                agent identity. Before connecting, limit both the bot’s sharing
+                audience and the agent identity’s gateway permissions to the
+                access those people should have.
+              </Text>
+            </section>
             <Text muted small>
               Paste this prompt into Grokbot.
             </Text>

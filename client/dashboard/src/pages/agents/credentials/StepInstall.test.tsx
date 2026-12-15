@@ -81,6 +81,37 @@ it("copies a Grokbot prompt for the assigned gateway without the API key", () =>
   expect(
     screen.getByRole("tab", { name: "Grokbot" }).getAttribute("aria-selected"),
   ).toBe("true");
+  expect(
+    screen.getByRole("heading", { name: "Personal bots and team bots" }),
+  ).toBeTruthy();
+  expect(
+    screen.getByText(
+      /cannot connect multiple personal bots with separate agent identities/,
+    ),
+  ).toBeTruthy();
+  expect(
+    screen.getByText(/Each team bot gets its own set of connectors/),
+  ).toBeTruthy();
+  expect(
+    screen
+      .getByRole("link", { name: "promote it to a team bot" })
+      .getAttribute("href"),
+  ).toBe("https://docs.grok.com/grok-bot/create-a-team-bot#share-it");
+  expect(
+    screen.getByText(
+      /Team bots require a Grokbot Team or Enterprise plan and at least one teammate/,
+    ),
+  ).toBeTruthy();
+  expect(
+    screen.getByText(
+      /Bots running on your computer stay personal; create a cloud team bot instead/,
+    ),
+  ).toBeTruthy();
+  expect(
+    screen.getByText(
+      /limit both the bot’s sharing audience and the agent identity’s gateway permissions/,
+    ),
+  ).toBeTruthy();
   expect(screen.getByText("Paste this prompt into Grokbot.")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Copy Grokbot prompt" }));
 
