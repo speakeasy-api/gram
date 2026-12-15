@@ -92,7 +92,7 @@ func TestRestoreSkillVersionUpdatesCurrentResolversWithoutMovingPins(t *testing.
 	require.Len(t, distributions.Distributions, 2)
 	resolvedByPlugin := map[string]string{}
 	for _, distribution := range distributions.Distributions {
-		resolvedByPlugin[distribution.PluginID] = distribution.ResolvedVersionID
+		resolvedByPlugin[distribution.PluginID] = conv.PtrValOr(distribution.ResolvedVersionID, "")
 	}
 	require.Equal(t, first.Version.ID, resolvedByPlugin[trackedPlugin.ID.String()])
 	require.Equal(t, third.Version.ID, resolvedByPlugin[pinnedPlugin.ID.String()])

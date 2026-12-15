@@ -88,6 +88,7 @@ describe("plugin membership authorization", () => {
                   pluginId: "plugin-a",
                   skillDisplayName: "Example skill",
                   skillName: "example-skill",
+                  resolvedVersionId: "version-a",
                 },
               ],
             },
@@ -127,6 +128,52 @@ describe("plugin membership authorization", () => {
       },
       expect.any(Object),
     );
+  });
+  it("describes a distribution with no servable version to screen readers", () => {
+    state.grants.push({
+      scope: "plugin:write",
+      selectors: [{ resourceKind: "project", resourceId: "project-a" }],
+    });
+    state.query.mockReturnValue({
+      data: {
+        pages: [
+          {
+            result: {
+              distributions: [
+                {
+                  id: "distribution-a",
+                  skillId: "skill-a",
+                  pluginId: "plugin-a",
+                  skillDisplayName: "Example skill",
+                  skillName: "example-skill",
+                },
+              ],
+            },
+          },
+        ],
+      },
+      hasNextPage: false,
+    });
+    render(
+      <TooltipProvider>
+        <MemoryRouter>
+          <PluginSkillsSection
+            pluginId="plugin-a"
+            skillId="skill-a"
+            onMutated={vi.fn<(message: string) => void>()}
+          />
+        </MemoryRouter>
+      </TooltipProvider>,
+    );
+    const skillLink = screen.getByRole("link", { name: "Example skill" });
+    const statusId = skillLink.getAttribute("aria-describedby") ?? "";
+    expect(document.getElementById(statusId)?.textContent).toBe(
+      "No valid version",
+    );
+    expect(
+      screen.getByText("No valid version", { selector: "span:not(.sr-only)" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Remove skill" })).toBeTruthy();
   });
   it("hides removal for skill writers without plugin write", () => {
     state.grants.push({

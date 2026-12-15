@@ -167,7 +167,7 @@ type SkillSummary struct {
 	Tags            []string `json:"tags,omitempty"`
 	LatestVersionID string   `json:"latest_version_id,omitempty"`
 	VersionCount    int64    `json:"version_count"`
-	HasValidVersion bool     `json:"has_valid_version"`
+	HasValidVersion bool     `json:"has_valid_version" jsonschema:"whether a distribution that follows the latest version has a version to serve; a skill with an authored version only follows valid authored versions, and a skill with only captured versions follows its newest valid captured version"`
 	UpdatedAt       string   `json:"updated_at"`
 	// LastLoadedOverMcpAt is when an agent last loaded the skill over a hosted
 	// MCP server. Absent when it never has, or when the response was built
@@ -1192,8 +1192,9 @@ type SkillDistributionSummary struct {
 	// to each newly recorded valid version on its own.
 	FollowsLatest bool `json:"follows_latest"`
 
-	// ResolvedVersionID is the version agents load right now.
-	ResolvedVersionID string `json:"resolved_version_id"`
+	// ResolvedVersionID is the version agents load right now. It is absent
+	// when the distribution has no version it can serve.
+	ResolvedVersionID string `json:"resolved_version_id,omitempty" jsonschema:"version agents load from this distribution now; absent when it has no version it can serve, which happens when it follows the latest version and the skill has authored versions but none of them is valid"`
 	CreatedAt         string `json:"created_at"`
 	UpdatedAt         string `json:"updated_at"`
 
@@ -1280,7 +1281,7 @@ func (s *SkillsService) ListSkillDistributions(ctx context.Context, principal Pr
 			},
 			PinnedVersionID:     stringOrEmpty(row.PinnedVersionID),
 			FollowsLatest:       row.PinnedVersionID == nil,
-			ResolvedVersionID:   row.ResolvedVersionID,
+			ResolvedVersionID:   stringOrEmpty(row.ResolvedVersionID),
 			CreatedAt:           row.CreatedAt,
 			UpdatedAt:           row.UpdatedAt,
 			LastLoadedOverMcpAt: row.LastLoadedOverMcpAt,

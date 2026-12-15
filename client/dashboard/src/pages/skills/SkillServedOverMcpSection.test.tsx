@@ -79,6 +79,7 @@ function link(id: string, overrides: Record<string, unknown>) {
     skillId: "skill-a",
     skillName: "skill-a",
     skillDisplayName: "Skill A",
+    hasValidVersion: true,
     createdAt: new Date(),
     ...overrides,
   };
@@ -177,6 +178,28 @@ describe("SkillServedOverMcpSection", () => {
       { request: { unlinkSkillRequestBody: { linkId: "l4" } } },
       expect.anything(),
     );
+  });
+
+  it("marks a server that has no valid version of the skill to serve", () => {
+    state.links = [
+      link("l1", {
+        targetKind: "mcp_server",
+        mcpServerId: "toolset-a",
+        targetName: "Billing",
+        hasValidVersion: false,
+      }),
+      link("l3", {
+        targetKind: "meta_mcp_server",
+        metaMcpServerId: "gw",
+        targetName: "Ops gateway",
+      }),
+    ];
+    renderSection();
+    const row = (name: string) =>
+      screen.getByRole("link", { name }).closest("li")?.textContent ?? "";
+    expect(row("Billing")).toMatch(/No valid version/);
+    expect(row("Ops gateway")).toMatch(/Latest/);
+    expect(row("Ops gateway")).not.toMatch(/No valid version/);
   });
 
   it("hides write controls from readers", () => {

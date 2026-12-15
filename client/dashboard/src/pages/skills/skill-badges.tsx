@@ -46,11 +46,26 @@ export function SkillClassificationBadge({
  */
 export function SkillDistributionVersionBadge({
   pinnedVersionId,
+  unresolved = false,
   className,
 }: {
   pinnedVersionId: string | undefined;
+  // True when the distribution has no version it can serve, so agents
+  // receive nothing from it until the skill has a valid authored version.
+  unresolved?: boolean;
   className?: string;
 }): JSX.Element {
+  if (unresolved) {
+    return (
+      <Badge
+        variant="warning"
+        className={className}
+        tooltip="No valid version to serve. Record a valid version of this skill or pin one."
+      >
+        <Badge.Text>No valid version</Badge.Text>
+      </Badge>
+    );
+  }
   if (pinnedVersionId) {
     return (
       <Badge variant="neutral" className={className} title={pinnedVersionId}>

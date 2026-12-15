@@ -32,6 +32,10 @@ export type SkillLink = {
    */
   createdAt: Date;
   /**
+   * Whether the link has a version it can serve. False when it follows the latest version and the skill has authored versions but none of them is valid: the link serves nothing, so unless another link serves the skill on the same surface, loading it there fails until a valid version is recorded or one is pinned.
+   */
+  hasValidVersion: boolean;
+  /**
    * The link ID.
    */
   id: string;
@@ -83,6 +87,7 @@ export const SkillLink$inboundSchema: z.ZodMiniType<SkillLink, unknown> = z
         z.iso.datetime({ offset: true }),
         z.transform(v => new Date(v)),
       ),
+      has_valid_version: z.boolean(),
       id: z.string(),
       mcp_server_id: z.optional(z.string()),
       meta_mcp_server_id: z.optional(z.string()),
@@ -96,6 +101,7 @@ export const SkillLink$inboundSchema: z.ZodMiniType<SkillLink, unknown> = z
     z.transform((v) => {
       return remap$(v, {
         "created_at": "createdAt",
+        "has_valid_version": "hasValidVersion",
         "mcp_server_id": "mcpServerId",
         "meta_mcp_server_id": "metaMcpServerId",
         "pinned_version_id": "pinnedVersionId",

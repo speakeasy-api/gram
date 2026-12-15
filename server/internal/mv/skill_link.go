@@ -10,7 +10,7 @@ import (
 
 // BuildSkillLinkView renders a live skill link. targetName is the MCP server
 // or gateway name, nil for the organization gateway, which has no row.
-func BuildSkillLinkView(link mcpskillsrepo.McpSkillLink, skillName, skillDisplayName string, targetName *string) *types.SkillLink {
+func BuildSkillLinkView(link mcpskillsrepo.McpSkillLink, skillName, skillDisplayName string, targetName *string, hasValidVersion bool) *types.SkillLink {
 	return &types.SkillLink{
 		ID:               link.ID.String(),
 		SkillID:          link.SkillID.String(),
@@ -21,6 +21,7 @@ func BuildSkillLinkView(link mcpskillsrepo.McpSkillLink, skillName, skillDisplay
 		MetaMcpServerID:  conv.FromNullableUUID(link.MetaMcpServerID),
 		TargetName:       targetName,
 		PinnedVersionID:  conv.FromNullableUUID(link.PinnedVersionID),
+		HasValidVersion:  hasValidVersion,
 		CreatedAt:        conv.FromPGTimestamptz(link.CreatedAt),
 	}
 }

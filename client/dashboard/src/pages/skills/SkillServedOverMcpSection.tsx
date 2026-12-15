@@ -273,7 +273,10 @@ function ServedByRow({
         </Text>
       </div>
       <div className="flex shrink-0 items-center gap-2">
-        <SkillDistributionVersionBadge pinnedVersionId={link.pinnedVersionId} />
+        <SkillDistributionVersionBadge
+          pinnedVersionId={link.pinnedVersionId}
+          unresolved={!link.hasValidVersion}
+        />
         {canRemove && (
           <Button
             type="button"

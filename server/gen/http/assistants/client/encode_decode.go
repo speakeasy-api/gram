@@ -2931,7 +2931,7 @@ func unmarshalAssistantSkillRefResponseBodyToTypesAssistantSkillRef(v *Assistant
 	res := &types.AssistantSkillRef{
 		SkillID:           *v.SkillID,
 		PinnedVersionID:   v.PinnedVersionID,
-		ResolvedVersionID: *v.ResolvedVersionID,
+		ResolvedVersionID: v.ResolvedVersionID,
 	}
 
 	return res

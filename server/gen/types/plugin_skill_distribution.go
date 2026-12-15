@@ -25,8 +25,10 @@ type PluginSkillDistribution struct {
 	PluginName string
 	// The pinned version, absent when tracking the latest valid version.
 	PinnedVersionID *string
-	// The version currently targeted by this distribution.
-	ResolvedVersionID string
+	// The version currently targeted by this distribution. Absent when the
+	// distribution has no version it can serve: a skill with an authored version
+	// never resolves an unpinned distribution to a captured version.
+	ResolvedVersionID *string
 	// The distribution channel.
 	Channel string
 	// The user that created the distribution.

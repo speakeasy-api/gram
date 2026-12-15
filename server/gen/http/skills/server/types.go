@@ -259,7 +259,10 @@ type UpdateResponseBody struct {
 	LatestVersionID *string `form:"latest_version_id,omitempty" json:"latest_version_id,omitempty" xml:"latest_version_id,omitempty"`
 	// The number of immutable versions recorded for the skill.
 	VersionCount int64 `form:"version_count" json:"version_count" xml:"version_count"`
-	// Whether the skill has at least one valid version available to distribute.
+	// Whether the skill has a valid version an unpinned distribution can resolve
+	// to. A skill with an authored version resolves only to authored versions; a
+	// skill with only captured versions resolves to its newest valid captured
+	// version.
 	HasValidVersion bool `form:"has_valid_version" json:"has_valid_version" xml:"has_valid_version"`
 	// When this skill was first activated.
 	FirstSeenAt *string `form:"first_seen_at,omitempty" json:"first_seen_at,omitempty" xml:"first_seen_at,omitempty"`
@@ -528,6 +531,12 @@ type LinkResponseBody struct {
 	TargetName *string `form:"target_name,omitempty" json:"target_name,omitempty" xml:"target_name,omitempty"`
 	// The pinned version, absent when serving the latest valid version.
 	PinnedVersionID *string `form:"pinned_version_id,omitempty" json:"pinned_version_id,omitempty" xml:"pinned_version_id,omitempty"`
+	// Whether the link has a version it can serve. False when it follows the
+	// latest version and the skill has authored versions but none of them is
+	// valid: the link serves nothing, so unless another link serves the skill on
+	// the same surface, loading it there fails until a valid version is recorded
+	// or one is pinned.
+	HasValidVersion bool `form:"has_valid_version" json:"has_valid_version" xml:"has_valid_version"`
 	// When the link was created.
 	CreatedAt string `form:"created_at" json:"created_at" xml:"created_at"`
 }
@@ -5478,7 +5487,10 @@ type SkillResponseBody struct {
 	LatestVersionID *string `form:"latest_version_id,omitempty" json:"latest_version_id,omitempty" xml:"latest_version_id,omitempty"`
 	// The number of immutable versions recorded for the skill.
 	VersionCount int64 `form:"version_count" json:"version_count" xml:"version_count"`
-	// Whether the skill has at least one valid version available to distribute.
+	// Whether the skill has a valid version an unpinned distribution can resolve
+	// to. A skill with an authored version resolves only to authored versions; a
+	// skill with only captured versions resolves to its newest valid captured
+	// version.
 	HasValidVersion bool `form:"has_valid_version" json:"has_valid_version" xml:"has_valid_version"`
 	// When this skill was first activated.
 	FirstSeenAt *string `form:"first_seen_at,omitempty" json:"first_seen_at,omitempty" xml:"first_seen_at,omitempty"`
@@ -5793,8 +5805,10 @@ type PluginSkillDistributionResponseBody struct {
 	PluginName string `form:"plugin_name" json:"plugin_name" xml:"plugin_name"`
 	// The pinned version, absent when tracking the latest valid version.
 	PinnedVersionID *string `form:"pinned_version_id,omitempty" json:"pinned_version_id,omitempty" xml:"pinned_version_id,omitempty"`
-	// The version currently targeted by this distribution.
-	ResolvedVersionID string `form:"resolved_version_id" json:"resolved_version_id" xml:"resolved_version_id"`
+	// The version currently targeted by this distribution. Absent when the
+	// distribution has no version it can serve: a skill with an authored version
+	// never resolves an unpinned distribution to a captured version.
+	ResolvedVersionID *string `form:"resolved_version_id,omitempty" json:"resolved_version_id,omitempty" xml:"resolved_version_id,omitempty"`
 	// The distribution channel.
 	Channel string `form:"channel" json:"channel" xml:"channel"`
 	// The user that created the distribution.
@@ -5828,6 +5842,12 @@ type SkillLinkResponseBody struct {
 	TargetName *string `form:"target_name,omitempty" json:"target_name,omitempty" xml:"target_name,omitempty"`
 	// The pinned version, absent when serving the latest valid version.
 	PinnedVersionID *string `form:"pinned_version_id,omitempty" json:"pinned_version_id,omitempty" xml:"pinned_version_id,omitempty"`
+	// Whether the link has a version it can serve. False when it follows the
+	// latest version and the skill has authored versions but none of them is
+	// valid: the link serves nothing, so unless another link serves the skill on
+	// the same surface, loading it there fails until a valid version is recorded
+	// or one is pinned.
+	HasValidVersion bool `form:"has_valid_version" json:"has_valid_version" xml:"has_valid_version"`
 	// When the link was created.
 	CreatedAt string `form:"created_at" json:"created_at" xml:"created_at"`
 }
@@ -6296,6 +6316,7 @@ func NewLinkResponseBody(res *types.SkillLink) *LinkResponseBody {
 		MetaMcpServerID:  res.MetaMcpServerID,
 		TargetName:       res.TargetName,
 		PinnedVersionID:  res.PinnedVersionID,
+		HasValidVersion:  res.HasValidVersion,
 		CreatedAt:        res.CreatedAt,
 	}
 	return body

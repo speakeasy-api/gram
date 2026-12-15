@@ -70,6 +70,9 @@ type SkillMCPLinkSummary struct {
 
 	// PinnedVersionID is set only when the link serves one fixed version.
 	PinnedVersionID string `json:"pinned_version_id,omitempty"`
+
+	// HasValidVersion is false when the link has no version it can serve.
+	HasValidVersion bool `json:"has_valid_version" jsonschema:"false when this link has no version it can serve: it follows the latest version and the skill has authored versions but none of them is valid. The link serves nothing; unless another link serves the skill on the same surface, the surface does not list it and loading it fails with skill has no valid version to serve until a valid version is recorded or one is pinned; the dashboard shows it as No valid version"`
 }
 
 func buildSkillMCPLinkSummary(link *types.SkillLink) SkillMCPLinkSummary {
@@ -89,6 +92,7 @@ func buildSkillMCPLinkSummary(link *types.SkillLink) SkillMCPLinkSummary {
 		CreatedAt:       link.CreatedAt,
 		FollowsLatest:   link.PinnedVersionID == nil,
 		PinnedVersionID: stringOrEmpty(link.PinnedVersionID),
+		HasValidVersion: link.HasValidVersion,
 	}
 }
 

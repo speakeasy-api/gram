@@ -315,7 +315,10 @@ function servedSkillColumns({
       header: "Version",
       width: "110px",
       render: (link) => (
-        <SkillDistributionVersionBadge pinnedVersionId={link.pinnedVersionId} />
+        <SkillDistributionVersionBadge
+          pinnedVersionId={link.pinnedVersionId}
+          unresolved={!link.hasValidVersion}
+        />
       ),
     },
     {

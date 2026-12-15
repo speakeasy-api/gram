@@ -90,7 +90,7 @@ describe("SkillPluginBanner", () => {
     );
     expect(screen.getByText("Distribution blocked")).toBeTruthy();
     expect(
-      screen.getByText(/None of this skill's versions pass validation/),
+      screen.getByText(/This skill has no version it can distribute/),
     ).toBeTruthy();
     expect(screen.queryByRole("button")).toBeNull();
     expect(screen.queryByRole("link")).toBeNull();

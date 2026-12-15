@@ -232,6 +232,7 @@ func TestListSkillDistributionsReportsServedBy(t *testing.T) {
 	require.Equal(t, testLinkServerID, out.ServedBy[0].Target.ID)
 	require.Equal(t, "Docs Server", out.ServedBy[0].Target.Name)
 	require.Equal(t, testSkillVersionID, out.ServedBy[0].PinnedVersionID)
+	require.True(t, out.ServedBy[0].HasValidVersion)
 
 	later, err := service.ListSkillDistributions(t.Context(), testPrincipal(), ListSkillDistributionsInput{ProjectSlug: testSkillProjectSlug, SkillID: testSkillID, Cursor: "next"})
 	require.NoError(t, err)
@@ -256,7 +257,7 @@ func TestListSkillDistributionsReportsServedByTruncation(t *testing.T) {
 	for range maxSkillLinkLookup + 1 {
 		management.links = append(management.links, &types.SkillLink{
 			ID: uuid.NewString(), SkillID: testSkillID, SkillName: "add-mcp", SkillDisplayName: "add-mcp",
-			TargetKind: "mcp_server", McpServerID: new(uuid.NewString()), TargetName: new("Docs Server"), CreatedAt: "2026-10-20T00:00:00Z",
+			TargetKind: "mcp_server", McpServerID: new(uuid.NewString()), TargetName: new("Docs Server"), HasValidVersion: true, CreatedAt: "2026-10-20T00:00:00Z",
 		})
 	}
 	service := testLinkSkillsService(t, management)
@@ -335,10 +336,11 @@ func TestBuildSkillMCPLinkSummaryNamesTheTarget(t *testing.T) {
 	summary := buildSkillMCPLinkSummary(&types.SkillLink{
 		ID: "link", SkillID: testSkillID, SkillName: "add-mcp", SkillDisplayName: "Add MCP",
 		TargetKind: "meta_mcp_server", McpServerID: nil, MetaMcpServerID: &gatewayID,
-		TargetName: new("Team Gateway"), PinnedVersionID: nil, CreatedAt: "2026-10-20T00:00:00Z",
+		TargetName: new("Team Gateway"), PinnedVersionID: nil, HasValidVersion: false, CreatedAt: "2026-10-20T00:00:00Z",
 	})
 	require.Equal(t, SkillMCPTarget{Kind: SkillMCPTargetGateway, ID: testLinkGatewayID, Name: "Team Gateway"}, summary.Target)
 	require.True(t, summary.FollowsLatest)
+	require.False(t, summary.HasValidVersion, "a link with no version it can serve is reported as such")
 }
 
 func skillRefusalCode(t *testing.T, result *mcp.CallToolResult) string {

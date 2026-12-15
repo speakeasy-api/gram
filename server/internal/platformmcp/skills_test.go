@@ -230,7 +230,7 @@ func (s *recordingSkillsManagement) Link(_ context.Context, payload *genskills.L
 	link := &types.SkillLink{
 		ID: uuid.NewString(), SkillID: payload.ID, SkillName: name, SkillDisplayName: name,
 		TargetKind: payload.TargetKind, McpServerID: payload.McpServerID, MetaMcpServerID: payload.MetaMcpServerID,
-		TargetName: targetName, PinnedVersionID: payload.PinnedVersionID, CreatedAt: "2026-10-20T00:00:00Z",
+		TargetName: targetName, PinnedVersionID: payload.PinnedVersionID, HasValidVersion: true, CreatedAt: "2026-10-20T00:00:00Z",
 	}
 	s.links = append(s.links, link)
 	return link, nil
@@ -1068,8 +1068,8 @@ func TestListSkillDistributionsResolvesThePluginFilterAndReportsVersionTracking(
 	skills := &recordingSkillsManagement{
 		skill: testSkill(),
 		pluginDistributions: []*types.PluginSkillDistribution{
-			{ID: "d1", SkillID: testSkillID, SkillName: "add-mcp", SkillDisplayName: "Add MCP", PluginID: testMarketingPlugin, PluginName: "Marketing", PinnedVersionID: nil, ResolvedVersionID: testSkillVersionID, Channel: "plugin", CreatedAt: "2026-08-20T00:00:00Z", UpdatedAt: "2026-08-21T00:00:00Z", LastLoadedOverMcpAt: &lastLoaded},
-			{ID: "d2", SkillID: testSkillID, SkillName: "add-mcp", SkillDisplayName: "Add MCP", PluginID: testDefaultPluginID, PluginName: "Default", PinnedVersionID: &pinned, ResolvedVersionID: testSkillVersionID, Channel: "plugin", CreatedAt: "2026-08-20T00:00:00Z", UpdatedAt: "2026-08-20T00:00:00Z", LastLoadedOverMcpAt: &lastLoaded},
+			{ID: "d1", SkillID: testSkillID, SkillName: "add-mcp", SkillDisplayName: "Add MCP", PluginID: testMarketingPlugin, PluginName: "Marketing", PinnedVersionID: nil, ResolvedVersionID: new(testSkillVersionID), Channel: "plugin", CreatedAt: "2026-08-20T00:00:00Z", UpdatedAt: "2026-08-21T00:00:00Z", LastLoadedOverMcpAt: &lastLoaded},
+			{ID: "d2", SkillID: testSkillID, SkillName: "add-mcp", SkillDisplayName: "Add MCP", PluginID: testDefaultPluginID, PluginName: "Default", PinnedVersionID: &pinned, ResolvedVersionID: new(testSkillVersionID), Channel: "plugin", CreatedAt: "2026-08-20T00:00:00Z", UpdatedAt: "2026-08-20T00:00:00Z", LastLoadedOverMcpAt: &lastLoaded},
 		},
 	}
 	service := testSkillsService(t, skills)

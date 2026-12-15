@@ -15,7 +15,7 @@ import { useProject } from "@/contexts/Auth";
 import { hasScopeInGrants, useRBAC } from "@/hooks/useRBAC";
 import { useDrainInfiniteQuery } from "@/hooks/useDrainInfiniteQuery";
 import { useRoutes } from "@/routes";
-import type { SkillDistribution } from "@gram/client/models/components/skilldistribution.js";
+import type { PluginSkillDistribution } from "@gram/client/models/components/pluginskilldistribution.js";
 import {
   invalidateAllSkillDistributions,
   useSkillDistributionsInfinite,
@@ -128,7 +128,7 @@ export function PluginSkillsSection({
     );
   };
 
-  const handleRemoveSkill = (distribution: SkillDistribution) => {
+  const handleRemoveSkill = (distribution: PluginSkillDistribution) => {
     if (!canWritePlugin) return;
     undistribute.mutate(
       {
@@ -278,12 +278,20 @@ export function PluginSkillsSection({
   );
 }
 
+// The version status a screen reader hears, matching the visible badge.
+function distributionVersionStatus(
+  distribution: PluginSkillDistribution,
+): string {
+  if (!distribution.resolvedVersionId) return "No valid version";
+  return distribution.pinnedVersionId ? "Pinned" : "Latest";
+}
+
 function PluginSkillCard({
   distribution,
   isRemoving,
   onRemove,
 }: {
-  distribution: SkillDistribution;
+  distribution: PluginSkillDistribution;
   isRemoving: boolean;
   onRemove: () => void;
 }): JSX.Element {
@@ -317,7 +325,7 @@ function PluginSkillCard({
         {/* The visible badge below is hidden from screen readers, so the
             skill link carries its version status as a description. */}
         <span id={versionStatusId} className="sr-only">
-          {distribution.pinnedVersionId ? "Pinned" : "Latest"}
+          {distributionVersionStatus(distribution)}
         </span>
         {/* Above the link overlay, so hovering shows the pinned version ID.
             It links to the skill too, so clicking it still opens the skill. */}
@@ -329,6 +337,7 @@ function PluginSkillCard({
         >
           <SkillDistributionVersionBadge
             pinnedVersionId={distribution.pinnedVersionId}
+            unresolved={!distribution.resolvedVersionId}
             className="text-xs"
           />
         </Link>
@@ -370,7 +379,7 @@ function PluginSkillTableRow({
   isRemoving,
   onRemove,
 }: {
-  distribution: SkillDistribution;
+  distribution: PluginSkillDistribution;
   isRemoving: boolean;
   onRemove: () => void;
 }): JSX.Element {
@@ -401,6 +410,7 @@ function PluginSkillTableRow({
       <td className="px-3 py-3">
         <SkillDistributionVersionBadge
           pinnedVersionId={distribution.pinnedVersionId}
+          unresolved={!distribution.resolvedVersionId}
           className="text-xs"
         />
       </td>

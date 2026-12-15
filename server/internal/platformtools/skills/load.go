@@ -182,8 +182,11 @@ func (t *Load) Call(ctx context.Context, env toolconfig.ToolCallEnv, payload io.
 	if err != nil {
 		return fmt.Errorf("check attached assistant skills: %w", err)
 	}
-	if len(attached) > 0 {
-		return oops.E(oops.CodeNotFound, nil, "skill is not attached to this assistant")
+	// Attachments with no version to serve give the model nothing to load.
+	for _, row := range attached {
+		if row.ResolvedVersionID != uuid.Nil {
+			return oops.E(oops.CodeNotFound, nil, "skill is not attached to this assistant")
+		}
 	}
 	if _, err := io.WriteString(wr, "no skills attached"); err != nil {
 		return fmt.Errorf("write empty attached skills result: %w", err)

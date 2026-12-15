@@ -180,12 +180,16 @@ WHERE project_id = @project_id
 -- intentionally omits distribution and pinning because turn-selected skills
 -- resolve directly from the project registry.
 -- name: LoadAssistantSkills :many
+-- Every active attachment, for management views and the runtime. The resolved
+-- version is a LEFT JOIN: an attachment with no version it can serve is still
+-- returned, with the nil UUID as resolved_version_id and no description, and
+-- callers that load content skip it.
 SELECT
   sd.assistant_id,
   sd.skill_id,
   sd.pinned_version_id,
   s.name,
-  resolved.id AS resolved_version_id,
+  COALESCE(resolved.id, '00000000-0000-0000-0000-000000000000'::uuid) AS resolved_version_id,
   resolved.description
 FROM skill_distributions sd
 JOIN assistants a
@@ -196,7 +200,7 @@ JOIN skills s
   ON s.id = sd.skill_id
   AND s.project_id = sd.project_id
   AND s.archived_at IS NULL
-JOIN LATERAL (
+LEFT JOIN LATERAL (
   SELECT sv.id, sv.description
   FROM skill_versions sv
   LEFT JOIN skill_version_origins svo
@@ -206,6 +210,18 @@ JOIN LATERAL (
   WHERE sv.skill_id = sd.skill_id
     AND sv.spec_valid IS TRUE
     AND (sd.pinned_version_id IS NULL OR sv.id = sd.pinned_version_id)
+    AND (
+      sd.pinned_version_id IS NOT NULL
+      OR svo.origin IS DISTINCT FROM 'captured'
+      OR NOT EXISTS (
+        SELECT 1
+        FROM skill_versions authored
+        LEFT JOIN skill_version_origins authored_origin
+          ON authored_origin.skill_version_id = authored.id
+        WHERE authored.skill_id = sv.skill_id
+          AND authored_origin.origin IS DISTINCT FROM 'captured'
+      )
+    )
   ORDER BY (svo.origin IS DISTINCT FROM 'captured') DESC, COALESCE(sv.promoted_at, sv.created_at) DESC, sv.id DESC
   LIMIT 1
 ) resolved ON TRUE
@@ -244,6 +260,18 @@ JOIN LATERAL (
   WHERE sv.skill_id = sd.skill_id
     AND sv.spec_valid IS TRUE
     AND (sd.pinned_version_id IS NULL OR sv.id = sd.pinned_version_id)
+    AND (
+      sd.pinned_version_id IS NOT NULL
+      OR svo.origin IS DISTINCT FROM 'captured'
+      OR NOT EXISTS (
+        SELECT 1
+        FROM skill_versions authored
+        LEFT JOIN skill_version_origins authored_origin
+          ON authored_origin.skill_version_id = authored.id
+        WHERE authored.skill_id = sv.skill_id
+          AND authored_origin.origin IS DISTINCT FROM 'captured'
+      )
+    )
   ORDER BY (svo.origin IS DISTINCT FROM 'captured') DESC, COALESCE(sv.promoted_at, sv.created_at) DESC, sv.id DESC
   LIMIT 1
 ) resolved ON TRUE
@@ -292,6 +320,17 @@ JOIN LATERAL (
     AND svo.skill_version_id = sv.id
   WHERE sv.skill_id = s.id
     AND sv.spec_valid IS TRUE
+    AND (
+      svo.origin IS DISTINCT FROM 'captured'
+      OR NOT EXISTS (
+        SELECT 1
+        FROM skill_versions authored
+        LEFT JOIN skill_version_origins authored_origin
+          ON authored_origin.skill_version_id = authored.id
+        WHERE authored.skill_id = sv.skill_id
+          AND authored_origin.origin IS DISTINCT FROM 'captured'
+      )
+    )
   ORDER BY (svo.origin IS DISTINCT FROM 'captured') DESC, COALESCE(sv.promoted_at, sv.created_at) DESC, sv.id DESC
   LIMIT 1
 ) resolved ON TRUE
@@ -632,6 +671,8 @@ WHERE assistant_id = @assistant_id
   AND deleted IS FALSE;
 
 -- name: RevokeSkillDistributionsByAssistant :many
+-- The resolved version is a LEFT JOIN so a distribution with no version it
+-- can serve is still returned; resolved_version_id is the nil UUID then.
 -- Returns pre-revocation state and skill identity for per-edge audit events.
 UPDATE skill_distributions sd
 SET revoked_at = clock_timestamp(),
@@ -639,7 +680,7 @@ SET revoked_at = clock_timestamp(),
 FROM skill_distributions prev
 JOIN skills s ON s.id = prev.skill_id AND s.project_id = prev.project_id
 JOIN assistants a ON a.id = prev.assistant_id AND a.project_id = prev.project_id
-JOIN LATERAL (
+LEFT JOIN LATERAL (
   SELECT sv.id
   FROM skill_versions sv
   LEFT JOIN skill_version_origins svo
@@ -649,6 +690,18 @@ JOIN LATERAL (
   WHERE sv.skill_id = prev.skill_id
     AND sv.spec_valid IS TRUE
     AND (prev.pinned_version_id IS NULL OR sv.id = prev.pinned_version_id)
+    AND (
+      prev.pinned_version_id IS NOT NULL
+      OR svo.origin IS DISTINCT FROM 'captured'
+      OR NOT EXISTS (
+        SELECT 1
+        FROM skill_versions authored
+        LEFT JOIN skill_version_origins authored_origin
+          ON authored_origin.skill_version_id = authored.id
+        WHERE authored.skill_id = sv.skill_id
+          AND authored_origin.origin IS DISTINCT FROM 'captured'
+      )
+    )
   ORDER BY (svo.origin IS DISTINCT FROM 'captured') DESC, COALESCE(sv.promoted_at, sv.created_at) DESC, sv.id DESC
   LIMIT 1
 ) resolved ON TRUE
@@ -658,7 +711,7 @@ WHERE prev.id = sd.id
   AND sd.channel = 'assistant'
   AND sd.plugin_id IS NULL
   AND sd.revoked_at IS NULL
-RETURNING sd.*, prev.updated_at AS previous_updated_at, resolved.id AS resolved_version_id,
+RETURNING sd.*, prev.updated_at AS previous_updated_at, COALESCE(resolved.id, '00000000-0000-0000-0000-000000000000'::uuid) AS resolved_version_id,
   s.name AS skill_name, s.display_name AS skill_display_name, a.organization_id;
 
 -- name: UpsertAssistantChat :exec

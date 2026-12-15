@@ -149,8 +149,9 @@ func TestGetPluginOutput_ProjectsOnlyAllowlistedFields(t *testing.T) {
 			Enabled:     true,
 		}},
 		Skills: []PluginSkill{{
-			Name:          "triage",
-			FollowsLatest: true,
+			Name:            "triage",
+			FollowsLatest:   true,
+			HasValidVersion: true,
 		}},
 		AssignmentVersion: "opaque-version",
 		Assignments: []PluginAssignmentOption{{
@@ -174,7 +175,7 @@ func TestGetPluginOutput_ProjectsOnlyAllowlistedFields(t *testing.T) {
 		"assignments", "all_members", "roles", "users",
 		"publication", "auto_sync_enabled", "distribution_admission", "state", "missing_audience_counts", "everyone", "roles", "groups", "attributes", "users", "checked_at", "complete",
 		"servers", "display_name", "backend", "mcp_slug", "policy", "enabled",
-		"skills", "name", "follows_latest",
+		"skills", "name", "follows_latest", "has_valid_version",
 		"assignment_version",
 		"assignments", "kind", "display_name", "reference",
 		"assignment_details_complete", "assignments_truncated", "references_expire_at",

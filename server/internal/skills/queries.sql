@@ -1405,8 +1405,23 @@ SELECT
   COALESCE(state.latest_version_id, '00000000-0000-0000-0000-000000000000'::uuid) AS latest_version_id,
   COALESCE(state.version_count, 0)::bigint AS version_count,
   EXISTS (
-    SELECT 1 FROM skill_versions sv
-    WHERE sv.skill_id = s.id AND sv.spec_valid IS TRUE
+    SELECT 1
+    FROM skill_versions sv
+    LEFT JOIN skill_version_origins svo
+      ON svo.skill_version_id = sv.id
+    WHERE sv.skill_id = s.id
+      AND sv.spec_valid IS TRUE
+      AND (
+        svo.origin IS DISTINCT FROM 'captured'
+        OR NOT EXISTS (
+          SELECT 1
+          FROM skill_versions authored
+          LEFT JOIN skill_version_origins authored_origin
+            ON authored_origin.skill_version_id = authored.id
+          WHERE authored.skill_id = sv.skill_id
+            AND authored_origin.origin IS DISTINCT FROM 'captured'
+        )
+      )
   )::boolean AS has_valid_version,
   (
     -- Same filter as GetSkillLastLoadedOverMCPAt.
@@ -1481,8 +1496,23 @@ SELECT
   COALESCE(state.latest_version_id, '00000000-0000-0000-0000-000000000000'::uuid) AS latest_version_id,
   COALESCE(state.version_count, 0)::bigint AS version_count,
   EXISTS (
-    SELECT 1 FROM skill_versions sv
-    WHERE sv.skill_id = s.id AND sv.spec_valid IS TRUE
+    SELECT 1
+    FROM skill_versions sv
+    LEFT JOIN skill_version_origins svo
+      ON svo.skill_version_id = sv.id
+    WHERE sv.skill_id = s.id
+      AND sv.spec_valid IS TRUE
+      AND (
+        svo.origin IS DISTINCT FROM 'captured'
+        OR NOT EXISTS (
+          SELECT 1
+          FROM skill_versions authored
+          LEFT JOIN skill_version_origins authored_origin
+            ON authored_origin.skill_version_id = authored.id
+          WHERE authored.skill_id = sv.skill_id
+            AND authored_origin.origin IS DISTINCT FROM 'captured'
+        )
+      )
   )::boolean AS has_valid_version
 FROM skills s
 LEFT JOIN LATERAL (
@@ -1549,8 +1579,23 @@ SELECT
   COALESCE(latest.id, '00000000-0000-0000-0000-000000000000'::uuid) AS latest_version_id,
   COALESCE(latest.version_count, 0)::bigint AS version_count,
   EXISTS (
-    SELECT 1 FROM skill_versions sv
-    WHERE sv.skill_id = s.id AND sv.spec_valid IS TRUE
+    SELECT 1
+    FROM skill_versions sv
+    LEFT JOIN skill_version_origins svo
+      ON svo.skill_version_id = sv.id
+    WHERE sv.skill_id = s.id
+      AND sv.spec_valid IS TRUE
+      AND (
+        svo.origin IS DISTINCT FROM 'captured'
+        OR NOT EXISTS (
+          SELECT 1
+          FROM skill_versions authored
+          LEFT JOIN skill_version_origins authored_origin
+            ON authored_origin.skill_version_id = authored.id
+          WHERE authored.skill_id = sv.skill_id
+            AND authored_origin.origin IS DISTINCT FROM 'captured'
+        )
+      )
   )::boolean AS has_valid_version,
   (
     -- Same filter as GetSkillLastLoadedOverMCPAt.
@@ -1783,6 +1828,18 @@ JOIN LATERAL (
   WHERE sv.skill_id = sd.skill_id
     AND sv.spec_valid IS TRUE
     AND (sd.pinned_version_id IS NULL OR sv.id = sd.pinned_version_id)
+    AND (
+      sd.pinned_version_id IS NOT NULL
+      OR svo.origin IS DISTINCT FROM 'captured'
+      OR NOT EXISTS (
+        SELECT 1
+        FROM skill_versions authored
+        LEFT JOIN skill_version_origins authored_origin
+          ON authored_origin.skill_version_id = authored.id
+        WHERE authored.skill_id = sv.skill_id
+          AND authored_origin.origin IS DISTINCT FROM 'captured'
+      )
+    )
   ORDER BY (svo.origin IS DISTINCT FROM 'captured') DESC, COALESCE(sv.promoted_at, sv.created_at) DESC, sv.id DESC
   LIMIT 1
 ) resolved ON TRUE
@@ -1836,6 +1893,11 @@ WHERE s.project_id = @project_id
   AND sv.spec_valid IS TRUE;
 
 -- name: GetLatestValidSkillVersion :one
+-- The distributable version of a skill: the newest spec-valid version, ranked
+-- authored before captured. A skill with any authored version never resolves
+-- to a captured one; it has no distributable version until a spec-valid
+-- authored version exists. Distribution resolvers and has_valid_version use
+-- the same rule.
 SELECT sv.id
 FROM skill_versions sv
 JOIN skills s ON s.id = sv.skill_id
@@ -1847,6 +1909,17 @@ WHERE s.project_id = @project_id
   AND s.id = @skill_id
   AND s.archived_at IS NULL
   AND sv.spec_valid IS TRUE
+  AND (
+    svo.origin IS DISTINCT FROM 'captured'
+    OR NOT EXISTS (
+      SELECT 1
+      FROM skill_versions authored
+      LEFT JOIN skill_version_origins authored_origin
+        ON authored_origin.skill_version_id = authored.id
+      WHERE authored.skill_id = sv.skill_id
+        AND authored_origin.origin IS DISTINCT FROM 'captured'
+    )
+  )
 ORDER BY (svo.origin IS DISTINCT FROM 'captured') DESC, COALESCE(sv.promoted_at, sv.created_at) DESC, sv.id DESC
 LIMIT 1;
 
@@ -1870,11 +1943,13 @@ WHERE id = @assistant_id
 FOR SHARE;
 
 -- name: GetActiveSkillDistributionRecord :one
+-- The resolved version is a LEFT JOIN so a distribution with no version it
+-- can serve is still returned; resolved_version_id is the nil UUID then.
 SELECT
   sqlc.embed(sd),
-  resolved.id AS resolved_version_id
+  COALESCE(resolved.id, '00000000-0000-0000-0000-000000000000'::uuid) AS resolved_version_id
 FROM skill_distributions sd
-JOIN LATERAL (
+LEFT JOIN LATERAL (
   SELECT sv.id
   FROM skill_versions sv
   LEFT JOIN skill_version_origins svo
@@ -1884,6 +1959,18 @@ JOIN LATERAL (
   WHERE sv.skill_id = sd.skill_id
     AND sv.spec_valid IS TRUE
     AND (sd.pinned_version_id IS NULL OR sv.id = sd.pinned_version_id)
+    AND (
+      sd.pinned_version_id IS NOT NULL
+      OR svo.origin IS DISTINCT FROM 'captured'
+      OR NOT EXISTS (
+        SELECT 1
+        FROM skill_versions authored
+        LEFT JOIN skill_version_origins authored_origin
+          ON authored_origin.skill_version_id = authored.id
+        WHERE authored.skill_id = sv.skill_id
+          AND authored_origin.origin IS DISTINCT FROM 'captured'
+      )
+    )
   ORDER BY (svo.origin IS DISTINCT FROM 'captured') DESC, COALESCE(sv.promoted_at, sv.created_at) DESC, sv.id DESC
   LIMIT 1
 ) resolved ON TRUE
@@ -1900,6 +1987,8 @@ WHERE sd.project_id = @project_id
 FOR UPDATE OF sd;
 
 -- name: ListActiveSkillDistributions :many
+-- The resolved version is a LEFT JOIN so a distribution with no version it
+-- can serve is still returned; resolved_version_id is the nil UUID then.
 -- last_loaded_over_mcp_at is the newest activation a Speakeasy-hosted MCP
 -- server recorded for the skill (provider 'mcp', the mcpskills resolver's
 -- ObservationProvider). Those rows arrive reconciled with skill_id set, so the
@@ -1910,7 +1999,7 @@ SELECT
   s.name AS skill_name,
   s.display_name AS skill_display_name,
   pl.name AS plugin_name,
-  resolved.id AS resolved_version_id,
+  COALESCE(resolved.id, '00000000-0000-0000-0000-000000000000'::uuid) AS resolved_version_id,
   mcp_loads.last_loaded_over_mcp_at
 FROM skill_distributions sd
 JOIN plugins pl
@@ -1921,7 +2010,7 @@ JOIN skills s
   ON s.project_id = sd.project_id
   AND s.id = sd.skill_id
   AND s.archived_at IS NULL
-JOIN LATERAL (
+LEFT JOIN LATERAL (
   SELECT sv.id
   FROM skill_versions sv
   LEFT JOIN skill_version_origins svo
@@ -1931,6 +2020,18 @@ JOIN LATERAL (
   WHERE sv.skill_id = sd.skill_id
     AND sv.spec_valid IS TRUE
     AND (sd.pinned_version_id IS NULL OR sv.id = sd.pinned_version_id)
+    AND (
+      sd.pinned_version_id IS NOT NULL
+      OR svo.origin IS DISTINCT FROM 'captured'
+      OR NOT EXISTS (
+        SELECT 1
+        FROM skill_versions authored
+        LEFT JOIN skill_version_origins authored_origin
+          ON authored_origin.skill_version_id = authored.id
+        WHERE authored.skill_id = sv.skill_id
+          AND authored_origin.origin IS DISTINCT FROM 'captured'
+      )
+    )
   ORDER BY (svo.origin IS DISTINCT FROM 'captured') DESC, COALESCE(sv.promoted_at, sv.created_at) DESC, sv.id DESC
   LIMIT 1
 ) resolved ON TRUE
@@ -2029,12 +2130,14 @@ WHERE project_id = @project_id
 RETURNING *;
 
 -- name: RevokeAllSkillDistributionsBySkill :many
+-- The resolved version is a LEFT JOIN so a distribution with no version it
+-- can serve is still returned; resolved_version_id is the nil UUID then.
 -- The self-join returns the pre-revocation updated_at for audit snapshots.
 UPDATE skill_distributions sd
 SET revoked_at = clock_timestamp(),
     updated_at = clock_timestamp()
 FROM skill_distributions prev
-JOIN LATERAL (
+LEFT JOIN LATERAL (
   SELECT sv.id
   FROM skill_versions sv
   LEFT JOIN skill_version_origins svo
@@ -2044,6 +2147,18 @@ JOIN LATERAL (
   WHERE sv.skill_id = prev.skill_id
     AND sv.spec_valid IS TRUE
     AND (prev.pinned_version_id IS NULL OR sv.id = prev.pinned_version_id)
+    AND (
+      prev.pinned_version_id IS NOT NULL
+      OR svo.origin IS DISTINCT FROM 'captured'
+      OR NOT EXISTS (
+        SELECT 1
+        FROM skill_versions authored
+        LEFT JOIN skill_version_origins authored_origin
+          ON authored_origin.skill_version_id = authored.id
+        WHERE authored.skill_id = sv.skill_id
+          AND authored_origin.origin IS DISTINCT FROM 'captured'
+      )
+    )
   ORDER BY (svo.origin IS DISTINCT FROM 'captured') DESC, COALESCE(sv.promoted_at, sv.created_at) DESC, sv.id DESC
   LIMIT 1
 ) resolved ON TRUE
@@ -2051,7 +2166,7 @@ WHERE prev.id = sd.id
   AND sd.project_id = @project_id
   AND sd.skill_id = @skill_id
   AND sd.revoked_at IS NULL
-RETURNING sqlc.embed(sd), prev.updated_at AS previous_updated_at, resolved.id AS resolved_version_id;
+RETURNING sqlc.embed(sd), prev.updated_at AS previous_updated_at, COALESCE(resolved.id, '00000000-0000-0000-0000-000000000000'::uuid) AS resolved_version_id;
 
 -- name: HasPublishedPluginDistributionForSkills :one
 -- Reports whether a change to any of the skills can move a published
@@ -2951,3 +3066,128 @@ WHERE link.project_id = @project_id
   AND link.change_id = @change_id
 ORDER BY feedback.created_at DESC, feedback.id DESC
 LIMIT GREATEST(@page_limit::int, 0);
+
+-- name: ListCapturedSkillSummaryRepairCandidates :many
+-- Skills whose summary a capture wrote while captured versions could outrank
+-- authored ones. Captures recorded before captured_before (when authored-first
+-- ranking was deployed) wrote the summary when their version was the newest
+-- version of the skill; later captures never write it. A candidate is a live
+-- skill that:
+--   * has an authored current version,
+--   * has a captured version recorded before captured_before and newer than
+--     every authored version, whose description equals the summary (NULL
+--     matches NULL),
+--   * has no owner details edit (skill:update audit event) since that
+--     captured version was recorded, and
+--   * has a summary that differs from the current version's description.
+-- Anything else is an owner edit or ambiguous and is left alone. A NULL
+-- project_id lists every project. RepairCapturedSkillSummary applies the
+-- same conditions to one locked skill.
+SELECT s.project_id, s.id
+FROM skills s
+JOIN projects p ON p.id = s.project_id
+JOIN LATERAL (
+  SELECT sv.description, svo.origin
+  FROM skill_versions sv
+  LEFT JOIN skill_version_origins svo
+    ON svo.project_id = s.project_id
+    AND svo.skill_id = sv.skill_id
+    AND svo.skill_version_id = sv.id
+  WHERE sv.skill_id = s.id
+  ORDER BY (svo.origin IS DISTINCT FROM 'captured') DESC, COALESCE(sv.promoted_at, sv.created_at) DESC, sv.id DESC
+  LIMIT 1
+) cur ON TRUE
+WHERE s.archived_at IS NULL
+  AND (sqlc.narg(project_id)::uuid IS NULL OR s.project_id = sqlc.narg(project_id)::uuid)
+  AND cur.origin IS DISTINCT FROM 'captured'
+  AND s.summary IS DISTINCT FROM cur.description
+  AND EXISTS (
+    SELECT 1
+    FROM skill_versions captured_version
+    JOIN skill_version_origins captured_origin
+      ON captured_origin.project_id = s.project_id
+      AND captured_origin.skill_id = captured_version.skill_id
+      AND captured_origin.skill_version_id = captured_version.id
+      AND captured_origin.origin = 'captured'
+    WHERE captured_version.skill_id = s.id
+      AND captured_version.description IS NOT DISTINCT FROM s.summary
+      AND captured_version.created_at < @captured_before::timestamptz
+      AND COALESCE(captured_version.promoted_at, captured_version.created_at) > (
+        SELECT MAX(COALESCE(authored.promoted_at, authored.created_at))
+        FROM skill_versions authored
+        LEFT JOIN skill_version_origins authored_origin
+          ON authored_origin.project_id = s.project_id
+          AND authored_origin.skill_id = authored.skill_id
+          AND authored_origin.skill_version_id = authored.id
+        WHERE authored.skill_id = s.id
+          AND authored_origin.origin IS DISTINCT FROM 'captured'
+      )
+      AND NOT EXISTS (
+        SELECT 1
+        FROM audit_logs al
+        WHERE al.organization_id = p.organization_id
+          AND al.subject_type = 'skill'
+          AND al.subject_id = s.id::text
+          AND al.action = 'skill:update'
+          AND al.created_at >= captured_version.created_at
+      )
+  )
+ORDER BY s.project_id, s.id;
+
+-- name: RepairCapturedSkillSummary :one
+-- Applies ListCapturedSkillSummaryRepairCandidates to one skill. Run it after
+-- locking the skill row with GetSkillForUpdate, so it reads the versions and
+-- audit events committed before the lock was granted. Returns no row when the
+-- skill is no longer a candidate.
+WITH cur AS (
+  SELECT sv.description, svo.origin
+  FROM skill_versions sv
+  LEFT JOIN skill_version_origins svo
+    ON svo.skill_id = sv.skill_id
+    AND svo.skill_version_id = sv.id
+  WHERE sv.skill_id = @id
+  ORDER BY (svo.origin IS DISTINCT FROM 'captured') DESC, COALESCE(sv.promoted_at, sv.created_at) DESC, sv.id DESC
+  LIMIT 1
+)
+UPDATE skills s
+SET summary = cur.description,
+    updated_at = clock_timestamp()
+FROM cur, projects p
+WHERE s.project_id = @project_id
+  AND s.id = @id
+  AND p.id = s.project_id
+  AND s.archived_at IS NULL
+  AND cur.origin IS DISTINCT FROM 'captured'
+  AND s.summary IS DISTINCT FROM cur.description
+  AND EXISTS (
+    SELECT 1
+    FROM skill_versions captured_version
+    JOIN skill_version_origins captured_origin
+      ON captured_origin.project_id = s.project_id
+      AND captured_origin.skill_id = captured_version.skill_id
+      AND captured_origin.skill_version_id = captured_version.id
+      AND captured_origin.origin = 'captured'
+    WHERE captured_version.skill_id = s.id
+      AND captured_version.description IS NOT DISTINCT FROM s.summary
+      AND captured_version.created_at < @captured_before::timestamptz
+      AND COALESCE(captured_version.promoted_at, captured_version.created_at) > (
+        SELECT MAX(COALESCE(authored.promoted_at, authored.created_at))
+        FROM skill_versions authored
+        LEFT JOIN skill_version_origins authored_origin
+          ON authored_origin.project_id = s.project_id
+          AND authored_origin.skill_id = authored.skill_id
+          AND authored_origin.skill_version_id = authored.id
+        WHERE authored.skill_id = s.id
+          AND authored_origin.origin IS DISTINCT FROM 'captured'
+      )
+      AND NOT EXISTS (
+        SELECT 1
+        FROM audit_logs al
+        WHERE al.organization_id = p.organization_id
+          AND al.subject_type = 'skill'
+          AND al.subject_id = s.id::text
+          AND al.action = 'skill:update'
+          AND al.created_at >= captured_version.created_at
+      )
+  )
+RETURNING s.project_id, s.id;

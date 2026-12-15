@@ -214,6 +214,11 @@ type PluginSkill struct {
 	// FollowsLatest is true when no version is pinned, so authoring a new
 	// version changes what this plugin ships.
 	FollowsLatest bool `json:"follows_latest"`
+
+	// HasValidVersion is false when the distribution has no version it can
+	// serve, so the plugin package leaves the skill out. The dashboard shows
+	// such a skill as "No valid version".
+	HasValidVersion bool `json:"has_valid_version" jsonschema:"false when this skill has no version the plugin can ship: it follows the latest version and the skill has authored versions but none of them is valid. The plugin package leaves the skill out until a valid version is recorded or one is pinned; the dashboard shows it as No valid version"`
 }
 
 type ListPluginsInput struct {
@@ -871,7 +876,7 @@ func (s *PluginsService) GetAssignedPlugin(ctx context.Context, principal Princi
 		if skill.PinnedVersionID.Valid {
 			pinned = skill.PinnedVersionID.UUID.String()
 		}
-		output.Skills = append(output.Skills, PluginSkill{Name: skill.SkillName, PinnedVersionID: pinned, FollowsLatest: !skill.PinnedVersionID.Valid})
+		output.Skills = append(output.Skills, PluginSkill{Name: skill.SkillName, PinnedVersionID: pinned, FollowsLatest: !skill.PinnedVersionID.Valid, HasValidVersion: skill.HasValidVersion})
 	}
 	return output, nil
 }
@@ -1083,6 +1088,7 @@ func (s *PluginsService) GetPlugin(ctx context.Context, principal Principal, inp
 			Name:            skill.SkillName,
 			PinnedVersionID: pinned,
 			FollowsLatest:   !skill.PinnedVersionID.Valid,
+			HasValidVersion: skill.HasValidVersion,
 		})
 	}
 	return output, nil

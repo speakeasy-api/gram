@@ -253,7 +253,7 @@ func TestCapturedVersionDoesNotOutrankManualDistribution(t *testing.T) {
 	require.Equal(t, manual.Version.ID, distribution.ResolvedVersionID)
 	listed, err := ti.service.ListDistributions(ctx, &gen.ListDistributionsPayload{Limit: 10, Cursor: nil, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
 	require.NoError(t, err)
-	require.Equal(t, manual.Version.ID, listed.Distributions[0].ResolvedVersionID)
+	require.Equal(t, &manual.Version.ID, listed.Distributions[0].ResolvedVersionID)
 }
 
 func TestPurelyCapturedSkillRemainsDistributable(t *testing.T) {

@@ -3428,10 +3428,36 @@ LIMIT @result_limit;
 -- One plugin's skill membership. pinned_version_id is null when the
 -- distribution follows the skill's latest valid version, which is the
 -- difference between a plugin that moves with authoring and one that does not.
+-- has_valid_version is false when the distribution resolves no version under
+-- the rules ListPluginSkillsForProject packages by, so the plugin package
+-- leaves the skill out.
 SELECT
     sk.id AS skill_id,
     sk.name AS skill_name,
-    sd.pinned_version_id
+    sd.pinned_version_id,
+    EXISTS (
+      SELECT 1
+      FROM skill_versions sv
+      LEFT JOIN skill_version_origins svo
+        ON svo.project_id = sd.project_id
+        AND svo.skill_id = sv.skill_id
+        AND svo.skill_version_id = sv.id
+      WHERE sv.skill_id = sd.skill_id
+        AND sv.spec_valid IS TRUE
+        AND (sd.pinned_version_id IS NULL OR sv.id = sd.pinned_version_id)
+        AND (
+          sd.pinned_version_id IS NOT NULL
+          OR svo.origin IS DISTINCT FROM 'captured'
+          OR NOT EXISTS (
+            SELECT 1
+            FROM skill_versions authored
+            LEFT JOIN skill_version_origins authored_origin
+              ON authored_origin.skill_version_id = authored.id
+            WHERE authored.skill_id = sv.skill_id
+              AND authored_origin.origin IS DISTINCT FROM 'captured'
+          )
+        )
+    )::boolean AS has_valid_version
 FROM skill_distributions sd
 JOIN plugins p
   ON p.id = sd.plugin_id

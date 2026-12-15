@@ -103,7 +103,7 @@ func TestSkillDistributionSnapshotIsContentFree(t *testing.T) {
 		PluginID:          &pluginID,
 		AssistantID:       nil,
 		PinnedVersionID:   &pin,
-		ResolvedVersionID: "resolved-version-id",
+		ResolvedVersionID: new("resolved-version-id"),
 		Channel:           "plugin",
 		CreatedByUserID:   "user-id",
 		RevokedAt:         &revokedAt,

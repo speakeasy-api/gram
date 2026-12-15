@@ -26,9 +26,9 @@ var AssistantSkillRef = Type("AssistantSkillRef", func() {
 
 	Attribute("skill_id", String, "The attached skill ID.", func() { Format(FormatUUID) })
 	Attribute("pinned_version_id", String, "The pinned version, absent when tracking latest valid.", func() { Format(FormatUUID) })
-	Attribute("resolved_version_id", String, "The currently resolved valid version.", func() { Format(FormatUUID) })
+	Attribute("resolved_version_id", String, "The currently resolved valid version. Absent when the attachment has no version it can serve: a skill with an authored version never resolves an unpinned attachment to a captured version.", func() { Format(FormatUUID) })
 
-	Required("skill_id", "resolved_version_id")
+	Required("skill_id")
 })
 
 var Assistant = Type("Assistant", func() {

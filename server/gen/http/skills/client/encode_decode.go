@@ -6902,7 +6902,7 @@ func unmarshalPluginSkillDistributionResponseBodyToTypesPluginSkillDistribution(
 		PluginID:            *v.PluginID,
 		PluginName:          *v.PluginName,
 		PinnedVersionID:     v.PinnedVersionID,
-		ResolvedVersionID:   *v.ResolvedVersionID,
+		ResolvedVersionID:   v.ResolvedVersionID,
 		Channel:             *v.Channel,
 		CreatedByUserID:     *v.CreatedByUserID,
 		CreatedAt:           *v.CreatedAt,
@@ -6926,6 +6926,7 @@ func unmarshalSkillLinkResponseBodyToTypesSkillLink(v *SkillLinkResponseBody) *t
 		MetaMcpServerID:  v.MetaMcpServerID,
 		TargetName:       v.TargetName,
 		PinnedVersionID:  v.PinnedVersionID,
+		HasValidVersion:  *v.HasValidVersion,
 		CreatedAt:        *v.CreatedAt,
 	}
 

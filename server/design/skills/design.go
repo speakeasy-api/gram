@@ -1093,7 +1093,7 @@ var Skill = Type("Skill", func() {
 		Format(FormatUUID)
 	})
 	Attribute("version_count", Int64, "The number of immutable versions recorded for the skill.")
-	Attribute("has_valid_version", Boolean, "Whether the skill has at least one valid version available to distribute.")
+	Attribute("has_valid_version", Boolean, "Whether the skill has a valid version an unpinned distribution can resolve to. A skill with an authored version resolves only to authored versions; a skill with only captured versions resolves to its newest valid captured version.")
 	Attribute("first_seen_at", String, "When this skill was first activated.", func() { Format(FormatDateTime) })
 	Attribute("last_seen_at", String, "When this skill was most recently activated.", func() { Format(FormatDateTime) })
 	Attribute("seen_count", Int64, "The number of reconciled activations observed for this skill.")
@@ -1406,14 +1406,14 @@ var PluginSkillDistribution = Type("PluginSkillDistribution", func() {
 	Attribute("plugin_id", String, "The plugin that carries the skill.", func() { Format(FormatUUID) })
 	Attribute("plugin_name", String, "The name of the plugin that carries the skill.")
 	Attribute("pinned_version_id", String, "The pinned version, absent when tracking the latest valid version.", func() { Format(FormatUUID) })
-	Attribute("resolved_version_id", String, "The version currently targeted by this distribution.", func() { Format(FormatUUID) })
+	Attribute("resolved_version_id", String, "The version currently targeted by this distribution. Absent when the distribution has no version it can serve: a skill with an authored version never resolves an unpinned distribution to a captured version.", func() { Format(FormatUUID) })
 	Attribute("channel", String, "The distribution channel.", func() { Enum("plugin") })
 	Attribute("created_by_user_id", String, "The user that created the distribution.")
 	Attribute("created_at", String, "When the distribution was created.", func() { Format(FormatDateTime) })
 	Attribute("updated_at", String, "When the distribution configuration last changed.", func() { Format(FormatDateTime) })
 	Attribute("last_loaded_over_mcp_at", String, "When an agent last loaded the skill over MCP from a Speakeasy-hosted server, absent when it never has. Loads are counted per skill, not per distribution.", func() { Format(FormatDateTime) })
 
-	Required("id", "project_id", "skill_id", "skill_name", "skill_display_name", "plugin_id", "plugin_name", "resolved_version_id", "channel", "created_by_user_id", "created_at", "updated_at")
+	Required("id", "project_id", "skill_id", "skill_name", "skill_display_name", "plugin_id", "plugin_name", "channel", "created_by_user_id", "created_at", "updated_at")
 })
 
 var ListSkillDistributionsResult = Type("ListSkillDistributionsResult", func() {
@@ -1439,9 +1439,10 @@ var SkillLink = Type("SkillLink", func() {
 	Attribute("meta_mcp_server_id", String, "The gateway that serves the skill, for a meta_mcp_server link.", func() { Format(FormatUUID) })
 	Attribute("target_name", String, "The name of the MCP server or gateway, absent for the organization gateway.")
 	Attribute("pinned_version_id", String, "The pinned version, absent when serving the latest valid version.", func() { Format(FormatUUID) })
+	Attribute("has_valid_version", Boolean, "Whether the link has a version it can serve. False when it follows the latest version and the skill has authored versions but none of them is valid: the link serves nothing, so unless another link serves the skill on the same surface, loading it there fails until a valid version is recorded or one is pinned.")
 	Attribute("created_at", String, "When the link was created.", func() { Format(FormatDateTime) })
 
-	Required("id", "skill_id", "skill_name", "skill_display_name", "target_kind", "created_at")
+	Required("id", "skill_id", "skill_name", "skill_display_name", "target_kind", "has_valid_version", "created_at")
 })
 
 var ListSkillLinksResult = Type("ListSkillLinksResult", func() {

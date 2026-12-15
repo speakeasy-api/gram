@@ -12,6 +12,8 @@ type AssistantSkillRef struct {
 	SkillID string
 	// The pinned version, absent when tracking latest valid.
 	PinnedVersionID *string
-	// The currently resolved valid version.
-	ResolvedVersionID string
+	// The currently resolved valid version. Absent when the attachment has no
+	// version it can serve: a skill with an authored version never resolves an
+	// unpinned attachment to a captured version.
+	ResolvedVersionID *string
 }

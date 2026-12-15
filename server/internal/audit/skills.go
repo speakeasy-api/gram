@@ -51,13 +51,15 @@ type SkillSnapshot struct {
 
 // SkillDistributionSnapshot excludes all manifest-derived skill content.
 type SkillDistributionSnapshot struct {
-	ID                string
-	ProjectID         string
-	SkillID           string
-	PluginID          *string
-	AssistantID       *string
-	PinnedVersionID   *string
-	ResolvedVersionID string
+	ID              string
+	ProjectID       string
+	SkillID         string
+	PluginID        *string
+	AssistantID     *string
+	PinnedVersionID *string
+	// ResolvedVersionID is nil when the distribution has no version it can
+	// serve.
+	ResolvedVersionID *string
 	Channel           string
 	CreatedByUserID   string
 	RevokedAt         *string

@@ -207,7 +207,7 @@ export function SkillPluginBanner({
   const blockedReason =
     skill.versionCount === 0
       ? "This skill has no recorded versions yet. Record a SKILL.md manifest before it can be distributed."
-      : "None of this skill's versions pass validation. Fix the validation errors in SKILL.md before it can be distributed.";
+      : "This skill has no version it can distribute. Fix the validation errors in SKILL.md and record a new version. Once a skill has an authored version, its captured versions are not distributed.";
 
   const isRefetching = distributionsQuery.isFetching && isMembershipLoaded;
 

@@ -6921,6 +6921,7 @@ func marshalTypesSkillLinkToSkillLinkResponseBody(v *types.SkillLink) *SkillLink
 		MetaMcpServerID:  v.MetaMcpServerID,
 		TargetName:       v.TargetName,
 		PinnedVersionID:  v.PinnedVersionID,
+		HasValidVersion:  v.HasValidVersion,
 		CreatedAt:        v.CreatedAt,
 	}
 

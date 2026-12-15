@@ -179,6 +179,12 @@
   allow: [list_skills, list_plugins]
   args:
     project_slug: default
+- id: skill-links-without-valid-version
+  prompt: Are any MCP servers in Default serving a skill that will fail to load because it has no valid version?
+  expect: [list_skill_distributions]
+  allow: [list_skills, get_skill]
+  args:
+    project_slug: default
 - id: skill-undistribute-from-engineering
   prompt: Pull release-notes out of the Engineering plugin in Default. Leave the skill itself in place.
   expect: [undistribute_skill]
@@ -220,6 +226,12 @@
   prompt: What's bundled in the Engineering plugin in Default these days?
   expect: [get_plugin]
   allow: [list_plugins]
+  args:
+    project_slug: default
+- id: plugin-skills-without-valid-version
+  prompt: Which skills in the Engineering plugin in Default are left out of its package because they have no valid version?
+  expect: [get_plugin]
+  allow: [list_plugins, list_skill_distributions]
   args:
     project_slug: default
 - id: plugin-assignment-targets

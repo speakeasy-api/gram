@@ -83,7 +83,7 @@ func TestAssistantSkillHydrationTracksLatestAndPin(t *testing.T) {
 	require.Len(t, view.Skills, 1)
 	require.Equal(t, skill.ID.String(), view.Skills[0].SkillID)
 	require.Nil(t, view.Skills[0].PinnedVersionID)
-	require.Equal(t, first.ID.String(), view.Skills[0].ResolvedVersionID)
+	require.Equal(t, new(first.ID.String()), view.Skills[0].ResolvedVersionID)
 
 	listed, err := svc.core.ListAssistants(ctx, projectID)
 	require.NoError(t, err)
@@ -269,9 +269,12 @@ func TestAssistantSkillQueriesResolveLatestPinArchiveAndRevoke(t *testing.T) {
 	require.NoError(t, err)
 	_, err = queries.LoadAttachedAssistantSkill(ctx, loadParams)
 	require.ErrorIs(t, err, pgx.ErrNoRows)
+	// The attachment stays listed for management, with no resolved version.
 	attached, err = queries.LoadAssistantSkills(ctx, listParams)
 	require.NoError(t, err)
-	require.Empty(t, attached)
+	require.Len(t, attached, 1)
+	require.Equal(t, uuid.Nil, attached[0].ResolvedVersionID)
+	require.False(t, attached[0].Description.Valid)
 
 	_, err = skillsrepo.New(conn).UpdateSkillDistribution(ctx, skillsrepo.UpdateSkillDistributionParams{
 		PinnedVersionID: uuid.NullUUID{UUID: first.ID, Valid: true},

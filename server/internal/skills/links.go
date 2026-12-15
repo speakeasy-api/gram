@@ -280,6 +280,20 @@ func (s *Service) Link(ctx context.Context, payload *gen.LinkPayload) (*types.Sk
 		if versionErr != nil {
 			return nil, oops.E(oops.CodeUnexpected, versionErr, "validate pinned skill version").LogError(ctx, logger)
 		}
+	} else {
+		// A link that follows the latest version needs a version it can
+		// serve, as an unpinned distribution does. This also keeps a working
+		// pin from being cleared on a skill that has nothing else to serve.
+		_, versionErr := queries.GetLatestValidSkillVersion(ctx, repo.GetLatestValidSkillVersionParams{
+			ProjectID: *authCtx.ProjectID,
+			SkillID:   skill.ID,
+		})
+		if errors.Is(versionErr, pgx.ErrNoRows) {
+			return nil, oops.E(oops.CodeBadRequest, nil, "skill has no valid version to serve")
+		}
+		if versionErr != nil {
+			return nil, oops.E(oops.CodeUnexpected, versionErr, "resolve latest valid skill version").LogError(ctx, logger)
+		}
 	}
 
 	mcpServerID, metaMCPServerID := target.Columns()
@@ -299,7 +313,9 @@ func (s *Service) Link(ctx context.Context, payload *gen.LinkPayload) (*types.Sk
 		if err := dbtx.Commit(ctx); err != nil {
 			return nil, oops.E(oops.CodeUnexpected, err, "commit unchanged skill link transaction").LogError(ctx, logger)
 		}
-		return mv.BuildSkillLinkView(existing, skill.Name, skill.DisplayName, targetName), nil
+		// The version checks above ran under the skill lock, so the link has
+		// a version it can serve.
+		return mv.BuildSkillLinkView(existing, skill.Name, skill.DisplayName, targetName, true), nil
 	}
 
 	var pinned *uuid.UUID
@@ -358,7 +374,7 @@ func (s *Service) Link(ctx context.Context, payload *gen.LinkPayload) (*types.Sk
 		return nil, oops.E(oops.CodeUnexpected, err, "commit link skill transaction").LogError(ctx, logger)
 	}
 
-	return mv.BuildSkillLinkView(link, skill.Name, skill.DisplayName, targetName), nil
+	return mv.BuildSkillLinkView(link, skill.Name, skill.DisplayName, targetName, true), nil
 }
 
 func (s *Service) Unlink(ctx context.Context, payload *gen.UnlinkPayload) error {
@@ -524,7 +540,7 @@ func (s *Service) ListLinks(ctx context.Context, payload *gen.ListLinksPayload) 
 			continue
 		}
 		targetName := mv.SkillLinkTargetName(row.MetaMcpServerName, row.McpServerName, row.ToolsetName, row.McpServerSlug)
-		links = append(links, mv.BuildSkillLinkView(row.McpSkillLink, row.SkillName, row.SkillDisplayName, targetName))
+		links = append(links, mv.BuildSkillLinkView(row.McpSkillLink, row.SkillName, row.SkillDisplayName, targetName, row.HasValidVersion))
 	}
 
 	// The cursor follows the last row of the page before access filtering, so

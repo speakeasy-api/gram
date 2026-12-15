@@ -159,6 +159,7 @@ function link(id: string, overrides: Record<string, unknown> = {}) {
     targetKind: "mcp_server",
     mcpServerId: "toolset-a",
     targetName: "Billing",
+    hasValidVersion: true,
     createdAt: new Date(),
     ...overrides,
   };
@@ -242,6 +243,24 @@ describe("MCPSkillsTab", () => {
       undefined,
       expect.anything(),
     );
+  });
+
+  it("marks a skill this server has no valid version of", () => {
+    state.links.mockReturnValue(
+      infinite([
+        {
+          result: {
+            links: [link("1"), link("2", { hasValidVersion: false })],
+          },
+        },
+      ]),
+    );
+    renderTab();
+    const row = (name: string) =>
+      screen.getByRole("link", { name }).closest("tr")?.textContent ?? "";
+    expect(row("Skill 1")).toMatch(/Latest/);
+    expect(row("Skill 1")).not.toMatch(/No valid version/);
+    expect(row("Skill 2")).toMatch(/No valid version/);
   });
 
   it("reads each skill's last load over MCP from the skill", () => {

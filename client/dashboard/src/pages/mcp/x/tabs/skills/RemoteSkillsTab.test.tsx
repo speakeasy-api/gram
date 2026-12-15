@@ -138,6 +138,7 @@ function link(id: string, overrides: Record<string, unknown> = {}) {
     targetKind: "mcp_server",
     mcpServerId: "remote-a",
     targetName: "Ticketing",
+    hasValidVersion: true,
     createdAt: new Date(),
     ...overrides,
   };

@@ -2752,7 +2752,9 @@ type AssistantSkillRefResponseBody struct {
 	SkillID *string `form:"skill_id,omitempty" json:"skill_id,omitempty" xml:"skill_id,omitempty"`
 	// The pinned version, absent when tracking latest valid.
 	PinnedVersionID *string `form:"pinned_version_id,omitempty" json:"pinned_version_id,omitempty" xml:"pinned_version_id,omitempty"`
-	// The currently resolved valid version.
+	// The currently resolved valid version. Absent when the attachment has no
+	// version it can serve: a skill with an authored version never resolves an
+	// unpinned attachment to a captured version.
 	ResolvedVersionID *string `form:"resolved_version_id,omitempty" json:"resolved_version_id,omitempty" xml:"resolved_version_id,omitempty"`
 }
 
@@ -8830,9 +8832,6 @@ func ValidateAssistantMCPServerRefResponseBody(body *AssistantMCPServerRefRespon
 func ValidateAssistantSkillRefResponseBody(body *AssistantSkillRefResponseBody) (err error) {
 	if body.SkillID == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("skill_id", "body"))
-	}
-	if body.ResolvedVersionID == nil {
-		err = goa.MergeErrors(err, goa.MissingFieldError("resolved_version_id", "body"))
 	}
 	if body.SkillID != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.skill_id", *body.SkillID, goa.FormatUUID))

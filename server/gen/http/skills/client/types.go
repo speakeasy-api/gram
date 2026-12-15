@@ -259,7 +259,10 @@ type UpdateResponseBody struct {
 	LatestVersionID *string `form:"latest_version_id,omitempty" json:"latest_version_id,omitempty" xml:"latest_version_id,omitempty"`
 	// The number of immutable versions recorded for the skill.
 	VersionCount *int64 `form:"version_count,omitempty" json:"version_count,omitempty" xml:"version_count,omitempty"`
-	// Whether the skill has at least one valid version available to distribute.
+	// Whether the skill has a valid version an unpinned distribution can resolve
+	// to. A skill with an authored version resolves only to authored versions; a
+	// skill with only captured versions resolves to its newest valid captured
+	// version.
 	HasValidVersion *bool `form:"has_valid_version,omitempty" json:"has_valid_version,omitempty" xml:"has_valid_version,omitempty"`
 	// When this skill was first activated.
 	FirstSeenAt *string `form:"first_seen_at,omitempty" json:"first_seen_at,omitempty" xml:"first_seen_at,omitempty"`
@@ -528,6 +531,12 @@ type LinkResponseBody struct {
 	TargetName *string `form:"target_name,omitempty" json:"target_name,omitempty" xml:"target_name,omitempty"`
 	// The pinned version, absent when serving the latest valid version.
 	PinnedVersionID *string `form:"pinned_version_id,omitempty" json:"pinned_version_id,omitempty" xml:"pinned_version_id,omitempty"`
+	// Whether the link has a version it can serve. False when it follows the
+	// latest version and the skill has authored versions but none of them is
+	// valid: the link serves nothing, so unless another link serves the skill on
+	// the same surface, loading it there fails until a valid version is recorded
+	// or one is pinned.
+	HasValidVersion *bool `form:"has_valid_version,omitempty" json:"has_valid_version,omitempty" xml:"has_valid_version,omitempty"`
 	// When the link was created.
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 }
@@ -5493,7 +5502,10 @@ type SkillResponseBody struct {
 	LatestVersionID *string `form:"latest_version_id,omitempty" json:"latest_version_id,omitempty" xml:"latest_version_id,omitempty"`
 	// The number of immutable versions recorded for the skill.
 	VersionCount *int64 `form:"version_count,omitempty" json:"version_count,omitempty" xml:"version_count,omitempty"`
-	// Whether the skill has at least one valid version available to distribute.
+	// Whether the skill has a valid version an unpinned distribution can resolve
+	// to. A skill with an authored version resolves only to authored versions; a
+	// skill with only captured versions resolves to its newest valid captured
+	// version.
 	HasValidVersion *bool `form:"has_valid_version,omitempty" json:"has_valid_version,omitempty" xml:"has_valid_version,omitempty"`
 	// When this skill was first activated.
 	FirstSeenAt *string `form:"first_seen_at,omitempty" json:"first_seen_at,omitempty" xml:"first_seen_at,omitempty"`
@@ -5808,7 +5820,9 @@ type PluginSkillDistributionResponseBody struct {
 	PluginName *string `form:"plugin_name,omitempty" json:"plugin_name,omitempty" xml:"plugin_name,omitempty"`
 	// The pinned version, absent when tracking the latest valid version.
 	PinnedVersionID *string `form:"pinned_version_id,omitempty" json:"pinned_version_id,omitempty" xml:"pinned_version_id,omitempty"`
-	// The version currently targeted by this distribution.
+	// The version currently targeted by this distribution. Absent when the
+	// distribution has no version it can serve: a skill with an authored version
+	// never resolves an unpinned distribution to a captured version.
 	ResolvedVersionID *string `form:"resolved_version_id,omitempty" json:"resolved_version_id,omitempty" xml:"resolved_version_id,omitempty"`
 	// The distribution channel.
 	Channel *string `form:"channel,omitempty" json:"channel,omitempty" xml:"channel,omitempty"`
@@ -5843,6 +5857,12 @@ type SkillLinkResponseBody struct {
 	TargetName *string `form:"target_name,omitempty" json:"target_name,omitempty" xml:"target_name,omitempty"`
 	// The pinned version, absent when serving the latest valid version.
 	PinnedVersionID *string `form:"pinned_version_id,omitempty" json:"pinned_version_id,omitempty" xml:"pinned_version_id,omitempty"`
+	// Whether the link has a version it can serve. False when it follows the
+	// latest version and the skill has authored versions but none of them is
+	// valid: the link serves nothing, so unless another link serves the skill on
+	// the same surface, loading it there fails until a valid version is recorded
+	// or one is pinned.
+	HasValidVersion *bool `form:"has_valid_version,omitempty" json:"has_valid_version,omitempty" xml:"has_valid_version,omitempty"`
 	// When the link was created.
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 }
@@ -10000,6 +10020,7 @@ func NewLinkSkillLinkOK(body *LinkResponseBody) *types.SkillLink {
 		MetaMcpServerID:  body.MetaMcpServerID,
 		TargetName:       body.TargetName,
 		PinnedVersionID:  body.PinnedVersionID,
+		HasValidVersion:  *body.HasValidVersion,
 		CreatedAt:        *body.CreatedAt,
 	}
 
@@ -11085,6 +11106,9 @@ func ValidateLinkResponseBody(body *LinkResponseBody) (err error) {
 	}
 	if body.TargetKind == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("target_kind", "body"))
+	}
+	if body.HasValidVersion == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("has_valid_version", "body"))
 	}
 	if body.CreatedAt == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("created_at", "body"))
@@ -18241,9 +18265,6 @@ func ValidatePluginSkillDistributionResponseBody(body *PluginSkillDistributionRe
 	if body.PluginName == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("plugin_name", "body"))
 	}
-	if body.ResolvedVersionID == nil {
-		err = goa.MergeErrors(err, goa.MissingFieldError("resolved_version_id", "body"))
-	}
 	if body.Channel == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("channel", "body"))
 	}
@@ -18308,6 +18329,9 @@ func ValidateSkillLinkResponseBody(body *SkillLinkResponseBody) (err error) {
 	}
 	if body.TargetKind == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("target_kind", "body"))
+	}
+	if body.HasValidVersion == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("has_valid_version", "body"))
 	}
 	if body.CreatedAt == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("created_at", "body"))

@@ -30,7 +30,10 @@ type Skill struct {
 	LatestVersionID *string
 	// The number of immutable versions recorded for the skill.
 	VersionCount int64
-	// Whether the skill has at least one valid version available to distribute.
+	// Whether the skill has a valid version an unpinned distribution can resolve
+	// to. A skill with an authored version resolves only to authored versions; a
+	// skill with only captured versions resolves to its newest valid captured
+	// version.
 	HasValidVersion bool
 	// When this skill was first activated.
 	FirstSeenAt *string

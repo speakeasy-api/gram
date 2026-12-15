@@ -1,6 +1,7 @@
 package skills_test
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	gen "github.com/speakeasy-api/gram/server/gen/skills"
+	assistantsrepo "github.com/speakeasy-api/gram/server/internal/assistants/repo"
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/audit/audittest"
 	"github.com/speakeasy-api/gram/server/internal/authz"
@@ -61,7 +63,7 @@ func TestSkillDistributionFullLifecycle(t *testing.T) {
 	require.True(t, second.Version.SpecValid)
 	listed, err = ti.service.ListDistributions(ctx, &gen.ListDistributionsPayload{Cursor: nil, Limit: 50, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
 	require.NoError(t, err)
-	require.Equal(t, second.Version.ID, listed.Distributions[0].ResolvedVersionID)
+	require.Equal(t, &second.Version.ID, listed.Distributions[0].ResolvedVersionID)
 
 	pinned, err := ti.service.Distribute(ctx, &gen.DistributePayload{
 		ID: created.Skill.ID, PluginID: new(plugin.ID.String()), PinnedVersionID: &created.Version.ID,
@@ -1021,4 +1023,221 @@ func TestSkillScopedGrantCannotCrossProjectLookup(t *testing.T) {
 	requireOopsCode(t, err, oops.CodeNotFound)
 	err = ti.service.Undistribute(scoped, &gen.UndistributePayload{ID: foreign.Skill.ID, PluginID: new(plugin.ID.String())})
 	requireOopsCode(t, err, oops.CodeNotFound)
+}
+
+func TestSkillWithAuthoredVersionDoesNotDistributeCapturedVersion(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestService(t)
+	plugin := createPlugin(t, ctx, ti, ti.projectID, "authored-only-plugin")
+	invalidAuthored := "---\nname: authored-invalid\ndescription: Authored summary.\ncompatibility: \"\"\n---\n\n# Authored body\n"
+	created, err := ti.service.Create(ctx, &gen.CreatePayload{
+		Content: invalidAuthored, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
+	})
+	require.NoError(t, err)
+	require.False(t, created.Version.SpecValid)
+
+	captured, err := skills.CaptureSkillContent(ctx, ti.conn, ti.projectID, capturedManifest("authored-invalid", "Captured summary.", "# Captured body"))
+	require.NoError(t, err)
+	require.True(t, captured.CreatedVersion)
+	capturedVersion, err := ti.repo.GetProjectSkillVersion(ctx, repo.GetProjectSkillVersionParams{
+		ProjectID: ti.projectID, SkillVersionID: captured.SkillVersionID,
+	})
+	require.NoError(t, err)
+	require.True(t, capturedVersion.SpecValid)
+
+	_, err = ti.repo.GetLatestValidSkillVersion(ctx, repo.GetLatestValidSkillVersionParams{
+		ProjectID: ti.projectID, SkillID: uuid.MustParse(created.Skill.ID),
+	})
+	require.ErrorIs(t, err, pgx.ErrNoRows)
+	got, err := ti.service.Get(ctx, &gen.GetPayload{ID: created.Skill.ID, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
+	require.NoError(t, err)
+	require.False(t, got.Skill.HasValidVersion)
+	require.Equal(t, created.Version.ID, got.LatestVersion.ID)
+	_, err = ti.service.Distribute(ctx, &gen.DistributePayload{ID: created.Skill.ID, PluginID: new(plugin.ID.String()), PinnedVersionID: nil, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
+	requireOopsCode(t, err, oops.CodeBadRequest)
+
+	// An explicit pin is the owner's choice and resolves to the pinned version.
+	pinnedID := captured.SkillVersionID.String()
+	pinned, err := ti.service.Distribute(ctx, &gen.DistributePayload{ID: created.Skill.ID, PluginID: new(plugin.ID.String()), PinnedVersionID: &pinnedID, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
+	require.NoError(t, err)
+	require.Equal(t, pinnedID, pinned.ResolvedVersionID)
+
+	// A spec-valid authored version is distributable.
+	authored, err := ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+		ID: created.Skill.ID, Content: skillManifest("authored-invalid", "Authored fix.", "# Authored fix"),
+		SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
+	})
+	require.NoError(t, err)
+	require.True(t, authored.Version.SpecValid)
+	latest, err := ti.repo.GetLatestValidSkillVersion(ctx, repo.GetLatestValidSkillVersionParams{
+		ProjectID: ti.projectID, SkillID: uuid.MustParse(created.Skill.ID),
+	})
+	require.NoError(t, err)
+	require.Equal(t, authored.Version.ID, latest.String())
+	require.True(t, authored.Skill.HasValidVersion)
+
+	// A skill with only captured versions distributes its newest captured version.
+	capturedOnly, err := skills.CaptureSkillContent(ctx, ti.conn, ti.projectID, capturedManifest("captured-only", "Captured only.", "# Captured only"))
+	require.NoError(t, err)
+	capturedOnlyLatest, err := ti.repo.GetLatestValidSkillVersion(ctx, repo.GetLatestValidSkillVersionParams{
+		ProjectID: ti.projectID, SkillID: capturedOnly.SkillID,
+	})
+	require.NoError(t, err)
+	require.Equal(t, capturedOnly.SkillVersionID, capturedOnlyLatest)
+}
+
+// pluginSkillVersions maps each plugin carrying skillID to the version its
+// package serves, as plugin generation resolves it.
+func pluginSkillVersions(t *testing.T, ctx context.Context, ti *testInstance, skillName string) map[uuid.UUID]uuid.UUID {
+	t.Helper()
+	rows, err := pluginsrepo.New(ti.conn).ListPluginSkillsForProject(ctx, pluginsrepo.ListPluginSkillsForProjectParams{ProjectID: ti.projectID, PluginIds: nil})
+	require.NoError(t, err)
+	served := map[uuid.UUID]uuid.UUID{}
+	for _, row := range rows {
+		if row.SkillName == skillName {
+			served[row.PluginID] = row.SkillVersionID
+		}
+	}
+	return served
+}
+
+func TestDistributionWithoutServableVersionStaysManageable(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestService(t)
+	assistantCtx := authztest.WithExactGrants(t, ctx, authz.NewGrant(authz.ScopeSkillRead, ti.projectID.String()), authz.NewGrant(authz.ScopeProjectWrite, ti.projectID.String()))
+	captured, err := skills.CaptureSkillContent(ctx, ti.conn, ti.projectID, capturedManifest("unservable-skill", "Captured summary.", "# Captured body"))
+	require.NoError(t, err)
+	skillID := captured.SkillID.String()
+	trackingA := createPlugin(t, ctx, ti, ti.projectID, "unservable-tracking-a")
+	trackingB := createPlugin(t, ctx, ti, ti.projectID, "unservable-tracking-b")
+	pinnedPlugin := createPlugin(t, ctx, ti, ti.projectID, "unservable-pinned")
+	assistant := createAssistant(t, ctx, ti, ti.projectID, "unservable-assistant")
+	for _, plugin := range []pluginsrepo.Plugin{trackingA, trackingB} {
+		_, err = ti.service.Distribute(ctx, &gen.DistributePayload{ID: skillID, PluginID: new(plugin.ID.String()), PinnedVersionID: nil, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
+		require.NoError(t, err)
+	}
+	pinnedID := captured.SkillVersionID.String()
+	_, err = ti.service.Distribute(ctx, &gen.DistributePayload{ID: skillID, PluginID: new(pinnedPlugin.ID.String()), PinnedVersionID: &pinnedID, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
+	require.NoError(t, err)
+	_, err = ti.service.Distribute(assistantCtx, &gen.DistributePayload{ID: skillID, AssistantID: new(assistant.ID.String()), PinnedVersionID: nil, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
+	require.NoError(t, err)
+	require.Equal(t, map[uuid.UUID]uuid.UUID{
+		trackingA.ID: captured.SkillVersionID, trackingB.ID: captured.SkillVersionID, pinnedPlugin.ID: captured.SkillVersionID,
+	}, pluginSkillVersions(t, ctx, ti, "unservable-skill"))
+
+	// An authored version that is not spec-valid leaves the unpinned
+	// distributions with nothing to serve; the pin still serves its version.
+	authored, err := ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+		ID: skillID, Content: "---\nname: unservable-skill\ndescription: Authored summary.\ncompatibility: \"\"\n---\n\n# Authored body\n",
+		SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
+	})
+	require.NoError(t, err)
+	require.False(t, authored.Version.SpecValid)
+	require.False(t, authored.Skill.HasValidVersion)
+	require.Equal(t, map[uuid.UUID]uuid.UUID{pinnedPlugin.ID: captured.SkillVersionID}, pluginSkillVersions(t, ctx, ti, "unservable-skill"))
+	// The assistant attachment stays visible to management with no resolved
+	// version, and its attached-skill content no longer loads.
+	assistantSkills, err := assistantsrepo.New(ti.conn).LoadAssistantSkills(ctx, assistantsrepo.LoadAssistantSkillsParams{AssistantIds: []uuid.UUID{assistant.ID}, ProjectID: ti.projectID})
+	require.NoError(t, err)
+	require.Len(t, assistantSkills, 1)
+	require.Equal(t, uuid.Nil, assistantSkills[0].ResolvedVersionID)
+	_, err = assistantsrepo.New(ti.conn).LoadAttachedAssistantSkill(ctx, assistantsrepo.LoadAttachedAssistantSkillParams{AssistantID: conv.ToNullUUID(assistant.ID), ProjectID: ti.projectID, Name: "unservable-skill"})
+	require.ErrorIs(t, err, pgx.ErrNoRows)
+	_, err = ti.service.Distribute(ctx, &gen.DistributePayload{ID: skillID, PluginID: new(trackingA.ID.String()), PinnedVersionID: nil, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
+	requireOopsCode(t, err, oops.CodeBadRequest)
+
+	listed, err := ti.service.ListDistributions(ctx, &gen.ListDistributionsPayload{SkillID: &skillID, Limit: 50, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
+	require.NoError(t, err)
+	require.Len(t, listed.Distributions, 3)
+	resolvedByPlugin := map[string]*string{}
+	for _, distribution := range listed.Distributions {
+		resolvedByPlugin[distribution.PluginID] = distribution.ResolvedVersionID
+	}
+	require.Nil(t, resolvedByPlugin[trackingA.ID.String()])
+	require.Nil(t, resolvedByPlugin[trackingB.ID.String()])
+	require.Equal(t, &pinnedID, resolvedByPlugin[pinnedPlugin.ID.String()])
+
+	// Undistribute revokes the unresolved distribution and records it.
+	undistributeBefore, err := audittest.AuditLogCountByAction(ctx, ti.conn, audit.ActionSkillUndistribute)
+	require.NoError(t, err)
+	require.NoError(t, ti.service.Undistribute(ctx, &gen.UndistributePayload{ID: skillID, PluginID: new(trackingA.ID.String()), SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil}))
+	undistributeAfter, err := audittest.AuditLogCountByAction(ctx, ti.conn, audit.ActionSkillUndistribute)
+	require.NoError(t, err)
+	require.Equal(t, undistributeBefore+1, undistributeAfter)
+	record, err := audittest.LatestAuditLogByAction(ctx, ti.conn, audit.ActionSkillUndistribute)
+	require.NoError(t, err)
+	beforeSnapshot, err := audittest.DecodeAuditData(record.BeforeSnapshot)
+	require.NoError(t, err)
+	require.Nil(t, beforeSnapshot["ResolvedVersionID"])
+	require.Nil(t, beforeSnapshot["RevokedAt"])
+	afterSnapshot, err := audittest.DecodeAuditData(record.AfterSnapshot)
+	require.NoError(t, err)
+	require.NotNil(t, afterSnapshot["RevokedAt"])
+
+	// Deleting the assistant revokes its unresolved distribution too.
+	revokedByAssistant, err := assistantsrepo.New(ti.conn).RevokeSkillDistributionsByAssistant(ctx, assistantsrepo.RevokeSkillDistributionsByAssistantParams{
+		ProjectID: ti.projectID, AssistantID: uuid.NullUUID{UUID: assistant.ID, Valid: true},
+	})
+	require.NoError(t, err)
+	require.Len(t, revokedByAssistant, 1)
+	require.Equal(t, uuid.Nil, revokedByAssistant[0].ResolvedVersionID)
+
+	// Archive revokes the remaining unresolved and pinned distributions.
+	require.NoError(t, ti.service.Archive(ctx, &gen.ArchivePayload{ID: skillID, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil}))
+	undistributeFinal, err := audittest.AuditLogCountByAction(ctx, ti.conn, audit.ActionSkillUndistribute)
+	require.NoError(t, err)
+	require.Equal(t, undistributeAfter+2, undistributeFinal)
+	remaining, err := ti.repo.ListActiveSkillDistributions(ctx, repo.ListActiveSkillDistributionsParams{ProjectID: ti.projectID, SkillID: conv.ToNullUUID(captured.SkillID), CursorCreatedAt: pgtype.Timestamptz{}, CursorID: uuid.NullUUID{}, PageLimit: 50})
+	require.NoError(t, err)
+	require.Empty(t, remaining)
+}
+
+func TestPluginRevocationReturnsDistributionWithoutServableVersion(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestService(t)
+	captured, err := skills.CaptureSkillContent(ctx, ti.conn, ti.projectID, capturedManifest("unservable-plugin-skill", "Captured.", "# Captured"))
+	require.NoError(t, err)
+	plugin := createPlugin(t, ctx, ti, ti.projectID, "unservable-revoked-plugin")
+	_, err = ti.service.Distribute(ctx, &gen.DistributePayload{ID: captured.SkillID.String(), PluginID: new(plugin.ID.String()), PinnedVersionID: nil, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
+	require.NoError(t, err)
+	_, err = ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+		ID: captured.SkillID.String(), Content: "---\nname: unservable-plugin-skill\ndescription: Authored.\ncompatibility: \"\"\n---\n\n# Authored\n",
+		SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
+	})
+	require.NoError(t, err)
+
+	revoked, err := pluginsrepo.New(ti.conn).RevokeSkillDistributionsByPlugin(ctx, pluginsrepo.RevokeSkillDistributionsByPluginParams{
+		ProjectID: ti.projectID, PluginID: uuid.NullUUID{UUID: plugin.ID, Valid: true},
+	})
+	require.NoError(t, err)
+	require.Len(t, revoked, 1)
+	require.Equal(t, uuid.Nil, revoked[0].ResolvedVersionID)
+}
+
+func TestCaptureOnlySkillKeepsServingCapturedVersion(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestService(t)
+	first, err := skills.CaptureSkillContent(ctx, ti.conn, ti.projectID, capturedManifest("capture-only-served", "First.", "# First"))
+	require.NoError(t, err)
+	plugin := createPlugin(t, ctx, ti, ti.projectID, "capture-only-served-plugin")
+	distribution, err := ti.service.Distribute(ctx, &gen.DistributePayload{ID: first.SkillID.String(), PluginID: new(plugin.ID.String()), PinnedVersionID: nil, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
+	require.NoError(t, err)
+	require.Equal(t, first.SkillVersionID.String(), distribution.ResolvedVersionID)
+	require.Equal(t, map[uuid.UUID]uuid.UUID{plugin.ID: first.SkillVersionID}, pluginSkillVersions(t, ctx, ti, "capture-only-served"))
+
+	second, err := skills.CaptureSkillContent(ctx, ti.conn, ti.projectID, capturedManifest("capture-only-served", "Second.", "# Second"))
+	require.NoError(t, err)
+	require.True(t, second.CreatedVersion)
+	require.Equal(t, map[uuid.UUID]uuid.UUID{plugin.ID: second.SkillVersionID}, pluginSkillVersions(t, ctx, ti, "capture-only-served"))
+	listed, err := ti.service.ListDistributions(ctx, &gen.ListDistributionsPayload{PluginID: new(plugin.ID.String()), Limit: 50, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
+	require.NoError(t, err)
+	require.Len(t, listed.Distributions, 1)
+	require.Equal(t, new(second.SkillVersionID.String()), listed.Distributions[0].ResolvedVersionID)
+	got, err := ti.service.Get(ctx, &gen.GetPayload{ID: first.SkillID.String(), SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
+	require.NoError(t, err)
+	require.True(t, got.Skill.HasValidVersion)
 }

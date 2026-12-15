@@ -18,6 +18,7 @@ function serverLink(
     targetKind: "mcp_server",
     mcpServerId,
     targetName,
+    hasValidVersion: true,
   };
 }
 

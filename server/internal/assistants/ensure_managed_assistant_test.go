@@ -38,7 +38,7 @@ func TestEnsureManagedAssistantProvisionsAndIsIdempotent(t *testing.T) {
 	require.Equal(t, first.ID, second.ID)
 	require.Len(t, second.Skills, 1)
 	require.Equal(t, skill.ID.String(), second.Skills[0].SkillID)
-	require.Equal(t, version.ID.String(), second.Skills[0].ResolvedVersionID)
+	require.Equal(t, new(version.ID.String()), second.Skills[0].ResolvedVersionID)
 
 	managed, err := svc.GetManagedAssistant(ctx, &gen.GetManagedAssistantPayload{
 		SessionToken:     nil,
@@ -47,7 +47,7 @@ func TestEnsureManagedAssistantProvisionsAndIsIdempotent(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, managed.Skills, 1)
 	require.Equal(t, skill.ID.String(), managed.Skills[0].SkillID)
-	require.Equal(t, version.ID.String(), managed.Skills[0].ResolvedVersionID)
+	require.Equal(t, new(version.ID.String()), managed.Skills[0].ResolvedVersionID)
 
 	// It is the project's single managed assistant.
 	all, err := svc.core.ListAssistants(ctx, projectID)

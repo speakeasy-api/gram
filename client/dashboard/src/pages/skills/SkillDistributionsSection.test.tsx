@@ -100,3 +100,26 @@ it("still removes a supported plugin distribution", async () => {
     }),
   );
 });
+
+it("marks a distribution with no servable version and keeps it removable", async () => {
+  state.distributions[0]!.resolvedVersionId = undefined;
+  show();
+  expect(screen.getByText("No valid version")).toBeTruthy();
+  expect(screen.queryByText("Latest")).toBeNull();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Remove from Example plugin" }),
+  );
+  await waitFor(() =>
+    expect(state.mutateAsync).toHaveBeenCalledWith({
+      request: {
+        undistributeSkillRequestBody: { id: "skill-1", pluginId: "plugin-1" },
+      },
+    }),
+  );
+});
+
+it("shows a resolved distribution as tracking the latest version", () => {
+  show();
+  expect(screen.getByText("Latest")).toBeTruthy();
+  expect(screen.queryByText("No valid version")).toBeNull();
+});

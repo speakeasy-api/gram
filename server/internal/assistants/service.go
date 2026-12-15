@@ -1788,7 +1788,7 @@ func toHTTPAssistant(record assistantRecord) (*types.Assistant, error) {
 	for _, row := range record.Skills {
 		skills = append(skills, &types.AssistantSkillRef{
 			SkillID: row.SkillID.String(), PinnedVersionID: conv.FromNullableUUID(row.PinnedVersionID),
-			ResolvedVersionID: row.ResolvedVersionID.String(),
+			ResolvedVersionID: conv.FromNullableUUID(conv.NilableToNullUUID(row.ResolvedVersionID)),
 		})
 	}
 	return &types.Assistant{
@@ -2167,7 +2167,7 @@ func (s *ServiceCore) revokeAssistantSkillDistributions(ctx context.Context, tx 
 		after := &audit.SkillDistributionSnapshot{
 			ID: row.ID.String(), ProjectID: row.ProjectID.String(), SkillID: row.SkillID.String(),
 			PluginID: conv.FromNullableUUID(row.PluginID), AssistantID: conv.FromNullableUUID(row.AssistantID),
-			PinnedVersionID: conv.FromNullableUUID(row.PinnedVersionID), ResolvedVersionID: row.ResolvedVersionID.String(),
+			PinnedVersionID: conv.FromNullableUUID(row.PinnedVersionID), ResolvedVersionID: conv.FromNullableUUID(conv.NilableToNullUUID(row.ResolvedVersionID)),
 			Channel: row.Channel, CreatedByUserID: row.CreatedByUserID,
 			RevokedAt: conv.PtrEmpty(conv.FromPGTimestamptz(row.RevokedAt)), CreatedAt: conv.FromPGTimestamptz(row.CreatedAt),
 			UpdatedAt: conv.FromPGTimestamptz(row.UpdatedAt),

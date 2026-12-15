@@ -318,7 +318,7 @@ func buildSkillDistributionAuditSnapshot(distribution repo.SkillDistribution, re
 		PluginID:          conv.FromNullableUUID(distribution.PluginID),
 		AssistantID:       conv.FromNullableUUID(distribution.AssistantID),
 		PinnedVersionID:   conv.FromNullableUUID(distribution.PinnedVersionID),
-		ResolvedVersionID: resolvedVersionID.String(),
+		ResolvedVersionID: conv.FromNullableUUID(conv.NilableToNullUUID(resolvedVersionID)),
 		Channel:           distribution.Channel,
 		CreatedByUserID:   distribution.CreatedByUserID,
 		RevokedAt:         conv.PtrEmpty(conv.FromPGTimestamptz(distribution.RevokedAt)),

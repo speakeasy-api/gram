@@ -214,7 +214,7 @@ func BuildSkillDistributionListView(rows []repo.ListActiveSkillDistributionsRow)
 			ID: row.SkillDistribution.ID.String(), ProjectID: row.SkillDistribution.ProjectID.String(),
 			SkillID: row.SkillDistribution.SkillID.String(), SkillName: row.SkillName, SkillDisplayName: row.SkillDisplayName,
 			PluginID: row.SkillDistribution.PluginID.UUID.String(), PluginName: row.PluginName,
-			PinnedVersionID: conv.FromNullableUUID(row.SkillDistribution.PinnedVersionID), ResolvedVersionID: row.ResolvedVersionID.String(),
+			PinnedVersionID: conv.FromNullableUUID(row.SkillDistribution.PinnedVersionID), ResolvedVersionID: conv.FromNullableUUID(conv.NilableToNullUUID(row.ResolvedVersionID)),
 			Channel: row.SkillDistribution.Channel, CreatedByUserID: row.SkillDistribution.CreatedByUserID,
 			CreatedAt: conv.FromPGTimestamptz(row.SkillDistribution.CreatedAt), UpdatedAt: conv.FromPGTimestamptz(row.SkillDistribution.UpdatedAt),
 			LastLoadedOverMcpAt: conv.PtrEmpty(conv.FromPGTimestamptz(row.LastLoadedOverMcpAt)),

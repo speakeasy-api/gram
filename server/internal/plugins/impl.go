@@ -888,7 +888,7 @@ func (s *Service) DeletePlugin(ctx context.Context, payload *gen.DeletePluginPay
 			PluginID:          conv.FromNullableUUID(revoked.PluginID),
 			AssistantID:       conv.FromNullableUUID(revoked.AssistantID),
 			PinnedVersionID:   conv.FromNullableUUID(revoked.PinnedVersionID),
-			ResolvedVersionID: revoked.ResolvedVersionID.String(),
+			ResolvedVersionID: conv.FromNullableUUID(conv.NilableToNullUUID(revoked.ResolvedVersionID)),
 			Channel:           revoked.Channel,
 			CreatedByUserID:   revoked.CreatedByUserID,
 			RevokedAt:         conv.PtrEmpty(conv.FromPGTimestamptz(revoked.RevokedAt)),

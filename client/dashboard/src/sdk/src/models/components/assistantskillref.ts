@@ -14,9 +14,9 @@ export type AssistantSkillRef = {
    */
   pinnedVersionId?: string | undefined;
   /**
-   * The currently resolved valid version.
+   * The currently resolved valid version. Absent when the attachment has no version it can serve: a skill with an authored version never resolves an unpinned attachment to a captured version.
    */
-  resolvedVersionId: string;
+  resolvedVersionId?: string | undefined;
   /**
    * The attached skill ID.
    */
@@ -30,7 +30,7 @@ export const AssistantSkillRef$inboundSchema: z.ZodMiniType<
 > = z.pipe(
   z.object({
     pinned_version_id: z.optional(z.string()),
-    resolved_version_id: z.string(),
+    resolved_version_id: z.optional(z.string()),
     skill_id: z.string(),
   }),
   z.transform((v) => {

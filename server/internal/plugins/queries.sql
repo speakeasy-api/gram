@@ -128,9 +128,23 @@ SELECT
       AND EXISTS (
         SELECT 1
         FROM skill_versions sv
+        LEFT JOIN skill_version_origins svo
+          ON svo.skill_version_id = sv.id
         WHERE sv.skill_id = sd.skill_id
           AND sv.spec_valid IS TRUE
           AND (sd.pinned_version_id IS NULL OR sv.id = sd.pinned_version_id)
+          AND (
+            sd.pinned_version_id IS NOT NULL
+            OR svo.origin IS DISTINCT FROM 'captured'
+            OR NOT EXISTS (
+              SELECT 1
+              FROM skill_versions authored
+              LEFT JOIN skill_version_origins authored_origin
+                ON authored_origin.skill_version_id = authored.id
+              WHERE authored.skill_id = sv.skill_id
+                AND authored_origin.origin IS DISTINCT FROM 'captured'
+            )
+          )
       )
   ) AS skill_count,
   (SELECT count(*) FROM plugin_assignments pa WHERE pa.plugin_id = p.id) AS assignment_count
@@ -159,9 +173,23 @@ SELECT
       AND EXISTS (
         SELECT 1
         FROM skill_versions sv
+        LEFT JOIN skill_version_origins svo
+          ON svo.skill_version_id = sv.id
         WHERE sv.skill_id = sd.skill_id
           AND sv.spec_valid IS TRUE
           AND (sd.pinned_version_id IS NULL OR sv.id = sd.pinned_version_id)
+          AND (
+            sd.pinned_version_id IS NOT NULL
+            OR svo.origin IS DISTINCT FROM 'captured'
+            OR NOT EXISTS (
+              SELECT 1
+              FROM skill_versions authored
+              LEFT JOIN skill_version_origins authored_origin
+                ON authored_origin.skill_version_id = authored.id
+              WHERE authored.skill_id = sv.skill_id
+                AND authored_origin.origin IS DISTINCT FROM 'captured'
+            )
+          )
       )
   ) AS skill_count,
   (SELECT count(*) FROM plugin_assignments pa WHERE pa.plugin_id = p.id) AS assignment_count
@@ -799,10 +827,25 @@ WITH intended AS (
     AND (
       sk.id IS NULL
       OR NOT EXISTS (
-        SELECT 1 FROM skill_versions sv
+        SELECT 1
+        FROM skill_versions sv
+        LEFT JOIN skill_version_origins svo
+          ON svo.skill_version_id = sv.id
         WHERE sv.skill_id = sd.skill_id
           AND sv.spec_valid IS TRUE
           AND (sd.pinned_version_id IS NULL OR sv.id = sd.pinned_version_id)
+          AND (
+            sd.pinned_version_id IS NOT NULL
+            OR svo.origin IS DISTINCT FROM 'captured'
+            OR NOT EXISTS (
+              SELECT 1
+              FROM skill_versions authored
+              LEFT JOIN skill_version_origins authored_origin
+                ON authored_origin.skill_version_id = authored.id
+              WHERE authored.skill_id = sv.skill_id
+                AND authored_origin.origin IS DISTINCT FROM 'captured'
+            )
+          )
       )
     )
 )
@@ -1180,6 +1223,8 @@ ON CONFLICT (project_id) DO UPDATE
 RETURNING *;
 
 -- name: RevokeSkillDistributionsByPlugin :many
+-- The resolved version is a LEFT JOIN so a distribution with no version it
+-- can serve is still returned; resolved_version_id is the nil UUID then.
 -- Deleting a plugin revokes the skill distributions it carries so active
 -- distributions never reference a tombstoned plugin. The self-join returns
 -- the pre-revocation updated_at for audit snapshots.
@@ -1188,7 +1233,7 @@ SET revoked_at = clock_timestamp(),
     updated_at = clock_timestamp()
 FROM skill_distributions prev
 JOIN skills s ON s.id = prev.skill_id
-JOIN LATERAL (
+LEFT JOIN LATERAL (
   SELECT sv.id
   FROM skill_versions sv
   LEFT JOIN skill_version_origins svo
@@ -1198,6 +1243,18 @@ JOIN LATERAL (
   WHERE sv.skill_id = prev.skill_id
     AND sv.spec_valid IS TRUE
     AND (prev.pinned_version_id IS NULL OR sv.id = prev.pinned_version_id)
+    AND (
+      prev.pinned_version_id IS NOT NULL
+      OR svo.origin IS DISTINCT FROM 'captured'
+      OR NOT EXISTS (
+        SELECT 1
+        FROM skill_versions authored
+        LEFT JOIN skill_version_origins authored_origin
+          ON authored_origin.skill_version_id = authored.id
+        WHERE authored.skill_id = sv.skill_id
+          AND authored_origin.origin IS DISTINCT FROM 'captured'
+      )
+    )
   ORDER BY (svo.origin IS DISTINCT FROM 'captured') DESC, COALESCE(sv.promoted_at, sv.created_at) DESC, sv.id DESC
   LIMIT 1
 ) resolved ON TRUE
@@ -1207,7 +1264,7 @@ WHERE prev.id = sd.id
   AND sd.channel = 'plugin'
   AND sd.assistant_id IS NULL
   AND sd.revoked_at IS NULL
-RETURNING sd.*, prev.updated_at AS previous_updated_at, resolved.id AS resolved_version_id, s.name AS skill_name, s.display_name AS skill_display_name;
+RETURNING sd.*, prev.updated_at AS previous_updated_at, COALESCE(resolved.id, '00000000-0000-0000-0000-000000000000'::uuid) AS resolved_version_id, s.name AS skill_name, s.display_name AS skill_display_name;
 
 -- name: ListPluginSkillsForProject :many
 -- Plugin-generation companion to ListPluginsWithMcpServersForProject covering
@@ -1240,6 +1297,18 @@ JOIN LATERAL (
   WHERE sv.skill_id = sd.skill_id
     AND sv.spec_valid IS TRUE
     AND (sd.pinned_version_id IS NULL OR sv.id = sd.pinned_version_id)
+    AND (
+      sd.pinned_version_id IS NOT NULL
+      OR svo.origin IS DISTINCT FROM 'captured'
+      OR NOT EXISTS (
+        SELECT 1
+        FROM skill_versions authored
+        LEFT JOIN skill_version_origins authored_origin
+          ON authored_origin.skill_version_id = authored.id
+        WHERE authored.skill_id = sv.skill_id
+          AND authored_origin.origin IS DISTINCT FROM 'captured'
+      )
+    )
   ORDER BY (svo.origin IS DISTINCT FROM 'captured') DESC, COALESCE(sv.promoted_at, sv.created_at) DESC, sv.id DESC
   LIMIT 1
 ) resolved ON TRUE

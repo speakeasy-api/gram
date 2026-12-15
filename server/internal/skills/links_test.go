@@ -19,6 +19,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/visibility"
 	metamcprepo "github.com/speakeasy-api/gram/server/internal/metamcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/skills"
 	toolsetsrepo "github.com/speakeasy-api/gram/server/internal/toolsets/repo"
 )
 
@@ -412,4 +413,54 @@ func TestSkillLinkGatewayWritableWithManageOnTheGateway(t *testing.T) {
 	skillOnly := authztest.WithExactGrants(t, ctx, authz.NewGrant(authz.ScopeSkillRead, ti.projectID.String()))
 	_, err = ti.service.Link(skillOnly, &gen.LinkPayload{ID: created.Skill.ID, TargetKind: "meta_mcp_server", MetaMcpServerID: new(gatewayID.String())})
 	requireOopsCode(t, err, oops.CodeForbidden)
+}
+
+func TestSkillLinkFollowingLatestNeedsServableVersion(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti, _ := newLinkTestService(t)
+	server := createLinkServer(t, ctx, ti, ti.projectID, "servable-link-server")
+	captured, err := skills.CaptureSkillContent(ctx, ti.conn, ti.projectID, capturedManifest("servable-link", "Captured.", "# Captured"))
+	require.NoError(t, err)
+	skillID := captured.SkillID.String()
+	pinned := captured.SkillVersionID.String()
+	link, err := ti.service.Link(ctx, linkToServer(skillID, server.id, &pinned))
+	require.NoError(t, err)
+
+	_, err = ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+		ID: skillID, Content: "---\nname: servable-link\ndescription: Authored.\ncompatibility: \"\"\n---\n\n# Authored\n",
+		SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
+	})
+	require.NoError(t, err)
+
+	// Clearing the pin would leave the link with nothing to serve.
+	_, err = ti.service.Link(ctx, linkToServer(skillID, server.id, nil))
+	requireOopsCode(t, err, oops.CodeBadRequest)
+	links, err := ti.service.ListLinks(ctx, listLinks(gen.ListLinksPayload{SkillID: &skillID}))
+	require.NoError(t, err)
+	require.Len(t, links.Links, 1)
+	require.Equal(t, link.ID, links.Links[0].ID)
+	require.Equal(t, &pinned, links.Links[0].PinnedVersionID)
+	require.True(t, links.Links[0].HasValidVersion)
+
+	// A skill with only captured versions still links to follow the latest.
+	captureOnly, err := skills.CaptureSkillContent(ctx, ti.conn, ti.projectID, capturedManifest("servable-link-captured", "Captured.", "# Captured"))
+	require.NoError(t, err)
+	captureOnlyID := captureOnly.SkillID.String()
+	tracking, err := ti.service.Link(ctx, linkToServer(captureOnlyID, server.id, nil))
+	require.NoError(t, err)
+	require.True(t, tracking.HasValidVersion)
+
+	// An authored version that is not valid leaves the tracking link with
+	// nothing to serve, and the listing reports it before a load fails.
+	_, err = ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+		ID: captureOnlyID, Content: "---\nname: servable-link-captured\ndescription: Authored.\ncompatibility: \"\"\n---\n\n# Authored\n",
+		SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
+	})
+	require.NoError(t, err)
+	links, err = ti.service.ListLinks(ctx, listLinks(gen.ListLinksPayload{SkillID: &captureOnlyID}))
+	require.NoError(t, err)
+	require.Len(t, links.Links, 1)
+	require.Equal(t, tracking.ID, links.Links[0].ID)
+	require.False(t, links.Links[0].HasValidVersion)
 }

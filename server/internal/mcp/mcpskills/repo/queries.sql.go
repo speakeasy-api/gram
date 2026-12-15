@@ -545,7 +545,30 @@ SELECT
     ms.name AS mcp_server_name,
     ms.slug AS mcp_server_slug,
     t.name AS toolset_name,
-    mm.name AS meta_mcp_server_name
+    mm.name AS meta_mcp_server_name,
+    EXISTS (
+      SELECT 1
+      FROM skill_versions sv
+      LEFT JOIN skill_version_origins svo
+        ON svo.project_id = l.project_id
+        AND svo.skill_id = sv.skill_id
+        AND svo.skill_version_id = sv.id
+      WHERE sv.skill_id = l.skill_id
+        AND sv.spec_valid IS TRUE
+        AND (l.pinned_version_id IS NULL OR sv.id = l.pinned_version_id)
+        AND (
+          l.pinned_version_id IS NOT NULL
+          OR svo.origin IS DISTINCT FROM 'captured'
+          OR NOT EXISTS (
+            SELECT 1
+            FROM skill_versions authored
+            LEFT JOIN skill_version_origins authored_origin
+              ON authored_origin.skill_version_id = authored.id
+            WHERE authored.skill_id = sv.skill_id
+              AND authored_origin.origin IS DISTINCT FROM 'captured'
+          )
+        )
+    )::boolean AS has_valid_version
 FROM mcp_skill_links l
 JOIN skills s
   ON s.project_id = l.project_id
@@ -604,12 +627,15 @@ type ListMCPSkillLinksRow struct {
 	McpServerSlug      pgtype.Text
 	ToolsetName        pgtype.Text
 	MetaMcpServerName  pgtype.Text
+	HasValidVersion    bool
 }
 
 // A page of the caller's project's live links, oldest first, with the names
 // a link view shows. Links of archived skills and links whose stored target
 // was removed are left out, since neither serves anything. Every filter is
-// optional.
+// optional. has_valid_version is false when the link resolves no version
+// under the rules ListServedSkillsForTarget serves by, so the surface serves
+// nothing for it and a skills call for it fails.
 func (q *Queries) ListMCPSkillLinks(ctx context.Context, arg ListMCPSkillLinksParams) ([]ListMCPSkillLinksRow, error) {
 	rows, err := q.db.Query(ctx, listMCPSkillLinks,
 		arg.OrganizationID,
@@ -650,6 +676,7 @@ func (q *Queries) ListMCPSkillLinks(ctx context.Context, arg ListMCPSkillLinksPa
 			&i.McpServerSlug,
 			&i.ToolsetName,
 			&i.MetaMcpServerName,
+			&i.HasValidVersion,
 		); err != nil {
 			return nil, err
 		}
@@ -749,6 +776,18 @@ WITH candidates AS (
     WHERE sv.skill_id = l.skill_id
       AND sv.spec_valid IS TRUE
       AND (l.pinned_version_id IS NULL OR sv.id = l.pinned_version_id)
+      AND (
+        l.pinned_version_id IS NOT NULL
+        OR svo.origin IS DISTINCT FROM 'captured'
+        OR NOT EXISTS (
+          SELECT 1
+          FROM skill_versions authored
+          LEFT JOIN skill_version_origins authored_origin
+            ON authored_origin.skill_version_id = authored.id
+          WHERE authored.skill_id = sv.skill_id
+            AND authored_origin.origin IS DISTINCT FROM 'captured'
+        )
+      )
     ORDER BY (svo.origin IS DISTINCT FROM 'captured') DESC, COALESCE(sv.promoted_at, sv.created_at) DESC, sv.id DESC
     LIMIT 1
   ) resolved ON TRUE

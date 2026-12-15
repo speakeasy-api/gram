@@ -64,9 +64,9 @@ export type PluginSkillDistribution = {
    */
   projectId: string;
   /**
-   * The version currently targeted by this distribution.
+   * The version currently targeted by this distribution. Absent when the distribution has no version it can serve: a skill with an authored version never resolves an unpinned distribution to a captured version.
    */
-  resolvedVersionId: string;
+  resolvedVersionId?: string | undefined;
   /**
    * The display name of the distributed skill.
    */
@@ -111,7 +111,7 @@ export const PluginSkillDistribution$inboundSchema: z.ZodMiniType<
     plugin_id: z.string(),
     plugin_name: z.string(),
     project_id: z.string(),
-    resolved_version_id: z.string(),
+    resolved_version_id: z.optional(z.string()),
     skill_display_name: z.string(),
     skill_id: z.string(),
     skill_name: z.string(),

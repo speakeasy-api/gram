@@ -2752,8 +2752,10 @@ type AssistantSkillRefResponseBody struct {
 	SkillID string `form:"skill_id" json:"skill_id" xml:"skill_id"`
 	// The pinned version, absent when tracking latest valid.
 	PinnedVersionID *string `form:"pinned_version_id,omitempty" json:"pinned_version_id,omitempty" xml:"pinned_version_id,omitempty"`
-	// The currently resolved valid version.
-	ResolvedVersionID string `form:"resolved_version_id" json:"resolved_version_id" xml:"resolved_version_id"`
+	// The currently resolved valid version. Absent when the attachment has no
+	// version it can serve: a skill with an authored version never resolves an
+	// unpinned attachment to a captured version.
+	ResolvedVersionID *string `form:"resolved_version_id,omitempty" json:"resolved_version_id,omitempty" xml:"resolved_version_id,omitempty"`
 }
 
 // AssistantExecutionProfileResponseBody is used to define fields on response

@@ -36,6 +36,10 @@ func newAssistantSkillSetSnapshot(rows []assistantSkillRow) assistantSkillSetSna
 		Skills:  make([]assistantSkillSnapshot, 0, len(rows)),
 	}
 	for _, row := range rows {
+		// An attachment with no version it can serve gives the runtime nothing.
+		if row.ResolvedVersionID == uuid.Nil {
+			continue
+		}
 		snapshot.Skills = append(snapshot.Skills, assistantSkillSnapshot{
 			SkillID:           row.SkillID,
 			Name:              row.Name,

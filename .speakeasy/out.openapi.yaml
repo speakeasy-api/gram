@@ -94693,7 +94693,7 @@ components:
           format: uuid
         resolved_version_id:
           type: string
-          description: The currently resolved valid version.
+          description: 'The currently resolved valid version. Absent when the attachment has no version it can serve: a skill with an authored version never resolves an unpinned attachment to a captured version.'
           format: uuid
         skill_id:
           type: string
@@ -94701,7 +94701,6 @@ components:
           format: uuid
       required:
         - skill_id
-        - resolved_version_id
     AssistantToolsetRef:
       type: object
       properties:
@@ -114734,7 +114733,7 @@ components:
           format: uuid
         resolved_version_id:
           type: string
-          description: The version currently targeted by this distribution.
+          description: 'The version currently targeted by this distribution. Absent when the distribution has no version it can serve: a skill with an authored version never resolves an unpinned distribution to a captured version.'
           format: uuid
         skill_display_name:
           type: string
@@ -114759,7 +114758,6 @@ components:
         - skill_display_name
         - plugin_id
         - plugin_name
-        - resolved_version_id
         - channel
         - created_by_user_id
         - created_at
@@ -122751,7 +122749,7 @@ components:
           format: date-time
         has_valid_version:
           type: boolean
-          description: Whether the skill has at least one valid version available to distribute.
+          description: Whether the skill has a valid version an unpinned distribution can resolve to. A skill with an authored version resolves only to authored versions; a skill with only captured versions resolves to its newest valid captured version.
         id:
           type: string
           description: The skill ID.
@@ -123603,6 +123601,9 @@ components:
           type: string
           description: When the link was created.
           format: date-time
+        has_valid_version:
+          type: boolean
+          description: 'Whether the link has a version it can serve. False when it follows the latest version and the skill has authored versions but none of them is valid: the link serves nothing, so unless another link serves the skill on the same surface, loading it there fails until a valid version is recorded or one is pinned.'
         id:
           type: string
           description: The link ID.
@@ -123646,6 +123647,7 @@ components:
         - skill_name
         - skill_display_name
         - target_kind
+        - has_valid_version
         - created_at
     SkillPromptInjectionFinding:
       type: object

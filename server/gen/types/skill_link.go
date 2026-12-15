@@ -27,6 +27,12 @@ type SkillLink struct {
 	TargetName *string
 	// The pinned version, absent when serving the latest valid version.
 	PinnedVersionID *string
+	// Whether the link has a version it can serve. False when it follows the
+	// latest version and the skill has authored versions but none of them is
+	// valid: the link serves nothing, so unless another link serves the skill on
+	// the same surface, loading it there fails until a valid version is recorded
+	// or one is pinned.
+	HasValidVersion bool
 	// When the link was created.
 	CreatedAt string
 }

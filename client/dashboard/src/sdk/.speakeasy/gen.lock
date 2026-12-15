@@ -10081,7 +10081,7 @@ examples:
         application/json: {"id": "550e8400-e29b-41d4-a716-446655440000", "mcp_server_id": "550e8400-e29b-41d4-a716-446655440001", "target_kind": "mcp_server"}
       responses:
         "200":
-          application/json: {"created_at": "2025-06-09T14:15:28.616Z", "id": "bdc7bf70-9ddf-4fcd-bb01-fdec0a39803a", "skill_display_name": "<value>", "skill_id": "e5a62f27-5a99-45e0-9a4d-aca6bc55bd80", "skill_name": "<value>", "target_kind": "meta_mcp_server"}
+          application/json: {"created_at": "2025-06-09T14:15:28.616Z", "has_valid_version": true, "id": "bdc7bf70-9ddf-4fcd-bb01-fdec0a39803a", "skill_display_name": "<value>", "skill_id": "e5a62f27-5a99-45e0-9a4d-aca6bc55bd80", "skill_name": "<value>", "target_kind": "meta_mcp_server"}
         "400":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
         "500":
@@ -11870,7 +11870,7 @@ examples:
           limit: 20
       responses:
         "200":
-          application/json: {"links": [{"created_at": "2025-03-04T00:39:51.405Z", "id": "e2e3c089-a782-4ece-af7f-b875c625d69c", "skill_display_name": "<value>", "skill_id": "c3a4eb13-c199-4859-b9d8-6b75e9185fca", "skill_name": "<value>", "target_kind": "organization_gateway"}]}
+          application/json: {"links": [{"created_at": "2025-03-04T00:39:51.405Z", "has_valid_version": false, "id": "e2e3c089-a782-4ece-af7f-b875c625d69c", "skill_display_name": "<value>", "skill_id": "c3a4eb13-c199-4859-b9d8-6b75e9185fca", "skill_name": "<value>", "target_kind": "organization_gateway"}]}
         "400":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
         "500":

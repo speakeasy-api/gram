@@ -46,6 +46,19 @@ func TestNewAssistantSkillSetSnapshotSortsByNameThenSkillID(t *testing.T) {
 	require.Equal(t, "zulu", snapshot.Skills[3].Name)
 }
 
+func TestNewAssistantSkillSetSnapshotSkipsAttachmentsWithoutServableVersion(t *testing.T) {
+	t.Parallel()
+
+	servable := uuid.New()
+	snapshot := newAssistantSkillSetSnapshot([]assistantSkillRow{
+		{SkillID: uuid.New(), Name: "unresolved", Description: "", ResolvedVersionID: uuid.Nil},
+		{SkillID: servable, Name: "resolved", Description: "served", ResolvedVersionID: uuid.New()},
+	})
+
+	require.Len(t, snapshot.Skills, 1)
+	require.Equal(t, servable, snapshot.Skills[0].SkillID)
+}
+
 func TestAssistantSkillSetSnapshotDecodeRejectsMalformedAndUnsupported(t *testing.T) {
 	t.Parallel()
 
