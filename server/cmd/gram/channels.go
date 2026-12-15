@@ -57,6 +57,8 @@ type channelsConfig struct {
 	// Nil in a process without organization encryption, where posting fails.
 	MessageBodies *messagebodies.Bodies
 
+	// AuthorizeLimiter paces authorization requests per caller address.
+	AuthorizeLimiter *ratelimit.Limiter
 	// RegistrationLimiter is the process's client registration limiter.
 	RegistrationLimiter *ratelimit.Limiter
 }
@@ -385,7 +387,8 @@ func configureChannels(ctx context.Context, config channelsConfig) error {
 		// Authentication rechecks membership and loads current grants. Each
 		// Channels operation applies enablement and effective access exceptions;
 		// a native-only scope check here would reject valid exception grants.
-		Admit: admission.PrepareContext,
+		Admit:            admission.PrepareContext,
+		AuthorizeLimiter: config.AuthorizeLimiter,
 	})
 	if err != nil {
 		return fmt.Errorf("configure channels authentication: %w", err)

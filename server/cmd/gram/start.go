@@ -2104,6 +2104,7 @@ func newStartCommand() *cli.Command {
 				Logger: logger, Mux: mux, DB: db, ServerURL: serverURL, DashboardURL: siteURL,
 				Authz: authzEngine, Sessions: sessionManager, AuditLogger: auditLogger,
 				Features: featureFlags, JWTSigningKey: c.String(usersessions.JWTSigningKeyFlag), resolveTarget: nil,
+				AuthorizeLimiter:    entryPoints.Authorize,
 				MessageBodies:       newChannelsMessageBodies(orgEncryption),
 				RegistrationLimiter: entryPoints.ClientRegistration,
 			}
@@ -2117,6 +2118,7 @@ func newStartCommand() *cli.Command {
 				DashboardInspectClientID:     dashboardInspectClientID,
 				DashboardInspectRedirectURIs: dashboardInspectRedirectURIs,
 				AICatalog:                    aiCatalog,
+				AuthorizeLimiter:             entryPoints.Authorize,
 				CustomDomainTargetSuffix:     customDomainTargetSuffix,
 				DeploymentRedeploy:           deploymentsService,
 				AssistantIdentity:            assistantsSvc,

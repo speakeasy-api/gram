@@ -80,6 +80,9 @@ type platformMCPConfig struct {
 	// AICatalog is the process-wide AI client catalog store.
 	AICatalog *aivendors.Store
 
+	// AuthorizeLimiter paces authorization requests per caller address.
+	AuthorizeLimiter *ratelimit.Limiter
+
 	// CustomDomainTargetSuffix is the normalized parent of designated CNAME destinations.
 	CustomDomainTargetSuffix string
 	// GatewaySessions shares dashboard session scoping and pagination.
@@ -766,6 +769,7 @@ func configurePlatformMCP(ctx context.Context, config platformMCPConfig) (Assist
 		// Backs the inbound CIMD document fetcher's SSRF protection. Dynamic
 		// client registration is refused, so without it the authorization
 		// server admits no new clients.
+		AuthorizeLimiter:    config.AuthorizeLimiter,
 		GuardianPolicy:      config.GuardianPolicy,
 		MeterProvider:       config.MeterProvider,
 		IDPCallbackBaseURL:  config.OutboundCallbackOrigin,

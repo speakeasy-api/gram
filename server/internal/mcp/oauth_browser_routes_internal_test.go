@@ -43,7 +43,7 @@ func TestOAuthBrowserRoutePolicy(t *testing.T) {
 	} {
 		t.Run(tc.method+tc.suffix+tc.body, func(t *testing.T) {
 			t.Parallel()
-			handler := oauthRouteHandler(testenv.NewLogger(t), tc.method, "/mcp/{mcpSlug}"+tc.suffix, func(http.ResponseWriter, *http.Request) error {
+			handler := (&Service{logger: testenv.NewLogger(t)}).oauthRouteHandler(tc.method, "/mcp/{mcpSlug}"+tc.suffix, func(http.ResponseWriter, *http.Request) error {
 				return oops.E(oops.CodeBadRequest, nil, "public refusal")
 			})
 			request := httptest.NewRequest(tc.method, "/mcp/example"+tc.suffix, strings.NewReader(tc.body))

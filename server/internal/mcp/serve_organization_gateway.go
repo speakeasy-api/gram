@@ -199,10 +199,10 @@ type shadowedEndpointRoute struct {
 // gateway's URL, on the public listener and the authentication host.
 func (s *Service) shadowedEndpointPostRoutes() []shadowedEndpointRoute {
 	return []shadowedEndpointRoute{
-		{"register", oauthRouteHandler(s.logger, http.MethodPost, "/register", s.HandleRegister), nil},
-		{"token", oauthRouteHandler(s.logger, http.MethodPost, "/token", s.HandleToken), nil},
-		{"revoke", oauthRouteHandler(s.logger, http.MethodPost, "/revoke", s.HandleRevoke), nil},
-		{"connect", oauthRouteHandler(s.logger, http.MethodPost, "/connect", s.HandleConsent), nil},
+		{"register", s.oauthRouteHandler(http.MethodPost, "/register", s.HandleRegister), nil},
+		{"token", s.oauthRouteHandler(http.MethodPost, "/token", s.HandleToken), nil},
+		{"revoke", s.oauthRouteHandler(http.MethodPost, "/revoke", s.HandleRevoke), nil},
+		{"connect", s.oauthRouteHandler(http.MethodPost, "/connect", s.HandleConsent), nil},
 	}
 }
 
@@ -242,10 +242,16 @@ func attachOrganizationGateway(mux goahttp.Muxer, service *Service, metadataServ
 		o11y.AttachHandler(mux, http.MethodPost, "/"+mcproute.OrganizationGateway.String()+"/"+route.name, service.shadowedEndpointHandler(route, gatewayPost))
 	}
 	for _, route := range service.shadowedEndpointGetRoutes(metadataService) {
-		o11y.AttachHandler(mux, http.MethodGet, "/"+mcproute.OrganizationGateway.String()+"/"+route.name, service.shadowedEndpointHandler(route, gatewayGet))
+		handler := http.Handler(service.shadowedEndpointHandler(route, gatewayGet))
+		if route.name == "authorize" {
+			// Charged before any lookup, so the landing page of an
+			// organization gateway named "authorize" is charged too.
+			handler = service.limitAuthorize(handler)
+		}
+		o11y.AttachHandler(mux, http.MethodGet, "/"+mcproute.OrganizationGateway.String()+"/"+route.name, handler.ServeHTTP)
 	}
 	for _, route := range service.organizationGatewayOAuthRoutes() {
-		o11y.AttachHandler(mux, route.method, route.path, oauthRouteHandler(service.logger, route.method, route.path, service.withOrganizationGateway(route.serve, isOAuthTokenRoute(route.method, route.path), isRegistrationRoute(route.method, route.path))).ServeHTTP)
+		o11y.AttachHandler(mux, route.method, route.path, service.oauthRouteHandler(route.method, route.path, service.withOrganizationGateway(route.serve, isOAuthTokenRoute(route.method, route.path), isRegistrationRoute(route.method, route.path))).ServeHTTP)
 	}
 }
 
@@ -260,7 +266,7 @@ func attachOrganizationGatewayAuthenticationHost(host *AuthenticationHost, servi
 	}
 	for _, route := range service.organizationGatewayOAuthRoutes() {
 		if route.onAuthenticationHost {
-			host.Handle(route.method, route.path, oauthRouteHandler(service.logger, route.method, route.path, service.withOrganizationGateway(route.serve, isOAuthTokenRoute(route.method, route.path), isRegistrationRoute(route.method, route.path))).ServeHTTP)
+			host.Handle(route.method, route.path, service.oauthRouteHandler(route.method, route.path, service.withOrganizationGateway(route.serve, isOAuthTokenRoute(route.method, route.path), isRegistrationRoute(route.method, route.path))).ServeHTTP)
 		}
 	}
 }

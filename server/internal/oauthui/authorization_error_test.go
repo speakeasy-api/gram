@@ -2,6 +2,8 @@ package oauthui_test
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	stdhtml "html"
 	"net/http"
 	"net/http/httptest"
@@ -19,6 +21,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oauthtest"
 	"github.com/speakeasy-api/gram/server/internal/oauthui"
 	"github.com/speakeasy-api/gram/server/internal/oauthwire"
+	"github.com/speakeasy-api/gram/server/internal/oops"
 )
 
 func TestAuthorizationErrorPagePreservesCallbackAndEscapesText(t *testing.T) {
@@ -215,6 +218,35 @@ func TestAuthorizationErrorPageReasonOverridesCode(t *testing.T) {
 			require.NotContains(t, response.Body.String(), "before you signed in")
 		})
 	}
+}
+
+func TestWriteTooManyAttempts(t *testing.T) {
+	t.Parallel()
+	refusal := oops.C(oops.CodeRateLimitExceeded)
+	errorID := refusal.AsGoa(t.Context()).ID
+	require.NotEmpty(t, errorID)
+	response := httptest.NewRecorder()
+	require.NoError(t, oauthui.WriteTooManyAttempts(t.Context(), response, fmt.Errorf("refused: %w", refusal)))
+	body := oauthtest.RequireAuthorizationErrorPage(t, response, http.StatusTooManyRequests)
+	require.Equal(t, "rate_limit_exceeded", body.Code)
+	page := response.Body.String()
+	require.Contains(t, page, "<title>Too many sign-in attempts · Speakeasy</title>")
+	require.Regexp(t, `(?s)<h1\b[^>]*>\s*<span>Too many sign-in attempts</span>\s*</h1>`, page)
+	require.NotContains(t, page, "Your MCP client")
+	require.Regexp(t, `<p class="text-eyebrow[^"]*">Couldn't connect</p>`, page)
+	require.Contains(t, page, "There have been too many sign-in attempts.")
+	require.NotContains(t, page, "network")
+	require.Contains(t, page, "Wait a few seconds, then try connecting again.")
+	require.NotContains(t, page, "Return to")
+	require.Contains(t, page, errorID)
+}
+
+func TestWriteTooManyAttemptsWithoutErrorID(t *testing.T) {
+	t.Parallel()
+	response := httptest.NewRecorder()
+	require.NoError(t, oauthui.WriteTooManyAttempts(t.Context(), response, errors.New("refused")))
+	require.Equal(t, "rate_limit_exceeded", oauthtest.RequireAuthorizationErrorPage(t, response, http.StatusTooManyRequests).Code)
+	require.NotContains(t, response.Body.String(), "Error ID")
 }
 
 func TestAuthorizationErrorPageProviderOutage(t *testing.T) {

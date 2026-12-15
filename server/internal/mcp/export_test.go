@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	redisCache "github.com/go-redis/cache/v9"
 	"github.com/google/uuid"
 
@@ -53,6 +54,31 @@ func (s *Service) SetRegistrationBudgetRedis(t *testing.T, client *redis.Client)
 	meter := testenv.NewMeterProvider(t)
 	s.registrationLimiter = ratelimit.NewEntryPoints(client, meter, testenv.NewLogger(t)).ClientRegistration
 	s.registrationIssuerLimiter = newRegistrationIssuerLimiter(client, meter)
+}
+
+// SetAuthorizeRate replaces the authorize limiter with one at rate, keyed as in
+// production. Call it before mounting routes, which capture the limiter.
+func (s *Service) SetAuthorizeRate(t *testing.T, client *redis.Client, rate ratelimit.Rate) {
+	t.Helper()
+	s.authorizeLimiter = ratelimit.New(ratelimit.NewRedisStore(client), "authorize_test_"+uuid.NewString(), rate, ratelimit.WithKey(ratelimit.ByResolvedCallerIP))
+}
+
+// SetAuthorizeLimiter replaces the authorize limiter. Call it before mounting
+// routes, which capture the limiter.
+func (s *Service) SetAuthorizeLimiter(l *ratelimit.Limiter) {
+	s.authorizeLimiter = l
+}
+
+// AuthenticationHostRoutes lists the authentication host's routes as
+// "METHOD pattern".
+func AuthenticationHostRoutes(t *testing.T, h *AuthenticationHost) []string {
+	t.Helper()
+	var routes []string
+	require.NoError(t, chi.Walk(h.router, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+		routes = append(routes, method+" "+route)
+		return nil
+	}))
+	return routes
 }
 
 // ConnectionCatalogKey exposes where an approved catalog is stored.

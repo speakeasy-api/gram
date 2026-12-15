@@ -326,6 +326,10 @@ type OAuthHTTP struct {
 	// provider stores the callback URL, so it stays pinned when the server
 	// URL moves.
 	idpCallbackBaseURL *url.URL
+
+	// authorizeLimiter paces authorization requests per caller address; nil
+	// without Redis.
+	authorizeLimiter *ratelimit.Limiter
 }
 
 type OAuthHTTPConfig struct {
@@ -352,6 +356,9 @@ type OAuthHTTPConfig struct {
 	// IDPCallbackBaseURL is the pinned origin of the identity provider
 	// callback. Nil uses BaseURL.
 	IDPCallbackBaseURL *url.URL
+	// AuthorizeLimiter paces authorization requests per caller address. Nil
+	// allows every request.
+	AuthorizeLimiter *ratelimit.Limiter
 	// RegistrationLimiter is the process's client registration limiter.
 	// Nil leaves registration unlimited.
 	RegistrationLimiter *ratelimit.Limiter
@@ -407,6 +414,7 @@ func NewOAuthHTTP(config OAuthHTTPConfig) (*OAuthHTTP, error) {
 		registrationLimiter: config.RegistrationLimiter,
 
 		idpCallbackBaseURL: &idpCallbackBaseURL,
+		authorizeLimiter:   config.AuthorizeLimiter,
 	}, nil
 }
 
@@ -423,7 +431,7 @@ func (s *OAuthHTTP) Attach(mux interface {
 	mux.Handle("GET", "/.well-known/oauth-protected-resource/platform-mcp", handlerFunc(s.ProtectedResourceHandler()))
 	mux.Handle("GET", "/.well-known/oauth-authorization-server/platform-mcp", handlerFunc(s.AuthorizationServerHandler()))
 	mux.Handle("POST", "/platform-mcp/register", handlerFunc(s.RegisterHandler()))
-	mux.Handle("GET", "/platform-mcp/authorize", handlerFunc(s.AuthorizeHandler()))
+	mux.Handle("GET", "/platform-mcp/authorize", handlerFunc(s.limitAuthorize(s.AuthorizeHandler())))
 	mux.Handle("GET", "/platform-mcp/idp_callback", handlerFunc(s.IDPCallbackHandler()))
 	mux.Handle("GET", "/platform-mcp/select-organization", handlerFunc(s.OrganizationSelectionHandler()))
 	mux.Handle("POST", "/platform-mcp/select-organization", handlerFunc(s.OrganizationSelectionHandler()))
@@ -440,6 +448,16 @@ func serveOAuthPageScript(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
 	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 	_, _ = w.Write(oauthPageScript)
+}
+
+// limitAuthorize charges the caller's address before next resolves the client,
+// so a refusal looks the same whether or not the client exists.
+func (s *OAuthHTTP) limitAuthorize(next http.Handler) http.Handler {
+	return ratelimit.Middleware(s.authorizeLimiter, func(w http.ResponseWriter, r *http.Request, refusal *ratelimit.LimitedError) {
+		if err := oauthui.WriteTooManyAttempts(r.Context(), w, refusal); err != nil {
+			s.logger.ErrorContext(r.Context(), "write too many sign-in attempts page", attr.SlogError(err))
+		}
+	})(next)
 }
 
 func handlerFunc(handler http.Handler) http.HandlerFunc {

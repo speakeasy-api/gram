@@ -9,7 +9,7 @@ consent page shows, so the person recognizes the flow they started. */ -}}
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="robots" content="noindex, nofollow" />
-    <title>{{if .Setup}}Couldn't finish setup{{else if .Check}}Couldn't check the connection{{else if eq .Kind "sign-in-restarted"}}New sign-in started{{else if eq .Kind "sign-in-not-started"}}Couldn't start a new sign-in{{else}}Couldn't connect{{end}} · Speakeasy</title>
+    <title>{{if .Setup}}Couldn't finish setup{{else if .Check}}Couldn't check the connection{{else if eq .Kind "sign-in-restarted"}}New sign-in started{{else if eq .Kind "sign-in-not-started"}}Couldn't start a new sign-in{{else if eq .Kind "too-many-attempts"}}Too many sign-in attempts{{else}}Couldn't connect{{end}} · Speakeasy</title>
     {{/* The stylesheet is the one the MCP consent page uses, compiled from the
     dashboard design system by `aube run -F dashboard build:consent-page` and
     inlined, so every authorization page looks like the dashboard. */}}
@@ -33,7 +33,7 @@ consent page shows, so the person recognizes the flow they started. */ -}}
             id="page-title"
             class="text-display-xs flex flex-wrap items-baseline gap-x-3 gap-y-1"
           >
-            {{if .Setup}}<span>Organization setup</span>{{else if .Check}}<span>Checking the server's connection</span>{{else}}
+            {{if .Setup}}<span>Organization setup</span>{{else if .Check}}<span>Checking the server's connection</span>{{else if eq .Kind "too-many-attempts"}}<span>Too many sign-in attempts</span>{{else}}
             <span>{{if .ClientName}}{{.ClientName}}{{else}}Your MCP client{{end}}</span>
             {{if .ServerName}}
             <span class="text-muted-foreground" aria-hidden="true">&rsaquo;</span>
@@ -55,6 +55,8 @@ consent page shows, so the person recognizes the flow they started. */ -}}
             You started a new sign-in for this connection.
             {{else if eq .Kind "sign-in-not-started"}}
             {{.Description}}
+            {{else if eq .Kind "too-many-attempts"}}
+            There have been too many sign-in attempts.
             {{else if eq .Kind "expired"}}
             This connection link expired or was already used.
             {{else if eq .Kind "session-changed"}}
@@ -139,6 +141,8 @@ consent page shows, so the person recognizes the flow they started. */ -}}
           {{else if eq .Kind "organization-blocked"}}
           Ask your organization's administrators to review this connection.
           Share the technical details below with them.
+          {{else if eq .Kind "too-many-attempts"}}
+          Wait a few seconds, then try connecting again.
           {{else if eq .Kind "sign-in-restarted"}}
           If that sign-in is still open, finish it there. Otherwise, start connecting again from {{template "client" .}}.
           {{else if or (eq .Kind "expired") (eq .Kind "session-changed") (eq .Kind "invalid-link") (eq .Kind "canceled")}}
@@ -358,7 +362,7 @@ consent page shows, so the person recognizes the flow they started. */ -}}
             >{{.Recovery.Label}}</a
           >
         </div>
-        {{else if and (not .Setup) (ne .Kind "canceled") (ne .Kind "sign-in-restarted") (ne .Kind "sign-in-not-started")}}
+        {{else if and (not .Setup) (ne .Kind "canceled") (ne .Kind "sign-in-restarted") (ne .Kind "sign-in-not-started") (ne .Kind "too-many-attempts")}}
         <div class="flex flex-col gap-4 px-6 py-6 sm:px-8">
           {{if .Check}}
           <p class="text-sm text-muted-foreground">

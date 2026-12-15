@@ -7,9 +7,12 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/oautherr"
+	"github.com/speakeasy-api/gram/server/internal/oauthui"
 	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/ratelimit"
 )
 
 // isOAuthTokenRoute classifies registered route patterns, not unmatched URLs.
@@ -25,18 +28,33 @@ func isRegistrationRoute(method, pattern string) bool {
 }
 
 // oauthRouteHandler chooses the error format before endpoint resolution so
-// setup failures use the same protocol as the dispatched handler.
-func oauthRouteHandler(logger *slog.Logger, method, pattern string, handler func(http.ResponseWriter, *http.Request) error) http.Handler {
+// setup failures use the same protocol as the dispatched handler. Every GET
+// route whose pattern ends in /authorize is charged to the authorize limiter.
+func (s *Service) oauthRouteHandler(method, pattern string, handler func(http.ResponseWriter, *http.Request) error) http.Handler {
+	logger := s.logger
+	if method == http.MethodGet && strings.HasSuffix(pattern, "/authorize") {
+		return s.limitAuthorize(oops.BrowserErrHandle(logger, handler))
+	}
 	if isOAuthTokenRoute(method, pattern) {
 		return oops.OAuthErrHandle(logger, handler)
 	}
 	if method == http.MethodPost && strings.HasSuffix(pattern, "/connect/remote-session") {
 		return consentActionRouteHandler(logger, handler)
 	}
-	if (method == http.MethodGet && (strings.HasSuffix(pattern, "/authorize") || strings.HasSuffix(pattern, "/connect/first-party"))) || ((method == http.MethodGet || method == http.MethodPost) && strings.HasSuffix(pattern, "/connect")) {
+	if (method == http.MethodGet && strings.HasSuffix(pattern, "/connect/first-party")) || ((method == http.MethodGet || method == http.MethodPost) && strings.HasSuffix(pattern, "/connect")) {
 		return oops.BrowserErrHandle(logger, handler)
 	}
 	return oops.AuthErrHandle(logger, handler)
+}
+
+// limitAuthorize charges the caller's address before next resolves anything,
+// so a refusal looks the same whether or not the client or server exists.
+func (s *Service) limitAuthorize(next http.Handler) http.Handler {
+	return ratelimit.Middleware(s.authorizeLimiter, func(w http.ResponseWriter, r *http.Request, refusal *ratelimit.LimitedError) {
+		if err := oauthui.WriteTooManyAttempts(r.Context(), w, refusal); err != nil {
+			s.logger.ErrorContext(r.Context(), "write too many sign-in attempts page", attr.SlogError(err))
+		}
+	})(next)
 }
 
 // consentActionRouteHandler classifies the parsed action before endpoint or

@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	_ "embed"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"html"
 	"html/template"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel/trace"
+	goa "goa.design/goa/v3/pkg"
 
 	"github.com/speakeasy-api/gram/server/internal/consentpage"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
@@ -179,6 +181,8 @@ const (
 	ReasonConnectionNotAllowed Reason = "connection-not-allowed"
 	// ReasonWrongServer identifies a client using an address this server doesn't accept.
 	ReasonWrongServer Reason = Reason(errorKindWrongServer)
+	// ReasonTooManyAttempts identifies a sign-in refused by a per-address rate limit.
+	ReasonTooManyAttempts Reason = "too-many-attempts"
 )
 
 // check reports a failed server connection check, rather than a failed connection.
@@ -186,7 +190,7 @@ func (r Reason) check() bool {
 	switch r {
 	case ReasonCheckFailed, ReasonCheckUnavailable, ReasonCheckNeedsAdmin, ReasonCheckNotAllowed:
 		return true
-	case ReasonDefault, ReasonCanceled, ReasonOrganizationBlocked, ReasonExpired, ReasonSessionChanged, ReasonInvalidClient, ReasonInvalidLink, ReasonUnavailable, ReasonInternal, ReasonProviderUnavailable, ReasonSignInRequired, ReasonSignInUnavailable, ReasonSignInFailed, ReasonSignInRestarted, ReasonSignInNotStarted, ReasonSignInAddress, ReasonSignInAddressMissing, ReasonNoServerAccess, ReasonSignInSetup, ReasonConnectionNotAllowed, ReasonWrongServer:
+	case ReasonDefault, ReasonCanceled, ReasonOrganizationBlocked, ReasonExpired, ReasonSessionChanged, ReasonInvalidClient, ReasonInvalidLink, ReasonUnavailable, ReasonInternal, ReasonProviderUnavailable, ReasonSignInRequired, ReasonSignInUnavailable, ReasonSignInFailed, ReasonSignInRestarted, ReasonSignInNotStarted, ReasonSignInAddress, ReasonSignInAddressMissing, ReasonNoServerAccess, ReasonSignInSetup, ReasonConnectionNotAllowed, ReasonWrongServer, ReasonTooManyAttempts:
 		return false
 	default:
 		return false
@@ -333,6 +337,36 @@ func technicalDetailsText(view authorizationErrorView) string {
 		}
 	}
 	return text.String()
+}
+
+// WriteTooManyAttempts renders the page for an authorization request refused by
+// a rate limit. It shows the refusal's public error ID, which the refusal log
+// carries, and never links to the client's callback.
+func WriteTooManyAttempts(ctx context.Context, w http.ResponseWriter, refusal error) error {
+	errorID := ""
+	var public interface {
+		AsGoa(ctx context.Context) *goa.ServiceError
+	}
+	if errors.As(refusal, &public) {
+		errorID = public.AsGoa(ctx).ID
+	}
+	return WriteAuthorizationError(ctx, w, AuthorizationError{
+		Recovery:       nil,
+		Popup:          false,
+		Setup:          false,
+		Status:         http.StatusTooManyRequests,
+		Reason:         ReasonTooManyAttempts,
+		ErrorID:        errorID,
+		CallbackURL:    "",
+		Code:           "rate_limit_exceeded",
+		Description:    "Too many sign-in attempts.",
+		ClientName:     "",
+		ClientID:       "",
+		ClientIDOrigin: "",
+		ServerName:     "",
+		ProviderName:   "",
+		AdminDetail:    "",
+	})
 }
 
 // WriteAuthorizationError renders a terminal error page with an optional callback

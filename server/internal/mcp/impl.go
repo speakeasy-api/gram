@@ -318,6 +318,8 @@ type Service struct {
 	cimdFirstFetchLimiter *ratelimit.Limiter
 	// registrationLimiter paces Dynamic Client Registration per caller address; nil without Redis.
 	registrationLimiter *ratelimit.Limiter
+	// authorizeLimiter paces authorization requests per caller address; nil without Redis.
+	authorizeLimiter *ratelimit.Limiter
 	// registrationIssuerLimiter paces all registration routes for one issuer.
 	registrationIssuerLimiter *ratelimit.Limiter
 
@@ -632,6 +634,7 @@ func NewService(aiCatalog *aivendors.Store,
 	callerAssertions *mcpauthz.Issuer,
 	redisClient *redis.Client,
 	clientRegistrationLimiter *ratelimit.Limiter,
+	authorizeLimiter *ratelimit.Limiter,
 	tunnelPublicConfig TunnelPublicConfig,
 	metaRuntimeConfig MetaRuntimeConfig,
 	codeExecutor codemode.Executor,
@@ -828,6 +831,7 @@ func NewService(aiCatalog *aivendors.Store,
 		metaRuntime:            metaRuntimeConfig.withDefaults(),
 
 		registrationLimiter:       clientRegistrationLimiter,
+		authorizeLimiter:          authorizeLimiter,
 		registrationIssuerLimiter: newRegistrationIssuerLimiter(redisClient, meterProvider),
 	}
 	if remoteChallengeMgr != nil {
@@ -934,7 +938,7 @@ func AttachPrivate(mux goahttp.Muxer, service *Service, metadataService *mcpmeta
 		case netingress.RouteRegister:
 			handler = oops.AuthErrHandle(service.logger, service.HandleRegister)
 		case netingress.RouteAuthorize:
-			handler = oops.BrowserErrHandle(service.logger, service.HandleAuthorize)
+			handler = service.limitAuthorize(oops.BrowserErrHandle(service.logger, service.HandleAuthorize))
 		case netingress.RouteConnect:
 			handler = oops.BrowserErrHandle(service.logger, service.HandleConsent)
 		case netingress.RouteConnectRemoteSession:
@@ -1018,7 +1022,7 @@ func Attach(mux goahttp.Muxer, service *Service, metadataService *mcpmetadata.Se
 	o11y.AttachHandler(mux, "GET", wellknown.OAuthProtectedResourcePath+PublicServerRoute, oops.AuthErrHandle(service.logger, service.HandleGetProtectedResource).ServeHTTP)
 	o11y.AttachHandler(mux, "GET", wellknown.OAuthAuthorizationServerPath+PublicServerRoute, oops.AuthErrHandle(service.logger, service.HandleGetAuthorizationServer).ServeHTTP)
 	o11y.AttachHandler(mux, "POST", PublicServerRoute+"/register", oops.AuthErrHandle(service.logger, service.HandleRegister).ServeHTTP)
-	o11y.AttachHandler(mux, "GET", PublicServerRoute+"/authorize", oops.BrowserErrHandle(service.logger, service.HandleAuthorize).ServeHTTP)
+	o11y.AttachHandler(mux, "GET", PublicServerRoute+"/authorize", service.limitAuthorize(oops.BrowserErrHandle(service.logger, service.HandleAuthorize)).ServeHTTP)
 	o11y.AttachHandler(mux, "GET", PublicServerRoute+"/idp_callback", oops.BrowserErrHandle(service.logger, service.HandleIDPCallback).ServeHTTP)
 	o11y.AttachHandler(mux, "GET", PublicServerRoute+"/connect", oops.BrowserErrHandle(service.logger, service.HandleConsent).ServeHTTP)
 	o11y.AttachHandler(mux, "POST", PublicServerRoute+"/connect", oops.BrowserErrHandle(service.logger, service.HandleConsent).ServeHTTP)

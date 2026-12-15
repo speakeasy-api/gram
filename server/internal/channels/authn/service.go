@@ -26,6 +26,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/channels/authn/repo"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
+	"github.com/speakeasy-api/gram/server/internal/oauthui"
 	"github.com/speakeasy-api/gram/server/internal/ratelimit"
 	"github.com/speakeasy-api/gram/server/internal/sessiontokens"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -56,6 +57,9 @@ type Config struct {
 	Signer              *sessiontokens.Signer
 	AuthenticateBrowser func(*http.Request) (context.Context, error)
 	Admit               func(context.Context, Identity) (context.Context, error)
+	// AuthorizeLimiter paces authorization requests per caller address. Nil
+	// allows every request.
+	AuthorizeLimiter *ratelimit.Limiter
 	// RegistrationLimiter is the process's client registration limiter,
 	// shared with every other registration endpoint. Nil leaves it unlimited.
 	RegistrationLimiter *ratelimit.Limiter
@@ -111,8 +115,8 @@ func (s *Service) Attach(mux interface {
 }) {
 	mux.Handle("GET", "/.well-known/oauth-protected-resource/channels/{orgSlug}/{projectSlug}/mcp", s.wrap(s.protectedResource))
 	mux.Handle("GET", "/.well-known/oauth-authorization-server/channels/oauth", s.wrap(s.metadata))
+	mux.Handle("GET", "/channels/oauth/authorize", s.wrap(s.limitAuthorize(s.authorize)))
 	mux.Handle("POST", "/channels/oauth/register", s.wrap(ratelimit.Middleware(s.config.RegistrationLimiter, registrationLimited)(http.HandlerFunc(s.register)).ServeHTTP))
-	mux.Handle("GET", "/channels/oauth/authorize", s.wrap(s.authorize))
 	mux.Handle("POST", "/channels/oauth/authorize", s.wrap(s.consent))
 	mux.Handle("POST", "/channels/oauth/token", s.wrap(s.token))
 	mux.Handle("POST", "/channels/oauth/revoke", s.wrap(s.revoke))
@@ -126,6 +130,16 @@ func (s *Service) wrap(h http.HandlerFunc) http.HandlerFunc {
 		w.Header().Set("Referrer-Policy", "same-origin")
 		h(w, r)
 	}
+}
+
+// limitAuthorize charges the caller's address before h resolves the client, so
+// a refusal looks the same whether or not the client exists.
+func (s *Service) limitAuthorize(h http.HandlerFunc) http.HandlerFunc {
+	return ratelimit.Middleware(s.config.AuthorizeLimiter, func(w http.ResponseWriter, r *http.Request, refusal *ratelimit.LimitedError) {
+		if err := oauthui.WriteTooManyAttempts(r.Context(), w, refusal); err != nil {
+			s.config.Logger.ErrorContext(r.Context(), "write too many sign-in attempts page", attr.SlogError(err))
+		}
+	})(h).ServeHTTP
 }
 func (s *Service) metadata(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, 200, map[string]any{"issuer": s.issuer, "authorization_endpoint": s.issuer + "/authorize", "token_endpoint": s.issuer + "/token", "registration_endpoint": s.issuer + "/register", "revocation_endpoint": s.issuer + "/revoke", "response_types_supported": []string{"code"}, "grant_types_supported": []string{"authorization_code", "refresh_token"}, "token_endpoint_auth_methods_supported": []string{"none", "client_secret_basic", "client_secret_post"}, "code_challenge_methods_supported": []string{"S256"}, "scopes_supported": []string{Scope}, "client_id_metadata_document_supported": true, "resource_indicators_supported": true})

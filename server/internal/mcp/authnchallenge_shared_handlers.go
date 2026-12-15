@@ -75,7 +75,7 @@ func (s *Service) sharedAuthorizationServerRoutes() []sharedAuthorizationServerR
 // routes on mux.
 func attachSharedAuthorizationServers(mux goahttp.Muxer, service *Service) {
 	for _, route := range service.sharedAuthorizationServerRoutes() {
-		o11y.AttachHandler(mux, route.method, route.path, oauthRouteHandler(service.logger, route.method, route.path, route.handler).ServeHTTP)
+		o11y.AttachHandler(mux, route.method, route.path, service.oauthRouteHandler(route.method, route.path, route.handler).ServeHTTP)
 	}
 }
 
