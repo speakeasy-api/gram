@@ -1,11 +1,12 @@
 "use client";
 
 import { useAuiState } from "@assistant-ui/react";
-import { type FC, useEffect, useMemo, useState } from "react";
+import { type FC, useContext, useEffect, useMemo, useState } from "react";
 
 import { isThinkingIndicatorActive } from "@/elements/lib/thinkingIndicator";
 import { THINKING_VERBS } from "@/elements/lib/thinkingVerbs";
-import { RainbowSpinner } from "@/components/ui/Spinner";
+import { TerminalSkinContext } from "@/components/home/terminal-skin-theme";
+import { BrailleSpinner, RainbowSpinner } from "@/components/ui/Spinner";
 import { usePrefersReducedMotion } from "@/elements/hooks/usePrefersReducedMotion";
 import { cn } from "@/lib/utils";
 
@@ -68,7 +69,8 @@ function useThinkingVerb(
 }
 
 /**
- * Shows a rainbow spinner alongside a cycling "thinking" verb whenever the
+ * Shows a spinner (braille dots in the homepage terminal, the rainbow ring
+ * elsewhere) alongside a cycling "thinking" verb whenever the
  * assistant is running and no other working signal is on screen — see
  * {@link isThinkingIndicatorActive} for how it hands off to the streaming-text
  * dot and the tool and reasoning shimmers.
@@ -78,6 +80,7 @@ export const ThinkingIndicator: FC = () => {
     isThinkingIndicatorActive(message),
   );
 
+  const terminal = useContext(TerminalSkinContext);
   const reducedMotion = usePrefersReducedMotion();
   const { verb, visible } = useThinkingVerb(active, reducedMotion);
 
@@ -91,7 +94,7 @@ export const ThinkingIndicator: FC = () => {
       {/* Stable label for assistive tech — the rotating verb below is purely
           decorative, so announcing each word would just be noise. */}
       <span className="sr-only">Assistant is working…</span>
-      <RainbowSpinner className="size-3.5" />
+      {terminal ? <BrailleSpinner /> : <RainbowSpinner className="size-3.5" />}
       <span
         aria-hidden="true"
         className={cn(

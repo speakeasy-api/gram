@@ -1,5 +1,7 @@
 import { cn } from "@/lib/utils";
+import { usePrefersReducedMotion } from "@/elements/hooks/usePrefersReducedMotion";
 import { Loader2 } from "lucide-react";
+import { useEffect, useState } from "react";
 
 /**
  * The inline loading indicator for buttons, icons and small fields. Full
@@ -50,5 +52,37 @@ export function RainbowSpinner({
         WebkitMaskComposite: "xor",
       }}
     />
+  );
+}
+
+const BRAILLE_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+const BRAILLE_FRAME_MS = 80;
+
+/**
+ * The command-line dot spinner, for terminal-styled surfaces. It takes the
+ * surrounding text's color and size, and rests on "⠿" under reduced motion.
+ * Frames advance in JS, not CSS, so it needs no rules from a surface's skin.
+ *
+ * Deliberately not a star: "✻" and its relatives read as Claude's mark.
+ */
+export function BrailleSpinner({
+  className,
+}: {
+  className?: string;
+}): JSX.Element {
+  const reducedMotion = usePrefersReducedMotion();
+  const [frame, setFrame] = useState(0);
+  useEffect(() => {
+    if (reducedMotion) return;
+    const id = setInterval(
+      () => setFrame((i) => (i + 1) % BRAILLE_FRAMES.length),
+      BRAILLE_FRAME_MS,
+    );
+    return () => clearInterval(id);
+  }, [reducedMotion]);
+  return (
+    <span aria-hidden="true" className={cn("shrink-0 font-mono", className)}>
+      {reducedMotion ? "⠿" : BRAILLE_FRAMES[frame]}
+    </span>
   );
 }

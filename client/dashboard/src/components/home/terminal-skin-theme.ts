@@ -55,7 +55,8 @@ export const TERMINAL_SKIN_CSS = `
     display: none;
   }
 
-  /* Working state: the rainbow spinner, then the verb in the accent color. */
+  /* Working state: the braille spinner and phrase ("⠹ Working on it…") in
+     the accent color. */
   ${host} .gram-term-working {
     display: flex;
     padding: 0.25rem 0 0 0.25rem;
@@ -112,7 +113,8 @@ export const TERMINAL_SKIN_CSS = `
     left: 0.75rem;
   }
 
-  /* ⏺ assistant text */
+  /* ⏺ assistant text. No bullet until there is text: an empty part or the
+     working line can come first, and the spinner takes the bullet's place. */
   ${host} .aui-assistant-message-root {
     padding: 0.25rem 0;
   }
@@ -120,11 +122,15 @@ export const TERMINAL_SKIN_CSS = `
     position: relative;
     padding-left: 1.5rem;
   }
-  ${host} .aui-assistant-message-content > :not(.gram-term-tools):first-child::before {
+  ${host} .aui-assistant-message-content > :not(.gram-term-tools, .aui-thinking, :empty):first-child::before {
     content: "⏺";
     position: absolute;
     left: 0.25rem;
     color: var(--foreground);
+  }
+
+  ${host} .aui-assistant-message-content > .aui-thinking {
+    margin-left: -1.25rem;
   }
 
   /* Tool lines */
@@ -197,8 +203,8 @@ export const TERMINAL_SKIN_CSS = `
     border: 1px solid var(--term-accent);
     padding: 0.75rem 1rem;
   }
-  ${host} .gram-term-welcome-mark {
-    vertical-align: -0.15em;
+  ${host} .gram-term-accent {
+    color: var(--term-accent);
   }
   ${host} .gram-term-dim {
     color: var(--muted-foreground);
