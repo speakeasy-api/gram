@@ -3120,6 +3120,12 @@ WHERE deleted IS FALSE;
 CREATE UNIQUE INDEX IF NOT EXISTS custom_domains_organization_id_id_key
 ON custom_domains (organization_id, id);
 
+-- Serves hostname lookups of deleted rows, such as listing predecessor claims
+-- on every verified reconcile.
+CREATE INDEX IF NOT EXISTS custom_domains_deleted_domain_idx
+ON custom_domains (domain, id)
+WHERE deleted IS TRUE;
+
 -- Organization-scoped desired and observed state for one private-network ingress.
 -- The Tailscale Kubernetes operator owns node state; Gram persists only stable
 -- resource identities needed to reconcile and clean up provider resources.
