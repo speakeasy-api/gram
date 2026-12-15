@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/chat"
 	chatrepo "github.com/speakeasy-api/gram/server/internal/chat/repo"
+	"github.com/speakeasy-api/gram/server/internal/contentmac"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/metering"
@@ -101,13 +103,21 @@ type GeminiImportService struct {
 	newClient   func(Config) (geminiVaultClient, error)
 	heartbeat   func(context.Context, string, int)
 	importFiles func(context.Context, Config, []geminiExportFile) error
+	turnKeys    contentmac.Hasher
 }
 
-func NewGeminiImportService(logger *slog.Logger, db *pgxpool.Pool, policy *guardian.Policy, writer *chat.ChatMessageWriter, heartbeat func(context.Context, string, int)) *GeminiImportService {
+// geminiTurnPurpose separates Gemini turn key hashes from every other content MAC purpose.
+const geminiTurnPurpose = "gemini/turn"
+
+// NewGeminiImportService imports Gemini conversations. keys hashes the
+// identity of turns without a request id per organization; without them,
+// such turns fail the import.
+func NewGeminiImportService(logger *slog.Logger, db *pgxpool.Pool, policy *guardian.Policy, writer *chat.ChatMessageWriter, heartbeat func(context.Context, string, int), keys contentmac.Keyring) *GeminiImportService {
 	s := &GeminiImportService{
-		logger: logger,
-		db:     db,
-		writer: writer,
+		logger:   logger,
+		db:       db,
+		writer:   writer,
+		turnKeys: contentmac.New(keys, geminiTurnPurpose),
 		newClient: func(cfg Config) (geminiVaultClient, error) {
 			if cfg.ExternalOrganizationID == nil {
 				return nil, errors.New("gemini Vault matter ID is required")
@@ -551,7 +561,11 @@ func (s *GeminiImportService) writeExport(ctx context.Context, cfg Config, files
 			latest.Title = latestTurns[externalID].Title
 		}
 		latestTurns[externalID] = latest
-		rows = append(rows, geminiMessageRows(cfg, chatID, userID, turn)...)
+		turnKeys, err := s.storedTurnKeys(ctx, chatID, cfg, turn)
+		if err != nil {
+			return err
+		}
+		rows = append(rows, geminiMessageRows(cfg, chatID, userID, turn, turnKeys)...)
 		if len(rows) >= geminiMessageBatchSize {
 			return flush()
 		}
@@ -581,7 +595,50 @@ func (s *GeminiImportService) writeExport(ctx context.Context, cfg Config, files
 	return nil
 }
 
-func geminiMessageRows(cfg Config, chatID uuid.UUID, userID string, turn geminiTurn) []chat.ExternalMessageWrite {
+// storedTurnKeys are the keys a turn's messages are stored under, by role, as
+// "gemini:<key>:<role>". A turn with a request id keeps its digest of owner,
+// conversation and request id, which holds no content. A turn without one is
+// identified by its content, so its key is a per-organization HMAC. A message
+// the chat already holds under an older form (an earlier pepper version, or the
+// unkeyed digest stored before DNO-1663) keeps that form so a re-import still
+// deduplicates; a message it does not hold is always written under the current key.
+func (s *GeminiImportService) storedTurnKeys(ctx context.Context, chatID uuid.UUID, cfg Config, turn geminiTurn) (map[string]string, error) {
+	if turn.RequestID != "" {
+		return map[string]string{"user": turn.ID, "assistant": turn.ID}, nil
+	}
+	sums, err := s.turnKeys.SumAll(cfg.OrganizationID, turn.OwnerEmail, turn.ConversationID, turn.Timestamp.Format(time.RFC3339Nano), turn.Prompt, turn.Response, turn.Model, turn.ParentRequestID)
+	if err != nil {
+		return nil, fmt.Errorf("key Gemini turn: %w", err)
+	}
+	older := make([]string, 0, len(sums))
+	for _, sum := range sums[1:] {
+		older = append(older, "mac:"+sum)
+	}
+	older = append(older, turn.ID)
+	roles := []string{"user", "assistant"}
+	candidates := make([]string, 0, len(older)*len(roles))
+	for _, key := range older {
+		for _, role := range roles {
+			candidates = append(candidates, "gemini:"+key+":"+role)
+		}
+	}
+	imported, err := chatrepo.New(s.db).ListImportedExternalMessageIDs(ctx, chatrepo.ListImportedExternalMessageIDsParams{ChatID: chatID, ExternalMessageIds: candidates})
+	if err != nil {
+		return nil, fmt.Errorf("look up imported Gemini turn: %w", err)
+	}
+	keys := map[string]string{"user": "mac:" + sums[0], "assistant": "mac:" + sums[0]}
+	for _, role := range roles {
+		for _, key := range older {
+			if slices.Contains(imported, "gemini:"+key+":"+role) {
+				keys[role] = key
+				break
+			}
+		}
+	}
+	return keys, nil
+}
+
+func geminiMessageRows(cfg Config, chatID uuid.UUID, userID string, turn geminiTurn, turnKeys map[string]string) []chat.ExternalMessageWrite {
 	rows := make([]chat.ExternalMessageWrite, 0, 2)
 	for _, message := range []struct{ role, content string }{{"user", turn.Prompt}, {"assistant", turn.Response}} {
 		if strings.TrimSpace(message.content) == "" {
@@ -593,7 +650,7 @@ func geminiMessageRows(cfg Config, chatID uuid.UUID, userID string, turn geminiT
 				ContentAssetUrl: pgtype.Text{String: "", Valid: false}, StorageError: pgtype.Text{String: "", Valid: false},
 				Model: conv.ToPGTextEmpty(turn.Model), MessageID: pgtype.Text{String: "", Valid: false}, ToolCallID: pgtype.Text{String: "", Valid: false},
 				UserID: conv.ToPGTextEmpty(userID), ExternalUserID: conv.ToPGText(conv.NormalizeEmail(turn.OwnerEmail)),
-				ExternalMessageID: conv.ToPGText("gemini:" + turn.ID + ":" + message.role), FinishReason: pgtype.Text{String: "", Valid: false},
+				ExternalMessageID: conv.ToPGText("gemini:" + turnKeys[message.role] + ":" + message.role), FinishReason: pgtype.Text{String: "", Valid: false},
 				ToolCalls: nil, PromptTokens: 0, CompletionTokens: 0, TotalTokens: 0, Origin: pgtype.Text{String: "", Valid: false},
 				UserAgent: pgtype.Text{String: "", Valid: false}, IpAddress: pgtype.Text{String: "", Valid: false}, Source: conv.ToPGText("gemini"),
 				ContentHash: nil, Generation: 0, CreatedAt: conv.ToPGTimestamptz(turn.Timestamp),

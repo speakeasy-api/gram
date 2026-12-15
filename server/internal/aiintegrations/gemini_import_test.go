@@ -598,7 +598,7 @@ func TestGeminiMessageRowsPreserveRoleModelAndIdempotentIdentity(t *testing.T) {
 	cfg := geminiTestConfig()
 	chatID := uuid.New()
 	turn := geminiTurn{ID: "turn-1", OwnerEmail: "user@example.com", ConversationID: "conversation-1", Prompt: "hello\x00world", Response: "answer", Model: "gemini-test", Timestamp: time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC)}
-	rows := geminiMessageRows(cfg, chatID, "", turn)
+	rows := geminiMessageRows(cfg, chatID, "", turn, map[string]string{"user": turn.ID, "assistant": turn.ID})
 	require.Len(t, rows, 2)
 	require.Equal(t, "user", rows[0].Params.Role)
 	require.Equal(t, "assistant", rows[1].Params.Role)
@@ -607,7 +607,7 @@ func TestGeminiMessageRowsPreserveRoleModelAndIdempotentIdentity(t *testing.T) {
 	require.Equal(t, "gemini", rows[0].Params.Source.String)
 	require.Equal(t, turn.Timestamp, rows[0].Params.CreatedAt.Time)
 	require.NotEqual(t, rows[0].Params.ExternalMessageID, rows[1].Params.ExternalMessageID)
-	require.Equal(t, rows, geminiMessageRows(cfg, chatID, "", turn))
+	require.Equal(t, rows, geminiMessageRows(cfg, chatID, "", turn, map[string]string{"user": turn.ID, "assistant": turn.ID}))
 	require.Zero(t, rows[1].Params.TotalTokens, "do not invent usage from transcripts")
 	require.Equal(t, "google", rows[1].Provider)
 	require.NotEqual(t, geminiExternalChatID("matter", "one@example.com", "same"), geminiExternalChatID("matter", "two@example.com", "same"))

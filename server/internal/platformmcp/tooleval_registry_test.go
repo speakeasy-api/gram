@@ -18,6 +18,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/auth/sessions"
 	"github.com/speakeasy-api/gram/server/internal/authz"
+	"github.com/speakeasy-api/gram/server/internal/contentmac/contentmactest"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/dataexports"
 	"github.com/speakeasy-api/gram/server/internal/feature"
@@ -173,7 +174,7 @@ func composeToolEvalRegistry(t *testing.T, logger *slog.Logger, pool *pgxpool.Po
 	management := sigint.NewService(logger, tracer, pool, &sessions.Manager{}, engine, auditLogger, features)
 	signalAuthoring := NewSignalAuthoringService(management, reader, engine, key)
 
-	_, registrar := newServerWithRiskMutations(reader, testCatalog{}, registrations, key, nil, NewFeedbackService(pool), NewOnboardingService(pool),
+	_, registrar := newServerWithRiskMutations(reader, testCatalog{}, registrations, key, nil, NewFeedbackService(pool, contentmactest.Keyring{}), NewOnboardingService(pool),
 		distributions, skills, diagnostics, NewWorkflowRunService(logger, &captureWorkflowRunEmitter{}), pluginInventory, sessionRecall, riskMutations,
 		CatalogDescriptor{}, accessReads, accessRoleMutations, nil, signalAuthoring)
 	registrar.withLogger(logger)

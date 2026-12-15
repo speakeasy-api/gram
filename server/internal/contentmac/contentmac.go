@@ -1,6 +1,9 @@
 // Package contentmac hashes customer content under a per-organization secret key, so a stored
 // hash still matches a repeat of the same content but cannot confirm a guess without the key.
 // Use it wherever content would otherwise be stored as an unkeyed digest.
+//
+// A stored hash only matches while its pepper version stays in the keyring. Before retiring a
+// version, let the rows hashed under it expire or rehash them under the current one.
 package contentmac
 
 import (

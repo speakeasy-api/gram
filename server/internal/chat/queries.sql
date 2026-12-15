@@ -2148,6 +2148,15 @@ SELECT EXISTS (
     AND external_message_id = @external_message_id::text
 )::boolean AS imported;
 
+-- name: ListImportedExternalMessageIDs :many
+-- Which of the given external message ids the chat already holds, by the
+-- identity the external insert conflicts on. The caller has already resolved
+-- the chat in its project.
+SELECT external_message_id::text AS external_message_id
+FROM chat_messages
+WHERE chat_id = @chat_id
+  AND external_message_id = ANY(@external_message_ids::text[]);
+
 -- name: CreateExternalChatMessage :one
 -- The writer supplies the candidate id before insertion so a newly inserted
 -- message and its atomic meter reading share one durable identity.

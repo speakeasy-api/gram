@@ -2116,6 +2116,7 @@ func newStartCommand() *cli.Command {
 			shutdownFuncs = append(shutdownFuncs, keepChannelsMessageKeysWarm(ctx, orgEncryption))
 			dashboardInspectClientID, dashboardInspectRedirectURIs := mcpService.DashboardInspectClientRedirects()
 			platformMCPCfg := platformMCPConfig{
+				ContentKeys:                  riskFingerprinter,
 				Transcripts:                  transcripts,
 				DashboardInspectClientID:     dashboardInspectClientID,
 				DashboardInspectRedirectURIs: dashboardInspectRedirectURIs,

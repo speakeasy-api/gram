@@ -18,6 +18,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/aiproviderkeys"
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/chat"
+	"github.com/speakeasy-api/gram/server/internal/contentmac"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
@@ -83,6 +84,7 @@ func NewPollAIData(
 	guardianPolicy *guardian.Policy,
 	chatWriter *chat.ChatMessageWriter,
 	features feature.Provider,
+	contentKeys contentmac.Keyring,
 ) *PollAIData {
 	store := aiintegrations.NewStore(logger, db, keys)
 	complianceHeartbeat := func(ctx context.Context, scope string, page int) {
@@ -134,7 +136,7 @@ func NewPollAIData(
 		codexCostImporter:             aiintegrations.NewCodexCostImportService(logger, store, telemetryLogger, guardianPolicy, codexHeartbeat),
 		chatgptConversationImporter:   aiintegrations.NewChatGPTConversationImportService(logger, store, db, guardianPolicy, chatWriter, chatgptHeartbeat),
 		codexCloudImporter:            aiintegrations.NewCodexCloudImportService(logger, store, db, guardianPolicy, chatWriter, codexCloudHeartbeat),
-		geminiImporter:                aiintegrations.NewGeminiImportService(logger, db, guardianPolicy, chatWriter, geminiHeartbeat),
+		geminiImporter:                aiintegrations.NewGeminiImportService(logger, db, guardianPolicy, chatWriter, geminiHeartbeat, contentKeys),
 		features:                      features,
 		orgs:                          orgRepo.New(db),
 	}

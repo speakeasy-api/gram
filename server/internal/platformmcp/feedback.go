@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -18,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/speakeasy-api/gram/server/internal/contentmac"
 	"github.com/speakeasy-api/gram/server/internal/platformmcp/repo"
 )
 
@@ -56,12 +58,18 @@ type FeedbackResult struct {
 // FeedbackService stores a local, bounded feedback record. Delivery stays queued:
 // this slice deliberately does not compose an external feedback destination.
 type FeedbackService struct {
-	db  *pgxpool.Pool
-	now func() time.Time
+	db          *pgxpool.Pool
+	inputHashes contentmac.Hasher
+	now         func() time.Time
 }
 
-func NewFeedbackService(db *pgxpool.Pool) *FeedbackService {
-	return &FeedbackService{db: db, now: time.Now}
+// feedbackInputPurpose separates feedback input hash keys from every other content MAC purpose.
+const feedbackInputPurpose = "platformmcp/feedback-input"
+
+// NewFeedbackService stores feedback. keys hashes each submission's input per
+// organization; without them, submissions are refused as unavailable.
+func NewFeedbackService(db *pgxpool.Pool, keys contentmac.Keyring) *FeedbackService {
+	return &FeedbackService{db: db, inputHashes: contentmac.New(keys, feedbackInputPurpose), now: time.Now}
 }
 
 func (s *FeedbackService) Submit(ctx context.Context, principal Principal, input FeedbackInput) (FeedbackResult, error) {
@@ -77,7 +85,11 @@ func (s *FeedbackService) Submit(ctx context.Context, principal Principal, input
 		return FeedbackResult{}, ErrFeedbackInvalid
 	}
 	pair := principalConnectionPair(principal, connectionID, generation)
-	inputHash := feedbackInputHash(input)
+	inputHashes, err := s.feedbackInputHashes(principal.OrganizationID, input)
+	if err != nil {
+		return FeedbackResult{}, fmt.Errorf("%w: hash feedback input: %w", ErrFeedbackUnavailable, err)
+	}
+	inputHash := inputHashes[0]
 	now := s.now().UTC()
 
 	tx, err := s.db.Begin(ctx)
@@ -123,7 +135,7 @@ func (s *FeedbackService) Submit(ctx context.Context, principal Principal, input
 	})
 	switch {
 	case err == nil:
-		if existing.InputHash != inputHash {
+		if !slices.Contains(inputHashes, existing.InputHash) {
 			return FeedbackResult{}, ErrFeedbackConflict
 		}
 		if err := tx.Commit(ctx); err != nil {
@@ -347,7 +359,20 @@ func hasSensitiveFeedbackToken(value string) bool {
 	return false
 }
 
-func feedbackInputHash(input FeedbackInput) string {
+// feedbackInputHashes returns the keyed hash to store for input first, then every
+// stored value that matches it: the hash under older pepper versions and the
+// legacy unkeyed digest that rows stored before DNO-1666 carry.
+func (s *FeedbackService) feedbackInputHashes(organizationID string, input FeedbackInput) ([]string, error) {
+	parts := feedbackInputParts(input)
+	hashes, err := s.inputHashes.SumAll(organizationID, parts...)
+	if err != nil {
+		return nil, fmt.Errorf("key feedback input: %w", err)
+	}
+	digest := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
+	return append(hashes, hex.EncodeToString(digest[:])), nil
+}
+
+func feedbackInputParts(input FeedbackInput) []string {
 	rating := ""
 	if input.Rating != nil {
 		rating = fmt.Sprintf("%d", *input.Rating)
@@ -356,8 +381,7 @@ func feedbackInputHash(input FeedbackInput) string {
 	if input.Success != nil {
 		success = fmt.Sprintf("%t", *input.Success)
 	}
-	digest := sha256.Sum256([]byte(strings.Join([]string{input.Category, rating, success, input.ToolName, input.FailureCategory, input.Note}, "\x00")))
-	return hex.EncodeToString(digest[:])
+	return []string{input.Category, rating, success, input.ToolName, input.FailureCategory, input.Note}
 }
 
 func optionalFeedbackRating(value *int) pgtype.Int4 {

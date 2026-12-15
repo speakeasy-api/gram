@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/require"
 
+	"github.com/speakeasy-api/gram/server/internal/contentmac/contentmactest"
 	platformrepo "github.com/speakeasy-api/gram/server/internal/platformmcp/repo"
 )
 
@@ -20,7 +21,7 @@ func TestFeedbackServicePersistsBoundedLocalFeedbackAndReplaysExactRetries(t *te
 	conn, err := platformMCPInfra.CloneTestDatabase(t, "platform_mcp_feedback")
 	require.NoError(t, err)
 	principal, _ := seedRegistrationLifecycle(t, ctx, conn)
-	service := NewFeedbackService(conn)
+	service := NewFeedbackService(conn, contentmactest.Keyring{})
 	now := time.Now().UTC()
 	service.now = func() time.Time { return now }
 	rating := 5
@@ -78,7 +79,7 @@ func TestFeedbackServiceEnforcesConnectionLimitAndRejectsReplacedGeneration(t *t
 	conn, err := platformMCPInfra.CloneTestDatabase(t, "platform_mcp_feedback_limits")
 	require.NoError(t, err)
 	principal, _ := seedRegistrationLifecycle(t, ctx, conn)
-	service := NewFeedbackService(conn)
+	service := NewFeedbackService(conn, contentmactest.Keyring{})
 	now := time.Now().UTC()
 	service.now = func() time.Time { return now }
 
@@ -114,7 +115,7 @@ func TestFeedbackServiceRejectsCrossTenantConnectionBinding(t *testing.T) {
 	foreignPrincipal := principal
 	foreignPrincipal.OrganizationID = "org_" + uuid.NewString()
 
-	_, err = NewFeedbackService(conn).Submit(ctx, foreignPrincipal, FeedbackInput{Category: "other", Note: "Note", IdempotencyKey: "feedback-cross-tenant"})
+	_, err = NewFeedbackService(conn, contentmactest.Keyring{}).Submit(ctx, foreignPrincipal, FeedbackInput{Category: "other", Note: "Note", IdempotencyKey: "feedback-cross-tenant"})
 	require.ErrorIs(t, err, ErrFeedbackForbidden)
 
 	err = platformrepo.New(conn).PingPlatformMCPDatabaseFixture(ctx)
@@ -130,7 +131,7 @@ func TestFeedbackServiceRejectsCrossTenantConnectionBinding(t *testing.T) {
 func TestFeedbackServiceReturnsUnavailableWithoutDatabase(t *testing.T) {
 	t.Parallel()
 
-	_, err := NewFeedbackService(nil).Submit(context.Background(), testPrincipal(), FeedbackInput{Category: "other", IdempotencyKey: "feedback-unavailable"})
+	_, err := NewFeedbackService(nil, nil).Submit(context.Background(), testPrincipal(), FeedbackInput{Category: "other", IdempotencyKey: "feedback-unavailable"})
 	require.ErrorIs(t, err, ErrFeedbackUnavailable)
 }
 
@@ -143,7 +144,7 @@ func TestFeedbackServiceReplaysFeedbackAboutARetiredTool(t *testing.T) {
 	conn, err := platformMCPInfra.CloneTestDatabase(t, "platform_mcp_feedback_retired_tool")
 	require.NoError(t, err)
 	principal, _ := seedRegistrationLifecycle(t, ctx, conn)
-	service := NewFeedbackService(conn)
+	service := NewFeedbackService(conn, contentmactest.Keyring{})
 	input := FeedbackInput{Category: "success", ToolName: "list_organization_events", Note: "Saved before retirement", IdempotencyKey: "feedback-retired-tool"}
 
 	created, err := service.Submit(ctx, principal, input)
@@ -153,4 +154,46 @@ func TestFeedbackServiceReplaysFeedbackAboutARetiredTool(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, replayed.Replayed)
 	require.Equal(t, created.TrackingID, replayed.TrackingID)
+}
+
+func TestFeedbackServiceReplaysRowsStoredWithLegacyInputHash(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	conn, err := platformMCPInfra.CloneTestDatabase(t, "platform_mcp_feedback_legacy_hash")
+	require.NoError(t, err)
+	principal, _ := seedRegistrationLifecycle(t, ctx, conn)
+	service := NewFeedbackService(conn, contentmactest.Keyring{})
+	input := FeedbackInput{Category: "other", Note: "Note", IdempotencyKey: "feedback-legacy-hash"}
+
+	hashes, err := service.feedbackInputHashes(principal.OrganizationID, input)
+	require.NoError(t, err)
+	connectionID, generation, err := parseOptionalConnection(principal)
+	require.NoError(t, err)
+	pair := principalConnectionPair(principal, connectionID, generation)
+	stored, err := platformrepo.New(conn).CreatePlatformMCPFeedback(ctx, platformrepo.CreatePlatformMCPFeedbackParams{
+		OrganizationID:       principal.OrganizationID,
+		SubjectUrn:           userSubjectURN(principal.UserID),
+		ConnectionID:         pair.id,
+		ConnectionGeneration: pair.generation,
+		Category:             input.Category,
+		Rating:               optionalFeedbackRating(input.Rating),
+		Success:              optionalFeedbackSuccess(input.Success),
+		ToolName:             optionalFeedbackText(input.ToolName),
+		FailureCategory:      optionalFeedbackText(input.FailureCategory),
+		Note:                 optionalFeedbackText(input.Note),
+		IdempotencyKey:       input.IdempotencyKey,
+		InputHash:            hashes[len(hashes)-1],
+		ExpiresAt:            pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true},
+	})
+	require.NoError(t, err)
+
+	replayed, err := service.Submit(ctx, principal, input)
+	require.NoError(t, err)
+	require.True(t, replayed.Replayed, "a retry of feedback stored with the unkeyed hash still replays")
+	require.Equal(t, stored.ID.String(), replayed.TrackingID)
+
+	input.Note = "Different"
+	_, err = service.Submit(ctx, principal, input)
+	require.ErrorIs(t, err, ErrFeedbackConflict)
 }

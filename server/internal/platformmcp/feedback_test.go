@@ -1,10 +1,15 @@
 package platformmcp
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/speakeasy-api/gram/server/internal/contentmac"
+	"github.com/speakeasy-api/gram/server/internal/contentmac/contentmactest"
 )
 
 func TestValidateFeedbackInputRejectsSensitiveOrOutOfBoundsValues(t *testing.T) {
@@ -67,11 +72,36 @@ func TestFeedbackNoteSafeTextAllowsOrdinaryPunctuationAndRejectsIdentifiers(t *t
 func TestFeedbackInputHashIncludesEveryAcceptedField(t *testing.T) {
 	t.Parallel()
 
+	service := NewFeedbackService(nil, contentmactest.Keyring{})
 	rating := 4
 	success := true
 	input := FeedbackInput{Category: "success", Rating: &rating, Success: &success, ToolName: "get_mcp", FailureCategory: "unavailable", Note: "Useful", IdempotencyKey: "ignored"}
-	original := feedbackInputHash(input)
+	original, err := service.feedbackInputHashes("org", input)
+	require.NoError(t, err)
 	input.Note = "Different"
+	changed, err := service.feedbackInputHashes("org", input)
+	require.NoError(t, err)
 
-	require.NotEqual(t, original, feedbackInputHash(input))
+	require.NotEqual(t, original[0], changed[0])
+}
+
+func TestFeedbackInputHashIsKeyedAndMatchesOlderForms(t *testing.T) {
+	t.Parallel()
+
+	service := NewFeedbackService(nil, contentmactest.Keyring{})
+	input := FeedbackInput{Category: "other", Note: "Useful", IdempotencyKey: "ignored"}
+	hashes, err := service.feedbackInputHashes("org", input)
+	require.NoError(t, err)
+	other, err := service.feedbackInputHashes("other-org", input)
+	require.NoError(t, err)
+
+	digest := sha256.Sum256([]byte(strings.Join([]string{"other", "", "", "", "", "Useful"}, "\x00")))
+	require.Len(t, hashes, 3)
+	require.True(t, strings.HasPrefix(hashes[0], "v2:"), "stored under the current pepper version")
+	require.True(t, strings.HasPrefix(hashes[1], "v1:"), "older pepper versions still match")
+	require.Equal(t, hex.EncodeToString(digest[:]), hashes[2], "rows stored before the switch still match")
+	require.NotEqual(t, hashes[0], other[0], "keyed per organization")
+
+	_, err = NewFeedbackService(nil, nil).feedbackInputHashes("org", input)
+	require.ErrorIs(t, err, contentmac.ErrUnavailable)
 }

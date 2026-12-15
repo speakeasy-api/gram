@@ -3113,6 +3113,41 @@ func (q *Queries) ListChats(ctx context.Context, arg ListChatsParams) ([]ListCha
 	return items, nil
 }
 
+const listImportedExternalMessageIDs = `-- name: ListImportedExternalMessageIDs :many
+SELECT external_message_id::text AS external_message_id
+FROM chat_messages
+WHERE chat_id = $1
+  AND external_message_id = ANY($2::text[])
+`
+
+type ListImportedExternalMessageIDsParams struct {
+	ChatID             uuid.UUID
+	ExternalMessageIds []string
+}
+
+// Which of the given external message ids the chat already holds, by the
+// identity the external insert conflicts on. The caller has already resolved
+// the chat in its project.
+func (q *Queries) ListImportedExternalMessageIDs(ctx context.Context, arg ListImportedExternalMessageIDsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listImportedExternalMessageIDs, arg.ChatID, arg.ExternalMessageIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var external_message_id string
+		if err := rows.Scan(&external_message_id); err != nil {
+			return nil, err
+		}
+		items = append(items, external_message_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listImportedSessionObservationReplay = `-- name: ListImportedSessionObservationReplay :many
 SELECT m.id, c.organization_id
 FROM chat_messages m

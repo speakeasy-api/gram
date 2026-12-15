@@ -31,6 +31,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/background"
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/codemode"
+	"github.com/speakeasy-api/gram/server/internal/contentmac"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/dashboards"
 	"github.com/speakeasy-api/gram/server/internal/dataexports"
@@ -125,6 +126,8 @@ type platformMCPConfig struct {
 	DistributionAdmission        *admission.Guard
 	Authz                        *authz.Engine
 	Encryption                   *encryption.Client
+	// ContentKeys keys stored hashes of submitted content per organization.
+	ContentKeys contentmac.Keyring
 
 	// UpstreamTokens opens stored outbound OAuth tokens over the process's
 	// organization encryption.
@@ -925,7 +928,7 @@ func configurePlatformMCP(ctx context.Context, config platformMCPConfig) (Assist
 		WithCatalogLogos(config.Logger, config.GuardianPolicy.PooledClient()).
 		WithSignInConnectLinks(config.DB, config.ServerURL).
 		WithTelemetry(telemetry)
-	feedback := platformmcp.NewFeedbackService(config.DB)
+	feedback := platformmcp.NewFeedbackService(config.DB, config.ContentKeys)
 	workflowRun := platformmcp.NewWorkflowRunService(config.Logger, config.WorkflowRun)
 	setupResources, err := platformMCPSetupResources(config)
 	if err != nil {
