@@ -27,6 +27,10 @@
 // On a pull request every run is locked to the edit set read at the start
 // (--pr-edit-set): if someone changes a draft mid-run, the run fails instead of
 // mixing draft versions. ci run takes the pull request from --ci-context.
+//
+// A draft is stale when its flow's live version changed after the draft was
+// started. A stale draft cannot be promoted after merge, so a pull request that
+// has one fails here, before any flow runs.
 
 import assert from "node:assert";
 import fs from "node:fs/promises";
@@ -43,6 +47,9 @@ type SearchPage = {
   }[];
   next_offset?: number | null;
   pr?: { edit_set_hash: string };
+};
+type DraftRead = {
+  result?: { pr?: { draft?: { drifted?: boolean } | null } | null };
 };
 type CiRunResult = {
   ci_run_id?: string | null;
@@ -83,18 +90,38 @@ async function prNumberFromContext(): Promise<number | undefined> {
   return context.pr_number ?? undefined;
 }
 
+async function mcpCall<T>(tool: string, args: object): Promise<T> {
+  const out =
+    await $`reflow mcp call ${tool} ${JSON.stringify(args)}`.nothrow();
+  if (out.exitCode !== 0) {
+    throw new Error(
+      `${tool} failed (exit ${out.exitCode}): ${out.stdout || out.stderr}`,
+    );
+  }
+  const envelope = JSON.parse(out.stdout) as {
+    structuredContent?: T;
+    content?: { type: string; text: string }[];
+  };
+  const text = envelope.content?.find((c) => c.type === "text")?.text;
+  const body =
+    envelope.structuredContent ?? (text ? (JSON.parse(text) as T) : undefined);
+  assert(body, `${tool} returned no content`);
+  return body;
+}
+
 // search_flows is the CLI's one flow listing; pages follow next_offset. With pr
 // it lists flows as the pull request sees them: golden is the flow's golden
 // state on the pull request, pr_draft names an edit, and pr.edit_set_hash
 // identifies the whole set of the pull request's drafts.
 async function expectedRoots(
   prNumber: number | undefined,
-): Promise<{ roots: string[]; editSet?: string }> {
+): Promise<{ roots: string[]; drafts: string[]; editSet?: string }> {
   const roots = new Set<string>();
+  const drafts = new Set<string>();
   let editSet: string | undefined;
   let offset: number | null = 0;
   while (offset !== null) {
-    const request = JSON.stringify({
+    const page: SearchPage = await mcpCall<SearchPage>("search_flows", {
       collection_id: collection,
       // A pull request can demote a golden flow it edits; that draft is still
       // a root, so its search keeps every flow and filters below.
@@ -103,24 +130,7 @@ async function expectedRoots(
       limit: 200,
       offset,
     });
-    const out = await $`reflow mcp call search_flows ${request}`.nothrow();
-    if (out.exitCode !== 0) {
-      throw new Error(
-        `search_flows failed (exit ${out.exitCode}): ${out.stdout || out.stderr}`,
-      );
-    }
-    const envelope = JSON.parse(out.stdout) as {
-      structuredContent?: SearchPage;
-      content?: { type: string; text: string }[];
-    };
-    const text = envelope.content?.find((c) => c.type === "text")?.text;
-    const page =
-      envelope.structuredContent ??
-      (text ? (JSON.parse(text) as SearchPage) : undefined);
-    assert(
-      page && Array.isArray(page.flows),
-      "search_flows returned no flows list",
-    );
+    assert(Array.isArray(page.flows), "search_flows returned no flows list");
     if (prNumber !== undefined) {
       const hash = page.pr?.edit_set_hash;
       assert(hash, `search_flows named no edit set for PR #${prNumber}`);
@@ -132,6 +142,7 @@ async function expectedRoots(
       editSet = hash;
     }
     for (const flow of page.flows) {
+      if (flow.pr_draft != null) drafts.add(flow.slug);
       const runnableDraft =
         flow.pr_draft != null && flow.pr_draft.inline_only !== true;
       if (flow.golden != null || runnableDraft) {
@@ -140,7 +151,44 @@ async function expectedRoots(
     }
     offset = page.next_offset ?? null;
   }
-  return { roots: [...roots].sort(), editSet };
+  return { roots: [...roots].sort(), drafts: [...drafts].sort(), editSet };
+}
+
+// Every draft is read even when one read fails, so the report names all the
+// drafts to fix at once.
+async function draftProblems(
+  prNumber: number,
+  drafts: string[],
+): Promise<string[]> {
+  const stale: string[] = [];
+  const problems: string[] = [];
+  for (const slug of drafts) {
+    try {
+      const read = await mcpCall<DraftRead>("manage_flows", {
+        action: "read",
+        collection_id: collection,
+        selector: slug,
+        pr: prNumber,
+      });
+      const drifted = read.result?.pr?.draft?.drifted;
+      assert(
+        typeof drifted === "boolean",
+        "manage_flows did not say whether the draft is stale",
+      );
+      if (drifted) stale.push(slug);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      problems.push(
+        `Could not check the PR #${prNumber} draft of ${slug}: ${reason.replace(/\s+/g, " ").trim()}`,
+      );
+    }
+  }
+  if (stale.length) {
+    problems.unshift(
+      `PR #${prNumber} has stale Reflow flow drafts: ${stale.join(", ")}. Their live versions changed after the drafts were started, so they cannot be promoted after merge. Rebase each draft onto the live version or discard it, then run this check again.`,
+    );
+  }
+  return problems;
 }
 
 function shards<T>(items: T[], size: number): T[][] {
@@ -238,7 +286,18 @@ function uncovered(roots: string[], runs: CiRun[]): string[] {
 async function run() {
   await fs.mkdir(outDir, { recursive: true });
   const prNumber = await prNumberFromContext();
-  const { roots, editSet } = await expectedRoots(prNumber);
+  const { roots, drafts, editSet } = await expectedRoots(prNumber);
+  const problems =
+    prNumber === undefined ? [] : await draftProblems(prNumber, drafts);
+  if (problems.length) {
+    for (const problem of problems) console.log(`::error::${problem}`);
+    await fs.writeFile(
+      path.join(outDir, "report.md"),
+      `${problems.join("\n\n")}\n`,
+    );
+    process.exitCode = 1;
+    return;
+  }
   if (roots.length === 0) {
     throw new Error(
       "The collection has no golden flows, so there is nothing to gate on",
