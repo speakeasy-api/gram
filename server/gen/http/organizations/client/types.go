@@ -12907,5 +12907,10 @@ func ValidateSetupTaskAssigneeInputRequestBody(body *SetupTaskAssigneeInputReque
 	if body.Email != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.email", *body.Email, goa.FormatEmail))
 	}
+	if body.Email != nil {
+		if utf8.RuneCountInString(*body.Email) > 254 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.email", *body.Email, utf8.RuneCountInString(*body.Email), 254, false))
+		}
+	}
 	return
 }

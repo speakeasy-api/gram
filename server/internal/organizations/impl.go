@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	backoff "github.com/cenkalti/backoff/v5"
 	redisCache "github.com/go-redis/cache/v9"
 	"github.com/google/uuid"
 	"github.com/jackc/pgerrcode"
@@ -93,9 +94,22 @@ const (
 	// deduplicates the same recipient and organization for 24 hours.
 	enterpriseAdminOnboardingDeliveryLease = 2 * time.Minute
 
-	// enterpriseAdminOnboardingCacheTimeout bounds detached Redis cleanup or
-	// completion-marker writes after an email send completes or fails.
+	// enterpriseAdminOnboardingCacheTimeout bounds the detached Redis lease
+	// release after an email send fails.
 	enterpriseAdminOnboardingCacheTimeout = 10 * time.Second
+
+	// onboardingDeliveryMarkTimeout bounds one detached "sent" marker write
+	// after an email is delivered. All attempts together stay well inside
+	// enterpriseAdminOnboardingDeliveryLease.
+	onboardingDeliveryMarkTimeout = 3 * time.Second
+
+	// maxOnboardingDeliveryMarkAttempts is how many times a request tries to
+	// write the "sent" marker after a delivered email.
+	maxOnboardingDeliveryMarkAttempts = 3
+
+	// onboardingDeliveryMarkBackoff is the delay before the second marker
+	// write attempt; later attempts wait up to twice as long.
+	onboardingDeliveryMarkBackoff = 200 * time.Millisecond
 
 	// maxOnboardingDeliveryClaimAttempts allows one immediate retry when a
 	// concurrent pending send releases its lease between SetIfAbsent and Get.
@@ -1590,15 +1604,7 @@ func (s *Service) SendEnterpriseAdminOnboardingEmail(ctx context.Context, payloa
 			return nil, oops.E(oops.CodeUnexpected, err, "failed to send onboarding email to %s", recipient).LogError(ctx, logger)
 		}
 
-		persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), enterpriseAdminOnboardingCacheTimeout)
-		setErr := s.cache.Set(persistCtx, cacheKey, onboardingDeliverySent, enterpriseAdminOnboardingIdempotencyTTL)
-		cancel()
-		if setErr != nil {
-			// The lease expires on its own; a retry after it reuses the
-			// provider idempotency key, so the provider does not deliver twice.
-			logger.WarnContext(ctx, "mark onboarding email delivery completed", attr.SlogError(setErr))
-		}
-
+		s.markOnboardingDeliverySent(ctx, cacheKey, logger)
 		sent++
 	}
 
@@ -1606,6 +1612,34 @@ func (s *Service) SendEnterpriseAdminOnboardingEmail(ctx context.Context, payloa
 		SentCount: sent,
 		SetupLink: setupLink,
 	}, nil
+}
+
+// markOnboardingDeliverySent records a delivered onboarding email so repeats
+// are suppressed for enterpriseAdminOnboardingIdempotencyTTL. It retries a
+// failed write. Without the marker, a request after the lease expires sends
+// again with the same provider idempotency key: the provider deduplicates the
+// email and reports success (Resend replays its original response), so that
+// request writes a marker with a new full TTL and the suppression window
+// starts again. If every attempt fails, the lease blocks repeats until it
+// expires.
+func (s *Service) markOnboardingDeliverySent(ctx context.Context, cacheKey string, logger *slog.Logger) {
+	ctx = context.WithoutCancel(ctx)
+	exp := backoff.NewExponentialBackOff()
+	exp.InitialInterval = onboardingDeliveryMarkBackoff
+	exp.MaxInterval = 2 * onboardingDeliveryMarkBackoff
+	exp.RandomizationFactor = 0
+
+	_, err := backoff.Retry(ctx, func() (struct{}, error) {
+		attemptCtx, cancel := context.WithTimeout(ctx, onboardingDeliveryMarkTimeout)
+		defer cancel()
+		if err := s.cache.Set(attemptCtx, cacheKey, onboardingDeliverySent, enterpriseAdminOnboardingIdempotencyTTL); err != nil {
+			return struct{}{}, fmt.Errorf("set onboarding delivery marker: %w", err)
+		}
+		return struct{}{}, nil
+	}, backoff.WithBackOff(exp), backoff.WithMaxTries(maxOnboardingDeliveryMarkAttempts))
+	if err != nil {
+		logger.WarnContext(ctx, "mark onboarding email delivery completed", attr.SlogError(err))
+	}
 }
 
 // claimOnboardingDelivery takes a short delivery lease on cacheKey for the

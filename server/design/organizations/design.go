@@ -81,7 +81,11 @@ var _ = Service("organizations", func() {
 		Description("Send a WorkOS invitation for the active organization.")
 
 		Payload(func() {
-			Attribute("email", String, "Email address to invite.")
+			Attribute("email", String, "Email address to invite.", func() {
+				Format(FormatEmail)
+				MaxLength(constants.MaxEmailAddressLength)
+				Example("person@example.com")
+			})
 			Attribute("role_id", String, "Optional role ID for the invitee.")
 			Required("email")
 			security.SessionPayload()
@@ -610,6 +614,8 @@ var SetupTaskAssigneeInput = Type("SetupTaskAssigneeInput", func() {
 	Attribute("user_id", String, "Active organization member to assign. Mutually exclusive with email.")
 	Attribute("email", String, "Email address to assign before membership exists. Mutually exclusive with user_id.", func() {
 		Format(FormatEmail)
+		MaxLength(constants.MaxEmailAddressLength)
+		Example("person@example.com")
 	})
 })
 

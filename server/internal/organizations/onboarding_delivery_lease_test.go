@@ -42,7 +42,12 @@ type leaseTestCache struct {
 	mu          sync.Mutex
 	claimTTLs   []time.Duration
 	failRelease bool
-	failSet     bool
+
+	// failSets is how many of the next Set calls fail.
+	failSets int
+
+	// setCalls counts every Set call, failed or not.
+	setCalls int
 }
 
 func (c *leaseTestCache) SetIfAbsent(ctx context.Context, key string, value any, ttl time.Duration) (bool, error) {
@@ -62,7 +67,11 @@ func (c *leaseTestCache) SetIfAbsent(ctx context.Context, key string, value any,
 
 func (c *leaseTestCache) Set(ctx context.Context, key string, value any, ttl time.Duration) error {
 	c.mu.Lock()
-	failSet := c.failSet
+	c.setCalls++
+	failSet := c.failSets > 0
+	if failSet {
+		c.failSets--
+	}
 	c.mu.Unlock()
 	if failSet {
 		return errors.New("test: redis write timeout")
@@ -300,7 +309,43 @@ func TestService_SendEnterpriseAdminOnboardingEmail_ExpiredOwnerDoesNotReleaseNe
 	require.Len(t, sender.Sent(), 2)
 }
 
-// When the completion marker cannot be written after a delivered email, the
+// A completion marker write that fails briefly after a delivered email is
+// retried, so the marker suppresses a repeat request without a second send.
+func TestService_SendEnterpriseAdminOnboardingEmail_RetriesCompletionMarkerWrite(t *testing.T) {
+	t.Parallel()
+
+	ctx, base := newTestOrganizationsServiceWithEmail(t)
+	staffCtx := platformAdminContext(t, ctx)
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	leaseCache := newLeaseTestCache(t)
+	leaseCache.failSets = 2
+	sender := &scriptedResendClient{script: nil}
+	svc := newOnboardingServiceWithCache(t, base, leaseCache, sender)
+	recipient := fmt.Sprintf("marker-retry-%s@example.com", uuid.NewString())
+	payload := &gen.SendEnterpriseAdminOnboardingEmailPayload{Recipients: []string{recipient}}
+
+	first, err := svc.SendEnterpriseAdminOnboardingEmail(staffCtx, payload)
+	require.NoError(t, err)
+	require.Equal(t, 1, first.SentCount)
+
+	leaseCache.mu.Lock()
+	setCalls := leaseCache.setCalls
+	leaseCache.mu.Unlock()
+	require.Equal(t, 3, setCalls)
+
+	cacheKey := "enterprise-admin-onboarding:sent:" + email.RecipientIdempotencyKey(recipient, "enterprise-admin-onboarding", authCtx.ActiveOrganizationID)
+	var state string
+	require.NoError(t, leaseCache.Get(ctx, cacheKey, &state))
+	require.Equal(t, "sent", state)
+
+	repeat, err := svc.SendEnterpriseAdminOnboardingEmail(staffCtx, payload)
+	require.NoError(t, err)
+	require.Equal(t, 0, repeat.SentCount)
+	require.Len(t, sender.Sent(), 1)
+}
+
+// When every completion marker write fails after a delivered email, the
 // lease blocks repeats until it expires. A later retry sends with the same
 // provider idempotency key, so the provider deduplicates it.
 func TestService_SendEnterpriseAdminOnboardingEmail_PostSendCacheErrorRetriesWithSameIdempotencyKey(t *testing.T) {
@@ -309,7 +354,7 @@ func TestService_SendEnterpriseAdminOnboardingEmail_PostSendCacheErrorRetriesWit
 	ctx, base := newTestOrganizationsServiceWithEmail(t)
 	staffCtx := platformAdminContext(t, ctx)
 	leaseCache := newLeaseTestCache(t)
-	leaseCache.failSet = true
+	leaseCache.failSets = 3
 	sender := &scriptedResendClient{script: nil}
 	svc := newOnboardingServiceWithCache(t, base, leaseCache, sender)
 	recipient := fmt.Sprintf("post-send-cache-err-%s@example.com", uuid.NewString())

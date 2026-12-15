@@ -141288,6 +141288,9 @@ components:
                 email:
                     type: string
                     description: Email address to invite.
+                    example: person@example.com
+                    format: email
+                    maxLength: 254
                 role_id:
                     type: string
                     description: Optional role ID for the invitee.
@@ -143062,7 +143065,9 @@ components:
                 email:
                     type: string
                     description: Email address to assign before membership exists. Mutually exclusive with user_id.
+                    example: person@example.com
                     format: email
+                    maxLength: 254
                 user_id:
                     type: string
                     description: Active organization member to assign. Mutually exclusive with email.

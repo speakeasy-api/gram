@@ -15280,7 +15280,7 @@ examples:
   updateSetupTask:
     speakeasy-default-update-setup-task:
       requestBody:
-        application/json: {"task_key": "<value>"}
+        application/json: {"assignee": {"email": "person@example.com"}, "task_key": "<value>"}
       responses:
         "200":
           application/json: {"blocked_by": [], "completed_by_fact": true, "description": "ecliptic woot quarrelsomely destock wisely", "group": true, "hidden": true, "key": "<key>", "status": "awaiting_support", "title": "<value>"}

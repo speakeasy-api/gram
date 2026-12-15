@@ -7620,6 +7620,14 @@ func ValidateSendInviteRequestBody(body *SendInviteRequestBody) (err error) {
 	if body.Email == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("email", "body"))
 	}
+	if body.Email != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.email", *body.Email, goa.FormatEmail))
+	}
+	if body.Email != nil {
+		if utf8.RuneCountInString(*body.Email) > 254 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.email", *body.Email, utf8.RuneCountInString(*body.Email), 254, false))
+		}
+	}
 	return
 }
 
@@ -7718,6 +7726,11 @@ func ValidateSubmitOnboardingSurveyRequestBody(body *SubmitOnboardingSurveyReque
 func ValidateSetupTaskAssigneeInputRequestBody(body *SetupTaskAssigneeInputRequestBody) (err error) {
 	if body.Email != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.email", *body.Email, goa.FormatEmail))
+	}
+	if body.Email != nil {
+		if utf8.RuneCountInString(*body.Email) > 254 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.email", *body.Email, utf8.RuneCountInString(*body.Email), 254, false))
+		}
 	}
 	return
 }
