@@ -1,0 +1,23 @@
+{
+  "server": {
+    "name": "org.alphaxiv/mcp",
+    "title": "alphaXiv",
+    "description": "alphaXiv's hosted MCP server for discovering, reading, and organizing research papers.",
+    "version": "1.0.0",
+    "websiteUrl": "https://www.alphaxiv.org",
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://api.alphaxiv.org/mcp/v1"
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "documentationUrl": "https://www.speakeasy.com/docs/ai-control-plane/guides/alphaxiv",
+      "authDiscoveryStatus": "complete",
+      "authSetup": "dcr",
+      "supportsDcr": true
+    }
+  }
+}
