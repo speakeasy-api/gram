@@ -1,7 +1,7 @@
 {
   "server": {
     "name": "com.datadoghq/mcp",
-    "title": "Datadog",
+    "title": "Datadog (US1)",
     "description": "Datadog's hosted MCP server for monitors, logs, and incidents.",
     "version": "1.0.0",
     "websiteUrl": "https://www.datadoghq.com",

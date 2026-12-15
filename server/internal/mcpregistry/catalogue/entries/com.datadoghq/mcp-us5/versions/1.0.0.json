@@ -1,0 +1,23 @@
+{
+  "server": {
+    "name": "com.datadoghq/mcp-us5",
+    "title": "Datadog (US5)",
+    "description": "Datadog's US5 hosted MCP server for monitors, logs, and incidents.",
+    "version": "1.0.0",
+    "websiteUrl": "https://www.datadoghq.com",
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://mcp.us5.datadoghq.com/v1/mcp"
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "documentationUrl": "https://docs.datadoghq.com/bits_ai/mcp_server/",
+      "supportsDcr": true,
+      "authSetup": "dcr",
+      "authDiscoveryStatus": "complete"
+    }
+  }
+}

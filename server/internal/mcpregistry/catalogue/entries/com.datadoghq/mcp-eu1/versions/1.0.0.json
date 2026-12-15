@@ -1,0 +1,23 @@
+{
+  "server": {
+    "name": "com.datadoghq/mcp-eu1",
+    "title": "Datadog (EU1)",
+    "description": "Datadog's EU1 hosted MCP server for monitors, logs, and incidents.",
+    "version": "1.0.0",
+    "websiteUrl": "https://www.datadoghq.com",
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://mcp.datadoghq.eu/v1/mcp"
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "documentationUrl": "https://docs.datadoghq.com/bits_ai/mcp_server/",
+      "supportsDcr": true,
+      "authSetup": "dcr",
+      "authDiscoveryStatus": "complete"
+    }
+  }
+}
