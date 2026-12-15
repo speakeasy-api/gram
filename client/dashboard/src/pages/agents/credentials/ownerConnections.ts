@@ -434,3 +434,73 @@ export async function attachOwnerConnections(
   }
   return [...missing];
 }
+
+/**
+ * Puts the caller's own connection in place of the exact connection an
+ * agent's row showed: the attachment serving `remoteSessionId`. Only the
+ * caller's working session for that attachment's sign-in replaces it, so a
+ * click never touches another sign-in or another attachment. Fails, changing
+ * nothing, when that attachment is gone or has stopped working, or when the
+ * caller has no working session for its sign-in.
+ */
+export async function replaceAttachedConnection(
+  api: ConnectionApi,
+  agentId: string,
+  server: InventoryServer,
+  remoteSessionId: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (!server.issuerId)
+    throw new Error(`${server.name} does not sign each person in.`);
+  const gramProject = server.projectSlug;
+  const userSessionIssuerId = server.issuerId;
+  const scope = { gramProject, principalId: agentId, userSessionIssuerId };
+  const [candidates, bindings] = await Promise.all([
+    collectPageItems(api.remoteSessions.list(scope, undefined, { signal })),
+    api.remoteSessions.listBindings(scope, undefined, { signal }),
+  ]);
+  const target = bindings.items.find(
+    (binding) =>
+      binding.remoteSessionId === remoteSessionId &&
+      binding.remoteSession !== undefined &&
+      connectionLifetime(binding.remoteSession).kind !== "ended",
+  );
+  if (!target)
+    throw new Error(
+      `The connection the agent uses for ${server.name} changed. Review it, then try again.`,
+    );
+  const session = candidates.find(
+    (candidate) =>
+      candidate.remoteSessionClientId === target.remoteSessionClientId &&
+      connectionLifetime(candidate).kind !== "ended",
+  );
+  if (!session)
+    throw new Error(
+      `You have no working connection for the sign-in ${server.name} uses here. Connect your account, then try again.`,
+    );
+  if (session.id === target.remoteSessionId) return;
+  await api.remoteSessions.detachBinding(
+    {
+      gramProject,
+      detachBindingRequestBody: {
+        principalId: agentId,
+        userSessionIssuerId,
+        id: target.id,
+      },
+    },
+    undefined,
+    { signal },
+  );
+  await api.remoteSessions.attachBinding(
+    {
+      gramProject,
+      attachBindingRequestBody: {
+        principalId: agentId,
+        userSessionIssuerId,
+        remoteSessionId: session.id,
+      },
+    },
+    undefined,
+    { signal },
+  );
+}

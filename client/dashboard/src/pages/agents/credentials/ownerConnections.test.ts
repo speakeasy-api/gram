@@ -6,6 +6,7 @@ import type { RemoteSession } from "@gram/client/models/components/remotesession
 import type { RemoteSessionClient } from "@gram/client/models/components/remotesessionclient.js";
 import {
   attachOwnerConnections,
+  replaceAttachedConnection,
   connectionSelectable,
   missingSignInNames,
   offersPersonalSignIn,
@@ -311,6 +312,7 @@ function api(options: {
   candidates: RemoteSession[];
   bindings: Array<{
     id: string;
+    remoteSessionId?: string;
     remoteSessionClientId: string;
     remoteSession?: RemoteSession;
   }>;
@@ -748,5 +750,68 @@ describe("serverSignIns", () => {
     expect(
       serverSignIns({ status: "setup_incomplete", clients: [base] }),
     ).toBeUndefined();
+  });
+});
+
+describe("replaceAttachedConnection", () => {
+  const theirs = {
+    id: "binding_theirs",
+    remoteSessionId: "session_theirs",
+    remoteSessionClientId: "client_one",
+    remoteSession: session({
+      id: "session_theirs",
+      subjectUrn: "user:another_person",
+    }),
+  };
+
+  it("replaces exactly the connection the row showed with the editor's own", async () => {
+    const { fake, attachBinding, detachBinding } = api({
+      clients: [client("client_one")],
+      candidates: [session({ id: "session_mine" })],
+      bindings: [theirs],
+    });
+    await replaceAttachedConnection(
+      fake,
+      "agent_new",
+      server,
+      "session_theirs",
+    );
+    expect(detachBinding.mock.calls[0]?.[0]).toMatchObject({
+      detachBindingRequestBody: { id: "binding_theirs" },
+    });
+    expect(attachBinding.mock.calls[0]?.[0]).toMatchObject({
+      attachBindingRequestBody: { remoteSessionId: "session_mine" },
+    });
+    expect(detachBinding.mock.invocationCallOrder[0]).toBeLessThan(
+      attachBinding.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it("changes nothing when the row's connection is no longer attached", async () => {
+    const { fake, attachBinding, detachBinding } = api({
+      clients: [client("client_one")],
+      candidates: [session({ id: "session_mine" })],
+      bindings: [{ ...theirs, remoteSessionId: "session_newer" }],
+    });
+    await expect(
+      replaceAttachedConnection(fake, "agent_new", server, "session_theirs"),
+    ).rejects.toThrow(/changed/);
+    expect(detachBinding).not.toHaveBeenCalled();
+    expect(attachBinding).not.toHaveBeenCalled();
+  });
+
+  it("changes nothing when the editor's connection is for another sign-in", async () => {
+    const { fake, attachBinding, detachBinding } = api({
+      clients: [client("client_one"), client("client_two")],
+      candidates: [
+        session({ id: "session_mine", remoteSessionClientId: "client_two" }),
+      ],
+      bindings: [theirs],
+    });
+    await expect(
+      replaceAttachedConnection(fake, "agent_new", server, "session_theirs"),
+    ).rejects.toThrow(/no working connection/);
+    expect(detachBinding).not.toHaveBeenCalled();
+    expect(attachBinding).not.toHaveBeenCalled();
   });
 });

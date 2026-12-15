@@ -6115,6 +6115,53 @@ describe("Servers that sign in as a person", () => {
         expect.anything(),
       );
     });
+
+    it("puts the editor's connection in place of another member's only when asked", async () => {
+      const theirs = {
+        ...mine,
+        id: "session_theirs",
+        subjectUrn: "user:another_member",
+        subjectDisplayName: "Another Member",
+        upstreamEmail: "another@upstream.test",
+      };
+      mocks.sessions.mockResolvedValue([mine]);
+      mocks.bindings.mockResolvedValue([
+        {
+          id: "binding_theirs",
+          principalId: "agent_one",
+          remoteSessionClientId: "client_linear",
+          remoteSessionId: "session_theirs",
+          userSessionIssuerId: "issuer_linear",
+          remoteSession: theirs,
+        },
+      ]);
+      mocks.detach.mockResolvedValue({});
+      tab();
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: /Linear.*Another Member's connection/,
+        }),
+      );
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: "Use your connection instead",
+        }),
+      );
+      await waitFor(() => expect(mocks.attach).toHaveBeenCalledTimes(1));
+      expect(mocks.detach.mock.calls[0]?.[0]).toMatchObject({
+        detachBindingRequestBody: {
+          principalId: "agent_one",
+          userSessionIssuerId: "issuer_linear",
+          id: "binding_theirs",
+        },
+      });
+      expect(mocks.attach.mock.calls[0]?.[0]).toMatchObject({
+        attachBindingRequestBody: { remoteSessionId: "session_mine" },
+      });
+      expect(mocks.detach.mock.invocationCallOrder[0]).toBeLessThan(
+        mocks.attach.mock.invocationCallOrder[0]!,
+      );
+    });
   });
 
   it("keeps Continue locked when a server's auth cannot be read", async () => {

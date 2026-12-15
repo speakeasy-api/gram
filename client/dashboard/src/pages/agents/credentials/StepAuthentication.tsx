@@ -3,6 +3,7 @@ import { mcpServerRouteParam } from "@/lib/sources";
 import { ServerAddresses } from "./ServerAddresses";
 import { ServerInfoPopover } from "./ServerInfoPopover";
 import { useEffect, useRef, useState, type JSX, type ReactNode } from "react";
+import type { RemoteSession } from "@gram/client/models/components/remotesession.js";
 import {
   Accordion,
   AccordionContent,
@@ -24,6 +25,8 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import {
   assignableOwnConnection,
+  othersAttachedConnection,
+  replaceableConnection,
   displayedConnections,
   missingSignInsSentence,
   refreshOutcome,
@@ -51,6 +54,12 @@ function IdentityRepairLink({ server }: { server: InventoryServer }) {
   );
 }
 
+/** A sign-in opened from a row, and the connection it is meant to replace. */
+interface SignInAttempt {
+  server: string;
+  replaces?: RemoteSession;
+}
+
 export function StepAuthentication({
   servers,
   connections,
@@ -58,6 +67,7 @@ export function StepAuthentication({
   onRemove,
   onConnected,
   onAssign,
+  onReplace,
   assigning,
   listAction,
   credentialChoice,
@@ -72,14 +82,22 @@ export function StepAuthentication({
   /**
    * Called with the server once the reader's own connection to it, just
    * signed in to, is ready, for a page that assigns it as it is made.
+   * `replaces` names the other member's connection the row showed when the
+   * reader chose to connect their own account in its place.
    */
-  onConnected?: (serverId: string) => void;
+  onConnected?: (serverId: string, replaces?: string) => void;
   /**
    * Gives an existing agent the reader's own working connection to a server
    * it has none for. Only offered where this is set: nothing assigns the
    * reader's connection to an agent unless they ask.
    */
   onAssign?: (serverId: string) => void;
+  /**
+   * Gives an existing agent the reader's own working connection to a server
+   * in place of another member's working one. Only offered where this is set,
+   * and only on the reader's click.
+   */
+  onReplace?: (serverId: string, replaces: string) => void;
   /** The servers whose assignment is being saved. */
   assigning?: ReadonlySet<string>;
   /** Shown at the top right of the server list. */
@@ -119,26 +137,41 @@ export function StepAuthentication({
       : server;
   const { user } = useSession();
   // The server whose sign-in popup is open, and then the one whose connection
-  // is being read back after it closed.
-  const connecting = useRef<string | null>(null);
-  const [reading, setReading] = useState<string | null>(null);
+  // is being read back after it closed. `replaces` is the other member's
+  // connection the row showed when the reader chose to connect their own
+  // account in its place.
+  const connecting = useRef<SignInAttempt | null>(null);
+  const [reading, setReading] = useState<SignInAttempt | null>(null);
   const oauth = useOAuthPopup(async (reason) => {
     // Taken before the refetch: another sign-in opened while it runs must
     // not replace the server this one was for.
-    const server = reason === "popup-closed" ? connecting.current : null;
-    if (server !== null) connecting.current = null;
+    const attempt = reason === "popup-closed" ? connecting.current : null;
+    if (attempt !== null) connecting.current = null;
     await connections.refetch();
-    if (server !== null) setReading(server);
+    if (attempt !== null) setReading(attempt);
   });
   // Only a connection that is now usable is worth saving: closing the popup
-  // without signing in changes nothing.
+  // without signing in changes nothing. A replacement also needs the reader's
+  // own working session for the sign-in the other member's connection uses,
+  // since the server reads as ready on that connection alone.
   const readStatus =
-    reading === null ? undefined : connections.byServer.get(reading)?.status;
+    reading === null
+      ? undefined
+      : connections.byServer.get(reading.server)?.status;
+  const ownForReplacement =
+    reading?.replaces !== undefined &&
+    (connections.ownByServer?.get(reading.server) ?? []).some(
+      (own) =>
+        own.remoteSessionClientId === reading.replaces?.remoteSessionClientId,
+    );
   useEffect(() => {
     if (reading === null || readStatus === "checking") return;
     setReading(null);
-    if (readStatus === "ready") onConnected?.(reading);
-  }, [reading, readStatus, onConnected]);
+    if (readStatus !== "ready") return;
+    if (!reading.replaces) onConnected?.(reading.server);
+    else if (ownForReplacement)
+      onConnected?.(reading.server, reading.replaces.id);
+  }, [reading, readStatus, ownForReplacement, onConnected]);
   const [openRows, setOpenRows] = useState<string[]>([]);
   // Editing shows only the existing agent assignment; an available personal
   // connection is a candidate until the editor chooses to assign it.
@@ -230,6 +263,19 @@ export function StepAuthentication({
               : [];
           const session = sessions[0];
           const mine = session?.subjectUrn === `user:${user.id}`;
+          // Another member's working connection is attached, and the
+          // reader has their own for the same sign-in to use instead.
+          const replaceable =
+            onReplace && !shared && !sharedChosen
+              ? replaceableConnection(connections, server.id, user.id)
+              : undefined;
+          // Another member's connection still works, so signing in from
+          // this row connects the reader's own account in its place rather
+          // than reauthenticating theirs.
+          const othersWorking =
+            !shared && !sharedChosen
+              ? othersAttachedConnection(connections, server.id, user.id)
+              : undefined;
           const owner =
             session?.subjectDisplayName ||
             session?.subjectEmail ||
@@ -418,6 +464,16 @@ export function StepAuthentication({
                           agent can use it only once you assign it.
                         </Text>
                       )}
+                      {replaceable && (
+                        <Text small muted className="mt-1 text-xs">
+                          You have a working connection to {server.name}. The
+                          agent uses it in place of{" "}
+                          {replaceable.subjectDisplayName ||
+                            replaceable.subjectEmail ||
+                            "another member"}
+                          &apos;s only once you choose it.
+                        </Text>
+                      )}
                     </div>
                     {assignable && (
                       <Button
@@ -431,6 +487,18 @@ export function StepAuthentication({
                           : "Use your connection"}
                       </Button>
                     )}
+                    {replaceable && (
+                      <Button
+                        size="xs"
+                        variant="secondary"
+                        disabled={assigning?.has(server.id)}
+                        onClick={() => onReplace?.(server.id, replaceable.id)}
+                      >
+                        {assigning?.has(server.id)
+                          ? "Assigning…"
+                          : "Use your connection instead"}
+                      </Button>
+                    )}
                     {connection?.status === "setup-required" && (
                       <Text small muted>
                         Finish configuring this server’s credentials.{" "}
@@ -442,6 +510,7 @@ export function StepAuthentication({
                       connection?.status !== "checking" &&
                       connection &&
                       !assignable &&
+                      !replaceable &&
                       server.connectUrl && (
                         <Button
                           size="xs"
@@ -449,6 +518,9 @@ export function StepAuthentication({
                             expired || !session ? "primary" : "secondary"
                           }
                           onClick={() => {
+                            // Opens the sign-in the row shows, so a
+                            // replacement signs in to the same registration
+                            // it is checked against when the popup closes.
                             const url = new URL(server.connectUrl!);
                             if (session?.remoteSessionClientId) {
                               url.searchParams.set(
@@ -457,10 +529,17 @@ export function StepAuthentication({
                               );
                             }
                             if (oauth.open(url.toString()))
-                              connecting.current = server.id;
+                              connecting.current = {
+                                server: server.id,
+                                replaces: othersWorking,
+                              };
                           }}
                         >
-                          {session ? "Reauthenticate" : "Connect account"}
+                          {session && !othersWorking
+                            ? "Reauthenticate"
+                            : othersWorking
+                              ? "Connect your account"
+                              : "Connect account"}
                         </Button>
                       )}
                     {connection?.status !== "setup-required" &&

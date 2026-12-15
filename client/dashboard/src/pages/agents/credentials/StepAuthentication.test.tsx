@@ -700,3 +700,194 @@ describe("refreshing a connection's status", () => {
     expect(refetch).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("another member's working connection", () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+  const theirs = {
+    id: "theirs",
+    subjectUrn: "user:other",
+    subjectDisplayName: "Other Member",
+    remoteSessionClientId: "client_one",
+    hasRefreshToken: true,
+  } as RemoteSession;
+  const ownSession = { ...mine, remoteSessionClientId: "client_one" };
+  const connectable = { ...server, connectUrl: "https://example.test/connect" };
+  // The editor's combined status reads ready on the agent's attachment alone,
+  // as the hook builds it; only `ownByServer` says what is the editor's.
+  const tab = (
+    own: RemoteSession[],
+    handlers: {
+      onReplace?: (serverId: string, replaces: string) => void;
+      onConnected?: (serverId: string, replaces?: string) => void;
+    } = {},
+  ) => (
+    <StepAuthentication
+      servers={[connectable]}
+      allServers={false}
+      onRemove={vi.fn<(id: string) => void>()}
+      onAssign={vi.fn<(serverId: string) => void>()}
+      onReplace={handlers.onReplace}
+      onConnected={handlers.onConnected}
+      connections={{
+        byServer: new Map([
+          [server.id, { status: "ready", sessions: [theirs, ...own] }],
+        ]),
+        assignedByServer: new Map([
+          [server.id, { status: "ready", sessions: [theirs] }],
+        ]),
+        ownByServer: new Map([[server.id, own]]),
+        refetch: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+      }}
+    />
+  );
+
+  it("offers the editor's own connection in its place, only on their click", () => {
+    const onReplace = vi.fn<(serverId: string, replaces: string) => void>();
+    render(tab([ownSession], { onReplace }), { wrapper: MemoryRouter });
+    fireEvent.click(screen.getByRole("button", { name: /^Example server/ }));
+    expect(onReplace).not.toHaveBeenCalled();
+    expect(
+      screen.getByText(/The agent uses it in place of Other Member's/),
+    ).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Use your connection instead" }),
+    );
+    expect(onReplace).toHaveBeenCalledWith(server.id, "theirs");
+  });
+
+  it("offers nothing in its place where the page cannot replace it", () => {
+    render(tab([ownSession]), { wrapper: MemoryRouter });
+    fireEvent.click(screen.getByRole("button", { name: /^Example server/ }));
+    expect(
+      screen.queryByRole("button", { name: "Use your connection instead" }),
+    ).toBeNull();
+  });
+
+  it("keeps sign-in available when the editor has no connection of their own", () => {
+    render(
+      tab([], {
+        onReplace: vi.fn<(serverId: string, replaces: string) => void>(),
+      }),
+      { wrapper: MemoryRouter },
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^Example server/ }));
+    expect(
+      screen.queryByRole("button", { name: "Use your connection instead" }),
+    ).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reauthenticate" })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Connect your account" }),
+    ).toBeTruthy();
+  });
+
+  it("offers nothing in its place when the editor's connection is for another sign-in", () => {
+    render(
+      tab([{ ...ownSession, remoteSessionClientId: "client_two" }], {
+        onReplace: vi.fn<(serverId: string, replaces: string) => void>(),
+      }),
+      { wrapper: MemoryRouter },
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^Example server/ }));
+    expect(
+      screen.queryByRole("button", { name: "Use your connection instead" }),
+    ).toBeNull();
+  });
+
+  const fakePopup = () =>
+    ({
+      closed: false,
+      opener: null,
+      location: { href: "" },
+      focus: () => {},
+      close: () => {},
+    }) as unknown as Window;
+
+  it("offers to replace the connection the row shows when the editor is attached for another sign-in", () => {
+    const onReplace = vi.fn<(serverId: string, replaces: string) => void>();
+    const myOther = {
+      ...mine,
+      id: "mine_two",
+      remoteSessionClientId: "client_two",
+    };
+    render(
+      <StepAuthentication
+        servers={[connectable]}
+        allServers={false}
+        onRemove={vi.fn<(id: string) => void>()}
+        onReplace={onReplace}
+        connections={{
+          byServer: new Map([
+            [server.id, { status: "ready", sessions: [theirs, myOther] }],
+          ]),
+          assignedByServer: new Map([
+            [server.id, { status: "ready", sessions: [theirs, myOther] }],
+          ]),
+          ownByServer: new Map([[server.id, [ownSession, myOther]]]),
+          refetch: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+        }}
+      />,
+      { wrapper: MemoryRouter },
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^Example server/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Use your connection instead" }),
+    );
+    expect(onReplace).toHaveBeenCalledWith(server.id, "theirs");
+  });
+
+  it("opens the sign-in for the registration the row shows", () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(fakePopup());
+    render(
+      tab([], {
+        onConnected: vi.fn<(serverId: string, replaces?: string) => void>(),
+      }),
+      {
+        wrapper: MemoryRouter,
+      },
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^Example server/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect your account" }),
+    );
+    const opened = open.mock.results[0]?.value as Window;
+    const target = new URL(
+      opened.location.href || String(open.mock.calls[0]?.[0]),
+    );
+    expect(target.searchParams.get("reauthenticate_client_id")).toBe(
+      "client_one",
+    );
+  });
+
+  it("replaces the connection the row showed once the editor's own sign-in is ready", async () => {
+    vi.spyOn(window, "open").mockReturnValue(fakePopup());
+    const onConnected = vi.fn<(serverId: string, replaces?: string) => void>();
+    const view = render(tab([], { onConnected }), { wrapper: MemoryRouter });
+    fireEvent.click(screen.getByRole("button", { name: /^Example server/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect your account" }),
+    );
+    view.rerender(tab([ownSession], { onConnected }));
+    await act(async () => {
+      await popup.onComplete?.("popup-closed");
+    });
+    await waitFor(() => expect(onConnected).toHaveBeenCalledTimes(1));
+    expect(onConnected).toHaveBeenCalledWith(server.id, "theirs");
+  });
+
+  it("replaces nothing when the popup closes without the editor's own sign-in", async () => {
+    vi.spyOn(window, "open").mockReturnValue(fakePopup());
+    const onConnected = vi.fn<(serverId: string, replaces?: string) => void>();
+    render(tab([], { onConnected }), { wrapper: MemoryRouter });
+    fireEvent.click(screen.getByRole("button", { name: /^Example server/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect your account" }),
+    );
+    await act(async () => {
+      await popup.onComplete?.("popup-closed");
+    });
+    expect(onConnected).not.toHaveBeenCalled();
+  });
+});

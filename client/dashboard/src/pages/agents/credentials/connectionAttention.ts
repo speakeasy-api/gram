@@ -1,3 +1,4 @@
+import type { RemoteSession } from "@gram/client/models/components/remotesession.js";
 import { missingSignInNames, type ServerConnection } from "./ownerConnections";
 import type { OwnerConnections } from "./useOwnerConnections";
 import type { InventoryServer } from "./useServerInventory";
@@ -30,6 +31,43 @@ export function assignableOwnConnection(
   const assigned = connections.assignedByServer?.get(serverId)?.status;
   if (assigned !== "missing" && assigned !== "ended") return false;
   return connections.byServer.get(serverId)?.status === "ready";
+}
+
+/**
+ * The working connection a server's row shows for an existing agent, when it
+ * is another member's. The reader can connect their own account to the same
+ * sign-in in its place; their attachment for another sign-in on the server
+ * does not change which connection the row shows.
+ */
+export function othersAttachedConnection(
+  connections: OwnerConnections,
+  serverId: string,
+  userId: string,
+): RemoteSession | undefined {
+  const assigned = connections.assignedByServer?.get(serverId);
+  if (assigned?.status !== "ready") return undefined;
+  const shown = assigned.sessions[0];
+  return shown && shown.subjectUrn !== `user:${userId}` ? shown : undefined;
+}
+
+/**
+ * Another member's working connection an existing agent uses for a server,
+ * when the reader has a working session of their own for the same sign-in,
+ * which they could give the agent in its place.
+ */
+export function replaceableConnection(
+  connections: OwnerConnections,
+  serverId: string,
+  userId: string,
+): RemoteSession | undefined {
+  const theirs = othersAttachedConnection(connections, serverId, userId);
+  if (!theirs) return undefined;
+  const own = connections.ownByServer?.get(serverId) ?? [];
+  return own.some(
+    (session) => session.remoteSessionClientId === theirs.remoteSessionClientId,
+  )
+    ? theirs
+    : undefined;
 }
 
 /**

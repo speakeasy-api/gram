@@ -110,7 +110,10 @@ import {
   usesTypedOwnerConnections,
 } from "./ownerConnections";
 import { missingSignInsSentence } from "./connectionAttention";
-import { attachOwnerConnections } from "./ownerConnections";
+import {
+  attachOwnerConnections,
+  replaceAttachedConnection,
+} from "./ownerConnections";
 import {
   WizardFooter,
   WizardStepHeader,
@@ -1640,6 +1643,50 @@ export function CredentialsWizard({
     }
   };
 
+  // Puts the editor's own connection in place of the other member's
+  // connection the row showed, and nothing else: only on the editor's click,
+  // or after they signed in from that row to do so.
+  const replaceConnection = async (
+    serverId: string,
+    replaces: string,
+  ): Promise<void> => {
+    const server = connectionReach().find((entry) => entry.id === serverId);
+    if (!agent || !server || assigning.has(serverId)) return;
+    const assigned = connections.assignedByServer?.get(serverId);
+    const previous =
+      assigned?.status === "ready"
+        ? assigned.sessions.find((session) => session.id === replaces)
+        : undefined;
+    // The row showed a connection the agent no longer uses: replacing what
+    // it uses now would remove an assignment the editor never saw.
+    if (!previous) {
+      toast.info(
+        `The connection ${agent.name} uses for ${server.name} changed. Review it, then try again.`,
+      );
+      return;
+    }
+    setAssigning((current) => new Set(current).add(serverId));
+    try {
+      await replaceAttachedConnection(sdk, agent.id, server, replaces);
+      toast.success(
+        `${agent.name} now uses your connection to ${server.name} in place of ${previous.subjectDisplayName || previous.subjectEmail || "another member"}'s`,
+      );
+    } catch (failure) {
+      toast.error(
+        failure instanceof Error
+          ? failure.message
+          : `Could not use your connection to ${server.name}. Try again.`,
+      );
+    } finally {
+      await queryClient.invalidateQueries({ queryKey: ["owner-connections"] });
+      setAssigning((current) => {
+        const next = new Set(current);
+        next.delete(serverId);
+        return next;
+      });
+    }
+  };
+
   const attachSelectedConnections = async (
     targetId: string,
     reach: InventoryServer[],
@@ -2326,14 +2373,25 @@ export function CredentialsWizard({
             // A connection made here is for this agent, so it is assigned
             // as soon as it works; one the editor already had is assigned
             // only from its row.
+            // Signing in from a row that showed another member's connection
+            // was to use this account in its place.
             onConnected={
               section
-                ? (serverId) => void assignConnection(serverId)
+                ? (serverId, replaces) =>
+                    void (replaces
+                      ? replaceConnection(serverId, replaces)
+                      : assignConnection(serverId))
                 : undefined
             }
             onAssign={
               section
                 ? (serverId) => void assignConnection(serverId)
+                : undefined
+            }
+            onReplace={
+              section
+                ? (serverId, replaces) =>
+                    void replaceConnection(serverId, replaces)
                 : undefined
             }
             assigning={assigning}

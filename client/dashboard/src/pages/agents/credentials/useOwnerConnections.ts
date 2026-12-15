@@ -1,9 +1,11 @@
 import { useQueries } from "@tanstack/react-query";
+import type { RemoteSession } from "@gram/client/models/components/remotesession.js";
 import type { RemoteSessionClient } from "@gram/client/models/components/remotesessionclient.js";
 import { queryKeyMcpServerAuthentication } from "@gram/client/react-query/mcpServerAuthentication.js";
 import { useOrganization, useSession } from "@/contexts/Auth";
 import { useSdkClient } from "@/contexts/Sdk";
 import { collectPageItems } from "@/components/sessions/collectPageItems";
+import { connectionLifetime } from "@/components/sessions/connection-lifetime";
 import { isForbiddenError } from "@/lib/errors";
 import {
   offersPersonalSignIn,
@@ -21,6 +23,12 @@ export interface OwnerConnections {
   byServer: Map<string, ServerConnection>;
   /** Actual assignments only; candidates must not appear connected in edit summaries. */
   assignedByServer?: Map<string, ServerConnection>;
+  /**
+   * The reader's own working sessions for each server's personal sign-ins,
+   * without the agent's attachments, which `byServer` also counts. Absent
+   * for a server until its sessions and sign-ins are read.
+   */
+  ownByServer?: Map<string, RemoteSession[]>;
   /** Re-read assignments and the caller's connections, after they sign in elsewhere. */
   refetch: () => Promise<void>;
 }
@@ -193,6 +201,7 @@ export function useOwnerConnections(
     };
   };
   const byServer = new Map<string, ServerConnection>();
+  const ownByServer = new Map<string, RemoteSession[]>();
   for (const server of personal) {
     if (shared(server)) {
       byServer.set(server.id, { status: "not-required" });
@@ -231,6 +240,20 @@ export function useOwnerConnections(
       byServer.set(server.id, { status: "checking" });
       continue;
     }
+    const personalSignIns = new Set(
+      clientRead.data
+        .filter((client) => client.credentialOwner !== "self")
+        .map((client) => client.id),
+    );
+    ownByServer.set(
+      server.id,
+      sessionRead.data.filter(
+        (session) =>
+          session.subjectUrn === userSubject(user.id) &&
+          personalSignIns.has(session.remoteSessionClientId) &&
+          connectionLifetime(session).kind !== "ended",
+      ),
+    );
     // The issuer a connection was made through is provenance. Match the
     // registration offered by this server, including gateway-made sessions.
     byServer.set(
@@ -298,6 +321,7 @@ export function useOwnerConnections(
   return {
     byServer,
     assignedByServer,
+    ownByServer,
     refetch: async () => {
       await Promise.all(
         [
