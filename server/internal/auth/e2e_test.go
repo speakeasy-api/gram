@@ -74,6 +74,20 @@ type mockWorkOSFetcher struct {
 	// Membership listing. Support logins must not touch this path.
 	listMembershipsErr   error
 	listMembershipsCalls int
+
+	// onCreateOrganization, when set, runs inside CreateOrganization before it
+	// returns, so a test can change state while the WorkOS call is in flight.
+	onCreateOrganization func()
+
+	// deletedMemberships records DeleteOrganizationMembership calls.
+	deletedMemberships []string
+}
+
+func (m *mockWorkOSFetcher) DeleteOrganizationMembership(_ context.Context, membershipID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.deletedMemberships = append(m.deletedMemberships, membershipID)
+	return nil
 }
 
 type createdOrgRecord struct {
@@ -114,6 +128,9 @@ func (m *mockWorkOSFetcher) UpdateOrganizationExternalID(_ context.Context, _, _
 }
 
 func (m *mockWorkOSFetcher) CreateOrganization(_ context.Context, name, gramOrgID string) (string, error) {
+	if m.onCreateOrganization != nil {
+		m.onCreateOrganization()
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.createdOrgs = append(m.createdOrgs, createdOrgRecord{Name: name, ExternalID: gramOrgID})

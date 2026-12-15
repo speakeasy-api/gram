@@ -116,6 +116,7 @@ type WorkOSClient interface {
 	UpdateOrganizationExternalID(ctx context.Context, workosOrgID, externalID string) error
 	CreateOrganization(ctx context.Context, name, gramOrgID string) (string, error)
 	CreateOrganizationMembership(ctx context.Context, workosUserID, workosOrgID, roleSlug string) (*workos.Member, error)
+	DeleteOrganizationMembership(ctx context.Context, membershipID string) error
 	GetOrgMembership(ctx context.Context, workosUserID, workosOrgID string) (*workos.Member, error)
 	UpdateMemberRoles(ctx context.Context, membershipID string, roleSlugs []string) (*workos.Member, error)
 	GetUserByEmail(ctx context.Context, email string) (*workos.User, error)
@@ -1135,6 +1136,22 @@ func (r *Resolver) ProvisionOrgInWorkOS(ctx context.Context, orgName, gramUserID
 		WorkOSUserID:         user.WorkosID.String,
 		WorkOSMembershipID:   membership.ID,
 	}, nil
+}
+
+// ReleaseProvisionedMembership deletes the WorkOS admin membership that
+// ProvisionOrgInWorkOS created, for a signup that was refused after the WorkOS
+// call (self-serve paused mid-flight). Without it, membership sync could later
+// import the abandoned organization as a quarantined membership, and that
+// membership would count against the user's organization allowance once
+// self-serve resumes. The sync tombstones the membership on its delete event.
+func (r *Resolver) ReleaseProvisionedMembership(ctx context.Context, provisioned ProvisionedOrganization) error {
+	if r.workosClient == nil || provisioned.WorkOSMembershipID == "" {
+		return nil
+	}
+	if err := r.workosClient.DeleteOrganizationMembership(ctx, provisioned.WorkOSMembershipID); err != nil {
+		return fmt.Errorf("delete abandoned WorkOS organization membership: %w", err)
+	}
+	return nil
 }
 
 // emitSignup reports a first-time signup and says whether it was invited or

@@ -1,5 +1,14 @@
 -- name: UpsertOrganizationMetadataWithRequests :one
-WITH written AS (
+-- While the self_serve_disabled platform switch is engaged, a row this inserts
+-- starts disabled, with disabled_at equal to created_at: that equality is how
+-- a pause quarantine is told apart from a later disable (see
+-- EnableOrganizationQuarantinedAtCreation). The membership mirror and
+-- organization switch insert through here when WorkOS knows an organization
+-- Speakeasy has not seen; self-serve signup refuses a row that comes back
+-- disabled, and staff creation re-enables the row it just created. The
+-- conflict arm never changes disabled_at.
+WITH inserted_at AS (SELECT clock_timestamp() AS at),
+written AS (
 INSERT INTO organization_metadata (
     id,
     name,
@@ -7,7 +16,9 @@ INSERT INTO organization_metadata (
     workos_id,
     whitelisted,
     creation_source,
-    default_host
+    default_host,
+    created_at,
+    disabled_at
 ) VALUES (
     @id,
     @name,
@@ -15,7 +26,10 @@ INSERT INTO organization_metadata (
     @workos_id,
     COALESCE(sqlc.narg('whitelisted')::boolean, FALSE),
     sqlc.narg('creation_source')::text,
-    sqlc.narg('default_host')::text
+    sqlc.narg('default_host')::text,
+    (SELECT at FROM inserted_at),
+    -- Keep the key in step with platformswitches.KeySelfServeDisabled.
+    (SELECT CASE WHEN ps.engaged THEN (SELECT at FROM inserted_at) END FROM platform_switches ps WHERE ps.key = 'self_serve_disabled')
 )
 ON CONFLICT (id) DO UPDATE SET
     name = EXCLUDED.name,
@@ -1020,7 +1034,15 @@ SELECT pg_advisory_xact_lock(hashtext(@slug));
 -- Create a Speakeasy organization row from a WorkOS organization event. The caller
 -- chooses the Speakeasy org ID from WorkOS external_id or a deterministic fallback.
 -- Slug is a Speakeasy-owned initial value and is never updated by WorkOS sync.
-WITH written AS (
+-- The event says an organization exists, never who asked for it, so the row is
+-- not whitelisted, like every other row WorkOS sync inserts; the flow that
+-- created the organization (signup, staff creation) sets whitelisting itself.
+-- While the self_serve_disabled platform switch is engaged the row also starts
+-- disabled: this is how an organization created outside Speakeasy (for example
+-- through the Registry) would otherwise become usable while self-serve is off.
+-- disabled_at then equals created_at, marking the row as quarantined at creation.
+WITH inserted_at AS (SELECT clock_timestamp() AS at),
+written AS (
 INSERT INTO organization_metadata (
     id,
     name,
@@ -1030,7 +1052,9 @@ INSERT INTO organization_metadata (
     workos_last_event_id,
     verified_domains,
     whitelisted,
-    default_host
+    default_host,
+    created_at,
+    disabled_at
 ) VALUES (
     @id,
     @name,
@@ -1039,8 +1063,11 @@ INSERT INTO organization_metadata (
     @workos_updated_at,
     @workos_last_event_id,
     @verified_domains::text[],
-    TRUE,
-    sqlc.narg('default_host')::text
+    FALSE,
+    sqlc.narg('default_host')::text,
+    (SELECT at FROM inserted_at),
+    -- Keep the key in step with platformswitches.KeySelfServeDisabled.
+    (SELECT CASE WHEN ps.engaged THEN (SELECT at FROM inserted_at) END FROM platform_switches ps WHERE ps.key = 'self_serve_disabled')
 )
 RETURNING *, (xmax = 0) AS inserted
 )
@@ -1073,7 +1100,11 @@ FROM written;
 -- The caller must only use this when WorkOS external_id is set and is the Speakeasy
 -- org ID. Slug is a Speakeasy-owned initial value chosen by the caller and is never
 -- updated by WorkOS sync after creation.
-WITH written AS (
+-- Like CreateOrganizationMetadataFromWorkOSWithRequests, an inserted row starts
+-- disabled while the self_serve_disabled platform switch is engaged, with
+-- disabled_at equal to created_at.
+WITH inserted_at AS (SELECT clock_timestamp() AS at),
+written AS (
 INSERT INTO organization_metadata (
     id,
     name,
@@ -1081,7 +1112,9 @@ INSERT INTO organization_metadata (
     workos_id,
     workos_updated_at,
     workos_last_event_id,
-    default_host
+    default_host,
+    created_at,
+    disabled_at
 ) VALUES (
     @id,
     @name,
@@ -1089,7 +1122,10 @@ INSERT INTO organization_metadata (
     @workos_id,
     @workos_updated_at,
     @workos_last_event_id,
-    sqlc.narg('default_host')::text
+    sqlc.narg('default_host')::text,
+    (SELECT at FROM inserted_at),
+    -- Keep the key in step with platformswitches.KeySelfServeDisabled.
+    (SELECT CASE WHEN ps.engaged THEN (SELECT at FROM inserted_at) END FROM platform_switches ps WHERE ps.key = 'self_serve_disabled')
 )
 ON CONFLICT (id) DO UPDATE SET
     -- default_host is only written on insert, so an existing organization
@@ -1148,6 +1184,32 @@ WHERE our.user_id = @user_id
   AND our.deleted_at IS NULL
   AND om.disabled_at IS NULL;
 
+-- name: HasMembershipInOrganizationQuarantinedAtCreation :one
+-- Whether the user belongs to an organization that started disabled because
+-- self-serve was paused when it was first seen (disabled_at = created_at). Such
+-- a membership is waiting for staff, not absent, so it still occupies the
+-- user's organization allowance.
+SELECT EXISTS (
+    SELECT 1
+    FROM organization_user_relationships our
+    JOIN organization_metadata om ON om.id = our.organization_id
+    WHERE our.user_id = @user_id
+      AND our.deleted_at IS NULL
+      AND om.disabled_at IS NOT NULL
+      AND om.disabled_at = om.created_at
+)::boolean AS quarantined;
+
+-- name: EnableOrganizationQuarantinedAtCreation :execrows
+-- Clear only a disable applied when the row was inserted during a self-serve
+-- pause (disabled_at = created_at). A disable applied later, such as a WorkOS
+-- organization.deleted event, has a later timestamp and is kept.
+UPDATE organization_metadata
+SET disabled_at = NULL,
+    updated_at = clock_timestamp()
+WHERE id = @id
+  AND disabled_at IS NOT NULL
+  AND disabled_at = created_at;
+
 -- name: LockUserOrganizationCap :exec
 SELECT pg_advisory_xact_lock(hashtextextended('organization-cap:' || @workos_user_id::text, 0));
 
@@ -1204,9 +1266,14 @@ RETURNING target.id, target.name, target.slug, target.disabled_at;
 -- name: DisableOrganizationByWorkosID :execrows
 -- Mark a WorkOS-linked organization as disabled. Append-only: keeps
 -- organization_user_relationships intact. Idempotent — disabled_at is only
--- set on first delete event.
+-- set on first delete event. A self-serve pause quarantine
+-- (disabled_at = created_at) is replaced with the delete time, so the delete
+-- stays a delete: staff creation lifts only a quarantine, never a delete.
 UPDATE organization_metadata
-SET disabled_at = COALESCE(disabled_at, clock_timestamp()),
+SET disabled_at = CASE
+        WHEN disabled_at IS NULL OR disabled_at = created_at THEN clock_timestamp()
+        ELSE disabled_at
+    END,
     workos_last_event_id = @workos_last_event_id,
     updated_at = clock_timestamp()
 WHERE workos_id = @workos_id;

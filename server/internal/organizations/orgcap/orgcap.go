@@ -37,8 +37,19 @@ func LockUser(ctx context.Context, tx orgrepo.DBTX, key string) error {
 }
 
 // RequireRoomForOrganization refuses a user who already holds
-// MaxOrganizationsPerUser enabled organizations other than excludeOrganizationID.
+// MaxOrganizationsPerUser enabled organizations other than excludeOrganizationID,
+// or who belongs to an organization quarantined when it was first seen during a
+// self-serve pause. That organization is waiting for staff rather than gone, so
+// self-serve must not create the user a second one beside it.
 func RequireRoomForOrganization(ctx context.Context, db orgrepo.DBTX, userID, excludeOrganizationID string) error {
+	quarantined, err := orgrepo.New(db).HasMembershipInOrganizationQuarantinedAtCreation(ctx, conv.ToPGText(userID))
+	if err != nil {
+		return fmt.Errorf("check quarantined organization membership: %w", err)
+	}
+	if quarantined {
+		return ErrUserHasOrganization
+	}
+
 	existing, err := orgrepo.New(db).ListOrganizationsForUser(ctx, conv.ToPGText(userID))
 	if err != nil {
 		return fmt.Errorf("list user organizations: %w", err)

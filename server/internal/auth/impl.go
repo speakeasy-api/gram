@@ -54,6 +54,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/organizations/orgprovision"
 	orgRepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	"github.com/speakeasy-api/gram/server/internal/orghost"
+	"github.com/speakeasy-api/gram/server/internal/platformswitches"
 	projectsRepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	"github.com/speakeasy-api/gram/server/internal/ratelimit"
 	"github.com/speakeasy-api/gram/server/internal/requestorigin"
@@ -1610,6 +1611,20 @@ func (s *Service) applySignupWhitelist(ctx context.Context, organizations []auth
 		}
 	}
 
+	// Whitelisting an existing organization for a signup is self-serve access,
+	// so the write waits while self-serve is switched off; choosing a membership
+	// that is already whitelisted, above, does not. Otherwise an identity with
+	// an organization made elsewhere would get into the product through the
+	// signup form. Unlike the signup check, this fails closed: if the switch
+	// cannot be read, nothing is whitelisted.
+	switchState, err := platformswitches.Get(ctx, s.db, platformswitches.KeySelfServeDisabled)
+	if err != nil || switchState.Engaged {
+		if err != nil {
+			s.logger.ErrorContext(ctx, "read self-serve switch; not whitelisting for signup", attr.SlogError(err))
+		}
+		return activeOrgID, orgMetadata, nil
+	}
+
 	// Whitelisting would let an organization that can start a trial with a
 	// card into the product without one; the card gate shows instead.
 	if s.sessions.SelfServeTrialRequiresPaymentMethod(ctx, orgMetadata.ID) {
@@ -1733,6 +1748,15 @@ func (s *Service) provisionOrgForUser(ctx context.Context, userID, orgName strin
 	// in one transaction, so a failure part-way cannot leave an organization a
 	// user can authenticate into without access control.
 	org, err := s.persistProvisionedOrganization(ctx, provisionedOrg, orgName, slug, userID, opts)
+	if errors.Is(err, ErrSelfServeDisabled) {
+		// Self-serve was paused while the WorkOS call was in flight. Release
+		// the WorkOS membership so the abandoned organization cannot later count
+		// against this user's allowance and block a retry.
+		if releaseErr := s.identity.ReleaseProvisionedMembership(ctx, provisionedOrg); releaseErr != nil {
+			s.logger.ErrorContext(ctx, "release WorkOS membership of refused signup", attr.SlogError(releaseErr), attr.SlogUserID(userID))
+		}
+		return empty, err
+	}
 	if err != nil {
 		return empty, fmt.Errorf("persist provisioned organization: %w", err)
 	}
@@ -1915,6 +1939,13 @@ func (s *Service) persistProvisionedOrganization(
 	})
 	if err != nil {
 		return orgRepo.OrganizationMetadatum{}, fmt.Errorf("create organization metadata: %w", err)
+	}
+	// The row comes back disabled when self-serve was paused after
+	// provisionOrgForUser checked it: the insert, or the WorkOS sync inserting
+	// first, quarantines it. Refuse before any membership, trial or session
+	// exists; the transaction rolls back.
+	if org.DisabledAt.Valid {
+		return orgRepo.OrganizationMetadatum{}, ErrSelfServeDisabled
 	}
 	created = created || upsertCreated
 

@@ -1973,6 +1973,22 @@ func (s *Service) CreateOrganization(ctx context.Context, payload *gen.CreateOrg
 		return nil, oops.E(oops.CodeUnexpected, fmt.Errorf("create organization metadata: %w", err), organizationCreationUncertain).LogError(ctx, logger)
 	}
 
+	// While self-serve is switched off, an organization row inserted from
+	// WorkOS (by this upsert, or by the sync activity winning the race above)
+	// starts disabled. Staff creation is exempt from the switch, so lift that
+	// quarantine. Only the quarantine applied at insert is cleared: a later
+	// disable, such as a WorkOS organization.deleted the sync applied before
+	// this upsert, is kept.
+	if org.DisabledAt.Valid {
+		lifted, err := queries.EnableOrganizationQuarantinedAtCreation(ctx, org.ID)
+		if err != nil {
+			return nil, oops.E(oops.CodeUnexpected, fmt.Errorf("lift self-serve quarantine on staff-created organization: %w", err), organizationCreationUncertain).LogError(ctx, logger)
+		}
+		if lifted > 0 {
+			org.DisabledAt = pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false}
+		}
+	}
+
 	if err := authz.SeedSystemRoleGrantsTx(ctx, tx, org.ID); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, fmt.Errorf("provision organization access defaults: %w", err), organizationCreationUncertain).LogError(ctx, logger)
 	}
