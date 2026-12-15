@@ -1102,7 +1102,7 @@ type AuthPermissionProvision struct {
 	// @access: confidential
 	Scope string
 	// The grant's selector, as in principal_grants.selectors.
-	// @access: restricted
+	// @access: confidential-pii
 	Selectors []byte
 	// Which default the grant belongs to: personal_default, shared_client, api_key or attachment from the backfill, or creation_default for the personal default written when the organization was created. Validated in application code.
 	// @access: confidential
@@ -6248,8 +6248,8 @@ type PrincipalGrant struct {
 	// Deprecated. Formerly '*' = unrestricted. Nullable, scheduled for removal.
 	// @access: confidential
 	DropResource pgtype.Text
-	// JSON selector constraints attached to a grant. Must be a non-empty JSONB object. Wildcard/unrestricted grants use {"resource_kind":"*","resource_id":"*"}. Keys come from the authz registry; values are resource ids, enums, tool names and MCP server URLs.
-	// @access: restricted
+	// JSON selector constraints attached to a grant. Must be a non-empty JSONB object. Wildcard/unrestricted grants use {"resource_kind":"*","resource_id":"*"}. Keys come from the authz registry; values are resource ids, enums, tool names, MCP server URLs and, under connection_owner, user ids.
+	// @access: confidential-pii
 	Selectors []byte
 	// When a temporary grant stops authorizing new requests. NULL = permanent. A row whose expires_at has passed grants nothing and is ignored by every reader.
 	// @access: confidential
