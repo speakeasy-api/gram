@@ -1568,8 +1568,8 @@ func (s *Service) ListRiskResultsForAgent(ctx context.Context, payload *gen.List
 // UnmaskRiskResult returns the plaintext match for one risk result. Chat-backed
 // findings reconstruct it from chat data; MCP findings read encrypted evidence.
 // Both require chat:read for the result's chat, or that the member owns the
-// chat or owns or edits its agent (see requireChatRead); successful reveals are
-// audited as access events.
+// chat or owns its agent (see requireFindingRead); successful reveals are audited
+// as access events.
 func (s *Service) UnmaskRiskResult(ctx context.Context, payload *gen.UnmaskRiskResultPayload) (*gen.RiskUnmaskResultResult, error) {
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	if !ok || authCtx == nil || authCtx.ProjectID == nil {
@@ -2972,7 +2972,7 @@ func (s *Service) TestDetectionRule(ctx context.Context, payload *gen.TestDetect
 // EvaluatePromptGuardrail replays an inline guardrail without persisting findings.
 // The judge reads every in-scope message and its rationale can quote them, so
 // the caller needs an enforced org admin grant, read access to the chat (see
-// requireChatRead) and sensitive content access.
+// requireTranscriptRead) and sensitive content access.
 func (s *Service) EvaluatePromptGuardrail(ctx context.Context, payload *gen.EvaluatePromptGuardrailPayload) (*gen.PromptGuardrailEvalResult, error) {
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	if !ok || authCtx == nil || authCtx.ProjectID == nil {
@@ -2996,7 +2996,7 @@ func (s *Service) EvaluatePromptGuardrail(ctx context.Context, payload *gen.Eval
 	if err != nil {
 		return nil, oops.E(oops.CodeInvalid, err, "invalid chat_id")
 	}
-	if err := s.requireChatRead(ctx, authCtx, chatID); err != nil {
+	if err := s.requireTranscriptRead(ctx, authCtx, chatID); err != nil {
 		return nil, err
 	}
 	projectID := *authCtx.ProjectID

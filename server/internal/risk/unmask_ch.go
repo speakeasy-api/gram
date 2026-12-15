@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -11,7 +12,6 @@ import (
 	gen "github.com/speakeasy-api/gram/server/gen/risk"
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/audit"
-	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/risk/chrepo"
@@ -60,7 +60,7 @@ func (s *Service) unmaskRiskResultFromClickHouse(ctx context.Context, authCtx *c
 		if err != nil {
 			chatID = uuid.Nil
 		}
-		if err := s.requireChatRead(ctx, authCtx, chatID); err != nil {
+		if err := s.requireFindingRead(ctx, authCtx, chatID); err != nil {
 			return nil, err
 		}
 		if row.MatchLen == 0 {
@@ -98,7 +98,7 @@ func (s *Service) unmaskRiskResultFromClickHouse(ctx context.Context, authCtx *c
 		return nil, oops.E(oops.CodeNotFound, nil, "risk result not found")
 	}
 
-	if err := s.requireChatRead(ctx, authCtx, chatID); err != nil {
+	if err := s.requireFindingRead(ctx, authCtx, chatID); err != nil {
 		return nil, err
 	}
 
@@ -117,17 +117,50 @@ func (s *Service) unmaskRiskResultFromClickHouse(ctx context.Context, authCtx *c
 	return s.finishRiskResultUnmask(ctx, authCtx, row.ID, chatID, match)
 }
 
-// requireChatRead gates a chat-bound finding on chat:read first. When that
-// fails for a human member, the chat service's owner rule stands in (own the
-// session, or own or edit its agent): the transcript already shows the value.
-func (s *Service) requireChatRead(ctx context.Context, authCtx *contextvalues.AuthContext, chatID uuid.UUID) error {
+// requireFindingRead gates a chat-bound finding with the rule the risk listings
+// apply to the same finding (canReadRiskContentForChats): the content read
+// rule first, then chat:read on the finding's chat. When the grant is missing
+// for a human member, owning the session stands in: their own session, or an
+// agent-only session of an agent they own. Editing the agent (agent:write) does
+// not, since listings withhold that content too.
+func (s *Service) requireFindingRead(ctx context.Context, authCtx *contextvalues.AuthContext, chatID uuid.UUID) error {
+	readable, err := s.authz.CanReadContent(ctx)
+	if err != nil {
+		if _, ok := errors.AsType[*oops.ShareableError](err); ok {
+			return err
+		}
+		return oops.E(oops.CodeUnexpected, err, "check risk content access").LogError(ctx, s.logger)
+	}
+	if !readable {
+		return oops.E(oops.CodeForbidden, nil, "reading risk content requires an enforced RBAC grant")
+	}
+
 	// A finding with no recorded chat names none, so only an unrestricted
 	// chat grant reads it.
-	check := authz.UnrestrictedChats().Read()
-	if chatID != uuid.Nil {
-		check = authz.Chat(authz.ChatIDOf(chatID)).Read()
+	grantErr := s.authz.Require(ctx, findingChatCheck(chatID))
+	if grantErr == nil {
+		return nil
 	}
-	err := s.authz.Require(ctx, check)
+	if chatID == uuid.Nil || s.sessionAccess == nil || !ownerPathCaller(ctx, authCtx) {
+		return grantErr
+	}
+	owned, err := s.sessionAccess.OwnedSessions(ctx, []uuid.UUID{chatID})
+	if err != nil {
+		return fmt.Errorf("authorize risk match reveal by session owner: %w", err)
+	}
+	if !slices.Contains(owned, chatID) {
+		return grantErr
+	}
+	return nil
+}
+
+// requireTranscriptRead gates a read of a whole chat transcript, such as a
+// guardrail replay, on chat:read first. When that fails for a human member, the
+// chat service's own transcript gate stands in (own the session, or own or edit
+// its agent): the caller can already open the transcript itself. Finding reveal
+// uses the narrower requireFindingRead.
+func (s *Service) requireTranscriptRead(ctx context.Context, authCtx *contextvalues.AuthContext, chatID uuid.UUID) error {
+	err := s.authz.Require(ctx, findingChatCheck(chatID))
 	if err == nil {
 		return nil
 	}
@@ -136,7 +169,7 @@ func (s *Service) requireChatRead(ctx context.Context, authCtx *contextvalues.Au
 	}
 	answers, accessErr := s.sessionAccess.CanAccess(ctx, chatID)
 	if accessErr != nil {
-		return fmt.Errorf("authorize risk match reveal by session owner: %w", accessErr)
+		return fmt.Errorf("authorize chat transcript read by session owner: %w", accessErr)
 	}
 	if !answers {
 		return err

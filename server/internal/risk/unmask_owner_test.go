@@ -195,6 +195,49 @@ func TestUnmaskRiskResult_OwnerPath_OtherMemberForbidden(t *testing.T) {
 	}
 }
 
+// Editing an agent (agent:write) is not owning its sessions: without chat:read,
+// an editor who does not own the agent cannot reveal findings from its
+// sessions, on either the chat reconstruction or the MCP evidence branch,
+// matching the listings that withhold their content.
+func TestUnmaskRiskResult_OwnerPath_AgentEditorForbidden(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestRiskService(t)
+	authCtx, _ := contextvalues.GetAuthContext(ctx)
+	projectID := *authCtx.ProjectID
+	orgID := authCtx.ActiveOrganizationID
+
+	agentID := seedOwnedAgent(t, ctx, ti, uuid.NewString(), "Edited Agent")
+	chatID, contentRow := seedAgentFinding(t, ctx, ti, agentID)
+	mcpRow := insertUnmaskFinding(t, ti, unmaskFinding{
+		orgID:            orgID,
+		projectID:        projectID.String(),
+		chatID:           chatID.String(),
+		matchLen:         uint32(len("raw MCP credential")),
+		matchRedacted:    "<redacted len=18>",
+		mediationSurface: "hosted_mcp",
+	})
+	require.NoError(t, ti.findingEvidence.Store(ctx, risk.MCPFindingEvidenceBatch{
+		OrganizationID: orgID,
+		ProjectID:      projectID,
+		CreatedAt:      time.Now().UTC(),
+		Findings:       []risk.MCPFindingEvidence{{ID: mcpRow, Match: "raw MCP credential"}},
+	}))
+
+	editorCtx := authztest.WithExactGrants(t, ctx, authz.NewGrant(authz.ScopeAgentWrite, agentID.String()))
+	for _, rowID := range []uuid.UUID{contentRow, mcpRow} {
+		res, err := ti.service.UnmaskRiskResult(editorCtx, &gen.UnmaskRiskResultPayload{ID: rowID.String()})
+		requireOopsCode(t, err, oops.CodeForbidden)
+		require.Nil(t, res)
+	}
+
+	// A chat:read grant on the session still opens it for the editor.
+	readerCtx := authztest.WithExactGrants(t, ctx,
+		authz.NewGrant(authz.ScopeAgentWrite, agentID.String()),
+		authz.NewGrant(authz.ScopeChatRead, chatID.String()),
+	)
+	requireUnmasked(t, readerCtx, ti, contentRow, chatID)
+}
+
 // Latched and deleted agents are nobody's: their sessions stop answering for
 // the former owner.
 func TestUnmaskRiskResult_OwnerPath_LatchedAndDeletedAgentForbidden(t *testing.T) {

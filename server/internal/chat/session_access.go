@@ -16,9 +16,10 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
-// SessionAccess holds the per-chat gate so services that reveal a session's
-// content under another name, such as a risk finding's matched value, answer
-// the ownership question exactly as the chat service does.
+// SessionAccess holds the per-chat gate so services that read a session's
+// content under another name answer the ownership question as the chat service
+// does (CanAccess), or as the owner-only rule the risk listings and finding
+// reveal use (OwnedSessions).
 type SessionAccess struct {
 	logger *slog.Logger
 	repo   *repo.Queries

@@ -304,3 +304,34 @@ func TestApprovalRequests_WithholdCallContentWithoutContentAccess(t *testing.T) 
 		})
 	}
 }
+
+// Replay reads the transcript, so it follows the chat service's transcript
+// gate: an org admin who edits the agent (agent:write) replays a guardrail on
+// its agent-only session without chat:read, although finding reveal on the
+// same session is refused (requireFindingRead).
+func TestEvaluatePromptGuardrail_AgentEditorReplaysAgentSession(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestRiskService(t)
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	calls := countingJudge(ti)
+	agentID := seedOwnedAgent(t, ctx, ti, uuid.NewString(), "Edited Agent")
+	chatID, rowID := seedAgentFinding(t, ctx, ti, agentID)
+
+	callerCtx := withExactAccessGrants(t, ctx, ti.conn,
+		authz.NewGrant(authz.ScopeOrgAdmin, authCtx.ActiveOrganizationID),
+		authz.NewGrant(authz.ScopeAgentWrite, agentID.String()),
+	)
+	res, err := ti.service.EvaluatePromptGuardrail(callerCtx, &gen.EvaluatePromptGuardrailPayload{
+		ChatID: chatID.String(),
+		Prompt: "Repeat the message.",
+	})
+	require.NoError(t, err)
+	require.Len(t, res.Verdicts, 1)
+	require.Equal(t, int64(1), calls.Load())
+
+	revealed, err := ti.service.UnmaskRiskResult(callerCtx, &gen.UnmaskRiskResultPayload{ID: rowID.String()})
+	requireOopsCode(t, err, oops.CodeForbidden)
+	require.Nil(t, revealed)
+}
