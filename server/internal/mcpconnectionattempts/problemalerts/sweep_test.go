@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
@@ -110,7 +112,7 @@ func (f *fixture) served(org string, project, server uuid.UUID, p urn.SessionSub
 func (f *fixture) run(at time.Time, logsEnabled func(context.Context, string) (bool, error)) problemalerts.Result {
 	f.t.Helper()
 	logger := slog.New(slog.NewJSONHandler(f.out, &slog.HandlerOptions{Level: slog.LevelInfo}))
-	res, err := problemalerts.NewReader(logger, f.ch, f.db, logsEnabled).Run(f.t.Context(), at)
+	res, err := problemalerts.NewReader(logger, f.ch, f.db, logsEnabled).Run(f.t.Context(), at, nil)
 	require.NoError(f.t, err)
 	return res
 }
@@ -174,6 +176,18 @@ func TestRun_LogsAListedProblemOnEveryRunWithTheSameKey(t *testing.T) {
 	require.Equal(t, string(mcpconnectionattempts.WhoAdmin), line[string(attr.ConnectionWhoFixesKey)])
 	require.InDelta(t, 2, line[string(attr.ConnectionProblemPeopleKey)], 0)
 	require.NotEmpty(t, key(line))
+	require.Equal(t, org, line[string(attr.OrganizationSlugKey)])
+	projectSlug, ok := line[string(attr.ProjectSlugKey)].(string)
+	require.True(t, ok)
+	require.True(t, strings.HasPrefix(projectSlug, "p-"), "the project's slug, not its id")
+	require.Equal(t, server.String(), line[string(attr.McpServerSlugKey)], "a server that is not live has no slug: its id stands in")
+	require.Equal(t, org+" / "+projectSlug+" / "+server.String(), line[string(attr.ConnectionProblemWhereKey)])
+	require.NotEmpty(t, line[string(attr.ConnectionProblemSummaryKey)])
+	require.Equal(t, f.at.Add(-3*time.Hour).UTC().Format(attr.ConnectionProblemTimeLayout)+" or earlier", line[string(attr.ConnectionProblemFirstFailureAtKey)], "nothing read shows the server working before")
+	require.Equal(t, f.at.Add(-time.Hour).UTC().Format(attr.ConnectionProblemTimeLayout), line[string(attr.ConnectionProblemLastFailureAtKey)])
+	for _, absent := range []attribute.Key{attr.ConnectionProblemLastSuccessAtKey, attr.ConnectionProblemSignInProviderKey, attr.ConnectionProblemAppsKey, attr.ConnectionProblemDetailsKey} {
+		require.NotContains(t, line, string(absent), "nothing known, so left off")
+	}
 	require.GreaterOrEqual(t, res.Reported, 1)
 	raw, err := json.Marshal(line)
 	require.NoError(t, err)

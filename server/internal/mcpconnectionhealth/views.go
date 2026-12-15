@@ -139,7 +139,7 @@ func resolve(ctx context.Context, db repo.DBTX, c caller, ids *collector) (names
 			orggateway.ProjectGatewayID(c.organizationID, c.projectID): "Project Gateway",
 		} {
 			if _, asked := ids.servers[id]; asked {
-				out.servers[id.String()] = append(out.servers[id.String()], repo.ListServerNamesRow{ID: id, Name: name, Kind: "gateway"})
+				out.servers[id.String()] = append(out.servers[id.String()], repo.ListServerNamesRow{ID: id, Name: name, Kind: "gateway", Slug: ""})
 			}
 		}
 	}

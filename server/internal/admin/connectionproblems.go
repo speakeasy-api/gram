@@ -6,10 +6,7 @@ import (
 	"fmt"
 	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts/problems"
-	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
-	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"log/slog"
-	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -180,11 +177,11 @@ func enterpriseProblems(ctx context.Context, logger *slog.Logger, db repo.DBTX, 
 	for i, problem := range p.Problems {
 		staff[i] = mcpconnectionhealth.StaffProblem{Problem: problem, ServerID: problemalerts.OneServer(problem)}
 	}
-	words, err := mcpconnectionhealth.WordForStaff(ctx, db, p.OrganizationID, p.ProjectID, staff)
+	words, err := mcpconnectionhealth.WordForStaff(ctx, db, p.OrganizationID, p.ProjectID, staff, false)
 	if err != nil {
 		logger.WarnContext(ctx, "name what connection problems are about", attr.SlogError(err), attr.SlogOrganizationID(p.OrganizationID), attr.SlogProjectID(p.ProjectID.String()))
 	}
-	providers, err := signInProviders(ctx, db, p, fromAssociations)
+	providers, err := problemalerts.SignInProviders(ctx, db, p, fromAssociations)
 	if err != nil {
 		logger.WarnContext(ctx, "read sign-in providers of connection problems", attr.SlogError(err), attr.SlogOrganizationID(p.OrganizationID), attr.SlogProjectID(p.ProjectID.String()))
 	}
@@ -205,7 +202,7 @@ func enterpriseProblems(ctx context.Context, logger *slog.Logger, db repo.DBTX, 
 			// A support session's Overview does not list one-person problems.
 			OpensInOverview: placed[i] && problem.Scope.Kind != problems.ScopePerson,
 			Server:          nil,
-			SignInProvider:  providers[i],
+			SignInProvider:  signInProvider(providers[i]),
 			Headline:        words[i].Headline,
 			WhoFixes:        whoFixes(problem.WhoFixes),
 			PeopleCount:     int64(problem.People),
@@ -221,6 +218,13 @@ func enterpriseProblems(ctx context.Context, logger *slog.Logger, db repo.DBTX, 
 	return out, nil
 }
 
+func signInProvider(p problemalerts.SignInProvider) *gen.AdminConnectionProblemSignInProvider {
+	if p.ID == uuid.Nil {
+		return nil
+	}
+	return &gen.AdminConnectionProblemSignInProvider{ID: p.ID.String(), Slug: p.Slug}
+}
+
 func whoFixes(w mcpconnectionattempts.WhoFixes) string {
 	switch w {
 	case mcpconnectionattempts.WhoPerson, mcpconnectionattempts.WhoAdmin, mcpconnectionattempts.WhoProvider, mcpconnectionattempts.WhoApp, mcpconnectionattempts.WhoSpeakeasy:
@@ -228,72 +232,6 @@ func whoFixes(w mcpconnectionattempts.WhoFixes) string {
 	case mcpconnectionattempts.WhoNobody:
 	}
 	return "unknown"
-}
-
-// signInProviders is, for each problem signing in to the service, the global sign-in provider every
-// failure goes through, nil when there is none, more than one, or a failure that cannot be attributed.
-// Each server's provider is chosen as serving chooses it (see consentBackendConfigurations in the mcp
-// package): with fromAssociations, the one provider of its live client associations, else its column.
-func signInProviders(ctx context.Context, db repo.DBTX, p problemalerts.Project, fromAssociations bool) ([]*gen.AdminConnectionProblemSignInProvider, error) {
-	out := make([]*gen.AdminConnectionProblemSignInProvider, len(p.Problems))
-	servers := map[uuid.UUID]bool{}
-	for _, problem := range p.Problems {
-		if problem.Part != mcpconnectionattempts.PartServiceSignIn {
-			continue
-		}
-		for _, e := range problem.Episodes {
-			if id, err := uuid.Parse(e.BackingServerID()); err == nil {
-				servers[id] = true
-			}
-		}
-	}
-	if len(servers) == 0 {
-		return out, nil
-	}
-	columns, err := repo.New(db).AdminListServerSignInProviderColumns(ctx, repo.AdminListServerSignInProviderColumnsParams{ServerIds: slices.Collect(maps.Keys(servers)), ProjectID: p.ProjectID})
-	if err != nil {
-		return out, fmt.Errorf("list sign-in provider columns: %w", err)
-	}
-	issuers := make(map[string]uuid.UUID, len(columns))
-	for _, row := range columns {
-		issuer := row.RemoteSessionIssuerID
-		if fromAssociations {
-			ids, err := mcpserversrepo.New(db).ListMCPServerAssociationProviders(ctx, mcpserversrepo.ListMCPServerAssociationProvidersParams{ID: row.ServerID, ProjectID: p.ProjectID})
-			if err != nil {
-				return out, fmt.Errorf("list association providers: %w", err)
-			}
-			issuer = remotesessions.AssociationIssuerFromProviders(ids).Provider
-		}
-		if issuer.Valid {
-			issuers[row.ServerID.String()] = issuer.UUID
-		}
-	}
-	globals, err := repo.New(db).AdminListGlobalSignInProviders(ctx, slices.Collect(maps.Values(issuers)))
-	if err != nil {
-		return out, fmt.Errorf("list global sign-in providers: %w", err)
-	}
-	slugs := make(map[uuid.UUID]string, len(globals))
-	for _, row := range globals {
-		slugs[row.ID] = row.Slug
-	}
-	for i, problem := range p.Problems {
-		if problem.Part != mcpconnectionattempts.PartServiceSignIn {
-			continue
-		}
-		shared := uuid.Nil
-		for j, e := range problem.Episodes {
-			issuer, ok := issuers[e.BackingServerID()]
-			if !ok || (j > 0 && issuer != shared) {
-				shared = uuid.Nil
-				break
-			}
-			shared = issuer
-		}
-		if slug, ok := slugs[shared]; ok {
-			out[i] = &gen.AdminConnectionProblemSignInProvider{ID: shared.String(), Slug: slug}
-		}
-	}
-	return out, nil
 }
 
 // nameProjects reads the live projects the problems are in, with their organizations.

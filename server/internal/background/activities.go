@@ -497,7 +497,7 @@ func NewActivities(
 		promoteStagedTelemetry:           activities.NewPromoteStagedTelemetry(logger, chConn, cacheAdapter, telemetryLogPublisher),
 		listStagedTelemetryProjects:      activities.NewListStagedTelemetryProjects(logger, chConn),
 		mcpConnectionOutcomesDaily:       activities.NewMCPConnectionOutcomesDaily(logger, meterProvider, db, chConn, staffOrg),
-		mcpConnectionProblemAlerts:       activities.NewMCPConnectionProblemAlerts(logger, db, chConn, connectionLogsEnabled(productFeatures)),
+		mcpConnectionProblemAlerts:       activities.NewMCPConnectionProblemAlerts(logger, db, chConn, connectionLogsEnabled(productFeatures), features),
 		generateChatTitle:                activities.NewGenerateChatTitle(logger, db, chatClient, transcripts),
 		memoryDigests:                    activities.NewMemoryDigests(logger, db, chatClient),
 		processDeployment:                activities.NewProcessDeployment(logger, tracerProvider, meterProvider, guardianPolicy, db, features, assetStorage, billingRepo),

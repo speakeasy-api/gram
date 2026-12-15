@@ -24,27 +24,27 @@ WHERE gateway.project_id = @project_id
   AND gateway.user_session_issuer_id = @issuer_id;
 
 -- name: ListServerNames :many
-SELECT server.id, COALESCE(server.name, server.slug, '')::text AS name, 'mcp'::text AS kind
+SELECT server.id, COALESCE(server.name, server.slug, '')::text AS name, 'mcp'::text AS kind, COALESCE(server.slug, '')::text AS slug
 FROM mcp_servers AS server
 WHERE server.project_id = @project_id
   AND server.deleted IS FALSE
   AND server.id = ANY(@ids::uuid[])
 UNION ALL
-SELECT gateway.id, gateway.name, 'gateway'::text AS kind
+SELECT gateway.id, gateway.name, 'gateway'::text AS kind, ''::text AS slug
 FROM meta_mcp_servers AS gateway
 WHERE gateway.project_id = @project_id
   AND gateway.organization_id = @organization_id::text
   AND gateway.deleted IS FALSE
   AND gateway.id = ANY(@ids::uuid[])
 UNION ALL
-SELECT toolset.id, toolset.name, 'toolset'::text AS kind
+SELECT toolset.id, toolset.name, 'toolset'::text AS kind, toolset.slug::text AS slug
 FROM toolsets AS toolset
 WHERE toolset.project_id = @project_id
   AND toolset.organization_id = @organization_id::text
   AND toolset.deleted IS FALSE
   AND toolset.id = ANY(@ids::uuid[])
 UNION ALL
-SELECT issuer.id, issuer.slug, 'authorization_server'::text AS kind
+SELECT issuer.id, issuer.slug, 'authorization_server'::text AS kind, issuer.slug::text AS slug
 FROM user_session_issuers AS issuer
 WHERE (issuer.project_id = @project_id OR (issuer.project_id IS NULL AND issuer.organization_id = @organization_id::text))
   AND issuer.deleted IS FALSE

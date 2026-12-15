@@ -2512,25 +2512,6 @@ WHERE o.disabled_at IS NULL
       AND issuer.deleted IS FALSE
   );
 
--- name: AdminListServerSignInProviderColumns :many
--- The sign-in provider column of the live MCP servers among the ids, in the project.
-SELECT
-    m.id AS server_id,
-    m.remote_session_issuer_id
-FROM mcp_servers AS m
-WHERE m.id = ANY(@server_ids::uuid[])
-    AND m.project_id = @project_id
-    AND m.deleted IS FALSE;
-
--- name: AdminListGlobalSignInProviders :many
--- The live global sign-in providers among the ids. A project's or organization's own is not listed.
-SELECT id, slug
-FROM remote_session_issuers
-WHERE id = ANY(@ids::uuid[])
-    AND project_id IS NULL
-    AND organization_id IS NULL
-    AND deleted IS FALSE;
-
 -- name: AdminInsertSignInProviderFixture :one
 INSERT INTO remote_session_issuers (slug, issuer, project_id)
 VALUES (@slug, @issuer, sqlc.narg('project_id'))

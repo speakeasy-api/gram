@@ -8,14 +8,20 @@
 package problemalerts
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
+	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
+	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts/attemptlog"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts/problems"
+	"github.com/speakeasy-api/gram/server/internal/mcpconnectionhealth"
 )
 
 const (
@@ -36,9 +42,10 @@ const (
 )
 
 // Run logs every problem listed at now, in every tier. A repeated run only logs the same problems again.
-func (r *Reader) Run(ctx context.Context, now time.Time) (Result, error) {
+// flags choose where each server's sign-in provider is taken from, as serving takes it.
+func (r *Reader) Run(ctx context.Context, now time.Time, flags feature.Provider) (Result, error) {
 	res, err := r.Read(ctx, now, Scan{Tier: "", Budget: Budget, StartBy: time.Time{}}, func(ctx context.Context, p Project) error {
-		r.log(ctx, p)
+		r.log(ctx, p, feature.UpstreamIssuerFromAssociations(ctx, flags, p.OrganizationID))
 		return nil
 	})
 	if err != nil {
@@ -62,12 +69,36 @@ func (r *Reader) Run(ctx context.Context, now time.Time) (Result, error) {
 	return res, nil
 }
 
-// log writes one line per problem the project lists.
-func (r *Reader) log(ctx context.Context, p Project) {
-	for _, problem := range p.Problems {
+// log writes one line per problem the project lists. What cannot be read is left off the
+// line, never the line: a missing slug is written as its id, so every line groups.
+func (r *Reader) log(ctx context.Context, p Project, fromAssociations bool) {
+	if len(p.Problems) == 0 {
+		return
+	}
+	staff := make([]mcpconnectionhealth.StaffProblem, len(p.Problems))
+	for i, problem := range p.Problems {
+		staff[i] = mcpconnectionhealth.StaffProblem{Problem: problem, ServerID: OneServer(problem)}
+	}
+	// Naming is optional: it gets its own short deadline, so it cannot hold the project's read slot.
+	naming, cancel := context.WithTimeout(ctx, namingTimeout)
+	defer cancel()
+	words, err := mcpconnectionhealth.WordForStaff(naming, r.db, p.OrganizationID, p.ProjectID, staff, true)
+	if err != nil {
+		r.logger.WarnContext(ctx, "name what connection problems are about", attr.SlogError(err), attr.SlogOrganizationID(p.OrganizationID), attr.SlogProjectID(p.ProjectID.String()))
+	}
+	providers, err := SignInProviders(naming, r.db, p, fromAssociations)
+	if err != nil {
+		r.logger.WarnContext(ctx, "read sign-in providers of connection problems", attr.SlogError(err), attr.SlogOrganizationID(p.OrganizationID), attr.SlogProjectID(p.ProjectID.String()))
+	}
+	orgSlug, projectSlug := cmp.Or(p.OrganizationSlug, p.OrganizationID), cmp.Or(p.ProjectSlug, p.ProjectID.String())
+	for i, problem := range p.Problems {
+		server := staff[i].ServerID
+		where := orgSlug + " / " + projectSlug
 		attrs := []any{
 			attr.SlogOrganizationID(p.OrganizationID),
+			attr.SlogOrganizationSlug(orgSlug),
 			attr.SlogProjectID(p.ProjectID.String()),
+			attr.SlogProjectSlug(projectSlug),
 			attr.SlogOrganizationAccountType(p.AccountType),
 			attr.SlogConnectionProblemKey(Key(problem)),
 			attr.SlogConnectionProblemRule(string(problem.Rule)),
@@ -76,12 +107,92 @@ func (r *Reader) log(ctx context.Context, p Project) {
 			attr.SlogConnectionWhoFixes(string(problem.WhoFixes)),
 			attr.SlogConnectionReason(latestReason(problem)),
 			attr.SlogConnectionProblemPeople(problem.People),
+			attr.SlogConnectionProblemSummary(oneLine(words[i].Headline)),
+			attr.SlogConnectionProblemFirstFailureAt(problem.Since, problem.SinceStart == mcpconnectionattempts.StartEarliestSeen),
+			attr.SlogConnectionProblemLastFailureAt(problem.LastFailedAt),
 		}
-		if server := OneServer(problem); server != "" {
-			attrs = append(attrs, attr.SlogMcpServerID(server))
+		var details []string
+		if provider := oneLine(providers[i].Slug); provider != "" {
+			attrs = append(attrs, attr.SlogConnectionProblemSignInProvider(provider))
+			details = append(details, "provider now: "+provider)
+		}
+		if apps := appNames(problem); len(apps) > 0 {
+			attrs = append(attrs, attr.SlogConnectionProblemApps(apps))
+			details = append(details, strings.Join(apps, ", "))
+		}
+		if server != "" {
+			serverSlug := cmp.Or(oneLine(words[i].ServerSlug), server)
+			where += " / " + serverSlug
+			attrs = append(attrs, attr.SlogMcpServerID(server), attr.SlogMcpServerSlug(serverSlug))
+			if success := lastSuccess(problem); !success.IsZero() {
+				attrs = append(attrs, attr.SlogConnectionProblemLastSuccessAt(success))
+				details = append(details, "last success "+success.UTC().Format(attr.ConnectionProblemTimeLayout))
+			}
+		}
+		attrs = append(attrs, attr.SlogConnectionProblemWhere(oneLine(where)))
+		if len(details) > 0 {
+			attrs = append(attrs, attr.SlogConnectionProblemDetails(oneLine(strings.Join(details, " · "))))
 		}
 		r.logger.InfoContext(ctx, Message, attrs...)
 	}
+}
+
+// namingTimeout bounds naming a project's problems and reading their sign-in providers.
+const namingTimeout = 5 * time.Second
+
+// oneLine turns line breaks and other control characters into single spaces, so a value
+// keeps to its line of an alert.
+func oneLine(s string) string {
+	return strings.Join(strings.FieldsFunc(s, unicode.IsControl), " ")
+}
+
+// maxApps is the most apps a line names: more says nothing about which app is at fault.
+const maxApps = 2
+
+// appNames are the display names of the problem's apps, empty when it has more than maxApps or one has no display name.
+func appNames(p problems.Problem) []string {
+	var families []string
+	for _, e := range p.Episodes {
+		if len(e.Apps) == 0 || e.AppsTotal > len(e.Apps) {
+			return nil
+		}
+		for _, app := range e.Apps {
+			if app.Family == "" {
+				return nil
+			}
+			if !slices.Contains(families, app.Family) {
+				families = append(families, app.Family)
+			}
+		}
+	}
+	if len(families) > maxApps {
+		return nil
+	}
+	names := make([]string, 0, len(families))
+	for _, family := range families {
+		name := attemptlog.AppName(family)
+		if name == attemptlog.UnlistedAppName {
+			return nil
+		}
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names
+}
+
+// lastSuccess is when the problem's server last answered anyone, zero for never. Through a
+// gateway that answer may be another member's, so a problem reached through one has none.
+func lastSuccess(p problems.Problem) time.Time {
+	var last time.Time
+	for _, e := range p.Episodes {
+		if e.GatewayID() != "" {
+			return time.Time{}
+		}
+		if e.ServerLastAnsweredAt.After(last) {
+			last = e.ServerLastAnsweredAt
+		}
+	}
+	return last
 }
 
 // Key identifies the problem across reads. A problem's id hashes its organization, scope

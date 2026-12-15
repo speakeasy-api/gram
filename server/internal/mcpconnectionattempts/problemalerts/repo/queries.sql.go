@@ -12,10 +12,47 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const listGlobalSignInProviders = `-- name: ListGlobalSignInProviders :many
+SELECT id, slug
+FROM remote_session_issuers
+WHERE id = ANY($1::uuid[])
+    AND project_id IS NULL
+    AND organization_id IS NULL
+    AND deleted IS FALSE
+`
+
+type ListGlobalSignInProvidersRow struct {
+	ID   uuid.UUID
+	Slug string
+}
+
+// The live global sign-in providers among the ids. A project's or organization's own is not listed.
+func (q *Queries) ListGlobalSignInProviders(ctx context.Context, ids []uuid.UUID) ([]ListGlobalSignInProvidersRow, error) {
+	rows, err := q.db.Query(ctx, listGlobalSignInProviders, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListGlobalSignInProvidersRow
+	for rows.Next() {
+		var i ListGlobalSignInProvidersRow
+		if err := rows.Scan(&i.ID, &i.Slug); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLiveProjects = `-- name: ListLiveProjects :many
 SELECT
     p.id,
     p.organization_id,
+    p.slug AS project_slug,
+    om.slug AS organization_slug,
     om.gram_account_type,
     logs.created_at AS logs_on_since
 FROM projects AS p
@@ -38,13 +75,15 @@ type ListLiveProjectsParams struct {
 }
 
 type ListLiveProjectsRow struct {
-	ID              uuid.UUID
-	OrganizationID  string
-	GramAccountType string
-	LogsOnSince     pgtype.Timestamptz
+	ID               uuid.UUID
+	OrganizationID   string
+	ProjectSlug      string
+	OrganizationSlug string
+	GramAccountType  string
+	LogsOnSince      pgtype.Timestamptz
 }
 
-// The live projects among the ids in the enabled organizations, with their organization's account tier and when its logs were last turned on, null while they are off.
+// The live projects among the ids in the enabled organizations, with their slugs, their organization's account tier and when its logs were last turned on, null while they are off.
 func (q *Queries) ListLiveProjects(ctx context.Context, arg ListLiveProjectsParams) ([]ListLiveProjectsRow, error) {
 	rows, err := q.db.Query(ctx, listLiveProjects, arg.LogsFeature, arg.ProjectIds, arg.OrganizationIds)
 	if err != nil {
@@ -57,9 +96,71 @@ func (q *Queries) ListLiveProjects(ctx context.Context, arg ListLiveProjectsPara
 		if err := rows.Scan(
 			&i.ID,
 			&i.OrganizationID,
+			&i.ProjectSlug,
+			&i.OrganizationSlug,
 			&i.GramAccountType,
 			&i.LogsOnSince,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listServerSignInProviders = `-- name: ListServerSignInProviders :many
+SELECT
+    m.id AS server_id,
+    m.remote_session_issuer_id,
+    ARRAY(
+        SELECT DISTINCT c.remote_session_issuer_id
+        FROM mcp_server_remote_session_clients AS a
+        JOIN remote_session_clients AS c
+          ON c.id = a.remote_session_client_id
+         AND c.deleted IS FALSE
+         AND (c.project_id = a.project_id
+              OR (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = a.organization_id)))
+        JOIN remote_session_issuers AS provider
+          ON provider.id = c.remote_session_issuer_id
+         AND provider.deleted IS FALSE
+         AND (provider.project_id = a.project_id
+              OR (provider.project_id IS NULL AND (provider.organization_id IS NULL OR provider.organization_id = a.organization_id)))
+        WHERE a.mcp_server_id = m.id
+          AND a.project_id = m.project_id
+          AND a.deleted IS FALSE
+    )::uuid[] AS association_provider_ids
+FROM mcp_servers AS m
+WHERE m.id = ANY($1::uuid[])
+    AND m.project_id = $2
+    AND m.deleted IS FALSE
+`
+
+type ListServerSignInProvidersParams struct {
+	ServerIds []uuid.UUID
+	ProjectID uuid.UUID
+}
+
+type ListServerSignInProvidersRow struct {
+	ServerID               uuid.UUID
+	RemoteSessionIssuerID  uuid.NullUUID
+	AssociationProviderIds []uuid.UUID
+}
+
+// The sign-in provider column of the live MCP servers among the ids, in the project, with the
+// distinct live providers their live client associations name.
+func (q *Queries) ListServerSignInProviders(ctx context.Context, arg ListServerSignInProvidersParams) ([]ListServerSignInProvidersRow, error) {
+	rows, err := q.db.Query(ctx, listServerSignInProviders, arg.ServerIds, arg.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListServerSignInProvidersRow
+	for rows.Next() {
+		var i ListServerSignInProvidersRow
+		if err := rows.Scan(&i.ServerID, &i.RemoteSessionIssuerID, &i.AssociationProviderIds); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

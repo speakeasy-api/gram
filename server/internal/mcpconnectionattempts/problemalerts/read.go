@@ -75,10 +75,12 @@ type Scan struct {
 
 // Project is one project's problems listed at the read's time.
 type Project struct {
-	OrganizationID string
-	ProjectID      uuid.UUID
-	AccountType    string
-	Problems       []problems.Problem
+	OrganizationID   string
+	OrganizationSlug string
+	ProjectID        uuid.UUID
+	ProjectSlug      string
+	AccountType      string
+	Problems         []problems.Problem
 	// Grouped is the read Problems came from.
 	Grouped problems.Grouped
 }
@@ -97,10 +99,12 @@ func NewReader(logger *slog.Logger, ch driver.Conn, db repo.DBTX, logsEnabled fu
 }
 
 type candidate struct {
-	organizationID string
-	projectID      uuid.UUID
-	accountType    string
-	logsOnSince    time.Time
+	organizationID   string
+	organizationSlug string
+	projectID        uuid.UUID
+	projectSlug      string
+	accountType      string
+	logsOnSince      time.Time
 }
 
 // Read reads the problems listed at now in every project the scan picks, and calls found
@@ -166,7 +170,7 @@ func (r *Reader) project(ctx context.Context, c candidate, now time.Time, found 
 	if err != nil {
 		return 0, fmt.Errorf("read suspected problems: %w", err)
 	}
-	if err := found(ctx, Project{OrganizationID: c.organizationID, ProjectID: c.projectID, AccountType: c.accountType, Problems: g.Problems, Grouped: g}); err != nil {
+	if err := found(ctx, Project{OrganizationID: c.organizationID, OrganizationSlug: c.organizationSlug, ProjectID: c.projectID, ProjectSlug: c.projectSlug, AccountType: c.accountType, Problems: g.Problems, Grouped: g}); err != nil {
 		return 0, err
 	}
 	return len(g.Problems), nil
@@ -234,7 +238,7 @@ GROUP BY organization_id, project_id ORDER BY max(last_seen) DESC LIMIT ?`,
 			res.LogsOff++
 			continue
 		}
-		out = append(out, candidate{organizationID: k.organizationID, projectID: k.projectID, accountType: row.GramAccountType, logsOnSince: row.LogsOnSince.Time})
+		out = append(out, candidate{organizationID: k.organizationID, organizationSlug: row.OrganizationSlug, projectID: k.projectID, projectSlug: row.ProjectSlug, accountType: row.GramAccountType, logsOnSince: row.LogsOnSince.Time})
 	}
 	slices.SortStableFunc(out, func(a, b candidate) int {
 		return cmp.Compare(rank(a.accountType), rank(b.accountType))

@@ -642,6 +642,7 @@ const (
 	McpToolsFilteredKey           = attribute.Key("gram.mcp.tools_filtered")
 	McpServerIDKey                = attribute.Key("gram.mcp_server.id")
 	McpServerIDsKey               = attribute.Key("gram.mcp_server.ids")
+	McpServerSlugKey              = attribute.Key("gram.mcp_server.slug")
 	McpEndpointIDKey              = attribute.Key("gram.mcp_endpoint.id")
 	MetaMcpServerIDKey            = attribute.Key("gram.meta_mcp_server.id")
 	MetaMemberBackendKey          = attribute.Key("gram.meta.member.backend")
@@ -986,6 +987,22 @@ const (
 	ConnectionProblemKeyKey = attribute.Key("gram.connection.problem.key")
 	// ConnectionProblemScopeKey is what a suspected connection problem is about: server, service, app_version or person.
 	ConnectionProblemScopeKey = attribute.Key("gram.connection.problem.scope")
+	// ConnectionProblemSummaryKey is a suspected connection problem in one sentence, with people counted, never named.
+	ConnectionProblemSummaryKey = attribute.Key("gram.connection.problem.summary")
+	// ConnectionProblemWhereKey names the organization, project and MCP server of a suspected connection problem by slug.
+	ConnectionProblemWhereKey = attribute.Key("gram.connection.problem.where")
+	// ConnectionProblemDetailsKey joins the sign-in provider, apps and last success known for a suspected connection problem.
+	ConnectionProblemDetailsKey = attribute.Key("gram.connection.problem.details")
+	// ConnectionProblemFirstFailureAtKey is the earliest failure of a suspected connection problem.
+	ConnectionProblemFirstFailureAtKey = attribute.Key("gram.connection.problem.first_failure_at")
+	// ConnectionProblemLastFailureAtKey is the latest failure of a suspected connection problem.
+	ConnectionProblemLastFailureAtKey = attribute.Key("gram.connection.problem.last_failure_at")
+	// ConnectionProblemLastSuccessAtKey is when the one MCP server of a suspected connection problem last answered anyone, reached directly.
+	ConnectionProblemLastSuccessAtKey = attribute.Key("gram.connection.problem.last_success_at")
+	// ConnectionProblemSignInProviderKey is the slug of the one global sign-in provider every failure of a suspected connection problem goes through.
+	ConnectionProblemSignInProviderKey = attribute.Key("gram.connection.problem.sign_in_provider")
+	// ConnectionProblemAppsKey are the names of the apps of a suspected connection problem, when it has at most two.
+	ConnectionProblemAppsKey = attribute.Key("gram.connection.problem.apps")
 	// ConnectionProblemAlertsCandidatesKey counts the projects a problem alerts run found with recent failures.
 	ConnectionProblemAlertsCandidatesKey = attribute.Key("gram.connection.problem_alerts.candidates")
 	// ConnectionProblemAlertsReadKey counts the projects a problem alerts run read.
@@ -3734,6 +3751,39 @@ func SlogConnectionProblemAlertsLogsOff(v int) slog.Attr {
 func SlogConnectionProblemScope(v string) slog.Attr {
 	return slog.String(string(ConnectionProblemScopeKey), v)
 }
+func SlogConnectionProblemSummary(v string) slog.Attr {
+	return slog.String(string(ConnectionProblemSummaryKey), v)
+}
+func SlogConnectionProblemWhere(v string) slog.Attr {
+	return slog.String(string(ConnectionProblemWhereKey), v)
+}
+func SlogConnectionProblemDetails(v string) slog.Attr {
+	return slog.String(string(ConnectionProblemDetailsKey), v)
+}
+
+// ConnectionProblemTimeLayout is how suspected connection problem times are written, to the minute, for alert messages.
+const ConnectionProblemTimeLayout = "2006-01-02 15:04 UTC"
+
+// SlogConnectionProblemFirstFailureAt writes the earliest failure; atLeast marks one read only from the earliest failure seen, so the problem may be older.
+func SlogConnectionProblemFirstFailureAt(v time.Time, atLeast bool) slog.Attr {
+	at := v.UTC().Format(ConnectionProblemTimeLayout)
+	if atLeast {
+		at += " or earlier"
+	}
+	return slog.String(string(ConnectionProblemFirstFailureAtKey), at)
+}
+func SlogConnectionProblemLastFailureAt(v time.Time) slog.Attr {
+	return slog.String(string(ConnectionProblemLastFailureAtKey), v.UTC().Format(ConnectionProblemTimeLayout))
+}
+func SlogConnectionProblemLastSuccessAt(v time.Time) slog.Attr {
+	return slog.String(string(ConnectionProblemLastSuccessAtKey), v.UTC().Format(ConnectionProblemTimeLayout))
+}
+func SlogConnectionProblemSignInProvider(v string) slog.Attr {
+	return slog.String(string(ConnectionProblemSignInProviderKey), v)
+}
+func SlogConnectionProblemApps(v []string) slog.Attr {
+	return slog.Any(string(ConnectionProblemAppsKey), v)
+}
 func SlogConnectionProblemAlertsCandidates(v int) slog.Attr {
 	return slog.Int(string(ConnectionProblemAlertsCandidatesKey), v)
 }
@@ -4436,6 +4486,9 @@ func SlogMcpServerID(v string) slog.Attr      { return slog.String(string(McpSer
 
 func McpServerIDs(v []string) attribute.KeyValue { return McpServerIDsKey.StringSlice(v) }
 func SlogMcpServerIDs(v []string) slog.Attr      { return slog.Any(string(McpServerIDsKey), v) }
+
+func McpServerSlug(v string) attribute.KeyValue { return McpServerSlugKey.String(v) }
+func SlogMcpServerSlug(v string) slog.Attr      { return slog.String(string(McpServerSlugKey), v) }
 
 func McpEndpointID(v string) attribute.KeyValue { return McpEndpointIDKey.String(v) }
 func SlogMcpEndpointID(v string) slog.Attr      { return slog.String(string(McpEndpointIDKey), v) }

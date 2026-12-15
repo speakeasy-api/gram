@@ -1,12 +1,14 @@
 package mcpconnectionhealth
 
 import (
+	"cmp"
 	"context"
 
 	"github.com/google/uuid"
 
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts/problems"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionhealth/repo"
+	"github.com/speakeasy-api/gram/server/internal/orggateway"
 )
 
 // StaffProblem is a problem to word for staff, with the one MCP server it is on, if any.
@@ -20,11 +22,14 @@ type StaffWording struct {
 	Headline string
 	// ServerName names the problem's live MCP server, empty when it has none.
 	ServerName string
+	// ServerSlug is the slug of the problem's live MCP server, empty when it has none or no slug.
+	ServerSlug string
 }
 
 // WordForStaff words the project's problems as the dashboard does while people are hidden: no person is read or named.
-// When names cannot be read it still words every problem, generically and with no server name, and returns the error.
-func WordForStaff(ctx context.Context, db repo.DBTX, organizationID string, projectID uuid.UUID, ps []StaffProblem) ([]StaffWording, error) {
+// bySlug names servers in the headline by slug, else id, never by their free-text names. When names cannot be read
+// it still words every problem, generically and with no server name, and returns the error.
+func WordForStaff(ctx context.Context, db repo.DBTX, organizationID string, projectID uuid.UUID, ps []StaffProblem, bySlug bool) ([]StaffWording, error) {
 	c := caller{organizationID: organizationID, projectID: projectID, ownSubjects: nil, peopleHidden: true, demo: false, problemKey: nil}
 	ids := newCollector()
 	for _, p := range ps {
@@ -35,12 +40,32 @@ func WordForStaff(ctx context.Context, db repo.DBTX, organizationID string, proj
 	if err != nil {
 		n = names{servers: map[string][]repo.ListServerNamesRow{}, people: map[string]person{}, providers: map[string]string{}, hidden: &anonymous{labels: map[string]int{}, problemKey: nil, unnumbered: false}}
 	}
+	worded := n
+	if bySlug {
+		worded.servers = namedBySlug(n.servers, organizationID, projectID)
+	}
 	out := make([]StaffWording, len(ps))
 	for i, p := range ps {
-		out[i].Headline = headline(n, p.Problem, scopeName(n, p.Problem))
+		out[i].Headline = headline(worded, p.Problem, scopeName(worded, p.Problem))
 		if row, ok := n.lookup(p.ServerID, "mcp"); ok && row.Kind == "mcp" {
-			out[i].ServerName = row.Name
+			out[i].ServerName, out[i].ServerSlug = row.Name, row.Slug
 		}
 	}
 	return out, err
+}
+
+// namedBySlug names every server row by its slug, else its id. The Organization and Project
+// Gateways keep their names: Speakeasy writes them.
+func namedBySlug(servers map[string][]repo.ListServerNamesRow, organizationID string, projectID uuid.UUID) map[string][]repo.ListServerNamesRow {
+	ours := map[uuid.UUID]bool{orggateway.GatewayID(organizationID): true, orggateway.ProjectGatewayID(organizationID, projectID): true}
+	out := make(map[string][]repo.ListServerNamesRow, len(servers))
+	for id, rows := range servers {
+		for _, row := range rows {
+			if !ours[row.ID] {
+				row.Name = cmp.Or(row.Slug, row.ID.String())
+			}
+			out[id] = append(out[id], row)
+		}
+	}
+	return out
 }
