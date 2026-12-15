@@ -59,7 +59,7 @@ export type ListToolsetsForOrgQueryError =
  * listToolsetsForOrg toolsets
  *
  * @remarks
- * List all toolsets across the organization (summary view). A credential bound to one project lists the toolsets of that project only.
+ * List toolsets across the organization (summary view). The list holds the toolsets the caller can read or connect to; a caller who manages the organization's roles lists every toolset, and so does a legacy API key, which carries no role-based access control. A credential bound to one project lists the toolsets of that project only.
  */
 export function useListToolsetsForOrg(
   request?: ListToolsetsForOrgRequest | undefined,
@@ -85,7 +85,7 @@ export function useListToolsetsForOrg(
  * listToolsetsForOrg toolsets
  *
  * @remarks
- * List all toolsets across the organization (summary view). A credential bound to one project lists the toolsets of that project only.
+ * List toolsets across the organization (summary view). The list holds the toolsets the caller can read or connect to; a caller who manages the organization's roles lists every toolset, and so does a legacy API key, which carries no role-based access control. A credential bound to one project lists the toolsets of that project only.
  */
 export function useListToolsetsForOrgSuspense(
   request?: ListToolsetsForOrgRequest | undefined,

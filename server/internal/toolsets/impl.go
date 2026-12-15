@@ -421,14 +421,111 @@ func (s *Service) ListToolsetsForOrg(ctx context.Context, payload *gen.ListTools
 		})
 	}
 
+	toolsets, connectOnly, err := s.visibleOrgToolsets(ctx, authCtx.ActiveOrganizationID, toolsets)
+	if err != nil {
+		return nil, err
+	}
+
 	result, err := mv.GetToolsetsSummary(ctx, s.logger, s.db, toolsets)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "failed to get toolset summaries").LogError(ctx, s.logger)
+	}
+	if err := s.limitConnectOnlyTools(ctx, result, connectOnly); err != nil {
+		return nil, err
 	}
 
 	return &gen.ListToolsetSummariesResult{
 		Toolsets: result,
 	}, nil
+}
+
+// visibleOrgToolsets keeps the toolsets the caller holds mcp:read or
+// mcp:connect on. Connect counts because a caller who can connect lists the
+// same tools over MCP, and agent setup offers servers by connect. A caller
+// holding org:admin, the grant that manages roles, keeps every toolset: the
+// role editor grants servers to roles from this list, including servers the
+// admin's own role does not read yet, and org:admin can already grant itself
+// mcp:read on any of them. The per-toolset checks are a filter, not a request
+// for any one server, so they record no access challenges.
+//
+// The returned set names the toolsets kept through mcp:connect alone; their
+// tool entries must be limited to the tools the caller may list over MCP.
+func (s *Service) visibleOrgToolsets(ctx context.Context, organizationID string, toolsets []repo.ListToolsetsWithVersionsByOrganizationRow) ([]repo.ListToolsetsWithVersionsByOrganizationRow, map[string]uuid.UUID, error) {
+	if len(toolsets) == 0 {
+		return toolsets, nil, nil
+	}
+
+	admin, err := s.authz.Decide(authz.WithoutChallenges(ctx), authz.Org(authz.OrgIDFrom(organizationID)).Admin())
+	if err != nil {
+		return nil, nil, err
+	}
+	if admin.AllAllowed {
+		return toolsets, nil, nil
+	}
+
+	// Two checks per toolset, read then connect, decided separately so a
+	// block on one action does not hide a toolset the other action allows.
+	checks := make([]authz.Check, 0, 2*len(toolsets))
+	for _, ts := range toolsets {
+		server := authz.MCPServer(authz.MCPServerIDOf(ts.ID), authz.ProjectIDOf(ts.ProjectID))
+		checks = append(checks, server.Read(), server.Connect().Probe())
+	}
+	decisions, err := s.authz.Decide(authz.WithoutChallenges(ctx), checks...)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	visible := make([]repo.ListToolsetsWithVersionsByOrganizationRow, 0, len(toolsets))
+	connectOnly := make(map[string]uuid.UUID)
+	for i, ts := range toolsets {
+		canRead, canConnect := decisions.Each[2*i].Allowed, decisions.Each[2*i+1].Allowed
+		if !canRead && !canConnect {
+			continue
+		}
+		visible = append(visible, ts)
+		if !canRead {
+			connectOnly[ts.ID.String()] = ts.ProjectID
+		}
+	}
+	return visible, connectOnly, nil
+}
+
+// limitConnectOnlyTools clears the tool entries of each toolset the caller
+// reaches through mcp:connect alone, unless that connect covers every tool on
+// the server: no tool or disposition limit and no tool block. The summary's
+// names and annotations need not match the ones MCP serves (a variation can
+// rename a tool or change its hints), so a limited grant cannot be checked per
+// entry here; the server stays listed, with no tools.
+func (s *Service) limitConnectOnlyTools(ctx context.Context, summaries []*types.ToolsetSummary, connectOnly map[string]uuid.UUID) error {
+	if len(connectOnly) == 0 {
+		return nil
+	}
+
+	limited := make([]*types.ToolsetSummary, 0, len(connectOnly))
+	checks := make([]authz.Check, 0, len(connectOnly))
+	for _, summary := range summaries {
+		projectID, ok := connectOnly[summary.ID]
+		if !ok {
+			continue
+		}
+		limited = append(limited, summary)
+		// A tool call naming no tool and no disposition matches only an allow
+		// without tool or disposition limits, and any block on a tool applies.
+		checks = append(checks, authz.MCPServer(authz.MCPServerIDFrom(summary.ID), authz.ProjectIDOf(projectID)).ToolCall("", ""))
+	}
+	if len(checks) == 0 {
+		return nil
+	}
+	decisions, err := s.authz.Decide(authz.WithoutChallenges(ctx), checks...)
+	if err != nil {
+		return err
+	}
+	for i, summary := range limited {
+		if !decisions.Each[i].Allowed {
+			summary.Tools = []*types.ToolEntry{}
+		}
+	}
+	return nil
 }
 
 func (s *Service) UpdateToolset(ctx context.Context, payload *gen.UpdateToolsetPayload) (*types.Toolset, error) {

@@ -74,6 +74,7 @@ var orgAdminChecksOpenToLegacyKeys = map[string]string{
 	"spendRules.listSpendRuleEvents":                         "read",
 	"spendRules.listSpendRules":                              "read",
 	"spendRules.previewSpendRule":                            "read: computes a preview and saves nothing",
+	"toolsets.listToolsetsForOrg":                            "read; org:admin only skips the per-server filter, which already admits every server for a legacy key, and a project-bound key is limited to its project first",
 	"userSessionClients.createUserSessionClient":             "refuses every API key for an organization issuer before the org:admin check",
 	"userSessionClients.updateUserSessionClientRedirectURIs": "refuses every API key for an organization issuer before the org:admin check",
 }

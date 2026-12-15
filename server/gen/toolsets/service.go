@@ -21,8 +21,11 @@ type Service interface {
 	CreateToolset(context.Context, *CreateToolsetPayload) (res *types.Toolset, err error)
 	// List all toolsets for a project
 	ListToolsets(context.Context, *ListToolsetsPayload) (res *ListToolsetsResult, err error)
-	// List all toolsets across the organization (summary view). A credential bound
-	// to one project lists the toolsets of that project only.
+	// List toolsets across the organization (summary view). The list holds the
+	// toolsets the caller can read or connect to; a caller who manages the
+	// organization's roles lists every toolset, and so does a legacy API key,
+	// which carries no role-based access control. A credential bound to one
+	// project lists the toolsets of that project only.
 	ListToolsetsForOrg(context.Context, *ListToolsetsForOrgPayload) (res *ListToolsetSummariesResult, err error)
 	// Update a toolset's properties including name, description, and HTTP tools
 	UpdateToolset(context.Context, *UpdateToolsetPayload) (res *types.Toolset, err error)

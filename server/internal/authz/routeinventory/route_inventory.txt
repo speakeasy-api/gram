@@ -978,7 +978,7 @@ toolsets.getToolset | session+project, key(producer)+project | project:read (pro
 toolsets.listToolFilters | session+project, key(producer)+project | project:read (project slug), mcp:read
 toolsets.listToolSchemaStaticValues | session+project, key(producer)+project | project:read (project slug), mcp:read
 toolsets.listToolsets | session+project, key(producer)+project | project:read (project slug), mcp:read
-toolsets.listToolsetsForOrg | session, key(producer) | org:read
+toolsets.listToolsetsForOrg | session, key(producer) | mcp:connect, mcp:read, org:admin, org:read
 toolsets.removeOAuthServer | session+project, key(producer)+project | project:read (project slug), mcp:write
 toolsets.setToolVariationsGroup | session+project, key(producer)+project | project:read (project slug), mcp:write
 toolsets.updateExternalOAuthServer | session+project, key(producer)+project | project:read (project slug), mcp:write

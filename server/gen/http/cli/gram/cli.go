@@ -32965,7 +32965,7 @@ func toolsetsUsage() {
 	fmt.Fprintln(os.Stderr, "COMMAND:")
 	fmt.Fprintln(os.Stderr, `    create-toolset: Create a new toolset with associated tools`)
 	fmt.Fprintln(os.Stderr, `    list-toolsets: List all toolsets for a project`)
-	fmt.Fprintln(os.Stderr, `    list-toolsets-for-org: List all toolsets across the organization (summary view). A credential bound to one project lists the toolsets of that project only.`)
+	fmt.Fprintln(os.Stderr, `    list-toolsets-for-org: List toolsets across the organization (summary view). The list holds the toolsets the caller can read or connect to; a caller who manages the organization's roles lists every toolset, and so does a legacy API key, which carries no role-based access control. A credential bound to one project lists the toolsets of that project only.`)
 	fmt.Fprintln(os.Stderr, `    update-toolset: Update a toolset's properties including name, description, and HTTP tools`)
 	fmt.Fprintln(os.Stderr, `    delete-toolset: Delete a toolset by its ID`)
 	fmt.Fprintln(os.Stderr, `    get-toolset: Get detailed information about a toolset including full HTTP tool definitions`)
@@ -33035,7 +33035,7 @@ func toolsetsListToolsetsForOrgUsage() {
 
 	// Description
 	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, `List all toolsets across the organization (summary view). A credential bound to one project lists the toolsets of that project only.`)
+	fmt.Fprintln(os.Stderr, `List toolsets across the organization (summary view). The list holds the toolsets the caller can read or connect to; a caller who manages the organization's roles lists every toolset, and so does a legacy API key, which carries no role-based access control. A credential bound to one project lists the toolsets of that project only.`)
 
 	// Flags list
 	fmt.Fprintln(os.Stderr, `    -session-token STRING: `)
