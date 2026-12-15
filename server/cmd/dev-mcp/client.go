@@ -91,6 +91,9 @@ func (c *apiClient) login(ctx context.Context) error {
 	_, _ = io.Copy(io.Discard, resp.Body)
 	_ = resp.Body.Close()
 
+	if resp.StatusCode == http.StatusTooManyRequests {
+		return fmt.Errorf("login refused with status 429: too many sign-in attempts; retry after %s seconds", resp.Header.Get("Retry-After"))
+	}
 	if !c.hasSessionCookie() {
 		return fmt.Errorf("login flow finished with status %d but no %s cookie; is the local stack (server + dev-idp) running?", resp.StatusCode, sessionCookieName)
 	}

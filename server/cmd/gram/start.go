@@ -1794,6 +1794,7 @@ func newStartCommand() *cli.Command {
 			authService.SetTokenRevoker(chatSessionsManager, meterProvider)
 			authService.SetOrganizationCreationRecorder(orgprovision.NewCreationRecorder(meterProvider))
 			authService.SetAudienceEnroller(emailService)
+			authService.SetLoginLimiter(entryPoints.DashboardLogin)
 			authService.SetOrganizationCreationLimiter(entryPoints.OrganizationCreation)
 			auth.Attach(mux, authService)
 			// The support matrix is seeded here as well as in the admin server, since

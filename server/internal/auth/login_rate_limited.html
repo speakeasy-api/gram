@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Too many sign-in attempts · Speakeasy</title>
+    {{/* The stylesheet is the one the MCP consent page uses, compiled from the
+    dashboard design system by `aube run -F dashboard build:consent-page` and
+    inlined, so this page looks like the dashboard. */}}
+    <style>
+      {{.Styles}}
+    </style>
+  </head>
+  <body class="bg-background text-foreground min-h-screen">
+    <main
+      class="mx-auto flex min-h-screen w-full max-w-[52rem] flex-col gap-6 px-4 py-12 sm:py-16"
+    >
+      <div class="text-foreground">{{template "speakeasyWordmark"}}</div>
+
+      <section class="bg-card border" aria-labelledby="page-title">
+        <header class="flex flex-col gap-2 border-b px-6 py-6 sm:px-8">
+          <p class="text-eyebrow text-default-destructive">Sign in</p>
+          <h1 id="page-title" class="text-display-xs break-words">
+            Too many sign-in attempts
+          </h1>
+          <p class="text-sm text-foreground">
+            There have been too many sign-in attempts.
+          </p>
+        </header>
+        <p class="text-sm px-6 py-6 sm:px-8">Wait a few seconds, then try again.</p>
+      </section>
+
+      <p class="text-xs text-muted-foreground">Secured by Speakeasy.</p>
+    </main>
+  </body>
+</html>

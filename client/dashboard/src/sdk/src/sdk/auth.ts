@@ -120,7 +120,7 @@ export class Auth extends ClientSDK {
    * login auth
    *
    * @remarks
-   * Proxies to auth login through speakeasy oidc.
+   * Proxies to auth login through speakeasy oidc. Answers 429 with Retry-After and an HTML page when there are too many sign-in attempts.
    */
   async login(
     request?: AuthLoginRequest | undefined,

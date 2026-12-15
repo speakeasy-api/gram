@@ -19,7 +19,8 @@ import (
 type Service interface {
 	// Handles the authentication callback.
 	Callback(context.Context, *CallbackPayload) (res *CallbackResult, err error)
-	// Proxies to auth login through speakeasy oidc.
+	// Proxies to auth login through speakeasy oidc. Answers 429 with Retry-After
+	// and an HTML page when there are too many sign-in attempts.
 	Login(context.Context, *LoginPayload) (res *LoginResult, err error)
 	// Switches the authentication scope to a different organization.
 	SwitchScopes(context.Context, *SwitchScopesPayload) (res *SwitchScopesResult, err error)

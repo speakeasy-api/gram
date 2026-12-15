@@ -189,6 +189,7 @@ type Service struct {
 	deliverer            *signins.Deliverer
 	orgCreations         *orgprovision.CreationRecorder
 	audience             AudienceEnroller
+	loginLimiter         *ratelimit.Limiter
 
 	// orgCreationLimiter limits self-serve organization creation per caller
 	// address. Nil limits nothing.
@@ -262,6 +263,7 @@ func NewService(
 		deliverer:            signins.NewDeliverer(logger, noop.NewMeterProvider(), db, nil, sessions, sessions),
 		orgCreations:         nil,
 		audience:             nil,
+		loginLimiter:         nil,
 		orgCreationLimiter:   nil,
 		siteOrigin:           parseSiteOrigin(cfg.SignInRedirectURL),
 	}
@@ -301,6 +303,9 @@ func Attach(mux goahttp.Muxer, service *Service) {
 	// HttpOnly cookie, and inject it into the context so Login() can store
 	// it alongside the nonce in Redis.
 	server.Login = loginNonceBindingMiddleware(service.cfg.Environment)(server.Login)
+
+	// Charge the caller's address before the binding cookie or any nonce write.
+	server.Login = service.limitLogin(server.Login)
 
 	// Wrap Callback handler: read the binding cookie and inject it into the
 	// context so validateAuthNonce() can verify it.

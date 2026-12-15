@@ -109,6 +109,11 @@ async function authenticateViaDevIDP(serverURL) {
     },
     `connect to Speakeasy server at ${serverURL}`,
   );
+  if (loginRes.status === 429) {
+    fail(
+      `auth.login refused with status 429: too many sign-in attempts; retry after ${loginRes.headers.get("retry-after")} seconds`,
+    );
+  }
   const authorizeURL = loginRes.headers.get("location");
   if (!authorizeURL) {
     fail("auth.login did not return a redirect");

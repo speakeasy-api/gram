@@ -41,6 +41,7 @@
 @source "../../../../server/internal/oauthui/authorization_error_fallback.html";
 @source "../../../../server/internal/mcpmetadata/organization_gateway_page.html";
 @source "../../../../server/internal/organizations/invite_confirmation.html";
+@source "../../../../server/internal/auth/login_rate_limited.html";
 @source "../../../../server/internal/mcp/consent_script.js";
 
 @import "../components/ui/styles/base.css";

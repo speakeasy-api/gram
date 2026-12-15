@@ -72,7 +72,7 @@ var _ = Service("auth", func() {
 	})
 
 	Method("login", func() {
-		Description("Proxies to auth login through speakeasy oidc.")
+		Description("Proxies to auth login through speakeasy oidc. Answers 429 with Retry-After and an HTML page when there are too many sign-in attempts.")
 
 		NoSecurity()
 

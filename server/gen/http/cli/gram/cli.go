@@ -17248,7 +17248,7 @@ func authUsage() {
 	fmt.Fprintf(os.Stderr, "Usage:\n    %s [globalflags] auth COMMAND [flags]\n\n", os.Args[0])
 	fmt.Fprintln(os.Stderr, "COMMAND:")
 	fmt.Fprintln(os.Stderr, `    callback: Handles the authentication callback.`)
-	fmt.Fprintln(os.Stderr, `    login: Proxies to auth login through speakeasy oidc.`)
+	fmt.Fprintln(os.Stderr, `    login: Proxies to auth login through speakeasy oidc. Answers 429 with Retry-After and an HTML page when there are too many sign-in attempts.`)
 	fmt.Fprintln(os.Stderr, `    switch-scopes: Switches the authentication scope to a different organization.`)
 	fmt.Fprintln(os.Stderr, `    enter-demo: Switches the current session into the shared read-only demo organization.`)
 	fmt.Fprintln(os.Stderr, `    logout: Logs out the current user by clearing their session.`)
@@ -17301,7 +17301,7 @@ func authLoginUsage() {
 
 	// Description
 	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, `Proxies to auth login through speakeasy oidc.`)
+	fmt.Fprintln(os.Stderr, `Proxies to auth login through speakeasy oidc. Answers 429 with Retry-After and an HTML page when there are too many sign-in attempts.`)
 
 	// Flags list
 	fmt.Fprintln(os.Stderr, `    -redirect STRING: `)

@@ -30597,7 +30597,7 @@ paths:
                 name: SessionInfo
     /rpc/auth.login:
         get:
-            description: Proxies to auth login through speakeasy oidc.
+            description: Proxies to auth login through speakeasy oidc. Answers 429 with Retry-After and an HTML page when there are too many sign-in attempts.
             operationId: authLogin
             parameters:
                 - allowEmptyValue: true
