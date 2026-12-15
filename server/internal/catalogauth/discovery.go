@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/speakeasy-api/gram/server/internal/guardian"
+	"github.com/speakeasy-api/gram/server/internal/oauth/issuers"
 	"github.com/speakeasy-api/gram/server/internal/oauth/wellknown"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 )
@@ -59,7 +60,7 @@ func Discover(ctx context.Context, policy *guardian.Policy, endpoint, authMode s
 		return result
 	}
 	result.SupportsDCR = metadata.RegistrationEndpoint != ""
-	result.SupportsCIMD = remotesessions.SupportsClientIDMetadataDocument(metadata.ClientIDMetadataDocumentSupported, metadata.TokenEndpointAuthMethodsSupported)
+	result.SupportsCIMD = issuers.SupportsClientIDMetadataDocument(metadata.ClientIDMetadataDocumentSupported, metadata.TokenEndpointAuthMethodsSupported)
 	result.Status = "complete"
 	result.AuthSetup = "manual"
 	if result.SupportsDCR {

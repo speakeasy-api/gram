@@ -22,6 +22,7 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
+	"github.com/speakeasy-api/gram/server/internal/oauth/issuers"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 )
 
@@ -583,7 +584,7 @@ func directRemoteAutomaticRegistration(metadata map[string]any) (string, bool) {
 	switch {
 	case attachmentCanUseDynamicRegistration(endpoint, methods):
 		return oauthDiscoveryAvailableDCR, true
-	case remotesessions.SupportsClientIDMetadataDocument(supported, methods):
+	case issuers.SupportsClientIDMetadataDocument(supported, methods):
 		return oauthDiscoveryAvailableCIMD, true
 	case validDynamicClientRegistrationEndpoint(endpoint):
 		return oauthDiscoveryAvailableDCR, false

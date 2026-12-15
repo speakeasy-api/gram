@@ -19,8 +19,8 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/externalmcp"
 	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/httpcache"
+	"github.com/speakeasy-api/gram/server/internal/oauth/issuers"
 	"github.com/speakeasy-api/gram/server/internal/oops"
-	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 )
 
 const (
@@ -113,7 +113,7 @@ func buildAssistantClientMetadataDocument(clientID, clientName, clientURI, redir
 }
 
 func issuerSupportsAssistantCIMD(metadata *externalmcp.OAuthDiscoveryResult) bool {
-	return metadata != nil && remotesessions.SupportsClientIDMetadataDocument(metadata.ClientIDMetadataDocumentSupported, metadata.TokenEndpointAuthMethodsSupported)
+	return metadata != nil && issuers.SupportsClientIDMetadataDocument(metadata.ClientIDMetadataDocumentSupported, metadata.TokenEndpointAuthMethodsSupported)
 }
 
 func (s *Service) assistantCIMDAllowed(ctx context.Context, orgID, orgSlug string) bool {

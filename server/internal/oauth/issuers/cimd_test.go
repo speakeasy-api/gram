@@ -1,11 +1,11 @@
-package remotesessions_test
+package issuers_test
 
 import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/speakeasy-api/gram/server/internal/remotesessions"
+	"github.com/speakeasy-api/gram/server/internal/oauth/issuers"
 )
 
 func TestSupportsClientIDMetadataDocument(t *testing.T) {
@@ -26,7 +26,7 @@ func TestSupportsClientIDMetadataDocument(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			require.Equal(t, test.want, remotesessions.SupportsClientIDMetadataDocument(test.supported, test.methods))
+			require.Equal(t, test.want, issuers.SupportsClientIDMetadataDocument(test.supported, test.methods))
 		})
 	}
 }
