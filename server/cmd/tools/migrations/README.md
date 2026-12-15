@@ -34,6 +34,7 @@ guide documents the flags, output, and recovery.
 | MCP sign-ins with an old default length moved to the current defaults       | [MCP_SIGN_IN_DEFAULTS_MIGRATION.md](./MCP_SIGN_IN_DEFAULTS_MIGRATION.md)                 |
 | Catalogue entry of remote MCP servers installed before it was recorded      | [REMOTE_MCP_CATALOGUE_ORIGIN_BACKFILL.md](./REMOTE_MCP_CATALOGUE_ORIGIN_BACKFILL.md)     |
 | `remote_sessions` stored deadlines from each client's session limits        | [REMOTE_SESSION_DEADLINES_BACKFILL.md](./REMOTE_SESSION_DEADLINES_BACKFILL.md)           |
+| Deprecated `mcp_metadata.header_display_names` labels checked against rules | [HEADER_DISPLAY_NAMES_MIGRATION.md](./HEADER_DISPLAY_NAMES_MIGRATION.md)                 |
 
 ## ClickHouse data repairs
 

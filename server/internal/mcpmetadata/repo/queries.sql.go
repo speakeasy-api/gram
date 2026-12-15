@@ -74,19 +74,6 @@ func (q *Queries) GetHeaderDisplayNames(ctx context.Context, arg GetHeaderDispla
 	return header_display_names, err
 }
 
-const getHeaderDisplayNamesByMcpServerID = `-- name: GetHeaderDisplayNamesByMcpServerID :one
-SELECT header_display_names
-FROM mcp_metadata
-WHERE mcp_server_id = $1
-`
-
-func (q *Queries) GetHeaderDisplayNamesByMcpServerID(ctx context.Context, mcpServerID uuid.UUID) ([]byte, error) {
-	row := q.db.QueryRow(ctx, getHeaderDisplayNamesByMcpServerID, mcpServerID)
-	var header_display_names []byte
-	err := row.Scan(&header_display_names)
-	return header_display_names, err
-}
-
 const getHeaderDisplayNamesByToolsetIDs = `-- name: GetHeaderDisplayNamesByToolsetIDs :many
 SELECT m.mcp_server_id::uuid AS toolset_id, m.header_display_names
 FROM mcp_metadata m
@@ -298,51 +285,6 @@ type SetDefaultLogoIfUnsetParams struct {
 // their branding/install-page settings the way a full-record upsert would.
 func (q *Queries) SetDefaultLogoIfUnset(ctx context.Context, arg SetDefaultLogoIfUnsetParams) (McpMetadatum, error) {
 	row := q.db.QueryRow(ctx, setDefaultLogoIfUnset, arg.McpServerID, arg.ProjectID, arg.LogoID)
-	var i McpMetadatum
-	err := row.Scan(
-		&i.ID,
-		&i.McpServerID,
-		&i.ProjectID,
-		&i.ExternalDocumentationUrl,
-		&i.ExternalDocumentationText,
-		&i.LogoID,
-		&i.Instructions,
-		&i.HeaderDisplayNames,
-		&i.DefaultEnvironmentID,
-		&i.InstallationOverrideUrl,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const setHeaderDisplayNames = `-- name: SetHeaderDisplayNames :one
-UPDATE mcp_metadata
-SET header_display_names = $1
-WHERE id = $2
-  AND project_id = $3
-RETURNING id,
-          mcp_server_id,
-          project_id,
-          external_documentation_url,
-          external_documentation_text,
-          logo_id,
-          instructions,
-          header_display_names,
-          default_environment_id,
-          installation_override_url,
-          created_at,
-          updated_at
-`
-
-type SetHeaderDisplayNamesParams struct {
-	HeaderDisplayNames []byte
-	ID                 uuid.UUID
-	ProjectID          uuid.UUID
-}
-
-func (q *Queries) SetHeaderDisplayNames(ctx context.Context, arg SetHeaderDisplayNamesParams) (McpMetadatum, error) {
-	row := q.db.QueryRow(ctx, setHeaderDisplayNames, arg.HeaderDisplayNames, arg.ID, arg.ProjectID)
 	var i McpMetadatum
 	err := row.Scan(
 		&i.ID,

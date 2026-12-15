@@ -77,24 +77,6 @@ RETURNING id,
           created_at,
           updated_at;
 
--- name: SetHeaderDisplayNames :one
-UPDATE mcp_metadata
-SET header_display_names = @header_display_names
-WHERE id = @id
-  AND project_id = @project_id
-RETURNING id,
-          mcp_server_id,
-          project_id,
-          external_documentation_url,
-          external_documentation_text,
-          logo_id,
-          instructions,
-          header_display_names,
-          default_environment_id,
-          installation_override_url,
-          created_at,
-          updated_at;
-
 -- name: LockMetadataByBackendID :one
 -- The same match as GetMetadataByBackendID.
 SELECT id,
@@ -134,11 +116,6 @@ FROM mcp_metadata m
 WHERE m.project_id = @project_id
   AND m.mcp_server_id = ANY(@toolset_ids::uuid[])
   AND EXISTS (SELECT 1 FROM mcp_servers s WHERE s.id = m.mcp_server_id AND s.toolset_id = s.id AND s.project_id = m.project_id);
-
--- name: GetHeaderDisplayNamesByMcpServerID :one
-SELECT header_display_names
-FROM mcp_metadata
-WHERE mcp_server_id = @mcp_server_id;
 
 -- name: ListEnvironmentConfigs :many
 SELECT id,

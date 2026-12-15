@@ -66,6 +66,14 @@ func validateVariableName(variableName string) error {
 	return nil
 }
 
+// IsValidHeaderDisplayName reports whether displayName is at most
+// maxHeaderDisplayNameLength characters and is empty or selects an
+// MCP-<display name> request header that is an RFC 9110 token.
+func IsValidHeaderDisplayName(displayName string) bool {
+	return utf8.RuneCountInString(displayName) <= maxHeaderDisplayNameLength &&
+		(displayName == "" || isHTTPToken(httpheaders.VariableHeaderName(displayName)))
+}
+
 // validateHeaderDisplayName checks a header display name. The display name
 // selects the MCP-<display name> request header, so that header must be an
 // RFC 9110 token.
@@ -74,7 +82,7 @@ func validateHeaderDisplayName(variableName string, headerDisplayName *string) e
 		return nil
 	}
 	displayName := *headerDisplayName
-	if utf8.RuneCountInString(displayName) > maxHeaderDisplayNameLength || (displayName != "" && !isHTTPToken(httpheaders.VariableHeaderName(displayName))) {
+	if !IsValidHeaderDisplayName(displayName) {
 		return fmt.Errorf("header display name %q for variable %q must be at most %d characters and form a valid HTTP header name: letters, digits, spaces and !#$%%&'*+-.^_`|~", displayName, variableName, maxHeaderDisplayNameLength)
 	}
 	return nil
