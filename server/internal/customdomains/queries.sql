@@ -488,6 +488,72 @@ SET
 WHERE id = @id
   AND deleted IS TRUE;
 
+-- name: ClearAdoptedCustomDomainResourceNames :exec
+-- Clears the stored resource names of deleted predecessor rows for a hostname
+-- once the live verified owner's Apply has rewritten those resources with its
+-- own custom domain ID. Only the listed predecessors whose stored names match
+-- the applied names are cleared.
+UPDATE custom_domains
+SET
+    ingress_name = NULL,
+    cert_secret_name = NULL,
+    updated_at = clock_timestamp()
+WHERE domain = @domain
+  AND id = ANY(@predecessor_ids::uuid[])
+  AND deleted IS TRUE
+  AND (
+    (NULLIF(@ingress_name::text, '') IS NOT NULL AND ingress_name = @ingress_name::text)
+    OR (NULLIF(@cert_secret_name::text, '') IS NOT NULL AND cert_secret_name = @cert_secret_name::text)
+  );
+
+-- name: ListDeletedCustomDomainsWithResourceNamesByDomain :many
+-- Lists deleted rows for a hostname, other than the given row, that still
+-- store Kubernetes resource names because their cleanup has not completed.
+SELECT *
+FROM custom_domains
+WHERE domain = @domain
+  AND id <> @exclude_id
+  AND deleted IS TRUE
+  AND (
+    (ingress_name IS NOT NULL AND ingress_name <> '')
+    OR (cert_secret_name IS NOT NULL AND cert_secret_name <> '')
+  )
+ORDER BY id;
+
+-- name: GetDeletedCustomDomainByIDAndOrganization :one
+-- Finds a specific tombstoned custom domain, with or without stored resource
+-- names, so exact-target staff retries can redispatch its cleanup.
+SELECT *
+FROM custom_domains
+WHERE id = @id
+  AND organization_id = @organization_id
+  AND deleted IS TRUE;
+
+-- name: RecordDeletedCustomDomainHandoffNames :execrows
+-- Records hostname-derived resource names on a deleted row that stores none,
+-- while a live verified claim on the hostname has yet to take over resources
+-- that may carry this row's ID. The names keep the cleanup obligation until
+-- that claim's Apply clears them or its own cleanup removes the binding.
+UPDATE custom_domains
+SET
+    ingress_name = @ingress_name,
+    cert_secret_name = @cert_secret_name,
+    updated_at = clock_timestamp()
+WHERE id = @id
+  AND deleted IS TRUE
+  AND (ingress_name IS NULL OR ingress_name = '')
+  AND (cert_secret_name IS NULL OR cert_secret_name = '');
+
+-- name: HasDeletedCustomDomainForOrganization :one
+-- Reports whether an organization has a deleted row for a hostname.
+SELECT EXISTS (
+  SELECT 1
+  FROM custom_domains
+  WHERE domain = @domain
+    AND organization_id = @organization_id
+    AND deleted IS TRUE
+) AS has_deleted;
+
 -- name: UpdateCustomDomainIPAllowlist :one
 UPDATE custom_domains
 SET

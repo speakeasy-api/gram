@@ -211,10 +211,9 @@ func (c *CustomDomainIngress) ReconcileCustomDomain(ctx context.Context, args Re
 
 	provisioner := c.provisionerFactory.Provisioner(kind)
 	if desired.Deleted {
-		// No names on tombstone = never applied or already cleaned: deletion checkpoints derived identity only when resources may exist. Never re-derive here — hostname reuse would delete a successor domain's live resources.
 		if (!desired.IngressName.Valid || desired.IngressName.String == "") &&
 			(!desired.CertSecretName.Valid || desired.CertSecretName.String == "") {
-			return nil
+			return c.cleanupUnrecordedTombstone(ctx, provisioner, desired)
 		}
 		replacement, shared, claimErr := c.liveClaimSharingResources(ctx, desired.ID, desired.Domain, desired.IngressName.String, desired.CertSecretName.String)
 		switch {
@@ -225,13 +224,15 @@ func (c *CustomDomainIngress) ReconcileCustomDomain(ctx context.Context, args Re
 				attr.SlogCustomDomainProvisionerKind(string(kind)),
 				attr.SlogURLDomain(desired.Domain),
 			)
-			if replacement.Verified && c.reconcileDispatch != nil {
-				if err := c.reconcileDispatch(ctx, replacement.ID); err != nil {
-					return oops.E(oops.CodeUnexpected, err, "dispatch replacement custom domain reconciliation").LogError(ctx, c.logger)
-				}
-			}
+			return c.handOffToReplacement(ctx, desired.ID, desired.IngressName.String, desired.CertSecretName.String, replacement, false)
 		default:
-			if err := provisioner.Delete(ctx, desired.IngressName.String, desired.CertSecretName.String, owner); err != nil {
+			// Another deleted claim's binding still on this hostname, for
+			// example a predecessor whose handoff to this claim never
+			// completed, can hold the primary ingress, so it goes first.
+			if err := c.removeOtherTombstoneBindings(ctx, desired.ID, desired.Domain); err != nil {
+				return oops.E(oops.CodeUnexpected, err, "remove other deleted custom domain resources").LogError(ctx, c.logger)
+			}
+			if err := c.deleteTombstoneBinding(ctx, provisioner, desired.ID, desired.Domain, desired.IngressName.String, desired.CertSecretName.String); err != nil {
 				return oops.E(oops.CodeUnexpected, err, "delete custom domain resource").LogError(ctx, c.logger)
 			}
 		}
@@ -253,6 +254,14 @@ func (c *CustomDomainIngress) ReconcileCustomDomain(ctx context.Context, args Re
 		return nil
 	}
 
+	// Deleted claims on this hostname whose stored names this claim does not
+	// bind, for example a legacy pending claim removed at verification, can
+	// keep a public Ingress that collides with this claim's at admission.
+	// Remove them first; bindings this claim shares are taken over by Apply.
+	if err := c.removeOtherTombstoneBindings(ctx, desired.ID, desired.Domain); err != nil {
+		return oops.E(oops.CodeUnexpected, err, "remove deleted custom domain resources before apply").LogError(ctx, c.logger)
+	}
+
 	predecessorIDs, err := c.domains.ListDeletedCustomDomainIDsByDomain(ctx, desired.Domain)
 	if err != nil {
 		return oops.E(oops.CodeUnexpected, err, "list deleted predecessor custom domains").LogError(ctx, c.logger)
@@ -260,6 +269,11 @@ func (c *CustomDomainIngress) ReconcileCustomDomain(ctx context.Context, args Re
 	config.PredecessorIDs = predecessorIDs
 
 	result, err := provisioner.Apply(ctx, config)
+	if errors.Is(err, k8s.ErrPrimaryIngressMissing) {
+		// A concurrent cleanup removed the primary mid-Apply. Keep every stored
+		// name and retry.
+		return oops.E(oops.CodeUnexpected, err, "apply custom domain route").LogError(ctx, c.logger)
+	}
 	if errors.Is(err, k8s.ErrResourceOwnershipConflict) || errors.Is(err, k8s.ErrClaimNotLiveOwner) {
 		state, stateErr := c.loadClaimOwnership(ctx, desired.ID, desired.OrganizationID, desired.Domain)
 		if stateErr == nil && !state.liveOwner {
@@ -280,6 +294,9 @@ func (c *CustomDomainIngress) ReconcileCustomDomain(ctx context.Context, args Re
 	if err != nil {
 		return oops.E(oops.CodeUnexpected, err, "apply custom domain route").LogError(ctx, c.logger)
 	}
+	if err := c.clearAdoptedPredecessorNames(ctx, desired.Domain, predecessorIDs, result); err != nil {
+		return err
+	}
 	persisted, err := c.domains.UpdateCustomDomainResourceNames(ctx, customdomainsRepo.UpdateCustomDomainResourceNamesParams{
 		IngressName:     conv.ToPGText(result.ResourceName),
 		CertSecretName:  conv.PtrToPGText(conv.PtrEmpty(result.SecretName)),
@@ -299,19 +316,7 @@ func (c *CustomDomainIngress) ReconcileCustomDomain(ctx context.Context, args Re
 				attr.SlogCustomDomainProvisionerKind(string(kind)),
 				attr.SlogURLDomain(desired.Domain),
 			)
-			if replacement.Verified {
-				if c.reconcileDispatch != nil {
-					if err := c.reconcileDispatch(ctx, replacement.ID); err != nil {
-						return oops.E(oops.CodeUnexpected, err, "dispatch replacement custom domain reconciliation").LogError(ctx, c.logger)
-					}
-				} else if err := c.restoreVerifiedReplacementRoute(ctx, replacement.ID, replacement.OrganizationID); err != nil {
-					return err
-				}
-			}
-			if err := c.domains.ClearDeletedCustomDomainResourceNames(ctx, desired.ID); err != nil {
-				return oops.E(oops.CodeUnexpected, err, "clear deleted custom domain resource names").LogError(ctx, c.logger)
-			}
-			return nil
+			return c.handOffToReplacement(ctx, desired.ID, result.ResourceName, result.SecretName, replacement, true)
 		default:
 			c.logger.InfoContext(ctx, "custom domain deletion won during apply; removing applied resource",
 				attr.SlogCustomDomainProvisionerKind(string(kind)),
@@ -386,7 +391,7 @@ func (c *CustomDomainIngress) restoreVerifiedReplacementRoute(ctx context.Contex
 	if err != nil {
 		return oops.E(oops.CodeUnexpected, err, "list deleted predecessor custom domains").LogError(ctx, c.logger)
 	}
-	if _, err := c.provisionerFactory.Provisioner(kind).Apply(ctx, k8s.RouteConfig{
+	result, err := c.provisionerFactory.Provisioner(kind).Apply(ctx, k8s.RouteConfig{
 		CustomDomainID: desired.ID,
 		PredecessorIDs: predecessorIDs,
 		Domain:         desired.Domain,
@@ -395,13 +400,169 @@ func (c *CustomDomainIngress) restoreVerifiedReplacementRoute(ctx context.Contex
 		IPAllowlist:    desired.IpAllowlist,
 		RootTarget:     rootTarget,
 		VerifyOwner:    c.liveOwnerCheck(desired.ID, desired.OrganizationID, desired.Domain),
-	}); err != nil {
+	})
+	if err != nil {
 		if errors.Is(err, k8s.ErrClaimNotLiveOwner) {
 			return nil
 		}
 		return oops.E(oops.CodeUnexpected, err, "restore replacement custom domain route").LogError(ctx, c.logger)
 	}
+	return c.clearAdoptedPredecessorNames(ctx, desired.Domain, predecessorIDs, result)
+}
+
+// handOffToReplacement handles a deleted claim whose stored resource names a
+// live replacement claim binds. The tombstone keeps its names until the
+// replacement's Apply has rewritten the resources with its own custom domain
+// ID, so a replacement that is deleted or loses verification before then
+// leaves the resources with a cleanup owner. Names the replacement already
+// stores were written by a completed Apply, so they are cleared here.
+// restoreInline applies a verified replacement's route in this activity when
+// no reconcile dispatcher is configured.
+func (c *CustomDomainIngress) handOffToReplacement(ctx context.Context, tombstoneID uuid.UUID, ingressName, secretName string, replacement customdomainsRepo.CustomDomain, restoreInline bool) error {
+	if replacement.Verified {
+		switch {
+		case c.reconcileDispatch != nil:
+			if err := c.reconcileDispatch(ctx, replacement.ID); err != nil {
+				return oops.E(oops.CodeUnexpected, err, "dispatch replacement custom domain reconciliation").LogError(ctx, c.logger)
+			}
+		case restoreInline:
+			if err := c.restoreVerifiedReplacementRoute(ctx, replacement.ID, replacement.OrganizationID); err != nil {
+				return err
+			}
+		}
+	}
+	if !replacementStoresNames(replacement, ingressName, secretName) {
+		return nil
+	}
+	if err := c.domains.ClearDeletedCustomDomainResourceNames(ctx, tombstoneID); err != nil {
+		return oops.E(oops.CodeUnexpected, err, "clear deleted custom domain resource names").LogError(ctx, c.logger)
+	}
 	return nil
+}
+
+// replacementStoresNames reports whether a live claim stores one of the given
+// resource names, which it does only after an Apply that wrote them succeeded.
+func replacementStoresNames(replacement customdomainsRepo.CustomDomain, ingressName, secretName string) bool {
+	return (ingressName != "" && replacement.IngressName.Valid && replacement.IngressName.String == ingressName) ||
+		(secretName != "" && replacement.CertSecretName.Valid && replacement.CertSecretName.String == secretName)
+}
+
+// clearAdoptedPredecessorNames clears the stored names of deleted predecessor
+// rows that bind the resources a successful Apply just rewrote with the live
+// owner's custom domain ID. Their cleanup has nothing left to remove.
+func (c *CustomDomainIngress) clearAdoptedPredecessorNames(ctx context.Context, domain string, predecessorIDs []uuid.UUID, result k8s.SetupResult) error {
+	if len(predecessorIDs) == 0 || (result.ResourceName == "" && result.SecretName == "") {
+		return nil
+	}
+	if err := c.domains.ClearAdoptedCustomDomainResourceNames(ctx, customdomainsRepo.ClearAdoptedCustomDomainResourceNamesParams{
+		Domain:         domain,
+		PredecessorIds: predecessorIDs,
+		IngressName:    result.ResourceName,
+		CertSecretName: result.SecretName,
+	}); err != nil {
+		return oops.E(oops.CodeUnexpected, err, "clear adopted predecessor custom domain resource names").LogError(ctx, c.logger)
+	}
+	return nil
+}
+
+// cleanupUnrecordedTombstone handles a deleted claim that stores no resource
+// names. An Apply interrupted before it stored names can still have created
+// the hostname-derived ingresses with this claim's ID, so they are removed when
+// no live claim binds the derived names. Only ingresses annotated with exactly
+// this claim's ID are removed. Other deleted claims' pending bindings on the
+// hostname are removed first, so a withdrawn handoff recipient does not leave
+// its predecessor's resources behind.
+func (c *CustomDomainIngress) cleanupUnrecordedTombstone(ctx context.Context, provisioner k8s.CustomDomainProvisioner, desired customdomainsRepo.GetCustomDomainRouteConfigRow) error {
+	if err := c.removeOtherTombstoneBindings(ctx, desired.ID, desired.Domain); err != nil {
+		return oops.E(oops.CodeUnexpected, err, "remove other deleted custom domain resources").LogError(ctx, c.logger)
+	}
+	ingressName, secretName, err := k8s.ResourceNamesForBinding(desired.Domain, "")
+	if err != nil {
+		c.logger.WarnContext(ctx, "skipping unrecorded custom domain resource cleanup: hostname has no derivable resource names",
+			attr.SlogURLDomain(desired.Domain),
+			attr.SlogError(err),
+		)
+		return nil
+	}
+	replacement, shared, err := c.liveClaimSharingResources(ctx, desired.ID, desired.Domain, ingressName, secretName)
+	if err != nil {
+		return oops.E(oops.CodeUnexpected, err, "check live custom domain resource ownership").LogError(ctx, c.logger)
+	}
+	if shared {
+		if !replacement.Verified || replacementStoresNames(replacement, ingressName, secretName) {
+			// The live claim has already applied, so any ingress at the
+			// derived names carries its ID.
+			return nil
+		}
+		// The verified claim has not applied yet and would take over ingresses
+		// carrying this row's ID. Record the derived names so this row keeps a
+		// cleanup obligation if that claim is removed before it applies.
+		if _, err := c.domains.RecordDeletedCustomDomainHandoffNames(ctx, customdomainsRepo.RecordDeletedCustomDomainHandoffNamesParams{
+			IngressName:    conv.ToPGText(ingressName),
+			CertSecretName: conv.ToPGText(secretName),
+			ID:             desired.ID,
+		}); err != nil {
+			return oops.E(oops.CodeUnexpected, err, "record deleted custom domain handoff names").LogError(ctx, c.logger)
+		}
+		return c.handOffToReplacement(ctx, desired.ID, ingressName, secretName, replacement, false)
+	}
+	if err := provisioner.DeleteUnrecordedBinding(ctx, k8s.ResourceOwner{
+		CustomDomainID: desired.ID,
+		Domain:         desired.Domain,
+	}); err != nil {
+		return oops.E(oops.CodeUnexpected, err, "delete unrecorded custom domain resource").LogError(ctx, c.logger)
+	}
+	return nil
+}
+
+// removeOtherTombstoneBindings removes the Kubernetes resources still recorded
+// on deleted claims for a hostname, other than excludeID, and clears their
+// stored names. A binding a live claim shares is skipped: the live claim's
+// Apply takes it over. Each delete is scoped to the deleted claim's own custom
+// domain ID. A binding whose resources belong to another claim is logged and
+// left in place so it cannot block the caller; other failures are returned
+// for retry.
+func (c *CustomDomainIngress) removeOtherTombstoneBindings(ctx context.Context, excludeID uuid.UUID, domain string) error {
+	tombstones, err := c.domains.ListDeletedCustomDomainsWithResourceNamesByDomain(ctx, customdomainsRepo.ListDeletedCustomDomainsWithResourceNamesByDomainParams{
+		Domain:    domain,
+		ExcludeID: excludeID,
+	})
+	if err != nil {
+		return fmt.Errorf("list deleted custom domains with resource names: %w", err)
+	}
+	var errs error
+	for _, tombstone := range tombstones {
+		_, shared, err := c.liveClaimSharingResources(ctx, tombstone.ID, tombstone.Domain, tombstone.IngressName.String, tombstone.CertSecretName.String)
+		if err != nil {
+			errs = errors.Join(errs, err)
+			continue
+		}
+		if shared {
+			continue
+		}
+		kind := k8s.ProvisionerKind(tombstone.ProvisionerKind)
+		if kind == "" {
+			kind = k8s.ProvisionerKindIngress
+		}
+		if err := c.deleteTombstoneBinding(ctx, c.provisionerFactory.Provisioner(kind), tombstone.ID, tombstone.Domain, tombstone.IngressName.String, tombstone.CertSecretName.String); err != nil {
+			// Ownership conflicts mean those objects belong to another claim
+			// and are left in place. Any other failure in the same delete is
+			// returned for retry, and the names are kept either way.
+			if retryable := withoutOwnershipConflicts(err); retryable != nil {
+				errs = errors.Join(errs, fmt.Errorf("delete resources of deleted custom domain %s: %w", tombstone.ID, retryable))
+			} else {
+				c.logger.WarnContext(ctx, "leaving deleted custom domain resources that belong to another claim",
+					attr.SlogURLDomain(tombstone.Domain),
+					attr.SlogError(err),
+				)
+			}
+			continue
+		}
+		if err := c.domains.ClearDeletedCustomDomainResourceNames(ctx, tombstone.ID); err != nil {
+			errs = errors.Join(errs, fmt.Errorf("clear resource names of deleted custom domain %s: %w", tombstone.ID, err))
+		}
+	}
+	return errs
 }
 
 // liveClaimSharingResources finds another live custom domain that binds the
@@ -481,6 +642,92 @@ func (c *CustomDomainIngress) liveOwnerCheck(customDomainID uuid.UUID, organizat
 		}
 		return nil
 	}
+}
+
+// withoutOwnershipConflicts drops the ownership-conflict parts of a joined
+// delete error and returns what remains, or nil when every part is a
+// conflict.
+func withoutOwnershipConflicts(err error) error {
+	if err == nil || err == k8s.ErrResourceOwnershipConflict { //nolint:errorlint // the sentinel itself is the leaf being dropped
+		return nil
+	}
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		var remaining error
+		for _, part := range joined.Unwrap() {
+			remaining = errors.Join(remaining, withoutOwnershipConflicts(part))
+		}
+		return remaining
+	}
+	wrapped := errors.Unwrap(err)
+	if wrapped == nil {
+		return err
+	}
+	inner := withoutOwnershipConflicts(wrapped)
+	switch {
+	case inner == nil:
+		return nil
+	case errors.Is(err, k8s.ErrResourceOwnershipConflict):
+		// The chain held a conflict alongside other failures; keep the rest.
+		return inner
+	default:
+		return err
+	}
+}
+
+// deleteTombstoneBinding removes a deleted row's stored binding under the
+// row's own ID. When the full delete would also run the legacy-name sweep
+// while the live verified owner binds a legacy name, only the
+// hostname-derived ingresses carrying exactly this row's ID are removed, so
+// the owner's legacy ingress is never reached.
+func (c *CustomDomainIngress) deleteTombstoneBinding(ctx context.Context, provisioner k8s.CustomDomainProvisioner, tombstoneID uuid.UUID, domain, ingressName, secretName string) error {
+	owner := k8s.ResourceOwner{
+		CustomDomainID: tombstoneID,
+		Domain:         domain,
+	}
+	sweeps, err := c.deleteWouldSweepLiveLegacyBinding(ctx, tombstoneID, domain, ingressName)
+	if err != nil {
+		return err
+	}
+	if sweeps {
+		c.logger.InfoContext(ctx, "removing deleted custom domain binding without the legacy-name sweep: the live owner binds a legacy name",
+			attr.SlogURLDomain(domain),
+		)
+		if err := provisioner.DeleteUnrecordedBinding(ctx, owner); err != nil {
+			return fmt.Errorf("delete derived custom domain resources: %w", err)
+		}
+		return nil
+	}
+	if err := provisioner.Delete(ctx, ingressName, secretName, owner); err != nil {
+		return fmt.Errorf("delete custom domain resources: %w", err)
+	}
+	return nil
+}
+
+// deleteWouldSweepLiveLegacyBinding reports whether deleting a deleted row's
+// binding named ingressName would also run the provisioner's legacy-name
+// sweep for the hostname while the live verified owner binds a name other
+// than the hostname-derived one. The sweep accepts unannotated legacy
+// ingresses by hostname, so it could remove that owner's route.
+func (c *CustomDomainIngress) deleteWouldSweepLiveLegacyBinding(ctx context.Context, tombstoneID uuid.UUID, domain, ingressName string) (bool, error) {
+	derived, err := k8s.SanitizeDomainForK8sName(domain)
+	if err != nil || ingressName != derived {
+		return false, nil
+	}
+	owner, err := c.domains.GetCustomDomainByDomain(ctx, domain)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("load live verified custom domain: %w", err)
+	}
+	if owner.ID == tombstoneID {
+		return false, nil
+	}
+	bound, _, err := k8s.ResourceNamesForBinding(owner.Domain, owner.IngressName.String)
+	if err != nil {
+		return true, nil
+	}
+	return bound != derived, nil
 }
 
 // legacySweepPageSize bounds each page of the legacy resource sweep query.

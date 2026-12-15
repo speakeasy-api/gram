@@ -63,7 +63,7 @@ func seedCustomDomainForMCPTest(t *testing.T, f writeFixture, orgID, domain stri
 	return created
 }
 
-func TestDeleteCustomDomainWriteTool_DeletesPendingClaimAndRejectsRetryAndCrossTenant(t *testing.T) {
+func TestDeleteCustomDomainWriteTool_DeletesPendingClaimRedispatchesRetryAndRejectsCrossTenant(t *testing.T) {
 	t.Parallel()
 
 	f := newWriteFixture(t, "admin_mcp_delete_custom_domain")
@@ -97,9 +97,9 @@ func TestDeleteCustomDomainWriteTool_DeletesPendingClaimAndRejectsRetryAndCrossT
 	require.Equal(t, "pending-a.example.com", receipt.Domain)
 	require.False(t, receipt.VerifiedBefore)
 	require.False(t, receipt.ActivatedBefore)
-	require.False(t, receipt.ReconcileDispatched)
+	require.True(t, receipt.ReconcileDispatched)
 	require.Equal(t, []uuid.UUID{rowA.ID}, lifecycle.terminated)
-	require.Empty(t, lifecycle.reconciled)
+	require.Equal(t, []uuid.UUID{rowA.ID}, lifecycle.reconciled)
 
 	_, err = customdomainsrepo.New(f.db).GetCustomDomainByID(t.Context(), rowA.ID)
 	require.ErrorIs(t, err, pgx.ErrNoRows)
@@ -112,17 +112,34 @@ func TestDeleteCustomDomainWriteTool_DeletesPendingClaimAndRejectsRetryAndCrossT
 	entry, err := audittest.LatestAuditLogByAction(t.Context(), f.db, audit.ActionCustomDomainsDelete)
 	require.NoError(t, err)
 	require.Equal(t, f.orgA, entry.OrganizationID)
+	afterDelete, err := audittest.AuditLogCountByAction(t.Context(), f.db, audit.ActionCustomDomainsDelete)
+	require.NoError(t, err)
 	require.Equal(t, string(audit.SurfaceAdminMCP), *entry.ActingSurface)
 	require.Equal(t, "test-client", *entry.ActingClientID)
 
-	// Retrying the same deletion returns ErrStaleState.
-	_, err = writer.apply(ctx, DeleteCustomDomainInput{
+	// Retrying the same deletion redispatches cleanup without deleting again.
+	retry, err := writer.apply(ctx, DeleteCustomDomainInput{
+		OrganizationID: f.orgA,
+		CustomDomainID: rowA.ID.String(),
+	})
+	require.NoError(t, err)
+	require.True(t, retry.ReconcileDispatched)
+	require.Equal(t, []uuid.UUID{rowA.ID, rowA.ID}, lifecycle.reconciled)
+	afterRetry, err := audittest.AuditLogCountByAction(t.Context(), f.db, audit.ActionCustomDomainsDelete)
+	require.NoError(t, err)
+	require.Equal(t, afterDelete, afterRetry, "a retry writes no second delete audit event")
+
+	// Without a reconcile lifecycle, a retry of a deleted domain is stale.
+	noLifecycle := &customDomainDeleteWriter{
+		runner: f.runner,
+		audit:  audit.NewLogger(),
+		writes: WriteConfig{Enabled: true},
+	}
+	_, err = noLifecycle.apply(ctx, DeleteCustomDomainInput{
 		OrganizationID: f.orgA,
 		CustomDomainID: rowA.ID.String(),
 	})
 	require.ErrorIs(t, err, ErrStaleState)
-	require.Equal(t, 1, countWriteEvents(t, f.db, OperationDeleteCustomDomain, f.orgA, writeEventExecuted))
-	require.Equal(t, 1, countWriteEvents(t, f.db, OperationDeleteCustomDomain, f.orgA, writeEventFailed))
 }
 
 func TestDeleteCustomDomainWriteTool_VerifiedDomainRequiresLifecycleAndDispatchesReconcile(t *testing.T) {

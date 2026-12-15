@@ -19,6 +19,12 @@ var ErrResourceOwnershipConflict = errors.New("kubernetes resource belongs to an
 // Kubernetes resources.
 var ErrClaimNotLiveOwner = errors.New("custom domain claim is not the live verified owner of the hostname")
 
+// ErrPrimaryIngressMissing reports that the primary ingress is absent when an
+// Apply is about to write an auxiliary ingress, for example because a
+// concurrent cleanup removed it. The condition is transient: the caller keeps
+// its stored resource names and retries.
+var ErrPrimaryIngressMissing = errors.New("primary ingress missing before auxiliary write")
+
 type ProvisionerKind string
 
 const ProvisionerKindIngress ProvisionerKind = "ingress"
@@ -114,6 +120,13 @@ type SetupResult struct {
 // and leaves the TLS Secret to garbage collection through its Certificate; secretName is used
 // only for the log line.
 //
+// DeleteUnrecordedBinding removes the hostname-derived primary, root and
+// well-known root ingresses of a deleted custom domain row only when each
+// carries exactly owner's custom domain ID, and leaves every other object in
+// place. It never runs the legacy-name sweep. It serves rows that store no
+// resource names, and derived bindings whose full delete would reach a live
+// owner's legacy ingress.
+//
 // Apply accepts the complete desired route state. It is idempotent: a non-empty
 // allowlist restricts inbound traffic, an empty list removes the restriction,
 // and RootTarget controls whether the custom-domain root route exists.
@@ -122,6 +135,7 @@ type CustomDomainProvisioner interface {
 	Apply(ctx context.Context, config RouteConfig) (SetupResult, error)
 	Get(ctx context.Context, resourceName string) error
 	Delete(ctx context.Context, resourceName, secretName string, owner ResourceOwner) error
+	DeleteUnrecordedBinding(ctx context.Context, owner ResourceOwner) error
 }
 
 // LegacyBindingCandidate is a live verified custom domain whose Kubernetes

@@ -23,7 +23,8 @@ func NewStubProvisioner(kind ProvisionerKind, logger *slog.Logger) *StubProvisio
 
 // StubCall records a single invocation of a StubProvisioner method.
 type StubCall struct {
-	// Method is the provisioner method name ("Apply", "Get", or "Delete").
+	// Method is the provisioner method name ("Apply", "Get", "Delete", or
+	// "DeleteUnrecordedBinding").
 	Method string
 
 	// CustomDomainID is the owning custom domain row ID when provided.
@@ -90,6 +91,20 @@ func (p *StubProvisioner) Delete(ctx context.Context, resourceName, secretName s
 		RootTarget:     nil,
 	})
 	p.logger.InfoContext(ctx, "stub provisioner: delete (no-op)", attr.SlogResourceName(resourceName))
+	return nil
+}
+
+func (p *StubProvisioner) DeleteUnrecordedBinding(ctx context.Context, owner ResourceOwner) error {
+	p.calls = append(p.calls, StubCall{
+		Method:         "DeleteUnrecordedBinding",
+		CustomDomainID: owner.CustomDomainID,
+		Domain:         owner.Domain,
+		ResourceName:   "",
+		SecretName:     "",
+		IPAllowlist:    nil,
+		RootTarget:     nil,
+	})
+	p.logger.InfoContext(ctx, "stub provisioner: delete unrecorded binding (no-op)", attr.SlogURLDomain(owner.Domain))
 	return nil
 }
 

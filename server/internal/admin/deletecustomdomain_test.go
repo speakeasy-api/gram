@@ -60,7 +60,7 @@ func withAdminOperatorContext(ctx context.Context) context.Context {
 	})
 }
 
-func TestDeleteCustomDomain_DeletesPendingClaimWithoutReconcile(t *testing.T) {
+func TestDeleteCustomDomain_DeletesPendingClaimAndDispatchesUnrecordedCleanup(t *testing.T) {
 	t.Parallel()
 
 	ctx, svc, conn := newTestAdminService(t)
@@ -86,10 +86,11 @@ func TestDeleteCustomDomain_DeletesPendingClaimWithoutReconcile(t *testing.T) {
 	require.False(t, res.Verified)
 	require.False(t, res.Activated)
 	require.Equal(t, 0, res.DeletedEndpointCount)
-	require.False(t, res.ReconcileDispatched)
+	require.True(t, res.ReconcileDispatched)
 
 	require.Equal(t, []uuid.UUID{domainID}, lifecycle.terminatedIDs)
-	require.Empty(t, lifecycle.reconciledIDs, "pending unverified claims must not dispatch Kubernetes reconciliation")
+	// The tombstone reconcile removes only ingresses carrying this row's ID.
+	require.Equal(t, []uuid.UUID{domainID}, lifecycle.reconciledIDs)
 
 	_, err = customdomainsrepo.New(conn).GetCustomDomainByID(ctx, domainID)
 	require.ErrorIs(t, err, pgx.ErrNoRows)

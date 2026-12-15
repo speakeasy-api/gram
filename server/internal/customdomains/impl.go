@@ -991,9 +991,18 @@ func (s *Service) DeleteDomain(ctx context.Context, _ *gen.DeleteDomainPayload) 
 		s.logger.WarnContext(ctx, "failed to terminate custom domain registration workflow", attr.SlogError(err), attr.SlogURLDomain(domain.Domain))
 	}
 
-	if needsReconcile {
+	switch {
+	case needsReconcile:
 		if err := s.reconcileCustomDomain(ctx, domain.ID); err != nil {
 			return err
+		}
+	case domain.ProvisionerKind == "" || domain.ProvisionerKind == string(k8s.ProvisionerKindIngress):
+		// An Apply interrupted before it stored resource names can leave
+		// hostname-derived ingresses carrying this row's ID. The tombstone
+		// reconcile removes only ingresses annotated with exactly this ID, so
+		// it runs in the background without holding up the response.
+		if _, err := s.temporalClient.ExecuteCustomDomainReconcile(ctx, domain.ID); err != nil {
+			s.logger.WarnContext(ctx, "failed to start unrecorded custom domain resource cleanup", attr.SlogError(err), attr.SlogURLDomain(domain.Domain))
 		}
 	}
 

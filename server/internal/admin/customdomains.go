@@ -115,7 +115,20 @@ func DeleteCustomDomainTx(
 			OrganizationID: organizationID,
 		})
 		if errors.Is(tombstoneErr, pgx.ErrNoRows) {
-			return zero, ErrCustomDomainNotFound
+			// A tombstone without stored names can still hold ingresses left by
+			// an interrupted Apply, so a retry redispatches its ID-scoped
+			// cleanup when reconciliation is available.
+			if !canReconcile {
+				return zero, ErrCustomDomainNotFound
+			}
+			tombstone, tombstoneErr = domainsRepo.GetDeletedCustomDomainByIDAndOrganization(ctx, customdomainsrepo.GetDeletedCustomDomainByIDAndOrganizationParams{
+				ID:             customDomainID,
+				OrganizationID: organizationID,
+			})
+			if errors.Is(tombstoneErr, pgx.ErrNoRows) ||
+				(tombstoneErr == nil && tombstone.ProvisionerKind != "" && tombstone.ProvisionerKind != string(k8s.ProvisionerKindIngress)) {
+				return zero, ErrCustomDomainNotFound
+			}
 		}
 		if tombstoneErr != nil {
 			return zero, fmt.Errorf("load pending custom domain tombstone: %w", tombstoneErr)
@@ -227,13 +240,18 @@ func DeleteCustomDomainTx(
 		}
 	}
 
+	// Without stored names, an Apply interrupted before it stored them can
+	// still have left hostname-derived ingresses carrying this row's ID. The
+	// tombstone reconcile removes only ingresses annotated with exactly this ID,
+	// so it runs whenever reconciliation is available.
+	isIngress := domain.ProvisionerKind == "" || domain.ProvisionerKind == string(k8s.ProvisionerKindIngress)
 	return DeletedCustomDomain{
 		ID:                   domain.ID,
 		OrganizationID:       organizationID,
 		Domain:               domain.Domain,
 		Verified:             domain.Verified,
 		Activated:            domain.Activated,
-		NeedsReconcile:       needsReconcile,
+		NeedsReconcile:       needsReconcile || (canReconcile && isIngress),
 		DeletedEndpointCount: len(deletedEndpoints),
 	}, nil
 }

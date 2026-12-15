@@ -16,7 +16,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/plugins"
 )
 
-const customDomainDeleteSideEffects = "Soft-deletes the custom domain and any attached MCP endpoints, records tenant audit events with admin_mcp acting surface, terminates any running verification workflow, and dispatches Kubernetes cleanup reconciliation when the domain was verified or provisioned."
+const customDomainDeleteSideEffects = "Soft-deletes the custom domain and any attached MCP endpoints, records tenant audit events with admin_mcp acting surface, terminates any running verification workflow, and dispatches Kubernetes cleanup reconciliation. A verified or provisioned domain requires that cleanup; for any other domain it is dispatched when available. Cleanup removes ingresses annotated with this domain's ID, and bindings that other deleted domains on the same hostname still hold, each under its own domain ID. Retrying a deleted domain redispatches its cleanup."
 
 // DeleteCustomDomainInput identifies one exact custom domain row owned by an
 // organization.

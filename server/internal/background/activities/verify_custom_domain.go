@@ -126,7 +126,9 @@ type VerifyCustomDomainArgs struct {
 }
 
 // createLegacyDomainRow preserves the pre-v2 contract for workflows started
-// by the old registration API, which never created the row itself.
+// by the old registration API, which never created the row itself. Under the
+// hostname lock it refuses a hostname verified by another organization, and a
+// hostname this organization has a deleted row for.
 func (d *VerifyCustomDomain) createLegacyDomainRow(ctx context.Context, args VerifyCustomDomainArgs) (customdomainsRepo.CustomDomain, error) {
 	var noRow customdomainsRepo.CustomDomain
 	dbtx, err := d.db.Begin(ctx)
@@ -151,6 +153,19 @@ func (d *VerifyCustomDomain) createLegacyDomainRow(ctx context.Context, args Ver
 		return noRow, newCustomDomainInvalidError(ctx, d.logger, errors.New("custom domain identity mismatch"), "custom domain does not match this registration")
 	} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return noRow, fmt.Errorf("check verified custom domain: %w", err)
+	}
+	// A deleted row for this organization and hostname is a durable deletion
+	// marker: the claim this legacy workflow registered may be that row, so the
+	// workflow stops instead of recreating a claim that was deleted.
+	deleted, err := cdr.HasDeletedCustomDomainForOrganization(ctx, customdomainsRepo.HasDeletedCustomDomainForOrganizationParams{
+		Domain:         args.Domain,
+		OrganizationID: args.OrgID,
+	})
+	if err != nil {
+		return noRow, fmt.Errorf("check deleted custom domain: %w", err)
+	}
+	if deleted {
+		return noRow, newCustomDomainInvalidError(ctx, d.logger, errors.New("custom domain deleted"), "custom domain no longer exists")
 	}
 	domain, err := cdr.CreateCustomDomain(ctx, customdomainsRepo.CreateCustomDomainParams{
 		OrganizationID:  args.OrgID,
@@ -318,7 +333,11 @@ func (d *VerifyCustomDomain) Do(ctx context.Context, args VerifyCustomDomainArgs
 		return noResult, oops.E(oops.CodeUnexpected, err, "lock competing unverified custom domains").LogError(ctx, d.logger)
 	}
 	for _, pending := range competing {
-		if err := d.softDeleteAndAuditPendingClaim(ctx, dbtx, pending); err != nil {
+		// A competing claim with stored resource names (provisioned before
+		// verification gated Kubernetes writes) is deleted too. Its tombstone
+		// keeps the names, and this claim's reconcile removes that binding,
+		// scoped to the deleted claim's ID, before it applies its own route.
+		if err := d.softDeleteAndAuditPendingClaim(ctx, dbtx, pending, true); err != nil {
 			return noResult, oops.E(oops.CodeUnexpected, err, "remove competing custom domain claim").LogError(ctx, d.logger)
 		}
 	}
@@ -368,7 +387,7 @@ func (d *VerifyCustomDomain) ExpirePending(ctx context.Context, args VerifyCusto
 		}, nil
 	}
 
-	if err := d.softDeleteAndAuditPendingClaim(ctx, dbtx, pending); err != nil {
+	if err := d.softDeleteAndAuditPendingClaim(ctx, dbtx, pending, false); err != nil {
 		return zero, fmt.Errorf("expire pending custom domain: %w", err)
 	}
 
@@ -378,9 +397,13 @@ func (d *VerifyCustomDomain) ExpirePending(ctx context.Context, args VerifyCusto
 	return zero, nil
 }
 
-func (d *VerifyCustomDomain) softDeleteAndAuditPendingClaim(ctx context.Context, dbtx pgx.Tx, pending customdomainsRepo.CustomDomain) error {
-	if (pending.IngressName.Valid && pending.IngressName.String != "") ||
-		(pending.CertSecretName.Valid && pending.CertSecretName.String != "") {
+// softDeleteAndAuditPendingClaim soft-deletes one unverified claim and records
+// the audit events. A claim pinned by an active network ingress is kept. A
+// claim with stored resource names is kept unless includeProvisioned is set;
+// its tombstone then keeps the names for cleanup.
+func (d *VerifyCustomDomain) softDeleteAndAuditPendingClaim(ctx context.Context, dbtx pgx.Tx, pending customdomainsRepo.CustomDomain, includeProvisioned bool) error {
+	if !includeProvisioned && ((pending.IngressName.Valid && pending.IngressName.String != "") ||
+		(pending.CertSecretName.Valid && pending.CertSecretName.String != "")) {
 		d.logger.WarnContext(ctx, "skipping automatic deletion of pending custom domain with persisted resource names",
 			attr.SlogOrganizationID(pending.OrganizationID),
 			attr.SlogURLDomain(pending.Domain),

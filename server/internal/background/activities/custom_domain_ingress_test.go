@@ -87,6 +87,15 @@ func (p *blockingProvisioner) Delete(_ context.Context, resourceName, secretName
 	return nil
 }
 
+func (p *blockingProvisioner) DeleteUnrecordedBinding(_ context.Context, owner k8s.ResourceOwner) error {
+	p.calls = append(p.calls, k8s.StubCall{
+		Method:         "DeleteUnrecordedBinding",
+		CustomDomainID: owner.CustomDomainID,
+		Domain:         owner.Domain,
+	})
+	return nil
+}
+
 func (p *blockingProvisioner) Calls() []k8s.StubCall {
 	return p.calls
 }
@@ -505,7 +514,7 @@ func TestReconcileCustomDomain_DeleteDuringConvergenceConvergesToDeleted(t *test
 	require.False(t, deleted.CertSecretName.Valid)
 }
 
-func TestReconcileCustomDomain_DeletedWithoutResourcesNoops(t *testing.T) {
+func TestReconcileCustomDomain_DeletedWithoutResourcesRemovesOnlyOwnUnrecordedBinding(t *testing.T) {
 	t.Parallel()
 
 	const orgID = "org-delete-unactivated"
@@ -533,7 +542,11 @@ func TestReconcileCustomDomain_DeletedWithoutResourcesNoops(t *testing.T) {
 	provisioner := k8s.NewStubProvisioner(k8s.ProvisionerKindIngress, logger)
 	reconciler := activities.NewCustomDomainIngress(logger, conn, &stubProvisionerFactory{provisioner: provisioner})
 	require.NoError(t, reconciler.ReconcileCustomDomain(ctx, activities.ReconcileCustomDomainArgs{CustomDomainID: customDomain.ID}))
-	require.Empty(t, provisioner.Calls())
+	calls := provisioner.Calls()
+	require.Len(t, calls, 1)
+	require.Equal(t, "DeleteUnrecordedBinding", calls[0].Method)
+	require.Equal(t, customDomain.ID, calls[0].CustomDomainID)
+	require.Equal(t, "delete-unactivated.example.com", calls[0].Domain)
 }
 
 func TestReconcileCustomDomain_DeletedRetriesDeleteIdempotently(t *testing.T) {
@@ -568,11 +581,15 @@ func TestReconcileCustomDomain_DeletedRetriesDeleteIdempotently(t *testing.T) {
 	for range 2 {
 		require.NoError(t, reconciler.ReconcileCustomDomain(ctx, activities.ReconcileCustomDomainArgs{CustomDomainID: customDomain.ID}))
 	}
+	// The first pass removes the stored binding and clears the names; the
+	// retry finds no names and only probes for ingresses carrying this ID.
 	calls := provisioner.Calls()
-	require.Len(t, calls, 1)
+	require.Len(t, calls, 2)
 	require.Equal(t, "Delete", calls[0].Method)
 	require.Equal(t, "retry-resource", calls[0].ResourceName)
 	require.Equal(t, "retry-secret", calls[0].SecretName)
+	require.Equal(t, "DeleteUnrecordedBinding", calls[1].Method)
+	require.Equal(t, customDomain.ID, calls[1].CustomDomainID)
 
 	deleted, err := customdomainsRepo.New(conn).GetCustomDomainRouteConfig(ctx, customdomainsRepo.GetCustomDomainRouteConfigParams{
 		ID:             customDomain.ID,
@@ -781,7 +798,7 @@ func TestReconcileCustomDomain_DeleteDuringApplyRestoresVerifiedReplacementWitho
 	require.False(t, cleaned.CertSecretName.Valid)
 }
 
-func TestReconcileCustomDomain_HostnameHandoffRetriesReplacementDispatchBeforeClearingTombstone(t *testing.T) {
+func TestReconcileCustomDomain_HostnameHandoffKeepsTombstoneNamesUntilReplacementApplies(t *testing.T) {
 	t.Parallel()
 
 	const oldOrgID = "org-handoff-retry-old"
@@ -859,6 +876,21 @@ func TestReconcileCustomDomain_HostnameHandoffRetriesReplacementDispatchBeforeCl
 	require.NoError(t, reconciler.ReconcileCustomDomain(ctx, activities.ReconcileCustomDomainArgs{CustomDomainID: oldRow.ID}))
 	require.Equal(t, []uuid.UUID{replacement.ID}, dispatched)
 	require.Empty(t, stub.Calls())
+
+	// A dispatched handoff is not complete: the tombstone keeps its names until
+	// the replacement's Apply rewrites the resources with its own ID.
+	pending, err := repo.GetCustomDomainRouteConfig(ctx, customdomainsRepo.GetCustomDomainRouteConfigParams{
+		ID:             oldRow.ID,
+		OrganizationID: oldOrgID,
+	})
+	require.NoError(t, err)
+	require.True(t, pending.IngressName.Valid, "tombstone must keep resource names until the replacement applies")
+
+	require.NoError(t, reconciler.ReconcileCustomDomain(ctx, activities.ReconcileCustomDomainArgs{CustomDomainID: replacement.ID}))
+	calls := stub.Calls()
+	require.NotEmpty(t, calls)
+	require.Equal(t, "Apply", calls[0].Method)
+	require.Equal(t, replacement.ID, calls[0].CustomDomainID)
 
 	cleaned, err := repo.GetCustomDomainRouteConfig(ctx, customdomainsRepo.GetCustomDomainRouteConfigParams{
 		ID:             oldRow.ID,
@@ -939,6 +971,11 @@ func (p *ownerCheckingProvisioner) Delete(_ context.Context, resourceName, secre
 	return nil
 }
 
+func (p *ownerCheckingProvisioner) DeleteUnrecordedBinding(_ context.Context, owner k8s.ResourceOwner) error {
+	p.deletes = append(p.deletes, k8s.StubCall{Method: "DeleteUnrecordedBinding", CustomDomainID: owner.CustomDomainID, Domain: owner.Domain})
+	return nil
+}
+
 func TestReconcileCustomDomain_StaleApplyFailsOwnerCheckAfterReplacementVerifies(t *testing.T) {
 	t.Parallel()
 
@@ -1016,7 +1053,11 @@ func TestReconcileCustomDomain_StaleApplyFailsOwnerCheckAfterReplacementVerifies
 	require.NoError(t, err)
 	require.True(t, stale.Deleted)
 	require.False(t, stale.Activated)
-	require.False(t, stale.IngressName.Valid)
+	// The stale Apply may have written ingresses carrying the old ID, so the
+	// tombstone records the derived names until the replacement applies.
+	derivedName, _, err := k8s.ResourceNamesForBinding(domain, "")
+	require.NoError(t, err)
+	require.Equal(t, derivedName, stale.IngressName.String)
 }
 
 func TestReconcileCustomDomain_StaleApplyDeletedWithoutReplacementCleansUpCheckpointedResources(t *testing.T) {

@@ -77,6 +77,42 @@ func (q *Queries) AssignCustomDomainDNSTargetToken(ctx context.Context, arg Assi
 	return dns_target_token, err
 }
 
+const clearAdoptedCustomDomainResourceNames = `-- name: ClearAdoptedCustomDomainResourceNames :exec
+UPDATE custom_domains
+SET
+    ingress_name = NULL,
+    cert_secret_name = NULL,
+    updated_at = clock_timestamp()
+WHERE domain = $1
+  AND id = ANY($2::uuid[])
+  AND deleted IS TRUE
+  AND (
+    (NULLIF($3::text, '') IS NOT NULL AND ingress_name = $3::text)
+    OR (NULLIF($4::text, '') IS NOT NULL AND cert_secret_name = $4::text)
+  )
+`
+
+type ClearAdoptedCustomDomainResourceNamesParams struct {
+	Domain         string
+	PredecessorIds []uuid.UUID
+	IngressName    string
+	CertSecretName string
+}
+
+// Clears the stored resource names of deleted predecessor rows for a hostname
+// once the live verified owner's Apply has rewritten those resources with its
+// own custom domain ID. Only the listed predecessors whose stored names match
+// the applied names are cleared.
+func (q *Queries) ClearAdoptedCustomDomainResourceNames(ctx context.Context, arg ClearAdoptedCustomDomainResourceNamesParams) error {
+	_, err := q.db.Exec(ctx, clearAdoptedCustomDomainResourceNames,
+		arg.Domain,
+		arg.PredecessorIds,
+		arg.IngressName,
+		arg.CertSecretName,
+	)
+	return err
+}
+
 const clearDeletedCustomDomainResourceNames = `-- name: ClearDeletedCustomDomainResourceNames :exec
 UPDATE custom_domains
 SET
@@ -594,6 +630,55 @@ func (q *Queries) GetCustomDomainRouteConfig(ctx context.Context, arg GetCustomD
 	return i, err
 }
 
+const getDeletedCustomDomainByIDAndOrganization = `-- name: GetDeletedCustomDomainByIDAndOrganization :one
+SELECT id, organization_id, domain, verified, activated, ingress_name, cert_secret_name, provisioner_kind, ip_allowlist, openai_apps_challenge_token, health_status, health_issue, health_checked_at, unhealthy_since, certificate_expires_at, consecutive_failures, dns_target_token, dns_routing_method, dns_configuration_status, dns_checked_at, dns_authorization_verified_at, dns_authorization_checked_at, created_at, updated_at, deleted_at, deleted
+FROM custom_domains
+WHERE id = $1
+  AND organization_id = $2
+  AND deleted IS TRUE
+`
+
+type GetDeletedCustomDomainByIDAndOrganizationParams struct {
+	ID             uuid.UUID
+	OrganizationID string
+}
+
+// Finds a specific tombstoned custom domain, with or without stored resource
+// names, so exact-target staff retries can redispatch its cleanup.
+func (q *Queries) GetDeletedCustomDomainByIDAndOrganization(ctx context.Context, arg GetDeletedCustomDomainByIDAndOrganizationParams) (CustomDomain, error) {
+	row := q.db.QueryRow(ctx, getDeletedCustomDomainByIDAndOrganization, arg.ID, arg.OrganizationID)
+	var i CustomDomain
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Domain,
+		&i.Verified,
+		&i.Activated,
+		&i.IngressName,
+		&i.CertSecretName,
+		&i.ProvisionerKind,
+		&i.IpAllowlist,
+		&i.OpenaiAppsChallengeToken,
+		&i.HealthStatus,
+		&i.HealthIssue,
+		&i.HealthCheckedAt,
+		&i.UnhealthySince,
+		&i.CertificateExpiresAt,
+		&i.ConsecutiveFailures,
+		&i.DnsTargetToken,
+		&i.DnsRoutingMethod,
+		&i.DnsConfigurationStatus,
+		&i.DnsCheckedAt,
+		&i.DnsAuthorizationVerifiedAt,
+		&i.DnsAuthorizationCheckedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+		&i.Deleted,
+	)
+	return i, err
+}
+
 const getEligibleRootMcpEndpoint = `-- name: GetEligibleRootMcpEndpoint :one
 SELECT e.id, e.project_id, e.custom_domain_id, e.mcp_server_id, e.meta_mcp_server_id, e.slug, e.is_domain_root, e.created_at, e.updated_at, e.deleted_at, e.deleted
 FROM mcp_endpoints AS e
@@ -902,6 +987,29 @@ func (q *Queries) GetPendingDeletedCustomDomainByOrganization(ctx context.Contex
 	return i, err
 }
 
+const hasDeletedCustomDomainForOrganization = `-- name: HasDeletedCustomDomainForOrganization :one
+SELECT EXISTS (
+  SELECT 1
+  FROM custom_domains
+  WHERE domain = $1
+    AND organization_id = $2
+    AND deleted IS TRUE
+) AS has_deleted
+`
+
+type HasDeletedCustomDomainForOrganizationParams struct {
+	Domain         string
+	OrganizationID string
+}
+
+// Reports whether an organization has a deleted row for a hostname.
+func (q *Queries) HasDeletedCustomDomainForOrganization(ctx context.Context, arg HasDeletedCustomDomainForOrganizationParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasDeletedCustomDomainForOrganization, arg.Domain, arg.OrganizationID)
+	var has_deleted bool
+	err := row.Scan(&has_deleted)
+	return has_deleted, err
+}
+
 const listActivatedCustomDomainResources = `-- name: ListActivatedCustomDomainResources :many
 SELECT
     d.id,
@@ -1028,6 +1136,73 @@ func (q *Queries) ListDeletedCustomDomainIDsByDomain(ctx context.Context, domain
 			return nil, err
 		}
 		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDeletedCustomDomainsWithResourceNamesByDomain = `-- name: ListDeletedCustomDomainsWithResourceNamesByDomain :many
+SELECT id, organization_id, domain, verified, activated, ingress_name, cert_secret_name, provisioner_kind, ip_allowlist, openai_apps_challenge_token, health_status, health_issue, health_checked_at, unhealthy_since, certificate_expires_at, consecutive_failures, dns_target_token, dns_routing_method, dns_configuration_status, dns_checked_at, dns_authorization_verified_at, dns_authorization_checked_at, created_at, updated_at, deleted_at, deleted
+FROM custom_domains
+WHERE domain = $1
+  AND id <> $2
+  AND deleted IS TRUE
+  AND (
+    (ingress_name IS NOT NULL AND ingress_name <> '')
+    OR (cert_secret_name IS NOT NULL AND cert_secret_name <> '')
+  )
+ORDER BY id
+`
+
+type ListDeletedCustomDomainsWithResourceNamesByDomainParams struct {
+	Domain    string
+	ExcludeID uuid.UUID
+}
+
+// Lists deleted rows for a hostname, other than the given row, that still
+// store Kubernetes resource names because their cleanup has not completed.
+func (q *Queries) ListDeletedCustomDomainsWithResourceNamesByDomain(ctx context.Context, arg ListDeletedCustomDomainsWithResourceNamesByDomainParams) ([]CustomDomain, error) {
+	rows, err := q.db.Query(ctx, listDeletedCustomDomainsWithResourceNamesByDomain, arg.Domain, arg.ExcludeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CustomDomain
+	for rows.Next() {
+		var i CustomDomain
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganizationID,
+			&i.Domain,
+			&i.Verified,
+			&i.Activated,
+			&i.IngressName,
+			&i.CertSecretName,
+			&i.ProvisionerKind,
+			&i.IpAllowlist,
+			&i.OpenaiAppsChallengeToken,
+			&i.HealthStatus,
+			&i.HealthIssue,
+			&i.HealthCheckedAt,
+			&i.UnhealthySince,
+			&i.CertificateExpiresAt,
+			&i.ConsecutiveFailures,
+			&i.DnsTargetToken,
+			&i.DnsRoutingMethod,
+			&i.DnsConfigurationStatus,
+			&i.DnsCheckedAt,
+			&i.DnsAuthorizationVerifiedAt,
+			&i.DnsAuthorizationCheckedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.DeletedAt,
+			&i.Deleted,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -1410,6 +1585,36 @@ func (q *Queries) LockRootMcpEndpointSelection(ctx context.Context, arg LockRoot
 		return nil, err
 	}
 	return items, nil
+}
+
+const recordDeletedCustomDomainHandoffNames = `-- name: RecordDeletedCustomDomainHandoffNames :execrows
+UPDATE custom_domains
+SET
+    ingress_name = $1,
+    cert_secret_name = $2,
+    updated_at = clock_timestamp()
+WHERE id = $3
+  AND deleted IS TRUE
+  AND (ingress_name IS NULL OR ingress_name = '')
+  AND (cert_secret_name IS NULL OR cert_secret_name = '')
+`
+
+type RecordDeletedCustomDomainHandoffNamesParams struct {
+	IngressName    pgtype.Text
+	CertSecretName pgtype.Text
+	ID             uuid.UUID
+}
+
+// Records hostname-derived resource names on a deleted row that stores none,
+// while a live verified claim on the hostname has yet to take over resources
+// that may carry this row's ID. The names keep the cleanup obligation until
+// that claim's Apply clears them or its own cleanup removes the binding.
+func (q *Queries) RecordDeletedCustomDomainHandoffNames(ctx context.Context, arg RecordDeletedCustomDomainHandoffNamesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, recordDeletedCustomDomainHandoffNames, arg.IngressName, arg.CertSecretName, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const setCustomDomainVerified = `-- name: SetCustomDomainVerified :one

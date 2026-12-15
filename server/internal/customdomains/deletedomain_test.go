@@ -307,7 +307,7 @@ func TestDeleteDomain_CheckpointsDerivedNamesWhenApplyNeverPersisted(t *testing.
 	require.False(t, cleaned.CertSecretName.Valid)
 }
 
-func TestDeleteDomain_UnverifiedWithoutResourcesSkipsCheckpointAndReconcile(t *testing.T) {
+func TestDeleteDomain_UnverifiedWithoutResourcesStartsCleanupWithoutCheckpoint(t *testing.T) {
 	t.Parallel()
 
 	ctx, ti := newTestCustomDomainsService(t)
@@ -335,8 +335,13 @@ func TestDeleteDomain_UnverifiedWithoutResourcesSkipsCheckpointAndReconcile(t *t
 		Selector: authz.NewSelector(authz.ScopeOrgAdmin, authCtx.ActiveOrganizationID),
 	})
 
+	// A failure to start the background cleanup does not fail the delete.
+	ti.temporal.reconcileStartErr = errors.New("temporal unavailable")
+
 	require.NoError(t, ti.service.DeleteDomain(ctx, &gen.DeleteDomainPayload{SessionToken: nil}))
-	require.Zero(t, ti.temporal.reconcileCalls)
+	// The cleanup reconcile is started without waiting for it.
+	require.Equal(t, 1, ti.temporal.reconcileCalls)
+	require.Equal(t, domain.ID, ti.temporal.lastReconcileID)
 	require.Empty(t, provisioner.Calls())
 
 	tombstone, err := ti.repo.GetCustomDomainRouteConfig(ctx, cdrepo.GetCustomDomainRouteConfigParams{
@@ -347,6 +352,13 @@ func TestDeleteDomain_UnverifiedWithoutResourcesSkipsCheckpointAndReconcile(t *t
 	require.True(t, tombstone.Deleted)
 	require.False(t, tombstone.IngressName.Valid)
 	require.False(t, tombstone.CertSecretName.Valid)
+
+	// The tombstone reconcile only probes for ingresses carrying this row's ID.
+	require.NoError(t, reconciler.ReconcileCustomDomain(ctx, activities.ReconcileCustomDomainArgs{CustomDomainID: domain.ID}))
+	calls := provisioner.Calls()
+	require.Len(t, calls, 1)
+	require.Equal(t, "DeleteUnrecordedBinding", calls[0].Method)
+	require.Equal(t, domain.ID, calls[0].CustomDomainID)
 }
 
 func TestEnsureCustomDomainResourceNames_NeverRepopulatesTombstone(t *testing.T) {
