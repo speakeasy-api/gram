@@ -1,0 +1,20 @@
+{
+  "server": {
+    "name": "com.microsoft/mcp",
+    "title": "Microsoft MCP Server for IT Admins",
+    "description": "Microsoft's hosted MCP server for administering users, groups, devices, and policies.",
+    "version": "1.0.0",
+    "websiteUrl": "https://learn.microsoft.com/en-us/graph/mcp-server/overview",
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://mcp.svc.cloud.microsoft/admin"
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "documentationUrl": "https://learn.microsoft.com/en-us/graph/mcp-server/get-started"
+    }
+  }
+}
