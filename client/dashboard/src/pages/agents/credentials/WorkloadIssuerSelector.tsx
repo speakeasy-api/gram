@@ -44,6 +44,8 @@ export function WorkloadIssuerSelector({
     setValue: (key, value) =>
       setValues((current) => ({ ...current, [key]: value })),
     agentName: "",
+    agent: null,
+    heldRule: null,
     computed: {},
     servers: [],
     issuerPicker: null,

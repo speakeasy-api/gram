@@ -1,4 +1,6 @@
+import { ClaudeTagSessionCheck } from "./ClaudeTagSessionCheck";
 import { Console, Links, SetupError, VariableField } from "./SetupFields";
+import { savedSignInRule } from "./claudeTagSignIn";
 import type { Connection, PlatformSetup } from "./setupInstructions";
 import { subjectRule, type CatalogEntry } from "./workloadCatalog";
 
@@ -253,7 +255,7 @@ export function claudeTagSetupInstructions(entry: CatalogEntry): PlatformSetup {
         short: "Test in Slack",
         title: "Check it worked",
         phase: "connect",
-        body: () => (
+        body: ({ agent, heldRule }) => (
           <div className="space-y-3 text-sm">
             {/* The shape of the thing to type, which is quicker to copy from
                 than to describe: the mention, then the question. */}
@@ -269,11 +271,14 @@ export function claudeTagSetupInstructions(entry: CatalogEntry): PlatformSetup {
               channel threads.
             </p>
             <p>
-              A channel that signs in appears in Speakeasy under the
-              agent&apos;s sessions. If nothing arrives, check Claude&apos;s
-              error in the thread first — Speakeasy only sees requests that
-              reach it.
+              The checks below update on their own once Claude reaches
+              Speakeasy. If Claude does not sign in, check Claude&apos;s error
+              in the thread first — Speakeasy only sees requests that reach it.
             </p>
+            <ClaudeTagSessionCheck
+              agent={agent}
+              signInRule={savedSignInRule(entry.issuer.value, heldRule)}
+            />
           </div>
         ),
       },

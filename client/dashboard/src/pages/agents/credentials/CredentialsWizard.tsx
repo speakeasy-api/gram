@@ -100,6 +100,7 @@ import {
   valuesFromSubject,
 } from "./workloadCatalog";
 import { useRBAC } from "@/hooks/useRBAC";
+import * as authz from "@/lib/authz.gen";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useServerInventory, type InventoryServer } from "./useServerInventory";
 import { useOwnerConnections } from "./useOwnerConnections";
@@ -391,12 +392,16 @@ export function CredentialsWizard({
   // organization's workload identities, so the choice is offered only to
   // someone who could carry it out.
   const {
+    can,
     hasAllScopes,
     hasAnyScope,
     isLoading: rbacLoading,
     error: rbacError,
   } = useRBAC();
-  const canFederate = hasAllScopes(["workload:write"]);
+  // The organization's workload collection, which is what the server checks
+  // the save against: a grant that reaches every workload but is blocked on
+  // this organization's would offer a save the server then refuses.
+  const canFederate = can(authz.workloads(organization.id).write());
   // A new agent sends hook events from the observability plugin when its
   // creator may grant that. Only confirmed permissions count: a failed grants
   // read must not add a grant that would refuse the whole creation.
@@ -1679,6 +1684,17 @@ export function CredentialsWizard({
     entry: credential === "workload" ? platform : undefined,
     platformKey: credential === "workload" ? platformKey : null,
     agentName: name.trim(),
+    agent:
+      agentID === null
+        ? null
+        : {
+            id: agentID,
+            projectId: scopedProjectID,
+            // An agent this wizard just made is owned by the person who made
+            // it, and an owner may edit it and manage its sign-ins.
+            canEdit: agent?.permissions.write ?? true,
+            canAuthorize: agent?.permissions.authorize ?? true,
+          },
     // Every server the agent calls, URL or not: a project's own issuer
     // overrides the rule for each of them.
     // An existing agent's reach is not known until its grants are read into

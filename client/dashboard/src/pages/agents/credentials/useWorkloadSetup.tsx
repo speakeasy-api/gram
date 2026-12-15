@@ -36,6 +36,7 @@ import {
 } from "./SetupFields";
 import type {
   PlatformSetup,
+  SetupAgent,
   SetupContext,
   SetupServer,
   SetupStep,
@@ -104,6 +105,7 @@ export function useWorkloadSetup({
   entry,
   platformKey,
   agentName,
+  agent = null,
   ensureAgent,
   onConnected,
   onValueChange,
@@ -149,6 +151,8 @@ export function useWorkloadSetup({
   platformKey: string | null;
   /** The agent the access rule will name, by the name the wizard holds. */
   agentName: string;
+  /** The agent the setup is for, once it exists. */
+  agent?: SetupAgent | null;
   /** Creates the agent if it does not exist yet, and returns its id. */
   ensureAgent: () => Promise<string>;
   /**
@@ -820,6 +824,10 @@ export function useWorkloadSetup({
       onValueChange?.(key);
     },
     agentName,
+    agent,
+    // The rule this wizard saved, or the one it opened with: what a step
+    // that checks the setup matches Claude's sign-ins against.
+    heldRule: current,
     computed: setupValues.values ?? {},
     servers,
     // Folded away when it has nothing to say, which is almost always. When it

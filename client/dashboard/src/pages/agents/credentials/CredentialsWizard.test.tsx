@@ -49,6 +49,11 @@ const mocks = vi.hoisted(() => ({
   workloadList: vi.fn(),
   projectId: "project_one",
   canFederate: true,
+  // A grant that reaches every workload, blocked on this organization's own
+  // workload collection, which is what saving a rule is checked against.
+  workloadCollectionBlocked: false,
+  // Sign-ins as the agent, for the Claude Tag check step.
+  listSessions: vi.fn(),
   canReadWorkloads: true,
   canIngestHooks: false,
   renameAgent: vi.fn(),
@@ -183,6 +188,7 @@ vi.mock("@/contexts/Sdk", () => ({
         return { result: { items: mocks.agentList() } };
       },
       create: mocks.createAgent,
+      listSessions: mocks.listSessions,
       listDelegableGrants: mocks.listDelegableGrants,
       listPolicyGrants: mocks.listPolicyGrants,
       // The up-front sign-in check is answered apart from the server checks,
@@ -292,6 +298,12 @@ function hasScope(scope: string): boolean {
 }
 vi.mock("@/hooks/useRBAC", () => ({
   useRBAC: () => ({
+    can: (check: { scope: string; collection: boolean }) =>
+      !(
+        mocks.workloadCollectionBlocked &&
+        check.collection &&
+        check.scope === "workload:write"
+      ) && hasScope(check.scope),
     hasAllScopes: (scopes: string[]) => scopes.every(hasScope),
     hasAnyScope: (scopes: string[]) => scopes.some(hasScope),
     hasScope,
@@ -406,6 +418,10 @@ vi.mock("@gram/client/react-query/workloadAgentSignIn.js", async () => {
     invalidateAllWorkloadAgentSignIn: vi.fn(),
   };
 });
+// The Claude Tag check step's conversation reads, which find nothing.
+vi.mock("@gram/client/react-query/listChats.js", () => ({
+  useListChats: () => ({ isSuccess: true, data: { chats: [] } }),
+}));
 vi.mock("@gram/client/react-query/workloadTokenEndpoints.js", () => ({
   useWorkloadTokenEndpoints: () => ({
     data: mocks.tokenEndpointsPending
@@ -666,6 +682,8 @@ beforeEach(() => {
     "https://api.example.test/mcp/gateway/example/projects/main";
   mocks.runtimeGatewayReason = undefined;
   mocks.canFederate = true;
+  mocks.workloadCollectionBlocked = false;
+  mocks.listSessions.mockResolvedValue({ result: { items: [] } });
   mocks.canReadWorkloads = true;
   mocks.canIngestHooks = false;
   mocks.platformsStatus = "success";
@@ -1401,6 +1419,66 @@ describe("Federating a platform's own tokens", () => {
       ).length,
     ).toBeGreaterThan(0);
     expect(mocks.createAgent).not.toHaveBeenCalled();
+  });
+
+  it("confirms a Claude Tag sign-in under the rule this wizard saved", async () => {
+    const savedRule = {
+      id: "admission_new",
+      agentName: "Release Bot",
+      name: "",
+      organizationId: "org_example",
+      projectId: "",
+      tags: [],
+      wildcardActive: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      agentId: "agent_new",
+      issuer: "https://issuer.example",
+      issuerName: "Claude Tag",
+      matchKind: "wildcard",
+      subject: "spiffe://example/org/org-123/agent/*",
+      workloadIssuerId: "issuer_new",
+    };
+    mocks.admitSubject.mockImplementation(async () => {
+      mocks.workloadAdmissions.mockReturnValue([savedRule]);
+      return {
+        admissionId: savedRule.id,
+        workloadIssuerId: savedRule.workloadIssuerId,
+        admissions: [savedRule],
+      };
+    });
+    mocks.listSessions.mockResolvedValue({
+      result: {
+        items: [
+          {
+            id: "session_new",
+            subjectKind: "workload",
+            workloadSubject: "spiffe://example/org/org-123/agent/channel",
+            createdAt: new Date(Date.now() + 60_000),
+          },
+        ],
+      },
+    });
+    await reachPlatformSetup();
+    fireEvent.change(screen.getByLabelText("Anthropic organization ID"), {
+      target: { value: "org-123" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Connect Claude Tag" }));
+    await waitFor(() => expect(mocks.admitSubject).toHaveBeenCalledOnce());
+    // On through the steps that finish the setup in Claude.
+    await screen.findByRole("heading", { name: "Connect in Claude Tag" });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await screen.findByRole("heading", { name: "Where Claude can use it" });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await screen.findByRole("heading", { name: "Check it worked" });
+    expect(
+      await screen.findByRole("status", {
+        name: "New Claude Tag sign-in: Confirmed",
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(/A Claude Tag sign-in matched this agent's rule/),
+    ).toBeTruthy();
   });
 
   it.each([false])(
@@ -4851,6 +4929,33 @@ describe("Editing an agent that already exists", () => {
       expect(mocks.withdrawSubject.mock.calls[0]?.[0]).toEqual({
         request: { id: "admission_tag", gramProject: "project-one" },
       });
+    });
+
+    it("shows a collection-blocked editor the rule without offering to save it", async () => {
+      // Every scope probe passes; only the organization's workload
+      // collection is blocked, which is what the server checks a save against.
+      mocks.workloadCollectionBlocked = true;
+      mocks.platforms.mockReturnValue([platform]);
+      trust("issuer_tag", "https://issuer.example");
+      mocks.workloadAdmissions.mockReturnValue([
+        {
+          ...base,
+          id: "admission_tag",
+          issuer: "https://issuer.example",
+          issuerName: "Claude Tag",
+          matchKind: "wildcard",
+          subject: "spiffe://example/org/org-123/agent/*",
+          workloadIssuerId: "issuer_tag",
+        },
+      ]);
+      editing();
+      fireEvent.click(screen.getByRole("button", { name: /Agent sign-in/ }));
+      fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+      await screen.findByRole("heading", { name: "Anthropic organization" });
+      // The rule is shown, not offered to be saved.
+      const field = screen.getByLabelText("Anthropic organization ID");
+      expect(field.closest("fieldset")?.disabled).toBe(true);
+      expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
     });
 
     describe("a rule saved before the organization ID needed org_", () => {

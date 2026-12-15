@@ -30,6 +30,18 @@ export type SetupContext = {
   setValue: (key: string, value: string) => void;
   /** The agent the rule will name. The wizard is making it, so it is told. */
   agentName: string;
+  /**
+   * The agent the setup is for, once it exists: the wizard makes it at the
+   * create step, so a step before that has none. For a step that watches what
+   * arrives as the agent.
+   */
+  agent: SetupAgent | null;
+  /**
+   * The access rule this wizard saved for the agent on this platform, or the
+   * one it opened with. Null when it knows of none. Unlike `values`, typing
+   * does not change it.
+   */
+  heldRule: { issuer: string; subject: string; matchKind: string } | null;
   /** Values only the server can supply: token endpoint, issuer URL, host. */
   computed: Partial<Record<ComputedValueKey, string>>;
   /** The servers the agent may call, with the URL a runtime calls each at. */
@@ -38,6 +50,17 @@ export type SetupContext = {
   issuerPicker: ReactNode;
   /** Set when the rule being saved already exists against another agent. */
   ruleConflict: string | null;
+};
+
+/** The agent a setup is for, and what the reader may see of it. */
+export type SetupAgent = {
+  id: string;
+  /** The project the agent is bound to. Absent for one bound to none. */
+  projectId?: string;
+  /** The reader may edit the agent, which lets them list its conversations. */
+  canEdit: boolean;
+  /** The reader may manage the agent's sign-ins, which lets them list those. */
+  canAuthorize: boolean;
 };
 
 /**
