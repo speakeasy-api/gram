@@ -3,6 +3,7 @@
  */
 
 import * as z from "zod/v4-mini";
+import { remap as remap$ } from "../../lib/primitives.js";
 import { safeParse } from "../../lib/schemas.js";
 import { Result as SafeParseResult } from "../../types/fp.js";
 import { SDKValidationError } from "../errors/sdkvalidationerror.js";
@@ -18,7 +19,11 @@ export type ListAIDetectionUsersResult = {
    */
   detection: AIDetection;
   /**
-   * Users the target was detected for, most recently seen first.
+   * Pass as after_email to read the next user page; absent on the final page.
+   */
+  nextCursor?: string | undefined;
+  /**
+   * At most ten users, ordered by canonical email.
    */
   users: Array<AIDetectionUser>;
 };
@@ -27,10 +32,18 @@ export type ListAIDetectionUsersResult = {
 export const ListAIDetectionUsersResult$inboundSchema: z.ZodMiniType<
   ListAIDetectionUsersResult,
   unknown
-> = z.object({
-  detection: AIDetection$inboundSchema,
-  users: z.array(AIDetectionUser$inboundSchema),
-});
+> = z.pipe(
+  z.object({
+    detection: AIDetection$inboundSchema,
+    next_cursor: z.optional(z.string()),
+    users: z.array(AIDetectionUser$inboundSchema),
+  }),
+  z.transform((v) => {
+    return remap$(v, {
+      "next_cursor": "nextCursor",
+    });
+  }),
+);
 
 export function listAIDetectionUsersResultFromJSON(
   jsonString: string,

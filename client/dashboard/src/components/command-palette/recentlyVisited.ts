@@ -1,3 +1,4 @@
+import { recentVisitHref } from "@/pages/shadow-ai/detection-link";
 import { RECENTS_STORAGE_PREFIX } from "@/lib/local-storage-keys";
 import { useSessionInfo } from "@gram/client/react-query/sessionInfo.js";
 import { useEffect, useState } from "react";
@@ -69,6 +70,28 @@ function setRecentLabelOverride(href: string, label: string): void {
   window.dispatchEvent(
     new CustomEvent(RECENTS_LABEL_OVERRIDE_EVENT, { detail: { href } }),
   );
+}
+
+/** Calculate the same identity and fallback label used by the page recorder. */
+export function recentPageVisit(
+  title: string,
+  baseHref: string,
+  pathname: string,
+  search: string,
+): Pick<RecentEntry, "href" | "label"> {
+  const href = recentVisitHref(pathname, search);
+  // Only the validated detection detail query can override the path label.
+  const targetId =
+    href !== pathname
+      ? new URLSearchParams(href.split("?")[1]).get("targetId")
+      : null;
+  return {
+    href,
+    label:
+      getRecentLabelOverride(href) ??
+      targetId ??
+      pageLabel(title, baseHref, pathname),
+  };
 }
 
 /** Read a previously-registered label override for an href, if any. */

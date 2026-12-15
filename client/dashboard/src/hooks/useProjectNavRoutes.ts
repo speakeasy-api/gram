@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { useNavigate } from "react-router";
 import { useOrganization, useProject } from "@/contexts/Auth";
 import { orgAdminReadScope } from "@/lib/demo";
 import { useFeatureFlag } from "@/hooks/useFeatureFlag";
@@ -43,6 +44,7 @@ export interface ProjectNavRoute {
  */
 export function useProjectNavRoutes(): ProjectNavRoute[] {
   const routes = useRoutes();
+  const navigate = useNavigate();
   const { id: projectId } = useProject();
   const organization = useOrganization();
   const productFeatures = useProductFeatures(
@@ -129,7 +131,39 @@ export function useProjectNavRoutes(): ProjectNavRoute[] {
       { route: routes.watchdog, scope: [adminRead] },
       { route: routes.riskEvents, scope: [adminRead] },
       { route: routes.policyCenter, scope: readWrite },
-      { route: routes.shadowMCP, scope: [adminRead] },
+      {
+        route: routes.shadowMCP,
+        scope: [adminRead],
+        resourceId: organization.id,
+      },
+      {
+        route: {
+          ...routes.shadowMCP,
+          title: "AI Detections",
+          url: `${routes.shadowMCP.url}?tab=ai`,
+          keywords: ["shadow ai", "ai detections", "scan results"],
+          href: () => `${routes.shadowMCP.href()}?tab=ai`,
+          goTo: () => {
+            void navigate(`${routes.shadowMCP.href()}?tab=ai`);
+          },
+        },
+        scope: [adminRead],
+        resourceId: organization.id,
+      },
+      {
+        route: {
+          ...routes.shadowMCP,
+          title: "Scan Targets",
+          url: `${routes.shadowMCP.url}?tab=targets`,
+          keywords: ["shadow ai", "scan targets", "targets"],
+          href: () => `${routes.shadowMCP.href()}?tab=targets`,
+          goTo: () => {
+            void navigate(`${routes.shadowMCP.href()}?tab=targets`);
+          },
+        },
+        scope: [adminRead],
+        resourceId: organization.id,
+      },
       // Rollout-gated per person; the server enforces the same flag and chat RBAC.
       ...(isIntentPoliciesEnabled
         ? [{ route: routes.intentPolicies, scope: ["chat:read"] as Scope[] }]
@@ -174,6 +208,8 @@ export function useProjectNavRoutes(): ProjectNavRoute[] {
     ];
   }, [
     routes,
+    navigate,
+    organization.id,
     projectId,
     isAssistantsAvailable,
     isProjectAssistantAvailable,

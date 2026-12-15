@@ -565,15 +565,28 @@ func buildListAIDetectionSummariesQuery(arg ListAIDetectionSummariesParams) (str
 type ListAIDetectionUsersParams struct {
 	OrganizationID string
 	TargetID       string
+	AfterEmail     string
 	// CanonicalIdentityOrg enables the identity fold on user_email: the org
 	// id folds, "" does not. Folded, a person's alias emails collapse into one row.
 	CanonicalIdentityOrg string
+}
+
+// AIDetectionDeviceRow aggregates evidence for a reported serial and canonical user.
+// No row is emitted for an empty serial.
+type AIDetectionDeviceRow struct {
+	UserEmail    string    `ch:"person_email"`
+	DeviceSerial string    `ch:"device_serial"`
+	Signals      []string  `ch:"signals"`
+	Versions     []string  `ch:"versions"`
+	FirstSeen    time.Time `ch:"first_seen"`
+	LastSeen     time.Time `ch:"last_seen"`
 }
 
 // AIDetectionUserRow aggregates one target's detections for one user, over
 // unmerged ReplacingMergeTree versions on the same grounds as
 // AIDetectionSummaryRow.
 type AIDetectionUserRow struct {
+	Devices []AIDetectionDeviceRow
 	// UserEmail is aliased person_email in the query: the folded expression
 	// reads the base user_email column, and an alias of the same name would
 	// shadow it in GROUP BY. One row is one person, however many emails the
@@ -603,36 +616,85 @@ func (q *Queries) ListAIDetectionUsers(ctx context.Context, arg ListAIDetectionU
 	result := []AIDetectionUserRow{}
 	for rows.Next() {
 		var row AIDetectionUserRow
-		if err := rows.ScanStruct(&row); err != nil {
+		var serials []string
+		var signals, versions [][]string
+		var firstSeen, lastSeen []time.Time
+		if err := rows.Scan(&row.UserEmail, &row.DeviceCount, &row.Signals, &row.Versions, &row.FirstSeen, &row.LastSeen,
+			&serials, &signals, &versions, &firstSeen, &lastSeen); err != nil {
 			return nil, fmt.Errorf("scanning ai detection user row: %w", err)
+		}
+		// The eleventh user is only pagination lookahead, not visible evidence.
+		if len(result) < 10 {
+			for i, serial := range serials {
+				row.Devices = append(row.Devices, AIDetectionDeviceRow{
+					UserEmail: row.UserEmail, DeviceSerial: serial,
+					Signals: signals[i], Versions: versions[i], FirstSeen: firstSeen[i], LastSeen: lastSeen[i],
+				})
+			}
 		}
 		result = append(result, row)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterating ai detection user rows: %w", err)
 	}
-
 	return result, nil
 }
 
+// User totals and bounded device evidence must come from the same table read:
+// separate queries (including repeated CTE references) can see different ingestion
+// states. Rank canonical users in that one resolved stream before constructing
+// device arrays, retaining every row of the first eleven users, including empty
+// serials for full user totals. Then aggregate by device and roll up by person.
 func buildListAIDetectionUsersQuery(arg ListAIDetectionUsersParams) (string, []any, error) {
 	if arg.TargetID == "" {
 		return "", nil, fmt.Errorf("building ai detection users query: target id is required")
 	}
-
 	canonicalOrgLit := canonicalIdentityOrgLiteral(arg.CanonicalIdentityOrg)
-
-	sb := sq.Select(foldedUserEmailExpr(canonicalOrgLit)+" AS person_email").
-		Columns(aiDetectionEvidenceAggregates...).
-		FromSelect(resolvedAIDetections(arg.OrganizationID, arg.TargetID), "resolved_ai_detections").
+	folded := sq.Select(foldedUserEmailExpr(canonicalOrgLit)+" AS person_email",
+		"device_serial", "signal", "resolved_version", "resolved_first_seen", "resolved_last_seen").
+		FromSelect(resolvedAIDetections(arg.OrganizationID, arg.TargetID), "resolved_ai_detections")
+	// dense_rank counts people rather than signal/device rows, so neither a busy
+	// user nor linked aliases can consume another user's place in the page.
+	ranked := sq.Select("*", "dense_rank() OVER (ORDER BY person_email ASC) AS user_rank").
+		FromSelect(folded, "canonical_ai_detections").
+		Where(squirrel.Gt{"person_email": arg.AfterEmail})
+	page := sq.Select("*").FromSelect(ranked, "ranked_ai_detections").Where("user_rank <= 11")
+	devices := sq.Select("person_email", "user_rank", "device_serial").
+		Columns(
+			"arraySort(groupUniqArrayIf(signal, user_rank <= 10)) AS device_signals",
+			"arraySort(groupUniqArrayIf(resolved_version, resolved_version != '' AND user_rank <= 10)) AS device_versions",
+			"min(resolved_first_seen) AS device_first_seen",
+			"max(resolved_last_seen) AS device_last_seen",
+		).
+		FromSelect(page, "paged_ai_detections").
+		GroupBy("person_email", "user_rank", "device_serial")
+	users := sq.Select("person_email",
+		"countIf(device_serial != '') AS device_count",
+		"arraySort(groupUniqArrayArray(device_signals)) AS signals",
+		"arraySort(groupUniqArrayArray(device_versions)) AS versions",
+		"min(device_first_seen) AS first_seen",
+		"max(device_last_seen) AS last_seen",
+		// The leading tuple fields sort newest first with serial as a stable
+		// tiebreaker. Only visible users build device arrays; rank eleven is a
+		// continuation marker, with counts/timestamps but no signal/version arrays.
+		// The aggregate retains at most ten nonempty devices per visible user.
+		"groupArraySortedIf(10)(tuple(-toUnixTimestamp64Nano(device_last_seen), device_serial, device_signals, device_versions, device_first_seen, device_last_seen), device_serial != '' AND user_rank <= 10) AS device_evidence",
+	).
+		FromSelect(devices, "device_evidence_rows").
 		GroupBy("person_email").
-		OrderBy("last_seen DESC", "person_email ASC")
-
+		OrderBy("person_email ASC").
+		Limit(11)
+	sb := sq.Select("person_email", "device_count", "signals", "versions", "first_seen", "last_seen",
+		"arrayMap(d -> d.2, device_evidence) AS device_serials",
+		"arrayMap(d -> d.3, device_evidence) AS device_signals",
+		"arrayMap(d -> d.4, device_evidence) AS device_versions",
+		"arrayMap(d -> d.5, device_evidence) AS device_first_seen",
+		"arrayMap(d -> d.6, device_evidence) AS device_last_seen",
+	).FromSelect(users, "user_evidence_rows").OrderBy("person_email ASC")
 	query, args, err := withCanonicalFoldSettings(sb, canonicalOrgLit).ToSql()
 	if err != nil {
 		return "", nil, fmt.Errorf("building ai detection users query: %w", err)
 	}
-
 	return query, args, nil
 }
 

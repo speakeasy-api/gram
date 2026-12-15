@@ -28,7 +28,7 @@ export function policyCenterTabLabel(tab: PolicyCenterTab): string {
   return TAB_LABEL[tab];
 }
 
-/** The MCP approvals tab moved to the Shadow MCP page. Slack, block
+/** The MCP approvals tab moved to the MCP tab of Shadow AI. Slack, block
  *  messages and bookmarks still carry its `?tab=` value. */
 export function movedToShadowMCP(tab: string | null): boolean {
   return tab === "mcp-approvals";

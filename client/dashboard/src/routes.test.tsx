@@ -16,6 +16,7 @@ vi.mock("@/contexts/Sdk", () => ({ useSlugs: () => routeSlugs }));
 
 import { LegacyDataRedirect } from "./pages/data-exports/LegacyDataRedirect";
 import {
+  ShadowAICategoryRedirect,
   ShadowAISectionRedirect,
   ShadowMCPIndexRedirect,
   ShadowMCPServerLegacyRedirect,
@@ -155,35 +156,42 @@ describe("project routes", () => {
     ).toBeTruthy();
   });
 
-  // Shadow AI lives in Guardrails: every tool index page of the old section
-  // sends a pasted link to its Shadow AI targets tab.
+  // Legacy AI categories land on scan results; the section root defaults to MCP.
   it.each([
     "shadow-ai",
     "shadow-ai/harnesses",
     "shadow-ai/assistants",
     "shadow-ai/models",
-  ])(
-    "redirects /%s to the Shadow AI targets tab of Guardrails",
-    async (path) => {
-      const view = render(
-        <MemoryRouter initialEntries={[`/org/projects/project/${path}`]}>
-          <Routes>
-            <Route
-              path={`/org/projects/project/${path}`}
-              element={<ShadowAISectionRedirect />}
-            />
-            <Route path="*" element={<LocationPath />} />
-          </Routes>
-        </MemoryRouter>,
-      );
+    "ShAdOw-AI/HaRnEsSeS",
+    "SHADOW-AI/ASSISTANTS",
+    "shadow-ai/Models/",
+  ])("redirects /%s to the consolidated Shadow AI page", async (path) => {
+    const view = render(
+      <MemoryRouter initialEntries={[`/org/projects/project/${path}`]}>
+        <Routes>
+          <Route
+            path={`/org/projects/project/${path.toLowerCase()}`}
+            element={
+              path === "shadow-ai" ? (
+                <ShadowAISectionRedirect />
+              ) : (
+                <ShadowAICategoryRedirect />
+              )
+            }
+          />
+          <Route path="*" element={<LocationPath />} />
+        </Routes>
+      </MemoryRouter>,
+    );
 
-      expect(
-        await within(view.container).findByText(
-          "/org/projects/project/risk-policies?tab=shadow-ai-targets",
-        ),
-      ).toBeTruthy();
-    },
-  );
+    expect(
+      await within(view.container).findByText(
+        path === "shadow-ai"
+          ? "/org/projects/project/shadow-mcp"
+          : "/org/projects/project/shadow-mcp?tab=ai",
+      ),
+    ).toBeTruthy();
+  });
 
   // The MCPs index of the section was the approvals queue, so a pasted link
   // lands on the Shadow MCP page. Its query and fragment named filters of the

@@ -242,3 +242,312 @@ describe("rank", () => {
     expect(rows.every((row) => row.verb === "open")).toBe(true);
   });
 });
+
+describe("raw detected AI matches", () => {
+  it.each([".", ".."])(
+    "keeps the exact raw ID %s without matching punctuation substrings",
+    (query) => {
+      const exact = candidate("Custom tool", {
+        kind: "ai_detection",
+        id: `ai_detection:assistant:${query}`,
+      });
+      const other = candidate("Other tool", {
+        kind: "ai_detection",
+        id: `ai_detection:assistant:${query}x`,
+      });
+      const page = candidate(query);
+      expect(ids(rank(prefilter(` ${query} `, [page, other, exact])))).toEqual([
+        exact.id,
+      ]);
+    },
+  );
+
+  it("matches exact display names case-insensitively, not arbitrary keyword punctuation", () => {
+    const named = candidate("..", {
+      kind: "ai_detection",
+      id: "ai_detection:assistant:custom-id",
+    });
+    const alias = candidate("Other tool", {
+      kind: "ai_detection",
+      id: "ai_detection:assistant:other",
+      keywords: [".."],
+    });
+    expect(ids(rank(prefilter("..", [alias, named])))).toEqual([named.id]);
+    const regular = candidate("Custom tool", {
+      kind: "ai_detection",
+      id: "ai_detection:assistant:custom-id",
+    });
+    expect(ids(rank(prefilter(" CUSTOM-ID ", [regular])))).toEqual([
+      regular.id,
+    ]);
+  });
+
+  it.each([
+    { title: "Cursor", id: "cursor" },
+    { title: "Cursor", id: "custom-editor" },
+    { title: "Long custom editor name", id: "cursor" },
+  ])(
+    "ranks raw exact detection $id / $title before a higher fuzzy score",
+    ({ title, id }) => {
+      const exact = candidate(title, {
+        kind: "ai_detection",
+        id: `ai_detection:assistant:${id}`,
+        keywords: [id],
+      });
+      const substring = candidate("Bot", {
+        kind: "ai_detection",
+        id: "ai_detection:assistant:cursor-helper",
+        keywords: ["cursor-helper"],
+      });
+      expect(fuzzyScore("cursor", substring)).toBeGreaterThan(
+        fuzzyScore("cursor", exact),
+      );
+      expect(ids(rank(prefilter(" CuRsOr ", [substring, exact])))).toEqual([
+        exact.id,
+        substring.id,
+      ]);
+    },
+  );
+
+  it("prioritizes exact raw IDs over display names and preserves fuzzy ordering below them", () => {
+    const exactLow = candidate("Long custom editor name", {
+      kind: "ai_detection",
+      id: "ai_detection:assistant:cursor",
+      keywords: ["cursor"],
+    });
+    const exactHigh = candidate("Cursor", {
+      kind: "ai_detection",
+      id: "ai_detection:assistant:custom-editor",
+    });
+    const fuzzyHigh = candidate("Bot", {
+      kind: "ai_detection",
+      id: "ai_detection:assistant:cursor-helper",
+      keywords: ["cursor-helper"],
+    });
+    const fuzzyLow = candidate("A longer helper", {
+      kind: "ai_detection",
+      id: "ai_detection:assistant:another-helper",
+      keywords: ["cursor-helper"],
+    });
+    const rows = rank(
+      prefilter("cursor", [fuzzyLow, exactLow, fuzzyHigh, exactHigh]),
+    );
+    expect(ids(rows)).toEqual([
+      exactLow.id,
+      exactHigh.id,
+      fuzzyHigh.id,
+      fuzzyLow.id,
+    ]);
+    expect(rows[1]!.fuzzy).toBeGreaterThan(rows[0]!.fuzzy);
+    expect(rows[2]!.fuzzy).toBeGreaterThan(rows[3]!.fuzzy);
+    expect(rows[2]!.fuzzy).toBeGreaterThan(rows[0]!.fuzzy);
+  });
+
+  it("leaves ordinary fuzzy scores and ranking unchanged", () => {
+    const candidates = [
+      candidate("Slack"),
+      candidate("Slack Connect"),
+      candidate("My Slack", {
+        kind: "ai_detection",
+        id: "ai_detection:assistant:custom",
+      }),
+    ];
+    const rows = rank(prefilter("slack", candidates));
+    expect(rows.map((row) => row.candidate.title)).toEqual([
+      "Slack",
+      "My Slack",
+      "Slack Connect",
+    ]);
+    for (const row of rows)
+      expect(row.score).toBe(fuzzyScore("slack", row.candidate));
+  });
+});
+
+describe("exact detection precedence", () => {
+  it("keeps the exact page's ordinary fuzzy prefix above exact detections consistently", () => {
+    const page = candidate("Guardrails", { id: "action:nav-page-guardrails" });
+    const server = candidate("Bot", {
+      kind: "mcp_server",
+      keywords: ["guardrails"],
+    });
+    const detection = candidate("Custom tool", {
+      kind: "ai_detection",
+      id: "ai_detection:assistant:guardrails",
+    });
+    expect(fuzzyScore("guardrails", server)).toBeGreaterThan(
+      fuzzyScore("guardrails", page),
+    );
+    for (const candidates of [
+      [page, detection, server],
+      [page, server, detection],
+      [server, page, detection],
+      [server, detection, page],
+      [detection, page, server],
+      [detection, server, page],
+    ]) {
+      expect(ids(rank(prefilter("guardrails", candidates)))).toEqual([
+        server.id,
+        page.id,
+        detection.id,
+      ]);
+    }
+  });
+
+  it("retains only current-query API-confirmed punctuation detections below exact identities", () => {
+    const confirmed = candidate("C++ Assistant", {
+      kind: "ai_detection",
+      id: "ai_detection:assistant:cpp-assistant",
+      aiDetectionSearchQuery: "++",
+    });
+    const exact = candidate("Custom tool", {
+      kind: "ai_detection",
+      id: "ai_detection:assistant:++",
+    });
+    const unconfirmed = candidate("Other C++", { kind: "ai_detection" });
+    const server = candidate("C++ Server", {
+      kind: "mcp_server",
+      aiDetectionSearchQuery: "++",
+    });
+    expect(
+      ids(rank(prefilter(" ++ ", [confirmed, unconfirmed, server, exact]))),
+    ).toEqual([exact.id, confirmed.id]);
+    expect(prefilter("--", [confirmed]).all).toEqual([]);
+    expect(prefilter("", [confirmed]).all).toEqual([]);
+  });
+
+  it("retains current-query API-confirmed Unicode substring matches", () => {
+    const confirmed = candidate("ΟΣ Agent", {
+      kind: "ai_detection",
+      id: "ai_detection:assistant:my-tool",
+      aiDetectionSearchQuery: "οσ",
+    });
+    const unconfirmed = candidate("ΟΣ Agent", {
+      kind: "ai_detection",
+      id: "ai_detection:assistant:unconfirmed",
+    });
+    const server = candidate("ΟΣ Agent", {
+      kind: "mcp_server",
+      aiDetectionSearchQuery: "οσ",
+    });
+    expect(fuzzyScore("οσ", confirmed)).toBe(0);
+    expect(
+      ids(rank(prefilter("οσ", [unconfirmed, server, confirmed]))),
+    ).toEqual([confirmed.id]);
+    expect(
+      prefilter("ος", [{ ...confirmed, title: "Other tool" }]).all,
+    ).toEqual([]);
+  });
+
+  it.each([
+    {
+      pageTitle: "MCP Sign-in",
+      keywords: ["sessions"],
+      resourceTitle: "Sessions",
+    },
+    { pageTitle: "Sessions", keywords: [], resourceTitle: "Bot" },
+  ])(
+    "preserves fuzzy ranking for unrelated page $pageTitle",
+    ({ pageTitle, keywords, resourceTitle }) => {
+      const page = candidate(pageTitle, {
+        id: "action:nav-page-mcp-sessions",
+        keywords,
+      });
+      const server = candidate(resourceTitle, {
+        id: "mcp:sessions",
+        kind: "mcp_server",
+        keywords: ["sessions"],
+      });
+      expect(fuzzyScore("sessions", server)).toBeGreaterThan(
+        fuzzyScore("sessions", page),
+      );
+      const rows = rank(prefilter("sessions", [page, server]));
+      expect(ids(rows)).toEqual([server.id, page.id]);
+      for (const row of rows)
+        expect(row.score).toBe(fuzzyScore("sessions", row.candidate));
+    },
+  );
+
+  it("keeps the Shadow AI overview title ahead of tab aliases", () => {
+    const overview = candidate("Shadow AI", {
+      id: "action:nav-page-shadow-mcp",
+    });
+    const detections = candidate("AI Detections", {
+      id: "action:nav-page-shadow-mcp?tab=ai",
+      keywords: ["shadow ai", "scan results"],
+    });
+    const targets = candidate("Scan Targets", {
+      id: "action:nav-page-shadow-mcp?tab=targets",
+      keywords: ["shadow ai"],
+    });
+    const pages = [targets, detections, overview];
+    expect(rank(prefilter("Shadow AI", pages))[0]?.candidate).toBe(overview);
+    expect(rank(prefilter("scan results", pages))[0]?.candidate).toBe(
+      detections,
+    );
+  });
+
+  it.each(["scan results", "AI Detections"])(
+    "keeps the whole-query page title or shortcut %s ahead of detection names",
+    (query) => {
+      const page = candidate("AI Detections", {
+        id: "action:nav-page-shadow-mcp?tab=ai",
+        keywords: ["scan results"],
+      });
+      const detection = candidate(query, {
+        kind: "ai_detection",
+        id: "ai_detection:assistant:custom-tool",
+      });
+      expect(ids(rank(prefilter(query, [detection, page])))).toEqual([
+        page.id,
+        detection.id,
+      ]);
+    },
+  );
+
+  it("preserves fuzzy score and title ordering within the raw-ID tier", () => {
+    const detections = ["Zeta", "Beta", "Long custom editor name"].map(
+      (title, index) =>
+        candidate(title, {
+          kind: "ai_detection",
+          id: `ai_detection:category${index}:cursor`,
+          keywords: ["cursor"],
+        }),
+    );
+    expect(
+      rank(prefilter("cursor", detections)).map((row) => row.candidate.title),
+    ).toEqual(["Beta", "Zeta", "Long custom editor name"]);
+  });
+
+  it.each([
+    ["ΟΣ", "οσ"],
+    ["οσ", "ΟΣ"],
+    ["İ", "i"],
+    ["i", "İ"],
+  ])(
+    "matches backend simple lowercase for query %s and name/ID %s",
+    (query, value) => {
+      for (const detection of [
+        candidate(value, {
+          kind: "ai_detection",
+          id: "ai_detection:assistant:other",
+        }),
+        candidate("Unrelated name", {
+          kind: "ai_detection",
+          id: `ai_detection:assistant:${value}`,
+        }),
+      ]) {
+        expect(ids(rank(prefilter(query, [detection])))).toEqual([
+          detection.id,
+        ]);
+      }
+    },
+  );
+
+  it("does not treat Greek final sigma as a simple lowercase equivalent", () => {
+    const detection = candidate("ς", {
+      kind: "ai_detection",
+      id: "ai_detection:assistant:other",
+    });
+    expect(prefilter("Σ", [detection]).all).toEqual([]);
+  });
+});

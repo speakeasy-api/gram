@@ -251,6 +251,7 @@ var textOnlyTools = map[string]string{
 	"suggest_risk_policy":                  textOnlyForModel,
 	"list_risk_presets":                    textOnlyForModel,
 	"list_ai_scan_library":                 textOnlyForModel,
+	"inspect_shadow_ai_detection":          textOnlyForModel,
 	"get_xaa_readiness":                    textOnlyForModel,
 	"get_internal_session_issuer":          textOnlyForModel,
 	"get_workload_assertion_reuse":         textOnlyForModel,

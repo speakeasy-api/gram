@@ -168,6 +168,7 @@ var routes = map[string]route{
 	"GET /rpc/access.listShadowMCPInventoryUsers":                              {headers: []string{"Gram-Session"}, cookies: []string{"gram_session"}},
 	"GET /rpc/access.listTemporaryGrants":                                      {headers: []string{"Gram-Session"}, cookies: []string{"gram_session"}},
 	"GET /rpc/access.previewDirectoryRoleSetup":                                {headers: []string{"Gram-Key", "Gram-Session"}, cookies: []string{"gram_session"}},
+	"GET /rpc/access.searchAIDetections":                                       {headers: []string{"Gram-Session"}, cookies: []string{"gram_session"}},
 	"GET /rpc/adminChatAnalysis.getSettings":                                   {headers: []string{"Gram-Session"}, cookies: []string{"gram_session"}},
 	"GET /rpc/adminOpenRouterKeys.getKeyUsage":                                 {headers: []string{"Gram-Session"}, cookies: []string{"gram_session"}},
 	"GET /rpc/adminOpenRouterKeys.listKeys":                                    {headers: []string{"Gram-Session"}, cookies: []string{"gram_session"}},

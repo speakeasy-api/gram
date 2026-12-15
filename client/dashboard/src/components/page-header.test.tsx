@@ -161,3 +161,20 @@ describe("PageHeader.Breadcrumbs", () => {
     expect(screen.queryByLabelText("Breadcrumb")).toBeNull();
   });
 });
+
+describe("Shadow AI breadcrumb aliases", () => {
+  it("links the canonical detail prefix to the single legacy overview", () => {
+    render(
+      <PageHeader>
+        <PageHeader.Breadcrumbs />
+      </PageHeader>,
+      {
+        at: "/placeholder-organization/projects/placeholder-project/shadow-ai/harnesses/agent-one",
+      },
+    );
+    expect(screen.getAllByRole("link", { name: "Shadow AI" })).toHaveLength(1);
+    expect(
+      screen.getByRole("link", { name: "Shadow AI" }).getAttribute("href"),
+    ).toBe("/placeholder-organization/projects/placeholder-project/shadow-mcp");
+  });
+});

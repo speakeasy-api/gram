@@ -40,7 +40,7 @@ import { useRBAC } from "@/hooks/useRBAC";
 export function AiScanTargetsSection({
   title = "AI scan targets",
 }: {
-  /** The section heading; Guardrails retitles it to match its tab. */
+  /** The section heading; Shadow AI retitles it to match its configuration. */
   title?: string;
 } = {}): JSX.Element {
   return (

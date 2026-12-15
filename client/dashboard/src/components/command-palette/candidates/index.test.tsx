@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   scopes: [] as string[],
   grants: [] as unknown[],
   gatewayCandidateOptions: [] as Array<{ enabled: boolean }>,
+  aiDetectionOptions: [] as Array<{ enabled: boolean; query: string }>,
   shadowMCPServerOptions: [] as Array<{ enabled: boolean }>,
   indexFallback: true,
   failedKinds: [] as string[],
@@ -27,6 +28,7 @@ const mocks = vi.hoisted(() => ({
   orgSlug: "acme" as string | undefined,
   organizations: [] as unknown[],
   activeOrganizationId: "org-acme",
+  readChecks: [] as Array<{ scope: string; resourceId: string }>,
   pluginWriteAccess: false,
   /** Every RBAC check, with the resource id it was made against. */
   rbacCalls: [] as Array<{
@@ -111,6 +113,26 @@ vi.mock("./useGatewayConnectionCandidates", () => ({
   useGatewayConnectionCandidates: (options: { enabled: boolean }) => {
     mocks.gatewayCandidateOptions.push(options);
     return [];
+  },
+}));
+
+vi.mock("./useAIDetectionCandidates", () => ({
+  useAIDetectionCandidates: (options: { enabled: boolean; query: string }) => {
+    mocks.aiDetectionOptions.push(options);
+    return options.enabled
+      ? [
+          {
+            id: "ai_detection:assistant:agent-one",
+            kind: "ai_detection",
+            title: "Agent One",
+            detail: "Shadow AI",
+            keywords: ["agent-one"],
+            verbs: ["open"],
+            group: "Detected AI Tools",
+            run: () => undefined,
+          },
+        ]
+      : [];
   },
 }));
 
@@ -263,7 +285,7 @@ vi.mock("@tanstack/react-query", () => ({
   }),
 }));
 vi.mock("@/contexts/Auth", () => ({
-  useOrganization: () => ({ id: "org-acme", slug: "acme" }),
+  useOrganization: () => ({ id: "org-acme", slug: mocks.orgSlug ?? "acme" }),
   useSession: () => ({ user: { id: "user_example" } }),
   useIsPlatformAdmin: () => false,
   useProject: () => ({ id: "project-default", slug: "default" }),
@@ -301,6 +323,12 @@ vi.mock("@/contexts/Sdk", () => ({
 vi.mock("@/hooks/useRBAC", () => ({
   useRBAC: () => ({
     grants: mocks.grants,
+    can: (check: { scope: string; resourceId: string }) => {
+      mocks.readChecks.push(check);
+      return (
+        check.resourceId === "org-acme" && mocks.scopes.includes(check.scope)
+      );
+    },
     hasAnyScope: (scopes: string[], resourceId?: string) => {
       mocks.rbacCalls.push({ fn: "hasAnyScope", scopes, resourceId });
       return scopes.some((scope) => mocks.scopes.includes(scope));
@@ -540,6 +568,7 @@ beforeEach(() => {
   mocks.activeOrganizationId = "org-acme";
   mocks.pluginWriteAccess = false;
   mocks.rbacCalls = [];
+  mocks.readChecks = [];
   mocks.mcpServers = [];
   mocks.gateways = [];
   mocks.catalogServers = [];
@@ -1828,6 +1857,45 @@ describe("useRuleCandidates", () => {
 });
 
 describe("useLauncherCandidates", () => {
+  it.each([
+    {
+      orgSlug: "acme-demo",
+      scopes: ["org:demo_admin_read", "project:read"],
+      expected: true,
+    },
+    { orgSlug: "acme", scopes: ["org:read", "project:read"], expected: false },
+    {
+      orgSlug: "acme",
+      scopes: ["org:demo_admin_read", "project:read"],
+      expected: false,
+    },
+    {
+      orgSlug: "acme-demo",
+      scopes: ["org:read", "project:read"],
+      expected: false,
+    },
+  ])(
+    "gates detection search and inclusion with the organization read check (%o)",
+    ({ orgSlug, scopes, expected }) => {
+      mocks.orgSlug = orgSlug;
+      mocks.scopes = scopes;
+      const { result } = renderCandidates({ enabled: true, query: "Agent" });
+      expect(mocks.aiDetectionOptions.at(-1)).toEqual({
+        enabled: expected,
+        query: "Agent",
+      });
+      expect(
+        result.current.some((candidate) => candidate.kind === "ai_detection"),
+      ).toBe(expected);
+      expect(mocks.readChecks.at(-1)).toMatchObject({
+        scope: orgSlug === "acme-demo" ? "org:demo_admin_read" : "org:admin",
+        resourceId: "org-acme",
+      });
+      // Read-only demo access must not open unrelated admin surfaces.
+      expect(mocks.shadowMCPServerOptions.at(-1)).toEqual({ enabled: false });
+    },
+  );
+
   // The Shadow MCP page's own gate: org admins, inside a project, palette
   // open, and a query long enough to load remote inventories.
   it.each([
@@ -1856,11 +1924,20 @@ describe("useLauncherCandidates", () => {
       expected: false,
     },
   ])(
-    "offers Shadow MCP servers only to org admins with a search query (%o)",
+    "gates detected tools independently from other remote inventories (%o)",
     ({ scopes, enabled, query, expected }) => {
       mocks.scopes = scopes;
       const { result } = renderCandidates({ enabled, query });
 
+      const aiExpected =
+        enabled && scopes.includes("org:admin") && query.trim().length >= 1;
+      expect(mocks.aiDetectionOptions.at(-1)).toEqual({
+        enabled: aiExpected,
+        query,
+      });
+      expect(result.current.some((c) => c.kind === "ai_detection")).toBe(
+        aiExpected,
+      );
       expect(mocks.shadowMCPServerOptions.at(-1)).toEqual({
         enabled: expected,
       });
@@ -1909,6 +1986,7 @@ describe("useLauncherCandidates", () => {
       "mcp_sign_in",
       "rule",
       "shadow_mcp_server",
+      "ai_detection",
       "project",
     ]);
   });

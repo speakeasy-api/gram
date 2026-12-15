@@ -135,6 +135,11 @@ type Service interface {
 	// Review the latest pending Shadow MCP URL request and resolve all pending
 	// requests for that URL.
 	ResolveShadowMCPInventoryRequest(context.Context, *ResolveShadowMCPInventoryRequestPayload) (res *ShadowMCPInventoryURLState, err error)
+	// Search detected AI target names and IDs for Command K. Returns at most 20
+	// compact targets without device, user, version, or signal evidence. Requires
+	// a live org administrator session outside the demo organization; in the demo
+	// organization, an organization-scoped read-only demo grant is also permitted.
+	SearchAIDetections(context.Context, *SearchAIDetectionsPayload) (res *SearchAIDetectionsResult, err error)
 	// List AI tools detected on enrolled devices by device-agent AI scans,
 	// aggregated per detection target across the organization. Org-scoped —
 	// detections attach to devices and enrolled users, not projects. Requires an
@@ -277,7 +282,7 @@ const ServiceName = "access"
 // MethodNames lists the service method names as defined in the design. These
 // are the same values that are set in the endpoint request contexts under the
 // MethodKey key.
-var MethodNames = [50]string{"listRoles", "getRole", "createRole", "updateRole", "deleteRole", "listDirectoryRoleMappings", "listDirectoryPeople", "syncDirectoryGroups", "setDirectoryRoleMapping", "setDirectoryRoleMappings", "deleteDirectoryRoleMapping", "previewDirectoryRoleSetup", "applyDirectoryRoleSetup", "listDirectoryReviewItems", "resolveDirectoryReviewItem", "getDirectoryReviewSettings", "updateDirectoryReviewSettings", "listScopes", "listAgentPolicyScopes", "listMembers", "listGrants", "updateMemberRoles", "listShadowMCPInventory", "getShadowMCPInventoryServer", "findShadowMCPInventoryServers", "updateShadowMCPInventoryServerName", "setShadowMCPOfficialServer", "listShadowMCPInventoryUsers", "listShadowMCPInventoryServersForUser", "resolveShadowMCPInventoryRequest", "listAIDetections", "listEmployeeAIDetections", "listAIDetectionUsers", "setAIToolDecision", "listResourceAudience", "setResourceAudience", "listAudienceOptions", "explainResourceAccess", "requestAccess", "listChallenges", "listChallengeBuckets", "resolveChallenge", "listIdentityAccess", "createTemporaryGrant", "listTemporaryGrants", "renewTemporaryGrant", "revokeTemporaryGrant", "listAccessRequests", "decideAccessRequest", "withdrawAccessRequest"}
+var MethodNames = [51]string{"listRoles", "getRole", "createRole", "updateRole", "deleteRole", "listDirectoryRoleMappings", "listDirectoryPeople", "syncDirectoryGroups", "setDirectoryRoleMapping", "setDirectoryRoleMappings", "deleteDirectoryRoleMapping", "previewDirectoryRoleSetup", "applyDirectoryRoleSetup", "listDirectoryReviewItems", "resolveDirectoryReviewItem", "getDirectoryReviewSettings", "updateDirectoryReviewSettings", "listScopes", "listAgentPolicyScopes", "listMembers", "listGrants", "updateMemberRoles", "listShadowMCPInventory", "getShadowMCPInventoryServer", "findShadowMCPInventoryServers", "updateShadowMCPInventoryServerName", "setShadowMCPOfficialServer", "listShadowMCPInventoryUsers", "listShadowMCPInventoryServersForUser", "resolveShadowMCPInventoryRequest", "searchAIDetections", "listAIDetections", "listEmployeeAIDetections", "listAIDetectionUsers", "setAIToolDecision", "listResourceAudience", "setResourceAudience", "listAudienceOptions", "explainResourceAccess", "requestAccess", "listChallenges", "listChallengeBuckets", "resolveChallenge", "listIdentityAccess", "createTemporaryGrant", "listTemporaryGrants", "renewTemporaryGrant", "revokeTemporaryGrant", "listAccessRequests", "decideAccessRequest", "withdrawAccessRequest"}
 
 // One AI detection target aggregated across an organization's device-agent
 // scan reports.
@@ -311,16 +316,45 @@ type AIDetection struct {
 	Access   *types.AIToolAccessSummary
 }
 
+// Detection evidence for one reported hardware serial. Reports without a
+// serial remain in user-level evidence and are not assigned an invented device
+// identity.
+type AIDetectionDevice struct {
+	// Reported hardware serial of the device.
+	DeviceSerial string
+	// Unique detection signals for this device.
+	Signals []string
+	// Unique non-empty detected versions for this device.
+	Versions []string
+	// When this tool was first detected on this device.
+	FirstSeen string
+	// When this tool was most recently detected on this device.
+	LastSeen string
+}
+
+type AIDetectionSearchItem struct {
+	TargetID    string
+	DisplayName string
+	Category    string
+}
+
 // One enrolled user a detection target was found for, with that user's share
 // of the organization's scan reports: the evidence AIDetection carries for the
 // whole organization, narrowed to one person.
 type AIDetectionUser struct {
+	// True when more than ten devices were observed; device_count remains the full
+	// count.
+	DevicesTruncated bool
 	// Canonical email of the enrolled user the detections are attributed to.
 	// Linked alias emails are folded into it.
 	UserEmail string
 	// Distinct devices, by hardware serial, this tool was detected on for this
 	// user. Devices that report no serial are not counted.
 	DeviceCount int64
+	// Evidence per reported hardware serial, most recently seen first. Empty
+	// serials are omitted, not assigned a synthetic identity; their evidence
+	// remains in the user aggregates.
+	Devices []*AIDetectionDevice
 	// Detection signals observed for this user: installed and/or running.
 	Signals []string
 	// Unique non-empty detected versions for this user.
@@ -1092,17 +1126,21 @@ type ListAIDetectionUsersPayload struct {
 	// Id of the detection target to expand. Accepted exactly as agents report it,
 	// under the same length bound the scan-report ingest stores it with, so every
 	// id in the inventory can be expanded.
-	TargetID     string
+	TargetID string
+	// Resume after this canonical email from next_cursor; omit for the first page.
+	AfterEmail   *string
 	SessionToken *string
 }
 
 // ListAIDetectionUsersResult is the result type of the access service
 // listAIDetectionUsers method.
 type ListAIDetectionUsersResult struct {
+	// Pass as after_email to read the next user page; absent on the final page.
+	NextCursor *string
 	// The target as the inventory lists it, so a page reached by link needs no
 	// second read for its name, category and access decision.
 	Detection *AIDetection
-	// Users the target was detected for, most recently seen first.
+	// At most ten users, ordered by canonical email.
 	Users []*AIDetectionUser
 }
 
@@ -1756,6 +1794,21 @@ type ScopeTask struct {
 	Label string
 	// Every scope the task needs end to end.
 	Scopes []string
+}
+
+// SearchAIDetectionsPayload is the payload type of the access service
+// searchAIDetections method.
+type SearchAIDetectionsPayload struct {
+	// Case-insensitive target name or ID query, trimmed to 1-128 characters.
+	// One-character queries match exact names or IDs only.
+	Q            string
+	SessionToken *string
+}
+
+// SearchAIDetectionsResult is the result type of the access service
+// searchAIDetections method.
+type SearchAIDetectionsResult struct {
+	Detections []*AIDetectionSearchItem
 }
 
 // A constraint that narrows which resources a grant applies to.

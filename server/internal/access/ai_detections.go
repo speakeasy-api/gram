@@ -167,6 +167,7 @@ func (s *Service) ListAIDetectionUsers(ctx context.Context, payload *gen.ListAID
 		rows, egErr = telemetryrepo.New(s.chReadConn).ListAIDetectionUsers(egCtx, telemetryrepo.ListAIDetectionUsersParams{
 			OrganizationID:       ac.ActiveOrganizationID,
 			TargetID:             targetID,
+			AfterEmail:           derefAfterEmail(payload.AfterEmail),
 			CanonicalIdentityOrg: canonicalOrg,
 		})
 		if egErr != nil {
@@ -186,19 +187,37 @@ func (s *Service) ListAIDetectionUsers(ctx context.Context, payload *gen.ListAID
 		return nil, oops.E(oops.CodeNotFound, nil, "no detections for target %q", targetID).LogError(ctx, s.logger)
 	}
 
+	var nextCursor *string
+	if len(rows) > 10 {
+		next := rows[9].UserEmail
+		nextCursor = &next
+		rows = rows[:10]
+	}
 	users := make([]*gen.AIDetectionUser, 0, len(rows))
 	for _, row := range rows {
+		devices := make([]*gen.AIDetectionDevice, 0, len(row.Devices))
+		for _, device := range row.Devices {
+			devices = append(devices, &gen.AIDetectionDevice{
+				DeviceSerial: device.DeviceSerial,
+				Signals:      device.Signals,
+				Versions:     device.Versions,
+				FirstSeen:    formatTimeValue(device.FirstSeen),
+				LastSeen:     formatTimeValue(device.LastSeen),
+			})
+		}
 		users = append(users, &gen.AIDetectionUser{
-			UserEmail:   row.UserEmail,
-			DeviceCount: int64(row.DeviceCount), //nolint:gosec // distinct devices cannot approach int64 overflow
-			Signals:     row.Signals,
-			Versions:    row.Versions,
-			FirstSeen:   formatTimeValue(row.FirstSeen),
-			LastSeen:    formatTimeValue(row.LastSeen),
+			Devices:          devices,
+			DevicesTruncated: row.DeviceCount > uint64(len(devices)),
+			UserEmail:        row.UserEmail,
+			DeviceCount:      int64(row.DeviceCount), //nolint:gosec // distinct devices cannot approach int64 overflow
+			Signals:          row.Signals,
+			Versions:         row.Versions,
+			FirstSeen:        formatTimeValue(row.FirstSeen),
+			LastSeen:         formatTimeValue(row.LastSeen),
 		})
 	}
 
-	return &gen.ListAIDetectionUsersResult{Detection: summary.Detections[0], Users: users}, nil
+	return &gen.ListAIDetectionUsersResult{Detection: summary.Detections[0], Users: users, NextCursor: nextCursor}, nil
 }
 
 func (s *Service) listAIDetectionModels(ctx context.Context, clientCatalog *aivendors.Snapshot, params telemetryrepo.ListAIDetectionSummariesParams) (*gen.ListAIDetectionsResult, error) {
@@ -315,4 +334,11 @@ func (s *Service) ReadAIDetections(ctx context.Context, clientCatalog *aivendors
 		return nil, err
 	}
 	return keepDetectionCategory(result, category), nil
+}
+
+func derefAfterEmail(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return *value
 }

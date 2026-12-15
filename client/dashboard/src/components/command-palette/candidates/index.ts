@@ -1,6 +1,7 @@
 import { useOrganization, useProject } from "@/contexts/Auth";
 import { usePluginWriteAccess } from "@/hooks/usePluginWriteAccess";
 import { useRBAC } from "@/hooks/useRBAC";
+import { orgAdminReadCheck } from "@/lib/demo";
 import { useCallback, useEffect, useMemo } from "react";
 import type { LauncherCandidate } from "./types";
 import { useAccessRequestCandidates } from "./useAccessRequestCandidates";
@@ -34,6 +35,7 @@ import {
   type ResourceSearchMetrics,
   useResourceSearchCandidates,
 } from "./useResourceSearchCandidates";
+import { useAIDetectionCandidates } from "./useAIDetectionCandidates";
 import { useShadowMCPServerCandidates } from "./useShadowMCPServerCandidates";
 import { useSkillCandidates } from "./useSkillCandidates";
 import { useSourceCandidates } from "./useSourceCandidates";
@@ -83,7 +85,7 @@ export function useLauncherCandidates({
 }): LauncherCandidate[] {
   const organization = useOrganization();
   const project = useProject();
-  const { grants, hasAnyScope, hasScope } = useRBAC();
+  const { grants, hasAnyScope, hasScope, can } = useRBAC();
   // Every org-level check names the organization: without a resource id
   // hasScope is existential (a grant on any org passes), so a member who is
   // an admin elsewhere would otherwise fire this tenant's forbidden calls.
@@ -91,6 +93,7 @@ export function useLauncherCandidates({
   // Risk resources are org:admin-gated on their own pages; mirror that here so
   // non-admins never fire the (forbidden) list calls.
   const isAdmin = hasAnyScope(["org:admin"], organization.id);
+  const canReadAIDetections = can(orgAdminReadCheck(organization));
   // Approval requests are an org-admin surface, matching the queue page's own
   // gate.
   const canReadApprovals = hasScope("org:admin", organization.id);
@@ -239,6 +242,15 @@ export function useLauncherCandidates({
   const shadowMCPServers = useShadowMCPServerCandidates({
     enabled: projectRemoteCandidatesEnabled && canReadApprovals,
   });
+  const aiDetections = useAIDetectionCandidates({
+    query,
+    // This source supports one-character exact matches; other remote sources
+    // retain their existing two-character gate.
+    enabled:
+      projectEnabled &&
+      canReadAIDetections &&
+      Array.from(query.trim()).length >= 1,
+  });
   const devices = useManagedDeviceCandidates({
     enabled: remoteCandidatesEnabled && canReadDevices,
   });
@@ -294,6 +306,7 @@ export function useLauncherCandidates({
       ...(fallback("rule") ? adminOnly(rules) : []),
       ...(inProject && canReadApprovals ? accessRequests : []),
       ...(inProject && canReadApprovals ? shadowMCPServers : []),
+      ...(inProject && canReadAIDetections ? aiDetections : []),
       ...(!inProject && canReadPeople ? people : []),
       ...(canReadDevices ? devices : []),
       ...(isAdmin ? deviceProfiles : []),
@@ -302,6 +315,7 @@ export function useLauncherCandidates({
   }, [
     inProject,
     isAdmin,
+    canReadAIDetections,
     canReadApprovals,
     canReadPeople,
     canReadDevices,
@@ -336,6 +350,7 @@ export function useLauncherCandidates({
     builtinRules,
     accessRequests,
     shadowMCPServers,
+    aiDetections,
     people,
     devices,
     deviceProfiles,

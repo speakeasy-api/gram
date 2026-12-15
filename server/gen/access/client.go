@@ -45,6 +45,7 @@ type Client struct {
 	ListShadowMCPInventoryUsersEndpoint          goa.Endpoint
 	ListShadowMCPInventoryServersForUserEndpoint goa.Endpoint
 	ResolveShadowMCPInventoryRequestEndpoint     goa.Endpoint
+	SearchAIDetectionsEndpoint                   goa.Endpoint
 	ListAIDetectionsEndpoint                     goa.Endpoint
 	ListEmployeeAIDetectionsEndpoint             goa.Endpoint
 	ListAIDetectionUsersEndpoint                 goa.Endpoint
@@ -68,7 +69,7 @@ type Client struct {
 }
 
 // NewClient initializes a "access" service client given the endpoints.
-func NewClient(listRoles, getRole, createRole, updateRole, deleteRole, listDirectoryRoleMappings, listDirectoryPeople, syncDirectoryGroups, setDirectoryRoleMapping, setDirectoryRoleMappings, deleteDirectoryRoleMapping, previewDirectoryRoleSetup, applyDirectoryRoleSetup, listDirectoryReviewItems, resolveDirectoryReviewItem, getDirectoryReviewSettings, updateDirectoryReviewSettings, listScopes, listAgentPolicyScopes, listMembers, listGrants, updateMemberRoles, listShadowMCPInventory, getShadowMCPInventoryServer, findShadowMCPInventoryServers, updateShadowMCPInventoryServerName, setShadowMCPOfficialServer, listShadowMCPInventoryUsers, listShadowMCPInventoryServersForUser, resolveShadowMCPInventoryRequest, listAIDetections, listEmployeeAIDetections, listAIDetectionUsers, setAIToolDecision, listResourceAudience, setResourceAudience, listAudienceOptions, explainResourceAccess, requestAccess, listChallenges, listChallengeBuckets, resolveChallenge, listIdentityAccess, createTemporaryGrant, listTemporaryGrants, renewTemporaryGrant, revokeTemporaryGrant, listAccessRequests, decideAccessRequest, withdrawAccessRequest goa.Endpoint) *Client {
+func NewClient(listRoles, getRole, createRole, updateRole, deleteRole, listDirectoryRoleMappings, listDirectoryPeople, syncDirectoryGroups, setDirectoryRoleMapping, setDirectoryRoleMappings, deleteDirectoryRoleMapping, previewDirectoryRoleSetup, applyDirectoryRoleSetup, listDirectoryReviewItems, resolveDirectoryReviewItem, getDirectoryReviewSettings, updateDirectoryReviewSettings, listScopes, listAgentPolicyScopes, listMembers, listGrants, updateMemberRoles, listShadowMCPInventory, getShadowMCPInventoryServer, findShadowMCPInventoryServers, updateShadowMCPInventoryServerName, setShadowMCPOfficialServer, listShadowMCPInventoryUsers, listShadowMCPInventoryServersForUser, resolveShadowMCPInventoryRequest, searchAIDetections, listAIDetections, listEmployeeAIDetections, listAIDetectionUsers, setAIToolDecision, listResourceAudience, setResourceAudience, listAudienceOptions, explainResourceAccess, requestAccess, listChallenges, listChallengeBuckets, resolveChallenge, listIdentityAccess, createTemporaryGrant, listTemporaryGrants, renewTemporaryGrant, revokeTemporaryGrant, listAccessRequests, decideAccessRequest, withdrawAccessRequest goa.Endpoint) *Client {
 	return &Client{
 		ListRolesEndpoint:                            listRoles,
 		GetRoleEndpoint:                              getRole,
@@ -100,6 +101,7 @@ func NewClient(listRoles, getRole, createRole, updateRole, deleteRole, listDirec
 		ListShadowMCPInventoryUsersEndpoint:          listShadowMCPInventoryUsers,
 		ListShadowMCPInventoryServersForUserEndpoint: listShadowMCPInventoryServersForUser,
 		ResolveShadowMCPInventoryRequestEndpoint:     resolveShadowMCPInventoryRequest,
+		SearchAIDetectionsEndpoint:                   searchAIDetections,
 		ListAIDetectionsEndpoint:                     listAIDetections,
 		ListEmployeeAIDetectionsEndpoint:             listEmployeeAIDetections,
 		ListAIDetectionUsersEndpoint:                 listAIDetectionUsers,
@@ -787,6 +789,29 @@ func (c *Client) ResolveShadowMCPInventoryRequest(ctx context.Context, p *Resolv
 		return
 	}
 	return ires.(*ShadowMCPInventoryURLState), nil
+}
+
+// SearchAIDetections calls the "searchAIDetections" endpoint of the "access"
+// service.
+// SearchAIDetections may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - error: internal error
+func (c *Client) SearchAIDetections(ctx context.Context, p *SearchAIDetectionsPayload) (res *SearchAIDetectionsResult, err error) {
+	var ires any
+	ires, err = c.SearchAIDetectionsEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*SearchAIDetectionsResult), nil
 }
 
 // ListAIDetections calls the "listAIDetections" endpoint of the "access"

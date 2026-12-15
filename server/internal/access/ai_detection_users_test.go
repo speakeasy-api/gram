@@ -2,6 +2,7 @@ package access
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -32,7 +33,10 @@ func TestService_ListAIDetectionUsers_ExpandsTargetIntoUsers(t *testing.T) {
 	seedAIDetection(t, ctx, ti, orgID, "cursor", "serial-2", "sam@example.com", "installed", "harness", "1.7.49", now.Add(-24*time.Hour))
 	seedAIDetection(t, ctx, ti, orgID, "cursor", "serial-3", "sam@example.com", "installed", "harness", "1.7.52", now.Add(-time.Hour))
 	seedAIDetection(t, ctx, ti, orgID, "cursor", "serial-3", "sam@example.com", "running", "harness", "", now)
+	// Repeated reports on the same device/signal do not create another device.
+	seedAIDetection(t, ctx, ti, orgID, "cursor", "serial-3", "sam@example.com", "installed", "harness", "1.7.52", now.Add(-30*time.Minute))
 	// Another target in this org, and this target in another org, stay out.
+	seedAIDetection(t, ctx, ti, "detections-test-org-"+uuid.NewString(), "cursor", "serial-3", "sam@example.com", "running", "harness", "foreign-version", now.Add(time.Hour))
 	seedAIDetection(t, ctx, ti, orgID, "ollama", "serial-1", "alex@example.com", "running", "local_model", "0.6.2", now)
 	seedAIDetection(t, ctx, ti, "detections-test-org-"+uuid.NewString(), "cursor", "serial-9", "eve@example.com", "running", "harness", "", now)
 
@@ -45,16 +49,30 @@ func TestService_ListAIDetectionUsers_ExpandsTargetIntoUsers(t *testing.T) {
 	require.EqualValues(t, 3, result.Detection.DeviceCount)
 
 	require.Len(t, result.Users, 2)
-	sam := result.Users[0]
-	require.Equal(t, "sam@example.com", sam.UserEmail, "most recently seen first")
+	sam := result.Users[1]
+	require.Equal(t, "sam@example.com", sam.UserEmail, "stable canonical email order")
 	require.EqualValues(t, 2, sam.DeviceCount)
 	require.Equal(t, []string{"installed", "running"}, sam.Signals)
 	require.Equal(t, []string{"1.7.49", "1.7.52"}, sam.Versions)
 	require.Equal(t, now.Add(-24*time.Hour).Format(time.RFC3339), sam.FirstSeen)
 	require.Equal(t, now.Format(time.RFC3339), sam.LastSeen)
+	require.Len(t, sam.Devices, 2)
+	require.Equal(t, "serial-3", sam.Devices[0].DeviceSerial)
+	require.Equal(t, []string{"installed", "running"}, sam.Devices[0].Signals)
+	require.Equal(t, []string{"1.7.52"}, sam.Devices[0].Versions)
+	require.Equal(t, now.Add(-time.Hour).Format(time.RFC3339), sam.Devices[0].FirstSeen)
+	require.Equal(t, now.Format(time.RFC3339), sam.Devices[0].LastSeen)
+	require.Equal(t, "serial-2", sam.Devices[1].DeviceSerial)
+	require.Equal(t, []string{"installed"}, sam.Devices[1].Signals)
+	require.Equal(t, []string{"1.7.49"}, sam.Devices[1].Versions)
+	require.Equal(t, now.Add(-24*time.Hour).Format(time.RFC3339), sam.Devices[1].FirstSeen)
+	require.Equal(t, sam.Devices[1].FirstSeen, sam.Devices[1].LastSeen)
 
-	alex := result.Users[1]
+	alex := result.Users[0]
 	require.Equal(t, "alex@example.com", alex.UserEmail)
+	require.Len(t, alex.Devices, 1, "reports without serials stay in user evidence only")
+	require.Equal(t, "serial-1", alex.Devices[0].DeviceSerial)
+	require.Equal(t, []string{"installed"}, alex.Devices[0].Signals)
 	require.EqualValues(t, 1, alex.DeviceCount, "a device that reports no serial is attributed but not counted")
 	require.Equal(t, []string{"installed", "running"}, alex.Signals)
 	require.Empty(t, alex.Versions)
@@ -198,6 +216,7 @@ func TestService_ListAIDetectionUsers_FoldsAliasEmailsIntoOnePerson(t *testing.T
 	now := time.Now().UTC().Truncate(time.Second)
 	seedAIDetection(t, ctx, ti, orgID, "cursor", "serial-1", workEmail, "installed", "harness", "1.7.49", now.Add(-48*time.Hour))
 	seedAIDetection(t, ctx, ti, orgID, "cursor", "serial-2", aliasEmail, "running", "harness", "1.7.52", now)
+	seedAIDetection(t, ctx, ti, orgID, "cursor", "serial-2", workEmail, "installed", "harness", "1.7.52", now.Add(-time.Hour))
 	seedAIDetection(t, ctx, ti, orgID, "cursor", "serial-3", "outsider@example.com", "installed", "harness", "", now.Add(-time.Hour))
 
 	result, err := ti.service.ListAIDetectionUsers(ctx, &gen.ListAIDetectionUsersPayload{TargetID: "cursor", SessionToken: nil})
@@ -212,5 +231,64 @@ func TestService_ListAIDetectionUsers_FoldsAliasEmailsIntoOnePerson(t *testing.T
 	require.Equal(t, []string{"1.7.49", "1.7.52"}, employee.Versions)
 	require.Equal(t, now.Add(-48*time.Hour).Format(time.RFC3339), employee.FirstSeen)
 	require.Equal(t, now.Format(time.RFC3339), employee.LastSeen)
+	require.Len(t, employee.Devices, 2)
+	require.Equal(t, "serial-2", employee.Devices[0].DeviceSerial)
+	require.Equal(t, []string{"installed", "running"}, employee.Devices[0].Signals, "one device's evidence folds across aliases")
+	require.Equal(t, []string{"1.7.52"}, employee.Devices[0].Versions)
+	require.Equal(t, now.Add(-time.Hour).Format(time.RFC3339), employee.Devices[0].FirstSeen)
+	require.Equal(t, now.Format(time.RFC3339), employee.Devices[0].LastSeen)
+	require.Equal(t, "serial-1", employee.Devices[1].DeviceSerial)
 	require.Equal(t, "outsider@example.com", result.Users[1].UserEmail)
+}
+
+func TestService_ListAIDetectionUsers_MissingSerialHasNoDeviceIdentity(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestAccessService(t)
+	ctx, orgID, _ := withUniqueDetectionOrg(t, ctx, ti)
+	now := time.Now().UTC().Truncate(time.Second)
+	seedAIDetection(t, ctx, ti, orgID, "cursor", "", "alex@example.com", "running", "harness", "1.0", now)
+	result, err := ti.service.ListAIDetectionUsers(ctx, &gen.ListAIDetectionUsersPayload{TargetID: "cursor", SessionToken: nil})
+	require.NoError(t, err)
+	require.Len(t, result.Users, 1)
+	require.Zero(t, result.Users[0].DeviceCount)
+	require.Empty(t, result.Users[0].Devices)
+	require.Equal(t, []string{"running"}, result.Users[0].Signals)
+	require.Equal(t, []string{"1.0"}, result.Users[0].Versions)
+}
+
+func TestService_ListAIDetectionUsers_BoundedStablePages(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestAccessService(t)
+	ctx, orgID, _ := withUniqueDetectionOrg(t, ctx, ti)
+	now := time.Now().UTC().Truncate(time.Second)
+	for user := range 24 {
+		for device := range 15 {
+			seedAIDetection(t, ctx, ti, orgID, "cursor", fmt.Sprintf("serial-%02d-%02d", user, device), fmt.Sprintf("user-%02d@example.com", user), "installed", "harness", "1.0", now)
+		}
+	}
+	page, err := ti.service.ListAIDetectionUsers(ctx, &gen.ListAIDetectionUsersPayload{TargetID: "cursor"})
+	require.NoError(t, err)
+	require.Len(t, page.Users, 10)
+	require.NotNil(t, page.NextCursor)
+	emails := []string{}
+	for _, user := range page.Users {
+		emails = append(emails, user.UserEmail)
+		require.Len(t, user.Devices, 10)
+		require.EqualValues(t, 15, user.DeviceCount)
+		require.True(t, user.DevicesTruncated)
+	}
+	// A new sighting for an unseen user must not move it before the cursor.
+	seedAIDetection(t, ctx, ti, orgID, "cursor", "serial-10-00", "user-10@example.com", "running", "harness", "1.1", now.Add(time.Hour))
+	for page.NextCursor != nil {
+		page, err = ti.service.ListAIDetectionUsers(ctx, &gen.ListAIDetectionUsersPayload{TargetID: "cursor", AfterEmail: page.NextCursor})
+		require.NoError(t, err)
+		for _, user := range page.Users {
+			emails = append(emails, user.UserEmail)
+		}
+	}
+	expected := []string{}
+	for user := range 24 {
+		expected = append(expected, fmt.Sprintf("user-%02d@example.com", user))
+	}
+	require.Equal(t, expected, emails)
 }

@@ -47,7 +47,7 @@ describe("shadowAITargetsInsightsContext", () => {
       ],
     });
 
-    expect(context).toContain("Shadow AI targets tab");
+    expect(context).toContain("Shadow AI, Scan Targets tab");
     expect(context).not.toContain("Library version");
     expect(context).toContain(
       "Built-in targets: 2 (harnesses 1, assistants 0, open models 1).",

@@ -15878,6 +15878,13 @@ paths:
                     minLength: 1
                     type: string
                 - allowEmptyValue: true
+                  description: Resume after this canonical email from next_cursor; omit for the first page.
+                  in: query
+                  name: after_email
+                  schema:
+                    description: Resume after this canonical email from next_cursor; omit for the first page.
+                    type: string
+                - allowEmptyValue: true
                   description: Session header
                   in: header
                   name: Gram-Session
@@ -18671,6 +18678,93 @@ paths:
             x-speakeasy-react-hook:
                 name: RevokeTemporaryGrant
                 type: mutation
+    /rpc/access.searchAIDetections:
+        get:
+            description: Search detected AI target names and IDs for Command K. Returns at most 20 compact targets without device, user, version, or signal evidence. Requires a live org administrator session outside the demo organization; in the demo organization, an organization-scoped read-only demo grant is also permitted.
+            operationId: searchAIDetections
+            parameters:
+                - allowEmptyValue: true
+                  description: Case-insensitive target name or ID query, trimmed to 1-128 characters. One-character queries match exact names or IDs only.
+                  in: query
+                  name: q
+                  required: true
+                  schema:
+                    description: Case-insensitive target name or ID query, trimmed to 1-128 characters. One-character queries match exact names or IDs only.
+                    type: string
+                - allowEmptyValue: true
+                  description: Session header
+                  in: header
+                  name: Gram-Session
+                  schema:
+                    description: Session header
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/SearchAIDetectionsResponseBody'
+                    description: OK response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+            security:
+                - session_header_Gram-Session: []
+            summary: searchAIDetections access
+            tags:
+                - access
+            x-speakeasy-name-override: searchAIDetections
     /rpc/access.setAIToolDecision:
         post:
             description: 'Record whether a detected AI tool may reach this organization''s MCP gateway. The decision is organization-level and applies to every server: a blocked tool is refused when it authenticates, so its users see an error their client cannot recover from. Enforcement needs a credential Speakeasy can verify, so a tool that carries no verifiable gateway matcher — one linked only by a self-reported client name, or by nothing at all — cannot be decided on: the request is rejected with bad_request, nothing is recorded, and no summary is returned. An id the organization''s scan target catalog does not know is rejected with not_found. A tool Speakeasy removed from its catalog, or whose sign-in documents are all turned off, is still recognized through them, so a decision already recorded about it (anything other than unreviewed) can be changed or cleared; with no such decision the request is rejected, with failed_precondition for a removed tool and bad_request otherwise. A decision already recorded about any other Speakeasy built-in can always be cleared by setting it to unreviewed. Requires an authenticated session authorized for org:admin on the active organization.'
@@ -104929,6 +105023,57 @@ components:
                 - versions
                 - first_seen
                 - last_seen
+        AIDetectionDevice:
+            type: object
+            properties:
+                device_serial:
+                    type: string
+                    description: Reported hardware serial of the device.
+                first_seen:
+                    type: string
+                    description: When this tool was first detected on this device.
+                    format: date-time
+                last_seen:
+                    type: string
+                    description: When this tool was most recently detected on this device.
+                    format: date-time
+                signals:
+                    type: array
+                    items:
+                        type: string
+                        enum:
+                            - installed
+                            - running
+                    description: Unique detection signals for this device.
+                versions:
+                    type: array
+                    items:
+                        type: string
+                    description: Unique non-empty detected versions for this device.
+            description: Detection evidence for one reported hardware serial. Reports without a serial remain in user-level evidence and are not assigned an invented device identity.
+            required:
+                - device_serial
+                - signals
+                - versions
+                - first_seen
+                - last_seen
+        AIDetectionSearchItem:
+            type: object
+            properties:
+                category:
+                    type: string
+                    enum:
+                        - harness
+                        - assistant
+                        - local_model
+                display_name:
+                    type: string
+                target_id:
+                    type: string
+            required:
+                - target_id
+                - display_name
+                - category
         AIDetectionUser:
             type: object
             properties:
@@ -104936,6 +105081,14 @@ components:
                     type: integer
                     description: Distinct devices, by hardware serial, this tool was detected on for this user. Devices that report no serial are not counted.
                     format: int64
+                devices:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/AIDetectionDevice'
+                    description: Evidence per reported hardware serial, most recently seen first. Empty serials are omitted, not assigned a synthetic identity; their evidence remains in the user aggregates.
+                devices_truncated:
+                    type: boolean
+                    description: True when more than ten devices were observed; device_count remains the full count.
                 first_seen:
                     type: string
                     description: When this tool was first detected for this user.
@@ -104962,6 +105115,7 @@ components:
                     description: Unique non-empty detected versions for this user.
             description: 'One enrolled user a detection target was found for, with that user''s share of the organization''s scan reports: the evidence AIDetection carries for the whole organization, narrowed to one person.'
             required:
+                - devices_truncated
                 - user_email
                 - device_count
                 - signals
@@ -128155,11 +128309,14 @@ components:
             properties:
                 detection:
                     $ref: '#/components/schemas/AIDetection'
+                next_cursor:
+                    type: string
+                    description: Pass as after_email to read the next user page; absent on the final page.
                 users:
                     type: array
                     items:
                         $ref: '#/components/schemas/AIDetectionUser'
-                    description: Users the target was detected for, most recently seen first.
+                    description: At most ten users, ordered by canonical email.
             required:
                 - detection
                 - users
@@ -141263,6 +141420,15 @@ components:
                 - slug
                 - label
                 - scopes
+        SearchAIDetectionsResponseBody:
+            type: object
+            properties:
+                detections:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/AIDetectionSearchItem'
+            required:
+                - detections
         SearchBusinessMemoriesRequestBody:
             type: object
             properties:

@@ -25,7 +25,7 @@ import {
 import { GuideEntryRedirect } from "./components/project-guide/GuideEntryRedirect";
 import {
   getRecentLabelOverride,
-  pageLabel,
+  recentPageVisit,
   recordVisit,
   RECENTS_LABEL_OVERRIDE_EVENT,
   removeVisitsMatching,
@@ -274,10 +274,13 @@ const RouteProvider = () => {
       Object.values(orgRoutes).find((r) => r.active && !r.external);
     if (!active) return;
     const iconName = (active as unknown as { icon?: string }).icon;
-    // Recents are page-level: record the pathname without query params so a
-    // page and its deep-linked item state (e.g. ?policy=<id>) collapse into a
-    // single entry instead of appearing as duplicates with the same label.
-    const href = location.pathname;
+    // Strip view-state queries, except validated detection target identity.
+    const { href, label } = recentPageVisit(
+      active.title,
+      active.href(),
+      location.pathname,
+      location.search,
+    );
     const record = (label: string) =>
       recordVisit(recentsUserId, orgSlug, projectSlug, {
         label,
@@ -288,10 +291,7 @@ const RouteProvider = () => {
     // Prefer a label a detail page registered for this href (e.g. the assistant
     // or conversation name) over the URL-derived fallback, which for id-keyed
     // pages is just the section title until the override arrives.
-    record(
-      getRecentLabelOverride(href) ??
-        pageLabel(active.title, active.href(), location.pathname),
-    );
+    record(label);
 
     // A detail page may register its label *after* this first record (its data
     // loads async). Re-record when that happens so the entry upgrades from the
@@ -307,6 +307,7 @@ const RouteProvider = () => {
       window.removeEventListener(RECENTS_LABEL_OVERRIDE_EVENT, onOverride);
   }, [
     location.pathname,
+    location.search,
     routes,
     orgRoutes,
     recentsUserId,
@@ -330,7 +331,8 @@ const RouteProvider = () => {
           .filter(
             ({ route, scope, resourceId, projectId }) =>
               !route.external &&
-              projectPageHrefs.has(route.href()) &&
+              // Tab actions share a routable page, but retain their query destination.
+              projectPageHrefs.has(route.href().split("?")[0] ?? "") &&
               route.title &&
               // Mirror the sidebar's per-page scope gating so the palette never
               // offers (nor navigates to) pages the user can't access.

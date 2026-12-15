@@ -107,6 +107,7 @@ async function $do(
   const path = pathToFunc("/rpc/access.listAIDetectionUsers")();
 
   const query = encodeFormQuery({
+    "after_email": payload.after_email,
     "target_id": payload.target_id,
   });
 

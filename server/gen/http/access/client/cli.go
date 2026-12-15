@@ -1263,6 +1263,26 @@ func BuildResolveShadowMCPInventoryRequestPayload(accessResolveShadowMCPInventor
 	return v, nil
 }
 
+// BuildSearchAIDetectionsPayload builds the payload for the access
+// searchAIDetections endpoint from CLI flags.
+func BuildSearchAIDetectionsPayload(accessSearchAIDetectionsQ string, accessSearchAIDetectionsSessionToken string) (*access.SearchAIDetectionsPayload, error) {
+	var q string
+	{
+		q = accessSearchAIDetectionsQ
+	}
+	var sessionToken *string
+	{
+		if accessSearchAIDetectionsSessionToken != "" {
+			sessionToken = &accessSearchAIDetectionsSessionToken
+		}
+	}
+	v := &access.SearchAIDetectionsPayload{}
+	v.Q = q
+	v.SessionToken = sessionToken
+
+	return v, nil
+}
+
 // BuildListAIDetectionsPayload builds the payload for the access
 // listAIDetections endpoint from CLI flags.
 func BuildListAIDetectionsPayload(accessListAIDetectionsCategory string, accessListAIDetectionsDirectoryGroupID string, accessListAIDetectionsSessionToken string) (*access.ListAIDetectionsPayload, error) {
@@ -1340,7 +1360,7 @@ func BuildListEmployeeAIDetectionsPayload(accessListEmployeeAIDetectionsUserEmai
 
 // BuildListAIDetectionUsersPayload builds the payload for the access
 // listAIDetectionUsers endpoint from CLI flags.
-func BuildListAIDetectionUsersPayload(accessListAIDetectionUsersTargetID string, accessListAIDetectionUsersSessionToken string) (*access.ListAIDetectionUsersPayload, error) {
+func BuildListAIDetectionUsersPayload(accessListAIDetectionUsersTargetID string, accessListAIDetectionUsersAfterEmail string, accessListAIDetectionUsersSessionToken string) (*access.ListAIDetectionUsersPayload, error) {
 	var err error
 	var targetID string
 	{
@@ -1355,6 +1375,12 @@ func BuildListAIDetectionUsersPayload(accessListAIDetectionUsersTargetID string,
 			return nil, err
 		}
 	}
+	var afterEmail *string
+	{
+		if accessListAIDetectionUsersAfterEmail != "" {
+			afterEmail = &accessListAIDetectionUsersAfterEmail
+		}
+	}
 	var sessionToken *string
 	{
 		if accessListAIDetectionUsersSessionToken != "" {
@@ -1363,6 +1389,7 @@ func BuildListAIDetectionUsersPayload(accessListAIDetectionUsersTargetID string,
 	}
 	v := &access.ListAIDetectionUsersPayload{}
 	v.TargetID = targetID
+	v.AfterEmail = afterEmail
 	v.SessionToken = sessionToken
 
 	return v, nil

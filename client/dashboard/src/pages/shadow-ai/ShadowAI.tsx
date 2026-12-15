@@ -1,4 +1,3 @@
-import { policyCenterTabSearch } from "@/pages/security/policy-center-tabs";
 import { useRoutes } from "@/routes";
 import { Navigate, Outlet, useLocation, useParams } from "react-router";
 
@@ -6,18 +5,16 @@ export function ShadowAIRoot(): JSX.Element {
   return <Outlet />;
 }
 
-// Shadow AI lives in Guardrails: the inventory and its decisions are the
-// Shadow AI policy and the Shadow AI targets tab. The section's own URLs stay
-// as redirects to that tab, since they sit in tickets, bookmarks and block
-// messages, and the tool and server detail pages under them still render.
+// The section root defaults to the MCP overview.
 export function ShadowAISectionRedirect(): JSX.Element {
   const routes = useRoutes();
-  return (
-    <Navigate
-      to={`${routes.policyCenter.href()}${policyCenterTabSearch("shadow-ai-targets")}`}
-      replace
-    />
-  );
+  return <Navigate to={routes.shadowMCP.href()} replace />;
+}
+
+// Category index registrations select the AI tab, independent of URL casing.
+export function ShadowAICategoryRedirect(): JSX.Element {
+  const routes = useRoutes();
+  return <Navigate to={`${routes.shadowMCP.href()}?tab=ai`} replace />;
 }
 
 // The MCPs index of the section was the approvals queue. Block messages,

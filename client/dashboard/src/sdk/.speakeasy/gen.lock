@@ -73,6 +73,7 @@ trackedFiles:
   src/funcs/accessResolveDirectoryReviewItem.ts: {}
   src/funcs/accessResolveShadowMCPInventoryRequest.ts: {}
   src/funcs/accessRevokeTemporaryGrant.ts: {}
+  src/funcs/accessSearchAIDetections.ts: {}
   src/funcs/accessSetAIToolDecision.ts: {}
   src/funcs/accessSetDirectoryRoleMappings.ts: {}
   src/funcs/accessSetResourceAudience.ts: {}
@@ -1015,6 +1016,8 @@ trackedFiles:
   src/models/components/agentworkloadadmission.ts: {}
   src/models/components/agentworkloadsignin.ts: {}
   src/models/components/aidetection.ts: {}
+  src/models/components/aidetectiondevice.ts: {}
+  src/models/components/aidetectionsearchitem.ts: {}
   src/models/components/aidetectionuser.ts: {}
   src/models/components/aiintegrationconfig.ts: {}
   src/models/components/aiintegrationorgunit.ts: {}
@@ -2019,6 +2022,7 @@ trackedFiles:
   src/models/components/saveriskevalreviewrequestbody.ts: {}
   src/models/components/scopedefinition.ts: {}
   src/models/components/scopetask.ts: {}
+  src/models/components/searchaidetectionsresponsebody.ts: {}
   src/models/components/searchbusinessmemoriesrequestbody.ts: {}
   src/models/components/searchbusinessmemoriesresponsebody.ts: {}
   src/models/components/searchchatsfilter.ts: {}
@@ -3146,6 +3150,7 @@ trackedFiles:
   src/models/operations/savedashboardfilters.ts: {}
   src/models/operations/savedashboardlayout.ts: {}
   src/models/operations/saveriskevalreview.ts: {}
+  src/models/operations/searchaidetections.ts: {}
   src/models/operations/searchbusinessmemories.ts: {}
   src/models/operations/searchchats.ts: {}
   src/models/operations/searchcommandresources.ts: {}
@@ -3328,6 +3333,8 @@ trackedFiles:
   src/react-query/_types.ts: {}
   src/react-query/accessRequests.core.ts: {}
   src/react-query/accessRequests.ts: {}
+  src/react-query/accessSearchAIDetections.core.ts: {}
+  src/react-query/accessSearchAIDetections.ts: {}
   src/react-query/activateJsonWebKey.ts: {}
   src/react-query/activeDeployment.core.ts: {}
   src/react-query/activeDeployment.ts: {}
@@ -10093,7 +10100,7 @@ examples:
           target_id: "<id>"
       responses:
         "200":
-          application/json: {"detection": {"category": "harness", "device_count": 419904, "display_name": "Kristoffer.Beahan", "first_seen": "2026-12-25T01:09:53.169Z", "last_seen": "2026-07-08T21:24:34.023Z", "signals": [], "target_id": "<id>", "user_count": 166846, "versions": []}, "users": [{"device_count": 184017, "first_seen": "2024-10-09T04:39:39.413Z", "last_seen": "2025-08-18T07:36:32.482Z", "signals": [], "user_email": "<value>", "versions": ["<value 1>", "<value 2>"]}]}
+          application/json: {"detection": {"category": "harness", "device_count": 419904, "display_name": "Kristoffer.Beahan", "first_seen": "2026-12-25T01:09:53.169Z", "last_seen": "2026-07-08T21:24:34.023Z", "signals": [], "target_id": "<id>", "user_count": 166846, "versions": []}, "users": [{"device_count": 184017, "devices_truncated": true, "first_seen": "2024-10-09T04:39:39.413Z", "last_seen": "2025-08-18T07:36:32.482Z", "signals": [], "user_email": "<value>", "versions": ["<value 1>", "<value 2>"]}]}
         "400":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
         "500":
@@ -13681,6 +13688,18 @@ examples:
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
         "500":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+  searchAIDetections:
+    speakeasy-default-search-AI-detections:
+      parameters:
+        query:
+          q: "<value>"
+      responses:
+        "200":
+          application/json: {"detections": []}
+        "400":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
+        "500":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
   searchBusinessMemories:
     speakeasy-default-search-business-memories:
       parameters:

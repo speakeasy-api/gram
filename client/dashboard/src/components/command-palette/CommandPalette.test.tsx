@@ -33,6 +33,7 @@ const mocks = vi.hoisted(() => ({
     query: string;
     enabled: boolean;
     inProject: boolean;
+    resourceSearchPending: boolean;
   }>,
 }));
 
@@ -63,6 +64,7 @@ vi.mock("./candidates", () => ({
     query: string;
     enabled: boolean;
     inProject: boolean;
+    resourceSearchPending: boolean;
   }) => {
     mocks.launcherOptions.push(options);
     return mocks.candidates;
@@ -162,24 +164,38 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("CommandPalette", () => {
-  it("debounces two-character resource queries for 200ms", async () => {
-    vi.useFakeTimers();
-    try {
-      render(<CommandPalette />);
-      fireEvent.change(input(), { target: { value: "ab" } });
-      expect(mocks.launcherOptions.at(-1)?.query).toBe("");
-      await act(async () => {
-        vi.advanceTimersByTime(199);
-      });
-      expect(mocks.launcherOptions.at(-1)?.query).toBe("");
-      await act(async () => {
-        vi.advanceTimersByTime(1);
-      });
-      expect(mocks.launcherOptions.at(-1)?.query).toBe("ab");
-    } finally {
-      vi.useRealTimers();
-    }
-  });
+  it.each(["a", "é", ".", "ab"])(
+    "debounces resource query %s for 200ms without imposing source minimum lengths",
+    async (query) => {
+      vi.useFakeTimers();
+      try {
+        render(<CommandPalette />);
+        fireEvent.change(input(), { target: { value: query } });
+        expect(mocks.launcherOptions.at(-1)?.resourceSearchPending).toBe(
+          query.length >= 2,
+        );
+        expect(mocks.launcherOptions.at(-1)?.query).toBe("");
+        await act(async () => {
+          vi.advanceTimersByTime(199);
+        });
+        expect(mocks.launcherOptions.at(-1)?.query).toBe("");
+        await act(async () => {
+          vi.advanceTimersByTime(1);
+        });
+        expect(mocks.launcherOptions.at(-1)?.query).toBe(query);
+        expect(mocks.launcherOptions.at(-1)?.resourceSearchPending).toBe(false);
+
+        fireEvent.change(input(), { target: { value: " " } });
+        expect(mocks.launcherOptions.at(-1)?.query).toBe("");
+        await act(async () => {
+          vi.advanceTimersByTime(200);
+        });
+        expect(mocks.launcherOptions.at(-1)?.query).toBe("");
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it("captures one performance event per open under StrictMode", () => {
     const view = render(
@@ -355,6 +371,97 @@ describe("CommandPalette", () => {
     expect(runSettings).toHaveBeenCalledWith("open");
     expect(palette.close).toHaveBeenCalled();
     expect(screen.queryByText(/confirm/)).toBeNull();
+  });
+
+  it.each(["scan results", "AI Detections"])(
+    "selects and opens the exact page before a detection named %s",
+    async (query) => {
+      const openPage = vi.fn();
+      const openDetection = vi.fn();
+      mocks.candidates = [
+        candidate({
+          id: "ai_detection:assistant:custom",
+          kind: "ai_detection",
+          title: query,
+          run: openDetection,
+        }),
+        candidate({
+          id: "action:nav-page-shadow-mcp?tab=ai",
+          kind: "page",
+          title: "AI Detections",
+          keywords: ["scan results"],
+          run: openPage,
+        }),
+      ];
+      render(<CommandPalette />);
+      await userEvent.type(input(), query);
+      expect(
+        screen.getByRole("option", { selected: true }).textContent,
+      ).toContain("AI Detections");
+      await userEvent.keyboard("{Enter}");
+      expect(openPage).toHaveBeenCalledWith("open");
+      expect(openDetection).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps Guardrails selected when an exact detection arrives late", async () => {
+    const openPage = vi.fn();
+    const openDetection = vi.fn();
+    const page = candidate({
+      id: "action:nav-page-guardrails",
+      title: "Guardrails",
+      run: openPage,
+    });
+    mocks.candidates = [page];
+    const view = render(<CommandPalette />);
+    await userEvent.type(input(), "guardrails");
+    expect(
+      screen.getByRole("option", { selected: true }).textContent,
+    ).toContain("Guardrails");
+    mocks.candidates = [
+      page,
+      candidate({
+        id: "ai_detection:assistant:guardrails",
+        kind: "ai_detection",
+        title: "Custom tool",
+        run: openDetection,
+      }),
+    ];
+    view.rerender(<CommandPalette />);
+    expect(
+      screen.getByRole("option", { selected: true }).textContent,
+    ).toContain("Guardrails");
+    await userEvent.keyboard("{Enter}");
+    expect(openPage).toHaveBeenCalledWith("open");
+    expect(openDetection).not.toHaveBeenCalled();
+  });
+
+  it("selects the exact cursor ID before the detection named Cursor", async () => {
+    const openId = vi.fn();
+    const openName = vi.fn();
+    mocks.candidates = [
+      candidate({
+        id: "ai_detection:assistant:custom-editor",
+        kind: "ai_detection",
+        title: "Cursor",
+        run: openName,
+      }),
+      candidate({
+        id: "ai_detection:assistant:cursor",
+        kind: "ai_detection",
+        title: "Long custom editor name",
+        keywords: ["cursor"],
+        run: openId,
+      }),
+    ];
+    render(<CommandPalette />);
+    await userEvent.type(input(), "cursor");
+    expect(
+      screen.getByRole("option", { selected: true }).textContent,
+    ).toContain("Long custom editor name");
+    await userEvent.keyboard("{Enter}");
+    expect(openId).toHaveBeenCalledWith("open");
+    expect(openName).not.toHaveBeenCalled();
   });
 
   // Search results stay flat so fuzzy order is not disturbed by display groups.

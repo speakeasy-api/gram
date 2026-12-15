@@ -9,6 +9,10 @@ import * as openEnums from "../../types/enums.js";
 import { OpenEnum } from "../../types/enums.js";
 import { Result as SafeParseResult } from "../../types/fp.js";
 import { SDKValidationError } from "../errors/sdkvalidationerror.js";
+import {
+  AIDetectionDevice,
+  AIDetectionDevice$inboundSchema,
+} from "./aidetectiondevice.js";
 
 export const AIDetectionUserSignals = {
   Installed: "installed",
@@ -24,6 +28,14 @@ export type AIDetectionUser = {
    * Distinct devices, by hardware serial, this tool was detected on for this user. Devices that report no serial are not counted.
    */
   deviceCount: number;
+  /**
+   * Evidence per reported hardware serial, most recently seen first. Empty serials are omitted, not assigned a synthetic identity; their evidence remains in the user aggregates.
+   */
+  devices?: Array<AIDetectionDevice> | undefined;
+  /**
+   * True when more than ten devices were observed; device_count remains the full count.
+   */
+  devicesTruncated: boolean;
   /**
    * When this tool was first detected for this user.
    */
@@ -59,6 +71,8 @@ export const AIDetectionUser$inboundSchema: z.ZodMiniType<
 > = z.pipe(
   z.object({
     device_count: z.int(),
+    devices: z.optional(z.array(AIDetectionDevice$inboundSchema)),
+    devices_truncated: z.boolean(),
     first_seen: z.pipe(
       z.iso.datetime({ offset: true }),
       z.transform(v => new Date(v)),
@@ -74,6 +88,7 @@ export const AIDetectionUser$inboundSchema: z.ZodMiniType<
   z.transform((v) => {
     return remap$(v, {
       "device_count": "deviceCount",
+      "devices_truncated": "devicesTruncated",
       "first_seen": "firstSeen",
       "last_seen": "lastSeen",
       "user_email": "userEmail",

@@ -49,6 +49,7 @@ type Server struct {
 	ListShadowMCPInventoryUsers          http.Handler
 	ListShadowMCPInventoryServersForUser http.Handler
 	ResolveShadowMCPInventoryRequest     http.Handler
+	SearchAIDetections                   http.Handler
 	ListAIDetections                     http.Handler
 	ListEmployeeAIDetections             http.Handler
 	ListAIDetectionUsers                 http.Handler
@@ -128,6 +129,7 @@ func New(
 			{"ListShadowMCPInventoryUsers", "GET", "/rpc/access.listShadowMCPInventoryUsers"},
 			{"ListShadowMCPInventoryServersForUser", "GET", "/rpc/access.listShadowMCPInventoryServersForUser"},
 			{"ResolveShadowMCPInventoryRequest", "POST", "/rpc/access.resolveShadowMCPInventoryRequest"},
+			{"SearchAIDetections", "GET", "/rpc/access.searchAIDetections"},
 			{"ListAIDetections", "GET", "/rpc/access.listAIDetections"},
 			{"ListEmployeeAIDetections", "GET", "/rpc/access.listEmployeeAIDetections"},
 			{"ListAIDetectionUsers", "GET", "/rpc/access.listAIDetectionUsers"},
@@ -179,6 +181,7 @@ func New(
 		ListShadowMCPInventoryUsers:          NewListShadowMCPInventoryUsersHandler(e.ListShadowMCPInventoryUsers, mux, decoder, encoder, errhandler, formatter),
 		ListShadowMCPInventoryServersForUser: NewListShadowMCPInventoryServersForUserHandler(e.ListShadowMCPInventoryServersForUser, mux, decoder, encoder, errhandler, formatter),
 		ResolveShadowMCPInventoryRequest:     NewResolveShadowMCPInventoryRequestHandler(e.ResolveShadowMCPInventoryRequest, mux, decoder, encoder, errhandler, formatter),
+		SearchAIDetections:                   NewSearchAIDetectionsHandler(e.SearchAIDetections, mux, decoder, encoder, errhandler, formatter),
 		ListAIDetections:                     NewListAIDetectionsHandler(e.ListAIDetections, mux, decoder, encoder, errhandler, formatter),
 		ListEmployeeAIDetections:             NewListEmployeeAIDetectionsHandler(e.ListEmployeeAIDetections, mux, decoder, encoder, errhandler, formatter),
 		ListAIDetectionUsers:                 NewListAIDetectionUsersHandler(e.ListAIDetectionUsers, mux, decoder, encoder, errhandler, formatter),
@@ -237,6 +240,7 @@ func (s *Server) Use(m func(http.Handler) http.Handler) {
 	s.ListShadowMCPInventoryUsers = m(s.ListShadowMCPInventoryUsers)
 	s.ListShadowMCPInventoryServersForUser = m(s.ListShadowMCPInventoryServersForUser)
 	s.ResolveShadowMCPInventoryRequest = m(s.ResolveShadowMCPInventoryRequest)
+	s.SearchAIDetections = m(s.SearchAIDetections)
 	s.ListAIDetections = m(s.ListAIDetections)
 	s.ListEmployeeAIDetections = m(s.ListEmployeeAIDetections)
 	s.ListAIDetectionUsers = m(s.ListAIDetectionUsers)
@@ -294,6 +298,7 @@ func Mount(mux goahttp.Muxer, h *Server) {
 	MountListShadowMCPInventoryUsersHandler(mux, h.ListShadowMCPInventoryUsers)
 	MountListShadowMCPInventoryServersForUserHandler(mux, h.ListShadowMCPInventoryServersForUser)
 	MountResolveShadowMCPInventoryRequestHandler(mux, h.ResolveShadowMCPInventoryRequest)
+	MountSearchAIDetectionsHandler(mux, h.SearchAIDetections)
 	MountListAIDetectionsHandler(mux, h.ListAIDetections)
 	MountListEmployeeAIDetectionsHandler(mux, h.ListEmployeeAIDetections)
 	MountListAIDetectionUsersHandler(mux, h.ListAIDetectionUsers)
@@ -1905,6 +1910,59 @@ func NewResolveShadowMCPInventoryRequestHandler(
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
 		ctx = context.WithValue(ctx, goa.MethodKey, "resolveShadowMCPInventoryRequest")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "access")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountSearchAIDetectionsHandler configures the mux to serve the "access"
+// service "searchAIDetections" endpoint.
+func MountSearchAIDetectionsHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("GET", "/rpc/access.searchAIDetections", f)
+}
+
+// NewSearchAIDetectionsHandler creates a HTTP handler which loads the HTTP
+// request and calls the "access" service "searchAIDetections" endpoint.
+func NewSearchAIDetectionsHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeSearchAIDetectionsRequest(mux, decoder)
+		encodeResponse = EncodeSearchAIDetectionsResponse(encoder)
+		encodeError    = EncodeSearchAIDetectionsError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "searchAIDetections")
 		ctx = context.WithValue(ctx, goa.ServiceKey, "access")
 		payload, err := decodeRequest(r)
 		if err != nil {

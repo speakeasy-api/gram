@@ -674,6 +674,12 @@ type ResolveShadowMCPInventoryRequestResponseBody struct {
 	BlockedPolicyIds []string `form:"blocked_policy_ids" json:"blocked_policy_ids" xml:"blocked_policy_ids"`
 }
 
+// SearchAIDetectionsResponseBody is the type of the "access" service
+// "searchAIDetections" endpoint HTTP response body.
+type SearchAIDetectionsResponseBody struct {
+	Detections []*AIDetectionSearchItemResponseBody `form:"detections" json:"detections" xml:"detections"`
+}
+
 // ListAIDetectionsResponseBody is the type of the "access" service
 // "listAIDetections" endpoint HTTP response body.
 type ListAIDetectionsResponseBody struct {
@@ -691,10 +697,12 @@ type ListEmployeeAIDetectionsResponseBody struct {
 // ListAIDetectionUsersResponseBody is the type of the "access" service
 // "listAIDetectionUsers" endpoint HTTP response body.
 type ListAIDetectionUsersResponseBody struct {
+	// Pass as after_email to read the next user page; absent on the final page.
+	NextCursor *string `form:"next_cursor,omitempty" json:"next_cursor,omitempty" xml:"next_cursor,omitempty"`
 	// The target as the inventory lists it, so a page reached by link needs no
 	// second read for its name, category and access decision.
 	Detection *AIDetectionResponseBody `form:"detection" json:"detection" xml:"detection"`
-	// Users the target was detected for, most recently seen first.
+	// At most ten users, ordered by canonical email.
 	Users []*AIDetectionUserResponseBody `form:"users" json:"users" xml:"users"`
 }
 
@@ -6608,6 +6616,190 @@ type ResolveShadowMCPInventoryRequestGatewayErrorResponseBody struct {
 	Fault bool `form:"fault" json:"fault" xml:"fault"`
 }
 
+// SearchAIDetectionsUnauthorizedResponseBody is the type of the "access"
+// service "searchAIDetections" endpoint HTTP response body for the
+// "unauthorized" error.
+type SearchAIDetectionsUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SearchAIDetectionsForbiddenResponseBody is the type of the "access" service
+// "searchAIDetections" endpoint HTTP response body for the "forbidden" error.
+type SearchAIDetectionsForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SearchAIDetectionsBadRequestResponseBody is the type of the "access" service
+// "searchAIDetections" endpoint HTTP response body for the "bad_request" error.
+type SearchAIDetectionsBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SearchAIDetectionsNotFoundResponseBody is the type of the "access" service
+// "searchAIDetections" endpoint HTTP response body for the "not_found" error.
+type SearchAIDetectionsNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SearchAIDetectionsConflictResponseBody is the type of the "access" service
+// "searchAIDetections" endpoint HTTP response body for the "conflict" error.
+type SearchAIDetectionsConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SearchAIDetectionsUnsupportedMediaResponseBody is the type of the "access"
+// service "searchAIDetections" endpoint HTTP response body for the
+// "unsupported_media" error.
+type SearchAIDetectionsUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SearchAIDetectionsInvalidResponseBody is the type of the "access" service
+// "searchAIDetections" endpoint HTTP response body for the "invalid" error.
+type SearchAIDetectionsInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SearchAIDetectionsInvariantViolationResponseBody is the type of the "access"
+// service "searchAIDetections" endpoint HTTP response body for the
+// "invariant_violation" error.
+type SearchAIDetectionsInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SearchAIDetectionsUnexpectedResponseBody is the type of the "access" service
+// "searchAIDetections" endpoint HTTP response body for the "unexpected" error.
+type SearchAIDetectionsUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SearchAIDetectionsGatewayErrorResponseBody is the type of the "access"
+// service "searchAIDetections" endpoint HTTP response body for the
+// "gateway_error" error.
+type SearchAIDetectionsGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
 // ListAIDetectionsUnauthorizedResponseBody is the type of the "access" service
 // "listAIDetections" endpoint HTTP response body for the "unauthorized" error.
 type ListAIDetectionsUnauthorizedResponseBody struct {
@@ -10889,6 +11081,14 @@ type ShadowMCPInventoryUserSourceResponseBody struct {
 	ObservedUseCount int    `form:"observed_use_count" json:"observed_use_count" xml:"observed_use_count"`
 }
 
+// AIDetectionSearchItemResponseBody is used to define fields on response body
+// types.
+type AIDetectionSearchItemResponseBody struct {
+	TargetID    string `form:"target_id" json:"target_id" xml:"target_id"`
+	DisplayName string `form:"display_name" json:"display_name" xml:"display_name"`
+	Category    string `form:"category" json:"category" xml:"category"`
+}
+
 // AIDetectionResponseBody is used to define fields on response body types.
 type AIDetectionResponseBody struct {
 	// Id of the detected AI tool as reported by agents (e.g. claude-code, ollama).
@@ -10960,12 +11160,19 @@ type AIToolAccessSummaryResponseBody struct {
 
 // AIDetectionUserResponseBody is used to define fields on response body types.
 type AIDetectionUserResponseBody struct {
+	// True when more than ten devices were observed; device_count remains the full
+	// count.
+	DevicesTruncated bool `form:"devices_truncated" json:"devices_truncated" xml:"devices_truncated"`
 	// Canonical email of the enrolled user the detections are attributed to.
 	// Linked alias emails are folded into it.
 	UserEmail string `form:"user_email" json:"user_email" xml:"user_email"`
 	// Distinct devices, by hardware serial, this tool was detected on for this
 	// user. Devices that report no serial are not counted.
 	DeviceCount int64 `form:"device_count" json:"device_count" xml:"device_count"`
+	// Evidence per reported hardware serial, most recently seen first. Empty
+	// serials are omitted, not assigned a synthetic identity; their evidence
+	// remains in the user aggregates.
+	Devices []*AIDetectionDeviceResponseBody `form:"devices,omitempty" json:"devices,omitempty" xml:"devices,omitempty"`
 	// Detection signals observed for this user: installed and/or running.
 	Signals []string `form:"signals" json:"signals" xml:"signals"`
 	// Unique non-empty detected versions for this user.
@@ -10973,6 +11180,21 @@ type AIDetectionUserResponseBody struct {
 	// When this tool was first detected for this user.
 	FirstSeen string `form:"first_seen" json:"first_seen" xml:"first_seen"`
 	// When this tool was most recently detected for this user.
+	LastSeen string `form:"last_seen" json:"last_seen" xml:"last_seen"`
+}
+
+// AIDetectionDeviceResponseBody is used to define fields on response body
+// types.
+type AIDetectionDeviceResponseBody struct {
+	// Reported hardware serial of the device.
+	DeviceSerial string `form:"device_serial" json:"device_serial" xml:"device_serial"`
+	// Unique detection signals for this device.
+	Signals []string `form:"signals" json:"signals" xml:"signals"`
+	// Unique non-empty detected versions for this device.
+	Versions []string `form:"versions" json:"versions" xml:"versions"`
+	// When this tool was first detected on this device.
+	FirstSeen string `form:"first_seen" json:"first_seen" xml:"first_seen"`
+	// When this tool was most recently detected on this device.
 	LastSeen string `form:"last_seen" json:"last_seen" xml:"last_seen"`
 }
 
@@ -12218,6 +12440,25 @@ func NewResolveShadowMCPInventoryRequestResponseBody(res *access.ShadowMCPInvent
 	return body
 }
 
+// NewSearchAIDetectionsResponseBody builds the HTTP response body from the
+// result of the "searchAIDetections" endpoint of the "access" service.
+func NewSearchAIDetectionsResponseBody(res *access.SearchAIDetectionsResult) *SearchAIDetectionsResponseBody {
+	body := &SearchAIDetectionsResponseBody{}
+	if res.Detections != nil {
+		body.Detections = make([]*AIDetectionSearchItemResponseBody, len(res.Detections))
+		for i, val := range res.Detections {
+			if val == nil {
+				body.Detections[i] = nil
+				continue
+			}
+			body.Detections[i] = marshalAccessAIDetectionSearchItemToAIDetectionSearchItemResponseBody(val)
+		}
+	} else {
+		body.Detections = []*AIDetectionSearchItemResponseBody{}
+	}
+	return body
+}
+
 // NewListAIDetectionsResponseBody builds the HTTP response body from the
 // result of the "listAIDetections" endpoint of the "access" service.
 func NewListAIDetectionsResponseBody(res *access.ListAIDetectionsResult) *ListAIDetectionsResponseBody {
@@ -12260,7 +12501,9 @@ func NewListEmployeeAIDetectionsResponseBody(res *access.ListAIDetectionsResult)
 // NewListAIDetectionUsersResponseBody builds the HTTP response body from the
 // result of the "listAIDetectionUsers" endpoint of the "access" service.
 func NewListAIDetectionUsersResponseBody(res *access.ListAIDetectionUsersResult) *ListAIDetectionUsersResponseBody {
-	body := &ListAIDetectionUsersResponseBody{}
+	body := &ListAIDetectionUsersResponseBody{
+		NextCursor: res.NextCursor,
+	}
 	if res.Detection != nil {
 		body.Detection = marshalAccessAIDetectionToAIDetectionResponseBody(res.Detection)
 	}
@@ -17102,6 +17345,148 @@ func NewResolveShadowMCPInventoryRequestGatewayErrorResponseBody(res *goa.Servic
 	return body
 }
 
+// NewSearchAIDetectionsUnauthorizedResponseBody builds the HTTP response body
+// from the result of the "searchAIDetections" endpoint of the "access" service.
+func NewSearchAIDetectionsUnauthorizedResponseBody(res *goa.ServiceError) *SearchAIDetectionsUnauthorizedResponseBody {
+	body := &SearchAIDetectionsUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSearchAIDetectionsForbiddenResponseBody builds the HTTP response body
+// from the result of the "searchAIDetections" endpoint of the "access" service.
+func NewSearchAIDetectionsForbiddenResponseBody(res *goa.ServiceError) *SearchAIDetectionsForbiddenResponseBody {
+	body := &SearchAIDetectionsForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSearchAIDetectionsBadRequestResponseBody builds the HTTP response body
+// from the result of the "searchAIDetections" endpoint of the "access" service.
+func NewSearchAIDetectionsBadRequestResponseBody(res *goa.ServiceError) *SearchAIDetectionsBadRequestResponseBody {
+	body := &SearchAIDetectionsBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSearchAIDetectionsNotFoundResponseBody builds the HTTP response body from
+// the result of the "searchAIDetections" endpoint of the "access" service.
+func NewSearchAIDetectionsNotFoundResponseBody(res *goa.ServiceError) *SearchAIDetectionsNotFoundResponseBody {
+	body := &SearchAIDetectionsNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSearchAIDetectionsConflictResponseBody builds the HTTP response body from
+// the result of the "searchAIDetections" endpoint of the "access" service.
+func NewSearchAIDetectionsConflictResponseBody(res *goa.ServiceError) *SearchAIDetectionsConflictResponseBody {
+	body := &SearchAIDetectionsConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSearchAIDetectionsUnsupportedMediaResponseBody builds the HTTP response
+// body from the result of the "searchAIDetections" endpoint of the "access"
+// service.
+func NewSearchAIDetectionsUnsupportedMediaResponseBody(res *goa.ServiceError) *SearchAIDetectionsUnsupportedMediaResponseBody {
+	body := &SearchAIDetectionsUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSearchAIDetectionsInvalidResponseBody builds the HTTP response body from
+// the result of the "searchAIDetections" endpoint of the "access" service.
+func NewSearchAIDetectionsInvalidResponseBody(res *goa.ServiceError) *SearchAIDetectionsInvalidResponseBody {
+	body := &SearchAIDetectionsInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSearchAIDetectionsInvariantViolationResponseBody builds the HTTP response
+// body from the result of the "searchAIDetections" endpoint of the "access"
+// service.
+func NewSearchAIDetectionsInvariantViolationResponseBody(res *goa.ServiceError) *SearchAIDetectionsInvariantViolationResponseBody {
+	body := &SearchAIDetectionsInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSearchAIDetectionsUnexpectedResponseBody builds the HTTP response body
+// from the result of the "searchAIDetections" endpoint of the "access" service.
+func NewSearchAIDetectionsUnexpectedResponseBody(res *goa.ServiceError) *SearchAIDetectionsUnexpectedResponseBody {
+	body := &SearchAIDetectionsUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSearchAIDetectionsGatewayErrorResponseBody builds the HTTP response body
+// from the result of the "searchAIDetections" endpoint of the "access" service.
+func NewSearchAIDetectionsGatewayErrorResponseBody(res *goa.ServiceError) *SearchAIDetectionsGatewayErrorResponseBody {
+	body := &SearchAIDetectionsGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
 // NewListAIDetectionsUnauthorizedResponseBody builds the HTTP response body
 // from the result of the "listAIDetections" endpoint of the "access" service.
 func NewListAIDetectionsUnauthorizedResponseBody(res *goa.ServiceError) *ListAIDetectionsUnauthorizedResponseBody {
@@ -20490,6 +20875,16 @@ func NewResolveShadowMCPInventoryRequestPayload(body *ResolveShadowMCPInventoryR
 	return v
 }
 
+// NewSearchAIDetectionsPayload builds a access service searchAIDetections
+// endpoint payload.
+func NewSearchAIDetectionsPayload(q string, sessionToken *string) *access.SearchAIDetectionsPayload {
+	v := &access.SearchAIDetectionsPayload{}
+	v.Q = q
+	v.SessionToken = sessionToken
+
+	return v
+}
+
 // NewListAIDetectionsPayload builds a access service listAIDetections endpoint
 // payload.
 func NewListAIDetectionsPayload(category *string, directoryGroupID *string, sessionToken *string) *access.ListAIDetectionsPayload {
@@ -20514,9 +20909,10 @@ func NewListEmployeeAIDetectionsPayload(userEmail string, sessionToken *string, 
 
 // NewListAIDetectionUsersPayload builds a access service listAIDetectionUsers
 // endpoint payload.
-func NewListAIDetectionUsersPayload(targetID string, sessionToken *string) *access.ListAIDetectionUsersPayload {
+func NewListAIDetectionUsersPayload(targetID string, afterEmail *string, sessionToken *string) *access.ListAIDetectionUsersPayload {
 	v := &access.ListAIDetectionUsersPayload{}
 	v.TargetID = targetID
+	v.AfterEmail = afterEmail
 	v.SessionToken = sessionToken
 
 	return v

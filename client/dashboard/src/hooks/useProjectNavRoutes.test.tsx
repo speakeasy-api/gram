@@ -1,6 +1,7 @@
-import { renderHook } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { act, renderHook } from "@testing-library/react";
+import { MemoryRouter, useLocation } from "react-router";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { routeToNavAction } from "@/components/command-palette/navigation-actions";
 import type { FeatureFlagResult } from "@/hooks/useFeatureFlag";
 import { FEATURE_FLAGS } from "@/lib/featureFlags";
 import { useRoutes } from "@/routes";
@@ -208,16 +209,55 @@ describe("useProjectNavRoutes", () => {
     );
   });
 
-  it("lists Shadow MCP after Guardrails, and keeps Shadow AI out", () => {
+  it("lists Shadow AI after Guardrails with the compatible MCP destination", () => {
     const { result } = renderNav();
 
     const titles = result.current.map((entry) => entry.route.title);
-    expect(titles.indexOf("Shadow MCP")).toBe(titles.indexOf("Guardrails") + 1);
-    expect(titles).not.toContain("Shadow AI");
-    expect(
-      result.current.find((entry) => entry.route.title === "Shadow MCP")?.scope,
-    ).toEqual(["org:admin"]);
+    expect(titles.indexOf("Shadow AI")).toBe(titles.indexOf("Guardrails") + 1);
+    expect(titles.filter((title) => title === "Shadow AI")).toHaveLength(1);
+    expect(titles).not.toContain("Shadow MCP");
+    const shadowAI = result.current.find(
+      (entry) => entry.route.title === "Shadow AI",
+    );
+    expect(shadowAI?.scope).toEqual(["org:admin"]);
+    expect(shadowAI?.route.href()).toBe("/org/projects/project/shadow-mcp");
+    expect(shadowAI?.route.href()).not.toBe(routes.shadowAI.href());
+    const action = routeToNavAction(
+      shadowAI!.route,
+      "Project",
+      "nav-shadowMCP",
+    );
+    expect(action.label).toBe("Shadow AI");
+    expect(action.keywords).toContain("shadow mcp");
   });
+
+  it.each([
+    ["AI Detections", "scan results", "ai"],
+    ["Scan Targets", "scan targets", "targets"],
+  ])(
+    "registers %s as a separate org-admin tab action",
+    (title, keyword, tab) => {
+      const { result } = renderHook(
+        () => ({ routes: useProjectNavRoutes(), location: useLocation() }),
+        { wrapper: MemoryRouter },
+      );
+      const entry = result.current.routes.find(
+        (item) => item.route.title === title,
+      )!;
+      expect(entry.scope).toEqual(["org:admin"]);
+      expect(entry.resourceId).toBe("organization_a");
+      expect(entry.route.href()).toBe(
+        `/org/projects/project/shadow-mcp?tab=${tab}`,
+      );
+      expect(entry.route.url).toBe(`shadow-mcp?tab=${tab}`);
+      const action = routeToNavAction(entry.route, "Project", title);
+      expect(action.keywords).toContain(keyword);
+      act(() => action.onSelect());
+      expect(
+        result.current.location.pathname + result.current.location.search,
+      ).toBe(`/org/projects/project/shadow-mcp?tab=${tab}`);
+    },
+  );
 
   it("lists Intent-based policies only when the org rollout flag is on", () => {
     expect(

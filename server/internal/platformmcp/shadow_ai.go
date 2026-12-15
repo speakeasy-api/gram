@@ -60,8 +60,8 @@ func (l *PostgresShadowAILibrary) LoadLibrary(ctx context.Context, catalog *aive
 	return list, nil
 }
 
-// ShadowAIService serves the two Shadow AI reads: what enrolled devices are
-// running, and what the agents probe for. Organization-scoped, because a
+// ShadowAIService serves Shadow AI reads: what enrolled devices detected,
+// the people and device evidence behind a detection, and what agents probe for. Organization-scoped, because a
 // detection belongs to a device and a person rather than to a project.
 type ShadowAIService struct {
 	detections shadowAIDetectionReader

@@ -41,6 +41,7 @@ import { accessResolveChallenge } from "../funcs/accessResolveChallenge.js";
 import { accessResolveDirectoryReviewItem } from "../funcs/accessResolveDirectoryReviewItem.js";
 import { accessResolveShadowMCPInventoryRequest } from "../funcs/accessResolveShadowMCPInventoryRequest.js";
 import { accessRevokeTemporaryGrant } from "../funcs/accessRevokeTemporaryGrant.js";
+import { accessSearchAIDetections } from "../funcs/accessSearchAIDetections.js";
 import { accessSetAIToolDecision } from "../funcs/accessSetAIToolDecision.js";
 import { accessSetDirectoryRoleMappings } from "../funcs/accessSetDirectoryRoleMappings.js";
 import { accessSetResourceAudience } from "../funcs/accessSetResourceAudience.js";
@@ -83,6 +84,7 @@ import { ResolveChallengesResult } from "../models/components/resolvechallengesr
 import { ResolveDirectoryReviewItemResult } from "../models/components/resolvedirectoryreviewitemresult.js";
 import { ResourceAudienceResult } from "../models/components/resourceaudienceresult.js";
 import { Role } from "../models/components/role.js";
+import { SearchAIDetectionsResponseBody } from "../models/components/searchaidetectionsresponsebody.js";
 import { SetAIToolDecisionResult } from "../models/components/setaitooldecisionresult.js";
 import { ShadowMCPInventoryServer } from "../models/components/shadowmcpinventoryserver.js";
 import { ShadowMCPInventoryURLState } from "../models/components/shadowmcpinventoryurlstate.js";
@@ -245,6 +247,10 @@ import {
   RevokeTemporaryGrantRequest,
   RevokeTemporaryGrantSecurity,
 } from "../models/operations/revoketemporarygrant.js";
+import {
+  SearchAIDetectionsRequest,
+  SearchAIDetectionsSecurity,
+} from "../models/operations/searchaidetections.js";
 import {
   SetAIToolDecisionRequest,
   SetAIToolDecisionSecurity,
@@ -1023,6 +1029,25 @@ export class Access extends ClientSDK {
     options?: RequestOptions,
   ): Promise<TemporaryGrant> {
     return unwrapAsync(accessRevokeTemporaryGrant(
+      this,
+      request,
+      security,
+      options,
+    ));
+  }
+
+  /**
+   * searchAIDetections access
+   *
+   * @remarks
+   * Search detected AI target names and IDs for Command K. Returns at most 20 compact targets without device, user, version, or signal evidence. Requires a live org administrator session outside the demo organization; in the demo organization, an organization-scoped read-only demo grant is also permitted.
+   */
+  async searchAIDetections(
+    request: SearchAIDetectionsRequest,
+    security?: SearchAIDetectionsSecurity | undefined,
+    options?: RequestOptions,
+  ): Promise<SearchAIDetectionsResponseBody> {
+    return unwrapAsync(accessSearchAIDetections(
       this,
       request,
       security,

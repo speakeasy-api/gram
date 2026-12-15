@@ -114,10 +114,9 @@ export function AppSidebar({
   const navArea = useNavArea();
   const activeGroup = navArea === "Organization" ? undefined : navArea;
 
-  // A server's page sits under the Shadow AI section's URL but is opened
-  // from Shadow MCP, so Shadow MCP stays lit while drilling in.
-  const shadowMCPActive =
-    routes.shadowMCP.active || routes.shadowAI.mcps.active;
+  // Tool and server details keep their legacy URLs; keep Shadow AI lit
+  // while drilling into either inventory.
+  const shadowMCPActive = routes.shadowMCP.active || routes.shadowAI.active;
   const accessFor = (
     route: AppRoute,
   ): { scope?: Scope[]; resourceId?: string; projectId?: string } => {
@@ -139,7 +138,7 @@ export function AppSidebar({
     hasAnyScope(access.scope, access.resourceId, access.projectId);
   // Find the specific active route title for the sliding highlight. Shared with
   // the command palette via useProjectNavRoutes so the two stay in sync.
-  // Only while the user can see Shadow MCP in the nav: without org:admin it
+  // Only while the user can see Shadow AI in the nav: without org:admin it
   // is hidden, so the group highlight takes over instead.
   const activeRoute =
     shadowMCPActive && canSee(accessFor(routes.shadowMCP))

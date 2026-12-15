@@ -102,7 +102,7 @@ var sessionOnly = []string{
 	"listDirectoryPeople", "listAgentPolicyScopes", "listShadowMCPInventory", "getShadowMCPInventoryServer",
 	"findShadowMCPInventoryServers", "updateShadowMCPInventoryServerName", "setShadowMCPOfficialServer",
 	"listShadowMCPInventoryUsers", "listShadowMCPInventoryServersForUser", "resolveShadowMCPInventoryRequest",
-	"listAIDetections", "listEmployeeAIDetections", "listAIDetectionUsers", "setAIToolDecision",
+	"listAIDetections", "searchAIDetections", "listEmployeeAIDetections", "listAIDetectionUsers", "setAIToolDecision",
 	"explainResourceAccess", "listIdentityAccess", "createTemporaryGrant", "listTemporaryGrants",
 	"renewTemporaryGrant", "revokeTemporaryGrant", "listAccessRequests", "decideAccessRequest", "withdrawAccessRequest",
 }

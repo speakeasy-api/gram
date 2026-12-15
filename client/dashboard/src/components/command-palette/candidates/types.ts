@@ -21,6 +21,7 @@ type CandidateKind =
   | "rule"
   | "access_request"
   | "shadow_mcp_server"
+  | "ai_detection"
   | "person"
   | "project";
 
@@ -32,6 +33,8 @@ export interface LauncherCandidate {
   detail: string;
   /** Slug, id, and aliases used for fuzzy matching. */
   keywords: string[];
+  /** API-confirmed eligibility for this trimmed detection search query only. */
+  aiDetectionSearchQuery?: string;
   /**
    * Added to a nonzero fuzzy score. A shortcut into another candidate's page
    * that shares its keywords sets a small negative offset, so the candidate

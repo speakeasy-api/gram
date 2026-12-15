@@ -157,6 +157,11 @@ func ResolveShadowMCPInventoryRequestAccessPath() string {
 	return "/rpc/access.resolveShadowMCPInventoryRequest"
 }
 
+// SearchAIDetectionsAccessPath returns the URL path to the access service searchAIDetections HTTP endpoint.
+func SearchAIDetectionsAccessPath() string {
+	return "/rpc/access.searchAIDetections"
+}
+
 // ListAIDetectionsAccessPath returns the URL path to the access service listAIDetections HTTP endpoint.
 func ListAIDetectionsAccessPath() string {
 	return "/rpc/access.listAIDetections"

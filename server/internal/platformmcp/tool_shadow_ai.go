@@ -10,8 +10,9 @@ import (
 )
 
 const (
-	operationListShadowAIInventory = "list_shadow_ai_inventory"
-	operationListAIScanLibrary     = "list_ai_scan_library"
+	operationListShadowAIInventory    = "list_shadow_ai_inventory"
+	operationListAIScanLibrary        = "list_ai_scan_library"
+	operationInspectShadowAIDetection = "inspect_shadow_ai_detection"
 )
 
 func registerShadowAITools(reg *Registrar, service *ShadowAIService) {
@@ -39,9 +40,25 @@ func registerShadowAITools(reg *Registrar, service *ShadowAIService) {
 			return service.ListLibrary(ctx, reg.aiCatalogSnapshot(ctx), principal, input)
 		})
 	})
+	registerShadowAIInspectionTool(reg, service)
+}
+
+// Keep the inspection contract identical when the service is disabled.
+func registerShadowAIInspectionTool(reg *Registrar, service *ShadowAIService) {
+	addTool(reg, &mcp.Tool{
+		Name:        operationInspectShadowAIDetection,
+		Title:       "Inspect Shadow AI Detection",
+		Description: "Inspect the people and per-device evidence behind one detected AI tool, using its exact target_id from list_shadow_ai_inventory. Returns canonical user emails, device serials, installed/running signals, detected versions and first/last seen times. Organization administrators only, on the external Platform MCP; not available to managed assistants. Read-only. Pages up to 10 users via next_cursor (pass as after_email), with at most 64 KiB of JSON structured content (excluding the MCP envelope and text fallback); at most 10 devices and 10 signals/versions per user or device (128 bytes per evidence value). Truncation flags mean omitted evidence, not absence; device_count includes devices omitted from both this tool and the dashboard. This is observed detection evidence, not proof of current use or gateway enforcement. To see what agents probe for instead, use list_ai_scan_library.",
+		Annotations: readOnlyAnnotations(),
+	}, ToolMeta{Authorization: ExternalAuthorizationOrgAdmin, Audiences: externalOnly, ProjectScope: ProjectScopeNone}, func(ctx context.Context, _ *mcp.CallToolRequest, input InspectShadowAIDetectionInput) (*mcp.CallToolResult, InspectShadowAIDetectionOutput, error) {
+		return principalToolCall(ctx, shadowAIToolResult, func(principal Principal) (InspectShadowAIDetectionOutput, error) {
+			return service.InspectDetection(ctx, principal, input)
+		})
+	})
 }
 
 func registerUnavailableShadowAITools(reg *Registrar) {
+	registerShadowAIInspectionTool(reg, nil)
 	for _, tool := range []struct{ name, title, description string }{
 		{operationListShadowAIInventory, "List Shadow AI Inventory", "List detected AI tools and their gateway access decisions. This is not switched on for your organization yet."},
 		{operationListAIScanLibrary, "List AI Tools Scanned by Devices", "List the AI tools device agents probe for. This is not switched on for your organization yet."},
@@ -59,7 +76,9 @@ func shadowAIToolResult(err error) (*mcp.CallToolResult, bool) {
 	result := featureUnavailableResult{Feature: shadowAIFeature}
 	switch {
 	case errors.Is(err, ErrShadowAIInvalid):
-		result.Code, result.Message = "invalid_request", "That Shadow AI argument is not one this organization's scan library uses. Narrow with harness, assistant or local_model, or omit the category for all three."
+		result.Code, result.Message = "invalid_request", "That Shadow AI argument is not one this organization's scan library uses. For category filters use harness, assistant or local_model, or omit category. For inspection provide an exact inventory target_id (1–64 characters) and, for continuation, the preceding next_cursor as after_email."
+	case errors.Is(err, ErrShadowAINotFound):
+		result.Code, result.Message = "not_found", "No detection was found for that target in this organization. Use list_shadow_ai_inventory to select an exact target_id."
 	case errors.Is(err, ErrShadowAIUnavailable):
 		result.Code, result.Message = unavailableCode, "Shadow AI is not enabled or is temporarily unavailable."
 	default:

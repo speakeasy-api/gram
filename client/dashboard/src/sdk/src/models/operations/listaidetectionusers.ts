@@ -15,6 +15,10 @@ export type ListAIDetectionUsersRequest = {
    */
   targetId: string;
   /**
+   * Resume after this canonical email from next_cursor; omit for the first page.
+   */
+  afterEmail?: string | undefined;
+  /**
    * Session header
    */
   gramSession?: string | undefined;
@@ -53,6 +57,7 @@ export function listAIDetectionUsersSecurityToJSON(
 /** @internal */
 export type ListAIDetectionUsersRequest$Outbound = {
   target_id: string;
+  after_email?: string | undefined;
   "Gram-Session"?: string | undefined;
 };
 
@@ -63,11 +68,13 @@ export const ListAIDetectionUsersRequest$outboundSchema: z.ZodMiniType<
 > = z.pipe(
   z.object({
     targetId: z.string(),
+    afterEmail: z.optional(z.string()),
     gramSession: z.optional(z.string()),
   }),
   z.transform((v) => {
     return remap$(v, {
       targetId: "target_id",
+      afterEmail: "after_email",
       gramSession: "Gram-Session",
     });
   }),

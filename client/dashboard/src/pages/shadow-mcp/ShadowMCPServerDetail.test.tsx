@@ -562,20 +562,18 @@ describe("ShadowMCPServerDetail", () => {
     );
   });
 
-  // The page is opened from the Shadow MCP page, and the sidebar highlights
-  // Shadow MCP, so the trail leads back there rather than through the Shadow
-  // AI section its URL still carries.
-  it("leads the breadcrumb back to the Shadow MCP page", () => {
+  // The canonical detail URL and legacy overview belong to one Shadow AI surface.
+  it("leads the breadcrumb back to the unified Shadow AI overview", () => {
     renderDetailPage();
 
     const trail = screen.getByRole("navigation", { name: "Breadcrumb" });
     expect(
       within(trail)
-        .getByRole("link", { name: "Shadow MCP" })
+        .getByRole("link", { name: "Shadow AI" })
         .getAttribute("href"),
     ).toBe("/acme/projects/default/shadow-mcp");
     expect(within(trail).getByText("GitHub MCP")).toBeTruthy();
-    expect(within(trail).queryByText("Shadow AI")).toBeNull();
+    expect(within(trail).getAllByText("Shadow AI")).toHaveLength(1);
     expect(within(trail).queryByText("MCPs")).toBeNull();
   });
 

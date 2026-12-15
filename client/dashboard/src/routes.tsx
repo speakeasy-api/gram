@@ -773,11 +773,9 @@ const ROUTE_STRUCTURE = {
     icon: "scan-eye",
     stage: "preview",
   },
-  // Shadow AI lives in Guardrails (the Shadow AI policy and its targets tab)
-  // and is not in the nav. Its section URLs stay because tickets, bookmarks
-  // and block messages link to them: the MCPs index redirects to the Shadow
-  // MCP page, the other indexes to the Shadow AI targets tab of Guardrails,
-  // and the tool and server detail pages beneath keep rendering.
+  // Legacy Shadow AI section URLs stay because tickets, bookmarks and block
+  // messages link to them. Indexes redirect to the Shadow AI page below;
+  // tool and server detail pages beneath keep rendering.
   //
   // Project-level placement with organization-scoped reads behind it, the
   // same shape as identities above and for the same reason.
@@ -821,7 +819,7 @@ const ROUTE_STRUCTURE = {
       mcps: {
         title: "MCPs",
         url: "mcps",
-        // The MCPs index was the approvals queue; it lands on the Shadow MCP
+        // The MCPs index was the approvals queue; it lands on the Shadow AI
         // page below. The server detail pages beneath it render.
         subPages: {
           detail: {
@@ -832,15 +830,17 @@ const ROUTE_STRUCTURE = {
       },
     },
   },
-  // Shadow MCP: the MCP server inventory and its approvals, beside
-  // Guardrails in the nav. Server detail pages live under the Shadow AI
-  // section above; the older /shadow-mcp/:serverSlug links redirect there.
+  // Shadow AI: MCP inventory, AI detections, approvals and target configuration,
+  // beside Guardrails in the nav. Keep the route key and URL for compatibility.
+  // Server detail pages live under the legacy Shadow AI section above;
+  // the older /shadow-mcp/:serverSlug links redirect there.
   // The end-user request URLs (/shadow-mcp/request,
   // /risk-policy-bypass/request) are top-level routes in App.tsx, are quoted
   // verbatim in block messages already in people's terminals, and are
   // deliberately left alone.
   shadowMCP: {
-    title: "Shadow MCP",
+    title: "Shadow AI",
+    keywords: ["shadow mcp", "mcp approvals"],
     url: "shadow-mcp",
     icon: "eye-off",
     subPages: {

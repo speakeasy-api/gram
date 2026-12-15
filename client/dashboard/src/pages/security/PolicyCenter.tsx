@@ -1184,8 +1184,8 @@ function PolicyCenterContent() {
       })}
     >
       {/* The dock follows the active tab: the Detection Rules tab took over
-          the standalone page whose URL used to select these suggestions, and
-          the Shadow AI targets tab mounts its own config from its own data. */}
+          the standalone page whose URL used to select these suggestions, while
+          the Shadow AI targets tab links to the consolidated Shadow AI page. */}
       {activeTab === "detection-rules" ? (
         <InsightsConfig
           contextInfo={detectionRulesInsightsContext()}

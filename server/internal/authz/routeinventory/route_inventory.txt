@@ -38,6 +38,7 @@ access.resolveChallenge | key(producer), session | RequireOrgAdminMutation
 access.resolveDirectoryReviewItem | key(producer), session | RequireOrgAdminMutation, RequireUserOrganizationScopeWithDBTX, org:admin
 access.resolveShadowMCPInventoryRequest | session | org:admin
 access.revokeTemporaryGrant | session | org:admin
+access.searchAIDetections | session | RequireUserOrganizationScopeWithDBTX, org:admin, org:demo_admin_read
 access.setAIToolDecision | session | RequireUserOrganizationScopeWithDBTX, org:admin
 access.setDirectoryRoleMapping | key(producer), session | RequireOrgAdminMutation, RequireUserOrganizationScopeWithDBTX, org:admin
 access.setDirectoryRoleMappings | key(producer), session | RequireOrgAdminMutation, RequireUserOrganizationScopeWithDBTX, org:admin

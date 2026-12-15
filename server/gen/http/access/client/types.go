@@ -670,6 +670,12 @@ type ResolveShadowMCPInventoryRequestResponseBody struct {
 	BlockedPolicyIds []string `form:"blocked_policy_ids,omitempty" json:"blocked_policy_ids,omitempty" xml:"blocked_policy_ids,omitempty"`
 }
 
+// SearchAIDetectionsResponseBody is the type of the "access" service
+// "searchAIDetections" endpoint HTTP response body.
+type SearchAIDetectionsResponseBody struct {
+	Detections []*AIDetectionSearchItemResponseBody `form:"detections,omitempty" json:"detections,omitempty" xml:"detections,omitempty"`
+}
+
 // ListAIDetectionsResponseBody is the type of the "access" service
 // "listAIDetections" endpoint HTTP response body.
 type ListAIDetectionsResponseBody struct {
@@ -687,10 +693,12 @@ type ListEmployeeAIDetectionsResponseBody struct {
 // ListAIDetectionUsersResponseBody is the type of the "access" service
 // "listAIDetectionUsers" endpoint HTTP response body.
 type ListAIDetectionUsersResponseBody struct {
+	// Pass as after_email to read the next user page; absent on the final page.
+	NextCursor *string `form:"next_cursor,omitempty" json:"next_cursor,omitempty" xml:"next_cursor,omitempty"`
 	// The target as the inventory lists it, so a page reached by link needs no
 	// second read for its name, category and access decision.
 	Detection *AIDetectionResponseBody `form:"detection,omitempty" json:"detection,omitempty" xml:"detection,omitempty"`
-	// Users the target was detected for, most recently seen first.
+	// At most ten users, ordered by canonical email.
 	Users []*AIDetectionUserResponseBody `form:"users,omitempty" json:"users,omitempty" xml:"users,omitempty"`
 }
 
@@ -6604,6 +6612,190 @@ type ResolveShadowMCPInventoryRequestGatewayErrorResponseBody struct {
 	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
 }
 
+// SearchAIDetectionsUnauthorizedResponseBody is the type of the "access"
+// service "searchAIDetections" endpoint HTTP response body for the
+// "unauthorized" error.
+type SearchAIDetectionsUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SearchAIDetectionsForbiddenResponseBody is the type of the "access" service
+// "searchAIDetections" endpoint HTTP response body for the "forbidden" error.
+type SearchAIDetectionsForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SearchAIDetectionsBadRequestResponseBody is the type of the "access" service
+// "searchAIDetections" endpoint HTTP response body for the "bad_request" error.
+type SearchAIDetectionsBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SearchAIDetectionsNotFoundResponseBody is the type of the "access" service
+// "searchAIDetections" endpoint HTTP response body for the "not_found" error.
+type SearchAIDetectionsNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SearchAIDetectionsConflictResponseBody is the type of the "access" service
+// "searchAIDetections" endpoint HTTP response body for the "conflict" error.
+type SearchAIDetectionsConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SearchAIDetectionsUnsupportedMediaResponseBody is the type of the "access"
+// service "searchAIDetections" endpoint HTTP response body for the
+// "unsupported_media" error.
+type SearchAIDetectionsUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SearchAIDetectionsInvalidResponseBody is the type of the "access" service
+// "searchAIDetections" endpoint HTTP response body for the "invalid" error.
+type SearchAIDetectionsInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SearchAIDetectionsInvariantViolationResponseBody is the type of the "access"
+// service "searchAIDetections" endpoint HTTP response body for the
+// "invariant_violation" error.
+type SearchAIDetectionsInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SearchAIDetectionsUnexpectedResponseBody is the type of the "access" service
+// "searchAIDetections" endpoint HTTP response body for the "unexpected" error.
+type SearchAIDetectionsUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SearchAIDetectionsGatewayErrorResponseBody is the type of the "access"
+// service "searchAIDetections" endpoint HTTP response body for the
+// "gateway_error" error.
+type SearchAIDetectionsGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
 // ListAIDetectionsUnauthorizedResponseBody is the type of the "access" service
 // "listAIDetections" endpoint HTTP response body for the "unauthorized" error.
 type ListAIDetectionsUnauthorizedResponseBody struct {
@@ -10957,6 +11149,14 @@ type ShadowMCPInventoryUserSourceResponseBody struct {
 	ObservedUseCount *int    `form:"observed_use_count,omitempty" json:"observed_use_count,omitempty" xml:"observed_use_count,omitempty"`
 }
 
+// AIDetectionSearchItemResponseBody is used to define fields on response body
+// types.
+type AIDetectionSearchItemResponseBody struct {
+	TargetID    *string `form:"target_id,omitempty" json:"target_id,omitempty" xml:"target_id,omitempty"`
+	DisplayName *string `form:"display_name,omitempty" json:"display_name,omitempty" xml:"display_name,omitempty"`
+	Category    *string `form:"category,omitempty" json:"category,omitempty" xml:"category,omitempty"`
+}
+
 // AIDetectionResponseBody is used to define fields on response body types.
 type AIDetectionResponseBody struct {
 	// Id of the detected AI tool as reported by agents (e.g. claude-code, ollama).
@@ -11028,12 +11228,19 @@ type AIToolAccessSummaryResponseBody struct {
 
 // AIDetectionUserResponseBody is used to define fields on response body types.
 type AIDetectionUserResponseBody struct {
+	// True when more than ten devices were observed; device_count remains the full
+	// count.
+	DevicesTruncated *bool `form:"devices_truncated,omitempty" json:"devices_truncated,omitempty" xml:"devices_truncated,omitempty"`
 	// Canonical email of the enrolled user the detections are attributed to.
 	// Linked alias emails are folded into it.
 	UserEmail *string `form:"user_email,omitempty" json:"user_email,omitempty" xml:"user_email,omitempty"`
 	// Distinct devices, by hardware serial, this tool was detected on for this
 	// user. Devices that report no serial are not counted.
 	DeviceCount *int64 `form:"device_count,omitempty" json:"device_count,omitempty" xml:"device_count,omitempty"`
+	// Evidence per reported hardware serial, most recently seen first. Empty
+	// serials are omitted, not assigned a synthetic identity; their evidence
+	// remains in the user aggregates.
+	Devices []*AIDetectionDeviceResponseBody `form:"devices,omitempty" json:"devices,omitempty" xml:"devices,omitempty"`
 	// Detection signals observed for this user: installed and/or running.
 	Signals []string `form:"signals,omitempty" json:"signals,omitempty" xml:"signals,omitempty"`
 	// Unique non-empty detected versions for this user.
@@ -11041,6 +11248,21 @@ type AIDetectionUserResponseBody struct {
 	// When this tool was first detected for this user.
 	FirstSeen *string `form:"first_seen,omitempty" json:"first_seen,omitempty" xml:"first_seen,omitempty"`
 	// When this tool was most recently detected for this user.
+	LastSeen *string `form:"last_seen,omitempty" json:"last_seen,omitempty" xml:"last_seen,omitempty"`
+}
+
+// AIDetectionDeviceResponseBody is used to define fields on response body
+// types.
+type AIDetectionDeviceResponseBody struct {
+	// Reported hardware serial of the device.
+	DeviceSerial *string `form:"device_serial,omitempty" json:"device_serial,omitempty" xml:"device_serial,omitempty"`
+	// Unique detection signals for this device.
+	Signals []string `form:"signals,omitempty" json:"signals,omitempty" xml:"signals,omitempty"`
+	// Unique non-empty detected versions for this device.
+	Versions []string `form:"versions,omitempty" json:"versions,omitempty" xml:"versions,omitempty"`
+	// When this tool was first detected on this device.
+	FirstSeen *string `form:"first_seen,omitempty" json:"first_seen,omitempty" xml:"first_seen,omitempty"`
+	// When this tool was most recently detected on this device.
 	LastSeen *string `form:"last_seen,omitempty" json:"last_seen,omitempty" xml:"last_seen,omitempty"`
 }
 
@@ -16975,6 +17197,172 @@ func NewResolveShadowMCPInventoryRequestGatewayError(body *ResolveShadowMCPInven
 	return v
 }
 
+// NewSearchAIDetectionsResultOK builds a "access" service "searchAIDetections"
+// endpoint result from a HTTP "OK" response.
+func NewSearchAIDetectionsResultOK(body *SearchAIDetectionsResponseBody) *access.SearchAIDetectionsResult {
+	v := &access.SearchAIDetectionsResult{}
+	v.Detections = make([]*access.AIDetectionSearchItem, len(body.Detections))
+	for i, val := range body.Detections {
+		if val == nil {
+			v.Detections[i] = nil
+			continue
+		}
+		v.Detections[i] = unmarshalAIDetectionSearchItemResponseBodyToAccessAIDetectionSearchItem(val)
+	}
+
+	return v
+}
+
+// NewSearchAIDetectionsUnauthorized builds a access service searchAIDetections
+// endpoint unauthorized error.
+func NewSearchAIDetectionsUnauthorized(body *SearchAIDetectionsUnauthorizedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSearchAIDetectionsForbidden builds a access service searchAIDetections
+// endpoint forbidden error.
+func NewSearchAIDetectionsForbidden(body *SearchAIDetectionsForbiddenResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSearchAIDetectionsBadRequest builds a access service searchAIDetections
+// endpoint bad_request error.
+func NewSearchAIDetectionsBadRequest(body *SearchAIDetectionsBadRequestResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSearchAIDetectionsNotFound builds a access service searchAIDetections
+// endpoint not_found error.
+func NewSearchAIDetectionsNotFound(body *SearchAIDetectionsNotFoundResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSearchAIDetectionsConflict builds a access service searchAIDetections
+// endpoint conflict error.
+func NewSearchAIDetectionsConflict(body *SearchAIDetectionsConflictResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSearchAIDetectionsUnsupportedMedia builds a access service
+// searchAIDetections endpoint unsupported_media error.
+func NewSearchAIDetectionsUnsupportedMedia(body *SearchAIDetectionsUnsupportedMediaResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSearchAIDetectionsInvalid builds a access service searchAIDetections
+// endpoint invalid error.
+func NewSearchAIDetectionsInvalid(body *SearchAIDetectionsInvalidResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSearchAIDetectionsInvariantViolation builds a access service
+// searchAIDetections endpoint invariant_violation error.
+func NewSearchAIDetectionsInvariantViolation(body *SearchAIDetectionsInvariantViolationResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSearchAIDetectionsUnexpected builds a access service searchAIDetections
+// endpoint unexpected error.
+func NewSearchAIDetectionsUnexpected(body *SearchAIDetectionsUnexpectedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSearchAIDetectionsGatewayError builds a access service searchAIDetections
+// endpoint gateway_error error.
+func NewSearchAIDetectionsGatewayError(body *SearchAIDetectionsGatewayErrorResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
 // NewListAIDetectionsResultOK builds a "access" service "listAIDetections"
 // endpoint result from a HTTP "OK" response.
 func NewListAIDetectionsResultOK(body *ListAIDetectionsResponseBody) *access.ListAIDetectionsResult {
@@ -17310,7 +17698,9 @@ func NewListEmployeeAIDetectionsGatewayError(body *ListEmployeeAIDetectionsGatew
 // NewListAIDetectionUsersResultOK builds a "access" service
 // "listAIDetectionUsers" endpoint result from a HTTP "OK" response.
 func NewListAIDetectionUsersResultOK(body *ListAIDetectionUsersResponseBody) *access.ListAIDetectionUsersResult {
-	v := &access.ListAIDetectionUsersResult{}
+	v := &access.ListAIDetectionUsersResult{
+		NextCursor: body.NextCursor,
+	}
 	v.Detection = unmarshalAIDetectionResponseBodyToAccessAIDetection(body.Detection)
 	v.Users = make([]*access.AIDetectionUser, len(body.Users))
 	for i, val := range body.Users {
@@ -21104,6 +21494,22 @@ func ValidateResolveShadowMCPInventoryRequestResponseBody(body *ResolveShadowMCP
 	if body.ApprovalRequest != nil {
 		if err2 := ValidateShadowMCPInventoryApprovalRequestResponseBody(body.ApprovalRequest); err2 != nil {
 			err = goa.MergeErrors(err, err2)
+		}
+	}
+	return
+}
+
+// ValidateSearchAIDetectionsResponseBody runs the validations defined on
+// SearchAIDetectionsResponseBody
+func ValidateSearchAIDetectionsResponseBody(body *SearchAIDetectionsResponseBody) (err error) {
+	if body.Detections == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("detections", "body"))
+	}
+	for _, e := range body.Detections {
+		if e != nil {
+			if err2 := ValidateAIDetectionSearchItemResponseBody(e); err2 != nil {
+				err = goa.MergeErrors(err, err2)
+			}
 		}
 	}
 	return
@@ -28985,6 +29391,246 @@ func ValidateResolveShadowMCPInventoryRequestGatewayErrorResponseBody(body *Reso
 	return
 }
 
+// ValidateSearchAIDetectionsUnauthorizedResponseBody runs the validations
+// defined on searchAIDetections_unauthorized_response_body
+func ValidateSearchAIDetectionsUnauthorizedResponseBody(body *SearchAIDetectionsUnauthorizedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSearchAIDetectionsForbiddenResponseBody runs the validations defined
+// on searchAIDetections_forbidden_response_body
+func ValidateSearchAIDetectionsForbiddenResponseBody(body *SearchAIDetectionsForbiddenResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSearchAIDetectionsBadRequestResponseBody runs the validations
+// defined on searchAIDetections_bad_request_response_body
+func ValidateSearchAIDetectionsBadRequestResponseBody(body *SearchAIDetectionsBadRequestResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSearchAIDetectionsNotFoundResponseBody runs the validations defined
+// on searchAIDetections_not_found_response_body
+func ValidateSearchAIDetectionsNotFoundResponseBody(body *SearchAIDetectionsNotFoundResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSearchAIDetectionsConflictResponseBody runs the validations defined
+// on searchAIDetections_conflict_response_body
+func ValidateSearchAIDetectionsConflictResponseBody(body *SearchAIDetectionsConflictResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSearchAIDetectionsUnsupportedMediaResponseBody runs the validations
+// defined on searchAIDetections_unsupported_media_response_body
+func ValidateSearchAIDetectionsUnsupportedMediaResponseBody(body *SearchAIDetectionsUnsupportedMediaResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSearchAIDetectionsInvalidResponseBody runs the validations defined
+// on searchAIDetections_invalid_response_body
+func ValidateSearchAIDetectionsInvalidResponseBody(body *SearchAIDetectionsInvalidResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSearchAIDetectionsInvariantViolationResponseBody runs the
+// validations defined on searchAIDetections_invariant_violation_response_body
+func ValidateSearchAIDetectionsInvariantViolationResponseBody(body *SearchAIDetectionsInvariantViolationResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSearchAIDetectionsUnexpectedResponseBody runs the validations
+// defined on searchAIDetections_unexpected_response_body
+func ValidateSearchAIDetectionsUnexpectedResponseBody(body *SearchAIDetectionsUnexpectedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSearchAIDetectionsGatewayErrorResponseBody runs the validations
+// defined on searchAIDetections_gateway_error_response_body
+func ValidateSearchAIDetectionsGatewayErrorResponseBody(body *SearchAIDetectionsGatewayErrorResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
 // ValidateListAIDetectionsUnauthorizedResponseBody runs the validations
 // defined on listAIDetections_unauthorized_response_body
 func ValidateListAIDetectionsUnauthorizedResponseBody(body *ListAIDetectionsUnauthorizedResponseBody) (err error) {
@@ -34824,6 +35470,26 @@ func ValidateShadowMCPInventoryUserSourceResponseBody(body *ShadowMCPInventoryUs
 	return
 }
 
+// ValidateAIDetectionSearchItemResponseBody runs the validations defined on
+// AIDetectionSearchItemResponseBody
+func ValidateAIDetectionSearchItemResponseBody(body *AIDetectionSearchItemResponseBody) (err error) {
+	if body.TargetID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("target_id", "body"))
+	}
+	if body.DisplayName == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("display_name", "body"))
+	}
+	if body.Category == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("category", "body"))
+	}
+	if body.Category != nil {
+		if !(*body.Category == "harness" || *body.Category == "assistant" || *body.Category == "local_model") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.category", *body.Category, []any{"harness", "assistant", "local_model"}))
+		}
+	}
+	return
+}
+
 // ValidateAIDetectionResponseBody runs the validations defined on
 // AIDetectionResponseBody
 func ValidateAIDetectionResponseBody(body *AIDetectionResponseBody) (err error) {
@@ -34911,11 +35577,53 @@ func ValidateAIToolAccessSummaryResponseBody(body *AIToolAccessSummaryResponseBo
 // ValidateAIDetectionUserResponseBody runs the validations defined on
 // AIDetectionUserResponseBody
 func ValidateAIDetectionUserResponseBody(body *AIDetectionUserResponseBody) (err error) {
+	if body.DevicesTruncated == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("devices_truncated", "body"))
+	}
 	if body.UserEmail == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("user_email", "body"))
 	}
 	if body.DeviceCount == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("device_count", "body"))
+	}
+	if body.Signals == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("signals", "body"))
+	}
+	if body.Versions == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("versions", "body"))
+	}
+	if body.FirstSeen == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("first_seen", "body"))
+	}
+	if body.LastSeen == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("last_seen", "body"))
+	}
+	for _, e := range body.Devices {
+		if e != nil {
+			if err2 := ValidateAIDetectionDeviceResponseBody(e); err2 != nil {
+				err = goa.MergeErrors(err, err2)
+			}
+		}
+	}
+	for _, e := range body.Signals {
+		if !(e == "installed" || e == "running") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.signals[*]", e, []any{"installed", "running"}))
+		}
+	}
+	if body.FirstSeen != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.first_seen", *body.FirstSeen, goa.FormatDateTime))
+	}
+	if body.LastSeen != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.last_seen", *body.LastSeen, goa.FormatDateTime))
+	}
+	return
+}
+
+// ValidateAIDetectionDeviceResponseBody runs the validations defined on
+// AIDetectionDeviceResponseBody
+func ValidateAIDetectionDeviceResponseBody(body *AIDetectionDeviceResponseBody) (err error) {
+	if body.DeviceSerial == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("device_serial", "body"))
 	}
 	if body.Signals == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("signals", "body"))

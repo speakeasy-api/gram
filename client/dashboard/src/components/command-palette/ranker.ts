@@ -254,12 +254,30 @@ export function fuzzyScore(
 }
 
 interface Prefiltered {
-  /** Every candidate at or above `minFuzzy`, fuzzy desc then title asc. */
+  /** Shadow AI shortcuts, exact-page fuzzy prefix, detection identities, then fuzzy. */
   all: Array<{ candidate: LauncherCandidate; fuzzy: number }>;
 }
 
+// Only these page actions need precedence over exact detection identities.
+// Other pages retain ordinary fuzzy ranking against named resources.
+const SHADOW_AI_PAGE_IDS: ReadonlySet<string> = new Set([
+  "action:nav-page-shadow-mcp",
+  "action:nav-page-shadow-mcp?tab=ai",
+  "action:nav-page-shadow-mcp?tab=targets",
+]);
+
 function compareTitle(a: LauncherCandidate, b: LauncherCandidate): number {
   return a.title.localeCompare(b.title);
+}
+
+/** Match Go's strings.ToLower for detection identity without changing fuzzy folding.
+ * Per-codepoint casing avoids contextual Greek final sigma; dotted capital I is
+ * the only Unicode lowercase expansion in JavaScript and maps simply to i in Go.
+ */
+function detectionLower(text: string): string {
+  return Array.from(text, (character) =>
+    character === "İ" ? "i" : character.toLowerCase(),
+  ).join("");
 }
 
 export function prefilter(
@@ -268,11 +286,72 @@ export function prefilter(
   opts: { minFuzzy?: number } = {},
 ): Prefiltered {
   const minFuzzy = opts.minFuzzy ?? MIN_FUZZY;
-  const all = candidates
-    .map((candidate) => ({ candidate, fuzzy: fuzzyScore(query, candidate) }))
-    .filter((row) => row.fuzzy >= minFuzzy)
+  const rawQuery = query.trim();
+  const pageQuery = rawQuery.toLowerCase();
+  const detectionQuery = detectionLower(rawQuery);
+  const rows = candidates
+    .map((candidate) => {
+      let exactTier = 0;
+      if (rawQuery.length > 0) {
+        if (candidate.kind === "page" && SHADOW_AI_PAGE_IDS.has(candidate.id)) {
+          if (candidate.title.toLowerCase() === pageQuery) exactTier = 6;
+          else if (
+            candidate.keywords.some(
+              (alias) => alias.toLowerCase() === pageQuery,
+            )
+          )
+            exactTier = 5;
+        } else if (candidate.kind === "ai_detection") {
+          // Preserve punctuation-only IDs/names that token matching cannot represent.
+          const rawId = candidate.id.split(":").slice(2).join(":");
+          if (detectionLower(rawId) === detectionQuery) exactTier = 2;
+          else if (detectionLower(candidate.title) === detectionQuery)
+            exactTier = 1;
+        }
+      }
+      const fuzzy = Math.max(
+        fuzzyScore(query, candidate),
+        rawQuery.length > 0 &&
+          candidate.kind === "ai_detection" &&
+          candidate.aiDetectionSearchQuery === rawQuery
+          ? MIN_FUZZY
+          : 0,
+      );
+      return {
+        candidate,
+        exactTier,
+        matchScore: fuzzy,
+        fuzzy: exactTier > 0 ? Math.max(EXACT, fuzzy) : fuzzy,
+      };
+    })
+    .filter((row) => row.fuzzy >= minFuzzy);
+  // Protect the whole ordinary fuzzy prefix through exact page titles, not
+  // just the pages: otherwise page > detection > resource > page is a cycle.
+  // This leaves page/resource order unchanged while late detections stay below
+  // exact page titles. Shadow AI shortcut tiers remain explicit exceptions.
+  const exactPageFloor = Math.min(
+    ...rows
+      .filter(
+        ({ candidate }) =>
+          candidate.kind === "page" &&
+          candidate.title.toLowerCase() === pageQuery,
+      )
+      .map((row) => row.matchScore),
+  );
+  const all = rows
+    .map((row) => ({
+      ...row,
+      exactTier:
+        row.candidate.kind !== "ai_detection" &&
+        row.matchScore >= exactPageFloor
+          ? Math.max(4, row.exactTier)
+          : row.exactTier,
+    }))
     .sort(
-      (a, b) => b.fuzzy - a.fuzzy || compareTitle(a.candidate, b.candidate),
+      (a, b) =>
+        b.exactTier - a.exactTier ||
+        b.matchScore - a.matchScore ||
+        compareTitle(a.candidate, b.candidate),
     );
   return { all };
 }

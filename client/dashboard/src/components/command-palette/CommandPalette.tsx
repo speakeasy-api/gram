@@ -306,7 +306,8 @@ export function CommandPalette(): JSX.Element {
   const trimmedQuery = query.trim();
   const [debouncedResourceQuery, setDebouncedResourceQuery] = useState("");
   useEffect(() => {
-    if (!isOpen || trimmedQuery.length < 2) {
+    // Sources enforce their own minimum lengths; detections accept one character.
+    if (!isOpen || trimmedQuery.length === 0) {
       setDebouncedResourceQuery("");
       return;
     }

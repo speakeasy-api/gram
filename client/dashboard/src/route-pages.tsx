@@ -167,6 +167,7 @@ import RiskEventsPage from "./pages/security/RiskEventsPage";
 import IntentPolicies from "./pages/security/intent-policies/IntentPolicies";
 import {
   ShadowAIRoot,
+  ShadowAICategoryRedirect,
   ShadowAISectionRedirect,
   ShadowMCPIndexRedirect,
   ShadowMCPServerLegacyRedirect,
@@ -627,7 +628,7 @@ const ROUTE_PAGES: PageTree<RouteStructure> = {
     subPages: {
       harnesses: {
         component: ShadowAIRoot,
-        indexComponent: ShadowAISectionRedirect,
+        indexComponent: ShadowAICategoryRedirect,
         subPages: {
           detail: {
             component: ShadowAIToolDetail,
@@ -636,7 +637,7 @@ const ROUTE_PAGES: PageTree<RouteStructure> = {
       },
       assistants: {
         component: ShadowAIRoot,
-        indexComponent: ShadowAISectionRedirect,
+        indexComponent: ShadowAICategoryRedirect,
         subPages: {
           detail: {
             component: ShadowAIToolDetail,
@@ -645,7 +646,7 @@ const ROUTE_PAGES: PageTree<RouteStructure> = {
       },
       models: {
         component: ShadowAIRoot,
-        indexComponent: ShadowAISectionRedirect,
+        indexComponent: ShadowAICategoryRedirect,
         subPages: {
           detail: {
             component: ShadowAIToolDetail,

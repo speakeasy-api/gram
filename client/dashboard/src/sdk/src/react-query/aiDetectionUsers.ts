@@ -113,7 +113,11 @@ export function useAiDetectionUsersSuspense(
 export function setAiDetectionUsersData(
   client: QueryClient,
   queryKeyBase: [
-    parameters: { targetId: string; gramSession?: string | undefined },
+    parameters: {
+      targetId: string;
+      afterEmail?: string | undefined;
+      gramSession?: string | undefined;
+    },
   ],
   data: AiDetectionUsersQueryData,
 ): AiDetectionUsersQueryData | undefined {
@@ -125,7 +129,11 @@ export function setAiDetectionUsersData(
 export function invalidateAiDetectionUsers(
   client: QueryClient,
   queryKeyBase: TupleToPrefixes<
-    [parameters: { targetId: string; gramSession?: string | undefined }]
+    [parameters: {
+      targetId: string;
+      afterEmail?: string | undefined;
+      gramSession?: string | undefined;
+    }]
   >,
   filters?: Omit<InvalidateQueryFilters, "queryKey" | "predicate" | "exact">,
 ): Promise<void> {

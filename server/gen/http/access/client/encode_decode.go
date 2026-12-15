@@ -7079,6 +7079,240 @@ func DecodeResolveShadowMCPInventoryRequestResponse(decoder func(*http.Response)
 	}
 }
 
+// BuildSearchAIDetectionsRequest instantiates a HTTP request object with
+// method and path set to call the "access" service "searchAIDetections"
+// endpoint
+func (c *Client) BuildSearchAIDetectionsRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: SearchAIDetectionsAccessPath()}
+	req, err := http.NewRequest("GET", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("access", "searchAIDetections", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeSearchAIDetectionsRequest returns an encoder for requests sent to the
+// access searchAIDetections server.
+func EncodeSearchAIDetectionsRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*access.SearchAIDetectionsPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("access", "searchAIDetections", "*access.SearchAIDetectionsPayload", v)
+		}
+		if p.SessionToken != nil {
+			head := *p.SessionToken
+			req.Header.Set("Gram-Session", head)
+		}
+		values := req.URL.Query()
+		values.Add("q", p.Q)
+		req.URL.RawQuery = values.Encode()
+		return nil
+	}
+}
+
+// DecodeSearchAIDetectionsResponse returns a decoder for responses returned by
+// the access searchAIDetections endpoint. restoreBody controls whether the
+// response body should be restored after having been read.
+// DecodeSearchAIDetectionsResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeSearchAIDetectionsResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body SearchAIDetectionsResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("access", "searchAIDetections", err)
+			}
+			err = ValidateSearchAIDetectionsResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("access", "searchAIDetections", err)
+			}
+			res := NewSearchAIDetectionsResultOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body SearchAIDetectionsUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("access", "searchAIDetections", err)
+			}
+			err = ValidateSearchAIDetectionsUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("access", "searchAIDetections", err)
+			}
+			return nil, NewSearchAIDetectionsUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body SearchAIDetectionsForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("access", "searchAIDetections", err)
+			}
+			err = ValidateSearchAIDetectionsForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("access", "searchAIDetections", err)
+			}
+			return nil, NewSearchAIDetectionsForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body SearchAIDetectionsBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("access", "searchAIDetections", err)
+			}
+			err = ValidateSearchAIDetectionsBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("access", "searchAIDetections", err)
+			}
+			return nil, NewSearchAIDetectionsBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body SearchAIDetectionsNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("access", "searchAIDetections", err)
+			}
+			err = ValidateSearchAIDetectionsNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("access", "searchAIDetections", err)
+			}
+			return nil, NewSearchAIDetectionsNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body SearchAIDetectionsConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("access", "searchAIDetections", err)
+			}
+			err = ValidateSearchAIDetectionsConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("access", "searchAIDetections", err)
+			}
+			return nil, NewSearchAIDetectionsConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body SearchAIDetectionsUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("access", "searchAIDetections", err)
+			}
+			err = ValidateSearchAIDetectionsUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("access", "searchAIDetections", err)
+			}
+			return nil, NewSearchAIDetectionsUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body SearchAIDetectionsInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("access", "searchAIDetections", err)
+			}
+			err = ValidateSearchAIDetectionsInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("access", "searchAIDetections", err)
+			}
+			return nil, NewSearchAIDetectionsInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body SearchAIDetectionsInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("access", "searchAIDetections", err)
+				}
+				err = ValidateSearchAIDetectionsInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("access", "searchAIDetections", err)
+				}
+				return nil, NewSearchAIDetectionsInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body SearchAIDetectionsUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("access", "searchAIDetections", err)
+				}
+				err = ValidateSearchAIDetectionsUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("access", "searchAIDetections", err)
+				}
+				return nil, NewSearchAIDetectionsUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("access", "searchAIDetections", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body SearchAIDetectionsGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("access", "searchAIDetections", err)
+			}
+			err = ValidateSearchAIDetectionsGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("access", "searchAIDetections", err)
+			}
+			return nil, NewSearchAIDetectionsGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("access", "searchAIDetections", resp.StatusCode, string(body))
+		}
+	}
+}
+
 // BuildListAIDetectionsRequest instantiates a HTTP request object with method
 // and path set to call the "access" service "listAIDetections" endpoint
 func (c *Client) BuildListAIDetectionsRequest(ctx context.Context, v any) (*http.Request, error) {
@@ -7585,6 +7819,9 @@ func EncodeListAIDetectionUsersRequest(encoder func(*http.Request) goahttp.Encod
 		}
 		values := req.URL.Query()
 		values.Add("target_id", p.TargetID)
+		if p.AfterEmail != nil {
+			values.Add("after_email", *p.AfterEmail)
+		}
 		req.URL.RawQuery = values.Encode()
 		return nil
 	}
@@ -12688,6 +12925,19 @@ func unmarshalShadowMCPInventoryUserSourceResponseBodyToAccessShadowMCPInventory
 	return res
 }
 
+// unmarshalAIDetectionSearchItemResponseBodyToAccessAIDetectionSearchItem
+// builds a value of type *access.AIDetectionSearchItem from a value of type
+// *AIDetectionSearchItemResponseBody.
+func unmarshalAIDetectionSearchItemResponseBodyToAccessAIDetectionSearchItem(v *AIDetectionSearchItemResponseBody) *access.AIDetectionSearchItem {
+	res := &access.AIDetectionSearchItem{
+		TargetID:    *v.TargetID,
+		DisplayName: *v.DisplayName,
+		Category:    *v.Category,
+	}
+
+	return res
+}
+
 // unmarshalAIDetectionResponseBodyToAccessAIDetection builds a value of type
 // *access.AIDetection from a value of type *AIDetectionResponseBody.
 func unmarshalAIDetectionResponseBodyToAccessAIDetection(v *AIDetectionResponseBody) *access.AIDetection {
@@ -12738,10 +12988,45 @@ func unmarshalAIToolAccessSummaryResponseBodyToTypesAIToolAccessSummary(v *AIToo
 // *AIDetectionUserResponseBody.
 func unmarshalAIDetectionUserResponseBodyToAccessAIDetectionUser(v *AIDetectionUserResponseBody) *access.AIDetectionUser {
 	res := &access.AIDetectionUser{
-		UserEmail:   *v.UserEmail,
-		DeviceCount: *v.DeviceCount,
-		FirstSeen:   *v.FirstSeen,
-		LastSeen:    *v.LastSeen,
+		DevicesTruncated: *v.DevicesTruncated,
+		UserEmail:        *v.UserEmail,
+		DeviceCount:      *v.DeviceCount,
+		FirstSeen:        *v.FirstSeen,
+		LastSeen:         *v.LastSeen,
+	}
+	if v.Devices != nil {
+		res.Devices = make([]*access.AIDetectionDevice, len(v.Devices))
+		for i, val := range v.Devices {
+			if val == nil {
+				res.Devices[i] = nil
+				continue
+			}
+			res.Devices[i] = unmarshalAIDetectionDeviceResponseBodyToAccessAIDetectionDevice(val)
+		}
+	}
+	res.Signals = make([]string, len(v.Signals))
+	for i, val := range v.Signals {
+		res.Signals[i] = val
+	}
+	res.Versions = make([]string, len(v.Versions))
+	for i, val := range v.Versions {
+		res.Versions[i] = val
+	}
+
+	return res
+}
+
+// unmarshalAIDetectionDeviceResponseBodyToAccessAIDetectionDevice builds a
+// value of type *access.AIDetectionDevice from a value of type
+// *AIDetectionDeviceResponseBody.
+func unmarshalAIDetectionDeviceResponseBodyToAccessAIDetectionDevice(v *AIDetectionDeviceResponseBody) *access.AIDetectionDevice {
+	if v == nil {
+		return nil
+	}
+	res := &access.AIDetectionDevice{
+		DeviceSerial: *v.DeviceSerial,
+		FirstSeen:    *v.FirstSeen,
+		LastSeen:     *v.LastSeen,
 	}
 	res.Signals = make([]string, len(v.Signals))
 	for i, val := range v.Signals {

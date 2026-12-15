@@ -50,6 +50,7 @@ export function buildAiDetectionUsersQuery(
   return {
     queryKey: queryKeyAiDetectionUsers({
       targetId: request.targetId,
+      afterEmail: request.afterEmail,
       gramSession: request.gramSession,
     }),
     queryFn: async function aiDetectionUsersQueryFn(
@@ -77,7 +78,11 @@ export function buildAiDetectionUsersQuery(
 }
 
 export function queryKeyAiDetectionUsers(
-  parameters: { targetId: string; gramSession?: string | undefined },
+  parameters: {
+    targetId: string;
+    afterEmail?: string | undefined;
+    gramSession?: string | undefined;
+  },
 ): QueryKey {
   return ["@gram/client", "access", "listAIDetectionUsers", parameters];
 }

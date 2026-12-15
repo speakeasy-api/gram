@@ -1,43 +1,70 @@
+import { InsightsConfig } from "@/components/insights-dock";
+import { INSIGHTS_SUGGESTIONS } from "@/lib/insights-suggestions";
+import { shadowAITargetsInsightsContext } from "@/pages/security/shadow-ai-targets-insights";
+import { useAiScanTargets } from "@gram/client/react-query/aiScanTargets.js";
 import { useHideInsightsDock } from "@/components/insights-context";
-import { ResourceListPage } from "@/components/page-templates";
+import { TabbedPage } from "@/components/page-templates";
 import { ShadowMCPPolicySummary } from "@/components/shadow-mcp/ShadowMCPPolicySummary";
+import { AiScanTargetsSection } from "@/pages/device-agent/ai-scan-targets";
 import { useOrganization } from "@/contexts/Auth";
 import { orgAdminReadScope } from "@/lib/demo";
 import { MCPApprovalsTab } from "@/pages/security/MCPApprovalsTab";
+import { AIDetectionsTab } from "@/pages/shadow-ai/AIDetectionsTab";
+import { useSearchParams } from "react-router";
 
-/**
- * Shadow MCP: every MCP server the project's agents used or asked for, and
- * which of them may connect. It sits beside Guardrails rather than inside
- * it: Guardrails holds the policies that scan agent sessions for risk, while
- * this page is an inventory the admin decides on row by row.
- *
- * The policy summary at the top states the one setting the page needs:
- * whether a server nobody decided on is allowed or blocked by default, with
- * an "Edit policy" action that reviews which servers a change affects.
- * Allowed is built in and needs no policy; there is no Shadow MCP policy to
- * set up in Guardrails.
- *
- * The inventory reads require org:admin, or org:demo_admin_read in the
- * read-only demo, so the page is gated there. Every
- * decision requires org:admin, and its controls stay disabled without it.
- *
- * The Project Assistant dock stays off here: it cannot read the inventory or
- * its requests, so it could only answer around the page's one job.
- */
+// Keep the existing route and default MCP view for bookmarks and approval links.
+// Demo admins may read the inventory; mutations retain their org-admin gates.
 export default function ShadowMCP(): JSX.Element {
-  useHideInsightsDock();
   const organization = useOrganization();
+  const [search] = useSearchParams();
+  const requested = search.get("tab");
+  const activeTab =
+    requested === "ai" || requested === "targets" ? requested : "mcp";
+
   return (
-    <ResourceListPage
+    <TabbedPage
       scope={orgAdminReadScope(organization.slug)}
-      title="Shadow MCP"
-      description="Decide which MCP servers your team's agents may connect to."
-      hideToolbar
+      title="Shadow AI"
+      description="Review detected MCP servers and AI tools, and configure what device agents scan for."
+      activeTab={activeTab}
+      tabs={[
+        { value: "mcp", label: "Shadow MCP", href: "?tab=mcp" },
+        { value: "ai", label: "AI Detections", href: "?tab=ai" },
+        { value: "targets", label: "Scan Targets", href: "?tab=targets" },
+      ]}
     >
-      <div className="flex min-h-0 flex-1 flex-col gap-4">
-        <ShadowMCPPolicySummary />
-        <MCPApprovalsTab />
-      </div>
-    </ResourceListPage>
+      {activeTab !== "targets" && <HideInsightsDock />}
+      {activeTab === "mcp" && (
+        <div className="flex min-h-0 flex-1 flex-col gap-4">
+          <ShadowMCPPolicySummary />
+          <MCPApprovalsTab />
+        </div>
+      )}
+      {activeTab === "ai" && <AIDetectionsTab />}
+      {activeTab === "targets" && (
+        <>
+          <ShadowAITargetsInsights />
+          <AiScanTargetsSection title="Shadow AI targets" />
+        </>
+      )}
+    </TabbedPage>
+  );
+}
+
+function HideInsightsDock() {
+  useHideInsightsDock();
+  return null;
+}
+
+function ShadowAITargetsInsights() {
+  const list = useAiScanTargets(undefined, undefined, { throwOnError: false });
+  if (!list.data) return null;
+  return (
+    <InsightsConfig
+      contextInfo={shadowAITargetsInsightsContext(list.data)}
+      suggestions={INSIGHTS_SUGGESTIONS["shadow-ai-targets"]}
+      title="Shadow AI target insights"
+      subtitle="Ask what the library covers and what shadow MCP activity looks like. Match content is redacted before it reaches the assistant."
+    />
   );
 }

@@ -442,6 +442,7 @@ var knownPlatformMCPToolNames = map[string]struct{}{
 	riskRuleBreakdownToolName:               {},
 	operationListShadowAIInventory:          {},
 	operationListAIScanLibrary:              {},
+	operationInspectShadowAIDetection:       {},
 	operationGetDeviceCoverage:              {},
 	operationListManagedDevices:             {},
 	"list_skills":                           {},

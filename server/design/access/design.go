@@ -833,6 +833,28 @@ var _ = Service("access", func() {
 		Meta("openapi:extension:x-speakeasy-react-hook", `{"name": "ResolveShadowMCPInventoryRequest", "type": "mutation"}`)
 	})
 
+	Method("searchAIDetections", func() {
+		Description("Search detected AI target names and IDs for Command K. Returns at most 20 compact targets without device, user, version, or signal evidence. Requires a live org administrator session outside the demo organization; in the demo organization, an organization-scoped read-only demo grant is also permitted.")
+		Security(security.Session)
+		Payload(func() {
+			Attribute("q", String, "Case-insensitive target name or ID query, trimmed to 1-128 characters. One-character queries match exact names or IDs only.")
+			Required("q")
+			security.SessionPayload()
+		})
+		Result(func() {
+			Attribute("detections", ArrayOf(AIDetectionSearchItem))
+			Required("detections")
+		})
+		HTTP(func() {
+			GET("/rpc/access.searchAIDetections")
+			Param("q")
+			security.SessionHeader()
+			Response(StatusOK)
+		})
+		Meta("openapi:operationId", "searchAIDetections")
+		Meta("openapi:extension:x-speakeasy-name-override", "searchAIDetections")
+	})
+
 	Method("listAIDetections", func() {
 		Description("List AI tools detected on enrolled devices by device-agent AI scans, aggregated per detection target across the organization. Org-scoped — detections attach to devices and enrolled users, not projects. Requires an authenticated session authorized for org:admin on the active organization. Each row carries the organization's gateway access decision for that tool. Display names and categories are decorated from the server's detection target catalog at read time; targets the catalog does not know are listed under their raw reported id.")
 		Security(security.Session)
@@ -900,6 +922,7 @@ var _ = Service("access", func() {
 				MinLength(1)
 				MaxLength(64)
 			})
+			Attribute("after_email", String, "Resume after this canonical email from next_cursor; omit for the first page.")
 			Required("target_id")
 			security.SessionPayload()
 		})
@@ -909,6 +932,7 @@ var _ = Service("access", func() {
 		HTTP(func() {
 			GET("/rpc/access.listAIDetectionUsers")
 			Param("target_id")
+			Param("after_email")
 			security.SessionHeader()
 			Response(StatusOK)
 		})
@@ -2109,12 +2133,26 @@ var ListAIDetectionsResult = Type("ListAIDetectionsResult", func() {
 	Attribute("detections", ArrayOf(AIDetectionModel), "Detected AI tools aggregated per target, most recently seen first.")
 })
 
+var AIDetectionDeviceModel = Type("AIDetectionDevice", func() {
+	Description("Detection evidence for one reported hardware serial. Reports without a serial remain in user-level evidence and are not assigned an invented device identity.")
+	Required("device_serial", "signals", "versions", "first_seen", "last_seen")
+	Attribute("device_serial", String, "Reported hardware serial of the device.")
+	Attribute("signals", ArrayOf(String), "Unique detection signals for this device.", func() {
+		Elem(func() { Enum("installed", "running") })
+	})
+	Attribute("versions", ArrayOf(String), "Unique non-empty detected versions for this device.")
+	Attribute("first_seen", String, "When this tool was first detected on this device.", func() { Format(FormatDateTime) })
+	Attribute("last_seen", String, "When this tool was most recently detected on this device.", func() { Format(FormatDateTime) })
+})
+
 var AIDetectionUserModel = Type("AIDetectionUser", func() {
 	Description("One enrolled user a detection target was found for, with that user's share of the organization's scan reports: the evidence AIDetection carries for the whole organization, narrowed to one person.")
-	Required("user_email", "device_count", "signals", "versions", "first_seen", "last_seen")
+	Required("devices_truncated", "user_email", "device_count", "signals", "versions", "first_seen", "last_seen")
 
+	Attribute("devices_truncated", Boolean, "True when more than ten devices were observed; device_count remains the full count.")
 	Attribute("user_email", String, "Canonical email of the enrolled user the detections are attributed to. Linked alias emails are folded into it.")
 	Attribute("device_count", Int64, "Distinct devices, by hardware serial, this tool was detected on for this user. Devices that report no serial are not counted.")
+	Attribute("devices", ArrayOf(AIDetectionDeviceModel), "Evidence per reported hardware serial, most recently seen first. Empty serials are omitted, not assigned a synthetic identity; their evidence remains in the user aggregates.")
 	Attribute("signals", ArrayOf(String), "Detection signals observed for this user: installed and/or running.", func() {
 		Elem(func() {
 			Enum("installed", "running")
@@ -2132,9 +2170,10 @@ var AIDetectionUserModel = Type("AIDetectionUser", func() {
 })
 
 var ListAIDetectionUsersResult = Type("ListAIDetectionUsersResult", func() {
+	Attribute("next_cursor", String, "Pass as after_email to read the next user page; absent on the final page.")
 	Required("detection", "users")
 	Attribute("detection", AIDetectionModel, "The target as the inventory lists it, so a page reached by link needs no second read for its name, category and access decision.")
-	Attribute("users", ArrayOf(AIDetectionUserModel), "Users the target was detected for, most recently seen first.")
+	Attribute("users", ArrayOf(AIDetectionUserModel), "At most ten users, ordered by canonical email.")
 })
 
 var ShadowMCPAccessSummaryModel = Type("ShadowMCPAccessSummary", func() {
@@ -2873,4 +2912,11 @@ var DecideAccessRequestForm = Type("DecideAccessRequestForm", func() {
 	Attribute("expires_at", String, "When the temporary grant stops authorizing new requests. Required to approve: at least five minutes and at most 24 hours from now.", func() {
 		Format(FormatDateTime)
 	})
+})
+
+var AIDetectionSearchItem = Type("AIDetectionSearchItem", func() {
+	Attribute("target_id", String)
+	Attribute("display_name", String)
+	Attribute("category", String, func() { Enum("harness", "assistant", "local_model") })
+	Required("target_id", "display_name", "category")
 })

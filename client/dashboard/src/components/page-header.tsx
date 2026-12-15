@@ -146,7 +146,8 @@ function PageHeaderTitle({
 //     kept in the URL for backwards compatibility but was renamed.
 const breadcrumbSubstitutions = {
   mcp: "MCP",
-  "shadow-mcp": "Shadow MCP",
+  // Aliases: canonical details and the legacy overview share one surface.
+  "shadow-mcp": "Shadow AI",
   "shadow-ai": "Shadow AI",
   harnesses: "Harnesses",
   models: "Models",
@@ -172,9 +173,10 @@ const breadcrumbSubstitutions = {
 // Segments that appear in crumb trails but are not routable pages themselves.
 // Their crumb links to the surface that owns them instead of a dead path —
 // the requests segment (present only in legacy request-detail URLs) points
-// at the unified Shadow MCP servers table rather than at a 404.
+// at the Shadow AI MCP inventory rather than at a 404.
 const breadcrumbUrlSubstitutions: Record<string, string> = {
   "/shadow-mcp/requests": "/shadow-mcp",
+  "/shadow-ai": "/shadow-mcp",
 };
 
 type PageHeaderBreadcrumbsProps = {

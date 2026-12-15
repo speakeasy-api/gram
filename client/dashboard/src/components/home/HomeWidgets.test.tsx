@@ -1173,8 +1173,10 @@ describe("Needs attention problem panel", () => {
     state.connections.ok = false;
     state.connections.status = 403;
     await act(() => client.refetchQueries());
-    await waitFor(() => expect(panel()).toBeNull());
-    expect(address()).toBe(base);
+    await waitFor(() => {
+      expect(panel()).toBeNull();
+      expect(address()).toBe(base);
+    });
   });
 
   it("closes when a refreshed list says the viewer reads only their own logs", async () => {
@@ -1186,8 +1188,10 @@ describe("Needs attention problem panel", () => {
     );
     state.connections.viewerScope = "own";
     await act(() => client.refetchQueries());
-    await waitFor(() => expect(panel()).toBeNull());
-    expect(address()).toBe(base);
+    await waitFor(() => {
+      expect(panel()).toBeNull();
+      expect(address()).toBe(base);
+    });
   });
 
   it("closes when a refetch of cached details is refused", async () => {
