@@ -30,6 +30,15 @@
 //     provider refused or that needs signing in again, is its own way. It counts only on an MCP server that answered them over
 //     their own sign-in within RecentUse before that failure began, and then only in a server
 //     group: one person, or a connection never made or left idle, is not a problem.
+//  6. A refused renewal makes what follows it fail. Missing connections are grouped first. A
+//     follow-on failure (the service connection needs renewing, or no usable one was found) is
+//     explained when the same person has, in one of their problems, a run on the same server where
+//     the service refused to renew their sign-in, no later than the follow-on began. A follow-on
+//     naming a service connection needs the refusal on that connection; one naming none (an app
+//     told to reconnect is recorded without one) can be explained by a refusal on any of them. A gateway where a member's renewal may explain a failure naming no member is
+//     grouped whole after its members. A group of only explained failures, or one person's, takes
+//     nothing and is not listed: its people are already counted with their renewal. A group with
+//     anyone else is listed whole.
 package problems
 
 import (
@@ -182,9 +191,12 @@ type way struct {
 	stopped bool
 }
 
+// stoppedWay is the way of every missing account connection.
+var stoppedWay = way{part: "", who: mcpconnectionattempts.WhoPerson, stopped: true}
+
 func wayOf(e mcpconnectionattempts.FailingPerson) way {
 	if MissingConnection(e) {
-		return way{part: "", who: mcpconnectionattempts.WhoPerson, stopped: true}
+		return stoppedWay
 	}
 	// Reasons missing from the catalog all share WhoNobody, so they are one way per part.
 	meaning, _ := mcpconnectionattempts.MeaningOf(e.Reason)
@@ -255,6 +267,9 @@ type grouper struct {
 	scopes         [][]Scope
 	onScope        map[Scope]map[string]struct{}
 	worked         map[servedKey]map[string]workedAt
+
+	// explained are the follow-on failures of refused renewals a problem took.
+	explained []bool
 }
 
 func newGrouper(organizationID string, episodes []mcpconnectionattempts.FailingPerson, upstreams map[string]Upstream, served []mcpconnectionattempts.ServedByFamily) grouper {
@@ -266,6 +281,7 @@ func newGrouper(organizationID string, episodes []mcpconnectionattempts.FailingP
 		servers:        make([]string, len(episodes)),
 		scopes:         make([][]Scope, len(episodes)),
 		worked:         map[servedKey]map[string]workedAt{},
+		explained:      make([]bool, len(episodes)),
 		onScope:        map[Scope]map[string]struct{}{},
 	}
 	for i, e := range episodes {
@@ -381,9 +397,17 @@ func Group(organizationID string, episodes []mcpconnectionattempts.FailingPerson
 		}
 	}
 
-	var out []Problem
+	// Missing connections go first, so the follow-on failures of the renewals they take are known before the other ways.
+	// A gateway where a member's renewal may explain a failure naming no member is grouped whole once those renewals are.
+	stopped := byWay[stoppedWay]
+	waiting := g.waitingGateways(stopped)
+	out := g.groupWay(stoppedWay, slices.DeleteFunc(slices.Clone(stopped), func(i int) bool { return waiting[g.servers[i]] }), taken)
+	g.explain(taken)
+	out = append(out, g.groupWay(stoppedWay, slices.DeleteFunc(stopped, func(i int) bool { return !waiting[g.servers[i]] }), taken)...)
 	for w, idx := range byWay {
-		out = append(out, g.groupWay(w, idx, taken)...)
+		if w != stoppedWay {
+			out = append(out, g.groupWay(w, idx, taken)...)
+		}
 	}
 	out = append(out, g.longFailures(taken, now)...)
 
@@ -393,7 +417,7 @@ func Group(organizationID string, episodes []mcpconnectionattempts.FailingPerson
 	return out
 }
 
-// groupWay picks the candidates of one way. Picks in one way never change another.
+// groupWay picks the candidates of one way. Picks in one way never change another, except that missing connections explain follow-on failures.
 func (g grouper) groupWay(w way, idx []int, taken []bool) []Problem {
 	cands := map[Scope]*candidate{}
 	for _, i := range idx {
@@ -463,6 +487,70 @@ func (g grouper) groupWay(w way, idx []int, taken []bool) []Problem {
 	}
 }
 
+// explain marks the follow-on failures of the refused renewals taken so far.
+func (g grouper) explain(taken []bool) {
+	bySubject := map[string][]int{}
+	for c, e := range g.episodes {
+		if taken[c] && renewalRefused(e) {
+			bySubject[e.SubjectURN] = append(bySubject[e.SubjectURN], c)
+		}
+	}
+	for i, e := range g.episodes {
+		if !g.people[i] || taken[i] || !followOn(e) {
+			continue
+		}
+		g.explained[i] = slices.ContainsFunc(bySubject[e.SubjectURN], func(c int) bool { return follows(g.episodes[c], e) })
+	}
+}
+
+// waitingGateways are the server keys of gateways with a follow-on failure naming no member that a
+// refused renewal among idx on one of the gateway's members may explain.
+func (g grouper) waitingGateways(idx []int) map[string]bool {
+	renewals := map[string][]int{}
+	for _, c := range idx {
+		if e := g.episodes[c]; renewalRefused(e) {
+			renewals[e.SubjectURN] = append(renewals[e.SubjectURN], c)
+		}
+	}
+	out := map[string]bool{}
+	for _, i := range idx {
+		e := g.episodes[i]
+		if followOn(e) && slices.ContainsFunc(renewals[e.SubjectURN], func(c int) bool {
+			return ServerOf(g.episodes[c]) != ServerOf(e) && follows(g.episodes[c], e)
+		}) {
+			out[g.servers[i]] = true
+		}
+	}
+	return out
+}
+
+// renewalRefused reports a missing connection whose run includes the service refusing to renew the person's sign-in.
+func renewalRefused(e mcpconnectionattempts.FailingPerson) bool {
+	return MissingConnection(e) && !e.ProviderRefusedAt.IsZero()
+}
+
+// followOn reports a run whose latest failure a refused renewal leads to: the service connection
+// needs renewing when the app renews its own sign-in or makes a request, or no usable connection
+// was found for a request. An agent's approval finding none is not the person's connection.
+func followOn(e mcpconnectionattempts.FailingPerson) bool {
+	switch e.Reason {
+	case mcpconnectionattempts.CodeUpstreamReconnectRequired.String():
+		return e.Step != mcpconnectionattempts.StepProviderRefresh.String()
+	case mcpconnectionattempts.CodeInvalidRemoteSession.String():
+		return e.Step != mcpconnectionattempts.StepInboundConsent.String()
+	}
+	return false
+}
+
+// follows reports that e, a follow-on failure, comes from the refused renewal cause: the same
+// person on the same server, opened no earlier than the refusal, on the refused service connection
+// unless e names none. A follow-on at a gateway naming no member can be any member's, so a member's renewal counts.
+func follows(cause, e mcpconnectionattempts.FailingPerson) bool {
+	sameServer := ServerOf(e) == ServerOf(cause) || (e.GatewayID() != "" && e.MemberID == "" && e.GatewayID() == cause.GatewayID())
+	sameConnection := e.ServiceClientID == "" || e.ServiceClientID == cause.ServiceClientID
+	return e.SubjectURN == cause.SubjectURN && sameServer && sameConnection && !e.OpenedAt.Before(cause.ProviderRefusedAt)
+}
+
 func (g grouper) aliveMembers(c *candidate, taken []bool) []int {
 	out := make([]int, 0, c.alive)
 	for _, i := range c.members {
@@ -487,7 +575,8 @@ func (g grouper) evaluate(c *candidate, w way, taken []bool) {
 		c.people = g.countPeople(c.picks)
 	case ScopeServer, ScopePerson:
 	}
-	c.qualifies = c.people >= minPeople
+	// A group of only follow-on failures is counted with their refused renewals, so it takes nothing.
+	c.qualifies = c.people >= minPeople && slices.ContainsFunc(c.picks, func(i int) bool { return !g.explained[i] })
 }
 
 func (g grouper) countPeople(idx []int) int {
@@ -516,7 +605,7 @@ type personWay struct {
 func (g grouper) longFailures(taken []bool, now time.Time) []Problem {
 	groups := map[personWay][]int{}
 	for i, e := range g.episodes {
-		if !g.people[i] || taken[i] || now.Sub(e.OpenedAt) < onePersonFor || MissingConnection(e) {
+		if !g.people[i] || taken[i] || g.explained[i] || now.Sub(e.OpenedAt) < onePersonFor || MissingConnection(e) {
 			continue
 		}
 		k := personWay{subject: e.SubjectURN, way: g.ways[i]}
@@ -695,6 +784,8 @@ func compareEpisodes(a, b mcpconnectionattempts.FailingPerson) int {
 		cmp.Compare(a.Reason, b.Reason),
 		cmp.Compare(a.OpeningReason, b.OpeningReason),
 		cmp.Compare(a.Step, b.Step),
+		cmp.Compare(a.ServiceClientID, b.ServiceClientID),
+		a.ProviderRefusedAt.Compare(b.ProviderRefusedAt),
 		cmp.Compare(a.ProviderHost, b.ProviderHost),
 		a.LastFailureAt.Compare(b.LastFailureAt),
 		a.LastWorkedAt.Compare(b.LastWorkedAt),

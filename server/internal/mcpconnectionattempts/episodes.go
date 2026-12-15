@@ -92,6 +92,10 @@ type Episode struct {
 
 	// ServiceClientID is the service connection a service sign-in run failed on, empty for other parts.
 	ServiceClientID string
+
+	// ProviderRefusedAt is the run's earliest failure where the service refused to renew the
+	// person's sign-in, zero when none did.
+	ProviderRefusedAt time.Time
 }
 
 // Start says what an episode's OpenedAt is.
@@ -692,7 +696,7 @@ func openEpisodes(failures []failure, ev evidence, since, from time.Time) []Epis
 			OpenedAt: latest.end.At, Start: StartEarliestSeen, ReasonSince: latest.end.At, LastFailureAt: latest.end.At, Failures: 0, LastWorkedAt: worked,
 			Apps:      []EpisodeApp{{Key: a.AppKey, Family: a.ClientFamily, Version: a.ClientVersion}},
 			AppsTotal: 1,
-			Issuers:   nil, Unrecorded: false, ServiceClientID: "",
+			Issuers:   nil, Unrecorded: false, ServiceClientID: "", ProviderRefusedAt: time.Time{},
 		}
 		if latest.part == PartServiceSignIn {
 			e.ServiceClientID = a.RemoteSessionClientID
@@ -707,6 +711,9 @@ func openEpisodes(failures []failure, ev evidence, since, from time.Time) []Epis
 			}
 			if sameReason = sameReason && f.end.Reason == latest.end.Reason; sameReason {
 				e.ReasonSince = f.end.At
+			}
+			if f.end.Step == StepProviderRefresh.name && NoAccountConnection(f.end.Step, f.end.Reason) {
+				e.ProviderRefusedAt = f.end.At
 			}
 			e.Failures += f.a.Weight
 			folded = folded || f.a.Weight > 1

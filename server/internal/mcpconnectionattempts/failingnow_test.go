@@ -1745,3 +1745,28 @@ func TestFailingNow_AGatewayRefreshIsPutOnTheMemberItsConnectionServed(t *testin
 	require.Equal(t, github.String(), got[0].MemberID)
 	require.Equal(t, f.at(2*time.Hour), got[0].LastAnsweredForPersonAt.UTC())
 }
+
+// A run keeps when the service first refused to renew the person's sign-in in it, and nothing before the part last worked.
+func TestFailingNow_ProviderRefusedAtIsTheRunsFirstRefusal(t *testing.T) {
+	t.Parallel()
+	f := newFailingFixture(t)
+	refusedMidRun, renewedSince, toldOnly := person(), person(), person()
+	f.attempt(f.direct(AppDCR), 6*time.Hour, StepProviderRefresh, CodeProviderUnreachable, Subject(&refusedMidRun))
+	f.attempt(f.direct(AppDCR), 5*time.Hour, StepProviderRefresh, CodeInvalidGrant, Subject(&refusedMidRun))
+	f.attempt(f.direct(AppDCR), 4*time.Hour, StepProviderRefresh, CodeUpstreamReconnectRequired, Subject(&refusedMidRun))
+	f.attempt(f.direct(AppDCR), 3*time.Hour, StepMCPRequest, CodeInvalidRemoteSession, Subject(&refusedMidRun))
+	f.attempt(f.direct(AppDCR), 6*time.Hour, StepProviderRefresh, CodeInvalidGrant, Subject(&renewedSince))
+	f.attempt(f.direct(AppDCR), 5*time.Hour, StepProviderRefresh, ResultRefreshed, Subject(&renewedSince))
+	f.attempt(f.direct(AppDCR), 3*time.Hour, StepMCPRequest, CodeInvalidRemoteSession, Subject(&renewedSince))
+	f.attempt(f.direct(AppDCR), 3*time.Hour, StepInboundToken, CodeUpstreamReconnectRequired, Subject(&toldOnly))
+
+	refusedAt := map[string]time.Time{}
+	for _, p := range f.failing() {
+		refusedAt[p.SubjectURN] = p.ProviderRefusedAt
+	}
+	require.Equal(t, map[string]time.Time{
+		refusedMidRun.String(): f.at(5 * time.Hour),
+		renewedSince.String():  {},
+		toldOnly.String():      {},
+	}, refusedAt)
+}

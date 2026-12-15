@@ -1,6 +1,7 @@
 package problems_test
 
 import (
+	"fmt"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -772,4 +773,421 @@ func TestGroup_ConsentMissingConnectionIsNotOwnConnection(t *testing.T) {
 	got := problems.Group("org", []mcpconnectionattempts.FailingPerson{e}, nil, nil, now)
 	require.Len(t, got, 1)
 	require.Equal(t, problems.RuleOnePerson, got[0].Rule)
+}
+
+// refusedRenewal is the service refusing to renew a person's sign-in, after the server answered them recently.
+func refusedRenewal(person, server string, ago time.Duration, opts ...episodeOption) mcpconnectionattempts.FailingPerson {
+	e := noConnection(person, server, ago, now.Add(-ago-48*time.Hour), opts...)
+	e.Step, e.Reason, e.OpeningReason = mcpconnectionattempts.StepProviderRefresh.String(), mcpconnectionattempts.CodeInvalidGrant.String(), mcpconnectionattempts.CodeInvalidGrant.String()
+	e.ProviderRefusedAt = e.OpenedAt
+	return e
+}
+
+// renewOnToken is an app renewing its sign-in told the service connection needs renewing, last failing a minute ago.
+func renewOnToken(person, server string, ago time.Duration, opts ...episodeOption) mcpconnectionattempts.FailingPerson {
+	e := episode(person, server, mcpconnectionattempts.PartServiceSignIn, mcpconnectionattempts.CodeUpstreamReconnectRequired, ago, opts...)
+	e.Step = mcpconnectionattempts.StepInboundToken.String()
+	e.LastFailureAt = now.Add(-time.Minute)
+	return e
+}
+
+// sessionGone is a request finding no usable service connection, after the server answered the person recently.
+func sessionGone(person, server string, ago time.Duration, opts ...episodeOption) mcpconnectionattempts.FailingPerson {
+	return noConnection(person, server, ago, now.Add(-ago-48*time.Hour), opts...)
+}
+
+func withClient(id string) episodeOption {
+	return func(e *mcpconnectionattempts.FailingPerson) { e.ServiceClientID = id }
+}
+
+// A refused renewal and the failures it leads to are one problem, listed as the refused renewal.
+func TestGroup_FollowOnFailuresJoinTheRefusedRenewal(t *testing.T) {
+	t.Parallel()
+	renewals := []mcpconnectionattempts.FailingPerson{refusedRenewal("a", s1, 30*time.Hour), refusedRenewal("b", s1, 30*time.Hour)}
+	alone := problems.Group("org", renewals, nil, nil, now)
+	require.Len(t, alone, 1)
+
+	got := problems.Group("org", append(slices.Clone(renewals),
+		renewOnToken("a", s1, 29*time.Hour), renewOnToken("b", s1, 29*time.Hour),
+		sessionGone("a", s1, 28*time.Hour), sessionGone("b", s1, 28*time.Hour),
+	), nil, nil, now)
+	require.Len(t, got, 1, "one problem, not a second one for the same people")
+	p := got[0]
+	require.Equal(t, alone[0].ID, p.ID, "the refused renewal's problem keeps its key")
+	require.Equal(t, problems.RuleSameServer, p.Rule)
+	require.Equal(t, serverScope(s1), p.Scope)
+	require.Equal(t, mcpconnectionattempts.WhoPerson, p.WhoFixes)
+	require.Equal(t, 2, p.People)
+	require.Equal(t, now.Add(-30*time.Hour), p.Since)
+	require.Len(t, p.Episodes, 4, "the renewals and the missing connections, all missing connections")
+	for _, e := range p.Episodes {
+		require.True(t, problems.MissingConnection(e))
+	}
+	require.Equal(t, mcpconnectionattempts.CodeInvalidGrant.String(), p.Episodes[0].Reason, "the refused renewal opened first")
+}
+
+func TestGroup_FollowOnFailures(t *testing.T) {
+	t.Parallel()
+	reconnectWay := func(people int, scope problems.Scope, rule problems.Rule) summary {
+		return summary{rule, scope, mcpconnectionattempts.PartServiceSignIn, mcpconnectionattempts.WhoPerson, people, people, noApp, false}
+	}
+	stopped := func(people, episodes int, server string) summary {
+		return summary{problems.RuleSameServer, serverScope(server), mcpconnectionattempts.PartServiceSignIn, mcpconnectionattempts.WhoPerson, people, episodes, noApp, false}
+	}
+	const gw = "11111111-1111-1111-1111-111111111111"
+	cases := []struct {
+		name     string
+		episodes []mcpconnectionattempts.FailingPerson
+		want     []summary
+	}{
+		{
+			"follow-on failures alone are listed as before",
+			[]mcpconnectionattempts.FailingPerson{renewOnToken("a", s1, 2*time.Hour), renewOnToken("b", s1, 2*time.Hour)},
+			[]summary{reconnectWay(2, serverScope(s1), problems.RuleSameServer)},
+		},
+		{
+			"one person's follow-on failure alone is listed after a day",
+			[]mcpconnectionattempts.FailingPerson{renewOnToken("a", s1, 25*time.Hour)},
+			[]summary{reconnectWay(1, personScope("a"), problems.RuleOnePerson)},
+		},
+		{
+			"a renewal no problem takes leaves its follow-on failure to group with others",
+			[]mcpconnectionattempts.FailingPerson{refusedRenewal("a", s1, 30*time.Hour), renewOnToken("a", s1, 29*time.Hour), renewOnToken("b", s1, 2*time.Hour)},
+			[]summary{reconnectWay(2, serverScope(s1), problems.RuleSameServer)},
+		},
+		{
+			"a group with a person the renewal does not explain is listed whole",
+			[]mcpconnectionattempts.FailingPerson{
+				refusedRenewal("a", s1, 30*time.Hour), refusedRenewal("c", s1, 30*time.Hour), renewOnToken("a", s1, 29*time.Hour),
+				renewOnToken("b", s1, 2*time.Hour),
+			},
+			[]summary{stopped(2, 2, s1), reconnectWay(2, serverScope(s1), problems.RuleSameServer)},
+		},
+		{
+			"a group of explained and unexplained people counts each once",
+			[]mcpconnectionattempts.FailingPerson{
+				refusedRenewal("a", s1, 30*time.Hour), refusedRenewal("c", s1, 30*time.Hour), renewOnToken("a", s1, 29*time.Hour), renewOnToken("c", s1, 29*time.Hour),
+				renewOnToken("b", s1, 2*time.Hour), renewOnToken("d", s1, 2*time.Hour),
+			},
+			[]summary{reconnectWay(4, serverScope(s1), problems.RuleSameServer), stopped(2, 2, s1)},
+		},
+		{
+			"one explained person is not listed alone after a day",
+			[]mcpconnectionattempts.FailingPerson{
+				refusedRenewal("a", s1, 30*time.Hour), refusedRenewal("c", s1, 30*time.Hour), renewOnToken("a", s1, 29*time.Hour),
+			},
+			[]summary{stopped(2, 2, s1)},
+		},
+		{
+			"a missing connection at the gateway naming no member joins a member's renewal",
+			[]mcpconnectionattempts.FailingPerson{
+				refusedRenewal("a", s1, 30*time.Hour, member(gw, s1)), refusedRenewal("b", s1, 30*time.Hour, member(gw, s1)),
+				sessionGone("a", s1, 29*time.Hour, member(gw, "")), sessionGone("b", s1, 29*time.Hour, member(gw, "")),
+			},
+			[]summary{stopped(2, 2, s1)},
+		},
+		{
+			"a missing connection at the gateway with someone unexplained stays listed",
+			[]mcpconnectionattempts.FailingPerson{
+				refusedRenewal("a", s1, 30*time.Hour, member(gw, s1)),
+				sessionGone("a", s1, 29*time.Hour, member(gw, "")), sessionGone("c", s1, 29*time.Hour, member(gw, "")),
+			},
+			[]summary{stopped(2, 2, "meta:"+gw)},
+		},
+		{
+			"a follow-on failure before the refusal began stays its own problem",
+			[]mcpconnectionattempts.FailingPerson{
+				refusedLater(refusedRenewal("a", s1, 30*time.Hour)), refusedLater(refusedRenewal("b", s1, 30*time.Hour)),
+				renewOnToken("a", s1, 20*time.Hour), renewOnToken("b", s1, 20*time.Hour),
+			},
+			[]summary{reconnectWay(2, serverScope(s1), problems.RuleSameServer), stopped(2, 2, s1)},
+		},
+		{
+			"a run opened by reconnect required and ended by a request explains its follow-on failures",
+			[]mcpconnectionattempts.FailingPerson{
+				requestLater(reconnectRefused(refusedRenewal("a", s1, 30*time.Hour))), requestLater(reconnectRefused(refusedRenewal("b", s1, 30*time.Hour))),
+				renewOnToken("a", s1, 29*time.Hour), renewOnToken("b", s1, 29*time.Hour),
+			},
+			[]summary{stopped(2, 2, s1)},
+		},
+		{
+			"a renewal refused with reconnect required explains its follow-on failures",
+			[]mcpconnectionattempts.FailingPerson{
+				reconnectRefused(refusedRenewal("a", s1, 30*time.Hour)), reconnectRefused(refusedRenewal("b", s1, 30*time.Hour)),
+				renewOnToken("a", s1, 29*time.Hour), renewOnToken("b", s1, 29*time.Hour),
+			},
+			[]summary{stopped(2, 2, s1)},
+		},
+		{
+			"a renewal whose run a later request ended still explains its follow-on failures",
+			[]mcpconnectionattempts.FailingPerson{
+				requestLater(refusedRenewal("a", s1, 30*time.Hour)), requestLater(refusedRenewal("b", s1, 30*time.Hour)),
+				renewOnToken("a", s1, 29*time.Hour), renewOnToken("b", s1, 29*time.Hour),
+			},
+			[]summary{stopped(2, 2, s1)},
+		},
+		{
+			"a follow-on failure that opened before the renewal stays its own problem",
+			[]mcpconnectionattempts.FailingPerson{
+				refusedRenewal("a", s1, 20*time.Hour), refusedRenewal("b", s1, 20*time.Hour),
+				renewOnToken("a", s1, 30*time.Hour), renewOnToken("b", s1, 30*time.Hour),
+			},
+			[]summary{reconnectWay(2, serverScope(s1), problems.RuleSameServer), stopped(2, 2, s1)},
+		},
+		{
+			"a follow-on failure on another server stays its own problem",
+			[]mcpconnectionattempts.FailingPerson{
+				refusedRenewal("a", s1, 30*time.Hour), refusedRenewal("b", s1, 30*time.Hour),
+				renewOnToken("a", s2, 29*time.Hour), renewOnToken("b", s2, 29*time.Hour),
+			},
+			[]summary{stopped(2, 2, s1), reconnectWay(2, serverScope(s2), problems.RuleSameServer)},
+		},
+		{
+			"a follow-on failure on another service connection stays its own problem",
+			[]mcpconnectionattempts.FailingPerson{
+				refusedRenewal("a", s1, 30*time.Hour, withClient("one")), refusedRenewal("b", s1, 30*time.Hour, withClient("one")),
+				renewOnToken("a", s1, 29*time.Hour, withClient("two")), renewOnToken("b", s1, 29*time.Hour, withClient("two")),
+			},
+			[]summary{stopped(2, 2, s1), reconnectWay(2, serverScope(s1), problems.RuleSameServer)},
+		},
+		{
+			"a follow-on failure at the gateway naming no member joins a member's renewal",
+			[]mcpconnectionattempts.FailingPerson{
+				refusedRenewal("a", s1, 30*time.Hour, member(gw, s1)), refusedRenewal("b", s1, 30*time.Hour, member(gw, s1)),
+				renewOnToken("a", s1, 29*time.Hour, member(gw, "")), renewOnToken("b", s1, 29*time.Hour, member(gw, "")),
+			},
+			[]summary{stopped(2, 2, s1)},
+		},
+		{
+			"a follow-on failure on another member of the gateway stays its own problem",
+			[]mcpconnectionattempts.FailingPerson{
+				refusedRenewal("a", s1, 30*time.Hour, member(gw, s1)), refusedRenewal("b", s1, 30*time.Hour, member(gw, s1)),
+				renewOnToken("a", s2, 29*time.Hour, member(gw, s2)), renewOnToken("b", s2, 29*time.Hour, member(gw, s2)),
+			},
+			[]summary{stopped(2, 2, s1), reconnectWay(2, serverScope(s2), problems.RuleSameServer)},
+		},
+		{
+			"a follow-on failure on a request joins the renewal",
+			[]mcpconnectionattempts.FailingPerson{
+				refusedRenewal("a", s1, 30*time.Hour), refusedRenewal("b", s1, 30*time.Hour),
+				onRequest(renewOnToken("a", s1, 29*time.Hour)), onRequest(renewOnToken("b", s1, 29*time.Hour)),
+			},
+			[]summary{stopped(2, 2, s1)},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, tc.want, summarize(problems.Group("org", tc.episodes, nil, nil, now)))
+		})
+	}
+}
+
+func reconnectRefused(e mcpconnectionattempts.FailingPerson) mcpconnectionattempts.FailingPerson {
+	e.Reason, e.OpeningReason = mcpconnectionattempts.CodeUpstreamReconnectRequired.String(), mcpconnectionattempts.CodeUpstreamReconnectRequired.String()
+	return e
+}
+
+// refusedLater is a run that opened on another reason and was refused 10 hours ago.
+func refusedLater(e mcpconnectionattempts.FailingPerson) mcpconnectionattempts.FailingPerson {
+	e.OpeningReason, e.ReasonSince, e.ProviderRefusedAt = mcpconnectionattempts.CodeProviderUnreachable.String(), now.Add(-10*time.Hour), now.Add(-10*time.Hour)
+	return e
+}
+
+// requestLater is a refused renewal whose run's latest failure is a request finding no connection.
+func requestLater(e mcpconnectionattempts.FailingPerson) mcpconnectionattempts.FailingPerson {
+	e.Step, e.Reason = mcpconnectionattempts.StepMCPRequest.String(), mcpconnectionattempts.CodeInvalidRemoteSession.String()
+	return e
+}
+
+func onRequest(e mcpconnectionattempts.FailingPerson) mcpconnectionattempts.FailingPerson {
+	e.Step = mcpconnectionattempts.StepMCPRequest.String()
+	return e
+}
+
+// requireUniqueIDs fails when two problems share an id: a problem is looked up by it.
+func requireUniqueIDs(t *testing.T, ps []problems.Problem) {
+	t.Helper()
+	seen := map[string]struct{}{}
+	for _, p := range ps {
+		_, exists := seen[p.ID]
+		require.False(t, exists, "duplicate problem ID: %s", p.ID)
+		seen[p.ID] = struct{}{}
+	}
+}
+
+// peopleOf is the people of each problem by scope key, for assertions on membership.
+func peopleOf(ps []problems.Problem) map[string]int {
+	out := map[string]int{}
+	for _, p := range ps {
+		out[string(p.Scope.Kind)+":"+p.Scope.Key+":"+string(p.Rule)+":"+p.Episodes[0].Reason] = p.People
+	}
+	return out
+}
+
+// Missing connections at a gateway naming no member are one group, whoever's renewals on its members are listed.
+func TestGroup_GatewayMissingConnectionsStayOneGroup(t *testing.T) {
+	t.Parallel()
+	const gw = "11111111-1111-1111-1111-111111111111"
+	for _, sameMember := range []bool{true, false} {
+		t.Run(fmt.Sprintf("renewals on the same member %v", sameMember), func(t *testing.T) {
+			t.Parallel()
+			other := s2
+			if sameMember {
+				other = s1
+			}
+			eps := []mcpconnectionattempts.FailingPerson{
+				refusedRenewal("a", s1, 30*time.Hour, member(gw, s1)),
+				refusedRenewal("b", other, 30*time.Hour, member(gw, other)),
+			}
+			for _, p := range []string{"a", "b", "c", "d"} {
+				eps = append(eps, sessionGone(p, s1, 29*time.Hour, member(gw, "")))
+			}
+			got := problems.Group("org", eps, nil, nil, now)
+			requireUniqueIDs(t, got)
+			gateway := slices.IndexFunc(got, func(p problems.Problem) bool { return p.Scope.Key == "meta:"+gw })
+			require.GreaterOrEqual(t, gateway, 0, "the gateway group is listed")
+			require.Equal(t, 4, got[gateway].People, "c and d are not explained, so the gateway group is listed whole")
+			if sameMember {
+				require.Len(t, got, 2)
+				require.Equal(t, 2, got[slices.IndexFunc(got, func(p problems.Problem) bool { return p.Scope.Key == s1 })].People)
+				return
+			}
+			require.Len(t, got, 1, "renewals no problem lists explain nothing")
+		})
+	}
+}
+
+// A group of only explained failures is set aside before it takes anything from a group with someone else in it.
+func TestGroup_ExplainedGroupDoesNotTakeFromAMixedGroup(t *testing.T) {
+	t.Parallel()
+	cursor := app(mcpconnectionattempts.FamilyCursor, "1.0")
+	got := problems.Group("org", []mcpconnectionattempts.FailingPerson{
+		refusedRenewal("a", s1, 30*time.Hour), refusedRenewal("d", s1, 30*time.Hour),
+		refusedRenewal("b", s2, 30*time.Hour), refusedRenewal("e", s2, 30*time.Hour),
+		renewOnToken("a", s1, 2*time.Hour, cursor), renewOnToken("b", s2, 2*time.Hour, cursor),
+		renewOnToken("c", s1, 2*time.Hour),
+	}, nil, []mcpconnectionattempts.ServedByFamily{
+		served("mcp", s1, "", mcpconnectionattempts.FamilyClaudeCode, time.Minute),
+		served("mcp", s2, "", mcpconnectionattempts.FamilyClaudeCode, time.Minute),
+	}, now)
+	requireUniqueIDs(t, got)
+	require.Equal(t, map[string]int{
+		"server:" + s1 + ":same_server:invalid_grant":               2,
+		"server:" + s2 + ":same_server:invalid_grant":               2,
+		"server:" + s1 + ":same_server:upstream_reconnect_required": 2,
+	}, peopleOf(got), "a and c on the first server are listed together")
+}
+
+// A renewal refused again for another reason is still refused from its first refusal.
+func TestGroup_ARefusalChangingReasonKeepsItsFirstRefusal(t *testing.T) {
+	t.Parallel()
+	var eps []mcpconnectionattempts.FailingPerson
+	for _, p := range []string{"a", "b"} {
+		r := refusedRenewal(p, s1, 30*time.Hour)
+		r.ReasonSince, r.LastFailureAt = now.Add(-10*time.Hour), now.Add(-10*time.Hour)
+		r.Reason = mcpconnectionattempts.CodeUpstreamReconnectRequired.String()
+		eps = append(eps, r, renewOnToken(p, s1, 20*time.Hour))
+	}
+	got := problems.Group("org", eps, nil, nil, now)
+	requireUniqueIDs(t, got)
+	require.Len(t, got, 1)
+	require.Equal(t, mcpconnectionattempts.StepProviderRefresh.String(), got[0].Episodes[0].Step)
+}
+
+// An app told to reconnect, then requests finding no connection, is not a refused renewal: nothing records the service refusing.
+func TestGroup_AnInboundReconnectAloneIsNotARefusal(t *testing.T) {
+	t.Parallel()
+	var eps []mcpconnectionattempts.FailingPerson
+	for _, p := range []string{"a", "b"} {
+		gone := sessionGone(p, s1, 30*time.Hour)
+		gone.OpeningReason = mcpconnectionattempts.CodeUpstreamReconnectRequired.String()
+		eps = append(eps, gone, renewOnToken(p, s1, 29*time.Hour))
+	}
+	got := problems.Group("org", eps, nil, nil, now)
+	requireUniqueIDs(t, got)
+	require.Len(t, got, 2, "the missing connections and the reconnects stay apart")
+}
+
+// Explained people are never listed alone; a person failing the same way on their own still is after a day.
+func TestGroup_ExplainedPeopleDoNotResurfaceAlone(t *testing.T) {
+	t.Parallel()
+	got := problems.Group("org", []mcpconnectionattempts.FailingPerson{
+		refusedRenewal("a", s1, 50*time.Hour), refusedRenewal("c", s1, 50*time.Hour),
+		renewOnToken("a", s1, 49*time.Hour), renewOnToken("c", s1, 49*time.Hour),
+		renewOnToken("b", s2, 49*time.Hour),
+	}, nil, nil, now)
+	requireUniqueIDs(t, got)
+	require.Equal(t, map[string]int{
+		"server:" + s1 + ":same_server:invalid_grant":          2,
+		"person:user:b:one_person:upstream_reconnect_required": 1,
+	}, peopleOf(got))
+}
+
+// The fold reads the same whatever order the episodes come in.
+func TestGroup_FollowOnFoldIsOrderIndependent(t *testing.T) {
+	t.Parallel()
+	const gw = "11111111-1111-1111-1111-111111111111"
+	cursor := app(mcpconnectionattempts.FamilyCursor, "1.0")
+	eps := []mcpconnectionattempts.FailingPerson{
+		refusedRenewal("a", s1, 30*time.Hour), refusedRenewal("d", s1, 30*time.Hour),
+		refusedRenewal("b", s2, 30*time.Hour), refusedRenewal("e", s2, 30*time.Hour),
+		renewOnToken("a", s1, 2*time.Hour, cursor), renewOnToken("b", s2, 2*time.Hour, cursor), renewOnToken("c", s1, 2*time.Hour),
+		sessionGone("a", s1, 29*time.Hour), sessionGone("f", s3, 29*time.Hour),
+		refusedRenewal("g", s4, 30*time.Hour, member(gw, s4)), refusedRenewal("h", s4, 30*time.Hour, member(gw, s4)),
+		sessionGone("g", s4, 29*time.Hour, member(gw, "")), sessionGone("h", s4, 29*time.Hour, member(gw, "")), sessionGone("i", s4, 29*time.Hour, member(gw, "")),
+		renewOnToken("j", s5, 30*time.Hour),
+	}
+	evidence := []mcpconnectionattempts.ServedByFamily{
+		served("mcp", s1, "", mcpconnectionattempts.FamilyClaudeCode, time.Minute),
+		served("mcp", s2, "", mcpconnectionattempts.FamilyClaudeCode, time.Minute),
+	}
+	want := problems.Group("org", eps, nil, evidence, now)
+	requireUniqueIDs(t, want)
+	r := rand.New(rand.NewPCG(8, 3))
+	for range 50 {
+		shuffled := slices.Clone(eps)
+		r.Shuffle(len(shuffled), func(i, j int) { shuffled[i], shuffled[j] = shuffled[j], shuffled[i] })
+		require.Equal(t, want, problems.Group("org", shuffled, nil, evidence, now))
+	}
+}
+
+// The follow-ons a refusal explains leave its problem's identity, and so its alert, as it was.
+func TestGroup_FollowOnsKeepTheRefusalsIdentity(t *testing.T) {
+	t.Parallel()
+	refusals := []mcpconnectionattempts.FailingPerson{refusedRenewal("a", s1, 30*time.Hour), refusedRenewal("b", s1, 30*time.Hour)}
+	before := problems.Group("org", refusals, nil, nil, now)
+	after := problems.Group("org", append(slices.Clone(refusals), renewOnToken("a", s1, 29*time.Hour), renewOnToken("b", s1, 29*time.Hour)), nil, nil, now)
+	require.Len(t, before, 1)
+	require.Len(t, after, 1)
+	require.Equal(t, before[0].ID, after[0].ID)
+	require.Equal(t, before[0].People, after[0].People)
+}
+
+// A follow-on naming a service connection is explained only by a refusal on that connection.
+func TestGroup_AFollowOnOnAnotherConnectionIsNotExplained(t *testing.T) {
+	t.Parallel()
+	for name, cause := range map[string]episodeOption{"another connection": withClient("c1"), "no connection named": func(*mcpconnectionattempts.FailingPerson) {}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var eps []mcpconnectionattempts.FailingPerson
+			for _, p := range []string{"a", "b"} {
+				eps = append(eps, refusedRenewal(p, s1, 30*time.Hour, cause), renewOnToken(p, s1, 29*time.Hour, withClient("c2")))
+			}
+			require.Len(t, problems.Group("org", eps, nil, nil, now), 2)
+		})
+	}
+}
+
+// Episodes that differ only by service connection keep one order whatever order they come in.
+func TestGroup_EpisodesDifferingByConnectionKeepOneOrder(t *testing.T) {
+	t.Parallel()
+	eps := []mcpconnectionattempts.FailingPerson{
+		renewOnToken("a", s1, 2*time.Hour, withClient("c1")), renewOnToken("a", s1, 2*time.Hour),
+		renewOnToken("b", s1, 2*time.Hour, withClient("c1")), renewOnToken("b", s1, 2*time.Hour),
+	}
+	want := problems.Group("org", eps, nil, nil, now)
+	require.Len(t, want, 1)
+	slices.Reverse(eps)
+	require.Equal(t, want, problems.Group("org", eps, nil, nil, now))
 }

@@ -414,6 +414,8 @@ func TestInboundRefresh_UpstreamReconnect(t *testing.T) {
 	row := rec.RequireEnded(mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.CodeUpstreamReconnectRequired)
 	require.Equal(t, string(mcpconnectionattempts.WhoPerson), row.WhoFixes)
 	require.Equal(t, "hosted_registration_check", row.SubReason, "the row names which check sent the person to reconnect")
+	// The connection-problem detector reads a row naming no service connection as a follow-on of any refusal on the server.
+	require.Empty(t, row.RemoteSessionClientID, "the row names no service connection")
 }
 
 // A malformed request has no token to judge, and leaves without a no_verdict row.
