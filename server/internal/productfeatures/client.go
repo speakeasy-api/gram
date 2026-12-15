@@ -347,7 +347,6 @@ var OrganizationDefaultFeatures = []Feature{
 	FeatureLogs,
 	FeatureToolIOLogs,
 	FeatureSessionCapture,
-	FeatureHooksFailOpen,
 }
 
 // SeedOrganizationDefaultsTx enables baseline entitlements the organization has
@@ -358,10 +357,11 @@ func SeedOrganizationDefaultsTx(ctx context.Context, tx pgx.Tx, organizationID s
 }
 
 // NewOrganizationFeatures are enabled only when an organization is created.
-// Unlike OrganizationDefaultFeatures, they are never seeded onto an
-// organization that already exists, since an existing organization can hold
-// state that has to be migrated first.
-var NewOrganizationFeatures = []Feature{}
+// Existing organizations without a fail-open setting must remain fail-closed
+// when starting a trial.
+var NewOrganizationFeatures = []Feature{
+	FeatureHooksFailOpen,
+}
 
 // SeedNewOrganizationDefaultsTx enables OrganizationDefaultFeatures and
 // NewOrganizationFeatures for an organization created in the same transaction.
