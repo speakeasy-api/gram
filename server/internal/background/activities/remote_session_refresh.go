@@ -48,13 +48,15 @@ type RemoteSessionRefresh struct {
 	logger    *slog.Logger
 	db        *pgxpool.Pool
 	refresher *remotesessions.RefreshService
+	policy    remotesessions.BackgroundRefreshPolicy
 }
 
-func NewRemoteSessionRefresh(logger *slog.Logger, db *pgxpool.Pool, refresher *remotesessions.RefreshService) *RemoteSessionRefresh {
+func NewRemoteSessionRefresh(logger *slog.Logger, db *pgxpool.Pool, refresher *remotesessions.RefreshService, policy remotesessions.BackgroundRefreshPolicy) *RemoteSessionRefresh {
 	return &RemoteSessionRefresh{
 		logger:    logger.With(attr.SlogComponent("remote-session-refresh")),
 		db:        db,
 		refresher: refresher,
+		policy:    policy,
 	}
 }
 
@@ -66,10 +68,12 @@ func (r *RemoteSessionRefresh) ClaimDueCandidates(
 	rows, err := remotesessions_repo.New(r.db).ClaimDueRemoteSessionRefreshCandidates(
 		ctx,
 		remotesessions_repo.ClaimDueRemoteSessionRefreshCandidatesParams{
-			NowTs:           conv.ToPGTimestamptz(now),
-			KeepaliveCutoff: conv.ToPGTimestamptz(now.Add(-remoteSessionRefreshKeepalive)),
-			AttemptCutoff:   conv.ToPGTimestamptz(now.Add(-remoteSessionRefreshKeepalive)),
-			LimitValue:      input.Limit,
+			NowTs:                   conv.ToPGTimestamptz(now),
+			KeepaliveCutoff:         conv.ToPGTimestamptz(now.Add(-remoteSessionRefreshKeepalive)),
+			AttemptCutoff:           conv.ToPGTimestamptz(now.Add(-remoteSessionRefreshKeepalive)),
+			LimitValue:              input.Limit,
+			MemberRefreshRolloutAt:  r.policy.RolloutAtParam(),
+			MemberRefreshIdleCutoff: r.policy.IdleCutoffParam(now),
 		},
 	)
 	if err != nil {
@@ -111,10 +115,12 @@ func (r *RemoteSessionRefresh) Do(ctx context.Context, input RefreshRemoteSessio
 	now := time.Now()
 	q := remotesessions_repo.New(r.db)
 	params := remotesessions_repo.GetDueRemoteSessionRefreshCandidateParams{
-		ID:              input.SessionID,
-		OrganizationID:  input.OrganizationID,
-		NowTs:           conv.ToPGTimestamptz(now),
-		KeepaliveCutoff: conv.ToPGTimestamptz(now.Add(-remoteSessionRefreshKeepalive)),
+		ID:                      input.SessionID,
+		OrganizationID:          input.OrganizationID,
+		NowTs:                   conv.ToPGTimestamptz(now),
+		KeepaliveCutoff:         conv.ToPGTimestamptz(now.Add(-remoteSessionRefreshKeepalive)),
+		MemberRefreshRolloutAt:  r.policy.RolloutAtParam(),
+		MemberRefreshIdleCutoff: r.policy.IdleCutoffParam(now),
 	}
 	candidate, err := q.GetDueRemoteSessionRefreshCandidate(ctx, params)
 	switch {
@@ -129,7 +135,9 @@ func (r *RemoteSessionRefresh) Do(ctx context.Context, input RefreshRemoteSessio
 	var eligibilityReadErr error
 	attribution := remotesessions.RefreshIn(scope).WithScheduledEligibility(func(ctx context.Context, locked remotesessions_repo.RemoteSession) (remotesessions.ScheduledEligibility, error) {
 		var none remotesessions.ScheduledEligibility
-		params.NowTs = conv.ToPGTimestamptz(time.Now())
+		recheckedAt := time.Now()
+		params.NowTs = conv.ToPGTimestamptz(recheckedAt)
+		params.MemberRefreshIdleCutoff = r.policy.IdleCutoffParam(recheckedAt)
 		current, err := q.GetDueRemoteSessionRefreshCandidate(ctx, params)
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {

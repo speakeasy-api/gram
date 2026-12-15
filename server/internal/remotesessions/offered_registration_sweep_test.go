@@ -497,7 +497,7 @@ func TestRemoteSessionRefreshActivity_RefreshesAnOfferedRegistration(t *testing.
 	policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), []string{})
 	require.NoError(t, err)
 	refresher := remotesessions.NewRefreshService(testenv.NewLogger(t), testenv.NewMeterProvider(t), o.ti.conn, testenv.NewEncryptionClient(t), policy, nil, cache.NoopCache)
-	res, err := activities.NewRemoteSessionRefresh(testenv.NewLogger(t), o.ti.conn, refresher).Do(ctx, activities.RefreshRemoteSessionInput{SessionID: session.ID, OrganizationID: o.organization})
+	res, err := activities.NewRemoteSessionRefresh(testenv.NewLogger(t), o.ti.conn, refresher, remotesessions.BackgroundRefreshPolicy{}).Do(ctx, activities.RefreshRemoteSessionInput{SessionID: session.ID, OrganizationID: o.organization})
 	require.NoError(t, err)
 	require.False(t, res.RateLimited)
 
@@ -651,7 +651,7 @@ func TestRemoteSessionRefreshActivity_RechecksLifetimeAfterSetup(t *testing.T) {
 	// the grant crosses its inactivity deadline meanwhile.
 	leases := &leaseSpyCache{Cache: cache.NoopCache, onRenew: crossDeadline}
 	refresher := remotesessions.NewRefreshService(testenv.NewLogger(t), testenv.NewMeterProvider(t), o.ti.conn, testenv.NewEncryptionClient(t), policy, nil, leases)
-	res, err := activities.NewRemoteSessionRefresh(testenv.NewLogger(t), o.ti.conn, refresher).Do(ctx, activities.RefreshRemoteSessionInput{SessionID: session.ID, OrganizationID: o.organization})
+	res, err := activities.NewRemoteSessionRefresh(testenv.NewLogger(t), o.ti.conn, refresher, remotesessions.BackgroundRefreshPolicy{}).Do(ctx, activities.RefreshRemoteSessionInput{SessionID: session.ID, OrganizationID: o.organization})
 	require.NoError(t, err)
 	require.False(t, res.RateLimited)
 	require.Nil(t, posted.Load(), "an expired grant must not be sent to the provider")

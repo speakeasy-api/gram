@@ -553,6 +553,7 @@ func mcpRuntimeFlags() []cli.Flag {
 			EnvVars: []string{"GRAM_REMOTE_SESSION_RECHECK_INTERVAL"},
 			Value:   mcp.DefaultRemoteSessionRecheckInterval,
 		},
+		remoteSessionRefreshRolloutAtCLIFlag(),
 
 		&cli.StringFlag{
 			Name:    "temporal-address",
@@ -744,6 +745,10 @@ func newStartCommand() *cli.Command {
 		Usage: "Start the Speakeasy API server",
 		Flags: flags,
 		Action: func(c *cli.Context) error {
+			refreshPolicy, err := remoteSessionRefreshPolicy(c)
+			if err != nil {
+				return err
+			}
 			serviceName := "gram-server"
 			componentName := "server"
 			serviceEnv := c.String("environment")
@@ -2444,6 +2449,7 @@ func newStartCommand() *cli.Command {
 						ExpectedARecords:               customDomainARecords,
 						CustomDomainTargetSuffix:       customDomainTargetSuffix,
 						GitHubEvidenceToken:            c.String("github-evidence-token"),
+						RemoteSessionRefreshPolicy:     refreshPolicy,
 						SiteURL:                        siteURL,
 						ServerURL:                      serverURL,
 						OrgHosts:                       orgHosts,

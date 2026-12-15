@@ -291,6 +291,7 @@ func NewActivities(
 	serverURL *url.URL,
 	staffOrg staff.Organization,
 	transcripts *transcriptstore.Transcripts,
+	remoteSessionRefreshPolicy remotesessions.BackgroundRefreshPolicy,
 ) *Activities {
 	spendRulesCH := spendrulesch.New(chConn)
 	riskFindingsCH := riskchrepo.New(chConn)
@@ -375,6 +376,7 @@ func NewActivities(
 				remotesessions.WithRefreshClientSecrets(clientSecrets),
 				remotesessions.WithRefreshUpstreamTokens(upstreamTokens),
 			),
+			remoteSessionRefreshPolicy,
 		)
 	}
 

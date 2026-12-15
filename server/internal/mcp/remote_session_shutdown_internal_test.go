@@ -24,7 +24,7 @@ func TestRemoteSessionRecheckLeaseCoversQueuedBatch(t *testing.T) {
 
 func TestRemoteSessionShutdownDoesNotAdmitCancelledProbe(t *testing.T) {
 	t.Parallel()
-	r := newRemoteSessionRecheck(time.Hour, nil, nil)
+	r := newRemoteSessionRecheck(time.Hour, remotesessions.BackgroundRefreshPolicy{}, nil, nil)
 	require.True(t, r.acquireSlot(t.Context()))
 	<-r.slots
 
@@ -36,7 +36,7 @@ func TestRemoteSessionShutdownDoesNotAdmitCancelledProbe(t *testing.T) {
 
 func TestRemoteSessionShutdownReleasesSlotCancelledAfterAcquisition(t *testing.T) {
 	t.Parallel()
-	r := newRemoteSessionRecheck(time.Hour, nil, nil)
+	r := newRemoteSessionRecheck(time.Hour, remotesessions.BackgroundRefreshPolicy{}, nil, nil)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
@@ -72,7 +72,7 @@ func TestRemoteSessionShutdownClosesBothAdmissionGatesBeforeDraining(t *testing.
 	s := (&Service{aiCatalog: aivendorstest.NewStore()})
 	s.toolCallLogger = otelpub.NewLogger(gcp.NewNoopPublisher[*otelv1.InboundLogRecord](), resource.Empty(), "test")
 	s.autoVerifications = newAutoVerifications()
-	s.remoteSessionRecheck = newRemoteSessionRecheck(time.Hour, nil, nil)
+	s.remoteSessionRecheck = newRemoteSessionRecheck(time.Hour, remotesessions.BackgroundRefreshPolicy{}, nil, nil)
 	release := make(chan struct{})
 	t.Cleanup(func() {
 		close(release)

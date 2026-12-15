@@ -249,7 +249,11 @@ WITH due AS (
   JOIN remote_session_issuers AS i ON i.id = c.remote_session_issuer_id AND i.deleted IS FALSE
   LEFT JOIN projects AS cp ON cp.id = c.project_id AND cp.deleted IS FALSE
   CROSS JOIN LATERAL (
-    SELECT array_agg(DISTINCT COALESCE(p.organization_id, usi.organization_id))::text[] AS organization_ids
+    -- Reach that qualified before the member rule picks the organizations.
+    SELECT COALESCE(
+      array_agg(DISTINCT COALESCE(p.organization_id, usi.organization_id)) FILTER (WHERE (reach.attached OR EXISTS (SELECT 1 FROM user_sessions AS gs WHERE gs.user_session_issuer_id = usi.id AND gs.subject_urn = s.subject_urn AND gs.deleted IS FALSE AND gs.refresh_expires_at > $1::timestamptz))),
+      array_agg(DISTINCT COALESCE(p.organization_id, usi.organization_id))
+    )::text[] AS organization_ids
     FROM (
       SELECT b.user_session_issuer_id, TRUE AS attached, bp.id AS reach_project_id, NULL::uuid AS offered_server_id
       FROM principal_remote_session_bindings AS b
@@ -341,7 +345,41 @@ WITH due AS (
         (c.project_id IS NOT NULL AND (c.project_id = usi.project_id OR (usi.project_id IS NULL AND cp.organization_id = usi.organization_id)))
         OR (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = COALESCE(p.organization_id, usi.organization_id)))
       )
-      AND (reach.attached OR EXISTS (
+      AND (reach.attached
+        -- With the member refresh rollout set, a person who is still a member of
+        -- the organization keeps the grant refreshing without a live sign-in,
+        -- inside the client's inactivity timeout (enforced by the stored
+        -- deadline) or, when the client sets none, the default window since
+        -- last use. A grant not used since it was authorized counts as used at the
+        -- later of its authorization and the rollout time.
+        OR (
+          $2::timestamptz IS NOT NULL
+          AND s.subject_urn LIKE 'user:%'
+          AND (
+            s.session_idle_expires_at IS NOT NULL
+            OR COALESCE(s.last_used_at, GREATEST(s.authorized_at, $2::timestamptz)) > $3::timestamptz
+          )
+          AND EXISTS (
+            SELECT 1 FROM users AS member_user
+            JOIN organization_user_relationships AS member_rel ON member_rel.user_id = member_user.id
+              AND member_rel.organization_id = COALESCE(p.organization_id, usi.organization_id)
+              AND member_rel.deleted_at IS NULL
+            WHERE 'user:' || member_user.id = s.subject_urn AND member_user.deleted_at IS NULL
+              -- An administrator's sign-in revocation after the grant was last used
+              -- or authorized ends this path until the person uses or re-authorizes it.
+              AND NOT EXISTS (
+                SELECT 1 FROM sign_in_revocation_cutoffs AS member_cutoff
+                WHERE member_cutoff.organization_id = member_rel.organization_id
+                  AND member_cutoff.user_id = member_user.id
+                  AND member_cutoff.cutoff_at >= COALESCE(s.last_used_at, s.authorized_at, s.created_at)
+              )
+          )
+          AND EXISTS (
+            SELECT 1 FROM organization_metadata AS member_org
+            WHERE member_org.id = COALESCE(p.organization_id, usi.organization_id) AND member_org.disabled_at IS NULL
+          )
+        )
+        OR EXISTS (
         SELECT 1 FROM user_sessions AS gs
         WHERE gs.user_session_issuer_id = usi.id
           AND gs.subject_urn = s.subject_urn
@@ -357,11 +395,11 @@ WITH due AS (
     AND (s.authorization_expires_at IS NULL OR s.authorization_expires_at > $1::timestamptz)
     AND (s.session_idle_expires_at IS NULL OR s.session_idle_expires_at > $1::timestamptz)
     AND (s.session_expires_at IS NULL OR s.session_expires_at > $1::timestamptz)
-    AND COALESCE(s.last_validated_at, s.created_at) <= $2::timestamptz
-    AND (s.last_refresh_attempt_at IS NULL OR s.last_refresh_attempt_at <= $3::timestamptz)
-    AND lower(split_part(i.issuer, '/', 3)) <> ALL(COALESCE($4::text[], '{}'::text[]))
+    AND COALESCE(s.last_validated_at, s.created_at) <= $4::timestamptz
+    AND (s.last_refresh_attempt_at IS NULL OR s.last_refresh_attempt_at <= $5::timestamptz)
+    AND lower(split_part(i.issuer, '/', 3)) <> ALL(COALESCE($6::text[], '{}'::text[]))
   ORDER BY COALESCE(s.last_validated_at, s.created_at), s.id
-  LIMIT $5
+  LIMIT $7
   FOR UPDATE OF s SKIP LOCKED
 ),
 claimed AS (
@@ -377,11 +415,13 @@ ORDER BY due_at, id
 `
 
 type ClaimDueRemoteSessionRecheckCandidatesParams struct {
-	NowTs         pgtype.Timestamptz
-	RecheckCutoff pgtype.Timestamptz
-	AttemptCutoff pgtype.Timestamptz
-	ExcludedHosts []string
-	LimitValue    int32
+	NowTs                   pgtype.Timestamptz
+	MemberRefreshRolloutAt  pgtype.Timestamptz
+	MemberRefreshIdleCutoff pgtype.Timestamptz
+	RecheckCutoff           pgtype.Timestamptz
+	AttemptCutoff           pgtype.Timestamptz
+	ExcludedHosts           []string
+	LimitValue              int32
 }
 
 type ClaimDueRemoteSessionRecheckCandidatesRow struct {
@@ -399,6 +439,8 @@ type ClaimDueRemoteSessionRecheckCandidatesRow struct {
 func (q *Queries) ClaimDueRemoteSessionRecheckCandidates(ctx context.Context, arg ClaimDueRemoteSessionRecheckCandidatesParams) ([]ClaimDueRemoteSessionRecheckCandidatesRow, error) {
 	rows, err := q.db.Query(ctx, claimDueRemoteSessionRecheckCandidates,
 		arg.NowTs,
+		arg.MemberRefreshRolloutAt,
+		arg.MemberRefreshIdleCutoff,
 		arg.RecheckCutoff,
 		arg.AttemptCutoff,
 		arg.ExcludedHosts,
@@ -550,39 +592,74 @@ WITH due AS (
         i.project_id = c.project_id
         OR (i.project_id IS NULL AND (i.organization_id IS NULL OR i.organization_id = COALESCE(p.organization_id, usi.organization_id)))
       )
-      AND (reach.attached OR EXISTS (
+      AND (reach.attached
+        -- With the member refresh rollout set, a person who is still a member of
+        -- the organization keeps the grant refreshing without a live sign-in,
+        -- inside the client's inactivity timeout (enforced by the stored
+        -- deadline) or, when the client sets none, the default window since
+        -- last use. A grant not used since it was authorized counts as used at the
+        -- later of its authorization and the rollout time.
+        OR (
+          $1::timestamptz IS NOT NULL
+          AND s.subject_urn LIKE 'user:%'
+          AND (
+            s.session_idle_expires_at IS NOT NULL
+            OR COALESCE(s.last_used_at, GREATEST(s.authorized_at, $1::timestamptz)) > $2::timestamptz
+          )
+          AND EXISTS (
+            SELECT 1 FROM users AS member_user
+            JOIN organization_user_relationships AS member_rel ON member_rel.user_id = member_user.id
+              AND member_rel.organization_id = COALESCE(p.organization_id, usi.organization_id)
+              AND member_rel.deleted_at IS NULL
+            WHERE 'user:' || member_user.id = s.subject_urn AND member_user.deleted_at IS NULL
+              -- An administrator's sign-in revocation after the grant was last used
+              -- or authorized ends this path until the person uses or re-authorizes it.
+              AND NOT EXISTS (
+                SELECT 1 FROM sign_in_revocation_cutoffs AS member_cutoff
+                WHERE member_cutoff.organization_id = member_rel.organization_id
+                  AND member_cutoff.user_id = member_user.id
+                  AND member_cutoff.cutoff_at >= COALESCE(s.last_used_at, s.authorized_at, s.created_at)
+              )
+          )
+          AND EXISTS (
+            SELECT 1 FROM organization_metadata AS member_org
+            WHERE member_org.id = COALESCE(p.organization_id, usi.organization_id) AND member_org.disabled_at IS NULL
+          )
+        )
+        OR EXISTS (
           SELECT 1 FROM user_sessions AS gs
           WHERE gs.user_session_issuer_id = usi.id
             AND gs.subject_urn = s.subject_urn
             AND gs.deleted IS FALSE
-            AND gs.refresh_expires_at > $1::timestamptz
+            AND gs.refresh_expires_at > $3::timestamptz
       ))
       AND EXISTS (
         SELECT 1 FROM organization_metadata AS o
         WHERE o.id = COALESCE(p.organization_id, usi.organization_id) AND o.disabled_at IS NULL
       )
-    ORDER BY usi.id
+    -- Reach that qualified before the member rule picks the organization.
+    ORDER BY (reach.attached OR EXISTS (SELECT 1 FROM user_sessions AS gs WHERE gs.user_session_issuer_id = usi.id AND gs.subject_urn = s.subject_urn AND gs.deleted IS FALSE AND gs.refresh_expires_at > $3::timestamptz)) DESC, usi.id
     LIMIT 1
   ) AS elig
   WHERE s.deleted IS FALSE
     AND (s.refresh_token_encrypted IS NOT NULL OR s.refresh_token_org_encrypted IS NOT NULL)
-    AND (s.authorization_expires_at IS NULL OR s.authorization_expires_at > $1::timestamptz)
-    AND (s.refresh_expires_at IS NULL OR s.refresh_expires_at > $1::timestamptz)
-    AND (s.session_idle_expires_at IS NULL OR s.session_idle_expires_at > $1::timestamptz)
-    AND (s.session_expires_at IS NULL OR s.session_expires_at > $1::timestamptz)
-    AND s.updated_at <= $2::timestamptz
+    AND (s.authorization_expires_at IS NULL OR s.authorization_expires_at > $3::timestamptz)
+    AND (s.refresh_expires_at IS NULL OR s.refresh_expires_at > $3::timestamptz)
+    AND (s.session_idle_expires_at IS NULL OR s.session_idle_expires_at > $3::timestamptz)
+    AND (s.session_expires_at IS NULL OR s.session_expires_at > $3::timestamptz)
+    AND s.updated_at <= $4::timestamptz
     AND (
       s.last_refresh_attempt_at IS NULL
-      OR s.last_refresh_attempt_at <= $3::timestamptz
+      OR s.last_refresh_attempt_at <= $5::timestamptz
     )
 
   ORDER BY s.updated_at, s.id
-  LIMIT $4
+  LIMIT $6
   FOR UPDATE OF s SKIP LOCKED
 ),
 claimed AS (
   UPDATE remote_sessions AS s
-  SET last_refresh_attempt_at = $1::timestamptz
+  SET last_refresh_attempt_at = $3::timestamptz
   FROM due
   WHERE s.id = due.id
   RETURNING s.id, due.updated_at, due.organization_id, due.token_endpoint
@@ -593,10 +670,12 @@ ORDER BY updated_at, id
 `
 
 type ClaimDueRemoteSessionRefreshCandidatesParams struct {
-	NowTs           pgtype.Timestamptz
-	KeepaliveCutoff pgtype.Timestamptz
-	AttemptCutoff   pgtype.Timestamptz
-	LimitValue      int32
+	MemberRefreshRolloutAt  pgtype.Timestamptz
+	MemberRefreshIdleCutoff pgtype.Timestamptz
+	NowTs                   pgtype.Timestamptz
+	KeepaliveCutoff         pgtype.Timestamptz
+	AttemptCutoff           pgtype.Timestamptz
+	LimitValue              int32
 }
 
 type ClaimDueRemoteSessionRefreshCandidatesRow struct {
@@ -624,6 +703,8 @@ type ClaimDueRemoteSessionRefreshCandidatesRow struct {
 // worker fences the current row and generation before releasing material.
 func (q *Queries) ClaimDueRemoteSessionRefreshCandidates(ctx context.Context, arg ClaimDueRemoteSessionRefreshCandidatesParams) ([]ClaimDueRemoteSessionRefreshCandidatesRow, error) {
 	rows, err := q.db.Query(ctx, claimDueRemoteSessionRefreshCandidates,
+		arg.MemberRefreshRolloutAt,
+		arg.MemberRefreshIdleCutoff,
 		arg.NowTs,
 		arg.KeepaliveCutoff,
 		arg.AttemptCutoff,
@@ -1016,19 +1097,55 @@ WHERE s.id = $1
     LEFT JOIN projects AS p ON p.id = usi.project_id AND p.deleted IS FALSE
     WHERE (usi.project_id IS NULL OR p.id IS NOT NULL)
       AND COALESCE(p.organization_id, usi.organization_id) = ANY($3::text[])
-      AND (reach.attached OR EXISTS (
+      AND (reach.attached
+        -- With the member refresh rollout set, a person who is still a member of
+        -- the organization keeps the grant refreshing without a live sign-in,
+        -- inside the client's inactivity timeout (enforced by the stored
+        -- deadline) or, when the client sets none, the default window since
+        -- last use. A grant not used since it was authorized counts as used at the
+        -- later of its authorization and the rollout time.
+        OR (
+          $4::timestamptz IS NOT NULL
+          AND s.subject_urn LIKE 'user:%'
+          AND (
+            s.session_idle_expires_at IS NOT NULL
+            OR COALESCE(s.last_used_at, GREATEST(s.authorized_at, $4::timestamptz)) > $5::timestamptz
+          )
+          AND EXISTS (
+            SELECT 1 FROM users AS member_user
+            JOIN organization_user_relationships AS member_rel ON member_rel.user_id = member_user.id
+              AND member_rel.organization_id = COALESCE(p.organization_id, usi.organization_id)
+              AND member_rel.deleted_at IS NULL
+            WHERE 'user:' || member_user.id = s.subject_urn AND member_user.deleted_at IS NULL
+              -- An administrator's sign-in revocation after the grant was last used
+              -- or authorized ends this path until the person uses or re-authorizes it.
+              AND NOT EXISTS (
+                SELECT 1 FROM sign_in_revocation_cutoffs AS member_cutoff
+                WHERE member_cutoff.organization_id = member_rel.organization_id
+                  AND member_cutoff.user_id = member_user.id
+                  AND member_cutoff.cutoff_at >= COALESCE(s.last_used_at, s.authorized_at, s.created_at)
+              )
+          )
+          AND EXISTS (
+            SELECT 1 FROM organization_metadata AS member_org
+            WHERE member_org.id = COALESCE(p.organization_id, usi.organization_id) AND member_org.disabled_at IS NULL
+          )
+        )
+        OR EXISTS (
         SELECT 1 FROM user_sessions AS gs
         WHERE gs.user_session_issuer_id = usi.id AND gs.subject_urn = s.subject_urn
-          AND gs.deleted IS FALSE AND gs.refresh_expires_at > $4::timestamptz
+          AND gs.deleted IS FALSE AND gs.refresh_expires_at > $6::timestamptz
       ))
   )
 `
 
 type ClearRemoteSessionRecheckLeaseParams struct {
-	ID              uuid.UUID
-	ClaimedAt       pgtype.Timestamptz
-	OrganizationIds []string
-	NowTs           pgtype.Timestamptz
+	ID                      uuid.UUID
+	ClaimedAt               pgtype.Timestamptz
+	OrganizationIds         []string
+	MemberRefreshRolloutAt  pgtype.Timestamptz
+	MemberRefreshIdleCutoff pgtype.Timestamptz
+	NowTs                   pgtype.Timestamptz
 }
 
 // Releases a claim the pass could not use (issuer host rate limited) so the row is due again next tick; scoped to the organizations it was claimed under.
@@ -1037,6 +1154,8 @@ func (q *Queries) ClearRemoteSessionRecheckLease(ctx context.Context, arg ClearR
 		arg.ID,
 		arg.ClaimedAt,
 		arg.OrganizationIds,
+		arg.MemberRefreshRolloutAt,
+		arg.MemberRefreshIdleCutoff,
 		arg.NowTs,
 	)
 	if err != nil {
@@ -3907,7 +4026,41 @@ WHERE s.id = $1
         (c.project_id IS NOT NULL AND (c.project_id = usi.project_id OR (usi.project_id IS NULL AND cp.organization_id = usi.organization_id)))
         OR (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = COALESCE(p.organization_id, usi.organization_id)))
       )
-      AND (reach.attached OR EXISTS (
+      AND (reach.attached
+        -- With the member refresh rollout set, a person who is still a member of
+        -- the organization keeps the grant refreshing without a live sign-in,
+        -- inside the client's inactivity timeout (enforced by the stored
+        -- deadline) or, when the client sets none, the default window since
+        -- last use. A grant not used since it was authorized counts as used at the
+        -- later of its authorization and the rollout time.
+        OR (
+          $5::timestamptz IS NOT NULL
+          AND s.subject_urn LIKE 'user:%'
+          AND (
+            s.session_idle_expires_at IS NOT NULL
+            OR COALESCE(s.last_used_at, GREATEST(s.authorized_at, $5::timestamptz)) > $6::timestamptz
+          )
+          AND EXISTS (
+            SELECT 1 FROM users AS member_user
+            JOIN organization_user_relationships AS member_rel ON member_rel.user_id = member_user.id
+              AND member_rel.organization_id = COALESCE(p.organization_id, usi.organization_id)
+              AND member_rel.deleted_at IS NULL
+            WHERE 'user:' || member_user.id = s.subject_urn AND member_user.deleted_at IS NULL
+              -- An administrator's sign-in revocation after the grant was last used
+              -- or authorized ends this path until the person uses or re-authorizes it.
+              AND NOT EXISTS (
+                SELECT 1 FROM sign_in_revocation_cutoffs AS member_cutoff
+                WHERE member_cutoff.organization_id = member_rel.organization_id
+                  AND member_cutoff.user_id = member_user.id
+                  AND member_cutoff.cutoff_at >= COALESCE(s.last_used_at, s.authorized_at, s.created_at)
+              )
+          )
+          AND EXISTS (
+            SELECT 1 FROM organization_metadata AS member_org
+            WHERE member_org.id = COALESCE(p.organization_id, usi.organization_id) AND member_org.disabled_at IS NULL
+          )
+        )
+        OR EXISTS (
         SELECT 1 FROM user_sessions AS gs
         WHERE gs.user_session_issuer_id = usi.id
           AND gs.subject_urn = s.subject_urn
@@ -3918,10 +4071,12 @@ WHERE s.id = $1
 `
 
 type GetDueRemoteSessionRecheckCandidateParams struct {
-	ID              uuid.UUID
-	NowTs           pgtype.Timestamptz
-	RecheckCutoff   pgtype.Timestamptz
-	OrganizationIds []string
+	ID                      uuid.UUID
+	NowTs                   pgtype.Timestamptz
+	RecheckCutoff           pgtype.Timestamptz
+	OrganizationIds         []string
+	MemberRefreshRolloutAt  pgtype.Timestamptz
+	MemberRefreshIdleCutoff pgtype.Timestamptz
 }
 
 type GetDueRemoteSessionRecheckCandidateRow struct {
@@ -3938,6 +4093,8 @@ func (q *Queries) GetDueRemoteSessionRecheckCandidate(ctx context.Context, arg G
 		arg.NowTs,
 		arg.RecheckCutoff,
 		arg.OrganizationIds,
+		arg.MemberRefreshRolloutAt,
+		arg.MemberRefreshIdleCutoff,
 	)
 	var i GetDueRemoteSessionRecheckCandidateRow
 	err := row.Scan(
@@ -3985,21 +4142,40 @@ func (q *Queries) GetDueRemoteSessionRecheckCandidate(ctx context.Context, arg G
 const getDueRemoteSessionRefreshCandidate = `-- name: GetDueRemoteSessionRefreshCandidate :one
 SELECT s.id, s.grant_generation, s.subject_urn, s.user_session_issuer_id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.access_expires_at, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.authorized_at, s.session_expires_at, s.session_idle_expires_at, s.authorization_expires_at, s.refresh_expires_at, s.scopes, s.resource, s.auto_refresh, s.last_refresh_attempt_at, s.last_used_at, s.upstream_subject, s.upstream_email, s.upstream_display_name, s.identity_source, s.enrichment, s.last_validated_at, s.validation_status, s.validation_reason, s.ended_reason, s.ended_at, s.created_at, s.updated_at, s.deleted_at, s.deleted, c.project_id AS client_project_id, eligible.resources,
   -- The earlier of the grant's stored deadlines, past which the grant must
-  -- not be presented; NULL when it has neither.
-  LEAST(s.session_idle_expires_at, s.session_expires_at)::timestamptz AS lifetime_deadline
+  -- not be presented; NULL when it has neither. When only the member rule
+  -- qualifies and the client sets no inactivity timeout, the end of the
+  -- default window since last use bounds it too.
+  LEAST(s.session_idle_expires_at, s.session_expires_at,
+    CASE WHEN NOT eligible.any_legacy_reach AND s.session_idle_expires_at IS NULL
+      THEN COALESCE(s.last_used_at, GREATEST(s.authorized_at, $1::timestamptz))
+        + (CAST($2 AS timestamptz) - CAST($3 AS timestamptz))
+    END)::timestamptz AS lifetime_deadline
 FROM remote_sessions AS s
 JOIN remote_session_clients AS c ON c.id = s.remote_session_client_id AND c.deleted IS FALSE
 JOIN remote_session_issuers AS i ON i.id = c.remote_session_issuer_id AND i.deleted IS FALSE
 LEFT JOIN projects AS cp ON cp.id = c.project_id AND cp.deleted IS FALSE
 CROSS JOIN LATERAL (
-  SELECT (CASE WHEN count(*) FILTER (WHERE NOT eligible_reach.attached) > 0
-    THEN COALESCE(array_agg(DISTINCT COALESCE(r.url, t.resource_identifier))
-      FILTER (WHERE NOT eligible_reach.attached AND (r.url IS NOT NULL OR t.resource_identifier IS NOT NULL)), '{}'::text[])
-    ELSE COALESCE(array_agg(DISTINCT COALESCE(r.url, t.resource_identifier))
-      FILTER (WHERE eligible_reach.attached AND (r.url IS NOT NULL OR t.resource_identifier IS NOT NULL)), '{}'::text[])
-    END)::text[] AS resources
+  -- Reach that qualified before the member rule (an attachment or a live
+  -- sign-in) chooses the resource whenever it exists, so turning the member
+  -- rule on never changes the resource of a grant that already refreshed.
+  SELECT (CASE WHEN bool_or(eligible_reach.legacy_reach)
+    THEN CASE WHEN count(*) FILTER (WHERE NOT eligible_reach.attached AND eligible_reach.legacy_reach) > 0
+      THEN COALESCE(array_agg(DISTINCT COALESCE(r.url, t.resource_identifier))
+        FILTER (WHERE NOT eligible_reach.attached AND eligible_reach.legacy_reach AND (r.url IS NOT NULL OR t.resource_identifier IS NOT NULL)), '{}'::text[])
+      ELSE COALESCE(array_agg(DISTINCT COALESCE(r.url, t.resource_identifier))
+        FILTER (WHERE eligible_reach.attached AND eligible_reach.legacy_reach AND (r.url IS NOT NULL OR t.resource_identifier IS NOT NULL)), '{}'::text[])
+      END
+    ELSE CASE WHEN count(*) FILTER (WHERE NOT eligible_reach.attached AND TRUE) > 0
+      THEN COALESCE(array_agg(DISTINCT COALESCE(r.url, t.resource_identifier))
+        FILTER (WHERE NOT eligible_reach.attached AND TRUE AND (r.url IS NOT NULL OR t.resource_identifier IS NOT NULL)), '{}'::text[])
+      ELSE COALESCE(array_agg(DISTINCT COALESCE(r.url, t.resource_identifier))
+        FILTER (WHERE eligible_reach.attached AND TRUE AND (r.url IS NOT NULL OR t.resource_identifier IS NOT NULL)), '{}'::text[])
+      END
+    END)::text[] AS resources,
+    COALESCE(bool_or(eligible_reach.legacy_reach), FALSE)::boolean AS any_legacy_reach
   FROM (
-    SELECT reach.user_session_issuer_id, reach.attached, reach.reach_project_id, reach.offered_server_id
+    SELECT reach.user_session_issuer_id, reach.attached, reach.reach_project_id, reach.offered_server_id,
+      (reach.attached OR EXISTS (SELECT 1 FROM user_sessions AS gs WHERE gs.user_session_issuer_id = usi.id AND gs.subject_urn = s.subject_urn AND gs.deleted IS FALSE AND gs.refresh_expires_at > $2::timestamptz)) AS legacy_reach
     FROM (
       SELECT b.user_session_issuer_id, TRUE AS attached, bp.id AS reach_project_id, NULL::uuid AS offered_server_id
       FROM principal_remote_session_bindings AS b
@@ -4089,7 +4265,7 @@ CROSS JOIN LATERAL (
     WHERE
       -- The LEFT JOIN does not scope deleted projects on its own.
       (usi.project_id IS NULL OR p.id IS NOT NULL)
-      AND COALESCE(p.organization_id, usi.organization_id) = $1
+      AND COALESCE(p.organization_id, usi.organization_id) = $4
       AND (
         (c.project_id IS NOT NULL AND (c.project_id = usi.project_id OR (usi.project_id IS NULL AND cp.organization_id = usi.organization_id)))
         OR (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = COALESCE(p.organization_id, usi.organization_id)))
@@ -4101,7 +4277,41 @@ CROSS JOIN LATERAL (
         i.project_id = c.project_id
         OR (i.project_id IS NULL AND (i.organization_id IS NULL OR i.organization_id = COALESCE(p.organization_id, usi.organization_id)))
       )
-      AND (reach.attached OR EXISTS (
+      AND (reach.attached
+        -- With the member refresh rollout set, a person who is still a member of
+        -- the organization keeps the grant refreshing without a live sign-in,
+        -- inside the client's inactivity timeout (enforced by the stored
+        -- deadline) or, when the client sets none, the default window since
+        -- last use. A grant not used since it was authorized counts as used at the
+        -- later of its authorization and the rollout time.
+        OR (
+          $1::timestamptz IS NOT NULL
+          AND s.subject_urn LIKE 'user:%'
+          AND (
+            s.session_idle_expires_at IS NOT NULL
+            OR COALESCE(s.last_used_at, GREATEST(s.authorized_at, $1::timestamptz)) > $3::timestamptz
+          )
+          AND EXISTS (
+            SELECT 1 FROM users AS member_user
+            JOIN organization_user_relationships AS member_rel ON member_rel.user_id = member_user.id
+              AND member_rel.organization_id = COALESCE(p.organization_id, usi.organization_id)
+              AND member_rel.deleted_at IS NULL
+            WHERE 'user:' || member_user.id = s.subject_urn AND member_user.deleted_at IS NULL
+              -- An administrator's sign-in revocation after the grant was last used
+              -- or authorized ends this path until the person uses or re-authorizes it.
+              AND NOT EXISTS (
+                SELECT 1 FROM sign_in_revocation_cutoffs AS member_cutoff
+                WHERE member_cutoff.organization_id = member_rel.organization_id
+                  AND member_cutoff.user_id = member_user.id
+                  AND member_cutoff.cutoff_at >= COALESCE(s.last_used_at, s.authorized_at, s.created_at)
+              )
+          )
+          AND EXISTS (
+            SELECT 1 FROM organization_metadata AS member_org
+            WHERE member_org.id = COALESCE(p.organization_id, usi.organization_id) AND member_org.disabled_at IS NULL
+          )
+        )
+        OR EXISTS (
           SELECT 1 FROM user_sessions AS gs
           WHERE gs.user_session_issuer_id = usi.id
             AND gs.subject_urn = s.subject_urn
@@ -4115,7 +4325,7 @@ CROSS JOIN LATERAL (
   ) AS eligible_reach
   LEFT JOIN mcp_server_remote_session_clients AS association
     ON eligible_reach.attached AND association.project_id = eligible_reach.reach_project_id
-    AND association.organization_id = $1
+    AND association.organization_id = $4
     AND association.remote_session_client_id = c.id AND association.deleted IS FALSE
   LEFT JOIN mcp_servers AS server ON server.id = COALESCE(eligible_reach.offered_server_id, association.mcp_server_id)
     AND server.project_id = eligible_reach.reach_project_id AND server.deleted IS FALSE
@@ -4124,21 +4334,23 @@ CROSS JOIN LATERAL (
   LEFT JOIN tunneled_mcp_servers AS t ON t.id = server.tunneled_mcp_server_id AND t.project_id = server.project_id AND t.deleted IS FALSE
   HAVING count(*) > 0
 ) AS eligible
-WHERE s.id = $3
+WHERE s.id = $5
   AND s.deleted IS FALSE
   AND (s.refresh_token_encrypted IS NOT NULL OR s.refresh_token_org_encrypted IS NOT NULL)
   AND (s.authorization_expires_at IS NULL OR s.authorization_expires_at > $2::timestamptz)
   AND (s.refresh_expires_at IS NULL OR s.refresh_expires_at > $2::timestamptz)
   AND (s.session_idle_expires_at IS NULL OR s.session_idle_expires_at > $2::timestamptz)
   AND (s.session_expires_at IS NULL OR s.session_expires_at > $2::timestamptz)
-  AND s.updated_at <= $4::timestamptz
+  AND s.updated_at <= $6::timestamptz
 `
 
 type GetDueRemoteSessionRefreshCandidateParams struct {
-	OrganizationID  string
-	NowTs           pgtype.Timestamptz
-	ID              uuid.UUID
-	KeepaliveCutoff pgtype.Timestamptz
+	MemberRefreshRolloutAt  pgtype.Timestamptz
+	NowTs                   pgtype.Timestamptz
+	MemberRefreshIdleCutoff pgtype.Timestamptz
+	OrganizationID          string
+	ID                      uuid.UUID
+	KeepaliveCutoff         pgtype.Timestamptz
 }
 
 type GetDueRemoteSessionRefreshCandidateRow struct {
@@ -4154,8 +4366,10 @@ type GetDueRemoteSessionRefreshCandidateRow struct {
 // The worker calls it again after blocking setup, just before the provider POST.
 func (q *Queries) GetDueRemoteSessionRefreshCandidate(ctx context.Context, arg GetDueRemoteSessionRefreshCandidateParams) (GetDueRemoteSessionRefreshCandidateRow, error) {
 	row := q.db.QueryRow(ctx, getDueRemoteSessionRefreshCandidate,
-		arg.OrganizationID,
+		arg.MemberRefreshRolloutAt,
 		arg.NowTs,
+		arg.MemberRefreshIdleCutoff,
+		arg.OrganizationID,
 		arg.ID,
 		arg.KeepaliveCutoff,
 	)
@@ -6837,7 +7051,8 @@ func (q *Queries) GetRemoteSessionLockTimeout(ctx context.Context) (string, erro
 
 const getRemoteSessionRecheckEndpoints = `-- name: GetRemoteSessionRecheckEndpoints :many
 WITH bound AS (
-  SELECT usi.id, reach.reach_project_id AS reach_project_id, reach.attached, reach.offered_server_id, c.id AS client_id, COALESCE(p.organization_id, usi.organization_id) AS organization_id
+  SELECT usi.id, reach.reach_project_id AS reach_project_id, reach.attached, reach.offered_server_id, c.id AS client_id, COALESCE(p.organization_id, usi.organization_id) AS organization_id,
+    (reach.attached OR EXISTS (SELECT 1 FROM user_sessions AS gs WHERE gs.user_session_issuer_id = usi.id AND gs.subject_urn = s.subject_urn AND gs.deleted IS FALSE AND gs.refresh_expires_at > $2::timestamptz)) AS legacy_reach
   FROM remote_sessions AS s
   JOIN remote_session_clients AS c ON c.id = s.remote_session_client_id
   JOIN remote_session_issuers AS i ON i.id = c.remote_session_issuer_id AND i.deleted IS FALSE
@@ -6873,7 +7088,7 @@ WITH bound AS (
         AND hosted.visibility IN ('public', 'private') AND c.credential_owner = 'subject'
     JOIN projects AS hp ON hp.id = hosted.project_id AND hp.organization_id = assignment.organization_id AND NOT hp.deleted
     JOIN organization_metadata AS ho ON ho.id = hp.organization_id AND ho.disabled_at IS NULL
-    JOIN user_session_issuers AS sign_in ON sign_in.id = $2::uuid AND NOT sign_in.deleted
+    JOIN user_session_issuers AS sign_in ON sign_in.id = $3::uuid AND NOT sign_in.deleted
     LEFT JOIN projects AS sp ON sp.id = sign_in.project_id AND NOT sp.deleted
     WHERE assignment.remote_session_client_id = c.id AND NOT assignment.deleted
       AND COALESCE(sp.organization_id, sign_in.organization_id) = hp.organization_id
@@ -6927,14 +7142,14 @@ WITH bound AS (
   ) AS reach
   JOIN user_session_issuers AS usi ON usi.id = reach.user_session_issuer_id AND usi.deleted IS FALSE
   LEFT JOIN projects AS p ON p.id = usi.project_id AND p.deleted IS FALSE
-  WHERE s.id = $1 AND s.updated_at = $3::timestamptz
-    AND s.grant_generation = $4::bigint AND s.deleted IS FALSE
+  WHERE s.id = $1 AND s.updated_at = $4::timestamptz
+    AND s.grant_generation = $5::bigint AND s.deleted IS FALSE
     AND (s.refresh_token_encrypted IS NULL AND s.refresh_token_org_encrypted IS NULL)
     AND s.refresh_expires_at IS NULL
-    AND (s.access_expires_at IS NULL OR s.access_expires_at > $5::timestamptz)
-    AND (s.authorization_expires_at IS NULL OR s.authorization_expires_at > $5::timestamptz)
-    AND (s.session_idle_expires_at IS NULL OR s.session_idle_expires_at > $5::timestamptz)
-    AND (s.session_expires_at IS NULL OR s.session_expires_at > $5::timestamptz)
+    AND (s.access_expires_at IS NULL OR s.access_expires_at > $2::timestamptz)
+    AND (s.authorization_expires_at IS NULL OR s.authorization_expires_at > $2::timestamptz)
+    AND (s.session_idle_expires_at IS NULL OR s.session_idle_expires_at > $2::timestamptz)
+    AND (s.session_expires_at IS NULL OR s.session_expires_at > $2::timestamptz)
     AND c.deleted IS FALSE
     AND (usi.project_id IS NULL OR p.id IS NOT NULL)
     AND COALESCE(p.organization_id, usi.organization_id) = ANY($6::text[])
@@ -6942,16 +7157,50 @@ WITH bound AS (
       (c.project_id IS NOT NULL AND (c.project_id = usi.project_id OR (usi.project_id IS NULL AND cp.organization_id = usi.organization_id)))
       OR (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = COALESCE(p.organization_id, usi.organization_id)))
     )
-    AND (reach.attached OR EXISTS (
+    AND (reach.attached
+        -- With the member refresh rollout set, a person who is still a member of
+        -- the organization keeps the grant refreshing without a live sign-in,
+        -- inside the client's inactivity timeout (enforced by the stored
+        -- deadline) or, when the client sets none, the default window since
+        -- last use. A grant not used since it was authorized counts as used at the
+        -- later of its authorization and the rollout time.
+        OR (
+          $7::timestamptz IS NOT NULL
+          AND s.subject_urn LIKE 'user:%'
+          AND (
+            s.session_idle_expires_at IS NOT NULL
+            OR COALESCE(s.last_used_at, GREATEST(s.authorized_at, $7::timestamptz)) > $8::timestamptz
+          )
+          AND EXISTS (
+            SELECT 1 FROM users AS member_user
+            JOIN organization_user_relationships AS member_rel ON member_rel.user_id = member_user.id
+              AND member_rel.organization_id = COALESCE(p.organization_id, usi.organization_id)
+              AND member_rel.deleted_at IS NULL
+            WHERE 'user:' || member_user.id = s.subject_urn AND member_user.deleted_at IS NULL
+              -- An administrator's sign-in revocation after the grant was last used
+              -- or authorized ends this path until the person uses or re-authorizes it.
+              AND NOT EXISTS (
+                SELECT 1 FROM sign_in_revocation_cutoffs AS member_cutoff
+                WHERE member_cutoff.organization_id = member_rel.organization_id
+                  AND member_cutoff.user_id = member_user.id
+                  AND member_cutoff.cutoff_at >= COALESCE(s.last_used_at, s.authorized_at, s.created_at)
+              )
+          )
+          AND EXISTS (
+            SELECT 1 FROM organization_metadata AS member_org
+            WHERE member_org.id = COALESCE(p.organization_id, usi.organization_id) AND member_org.disabled_at IS NULL
+          )
+        )
+        OR EXISTS (
       SELECT 1 FROM user_sessions AS gs
       WHERE gs.user_session_issuer_id = usi.id
         AND gs.subject_urn = s.subject_urn
         AND gs.deleted IS FALSE
-        AND gs.refresh_expires_at > $5::timestamptz
+        AND gs.refresh_expires_at > $2::timestamptz
     ))
 ),
 target_servers AS (
-  SELECT bound.id, bound.organization_id, bound.reach_project_id, server.id AS server_id, routes.typed_offer
+  SELECT bound.id, bound.organization_id, bound.reach_project_id, server.id AS server_id, routes.typed_offer, bound.legacy_reach
   FROM bound
   JOIN mcp_servers AS server ON server.project_id = bound.reach_project_id AND server.deleted IS FALSE
     AND server.visibility <> 'disabled' AND (server.remote_mcp_server_id IS NOT NULL OR server.tunneled_mcp_server_id IS NOT NULL)
@@ -6974,18 +7223,18 @@ target_servers AS (
   )))
 ),
 candidates AS (
-  SELECT e.id, e.project_id, e.slug, e.custom_domain_id, e.mcp_server_id, e.meta_mcp_server_id, ms.user_session_issuer_id, target.organization_id, FALSE AS organization_gateway, target.reach_project_id, target.typed_offer, target.server_id
+  SELECT e.id, e.project_id, e.slug, e.custom_domain_id, e.mcp_server_id, e.meta_mcp_server_id, ms.user_session_issuer_id, target.organization_id, FALSE AS organization_gateway, target.reach_project_id, target.typed_offer, target.server_id, target.legacy_reach
   FROM target_servers AS target
   JOIN mcp_servers AS ms ON ms.id = target.server_id AND ms.user_session_issuer_id = target.id
   JOIN mcp_endpoints AS e ON e.mcp_server_id = ms.id AND e.deleted IS FALSE AND e.project_id = target.reach_project_id
   UNION
-  SELECT e.id, e.project_id, e.slug, e.custom_domain_id, e.mcp_server_id, e.meta_mcp_server_id, mms.user_session_issuer_id, target.organization_id, FALSE, target.reach_project_id, target.typed_offer, target.server_id
+  SELECT e.id, e.project_id, e.slug, e.custom_domain_id, e.mcp_server_id, e.meta_mcp_server_id, mms.user_session_issuer_id, target.organization_id, FALSE, target.reach_project_id, target.typed_offer, target.server_id, target.legacy_reach
   FROM target_servers AS target
   JOIN meta_mcp_server_members AS member ON member.mcp_server_id = target.server_id AND member.project_id = target.reach_project_id AND member.deleted IS FALSE
   JOIN meta_mcp_servers AS mms ON mms.id = member.meta_mcp_server_id AND mms.user_session_issuer_id = target.id AND mms.deleted IS FALSE
   JOIN mcp_endpoints AS e ON e.meta_mcp_server_id = mms.id AND e.deleted IS FALSE AND e.project_id = target.reach_project_id
   UNION
-  SELECT '00000000-0000-0000-0000-000000000000'::uuid, '00000000-0000-0000-0000-000000000000'::uuid, om.slug, NULL::uuid, NULL::uuid, NULL::uuid, target.id, target.organization_id, TRUE, target.reach_project_id, target.typed_offer, target.server_id
+  SELECT '00000000-0000-0000-0000-000000000000'::uuid, '00000000-0000-0000-0000-000000000000'::uuid, om.slug, NULL::uuid, NULL::uuid, NULL::uuid, target.id, target.organization_id, TRUE, target.reach_project_id, target.typed_offer, target.server_id, target.legacy_reach
   FROM target_servers AS target
   JOIN user_session_issuers AS gateway_issuer ON gateway_issuer.id = target.id AND gateway_issuer.project_id IS NULL
   JOIN organization_metadata AS om ON om.id = target.organization_id AND om.disabled_at IS NULL
@@ -6998,16 +7247,19 @@ candidates AS (
 )
 SELECT id, project_id, slug, custom_domain_id, mcp_server_id, meta_mcp_server_id, organization_id::text AS organization_id, organization_gateway::boolean AS organization_gateway, reach_project_id::uuid, typed_offer::boolean, server_id::uuid
 FROM candidates
-ORDER BY (user_session_issuer_id = (SELECT source.user_session_issuer_id FROM remote_sessions AS source WHERE source.id = $1)) DESC, organization_gateway, custom_domain_id IS NOT NULL, id, server_id
+GROUP BY id, project_id, slug, custom_domain_id, mcp_server_id, meta_mcp_server_id, user_session_issuer_id, organization_id, organization_gateway, reach_project_id, typed_offer, server_id
+ORDER BY bool_or(legacy_reach) DESC, (user_session_issuer_id = (SELECT source.user_session_issuer_id FROM remote_sessions AS source WHERE source.id = $1)) DESC, organization_gateway, custom_domain_id IS NOT NULL, id, server_id
 `
 
 type GetRemoteSessionRecheckEndpointsParams struct {
-	ID                  uuid.UUID
-	UserSessionIssuerID uuid.UUID
-	UpdatedAt           pgtype.Timestamptz
-	GrantGeneration     int64
-	NowTs               pgtype.Timestamptz
-	OrganizationIds     []string
+	ID                      uuid.UUID
+	NowTs                   pgtype.Timestamptz
+	UserSessionIssuerID     uuid.UUID
+	UpdatedAt               pgtype.Timestamptz
+	GrantGeneration         int64
+	OrganizationIds         []string
+	MemberRefreshRolloutAt  pgtype.Timestamptz
+	MemberRefreshIdleCutoff pgtype.Timestamptz
 }
 
 type GetRemoteSessionRecheckEndpointsRow struct {
@@ -7028,15 +7280,21 @@ type GetRemoteSessionRecheckEndpointsRow struct {
 // A typed offer reaches its own target; an exact attachment reaches only its
 // project and issuer, and requires an offer or a server association to route.
 // An organization gateway is a candidate too, addressed by its organization's slug, when the bound issuer is the only organization-level issuer its organization owns, which is when the gateway is served. It has no mcp_endpoints row, so its id and project_id are the nil UUID.
-// Ordered own issuer first, then stored endpoints over the organization gateway, then platform origin over custom domain, then oldest; the caller tries them in turn until one presents the grant.
+// Ordered reach that qualified before the member rule first, then own issuer, then stored endpoints over the organization gateway, then platform origin over custom domain, then oldest; the caller tries them in turn until one presents the grant.
+// Placements reached before the member rule (an attachment or a live sign-in)
+// come first, so a grant that already routes keeps its route; member-only
+// placements follow as a fallback the caller tries only when none of those
+// can present the grant.
 func (q *Queries) GetRemoteSessionRecheckEndpoints(ctx context.Context, arg GetRemoteSessionRecheckEndpointsParams) ([]GetRemoteSessionRecheckEndpointsRow, error) {
 	rows, err := q.db.Query(ctx, getRemoteSessionRecheckEndpoints,
 		arg.ID,
+		arg.NowTs,
 		arg.UserSessionIssuerID,
 		arg.UpdatedAt,
 		arg.GrantGeneration,
-		arg.NowTs,
 		arg.OrganizationIds,
+		arg.MemberRefreshRolloutAt,
+		arg.MemberRefreshIdleCutoff,
 	)
 	if err != nil {
 		return nil, err

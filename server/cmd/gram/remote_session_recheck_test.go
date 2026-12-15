@@ -24,3 +24,19 @@ func TestRemoteSessionRecheckIntervalDefaultsOn(t *testing.T) {
 	require.Equal(t, mcp.DefaultRemoteSessionRecheckInterval, flag.Value)
 	require.Contains(t, flag.Usage, "disables")
 }
+
+// Every command that runs the re-check sweep, and the worker that runs
+// background refresh, reads the same member refresh rollout setting.
+func TestRemoteSessionRefreshRolloutAtRegisteredWhereSweepsRun(t *testing.T) {
+	t.Parallel()
+	for name, flags := range map[string][]cli.Flag{
+		"start":                  newStartCommand().Flags,
+		"mcp":                    newMCPCommand().Flags,
+		"network-ingress-server": newNetworkIngressServerCommand().Flags,
+		"worker":                 newWorkerCommand().Flags,
+	} {
+		flag, ok := requireFlag(t, flags, remoteSessionRefreshRolloutAtFlag).(*cli.StringFlag)
+		require.True(t, ok, name)
+		require.Equal(t, []string{"GRAM_REMOTE_SESSION_REFRESH_ROLLOUT_AT"}, flag.EnvVars, name)
+	}
+}

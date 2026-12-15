@@ -111,6 +111,11 @@ type WorkerOptions struct {
 
 	GuardianPolicy *guardian.Policy
 
+	// RemoteSessionRefreshPolicy lets background refresh keep members'
+	// upstream grants alive without a live MCP sign-in. The zero value keeps
+	// requiring a live sign-in or agent attachment.
+	RemoteSessionRefreshPolicy remotesessions.BackgroundRefreshPolicy
+
 	// TunnelHTTPClient carries back-channel OAuth calls for remote session
 	// clients bound to an MCP tunnel. Nil means tunnel-bound refreshes fail
 	// closed with a configuration error.
@@ -327,6 +332,7 @@ func ForDeploymentProcessing(
 		ExpectedARecords:               nil,
 		CustomDomainTargetSuffix:       "",
 		GitHubEvidenceToken:            "",
+		RemoteSessionRefreshPolicy:     remotesessions.BackgroundRefreshPolicy{RolloutAt: time.Time{}},
 		SiteURL:                        nil,
 		ServerURL:                      nil,
 		OrgHosts:                       orghost.New(orghost.Config{ServerURL: nil, SiteURL: nil, PlatformHosts: nil, LegacyDefaultHost: nil, NewOrganizationDefaultHost: nil}),
@@ -438,6 +444,7 @@ func NewTemporalWorker(
 		ExpectedARecords:               nil,
 		CustomDomainTargetSuffix:       "",
 		GitHubEvidenceToken:            "",
+		RemoteSessionRefreshPolicy:     remotesessions.BackgroundRefreshPolicy{RolloutAt: time.Time{}},
 		SiteURL:                        nil,
 		ServerURL:                      nil,
 		OrgHosts:                       orghost.New(orghost.Config{ServerURL: nil, SiteURL: nil, PlatformHosts: nil, LegacyDefaultHost: nil, NewOrganizationDefaultHost: nil}),
@@ -512,6 +519,7 @@ func NewTemporalWorker(
 			ExpectedARecords:               conv.DefaultSlice(o.ExpectedARecords, opts.ExpectedARecords),
 			CustomDomainTargetSuffix:       conv.Default(o.CustomDomainTargetSuffix, opts.CustomDomainTargetSuffix),
 			GitHubEvidenceToken:            conv.Default(o.GitHubEvidenceToken, opts.GitHubEvidenceToken),
+			RemoteSessionRefreshPolicy:     conv.Default(o.RemoteSessionRefreshPolicy, opts.RemoteSessionRefreshPolicy),
 			SiteURL:                        conv.Default(o.SiteURL, opts.SiteURL),
 			ServerURL:                      conv.Default(o.ServerURL, opts.ServerURL),
 			OrgHosts:                       conv.Default(o.OrgHosts, opts.OrgHosts),
@@ -690,6 +698,7 @@ func NewTemporalWorker(
 		opts.ServerURL,
 		opts.StaffOrganization,
 		opts.Transcripts,
+		opts.RemoteSessionRefreshPolicy,
 	)
 	activities.memoryEvalRunner = opts.MemoryEvals
 	activities.channelsMessageBodies = opts.ChannelsMessageBodies

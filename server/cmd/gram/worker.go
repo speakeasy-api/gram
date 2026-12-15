@@ -204,6 +204,7 @@ func newWorkerCommand() *cli.Command {
 			Usage:   "Dev API key for OpenRouter (primarily for local development) - https://openrouter.ai/settings/keys",
 			EnvVars: []string{"OPENROUTER_DEV_KEY"},
 		},
+		remoteSessionRefreshRolloutAtCLIFlag(),
 		&cli.StringFlag{
 			Name:    "github-evidence-token",
 			Usage:   "GitHub API token for MCP evidence repository lookups; unset falls back to the small unauthenticated per-IP budget, after which lookups land in evidence gaps",
@@ -384,6 +385,10 @@ func newWorkerCommand() *cli.Command {
 			siteURL, err := parseSiteURL(c.String("site-url"))
 			if err != nil {
 				return fmt.Errorf("worker site-url: %w", err)
+			}
+			refreshPolicy, err := remoteSessionRefreshPolicy(c)
+			if err != nil {
+				return err
 			}
 			customDomainARecords, err := customDomainARecordsFromCLI(c)
 			if err != nil {
@@ -973,6 +978,7 @@ func newWorkerCommand() *cli.Command {
 				ExpectedARecords:               customDomainARecords,
 				CustomDomainTargetSuffix:       customDomainTargetSuffix,
 				GitHubEvidenceToken:            c.String("github-evidence-token"),
+				RemoteSessionRefreshPolicy:     refreshPolicy,
 				SiteURL:                        siteURL,
 				ServerURL:                      serverURL,
 				OrgHosts:                       orgHosts,

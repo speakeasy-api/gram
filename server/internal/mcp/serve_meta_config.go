@@ -1,6 +1,10 @@
 package mcp
 
-import "time"
+import (
+	"time"
+
+	"github.com/speakeasy-api/gram/server/internal/remotesessions"
+)
 
 // MetaRuntimeConfig bounds per-upstream work; zero values mean the defaults.
 type MetaRuntimeConfig struct {
@@ -18,6 +22,11 @@ type MetaRuntimeConfig struct {
 	// RecheckInterval is how long an idle grant with no refresh token goes between keepalive re-checks of its stored verdict.
 	// Unlike the other fields, zero or negative disables the sweep; the CLI flag carries the default.
 	RecheckInterval time.Duration
+
+	// RemoteSessionRefreshPolicy keeps members' grants due for re-check
+	// without a live MCP sign-in, matching the worker's background refresh.
+	// The zero value keeps requiring a live sign-in or agent attachment.
+	RemoteSessionRefreshPolicy remotesessions.BackgroundRefreshPolicy
 }
 
 func (c MetaRuntimeConfig) withDefaults() MetaRuntimeConfig {

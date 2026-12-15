@@ -443,7 +443,7 @@ func TestRemoteSessionRefreshActivity_SweepBackfillsNullResource(t *testing.T) {
 	require.NoError(t, err)
 	rec := mcpconnectionattemptstest.New(t)
 	refresher := remotesessions.NewRefreshService(testenv.NewLogger(t), testenv.NewMeterProvider(t), ti.conn, testenv.NewEncryptionClient(t), policy, nil, cache.NoopCache, remotesessions.WithRefreshConnectionRecorder(rec.Recorder))
-	activity := activities.NewRemoteSessionRefresh(testenv.NewLogger(t), ti.conn, refresher)
+	activity := activities.NewRemoteSessionRefresh(testenv.NewLogger(t), ti.conn, refresher, remotesessions.BackgroundRefreshPolicy{})
 
 	res, err := activity.Do(ctx, activities.RefreshRemoteSessionInput{
 		SessionID:      row.ID,
